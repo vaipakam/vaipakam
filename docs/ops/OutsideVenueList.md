@@ -31,8 +31,14 @@ admitted for the same asset on a network, so that lenders have a choice
 | C9 | The measured gas of bringing money back is within the return gas, at most 600,000 | Measured by the gas suite before the proposal |
 | C10 | Where the venue has a manager who can change where its money is placed (a curator, an allocator or an allocation list), every change that widens the placements waits a delay at least as long as the platform's standard delay (7 days), or the placements are fixed. A change that only narrows them (lowering a cap, removing a market) may be immediate | Record; the upgrade watch also watches scheduled placement changes, so a widening is seen while it waits |
 
-A venue whose money can be taken to absorb another party's losses is out,
-whatever else it meets.
+A venue built to take its depositors' money to cover losses as a backstop is
+out, whatever else it meets: a stability pool that absorbs liquidations, a
+safety or insurance module, a first-loss tranche. That is a different thing
+from the ordinary credit risk of a lending venue, where a loss its own
+borrowers leave unpaid (bad debt) falls on its depositors. A lending venue is
+not excluded for that risk; each candidate's record states how its bad debt
+falls on depositors (row "Bad debt"), so the lender who chooses the venue
+sees it.
 
 ## 2. Candidates
 
@@ -53,6 +59,7 @@ are filled in here when they are.
 | C6 | **Not met as the criterion is written.** The wrapper is an upgradeable proxy owned by Aave governance (Level 1). A Level 1 change needs a 1-day voting delay, a 3-day vote and a 1-day timelock, so about 5 days pass from proposal to execution, under the platform's 7 |
 | C8 | Formal verification of the wrapper is published; Aave v3 has run since 2022 |
 | Networks | Aave v3 runs on all six; each wrapper address to confirm on chain |
+| Bad debt | A loss the pool cannot recover from its borrowers is recorded as a deficit; what the Aave stakers' cover does not pay falls on the asset's suppliers, and so on the wrapper's share price |
 | **Status** | **Held.** Admissible only if the delay criterion is read as "a public change notice at least as long as the platform's reaction time", with the upgrade watch and the pauser's "not counted" step. That reading is a design question, raised with the design thread; it is not assumed here |
 
 ### 2.2 Morpho vaults (MetaMorpho v1.1)
@@ -66,6 +73,7 @@ are filled in here when they are.
 | C6 | Met for the code: vaults are immutable instances. The vault's curator can change where money is lent: adding a market or raising a cap waits the vault's own timelock (1 day to 2 weeks, set per vault); lowering a cap and reallocating are immediate. **Only a vault whose timelock is at least 7 days is a candidate** (C10), so its lending cannot widen faster than the platform can react; the upgrade watch watches the vault's pending changes |
 | C8 | The vault code is reviewed by outside reviewers and formally verified; each vault's own time live and record to confirm |
 | Networks | Ethereum and Base confirmed; Polygon, Arbitrum and Optimism are named by Morpho for vault deployments, to confirm on chain; BNB Chain not found |
+| Bad debt | A loss a Morpho market cannot recover is deducted from that market's supply, so it falls on the vault's remaining depositors in proportion to their shares; the vault's markets and their collateral are recorded per vault |
 | **Status** | **Candidate per vault.** No vault is picked yet. Each needs its curator, timelock, markets and size recorded before a proposal |
 
 ### 2.3 Euler v2 vaults (Euler Vault Kit)
@@ -76,8 +84,9 @@ are filled in here when they are.
 | C3 | No queue. Bringing back is limited by the vault's free liquidity |
 | C4 | No entry or exit fee; an interest fee per vault to record |
 | C5 | Shares do not rebase |
-| C6 | Depends on the vault. A vault is created upgradeable or immutable. **Only an immutable vault, or one whose upgrade admin and governor both act only through a timelock of at least 7 days, is a candidate.** A vault governor's emergency roles may only tighten (lower caps, pause) |
-| C10 | The vault governor decides which collateral the vault lends against and at what loan-to-value. Only a vault whose governor widens those settings through a timelock of at least 7 days, or has given up governance, is a candidate |
+| C6 | Two separate checks. (a) The code: a vault is created upgradeable or immutable; an upgradeable vault's upgrade admin must act only through a timelock of at least 7 days. (b) The governor, checked for every vault whether its code is immutable or not: a governor can change risk settings and install hooks that can stop withdrawals, so **only a vault whose governor has been given up (a finalised vault), or acts only through a timelock of at least 7 days, is a candidate.** An emergency role outside that timelock may only tighten (lower caps, pause new borrowing), never stop a withdrawal |
+| C10 | The governor decides which collateral the vault lends against and at what loan-to-value; that is covered by (b) above, and the upgrade watch watches the governor's timelock for scheduled changes |
+| Bad debt | A loss the vault cannot recover from its borrowers falls on its depositors through the share price |
 | C8 | The vault kit is reviewed by outside reviewers; each vault's time live and record to confirm |
 | Networks | To confirm on chain for each of the six |
 | **Status** | **Candidate per vault.** No vault is picked yet |
@@ -94,6 +103,7 @@ are filled in here when they are.
 | C6 | sUSDS is an upgradeable contract governed by Sky governance; its upgrade delay is to confirm against the 7-day criterion. sDAI's upgradeability is to confirm |
 | C8 | To record |
 | Networks | Ethereum only. Out on Base, Polygon, Arbitrum, Optimism and BNB Chain |
+| Bad debt | Depositors earn the savings rate set by Sky governance and do not lend to individual borrowers; the stablecoin's own backing is the risk, recorded as such |
 | **Status** | **Candidate on Ethereum**, subject to C2 and C6 |
 
 ### 2.5 Compound III
