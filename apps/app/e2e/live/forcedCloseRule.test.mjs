@@ -22,6 +22,7 @@ import { DIAMOND_ABI_VIEM } from '../../src/contracts/diamond.ts';
  */
 const DOMAIN = {
   assetType: ['erc20', 'rental', undefined],
+  pairPrice: ['priced', 'unpriced', 'distrusted', undefined],
 };
 const domainOf = (k) => DOMAIN[k] ?? [true, false, undefined];
 
@@ -42,18 +43,26 @@ describe('the drive mirrors decideForcedClose (#2133)', () => {
         expect(decideForcedClose(input), JSON.stringify(input)).toBe(appDecideForcedClose(input));
       }
     }
-    // Three values per fact: the whole space, not a sample.
-    expect(n).toBe(3 ** FORCED_CLOSE_FACTS.length);
+    // Every value of every fact: the whole space, not a sample.
+    expect(n).toBe(FORCED_CLOSE_FACTS.reduce((acc, k) => acc * domainOf(k).length, 1));
   });
 });
 
 const DIAMOND = '0x' + '11'.repeat(20);
 const MULTICALL3 = '0xcA11bde05977b3631167028862bE2a173976CA11';
 const ASSET = '0x' + '22'.repeat(20);
+const PRINCIPAL = '0x' + '44'.repeat(20);
+// Each plan variant: both assets known (the pair is asked), or either one
+// missing (the pair is not asked, as on the page).
+const ASSETS = [
+  ['known', ASSET, PRINCIPAL],
+  ['collateral only', ASSET, undefined],
+  ['unknown', undefined, undefined],
+];
 
 describe('the drive mirrors the read plan and its mapping (#2133)', () => {
-  for (const collateralAsset of [ASSET, undefined]) {
-    it(`issues the page's reads in the page's order (collateral ${collateralAsset ? 'known' : 'unknown'})`, () => {
+  for (const [label, collateralAsset, principalAsset] of ASSETS) {
+    it(`issues the page's reads in the page's order (assets ${label})`, () => {
       const shape = (plan) =>
         plan.map((e) => ({
           key: e.key,
@@ -62,15 +71,27 @@ describe('the drive mirrors the read plan and its mapping (#2133)', () => {
           args: e.contract.args ?? [],
           abiIsDiamond: e.contract.abi === DIAMOND_ABI_VIEM,
         }));
-      const app = appForcedCloseReadPlan({ diamond: DIAMOND, multicall3: MULTICALL3, loanId: 7n, collateralAsset });
+      const app = appForcedCloseReadPlan({
+        diamond: DIAMOND,
+        multicall3: MULTICALL3,
+        loanId: 7n,
+        collateralAsset,
+        principalAsset,
+      });
       const mine = forcedCloseReadPlan({
         diamond: DIAMOND,
         diamondAbi: DIAMOND_ABI_VIEM,
         multicall3: MULTICALL3,
         loanId: 7n,
         collateralAsset,
+        principalAsset,
       });
       expect(shape(mine)).toEqual(shape(app));
+      // The token reads call the same `decimals()` the page's erc20Abi does.
+      for (const e of mine.filter((x) => x.key.startsWith('decimals'))) {
+        const appEntry = app.find((x) => x.key === e.key);
+        expect(e.contract.abi[0]).toEqual(appEntry.contract.abi.find((f) => f.name === 'decimals'));
+      }
       // The Multicall3 entry's fragment is the same one, by value.
       expect(mine[0].contract.abi).toEqual(app[0].contract.abi);
     });
@@ -81,9 +102,10 @@ describe('the drive mirrors the read plan and its mapping (#2133)', () => {
   const loanVariants = [
     undefined,
     null,
-    { status: 0, assetType: 0, collateralAssetType: 0, collateralAsset: ASSET, riskAndTermsConsentFromBoth: true },
-    { status: 1n, assetType: 1n, collateralAssetType: 2n, collateralAsset: ASSET.toUpperCase().replace('0X', '0x'), riskAndTermsConsentFromBoth: false },
-    { status: 0, assetType: 2, collateralAssetType: 1, collateralAsset: '0x' + '33'.repeat(20), riskAndTermsConsentFromBoth: 'yes' },
+    { status: 0, assetType: 0, collateralAssetType: 0, collateralAsset: ASSET, principalAsset: PRINCIPAL, collateralLiquidity: 0, principalLiquidity: 0, riskAndTermsConsentFromBoth: true },
+    { status: 1n, assetType: 1n, collateralAssetType: 2n, collateralAsset: ASSET.toUpperCase().replace('0X', '0x'), principalAsset: PRINCIPAL, collateralLiquidity: 1n, principalLiquidity: 0n, riskAndTermsConsentFromBoth: false },
+    { status: 0, assetType: 2, collateralAssetType: 1, collateralAsset: '0x' + '33'.repeat(20), principalAsset: PRINCIPAL, collateralLiquidity: 0, principalLiquidity: 1, riskAndTermsConsentFromBoth: 'yes' },
+    { status: 0, assetType: 0, collateralAssetType: 0, collateralAsset: ASSET, principalAsset: '0x' + '55'.repeat(20), collateralLiquidity: 'x', riskAndTermsConsentFromBoth: true },
     { status: 'x' },
   ];
   const results = {
@@ -94,21 +116,31 @@ describe('the drive mirrors the read plan and its mapping (#2133)', () => {
     kyc: [[true, '0x'], [false, '0x5bfa8f2b'], 'nope'],
     match: [[true, 3n], [false, 0n], 'nope'],
     matchConfig: [[true, 0n, 0n], [false, 500n, 25n], [0n, 0n, 0n], 'nope'],
-    liquidity: [0, 1, 2n],
+    priceCollateral: [[0, 2n * 10n ** 11n, 8], [1, 0n, 0], [2, 5n, 8], [0, 0n, 8], [9, 1n, 8], 'nope'],
+    pricePrincipal: [[0n, 10n ** 8n, 8], [1n, 0n, 0], [2n, 7n, 8], [0, 1n]],
+    decimalsCollateral: [18, 6, 37, 'x'],
+    decimalsPrincipal: [18n, 8, 40, null],
     ltv: [12_000n, 9_000n, 'x'],
     risk: [[11_000n], ['x'], 'nope'],
   };
   const pick = (arr, seed) => arr[seed % arr.length];
 
-  for (const collateralAsset of [ASSET, undefined]) {
-    it(`maps every slot the way the page does (collateral ${collateralAsset ? 'known' : 'unknown'})`, () => {
-      const appPlan = appForcedCloseReadPlan({ diamond: DIAMOND, multicall3: MULTICALL3, loanId: 7n, collateralAsset });
+  for (const [label, collateralAsset, principalAsset] of ASSETS) {
+    it(`maps every slot the way the page does (assets ${label})`, () => {
+      const appPlan = appForcedCloseReadPlan({
+        diamond: DIAMOND,
+        multicall3: MULTICALL3,
+        loanId: 7n,
+        collateralAsset,
+        principalAsset,
+      });
       const plan = forcedCloseReadPlan({
         diamond: DIAMOND,
         diamondAbi: DIAMOND_ABI_VIEM,
         multicall3: MULTICALL3,
         loanId: 7n,
         collateralAsset,
+        principalAsset,
       });
       for (let seed = 0; seed < 600; seed++) {
         const slots = plan.map((e, i) => {
@@ -123,7 +155,7 @@ describe('the drive mirrors the read plan and its mapping (#2133)', () => {
   }
 
   it('refuses a slot count that does not match the plan, as the page does', () => {
-    const plan = forcedCloseReadPlan({ diamond: DIAMOND, diamondAbi: [], multicall3: MULTICALL3, loanId: 1n, collateralAsset: undefined });
+    const plan = forcedCloseReadPlan({ diamond: DIAMOND, diamondAbi: [], multicall3: MULTICALL3, loanId: 1n, collateralAsset: undefined, principalAsset: undefined });
     expect(() => forcedCloseFacts(plan, [])).toThrow(/slot\(s\) for a plan of/);
   });
 });
@@ -138,7 +170,8 @@ const ALL_READ = {
   paused: false,
   lenderKycAdmitted: true,
   internalMatchCandidate: false,
-  collateralIlliquid: false,
+  liquidAtOpening: true,
+  pairPrice: 'priced',
   ltvCollapsed: false,
 };
 
@@ -149,9 +182,11 @@ describe('statesReachable', () => {
     expect([...statesReachable({ ...ALL_READ, defaultable: false })]).toEqual(['not-yet']);
     expect([...statesReachable({ ...ALL_READ, lenderKycAdmitted: false })]).toEqual(['blocked-kyc']);
     expect([...statesReachable({ ...ALL_READ, sequencerHealthy: false })]).toEqual(['blocked-sequencer']);
-    expect([...statesReachable({ ...ALL_READ, collateralIlliquid: true, consentFromBoth: false })]).toEqual([
+    expect([...statesReachable({ ...ALL_READ, liquidAtOpening: false, consentFromBoth: false })]).toEqual([
       'blocked-no-consent',
     ]);
+    expect([...statesReachable({ ...ALL_READ, pairPrice: 'unpriced' })]).toEqual(['ready-unpriced-fallback']);
+    expect([...statesReachable({ ...ALL_READ, pairPrice: 'distrusted' })]).toEqual(['blocked-price-distrusted']);
     expect([...statesReachable({ ...ALL_READ, assetType: 'rental' })]).toEqual(['ready-rental']);
   });
 
@@ -185,6 +220,15 @@ describe('statesReachable', () => {
     expect(unreadViews({ ...ALL_READ, paused: undefined, ltvCollapsed: undefined })).toEqual([
       'paused',
       'calculateLTV / getRiskConfig',
+    ]);
+    expect(unreadViews({ ...ALL_READ, pairPrice: undefined })).toEqual(['getAssetPriceStatus / decimals']);
+  });
+
+  it('widens an unread pair price over all three of its values', () => {
+    expect([...statesReachable({ ...ALL_READ, pairPrice: undefined })].sort()).toEqual([
+      'blocked-price-distrusted',
+      'ready-needs-route',
+      'ready-unpriced-fallback',
     ]);
   });
 });

@@ -737,6 +737,7 @@ function readForcedCloseCopy() {
     // switched off.
     readyCopy: [
       need(fc.readyInKind, 'readyInKind'),
+      need(fc.readyUnpricedFallback, 'readyUnpricedFallback'),
       need(fc.readyInternalMatch, 'readyInternalMatch'),
       need(fc.readyRental, 'readyRental'),
     ],
@@ -750,6 +751,7 @@ function readForcedCloseCopy() {
       need(fc.blockedPaused, 'blockedPaused'),
       need(fc.blockedSequencer, 'blockedSequencer'),
       need(fc.blockedNoConsent, 'blockedNoConsent'),
+      need(fc.blockedPriceDistrusted, 'blockedPriceDistrusted'),
       need(fc.readyNeedsRoute, 'readyNeedsRoute'),
     ],
     // ROUND 11 P2 — every state this card can legitimately be in. A
@@ -777,7 +779,9 @@ function readForcedCloseCopy() {
       need(fc.blockedPaused, 'blockedPaused'),
       need(fc.blockedSequencer, 'blockedSequencer'),
       need(fc.blockedNoConsent, 'blockedNoConsent'),
+      need(fc.blockedPriceDistrusted, 'blockedPriceDistrusted'),
       need(fc.readyInKind, 'readyInKind'),
+      need(fc.readyUnpricedFallback, 'readyUnpricedFallback'),
       need(fc.readyInternalMatch, 'readyInternalMatch'),
       need(fc.readyRental, 'readyRental'),
       need(fc.readyNeedsRoute, 'readyNeedsRoute'),
@@ -796,7 +800,9 @@ function readForcedCloseCopy() {
       'blocked-kyc': need(fc.blockedKyc, 'blockedKyc'),
       'blocked-sequencer': need(fc.blockedSequencer, 'blockedSequencer'),
       'blocked-no-consent': need(fc.blockedNoConsent, 'blockedNoConsent'),
+      'blocked-price-distrusted': need(fc.blockedPriceDistrusted, 'blockedPriceDistrusted'),
       'ready-in-kind': need(fc.readyInKind, 'readyInKind'),
+      'ready-unpriced-fallback': need(fc.readyUnpricedFallback, 'readyUnpricedFallback'),
       'ready-internal-match': need(fc.readyInternalMatch, 'readyInternalMatch'),
       'ready-rental': need(fc.readyRental, 'readyRental'),
       'ready-needs-route': need(fc.readyNeedsRoute, 'readyNeedsRoute'),
@@ -1403,10 +1409,11 @@ for (const id of ids) {
     lenderTokenId: d.lenderTokenId,
     startTime: d.startTime,
     durationDays: d.durationDays,
-    // #2133 — the asset the page's liquidity read asks about. The page
-    // takes it from the loan row; a loan's collateral asset never changes,
-    // so the discovery read is the same answer.
+    // #2133 / #4474 — the assets the page's price reads ask about. The
+    // page takes them from the loan row; a loan's assets never change, so
+    // the discovery read is the same answer.
     collateralAsset: d.collateralAsset,
+    principalAsset: d.principalAsset,
   };
   // Wrapped, because these two now propagate transport failures rather
   // than swallowing them: unwrapped, such a rejection would reach the top
@@ -4187,6 +4194,7 @@ async function forcedCloseFactsAt(loan, block) {
     multicall3: MULTICALL3,
     loanId: loan.id,
     collateralAsset: loan.collateralAsset,
+    principalAsset: loan.principalAsset,
   });
   const slots = await discovery(
     `reading loan ${loan.id}'s forced-close inputs at block ${block}`,
