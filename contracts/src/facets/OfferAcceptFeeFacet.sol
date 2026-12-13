@@ -277,6 +277,8 @@ contract OfferAcceptFeeFacet is IVaipakamErrors {
                     lendingAsset: lendingAsset,
                     lender: lender,
                     borrower: borrower,
+                    lenderParty: t.lenderParty,
+                    borrowerFunder: t.borrowerFunder,
                     fee: initiationFee,
                     cut: q.cut,
                     share: q.share,
@@ -326,8 +328,15 @@ contract OfferAcceptFeeFacet is IVaipakamErrors {
     struct ChargeCtx {
         uint256 offerId;
         address lendingAsset;
+        /// @dev The wallet whose vault funds the loan (the lender offer's
+        ///      creator, or the acceptor); every slice is paid from its vault.
         address lender;
+        /// @dev The borrower position's holder.
         address borrower;
+        /// @dev The lender position's holder ({LibCarried.FeeOfferTerms}).
+        address lenderParty;
+        /// @dev The accepted borrower offer's creator, else zero.
+        address borrowerFunder;
         uint256 fee;
         uint256 cut;
         uint256 share;
@@ -392,6 +401,18 @@ contract OfferAcceptFeeFacet is IVaipakamErrors {
         LibReferral.Outcome outcome
     );
 
+    /// @dev Codex #4449 r1 — whether `who` is a party to the loan this
+    ///      accept opens, by who holds each position now and whose vault
+    ///      funds each side: the lender position's holder and the funding
+    ///      wallet, the borrower position's holder and, on a borrower offer,
+    ///      its creator. A position token that moved before the fill makes
+    ///      its new holder a party; the creator whose vault still funds that
+    ///      side stays one.
+    function _isParty(ChargeCtx memory c, address who) private pure returns (bool) {
+        return who == c.lender || who == c.lenderParty || who == c.borrower
+            || (c.borrowerFunder != address(0) && who == c.borrowerFunder);
+    }
+
     /// @dev #4226 — divide C, the fee charged, into fixed slices: the
     ///      matcher's when a matcher made the fill, the named integrator's,
     ///      and the inviter's during the referral period, each its rate of C
@@ -413,14 +434,26 @@ contract OfferAcceptFeeFacet is IVaipakamErrors {
         charge.loanId = loanId;
         charge.integrator = c.integrator;
         (uint256 rateBps, LibIntegrator.Refusal refusal) =
-            LibIntegrator.rateForLoan(c.integrator, c.borrower, c.lender);
+            LibIntegrator.rateForLoan(c.integrator, c.borrower, c.lenderParty);
+        // Codex #4449 r1 — each side is refused for the integrator by its
+        // holder AND by the wallet funding it, whichever names it.
+        if (refusal == LibIntegrator.Refusal.None) {
+            mapping(address => address) storage integratorOf = LibVaipakam.storageSlot().integratorOfAddress;
+            if (c.borrowerFunder != address(0) && integratorOf[c.borrowerFunder] == c.integrator) {
+                (rateBps, refusal) = (0, LibIntegrator.Refusal.BorrowerIsIntegrator);
+            } else if (integratorOf[c.lender] == c.integrator) {
+                (rateBps, refusal) = (0, LibIntegrator.Refusal.LenderIsIntegrator);
+            }
+        }
         // A matcher slice is paid only to a matcher that made the fill: not to
-        // a party to the loan (a direct accept's own caller is one), not to a
-        // wallet the opening screen refuses (flagged, or the screen is set and
-        // cannot be read: PLT-065, a new payment to a third party), and not
-        // when no matcher is named (the instant market's own borrow, #3656).
-        // Otherwise it stays in the remainder; the loan opens either way.
-        uint256 matcherCut = c.matcher == address(0) || c.matcher == c.borrower || c.matcher == c.lender
+        // a party to the loan ({_isParty}: a direct accept's own caller is
+        // one, and so is the holder of either position after its offer token
+        // moved), not to a wallet the opening screen refuses (flagged, or the
+        // screen is set and cannot be read: PLT-065, a new payment to a third
+        // party), and not when no matcher is named (the instant market's own
+        // borrow, #3656). Otherwise it stays in the remainder; the loan opens
+        // either way.
+        uint256 matcherCut = c.matcher == address(0) || _isParty(c, c.matcher)
             || LibVaipakam.openingScreenBlocks(c.matcher) ? 0 : LibOfferMatch.matcherShareOf(c.fee);
         uint256 integratorCut = LibFeeShares.sliceOf(c.fee, rateBps);
 
@@ -483,7 +516,7 @@ contract OfferAcceptFeeFacet is IVaipakamErrors {
         uint256 share = c.share;
         if (c.inviter == address(0) || (c.cut == 0 && share == 0)) return 0;
         LibReferral.Outcome outcome = LibReferral.Outcome.NoShare;
-        if (share > 0 && c.inviter == c.lender) {
+        if (share > 0 && (c.inviter == c.lender || c.inviter == c.lenderParty)) {
             outcome = LibReferral.Outcome.InviterIsLender;
         } else if (share > 0) {
             (bool ok, bytes memory ret) = address(this).call(
