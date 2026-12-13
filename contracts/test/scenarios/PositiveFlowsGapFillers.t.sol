@@ -50,6 +50,7 @@ import {ArtifactDeploy} from "../../script/lib/ArtifactDeploy.sol";
 import {VPFIDiscountAccumulatorFacet} from "../../src/facets/VPFIDiscountAccumulatorFacet.sol";
 import {LibTestPayout} from "../helpers/LibTestPayout.sol";
 import {LibTestPriceGuard} from "../helpers/LibTestPriceGuard.sol";
+import {LibTestExposure} from "../helpers/LibTestExposure.sol";
 
 /**
  * @title PositiveFlowsGapFillers
@@ -577,6 +578,12 @@ contract PositiveFlowsGapFillers is Test {
         _mockLiquidity(mockWeth, LibVaipakam.LiquidityStatus.Liquid);
         _mockPrice(mockUsdc, 1e8, 8);
         _mockPrice(mockWeth, 2000e8, 8);
+        // #4164 — both assets have proven a deep tier, as on SetupTest's
+        // Diamond: the exposure limit (the $100,000 floor at a fresh deploy)
+        // is not what these flows are about. Caps still read the effective
+        // tier.
+        LibTestExposure.deepAsset(address(diamond), mockUsdc, 3);
+        LibTestExposure.deepAsset(address(diamond), mockWeth, 3);
         vm.mockCall(
             address(diamond),
             abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector),

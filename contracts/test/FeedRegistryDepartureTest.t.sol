@@ -11,7 +11,6 @@ import {RegistryFeedStub, RegistryTokenStub} from "./VaipakamFeedRegistryTest.t.
 ///         PAD and ETH quotes) at the end of some epoch after a given one. A
 ///         change of source that leaves one of them bound is not a
 ///         departure; an entry off the route keeps nothing alive.
-/// @custom:spec PRC-542
 contract FeedRegistryDepartureTest is Test {
     address internal constant USD = 0x0000000000000000000000000000000000000348;
     address internal constant ETH = 0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE;
@@ -84,13 +83,13 @@ contract FeedRegistryDepartureTest is Test {
         return reg.departedSince(link, _route(), fromEpoch);
     }
 
-    /// @custom:spec PRC-542
+    /// @custom:spec PRC-542 extra
     function test_neverRegistered_hasNeverLeft() public view {
         (bool d,) = _departed(0);
         assertFalse(d);
     }
 
-    /// @custom:spec PRC-542
+    /// @custom:spec PRC-542 extra
     function test_removingTheLastPricingEntry_isADeparture() public {
         _addUsd();
         uint64 from = reg.epoch();
@@ -104,7 +103,7 @@ contract FeedRegistryDepartureTest is Test {
         assertEq(at, next);
     }
 
-    /// @custom:spec PRC-542
+    /// @custom:spec PRC-542 extra
     function test_replacingTheFeed_isNotADeparture() public {
         _addUsd();
         uint64 from = reg.epoch();
@@ -113,7 +112,7 @@ contract FeedRegistryDepartureTest is Test {
         assertFalse(d);
     }
 
-    /// @custom:spec PRC-542
+    /// @custom:spec PRC-542 extra
     function test_removingOneOfTwoPricingEntries_isNotADeparture() public {
         _addUsd();
         _run(_one(_c(ETH, address(0), address(linkEth), "LINK / ETH", 18)));
@@ -123,7 +122,7 @@ contract FeedRegistryDepartureTest is Test {
         assertFalse(d, "the ETH route still stands");
     }
 
-    /// @custom:spec PRC-542
+    /// @custom:spec PRC-542 extra
     function test_changeOfSourceInOneProposal_isNotADeparture() public {
         _addUsd();
         uint64 from = reg.epoch();
@@ -135,7 +134,7 @@ contract FeedRegistryDepartureTest is Test {
         assertFalse(d, "the asset kept a source across the proposal");
     }
 
-    /// @custom:spec PRC-542
+    /// @custom:spec PRC-542 extra
     function test_leavingAndReturning_keepsTheDeparture() public {
         _addUsd();
         uint64 from = reg.epoch();
@@ -155,7 +154,7 @@ contract FeedRegistryDepartureTest is Test {
     ///         read (here a price quoted in another asset) keeps nothing
     ///         alive. Removing the route's last entry is a departure while it
     ///         remains.
-    /// @custom:spec PRC-542
+    /// @custom:spec PRC-542 extra
     function test_removingTheRouteWhileANonPricingEntryRemains_isADeparture() public {
         _addUsd();
         address other = address(new RegistryTokenStub());

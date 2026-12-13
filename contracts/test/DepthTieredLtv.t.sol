@@ -853,7 +853,7 @@ contract DepthTieredLtv is Test {
     }
 
     /// @notice The reading takes the window average, not the moment's depth.
-    /// @custom:spec PRC-544
+    /// @custom:spec PRC-544 functional
     function test_reading_takesTheAverageNotThePresentDepth() public {
         _readingSees(L_TIER3);
         address pool = _uni();
@@ -874,7 +874,7 @@ contract DepthTieredLtv is Test {
 
     /// @notice A dust position whose edge sits at the average tick, held or
     ///         added in the reader's own transaction, does not lower it.
-    /// @custom:spec PRC-544
+    /// @custom:spec PRC-544 functional
     function test_reading_dustAtTheMeanDoesNotLowerIt() public {
         _readingSees(L_TIER3);
         address pool = _uni();
@@ -893,7 +893,7 @@ contract DepthTieredLtv is Test {
 
     /// @notice Liquidity that ends along the sale's path lowers the reading
     ///         by exactly what ended there.
-    /// @custom:spec PRC-544
+    /// @custom:spec PRC-544 functional
     function test_reading_removedLiquidityLowersByWhatWasRemoved() public {
         _readingSees(L_TIER3);
         address pool = _uni();
@@ -908,8 +908,8 @@ contract DepthTieredLtv is Test {
     /// @notice A position added for one transaction across a drop raises
     ///         that reading only, to at most the window average; a second
     ///         reading in the hour sets the verdict (PRC-545).
-    /// @custom:spec PRC-544
-    /// @custom:spec PRC-545
+    /// @custom:spec PRC-544 functional
+    /// @custom:spec PRC-545 functional
     function test_reading_oneTxPositionAcrossADropRaisesThatReadingOnly() public {
         _readingSees(L_TIER3);
         address pool = _uni();
@@ -932,7 +932,7 @@ contract DepthTieredLtv is Test {
 
     /// @notice The level at the average tick is rebuilt from the present
     ///         one through the ticks crossed between them (E-1).
-    /// @custom:spec PRC-544
+    /// @custom:spec PRC-544 functional
     function test_reading_levelAtTheAverageIsRebuiltFromThePresent() public {
         _readingSees(L_TIER3);
         address pool = _uni();
@@ -952,7 +952,7 @@ contract DepthTieredLtv is Test {
     /// @notice A level that would go below zero ends the walk: the pool is
     ///         not read at its average and, as the only pool, refuses the
     ///         reading (E-1, PRC-552).
-    /// @custom:spec PRC-552
+    /// @custom:spec PRC-552 functional
     function test_reading_impossibleLevelIsNotRead() public {
         _readingSees(L_TIER3);
         address pool = _uni();
@@ -966,7 +966,7 @@ contract DepthTieredLtv is Test {
 
     /// @notice A walk that reaches its bound before the probed range's edge
     ///         credits nothing beyond it, and the reading names the pool.
-    /// @custom:spec PRC-544
+    /// @custom:spec PRC-544 functional
     function test_reading_walkAtTheBoundCreditsNothingBeyond() public {
         _readingSees(L_TIER3);
         address pool = _uni();
@@ -995,7 +995,7 @@ contract DepthTieredLtv is Test {
 
     /// @notice The keeper and a stranger take the same reading through the
     ///         one entry; the host itself answers the Diamond alone (E-5).
-    /// @custom:spec PRC-544
+    /// @custom:spec PRC-544 functional
     function test_reading_keeperAndStrangerAreEqual() public {
         _readingSees(L_TIER3);
         _pathTick(_uni(), 1, -int256(uint256(L_TIER3 - L_TIER2)));
@@ -1015,7 +1015,7 @@ contract DepthTieredLtv is Test {
 
     /// @notice A material pool whose present price is off the band refuses
     ///         the whole reading, and nothing is written (PRC-552).
-    /// @custom:spec PRC-552
+    /// @custom:spec PRC-552 functional
     function test_reading_materialOffBandRefuses() public {
         _readingSees(L_TIER3);
         address pool = _uni();
@@ -1034,7 +1034,7 @@ contract DepthTieredLtv is Test {
 
     /// @notice The deepest pool moved in the reader's own transaction
     ///         refuses the reading, whatever the other pools read.
-    /// @custom:spec PRC-552
+    /// @custom:spec PRC-552 functional
     function test_reading_deepestPoolMovedRefuses() public {
         _readingSees(L_TIER3);
         _mockPool(mockPancakeFactory, mockAsset, 3000, L_TIER1);
@@ -1045,7 +1045,7 @@ contract DepthTieredLtv is Test {
     }
 
     /// @notice An immaterial pool off the band gives nothing and is named.
-    /// @custom:spec PRC-552
+    /// @custom:spec PRC-552 functional
     function test_reading_immaterialOffBandIsNamedAndCountsNothing() public {
         _readingSees(L_TIER3);
         _mockPool(mockPancakeFactory, mockAsset, 3000, L_TIER1);
@@ -1066,7 +1066,7 @@ contract DepthTieredLtv is Test {
 
     /// @notice Two pools of equal depth are both material: either off the
     ///         band refuses (PRM-115, at least half the deepest).
-    /// @custom:spec PRC-552
+    /// @custom:spec PRC-552 functional
     function test_reading_twoEqualDepthPoolsAreBothMaterial() public {
         _readingSees(L_TIER3);
         _mockPool(mockPancakeFactory, mockAsset, 3000, L_TIER3);
@@ -1422,7 +1422,7 @@ contract DepthTieredLtv is Test {
         assertEq(_ct().getConfidenceTier(mockAsset).proven, 2, "two steps, proven when held");
     }
 
-    /// @custom:spec PRC-542
+    /// @custom:spec PRC-542 extra
     function test_proven_sourceLeavesTheRegister_returnsToNone() public {
         _provenTwo();
         _register(6, 6);
@@ -1439,7 +1439,7 @@ contract DepthTieredLtv is Test {
         assertEq(_ct().getConfidenceTier(mockAsset).proven, 0, "and the write keeps it");
     }
 
-    /// @custom:spec PRC-542
+    /// @custom:spec PRC-542 extra
     function test_proven_sourceLeavesAndReturns_staysAtNone() public {
         _provenTwo();
         // Left at epoch 6 and back at 7, with no reading in between.
@@ -1459,7 +1459,7 @@ contract DepthTieredLtv is Test {
         assertEq(_ct().getConfidenceTier(mockAsset).proven, 1);
     }
 
-    /// @custom:spec PRC-542
+    /// @custom:spec PRC-542 extra
     function test_proven_changeOfPrimarySource_leavesItAsItIs() public {
         _provenTwo();
         // Later epochs that replaced the asset's feed, never leaving it
@@ -1472,7 +1472,7 @@ contract DepthTieredLtv is Test {
         assertEq(_ct().getConfidenceTier(mockAsset).held, 2);
     }
 
-    /// @custom:spec PRC-542
+    /// @custom:spec PRC-542 extra
     function test_proven_departureBeforeTheRecord_doesNotCount() public {
         // The asset left at epoch 3 and came back before it was proven.
         _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
@@ -1481,7 +1481,7 @@ contract DepthTieredLtv is Test {
         assertEq(_ct().getConfidenceTier(mockAsset).proven, 2);
     }
 
-    /// @custom:spec PRC-542
+    /// @custom:spec PRC-542 extra
     function test_proven_registerReplaced_returnsToNone() public {
         _provenTwo();
         address other = makeAddr("otherRegistry");
@@ -1489,7 +1489,7 @@ contract DepthTieredLtv is Test {
         assertEq(_ct().getConfidenceTier(mockAsset).proven, 0, "a new register is a new source");
     }
 
-    /// @custom:spec PRC-542
+    /// @custom:spec PRC-542 extra
     function test_proven_registerUnreadable_readsNoneAndWritesRefuse() public {
         _provenTwo();
         vm.mockCallRevert(mockRegistry, abi.encodeWithSelector(IVersionedFeedRegistry.departedSince.selector), "");
@@ -1505,7 +1505,7 @@ contract DepthTieredLtv is Test {
     /// @notice The departure is asked on the price guard's own route: the
     ///         asset quoted in the guard's PAD and ETH denominators, from the
     ///         epoch the record was stamped at (owner-account review).
-    /// @custom:spec PRC-542
+    /// @custom:spec PRC-542 extra
     function test_proven_departureIsAskedOnTheGuardsRoute() public {
         _provenTwo();
         IPriceGuard g = IPriceGuard(LibTestPriceGuard.guardOf(address(diamond)));
@@ -1525,7 +1525,7 @@ contract DepthTieredLtv is Test {
     /// @notice A record written while the guard priced the asset through a
     ///         rate binding has left once that binding is gone: it has no
     ///         register route of its own to stand on.
-    /// @custom:spec PRC-542
+    /// @custom:spec PRC-542 extra
     function test_proven_rateBindingGone_returnsToNone() public {
         _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
         _register(5, 0);
