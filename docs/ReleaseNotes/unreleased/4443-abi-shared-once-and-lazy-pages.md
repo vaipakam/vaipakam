@@ -1,4 +1,4 @@
-## alpha05 — contract ABIs written once, pages load with their route (PR #<n>)
+## alpha05 — contract ABIs written once, pages load with their route (PR #4485)
 
 Every facet's exported ABI used to carry the platform's whole shared list of
 errors and events, so the same 2,075 entries were copied into 162 files. A
