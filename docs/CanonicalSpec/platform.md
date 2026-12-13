@@ -454,13 +454,16 @@ loan may become defaultable, while prices stay distrusted until the state is rea
 An outage moves an end of grace, leaves its time out of a late fee (PLT-090), and nothing else.
 The due date and the interest are not moved, and a periodic interest deadline is not moved.
 Only the latest outage moves an end of grace, since an earlier one has already ended.
-A late fee leaves out every outage after the due date that the sequencer's record shows. Where
-the record is not read back as far as the due date, the time it does not reach counts as an
-outage.
+A late fee leaves out every outage after the due date that the sequencer's record or the
+platform's own record of it shows; the platform keeps its own from its deployment on, and anyone
+may bring it up to date. Where neither reaches back as far as the due date, the time they do not
+reach counts as an outage, for at most the cap [PRM-106].
 A network that reports no sequencer state is unaffected.
 
-- **Tests owed:** the defaults for a rule, with two outages in one loan's life, and a record
-  read back fewer steps than the outages after a due date.
+- **Tests owed:** the defaults for a rule, with two outages in one loan's life, a record read
+  back fewer steps than the outages after a due date, a new version of the sequencer's record
+  after a due date, a change of the record the platform reads, and an unread span one second
+  shorter and longer than the cap.
 
 ## 6. Assets sent to the platform's own address
 
