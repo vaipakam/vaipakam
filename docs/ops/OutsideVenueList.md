@@ -29,6 +29,7 @@ admitted for the same asset on a network, so that lenders have a choice
 | C7 | Total assets and share supply above a stated floor | Checked at admission and at each placement |
 | C8 | Reviewed by outside reviewers, and live for a stated time with a clean record of honouring withdrawals | Record |
 | C9 | The measured gas of bringing money back is within the return gas, at most 600,000 | Measured by the gas suite before the proposal |
+| C10 | Where the venue has a manager who can change where its money is placed (a curator, an allocator or an allocation list), every change that widens the placements waits a delay at least as long as the platform's standard delay (7 days), or the placements are fixed. A change that only narrows them (lowering a cap, removing a market) may be immediate | Record; the upgrade watch also watches scheduled placement changes, so a widening is seen while it waits |
 
 A venue whose money can be taken to absorb another party's losses is out,
 whatever else it meets.
@@ -62,7 +63,7 @@ are filled in here when they are.
 | C3 | No queue. Bringing back is limited by the free liquidity of the markets the vault lends to |
 | C4 | No entry or exit fee. The vault owner may take a performance fee of up to 50% of the interest |
 | C5 | Shares do not rebase |
-| C6 | Met for the code: vaults are immutable instances. The vault's curator can change where money is lent: adding a market or raising a cap waits the vault's own timelock (1 day to 2 weeks, set per vault); lowering a cap and reallocating are immediate. **Only a vault whose timelock is at least 7 days is a candidate**, so its lending cannot widen faster than the platform can react |
+| C6 | Met for the code: vaults are immutable instances. The vault's curator can change where money is lent: adding a market or raising a cap waits the vault's own timelock (1 day to 2 weeks, set per vault); lowering a cap and reallocating are immediate. **Only a vault whose timelock is at least 7 days is a candidate** (C10), so its lending cannot widen faster than the platform can react; the upgrade watch watches the vault's pending changes |
 | C8 | The vault code is reviewed by outside reviewers and formally verified; each vault's own time live and record to confirm |
 | Networks | Ethereum and Base confirmed; Polygon, Arbitrum and Optimism are named by Morpho for vault deployments, to confirm on chain; BNB Chain not found |
 | **Status** | **Candidate per vault.** No vault is picked yet. Each needs its curator, timelock, markets and size recorded before a proposal |
@@ -76,6 +77,7 @@ are filled in here when they are.
 | C4 | No entry or exit fee; an interest fee per vault to record |
 | C5 | Shares do not rebase |
 | C6 | Depends on the vault. A vault is created upgradeable or immutable. **Only an immutable vault, or one whose upgrade admin and governor both act only through a timelock of at least 7 days, is a candidate.** A vault governor's emergency roles may only tighten (lower caps, pause) |
+| C10 | The vault governor decides which collateral the vault lends against and at what loan-to-value. Only a vault whose governor widens those settings through a timelock of at least 7 days, or has given up governance, is a candidate |
 | C8 | The vault kit is reviewed by outside reviewers; each vault's time live and record to confirm |
 | Networks | To confirm on chain for each of the six |
 | **Status** | **Candidate per vault.** No vault is picked yet |
