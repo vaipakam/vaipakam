@@ -8,4 +8,6 @@ Only the holder's own free balance is sold: never the loan's collateral, a reser
 
 A new event, `RepaidWithVaultAsset`, records the token sold, what the sale brought, what paid the loan, the leftover, the route used and the least the sale accepted. A preview reports the first refusal, the figures, and when the holder-step wait opens.
 
+The activity statement shows the step to the holder as two rows: the token sold, and what the sale brought in the lending asset, each set against the other. The repayment's own rows show what paid the loan, and the leftover stays inside what the sale brought, so it is not counted twice.
+
 Closes #4210

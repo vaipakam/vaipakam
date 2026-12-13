@@ -1410,6 +1410,36 @@ export const ROW_RULES: readonly RowRule[] = [
     counter: { asset: { arg: 'oldAsset' }, amount: { arg: 'oldAmount' } },
     legs: [{ party: { arg: 'vaultOwner' }, direction: 'in', kind: 'New collateral bought', side: 'borrower' }],
   },
+  // #4210 — the borrower-side holder repaid by selling a token from their own
+  // vault. The sale is the holder's: `sold` of the token left their vault,
+  // and `received` of the lending asset is what the sale brought. The same
+  // transaction's repayment events (naming the holder as payer) state what of
+  // it paid the loan; what was left over reached the holder's own vault
+  // (`leftover`), which is inside `received` and so is no row of its own.
+  {
+    id: 'RepaidWithVaultAsset.sold',
+    event: 'RepaidWithVaultAsset',
+    amount: { arg: 'sold' },
+    asset: { arg: 'payAsset' },
+    counter: { asset: { arg: 'principalAsset' }, amount: { arg: 'received' } },
+    legs: [{ party: { arg: 'holder' }, direction: 'out', kind: 'Vault token sold to repay', side: 'borrower' }],
+  },
+  {
+    id: 'RepaidWithVaultAsset.received',
+    event: 'RepaidWithVaultAsset',
+    amount: { arg: 'received' },
+    asset: { arg: 'principalAsset' },
+    counter: { asset: { arg: 'payAsset' }, amount: { arg: 'sold' } },
+    legs: [
+      {
+        party: { arg: 'holder' },
+        direction: 'in',
+        kind: 'Sale proceeds for repayment',
+        side: 'borrower',
+        note: 'The repayment rows of the same transaction state what of this paid the loan; the rest was added to your vault.',
+      },
+    ],
+  },
   {
     id: 'SwapToRepayPartialExecuted.collateralIn',
     event: 'SwapToRepayPartialExecuted',

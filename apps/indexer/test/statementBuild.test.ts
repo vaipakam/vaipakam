@@ -1881,6 +1881,24 @@ describe('statement rows: an offer’s set-aside amount follows its position tok
   });
 });
 
+describe('statement rows: repay by selling a vault token (#4210)', () => {
+  const TOKEN = '0x' + 'c5'.repeat(20);
+  const USDC = '0x' + 'c6'.repeat(20);
+  const sale = ev('RepaidWithVaultAsset', {
+    loanId: '1', holder: BORROWER, payAsset: TOKEN, sold: '9000', principalAsset: USDC, received: '1200',
+    repaid: '1100', leftover: '100', full: true, routeUsed: '0', floor: '1150', floorSource: '1',
+  });
+
+  it('shows the token sold and what the sale brought, each against the other, for the holder only', () => {
+    const rows = buildStatement(input(BORROWER, [sale])).rows;
+    expect(rows.map((r) => [r.kind, r.direction, r.amount, r.asset])).toEqual([
+      ['Vault token sold to repay', 'out', '9000', TOKEN],
+      ['Sale proceeds for repayment', 'in', '1200', USDC],
+    ]);
+    expect(buildStatement(input(LENDER, [sale])).rows).toEqual([]);
+  });
+});
+
 describe('statement rows: collateral swap (#4191)', () => {
   const NEW = '0x' + 'c4'.repeat(20);
   const swap = (block: number) =>
