@@ -50,7 +50,13 @@ library LibPoolRange {
 
     /// @notice The most bitmap words one walk passes over with nothing
     ///         initialized in them (each crossing is bounded on its own).
-    uint256 internal constant MAX_WORDS = 8;
+    ///         Twelve words of a spacing-1 pool are 3,072 ticks, past the
+    ///         widest probed range ({saleRangeTicks} at the 10% ceiling,
+    ///         2,224) and the widest admission band (1,000) from any start in
+    ///         a word, so on any setting the setter admits this budget does
+    ///         not bind before the range's edge. Initializing a tick only
+    ///         turns an empty word into a crossing, so nobody can spend it.
+    uint256 internal constant MAX_WORDS = 12;
 
     /// @notice The most initialized ticks the walk from the present tick to
     ///         the average one crosses (E-3). With the admission band at its
@@ -60,16 +66,28 @@ library LibPoolRange {
 
     /// @notice What one pool's part in a reading says (the low byte of the
     ///         mark {ConfidenceTierFacet.readPool} returns; the depth sits
-    ///         above it).
+    ///         above it). The low four bits are the note, the high four the
+    ///         sizes left UNDECIDED (bit i for tested size i).
     /// @dev    COUNTED: read in full. STOPPED: read, and the walk toward the
-    ///         sale stopped at its bound before the probed range's edge;
-    ///         nothing past it was credited and the reading names the pool.
+    ///         sale stopped before the probed range's edge; nothing past it
+    ///         was credited and the reading names the pool.
     ///         UNREAD: the level at the average tick could not be rebuilt
-    ///         (the present tick is off the band, or the walk to it could
-    ///         not finish); the pool gives nothing (PRC-552).
+    ///         (the present tick is off the band, or the pool's own records
+    ///         end the walk to it); the pool gives nothing (PRC-552).
+    ///         UNDECIDED: a budget ({MAX_CROSSINGS}, {MAX_MEAN_CROSSINGS},
+    ///         {MAX_WORDS}) ended a walk before it could say whether the size
+    ///         passes in this pool. Anyone can spend a budget (an initialized
+    ///         tick costs dust), so an undecided size is never read as
+    ///         failing (#4083 r5): when it is the size that decides the
+    ///         tier, the whole reading records nothing, whatever the pool's
+    ///         depth; when another pool already passes it, or a smaller size
+    ///         fails, it cannot change the verdict. A pool with any undecided
+    ///         size is noted STOPPED.
     uint8 internal constant NOTE_COUNTED = 0;
     uint8 internal constant NOTE_STOPPED = 1;
     uint8 internal constant NOTE_UNREAD = 2;
+    uint8 internal constant NOTE_MASK = 0x0f;
+    uint8 internal constant UNDECIDED_SHIFT = 4;
 
     /// @notice PRM-115: a pool is material when its depth is at least
     ///         1/MATERIAL_DIVISOR of the deepest pool's in the reading.
@@ -99,11 +117,16 @@ library LibPoolRange {
     /// @param  stopped The walk stopped at {MAX_CROSSINGS}, at the bitmap
     ///                 word bound, or at a record it could not read, before
     ///                 the probed range's edge.
+    /// @param  budget  Of those stops, one at a budget ({MAX_CROSSINGS} or
+    ///                 {MAX_WORDS}) rather than at the pool's own data. Anyone
+    ///                 can spend a budget (initialized ticks cost dust), so a
+    ///                 budget stop never lowers a reading (#4083 r5).
     struct Path {
         uint160[] edges;
         uint256[] levels;
         uint256 n;
         bool stopped;
+        bool budget;
     }
 
     /// @notice The price at `tick`, as a square root in 96-bit fixed point:
@@ -142,8 +165,11 @@ library LibPoolRange {
     /// @param  band The furthest the present tick may lie from the average,
     ///         in ticks (the admission band). Beyond it the pool is not read
     ///         at its average.
-    /// @return ok    The level was rebuilt.
-    /// @return level The level at `meanTick`.
+    /// @return ok     The level was rebuilt.
+    /// @return budget Not rebuilt because the walk spent a budget
+    ///                ({MAX_MEAN_CROSSINGS} or {MAX_WORDS}), which anyone can
+    ///                make it do: every size is then undecided in this pool.
+    /// @return level  The level at `meanTick`.
     function levelAtMean(
         address pool,
         uint8 layout,
@@ -152,10 +178,10 @@ library LibPoolRange {
         uint256 curLiquidity,
         int24 meanTick,
         uint256 band
-    ) internal view returns (bool ok, uint256 level) {
+    ) internal view returns (bool ok, bool budget, uint256 level) {
         int256 d = int256(curTick) - int256(meanTick);
-        if ((d < 0 ? -d : d) > int256(band)) return (false, 0);
-        if (layout != LAYOUT_UNISWAP_V3 || spacing <= 0) return (curTick == meanTick, curLiquidity);
+        if ((d < 0 ? -d : d) > int256(band)) return (false, false, 0);
+        if (layout != LAYOUT_UNISWAP_V3 || spacing <= 0) return (curTick == meanTick, false, curLiquidity);
         level = curLiquidity;
         bool down = meanTick < curTick;
         int24 t = curTick;
@@ -163,17 +189,17 @@ library LibPoolRange {
         uint256 words;
         while (true) {
             (bool read, int24 next, bool init) = _nextInWord(pool, spacing, t, down);
-            if (!read) return (false, 0);
+            if (!read) return (false, false, 0);
             // Going down, every initialized k with mean < k <= cur is crossed;
             // going up, every k with cur < k <= mean.
-            if (down ? next <= meanTick : next > meanTick) return (true, level);
+            if (down ? next <= meanTick : next > meanTick) return (true, false, level);
             // A read that finds nothing initialized moves to the next word.
-            if (!init && ++words > MAX_WORDS) return (false, 0);
+            if (!init && ++words > MAX_WORDS) return (false, true, 0);
             if (init) {
-                if (++crossings > MAX_MEAN_CROSSINGS) return (false, 0);
+                if (++crossings > MAX_MEAN_CROSSINGS) return (false, true, 0);
                 bool moved;
                 (moved, level) = _cross(pool, next, level, down);
-                if (!moved) return (false, 0);
+                if (!moved) return (false, false, 0);
             }
             t = down ? next - 1 : next;
         }
@@ -248,6 +274,7 @@ library LibPoolRange {
                 // Nothing initialized left in this word: on to the next one.
                 if (++words > MAX_WORDS) {
                     p.stopped = true;
+                    p.budget = true;
                     return p;
                 }
                 t = down ? next - 1 : next;
@@ -256,6 +283,7 @@ library LibPoolRange {
             _push(p, sqrtPriceX96AtTick(next), level, meanLiquidity);
             if (p.n > MAX_CROSSINGS) {
                 p.stopped = true;
+                p.budget = true;
                 return p;
             }
             bool moved;
@@ -272,7 +300,11 @@ library LibPoolRange {
     ///         the asset along `p` from the average tick's price `sqrtMean`,
     ///         the pool's fee `feePips` included: one less the value received
     ///         over the value given at the average price. `passed` is false
-    ///         when the credited stretches cannot absorb the whole sale.
+    ///         when the credited stretches cannot absorb the whole sale;
+    ///         `impactBps` is then the LEAST impact the whole sale can have
+    ///         (the rest valued at the price where the path ends), so a
+    ///         caller can tell a size shown to fail from one a budget stop
+    ///         left undecided (#4083 r5).
     /// @dev    Within one stretch this is the constant-liquidity swap, the
     ///         same figure `LibSlippage.priceImpactBps` gives on the virtual
     ///         reserves; every rounding reads the pool as no deeper than the
@@ -296,12 +328,22 @@ library LibPoolRange {
             }
             a = b;
         }
-        if (rem != 0) return (false, BPS);
         // The value given, in the other token, at the average price.
         uint256 given = down
             ? Math.mulDiv(Math.mulDiv(amountIn, sqrtMean, Q96), sqrtMean, Q96)
             : Math.mulDiv(Math.mulDiv(amountIn, Q96, sqrtMean), Q96, sqrtMean);
         if (given == 0) return (false, BPS);
+        if (rem != 0) {
+            // Not absorbed: the rest would sell at no better than the price
+            // where the path ends, so valuing it there gives the LEAST impact
+            // the whole sale can have.
+            if (a == 0) return (false, BPS);
+            out += down
+                ? Math.mulDiv(Math.mulDiv(rem, a, Q96), a, Q96, Math.Rounding.Ceil)
+                : Math.mulDiv(Math.mulDiv(rem, Q96, a, Math.Rounding.Ceil), Q96, a, Math.Rounding.Ceil);
+            uint256 least = Math.mulDiv(out, BPS, given, Math.Rounding.Ceil);
+            return (false, least >= BPS ? 0 : BPS - least);
+        }
         uint256 ratio = Math.mulDiv(out, BPS, given);
         return (true, ratio >= BPS ? 0 : BPS - ratio);
     }

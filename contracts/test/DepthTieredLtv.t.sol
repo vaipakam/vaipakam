@@ -964,32 +964,165 @@ contract DepthTieredLtv is Test {
         _read();
     }
 
-    /// @notice A walk that reaches its bound before the probed range's edge
-    ///         credits nothing beyond it, and the reading names the pool.
-    /// @custom:spec PRC-544 functional
-    function test_reading_walkAtTheBoundCreditsNothingBeyond() public {
-        _readingSees(L_TIER3);
-        address pool = _uni();
-        // A spacing-1 pool with every tick initialized (each carrying no
-        // net): the walk stops after its 64 crossings, short of the ~100
-        // ticks the $5M sale needs.
-        vm.mockCall(pool, abi.encodeWithSignature("tickSpacing()"), abi.encode(int24(1)));
-        vm.mockCall(pool, abi.encodeWithSignature("tickBitmap(int16)"), abi.encode(type(uint256).max));
+    /// @dev Initialize `tick` of a spacing-1 pool with no net: a dust
+    ///      position's edge, as anyone can place one.
+    function _dustTick(address pool, int24 tick) internal {
+        // forge-lint: disable-next-line(unsafe-typecast)
+        int16 w = int16(tick >> 8);
+        // forge-lint: disable-next-line(unsafe-typecast)
+        words[pool][w] |= uint256(1) << uint8(uint24(tick) & 0xff);
+        vm.mockCall(pool, abi.encodeWithSignature("tickBitmap(int16)", w), abi.encode(words[pool][w]));
         vm.mockCall(
             pool,
-            abi.encodeWithSignature("ticks(int24)"),
+            abi.encodeWithSignature("ticks(int24)", tick),
             abi.encode(uint128(1), int128(0), uint256(0), uint256(0), int56(0), uint160(0), uint32(0), true)
         );
-        (uint8 tier, address[] memory pools, address[] memory stopped,) = _read();
-        assertEq(tier, 2);
-        assertEq(pools.length, 1);
-        assertEq(stopped.length, 1, "named");
-        assertEq(stopped[0], pool);
-        // A tick record that cannot be read ends the walk where it stands.
+    }
+
+    /// @dev `count` dust edges on a spacing-1 pool along the sale's path
+    ///      from the average tick 0, each one a crossing of the sale walk.
+    function _dustOnSalePath(address pool, uint256 count) internal {
+        vm.mockCall(pool, abi.encodeWithSignature("tickSpacing()"), abi.encode(int24(1)));
+        for (uint256 j; j < count; ++j) {
+            // forge-lint: disable-next-line(unsafe-typecast)
+            int24 k = int24(int256(j));
+            // Down the walk meets the average tick itself first; up it starts
+            // one tick above.
+            _dustTick(pool, _down() ? -k : k + 1);
+        }
+    }
+
+    /// @dev The dust burned: a spacing-60 pool with nothing initialized.
+    function _dustBurned(address pool) internal {
         vm.mockCall(pool, abi.encodeWithSignature("tickSpacing()"), abi.encode(int24(60)));
+        vm.mockCall(pool, abi.encodeWithSignature("tickBitmap(int16)"), abi.encode(uint256(0)));
+        // The dust helpers stay within words -1 and 0; their exact mocks
+        // outrank the one above.
+        for (int16 w = -1; w <= 0; ++w) {
+            words[pool][w] = 0;
+            vm.mockCall(pool, abi.encodeWithSignature("tickBitmap(int16)", w), abi.encode(uint256(0)));
+        }
+    }
+
+    function _expectRefusedNothingWritten(address pool) internal {
+        vm.expectRevert(abi.encodeWithSelector(OracleFacet.ReadingRefused.selector, mockAsset, pool));
+        vm.prank(rando);
+        _ct().recordReading(mockAsset);
+        (bool has,,) = _ct().getConfidenceHour(mockAsset, vm.getBlockTimestamp() / 1 hours);
+        assertFalse(has, "nothing written");
+    }
+
+    /// @notice #4083 r5: dust edges that spend the sale walk's crossing
+    ///         budget leave the deciding size undecided, and the reading is
+    ///         refused with nothing written, never lowered. One edge fewer
+    ///         is read in full.
+    /// @custom:spec PRC-544 functional
+    function test_reading_dustAtTheSaleCrossingBudgetRefuses() public {
+        _readingSees(L_TIER3);
+        address pool = _uni();
+        // At the budget: 64 crossings, then the walk reaches the range's edge.
+        _dustOnSalePath(pool, LibPoolRange.MAX_CROSSINGS);
+        vm.prank(rando);
+        assertEq(_ct().recordReading(mockAsset), 3, "64 dust edges: read in full");
+        // One past it, left in place.
+        vm.roll(block.number + 1);
+        vm.warp((vm.getBlockTimestamp() / 1 hours + 1) * 1 hours + 60);
+        _refreshFeeds();
+        _readingSees(L_TIER3);
+        _dustOnSalePath(pool, LibPoolRange.MAX_CROSSINGS + 1);
+        _expectRefusedNothingWritten(pool);
+        // The same dust minted in the reader's own transaction: one wei more
+        // in range now.
+        _presentTick(pool, 0, L_TIER3 + 1);
+        _expectRefusedNothingWritten(pool);
+        // Burned, the next reading records in full.
+        _presentTick(pool, 0, L_TIER3);
+        _dustBurned(pool);
+        vm.prank(rando);
+        assertEq(_ct().recordReading(mockAsset), 3);
+    }
+
+    /// @notice #4083 r5: dust edges between the present tick and the average
+    ///         that spend the walk to the average's budget refuse the reading.
+    /// @custom:spec PRC-544 functional
+    function test_reading_dustAtTheMeanCrossingBudgetRefuses() public {
+        _readingSees(L_TIER3);
+        address pool = _uni();
+        vm.mockCall(pool, abi.encodeWithSignature("tickSpacing()"), abi.encode(int24(1)));
+        // The present price 200 ticks from the average (band 300), on the side
+        // away from the sale, so the sale walk meets none of the dust.
+        int24 cur = _down() ? int24(200) : int24(-200);
+        _presentTick(pool, cur, L_TIER3);
+        uint256 budget = LibPoolRange.MAX_MEAN_CROSSINGS;
+        for (uint256 j; j < budget; ++j) {
+            // forge-lint: disable-next-line(unsafe-typecast)
+            int24 k = int24(int256(j));
+            // Down from the present crosses mean < k <= cur; up, cur < k <= mean.
+            _dustTick(pool, _down() ? k + 1 : -k);
+        }
+        (uint8 tier,,,) = _read();
+        assertEq(tier, 3, "128 crossings: rebuilt");
+        // forge-lint: disable-next-line(unsafe-typecast)
+        int24 last = int24(int256(budget));
+        _dustTick(pool, _down() ? last + 1 : -last);
+        _expectRefusedNothingWritten(pool);
+        // Minted in this transaction: one wei more in range.
+        _presentTick(pool, cur, L_TIER3 + 1);
+        _expectRefusedNothingWritten(pool);
+    }
+
+    /// @notice #4083 r5: an undecided size counts only where it decides the
+    ///         tier. A shallow pool's dust beside a deep pool that passes
+    ///         every size changes nothing, and the pool is named; the deep
+    ///         pool's dust refuses the reading, however the shallow one reads.
+    /// @custom:spec PRC-544 functional
+    /// @custom:spec PRC-552 functional
+    function test_reading_undecidedPoolRefusesOnlyWhereItDecides() public {
+        _readingSees(L_TIER3);
+        _mockPool(mockPancakeFactory, mockAsset, 3000, L_TIER1);
+        MockV3PoolOracle.history(_pancake(), int24(0), L_TIER1, 1 hours);
+        _dustOnSalePath(_pancake(), LibPoolRange.MAX_CROSSINGS + 1);
+        (uint8 tier, address[] memory pools, address[] memory stopped,) = _read();
+        assertEq(tier, 3, "the deep pool passes every size");
+        assertEq(pools.length, 2);
+        assertEq(stopped.length, 1, "the dusted pool is named");
+        assertEq(stopped[0], _pancake());
+        // The dust on the deep pool instead: its sizes decide the tier.
+        _dustBurned(_pancake());
+        _dustOnSalePath(_uni(), LibPoolRange.MAX_CROSSINGS + 1);
+        _expectRefusedNothingWritten(_uni());
+    }
+
+    /// @notice #4083 r5: a size whose least impact over the walked part is
+    ///         already past the bound is shown to fail, budget or not: a
+    ///         shallow dense pool reads failing, not refused.
+    /// @custom:spec PRC-544 functional
+    function test_reading_shallowDensePoolReadsFailingNotRefused() public {
+        // 0.5%: 64 ticks of price move with the 0.3% fee are past it.
+        ConfigFacet(address(diamond)).setLiquiditySlippageBps(50);
+        _readingSees(L_TIER1);
+        _dustOnSalePath(_uni(), LibPoolRange.MAX_CROSSINGS + 1);
+        (uint8 tier,, address[] memory stopped,) = _read();
+        assertLt(tier, 3);
+        assertEq(stopped.length, 1, "named");
+        // At the default 2% the same walk cannot tell, and refuses.
+        ConfigFacet(address(diamond)).setLiquiditySlippageBps(0);
+        vm.expectRevert(abi.encodeWithSelector(OracleFacet.ReadingRefused.selector, mockAsset, _uni()));
+        _read();
+    }
+
+    /// @notice A tick record that cannot be read (the pool's own data) ends
+    ///         the walk where it stands: nothing past it is credited and the
+    ///         reading names the pool.
+    /// @custom:spec PRC-544 functional
+    function test_reading_unreadableTickEndsTheWalkAndIsNamed() public {
+        _readingSees(L_TIER3);
+        address pool = _uni();
+        vm.mockCall(pool, abi.encodeWithSignature("tickBitmap(int16)"), abi.encode(type(uint256).max));
         vm.mockCallRevert(pool, abi.encodeWithSignature("ticks(int24)"), bytes("no"));
-        (tier,, stopped,) = _read();
+        (uint8 tier,, address[] memory stopped,) = _read();
         assertEq(stopped.length, 1);
+        assertEq(stopped[0], pool);
         assertLe(tier, 2);
     }
 

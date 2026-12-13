@@ -386,20 +386,38 @@ contract ConfidenceTierFacet is DiamondAccessControl, IConfidenceTierCap {
         mark = LibPoolRange.assetDepth(liquidity[1], sqrtMean, assetIsToken0) << 8;
         int24 spacing = LibPoolRange.spacingOf(pool);
         uint8 layout = LibPoolRange.LAYOUT_UNISWAP_V3;
-        (bool ok, uint256 level) = LibPoolRange.levelAtMean(
+        (bool ok, bool budget, uint256 level) = LibPoolRange.levelAtMean(
             pool, layout, spacing, ticks[0], liquidity[0], ticks[1], LibVaipakam.cfgTwapConsistencyBps()
         );
+        // A spent budget is no answer, and anyone can spend one: every size
+        // is undecided here, and the reading decides whether that matters
+        // (#4083 r5).
+        if (budget) {
+            return (mark | LibPoolRange.NOTE_STOPPED | (uint256(0x0f) << LibPoolRange.UNDECIDED_SHIFT), impacts);
+        }
         if (!ok) return (mark | LibPoolRange.NOTE_UNREAD, impacts);
+        uint256 limit = LibVaipakam.cfgLiquiditySlippageBps();
         LibPoolRange.Path memory p = LibPoolRange.salePath(
-            pool, layout, spacing, ticks[1], level, liquidity[1], assetIsToken0,
-            LibPoolRange.saleRangeTicks(LibVaipakam.cfgLiquiditySlippageBps())
+            pool, layout, spacing, ticks[1], level, liquidity[1], assetIsToken0, LibPoolRange.saleRangeTicks(limit)
         );
+        uint256 undecided;
         for (uint256 i; i < 4; ++i) {
             if (amountsIn[i] == 0) continue;
             (bool passed, uint256 imp) = LibPoolRange.saleImpactBps(p, sqrtMean, amountsIn[i], fee, assetIsToken0);
-            if (passed) impacts[i] = imp;
+            if (passed) {
+                impacts[i] = imp;
+            } else if (p.budget && imp <= limit) {
+                // Not absorbed before a budget stop, and the least impact the
+                // whole sale can have is within the bound: undecided, never
+                // read as failing.
+                undecided |= uint256(1) << i;
+            }
+            // Otherwise the size is shown to fail here: its least impact is
+            // past the bound, the walk reached the furthest a passing sale
+            // can move the price, or the pool's own records ended the walk.
         }
         mark |= p.stopped ? LibPoolRange.NOTE_STOPPED : LibPoolRange.NOTE_COUNTED;
+        mark |= undecided << LibPoolRange.UNDECIDED_SHIFT;
     }
 
     /// @inheritdoc IConfidenceTierCap

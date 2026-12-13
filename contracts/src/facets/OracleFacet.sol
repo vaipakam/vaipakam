@@ -856,7 +856,12 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
      *         than it held. A pool whose own record cannot answer for the
      *         window gives nothing (PRC-549). A pool that cannot be read at
      *         its average refuses the whole reading when it is material, and
-     *         is named and gives nothing otherwise (PRC-552).
+     *         is named and gives nothing otherwise (PRC-552). A size that a
+     *         walk's budget (crossings or bitmap words) left undecided is
+     *         never read as failing: when it is the size the tier turns on,
+     *         the whole reading is refused, however shallow the pool, since
+     *         anyone can spend a budget and nothing they do may lower a
+     *         reading (#4083 r5).
      * @return tier    `0`..`3`.
      * @return pools   The pools that counted.
      * @return stopped Of those, the pools whose walk stopped at its bound.
@@ -875,18 +880,27 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
         // PRC-552: a pool that gave nothing refuses the whole reading when it
         // is material (at least 1/MATERIAL_DIVISOR of the deepest pool's
         // depth, PRM-115); a lesser one is named.
+        //
+        // #4083 r5: a size a budget left undecided in some pool refuses the
+        // whole reading, whatever that pool's depth, when it is the size the
+        // tier turns on: the first size no pool passes (sizes are cleared
+        // upward; at tier 0 either of the first two, the stricter reading).
+        // An undecided size another pool passes, or one above a size shown
+        // to fail, cannot move the verdict.
+        uint256 decisive = tier == 3 ? 0 : tier == 0 ? 3 : uint256(1) << (tier + 1);
         uint256 deepest;
         uint256[3] memory count;
         for (uint256 i; i < n && slots[i] != address(0); ++i) {
+            if ((marks[i] >> LibPoolRange.UNDECIDED_SHIFT) & decisive != 0) revert ReadingRefused(asset, slots[i]);
             if (marks[i] >> 8 > deepest) deepest = marks[i] >> 8;
-            ++count[marks[i] & 0xff];
+            ++count[marks[i] & LibPoolRange.NOTE_MASK];
         }
         pools = new address[](count[0] + count[1]);
         stopped = new address[](count[1]);
         unread = new address[](count[2]);
         delete count;
         for (uint256 i; i < n && slots[i] != address(0); ++i) {
-            uint256 note = marks[i] & 0xff;
+            uint256 note = marks[i] & LibPoolRange.NOTE_MASK;
             uint256 depth = marks[i] >> 8;
             if (note == LibPoolRange.NOTE_UNREAD) {
                 if (depth != 0 && depth * LibPoolRange.MATERIAL_DIVISOR >= deepest) revert ReadingRefused(asset, slots[i]);

@@ -18,11 +18,13 @@ interface IConfidenceTierCap {
     /// @param  amountsIn The asset amounts the reading tests, in base units
     ///                   (zero = not tested).
     /// @return mark      The pool's asset-side depth at its average
-    ///                   liquidity and price, shifted left 8 bits, over one
-    ///                   of `LibPoolRange.NOTE_*`.
+    ///                   liquidity and price, shifted left 8 bits, over a
+    ///                   low byte holding one of `LibPoolRange.NOTE_*` in its
+    ///                   low four bits and the sizes a budget left undecided
+    ///                   above them (`LibPoolRange.UNDECIDED_SHIFT`).
     /// @return impacts   Each tested amount's price impact in basis points,
     ///                   or `type(uint256).max` where the credited levels
-    ///                   cannot absorb it.
+    ///                   cannot absorb it or the size is undecided.
     function readPool(
         address pool,
         uint24 fee,
