@@ -4329,6 +4329,10 @@ export const copy = {
     chainReading: B('The offer index did not answer, so the book is being read from the chain…'),
     chainFailed: A('The offer book could not be read from the index or from the chain, so nothing here means no offers.'),
     fromChain: A('This list was read from the chain at block {{block}}, because {{reason}}'),
+    chainUnchecked: A(
+      'Read from the chain, this list cannot say whether an offer\'s position has moved since it was posted, or whether its maker has accepted the current Terms. Both are unknown here, not cleared.',
+    ),
+    chainRefreshFailed: A('The latest read from the chain failed, so this list is still the one read at block {{block}} and may be out of date.'),
     chainUnread: A('{{count}} open offers on the chain could not be read here, so they are left out of this list.'),
     chainCountAll: B('{{shown}} shown of the {{total}} open offers the chain lists.'),
     chainCountMore: B('{{shown}} shown from the newest of {{total}} open offers; {{notRead}} older ones wait for the index.'),
