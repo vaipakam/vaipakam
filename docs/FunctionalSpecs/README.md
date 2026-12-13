@@ -148,7 +148,7 @@ test-oracle FunctionalSpecs:
 - [`docs/DesignsAndPlans/SanctionsAndTermsGateMatrix.md`](../DesignsAndPlans/SanctionsAndTermsGateMatrix.md)
   — cross-cutting action matrix for the two live compliance gates on the retail
   deploy: address-level sanctions screening (Tier-1 block / Tier-2 wind-down /
-  fail-open) and the versioned Terms-of-Service gate, per action family, plus
+  outage rules for exits, strict screening for opening) and the versioned Terms-of-Service gate, per action family, plus
   the UI banner / Terms-prompt rules.
 - [`docs/DesignsAndPlans/KeeperAuthorityMatrix.md`](../DesignsAndPlans/KeeperAuthorityMatrix.md)
   — cross-cutting matrix of keeper delegation authority: the allowed delegated
@@ -500,7 +500,7 @@ This continuation retains the earlier consolidations and later approved intent.
 The eight dated files below exist on main; there are no dated release files for
 November 24–27. Every file under ReleaseNotes remains unchanged. Canonical
 coverage is determined by its [current status](../CanonicalSpec/README.md),
-including approved vault sections one through seven; the partial replacement
+including the vault sections approved at that time; the partial replacement
 rows above are cross-references, not a replacement for that status.
 
 | Reference | Functional homes |
@@ -524,3 +524,26 @@ The later approved borrowing-design decision that floating loans are not
 adopted remains in force; cap and floor preparation is not an offered floating
 loan. The backstop retirement decision likewise takes precedence over retained
 contract descriptions without pretending its immutable address is removed.
+
+## Release-note consolidation: December 3 through December 10, 2026
+
+December 3 is the preceding consolidation's baseline. The dated notes on
+main at this cutoff are December 3, 6, 7, 8 and 9; no dated files for December
+4, 5 or 10 were present. Unreleased fragments remain in their own folder.
+The [canonical status](../CanonicalSpec/README.md) now includes all eight vault
+sections. Canonical rules and approved parameters govern their covered domains.
+
+| Reference | Functional homes |
+| --- | --- |
+| [December 3](../ReleaseNotes/ReleaseNotes-2026-12-03.md) | Existing Terms-free safety and adding assets baseline |
+| [December 6](../ReleaseNotes/ReleaseNotes-2026-12-06.md) | Lender cash access, named handover, protection checkup, keeper authority and price evidence, access links, route verdicts and rehearse coverage |
+| [December 7](../ReleaseNotes/ReleaseNotes-2026-12-07.md) | Flash lending and network limits, launch governance, keeper services, review estimates, wording and Terms restart |
+| [December 8](../ReleaseNotes/ReleaseNotes-2026-12-08.md) | Owner notifications, version choices, observed rate reference, grace-window partials, public position lookup and website project information |
+| [December 9](../ReleaseNotes/ReleaseNotes-2026-12-09.md) | Withdrawal limits and protection, cash-out reads and collateral swap, sanctions and keeper stop, capital waiting evidence, launch checks and optional analytics |
+
+The fresh prelive Terms start again at version one, served first and then
+published and verified on the chain. Earlier test editions are no longer
+served; the rule that published versions stay immutable remains. No contract
+refactoring, source examples, test recipes or deployment commands are imported
+as functional rules. Feature reads, app surfaces and operator activation remain
+separate facts.

@@ -62,7 +62,7 @@ const require = createRequire(import.meta.url);
  * The number of `not-yet-reworded` exceptions. It may only come DOWN: a new
  * entry needs this number raised in a reviewed change, which is the point.
  */
-export const NOT_YET_REWORDED_CEILING = 1;
+export const NOT_YET_REWORDED_CEILING = 0;
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = resolve(HERE, '..', '..', '..');

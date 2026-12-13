@@ -134,6 +134,50 @@ Approved [canonical sections](../CanonicalSpec/README.md) govern covered rules.
   route for someone else to pay off a loan. Offset acceptance completes it
   atomically; a failed completion refuses the whole acceptance.
 
+## Named handover requests and collateral changes
+
+- An obligation handover consumes only a takeover request explicitly naming
+  that loan. The incoming borrower pledges collateral and receives no new
+  principal. Ordinary borrow offers cannot take over debt, and named requests
+  cannot open loans through ordinary acceptance or matching. A request whose
+  offer token no longer belongs to its creator cannot be taken in a handover;
+  its current holder can cancel and collect backing. Known named requests stay
+  out of public demand, rate books and ordinary match counts. The handover
+  review verifies the link before approvals. Posting in the app is still owed.
+- A refinance opens a new loan with no standing borrowing settings. The
+  holder may explicitly add it to the earlier borrowing, identified from
+  historical membership, after reviewing all applicable instructions. The
+  addition moves no funds and requires the same owner and pair. A protected
+  loosening of any instruction, including extension limits, waits the delay;
+  a lock cancels it and prevents new delayed loosenings. Missing history is
+  unknown, not an absence of prior settings.
+- A borrower may swap the whole collateral of an active fixed-rate loan into
+  another liquid token if the current lender holder has a seasoned swap-in
+  consent on a matching lending slot. The new collateral is held in the same
+  vault, under the same loan. The new asset must pass current opening risk
+  checks and the slot's terms, limits and calm-price requirements; collateral
+  risk settings are restamped. Slot-held loans move to the consenting slot;
+  other loans stay outside slots. No new loan or initiation fee, no draw on
+  lending capital; the borrower bears the sale cost. The proceeds must meet
+  both the borrower's minimum and the protocol floor. Any failure leaves the
+  original loan unchanged. A borrowing member, overdue loan, unpaid ended
+  interest period, open competing route or lender advance refuses a swap.
+  Preview gives output, minimum, projected health and caps; the activity
+  records both asset movements and subsequent rows use the new collateral.
+- Partial payment previews report the total debit, interest and late fee,
+  treasury and lender shares, and remaining principal or rental days. The
+  split may change with a lender discount, not the payer's total. They do not
+  certify payer authority, balance, approval, health or period settlement.
+  Collateral-funded partial previews additionally show expected and minimum
+  proceeds, principal retired at the floor, borrower surplus held, and
+  post-payment limits; actual sale and health checks remain binding. The term
+  does not move. A linked lender sale listing bars taking back collateral.
+- The borrower holder or manager can opt out of automatic grace-period
+  listings before one exists and later clear that choice. The live safety
+  margin (one hour if unset) and eligible listing conduit are readable.
+  Anyone may clear an expired offset and return its backing for the holder;
+  the keeper's teardown pass can do so when armed.
+
 ## Pause, support, and activation
 
 - An asset pause permits adding collateral, funding reserves, debt-reducing

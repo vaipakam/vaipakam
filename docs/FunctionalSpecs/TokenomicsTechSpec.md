@@ -1615,9 +1615,10 @@ Founder and contributor compensation:
   platform uses that current destination; a fee paid from a pinned vault uses
   its pinned code's destination. A vault-code replacement waits seven days
   and remains vetoable. While paused, the guardian may use the emergency
-  route to already registered code, which can change treasury immediately.
-- Revoking an old version moves its pinned vaults to the current version;
-  unpinning has the same destination consequence for that vault. No separate
+  route only to an eligible security patch registered for the full wait.
+- Revoking an old version moves its pinned vaults to its named security
+  successor or the current version under the normal revocation rule.
+  Unpinning follows the current version. No separate
   treasury setter or protocol-registry entry bypasses this authority.
 - The platform's treasury ledger counts only assets actually received there.
   Its conversion, payroll, and backstop funding or withdrawal routes require
@@ -2059,3 +2060,20 @@ Additional references: [November 19](../ReleaseNotes/ReleaseNotes-2026-11-19.md)
 
 Additional sources: [December 1](../ReleaseNotes/ReleaseNotes-2026-12-01.md)
 and [December 2](../ReleaseNotes/ReleaseNotes-2026-12-02.md).
+
+## Fresh reward-chain launch and flash lending fees
+
+A fresh canonical or mirror reward deployment activates its reward holding
+before launch, only after verifying all reward figures are zero. Existing
+reward state requires the explicit migration procedure instead; an already
+active deployment is unchanged. Readiness requires active reward holding on
+a reward-enabled chain, but a detached or non-reward chain is outside that
+check. This remains distinct from initial lending launch without VPFI.
+
+Flash lending has a separate lender fee, five basis points at launch, wholly
+to the lender's vault. The platform's configured share is zero at launch and
+cannot exceed the effective interest fee rate. Any later platform share goes
+to treasury and is not interest or a shortfall reserve contribution. See
+[Lending Balances](LendingBalances.md#single-transaction-lending). Public copy
+uses interest fee for the platform's share of lender interest and does not
+promise returns.

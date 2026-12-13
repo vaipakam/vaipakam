@@ -288,9 +288,13 @@ that a check has run, or that its history is complete.
   days and twice the point's term. Settings remain provisional and disclosed.
 - Missing interest evidence from refinance, swap repayment, and partial
   repayment can lower a loan's weight or exclude it; those omissions are named.
-  The outside-source half is not published by this feed at the source cutoff.
-  That is a feed capability limit, not proof that the separate rate reference
-  or fixed-rate link is unavailable everywhere.
+  The hourly reference reading now fills the outside-source half independently
+  at a settled block for each supported asset and term, at most 40 assets per
+  run. It records the latest daily reading, long average and actual window,
+  unusual-state verdict, block and time. An unavailable average has no figure.
+  Missing series, missing reference, unread source and not recorded day are
+  distinct states; earlier history is not retrospectively filled. The reference
+  adds no term premium and does not set a platform loan price.
 - The hourly writer refreshes today and yesterday and fills at most seven
   missing earlier days. Reads use stored history, cached five minutes, with a
   caller limit that fails closed. A never-computed point states that nothing
@@ -335,3 +339,43 @@ Additional sources: [November 23](../ReleaseNotes/ReleaseNotes-2026-11-23.md),
 [November 30](../ReleaseNotes/ReleaseNotes-2026-11-30.md), and
 [December 1](../ReleaseNotes/ReleaseNotes-2026-12-01.md) and
 [December 2](../ReleaseNotes/ReleaseNotes-2026-12-02.md).
+
+## Public position evidence and rehearsal coverage
+
+- A public position lookup needs neither connection nor signature. It accepts
+  a marketplace or explorer link identifying network, token contract and
+  number, or a wallet address. Wrong contract is explicitly refused. Wallet
+  candidates come from the index and are verified against the chain; each
+  served network states count, none, or unread/incomplete, with lag and the
+  limit of the indexed record. A recent transfer may be missing. A targeted
+  token check is distinct from a negative wallet list. Results are bounded and
+  rate limited; retry repeats the read. Full identifiers remain visible; fresh
+  network-prefixed identifiers also display their matching network and short
+  number, never a rounded or mislabelled number. Position worth is the
+  protocol's read of current holder, state, debt, assets, risk, dates, held
+  and claimable amounts, earlier seller claims, movement restrictions and
+  any advance. Unknown prices or unresolved splits remain unknown. It is not
+  a marketplace valuation. Claims name asset and quantity, not a bare number.
+- A named loan route is dead only from the chain's current answer on its
+  single-position page. Lists use indexed verdicts; unread is neither alive
+  nor dead, and the review checks before sending. Known dead routes can be
+  cancelled by anyone with no reward to the caller. An indexer's older verdict
+  cannot override a current chain answer. The lookup never asks for a signature.
+- Vault-origin activity is admitted only from the recorded vault of the
+  account, with creation established before its event. Incomplete history
+  delays the scan; unverified events are not published. Health reports
+  incomplete coverage and read failures. Final events take precedence over
+  pending observations on a busy scan; stale pending evidence is unknown.
+- The deployment rehearsal includes the actual local indexer and configured
+  keeper passes, off-chain build checks and staged functional flows on every
+  eligible fork. Reports give coverage, exclusions, failures and changes made
+  solely to the fork. A missing desired deployment plan or narrowed smoke set
+  never establishes readiness. Mainnet smoke coverage and cross-chain flows
+  remain owed at this cutoff; a local rehearsal is not evidence of live deploy.
+- The daily launch check verifies participation and disagreement of configured
+  price sources, with complete registry history or an unknown result; public
+  reports contain counts only. Flash lending is expected on, internal matching
+  off until its approved build; fee settings and consent/repayment invariants
+  must pass launch checks. Unknown cannot satisfy a gate. Feature activation
+  beside flash lending requires a recorded review. Governance launch has no
+  urgent approval on production; only restart retains its separate short wait.

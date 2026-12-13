@@ -296,9 +296,12 @@ evidence that the migration has completed.
   every tick. A slice must cover accrued interest in full; a short slice is
   increased using the refusal's stated repayment and interest due. The keeper
   moves to a split or full close only when no permitted partial slice remains.
-  The contract permits partial liquidation through grace with a late fee, but
-  the reference keeper still tries a partial only before due because its
-  late-fee sizing is not updated; after due it follows the full route.
+  The keeper now attempts partial liquidation throughout the permitted grace
+  window. It reads the effective deadlines, outage and late-fee schedule,
+  includes the late fee in sizing at the expected landing time (two minutes
+  ahead), and skips an unread clock or fee. When grace would end within that
+  window, it follows the full route instead. In-term sizing retains its
+  existing conservative deductions; the late fee is an additional charge.
 - Each split-sale leg must independently clear its proportional oracle floor,
   rounded up, as well as the combined floor. The keeper chooses the best
   qualifying pair only when its improvement justifies splitting. No qualifying
@@ -1871,6 +1874,65 @@ dependency is never turned into an empty queue or a successful run.
   opening passes stand down. Reopening needs the reviewed deployment record
   changed first and a keeper deployment carrying it; a global keeper switch
   alone cannot silently reopen service.
+
+## Current service permissions, price evidence and alerts
+
+- Only in-place extension, standing lender-offer fill, roll/re-commit and
+  protected lock remain grantable. Sale instructions are holder-authorized
+  permissionless actions, not keeper approvals; dedicated execution passes
+  are not established as armed by the contract capability. Expired offsets
+  join the disarmed teardown pass. A globally stopped keeper cannot exercise
+  keeper authority or receive new grants, including through an adapter.
+  The pauser may stop it; only governance admin restores it. Stopped grants
+  stay visible but do not occupy the five usable keeper slots. A lender
+  adapter's own appointed keeper performs its roll and re-commit, subject to
+  its authority, value and pause checks and activation; unread ownership or
+  keeper identity skips the work.
+- The dedicated private database records confidence evidence. Each run
+  measures enabled routes; no useful answer leaves the tier unchanged.
+  Upgrades need both route and chain evidence for 24 hours per step or seven
+  days for top tier; gaps over 15 minutes do not count, negative evidence
+  resets, downgrades are immediate. Operator waits may only be lengthened.
+  Optional paid outside sources may veto top tier on clear negative evidence,
+  but absence or failure cannot do so. CoinGecko, CoinPaprika and DeFiLlama
+  have independent disabled-by-default source switches and keys shared across
+  passes. Mainnet operation requires the appropriate paid access; test-only
+  configuration can use public access. Off sources age out of rankings;
+  keys are never exposed. A source without a clear answer for seven days is
+  treated as off and reported. Evidence continues while tier writes are off.
+  An independent disabled-by-default alert reports actual tier changes and
+  persistent divergence from route and chain evidence, not attempted sends;
+  no-answer runs do not resolve a discrepancy. Reads and sends are separate.
+- The feed-registry service runs daily beside the keeper on its own authority,
+  proposing only reviewed eligible low/medium price bindings vetted against
+  the source directory, with public delay and veto. Open-loan changes or
+  removals, high/custom categories, more than three removals and mismatched
+  directory evidence go to the owner; rate entries are untouched. Vetoed
+  proposals are not repeated. It is disarmed until appointed and enabled;
+  chains without bindings are excluded. The signed safety-step fee relayer
+  has separate activation and spending caps; intake is unavailable until the
+  required contract interface is deployed and bound. A restored database may
+  reset spending records, so those limits are not a guarantee across restores.
+- Every delayed protection change is covered by the protected-alert pass,
+  using verified vault-origin records and current state. Notice states actor,
+  change and earliest effective time. Owner cancellation or lock cancels
+  waiting changes under their respective rules. The pass ships off; deployment
+  of the indexer vault-event coverage is required. The agent's outflow,
+  delegation and code-version notices each have independent activation and
+  are described in the app's notification requirements.
+- The read-only sanctions freshness pass is hourly and ships off. It reports
+  unread, absent or more-than-nine-day-old publication evidence, and more than
+  a day of outstanding additions or removals, counting only from its first
+  observed partial application. It asks operators to check, not asserting a
+  new publication. Reminders repeat every twelve hours until recovery; an
+  unread network preserves prior alert state. Test-list alerts say that the
+  deployed screen does not use the list.
+- Lease ownership must still be valid before signing and sending. A stalled
+  pass cannot broadcast after losing its lease; a new lease holder reconciles
+  network nonce evidence before signing. Uncertain reconciliation stops sends
+  and alerts the operator. A replacement receipt cannot confirm an original
+  send. Standby activation requires a testnet failover drill. Keeper evidence
+  and lease state remain in its dedicated database, separate from app data.
 
 ## Sources
 

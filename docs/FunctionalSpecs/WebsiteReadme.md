@@ -460,7 +460,8 @@ Legal and data-rights requirements:
 - the Terms page must render the canonical Terms document itself — the exact
   bytes the published fingerprint covers — never a hand-maintained
   transcription of it, which can drift from the text it claims to mirror
-- every published Terms version must stay readable, unchanged forever, at its
+- after the prelive reset to version one, every published Terms version must
+  stay readable, unchanged forever, at its
   own permanent version-pinned address, with the latest published version
   also served at the unversioned Terms address; an older version identifies
   itself as having a newer published successor and points at it — phrased by
@@ -1240,7 +1241,7 @@ Keeper UX requirements:
 - keeper surfaces should warn when the global master switch is off, because per-offer or per-loan toggles alone do not authorize execution
 - future keeper settings should allow users to choose which operation classes each keeper may perform, with scopes at the global user level, per keeper address, per offer, and per loan
 - auto-extend should appear as its own keeper action class once supported. Granting an `all actions` style permission should clearly include extension only after the protocol's action mask includes that bit.
-- lender early withdrawal and auto-extension retain their own narrow keeper permissions and bounds. Borrower direct early close, obligation handover, and offset initiation belong to the current holder or authorized replacement manager; keeper flags do not authorize them, and offset completion has no separate recovery action
+- auto-extension retains its narrow keeper permission and bounds. Lender sale instructions fix price and time and can be executed by anyone; listing belongs to the holder alone. Borrower direct early close, obligation handover, and offset initiation belong to the current holder or authorized replacement manager; keeper flags do not authorize them, and offset completion has no separate recovery action
 
 Strategic-flow transfer-lock UX requirements:
 
@@ -1456,3 +1457,41 @@ Discord - https://vaipakam.com/Discord (https://discord.gg/5dTYbQKm69)
 
 The [November 22–December 3 source map](README.md#release-note-consolidation-november-22-through-december-3-2026)
 continues the earlier consolidation. The release notes remain unchanged.
+
+## Current public wording, launch coverage and visitor choices
+
+- Use vault-to-vault, fixed rate and fixed term, with the user's own vault.
+  Explain risk without safety promises; say assets are added to the vault,
+  returned backing is free there, and the lender interest fee is the
+  platform's share of interest. Do not present identity/country checks as a
+  marketing claim. Alerts describe only supported channels, Telegram and
+  opt-in Push, and actual activation, never SMS or email delivery.
+- The For projects page explains price, network market depth, keeper tier
+  confirmation and consensual illiquid-asset use. Anyone can use any token
+  under applicable rules; the platform does not list, review or endorse
+  projects or tokens. No demand, return or price recommendation follows.
+  Public claims have reviewed evidence, with waiting features withheld until
+  deployed. The further asset and collection pages remain owed.
+- The public lookup needs no wallet; links and guide say “Look up a position”.
+  Menu and footer links remain withheld until the app release serves the page;
+  the guide marks upcoming availability. The current intended app host is
+  app.vaipakam.com; older links redirect path for path only when the owner
+  activates the host redirect. Old recovery signatures may remain valid for
+  their existing deadline; the guide discloses the transition risk. The
+  redirect itself is not established by the code change.
+- Marketing analytics is optional and off before consent. Essential choices
+  retain theme, language and consent; advertising and personalization stay
+  denied. The connected app has no analytics. Marketing analytics records
+  sanitized page paths, referring domain, outbound links, scroll and downloads,
+  help-search use and normalized, screened search terms capped at 60 characters
+  with result presence. Raw search text, query/fragment identifiers, wallet
+  address and user ID are excluded; automatic site-search and ad features are
+  off. The policy states two-month retention; withdrawal or data erasure stops
+  sending and deletes analytics cookies. Earlier consent is asked again once.
+- The December 2026 whitepaper describes the design and will be updated before
+  launch; the opening fee schedule is being replaced. The planned mainnet set
+  includes BNB Chain. Claims and principal reach vaults, and freed collateral
+  stays there until withdrawal. The retired backstop is not a marketed service.
+  Each translation has its own title and share description; help-search results
+  are not indexed, unknown paths return real not-found status, and approved
+  brand assets retain readable headings and theme-appropriate logos.

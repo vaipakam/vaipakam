@@ -1034,6 +1034,65 @@ keeper activation. Unsupported contract capabilities are stated as unavailable.
   coverage remains separate. [Public Data and Diagnostics](PublicDataAndDiagnostics.md#request-references-and-service-failures)
   specifies retention and privacy limits.
 
+## Current protection, cash-out and read-only choices
+
+- Protection shows Basic, Strong or Maximum from readable settings actually
+  in force, never pending settings. Strong needs a recovery address, one
+  accepted signer and a Ready idle period of 1–30 days; Maximum needs two
+  signers, co-sign on every payout and Ready moved back. Missing evidence or
+  incomplete asset coverage is disclosed. The security checkup names the
+  next step, recovery, signers, channels, approvals and pending changes;
+  the anti-phishing phrase is still unavailable in this page. Each step is
+  individual, not a one-button apply. Ready controls show current idle period,
+  pending top-ups and expiry; shorter/on applies now, longer/off waits.
+  Return Ready to Protected or cancel pending top-ups without funds leaving.
+  Adding to Ready is not offered here yet.
+- The Vault page reads current version, pin, registry proposals, owner wait,
+  effective successor and pending requests. Owners review pin, unpin, move,
+  apply or cancel, and delay changes separately; a shorter delay waits the
+  current one. It shows eligible security successors rather than assuming
+  every revocation goes to current. Unread settings are unknown. Protection
+  warns of the separate position lock and the limits of withdrawal waits.
+- Before any signature or send the app checks wallet delegation on the action's
+  network, including co-signers and new owner proof. A known unconfirmed
+  delegate blocks the prompt until the owner confirms that delegate, wallet
+  and network in this browser. A failed read warns but does not block; the
+  app never asks to authorize delegation. New passkey-account creation has
+  a separate operator switch, absent meaning on, unread or invalid off;
+  existing accounts, recovery and signing remain available under their own rules.
+- Keeper settings offer only the four live permissions. Old retired grants are
+  shown as doing nothing and cleared when saving. Cash-out concepts follow
+  [Lender cash access](ProjectDetailsREADME.md#lender-cash-access-and-current-position-worth);
+  availability of a read does not establish every action is wired in this app.
+  Re-commit of held payments from an open Auto-lend loan moves all held
+  money into its shared lending balance, only if the protocol preview passes.
+  The review states the present amount, no wallet movement, and uncertain
+  keeper activation. Instant borrow reads both network limits. Refinance
+  membership and collateral changes follow [Borrowing Operations](BorrowingOperations.md).
+- The offer form displays the observed term average, not pricing advice, and
+  requests separate acknowledgement of a posted rate outside the reference
+  band; the band itself does not forbid the rate. Edit, accept, Auto-lend
+  and instant-borrow acknowledgement coverage is still owed.
+  Unavailable reference and unusual market state are explicitly named; linked
+  terms cannot rely on unknown readings. The observed curve's reference
+  points come from the protocol's source, apart from repaid-loan evidence.
+  All grace deadlines come from the chain; term rows warn pauses and outages
+  can extend them. Sticky actions must not obscure focused controls on phones.
+- An owner can make, list and withdraw read-only access links by signed
+  message. Each link covers one wallet and one network, expires in one day
+  to one year, with at most twenty live links. The viewer never loads wallet
+  signing controls. Only the link proof is kept by the service, not the
+  secret; labels stay private to the owner. Missing loan, offer or vault
+  reads are unknown. Invalid, expired and withdrawn links show no account;
+  an unread link is unchecked. Withdraw and data erasure end access through
+  the link, not public chain visibility. Restore never revives withdrawn links.
+- A single-position screen uses current chain route verdicts, and a dead
+  route allows permissionless cancellation with no caller reward. Unread
+  route state stays unknown. Known named takeover requests are kept out of
+  ordinary books; posting from the app remains separate. Full token numbers
+  are retained beside any validated network short form. The current holder
+  may inspect the token's transfer approval; it confers no claim right.
+
 ## Sources
 
 The dated reference set is [November 5](../ReleaseNotes/ReleaseNotes-2026-11-05.md),

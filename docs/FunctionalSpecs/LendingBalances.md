@@ -56,15 +56,54 @@ A described capability does not establish deployment or keeper activation.
   difference. Each alternative replays allocation independently against the
   shared balance, source by source. A slot below its minimum fill is skipped;
   a whole-amount offer larger than the amount still wanted is skipped too.
-- The limit is on loans actually opened in a transaction, not on sources named.
-  Refused sources may be skipped. The network's readable bound uses at most
-  eighty percent of its assumed transaction gas capacity and measured base
-  and per-fill costs. Defaults are two loans on Ethereum, Base, Optimism, and
-  unnamed networks, and five on Arbitrum and Polygon. Governance may lower
-  the bound, never raise it above the measured network bound.
-- The app reads that bound, states how much one transaction can cover, and
+- Separate network limits govern the loans actually opened and the sources
+  named. The December 7 measured bound is one fill on Ethereum, Base,
+  Optimism and BNB Chain, and three on Arbitrum and Polygon. Governance may
+  lower the fill bound to one, never raise it above measured capacity.
+  Refused sources may be skipped, but the candidate list must fit its own
+  readable limit. The app reads both limits and the market switch at one
+  block, estimates only the sources it will send, states how much one
+  transaction can cover, and
   offers a request for any remainder. An allocation estimate, a market total,
   or a source list is not a guarantee of admission or execution.
+
+## Single-transaction lending
+
+- Phase 1 includes flash lending on every launch network; the contract starts
+  disabled until explicitly configured. Each owner may consent independently
+  for an asset, including before creating a slot. Unlent shared lending
+  capital is eligible even when its slots are paused; no free vault funds,
+  collateral or reserves are included. Revocation remains possible in a
+  pause. New consent and each draw require valid lender acceptance of Terms;
+  the borrowing contract is not asked for Terms.
+- The lender selects a fee inside governed bounds (zero to 100 basis points).
+  Both bounds must be set before enabling the market; launch sets both to
+  five basis points. A later change does not reprice an existing consent.
+  A new consent waits its minimum age. Positive fees round up to at least
+  one asset unit; zero remains zero. The platform's share starts at zero;
+  any later share is bounded by the interest fee rate and belongs to treasury,
+  not the shortfall reserve. The remaining fee becomes free lender vault funds.
+- Only eligible top-tier assets other than VPFI can be lent; both global and
+  asset switches, network wind-down, and screening apply. The borrowing
+  contract supplies unique willing lenders in its own order within the
+  published source limit and fee ceiling. Refused sources are skipped; if
+  the exact requested amount is not available, the transaction refuses.
+  Principal plus fee must return in full to each lending vault within that
+  transaction. Independent vault checks reject short delivery and repayment.
+  Other platform actions and reads are unavailable while the loan is open.
+  There is no persistent loan, position token, lien or change to lent capital.
+  Fresh deployments are required; app discovery and capacity reporting are
+  separate capabilities. See [December 7](../ReleaseNotes/ReleaseNotes-2026-12-07.md).
+
+## Capital waiting time
+
+- Each asset balance reports the amount-weighted arrival time, rounded up.
+  Partial spending or withdrawal preserves the time of the remaining money.
+  A fill's waiting time is measured from the later of that time and its slot's
+  last terms change. New funding and filled-loan records disclose these facts.
+  They do not establish queue priority or a promised fill; lender turn-taking
+  is not adopted by this record. There is no separate old Auto-lend opt-in
+  marker: funded standing slots and their actual consents govern the service.
 
 ## Market accounting
 
@@ -116,8 +155,9 @@ A described capability does not establish deployment or keeper activation.
 - The asset-wide view keeps live chain Set aside, Available, and Lent apart
   from indexed on-book and signed-offer totals. Their times differ, so the page
   never adds them into one available figure. A failed refresh is unread, not
-  a retained figure presented as current. Flash-loan capacity is unavailable
-  until that capability and its evidence exist.
+  a retained figure presented as current. Flash-lending capacity is a separate
+  measure and is not established by ordinary lending depth. App capacity
+  reporting remains owed until its own evidence is provided.
 
 ## Historical lending facts
 
