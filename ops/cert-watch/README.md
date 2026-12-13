@@ -30,8 +30,10 @@ logged) and `serial_number`.
   in (a letter added); and each pair of neighbours swapped. The tests check
   that every one-edit spelling matches at least one. The wildcards also let
   through other names, which the rule then drops.
-- **The window.** The last 2 days, or back to the last complete run when that
-  is older (at most 30 days), so a run after a gap looks at the days missed.
+- **The window.** The last 2 days, or back to 2 days before the last complete
+  run when that is older (at most 30 days), so a run after a gap looks at the
+  days missed with the same 2-day overlap: a certificate can reach the search
+  a while after it was logged.
   Only the logging time dates a row, never the certificate's validity; a
   look-alike with no logging time is told, marked as such.
 - **Retries.** Each search is tried up to 3 times, 30 seconds apart, and the
@@ -87,9 +89,12 @@ issue closes itself on the first run with nothing wrong.
   so its silence proves nothing; the run is incomplete.
 - **blind**: a day since the first run with no complete run. Each such day
   is named once, by date.
-- **delivery**: the ops chat did not take an alert. The findings are kept in
-  the state and sent first on the next run, even once they are older than
-  the window.
+- **delivery**: the ops chat did not take an alert. Findings go one message
+  at a time, paced under the chat's rate limit (a rate-limit answer is
+  waited out once, up to a minute), and each message the chat takes is
+  recorded as told at once. The findings not yet told are kept in the state
+  and sent first on the next run, even once they are older than the window,
+  so a backlog carries on where it stopped and nothing is told twice.
 - **probe**: the official certificate could not be read, so whether the
   search is current is unknown.
 - **state**: no state from an earlier run was found (the first run, or a

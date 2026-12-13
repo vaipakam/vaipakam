@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runDaily, emptyState, normalSerial, TEST_NAME, stateKey, sealState, openState } from '../src/daily.mjs';
+import { runDaily, alertBatches, emptyState, normalSerial, TEST_NAME, stateKey, sealState, openState } from '../src/daily.mjs';
 import { matchName } from '../src/match.mjs';
 
 const DAY = 86_400_000;
@@ -182,4 +182,44 @@ test('when no run has completed yet, the first run\'s window start holds until o
   await run({ state: d1.state, now: later, search: rowsSearch([OWN, look('vaipakam-early.io', NOW + DAY)]), send: c });
   assert.equal(c.sent.length, 1);
   assert.match(c.sent[0], /vaipakam-early\.io/);
+});
+
+test('a send that stops part-way keeps only what was not told, and the next run carries on from there', async () => {
+  const rows = [OWN, ...Array.from({ length: 300 }, (_, i) => look(`vaipakam-${String(i).padStart(3, '0')}.io`, NOW - 3600_000 + i))];
+  const total = alertBatches(Array.from({ length: 300 }, () => ({ domain: 'vaipakam-000.io', t: NOW, step: 'one edit', name: 'vaipakam-000.io' }))).length;
+  assert.ok(total > 3, 'the backlog needs several messages');
+  const limited = (n) => {
+    const sent = [];
+    const fn = async (t) => (sent.length < n ? (sent.push(t), true) : false);
+    fn.sent = sent;
+    return fn;
+  };
+  const first = limited(2);
+  const a = await run({ search: rowsSearch(rows), send: first });
+  const leftA = a.state.pending.length; // the state is changed in place by the next run
+  const toldA = 300 - leftA;
+  assert.ok(toldA > 0 && leftA > 0);
+  assert.equal(a.counts.told, toldA);
+  const second = limited(2);
+  const b = await run({ state: a.state, now: NOW + DAY, search: rowsSearch(rows), send: second });
+  for (const t of second.sent) for (const s of first.sent) assert.notEqual(t, s, 'no message is sent twice');
+  assert.ok(b.state.pending.length < leftA);
+  const rest = chat();
+  const c = await run({ state: b.state, now: NOW + 2 * DAY, search: rowsSearch(rows), send: rest });
+  assert.deepEqual(c.state.pending, []);
+  const lines = [...first.sent, ...second.sent, ...rest.sent].join('\n').split('\n');
+  for (let i = 0; i < 300; i++) {
+    const d = `vaipakam-${String(i).padStart(3, '0')}.io`;
+    assert.equal(lines.filter((l) => l.startsWith(`- ${d} `)).length, 1, `told exactly once: ${d}`);
+  }
+});
+
+test('a catch-up keeps the two-day overlap behind the last complete run', async () => {
+  const d1 = await run({});
+  const later = NOW + 5 * DAY;
+  const c = chat();
+  // Logged a day before the last complete run, but only searchable after it.
+  await run({ state: d1.state, now: later, search: rowsSearch([OWN, look('vaipakam-late.io', NOW - DAY)]), send: c });
+  assert.equal(c.sent.length, 1);
+  assert.match(c.sent[0], /vaipakam-late\.io/);
 });

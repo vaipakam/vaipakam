@@ -27,7 +27,7 @@ import { fileURLToPath } from 'node:url';
 import { readConfig, loadLists } from './config.mjs';
 import { countFirstSeen, searchPatterns, searchPatternsAll } from './search.mjs';
 import { matchName } from './match.mjs';
-import { opsChat } from './alert.mjs';
+import { opsChat, MESSAGE_LIMIT } from './alert.mjs';
 
 const DAY_MS = 86_400_000;
 /** The window the card names: the last 2 days, or back to the last complete run if that is older. */
@@ -69,6 +69,47 @@ export function alertText(found, { test = false } = {}) {
     return `- ${f.domain} (${f.step}; ${when}; name ${f.name})`;
   });
   return [head, ...lines, '', 'Check each one and follow the anti-impersonation steps (#4460).'].join('\n');
+}
+
+/**
+ * Cut the findings into groups whose alert fits in one chat message, oldest
+ * first, so each message stands alone and its findings can be recorded as
+ * told the moment the chat takes it.
+ */
+export function alertBatches(found, limit = MESSAGE_LIMIT) {
+  const batches = [];
+  let cur = [];
+  for (const f of found) {
+    if (cur.length && alertText([...cur, f]).length > limit) {
+      batches.push(cur);
+      cur = [];
+    }
+    cur.push(f);
+  }
+  if (cur.length) batches.push(cur);
+  return batches;
+}
+
+/**
+ * Send the findings one message at a time. Each message the chat takes is
+ * recorded as told at once, so a send that stops part-way (a rate limit, an
+ * outage) leaves only the findings not yet told in `pending`, and the next
+ * run carries on from there instead of sending the same first messages again.
+ * Returns how many were told.
+ */
+async function deliver(found, send, state, today) {
+  let told = 0;
+  const batches = alertBatches(found);
+  for (let i = 0; i < batches.length; i++) {
+    if (!send || !(await send(alertText(batches[i])))) {
+      state.pending = batches.slice(i).flat();
+      return told;
+    }
+    for (const f of batches[i]) state.seen[f.domain] = today;
+    told += batches[i].length;
+  }
+  state.pending = [];
+  return told;
 }
 
 /**
@@ -128,7 +169,10 @@ export async function runDaily({ cfg, state: loaded, now, lists, search, probeCe
   const floor = now - LOOKBACK_DAYS * DAY_MS;
   // Before the first complete run, the start of the first run's window holds,
   // so failed first runs do not let the window slide past what they missed.
-  const covered = state.lastCompleteMs ?? Date.parse(`${state.firstDay}T00:00:00Z`) - WINDOW_MS;
+  // A certificate can reach the search a while after it was logged, so a
+  // catch-up keeps the same two-day overlap behind the last complete run that
+  // the daily window has; the seen record stops a repeat.
+  const covered = (state.lastCompleteMs ?? Date.parse(`${state.firstDay}T00:00:00Z`)) - WINDOW_MS;
   const since = Math.max(floor, Math.min(now - WINDOW_MS, covered));
 
   if (ctx) {
@@ -156,14 +200,10 @@ export async function runDaily({ cfg, state: loaded, now, lists, search, probeCe
     }
     if (found.length) {
       if (armed) {
-        if (send && (await send(alertText(found)))) {
-          for (const f of found) state.seen[f.domain] = today;
-          state.pending = [];
-          counts.told = found.length;
-        } else {
+        counts.told = await deliver(found, send, state, today);
+        if (state.pending.length) {
           // Kept in the state, which is encrypted, and sent again next run.
-          state.pending = found;
-          problems.push({ key: 'delivery', text: `The ops chat did not take an alert for ${found.length} look-alike domain(s); they are kept and sent again on the next run.` });
+          problems.push({ key: 'delivery', text: `The ops chat did not take the alert for ${state.pending.length} look-alike domain(s); they are kept and sent again on the next run.` });
         }
       } else {
         // Silent: recorded, never sent, so arming does not replay the backlog.
@@ -177,12 +217,13 @@ export async function runDaily({ cfg, state: loaded, now, lists, search, probeCe
   // the search: they were judged then, and are sent again now.
   if (!ctx && armed && state.pending.length) {
     const waiting = state.pending.filter((f) => !state.seen[f.domain]);
-    if (waiting.length && send && (await send(alertText(waiting)))) {
-      for (const f of waiting) state.seen[f.domain] = today;
+    if (waiting.length) {
+      counts.told = await deliver(waiting, send, state, today);
+      if (state.pending.length) {
+        problems.push({ key: 'delivery', text: `The ops chat did not take the alert for ${state.pending.length} look-alike domain(s); they are kept and sent again on the next run.` });
+      }
+    } else {
       state.pending = [];
-      counts.told = waiting.length;
-    } else if (waiting.length) {
-      problems.push({ key: 'delivery', text: `The ops chat did not take an alert for ${waiting.length} look-alike domain(s); they are kept and sent again on the next run.` });
     }
   }
 
