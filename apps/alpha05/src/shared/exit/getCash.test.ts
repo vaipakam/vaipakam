@@ -3,7 +3,7 @@ import { encodeAbiParameters, encodeErrorResult, encodeEventTopics, type Abi, ty
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import type { StoredOffer } from '../offers/acceptTerms';
 import type { IntentSummary } from '../offers/intents';
-import { buyingCandidates, buyOfferCandidate, cashLogs, getCashKey, handoverCandidates, rankOptions, routeState, searchedAll, sellNowCall, sameSource, type CashLoan, type GetCash, type SellOption } from './getCash';
+import { buyingCandidates, buyOfferCandidate, cashLogs, getCashKey, handoverCandidates, mapLimit, rankOptions, routeState, searchedAll, sellNowCall, sameSource, type CashLoan, type GetCash, type SellOption } from './getCash';
 
 type Hex = `0x${string}`;
 const USDC: Hex = '0x00000000000000000000000000000000000000a1';
@@ -188,8 +188,27 @@ describe('sellNowCall', () => {
 });
 
 describe('buyingCandidates', () => {
-  it('keeps another lender\'s slot on the pair with capital, not the borrower\'s or the seller\'s', () => {
+  it('keeps another lender\'s slot on the pair, not the borrower\'s or the seller\'s', () => {
     expect(buyingCandidates([intent()], loan, ME)).toHaveLength(1);
-    expect(buyingCandidates([intent({ owner: ME }), intent({ owner: BORROWER }), intent({ couldFill: 0n }), intent({ collateralAsset: USDC })], loan, ME)).toEqual([]);
+    expect(buyingCandidates([intent({ owner: ME }), intent({ owner: BORROWER }), intent({ collateralAsset: USDC })], loan, ME)).toEqual([]);
+  });
+  it('keeps a slot that could lend nothing new: a buying slot pays the loan\'s price, which the preview judges', () => {
+    expect(buyingCandidates([intent({ couldFill: 0n })], loan, ME)).toHaveLength(1);
+  });
+});
+
+describe('mapLimit', () => {
+  it('keeps the order and never runs more than the limit at once', async () => {
+    let running = 0;
+    let most = 0;
+    const out = await mapLimit([5, 1, 3, 2, 4], 2, async (n) => {
+      running += 1;
+      most = Math.max(most, running);
+      await new Promise((r) => setTimeout(r, n));
+      running -= 1;
+      return n * 10;
+    });
+    expect(out).toEqual([50, 10, 30, 20, 40]);
+    expect(most).toBe(2);
   });
 });

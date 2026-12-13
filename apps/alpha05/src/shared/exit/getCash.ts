@@ -227,8 +227,10 @@ export async function previewDirectSale(c: PublicClient, diamond: Hex, loanId: b
 }
 
 /** The pair's Auto-lend slots that could buy the loan: on the loan's pair,
- *  someone else's and not the borrower's, with something to lend. The door
- *  judges the rest (rate, terms, price, room). */
+ *  someone else's and not the borrower's. What a slot could lend NEW is not
+ *  asked: a buying slot pays the loan's price, which can sit below its
+ *  smallest new fill, so the door's preview judges the rest (rate, terms,
+ *  price, balance, room). */
 export function buyingCandidates(intents: readonly IntentSummary[], loan: CashLoan, me: Hex): IntentSummary[] {
   const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
   return intents.filter(
@@ -236,9 +238,25 @@ export function buyingCandidates(intents: readonly IntentSummary[], loan: CashLo
       same(i.lendingAsset, loan.lending) &&
       same(i.collateralAsset, loan.collateral) &&
       !same(i.owner, me) &&
-      (loan.borrower === null || !same(i.owner, loan.borrower)) &&
-      i.couldFill > 0n,
+      (loan.borrower === null || !same(i.owner, loan.borrower)),
   );
+}
+
+/** Slots whose consents are read at once. */
+const CONSENT_READS = 12;
+
+/** `f` over `items`, at most `limit` running at once, results in order. */
+export async function mapLimit<T, R>(items: readonly T[], limit: number, f: (x: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let next = 0;
+  const run = async () => {
+    while (next < items.length) {
+      const at = next++;
+      out[at] = await f(items[at]!);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, run));
+  return out;
 }
 
 /** The door's own preview of selling to these buyers, each run on its own
@@ -264,14 +282,16 @@ async function readSellNow(own: OwnStateClient, diamond: Hex, loan: CashLoan, to
     unread = e instanceof Error ? e.message : String(e);
   };
   const [intents, offerPage] = await Promise.all([
-    own.read((c) => readLenderIntents(c, diamond)).then((x) => x.value),
+    own.read((c) => readLenderIntents(c, diamond, { includeEmpty: true })).then((x) => x.value),
     own.read((c) => readPairOfferIds(c, diamond, loan.lending, loan.collateral, OFFER_PAGE)).then((x) => x.value),
   ]);
   let complete = BigInt(intents.scanned) >= intents.total && BigInt(offerPage.ids.length) >= offerPage.total;
 
   const sources: SellSource[] = [];
   const held = new Map<string, bigint>();
-  for (const i of buyingCandidates(intents.intents, loan, own.account)) {
+  // Each slot's two consents, read CONSENT_READS slots at a time: one slot
+  // after another took a round trip per slot on a busy pair.
+  const consents = await mapLimit(buyingCandidates(intents.intents, loan, own.account), CONSENT_READS, async (i) => {
     const [instant, buying] = await Promise.all([
       reach === 'yes' && handoverCandidates([i], loan, own.account).length > 0
         ? own.read((c) => readInstantSlot(c, diamond, i.owner, loan.lending, loan.collateral, i.slot)).then((x) => x.value.takeover, (e: unknown) => (note(e), false))
@@ -283,6 +303,9 @@ async function readSellNow(own: OwnStateClient, diamond: Hex, loan: CashLoan, to
         )
         .then((x) => x.value.consent, (e: unknown) => (note(e), false)),
     ]);
+    return { i, instant, buying };
+  });
+  for (const { i, instant, buying } of consents) {
     if (instant) sources.push({ kind: 'takeover', owner: i.owner, slot: i.slot });
     if (buying) sources.push({ kind: 'buyingSlot', owner: i.owner, slot: i.slot });
   }

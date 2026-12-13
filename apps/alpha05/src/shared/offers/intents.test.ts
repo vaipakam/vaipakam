@@ -191,6 +191,13 @@ describe('reading the intents', () => {
     expect(r.total).toBe(BigInt(all.length));
   });
 
+  it('keeps a slot that could lend nothing new only when asked for every slot', async () => {
+    const empty = intent({ couldFill: 0n });
+    const live = intent({ owner: '0x2222222222222222222222222222222222222222' });
+    expect((await readLenderIntents(gated({}, [empty, live]).client, WETH)).intents).toEqual([live]);
+    expect((await readLenderIntents(gated({}, [empty, live]).client, WETH, { includeEmpty: true })).intents).toEqual([empty, live]);
+  });
+
   it('one balance whose intents could not be read leaves the list incomplete, not the whole read failed', async () => {
     const bad = intent({ owner: '0x4444444444444444444444444444444444444444' });
     const good = intent();
