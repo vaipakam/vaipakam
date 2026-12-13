@@ -77,3 +77,10 @@ test('searchPatternsAll stops at its time limit, keeps what it found and reports
   assert.equal(r.rows.length, 2);
   assert.deepEqual(r.failed, ['%c%: not reached before the time limit']);
 });
+
+test('a very large answer is kept whole', async () => {
+  const big = Array.from({ length: 200_000 }, () => ({ name_value: 'x' }));
+  const r = await searchPatternsAll({ template: 'https://s.test/?q={q}', patterns: ['%a%'], delayMs: 0, retryWaitMs: 0, fetchImpl: async () => ({ ok: true, json: async () => big }) });
+  assert.deepEqual(r.failed, []);
+  assert.equal(r.rows.length, 200_000);
+});

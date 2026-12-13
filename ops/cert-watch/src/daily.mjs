@@ -38,8 +38,6 @@ export const LOOKBACK_DAYS = 30;
 export const BEHIND_AFTER_MS = 2 * DAY_MS;
 /** How long the searches may take in all, inside the workflow's 60-minute limit. */
 export const SEARCH_BUDGET_MS = 40 * 60_000;
-/** The most undelivered findings kept for the next run. */
-export const PENDING_LIMIT = 500;
 /** The name the manual test alert uses; `.invalid` can never be registered. */
 export const TEST_NAME = 'vaipakam-drill.invalid';
 
@@ -161,7 +159,7 @@ export async function runDaily({ cfg, state: loaded, now, lists, search, probeCe
           counts.told = found.length;
         } else {
           // Kept in the state, which is encrypted, and sent again next run.
-          state.pending = found.slice(-PENDING_LIMIT);
+          state.pending = found;
           problems.push({ key: 'delivery', text: `The ops chat did not take an alert for ${found.length} look-alike domain(s); they are kept and sent again on the next run.` });
         }
       } else {
@@ -196,7 +194,9 @@ export async function runDaily({ cfg, state: loaded, now, lists, search, probeCe
   const start = state.firstDay > dayOf(floor) ? state.firstDay : dayOf(floor);
   const blind = daysBetween(start, today).filter((d) => !state.completeDays.includes(d) && !state.toldBlind.includes(d));
   if (blind.length) {
-    problems.push({ key: 'blind', text: `No complete run on ${blind.join(', ')}: the watch was blind on those days. This run searched back to ${dayOf(since)}.` });
+    // The dates are in the key, so each new blind day changes the alert
+    // condition and reaches the issue and the chat (alert-issue.yml compares keys).
+    problems.push({ key: `blind:${blind.join('+')}`, text: `No complete run on ${blind.join(', ')}: the watch was blind on those days. This run searched back to ${dayOf(since)}.` });
     state.toldBlind.push(...blind);
   }
   const keep = dayOf(floor - DAY_MS);

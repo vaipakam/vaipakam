@@ -69,7 +69,7 @@ test('a failed search makes the run incomplete; the day is then reported blind o
   assert.equal(d1.complete, false);
   assert.equal(d1.state.lastCompleteMs, null);
   const d2 = await run({ state: d1.state, now: NOW + DAY });
-  assert.deepEqual(d2.problems.map((p) => p.key), ['blind']);
+  assert.deepEqual(d2.problems.map((p) => p.key), ['blind:2026-12-13']);
   assert.match(d2.problems[0].text, /2026-12-13/);
   const d3 = await run({ state: d2.state, now: NOW + 2 * DAY });
   assert.deepEqual(d3.problems, [], 'a blind day is told once');
@@ -81,7 +81,7 @@ test('a run after a gap searches back to the last complete run, not only two day
   const c = chat();
   const r = await run({ state: d1.state, now: later, search: rowsSearch([OWN, look('vaipakam-pay.io', NOW + DAY)]), send: c });
   assert.equal(c.sent.length, 1, 'a look-alike logged during the gap is still told');
-  assert.deepEqual(r.problems.map((p) => p.key), ['blind']);
+  assert.deepEqual(r.problems.map((p) => p.key), ['blind:2026-12-14+2026-12-15+2026-12-16+2026-12-17']);
   assert.match(r.problems[0].text, /2026-12-14, 2026-12-15, 2026-12-16, 2026-12-17/);
 });
 
@@ -147,4 +147,20 @@ test('the state is stored only encrypted, and another key cannot open it', () =>
   assert.equal(openState(sealed, stateKey('token-b')), null);
   assert.equal(openState(JSON.stringify(st), key), null, 'a plain state is not accepted');
   assert.equal(openState('not json', key), null);
+});
+
+test('two blind days in a row are two different alert conditions', async () => {
+  const fail = async () => ({ rows: [OWN], failed: ['%a%: HTTP 503'], searches: 23 });
+  const d1 = await run({ search: fail });
+  const d2 = await run({ state: d1.state, now: NOW + DAY, search: fail });
+  const d3 = await run({ state: d2.state, now: NOW + 2 * DAY, search: fail });
+  const k2 = d2.problems.map((p) => p.key).sort().join(',');
+  const k3 = d3.problems.map((p) => p.key).sort().join(',');
+  assert.notEqual(k2, k3);
+});
+
+test('every undelivered finding is kept, however many', async () => {
+  const rows = [OWN, ...Array.from({ length: 700 }, (_, i) => look(`vaipakam-${i}.io`, NOW - 3600_000))];
+  const a = await run({ search: rowsSearch(rows), send: chat(false) });
+  assert.equal(a.state.pending.length, 700);
 });

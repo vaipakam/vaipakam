@@ -109,7 +109,9 @@ export async function searchPatternsAll({ template, patterns = searchPatterns(),
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const body = await res.json();
         if (!Array.isArray(body)) throw new Error('answer is not a list');
-        rows.push(...body);
+        // One by one: spreading a large answer into push() overruns the
+        // argument limit and would fail the search every run.
+        for (const row of body) rows.push(row);
         error = null;
         break;
       } catch (e) {
