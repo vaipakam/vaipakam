@@ -50,13 +50,18 @@ export function rowTime(row) {
  * `sinceMs`, how many were first seen each day, and the matching domains on
  * rows with no logging time (`untimed`), which cannot be placed in the
  * window either way.
+ *
+ * With `firstEver` (the backtest), a domain counts only when its earliest
+ * row of all is in the window, so an old look-alike's renewal is not counted
+ * as new. Without it (the daily run), any sighting in the window counts, and
+ * the run's record of what it told keeps a domain from being told twice.
  */
-export function countFirstSeen(rows, ctx, sinceMs) {
+export function countFirstSeen(rows, ctx, sinceMs, { firstEver = false } = {}) {
   const first = new Map();
   const untimed = new Set();
   for (const row of rows) {
     const t = rowTime(row);
-    if (Number.isFinite(t) && t < sinceMs) continue;
+    if (!firstEver && Number.isFinite(t) && t < sinceMs) continue;
     for (const name of String(row.name_value ?? '').split('\n')) {
       const m = matchName(name, ctx);
       if (!m) continue;
@@ -68,6 +73,7 @@ export function countFirstSeen(rows, ctx, sinceMs) {
       if (prev === undefined || t < prev.t) first.set(m.domain, { t, step: m.step, name: m.name });
     }
   }
+  if (firstEver) for (const [d, v] of first) if (v.t < sinceMs) first.delete(d);
   const perDay = {};
   for (const { t } of first.values()) {
     const d = new Date(t).toISOString().slice(0, 10);

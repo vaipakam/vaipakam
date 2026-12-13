@@ -35,7 +35,7 @@ async function main(argv) {
   const ctx = { confusables: lists.confusables, psl: lists.psl, ownDomains: cfg.ownDomains, narrow: cfg.narrow };
 
   const { rows, failed, searches } = await searchPatternsAll({ template: cfg.searchUrl, delayMs });
-  const { domains, perDay, untimed } = countFirstSeen(rows, ctx, Date.now() - days * 86_400_000);
+  const { domains, perDay, untimed } = countFirstSeen(rows, ctx, Date.now() - days * 86_400_000, { firstEver: true });
   for (const [domain, v] of [...domains].sort((a, b) => a[1].t - b[1].t)) {
     console.log(`${new Date(v.t).toISOString().slice(0, 10)}  ${v.step.padEnd(8)}  ${domain}  (${v.name})`);
   }

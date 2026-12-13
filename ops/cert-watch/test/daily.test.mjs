@@ -164,3 +164,12 @@ test('every undelivered finding is kept, however many', async () => {
   const a = await run({ search: rowsSearch(rows), send: chat(false) });
   assert.equal(a.state.pending.length, 700);
 });
+
+test('kept findings are sent even when the lists cannot be had', async () => {
+  const a = await run({ search: rowsSearch([OWN, look('vaipakam-help.io', NOW - 3600_000)]), send: chat(false) });
+  const up = chat(true);
+  const b = await run({ state: a.state, now: NOW + DAY, lists: async () => { throw new Error('down'); }, send: up });
+  assert.equal(up.sent.length, 1);
+  assert.deepEqual(b.state.pending, []);
+  assert.deepEqual(b.problems.map((p) => p.key).filter((k) => !k.startsWith('blind')), ['lists']);
+});

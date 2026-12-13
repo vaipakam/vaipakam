@@ -84,3 +84,15 @@ test('a very large answer is kept whole', async () => {
   assert.deepEqual(r.failed, []);
   assert.equal(r.rows.length, 200_000);
 });
+
+test('with firstEver, an old look-alike renewed in the window is not counted as new', () => {
+  const ctx = { confusables: new Map(), psl: { suffixLength: (l) => (l.length ? 1 : 0) }, ownDomains: [] };
+  const rows = [
+    { name_value: 'vaipakam-old.io', entry_timestamp: '2025-01-10T00:00:00' },
+    { name_value: 'vaipakam-old.io', entry_timestamp: '2026-12-01T00:00:00' },
+    { name_value: 'vaipakam-new.io', entry_timestamp: '2026-12-02T00:00:00' },
+  ];
+  const since = Date.parse('2026-11-01T00:00:00Z');
+  assert.deepEqual([...countFirstSeen(rows, ctx, since, { firstEver: true }).domains.keys()], ['vaipakam-new.io']);
+  assert.deepEqual([...countFirstSeen(rows, ctx, since).domains.keys()].sort(), ['vaipakam-new.io', 'vaipakam-old.io']);
+});

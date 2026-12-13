@@ -170,6 +170,19 @@ export async function runDaily({ cfg, state: loaded, now, lists, search, probeCe
     }
   }
 
+  // Findings an earlier run could not deliver do not wait for the lists or
+  // the search: they were judged then, and are sent again now.
+  if (!ctx && armed && state.pending.length) {
+    const waiting = state.pending.filter((f) => !state.seen[f.domain]);
+    if (waiting.length && send && (await send(alertText(waiting)))) {
+      for (const f of waiting) state.seen[f.domain] = today;
+      state.pending = [];
+      counts.told = waiting.length;
+    } else if (waiting.length) {
+      problems.push({ key: 'delivery', text: `The ops chat did not take an alert for ${waiting.length} look-alike domain(s); they are kept and sent again on the next run.` });
+    }
+  }
+
   // The official site's live certificate must show in the search once it is
   // two days old: otherwise the search is behind and its silence means nothing.
   if (ctx && rows.length && cfg.probeHost) {
