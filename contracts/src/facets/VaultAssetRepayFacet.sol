@@ -17,6 +17,7 @@ import {LibTreasury} from "../libraries/LibTreasury.sol";
 import {LibHolderStepGuard} from "../libraries/LibHolderStepGuard.sol";
 import {LibPausable} from "../libraries/LibPausable.sol";
 import {LibReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
+import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {ITreasuryFeeHost} from "../interfaces/ITreasuryFeeHost.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
@@ -341,7 +342,8 @@ contract VaultAssetRepayFacet is IVaipakamErrors {
             (p.priced, p.expectedOut, p.floor, p.floorSource) = _floor(payAsset, loan.principalAsset, sellAmount, minOut);
         }
         if (full) {
-            p.needed = RepayFacet(address(this)).calculateRepaymentAmount(loanId);
+            p.refusal = _fullRefusal(loan, loanId);
+            if (p.refusal.length == 0) p.needed = RepayFacet(address(this)).calculateRepaymentAmount(loanId);
         } else {
             RepayPeriodicFacet.PartialRepayPreview memory pp =
                 RepayPeriodicFacet(address(this)).previewPartialRepay(loanId, partialAmount);
@@ -472,6 +474,27 @@ contract VaultAssetRepayFacet is IVaipakamErrors {
             return abi.encodeWithSelector(LibOwnSpend.VaultOwnBalanceShort.selector, caller, payAsset, own, sellAmount);
         }
         return LibHolderStepGuard.refusal(loanId, caller);
+    }
+
+    /// @dev The loan-level refusal {RepayFacet.repayLoan} raises now, in its
+    ///      order: a live intent commit, a status that is neither Active nor
+    ///      FallbackPending (every ended loan), then an Active loan past its
+    ///      grace end. Who may pay is {_callerRefusal}'s. The full branch's
+    ///      counterpart of {RepayPeriodicFacet.previewPartialRepay}'s refusal;
+    ///      `calculateRepaymentAmount` alone reads zero on an ended loan, so
+    ///      it cannot stand for this.
+    function _fullRefusal(LibVaipakam.Loan storage loan, uint256 loanId) private view returns (bytes memory) {
+        if (LibVaipakam.storageSlot().intentCommits[loanId].orderHash != bytes32(0)) {
+            return abi.encodeWithSelector(IVaipakamErrors.IntentPending.selector, loanId);
+        }
+        LibVaipakam.LoanStatus st = loan.status;
+        if (st != LibVaipakam.LoanStatus.Active && st != LibVaipakam.LoanStatus.FallbackPending) {
+            return abi.encodeWithSelector(IVaipakamErrors.InvalidLoanStatus.selector);
+        }
+        if (st == LibVaipakam.LoanStatus.Active && block.timestamp > LibLoanClock.graceEnd(loan)) {
+            return abi.encodeWithSelector(RepayFacet.RepaymentPastGracePeriod.selector);
+        }
+        return "";
     }
 
     /// @dev The sale's floor: with both prices, the higher of the holder's

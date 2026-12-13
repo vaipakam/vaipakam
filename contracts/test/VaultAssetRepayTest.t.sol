@@ -9,6 +9,7 @@ import {LibHolderStepGuard} from "../src/libraries/LibHolderStepGuard.sol";
 import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
+import {LoanClockFacet} from "../src/facets/LoanClockFacet.sol";
 import {RepayFacet} from "../src/facets/RepayFacet.sol";
 import {RepayPeriodicFacet} from "../src/facets/RepayPeriodicFacet.sol";
 import {VaultAssetRepayFacet} from "../src/facets/VaultAssetRepayFacet.sol";
@@ -377,6 +378,34 @@ contract VaultAssetRepayTest is SetupTest {
         RepayFacet(address(diamond)).repayLoan(loanId);
         vm.stopPrank();
         assertEq(uint8(_loan(loanId).status), uint8(LibVaipakam.LoanStatus.Repaid), "repaid from the wallet");
+    }
+
+    /// @dev The full branch's preview names the refusal the step raises on an
+    ///      ended loan (InvalidLoanStatus) and on an Active loan past its grace
+    ///      end, never an empty refusal over a zero amount.
+    function test_fullPreview_matchesTheStep_endedAndPastGrace() public {
+        uint256 sell = 2000 ether;
+        _addToVault(borrower, payTok, sell);
+        uint256 t0 = vm.getBlockTimestamp();
+        (,,, uint256 graceEnd) = LoanClockFacet(address(diamond)).getLoanDeadlines(loanId);
+        vm.warp(graceEnd + 1);
+        bytes memory late = abi.encodeWithSelector(RepayFacet.RepaymentPastGracePeriod.selector);
+        assertEq(_previewFull(sell), late, "past grace: the preview names it");
+        _repayExpecting(borrower, _req(loanId, payTok, sell, 0, true, 0), late);
+
+        vm.warp(t0);
+        vm.startPrank(borrower);
+        IERC20(mockERC20).approve(address(diamond), type(uint256).max);
+        RepayFacet(address(diamond)).repayLoan(loanId);
+        vm.stopPrank();
+        bytes memory ended = abi.encodeWithSelector(IVaipakamErrors.InvalidLoanStatus.selector);
+        assertEq(_previewFull(sell), ended, "ended: the preview names it");
+        _repayExpecting(borrower, _req(loanId, payTok, sell, 0, true, 0), ended);
+    }
+
+    function _previewFull(uint256 sell) internal view returns (bytes memory) {
+        return VaultAssetRepayFacet(address(diamond))
+            .previewRepayWithVaultAsset(loanId, borrower, payTok, sell, 0, true, 0).refusal;
     }
 
     /// @dev Proceeds short of what the repayment needs: nothing moves.
