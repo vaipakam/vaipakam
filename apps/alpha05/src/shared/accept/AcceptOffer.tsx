@@ -37,7 +37,8 @@ import { erc20Pair, needFromAcceptCode, needFromRefusal, riskRefusalActor, type 
 import { signedFillCall, signedFillFrom } from '../desk/signedFill';
 import { sourceKey, type AcceptSource } from './acceptSource';
 import { RiskGate, RiskStepFlow } from '../risk/RiskAccessStep';
-import { changedBetween, paid, promptCount, readAcceptReview, reviewBlockers, type AcceptReview } from './acceptReview';
+import { changedBetween, isSaleTake, paid, promptCount, readAcceptReview, reviewBlockers, type AcceptReview } from './acceptReview';
+import { saleCompleted } from './saleFacts';
 import { indexerPositionFlowReader } from '../offers/positionFlow';
 import { useWorldRail } from '../reads/world/WorldRailContext';
 import { acceptReceipt } from './receipt';
@@ -378,6 +379,7 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, onClose,
    *  fee share other than the preview's (the borrower's discount or Full
    *  tariff is settled as the loan opens) is named, never assumed. */
   const measureLender = (r: AcceptReview, offerId: bigint | null, logs: readonly Log[]): LegOutcome[] => {
+    if (isSaleTake(r)) return measureSale(r, logs);
     const f = lenderFigures(r.preview, r.offer.durationDays, r.matcher, 0n);
     const lending = r.offer.lendingAsset;
     const legs: LegOutcome[] = [loanLeg(r, offerId === null ? null : openedLoan(logs, diamond, offerId, r.offer.creator), 'lendAccept.legLoan')];
@@ -406,6 +408,30 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, onClose,
             },
       );
     }
+    return legs;
+  };
+
+  // A sale listing taken: the sale's completion for this buyer, and what
+  // the wallet paid, from the transaction's own logs.
+  const measureSale = (r: AcceptReview, logs: readonly Log[]): LegOutcome[] => {
+    const lending = r.offer.lendingAsset;
+    const pay = r.preview.effectivePrincipal;
+    const soldLabel = format('saleTake.legBought', { id: r.linkedLoanId.toString() });
+    const legs: LegOutcome[] = [
+      saleCompleted(logs, diamond, r.linkedLoanId, account) ? { status: 'done', label: soldLabel } : { status: 'not-done', label: soldLabel, reason: text('saleTake.legMissing') },
+    ];
+    const lent = moved(logs, lending, account, null);
+    const lentLabel = format('saleTake.legPaid', { amount: amt(lending, pay) });
+    const lv = legVerdict(lent, pay);
+    legs.push(
+      lv === 'done'
+        ? { status: 'done', label: lentLabel }
+        : {
+            status: lv,
+            label: lentLabel,
+            reason: lv === 'not-done' ? text('lendAccept.lentNone') : format('lendAccept.lentOther', { amount: exact(lending, lent), expected: exact(lending, pay) }),
+          },
+    );
     return legs;
   };
 

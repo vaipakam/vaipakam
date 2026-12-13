@@ -1,0 +1,67 @@
+import { describe, expect, it } from 'vitest';
+import { encodeEventTopics, type Abi, type Log } from 'viem';
+import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
+import { saleCompleted, saleFactsKey, saleTopUp, type SaleFacts } from './saleFacts';
+
+type Hex = `0x${string}`;
+const DIAMOND: Hex = '0x00000000000000000000000000000000000000e5';
+const BUYER: Hex = '0x00000000000000000000000000000000000000c3';
+const SELLER: Hex = '0x00000000000000000000000000000000000000d4';
+
+const facts: SaleFacts = {
+  loanId: 9n,
+  lenderTokenId: 41n,
+  active: true,
+  borrower: '0x00000000000000000000000000000000000000f6',
+  principal: 1000n,
+  loanRateBps: 800n,
+  collateralAsset: '0x00000000000000000000000000000000000000b2',
+  collateralAmount: 5n,
+  owedNow: 1010n,
+  risk: null,
+  dueAt: 100,
+  graceEnd: 200,
+  pastDue: false,
+  sellerClaimsAhead: 0n,
+  heldNow: 0n,
+  advance: null,
+  bounds: { minSellerNet: 990n, maxHeld: 0n, expiry: 1_000 },
+};
+
+describe('saleTopUp', () => {
+  it('is none when the listing rate is not above the loan rate', () => {
+    expect(saleTopUp(facts, 800n, 10)).toEqual({ kind: 'none' });
+    expect(saleTopUp(facts, 700n, 10)).toEqual({ kind: 'none' });
+  });
+  it('is bounded by the principal less the seller floor while the floor holds', () => {
+    expect(saleTopUp(facts, 900n, 10)).toEqual({ kind: 'atMost', amount: 10n });
+    expect(saleTopUp({ ...facts, bounds: { ...facts.bounds!, minSellerNet: 1200n } }, 900n, 10)).toEqual({ kind: 'atMost', amount: 0n });
+  });
+  it('states no bound past the listing expiry or with none recorded', () => {
+    expect(saleTopUp(facts, 900n, 1_001)).toEqual({ kind: 'unbounded' });
+    expect(saleTopUp({ ...facts, bounds: null }, 900n, 10)).toEqual({ kind: 'unbounded' });
+  });
+});
+
+describe('saleFactsKey', () => {
+  it('moves with what the review states, not with risk or what is owed', () => {
+    expect(saleFactsKey(facts)).toBe(saleFactsKey({ ...facts, owedNow: 1011n, risk: { ltvBps: 1n, healthFactor: 1n } }));
+    expect(saleFactsKey(facts)).not.toBe(saleFactsKey({ ...facts, heldNow: 1n }));
+    expect(saleFactsKey(facts)).not.toBe(saleFactsKey({ ...facts, advance: { owed: 1n } }));
+    expect(saleFactsKey(facts)).not.toBe(saleFactsKey(null));
+  });
+});
+
+describe('saleCompleted', () => {
+  const log = (loanId: bigint, newLender: Hex): Log => {
+    const item = (DIAMOND_ABI_VIEM as readonly { type: string; name?: string }[]).find((x) => x.type === 'event' && x.name === 'LoanSaleCompleted')!;
+    const topics = (encodeEventTopics as (p: unknown) => Hex[])({ abi: [item] as unknown as Abi, eventName: 'LoanSaleCompleted', args: { loanId, originalLender: SELLER, newLender } });
+    return { address: DIAMOND, topics, data: '0x' } as unknown as Log;
+  };
+  it('reads the completion of this loan to this buyer only', () => {
+    expect(saleCompleted([log(9n, BUYER)], DIAMOND, 9n, BUYER)).toBe(true);
+    expect(saleCompleted([log(8n, BUYER)], DIAMOND, 9n, BUYER)).toBe(false);
+    expect(saleCompleted([log(9n, SELLER)], DIAMOND, 9n, BUYER)).toBe(false);
+    expect(saleCompleted([{ ...log(9n, BUYER), address: BUYER } as Log], DIAMOND, 9n, BUYER)).toBe(false);
+  });
+});

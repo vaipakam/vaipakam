@@ -63,7 +63,8 @@ export function detailRouteVerdict(d: Pick<Extract<OfferDetail, { kind: 'offer' 
 
 /** What the reader may do with an offer from its detail page. Taking it is
  *  offered here for a loan of an ERC-20 against ERC-20 collateral that is a
- *  plain offer or a refinance request (the shared acceptance flow), for an
+ *  plain offer, a refinance request or a sale of a running loan's lender
+ *  position (the shared acceptance flow, with the sale's own review), for an
  *  owner's NFT listed for rent (the rental flow) and for a renter's request
  *  (the owner's flow); every other kind says where it is taken instead. */
 export type DetailAction =
@@ -78,8 +79,8 @@ export type DetailAction =
    *  anyone may cancel it (what it holds goes back to its holder). */
   | { kind: 'clear-dead' }
   | { kind: 'connect' }
-  /** An NFT loan, a loan sale or an offset: not taken in this app yet. */
-  | { kind: 'elsewhere'; why: 'nft' | 'loan-sale' | 'offset' }
+  /** An NFT loan or an offset: not taken in this app yet. */
+  | { kind: 'elsewhere'; why: 'nft' | 'offset' }
   /** Nothing to do: the offer ended. */
   | { kind: 'none' };
 
@@ -90,7 +91,7 @@ export function detailAction(d: Extract<OfferDetail, { kind: 'offer' }>, viewer:
   if (d.state !== 'open') return { kind: 'none' };
   if (mine) return { kind: 'cancel' };
   if (d.routeDead === true) return viewer === null ? { kind: 'connect' } : { kind: 'clear-dead' };
-  if (d.purpose === 'loan-sale' || d.purpose === 'offset') return { kind: 'elsewhere', why: d.purpose };
+  if (d.purpose === 'offset') return { kind: 'elsewhere', why: 'offset' };
   if (o.assetType !== ASSET_ERC20) {
     if (viewer === null) return { kind: 'connect' };
     return o.offerType === OFFER_TYPE_LENDER ? { kind: 'rent' } : { kind: 'take-request' };

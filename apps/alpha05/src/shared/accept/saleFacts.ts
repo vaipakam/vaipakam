@@ -1,0 +1,153 @@
+/**
+ * The secondary market, buyer side: what a standing sale listing sells. A
+ * loan-sale offer is the lender position of a running loan; taking it pays
+ * the listed principal and makes the taker that loan's lender, inside the
+ * same transaction (`OfferAcceptFacet` completes the sale through
+ * `EarlyWithdrawalSettleFacet.completeLoanSaleInternal`).
+ *
+ * Every figure here is the protocol's own read of the position
+ * (`PositionWorthFacet.positionWorth`) or of the listing
+ * (`SaleAdmissionFacet.getSaleListingBounds`); a figure the protocol could
+ * not read is carried as unknown, never as zero. The one figure the protocol
+ * does not publish before the fill, the seller's top-up when the listing's
+ * rate is above the loan's own, is given as the bound the listing enforces.
+ */
+import type { Abi, Log, PublicClient } from 'viem';
+import { parseEventLogs } from 'viem';
+import { EarlyWithdrawalSettleFacetABI, LoanFacetABI, PositionWorthFacetABI, SaleAdmissionFacetABI } from '@vaipakam/contracts/abis';
+
+type Hex = `0x${string}`;
+
+const LOAN = LoanFacetABI as Abi;
+const WORTH = PositionWorthFacetABI as Abi;
+const ADMISSION = SaleAdmissionFacetABI as Abi;
+const SETTLE = EarlyWithdrawalSettleFacetABI as Abi;
+
+/** `LibVaipakam.LoanStatus.Active`. */
+const LOAN_ACTIVE = 0;
+
+export interface SaleFacts {
+  loanId: bigint;
+  /** The loan's lender position token: what the buyer receives. */
+  lenderTokenId: bigint;
+  /** Whether the loan is running (a sale of any other loan is refused). */
+  active: boolean;
+  borrower: Hex;
+  principal: bigint;
+  /** The loan's own yearly rate, in bps. */
+  loanRateBps: bigint;
+  collateralAsset: Hex;
+  collateralAmount: bigint;
+  /** What the borrower owes now, or null when the protocol could not read it. */
+  owedNow: bigint | null;
+  /** Loan-to-value (bps) and health factor (1e18), or null when unread. */
+  risk: { ltvBps: bigint; healthFactor: bigint } | null;
+  /** When the loan falls due and when its grace ends (unix seconds). */
+  dueAt: number;
+  graceEnd: number;
+  pastDue: boolean;
+  /** Interest earlier holders earned and were not yet paid: it is paid
+   *  first from the borrower's later interest, before the buyer's share. */
+  sellerClaimsAhead: bigint;
+  /** Funds held for the lender on this loan now, which move to the buyer. */
+  heldNow: bigint;
+  /** An advance against the position is open (what it is owed is paid
+   *  first from what reaches the position). */
+  advance: { owed: bigint } | null;
+  /** The listing's recorded bounds: the least the seller agreed to come out
+   *  with and the most held funds that may move, enforced until `expiry`. */
+  bounds: { minSellerNet: bigint; maxHeld: bigint; expiry: number } | null;
+}
+
+interface LoanRow {
+  status: number;
+  borrower: Hex;
+  principal: bigint;
+  interestRateBps: bigint;
+  lenderTokenId: bigint;
+}
+
+interface WorthRow {
+  status: number;
+  collateralAsset: Hex;
+  collateralAmount: bigint;
+  owedNow: bigint;
+  owedKnown: boolean;
+  ltvBps: bigint;
+  healthFactor: bigint;
+  riskKnown: boolean;
+  dueAt: bigint;
+  graceEnd: bigint;
+  pastDue: boolean;
+  sellerClaimsAhead: bigint;
+  advanceOpen: boolean;
+  advanceOwed: bigint;
+}
+
+/** The position a sale listing sells, read at one block. */
+export async function readSaleFacts(c: PublicClient, diamond: Hex, loanId: bigint, blockNumber?: bigint): Promise<SaleFacts> {
+  const at = blockNumber === undefined ? {} : { blockNumber };
+  const loan = (await c.readContract({ address: diamond, abi: LOAN, functionName: 'getLoanDetails', args: [loanId], ...at })) as LoanRow;
+  const [worth, bounds] = await Promise.all([
+    c.readContract({ address: diamond, abi: WORTH, functionName: 'positionWorth', args: [loan.lenderTokenId], ...at }) as Promise<WorthRow>,
+    c.readContract({ address: diamond, abi: ADMISSION, functionName: 'getSaleListingBounds', args: [loanId], ...at }) as Promise<
+      readonly [boolean, bigint, bigint, bigint, bigint]
+    >,
+  ]);
+  const [recorded, minSellerNet, maxHeld, expiry, heldNow] = bounds;
+  return {
+    loanId,
+    lenderTokenId: loan.lenderTokenId,
+    active: Number(loan.status) === LOAN_ACTIVE,
+    borrower: loan.borrower,
+    principal: loan.principal,
+    loanRateBps: BigInt(loan.interestRateBps),
+    collateralAsset: worth.collateralAsset,
+    collateralAmount: worth.collateralAmount,
+    owedNow: worth.owedKnown ? worth.owedNow : null,
+    risk: worth.riskKnown ? { ltvBps: BigInt(worth.ltvBps), healthFactor: worth.healthFactor } : null,
+    dueAt: Number(worth.dueAt),
+    graceEnd: Number(worth.graceEnd),
+    pastDue: worth.pastDue,
+    sellerClaimsAhead: worth.sellerClaimsAhead,
+    heldNow,
+    advance: worth.advanceOpen ? { owed: worth.advanceOwed } : null,
+    bounds: recorded ? { minSellerNet, maxHeld, expiry: Number(expiry) } : null,
+  };
+}
+
+/**
+ * The seller's top-up into the funds held for the buyer: the listing's rate
+ * over the loan's own, for the rest of the term, computed at the fill. None
+ * when the listing's rate is not above the loan's. Otherwise the listing's
+ * floor bounds it (the fill is refused if the seller would net less than
+ * the floor), so it is at most the principal less that floor while the
+ * floor is enforced; past the listing's expiry, or with no floor recorded,
+ * no bound is known.
+ */
+export type SaleTopUp = { kind: 'none' } | { kind: 'atMost'; amount: bigint } | { kind: 'unbounded' };
+
+export function saleTopUp(f: Pick<SaleFacts, 'principal' | 'loanRateBps' | 'bounds'>, saleRateBps: bigint, now: number): SaleTopUp {
+  if (saleRateBps <= f.loanRateBps) return { kind: 'none' };
+  if (f.bounds === null || now > f.bounds.expiry) return { kind: 'unbounded' };
+  return { kind: 'atMost', amount: f.principal > f.bounds.minSellerNet ? f.principal - f.bounds.minSellerNet : 0n };
+}
+
+/** A key over the facts the buyer's review states: a re-read that differs
+ *  is a change to review again. Risk and what is owed move every block, so
+ *  they are shown and not compared. */
+export function saleFactsKey(f: SaleFacts | null): string {
+  if (f === null) return 'unread';
+  const b = f.bounds === null ? 'none' : `${f.bounds.minSellerNet}:${f.bounds.maxHeld}:${f.bounds.expiry}`;
+  return [f.loanId, f.lenderTokenId, f.active, f.principal, f.loanRateBps, f.collateralAmount, f.dueAt, f.sellerClaimsAhead, f.heldNow, f.advance?.owed ?? 'none', b].join('|');
+}
+
+/** Whether this transaction completed the sale of `loanId` to `buyer`, from
+ *  its own log (`LoanSaleCompleted`). */
+export function saleCompleted(logs: readonly Log[], diamond: Hex, loanId: bigint, buyer: Hex): boolean {
+  const own = logs.filter((l) => l.address.toLowerCase() === diamond.toLowerCase());
+  const events = parseEventLogs({ abi: SETTLE, logs: [...own], eventName: 'LoanSaleCompleted', strict: false }) as unknown as {
+    args: { loanId?: bigint; newLender?: Hex };
+  }[];
+  return events.some((e) => e.args.loanId === loanId && e.args.newLender?.toLowerCase() === buyer.toLowerCase());
+}

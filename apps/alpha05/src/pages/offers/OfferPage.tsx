@@ -5,6 +5,7 @@ import { useOwnStateClient, type OwnStateClient } from '../../chain/ownRail';
 import { PAGES, currentAppHref } from '../../routes/pageMap';
 import { AcceptOffer } from '../../shared/accept/AcceptOffer';
 import { storedSource } from '../../shared/accept/acceptSource';
+import { readSaleFacts, saleTopUp } from '../../shared/accept/saleFacts';
 import { RentAccept } from '../../shared/rent/RentAccept';
 import { TakeRequest } from '../../shared/rent/TakeRequest';
 import { useCopy, type CopyKey } from '../../shared/copy/useCopy';
@@ -27,7 +28,7 @@ import { TermsPrompt } from '../../shared/terms/TermsPrompt';
 import { useTerms } from '../../shared/terms/useTerms';
 import { useTermsGate } from '../../shared/terms/useTermsGate';
 import { useStoredValue } from '../../shared/tx/txStore';
-import { formatUtc, shortAddress } from '../../shared/ui/format';
+import { formatBps, formatScaled, formatUtc, shortAddress } from '../../shared/ui/format';
 import { Notice } from '../../shared/ui/Notice';
 import { OwnStamp } from '../../shared/ui/OwnStamp';
 import { Fact, Facts } from '../position/Facts';
@@ -48,7 +49,6 @@ const STATE_KEY: Record<OfferState, CopyKey> = {
 
 const ELSEWHERE_KEY = {
   nft: 'offerPage.elsewhereNft',
-  'loan-sale': 'offerPage.elsewhereLoanSale',
   offset: 'offerPage.elsewhereOffset',
 } as const satisfies Record<string, CopyKey>;
 
@@ -244,6 +244,7 @@ function OfferBody({
       {mine && d.state === 'open' && d.purpose === 'plain' && erc20 && erc20Collateral && walletChain && own && <WhyNotMatching offer={o} chain={walletChain} own={own} />}
       {d.purpose === 'refinance' && <p className="tier-a">{format('offerPage.refinanceNote', { loan: o.refinanceTargetLoanId.toString() })}</p>}
       {d.purpose === 'loan-sale' && <p className="tier-a">{format('offerPage.loanSaleNote', { loan: d.linkedLoanId.toString() })}</p>}
+      {d.purpose === 'loan-sale' && d.state === 'open' && walletChain && own && <SaleListingFacts detail={d} chain={walletChain} meta={meta} />}
       {d.purpose === 'offset' && <p className="tier-a">{format('offerPage.offsetNote', { loan: d.linkedLoanId.toString() })}</p>}
       {routeVerdict === 'dead' && (
         <p className="tier-a notice-warn" data-testid="offer-route-dead">
@@ -290,11 +291,55 @@ function OfferBody({
           <CancelAction id={d.id} label={action.kind === 'clean-up' ? 'offers.cleanUp' : action.kind === 'clear-dead' ? 'offerPage.clearDead' : 'offers.cancel'} chain={walletChain} own={own} />
         )}
         {(action.kind === 'accept' || action.kind === 'rent' || action.kind === 'take-request' || held.take) && walletChain && own && (
-          <TakeAction id={d.id} chain={walletChain} own={own} meta={meta} lend={lend} rental={erc20 ? null : lend ? 'listing' : 'request'} />
+          <TakeAction id={d.id} chain={walletChain} own={own} meta={meta} lend={lend} sale={d.purpose === 'loan-sale'} rental={erc20 ? null : lend ? 'listing' : 'request'} />
         )}
       </section>
       <WhyLink summaryKey="offerPage.whySummary" detailKey="offerPage.why" />
     </>
+  );
+}
+
+/**
+ * The secondary market, buyer side: the running loan a sale listing sells,
+ * as the protocol reads it now (`positionWorth` of its lender position and
+ * the listing's recorded bounds), so a buyer sees who is paid ahead, what is
+ * held and how the loan stands before opening a review. Facts only; a figure
+ * the protocol could not read is shown as unknown.
+ */
+function SaleListingFacts({ detail: d, chain, meta }: { detail: Extract<OfferDetail, { kind: 'offer' }>; chain: SupportedChain; meta: TokenMetaMap | null }) {
+  const { text, format } = useCopy();
+  const diamond = chain.diamondAddress;
+  const read = useOwnRead(['saleFacts', diamond, d.linkedLoanId.toString(), d.block.toString()], (c) => readSaleFacts(c, diamond, d.linkedLoanId, d.block).then((f) => ({ f, now: Math.floor(Date.now() / 1000) })));
+  const unknown = text('receipt.unknown');
+  const lending = d.offer.lendingAsset;
+  if (read.state === 'failed') return <Notice tone="warn" tier="A">{format('saleTake.factsUnread', { reason: read.error ?? 'no answer' })}</Notice>;
+  if (read.state !== 'ready' || read.data === null) return <p className="tier-b">{text('saleTake.factsReading')}</p>;
+  const { f, now } = read.data;
+  const amt = (v: bigint) => tokenAmount(v, lending, meta, format);
+  const top = saleTopUp(f, d.offer.interestRateBps, now);
+  return (
+    <Facts title={text('saleTake.factsTitle')} id="offer-sale-facts" testId="offer-sale-facts">
+      <Fact label={text('saleTake.rowBorrower')} value={shortAddress(f.borrower)} unknown={unknown} />
+      <Fact label={text('saleTake.rowPrincipal')} value={amt(f.principal)} unknown={unknown} />
+      <Fact label={text('saleTake.rowOwed')} value={f.owedNow === null ? null : amt(f.owedNow)} unknown={unknown} />
+      <Fact label={text('saleTake.rowLoanRate')} value={format('accept.rate', { rate: formatBps(f.loanRateBps) })} unknown={unknown} />
+      <Fact label={text('saleTake.rowSaleRate')} value={format('accept.rate', { rate: formatBps(d.offer.interestRateBps) })} unknown={unknown} />
+      <Fact
+        label={text('saleTake.rowTopUp')}
+        value={top.kind === 'none' ? text('saleTake.topUpNone') : top.kind === 'atMost' ? format('saleTake.topUpAtMost', { amount: amt(top.amount) }) : text('saleTake.topUpUnbounded')}
+        unknown={unknown}
+      />
+      <Fact label={text('saleTake.rowAhead')} value={f.sellerClaimsAhead > 0n ? amt(f.sellerClaimsAhead) : text('saleTake.aheadNone')} unknown={unknown} />
+      <Fact label={text('saleTake.rowHeld')} value={amt(f.heldNow)} unknown={unknown} />
+      {f.advance !== null && <Fact label={text('saleTake.rowAdvance')} value={amt(f.advance.owed)} unknown={unknown} />}
+      <Fact label={text('saleTake.rowCollateral')} value={tokenAmount(f.collateralAmount, f.collateralAsset, meta, format)} unknown={unknown} />
+      <Fact
+        label={text('saleTake.rowRisk')}
+        value={f.risk === null ? null : format('saleTake.riskValue', { hf: formatScaled(f.risk.healthFactor), ltv: formatBps(f.risk.ltvBps) })}
+        unknown={unknown}
+      />
+      <Fact label={text('saleTake.rowDue')} value={format(f.pastDue ? 'saleTake.duePast' : 'saleTake.dueValue', { due: formatUtc(f.dueAt), grace: formatUtc(f.graceEnd) })} unknown={unknown} />
+    </Facts>
   );
 }
 
@@ -334,6 +379,7 @@ function TakeAction({
   own,
   meta,
   lend,
+  sale = false,
   rental,
 }: {
   id: bigint;
@@ -341,6 +387,8 @@ function TakeAction({
   own: OwnStateClient;
   meta: TokenMetaMap | null;
   lend: boolean;
+  /** A sale of a running loan's lender position: bought, not funded. */
+  sale?: boolean;
   rental: RentalTake | null;
 }) {
   const { text, format } = useCopy();
@@ -383,7 +431,7 @@ function TakeAction({
       )}
       {!open && !termsOpen && (
         <button type="button" className="btn btn-primary" disabled={terms.state !== 'ready'} onClick={take} data-testid="offer-page-take">
-          {text(rental === 'listing' ? 'rent.rent' : rental === 'request' ? 'rentTake.take' : lend ? 'offerPage.takeLoan' : 'offerPage.fundRequest')}
+          {text(rental === 'listing' ? 'rent.rent' : rental === 'request' ? 'rentTake.take' : sale ? 'saleTake.take' : lend ? 'offerPage.takeLoan' : 'offerPage.fundRequest')}
         </button>
       )}
       {termsOpen && termsGate.session && (

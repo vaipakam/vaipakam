@@ -4,6 +4,7 @@ import { ACCEPT_ERRORS, termsWaitSec } from '../offers/reads';
 import { BORROWER, offer } from '../offers/testOffer';
 import { changedBetween, promptCount, reviewBlockers, type AcceptReview } from './acceptReview';
 import { acceptReceipt } from './receipt';
+import type { SaleFacts } from './saleFacts';
 
 type Hex = `0x${string}`;
 
@@ -33,6 +34,7 @@ function review(over: Partial<AcceptReview> = {}): AcceptReview {
       referralCut: 0n,
     },
     linkedLoanId: 0n,
+    sale: null,
     riskTermsHash: `0x${'ab'.repeat(32)}` as Hex,
     lendingClass: 'liquid',
     collateralClass: 'liquid',
@@ -232,6 +234,29 @@ describe('sale routes on token collateral', () => {
 });
 
 /** A lender funding a borrow request: the wallet pays the principal. */
+function saleFacts(over: Partial<SaleFacts> = {}): SaleFacts {
+  return {
+    loanId: 9n,
+    lenderTokenId: 41n,
+    active: true,
+    borrower: BORROWER,
+    principal: 2n * 10n ** 18n,
+    loanRateBps: 800n,
+    collateralAsset: '0x00000000000000000000000000000000000000b2',
+    collateralAmount: 10n ** 18n,
+    owedNow: 2n * 10n ** 18n,
+    risk: { ltvBps: 5000n, healthFactor: 17n * 10n ** 17n },
+    dueAt: 2_000_000_000,
+    graceEnd: 2_000_100_000,
+    pastDue: false,
+    sellerClaimsAhead: 0n,
+    heldNow: 0n,
+    advance: null,
+    bounds: null,
+    ...over,
+  };
+}
+
 function lenderReview(over: Partial<AcceptReview> = {}): AcceptReview {
   return review({ role: 'lender', offer: offer({ offerType: OFFER_BORROWER, creator: BORROWER }), protocolShareBps: 200n, ...over });
 }
@@ -254,8 +279,30 @@ describe('a lender funding a borrow request', () => {
     expect(reviewBlockers(lenderReview({ preview: paused }), null, copy)).toEqual(['accept.err.AssetPaused']);
   });
 
-  it('never takes a sale of a running loan as a new loan', () => {
-    expect(reviewBlockers(lenderReview({ linkedLoanId: 9n }), null, copy)).toEqual(['lendAccept.blockPositionSale']);
+  it('takes a sale of a running loan only once that loan is read and running', () => {
+    expect(reviewBlockers(lenderReview({ linkedLoanId: 9n }), null, copy)).toEqual(['saleTake.blockUnread']);
+    expect(reviewBlockers(lenderReview({ linkedLoanId: 9n, sale: saleFacts({ active: false }) }), null, copy)).toEqual(['saleTake.blockNotRunning']);
+    expect(reviewBlockers(lenderReview({ linkedLoanId: 9n, sale: saleFacts() }), null, copy)).toEqual([]);
+  });
+
+  it('states the running loan a sale sells, and who is paid ahead of the buyer', () => {
+    const r = acceptReceipt(lenderReview({ linkedLoanId: 9n, sale: saleFacts({ sellerClaimsAhead: 7n, owedNow: null }) }), null, copy);
+    expect(r.title).toBe('saleTake.title');
+    const row = (k: string) => r.rows.find((x) => x.label === k)!;
+    expect(row('saleTake.rowPay')).toMatchObject({ movesOut: true, binding: true });
+    expect(row('saleTake.rowAhead').value).toMatchObject({ kind: 'amount', amount: 7n });
+    expect(row('saleTake.rowOwed').value).toMatchObject({ kind: 'unknown' });
+    expect(row('saleTake.rowFee').value).toMatchObject({ kind: 'text', text: 'saleTake.feeNone' });
+    expect(r.consequences).toContain('saleTake.loseAhead');
+    expect(r.consequences).toContain('saleTake.loseFirst');
+    expect(r.rows.some((x) => x.label === 'lendAccept.rowBorrowerGets')).toBe(false);
+  });
+
+  it('asks for a fresh review when the loan for sale changes', () => {
+    const a = lenderReview({ linkedLoanId: 9n, sale: saleFacts() });
+    expect(changedBetween(a, { ...a, sale: saleFacts() }, copy)).toBeNull();
+    expect(changedBetween(a, { ...a, sale: saleFacts({ sellerClaimsAhead: 1n }) }, copy)).toBe('saleTake.changed');
+    expect(changedBetween(a, { ...a, sale: null }, copy)).toBe('saleTake.changed');
   });
 
   it("states what leaves the wallet, what the borrower gets, and the protocol share as today's figure", () => {

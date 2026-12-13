@@ -1,0 +1,102 @@
+/**
+ * The receipt a buyer signs against when taking a sale listing: what leaves
+ * the wallet, the running loan whose lender position it buys, what that
+ * loan owes and holds now as the protocol reads it, who is paid ahead of
+ * the buyer, and every consequence. It states facts and recommends nothing.
+ * A figure the protocol could not read is stated as unknown.
+ */
+import type { CopyAccess, CopyKey } from '../copy/useCopy';
+import type { Receipt, ReceiptRow } from '../receipt/types';
+import { exactTokenAmount, type TokenMetaMap } from '../reads/tokens';
+import { formatBps, formatScaled, formatUtc } from '../ui/format';
+import { needsApproval, promptCount, valueRows, ZERO, type AcceptReview } from './acceptReview';
+import { saleTopUp, type SaleFacts } from './saleFacts';
+import { loanRiskKey, settlementOf } from '../risk/keyRisks';
+
+type Hex = `0x${string}`;
+
+export function saleReceipt(r: AcceptReview, sale: SaleFacts, meta: TokenMetaMap | null, copy: Pick<CopyAccess, 'text' | 'format'>, now: number): Receipt {
+  const { text, format } = copy;
+  const o = r.offer;
+  const lending = o.lendingAsset;
+  const pay = r.preview.effectivePrincipal;
+  const unknown = { kind: 'unknown' as const, why: text('receipt.unknown') };
+  const amount = (asset: Hex, value: bigint) => ({ kind: 'amount' as const, asset, amount: value });
+  const line = (label: CopyKey, value: string, binding: boolean): ReceiptRow => ({ label: text(label), value: { kind: 'text', text: value }, binding });
+  const top = saleTopUp(sale, o.interestRateBps, now);
+
+  const rows: ReceiptRow[] = [
+    { label: text('saleTake.rowPay'), value: amount(lending, pay), binding: true, movesOut: true },
+    line('saleTake.rowBuy', format('saleTake.buyValue', { id: sale.loanId.toString(), token: sale.lenderTokenId.toString() }), true),
+    line('saleTake.rowSeller', o.creator, false),
+    line('saleTake.rowFee', text('saleTake.feeNone'), true),
+    line('saleTake.rowLoanRate', format('accept.rate', { rate: formatBps(sale.loanRateBps) }), true),
+    line('saleTake.rowSaleRate', format('accept.rate', { rate: formatBps(o.interestRateBps) }), true),
+    {
+      label: text('saleTake.rowTopUp'),
+      value:
+        top.kind === 'none'
+          ? { kind: 'text', text: text('saleTake.topUpNone') }
+          : top.kind === 'atMost'
+            ? { kind: 'text', text: format('saleTake.topUpAtMost', { amount: exactTokenAmount(top.amount, lending, meta, format) }) }
+            : { kind: 'text', text: text('saleTake.topUpUnbounded') },
+      binding: false,
+    },
+    sale.sellerClaimsAhead > 0n
+      ? { label: text('saleTake.rowAhead'), value: amount(lending, sale.sellerClaimsAhead), binding: false }
+      : line('saleTake.rowAhead', text('saleTake.aheadNone'), false),
+    { label: text('saleTake.rowHeld'), value: amount(lending, sale.heldNow), binding: false },
+    ...(sale.advance !== null ? [{ label: text('saleTake.rowAdvance'), value: amount(lending, sale.advance.owed), binding: false }] : []),
+    line('saleTake.rowBorrower', sale.borrower, false),
+    { label: text('saleTake.rowOwed'), value: sale.owedNow === null ? unknown : amount(lending, sale.owedNow), binding: false },
+    { label: text('saleTake.rowPrincipal'), value: amount(lending, sale.principal), binding: false },
+    { label: text('saleTake.rowCollateral'), value: amount(sale.collateralAsset, sale.collateralAmount), binding: false },
+    ...valueRows(r, meta, copy),
+    {
+      label: text('saleTake.rowRisk'),
+      value:
+        sale.risk === null
+          ? unknown
+          : { kind: 'text', text: format('saleTake.riskValue', { hf: formatScaled(sale.risk.healthFactor), ltv: formatBps(sale.risk.ltvBps) }) },
+      binding: false,
+    },
+    line('saleTake.rowDue', format(sale.pastDue ? 'saleTake.duePast' : 'saleTake.dueValue', { due: formatUtc(sale.dueAt), grace: formatUtc(sale.graceEnd) }), false),
+    line('accept.rowVault', r.vault === ZERO ? text('accept.vaultNew') : r.vault, false),
+    {
+      label: text('accept.rowApproval'),
+      value: {
+        kind: 'text',
+        text: needsApproval(r)
+          ? format(r.approvalSteps === 2 ? 'accept.approvalZeroFirst' : 'accept.approvalNeeded', { amount: exactTokenAmount(pay, lending, meta, format) })
+          : text('accept.approvalEnough'),
+      },
+      binding: false,
+      movesOut: needsApproval(r),
+    },
+  ];
+
+  const consequences = [
+    text('saleTake.loseAsItStands'),
+    ...(sale.sellerClaimsAhead > 0n ? [text('saleTake.loseAhead')] : []),
+    ...(sale.advance !== null ? [text('saleTake.loseAdvance')] : []),
+    ...(top.kind === 'none' ? [] : [text('saleTake.loseTopUp')]),
+    text('lendAccept.loseDefault'),
+    ...(r.lendingClass === 'illiquid' ? [text('lendAccept.loseIlliquidLending')] : []),
+    ...(r.collateralClass === 'illiquid' ? [text('lendAccept.loseIlliquidCollateral')] : []),
+    ...(r.lendingClass !== 'illiquid' && r.collateralClass !== 'illiquid' ? [text('lendAccept.loseLiquidation')] : []),
+    text('lendAccept.loseLocked'),
+    text('lendAccept.loseShare'),
+    text('lendAccept.losePosition'),
+    text('saleTake.loseFirst'),
+    text('accept.loseBinding'),
+  ];
+
+  return {
+    title: format('saleTake.title', { id: sale.loanId.toString() }),
+    rows,
+    consequences,
+    ifWrong: text(loanRiskKey('lender', settlementOf(r.lendingClass, r.collateralClass))),
+    prompts: promptCount(r),
+    readAt: r.readAt,
+  };
+}
