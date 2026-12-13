@@ -769,5 +769,10 @@
     "type": "error",
     "name": "PriceReadOutOfGas",
     "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "PriceReadOutOfGas",
+    "inputs": []
   }
 ]
