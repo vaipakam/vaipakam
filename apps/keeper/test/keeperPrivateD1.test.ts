@@ -45,6 +45,7 @@ const EXPECTED_PRIVATE = [
   'keeper_decision',
   'keeper_decision_history',
   'keeper_deployment',
+  'keeper_due_notice',
   'keeper_fallback_alert',
   'keeper_horizon_cursor',
   'keeper_horizon_entry',

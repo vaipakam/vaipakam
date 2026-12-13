@@ -35,6 +35,52 @@ export type FallbackRole = (typeof FALLBACK_ROLES)[number];
 export const FALLBACK_STAGES = ['entered', 'week', 'day'] as const;
 export type FallbackStage = (typeof FALLBACK_STAGES)[number];
 
+/** #4425 — the two moments the borrower-position holder hears that an
+ *  automatic step on a loan has not run: when the repayment steps open and a
+ *  continuation the borrower set is still waiting (`repaymentOpen`), and at
+ *  the due date when no automatic step has run (`due`). The times are the
+ *  contract's due window (`LoanClockFacet.getDueWindow`, #4424). */
+export const DUE_NOTICE_STAGES = ['repaymentOpen', 'due'] as const;
+export type DueNoticeStage = (typeof DUE_NOTICE_STAGES)[number];
+/** The automatic steps a borrower can set on a loan: the in-place extension
+ *  (auto-extension caps), auto-refinance (refinance caps) and the repayment
+ *  at the due date from the borrowing's payment reserve. */
+export const AUTO_STEPS = ['extend', 'refinance', 'repay'] as const;
+export type AutoStep = (typeof AUTO_STEPS)[number];
+/** Why an automatic step has not run, as the contract states it now (the
+ *  same reads the keeper's passes act on). `waiting` means nothing the
+ *  contract reports holds it back; `unread` means the reason could not be
+ *  read. */
+export const AUTO_STEP_REASONS = [
+  'waiting',
+  'unread',
+  'switchOff',
+  'lenderOff',
+  'unfunded',
+  'terms',
+  'refused',
+  'noMatch',
+  'tokenMoved',
+  'reserveEmpty',
+  'reserveShort',
+  'busy',
+  'priceUnread',
+  'paused',
+  'locked',
+  'collateralNotMoved',
+  'attemptRefused',
+  'sanctioned',
+  'notCalm',
+  'checkpointMissing',
+  'collateralShort',
+] as const;
+export type AutoStepReason = (typeof AUTO_STEP_REASONS)[number];
+/** One step that has not run, and why. */
+export interface PendingAutoStep {
+  step: AutoStep;
+  reason: AutoStepReason;
+}
+
 /**
  * #3797 / #4028 — every delayed change to a protected account that the owner
  * should hear of while there is still time to stop it. Each one waits the
@@ -171,6 +217,11 @@ export type TelegramAlert =
   | { kind: 'hf'; band: 'warn' | 'alert' | 'critical'; loanId: number; hf: number }
   | { kind: 'preGrace'; loanId: number; hoursToEnd: number }
   | { kind: 'fallbackEnd'; loanId: number; role: FallbackRole; stage: FallbackStage; endAt: number }
+  /** #4425 — an automatic step the borrower set on the loan has not run.
+   *  `dueAt` and `graceEndAt` are the loan's effective due date and grace
+   *  end (unix s) as the contract reported them; `steps` lists each step
+   *  still waiting with its reason, at most one per step. */
+  | { kind: 'automationNotRun'; loanId: number; stage: DueNoticeStage; dueAt: number; graceEndAt: number; steps: PendingAutoStep[] }
   | { kind: 'lock'; outcome: LockOutcomeKind; reason?: string }
   | { kind: 'locked'; by: string | null }
   | { kind: 'replacement'; nominee: string; by: string }
@@ -308,6 +359,8 @@ function parseAlert(raw: unknown): TelegramAlert | null {
       if (!(FALLBACK_ROLES as readonly unknown[]).includes(a.role)) return null;
       if (!(FALLBACK_STAGES as readonly unknown[]).includes(a.stage)) return null;
       return { kind: 'fallbackEnd', loanId: a.loanId, role: a.role as FallbackRole, stage: a.stage as FallbackStage, endAt: a.endAt };
+    case 'automationNotRun':
+      return parseAutomationNotRun(a);
     case 'lock':
       if (!(LOCK_OUTCOMES as readonly unknown[]).includes(a.outcome)) return null;
       if (a.outcome === 'refused') {
@@ -442,6 +495,23 @@ function parseChange(a: Record<string, unknown>): TelegramAlert | null {
   };
 }
 
+function parseAutomationNotRun(a: Record<string, unknown>): TelegramAlert | null {
+  if (!isInt(a.loanId, 0, Number.MAX_SAFE_INTEGER)) return null;
+  if (!(DUE_NOTICE_STAGES as readonly unknown[]).includes(a.stage)) return null;
+  if (!isInt(a.dueAt, 1, 2 ** 40) || !isInt(a.graceEndAt, 1, 2 ** 40) || a.graceEndAt < a.dueAt) return null;
+  if (!Array.isArray(a.steps) || a.steps.length === 0 || a.steps.length > AUTO_STEPS.length) return null;
+  const steps: PendingAutoStep[] = [];
+  for (const raw of a.steps as unknown[]) {
+    if (typeof raw !== 'object' || raw === null) return null;
+    const k = raw as Record<string, unknown>;
+    if (!(AUTO_STEPS as readonly unknown[]).includes(k.step)) return null;
+    if (!(AUTO_STEP_REASONS as readonly unknown[]).includes(k.reason)) return null;
+    if (steps.some((x) => x.step === k.step)) return null;
+    steps.push({ step: k.step as AutoStep, reason: k.reason as AutoStepReason });
+  }
+  return { kind: 'automationNotRun', loanId: a.loanId, stage: a.stage as DueNoticeStage, dueAt: a.dueAt, graceEndAt: a.graceEndAt as number, steps };
+}
+
 /** What the agent fills in that the keeper does not choose. */
 export interface RenderContext {
   locale: string | null | undefined;
@@ -465,6 +535,8 @@ export function renderTelegramAlert(m: AddressedAlert, ctx: RenderContext): { te
       };
     case 'preGrace':
       return { text: formatPreGraceWarning(ctx.chainName, a.loanId, a.hoursToEnd, ctx.appOrigin), title: 'Auto-refinance: no match found yet' };
+    case 'automationNotRun':
+      return { text: formatAutomationNotRun(ctx.chainName, a, ctx.appOrigin), title: automationNotRunTitle(a.stage) };
     case 'fallbackEnd':
       return {
         text: formatFallbackEndNotice(ctx.chainName, a.loanId, a.role, a.stage, a.endAt, ctx.appOrigin),
@@ -782,6 +854,71 @@ export function formatPreGraceWarning(chainName: string, loanId: number, hoursTo
     `• Open ${frontendOrigin}/loans/${loanId} to review terms`,
     `• Tighten your refinance caps if the market has moved`,
     `• Or repay manually before grace ends to avoid liquidation`,
+  ].join('\n');
+}
+
+/** #4425 — the Push title of an automatic-step notice. */
+export function automationNotRunTitle(stage: DueNoticeStage): string {
+  return stage === 'repaymentOpen' ? 'An automatic step has not run yet' : 'Loan due: no automatic step has run';
+}
+
+const AUTO_STEP_WORDS: Readonly<Record<AutoStep, string>> = {
+  extend: 'Automatic extension',
+  refinance: 'Automatic refinance',
+  repay: 'Repayment from your payment reserve',
+};
+
+const AUTO_REASON_WORDS: Readonly<Record<AutoStepReason, string>> = {
+  waiting: 'nothing the platform reports is holding it back; it is tried again every minute',
+  unread: 'the reason could not be read just now',
+  switchOff: 'automatic extensions are switched off on this network',
+  lenderOff: 'the lender has not agreed to automatic extensions',
+  unfunded: 'your payment reserve and other free balance do not cover what an extension charges now',
+  terms: 'a party has not accepted the current Terms of use',
+  refused: 'the platform refuses the extension now; the loan page says why',
+  noMatch: 'no lender offer has filled your refinance request yet',
+  tokenMoved: "the loan's borrower position moved",
+  reserveEmpty: 'the payment reserve is empty',
+  reserveShort: 'the payment reserve is short of the whole repayment',
+  busy: 'a sale, offset, refinance or intent is live on the loan',
+  priceUnread: 'a price the step needs could not be read',
+  paused: 'the platform is paused',
+  locked: 'your account is locked or was replaced',
+  collateralNotMoved: "the collateral has not yet moved to the holder's vault",
+  attemptRefused: 'the last attempt was refused, so nothing moved',
+  sanctioned: 'the owner is flagged by the sanctions screen',
+  notCalm: 'the market is not calm',
+  checkpointMissing: 'a price checkpoint the step needs is missing',
+  collateralShort: 'even the whole collateral cannot cover it',
+};
+
+/** The words of an automatic-step notice (#4425): which steps have not run
+ *  and why, what still can happen, and what the borrower can do by hand. No
+ *  amount is named; the dates are the contract's and may still move. */
+export function formatAutomationNotRun(
+  chainName: string,
+  a: { loanId: number; stage: DueNoticeStage; dueAt: number; graceEndAt: number; steps: readonly PendingAutoStep[] },
+  frontendOrigin: string,
+): string {
+  const at = (t: number) => `${new Date(t * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+  const lead =
+    a.stage === 'repaymentOpen'
+      ? `Loan #${a.loanId} on ${chainName} is due at ${at(a.dueAt)}, and an automatic step you set has not run yet.`
+      : `Loan #${a.loanId} on ${chainName} reached its due date at ${at(a.dueAt)} and no automatic step has run, so it is in its grace period.`;
+  const after =
+    a.stage === 'repaymentOpen'
+      ? `It may still run before the due date, or in the grace period with the late fee, until ${at(a.graceEndAt)}.`
+      : `A step may still run, with the late fee, until the grace period ends at ${at(a.graceEndAt)}. After that the loan can be defaulted.`;
+  return [
+    `\u23F0 ${automationNotRunTitle(a.stage)}`,
+    ``,
+    lead,
+    ``,
+    ...a.steps.map((x) => `\u2022 ${AUTO_STEP_WORDS[x.step]}: ${AUTO_REASON_WORDS[x.reason]}.`),
+    ``,
+    after,
+    `Paused time does not count, and a sequencer outage can move these dates later.`,
+    `You can repay or act by hand at any time: open ${frontendOrigin}/loans/${a.loanId}.`,
   ].join('\n');
 }
 
