@@ -67,3 +67,11 @@ test('matchCertificate gives one finding per registrable domain', () => {
   const found = matchCertificate(['vaipakam-x.io', 'www.vaipakam-x.io', 'vaipakan.org', 'example.org', 'vaipakam.com'], ctx);
   assert.deepEqual(found.map((f) => f.domain).sort(), ['vaipakam-x.io', 'vaipakan.org']);
 });
+
+test('an own look-alike listed in its xn-- form leaves out the decoded certificate name and its subdomains', () => {
+  const puny = new URL('http://vаipakam.example').hostname; // Cyrillic а
+  const own = { ...ctx, ownDomains: [...ctx.ownDomains, puny] };
+  assert.notEqual(matchName('vаipakam.example', ctx), null, 'matched when not ours');
+  assert.equal(matchName('vаipakam.example', own), null);
+  assert.equal(matchName(`www.${puny}`, own), null);
+});

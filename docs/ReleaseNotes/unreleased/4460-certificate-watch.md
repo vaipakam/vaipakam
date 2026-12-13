@@ -29,7 +29,8 @@ at the lowest priority under CPU and memory caps, with no access to any other
 service's keys or settings; its only credential is the ops bot token. It
 fails loudly: a log not read up to date for two hours, lists not refreshed
 for a day, a missed look-alike, or the watch stopped are each told to the ops
-chat.
+chat. An alert the chat does not accept is kept and sent again after the next
+pass, so a finding is never counted as told because a send was tried.
 
 It ships disarmed. The installer never starts it, and once started it runs
 silent (findings to the journal only) until the owner arms it after the

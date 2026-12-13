@@ -52,7 +52,8 @@ For every DNS name on a certificate:
    (one letter added, removed or changed, or two neighbours swapped);
 4. our own names never match: the official domains, every name under them,
    and the look-alikes the owner registered in advance
-   (`CERT_WATCH_OWN_DOMAINS`).
+   (`CERT_WATCH_OWN_DOMAINS`; an internationalized one may be listed in its
+   `xn--` form, and is decoded before it is compared).
 
 A finding is keyed by its **registrable domain** and reported the first time
 any certificate names it. The final certificate after its precertificate,
@@ -145,6 +146,13 @@ In both modes the ops chat is told when:
 - the watch has stopped and systemd gave up restarting it (the
   `vaipakam-cert-watch-failed` unit sends this, since a stopped watch cannot);
 - the named skipped operator is not in the list, at most once a day.
+
+Every alert is written to the watch's record first and removed only once the
+chat has accepted all of it. If the chat refuses it or cannot be reached, it
+stays and is tried again after each pass, oldest first, and survives a
+restart. A long alert goes as several messages; a finding lists at most 25 of
+the certificate's names (the journal has them all). Past 500 untold alerts the
+oldest are dropped and a note at the head says how many.
 
 **The daily cross-check.** Once a day the watch asks the public certificate
 search (`CERT_WATCH_SEARCH_URL`) for the name and every spelling one edit

@@ -85,9 +85,16 @@ export function registrable(decoded, psl) {
   return { domain: labels.slice(-n - 1).join('.'), label: labels[labels.length - n - 1] };
 }
 
-/** Whether a decoded name is one of ours (step 4). */
+/**
+ * Whether a decoded name is one of ours (step 4). Our names are decoded the
+ * same way first, so a pre-registered look-alike listed in its `xn--` form
+ * matches the certificate name it decodes to.
+ */
 export function isOwn(decoded, ownDomains) {
-  return ownDomains.some((d) => decoded === d || decoded.endsWith(`.${d}`));
+  return ownDomains.some((raw) => {
+    const d = decodeName(raw);
+    return d && (decoded === d || decoded.endsWith(`.${d}`));
+  });
 }
 
 /**

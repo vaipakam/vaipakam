@@ -31,11 +31,20 @@ function entryLink(log, index) {
     : `${log.description} entry ${index}`;
 }
 
+/** How many of a certificate's names an alert lists; the journal keeps them all. */
+export const NAMES_IN_ALERT = 25;
+
+export function namesLine(names) {
+  const shown = names.slice(0, NAMES_IN_ALERT).map((n) => (n.length > 100 ? `${n.slice(0, 100)}…` : n));
+  const more = names.length - shown.length;
+  return `Names (${names.length}): ${shown.join(', ')}${more > 0 ? `, and ${more} more (all in the journal)` : ''}`;
+}
+
 function findingText(f, cert, log, entry) {
   return [
     `Look-alike certificate: ${f.domain}`,
     `Matched: ${f.step} (${f.name})`,
-    `All names: ${cert.names.join(', ')}`,
+    namesLine(cert.names),
     `Issuer: ${cert.issuer ?? 'unknown'}`,
     `Valid from: ${cert.notBefore ?? 'unknown'}`,
     `Logged: ${new Date(entry.timestamp).toISOString()} (${entry.kind === 'precert' ? 'precertificate' : 'certificate'})`,
@@ -51,7 +60,7 @@ function findingText(f, cert, log, entry) {
  * @param {object} deps.state the record (state.mjs), changed in place
  * @param {object} deps.ctx the look-alike rule's context (match.mjs)
  * @param {boolean} deps.armed whether findings are sent
- * @param {(text: string) => Promise<void>} deps.send the ops chat
+ * @param {(text: string) => Promise<void>} deps.send the outbox (alert.mjs): records the alert; delivery and retry happen after the pass
  * @param {(text: string) => void} deps.log the journal
  * @param {() => number} deps.now
  * @param {number} [deps.maxEntriesPerLog]
@@ -141,6 +150,7 @@ async function examine(deps, log, entry) {
     };
     counts.findings += 1;
     const text = findingText(f, cert, log, entry);
+    if (cert.names.length > NAMES_IN_ALERT) deps.log(`[cert-watch] all names of ${f.domain} (${log.description} entry ${entry.index}): ${cert.names.join(', ')}`);
     if (deps.armed) await deps.send(text);
     else deps.log(`[cert-watch] silent finding:\n${text}`);
   }

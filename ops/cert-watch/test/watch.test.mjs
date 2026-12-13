@@ -151,3 +151,13 @@ test('a log that leaves the accepted list is forgotten', async () => {
   assert.equal(state.logs.gone, undefined);
   assert.ok(readCertificate(fixture).names.length);
 });
+
+test('an alert lists a bounded number of names, each cut to 100 characters, and says how many more', async () => {
+  const { namesLine, NAMES_IN_ALERT } = await import('../src/watch.mjs');
+  const many = Array.from({ length: NAMES_IN_ALERT + 40 }, (_, i) => `n${i}-${'q'.repeat(150)}.example`);
+  const line = namesLine(many);
+  assert.ok(line.startsWith(`Names (${many.length}): `));
+  assert.ok(line.endsWith(', and 40 more (all in the journal)'));
+  assert.ok(line.length < 3000, 'well inside one chat message');
+  assert.equal(namesLine(['a.example', 'b.example']), 'Names (2): a.example, b.example');
+});

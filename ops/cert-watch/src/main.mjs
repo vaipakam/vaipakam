@@ -16,7 +16,7 @@ import { parsePsl } from './psl.mjs';
 import { rfc6962Log, tiledLog } from './ctClient.mjs';
 import { runPass, STALE_AFTER_MS } from './watch.mjs';
 import { runCrossCheck, CROSS_CHECK_EVERY_MS } from './crossCheck.mjs';
-import { opsChat } from './alert.mjs';
+import { opsChat, outbox } from './alert.mjs';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 const DEFAULTS = {
@@ -131,8 +131,11 @@ async function chooseLogs(cfg, logs, state, send) {
 }
 
 async function run(cfg) {
-  const send = opsChat({ token: cfg.token, chatId: cfg.chatId });
   const state = loadState(cfg.stateDir);
+  // Every alert is recorded first and delivered after each pass; one the
+  // chat did not accept stays in the record and is tried again (alert.mjs).
+  const box = outbox(state, opsChat({ token: cfg.token, chatId: cfg.chatId }), { log });
+  const send = box.send;
   let lists = await loadLists(cfg);
   if (!lists.logs || !lists.confusables || !lists.psl) throw new Error('a list could not be fetched and no copy is kept: cannot start');
   if (lists.allFresh) state.lists.refreshedAt = new Date().toISOString();
@@ -193,6 +196,8 @@ async function run(cfg) {
       maxEntriesPerLog: cfg.maxEntriesPerLog,
       concurrency: cfg.concurrency,
     });
+    saveState(cfg.stateDir, state);
+    await box.flush();
     saveState(cfg.stateDir, state);
     if (!stopping) await sleep(cfg.passIntervalSec * 1000, undefined, { ref: true }).catch(() => {});
   }

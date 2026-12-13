@@ -19,6 +19,7 @@ export function emptyState() {
     days: {},
     lists: { refreshedAt: null, staleAlertedAt: null, skipMissingAlertedAt: null },
     crossCheck: { lastRunAt: null },
+    outbox: [],
   };
 }
 
