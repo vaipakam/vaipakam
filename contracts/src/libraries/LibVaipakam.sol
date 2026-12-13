@@ -13743,17 +13743,23 @@ library LibVaipakam {
     ///         of an owner keeps the full read ({sanctionsStatus}).
     /// @dev    No screen set refuses nothing. Flagged refuses by name. While
     ///         the screen cannot be read, `hard` refuses every call
-    ///         (`SanctionsOracleUnavailable`); otherwise only `who`'s own
-    ///         confirmed-flagged marker refuses.
+    ///         (`SanctionsOracleUnavailable`); otherwise `who`'s confirmed-
+    ///         flagged marker refuses only while `who` has no declared source.
+    ///         The marker's writers record the full read, so for an account
+    ///         with a declared source it may stand for that source rather than
+    ///         `who`'s own listing, and is not read as `who`'s own.
     function assertOwnerOwnListingClear(address who, bool hard) internal view {
-        address oracle = storageSlot().sanctionsOracle;
+        Storage storage s = storageSlot();
+        address oracle = s.sanctionsOracle;
         if (oracle == address(0)) return;
         try ISanctionsList(oracle).isSanctioned(who) returns (bool flagged) {
             if (flagged) revert SanctionedAddress(who);
             return;
         } catch {}
         if (hard) revert IVaipakamErrors.SanctionsOracleUnavailable();
-        if (storageSlot().sanctionsConfirmedFlagged[who]) revert SanctionedAddress(who);
+        if (s.vaultBannedSource[who] == address(0) && s.sanctionsConfirmedFlagged[who]) {
+            revert SanctionedAddress(who);
+        }
     }
 
     /// @notice Revert `SanctionedAddress(who)` when {isRecipientBarred} holds.

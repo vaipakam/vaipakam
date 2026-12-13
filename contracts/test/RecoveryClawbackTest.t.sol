@@ -1755,4 +1755,43 @@ contract RecoveryClawbackTest is SetupTest {
         vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, acct));
         VaultPayoutFacet(address(diamond)).escapeWithdraw(K20, address(tok), 0, 50 ether);
     }
+
+    /// @dev A marker the full read recorded for an adoption-banned owner,
+    ///      then a screen that cannot be read.
+    function _bannedMarkedThenUnreadable(MockSanctionsList m) internal {
+        _banByAdoption(m);
+        ProfileFacet(address(diamond)).refreshSanctionsFlag(acct);
+        assertTrue(ProfileFacet(address(diamond)).isSanctionsConfirmedFlagged(acct), "marked from the full read");
+        m.setRevertOnRead(true);
+    }
+
+    function test_aClawbackOfABannedVaultWhoseOwnerIsMarkedGoesThroughWhileUnreadable() public {
+        _withRole(R_STRANGER);
+        _bannedMarkedThenUnreadable(_screenOn());
+        _clawback(acct);
+        assertEq(tok.balanceOf(rec), 100 ether, "the clawback paid the recovery address");
+    }
+
+    function test_anEscapeOfABannedVaultWhoseOwnerIsMarkedGoesThroughWhileUnreadable() public {
+        MockSanctionsList m = _escapeReady();
+        _bannedMarkedThenUnreadable(m);
+        _pauseToTheEscape();
+        uint256 before = tok.balanceOf(address(vault));
+        _escape();
+        assertEq(before - tok.balanceOf(address(vault)), 50 ether, "the escape paid out");
+    }
+
+    function test_aClawbackWithTheOwnerWalletConfirmedFlaggedIsRefusedWhileUnreadable() public {
+        _withRole(R_STRANGER);
+        MockSanctionsList m = _screenOn();
+        m.setFlagged(acct, true);
+        ProfileFacet(address(diamond)).refreshSanctionsFlag(acct);
+        m.setRevertOnRead(true);
+        _expectProtectRevert(
+            signerA,
+            abi.encodeCall(VaultRecovery.clawback, (_assets(), P.direct(signerA))),
+            abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, acct)
+        );
+        assertEq(tok.balanceOf(address(vault)), 100 ether, "nothing moved");
+    }
 }
