@@ -4757,7 +4757,7 @@ export const copy = {
     codeReferenceUnusual: B('a maker’s rate follows the market reference, which is unusual now; terms over 30 days wait.'),
     codeTakeover: B('the request is reserved for taking over a named loan, so it cannot be matched.'),
     codeOfferHolderFlagged: B('the wallet now holding one of the offers is flagged by the sanctions screen.'),
-    codeOpeningStamp: B("the collateral's liquidation line or discount is now outside the limit the borrower set, so the loan would not open."),
+    codeOpeningStamp: B("the collateral's liquidation line or discount is now outside the borrower's limit, so the loan would not open."),
     codeOther: B('reason code {{code}}.'),
     whySummary: B('How a match works'),
     why: C(
