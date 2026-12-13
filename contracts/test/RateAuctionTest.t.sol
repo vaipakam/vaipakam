@@ -1345,7 +1345,7 @@ contract RateAuctionTest is SetupTest {
     //
     // Each refusal and event the rate auction declares is named here by its
     // selector. The statement ids are the draft's (AUC-0xx); they go in
-    // `@custom:spec` tags once the auction's canonical section is approved,
+    // spec tags once the auction's canonical section is approved,
     // since the tag check refuses an id the canonical folder does not hold.
 
     /// How many logs the Diamond emitted with `topic0` since `recordLogs`.
