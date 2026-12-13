@@ -221,13 +221,18 @@ async function simulate(c: PublicClient, diamond: Hex, account: Hex, q: RunQuote
 }
 
 /** What a forced sale is for (`debt`: the whole balance and late fee for
- *  a default, the period's interest shortfall for a settlement) and what
- *  the lender side received toward it. */
-export type SaleRecovery = { owed: bigint; lenderPaid: bigint } | 'none' | null;
+ *  a default, the period's interest shortfall for a settlement), what it
+ *  recovered toward that (gross: the proceeds less the caller's bonus, the
+ *  handling fee and the borrower's extra, by the sale's one waterfall), and
+ *  what of it reached the lender side (net of the treasury's interest
+ *  share, Codex #4448 r8). */
+export type SaleRecovery = { owed: bigint; recovered: bigint; lenderPaid: bigint } | 'none' | null;
 
-/** What a forced sale left unrecovered: 0 when it covered what it was for. */
-export function saleShortfall(r: { owed: bigint; lenderPaid: bigint }): bigint {
-  return r.owed > r.lenderPaid ? r.owed - r.lenderPaid : 0n;
+/** What a forced sale left unrecovered: 0 when it covered what it was for.
+ *  Measured on the gross recovery, so the treasury's paid share of the
+ *  interest never reads as unpaid debt. */
+export function saleShortfall(r: { owed: bigint; recovered: bigint }): bigint {
+  return r.owed > r.recovered ? r.owed - r.recovered : 0n;
 }
 
 /** What a run's `ForcedSaleSettled` for this loan says: the caller's
@@ -248,8 +253,15 @@ export function saleFromLogs(
   if (!hit) return { bonus: 0n, handlingFee: 0n, recovery: 'none' };
   const bonus = String(hit.args.keeper).toLowerCase() === account.toLowerCase() ? BigInt(hit.args.keeperBonus as bigint) : 0n;
   const handlingFee = hit.args.handlingFee === undefined ? null : BigInt(hit.args.handlingFee as bigint);
-  const recovery: SaleRecovery =
-    typeof hit.args.debt === 'bigint' && typeof hit.args.lenderPaid === 'bigint' ? { owed: hit.args.debt, lenderPaid: hit.args.lenderPaid } : null;
+  const a = hit.args;
+  const figures = [a.debt, a.proceeds, a.keeperBonus, a.handlingFee, a.borrowerExtra, a.lenderPaid];
+  let recovery: SaleRecovery = null;
+  if (figures.every((v) => typeof v === 'bigint')) {
+    const [debt, proceeds, keeperBonus, fee, extra, lenderPaid] = figures as bigint[];
+    const out = keeperBonus + fee + extra;
+    const gross = proceeds > out ? proceeds - out : 0n;
+    recovery = { owed: debt, recovered: gross < debt ? gross : debt, lenderPaid };
+  }
   return { bonus, handlingFee, recovery };
 }
 
@@ -523,7 +535,7 @@ function recoveryRows(r: RunReview, amount: (v: bigint) => string, copy: Copy): 
   return [
     {
       label: text('runYourself.rowLenderRecovery'),
-      value: { kind: 'text', text: format('runYourself.recoveryValue', { paid: amount(rec.lenderPaid), owed: amount(rec.owed) }) },
+      value: { kind: 'text', text: format('runYourself.recoveryValue', { recovered: amount(rec.recovered), owed: amount(rec.owed), paid: amount(rec.lenderPaid) }) },
       binding: false,
     },
     {
@@ -544,7 +556,7 @@ function recoveryLegs(step: SaleStep, logs: readonly Log[], diamond: Hex, loanId
   if (rec === 'none') return [];
   if (rec === null) return [{ status: 'unknown', label: copy.text('runYourself.legRecovery'), reason: copy.text('runYourself.recoveryUnknown') }];
   const legs: LegOutcome[] = [
-    { status: 'done', label: copy.format('runYourself.legRecoveryValue', { paid: amount(rec.lenderPaid), owed: amount(rec.owed) }) },
+    { status: 'done', label: copy.format('runYourself.legRecoveryValue', { recovered: amount(rec.recovered), owed: amount(rec.owed), paid: amount(rec.lenderPaid) }) },
   ];
   const short = saleShortfall(rec);
   if (short > 0n)
