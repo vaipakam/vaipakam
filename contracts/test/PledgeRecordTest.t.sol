@@ -226,11 +226,11 @@ contract PledgeRecordTest is SetupTest {
         CollateralConcentrationFacet.Concentration memory c = _cc().getConcentration(mockCollateralERC20);
         assertTrue(c.short);
         assertEq(c.level, LibVaipakam.CONCENTRATION_HIGH, "the High response");
-        (bool admitted, uint256 room, bool short) = _cc().previewOpeningExposure(0, mockCollateralERC20, 1);
+        (bool admitted, uint256 room, bool short) = _cc().previewOpeningExposure(0, mockERC20, mockCollateralERC20, 1);
         assertFalse(admitted);
         assertEq(room, 0);
         assertTrue(short);
-        (admitted,,) = _cc().previewOpeningExposure(0, mockCollateralERC20, 0);
+        (admitted,,) = _cc().previewOpeningExposure(0, mockERC20, mockCollateralERC20, 0);
         assertTrue(admitted, "a step that adds nothing is not refused for it");
 
         LibAcceptTerms.AcceptTerms memory t =

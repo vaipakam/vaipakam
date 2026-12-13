@@ -2955,7 +2955,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      confidence tier: readings, steps, the keeper hold, the
     ///      governance lowering, the settings and the reads.
     function _getConfidenceTierSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](10);
+        s = new bytes4[](11);
         s[0] = ConfidenceTierFacet.recordReading.selector;
         s[1] = ConfidenceTierFacet.callStep.selector;
         s[2] = ConfidenceTierFacet.holdTier.selector;
@@ -2966,6 +2966,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[7] = ConfidenceTierFacet.getConfidenceHour.selector;
         s[8] = ConfidenceTierFacet.getConfidenceTierConfig.selector;
         s[9] = ConfidenceTierFacet.confidenceCap.selector;
+        s[10] = ConfidenceTierFacet.readPool.selector;
     }
 
     /// @dev Selectors for `FallbackMatchLegFacet` (see above).

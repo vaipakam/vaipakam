@@ -1166,8 +1166,7 @@ contract PrecloseFacet is
         // then fit under the collateral's exposure limit. The old lien is
         // already released, so the whole new pledge is what is added now.
         if (
-            loan.collateralLiquidity == LibVaipakam.LiquidityStatus.Liquid &&
-            loan.collateralAssetType == LibVaipakam.AssetType.ERC20 &&
+            LibVaipakam.loanPriced(loan) &&
             offer.collateralAmount > loan.collateralAmount
         ) {
             CollateralConcentrationFacet(address(this)).requireExposureRoom(loan.collateralAsset, offer.collateralAmount);

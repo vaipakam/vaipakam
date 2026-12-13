@@ -829,6 +829,29 @@ contract CollateralSwapTest is InstantMarketBase {
         assertEq(afterLoan.liqDiscountBpsAtInit, 0, "discount cleared");
     }
 
+    /// @dev PRC-535 (owner-account review): a loan that opened without the
+    ///      discounted route does not gain it on a swap to an asset that has
+    ///      a tier; the route stays closed for the loan's life.
+    function test_restampKeepsAClosedRouteClosed() public {
+        uint256 loanId = _open(true);
+        LibVaipakam.Loan memory l = _loan(loanId);
+        l.liqDiscountTierAtInit = 0;
+        l.liqDiscountBpsAtInit = 0;
+        TestMutatorFacet(address(diamond)).setLoan(loanId, l);
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getEffectiveCloseOutLiquidityTier.selector, newColl),
+            abi.encode(uint8(3))
+        );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getEffectiveLiquidityTier.selector, newColl),
+            abi.encode(uint8(3))
+        );
+        _swap(taker, loanId);
+        assertEq(_loan(loanId).liqDiscountTierAtInit, 0, "still closed");
+    }
+
     // ─── The preview ─────────────────────────────────────────────────
 
     function test_previewStatesTheFiguresAndNoRefusal() public {

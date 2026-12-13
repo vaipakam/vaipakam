@@ -4,11 +4,19 @@ How far the platform relies on an asset's measured depth tier used to be a
 number the keeper set. It is now earned on the chain, by one rule every asset
 is held to, as set out in `docs/DesignsAndPlans/OnChainConfidenceTierDesign.md`.
 Anyone may record a reading of an asset's tier. A reading is the chain's own
-measurement of the tier around each pool's average price and average depth
-over the reading window (one hour), so nothing done in one block changes it,
-and a test size whose sale would carry the price past the range the depth was
-measured in is not passed. A reading moves no balance and gives the recorder
-nothing.
+measurement of the tier at each pool's average price over the reading window
+(one hour). Each pool is read from its liquidity levels: the level at the
+average price is rebuilt from the present one through the ticks between them,
+and each stretch a sale from there meets is credited the lower of its own
+level and the pool's average liquidity over the window. So a position added
+for one transaction adds at most the average to any stretch, liquidity removed
+lowers the reading by what was removed, and a dust position changes nothing
+that matters. The walks are bounded; a walk that stops at its bound credits
+nothing past it and the reading names the pool. A pool whose present price is
+off the admission band, or whose level cannot be rebuilt, gives nothing: when
+it is at least half as deep as the deepest pool (fixed in code) no reading is
+taken at all and nothing is written, and otherwise the reading names it. A
+reading moves no balance and gives the recorder nothing.
 
 An hour's verdict is the lowest reading recorded in it, and only ended hours
 count. A step is held once clearing hours add up to its time at depth (24
@@ -39,13 +47,13 @@ no confidence tier is given the most careful figures, as an untiered asset
 already was.
 
 
-The proven tier returns to none when the asset's primary source leaves the register of feeds. The register now records, per token, the last epoch at whose end it had no entry left, judged once a whole proposal stands, so a change of source inside one proposal is not a departure. Each confidence record keeps the register and epoch it was last written against; a departure after that, or a different register, puts the asset back at none, held steps and proven tier alike, and it earns them again from the next hour. Reads take an unreadable register as none; writes refuse until it can be read, so nothing is lost for good on a failed read.
+The proven tier returns to none when the route the price guard prices the asset from leaves the register of feeds. The register records when each entry was removed, and is asked whether, since a given epoch, the asset was left with no entry on that route at the end of a whole proposal, so a change of source inside one proposal is not a departure, and an entry for another quote that the guard does not price from does not hide one. An asset priced through its underlying stands while that binding stands, and returns to none when the binding is gone. Each confidence record keeps the register and epoch it was last written against; a departure after that, or a different register, puts the asset back at none, held steps and proven tier alike, and it earns them again from the next hour. Reads take an unreadable register as none; writes refuse until it can be read, so nothing is lost for good on a failed read.
 
 Closes #4083
 
 > Caveat: the keeper's reading pass ships disarmed; until it is armed (or
 > anyone records readings), every asset reads with no confidence tier and
 > new loans take the most careful figures.
-> Caveat: following a sale across ranges is not built; such a size is not
-> passed, so a pool whose positions are narrow can read below its depth
-> until that is measured (design open question 1).
+> Caveat: the walks' bounds and their gas are not yet measured on real pools
+> (tick density per network, and each venue's tick record checked against a
+> fork); a pool past a bound reads below its depth and is named.

@@ -3872,6 +3872,9 @@ library LibVaipakam {
         ///      itself being replaced) returns the record to none.
         address sourceRegistry;
         uint64 sourceEpoch;
+        /// @dev Whether the price guard priced the asset through a rate
+        ///      binding (by its underlying) when the record was written.
+        bool sourceRate;
     }
 
     /// @notice #4399 — the state of an asset's pledged total beside the
@@ -11583,6 +11586,20 @@ library LibVaipakam {
      *      Used by all facets to access shared state.
      * @return s The Storage struct.
      */
+    /// @notice PRC-533 — whether `loan` is a PRICED loan: both its assets
+    ///         were recorded liquid when it opened, and it lends and pledges
+    ///         ERC-20s. The one reading of a loan's standing for the pledged
+    ///         total (PRC-630, PRC-637) and the exposure limit (PRC-540):
+    ///         only a priced loan's collateral lien counts, and only a priced
+    ///         loan's opening is asked the limit. The record is fixed at
+    ///         opening, so a lien counted when made is counted when released.
+    function loanPriced(Loan storage loan) internal view returns (bool) {
+        return loan.principalLiquidity == LiquidityStatus.Liquid
+            && loan.collateralLiquidity == LiquidityStatus.Liquid
+            && loan.assetType == AssetType.ERC20
+            && loan.collateralAssetType == AssetType.ERC20;
+    }
+
     function storageSlot() internal pure returns (Storage storage s) {
         bytes32 position = VANGKI_STORAGE_POSITION;
         assembly {

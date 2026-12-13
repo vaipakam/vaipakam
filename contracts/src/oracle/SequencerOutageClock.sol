@@ -136,9 +136,9 @@ contract SequencerOutageClock {
     ///      read, such as the first round of a phase), the time from `since`
     ///      to the oldest round read counts as outage (PLT-091), one rule on
     ///      both branches: a wait opens later, never sooner, and a late fee
-    ///      starts later, never sooner. Like an unreadable episode (PLT-090)
-    ///      that unread time counts for at most `unknownCap`, back from the
-    ///      oldest round read. A latest round
+    ///      starts later, never sooner. All of that unread time counts:
+    ///      PLT-090's `unknownCap` bounds only the current unreadable
+    ///      episode, never history the walk did not reach. A latest round
     ///      with a missing or future start is a broken feed, down from now:
     ///      nothing of it is behind now yet.
     function outageBetween(
@@ -175,11 +175,11 @@ contract SequencerOutageClock {
                 if (!earlier) {
                     // PLT-091: the record is not read back as far as `since`
                     // (the walk's bound, or an earlier round that cannot be
-                    // read). The time it does not reach counts as down, for at
-                    // most the cap (PLT-090), on either branch alike.
-                    uint256 from = lo > unknownCap ? lo - unknownCap : 0;
-                    if (from < since) from = since;
-                    (a, b, total) = _mergeWindow(a, b, from, lo, since, until, total);
+                    // read). All the time it does not reach counts as down,
+                    // on either branch alike. PLT-090's cap is about the
+                    // feed's present state (the current episode), not about
+                    // history the walk did not reach, so it does not apply.
+                    (a, b, total) = _mergeWindow(a, b, since, lo, since, until, total);
                     break;
                 }
                 next = lo;

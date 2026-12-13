@@ -15,6 +15,10 @@
     "SaleVehicleNotMatchable"
   ],
   "entries": {
+    "ReadingRefused": {
+      "actor": "user",
+      "message": "One of this token's larger markets could not be read at its average price just now (its price has moved too far from that average), so no liquidity reading is taken and nothing is recorded. Try again in a later block."
+    },
     "SourceRegisterUnreadable": {
       "actor": "operator",
       "message": "The register of price feeds could not be read, so whether this token's price source is still registered is not known. Its confidence record is left as it was; try again once the register answers."

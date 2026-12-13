@@ -16,6 +16,7 @@ import {AccessControlFacet} from "../src/facets/AccessControlFacet.sol";
 import {DiamondCutFacet} from "../src/facets/DiamondCutFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibConfidenceTier} from "../src/libraries/LibConfidenceTier.sol";
+import {LibPoolRange} from "../src/libraries/LibPoolRange.sol";
 import {LibAccessControl} from "../src/libraries/LibAccessControl.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {HelperTest} from "./HelperTest.sol";
@@ -24,6 +25,8 @@ import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 import {LibTestPriceGuard} from "./helpers/LibTestPriceGuard.sol";
 import {PriceGuardState} from "../src/oracle/PriceGuardState.sol";
+import {IVersionedFeedRegistry} from "../src/interfaces/IVersionedFeedRegistry.sol";
+import {IPriceGuard} from "../src/interfaces/IPriceGuard.sol";
 
 /**
  * @title DepthTieredLtv
@@ -174,6 +177,8 @@ contract DepthTieredLtv is Test {
         _mockEmptyAtAllTiers(mockUniFactory);
         _mockEmptyAtAllTiers(mockPancakeFactory);
         _mockEmptyAtAllTiers(mockSushiFactory);
+        // The register answers: epoch 5, nothing departed since.
+        _register(5, 0);
     }
 
     // ─── getLiquidityTier — tier resolution by depth ────────────────
@@ -670,8 +675,12 @@ contract DepthTieredLtv is Test {
             assertEq(logs[i].topics[1], bytes32(uint256(uint160(mockAsset))), "asset");
             assertEq(uint256(logs[i].topics[2]), vm.getBlockTimestamp() / 1 hours, "hour");
             assertEq(logs[i].topics[3], bytes32(uint256(uint160(rando))), "recorder");
-            (uint8 got,) = abi.decode(logs[i].data, (uint8, address[]));
+            (uint8 got, address[] memory pools, address[] memory stopped, address[] memory unread) =
+                abi.decode(logs[i].data, (uint8, address[], address[], address[]));
             assertEq(got, tier);
+            assertEq(pools.length, 1, "the one pool counted");
+            assertEq(stopped.length, 0);
+            assertEq(unread.length, 0);
         }
         assertTrue(seen, "reading recorded");
     }
@@ -784,32 +793,287 @@ contract DepthTieredLtv is Test {
         _ct().callStep(mockAsset);
     }
 
-    function test_reading_refusesASizeThatLeavesTheRange() public {
-        _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
-        // Every tick initialized: any sale leaves the range it was measured in.
-        address pool = _poolAddr(mockUniFactory, mockAsset, mockWeth, 3000);
-        vm.mockCall(pool, abi.encodeWithSignature("tickBitmap(int16)"), abi.encode(type(uint256).max));
-        (uint8 tier,) = OracleFacet(address(diamond)).readConfidenceTier(mockAsset);
-        assertEq(tier, 0);
-        // An unreadable bitmap gives no range either.
-        vm.mockCallRevert(pool, abi.encodeWithSignature("tickBitmap(int16)"), bytes("no"));
-        (tier,) = OracleFacet(address(diamond)).readConfidenceTier(mockAsset);
-        assertEq(tier, 0);
+    // ─── #4409 review: the reading walks the pool's liquidity levels (E) ─
+
+    /// @dev Bitmap words set so far, per pool, so each tick adds its bit.
+    mapping(address => mapping(int16 => uint256)) internal words;
+
+    /// @dev Initialize `tick` (spacing 60) with `net`, as the pool records it.
+    function _initTick(address pool, int24 tick, int128 net) internal {
+        int24 c = tick / 60;
+        // forge-lint: disable-next-line(unsafe-typecast)
+        int16 w = int16(c >> 8);
+        // forge-lint: disable-next-line(unsafe-typecast)
+        words[pool][w] |= uint256(1) << uint8(uint24(c & 0xff));
+        vm.mockCall(pool, abi.encodeWithSignature("tickBitmap(int16)", w), abi.encode(words[pool][w]));
+        vm.mockCall(
+            pool,
+            abi.encodeWithSignature("ticks(int24)", tick),
+            abi.encode(uint128(net < 0 ? uint128(-net) : uint128(net)) + 1, net, uint256(0), uint256(0), int56(0), uint160(0), uint32(0), true)
+        );
     }
 
+    /// @dev A sale of the asset runs down (asset is token0) or up.
+    function _down() internal view returns (bool) {
+        return mockAsset < mockWeth;
+    }
+
+    /// @dev The `j`-th spaced tick along the sale's path from the average
+    ///      tick 0, crossing which changes the level by `change`.
+    function _pathTick(address pool, int24 j, int256 change) internal {
+        // Down subtracts the net, up adds it.
+        int128 net = int128(_down() ? -change : change);
+        _initTick(pool, _down() ? -60 * j : 60 * j, net);
+    }
+
+    /// @dev A pool at the average tick 0 whose present tick is `cur`.
+    function _presentTick(address pool, int24 cur, uint128 liquidity) internal {
+        vm.mockCall(
+            pool,
+            abi.encodeWithSignature("slot0()"),
+            abi.encode(LibPoolRange.sqrtPriceX96AtTick(cur), cur, uint16(0), uint16(0), uint16(0), uint8(0), false)
+        );
+        vm.mockCall(pool, abi.encodeWithSignature("liquidity()"), abi.encode(liquidity));
+    }
+
+    function _uni() internal view returns (address) {
+        return _poolAddr(mockUniFactory, mockAsset, mockWeth, 3000);
+    }
+
+    function _pancake() internal view returns (address) {
+        return _poolAddr(mockPancakeFactory, mockAsset, mockWeth, 3000);
+    }
+
+    function _read()
+        internal
+        view
+        returns (uint8 tier, address[] memory pools, address[] memory stopped, address[] memory unread)
+    {
+        return OracleFacet(address(diamond)).readConfidenceTier(mockAsset);
+    }
+
+    /// @notice The reading takes the window average, not the moment's depth.
+    /// @custom:spec PRC-544
     function test_reading_takesTheAverageNotThePresentDepth() public {
-        _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
-        address pool = _poolAddr(mockUniFactory, mockAsset, mockWeth, 3000);
-        // Drained in this block: the admission read takes the lower of the
-        // two, the reading takes the average alone.
+        _readingSees(L_TIER3);
+        address pool = _uni();
+        // Drained in this block, the price where it was: the level at the
+        // average tick is the present one, so what was removed is gone from
+        // the reading too (each stretch credits the lower of its level and
+        // the average). Back in place, the reading credits the average.
         vm.mockCall(pool, abi.encodeWithSignature("liquidity()"), abi.encode(uint128(0)));
         assertEq(OracleFacet(address(diamond)).getLiquidityTier(mockAsset), 0);
-        (uint8 tier, address[] memory slots) = OracleFacet(address(diamond)).readConfidenceTier(mockAsset);
+        (uint8 tier, address[] memory pools,,) = _read();
+        assertEq(tier, 0, "liquidity removed lowers the reading by what was removed");
+        vm.mockCall(pool, abi.encodeWithSignature("liquidity()"), abi.encode(L_TIER3));
+        (tier, pools,,) = _read();
         assertEq(tier, 3);
-        // The slots are untrimmed (the facet trims): the counted pool first,
-        // then empty slots.
-        assertEq(slots[0], pool);
-        for (uint256 i = 1; i < slots.length; ++i) assertEq(slots[i], address(0));
+        assertEq(pools.length, 1);
+        assertEq(pools[0], pool);
+    }
+
+    /// @notice A dust position whose edge sits at the average tick, held or
+    ///         added in the reader's own transaction, does not lower it.
+    /// @custom:spec PRC-544
+    function test_reading_dustAtTheMeanDoesNotLowerIt() public {
+        _readingSees(L_TIER3);
+        address pool = _uni();
+        // A dust edge at the average tick and at the first spaced tick along
+        // the sale: each ends one wei of liquidity.
+        _initTick(pool, 0, _down() ? int128(1) : int128(-1));
+        _pathTick(pool, 1, -1);
+        (uint8 tier,,,) = _read();
+        assertEq(tier, 3, "dust edges lower nothing that matters");
+        // The same dust added in this transaction: present liquidity one
+        // wei higher at the same tick.
+        _presentTick(pool, 0, L_TIER3 + 1);
+        (tier,,,) = _read();
+        assertEq(tier, 3);
+    }
+
+    /// @notice Liquidity that ends along the sale's path lowers the reading
+    ///         by exactly what ended there.
+    /// @custom:spec PRC-544
+    function test_reading_removedLiquidityLowersByWhatWasRemoved() public {
+        _readingSees(L_TIER3);
+        address pool = _uni();
+        // At the first spaced tick (60 ticks along) all but Tier-1 depth
+        // ends: the $5M sale needs ~100 ticks and meets Tier-1 depth past it;
+        // the $500k sale stays inside the first stretch.
+        _pathTick(pool, 1, -int256(uint256(L_TIER3 - L_TIER1)));
+        (uint8 tier,,,) = _read();
+        assertEq(tier, 2);
+    }
+
+    /// @notice A position added for one transaction across a drop raises
+    ///         that reading only, to at most the window average; a second
+    ///         reading in the hour sets the verdict (PRC-545).
+    /// @custom:spec PRC-544
+    /// @custom:spec PRC-545
+    function test_reading_oneTxPositionAcrossADropRaisesThatReadingOnly() public {
+        _readingSees(L_TIER3);
+        address pool = _uni();
+        _pathTick(pool, 1, -int256(uint256(L_TIER3 - L_TIER1)));
+        // The reader's own position over the drop: present liquidity is
+        // higher and the drop is cancelled for this transaction.
+        _presentTick(pool, 0, L_TIER3 * 4);
+        _pathTick(pool, 1, 0);
+        vm.prank(rando);
+        assertEq(_ct().recordReading(mockAsset), 3, "credited no more than the average");
+        // The position is gone; another reading in the same hour.
+        _presentTick(pool, 0, L_TIER3);
+        _pathTick(pool, 1, -int256(uint256(L_TIER3 - L_TIER1)));
+        vm.prank(keeperBot);
+        assertEq(_ct().recordReading(mockAsset), 2);
+        (bool has,, uint8 verdict) = _ct().getConfidenceHour(mockAsset, vm.getBlockTimestamp() / 1 hours);
+        assertTrue(has);
+        assertEq(verdict, 2, "the hour's verdict is its lowest reading");
+    }
+
+    /// @notice The level at the average tick is rebuilt from the present
+    ///         one through the ticks crossed between them (E-1).
+    /// @custom:spec PRC-544
+    function test_reading_levelAtTheAverageIsRebuiltFromThePresent() public {
+        _readingSees(L_TIER3);
+        address pool = _uni();
+        // The price now sits 120 ticks from the average; a position of
+        // L3 - L1 ended at the 60 tick on the way, so only Tier-1 depth is in
+        // range now, and all of it is in range at the average.
+        int24 cur = _down() ? int24(120) : int24(-120);
+        _presentTick(pool, cur, L_TIER1);
+        // Walking from the present to the average: down subtracts the net,
+        // so the net is (L1 - L3) going down and (L3 - L1) going up.
+        int256 gain = int256(uint256(L_TIER3 - L_TIER1));
+        _initTick(pool, _down() ? int24(60) : int24(-60), int128(_down() ? -gain : gain));
+        (uint8 tier,,,) = _read();
+        assertEq(tier, 3, "the level at the average, not the present one");
+    }
+
+    /// @notice A level that would go below zero ends the walk: the pool is
+    ///         not read at its average and, as the only pool, refuses the
+    ///         reading (E-1, PRC-552).
+    /// @custom:spec PRC-552
+    function test_reading_impossibleLevelIsNotRead() public {
+        _readingSees(L_TIER3);
+        address pool = _uni();
+        int24 cur = _down() ? int24(120) : int24(-120);
+        _presentTick(pool, cur, L_TIER1);
+        int256 big = int256(uint256(L_TIER3));
+        _initTick(pool, _down() ? int24(60) : int24(-60), int128(_down() ? big : -big));
+        vm.expectRevert(abi.encodeWithSelector(OracleFacet.ReadingRefused.selector, mockAsset, pool));
+        _read();
+    }
+
+    /// @notice A walk that reaches its bound before the probed range's edge
+    ///         credits nothing beyond it, and the reading names the pool.
+    /// @custom:spec PRC-544
+    function test_reading_walkAtTheBoundCreditsNothingBeyond() public {
+        _readingSees(L_TIER3);
+        address pool = _uni();
+        // A spacing-1 pool with every tick initialized (each carrying no
+        // net): the walk stops after its 64 crossings, short of the ~100
+        // ticks the $5M sale needs.
+        vm.mockCall(pool, abi.encodeWithSignature("tickSpacing()"), abi.encode(int24(1)));
+        vm.mockCall(pool, abi.encodeWithSignature("tickBitmap(int16)"), abi.encode(type(uint256).max));
+        vm.mockCall(
+            pool,
+            abi.encodeWithSignature("ticks(int24)"),
+            abi.encode(uint128(1), int128(0), uint256(0), uint256(0), int56(0), uint160(0), uint32(0), true)
+        );
+        (uint8 tier, address[] memory pools, address[] memory stopped,) = _read();
+        assertEq(tier, 2);
+        assertEq(pools.length, 1);
+        assertEq(stopped.length, 1, "named");
+        assertEq(stopped[0], pool);
+        // A tick record that cannot be read ends the walk where it stands.
+        vm.mockCall(pool, abi.encodeWithSignature("tickSpacing()"), abi.encode(int24(60)));
+        vm.mockCallRevert(pool, abi.encodeWithSignature("ticks(int24)"), bytes("no"));
+        (tier,, stopped,) = _read();
+        assertEq(stopped.length, 1);
+        assertLe(tier, 2);
+    }
+
+    /// @notice The keeper and a stranger take the same reading through the
+    ///         one entry; the host itself answers the Diamond alone (E-5).
+    /// @custom:spec PRC-544
+    function test_reading_keeperAndStrangerAreEqual() public {
+        _readingSees(L_TIER3);
+        _pathTick(_uni(), 1, -int256(uint256(L_TIER3 - L_TIER2)));
+        vm.prank(keeperBot);
+        uint8 k = _ct().recordReading(mockAsset);
+        vm.prank(rando);
+        uint8 r = _ct().recordReading(mockAsset);
+        assertEq(k, r);
+        assertEq(k, 2);
+        int24[2] memory ticks;
+        uint256[2] memory liq;
+        uint256[4] memory amts;
+        vm.prank(keeperBot);
+        vm.expectRevert(IVaipakamErrors.UnauthorizedCrossFacetCall.selector);
+        _ct().readPool(_uni(), 3000, true, ticks, liq, amts);
+    }
+
+    /// @notice A material pool whose present price is off the band refuses
+    ///         the whole reading, and nothing is written (PRC-552).
+    /// @custom:spec PRC-552
+    function test_reading_materialOffBandRefuses() public {
+        _readingSees(L_TIER3);
+        address pool = _uni();
+        _presentTick(pool, 400, L_TIER3); // band is 300 ticks
+        vm.expectRevert(abi.encodeWithSelector(OracleFacet.ReadingRefused.selector, mockAsset, pool));
+        vm.prank(rando);
+        _ct().recordReading(mockAsset);
+        (bool has,,) = _ct().getConfidenceHour(mockAsset, vm.getBlockTimestamp() / 1 hours);
+        assertFalse(has, "nothing written");
+        // A later block, the price back: the reading records.
+        vm.roll(block.number + 1);
+        _presentTick(pool, 0, L_TIER3);
+        vm.prank(rando);
+        assertEq(_ct().recordReading(mockAsset), 3);
+    }
+
+    /// @notice The deepest pool moved in the reader's own transaction
+    ///         refuses the reading, whatever the other pools read.
+    /// @custom:spec PRC-552
+    function test_reading_deepestPoolMovedRefuses() public {
+        _readingSees(L_TIER3);
+        _mockPool(mockPancakeFactory, mockAsset, 3000, L_TIER1);
+        MockV3PoolOracle.history(_pancake(), int24(0), L_TIER1, 1 hours);
+        _presentTick(_uni(), -400, L_TIER3);
+        vm.expectRevert(abi.encodeWithSelector(OracleFacet.ReadingRefused.selector, mockAsset, _uni()));
+        _read();
+    }
+
+    /// @notice An immaterial pool off the band gives nothing and is named.
+    /// @custom:spec PRC-552
+    function test_reading_immaterialOffBandIsNamedAndCountsNothing() public {
+        _readingSees(L_TIER3);
+        _mockPool(mockPancakeFactory, mockAsset, 3000, L_TIER1);
+        MockV3PoolOracle.history(_pancake(), int24(0), L_TIER1, 1 hours);
+        _presentTick(_pancake(), 400, L_TIER1);
+        (uint8 tier, address[] memory pools,, address[] memory unread) = _read();
+        assertEq(tier, 3);
+        assertEq(pools.length, 1);
+        assertEq(pools[0], _uni());
+        assertEq(unread.length, 1);
+        assertEq(unread[0], _pancake());
+        // It counts nothing: alone, the deep pool off the band, the shallow
+        // one does not stand in for it.
+        _presentTick(_uni(), 400, L_TIER3);
+        vm.expectRevert(abi.encodeWithSelector(OracleFacet.ReadingRefused.selector, mockAsset, _uni()));
+        _read();
+    }
+
+    /// @notice Two pools of equal depth are both material: either off the
+    ///         band refuses (PRM-115, at least half the deepest).
+    /// @custom:spec PRC-552
+    function test_reading_twoEqualDepthPoolsAreBothMaterial() public {
+        _readingSees(L_TIER3);
+        _mockPool(mockPancakeFactory, mockAsset, 3000, L_TIER3);
+        MockV3PoolOracle.history(_pancake(), int24(0), L_TIER3, 1 hours);
+        _presentTick(_pancake(), 400, L_TIER3);
+        vm.expectRevert(abi.encodeWithSelector(OracleFacet.ReadingRefused.selector, mockAsset, _pancake()));
+        _read();
     }
 
     // ─── ConfigFacet — knob setters (bounds + monotonicity) ─────────
@@ -1137,9 +1401,17 @@ contract DepthTieredLtv is Test {
     // ─── #4409 review: PRC-542, the source leaving the register ─────────
 
     /// @dev The register answers the two reads the departure rule makes.
+    ///      The records here are stamped at epoch 5, so a departure at
+    ///      `leftAt` counts when it is later than that (the register's own
+    ///      comparison, mocked).
     function _register(uint64 epoch_, uint64 leftAt) internal {
         vm.mockCall(mockRegistry, abi.encodeWithSignature("epoch()"), abi.encode(epoch_));
-        vm.mockCall(mockRegistry, abi.encodeWithSignature("leftRegisterAt(address)", mockAsset), abi.encode(leftAt));
+        bool departed = leftAt > 5;
+        vm.mockCall(
+            mockRegistry,
+            abi.encodeWithSelector(IVersionedFeedRegistry.departedSince.selector),
+            abi.encode(departed, departed ? leftAt : 0)
+        );
     }
 
     /// @dev Earn two steps (both proven when held) against register epoch 5.
@@ -1175,6 +1447,8 @@ contract DepthTieredLtv is Test {
         assertEq(_ct().getConfidenceTier(mockAsset).proven, 0, "a return gives nothing back");
         vm.prank(rando);
         _ct().recordReading(mockAsset);
+        // The record is stamped at epoch 7 now: nothing has left since.
+        _register(7, 0);
         // Earned again from none, counting only hours after the return.
         _readHours(23);
         vm.expectRevert();
@@ -1218,7 +1492,7 @@ contract DepthTieredLtv is Test {
     /// @custom:spec PRC-542
     function test_proven_registerUnreadable_readsNoneAndWritesRefuse() public {
         _provenTwo();
-        vm.mockCallRevert(mockRegistry, abi.encodeWithSignature("leftRegisterAt(address)", mockAsset), "");
+        vm.mockCallRevert(mockRegistry, abi.encodeWithSelector(IVersionedFeedRegistry.departedSince.selector), "");
         assertEq(_ct().getConfidenceTier(mockAsset).proven, 0, "unknown reads as none");
         vm.expectRevert(abi.encodeWithSelector(LibConfidenceTier.SourceRegisterUnreadable.selector, mockAsset));
         vm.prank(rando);
@@ -1227,4 +1501,40 @@ contract DepthTieredLtv is Test {
         _register(5, 0);
         assertEq(_ct().getConfidenceTier(mockAsset).proven, 2);
     }
+
+    /// @notice The departure is asked on the price guard's own route: the
+    ///         asset quoted in the guard's PAD and ETH denominators, from the
+    ///         epoch the record was stamped at (owner-account review).
+    /// @custom:spec PRC-542
+    function test_proven_departureIsAskedOnTheGuardsRoute() public {
+        _provenTwo();
+        IPriceGuard g = IPriceGuard(LibTestPriceGuard.guardOf(address(diamond)));
+        address pad = g.PAD_DENOMINATOR();
+        address eth = g.ETH_DENOMINATOR();
+        uint256 n = (pad != address(0) ? 1 : 0) + (eth != address(0) ? 1 : 0);
+        address[] memory quotes = new address[](n);
+        n = 0;
+        if (pad != address(0)) quotes[n++] = pad;
+        if (eth != address(0)) quotes[n] = eth;
+        vm.expectCall(
+            mockRegistry, abi.encodeCall(IVersionedFeedRegistry.departedSince, (mockAsset, quotes, uint64(5)))
+        );
+        _ct().getConfidenceTier(mockAsset);
+    }
+
+    /// @notice A record written while the guard priced the asset through a
+    ///         rate binding has left once that binding is gone: it has no
+    ///         register route of its own to stand on.
+    /// @custom:spec PRC-542
+    function test_proven_rateBindingGone_returnsToNone() public {
+        _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
+        _register(5, 0);
+        address g = LibTestPriceGuard.guardOf(address(diamond));
+        vm.mockCall(g, abi.encodeWithSelector(IPriceGuard.isRatePriced.selector, mockAsset), abi.encode(true));
+        _earn(2);
+        assertEq(_ct().getConfidenceTier(mockAsset).proven, 2);
+        vm.mockCall(g, abi.encodeWithSelector(IPriceGuard.isRatePriced.selector, mockAsset), abi.encode(false));
+        assertEq(_ct().getConfidenceTier(mockAsset).proven, 0, "the binding was its source");
+    }
+
 }

@@ -445,45 +445,52 @@ export async function deployFromSource(
  *  `LibVaipakam` and `contracts/test/helpers/LibTestExposure.sol` have it. */
 const DIAMOND_STORAGE_BASE = 0x76f6f3ffb4e1cbadb2d289330bfeb7bd9d50e6e2407a61733161f6e3e1d10e00n;
 
-/** Where `confidenceTier[asset].proven` sits: the Storage slot of the
- *  mapping and the byte of the record's first word, read from the storage
- *  golden file so a layout change moves this with it. */
-function provenTierPlace(): { slot: bigint; byte: number } {
+/** Where each field of `confidenceTier[asset]` the fixture writes sits:
+ *  the Storage slot of the mapping, and each field's word and byte in the
+ *  record, read from the storage golden file so a layout change moves this
+ *  with it. */
+function confidencePlaces(): { slot: bigint; field: Record<string, { word: number; byte: number }> } {
   const golden = fs.readFileSync(path.join(CONTRACTS_DIR, 'storage-layout', 'layout.golden.json'), 'utf8');
-  const m = /"L\|vaipakam@(\d+)\[address\]\|0\|(\d+)\|uint8\|confidenceTier\[\]\.proven"/.exec(golden);
-  if (!m) throw new Error('the storage golden file has no confidenceTier[].proven line; update provenTierPlace');
-  return { slot: BigInt(m[1]!), byte: Number(m[2]!) };
+  const re = /"L\|vaipakam@(\d+)\[address\]\|(\d+)\|(\d+)\|[a-z0-9]+\|confidenceTier\[\]\.(\w+)"/g;
+  let slot: bigint | null = null;
+  const field: Record<string, { word: number; byte: number }> = {};
+  for (const m of golden.matchAll(re)) {
+    slot = BigInt(m[1]!);
+    field[m[4]!] = { word: Number(m[2]!), byte: Number(m[3]!) };
+  }
+  for (const f of CONFIDENCE_FIELDS) {
+    if (slot === null || !field[f.name] || field[f.name]!.word !== 0) {
+      throw new Error(`the storage golden file has no first-word confidenceTier[].${f.name} line; update confidencePlaces`);
+    }
+  }
+  return { slot: slot!, field };
 }
 
-/**
- * #4164 — give every token of the fixture's mock rig the top proven
- * confidence tier, so its exposure limit sizes from the tier its pools
- * measure (PRC-540: the limit reads min(measured, proven)). A fresh Diamond
- * has no proven tier, which a chain earns from an hour-by-hour reading
- * record no e2e run can wait for, and every loan large enough for a spec
- * then refuses `ExposureLimitReached`. The local-chain counterpart of the
- * contract suites' `LibTestExposure.deepAsset`: the proven byte is written
- * directly (there is no setter), every other byte of the record is kept, and
- * the measured tier is the real pools' answer, not a stand-in.
- *
- * For a tier that opens loans and is not about the limit. A tier testing
- * the limit or the confidence record itself must not call it.
- *
- * @returns the tokens given the tier.
- */
-export async function proveFixtureCollateral(
-  url: string,
-  diamond: `0x${string}`,
-  artifact: Record<string, unknown>,
-): Promise<`0x${string}`[]> {
-  const anvil = anvilControl(url);
+/** The first-word fields of the confidence record the fixture writes, and
+ *  their widths in bytes. */
+const CONFIDENCE_FIELDS = [
+  { name: 'held', size: 1 },
+  { name: 'proven', size: 1 },
+  { name: 'lowered', size: 1 },
+  { name: 'failRun', size: 1 },
+  { name: 'failMax', size: 1 },
+  { name: 'restoreRun', size: 1 },
+  { name: 'restoring', size: 1 },
+  { name: 'lastReadingAt', size: 5 },
+  { name: 'lastReadingHour', size: 4 },
+  { name: 'finalizedHour', size: 4 },
+  { name: 'countFromHour', size: 4 },
+] as const;
+
+/** The tokens of the fixture's mock rig: every address the artifact names
+ *  under `testnetMocks` (and its WETH) that answers `totalSupply()`. */
+async function fixtureTokens(url: string, artifact: Record<string, unknown>): Promise<`0x${string}`[]> {
   const pub = createPublicClient({ transport: http(url) });
-  const { slot, byte } = provenTierPlace();
   const mocks = (artifact.testnetMocks ?? {}) as Record<string, unknown>;
   const candidates = new Set<string>();
   for (const v of Object.values(mocks)) if (typeof v === 'string' && /^0x[0-9a-fA-F]{40}$/.test(v)) candidates.add(getAddress(v));
   if (typeof artifact.weth === 'string') candidates.add(getAddress(artifact.weth));
-  const proven: `0x${string}`[] = [];
+  const tokens: `0x${string}`[] = [];
   for (const a of candidates) {
     const token = a as `0x${string}`;
     // A token answers totalSupply(); a feed, a pool or a router does not.
@@ -496,15 +503,67 @@ export async function proveFixtureCollateral(
     } catch {
       continue;
     }
-    const key = keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'uint256' }], [token, DIAMOND_STORAGE_BASE + slot]));
-    const word = BigInt(await anvil.rpc<string>('eth_getStorageAt', [diamond, key, 'latest']));
-    const shift = BigInt(byte * 8);
-    const next = (word & ~(0xffn << shift)) | (3n << shift);
-    await anvil.rpc('anvil_setStorageAt', [diamond, key, `0x${next.toString(16).padStart(64, '0')}`]);
-    proven.push(token);
+    tokens.push(token);
   }
-  if (proven.length === 0) throw new Error('the fixture artifact names no mock token to give a proven tier');
-  return proven;
+  return tokens;
+}
+
+/**
+ * #4083 / #4164 — stamp `tokens` as holding and having proven the top
+ * confidence tier, with a reading at the latest block's time and no failing,
+ * lapsed or lowered state. Every other byte of each record is kept.
+ *
+ * A chain earns this from an hour-by-hour reading record that no e2e run can
+ * wait for: a fresh Diamond reads every asset at no confidence tier (by
+ * design, PRC-521), so every pair would read as "any asset" and every loan
+ * large enough for a spec would refuse `ExposureLimitReached`. The measured
+ * tier stays the real pools' answer; this only lets the platform rely on it.
+ * A held step reads as none once its last reading is older than the
+ * confidence age, so a tier that moves the chain's clock stamps again after
+ * each move.
+ */
+export async function stampFixtureConfidence(url: string, diamond: `0x${string}`, tokens: readonly `0x${string}`[]): Promise<void> {
+  const anvil = anvilControl(url);
+  const pub = createPublicClient({ transport: http(url) });
+  const { slot, field } = confidencePlaces();
+  const now = (await pub.getBlock({ blockTag: 'latest' })).timestamp;
+  const hour = now / 3600n;
+  const values: Record<string, bigint> = {
+    held: 3n, proven: 3n, lowered: 0n, failRun: 0n, failMax: 0n, restoreRun: 0n, restoring: 0n,
+    lastReadingAt: now, lastReadingHour: hour, finalizedHour: hour, countFromHour: hour,
+  };
+  for (const token of tokens) {
+    const key = keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'uint256' }], [token, DIAMOND_STORAGE_BASE + slot]));
+    let word = BigInt(await anvil.rpc<string>('eth_getStorageAt', [diamond, key, 'latest']));
+    for (const f of CONFIDENCE_FIELDS) {
+      const shift = BigInt(field[f.name]!.byte * 8);
+      const mask = ((1n << BigInt(f.size * 8)) - 1n) << shift;
+      word = (word & ~mask) | ((values[f.name]! << shift) & mask);
+    }
+    await anvil.rpc('anvil_setStorageAt', [diamond, key, `0x${word.toString(16).padStart(64, '0')}`]);
+  }
+}
+
+/**
+ * #4164 — give every token of the fixture's mock rig the top confidence tier,
+ * held and proven ({@link stampFixtureConfidence}), so its loans' caps and its
+ * exposure limit size from the tier its pools measure (PRC-522, PRC-540).
+ * The local-chain counterpart of the contract suites' `LibTestExposure.deepAsset`.
+ *
+ * For a tier that opens loans and is not about the confidence record or the
+ * limit. A tier testing either must not call it.
+ *
+ * @returns the tokens given the tier.
+ */
+export async function proveFixtureCollateral(
+  url: string,
+  diamond: `0x${string}`,
+  artifact: Record<string, unknown>,
+): Promise<`0x${string}`[]> {
+  const tokens = await fixtureTokens(url, artifact);
+  if (tokens.length === 0) throw new Error('the fixture artifact names no mock token to give a proven tier');
+  await stampFixtureConfidence(url, diamond, tokens);
+  return tokens;
 }
 
 /**

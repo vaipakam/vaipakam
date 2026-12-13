@@ -37,7 +37,10 @@ interface IVersionedFeedRegistry {
     /// @notice The live rate entry for `token` into `underlying`.
     function rateEntry(address token, address underlying) external view returns (Entry memory);
 
-    /// @notice The latest epoch at whose end `base` had no entry left,
-    ///         having had one (PRC-542); zero for never.
-    function leftRegisterAt(address base) external view returns (uint64);
+    /// @notice Whether `base` was left with no price entry for any of
+    ///         `quotes` at the end of some epoch after `fromEpoch` (PRC-542).
+    function departedSince(address base, address[] calldata quotes, uint64 fromEpoch)
+        external
+        view
+        returns (bool departed, uint64 at);
 }

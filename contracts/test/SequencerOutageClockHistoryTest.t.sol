@@ -88,37 +88,39 @@ contract SequencerOutageClockHistoryTest is Test {
         assertEq(_between(CAP, until), (up - since) + GRACE);
     }
 
-    /// @dev PLT-090's cap bounds the unread time on either branch: at most
-    ///      the cap back from the oldest round read.
-    /// @custom:spec PLT-090 functional
-    function test_unreadTime_isCapped_onTheMissingRoundBranch() public {
-        uint256 down = since + 10 days;
+    /// @dev PLT-091 (#4409 owner-account review): unread history longer
+    ///      than PRM-106's cap counts in full on the missing-round branch;
+    ///      the cap bounds only the current unreadable episode.
+    /// @custom:spec PLT-091 functional
+    function test_unreadHistory_longerThanTheCap_countsInFull_missingRound() public {
+        uint256 down = since + 10 days; // ten days unread: past a 7-day cap
         uint256 up = down + 1 minutes;
         feed.setStatus(1, down);
         feed.setStatus(0, up);
         feed.setRoundMissing(2, true);
         uint256 until = up + GRACE + 1 days;
-        assertEq(_between(1 days, until), 1 days + GRACE, "one day back from the round read, then the grace");
-        assertEq(_between(CAP, until), CAP + GRACE, "the default cap");
+        uint256 whole = (up - since) + GRACE;
+        assertEq(_between(CAP, until), whole, "all ten days, not the cap");
+        assertEq(_between(1 days, until), whole, "a smaller cap changes nothing");
     }
 
-    /// @dev The same cap on the walk's bound: more rounds after the span's
-    ///      start than the walk reads.
-    /// @custom:spec PLT-090 functional
+    /// @dev The same at the walk's bound: more rounds after the span's
+    ///      start than the walk reads, the unread part longer than the cap.
     /// @custom:spec PLT-091 functional
-    function test_unreadTime_isCapped_atTheWalksBound() public {
+    function test_unreadHistory_longerThanTheCap_countsInFull_atTheWalksBound() public {
         uint256[4] memory down;
         for (uint256 k; k < 4; ++k) {
-            down[k] = since + 3 days + k * 2 days;
+            down[k] = since + 9 days + k * 2 days;
             feed.setStatus(1, down[k]);
             feed.setStatus(0, down[k] + 1 minutes);
         }
         uint256 until = down[3] + 1 minutes + GRACE + 1 days;
         // The walk stops at the second outage's down round.
         uint256 recorded = (1 minutes + GRACE) + 2 * (1 minutes + GRACE);
-        uint256 uncapped = (down[1] - since) + recorded;
-        assertEq(_between(CAP, until), uncapped, "under the cap: all of the unread time");
-        assertEq(_between(1 days, until), 1 days + recorded, "capped at one day");
+        uint256 whole = (down[1] - since) + recorded;
+        assertGt(down[1] - since, CAP, "the unread part is longer than the cap");
+        assertEq(_between(CAP, until), whole);
+        assertEq(_between(1 days, until), whole);
     }
 
     /// @dev Unread history wholly before the span counts for nothing.

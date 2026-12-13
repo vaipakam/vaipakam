@@ -465,6 +465,16 @@
         "name": "pools",
         "type": "address[]",
         "internalType": "address[]"
+      },
+      {
+        "name": "stopped",
+        "type": "address[]",
+        "internalType": "address[]"
+      },
+      {
+        "name": "unread",
+        "type": "address[]",
+        "internalType": "address[]"
       }
     ],
     "stateMutability": "view"
@@ -2999,6 +3009,22 @@
     "type": "error",
     "name": "RateShortfallTooHigh",
     "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "ReadingRefused",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "pool",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
   },
   {
     "type": "error",

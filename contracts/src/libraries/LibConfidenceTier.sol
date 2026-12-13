@@ -69,6 +69,10 @@ library LibConfidenceTier {
     /// @dev The gas each read of the register of feeds is handed, as the
     ///      price guard hands its own (`REGISTRY_READ_GAS`).
     uint256 internal constant REGISTER_READ_GAS = 20_000;
+    /// @dev The gas the departure read is handed: the register examines at
+    ///      most `MAX_DEPARTURE_CHECKS` (8) removals, each a short walk of
+    ///      two pairs' bindings, and answers "left" past that.
+    uint256 internal constant DEPARTURE_READ_GAS = 300_000;
 
     /// @notice The register of feeds could not be read, so whether `asset`'s
     ///         primary source left it is not known (PRC-542).
@@ -228,22 +232,79 @@ library LibConfidenceTier {
     }
 
     /// @notice Whether `asset`'s primary source still stands against `c`'s
-    ///         stamp (PRC-542). A record never written against a register
-    ///         stands; a register replaced since the stamp counts as left.
+    ///         stamp (PRC-542), judged on the route the price guard prices
+    ///         from: the register's price entries for the asset quoted in
+    ///         the guard's PAD and ETH denominators. An entry the guard does
+    ///         not read keeps nothing alive, and a change of source that
+    ///         leaves one of those entries bound is not a departure. WETH,
+    ///         priced from the guard's own ETH anchor, and an asset the guard
+    ///         prices through a rate binding have no register route; a
+    ///         rate-priced record whose binding is gone has left. A record
+    ///         never written against a register stands; a register replaced
+    ///         since the stamp counts as left.
+    /// @dev    A rate binding removed and set again between two reads is not
+    ///         seen: the guard keeps no history of its bindings.
     function source(address asset, LibVaipakam.ConfidenceTier memory c) internal view returns (Source) {
         if (c.sourceRegistry == address(0)) return Source.Stands;
         (bool hasGuard, bool ok, address reg) = currentRegister();
         if (!hasGuard || !ok) return Source.Unreadable;
         if (reg != c.sourceRegistry) return Source.Left;
-        (bool read, uint256 at) = LibSafeRead.uintWord(
-            reg, abi.encodeCall(IVersionedFeedRegistry.leftRegisterAt, (asset)), REGISTER_READ_GAS, 64
+        (bool routed, bool rate, address[] memory quotes) = _route(IPriceGuard(_guard()), asset);
+        if (!routed) return Source.Unreadable;
+        if (rate) return Source.Stands;
+        if (c.sourceRate) return Source.Left;
+        if (quotes.length == 0) return Source.Stands;
+        (bool read, bytes memory ret) = LibSafeRead.read(
+            reg,
+            abi.encodeCall(IVersionedFeedRegistry.departedSince, (asset, quotes, c.sourceEpoch)),
+            DEPARTURE_READ_GAS,
+            64
         );
         if (!read) return Source.Unreadable;
-        return at > c.sourceEpoch ? Source.Left : Source.Stands;
+        (bool okBool, uint256 departed) = LibSafeRead.asUint(ret, 0, 1);
+        if (!okBool) return Source.Unreadable;
+        return departed == 1 ? Source.Left : Source.Stands;
+    }
+
+    /// @dev The price guard's route for `asset`: whether it is priced
+    ///      through a rate binding, and else the register quotes it is read
+    ///      in (none for WETH, which reads the guard's own anchor). `ok` is
+    ///      false when the guard cannot be asked.
+    function _route(IPriceGuard g, address asset)
+        private
+        view
+        returns (bool ok, bool rate, address[] memory quotes)
+    {
+        try g.isRatePriced(asset) returns (bool r) {
+            rate = r;
+        } catch {
+            return (false, false, quotes);
+        }
+        if (rate) return (true, true, quotes);
+        address weth;
+        address pad;
+        address ethQuote;
+        try g.weth() returns (address w) { weth = w; } catch { return (false, false, quotes); }
+        if (asset != address(0) && asset == weth) return (true, false, quotes);
+        try g.PAD_DENOMINATOR() returns (address p) { pad = p; } catch { return (false, false, quotes); }
+        try g.ETH_DENOMINATOR() returns (address e) { ethQuote = e; } catch { return (false, false, quotes); }
+        uint256 n = (pad != address(0) ? 1 : 0) + (ethQuote != address(0) ? 1 : 0);
+        quotes = new address[](n);
+        n = 0;
+        if (pad != address(0)) quotes[n++] = pad;
+        if (ethQuote != address(0)) quotes[n] = ethQuote;
+        ok = true;
+    }
+
+    /// @dev The price guard, when there is one (zero otherwise).
+    function _guard() private view returns (address) {
+        (bool has, IPriceGuard g) = LibPriceGuard.tryGuard();
+        return has ? address(g) : address(0);
     }
 
     /// @notice Stamp `c` with the register and epoch it is written against
-    ///         (PRC-542). No register, or one that keeps no epoch (not a
+    ///         (PRC-542), and with whether the guard prices the asset through
+    ///         a rate binding. No register, or one that keeps no epoch (not a
     ///         Vaipakam register of feeds; every deploy names one), stamps
     ///         zero: there is no departure record to compare with. Reverts
     ///         {SourceRegisterUnreadable} when the guard cannot be asked.
@@ -251,7 +312,7 @@ library LibConfidenceTier {
     ///         refuse to start short of it, so what they answer is a fact
     ///         about the chain, never a caller's choice of gas.
     function stamp(address asset, LibVaipakam.ConfidenceTier memory c) internal view {
-        (, bool ok, address reg) = currentRegister();
+        (bool hasGuard, bool ok, address reg) = currentRegister();
         if (!ok) revert SourceRegisterUnreadable(asset);
         uint256 e;
         if (reg != address(0)) {
@@ -259,9 +320,16 @@ library LibConfidenceTier {
             (read, e) = LibSafeRead.uintWord(reg, abi.encodeCall(IVersionedFeedRegistry.epoch, ()), REGISTER_READ_GAS, 64);
             if (!read) reg = address(0);
         }
+        bool rate;
+        if (hasGuard && reg != address(0)) {
+            bool routed;
+            (routed, rate,) = _route(IPriceGuard(_guard()), asset);
+            if (!routed) revert SourceRegisterUnreadable(asset);
+        }
         c.sourceRegistry = reg;
         // forge-lint: disable-next-line(unsafe-typecast)
         c.sourceEpoch = reg == address(0) ? 0 : uint64(e);
+        c.sourceRate = rate;
     }
 
     /// @notice The register of feeds the price guard reads now. Without a

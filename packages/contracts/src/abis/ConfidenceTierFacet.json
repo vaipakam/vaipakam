@@ -283,6 +283,55 @@
   },
   {
     "type": "function",
+    "name": "readPool",
+    "inputs": [
+      {
+        "name": "pool",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "fee",
+        "type": "uint24",
+        "internalType": "uint24"
+      },
+      {
+        "name": "assetIsToken0",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "ticks",
+        "type": "int24[2]",
+        "internalType": "int24[2]"
+      },
+      {
+        "name": "liquidity",
+        "type": "uint256[2]",
+        "internalType": "uint256[2]"
+      },
+      {
+        "name": "amountsIn",
+        "type": "uint256[4]",
+        "internalType": "uint256[4]"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "mark",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "impacts",
+        "type": "uint256[4]",
+        "internalType": "uint256[4]"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "recordReading",
     "inputs": [
       {
@@ -450,6 +499,18 @@
       },
       {
         "name": "pools",
+        "type": "address[]",
+        "indexed": false,
+        "internalType": "address[]"
+      },
+      {
+        "name": "stopped",
+        "type": "address[]",
+        "indexed": false,
+        "internalType": "address[]"
+      },
+      {
+        "name": "unread",
         "type": "address[]",
         "indexed": false,
         "internalType": "address[]"
@@ -836,6 +897,11 @@
   },
   {
     "type": "error",
+    "name": "PriceReadOutOfGas",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "SourceRegisterUnreadable",
     "inputs": [
       {
@@ -844,5 +910,10 @@
         "internalType": "address"
       }
     ]
+  },
+  {
+    "type": "error",
+    "name": "UnauthorizedCrossFacetCall",
+    "inputs": []
   }
 ]

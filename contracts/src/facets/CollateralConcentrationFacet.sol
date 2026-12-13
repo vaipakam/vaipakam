@@ -278,7 +278,9 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
         address asset = loan.collateralAsset;
         // One tier read serves both the limit and the cap.
         Tiers memory t = _tiers(asset, false);
-        uint256 added = loan.collateralAssetType == LibVaipakam.AssetType.ERC20
+        // PRC-533 — only a priced loan (both assets recorded liquid) is
+        // asked the limit; its lien is the only kind the total counts.
+        uint256 added = LibVaipakam.loanPriced(loan)
             ? _added(s, loan.offerId, asset, loan.collateralAmount)
             : 0;
         if (added != 0) {
@@ -296,7 +298,8 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
     /// @notice Whether a loan opened now from `offerId` (0 = an offer not
     ///         yet stored), pledging `amount` of ERC-20 `asset`, would pass
     ///         the exposure limit at loan opening, by the rule
-    ///         {openingCap} applies: only liquid collateral is asked, and only
+    ///         {openingCap} applies: only a loan whose lending asset and
+    ///         collateral both read liquid (a priced loan) is asked, and only
     ///         what the loan adds over the loan it replaces counts. The room
     ///         left is in the asset's units. The previews ask it, so they
     ///         report the refusal the opening would raise. Never reverts on a
@@ -304,12 +307,17 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
     ///         as the opening would refuse it. `short` (#4399, PRC-636) says
     ///         a refusal is the stop on a short pledged total
     ///         (`PledgeRecordShort`) rather than the limit.
-    function previewOpeningExposure(uint256 offerId, address asset, uint256 amount)
+    function previewOpeningExposure(uint256 offerId, address lendingAsset, address asset, uint256 amount)
         external
         view
         returns (bool admitted, uint256 roomAmount, bool short)
     {
-        if (OracleFacet(address(this)).checkLiquidity(asset) != LibVaipakam.LiquidityStatus.Liquid) {
+        // PRC-533 — the loan would be priced only where both assets read
+        // liquid; an unpriced loan's pledge is not counted and asks nothing.
+        if (
+            OracleFacet(address(this)).checkLiquidity(asset) != LibVaipakam.LiquidityStatus.Liquid
+                || OracleFacet(address(this)).checkLiquidity(lendingAsset) != LibVaipakam.LiquidityStatus.Liquid
+        ) {
             return (true, 0, false);
         }
         uint256 added = _added(LibVaipakam.storageSlot(), offerId, asset, amount);
@@ -556,7 +564,8 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
         if (replaced == 0) replaced = s.offers[offerId].refinanceTargetLoanId;
         if (replaced == 0) return amount;
         LibVaipakam.Loan storage old = s.loans[replaced];
-        if (old.collateralAsset != asset || old.collateralAssetType != LibVaipakam.AssetType.ERC20) return amount;
+        // The replaced loan frees room only where its lien was counted.
+        if (old.collateralAsset != asset || !LibVaipakam.loanPriced(old)) return amount;
         return amount > old.collateralAmount ? amount - old.collateralAmount : 0;
     }
 
@@ -601,7 +610,9 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
     ///      (PRC-630), or 0.
     function _liveLien(LibVaipakam.Storage storage s, uint256 id, address asset) private view returns (uint256) {
         LibVaipakam.Encumbrance storage l = s.loanCollateralLien[id];
+        // PRC-637 counts the liens PRC-630 names: a priced loan's ERC-20 lien.
         if (l.released || l.asset != asset || l.assetType != LibVaipakam.AssetType.ERC20) return 0;
+        if (!LibVaipakam.loanPriced(s.loans[id])) return 0;
         return l.amount;
     }
 

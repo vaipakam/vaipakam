@@ -55,6 +55,10 @@ contract ConcentrationStoreFacet {
         l.collateralAssetType = nft ? LibVaipakam.AssetType.ERC721 : LibVaipakam.AssetType.ERC20;
     }
 
+    function setPrincipalIlliquid(uint256 loanId) external {
+        LibVaipakam.storageSlot().loans[loanId].principalLiquidity = LibVaipakam.LiquidityStatus.Illiquid;
+    }
+
     function setRefinanceTarget(uint256 offerId, uint256 loanId) external {
         LibVaipakam.storageSlot().offers[offerId].refinanceTargetLoanId = loanId;
     }
@@ -115,6 +119,12 @@ contract LienHarness {
         else l.collateralTokenId = 7;
     }
 
+    /// @dev Record the loan's lending asset as read not liquid at opening,
+    ///      so the loan is unpriced (PRC-533).
+    function setPrincipalIlliquid(uint256 loanId) external {
+        LibVaipakam.storageSlot().loans[loanId].principalLiquidity = LibVaipakam.LiquidityStatus.Illiquid;
+    }
+
     function create(uint256 loanId) external {
         LibEncumbrance.createCollateralLien(loanId, LibVaipakam.storageSlot().loans[loanId]);
     }
@@ -159,6 +169,7 @@ contract CollateralConcentrationTest is Test {
     CollateralConcentrationFacet cc;
     ConcentrationStoreFacet store;
     address asset = makeAddr("collateral");
+    address lent = makeAddr("lent");
     address rando = makeAddr("rando");
 
     uint256 constant TIER1_DEPTH = 50_000e18;
@@ -170,7 +181,7 @@ contract CollateralConcentrationTest is Test {
         diamond = new VaipakamDiamond(address(this), address(cutFacet));
         HelperTest helper = new HelperTest();
 
-        bytes4[] memory storeSel = new bytes4[](8);
+        bytes4[] memory storeSel = new bytes4[](9);
         storeSel[0] = ConcentrationStoreFacet.setPledged.selector;
         storeSel[1] = ConcentrationStoreFacet.setTiered.selector;
         storeSel[2] = ConcentrationStoreFacet.setAssetCeiling.selector;
@@ -179,6 +190,7 @@ contract CollateralConcentrationTest is Test {
         storeSel[5] = ConcentrationStoreFacet.setRefinanceTarget.selector;
         storeSel[6] = ConcentrationStoreFacet.setSaleLink.selector;
         storeSel[7] = ConcentrationStoreFacet.setSourceStamp.selector;
+        storeSel[8] = ConcentrationStoreFacet.setPrincipalIlliquid.selector;
         bytes4[] memory priceSel = new bytes4[](3);
         priceSel[0] = NumeraireValueFacet.getNumeraireValue.selector;
         priceSel[1] = NumeraireValueFacet.getAmountForNumeraireValue.selector;
@@ -579,6 +591,58 @@ contract CollateralConcentrationTest is Test {
         assertEq(h.pledged(asset), 0);
     }
 
+    /// @notice Owner-account review (PRC-630, PRC-533): only a priced loan's
+    ///         lien counts, from the lien's making to its release, and a
+    ///         re-key between a priced and an unpriced loan adds or takes
+    ///         off the amount.
+    /// @custom:statement PRC-630
+    function test_PledgedTotal_CountsPricedLoansOnly() public {
+        LienHarness h = new LienHarness();
+        address b = makeAddr("borrower");
+        h.setLoan(1, b, asset, 100e18, LibVaipakam.AssetType.ERC20, LibVaipakam.AssetType.ERC20);
+        h.setPrincipalIlliquid(1);
+        h.create(1);
+        assertEq(h.pledged(asset), 0, "an unpriced loan's lien is not counted");
+        h.increment(1, 10e18);
+        h.decrement(1, 5e18);
+        assertEq(h.pledged(asset), 0);
+        h.release(1);
+        assertEq(h.pledged(asset), 0, "and its release takes nothing off");
+        // A priced loan beside it counts as before.
+        h.setLoan(2, b, asset, 40e18, LibVaipakam.AssetType.ERC20, LibVaipakam.AssetType.ERC20);
+        h.create(2);
+        assertEq(h.pledged(asset), 40e18);
+        // Re-key priced -> unpriced takes it off; unpriced -> priced adds it.
+        h.setLoan(3, b, asset, 40e18, LibVaipakam.AssetType.ERC20, LibVaipakam.AssetType.ERC20);
+        h.setPrincipalIlliquid(3);
+        assertTrue(h.rekey(2, 3));
+        assertEq(h.pledged(asset), 0);
+        h.setLoan(4, b, asset, 40e18, LibVaipakam.AssetType.ERC20, LibVaipakam.AssetType.ERC20);
+        assertTrue(h.rekey(3, 4));
+        assertEq(h.pledged(asset), 40e18);
+    }
+
+    /// @notice PRC-533 — an opening where only the collateral reads liquid
+    ///         is an unpriced loan: the limit does not ask it, in the opening
+    ///         and in the preview alike.
+    /// @custom:statement PRC-533
+    function test_Exposure_UnpricedLoanIsNotAsked() public {
+        _tier(1);
+        store.setPledged(asset, TIER1_DEPTH * 20 + 1);
+        store.setLoan(1, 41, asset, 1_000, false);
+        store.setPrincipalIlliquid(1);
+        cc.openingCap(1);
+        (bool ok,,) = cc.previewOpeningExposure(0, lent, asset, 1);
+        assertFalse(ok, "both liquid: asked, and refused");
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, lent),
+            abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
+        );
+        (ok,,) = cc.previewOpeningExposure(0, lent, asset, 1);
+        assertTrue(ok, "the lending asset not liquid: not asked");
+    }
+
     // ─── #4164 — the exposure limit (PRC-540, PRC-541) ───────────────────
 
     uint256 constant FLOOR_DEPTH = 5_000e18;
@@ -793,11 +857,11 @@ contract CollateralConcentrationTest is Test {
         store.setPledged(asset, TIER1_DEPTH * 20 + 1);
         store.setLoan(1, 1, asset, 1_000, false);
         store.setRefinanceTarget(21, 1);
-        (bool ok,,) = cc.previewOpeningExposure(21, asset, 1_000);
+        (bool ok,,) = cc.previewOpeningExposure(21, lent, asset, 1_000);
         assertTrue(ok);
-        (ok,,) = cc.previewOpeningExposure(21, asset, 1_001);
+        (ok,,) = cc.previewOpeningExposure(21, lent, asset, 1_001);
         assertFalse(ok);
-        (ok,,) = cc.previewOpeningExposure(0, asset, 1);
+        (ok,,) = cc.previewOpeningExposure(0, lent, asset, 1);
         assertFalse(ok);
         // Collateral that is not liquid is not asked, as the opening skips it.
         vm.mockCall(
@@ -805,7 +869,7 @@ contract CollateralConcentrationTest is Test {
             abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, asset),
             abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
         );
-        (ok,,) = cc.previewOpeningExposure(0, asset, 1);
+        (ok,,) = cc.previewOpeningExposure(0, lent, asset, 1);
         assertTrue(ok);
     }
 

@@ -1293,7 +1293,7 @@ contract HelperTest {
 
     /// @dev Mirrors `DeployDiamond._getFallbackMatchLegSelectors`.
     function getConfidenceTierFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](10);
+        selectors = new bytes4[](11);
         selectors[0] = ConfidenceTierFacet.recordReading.selector;
         selectors[1] = ConfidenceTierFacet.callStep.selector;
         selectors[2] = ConfidenceTierFacet.holdTier.selector;
@@ -1304,6 +1304,7 @@ contract HelperTest {
         selectors[7] = ConfidenceTierFacet.getConfidenceHour.selector;
         selectors[8] = ConfidenceTierFacet.getConfidenceTierConfig.selector;
         selectors[9] = ConfidenceTierFacet.confidenceCap.selector;
+        selectors[10] = ConfidenceTierFacet.readPool.selector;
     }
 
     function getFallbackMatchLegFacetSelectors() public pure returns (bytes4[] memory selectors) {

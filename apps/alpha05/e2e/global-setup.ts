@@ -61,9 +61,11 @@ export default async function globalSetup(): Promise<void> {
   console.log('[e2e] anvil ready (bare chain)');
 
   const { diamond, admin, adminKey, artifact } = await deployFromSource(ANVIL_URL);
-  // #4164: a fresh Diamond has no proven tier, so every loan the specs open
-  // would refuse `ExposureLimitReached`; the mock tokens get the top proven
-  // tier and their pools decide the limit (the suites' `deepAsset`).
+  // #4083 / #4164: a fresh Diamond holds no confidence tier, so every pair
+  // would read as "any asset" and every loan the specs open would refuse
+  // `ExposureLimitReached`; the mock tokens get the top tier, held and
+  // proven, and their pools decide the rest (the suites' `deepAsset`). The
+  // clock helpers stamp them again after each move (`lib/anvil.ts`).
   const proven = await proveFixtureCollateral(ANVIL_URL, diamond, artifact);
   console.log(`[e2e] proven tier set on ${proven.length} mock tokens`);
   // The governance page reads the timelock the deployment records, so it
@@ -74,7 +76,7 @@ export default async function globalSetup(): Promise<void> {
   fs.writeFileSync(E2E_BUNDLE, JSON.stringify(bundleWith(artifact), null, 2));
   // The admin's key is an ephemeral key Anvil funded for this run; specs that
   // pause the protocol act as the admin through it (`lib/chain.ts`).
-  fs.writeFileSync(FIXTURE_FILE, JSON.stringify({ diamond, adminKey, artifact, governance }, null, 2));
+  fs.writeFileSync(FIXTURE_FILE, JSON.stringify({ diamond, adminKey, artifact, governance, confident: proven }, null, 2));
   // The stamp goes LAST: readers wait for it, so it must not appear before
   // the bundle it vouches for is complete.
   fs.writeFileSync(E2E_BUNDLE_RUN_ID, e2eRunId());

@@ -5,6 +5,7 @@ import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessControl.sol";
 import {LibAuth} from "../libraries/LibAuth.sol";
 import {LibConfidenceTier} from "../libraries/LibConfidenceTier.sol";
+import {LibPoolRange} from "../libraries/LibPoolRange.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {OracleFacet} from "./OracleFacet.sol";
 import {IConfidenceTierCap} from "../interfaces/IConfidenceTierCap.sol";
@@ -53,10 +54,21 @@ contract ConfidenceTierFacet is DiamondAccessControl, IConfidenceTierCap {
     }
 
     /// @notice A reading of `asset`'s tier was recorded in `hour`.
-    /// @param pools The pools the reading counted.
+    /// @param pools   The pools the reading counted.
+    /// @param stopped Of those, the pools whose walk toward the sale stopped
+    ///                at its bound: nothing past it was credited.
+    /// @param unread  The pools that gave nothing because their level at
+    ///                the average price could not be rebuilt; each is less
+    ///                than half as deep as the deepest pool (PRC-552).
     /// @custom:event-category informational/config
     event ConfidenceReadingRecorded(
-        address indexed asset, uint256 indexed hour, uint8 tier, address[] pools, address indexed recorder
+        address indexed asset,
+        uint256 indexed hour,
+        uint8 tier,
+        address[] pools,
+        address[] stopped,
+        address[] unread,
+        address indexed recorder
     );
 
     /// @notice `asset` now holds `step` (PRC-521).
@@ -126,12 +138,10 @@ contract ConfidenceTierFacet is DiamondAccessControl, IConfidenceTierCap {
      */
     function recordReading(address asset) external returns (uint8 tier) {
         if (asset == address(0)) revert IVaipakamErrors.InvalidAsset();
-        address[] memory slots;
-        (tier, slots) = OracleFacet(address(this)).readConfidenceTier(asset);
-        uint256 n;
-        while (n < slots.length && slots[n] != address(0)) ++n;
-        address[] memory pools = new address[](n);
-        for (uint256 i; i < n; ++i) pools[i] = slots[i];
+        address[] memory pools;
+        address[] memory stopped;
+        address[] memory unread;
+        (tier, pools, stopped, unread) = OracleFacet(address(this)).readConfidenceTier(asset);
         uint256 nowTs = block.timestamp;
         uint256 hour = nowTs / 1 hours;
         LibVaipakam.ConfidenceTier memory c = _settleAndAnnounce(asset, nowTs);
@@ -158,7 +168,7 @@ contract ConfidenceTierFacet is DiamondAccessControl, IConfidenceTierCap {
         // forge-lint: disable-next-line(unsafe-typecast)
         c.lastReadingAt = uint40(nowTs);
         LibVaipakam.storageSlot().confidenceTier[asset] = c;
-        emit ConfidenceReadingRecorded(asset, hour, tier, pools, msg.sender);
+        emit ConfidenceReadingRecorded(asset, hour, tier, pools, stopped, unread, msg.sender);
     }
 
     /**
@@ -351,6 +361,44 @@ contract ConfidenceTierFacet is DiamondAccessControl, IConfidenceTierCap {
         ///      of the top), and how many it needs.
         uint256 counted;
         uint256 needed;
+    }
+
+    /// @inheritdoc IConfidenceTierCap
+    /// @dev The E reading (#4083): the level at the average tick is rebuilt
+    ///      from the present one ({LibPoolRange.levelAtMean}) under the
+    ///      admission band; then each stretch toward the sale, out to twice
+    ///      the slippage bound in ticks (no tested size that passes reaches
+    ///      further), is credited the lower of its level and the average.
+    ///      Hosted here, not in `OracleFacet`, for EIP-170 room; one entry
+    ///      for every caller of a reading (E-5).
+    function readPool(
+        address pool,
+        uint24 fee,
+        bool assetIsToken0,
+        int24[2] calldata ticks,
+        uint256[2] calldata liquidity,
+        uint256[4] calldata amountsIn
+    ) external view returns (uint256 mark, uint256[4] memory impacts) {
+        if (msg.sender != address(this)) revert IVaipakamErrors.UnauthorizedCrossFacetCall();
+        for (uint256 i; i < 4; ++i) impacts[i] = type(uint256).max;
+        uint160 sqrtMean = LibPoolRange.sqrtPriceX96AtTick(ticks[1]);
+        mark = LibPoolRange.assetDepth(liquidity[1], sqrtMean, assetIsToken0) << 8;
+        int24 spacing = LibPoolRange.spacingOf(pool);
+        uint8 layout = LibPoolRange.LAYOUT_UNISWAP_V3;
+        (bool ok, uint256 level) = LibPoolRange.levelAtMean(
+            pool, layout, spacing, ticks[0], liquidity[0], ticks[1], LibVaipakam.cfgTwapConsistencyBps()
+        );
+        if (!ok) return (mark | LibPoolRange.NOTE_UNREAD, impacts);
+        LibPoolRange.Path memory p = LibPoolRange.salePath(
+            pool, layout, spacing, ticks[1], level, liquidity[1], assetIsToken0,
+            2 * LibVaipakam.cfgLiquiditySlippageBps() + 1
+        );
+        for (uint256 i; i < 4; ++i) {
+            if (amountsIn[i] == 0) continue;
+            (bool passed, uint256 imp) = LibPoolRange.saleImpactBps(p, sqrtMean, amountsIn[i], fee, assetIsToken0);
+            if (passed) impacts[i] = imp;
+        }
+        mark |= p.stopped ? LibPoolRange.NOTE_STOPPED : LibPoolRange.NOTE_COUNTED;
     }
 
     /// @inheritdoc IConfidenceTierCap

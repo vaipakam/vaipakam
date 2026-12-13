@@ -912,8 +912,17 @@ library LibEncumbrance {
             });
             // #4399 — the total is unchanged; a running count is told the
             // lien moved loan ids, in case the move crosses its cursor.
-            if (oldLien.assetType == LibVaipakam.AssetType.ERC20) {
+            // PRC-630: each loan's own standing decides whether its lien
+            // counts, so a re-key between a priced and an unpriced loan
+            // adds or takes off the amount instead of moving it.
+            bool oldCounts = _counts(oldLoanId, oldLien.assetType);
+            bool newCounts = _counts(newLoanId, oldLien.assetType);
+            if (oldCounts && newCounts) {
                 LibPledgeRecord.move(oldLoanId, newLoanId, oldLien.asset, oldLien.amount);
+            } else if (oldCounts) {
+                LibPledgeRecord.sub(oldLoanId, oldLien.asset, oldLien.amount);
+            } else if (newCounts) {
+                LibPledgeRecord.add(newLoanId, oldLien.asset, oldLien.amount);
             }
             oldLien.released = true;
             // #576 Codex P3 — zero the old per-loan amount on retag, matching
@@ -1121,7 +1130,8 @@ library LibEncumbrance {
     }
 
     /// @dev #3685 — add `amount` to the platform-wide total of ERC-20
-    ///      `asset` pledged under open loans' collateral liens
+    ///      `asset` pledged under PRICED loans' collateral liens (PRC-630,
+    ///      PRC-533: both assets recorded liquid at opening)
     ///      (`Storage.collateralPledged`). Every collateral lien change in this
     ///      library moves the total by the same amount, so it always equals the
     ///      sum of the live ERC-20 collateral liens of that asset: open loans,
@@ -1133,7 +1143,7 @@ library LibEncumbrance {
     ///      {LibPledgeRecord}, the one writer, named with the loan so a
     ///      running count folds it in.
     function _pledge(uint256 loanId, address asset, LibVaipakam.AssetType assetType, uint256 amount) private {
-        if (assetType != LibVaipakam.AssetType.ERC20 || amount == 0) return;
+        if (!_counts(loanId, assetType) || amount == 0) return;
         LibPledgeRecord.add(loanId, asset, amount);
     }
 
@@ -1142,8 +1152,25 @@ library LibEncumbrance {
     ///      that would go below zero stops at zero, marks the asset short
     ///      and stops new exposure in it until a correction (PRC-636).
     function _unpledge(uint256 loanId, address asset, LibVaipakam.AssetType assetType, uint256 amount) private {
-        if (assetType != LibVaipakam.AssetType.ERC20 || amount == 0) return;
+        if (!_counts(loanId, assetType) || amount == 0) return;
         LibPledgeRecord.sub(loanId, asset, amount);
+    }
+
+    /// @dev Whether loan `loanId`'s collateral lien counts in the pledged
+    ///      total (PRC-630): an ERC-20 lien of a priced loan
+    ///      ({LibVaipakam.loanPriced}, PRC-533). The loan's standing is
+    ///      recorded at opening and never changes, so the lien is counted
+    ///      alike when made and when released.
+    function _counts(uint256 loanId, LibVaipakam.AssetType assetType) private view returns (bool) {
+        return assetType == LibVaipakam.AssetType.ERC20
+            && LibVaipakam.loanPriced(LibVaipakam.storageSlot().loans[loanId]);
+    }
+
+    /// @notice Whether loan `loanId`'s collateral lien counts in the pledged
+    ///         total (PRC-630); the recount reads the same rule.
+    function lienCounts(uint256 loanId) internal view returns (bool) {
+        LibVaipakam.Encumbrance storage l = LibVaipakam.storageSlot().loanCollateralLien[loanId];
+        return !l.released && _counts(loanId, l.assetType);
     }
 
     function _decrementAggregate(

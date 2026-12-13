@@ -2,15 +2,15 @@
 pragma solidity ^0.8.29;
 
 import {Test} from "forge-std/Test.sol";
-import {Vm} from "forge-std/Vm.sol";
 import {VaipakamFeedRegistry} from "../src/oracle/VaipakamFeedRegistry.sol";
 import {RegistryFeedStub, RegistryTokenStub} from "./VaipakamFeedRegistryTest.t.sol";
 
 /// @title FeedRegistryDepartureTest
-/// @notice PRC-542 — the register records when an asset's primary source
-///         leaves it: the epoch at whose end the asset has no entry left,
-///         having had one. A change of source that leaves it with one is
-///         not a departure.
+/// @notice PRC-542 — the register answers whether an asset was left with
+///         no price entry on the route the caller names (the price guard's
+///         PAD and ETH quotes) at the end of some epoch after a given one. A
+///         change of source that leaves one of them bound is not a
+///         departure; an entry off the route keeps nothing alive.
 /// @custom:spec PRC-542
 contract FeedRegistryDepartureTest is Test {
     address internal constant USD = 0x0000000000000000000000000000000000000348;
@@ -74,65 +74,99 @@ contract FeedRegistryDepartureTest is Test {
         _run(_one(_c(USD, address(0), address(linkUsd), "LINK / USD", 8)));
     }
 
+    function _route() internal pure returns (address[] memory q) {
+        q = new address[](2);
+        q[0] = USD;
+        q[1] = ETH;
+    }
+
+    function _departed(uint64 fromEpoch) internal view returns (bool d, uint64 at) {
+        return reg.departedSince(link, _route(), fromEpoch);
+    }
+
+    /// @custom:spec PRC-542
     function test_neverRegistered_hasNeverLeft() public view {
-        assertEq(reg.leftRegisterAt(link), 0);
-        assertEq(reg.liveEntriesOf(link), 0);
+        (bool d,) = _departed(0);
+        assertFalse(d);
     }
 
-    function test_removingTheLastEntry_recordsTheEpoch() public {
+    /// @custom:spec PRC-542
+    function test_removingTheLastPricingEntry_isADeparture() public {
         _addUsd();
-        assertEq(reg.liveEntriesOf(link), 1);
-        assertEq(reg.leftRegisterAt(link), 0, "registered, not left");
+        uint64 from = reg.epoch();
+        (bool d,) = _departed(from);
+        assertFalse(d, "registered, not left");
         uint64 next = reg.epoch() + 1;
-        vm.recordLogs();
         _run(_one(_c(USD, address(linkUsd), address(0), "", 8)));
-        assertEq(reg.leftRegisterAt(link), next);
-        bool seen;
-        Vm.Log[] memory logs = vm.getRecordedLogs();
-        for (uint256 i; i < logs.length; ++i) {
-            if (logs[i].topics[0] == VaipakamFeedRegistry.AssetLeftRegister.selector) {
-                assertEq(logs[i].topics[1], bytes32(uint256(uint160(link))));
-                assertEq(uint256(logs[i].topics[2]), next);
-                seen = true;
-            }
-        }
-        assertTrue(seen, "AssetLeftRegister emitted");
-        assertEq(reg.liveEntriesOf(link), 0);
+        uint64 at;
+        (d, at) = _departed(from);
+        assertTrue(d);
+        assertEq(at, next);
     }
 
+    /// @custom:spec PRC-542
     function test_replacingTheFeed_isNotADeparture() public {
         _addUsd();
+        uint64 from = reg.epoch();
         _run(_one(_c(USD, address(linkUsd), address(linkUsd2), "LINK / USD", 8)));
-        assertEq(reg.leftRegisterAt(link), 0);
-        assertEq(reg.liveEntriesOf(link), 1);
+        (bool d,) = _departed(from);
+        assertFalse(d);
     }
 
-    function test_removingOneOfTwoEntries_isNotADeparture() public {
+    /// @custom:spec PRC-542
+    function test_removingOneOfTwoPricingEntries_isNotADeparture() public {
         _addUsd();
         _run(_one(_c(ETH, address(0), address(linkEth), "LINK / ETH", 18)));
-        assertEq(reg.liveEntriesOf(link), 2);
+        uint64 from = reg.epoch();
         _run(_one(_c(USD, address(linkUsd), address(0), "", 8)));
-        assertEq(reg.leftRegisterAt(link), 0, "the ETH route still stands");
-        assertEq(reg.liveEntriesOf(link), 1);
+        (bool d,) = _departed(from);
+        assertFalse(d, "the ETH route still stands");
     }
 
+    /// @custom:spec PRC-542
     function test_changeOfSourceInOneProposal_isNotADeparture() public {
         _addUsd();
+        uint64 from = reg.epoch();
         VaipakamFeedRegistry.Change[] memory cs = new VaipakamFeedRegistry.Change[](2);
         cs[0] = _c(USD, address(linkUsd), address(0), "", 8);
         cs[1] = _c(ETH, address(0), address(linkEth), "LINK / ETH", 18);
         _run(cs);
-        assertEq(reg.leftRegisterAt(link), 0, "the asset kept a source across the proposal");
-        assertEq(reg.liveEntriesOf(link), 1);
+        (bool d,) = _departed(from);
+        assertFalse(d, "the asset kept a source across the proposal");
     }
 
+    /// @custom:spec PRC-542
     function test_leavingAndReturning_keepsTheDeparture() public {
         _addUsd();
+        uint64 from = reg.epoch();
         _run(_one(_c(USD, address(linkUsd), address(0), "", 8)));
-        uint64 left = reg.leftRegisterAt(link);
+        (, uint64 left) = _departed(from);
         assertGt(left, 0);
         _addUsd();
-        assertEq(reg.leftRegisterAt(link), left, "a return does not erase the departure");
-        assertEq(reg.liveEntriesOf(link), 1);
+        (bool d, uint64 at) = _departed(from);
+        assertTrue(d, "a return does not erase the departure");
+        assertEq(at, left);
+        // A record written after the return stands.
+        (d,) = _departed(reg.epoch());
+        assertFalse(d);
+    }
+
+    /// @notice The owner-account finding: an entry the price route does not
+    ///         read (here a price quoted in another asset) keeps nothing
+    ///         alive. Removing the route's last entry is a departure while it
+    ///         remains.
+    /// @custom:spec PRC-542
+    function test_removingTheRouteWhileANonPricingEntryRemains_isADeparture() public {
+        _addUsd();
+        address other = address(new RegistryTokenStub());
+        RegistryFeedStub linkOther = new RegistryFeedStub("LINK / BTC", 8);
+        vm.prank(OWNER);
+        reg.setQuoteSymbol(other, "BTC");
+        _run(_one(_c(other, address(0), address(linkOther), "LINK / BTC", 8)));
+        uint64 from = reg.epoch();
+        _run(_one(_c(USD, address(linkUsd), address(0), "", 8)));
+        (bool d,) = _departed(from);
+        assertTrue(d, "the BTC entry is not on the guard's route");
+        assertTrue(reg.getFeed(link, other) != address(0), "the other entry is still there");
     }
 }

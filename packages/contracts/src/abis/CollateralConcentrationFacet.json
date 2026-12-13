@@ -429,6 +429,11 @@
         "internalType": "uint256"
       },
       {
+        "name": "lendingAsset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
         "name": "asset",
         "type": "address",
         "internalType": "address"
