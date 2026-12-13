@@ -2131,8 +2131,8 @@ export const copy = {
     stepExitReduce: B('Sell some collateral and keep the loan open'),
     rowHealth: B('Health factor now'),
     healthValue: B('{{now}}, below your level of {{level}}'),
-    rowExitSell: B('Collateral it sells'),
-    rowExitLeast: B('Least the sale must raise'),
+    rowExitSell: B('Collateral it sells, by this read'),
+    rowExitLeast: B('Least the sale must raise, by this read'),
     rowExitDebt: B('Debt it repays'),
     rowExitRepay: B('Repayment it aims for'),
     rowTolerance: B('Your price tolerance'),
@@ -2149,7 +2149,7 @@ export const copy = {
     calmNowMoving: B('The price is moving fast'),
     calmNowUnknown: B('Not known'),
     loseExitSale: A(
-      'Your collateral is sold through the route quoted here. The protocol refuses any sale that raises less than the least shown.',
+      'Your collateral is sold through the route quoted here. These figures are the protocol’s plan at the block read. When the send lands, the protocol works out the sale and its least proceeds again from the prices then, and refuses a sale below that new least. If prices move while you sign, both can differ from what is shown.',
     ),
     loseExitClose: A(
       'The whole debt is repaid and the loan ends. What the sale raises above the debt, and the collateral left, stay in your vault for the borrower position.',

@@ -287,6 +287,8 @@ export function exitReceipt(r: ExitReview, copy: Copy): Receipt {
   const { text, format } = copy;
   const v = r.read.preview;
   const closes = v.form === EXIT_FORM.Close;
+  // The sale and its least are the preview at the read block: the run works
+  // them out again from the prices when it lands, so neither binds.
   const rows: ReceiptRow[] = [
     { label: text('runYourself.rowStep'), value: { kind: 'text', text: text(closes ? 'runYourself.stepExitClose' : 'runYourself.stepExitReduce') }, binding: true },
     {
@@ -294,8 +296,8 @@ export function exitReceipt(r: ExitReview, copy: Copy): Receipt {
       value: { kind: 'text', text: format('runYourself.healthValue', { now: healthText(v.healthFactor), level: healthText(r.read.levelHf) }) },
       binding: false,
     },
-    { label: text('runYourself.rowExitSell'), value: { kind: 'amount', asset: r.read.collateralAsset, amount: v.collateralToSell }, binding: true },
-    { label: text('runYourself.rowExitLeast'), value: { kind: 'amount', asset: r.read.principalAsset, amount: v.minProceeds }, binding: true },
+    { label: text('runYourself.rowExitSell'), value: { kind: 'amount', asset: r.read.collateralAsset, amount: v.collateralToSell }, binding: false },
+    { label: text('runYourself.rowExitLeast'), value: { kind: 'amount', asset: r.read.principalAsset, amount: v.minProceeds }, binding: false },
     { label: text(closes ? 'runYourself.rowExitDebt' : 'runYourself.rowExitRepay'), value: { kind: 'amount', asset: r.read.principalAsset, amount: v.debtToPay }, binding: false },
     { label: text('runYourself.rowTolerance'), value: { kind: 'text', text: format('runYourself.toleranceValue', { pct: (v.toleranceBps / 100).toFixed(2) }) }, binding: false },
   ];

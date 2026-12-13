@@ -113,7 +113,8 @@ describe('run it yourself part 3: before sending', () => {
   });
   it('states the sale, the least proceeds and the target before signing', () => {
     const close = exitReceipt(review(), copy);
-    expect(close.rows.some((row) => row.label === 'runYourself.rowExitLeast')).toBe(true);
+    expect(close.rows.find((row) => row.label === 'runYourself.rowExitLeast')?.binding).toBe(false);
+    expect(close.rows.find((row) => row.label === 'runYourself.rowExitSell')?.binding).toBe(false);
     expect(close.rows.some((row) => row.label === 'runYourself.rowTarget')).toBe(false);
     const reduce = exitReceipt(review({ form: EXIT_FORM.Reduce, read: read({ preview: preview({ form: EXIT_FORM.Reduce, targetUsed: 15n * 10n ** 17n }) }) }), copy);
     expect(reduce.rows.some((row) => row.label === 'runYourself.rowTarget')).toBe(true);
