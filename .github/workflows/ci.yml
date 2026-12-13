@@ -236,6 +236,10 @@ jobs:
       mesh_watcher: ${{ steps.diff.outputs.mesh_watcher }}
       offchain_archive: ${{ steps.diff.outputs.offchain_archive }}
       pr_open: ${{ steps.diff.outputs.pr_open }}
+      # The commit a session-branch push was compared with (its merge base
+      # with main); contracts-fast's storage-layout guard compares against
+      # the same commit, so the push lane matches what the PR check does.
+      branch_base: ${{ steps.diff.outputs.branch_base }}
     # pull-requests: read lets a session-branch push ask whether the branch
     # already has an open PR (see `pr_open`). Nothing else is granted.
     permissions:
@@ -261,13 +265,13 @@ jobs:
           set -eu
           echo "pr_open=false" >> "$GITHUB_OUTPUT"
           # A push to a session branch (not main) that already has an open
-          # PR: that PR's own run checks this commit, so this run reports
+          # PR into main (only those trigger this workflow): that PR's own run checks this commit, so this run reports
           # every job as changed=false and skips them (owner decision
           # 2026-12-13, Actions minutes). A failed lookup falls open and
           # runs the graph, because a skipped check must never be the
           # silent outcome of an API error.
           if [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "${GITHUB_REF}" != "refs/heads/main" ]; then
-            OPEN=$(gh api "repos/${GITHUB_REPOSITORY}/pulls?state=open&head=${GITHUB_REPOSITORY_OWNER}:${GITHUB_REF_NAME}" --jq 'length' 2>/dev/null || echo "unknown")
+            OPEN=$(gh api "repos/${GITHUB_REPOSITORY}/pulls?state=open&base=main&head=${GITHUB_REPOSITORY_OWNER}:${GITHUB_REF_NAME}" --jq 'length' 2>/dev/null || echo "unknown")
             if [ "$OPEN" != "unknown" ] && [ "$OPEN" -gt 0 ]; then
               echo "Branch ${GITHUB_REF_NAME} has an open PR; its PR run checks this commit. Skipping the push run."
               {
@@ -313,6 +317,7 @@ jobs:
             HEAD="${GITHUB_SHA}"
             # fetch-depth: 0 above fetched every branch, main included.
             BASE=$(git merge-base origin/main "$HEAD")
+            echo "branch_base=$BASE" >> "$GITHUB_OUTPUT"
           else
             # `push` event — diff the pushed commit against its parent.
             BASE="${PUSH_BEFORE_SHA}"
@@ -766,7 +771,11 @@ jobs:
       - name: Fetch the base storage layout (append-only guard)
         if: github.event_name == 'pull_request' || github.event_name == 'push'
         env:
-          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          # A session-branch push compares against its merge base with main
+          # (detect-changes' branch_base), as its PR would, never against
+          # the previous push: on a first push that is all zeros and the
+          # comparison would be skipped.
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || (github.ref != 'refs/heads/main' && needs.detect-changes.outputs.branch_base || github.event.before) }}
         run: |
           set -euo pipefail
           if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ]; then

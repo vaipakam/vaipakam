@@ -93,10 +93,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          # A session-branch push whose branch has an open PR is checked by
+          # A session-branch push whose branch has an open PR into main is checked by
           # that PR's run; skip here. A failed lookup falls open (runs).
           if [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "${GITHUB_REF}" != "refs/heads/main" ]; then
-            OPEN=$(gh api "repos/${GITHUB_REPOSITORY}/pulls?state=open&head=${GITHUB_REPOSITORY_OWNER}:${GITHUB_REF_NAME}" --jq 'length' 2>/dev/null || echo "unknown")
+            OPEN=$(gh api "repos/${GITHUB_REPOSITORY}/pulls?state=open&base=main&head=${GITHUB_REPOSITORY_OWNER}:${GITHUB_REF_NAME}" --jq 'length' 2>/dev/null || echo "unknown")
             if [ "$OPEN" != "unknown" ] && [ "$OPEN" -gt 0 ]; then
               echo "Branch ${GITHUB_REF_NAME} has an open PR; its PR run checks this commit."
               echo "defi=false" >> "$GITHUB_OUTPUT"
