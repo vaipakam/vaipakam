@@ -194,7 +194,7 @@ export function renderDoc(map) {
     out.push(g.summary, '');
     if (g.changeLicense) {
       out.push(
-        `Each version changes to ${g.changeLicense} on its Change Date, four years after that version's release, with the additional term in \`${g.changeLicenseTerm}\`. The Additional Use Grant is written out in \`LICENSE\`, and any further uses the Licensor grants are listed at ${map.grants.address} (built from \`${map.grants.file}\`, a list that can only widen).`,
+        `Each version changes to ${g.changeLicense} on its Change Date, four years after that version's release, with the additional term in \`${g.changeLicenseTerm}\`. The Additional Use Grant is written out in \`LICENSE\`, and any further uses the Licensor grants are listed at ${map.grants.address} (served from \`${map.grants.file}\` on the main branch, a list that can only widen).`,
         '',
       );
     }
@@ -332,6 +332,18 @@ export function check({ root, base = null, releaseDay = null }) {
       }
       if (g.changeLicenseTerm && !existsSync(join(root, g.changeLicenseTerm))) errors.push(`${g.changeLicenseTerm}: the Change License term is missing`);
     }
+  }
+
+  // The address LICENSE points to must serve the grants list.
+  if (map.grants.servedBy) {
+    const served = join(root, map.grants.servedBy);
+    const from = new URL(map.grants.address).pathname;
+    const line = new RegExp(`^${from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+(\\S+)\\s+30[1278]\\s*$`, 'm');
+    const to = existsSync(served) ? line.exec(readFileSync(served, 'utf8'))?.[1] : undefined;
+    if (to !== map.grants.source) {
+      errors.push(`${map.grants.servedBy}: does not send ${from} to ${map.grants.source}, so the grants address LICENSE points to serves nothing`);
+    }
+    if (!map.grants.source.endsWith(`/${map.grants.file}`)) errors.push(`licensing.json: grants.source does not name ${map.grants.file}`);
   }
 
   // The grants list only widens.

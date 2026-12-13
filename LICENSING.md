@@ -31,7 +31,7 @@ A `package.json` in this group says `"license": "Apache-2.0"`.
 
 Everything else: the contracts, the apps, the Workers, the shared library, the docs and the scripts.
 
-Each version changes to GPL-3.0-or-later on its Change Date, four years after that version's release, with the additional term in `licensing/gpl-attribution-term.md`. The Additional Use Grant is written out in `LICENSE`, and any further uses the Licensor grants are listed at https://vaipakam.com/license/grants (built from `licensing/additional-grants.md`, a list that can only widen).
+Each version changes to GPL-3.0-or-later on its Change Date, four years after that version's release, with the additional term in `licensing/gpl-attribution-term.md`. The Additional Use Grant is written out in `LICENSE`, and any further uses the Licensor grants are listed at https://vaipakam.com/license/grants (served from `licensing/additional-grants.md` on the main branch, a list that can only widen).
 
 It covers every path not named under another license below or listed as an outside copy.
 

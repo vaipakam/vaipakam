@@ -36,6 +36,7 @@ function fixture({ withGit = false } = {}) {
   copy('licensing.json');
   copy('LICENSING.md');
   copy(MAP.grants.file);
+  if (MAP.grants.servedBy) copy(MAP.grants.servedBy);
   for (const g of Object.values(MAP.groups)) {
     [...g.licenseFiles, ...g.noticeFiles].forEach(copy);
     if (g.changeLicenseTerm) copy(g.changeLicenseTerm);
@@ -247,4 +248,11 @@ test('an exception the map lists must exist', () => {
   const e = MAP.groups.apache.except[0].path;
   rmSync(join(root, e));
   has(run(root), `${e}: listed as an exception to the apache group but missing`);
+});
+
+test('a grants address that serves nothing is refused', () => {
+  const root = fixture();
+  const f = MAP.grants.servedBy;
+  write(root, f, readFileSync(join(root, f), 'utf8').replace(/^\/license\/grants .*$/m, ''));
+  has(run(root), `${f}: does not send /license/grants to ${MAP.grants.source}`);
 });

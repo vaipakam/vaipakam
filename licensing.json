@@ -79,6 +79,8 @@
   },
   "grants": {
     "file": "licensing/additional-grants.md",
-    "address": "https://vaipakam.com/license/grants"
+    "address": "https://vaipakam.com/license/grants",
+    "servedBy": "apps/www/public/_redirects",
+    "source": "https://github.com/vaipakam/vaipakam/blob/main/licensing/additional-grants.md"
   }
 }
