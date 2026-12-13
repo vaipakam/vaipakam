@@ -209,7 +209,7 @@ export default function PrivacyPage() {
             and health details were included) — never your message text
             or email address — so Telegram processes only that
             metadata. Support tickets are deleted automatically no
-            later than 12 months after submission; write to
+            later than 12 months after submission; write to{' '}
             {SUPPORT_EMAIL} to have a
             ticket's contents erased earlier (we may keep the bare
             ticket number where the law requires). Like our other
@@ -234,7 +234,7 @@ export default function PrivacyPage() {
             Telegram alerts. Unlinking removes the Telegram chat
             connection; your alert preferences and the delivery
             dedupe records (no Telegram identity in either) stay, so
-            re-linking restores your setup — erasable on request via
+            re-linking restores your setup — erasable on request via{' '}
             {SUPPORT_EMAIL}.
           </p>
 
