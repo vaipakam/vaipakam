@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { encodeEventTopics, type Abi, type Log } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
-import { saleCompleted, saleFactsKey, saleTopUp, type SaleFacts } from './saleFacts';
+import { saleCompleted, saleFactsKey, saleInterestToDue, saleTopUp, type SaleFacts } from './saleFacts';
 
 type Hex = `0x${string}`;
 const DIAMOND: Hex = '0x00000000000000000000000000000000000000e5';
@@ -18,6 +18,8 @@ const facts: SaleFacts = {
   durationDays: 90n,
   collateralAsset: '0x00000000000000000000000000000000000000b2',
   collateralAmount: 5n,
+  treasuryFeeBps: 200n,
+  liquidationLtvBps: 8000n,
   owedNow: 1010n,
   risk: null,
   dueAt: 100,
@@ -66,5 +68,15 @@ describe('saleCompleted', () => {
     expect(saleCompleted([log(8n, BUYER)], DIAMOND, 9n, BUYER)).toBe(false);
     expect(saleCompleted([log(9n, SELLER)], DIAMOND, 9n, BUYER)).toBe(false);
     expect(saleCompleted([{ ...log(9n, BUYER), address: BUYER } as Log], DIAMOND, 9n, BUYER)).toBe(false);
+  });
+});
+
+describe('saleInterestToDue', () => {
+  it('accrues the loan rate on the principal from now to the due date, and nothing past it', () => {
+    const f = { principal: 365n * 10_000n * 86_400n, loanRateBps: 1n, dueAt: 1_000 };
+    // 0.01% a year on that principal earns 1 a second, so 100 seconds earn 100.
+    expect(saleInterestToDue(f, 900)).toBe(100n);
+    expect(saleInterestToDue(f, 1_000)).toBe(0n);
+    expect(saleInterestToDue(f, 2_000)).toBe(0n);
   });
 });

@@ -245,6 +245,8 @@ function saleFacts(over: Partial<SaleFacts> = {}): SaleFacts {
     durationDays: 30n,
     collateralAsset: '0x00000000000000000000000000000000000000b2',
     collateralAmount: 10n ** 18n,
+    treasuryFeeBps: 150n,
+    liquidationLtvBps: 8000n,
     owedNow: 2n * 10n ** 18n,
     risk: { ltvBps: 5000n, healthFactor: 17n * 10n ** 17n },
     dueAt: 2_000_000_000,
@@ -298,6 +300,19 @@ describe('a lender funding a borrow request', () => {
     expect(r.consequences).toContain('saleTake.loseAhead');
     expect(r.consequences).toContain('saleTake.loseFirst');
     expect(r.rows.some((x) => x.label === 'lendAccept.rowBorrowerGets')).toBe(false);
+  });
+
+  it("states the running loan's own treasury share and what happens if, against its own liquidation ratio", () => {
+    const r = acceptReceipt(lenderReview({ linkedLoanId: 9n, sale: saleFacts() }), null, copy);
+    const row = (k: string) => r.rows.find((x) => x.label === k)!;
+    expect(row('saleTake.rowShare').value).toMatchObject({ kind: 'text', text: 'saleTake.shareValue' });
+    expect(row('saleTake.rowInterestToDue')).toBeDefined();
+    expect(r.sections).toHaveLength(1);
+    expect(r.sections![0]!.title).toBe('whatIf.title');
+    // 50% now against the loan's own 80%: a 20% fall holds.
+    expect(r.sections![0]!.body[0]).toBe('whatIf.priceHolds');
+    const unread = acceptReceipt(lenderReview({ linkedLoanId: 9n, sale: saleFacts({ liquidationLtvBps: null }) }), null, copy);
+    expect(unread.sections![0]!.body[0]).toBe('whatIf.priceUnread');
   });
 
   it('asks for a fresh review when the loan for sale changes', () => {

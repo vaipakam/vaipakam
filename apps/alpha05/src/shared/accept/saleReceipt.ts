@@ -7,12 +7,13 @@
  */
 import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import type { Receipt, ReceiptRow } from '../receipt/types';
-import { exactTokenAmount, type TokenMetaMap } from '../reads/tokens';
+import { exactTokenAmount, tokenAmount, type TokenMetaMap } from '../reads/tokens';
 import { formatBps, formatScaled, formatUtc } from '../ui/format';
 import { needsApproval, promptCount, valueRows, ZERO, type AcceptReview } from './acceptReview';
 import { lenderTermConsequences, lenderTermRows } from './lenderReceipt';
-import { saleTopUp, type SaleFacts } from './saleFacts';
+import { saleInterestToDue, saleTopUp, type SaleFacts } from './saleFacts';
 import { loanRiskKey, settlementOf } from '../risk/keyRisks';
+import { whatIfSection, type PriceRisk } from '../whatIf/whatIf';
 
 type Hex = `0x${string}`;
 
@@ -25,6 +26,19 @@ export function saleReceipt(r: AcceptReview, sale: SaleFacts, meta: TokenMetaMap
   const amount = (asset: Hex, value: bigint) => ({ kind: 'amount' as const, asset, amount: value });
   const line = (label: CopyKey, value: string, binding: boolean): ReceiptRow => ({ label: text(label), value: { kind: 'text', text: value }, binding });
   const top = saleTopUp(sale, o.interestRateBps, now);
+  // What the running loan pays the lender side from now to its due date,
+  // and the treasury's share of it at the loan's own snapshot rate (a fee
+  // discount tier can lower it when interest is paid).
+  const interestToDue = saleInterestToDue(sale, now);
+  const shareToDue = (interestToDue * sale.treasuryFeeBps) / 10_000n;
+  // The running loan's own risk: its loan-to-value now against the
+  // liquidation ratio it was opened with, not a new loan's.
+  const price: PriceRisk =
+    r.lendingClass === 'illiquid' || r.collateralClass === 'illiquid'
+      ? { kind: 'illiquid' }
+      : sale.risk !== null && sale.liquidationLtvBps !== null
+        ? { kind: 'ratio', ltvBps: sale.risk.ltvBps, liqLtvBps: sale.liquidationLtvBps }
+        : { kind: 'unread' };
 
   const rows: ReceiptRow[] = [
     { label: text('saleTake.rowPay'), value: amount(lending, pay), binding: true, movesOut: true },
@@ -35,6 +49,12 @@ export function saleReceipt(r: AcceptReview, sale: SaleFacts, meta: TokenMetaMap
     line('saleTake.rowFee', text('saleTake.feeNone'), true),
     line('saleTake.rowLoanRate', format('accept.rate', { rate: formatBps(sale.loanRateBps) }), true),
     line('saleTake.rowSaleRate', format('accept.rate', { rate: formatBps(o.interestRateBps) }), true),
+    line('saleTake.rowInterestToDue', exactTokenAmount(interestToDue, lending, meta, format), false),
+    line(
+      'saleTake.rowShare',
+      format('saleTake.shareValue', { rate: formatBps(sale.treasuryFeeBps), amount: exactTokenAmount(shareToDue, lending, meta, format) }),
+      false,
+    ),
     {
       label: text('saleTake.rowTopUp'),
       value:
@@ -114,6 +134,20 @@ export function saleReceipt(r: AcceptReview, sale: SaleFacts, meta: TokenMetaMap
     rows,
     consequences,
     ifWrong: text(loanRiskKey('lender', settlementOf(r.lendingClass, r.collateralClass))),
+    sections: [
+      whatIfSection(
+        {
+          side: 'lender',
+          price,
+          interest: interestToDue,
+          interestText: (a) => tokenAmount(a, lending, meta, format),
+          fullTermInterest: o.useFullTermInterest,
+          graceSeconds: r.graceSeconds,
+          lateFee: r.lateFee,
+        },
+        copy,
+      ),
+    ],
     prompts: promptCount(r),
     readAt: r.readAt,
   };

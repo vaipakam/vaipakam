@@ -26,4 +26,9 @@ the buyer a new position token. The route is re-checked before signing, and a lo
 that changed or stopped running in between holds the review. The receipt
 states what the transaction measured: the position now held and what was paid.
 
+The review also states the interest the loan pays from now to its due date
+and the treasury's share of it at the rate fixed when the loan opened, and
+its "what happens if" section tests a price fall against the loan's own
+liquidation ratio.
+
 The page states the facts and does not recommend buying.

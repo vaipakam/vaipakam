@@ -14,6 +14,7 @@
  */
 import type { Abi, Log, PublicClient } from 'viem';
 import { parseEventLogs } from 'viem';
+import { DAYS_PER_YEAR } from '../offers/model';
 import { EarlyWithdrawalSettleFacetABI, LoanFacetABI, PositionWorthFacetABI, SaleAdmissionFacetABI, SellerClaimFacetABI } from '@vaipakam/contracts/abis';
 
 type Hex = `0x${string}`;
@@ -44,6 +45,15 @@ export interface SaleFacts {
   /** The collateral the loan holds now (`getLoanDetails`): the floor the
    *  buyer's signature binds. */
   collateralAmount: bigint;
+  /** The treasury's share of the interest this loan pays its lender side,
+   *  in bps: the loan's own snapshot from when it opened
+   *  (`treasuryFeeBpsAtInit`, a zero stamp reading the frozen legacy 1%,
+   *  as `LibVaipakam.effectiveTreasuryFeeBps` does), never today's setting.
+   *  A sale keeps it. */
+  treasuryFeeBps: bigint;
+  /** The loan-to-value at which the loan can be liquidated, fixed when it
+   *  opened (`liquidationLtvBpsAtInit`); null when the stamp is zero. */
+  liquidationLtvBps: bigint | null;
   /** What the borrower owes now, or null when the protocol could not read it. */
   owedNow: bigint | null;
   /** Loan-to-value (bps) and health factor (1e18), or null when unread. */
@@ -79,7 +89,12 @@ interface LoanRow {
   durationDays: bigint;
   collateralAmount: bigint;
   lenderTokenId: bigint;
+  treasuryFeeBpsAtInit: number;
+  liquidationLtvBpsAtInit: number;
 }
+
+/** `LibVaipakam.LEGACY_TREASURY_FEE_BPS`: what a zero fee stamp reads as. */
+const LEGACY_TREASURY_FEE_BPS = 100n;
 
 interface WorthRow {
   status: number;
@@ -120,6 +135,8 @@ export async function readSaleFacts(c: PublicClient, diamond: Hex, loanId: bigin
     durationDays: BigInt(loan.durationDays),
     collateralAsset: worth.collateralAsset,
     collateralAmount: loan.collateralAmount,
+    treasuryFeeBps: Number(loan.treasuryFeeBpsAtInit) === 0 ? LEGACY_TREASURY_FEE_BPS : BigInt(loan.treasuryFeeBpsAtInit),
+    liquidationLtvBps: Number(loan.liquidationLtvBpsAtInit) === 0 ? null : BigInt(loan.liquidationLtvBpsAtInit),
     owedNow: worth.owedKnown ? worth.owedNow : null,
     risk: worth.riskKnown ? { ltvBps: BigInt(worth.ltvBps), healthFactor: worth.healthFactor } : null,
     dueAt: Number(worth.dueAt),
@@ -150,13 +167,23 @@ export function saleTopUp(f: Pick<SaleFacts, 'principal' | 'loanRateBps' | 'boun
   return { kind: 'atMost', amount: f.principal > f.bounds.minSellerNet ? f.principal - f.bounds.minSellerNet : 0n };
 }
 
+/** Interest the running loan accrues from `now` to its due date on the
+ *  principal outstanding, at its own rate, by the protocol's rule
+ *  (principal × rate × seconds ÷ (365 days × 10,000)): what reaches the
+ *  lender side by the due date beyond what was earned before. Zero past the
+ *  due date. */
+export function saleInterestToDue(f: Pick<SaleFacts, 'principal' | 'loanRateBps' | 'dueAt'>, nowSec: number): bigint {
+  const left = BigInt(Math.max(0, f.dueAt - nowSec));
+  return (f.principal * f.loanRateBps * left) / (DAYS_PER_YEAR * 86_400n * 10_000n);
+}
+
 /** A key over the facts the buyer's review states: a re-read that differs
  *  is a change to review again. Risk, what is owed and the seller's earned
  *  interest move every block, so they are shown and not compared. */
 export function saleFactsKey(f: SaleFacts | null): string {
   if (f === null) return 'unread';
   const b = f.bounds === null ? 'none' : `${f.bounds.minSellerNet}:${f.bounds.maxHeld}:${f.bounds.expiry}`;
-  return [f.loanId, f.lenderTokenId, f.active, f.principal, f.loanRateBps, f.durationDays, f.collateralAmount, f.dueAt, f.sellerClaimsAhead, f.heldNow, f.advance?.owed ?? 'none', b].join('|');
+  return [f.loanId, f.lenderTokenId, f.active, f.principal, f.loanRateBps, f.durationDays, f.collateralAmount, f.treasuryFeeBps, f.liquidationLtvBps ?? 'none', f.dueAt, f.sellerClaimsAhead, f.heldNow, f.advance?.owed ?? 'none', b].join('|');
 }
 
 /** Whether this transaction completed the sale of `loanId` to `buyer`, from
