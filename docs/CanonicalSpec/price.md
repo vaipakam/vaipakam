@@ -3294,15 +3294,18 @@ Silence puts new loans on the most careful figures (PRC-526) until the step is r
 
 A reading is the chain's own measurement of an asset's tier (PRC-520), taken as a close-out
 reads depth (PRC-514): on each pool's average price and average depth over the reading window
-[PRM-103] alone. The moment's depth takes no part, and the check of a pool's present price
-(PRC-515) is not applied, so nothing done in one block changes a reading.
-A size whose sale would leave the range the measurement can follow is not passed.
+[PRM-103], without the check of a pool's present price (PRC-515). How far a sale can follow
+that depth is read from the pool's liquidity at each price as it stands: each part of the range
+is credited the lower of that liquidity and the average depth, and none past where the reading
+stops. Liquidity added never lowers a reading. A size the reading cannot follow is not passed.
 Recording a reading moves no balance and gives the recorder nothing.
 Each reading is published with the asset, the tier read, the pools read and who recorded it.
 
-- **Tests owed:** the defaults for a rule, with depth added in the block of the reading and one
-  block before it, depth removed and a price moved in that block, a size that leaves the range,
-  a reading by the keeper and by a stranger, and the recorder's balances before and after.
+- **Tests owed:** the defaults for a rule, with liquidity added in the block of the reading (a
+  little at the average price, and across a fall in the pool's liquidity), liquidity taken out
+  and a price moved in that block, a size that leaves what the reading can follow, a reading that
+  stops before the size, a reading by the keeper and by a stranger, and the recorder's balances
+  before and after.
 
 ### PRC-545 · rule
 

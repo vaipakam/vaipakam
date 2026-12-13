@@ -730,7 +730,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PRC-544 functional` |  |
 | `PRC-544 process one-step-of-an-assets-confidence-tier.clearing-verdict-ends` |  |
 | `PRC-544 process one-step-of-an-assets-confidence-tier.record-a-reading` |  |
-| `PRC-544 extra` | with depth added in the block of the reading and one block before it, depth removed and a price moved in that block, a size that leaves the range, a reading by the keeper and by a stranger, and the recorder's balances before and after |
+| `PRC-544 extra` | with liquidity added in the block of the reading (a little at the average price, and across a fall in the pool's liquidity), liquidity taken out and a price moved in that block, a size that leaves what the reading can follow, a reading that stops before the size, a reading by the keeper and by a stranger, and the recorder's balances before and after |
 | `PRC-545 unit` |  |
 | `PRC-545 functional` |  |
 | `PRC-545 process one-step-of-an-assets-confidence-tier.clearing-verdict-ends` |  |

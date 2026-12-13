@@ -213,7 +213,7 @@ OA the owner's answer of 2026-11-22, 13:30 UTC, on the three price rules.
 | PRC-541 | N | New. Raised by the conflict read; the security review. Approved by the owner on 2026-11-22, 15:05 UTC. Changed: an obligation handover is named among the steps that take on new exposure, and counts only the increase, as a loan that replaces a loan does. Raised by the exposure limit's build (#4164); the owner approved on 2026-12-09, 08:26 UTC. | dd94141f34d398e4 |
 | PRC-542 | C | Raised by threats PRC-T22, PRC-T23, PRC-T28, PRC-T43. Changed: the top step is proven only after the proving time of clearing hours. Approved by the owner on 2026-11-29, 14:02 UTC. | 69f10882121d9787 |
 | PRC-543 | N | New. Raised by threat PRC-T40; the conflict read. Approved by the owner on 2026-11-22, 15:05 UTC. | 2359e22fa150dffb |
-| PRC-544 | N | New. The design `docs/DesignsAndPlans/OnChainConfidenceTierDesign.md`, rule 1: a reading is the chain's own measurement around averages, recorded by anyone. Approved by the owner on 2026-11-29, 14:02 UTC. | 867b4f2e4d548472 |
+| PRC-544 | N | New. The design `docs/DesignsAndPlans/OnChainConfidenceTierDesign.md`, rule 1: a reading is the chain's own measurement around averages, recorded by anyone. Approved by the owner on 2026-11-29, 14:02 UTC. Changed: how far a sale can follow the average depth is read from the pool's liquidity at each price as it stands, each part of the range credited the lower of the two and none past where the reading stops, and liquidity added never lowers a reading. It had said nothing done in one block changes a reading. Raised in review of the confidence tier's build (#4083); the owner approved the text on 2026-12-13, 04:08 UTC. | 9cff873d8d4c4561 |
 | PRC-545 | N | New. The same design, rules 2 and 3: an hour's verdict is its lowest reading, and only ended hours count. Approved by the owner on 2026-11-29, 14:02 UTC. | f11a052224ea6c8f |
 | PRC-546 | N | New. Raised by threat PRC-T44; the security review's read of 2026-11-29. Approved by the owner on 2026-11-29, 14:02 UTC. | 2105d2938d0684ce |
 | PRC-547 | N | New. The same design, rule 7, and the owner's decision of 2026-11-29, 12:34 UTC: the keeper only holds. Approved by the owner on 2026-11-29, 14:02 UTC. | dbfcf897f7a09cd6 |
@@ -320,6 +320,13 @@ owner's confirmation. Each was read for conflict before it was entered.
   so the folder has one measure of concentration. PRC-541 names the obligation handover as new
   exposure that counts only the increase. Raised by the exposure limit's build (#4164); the owner
   approved on 2026-12-09, 08:26 UTC.
+- PRC-544 reads how far a sale can follow the average depth from the pool's liquidity at each
+  price as it stands, crediting each part of the range the lower of the two and none past where
+  the reading stops. Liquidity added never lowers a reading, and a reading raised in its block
+  is answered by the hour's verdict, its lowest reading (PRC-545, unchanged). It had read the
+  range up to the first price at which any position starts or ends, however small, and said
+  nothing done in one block changes a reading. Raised in review of the confidence tier's build
+  (#4083); the owner approved the text on 2026-12-13, 04:08 UTC.
 
 ## Dropped
 
