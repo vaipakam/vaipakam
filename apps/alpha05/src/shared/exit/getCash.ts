@@ -41,6 +41,7 @@ import { readLenderIntents, type IntentSummary } from '../offers/intents';
 import type { StoredOffer } from '../offers/acceptTerms';
 import { readOffer, readPairOfferIds } from '../offers/reads';
 import { takeoverRouted } from '../capability/routes';
+import { mapLimit } from '../reads/mapLimit';
 
 type Hex = `0x${string}`;
 
@@ -244,20 +245,6 @@ export function buyingCandidates(intents: readonly IntentSummary[], loan: CashLo
 
 /** Slots whose consents are read at once. */
 const CONSENT_READS = 12;
-
-/** `f` over `items`, at most `limit` running at once, results in order. */
-export async function mapLimit<T, R>(items: readonly T[], limit: number, f: (x: T) => Promise<R>): Promise<R[]> {
-  const out: R[] = new Array(items.length);
-  let next = 0;
-  const run = async () => {
-    while (next < items.length) {
-      const at = next++;
-      out[at] = await f(items[at]!);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, run));
-  return out;
-}
 
 /** The door's own preview of selling to these buyers, each run on its own
  *  and unwound (an `eth_call`: the preview writes before it unwinds). */
