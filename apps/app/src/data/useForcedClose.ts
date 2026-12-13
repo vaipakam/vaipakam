@@ -48,6 +48,7 @@ import { useQuery } from '@tanstack/react-query';
 import { usePublicClient } from 'wagmi';
 import { useActiveChain } from '../chain/useActiveChain';
 import { multicall3Of, readAggregate } from '../contracts/aggregate';
+import { DIAMOND_ABI_VIEM } from '../contracts/diamond';
 import type { PairPrice } from './forcedClose';
 import { forcedCloseFacts, forcedCloseReadPlan } from './forcedCloseReads';
 
@@ -144,6 +145,24 @@ export function useForcedCloseReads(opts: {
     enabled: on,
     refetchInterval: REFETCH_MS,
     queryFn: async () => {
+      // The price guard the Diamond reads, for the close-out answers of a
+      // distrusted leg (#4009). The aggregate reads the pointer again and
+      // keeps those answers only when the two agree, so a pointer that
+      // moved in between leaves the pair unread, never misattributed. A
+      // failed pointer read leaves them out the same way.
+      let priceGuard: `0x${string}` | undefined;
+      if (opts.collateralAsset !== undefined && opts.principalAsset !== undefined) {
+        try {
+          const g = (await publicClient!.readContract({
+            address: diamond,
+            abi: DIAMOND_ABI_VIEM,
+            functionName: 'getPriceGuard',
+          })) as `0x${string}`;
+          priceGuard = /^0x0{40}$/i.test(g) ? undefined : g;
+        } catch {
+          priceGuard = undefined;
+        }
+      }
       const plan = forcedCloseReadPlan({
         diamond,
         // A chain without Multicall3 throws here: a second code path that
@@ -153,6 +172,7 @@ export function useForcedCloseReads(opts: {
         loanId: BigInt(loanId!),
         collateralAsset: opts.collateralAsset,
         principalAsset: opts.principalAsset,
+        priceGuard,
       });
       // One `eth_call`, so the block slot dates every fact; a provider
       // failure rejects (a query error) instead of failing every slot.

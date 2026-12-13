@@ -53,6 +53,22 @@ export const MULTICALL3_BLOCK_NUMBER_ABI = [
   },
 ] as const;
 
+/** `PriceGuard.getAssetPriceCloseOut(asset)` — the answer a close-out entry
+ *  falls back to when the ordinary read is distrusted (#4009). One fragment
+ *  of the guard's ABI, so the card does not ship the whole guard surface. */
+export const PRICE_GUARD_CLOSE_OUT_ABI = [
+  {
+    type: 'function',
+    name: 'getAssetPriceCloseOut',
+    stateMutability: 'view',
+    inputs: [{ name: '', type: 'address', internalType: 'address' }],
+    outputs: [
+      { name: 'price', type: 'uint256', internalType: 'uint256' },
+      { name: 'decimals', type: 'uint8', internalType: 'uint8' },
+    ],
+  },
+] as const;
+
 export type ForcedCloseReadKey =
   | 'block'
   | 'loan'
@@ -66,6 +82,9 @@ export type ForcedCloseReadKey =
   | 'pricePrincipal'
   | 'decimalsCollateral'
   | 'decimalsPrincipal'
+  | 'priceGuard'
+  | 'closeOutCollateral'
+  | 'closeOutPrincipal'
   | 'ltv'
   | 'risk';
 
@@ -155,6 +174,13 @@ const PRICE_STATUS_DIVERGENT = 2;
  *  be valued, so its leg has no usable price. */
 const MAX_TOKEN_DECIMALS = 36;
 
+const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
+
+/** A close-out read the guard refused (the slot reverted). */
+export const CLOSE_OUT_REFUSED = 'refused' as const;
+/** A close-out read that was not asked, or not asked of the Diamond's guard. */
+export const CLOSE_OUT_UNASKED = 'unasked' as const;
+
 
 /**
  * The calls, in the order the mapper reads them back.
@@ -170,6 +196,17 @@ const MAX_TOKEN_DECIMALS = 36;
  * `checkLiquidityOnActiveNetwork` stopped deciding the default's route in
  * #4474, so predicting from it would describe a route the chain no longer
  * takes.
+ *
+ * A distrusted leg is not the end of it. Inside `triggerDefault` the
+ * Diamond asks a distrusted price again as a close-out's
+ * (`OracleFacet.getAssetPriceStatus`, #4009): where the cross-check
+ * source's silence has been announced and its wait has passed, the
+ * primary price is used. The card cannot enter that context, so it asks
+ * the price guard's `getAssetPriceCloseOut` for each leg directly, beside
+ * the Diamond's own `getPriceGuard()` pointer so the answer is known to
+ * come from the guard the Diamond reads. `priceGuard` is that pointer as
+ * the caller last read it; without it the two close-out reads are left
+ * out and a distrusted leg resolves unread.
  */
 export function forcedCloseReadPlan(input: {
   diamond: `0x${string}`;
@@ -177,6 +214,7 @@ export function forcedCloseReadPlan(input: {
   loanId: bigint;
   collateralAsset: `0x${string}` | undefined;
   principalAsset: `0x${string}` | undefined;
+  priceGuard?: `0x${string}` | undefined;
 }): ForcedCloseReadEntry[] {
   const d = { address: input.diamond, abi: DIAMOND_ABI_VIEM } as const;
   const plan: ForcedCloseReadEntry[] = [
@@ -218,7 +256,30 @@ export function forcedCloseReadPlan(input: {
         key: 'decimalsPrincipal',
         contract: { address: input.principalAsset, abi: erc20Abi, functionName: 'decimals' },
       },
+      { key: 'priceGuard', contract: { ...d, functionName: 'getPriceGuard' } },
     );
+    if (input.priceGuard !== undefined) {
+      plan.push(
+        {
+          key: 'closeOutCollateral',
+          contract: {
+            address: input.priceGuard,
+            abi: PRICE_GUARD_CLOSE_OUT_ABI,
+            functionName: 'getAssetPriceCloseOut',
+            args: [input.collateralAsset],
+          },
+        },
+        {
+          key: 'closeOutPrincipal',
+          contract: {
+            address: input.priceGuard,
+            abi: PRICE_GUARD_CLOSE_OUT_ABI,
+            functionName: 'getAssetPriceCloseOut',
+            args: [input.principalAsset],
+          },
+        },
+      );
+    }
   }
   plan.push(
     { key: 'ltv', contract: { ...d, functionName: 'calculateLTV', args: [input.loanId] } },
@@ -331,6 +392,19 @@ export function forcedCloseFacts(
     sameAddress(askedOf('priceCollateral'), loan?.collateralAsset) &&
     sameAddress(askedOf('pricePrincipal'), loan?.principalAsset);
 
+  // The close-out answers count only when they came from the guard the
+  // Diamond reads at this block. A close-out slot that REVERTED inside a
+  // successful aggregate is the guard's refusal (a provider failure
+  // rejects the whole aggregate instead), so it reads as `refused`; one
+  // never asked, or asked of another guard, is `unasked`.
+  const guardAsked = plan.find((e) => e.key === 'closeOutCollateral')?.contract.address;
+  const guardIsTheDiamonds =
+    sameAddress(guardAsked, ok.get('priceGuard')) && !sameAddress(guardAsked, ZERO_ADDRESS);
+  const closeOutOf = (key: ForcedCloseReadKey): unknown => {
+    if (!guardIsTheDiamonds || !plan.some((e) => e.key === key)) return CLOSE_OUT_UNASKED;
+    return ok.has(key) ? ok.get(key) : CLOSE_OUT_REFUSED;
+  };
+
   return {
     block: blockRaw,
     active: status === undefined ? undefined : status === LOAN_STATUS_ACTIVE,
@@ -371,6 +445,8 @@ export function forcedCloseFacts(
           principal: ok.get('pricePrincipal'),
           collateralDecimals: ok.get('decimalsCollateral'),
           principalDecimals: ok.get('decimalsPrincipal'),
+          collateralCloseOut: closeOutOf('closeOutCollateral'),
+          principalCloseOut: closeOutOf('closeOutPrincipal'),
         })
       : undefined,
     // LTV against the RESOLVED threshold — `getRiskConfig` has already
@@ -406,6 +482,11 @@ export function pairPriceOf(raw: {
   principal: unknown;
   collateralDecimals: unknown;
   principalDecimals: unknown;
+  /** The guard's close-out answer for each leg: its `[price, decimals]`,
+   *  {@link CLOSE_OUT_REFUSED}, or {@link CLOSE_OUT_UNASKED} (also what an
+   *  omitted field means). Read only for a distrusted leg. */
+  collateralCloseOut?: unknown;
+  principalCloseOut?: unknown;
 }): PairPrice | undefined {
   const leg = (v: unknown): { status: number; price: bigint } | undefined => {
     if (!Array.isArray(v) || typeof v[1] !== 'bigint') return undefined;
@@ -436,9 +517,27 @@ export function pairPriceOf(raw: {
   ) {
     return 'unpriced';
   }
-  if (c.status === PRICE_STATUS_DIVERGENT || p.status === PRICE_STATUS_DIVERGENT) {
+  // A distrusted leg is asked again as a close-out's, as the default
+  // does: a close-out price replaces it, a refusal keeps it distrusted,
+  // and an answer the card did not get leaves the pair unread rather
+  // than claiming a refusal nobody observed.
+  const closeOut = (
+    l: { status: number; price: bigint },
+    answer: unknown,
+  ): { status: number; price: bigint } | undefined => {
+    if (l.status !== PRICE_STATUS_DIVERGENT) return l;
+    if (answer === CLOSE_OUT_REFUSED) return l;
+    if (Array.isArray(answer) && typeof answer[0] === 'bigint') {
+      return { status: PRICE_STATUS_PRICED, price: answer[0] };
+    }
+    return undefined;
+  };
+  const cc = closeOut(c, raw.collateralCloseOut);
+  const pc = closeOut(p, raw.principalCloseOut);
+  if (cc === undefined || pc === undefined) return undefined;
+  if (cc.status === PRICE_STATUS_DIVERGENT || pc.status === PRICE_STATUS_DIVERGENT) {
     return 'distrusted';
   }
-  if (c.price === 0n || p.price === 0n) return 'unpriced';
+  if (cc.price === 0n || pc.price === 0n) return 'unpriced';
   return 'priced';
 }

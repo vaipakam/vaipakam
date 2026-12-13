@@ -146,9 +146,12 @@ export type ForcedCloseReadiness =
    *  limitation and a keeper could act; here nobody can (round 28 P2). */
   | 'blocked-no-consent'
   /** Past grace on a loan liquid at opening, but a leg's price is one the
-   *  oracle quorum DISTRUSTS (`PriceStatus.Divergent`, #666). The route
-   *  rule refuses rather than guess: the whole `triggerDefault` reverts
-   *  `OraclePriceDivergence` for every caller until the feeds agree. A
+   *  oracle quorum DISTRUSTS (`PriceStatus.Divergent`, #666), and the
+   *  price guard refuses it as a close-out's too (#4009: a close-out may
+   *  use the primary price once an announced silence's wait has passed;
+   *  `pairPriceOf` asks). The route rule refuses rather than guess: the
+   *  whole `triggerDefault` reverts `OraclePriceDivergence` for every
+   *  caller until the feeds agree. A
    *  wait, not a missing route and not a refusal on the loan's terms. */
   | 'blocked-price-distrusted'
   /** A read this decision depends on has not answered, or failed.
@@ -401,7 +404,7 @@ export function decideForcedClose(input: ForcedCloseInput): ForcedCloseReadiness
   // Liquid at opening: the pair's price now. No usable price on either
   // leg sends the default into the fallback without a sale, and that
   // outranks a distrusted other leg (`LibFallback.tryOracleRate`); a
-  // distrusted price reverts the whole default.
+  // price distrusted even as a close-out's reverts the whole default.
   if (input.pairPrice === undefined) return 'unknown';
   if (input.pairPrice === 'unpriced') return 'ready-unpriced-fallback';
   if (input.pairPrice === 'distrusted') return 'blocked-price-distrusted';

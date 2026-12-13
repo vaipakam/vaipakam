@@ -4188,6 +4188,13 @@ async function forcedCloseFactsAt(loan, block) {
       why: `no Multicall3 is known for chain ${CHAIN_ID}, so the page's read plan cannot be issued`,
     };
   }
+  // #4009 — the guard the Diamond reads at this block, so a distrusted
+  // leg's close-out answer is asked as the page asks it. A failed read
+  // leaves those answers out, as on the page.
+  const priceGuard = await pub
+    .readContract({ address: DIAMOND, abi: DIAMOND_ABI_VIEM, functionName: 'getPriceGuard', blockNumber: block })
+    .then((g) => (/^0x0{40}$/i.test(g) ? undefined : g))
+    .catch(() => undefined);
   const plan = forcedCloseReadPlan({
     diamond: DIAMOND,
     diamondAbi: DIAMOND_ABI_VIEM,
@@ -4195,6 +4202,7 @@ async function forcedCloseFactsAt(loan, block) {
     loanId: loan.id,
     collateralAsset: loan.collateralAsset,
     principalAsset: loan.principalAsset,
+    priceGuard,
   });
   const slots = await discovery(
     `reading loan ${loan.id}'s forced-close inputs at block ${block}`,

@@ -54,14 +54,16 @@ const ASSET = '0x' + '22'.repeat(20);
 const PRINCIPAL = '0x' + '44'.repeat(20);
 // Each plan variant: both assets known (the pair is asked), or either one
 // missing (the pair is not asked, as on the page).
+const GUARD = '0x' + '66'.repeat(20);
 const ASSETS = [
-  ['known', ASSET, PRINCIPAL],
-  ['collateral only', ASSET, undefined],
-  ['unknown', undefined, undefined],
+  ['known, guard known', ASSET, PRINCIPAL, GUARD],
+  ['known, guard unknown', ASSET, PRINCIPAL, undefined],
+  ['collateral only', ASSET, undefined, GUARD],
+  ['unknown', undefined, undefined, undefined],
 ];
 
 describe('the drive mirrors the read plan and its mapping (#2133)', () => {
-  for (const [label, collateralAsset, principalAsset] of ASSETS) {
+  for (const [label, collateralAsset, principalAsset, priceGuard] of ASSETS) {
     it(`issues the page's reads in the page's order (assets ${label})`, () => {
       const shape = (plan) =>
         plan.map((e) => ({
@@ -77,6 +79,7 @@ describe('the drive mirrors the read plan and its mapping (#2133)', () => {
         loanId: 7n,
         collateralAsset,
         principalAsset,
+        priceGuard,
       });
       const mine = forcedCloseReadPlan({
         diamond: DIAMOND,
@@ -85,12 +88,16 @@ describe('the drive mirrors the read plan and its mapping (#2133)', () => {
         loanId: 7n,
         collateralAsset,
         principalAsset,
+        priceGuard,
       });
       expect(shape(mine)).toEqual(shape(app));
       // The token reads call the same `decimals()` the page's erc20Abi does.
       for (const e of mine.filter((x) => x.key.startsWith('decimals'))) {
         const appEntry = app.find((x) => x.key === e.key);
         expect(e.contract.abi[0]).toEqual(appEntry.contract.abi.find((f) => f.name === 'decimals'));
+      }
+      for (const e of mine.filter((x) => x.key.startsWith('closeOut'))) {
+        expect(e.contract.abi).toEqual(app.find((x) => x.key === e.key).contract.abi);
       }
       // The Multicall3 entry's fragment is the same one, by value.
       expect(mine[0].contract.abi).toEqual(app[0].contract.abi);
@@ -120,12 +127,15 @@ describe('the drive mirrors the read plan and its mapping (#2133)', () => {
     pricePrincipal: [[0n, 10n ** 8n, 8], [1n, 0n, 0], [2n, 7n, 8], [0, 1n]],
     decimalsCollateral: [18, 6, 37, 'x'],
     decimalsPrincipal: [18n, 8, 40, null],
+    priceGuard: [GUARD, '0x' + '77'.repeat(20), '0x' + '00'.repeat(20), 7n],
+    closeOutCollateral: [[5n, 8], [0n, 8], 'x'],
+    closeOutPrincipal: [[9n, 18], ['1', 8]],
     ltv: [12_000n, 9_000n, 'x'],
     risk: [[11_000n], ['x'], 'nope'],
   };
   const pick = (arr, seed) => arr[seed % arr.length];
 
-  for (const [label, collateralAsset, principalAsset] of ASSETS) {
+  for (const [label, collateralAsset, principalAsset, priceGuard] of ASSETS) {
     it(`maps every slot the way the page does (assets ${label})`, () => {
       const appPlan = appForcedCloseReadPlan({
         diamond: DIAMOND,
@@ -133,6 +143,7 @@ describe('the drive mirrors the read plan and its mapping (#2133)', () => {
         loanId: 7n,
         collateralAsset,
         principalAsset,
+        priceGuard,
       });
       const plan = forcedCloseReadPlan({
         diamond: DIAMOND,
@@ -141,6 +152,7 @@ describe('the drive mirrors the read plan and its mapping (#2133)', () => {
         loanId: 7n,
         collateralAsset,
         principalAsset,
+        priceGuard,
       });
       for (let seed = 0; seed < 600; seed++) {
         const slots = plan.map((e, i) => {
@@ -221,7 +233,9 @@ describe('statesReachable', () => {
       'paused',
       'calculateLTV / getRiskConfig',
     ]);
-    expect(unreadViews({ ...ALL_READ, pairPrice: undefined })).toEqual(['getAssetPriceStatus / decimals']);
+    expect(unreadViews({ ...ALL_READ, pairPrice: undefined })).toEqual([
+      'getAssetPriceStatus / decimals / getAssetPriceCloseOut',
+    ]);
   });
 
   it('widens an unread pair price over all three of its values', () => {

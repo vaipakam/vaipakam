@@ -62,6 +62,23 @@ export const ERC20_DECIMALS_ABI = [
   },
 ];
 
+/** `forcedCloseReads.PRICE_GUARD_CLOSE_OUT_ABI`. */
+export const PRICE_GUARD_CLOSE_OUT_ABI = [
+  {
+    type: 'function',
+    name: 'getAssetPriceCloseOut',
+    stateMutability: 'view',
+    inputs: [{ name: '', type: 'address', internalType: 'address' }],
+    outputs: [
+      { name: 'price', type: 'uint256', internalType: 'uint256' },
+      { name: 'decimals', type: 'uint8', internalType: 'uint8' },
+    ],
+  },
+];
+const CLOSE_OUT_REFUSED = 'refused';
+const CLOSE_OUT_UNASKED = 'unasked';
+const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
+
 /** `forcedCloseReads.MULTICALL3_BLOCK_NUMBER_ABI`. */
 export const MULTICALL3_BLOCK_NUMBER_ABI = [
   {
@@ -80,7 +97,7 @@ export const MULTICALL3_BLOCK_NUMBER_ABI = [
  *
  * @param {{ diamond: string, diamondAbi: readonly unknown[], multicall3: string,
  *   loanId: bigint, collateralAsset: string | undefined,
- *   principalAsset: string | undefined }} input
+ *   principalAsset: string | undefined, priceGuard?: string | undefined }} input
  */
 export function forcedCloseReadPlan(input) {
   const d = { address: input.diamond, abi: input.diamondAbi };
@@ -103,7 +120,15 @@ export function forcedCloseReadPlan(input) {
       { key: 'pricePrincipal', contract: { ...d, functionName: 'getAssetPriceStatus', args: [input.principalAsset] } },
       { key: 'decimalsCollateral', contract: { address: input.collateralAsset, abi: ERC20_DECIMALS_ABI, functionName: 'decimals' } },
       { key: 'decimalsPrincipal', contract: { address: input.principalAsset, abi: ERC20_DECIMALS_ABI, functionName: 'decimals' } },
+      { key: 'priceGuard', contract: { ...d, functionName: 'getPriceGuard' } },
     );
+    if (input.priceGuard !== undefined) {
+      const g = { address: input.priceGuard, abi: PRICE_GUARD_CLOSE_OUT_ABI, functionName: 'getAssetPriceCloseOut' };
+      plan.push(
+        { key: 'closeOutCollateral', contract: { ...g, args: [input.collateralAsset] } },
+        { key: 'closeOutPrincipal', contract: { ...g, args: [input.principalAsset] } },
+      );
+    }
   }
   plan.push(
     { key: 'ltv', contract: { ...d, functionName: 'calculateLTV', args: [input.loanId] } },
@@ -176,6 +201,12 @@ export function forcedCloseFacts(plan, slots) {
   const pairAboutThisLoan =
     sameAddress(askedOf('priceCollateral'), loan?.collateralAsset) &&
     sameAddress(askedOf('pricePrincipal'), loan?.principalAsset);
+  const guardAsked = plan.find((e) => e.key === 'closeOutCollateral')?.contract.address;
+  const guardIsTheDiamonds = sameAddress(guardAsked, ok.get('priceGuard')) && !sameAddress(guardAsked, ZERO_ADDRESS);
+  const closeOutOf = (key) => {
+    if (!guardIsTheDiamonds || !plan.some((e) => e.key === key)) return CLOSE_OUT_UNASKED;
+    return ok.has(key) ? ok.get(key) : CLOSE_OUT_REFUSED;
+  };
   return {
     block: blockRaw,
     active: status === undefined ? undefined : status === LOAN_STATUS_ACTIVE,
@@ -200,6 +231,8 @@ export function forcedCloseFacts(plan, slots) {
           principal: ok.get('pricePrincipal'),
           collateralDecimals: ok.get('decimalsCollateral'),
           principalDecimals: ok.get('decimalsPrincipal'),
+          collateralCloseOut: closeOutOf('closeOutCollateral'),
+          principalCloseOut: closeOutOf('closeOutPrincipal'),
         })
       : undefined,
     ltvCollapsed:
@@ -234,8 +267,17 @@ export function pairPriceOf(raw) {
   ) {
     return 'unpriced';
   }
-  if (c.status === PRICE_STATUS_DIVERGENT || p.status === PRICE_STATUS_DIVERGENT) return 'distrusted';
-  if (c.price === 0n || p.price === 0n) return 'unpriced';
+  const closeOut = (l, answer) => {
+    if (l.status !== PRICE_STATUS_DIVERGENT) return l;
+    if (answer === CLOSE_OUT_REFUSED) return l;
+    if (Array.isArray(answer) && typeof answer[0] === 'bigint') return { status: PRICE_STATUS_PRICED, price: answer[0] };
+    return undefined;
+  };
+  const cc = closeOut(c, raw.collateralCloseOut);
+  const pc = closeOut(p, raw.principalCloseOut);
+  if (cc === undefined || pc === undefined) return undefined;
+  if (cc.status === PRICE_STATUS_DIVERGENT || pc.status === PRICE_STATUS_DIVERGENT) return 'distrusted';
+  if (cc.price === 0n || pc.price === 0n) return 'unpriced';
   return 'priced';
 }
 
@@ -315,7 +357,7 @@ const VIEW_OF = Object.freeze({
   lenderKycAdmitted: 'defaultKycAdmission',
   internalMatchCandidate: 'hasInternalMatchCandidate',
   liquidAtOpening: 'getLoanDetails',
-  pairPrice: 'getAssetPriceStatus / decimals',
+  pairPrice: 'getAssetPriceStatus / decimals / getAssetPriceCloseOut',
   ltvCollapsed: 'calculateLTV / getRiskConfig',
 });
 
