@@ -37,6 +37,16 @@
             "name": "isRefinanceAccept",
             "type": "bool",
             "internalType": "bool"
+          },
+          {
+            "name": "lenderParty",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "borrowerFunder",
+            "type": "address",
+            "internalType": "address"
           }
         ]
       },

@@ -130,6 +130,16 @@ library LibCarried {
         /// The accept completes a refinance: the net principal is parked for
         /// the payoff instead of delivered.
         bool isRefinanceAccept;
+        /// Who takes the loan's lender position: the holder of the lender
+        /// offer's position token, which may differ from the wallet whose
+        /// vault funds the loan once that token has moved (#3744). The fee's
+        /// slices treat it as a party (Codex #4449 r1).
+        address lenderParty;
+        /// The creator of an accepted BORROWER offer, whose vault holds the
+        /// collateral even after the offer's token moved; zero for a lender
+        /// offer, whose borrower is the acceptor itself. A party to the fee's
+        /// slices beside the borrower position's holder.
+        address borrowerFunder;
     }
 
     /// @notice The figures the cadence rule reads at origination

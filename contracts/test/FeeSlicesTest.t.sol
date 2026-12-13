@@ -21,6 +21,8 @@ import {ISanctionsList} from "../src/interfaces/ISanctionsList.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
 import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
+import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
+import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
 
 /// @title FeeSlicesTest — #4226
 /// @notice The opening fee's fixed slices, end to end through a third-party
@@ -313,6 +315,77 @@ contract FeeSlicesTest is SetupTest {
         FeeLevelsFacet(address(diamond)).setLoanInitiationFee(50, 7, 200);
         assertEq(FeeEntitlementFacet(address(diamond)).getFeeEntitlement(p.loanId).keptFeeOpen, kept);
         assertEq(_vaultBal(borrower), PRINCIPAL - p.charged);
+    }
+
+    // ── Parties by who holds each side now (Codex #4449 r1) ──────────────
+
+    /// @dev Hand offer `offerId`'s position token to `to`, as a holder does.
+    function _move(uint256 offerId, address to) internal {
+        uint256 tokenId = OfferCancelFacet(address(diamond)).getOffer(offerId).positionTokenId;
+        LibTestPositionNFT.move(address(diamond), tokenId, to);
+    }
+
+    /// @dev `who` matches; it is paid no matcher slice, no slice is stated,
+    ///      and the slice stays in the remainder (treasury 8, reserve 8).
+    function _matchAsPartyExpectingNoSlice(address who, uint256 lo, uint256 bo) internal {
+        uint256 w0 = _bal(who);
+        uint256 r0 = _reserveHeld();
+        vm.recordLogs();
+        vm.prank(who);
+        OfferMatchFacet(address(diamond)).matchOffers(lo, bo);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        for (uint256 i; i < logs.length; ++i) {
+            assertTrue(
+                logs[i].topics.length == 0 || logs[i].topics[0] != OfferAcceptFeeFacet.MatcherSliceSettled.selector,
+                "no matcher slice stated"
+            );
+        }
+        assertEq(_bal(who), w0, "no matcher slice to a party");
+        assertEq(_reserveHeld() - r0, 8 ether, "the slice stays in the remainder");
+    }
+
+    /// The lender offer's token moved before the fill: its holder owns the
+    /// lender side, so it is a party and takes no matcher slice.
+    function test_matcherSlice_notPaidToTheLenderOffersHolder() public {
+        (uint256 lo, uint256 bo) = _offers();
+        address holder = makeAddr("lenderSideHolder");
+        _move(lo, holder);
+        _matchAsPartyExpectingNoSlice(holder, lo, bo);
+    }
+
+    /// The creator whose vault still funds a moved lender offer stays a party.
+    function test_matcherSlice_notPaidToTheLenderOffersCreatorAfterItMoved() public {
+        (uint256 lo, uint256 bo) = _offers();
+        _move(lo, makeAddr("lenderSideHolder"));
+        _matchAsPartyExpectingNoSlice(lender, lo, bo);
+    }
+
+    /// The borrower offer's token moved before the fill: its holder owns the
+    /// borrower side and takes no matcher slice.
+    function test_matcherSlice_notPaidToTheBorrowerOffersHolder() public {
+        (uint256 lo, uint256 bo) = _offers();
+        address holder = makeAddr("borrowerSideHolder");
+        _move(bo, holder);
+        _matchAsPartyExpectingNoSlice(holder, lo, bo);
+    }
+
+    /// The creator whose vault posts a moved borrower offer's collateral
+    /// stays a party too.
+    function test_matcherSlice_notPaidToTheBorrowerOffersCreatorAfterItMoved() public {
+        (uint256 lo, uint256 bo) = _offers();
+        _move(bo, makeAddr("borrowerSideHolder"));
+        _matchAsPartyExpectingNoSlice(borrower, lo, bo);
+    }
+
+    /// The integrator came to hold the lender side: it is a party, so the
+    /// integrator slice is not paid (the matcher's still is).
+    function test_integratorSlice_notPaidWhenTheIntegratorHoldsTheLenderSide() public {
+        (uint256 lo, uint256 bo) = _offers();
+        _move(lo, integ);
+        Paid memory p = _matchAndRead(lo, bo);
+        assertEq(p.integrator, 0, "no integrator slice to a party");
+        assertEq(p.matcher, 4 ether, "the third-party matcher is still paid");
+        assertEq(p.reserve, 8 ether);
     }
 
     // ── Settings ─────────────────────────────────────────────────────────

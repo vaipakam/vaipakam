@@ -1194,7 +1194,7 @@ contract OfferAcceptFacet is
                     LibFacet.crossFacetCallReturn(
                         abi.encodeWithSelector(
                             OfferAcceptFeeFacet.chargeBorrowerLifAndDeliver.selector,
-                            _feeOfferTerms(offerId, offer),
+                            _feeOfferTerms(offerId, offer, lender, fill),
                             offer.lendingAsset,
                             lender,
                             borrowerParty,
@@ -1541,18 +1541,29 @@ contract OfferAcceptFacet is
 
     /// @dev The accepted offer's figures the initiation-fee charge reads
     ///      (#3851), from the value the accept read.
-    function _feeOfferTerms(uint256 offerId, LibVaipakam.Offer memory offer)
-        private
-        pure
-        returns (LibCarried.FeeOfferTerms memory)
-    {
+    function _feeOfferTerms(
+        uint256 offerId,
+        LibVaipakam.Offer memory offer,
+        address lender,
+        LibCarried.Fill memory fill
+    ) private view returns (LibCarried.FeeOfferTerms memory) {
+        bool isLenderOffer = offer.offerType == LibVaipakam.OfferType.Lender;
         return LibCarried.FeeOfferTerms({
             offerId: offerId,
             isLenderOffer: offer.offerType == LibVaipakam.OfferType.Lender,
             creatorMaxCStar: offer.creatorMaxCStar,
             durationDays: offer.durationDays,
             integrator: offer.integrator,
-            isRefinanceAccept: LibRefinanceNetting.isRefinanceAcceptOf(offer.refinanceTargetLoanId, offer.offerType)
+            isRefinanceAccept: LibRefinanceNetting.isRefinanceAcceptOf(offer.refinanceTargetLoanId, offer.offerType),
+            // Codex #4449 r1 — the parties by who holds each side now, by the
+            // rule the loan's creation mints the positions by: a lender
+            // offer's side goes to its token's holder; on a borrower offer
+            // the lender is the acceptor, whose side in a match goes to the
+            // holder of the matched lender offer's token.
+            lenderParty: isLenderOffer
+                ? LibOfferRefund.holderOfMemory(offer)
+                : LibOfferRefund.acceptorSideOwner(lender, fill.lenderOfferId),
+            borrowerFunder: isLenderOffer ? address(0) : offer.creator
         });
     }
 
