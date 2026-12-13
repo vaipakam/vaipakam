@@ -312,3 +312,63 @@ Build the statement first, then the screen and the page when the lending balance
 ## 17. Recorded after the index build (2026-11-30)
 
 The statement's build found money movements that no event states in full: the treasury's share on some interest payments, the lender's take in several terminal events, the opening fee per loan, the price of a direct or listed sale, the principal returned by a full swap-to-repay, and the payer and recipient on many settlement events. Ruling: these are closed in the refactor's event pass (#4107). Until then the statement leaves the cell empty with its reason and computes nothing. One stated divergence from section 6 follows from it: where an event names only the loan, the index derives the party from the position record at that event. Each such row is marked as derived, and a tie inside one block is marked as a tie and not resolved by a guess.
+
+## 18. Lend now: lending to waiting requests by hand (owner, 2026-12-13)
+
+The owner asked for a way to lend at once to borrowers who are already waiting, beside the Auto-lend slot that waits for them. Approved 2026-12-13: a screen in the app, no contract change, facts only, every fill its own loan through a route that exists today. Card #4436. It sits beside "Set up lending" (#4102) and reuses its facts.
+
+### 18.1 What the scout found (main 94aef3bab2)
+
+- **The Lend page already funds one request.** It lists the borrow requests open for one pair (`MatchingOffers`, role lender) and funds one whole through the shared accept flow (`AcceptOffer`, `acceptOffer` with the lender's signed accept terms). Lend now widens that to every pair of a lending asset and to several requests.
+- **The direct accept takes the principal from the lender's wallet.** On a borrower's request the accept moves the amount from the acceptor's wallet into the acceptor's vault in the same transaction (`vaultDepositERC20`), then out to the borrower. It does not draw the lending balance (#3811). Money already in the lending balance lends through the lender's own Auto-lend slot: `matchIntent` fills a posted request from a slot, and anyone may call it, the slot's owner included. Both routes exist; neither needs a change.
+- **Each fill is a whole loan opening**, so one transaction carries one or two fills at most. Lending to several requests is several transactions; the screen never says it is one.
+
+### 18.2 The screen
+
+Reached from the Lend page and from the asset card of "Set up lending".
+
+1. **Pick the lending asset.** The screen states two amounts the lender may lend from, each read at one block: the wallet's balance of the asset, and the lending balance (`getLendingBalance`), with "Lent now" on its own line as in section 5. Neither is added to the other.
+2. **The waiting requests.** Every open borrow request in that asset that a lender may fill now, across every collateral, each as one row of facts: amount, rate, term, collateral and its amount, the loan-to-value at the current prices with the network's cap for that collateral beside it, the health factor at opening, the repayment schedule (interest by time or for the whole term, periodic interest, whether part repayment is allowed), and the time it has waited. A request that carries an existing loan over (a refinance request) says so. A request whose collateral the platform reads no price for says that filling it needs the lender's explicit consent, which is never pre-given.
+3. **Filters the lender types.** Collateral, highest loan-to-value, longest term, lowest rate, amount from and to. Nothing is pre-filled; one tap fills them from one of the lender's own slots on that pair, which is the lender's own choice, not a suggestion. The order is the lender's choice of column; it opens by time waited, longest first, and says so. The screen never ranks requests by merit and never marks one as recommended.
+4. **Where each row can be funded from.** For each row, the screen states which of the two sources can fund it now:
+   - **From your wallet:** where the wallet holds the amount. The direct accept.
+   - **From your lending balance, through your slot:** where one of the lender's active slots on that pair admits the request now, by the slot's own checks (`previewIntent` for that slot and request, as the signer). The slot's terms, its wait after new terms and its room decide; the screen names the first refusal of each slot it read.
+   A row neither source can fund says why (the wallet short by a stated amount, no slot that admits it, and the slot's reason).
+5. **Pick one or more.** Nothing is selected when the screen opens. The lender ticks rows and chooses the source for each where both are open. The running total per source is shown against that source's amount, and a pick that would pass it is refused before signing, with the figure.
+6. **The review.** Each pick in words: the borrower's request, the source, the amount that leaves the wallet or the balance, the rate and term, what the borrower receives (the amount less the opening fee the borrower pays), and what the loan pays the lender if it is repaid on its due date, before the platform's yield fee, with the fee's rate read from the configuration. A line under it: a loan can be repaid late, defaulted or liquidated, with the link to the user guide's section. The number of confirmations is counted before the first is asked for: one token approval for the wallet part where the allowance does not already cover it, then one transaction per fill (two fills in one where the builder's measure allows it, stated).
+7. **Sending.** Each request is read again from the chain and the fill simulated as the signer just before it is signed. The fills go one after another. A fill that is refused (another lender took the request, the borrower cancelled it, a price moved, a check refused) is reported by name from the error catalogue, and the others still go. Nothing is retried without the lender. Where the lender stops part way, the fills already sent stand and the rest are not sent; the allowance left over is put back as in 9.1.
+8. **After.** The result of every pick, each with its loan, and one line: "Keep lending when new requests come: set an Auto-lend slot", which opens "Set up lending" on the pairs just lent, with every figure left for the lender to type.
+
+### 18.3 The reads
+
+| Fact | Read |
+| --- | --- |
+| Open requests | the index's open offers (`/offers/active`), each re-read on the chain before signing; with the index down, the chain book of #4427 (capped, and marked as partial) |
+| Time waited | the request's creation block time |
+| Loan-to-value, health factor, the cap | the previews the accept already uses (`previewAccept` for the wallet source, `previewIntent` for the slot source), and the cap from `CollateralConcentrationFacet.newLoanInitLtvCapBps` |
+| Wallet amount and allowance | the token's own reads |
+| Lending balance, Lent now, the slots | section 9.3's reads |
+| Network state | `isLenderIntentEnabled`, the matching switch and `openingBlocker`, each stated where it stops a source |
+
+Every figure is shown with its block, and one that cannot be read says so with its reason, never zero.
+
+### 18.4 What is not built
+
+- **One transaction that lends to many requests.** Each fill is a whole loan opening; one or two fit in a transaction. A new contract entry would only bundle fills that already exist, at the same gas. Many fills over time are what a slot is for.
+- **A direct accept funded from the lending balance.** It would be a contract change to the accept route. The slot source covers money in the balance today, under the slot's own checks.
+- **Ordering by a score, a "best" request, or a pre-selected pick.** Guidance, refused by section 3 rule 2.
+- **Automatic retry of a refused fill.** The lender chose a request at one moment; a different moment is a new choice.
+
+### 18.5 Tests
+
+The two sources each funding and each refusing with its reason; the running total refused above a source before signing; the slot source reading the slot's own refusal; no row pre-selected and no filter pre-filled; the slot-terms tap filling the filters from that slot; the order stated; a request taken between the list and the signing reported by name while the other picks still go; stopping part way; the allowance put back; the confirmation count on the review for a wallet with no allowance, with enough, and with the slot source only; a refinance request and a request needing price consent each stated; the index down, the chain book used and marked partial; the opening fee and the yield fee read from the configuration; the after-step opening "Set up lending" with nothing typed.
+
+### 18.6 Alternatives considered
+
+- **A single "lend to many" transaction.** Refused above (18.4).
+- **Wallet only, the approved first reading.** Simpler, but a lender whose money is in the lending balance would have to withdraw it to the wallet and lend it back, a step that waits on a protected account. The slot source avoids it with no contract change, so it is included.
+- **Slot only.** A lender with no slot, or one in its wait after new terms, could not lend now, which is the case the screen is for.
+
+### 18.7 Recommendation
+
+Build the screen on the existing Lend page's request list and accept flow, with both sources, after "Set up lending", since it reuses that screen's reads.
