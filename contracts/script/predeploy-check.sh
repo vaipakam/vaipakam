@@ -1201,7 +1201,7 @@ else
         local missing
         missing="$(printf '%s' "$fresh" | jq -r --slurpfile sh "$tmp_shared" '
           .[] | select(.type == "error" or .type == "event") | . as $e
-          | select(any($sh[0][]; . == $e) | not) | "\(.type) \(.name)"')"
+          | select(any($sh[0][]; $e == .) | not) | "\(.type) \(.name)"')"
         if [ -n "$missing" ]; then
           echo "  ✗ $label — the shared list lacks $name's compiled entries:" >&2
           printf '%s\n' "$missing" | sed 's/^/      /' >&2
@@ -1238,7 +1238,7 @@ else
       # proxy: a stale one would decode a revert no contract can raise.
       local extra
       extra="$(jq -r --slurpfile seen <(jq -s '.' "$tmp_seen") '
-        .[] | . as $e | select(any($seen[0][]; . == $e) | not)
+        .[] | . as $e | select(any($seen[0][]; $e == .) | not)
         | "\(.type) \(.name)"' "$tmp_shared")"
       if [ -n "$extra" ]; then
         echo "  ✗ $label — _shared.json carries entries no compiled contract declares:" >&2
