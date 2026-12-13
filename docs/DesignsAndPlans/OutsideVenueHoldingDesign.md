@@ -49,18 +49,22 @@ A venue is a contract that follows the tokenized vault share standard (ERC-4626)
 - The asset is one the instant market admits (checked): the same top-tier set a flash loan uses.
 - Placing and bringing back are immediate: no queue, no waiting period, no lockup.
 - No fee on entry or exit, or a fee the record names and the margin covers.
-- Its shares do not rebase and carry no transfer hook. Its code is fixed, or changes only after a delay at least as long as the platform's own. The admission records whether the venue is a proxy, the implementation behind it and its upgrade delay, because a check of the venue's own code does not see a change behind a proxy (4.4).
+- Its shares do not rebase and carry no transfer hook.
+- **Its code is fixed, or every change to it is scheduled on chain and waits.** A change counts as scheduled when the new code is fixed and visible on chain. It may take effect no sooner than 3 days after that, and the venue has no faster path (an emergency role that can only pause or cancel is allowed; one that can install code at once is not). The admission records whether the venue is a proxy, the implementation behind it, the path and the delay of a change, and every role on that path, because a check of the venue's own code does not see a change behind a proxy (4.4).
+- **A venue that places into other markets** has the same rule for what it may place into: adding a market or raising a limit is scheduled on chain and waits as a code change does, or it cannot change at all. Moving money between the markets and within the limits it already has is its ordinary running, and the admission record says how it is done.
 - Its total assets and its share supply are above a stated floor (checked at admission and again at each placement), so the first-placement price attack has no room.
 - It has been reviewed by outside reviewers and has been live for a stated time with a clean record of honouring withdrawals.
 - The measured gas of bringing money back from it is within the allowance of 5.
 
 The criteria and each venue's record against them are published before the proposal's delay starts. The list of venues is published with them, each venue named factually.
 
+**When a scheduled change is seen.** The keeper's watch (#4169) covers both kinds of change, the code and what a venue may place into. On a scheduled change it alerts the operator and the venue's holders at once, and before the change can take effect the pauser stops the venue and marks it "not counted", so no fill ever runs or relies on what was not admitted. Holders bring their money back whenever they choose. After the change takes effect, the venue counts again only through the timelock, with the new implementation or market recorded and the venue's tests run again (4.12). The 3 days are the time for the watch, the pauser and the holders to act. They need not match the platform's own delay, because nothing the change does reaches a fill once the venue is not counted.
+
 **Several venues for one asset.** Every venue that meets the criteria may be admitted at launch, each through its own timelock proposal and with its own low cap. Three limits keep the list bounded:
 
 - **A venue appears once per asset** (checked): an entry that repeats a venue already listed for that asset is refused.
 - **At most 8 venues per asset per network**, bounded in code. Every walk over a vault's holdings (a recovery route, a lender's statement) and the keeper's readings then stay bounded.
-- **A venue that places money into another venue on the list** says so in its admission record. The share-of-venue bound counts only what the platform's lenders placed directly, so governance sets both caps with the combined amount in view.
+- **A venue that places money into another venue on the list** says so in its admission record, and the list records the link. The share-of-venue bound counts only what the platform's lenders placed directly, so governance sets both caps with the combined amount in view. A stop caused by a fall in a venue's reading also stops every listed venue recorded as placing into it (4.8).
 
 **Settings of a venue**, each bounded in code:
 
@@ -93,7 +97,7 @@ All steps are the owner's own, or a signer's where the account has signers.
 | --- | --- |
 | Place | Moves an amount of the lender's lending balance into an admitted venue. The vault receives the shares. |
 | Bring back | Turns shares back into the asset, into the lender's vault, into the lending balance it came from. Any amount, at any time. |
-| Move | Brings the whole holding back from its venue and places the amount the lender states in another venue, in one transaction. What is not placed stays in the lending balance. If the bring back is short, the whole Move reverts and nothing changes. |
+| Move | Brings the whole holding back from its venue and places the amount the lender states in another venue, in one transaction. What is not placed stays in the lending balance. If any part is refused (a short bring back, or a placement the new venue or the opening rule refuses), the whole Move reverts and nothing changes: the holding stays where it was, and bringing it back or releasing it stays open. |
 | Release the shares | Takes shares out of the holding and leaves them in the vault as the owner's free balance of the share token. From there the owner's ordinary withdrawal applies. This is the way out when a venue does not honour withdrawals. |
 | Set or clear a standing plan | 4.7. |
 
@@ -194,6 +198,7 @@ Without a plan, money that comes back from a repaid loan waits in the vault unti
 - **A reading below the last one, or above it by more than the rise bound for the time passed, stops the venue** for new placements, at once. A fall is a loss or a fault. A rise that large is not interest. Stopping takes nothing from a lender and changes no counted figure, so one reading is enough for it.
 - **A reading does nothing else.** It is used for the floor of shares at a placement and for this stop. No counted figure is lowered from a reading (4.3), because a reading can be produced by whoever moves the share price for one transaction, however many readings are asked for and however far apart.
 - **A stop caused only by a rise lifts by itself** after two readings in a row inside the band. A rise can be bought with a gift to the venue, so a lift through the timelock would hand anyone a cheap way to keep a venue stopped.
+- **A fall also stops the venues that place into it.** A stop caused by a fall stops, at once, every listed venue recorded as placing into the one that fell (4.1), whatever their own readings say.
 - **A stop caused by a fall is lifted through the timelock.** The keeper alerts the operator on it, and the pauser decides whether the venue needs a haircut or "not counted".
 
 ### 4.9 Conditions
@@ -272,7 +277,8 @@ Estimates from today's measured figures. The gas suite measures them before the 
 | Bringing back adds the venue's earnings to the lending balance without the lender going to the back of a line | True, and bounded by what the venue earned on that lender's own money. Stated |
 | The platform's lenders together are too large a part of a venue | The share-of-venue bound refuses the placement |
 | Several venues for one asset | A fill asks only the venue of the source it fills, so one venue failing never touches a lender in another. Each venue has its own cap, haircut, stop and readings |
-| A venue that places money into another venue on the list | Its admission record says so, and governance sets both caps with the combined amount in view. A loss in the inner venue shows in both venues' readings and stops both for new placements |
+| A venue that places money into another venue on the list | Its admission record says so, the list records the link, and governance sets both caps with the combined amount in view. A fall reading on the inner venue stops it and every venue recorded as placing into it (4.8). A change of what a venue may place into waits as a code change does (4.1) |
+| A venue whose code or markets change under its own governance | The change must be scheduled on chain at least 3 days ahead with no faster path (4.1). The watch alerts, the pauser stops the venue and marks it not counted before it takes effect, and it counts again only through the timelock after its tests run again |
 | More venues to watch | The list is bounded at 8 per asset per network. Each venue has its own readings, upgrade watch and alerts (4.12) |
 
 **What stays true.** After any sequence of placements, returns, bring backs and releases: each vault's shares of a venue are at least the sum of its holdings' shares; no holding's counted figure is above what was placed in it; nothing rests in the Diamond or in the adapter; no counted figure points at shares the vault no longer holds, whatever route they left by (13); and no lender's holding changed in a transaction that was not that lender's own step, that lender's own fill, or a run of that lender's own plan.
@@ -329,6 +335,9 @@ Drafted for the owner's approval, as text, in the specification drafts. In summa
 26. One venue at a time: a placement into a second venue while a holding is open is refused by name. Move brings the whole holding back and places the stated amount in the new venue in one transaction, and a short bring back reverts the whole Move. After a release of the shares, a placement in another venue is open.
 27. Two venues for one asset, one lender in each: a fill of one lender asks only that lender's venue, and a failed return from one venue never touches the other lender.
 28. The list: an entry that repeats a venue already listed for the asset is refused, and so is a ninth venue for one asset.
+29. A refused Move (a short bring back, a stopped, capped or not counted new venue, a placement the opening rule refuses) leaves the holding exactly as it was, and a bring back and a release of it both succeed in the next transaction.
+30. A venue recorded as placing into another listed venue: a fall reading on the inner venue stops both for new placements; a rise on the inner venue stops only the inner one, and its stop lifts by itself as in 4.8.
+31. A venue whose scheduled change takes effect while it is not counted: no fill calls it, a bring back and a release work, and it counts again only after the timelock step.
 16. A reading below the last one stops the venue; a rise above the bound stops it; a rise within the bound does not. No reading, and no sequence of readings, changes any counted figure, and no step open to anyone lowers one. A stop caused by a rise lifts after two readings inside the band; one caused by a fall does not.
 17. The two bounds: on a network where both are 1, a second source after a return, and a source needing a return after another source was filled, are each skipped with that reason; a borrow from one source with one return fills.
 18. The balance statement of section 6 holds after a random sequence of every step.
@@ -366,4 +375,4 @@ Build it as designed: one standard interface, the lender's own shares in the len
 1. **Recovery routes of a secured vault (settled).** A holding is treated as the lending balance it came from: it is brought back first, and where the venue does not return it the shares move with the vault's other assets. Whatever the route, the holding record ends at zero for any shares that leave the vault, so a counted figure never points at shares the vault no longer holds. Each route is tested (test 23). The wording goes into the vault's recovery statements before the contracts merge.
 2. **A lock on the account (settled).** A lock ends the plan (4.7).
 3. **Posted offers** (alternative 9) stay out of the first build. If the owner wants them covered later, it is a separate card.
-4. **Several venues (settled 2026-12-13).** The security conditions were read against several venues for one asset. Each was already per venue or per movement, and none assumed a single venue. Two follow from the change and are built in: the bound of 8 venues per asset keeps every walk over a vault's holdings bounded, including a recovery route's, with the detached holdings of `OutsideVenueOfferBackingDesign.md` kept one per owner, asset and venue (its 4.6); and a venue that places into another listed venue is named in its admission record (4.1). One venue per lending balance removes the case of several returns from one source.
+4. **Several venues (settled 2026-12-13).** The security conditions were read against several venues for one asset. Each was already per venue or per movement, and none assumed a single venue. Two follow from the change and are built in: the bound of 8 venues per asset keeps every walk over a vault's holdings bounded, including a recovery route's, with the detached holdings of `OutsideVenueOfferBackingDesign.md` kept one per owner, asset and venue (its 4.6); and a venue that places into another listed venue is named in its admission record (4.1). One venue per lending balance removes the case of several returns from one source. The same review added that a change of what a venue may place into waits like a code change and is watched, that a fall in an inner venue stops the venues placing into it (4.1, 4.8), and that a refused Move leaves bringing back and releasing open (4.2; tests 29 to 31). A venue whose code changes under its own governance needs the change scheduled on chain at least 3 days ahead with no faster path, in place of a delay as long as the platform's own (4.1).
