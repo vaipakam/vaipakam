@@ -1,8 +1,5 @@
 # Additional term under GPL-3.0 section 7(b)
 
-> **Draft.** The owner confirms the final wording before this applies to a
-> release.
-
 When a version of the Licensed Work changes to the GNU General Public License
 v3.0 or later on its Change Date, the following additional term, permitted by
 section 7(b) of that license, applies to it:

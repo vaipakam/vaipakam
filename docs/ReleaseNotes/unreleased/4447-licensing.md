@@ -8,7 +8,7 @@ The integration surface moves to Apache-2.0: the ABIs and typed loaders, the pla
 
 About sixty of our own files that carried a stray MIT header now carry the license the map gives them, and every package declares its license. `licensing/apply-headers.mjs` made those changes and is the tool for the next one. The apps show the copyright line from one shared constant, which the checker holds to the same holder as the map. ADR-0012 records the decision and supersedes the protocol half of ADR-0009; the public keeper bot stays MIT, with its copyright line and a notice file updated in its own repository.
 
-The owner still confirms the final wording of the credit term and the credit line. The grants address goes live with the next website deploy. A later change switches the Licensor and the copyright holder when ownership of the code moves to a company.
+The owner approved the wording of the credit term and the credit line. The grants address goes live with the next website deploy. A later change switches the Licensor and the copyright holder when ownership of the code moves to a company.
 
 Closes #4447
 
