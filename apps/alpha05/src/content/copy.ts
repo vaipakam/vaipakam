@@ -109,6 +109,7 @@ export const copy = {
     sourceBehind: B('Index {{n}} not used: it is behind, at block {{block}}.'),
     sourceLevel: B('Index {{n}} not used: it is at the same block, and an earlier index is read first.'),
     sourceSilent: B('Index {{n}} not used: its latest check failed, and another index answered.'),
+    signedElsewhere: B('Signed orders stay with index 1, so totals read from index {{n}} may leave some out.'),
     source: B('Where world figures come from.'),
     why: C(
       "World figures (the offer book, other people's loans, metrics) come from the index, which scans each chain on a rotation of a few minutes and announces changes over a push rail. Every figure carries the block and age of the scan it came from; your own positions never come from the index, they are read from the chain through your wallet.",
@@ -4368,6 +4369,9 @@ export const copy = {
     marketsFailedCached: A('The latest read of the markets failed, so this list may be out of date: {{reason}}'),
     marketsNone: B('The index holds no open token loan offers on {{chain}}.'),
     marketsTruncated: A('The index lists only its deepest markets, so a market with few offers may be missing here.'),
+    marketsSignedElsewhere: A(
+      'This list is read from index {{n}}, but signed orders are kept by index 1. A market with only signed orders may be missing here, and the counts and best rates may leave signed orders out.',
+    ),
     marketsUnread: A('{{count}} markets in the index could not be read here, so they are left out of this list.'),
     marketName: B('{{lending}} against {{collateral}}, {{days}}-day term'),
     marketNameUnplaced: B('{{lending}} against {{collateral}}, agreed term not confirmed by the index'),

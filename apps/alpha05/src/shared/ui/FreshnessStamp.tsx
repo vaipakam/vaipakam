@@ -49,6 +49,7 @@ function SourcesLine({ sources }: { sources: RailSources }) {
               })}{' '}
         </span>
       ))}
+      {sources.chosen !== 0 && format('rail.signedElsewhere', { n: String(sources.chosen + 1) })}
     </p>
   );
 }
