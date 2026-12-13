@@ -138,7 +138,10 @@ How it is held apart from anything else on the machine:
    through the 2-hour alert. Each log is read for at most 5 minutes a pass
    (`CERT_WATCH_MAX_SECONDS_PER_LOG`), so one slow log cannot hold back the
    health check, the record or the alerts of the others; it goes on from
-   its position next pass.
+   its position next pass. A stop or restart ends the pass after the
+   request in hand (at most 30 seconds), well inside the unit's 60-second
+   stop limit: the record is saved and alerts not yet delivered stay in
+   it for the next start.
 
 Both counts go on the card. Then set `CERT_WATCH_MODE=armed` and restart.
 

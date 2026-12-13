@@ -78,9 +78,12 @@ export const RETIRED_DRAIN_MS = 7 * 24 * 60 * 60 * 1000;
  *   a slow log stops at its position and goes on next pass, so it cannot
  *   hold back the health check, the record or the alerts of the others
  * @param {number} [deps.concurrency]
+ * @param {() => boolean} [deps.stopping] true once a stop is asked for: no
+ *   further log or batch is started, so the pass ends within one request and
+ *   its work so far is saved before the service manager's stop deadline
  */
 export async function runPass(deps) {
-  const { logs, state, now, concurrency = 4 } = deps;
+  const { logs, state, now, concurrency = 4, stopping = () => false } = deps;
   // A log that left the accepted list takes no new certificates, but what it
   // took before it left may not be read yet: it is still read, from its
   // record, until its position reaches its size, and only then forgotten.
@@ -96,7 +99,7 @@ export async function runPass(deps) {
   }
   const queue = [...logs, ...retiring];
   const workers = Array.from({ length: Math.min(concurrency, queue.length) }, async () => {
-    for (let log = queue.shift(); log; log = queue.shift()) await readLog(deps, log);
+    for (let log = queue.shift(); log && !stopping(); log = queue.shift()) await readLog(deps, log);
   });
   await Promise.all(workers);
 
@@ -120,7 +123,7 @@ export async function runPass(deps) {
 }
 
 async function readLog(deps, log) {
-  const { state, now, maxEntriesPerLog = 50_000, maxMsPerLog = MAX_MS_PER_LOG } = deps;
+  const { state, now, maxEntriesPerLog = 50_000, maxMsPerLog = MAX_MS_PER_LOG, stopping = () => false } = deps;
   const rec = (state.logs[log.id] ??= {
     pos: null,
     firstSeenAt: new Date(now()).toISOString(),
@@ -142,7 +145,7 @@ async function readLog(deps, log) {
     }
     let read = 0;
     const until = now() + maxMsPerLog;
-    while (rec.pos < size && read < maxEntriesPerLog && now() < until) {
+    while (rec.pos < size && read < maxEntriesPerLog && now() < until && !stopping()) {
       const { entries, skipped, next } = await deps.clientFor(log).entries(rec.pos, size);
       if (next <= rec.pos) break; // the log gave nothing new; try again next pass
       const counts = day(state, now());

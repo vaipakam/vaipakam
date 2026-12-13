@@ -149,9 +149,14 @@ async function run(cfg) {
   );
   let crossCheckRunning = null;
 
+  // A stop (systemd allows 60 s) ends the pass within one request: the
+  // readers start no further batch, the record is saved, and alerts not yet
+  // delivered stay in the outbox for the next start instead of being sent now.
   let stopping = false;
+  const wake = new AbortController();
   const stop = () => {
     stopping = true;
+    wake.abort();
   };
   process.on('SIGTERM', stop);
   process.on('SIGINT', stop);
@@ -197,11 +202,13 @@ async function run(cfg) {
       maxEntriesPerLog: cfg.maxEntriesPerLog,
       maxMsPerLog: cfg.maxSecondsPerLog * 1000,
       concurrency: cfg.concurrency,
+      stopping: () => stopping,
     });
     saveState(cfg.stateDir, state);
+    if (stopping) break;
     await box.flush();
     saveState(cfg.stateDir, state);
-    if (!stopping) await sleep(cfg.passIntervalSec * 1000, undefined, { ref: true }).catch(() => {});
+    if (!stopping) await sleep(cfg.passIntervalSec * 1000, undefined, { ref: true, signal: wake.signal }).catch(() => {});
   }
   if (crossCheckRunning) log('[cert-watch] stopping with a cross-check unfinished; it runs again after the restart');
   saveState(cfg.stateDir, state);

@@ -186,6 +186,32 @@ test('a slow log stops at its time budget and goes on next pass', async () => {
   assert.notEqual(state.logs.a.caughtUpAt, firstCaughtUp);
 });
 
+test('a stop ends the pass after the batch in hand, and no further log is started', async () => {
+  const a = fakeLog('a', [fixture, fixture, fixture, fixture, fixture, fixture], { size: 0 });
+  const b = fakeLog('b', [fixture, fixture], { size: 0 });
+  const state = emptyState();
+  state.lists.refreshedAt = new Date(0).toISOString();
+  const t = { now: 1000 };
+  let stop = false;
+  const { d } = deps([a, b], state, t, { concurrency: 1, stopping: () => stop });
+  await runPass(d);
+  a.client.head = async () => 6;
+  b.client.head = async () => 2;
+  const batches = a.client.entries;
+  a.client.entries = async (start, s) => {
+    stop = true; // the stop arrives while this batch is being read
+    return batches(start, s);
+  };
+  await runPass(d);
+  assert.equal(state.logs.a.pos, 2, 'the batch in hand is kept, no further batch is read');
+  assert.equal(state.logs.b.pos, 0, 'the next log is not started');
+  stop = false;
+  a.client.entries = batches;
+  await runPass(d);
+  assert.equal(state.logs.a.pos, 6, 'goes on from its position after the restart');
+  assert.equal(state.logs.b.pos, 2);
+});
+
 test('a log that leaves the list is read to its end before it is forgotten', async () => {
   const a = fakeLog('a', [fixture, fixture, fixture, fixture], { size: 0 });
   const state = emptyState();
