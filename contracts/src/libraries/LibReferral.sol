@@ -27,15 +27,16 @@ library LibReferral {
     ///         that rounds to zero). The other four left it in the remainder:
     ///         the inviter was flagged by the sanctions list at that moment,
     ///         the payment failed, it delivered less than was sent, or the
-    ///         inviter is the loan's lender (#4226: no slice reaches a party
-    ///         to the loan). APPEND-ONLY.
+    ///         inviter holds or funds either side of the loan (#4226, #4409
+    ///         r7: no slice reaches a party to the loan; renamed from
+    ///         InviterIsLender, same value). APPEND-ONLY.
     enum Outcome {
         Paid,
         NoShare,
         InviterFlagged,
         PaymentFailed,
         DeliveredShort,
-        InviterIsLender
+        InviterIsParty
     }
 
     /// @notice One loan's fee with the referral applied.
