@@ -142,7 +142,13 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main]
+    # main, plus the session branches builders and wave assemblers push to
+    # (`claude/<topic>`). A push to such a branch runs the same graph a PR
+    # would, so work is checked in CI without opening a per-task PR (owner
+    # decision 2026-12-13). A branch that already has an open PR is checked
+    # by that PR's run, so detect-changes skips the push run there (see
+    # `pr_open` below) and minutes are not spent twice on one commit.
+    branches: [main, 'claude/**']
   schedule:
     # Weekly safety scan — inherited from the retired codeql.yml. The
     # CodeQL pack itself updates between PRs, so a clean main can grow
@@ -173,8 +179,11 @@ concurrency:
   #
   # `cancel-in-progress: true` only on PR events — push and schedule events
   # let prior runs finish (per Codex review on PR #160).
+  #
+  # A push to a session branch (anything but main) cancels its own earlier
+  # run too: only the newest commit on a working branch is worth a result.
   group: ci-${{ github.ref }}-${{ github.event_name }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref != 'refs/heads/main') }}
 
 # Read-only for every job (#2762). The two SARIF uploaders, the CodeQL
 # job and slither, carry `security-events: write` (and CodeQL its
@@ -226,6 +235,16 @@ jobs:
       workspaces: ${{ steps.diff.outputs.workspaces }}
       mesh_watcher: ${{ steps.diff.outputs.mesh_watcher }}
       offchain_archive: ${{ steps.diff.outputs.offchain_archive }}
+      pr_open: ${{ steps.diff.outputs.pr_open }}
+      # The commit a session-branch push was compared with (its merge base
+      # with main); contracts-fast's storage-layout guard compares against
+      # the same commit, so the push lane matches what the PR check does.
+      branch_base: ${{ steps.diff.outputs.branch_base }}
+    # pull-requests: read lets a session-branch push ask whether the branch
+    # already has an open PR (see `pr_open`). Nothing else is granted.
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - name: Checkout (shallow — diff range only)
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
@@ -241,8 +260,38 @@ jobs:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PUSH_BEFORE_SHA: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
+          echo "pr_open=false" >> "$GITHUB_OUTPUT"
+          # A push to a session branch (not main) that already has an open
+          # PR into main (only those trigger this workflow): that PR's own run checks this commit, so this run reports
+          # every job as changed=false and skips them (owner decision
+          # 2026-12-13, Actions minutes). A failed lookup falls open and
+          # runs the graph, because a skipped check must never be the
+          # silent outcome of an API error.
+          if [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "${GITHUB_REF}" != "refs/heads/main" ]; then
+            # Suppress only when that PR's own run will happen: GitHub runs
+            # no pull_request workflow for a PR with a merge conflict, so a
+            # conflicted, still-computing or unreadable mergeable state keeps
+            # the push run.
+            PR=$(gh api "repos/${GITHUB_REPOSITORY}/pulls?state=open&base=main&head=${GITHUB_REPOSITORY_OWNER}:${GITHUB_REF_NAME}" --jq '.[0].number // empty' 2>/dev/null || true)
+            MERGEABLE=""
+            if [ -n "$PR" ]; then
+              MERGEABLE=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR}" --jq '.mergeable' 2>/dev/null || true)
+            fi
+            if [ "$MERGEABLE" = "true" ]; then
+              echo "Branch ${GITHUB_REF_NAME} has an open PR; its PR run checks this commit. Skipping the push run."
+              {
+                echo "pr_open=true"
+                echo "contracts=false"
+                echo "workspaces=false"
+                echo "mesh_watcher=false"
+                echo "offchain_archive=false"
+              } >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
           # `schedule` (weekly cron) and `workflow_dispatch` (manual)
           # events have no diff range — there's no PR-base to compare
           # against and no `before` SHA. Fall open: treat everything as
@@ -267,6 +316,16 @@ jobs:
           if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
             BASE="${PR_BASE_SHA}"
             HEAD="${PR_HEAD_SHA}"
+          elif [ "${GITHUB_REF}" != "refs/heads/main" ]; then
+            # `push` to a session branch: compare the whole branch with
+            # main, as a PR would, not only the last push. A branch can
+            # carry several pushes since it left main, and a later push
+            # that only touches docs must not skip the contracts checks
+            # an earlier push still needs.
+            HEAD="${GITHUB_SHA}"
+            # fetch-depth: 0 above fetched every branch, main included.
+            BASE=$(git merge-base origin/main "$HEAD")
+            echo "branch_base=$BASE" >> "$GITHUB_OUTPUT"
           else
             # `push` event — diff the pushed commit against its parent.
             BASE="${PUSH_BEFORE_SHA}"
@@ -442,6 +501,9 @@ jobs:
   analyze-jstypescript:
     name: Analyze (javascript-typescript)
     needs: detect-changes
+    # Skipped only for a session-branch push whose branch has an open PR:
+    # the PR's run analyzes the same commit.
+    if: needs.detect-changes.outputs.pr_open != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -717,7 +779,11 @@ jobs:
       - name: Fetch the base storage layout (append-only guard)
         if: github.event_name == 'pull_request' || github.event_name == 'push'
         env:
-          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          # A session-branch push compares against its merge base with main
+          # (detect-changes' branch_base), as its PR would, never against
+          # the previous push: on a first push that is all zeros and the
+          # comparison would be skipped.
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || (github.ref != 'refs/heads/main' && needs.detect-changes.outputs.branch_base || github.event.before) }}
         run: |
           set -euo pipefail
           if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ]; then
@@ -1107,11 +1173,13 @@ jobs:
       # The placement is sound because every path that can touch a
       # frozen archive is under `apps/`, which sets `workspaces=true`
       # in the change detector: whenever this job is path-skipped, no
-      # archive changed. PR-only — push/schedule runs have no base.
+      # archive changed. Runs on PRs and session-branch pushes (merge base
+      # with main); main pushes and the schedule have no reviewed base.
       - name: Published Terms archives are unchanged from the base
-        if: github.event_name == 'pull_request'
+        # Also on a session-branch push, against its merge base with main.
+        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref != 'refs/heads/main')
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || needs.detect-changes.outputs.branch_base }}
         run: |
           set -euo pipefail
           # The default pull_request checkout is the TEST MERGE commit
@@ -1318,7 +1386,10 @@ jobs:
       - name: Baselines may only shrink — apps/app
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          # A session-branch push compares with its merge base with main
+          # (detect-changes' branch_base), as its PR would; main keeps the
+          # previous tip.
+          PUSH_BEFORE_SHA: ${{ github.ref != 'refs/heads/main' && needs.detect-changes.outputs.branch_base || github.event.before }}
         run: |
           if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
             BASE="${PR_BASE_SHA}"
@@ -1342,7 +1413,10 @@ jobs:
       - name: Gas budgets raised only with a reason
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          # A session-branch push compares with its merge base with main
+          # (detect-changes' branch_base), as its PR would; main keeps the
+          # previous tip.
+          PUSH_BEFORE_SHA: ${{ github.ref != 'refs/heads/main' && needs.detect-changes.outputs.branch_base || github.event.before }}
         run: |
           if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
             BASE="${PR_BASE_SHA}"

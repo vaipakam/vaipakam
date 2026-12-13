@@ -29,6 +29,9 @@ import {LibTestTiming} from "./helpers/LibTestTiming.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {Vm} from "forge-std/Vm.sol";
+import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
+import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
+import {MetricsFacet} from "../src/facets/MetricsFacet.sol";
 
 /**
  * @title TermsGateTest
@@ -221,6 +224,116 @@ contract TermsGateTest is SetupTest {
         _expectTerms(lender, 1);
         vm.prank(lender);
         OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+    }
+
+    // ─── PLT-070: owner and filler (design ruling 2026-12-08) ─────────────
+
+    /// @dev Both assets, in a wallet and in its vault.
+    function _holdings(address who) internal view returns (uint256[4] memory h) {
+        address v = VaultFactoryFacet(address(diamond)).getUserVaultAddress(who);
+        h[0] = ERC20(mockERC20).balanceOf(who);
+        h[1] = ERC20(mockCollateralERC20).balanceOf(who);
+        h[2] = v == address(0) ? 0 : ERC20(mockERC20).balanceOf(v);
+        h[3] = v == address(0) ? 0 : ERC20(mockCollateralERC20).balanceOf(v);
+    }
+
+    function _assertHoldings(uint256[4] memory a, uint256[4] memory b, string memory who) internal pure {
+        for (uint256 i; i < 4; ++i) assertEq(a[i], b[i], string.concat(who, ": holdings unchanged"));
+    }
+
+    /// The owner of an offer posts it: a wallet not current on the Terms is
+    /// refused naming it, and nothing changed (no offer on the book, nothing
+    /// moved).
+    /// @custom:spec PLT-070 functional not-current-owner
+    function test_PLT070_owner_postRefused_nothingChanged() public {
+        _v1();
+        _prepareVaults();
+        uint256[4] memory before = _holdings(lender);
+        uint256 activeBefore = MetricsFacet(address(diamond)).getActiveOffersCount();
+        LibVaipakam.CreateOfferParams memory p = _params(LibVaipakam.OfferType.Lender, 30);
+        _expectTerms(lender, 1);
+        vm.prank(lender);
+        OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        _assertHoldings(before, _holdings(lender), "owner");
+        assertEq(MetricsFacet(address(diamond)).getActiveOffersCount(), activeBefore, "no offer on the book");
+    }
+
+    /// The owner is asked again at every fill: an offer whose owner fell out
+    /// of date is refused at the fill naming the owner, nothing moved, the
+    /// offer stays, and it fills once the owner accepts.
+    /// @custom:spec PLT-070 functional not-current-owner
+    function test_PLT070_owner_staleAtFill_refused_offerStays_thenFills() public {
+        _v1();
+        _accept(lender, 1, H1);
+        uint256 offerId = _postLenderOffer();
+        _v2InForce();
+        _accept(borrower, 2, H2);
+        LibAcceptTerms.AcceptTerms memory t =
+            LibAcceptTestSigner.buildTerms(address(diamond), borrower, offerId, true, 0);
+        bytes memory sig = LibAcceptTestSigner.sign(address(diamond), t, borrowerPk);
+        uint256[4] memory ownerBefore = _holdings(lender);
+        uint256[4] memory fillerBefore = _holdings(borrower);
+
+        _expectTerms(lender, 2);
+        vm.prank(borrower);
+        OfferAcceptFacet(address(diamond)).acceptOffer(offerId, t, sig);
+
+        _assertHoldings(ownerBefore, _holdings(lender), "owner");
+        _assertHoldings(fillerBefore, _holdings(borrower), "filler");
+        LibVaipakam.Offer memory o = OfferCancelFacet(address(diamond)).getOffer(offerId);
+        assertFalse(o.accepted, "the offer stays on the book");
+        assertEq(o.amountFilled, 0, "nothing of it filled");
+
+        _accept(lender, 2, H2);
+        uint256 loanId = _signAndAcceptOffer(borrower, borrowerPk, offerId);
+        assertEq(uint8(LoanFacet(address(diamond)).getLoanDetails(loanId).status), uint8(LibVaipakam.LoanStatus.Active));
+    }
+
+    /// The filler (the wallet taking the other side) must be current: refused
+    /// naming it, and neither side's holdings nor the offer changed.
+    /// @custom:spec PLT-070 functional not-current-filler
+    function test_PLT070_filler_refused_nothingChanged() public {
+        _v1();
+        _accept(lender, 1, H1);
+        uint256 offerId = _postLenderOffer();
+        LibAcceptTerms.AcceptTerms memory t =
+            LibAcceptTestSigner.buildTerms(address(diamond), borrower, offerId, true, 0);
+        bytes memory sig = LibAcceptTestSigner.sign(address(diamond), t, borrowerPk);
+        uint256[4] memory ownerBefore = _holdings(lender);
+        uint256[4] memory fillerBefore = _holdings(borrower);
+
+        _expectTerms(borrower, 1);
+        vm.prank(borrower);
+        OfferAcceptFacet(address(diamond)).acceptOffer(offerId, t, sig);
+
+        _assertHoldings(ownerBefore, _holdings(lender), "owner");
+        _assertHoldings(fillerBefore, _holdings(borrower), "filler");
+        LibVaipakam.Offer memory o = OfferCancelFacet(address(diamond)).getOffer(offerId);
+        assertFalse(o.accepted, "the offer stays on the book");
+        assertEq(o.amountFilled, 0, "nothing of it filled");
+    }
+
+    /// A matcher takes no position, so it is not asked: both parties current,
+    /// a matcher that never accepted the Terms still runs the match.
+    function test_PLT070_matcherNotAsked_matchGoesThrough() public {
+        ConfigFacet(address(diamond)).setPartialFillEnabled(true);
+        _v1();
+        _accept(lender, 1, H1);
+        _accept(borrower, 1, H1);
+        uint256 lenderOfferId = _postLenderOffer();
+        vm.prank(borrower);
+        uint256 borrowerOfferId = OfferCreateFacet(address(diamond)).createOffer(
+            _params(LibVaipakam.OfferType.Borrower, 30), type(uint64).max
+        );
+        LibTestTiming.waitOutTermsAge(address(diamond), lenderOfferId);
+        LibTestTiming.waitOutTermsAge(address(diamond), borrowerOfferId);
+
+        address matcher = makeAddr("staleMatcher");
+        (, address stale,) = _l().openingBlocker(matcher, matcher);
+        assertEq(stale, matcher, "fixture: the matcher is not current");
+        vm.prank(matcher);
+        OfferMatchFacet(address(diamond)).matchOffers(lenderOfferId, borrowerOfferId);
+        assertTrue(OfferCancelFacet(address(diamond)).getOffer(lenderOfferId).accepted, "the match opened the loan");
     }
 
     /// Test 11 (one transaction of its own): a wallet accepts and posts in one

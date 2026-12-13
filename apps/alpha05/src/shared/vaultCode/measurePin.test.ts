@@ -60,4 +60,8 @@ describe('pinReceipt', () => {
     expect(keep.consequences).toContain('vaultCode.signs');
     expect(keep.prompts).toBe(2);
   });
+  it('says a version change stays open while the protocol is paused (VLT-232)', () => {
+    expect(pinReceipt(review('pin', facts({ paused: true })), copy).consequences).toContain('vaultCode.pausedOpen');
+    expect(pinReceipt(review('pin'), copy).consequences).not.toContain('vaultCode.pausedOpen');
+  });
 });

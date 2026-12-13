@@ -2,6 +2,8 @@
 pragma solidity ^0.8.29;
 
 import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
+import {LegalFacet} from "../src/facets/LegalFacet.sol";
+import {LibTerms} from "../src/libraries/LibTerms.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {LibTestProtection} from "./helpers/LibTestProtection.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
@@ -162,6 +164,60 @@ contract ProtectedLoanAuthorityTest is SetupTest {
         vm.prank(nominee);
         _f().extendLoanInPlace(loanId, 500, 30);
         assertGt(LoanFacet(address(diamond)).getLoanDetails(loanId).startTime, startBefore, "extended");
+    }
+
+    /// PLT-070 / VLT-455: on a protected account the wallet asked for the
+    /// Terms is the one that acts, its manager. After a replacement, a
+    /// renewal is refused naming the controller while it is not current,
+    /// even though the account's first wallet is; nothing changed, and the
+    /// renewal runs once the controller accepts.
+    /// @custom:spec PLT-070 functional not-current-owner
+    function testRenewalAsksTheControllersTerms() public {
+        uint256 loanId = _openLoan(false);
+        uint64 farExpiry = uint64(block.timestamp + 400 days);
+        vm.prank(lender);
+        _s().setAutoExtendLenderCaps(loanId, true, 0, 1000, farExpiry);
+        ERC20Mock(mockERC20).mint(borrower, 10 ether);
+        vm.startPrank(borrower);
+        ERC20(mockERC20).approve(address(diamond), 10 ether);
+        StandingInstructionFacet(address(diamond)).fundBorrowingReserve(0, loanId, 0, 10 ether);
+        vm.stopPrank();
+
+        address nominee = makeAddr("borrowerController");
+        _retire(borrower, nominee);
+        vm.prank(nominee);
+        _s().setAutoExtendBorrowerCaps(0, loanId, true, 0, 1000, farExpiry, type(uint256).max);
+        uint256 readyAt = block.timestamp + DELAY;
+        (uint64 opensAt,, ) = _f().getAutoExtendWindow(loanId);
+        vm.warp(opensAt > readyAt ? opensAt : readyAt);
+
+        // Terms version 1 comes into force; the account's first wallet and the
+        // lender accept it, the controller does not.
+        bytes32 h1 = keccak256("Vaipakam ToS v1");
+        LegalFacet(address(diamond)).announceTos(1, h1, uint64(block.timestamp));
+        vm.prank(borrower);
+        LegalFacet(address(diamond)).acceptTerms(1, h1);
+        vm.prank(lender);
+        LegalFacet(address(diamond)).acceptTerms(1, h1);
+
+        LibVaipakam.Loan memory before = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        address bVault = VaultFactoryFacet(address(diamond)).getUserVaultAddress(borrower);
+        uint256 reserveBefore = ERC20(mockERC20).balanceOf(bVault);
+
+        vm.prank(nominee);
+        vm.expectRevert(abi.encodeWithSelector(LibTerms.TermsNotAccepted.selector, nominee, uint32(1)));
+        _f().extendLoanInPlace(loanId, 500, 30);
+
+        LibVaipakam.Loan memory afterL = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        assertEq(afterL.startTime, before.startTime, "no new term started");
+        assertEq(afterL.durationDays, before.durationDays, "the term is the same");
+        assertEq(ERC20(mockERC20).balanceOf(bVault), reserveBefore, "nothing charged");
+
+        vm.prank(nominee);
+        LegalFacet(address(diamond)).acceptTerms(1, h1);
+        vm.prank(nominee);
+        _f().extendLoanInPlace(loanId, 500, 30);
+        assertGt(LoanFacet(address(diamond)).getLoanDetails(loanId).startTime, before.startTime, "renews once current");
     }
 
     /// A partial repayment the borrower pays from their wallet to a protected

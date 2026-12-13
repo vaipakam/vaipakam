@@ -3292,17 +3292,20 @@ Silence puts new loans on the most careful figures (PRC-526) until the step is r
 **Who:** anyone.
 **When:** a reading of an asset is recorded.
 
-A reading is the chain's own measurement of an asset's tier (PRC-520), taken as a close-out
-reads depth (PRC-514): on each pool's average price and average depth over the reading window
-[PRM-103] alone. The moment's depth takes no part, and the check of a pool's present price
-(PRC-515) is not applied, so nothing done in one block changes a reading.
-A size whose sale would leave the range the measurement can follow is not passed.
-Recording a reading moves no balance and gives the recorder nothing.
-Each reading is published with the asset, the tier read, the pools read and who recorded it.
+A reading is the chain's own measurement of an asset's tier (PRC-520), taken as a close-out reads
+depth (PRC-514): on each pool's average price and average depth over the reading window [PRM-103].
+A pool's present price is read only as PRC-552 says, not by PRC-515. How far a sale can follow that
+depth is read from the pool's liquidity at each price as it stands: each part of the range is
+credited the lower of that liquidity and the average depth, and none past where the reading stops.
+Liquidity added never lowers a reading. A size the reading cannot follow is not passed. Recording a
+reading moves no balance and gives the recorder nothing. Each reading is published with the asset,
+the tier read, the pools read and who recorded it.
 
-- **Tests owed:** the defaults for a rule, with depth added in the block of the reading and one
-  block before it, depth removed and a price moved in that block, a size that leaves the range,
-  a reading by the keeper and by a stranger, and the recorder's balances before and after.
+- **Tests owed:** the defaults for a rule, with liquidity added in the block of the reading (a
+  little at the average price, and across a fall in the pool's liquidity), liquidity taken out
+  and a price moved in that block, a size that leaves what the reading can follow, a reading that
+  stops before the size, a reading by the keeper and by a stranger, and the recorder's balances
+  before and after.
 
 ### PRC-545 · rule
 
@@ -3388,6 +3391,26 @@ no tier (PRC-526).
 
 - **Tests owed:** the defaults for a rule, with an asset whose only pools keep no record, one
   with a pool of each kind, and a pool whose record is shorter than the reading window.
+
+### PRC-552 · refusal
+
+**Who:** anyone.
+**When:** a reading of an asset is recorded while one of its pools has a present price further
+than the consistency band [PRM-063] from that pool's own average price over the reading window.
+
+Where that pool is deep enough to count [PRM-115], the reading is refused and nothing is
+recorded. An hour with no reading has no verdict (PRC-545).
+Where it is shallower, the reading is recorded, that pool gives it nothing, and the reading names
+the pool.
+A pool's depth here is its depth at its average price and average liquidity over the reading
+window, measured against the deepest of the asset's pools.
+
+- **Refused as:** a pool deep enough to count is priced apart from its own average; the reading
+  can be tried again when it is not.
+- **Refused for:** anyone.
+- **Tests owed:** the defaults for a refusal, with a pool deep enough to count one step inside
+  and outside the band, a shallower pool outside it, two pools of equal depth, the deepest pool
+  moved in the reader's own transaction, and a reading in a later block.
 
 ### Model: one step of an asset's confidence tier
 
@@ -3968,13 +3991,12 @@ recorded.
 **When:** it reads a figure the loan did not record.
 
 These are read at that moment, for every loan: the prices, at the loan's price version (PRC-253);
-whether collateral can be sold, and the depth a sale meets (PRC-514, PRC-534); the tier and the
-calm test that a tight floor reads (PRC-641, PRC-650); and every figure of the liquidity test
-(PRC-550).
-They describe the market of that moment, so a sale respects the depth there is.
-Three settings are read at the sale as well, for every loan: the calm bound [PRM-080], the
-coverage [PRM-081] and the tight floor of each tier [PRM-082].
-A change of any of these reaches an open loan only inside the bound of PRC-622.
+whether collateral can be sold, and the depth a sale meets (PRC-514, PRC-534); the tier of that
+moment, which can only tighten a sale's floor, and the calm test (PRC-641, PRC-650); and every
+figure of the liquidity test (PRC-550). They describe the market of that moment, so a sale respects
+the depth there is. Three settings are read at the sale as well, for every loan: the calm bound
+[PRM-080], the coverage [PRM-081] and the tight floor of each tier [PRM-082]. A change of any of
+these reaches an open loan only inside the bound of PRC-622.
 
 - **Tests owed:** the defaults for a rule, with each figure and each of the three settings changed
   between a loan's opening and its close-out, and the floor of a sale for a loan that opened with
@@ -4308,18 +4330,19 @@ A slot that is missing never reads as calm (PRC-642).
 **Who:** any forced sale of collateral.
 **When:** its least output is set.
 
-A forced sale loses no more to the market than the full floor
-(FCL owed: the most a forced sale may lose).
-It is held to the tight floor of its collateral's tier [PRM-082] only where both of these hold:
-the pair is calm (PRC-641), and the collateral is worth at least the coverage figure [PRM-081] of
-all the loan owes.
-The tier is the effective tier of that moment, with depth read as a close-out reads it (PRC-514,
-PRC-522). Collateral with no tier has the full floor. No tight floor is set below its least
-[PRM-082].
+A forced sale loses no more to the market than the full floor (FCL owed: the most a forced sale may
+lose). It is held to the tight floor of its collateral's tier [PRM-082] only where both of these
+hold: the pair is calm (PRC-641), and the collateral is worth at least the coverage figure
+[PRM-081] of all the loan owes. The tier is the higher of the effective tier the loan recorded at
+its opening (PRC-620) and the effective tier of that moment, with depth read as a close-out reads
+it (PRC-514, PRC-522). So nothing after the opening widens a loan's floor. Collateral with neither
+tier has the full floor. No tight floor is set below its least [PRM-082].
 
 - **Tests owed:** the defaults for a rule, with each condition failing alone, the coverage one
-  smallest part either side of its figure, a sale of each tier and of none, and a tight floor set
-  below its least.
+  smallest part either side of its figure, a sale of each tier and of none, the tier of that moment
+  above and below the recorded one (a confidence tier lowered, a hold placed and the measured tier
+  fallen after the opening, and each raised), a loan that recorded no tier on an asset that later
+  earned one, and a tight floor set below its least.
 
 ### PRC-651 · never
 

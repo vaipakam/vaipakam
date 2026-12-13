@@ -2,7 +2,7 @@
 
 **Status:** design for the builders. The owner approved the proposal on 2026-11-30. Design first, no code yet. Parts 1 to 3 change no contract. Part 4 is one contract item for the second wave.
 **Related:** `LendingBalanceDesign.md` (one lending balance, #3811), `InstantMarketDesign.md` (slots, consents, takeover), `DefaultPathsDesign.md` (the Lend form's pre-selected choices), `TermAverageAndLinkGuardsDesign.md`, `RateReferenceDesign.md`, `KeeperApprovalsReviewDesign.md`, `ProjectKitDesign.md` (the same shape for token projects).
-**Base:** read on main at `369e6ae7fd`.
+**Base:** read on main at `369e6ae7fd`. Section 5 items 1, 3, 5 and 9, section 9.3 and the rows added to sections 12 to 16 were added on 2026-12-13, read on main at `0a7940b1bb`; the owner approved them that day.
 
 ## 1. Why
 
@@ -84,17 +84,27 @@ Each claim on the page has a row in the claim ledger (#3886). A section whose ro
 
 Reached from the Lend page, beside the single-pair Auto-lend form, which stays as it is.
 
-1. **Pick the lending asset** and the amount to add to the lending balance. Free balance already in the vault is taken first, as #3811 specifies.
+1. **Pick the lending asset and the balance to reach.** The screen states the lending balance as a difference, in three figures: what the balance holds now, what this setup adds, and the balance after. For example: "You have 6,000. Adding 4,000 to reach 10,000." The lender types either the amount to add or the balance to reach, and the screen shows the other. Free balance already in the vault is taken first, as #3811 specifies, and the rest comes from the wallet; the screen names both parts. Money already out on loans that this wallet's slots on the asset made is shown on its own line, "Lent now", and is never counted in the balance or in the figure to reach. A balance to reach at or below the balance now adds nothing, says so, and sends no addition step (9.1); the slots are still set. Taking money out is the lending balance's own Withdraw, never a step of this screen.
 2. **One row per collateral.** The lender adds a collateral and types four figures: largest exposure, loan-to-value limit, longest term, lowest rate. Under Advanced: smallest fill, lend-until date, the instant-market consents, the calm-price check. No row is pre-filled with an amount, and no "split evenly" control exists. The pre-selected switches are the ones `DefaultPathsDesign.md` already sets for a single slot.
-3. **Facts beside each field**, each with its period and sample:
+3. **A route check on each row.** As soon as a collateral is chosen, the row states which ways of lending the pair can use on this network, each as yes or no with its reason, read from the chain (section 9.3):
+   - **Auto-lend:** whether the slot can be set, and whether a slot on the pair could fill now. A refusal is named in words, for example that the platform reads no price for the collateral, or that the smallest fill is below the network's floor.
+   - **The instant market:** whether the market is on here, and whether it serves the pair. It serves only pairs whose two assets are both blue-chip as the chain reads it.
+   Beside the answers, the asset facts that explain them (price status, tier, the asset's own pause, access category), shown through the shared facts library and panel of #3881, so this screen and the check page cannot differ. The check states facts about the pair and never rates the asset. A route the row says no to offers no control: an instant-market consent on a pair the market does not serve is shown off with its reason and sends no step, because the protocol would refuse it and the whole setup would not land. A row whose slot cannot be set cannot be confirmed, and says why.
+4. **Facts beside each field**, each with its period and sample:
    - beside the rate: the range and the half-amount rate of loans on that pair at that term over the last period, from the rate curve;
    - beside the term and the rate together: the share of the last period that slots on that pair, with a floor at or below the typed one and a longest term at or above the typed one, were lent (section 9.2);
    - beside the loan-to-value limit: the network's cap for that collateral's tier now, read from the chain.
-   A thin sample reads "too few loans to compare".
-4. **Re-lend repayments for me.** One switch for the keeper's roll action, with the list of what it can and cannot do under it. The rules of `preset.ts` apply unchanged, including the confirmation where the wallet had switched keeper access off.
-5. **The review.** Every step of the batch in order, in words: the addition to the balance, each slot with its four figures, each consent, the keeper's action. The wait before the first fill. The sum of the largest exposures beside the balance, with the sentence that the slots share one balance and the first fitting borrower is served. Refusals found by the dry run are shown per row, by name.
-6. **One setup confirmation.** Every step of the setup lands or none does. Where the amount taken from the wallet is more than the token allowance the wallet already gave, a token approval for exactly that amount comes first, as its own wallet confirmation (two for a token that needs its allowance reset to zero first). The review counts the confirmations before the first is asked for, so "one confirmation" is only ever said of the setup itself.
-7. **After.** The Manage view the app already has, per slot, plus the lending balance.
+   A thin sample reads "too few loans to compare". No field shows a suggested value.
+5. **How the rows share the balance.** Once there are two or more rows, one plain line under them, built from the lender's own figures: "If 7,000 is lent against [first collateral] first, up to 3,000 remains for [second collateral]. A pair's largest exposure limits what it can lend; it does not reserve money for it." The first figure is the lesser of the room the first row has left (its largest exposure less what its slot already has out on loans, where it changes an existing slot) and the balance after; the second is what is left of the balance after. Where nothing is left, the line says nothing remains for the second until money comes back. The line takes the rows in the order typed and says "if": it states the rule of `LendingBalanceDesign.md` 3.1, not the order in which borrowers will come.
+6. **Re-lend repayments for me.** One switch for the keeper's roll action, with the list of what it can and cannot do under it. The rules of `preset.ts` apply unchanged, including the confirmation where the wallet had switched keeper access off.
+7. **The review.** Every step of the batch in order, in words: the addition to the balance, each slot with its four figures, each consent, the keeper's action. The wait before the first fill. The balance as a difference (now, added, after), with "Lent now" on its own line, the sum of the largest exposures beside the balance after, and the line of item 5. Refusals found by the dry run are shown per row, by name.
+8. **One setup confirmation.** Every step of the setup lands or none does. Where the amount taken from the wallet is more than the token allowance the wallet already gave, a token approval for exactly that amount comes first, as its own wallet confirmation (two for a token that needs its allowance reset to zero first). The review counts the confirmations before the first is asked for, so "one confirmation" is only ever said of the setup itself.
+9. **After setup: one card per lending asset.** The card heads with the lending balance and "Lent now", with Add and Withdraw. Under it, one row per pair the lender has a slot on, or had one on while its loans are still open:
+   - **Lent:** the principal the pair's slots have out on open loans.
+   - **Can lend now:** the most the pair's slots that may fill now could lend from the balance, each fill at least its slot's smallest fill (9.3), with the largest single loan beside it. Labelled as shared with the lender's other pairs, and never added up across pairs.
+   - **Why it cannot fill:** when "can lend now" is zero, or a slot of the pair is held back, the first reason that applies, in the order of section 9.3, each from its read. Where none applies, the row says: "Waiting for a borrower's request that fits these terms. Each fill is checked again when it happens." The screen never says that nothing stops a fill, because its reasons are the ones it can read, not every check a fill passes.
+   - **Stop new fills:** one confirmation that switches off every active slot of the pair. Before it is asked for, the screen states: loans already open on this pair continue to their due date on their own terms; what they repay is held in your vault for your lender position, as on any loan, and is yours to use once you claim it; these slots no longer lend it again; the lending balance stays and serves your other pairs; the slots' terms and consents end with them, and setting the pair again starts new terms with the usual wait. The control is open whenever the wallet can send a transaction, including while the platform is paused.
+   The per-slot Manage view the app already has stays one tap away from each pair row.
 
 A row whose pair already has a slot from this wallet opens as a change of that slot, and the review says the change replaces its terms and clears its instant-market consents, as the protocol does.
 
@@ -174,7 +184,7 @@ Rules:
 In order, every step with `allowFailure` false:
 
 1. the keeper steps (`presetSteps`), where the switch is on;
-2. one addition to the lending balance (#3811's entry);
+2. one addition to the lending balance (#3811's entry), only where the amount to add is above zero: `addLendingBalance` refuses zero, so a lender whose balance already reaches the figure sets slots with no addition step;
 3. per row: `setLenderIntent`, then `setInstantSlot` where a consent is on, then `setIntentCalmCheck` wherever the chosen state differs from the state recorded on the chain for that slot, in either direction. Setting a slot's terms again keeps its recorded calm-check state (only cancelling resets it), so a row for an existing slot whose check is off sends the step that switches it on unless the owner chose off again in this screen. The review states the check's state for every row.
 
 **The token approval is outside the batch.** The batch entry calls only the Diamond, so it cannot carry the wallet's approval of the token. The screen uses the approval flow the single-pair setup already has (`approvalFlow` in `AutoLendSetup.tsx`): read the allowance, approve exactly the part of the addition that comes from the wallet, simulate and send the batch, and if the batch is stopped or fails, put the allowance back to what it was. Nothing is approved where the vault's free balance covers the addition or the allowance already does. The dry run of the batch before any approval is made with the allowance stated as an override, so a first-time lender's rows are checked before they sign anything.
@@ -185,6 +195,8 @@ The screen is built on the lending balance. On a network that still funds per sl
 
 The builder measures the gas of a full batch on a fork and reports it before the screen ships; if 13 rows with consents do not fit a block comfortably, the row limit is lowered and stated.
 
+**Stop new fills** is its own batch: one `cancelLenderIntent` per active slot of the pair, every step with `allowFailure` false. Neither the batch entry nor `cancelLenderIntent` is held by the platform's pause. Nothing else is in that batch.
+
 ### 9.2 The "slots like this one" fact
 
 A new read on the index: for a pair, a term and a floor, over the last period,
@@ -193,6 +205,35 @@ A new read on the index: for a pair, a term and a floor, over the last period,
 - the answer: how many slots and how many owners, and the amount-weighted share of the period their exposure was out on loans.
 
 It is refused below a minimum of slots and owners (the same thresholds the slot history uses), so one lender's position is never readable from it. With #3811 a slot holds no money, so the share is of the slot's largest exposure, and the answer says so.
+
+### 9.3 The figures and checks of section 5
+
+Every figure is read at one block and shown with it. One that cannot be read says "not known now" with its reason, never zero.
+
+| Figure or check | Read |
+| --- | --- |
+| Balance now | `LendingBalanceFacet.getLendingBalance(owner, asset)` |
+| The part of the addition taken from the vault | the free-balance read the single-pair setup already uses; the rest is the wallet's part that 9.1's approval covers |
+| Lent now, per asset and per pair | each slot's live principal: `getOwnerAssetSlots(owner, asset)` for active slots, and `getLenderIntentLivePrincipal` for a switched-off slot that the index's slot rows show still has loans open |
+| Can lend now, per pair | from `getOwnerAssetSlots`, over the pair's slots whose `couldFill` is above zero and which no reason below holds back: the most any set of those slots could lend together, where a set qualifies only if the balance covers the sum of their smallest fills, and lends the lesser of the balance and the sum of their room left (largest exposure less live principal). A pair has at most 8 slots, so every set is checked. The largest single loan is the highest `couldFill` among them |
+| Auto-lend: the slot can be set | the row's own `setLenderIntent` step, simulated alone as the signer, after `isLenderIntentEnabled()`; a refusal is named from the error catalogue |
+| The instant market | `InstantMarketFacet.instantPairEligible(lending, collateral)`, which returns whether the market is on and whether the pair is served. Never the app's own market-rank "blue chip" figure (`shared/offers/trust.ts`), which is a different, off-chain measure |
+| Asset facts beside a row | the facts library of #3881 (`assetFacts`): price status, tiers, the asset's own pause, access category |
+
+**Why a pair cannot fill**, in this order, the first that applies:
+
+0. Stopped: the pair has no active slot (new fills were stopped, or every slot was switched off). Nothing below is read for it.
+1. The network: Auto-lend switched off (`isLenderIntentEnabled`), the platform paused, or the network closing (`LegalFacet.openingBlocker`).
+2. The wallet: not current on the Terms (`openingBlocker`), or the account's own lock.
+3. The assets: either asset paused for new positions (#3881's pause row).
+4. The slot (`getLenderIntent`): new terms still in their wait (`termsSetAt` plus `getMinTermsAgeSec`, with the time it ends); the fill window closed, meaning less than the shortest loan (one day, `LibIntentTerms.windowOpen`) is left before the lend-until time; the room left (largest exposure less live principal) below the slot's smallest fill, including none left; or the balance below the slot's smallest fill.
+5. The pair's prices: `OracleFacet.getAssetPriceStatus` for each of the two assets, read whether or not the slot's calm-price check is on, because every fill values the loan with both prices and fails without them. Anything but a usable price is named, for that asset, as no price now or prices that disagree.
+6. The slot's market link, where it has one (`getLenderIntent`'s link kind and margin): `RateLinkFacet.rateLinkBound(lending, term, kind, margin, true)`, read at one day, the shortest loan. A refusal there holds the pair back, named as the rate reference not readable now or not usable now, because no loan can open. It is read again at the slot's longest term, because what the reference can serve depends on the term (a longer term reads a longer average, and a term over 30 days also waits while the reference is unusual); a refusal there only is a note that loans as long as that wait now while shorter ones may still fill, and holds nothing back.
+7. The pair's calm-price check, where the slot has it on: `OfferPriceGuardFacet.requireIntentPairCalm(owner, lending, collateral, slot)` refusing, named as the pair having moved past the calm bound or no hourly checkpoint.
+
+A route check for a new row reads the same list for the slot it would set.
+
+This list is what the screen can read from the lender's side; it is not every check a fill passes. A fill is also checked against the borrower's request (its term and repayment terms against the slot, loan-to-value, health factor) and against the platform (the asset's room, the opening rule) when it happens. So "can lend now" counts what the slots, the balance and the reads above allow, never a promise that a fill will open, and the card says so beside the figure. No row ever says that nothing stops a fill; where no reason above applies, the row shows the waiting line of section 5 item 9. Where the figure is zero and no reason above names why, the row says the figure is zero and that the reason could not be named.
 
 ## 10. The statement (index and app)
 
@@ -218,7 +259,7 @@ It is refused below a minimum of slots and owners (the same thresholds the slot 
 ## 12. Tests for parts 1 to 3
 
 1. The page: the build fails on a claim whose ledger row is false and on a refused word; the JSON holds exactly the published statements.
-2. The screen: the batch's steps and order for each combination of switches; the step count refusal; the slot and closing-day limits; a row for an existing slot becomes a change; an existing slot with the calm-price check off gets the switch-on step unless off is chosen again; no control pre-fills or splits an amount; a thin sample reads as too few loans; all steps or none; the confirmations counted on the review for a wallet with no allowance, with enough allowance and with free vault balance covering the addition; the allowance put back when the batch is stopped.
+2. The screen: the balance as a difference with no balance, a balance below the figure to reach, and a balance at or above it (nothing added); the vault and wallet parts of an addition; "Lent now" shown apart and never counted in the balance; the shared-balance line absent with one row, built from the first two rows' own figures, and saying nothing remains where the first takes it all; the route check per row, with an instant-market consent shown off and no step sent on a pair `instantPairEligible` refuses, and the app's off-chain tier never read for it; a row whose slot cannot be set refused by name; on the asset card, "can lend now" per pair never added up across pairs, each reason of 9.3 from its read, no row ever saying that nothing stops a fill, and the waiting line only where no reason applies; a slot with less than one day left before its lend-until time, and one whose room left is above zero but below its smallest fill, each naming its reason; a slot with the calm-price check off whose pair has no usable price, naming the asset and lending zero; a market-linked slot whose reference refuses at one day, held back by name, and one whose reference serves one day but refuses at the slot's longest term (a short average known, a long one not), shown as a note and not held back; stop new fills sending one cancel per active slot of that pair in one confirmation, working while the platform is paused, its statement that open loans continue and that their repayments are held for the lender position until claimed and not lent again, and the pair then reading "stopped"; a setup whose balance already reaches the figure sending no addition step; the shared-balance line on a changed slot that already has loans out; "can lend now" where the balance left after one slot's smallest fill is below the other's; the batch's steps and order for each combination of switches; the step count refusal; the slot and closing-day limits; a row for an existing slot becomes a change; an existing slot with the calm-price check off gets the switch-on step unless off is chosen again; no control pre-fills or splits an amount; a thin sample reads as too few loans; all steps or none; the confirmations counted on the review for a wallet with no allowance, with enough allowance and with free vault balance covering the addition; the allowance put back when the batch is stopped.
 3. The fact read: the thresholds; the asking wallet left out; the share against exposure.
 4. The statement: one test per mapping row; a lender and a borrower of the same loan see mirror rows; a loan bought mid-life; a loan sold mid-life; a loan sold before the period and paid as a seller inside it; a default with collateral received; interest re-lent still shown as received; a reward row; a price stored at ingest appears and a refused price leaves the cell empty with its reason; an event before the build reads "not recorded"; a seller claim open at the period's end and settled before the download still reads as open in that period's per-loan view; an undecodable event marks the statement and the totals; CSV and JSON agree; the filters; no row kind or column uses a refused word.
 5. A live review on the testnet site after deploy, per the standing rule.
@@ -228,7 +269,7 @@ It is refused below a minimum of slots and owners (the same thresholds the slot 
 | Part | Card | Depends on |
 | --- | --- | --- |
 | The page and its machine copy | #4101 | #3886 (word check, claim ledger); #3811 on a network for sections 1 and 2 |
-| The "Set up lending" screen and the fact read | #4102 | #3811 on a network |
+| The "Set up lending" screen and the fact read | #4102 | #3811 on a network; the facts library of #3881 for the route check |
 | The activity statement | #4103 | nothing |
 | The term floor | #4104 | second wave, after the fresh deploy |
 
@@ -239,6 +280,11 @@ The statement can start now. The screen and the page follow the batch's fresh de
 - **A managed seed vault or an allocator** that takes a lender's money and spreads it by a rule. Refused by the owner: it gathers funds, it decides for the lender, and it adds a legal question the platform avoids.
 - **Documentation alone.** The misreading it answers would remain at the moment of setup, and setup would still be one transaction per slot.
 - **A suggested split or preset portfolios on the screen.** That is guidance. The screen shows records and the lender types every figure.
+- **A suggested starting exposure or a cautious loan-to-value limit.** Also guidance, refused (owner, 2026-12-13). Facts sit beside the fields; no field carries a suggested value.
+- **An amount kept for each pair.** It needs a different funding rule, one that reserves part of the balance. Each pair's largest exposure already limits what it can take, and `LendingBalanceDesign.md` 3.1 says how to keep room for one pair. Refused (owner, 2026-12-13).
+- **A separate kit for token projects.** The platform does not list, review or promote a project's token. A project uses this screen like any lender, with the project kit's check page, links and guide (#3881, #3883, #3884). Refused (owner, 2026-12-13).
+- **Stop new fills by lowering a slot's largest exposure to what it has lent.** The slot stays active, so the roll lends its repayments again and room comes back as loans end. That does not stop; switching the slots off does.
+- **The route check from the asset's off-chain market rank.** The app's own "blue chip" tier and the chain's test differ, and the chain's test is the one that refuses a consent.
 - **A new contract entry that sets several slots.** The batch entry already does it with the signer as the caller of every step, so a new entry would add surface and no ability.
 - **The statement computed in the browser from the chain.** It needs an archive node and a scan per loan, and it would differ between devices. The index already stores every event.
 - **Reports by country, or rows sorted into classes for a filing.** Not built: the platform states what happened and classifies nothing.
@@ -261,6 +307,7 @@ Build the statement first, then the screen and the page when the lending balance
 3. Whether any interest payment event lacks the treasury share, which events the statement lists as deliberately left out, and the measured cost of the price read at ingest.
 4. The period and thresholds of the "slots like this one" read, where the slot history's own do not fit.
 5. For the term floor: the term a takeover's admission reads the floor at (the remaining term or the base term), confirmed against the takeover's code before the rule is written.
+6. For "Lent" and "Lent now": whether a slot's live principal still counts a loan whose lender position was sold. If it does, the card reads the wallet's own held positions for those figures instead, and says which it reads.
 
 ## 17. Recorded after the index build (2026-11-30)
 

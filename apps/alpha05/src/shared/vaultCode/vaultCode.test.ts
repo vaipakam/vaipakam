@@ -132,10 +132,11 @@ describe('pinRefusals', () => {
     expect(pinRefusals('pin', facts({ vault: null }), 1000)).toEqual([{ key: 'vaultCode.noVault' }]);
     expect(pinRefusals('pin', facts({ resolved: null }), 1000)).toEqual([{ key: 'vaultCode.unread' }]);
   });
-  it('refuses a locked account, a cool-down, a pause, and a change already made', () => {
+  it('refuses a locked account, a cool-down and a change already made, but never a pause (VLT-232)', () => {
     expect(pinRefusals('pin', facts({ posture: { enabled: true, locked: true, cooldownUntil: 0 } }), 1000)).toEqual([{ key: 'vaultCode.locked' }]);
     expect(pinRefusals('pin', facts({ posture: { enabled: true, locked: false, cooldownUntil: 5000 } }), 1000)).toEqual([{ key: 'vaultCode.cooldown', at: 5000 }]);
-    expect(pinRefusals('pin', facts({ paused: true }), 1000)).toEqual([{ key: 'vaultCode.paused' }]);
+    expect(pinRefusals('pin', facts({ paused: true }), 1000)).toEqual([]);
+    expect(pinRefusals('pin', facts({ paused: null }), 1000)).toEqual([]);
     expect(pinRefusals('unpin', facts(), 1000)).toEqual([{ key: 'vaultCode.nothingToChange' }]);
   });
   it('refuses a new request while one waits, but lets a cancel through even when paused', () => {

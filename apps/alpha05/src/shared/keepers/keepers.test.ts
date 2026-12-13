@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ALL_ACTIONS, KEEPER_ACTIONS, RETIRED_MASK, actionsIn, changeCall, liveActions, retiredIn, changeLanded, changeMoved, changeRefusal, widens, type KeeperSettings } from './keepers';
+import { ALL_ACTIONS, KEEPER_ACTIONS, RETIRED_MASK, actionsIn, addRoom, liveKeeperCount, changeCall, liveActions, retiredIn, changeLanded, changeMoved, changeRefusal, widens, type KeeperSettings } from './keepers';
 import { actionsLine, keeperName, keeperReceipt, retiredList } from './keeperReceipt';
 
 type Hex = `0x${string}`;
@@ -53,6 +53,21 @@ describe('a keeper change', () => {
     expect(changeRefusal({ kind: 'approve', keeper: k1.toLowerCase() as Hex, actions: 0x20 }, s)).toBe('keepers.alreadyApproved');
     const full = settings({ keepers: [1, 2, 3, 4, 5].map((i) => ({ keeper: `0x${String(i).padStart(40, '0')}` as Hex, actions: 0x20 })) });
     expect(changeRefusal({ kind: 'approve', keeper: k2, actions: 0x20 }, full)).toBe('keepers.full');
+    // #4378 — a stopped keeper does not count toward the five, so a
+    // replacement may be approved while the whole list stays under ten.
+    const at = (i: number) => `0x${String(i).padStart(40, '0')}` as Hex;
+    const oneStopped = settings({ keepers: [1, 2, 3, 4, 5].map((i) => ({ keeper: at(i), actions: 0x20, stopped: i === 3 })) });
+    expect(liveKeeperCount(oneStopped)).toBe(4);
+    expect(addRoom(oneStopped)).toBe('open');
+    expect(changeRefusal({ kind: 'approve', keeper: k2, actions: 0x20 }, oneStopped)).toBeNull();
+    // An unread stop counts as live: no place is offered that cannot be shown free.
+    const unread = settings({ keepers: [1, 2, 3, 4, 5].map((i) => ({ keeper: at(i), actions: 0x20, stopped: i === 3 ? null : false })) });
+    expect(changeRefusal({ kind: 'approve', keeper: k2, actions: 0x20 }, unread)).toBe('keepers.full');
+    // The whole list, stopped keepers included, is bounded at ten.
+    const ten = settings({ keepers: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((i) => ({ keeper: at(i), actions: 0x20, stopped: i > 1 })) });
+    expect(liveKeeperCount(ten)).toBe(1);
+    expect(addRoom(ten)).toBe('listFull');
+    expect(changeRefusal({ kind: 'approve', keeper: k2, actions: 0x20 }, ten)).toBe('keepers.listFull');
     expect(changeRefusal({ kind: 'actions', keeper: k2, actions: 0x20 }, s)).toBe('keepers.notApproved');
     expect(changeRefusal({ kind: 'actions', keeper: k1, actions: 0x60 }, s)).toBe('keepers.already');
     // A grant still carrying a retired bit: the same live actions clear it, so it is a change.
