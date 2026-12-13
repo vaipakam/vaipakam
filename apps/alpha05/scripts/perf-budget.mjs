@@ -129,6 +129,12 @@ function main(argv) {
     const v = figures[name];
     console.log(`${name.padEnd(28)} ${String(v ?? '-').padStart(12)} ${m.unit}  budget ${m.budget}, limit ${Math.floor(limitOf(m))}`);
   }
+  // A figure the run measured that no budget covers yet is printed, not
+  // checked: it is how a new measure's first figures reach the log.
+  for (const [name, v] of Object.entries(figures)) {
+    if (budgets.measures[name]) continue;
+    console.log(`${name.padEnd(28)} ${String(v).padStart(12)}  (no budget yet, not checked)`);
+  }
   for (const f of failures) console.error(`FAIL ${f.measure}: ${f.problem}${f.value !== undefined ? ` (${f.value} > ${Math.floor(f.limit)})` : ''}`);
   if (failures.length) {
     console.error('\nTo accept a larger figure, raise the budget in apps/alpha05/perf/budgets.json in this change and add a history entry giving the reason.');
