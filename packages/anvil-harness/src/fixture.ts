@@ -521,15 +521,24 @@ async function fixtureTokens(url: string, artifact: Record<string, unknown>): Pr
  * A held step reads as none once its last reading is older than the
  * confidence age, so a tier that moves the chain's clock stamps again after
  * each move.
+ *
+ * `tier` (default 3, the top) is the step stamped as held and proven. A spec
+ * about what a lower confidence tier changes (the risk access level a pair
+ * needs: tier 3 reads as blue-chip) stamps a lower one on its own chain.
  */
-export async function stampFixtureConfidence(url: string, diamond: `0x${string}`, tokens: readonly `0x${string}`[]): Promise<void> {
+export async function stampFixtureConfidence(
+  url: string,
+  diamond: `0x${string}`,
+  tokens: readonly `0x${string}`[],
+  tier: 0 | 1 | 2 | 3 = 3,
+): Promise<void> {
   const anvil = anvilControl(url);
   const pub = createPublicClient({ transport: http(url) });
   const { slot, field } = confidencePlaces();
   const now = (await pub.getBlock({ blockTag: 'latest' })).timestamp;
   const hour = now / 3600n;
   const values: Record<string, bigint> = {
-    held: 3n, proven: 3n, lowered: 0n, failRun: 0n, failMax: 0n, restoreRun: 0n, restoring: 0n,
+    held: BigInt(tier), proven: BigInt(tier), lowered: 0n, failRun: 0n, failMax: 0n, restoreRun: 0n, restoring: 0n,
     lastReadingAt: now, lastReadingHour: hour, finalizedHour: hour, countFromHour: hour,
   };
   for (const token of tokens) {
