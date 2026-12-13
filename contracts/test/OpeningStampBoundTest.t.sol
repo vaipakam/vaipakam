@@ -6,12 +6,14 @@ import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
+import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {CollateralConcentrationFacet} from "../src/facets/CollateralConcentrationFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibAcceptTerms} from "../src/libraries/LibAcceptTerms.sol";
 import {LibCollateralStamp} from "../src/libraries/LibCollateralStamp.sol";
+import {LibOfferMatch} from "../src/libraries/LibOfferMatch.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
@@ -152,6 +154,37 @@ contract OpeningStampBoundTest is SetupTest {
         LibVaipakam.Loan memory ln = LoanFacet(address(diamond)).getLoanDetails(loanId);
         assertEq(ln.liquidationLtvBpsAtInit, line, "line as previewed");
         assertEq(ln.liqDiscountBpsAtInit, discount, "discount as previewed");
+    }
+
+    /// @notice #4475 — the accept and match previews report a fill the
+    ///         borrower's bound would refuse, through the one host, and pass
+    ///         a fill at the bound.
+    function test_4475_previewsReportTheBound() public {
+        (uint16 line, uint16 discount) = _preview();
+        CollateralConcentrationFacet cc = CollateralConcentrationFacet(address(diamond));
+        uint256 l = _lenderOffer();
+
+        uint256 outside = _borrowerOffer(line + 1, discount);
+        assertTrue(cc.openingStampOutsideBound(outside), "host: outside");
+        assertEq(
+            uint8(OfferMatchFacet(address(diamond)).previewMatch(l, outside, address(this), address(this)).errorCode),
+            uint8(LibOfferMatch.MatchError.OpeningStampOutsideBound),
+            "match preview"
+        );
+        assertEq(
+            uint8(OfferPreviewFacet(address(diamond)).previewAccept(outside, lender).errorCode),
+            uint8(OfferAcceptFacet.AcceptError.OpeningStampOutsideBound),
+            "accept preview"
+        );
+
+        uint256 atBound = _borrowerOffer(line, discount);
+        assertFalse(cc.openingStampOutsideBound(atBound), "host: at the bound");
+        assertTrue(
+            OfferMatchFacet(address(diamond)).previewMatch(l, atBound, address(this), address(this)).errorCode
+                != LibOfferMatch.MatchError.OpeningStampOutsideBound,
+            "match preview at the bound"
+        );
+        assertFalse(cc.openingStampOutsideBound(l), "a lender offer carries no bound");
     }
 
     // ── a borrower offer (match) ────────────────────────────────────────

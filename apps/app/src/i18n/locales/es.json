@@ -2695,6 +2695,7 @@
         "rateRangeEmpty": "La tasa de esta oferta sigue la referencia del mercado, que ha superado el límite de tasa propio de la oferta, así que ahora no hay ninguna tasa aceptable. Puede resolverse más tarde. No se envió nada.",
         "networkClosing": "Esta oferta no se puede aceptar ahora: esta red está cerrando, así que no puede empezar ningún préstamo nuevo en ella. Los préstamos ya abiertos siguen hasta su propio final, y devolver, reclamar y retirar siguen funcionando. No se envió nada.",
         "takeoverOffer": "Esta solicitud está reservada para asumir un préstamo concreto, así que no se puede aceptar ni emparejar. No se envió nada.",
+        "openingStampOutsideBound": "La línea de liquidación o el descuento de la garantía está ahora fuera del límite que el prestatario fijó en esta solicitud, así que el préstamo no se abriría. No se envió nada.",
         "unknown": "El protocolo no acepta esta oferta en este momento. No se ha enviado nada: actualiza e inténtalo de nuevo, o vuelve dentro de un rato."
       },
       "termsNotAccepted": "Necesitas aceptar las condiciones de Vaipakam antes de hacer esto. Abre la página de Inicio y se te pedirá una sola vez; devolver, reclamar y retirar siguen funcionando igualmente.",

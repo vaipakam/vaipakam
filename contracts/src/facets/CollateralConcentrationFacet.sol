@@ -206,6 +206,61 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
         view
         returns (uint16 liquidationLtvBps, uint16 liqDiscountBps)
     {
+        return _openingStamp(collateralAsset);
+    }
+
+    /// @notice #4475 — whether loan creation would refuse a loan opened now
+    ///         from stored offer `offerId` because the collateral's opening
+    ///         stamp falls outside the bound the offer carries
+    ///         ({LibCollateralStamp.OpeningStampBelowBound}). Only a borrower's
+    ///         own offer carries a bound loan creation reads; a lender-sale
+    ///         vehicle carries none, and collateral that is not liquid stamps
+    ///         nothing, so both answer false. The accept, match and
+    ///         standing-intent previews ask it, so a fill the bound would
+    ///         refuse is reported before anything is signed.
+    function openingStampOutsideBound(uint256 offerId) external view returns (bool) {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Offer storage o = s.offers[offerId];
+        if (o.offerType != LibVaipakam.OfferType.Borrower || s.saleOfferToLoanId[offerId] != 0) return false;
+        return _outside(o.collateralAsset, o.assetType, o.minLiquidationLtvBps, o.maxLiqDiscountBps);
+    }
+
+    /// @notice #4475 — the same check on a borrower's terms that are not
+    ///         stored (a signed order the accept preview reads from its
+    ///         values): whether a loan lending an `assetType` asset against
+    ///         `collateralAsset` would stamp outside (`minLine`,
+    ///         `maxDiscount`). The caller decides that the terms are a
+    ///         borrower's and not a sale vehicle's.
+    function openingStampOutsideBoundOf(
+        address collateralAsset,
+        LibVaipakam.AssetType assetType,
+        uint16 minLine,
+        uint16 maxDiscount
+    ) external view returns (bool) {
+        return _outside(collateralAsset, assetType, minLine, maxDiscount);
+    }
+
+    /// @dev #4475 — loan creation's own liquidity read for the collateral,
+    ///      then the stamp's own rule against the bound.
+    function _outside(address collateralAsset, LibVaipakam.AssetType assetType, uint16 minLine, uint16 maxDiscount)
+        private
+        view
+        returns (bool)
+    {
+        if (
+            assetType != LibVaipakam.AssetType.ERC20
+                || OracleFacet(address(this)).checkLiquidity(collateralAsset) != LibVaipakam.LiquidityStatus.Liquid
+        ) return false;
+        (uint16 line, uint16 discount) = _openingStamp(collateralAsset);
+        return line < minLine || discount > maxDiscount;
+    }
+
+    /// @dev #4475 — the stamp's own rule, read without writing.
+    function _openingStamp(address collateralAsset)
+        private
+        view
+        returns (uint16 liquidationLtvBps, uint16 liqDiscountBps)
+    {
         liquidationLtvBps = LibCollateralStamp.liquidationLtvBps(collateralAsset);
         uint8 tier = LibCollateralStamp.liqDiscountTier(collateralAsset);
         if (tier != 0) liqDiscountBps = uint16(LibVaipakam.effectiveTierLiqDiscountBps(tier));

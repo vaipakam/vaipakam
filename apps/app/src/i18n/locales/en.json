@@ -3344,6 +3344,7 @@
         "rateRangeEmpty": "This offer’s rate follows the market reference, which has moved past the offer’s own rate limit, so no rate is acceptable right now. It may clear later. Nothing was sent.",
         "networkClosing": "This offer can’t be taken right now: this network is closing, so no new loan may start on it. Loans already open run to their own end, and repaying, claiming and withdrawing keep working. Nothing was sent.",
         "takeoverOffer": "This request is reserved for taking over a named loan, so it can’t be accepted or matched. Nothing was sent.",
+        "openingStampOutsideBound": "The collateral’s liquidation line or discount is now outside the limit the borrower set on this request, so the loan would not open. Nothing was sent.",
         "unknown": "The protocol won’t accept this offer right now. Nothing was sent — refresh and try again, or check back shortly."
       },
       "walletConnectFirst": "Connect a wallet on a supported network first.",

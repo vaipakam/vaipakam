@@ -6890,6 +6890,10 @@ const copySource = {
         'This offer can’t be taken right now: this network is closing, so no new loan may start on it. Loans already open run to their own end, and repaying, claiming and withdrawing keep working. Nothing was sent.',
       takeoverOffer:
         'This request is reserved for taking over a named loan, so it can’t be accepted or matched. Nothing was sent.',
+      // #4475 — the collateral's opening stamp is outside the bound the
+      // borrower's offer carries; loan creation would refuse it.
+      openingStampOutsideBound:
+        'The collateral’s liquidation line or discount is now outside the limit the borrower set on this request, so the loan would not open. Nothing was sent.',
       // A refusal we have no words for — the app can be older than the
       // deployment it is talking to, and this vocabulary grows by
       // appending. Says only what is certainly true.
