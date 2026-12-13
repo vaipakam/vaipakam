@@ -1087,6 +1087,9 @@ function RentNftFlow() {
         // no collateral, and a listing that names one was refused above
         // (#2938), so no collateral leg is acknowledged.
         illiquidLegs: { lending: true, collateral: false },
+        // #4475 — a rental names no collateral (refused above otherwise), so
+        // it records no liquidation line or discount and binds none.
+        openingStamp: null,
       };
       let signed: Awaited<ReturnType<typeof signAcceptTerms>>;
       try {

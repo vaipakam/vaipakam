@@ -4144,7 +4144,16 @@
       "refinanceLabel": "再融资",
       "refinanceOf": "接受后还会偿还并关闭贷款 #{{id}}。",
       "linkedLabel": "关联贷款",
-      "linkedTo": "接受后还会与贷款 #{{id}} 进行结算，如上所述。"
+      "linkedTo": "接受后还会与贷款 #{{id}} 进行结算，如上所述。",
+      "stampHeading": "贷款开立时记录",
+      "stampChecking": "正在读取此贷款将记录的清算线和折扣…",
+      "stampCheckFailed": "无法读取此贷款将记录的清算线和折扣，因此暂时没有可签署的内容。",
+      "stampLineLabel": "清算线",
+      "stampLine": "抵押品价值的 {{pct}}。超过该线，贷款可能被清算。",
+      "stampDiscountLabel": "清算折扣",
+      "stampDiscount": "{{pct}}。折扣清算可以低于价格这么多购买抵押品。",
+      "stampDiscountNone": "无。此抵押品的折扣清算已关闭。",
+      "stampBoundNote": "两者在贷款整个期限内保持不变。您的签名接受此清算线或更高，以及此折扣或更低。如果在贷款开立前任一项朝相反方向变动，贷款将不会开立。"
     },
     "batchSale": {
       "title": "你来自要约 #{{offerId}} 的出借人头寸",
@@ -5058,6 +5067,7 @@
     "ERC721NonexistentToken": "此 NFT 不存在。",
     "ERC721IncorrectOwner": "你不拥有此 NFT。",
     "ERC721InvalidSender": "NFT 转账发送方无效。",
+    "OpeningStampBelowBound": "贷款将以低于您设定界限的清算线，或高于界限的清算折扣开立。自设定以来，抵押品的市场深度已发生变化。请查看新的数值，如接受，请重新设定界限。",
     "ERC721InvalidReceiver": "NFT 转账接收方无效。",
     "ERC721InsufficientApproval": "缺少 NFT 授权 — 请先批准 NFT。",
     "InvalidOfferType": "报价类型无效 — 期限至少需要 1 天。",

@@ -825,7 +825,16 @@
       "refinanceLabel": "Refinance",
       "refinanceOf": "Accepting also pays off and closes loan #{{id}}.",
       "linkedLabel": "Linked loan",
-      "linkedTo": "Accepting also settles against loan #{{id}}, as described above."
+      "linkedTo": "Accepting also settles against loan #{{id}}, as described above.",
+      "stampHeading": "Recorded when the loan opens",
+      "stampChecking": "Reading the liquidation line and discount this loan would record…",
+      "stampCheckFailed": "Couldn’t read the liquidation line and discount this loan would record, so there is nothing to sign yet.",
+      "stampLineLabel": "Liquidation line",
+      "stampLine": "{{pct}} of the collateral’s value. Above it, the loan may be liquidated.",
+      "stampDiscountLabel": "Liquidation discount",
+      "stampDiscount": "{{pct}}. A discounted liquidation may buy the collateral this far below its price.",
+      "stampDiscountNone": "None. The discounted liquidation is closed for this collateral.",
+      "stampBoundNote": "Both stay fixed for the life of the loan. Your signature accepts this line or higher and this discount or lower. If either moves the other way before the loan opens, the loan does not open."
     },
     "match": {
       "borrowTitle": "Lenders ready to fund you now",
@@ -5172,6 +5181,7 @@
     "LendingBalanceInsufficient": "This asks for more than the lending balance set aside for this asset holds. Nothing was sent.",
     "EscapeClosed": "The escape route is not open yet. The time shown is when it opens under the current pause; a time of zero means no administrative pause is in force, so use the ordinary withdrawal. Nothing was sent.",
     "ERC721InvalidSender": "Invalid sender for NFT transfer.",
+    "OpeningStampBelowBound": "The loan would open with a liquidation line lower, or a liquidation discount larger, than the bound you set. The collateral's market depth changed since you set it. Review the new figures and set the bound again if you accept them.",
     "ExitFormInvalid": "The exit instruction must be either close the loan or reduce it. Nothing was changed.",
     "KeeperAccessRequired": "Keeper access required — you are not authorized to execute on behalf of this party.",
     "PrincipalNotKYCd": "This action requires identity verification (KYC) for this size on this deployment.",

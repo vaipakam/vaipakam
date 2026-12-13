@@ -40,6 +40,7 @@ import { readLiveProtocolFees } from '../data/fees';
 import { readSignedOfferCancelFloor, signedTakerRefusalMessage } from '../data/signedTakerRefusal';
 import { isAssetIlliquidLive, isMissingSelectorError } from './preflights';
 import { linkedOfferKind } from './linkedOfferKind';
+import { readOpeningStamp, stampBoundToSign } from './openingStamp';
 import {
   illiquidAcknowledgements,
   illiquidLegUnreviewed,
@@ -499,6 +500,48 @@ export function useAcceptTermsSigning() {
       }
 
 
+      // #2728 — a leg that reads illiquid NOW but was not shown as illiquid
+      // would be signed with no acknowledgement for it, and the in-kind
+      // default it brings was never disclosed. Abort before signing; the
+      // re-review, which reads liquidity live, then shows the warning. Reads
+      // fail CLOSED: an unknown must not sign as "liquid".
+      const [lendingIlliquid, collateralIlliquid] = await Promise.all([
+        isAssetIlliquidLive({
+          publicClient,
+          diamondAddress: diamondAddr,
+          asset: lendingAsset,
+          failClosed: true,
+        }),
+        isAssetIlliquidLive({
+          publicClient,
+          diamondAddress: diamondAddr,
+          asset: collateralAsset,
+          failClosed: true,
+        }),
+      ]);
+      if (
+        illiquidLegUnreviewed(input.expected.illiquidLegs, {
+          lending: lendingIlliquid,
+          collateral: collateralIlliquid,
+        })
+      ) {
+        throw new Error(copy.match.termsChanged);
+      }
+
+      // #4475 — the borrower's bound on the loan's opening stamp: the line and
+      // discount the review showed, refused here if the live figures have
+      // moved against them since (the loan could not open inside the bound).
+      // A lender acceptor, or a collateral that stamps nothing, binds none.
+      // The live read fails CLOSED: nothing is signed on an unknown.
+      const stampBound = await stampBoundToSign({
+        offerType: Number(o.offerType),
+        collateralAssetType: Number(o.collateralAssetType),
+        collateralAsset,
+        reviewed: input.expected.openingStamp,
+        collateralIlliquidNow: collateralIlliquid,
+        readLive: () => readOpeningStamp(publicClient, diamondAddr, collateralAsset),
+      });
+
       const terms: AcceptTerms = {
         acceptor: address,
         offerCreator: o.creator as Address,
@@ -546,37 +589,8 @@ export function useAcceptTermsSigning() {
         // #3713 — not asked on this screen yet: a rate outside the band is
         // refused by name and the review shows why.
         rateFarFromAverageAcknowledged: false,
-        minLiquidationLtvBps: 0, // #4475 — no bound on the opening stamp
-        maxLiqDiscountBps: 10_000,
+        ...stampBound,
       };
-
-      // #2728 — a leg that reads illiquid NOW but was not shown as illiquid
-      // would be signed with no acknowledgement for it, and the in-kind
-      // default it brings was never disclosed. Abort before signing; the
-      // re-review, which reads liquidity live, then shows the warning. Reads
-      // fail CLOSED: an unknown must not sign as "liquid".
-      const [lendingIlliquid, collateralIlliquid] = await Promise.all([
-        isAssetIlliquidLive({
-          publicClient,
-          diamondAddress: diamondAddr,
-          asset: lendingAsset,
-          failClosed: true,
-        }),
-        isAssetIlliquidLive({
-          publicClient,
-          diamondAddress: diamondAddr,
-          asset: collateralAsset,
-          failClosed: true,
-        }),
-      ]);
-      if (
-        illiquidLegUnreviewed(input.expected.illiquidLegs, {
-          lending: lendingIlliquid,
-          collateral: collateralIlliquid,
-        })
-      ) {
-        throw new Error(copy.match.termsChanged);
-      }
 
       // #2725 — reviewed-vs-canonical comparison over EVERY reviewed field
       // (`ACCEPT_TERMS_FIELD_SOURCE`), BEFORE the wallet is asked to sign —
@@ -845,6 +859,19 @@ export function useSignedOfferAcceptTermsSigning() {
       const collateralAsset = o.collateralAsset as Address;
 
 
+      // #4475 — the borrower taker's bound on the opening stamp, as on the
+      // direct accept: the figures the confirm showed, refused if they have
+      // moved against the taker since. A lender taker binds none (the
+      // borrower's signed order carries its own bound).
+      const stampBound = await stampBoundToSign({
+        offerType: Number(o.offerType),
+        collateralAssetType: Number(o.collateralAssetType),
+        collateralAsset,
+        reviewed: input.reviewed.openingStamp,
+        collateralIlliquidNow: collateralIlliquid,
+        readLive: () => readOpeningStamp(publicClient, diamondAddr, collateralAsset),
+      });
+
       // Same live ceiling re-check on the signed-fill path (Codex #1700 r3 F2
       // names both): this submit closure carries its own click-time snapshot.
       await assertAcceptorCeilingLive({
@@ -914,8 +941,7 @@ export function useSignedOfferAcceptTermsSigning() {
         // #3713 — not asked on this screen yet: a rate outside the band is
         // refused by name and the review shows why.
         rateFarFromAverageAcknowledged: false,
-        minLiquidationLtvBps: 0, // #4475 — no bound on the opening stamp
-        maxLiqDiscountBps: 10_000,
+        ...stampBound,
       };
 
       // #2725 — the confirm showed every term this signs.

@@ -120,6 +120,8 @@ import {
 import { copy } from '../content/copy';
 import { FlowDoneCard, ReviewFooter } from './FlowFinish';
 import { LifecycleTermsList } from './LifecycleTermsList';
+import { OpeningStampList } from './OpeningStampList';
+import { useOpeningStampReview } from '../contracts/useOpeningStampReview';
 import { TokenScreenBanner } from './TokenScreenBanner';
 import {
   cadenceText,
@@ -1100,6 +1102,20 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     collateral: indexerCollateralIlliquid || legLiquidity.data?.collateral === true,
   };
   const reviewIsIlliquid = reviewIlliquidLegs.lending || reviewIlliquidLegs.collateral;
+  // #4475 — the liquidation line and discount the loan would record when it
+  // opens, shown to a borrower accepting a lender's offer and signed as
+  // their bound. Waits for the liquidity answer: an illiquid collateral
+  // records neither.
+  const openingStamp = useOpeningStampReview(
+    mode === 'accept' && selected && liquidityKnown
+      ? {
+          offerType: selected.offerType,
+          collateralAssetType: selected.collateralAssetType,
+          collateralAsset: selected.collateralAsset,
+        }
+      : null,
+    reviewIlliquidLegs.collateral,
+  );
 
   // The liquidity query resolves asynchronously — if the illiquid
   // warning appears AFTER the user already ticked consent, that
@@ -1616,6 +1632,9 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     fullTariff.allowDowngrade,
     grace.label,
     reviewAssertions,
+    // #4475 — new figures withdraw a consent given against the old ones.
+    openingStamp.stamp?.liquidationLtvBps,
+    openingStamp.stamp?.liqDiscountBps,
   ]);
   // The receipt's fee row must quote the GOVERNED values — hold the
   // sign button until the live config read lands rather than letting
@@ -1653,6 +1672,9 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     linkedLoanKnown &&
     // #2725 — every lifecycle term the signature binds has been read and shown.
     lifecycleKnown &&
+    // #4475 — the opening stamp a borrower's signature binds has been read
+    // and shown (or none is bound).
+    (mode !== 'accept' || openingStamp.known) &&
     (!acceptIsLoanSale || saleReviewReady) &&
     // #2523 — an OFFSET link signs once its own review is positively clear
     // (earlier loan active, term fits, no swap order, poster funded). A
@@ -2091,6 +2113,9 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
         prepayAsset: selected.prepayAsset as Address,
         ...lifecycle,
         illiquidLegs: reviewIlliquidLegs,
+        // #4475 — the stamp the review showed; the signer refuses one it
+        // binds but the review did not show.
+        openingStamp: openingStamp.stamp ?? null,
       };
       if (saleReviewed) {
         // The review's settlement/maturity/status gates ran on a CACHED
@@ -3083,6 +3108,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
                 </p>
               )
             ) : null}
+            {mode === 'accept' ? <OpeningStampList review={openingStamp} /> : null}
             {receipt ? (
               <SimulationPreview tx={simTx} result={preSign.result} />
             ) : null}
