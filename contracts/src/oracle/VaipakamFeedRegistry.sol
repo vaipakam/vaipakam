@@ -243,6 +243,17 @@ contract VaipakamFeedRegistry is Ownable2Step, IFeedRegistryPairBase {
     mapping(bytes32 key => Past[]) private _history;
     EnumerableSet.Bytes32Set private _keys;
 
+    /// @notice How many live entries, price or rate, name `base` as their
+    ///         token (PRC-542).
+    mapping(address base => uint32 count) public liveEntriesOf;
+
+    /// @notice The latest epoch at whose end `base` had no entry left,
+    ///         having had one: the last time its primary source left the
+    ///         register (PRC-542). Zero for never. A proposal that removes
+    ///         one entry and adds another for the same token leaves it with
+    ///         one, so it does not count.
+    mapping(address base => uint64 atEpoch) public leftRegisterAt;
+
     /// @custom:event-category informational/admin
     event ProposerSet(address indexed account, bool enabled);
     /// @notice `account` lost proposing authority; its proposals made before
@@ -274,6 +285,9 @@ contract VaipakamFeedRegistry is Ownable2Step, IFeedRegistryPairBase {
     /// @notice Proposal `id` executed as epoch `epoch` (#3437).
     /// @custom:event-category informational/config
     event EpochAdvanced(uint64 indexed epoch, uint256 indexed id);
+
+    /// @notice `base` has no entry left after epoch `epoch` (PRC-542).
+    event AssetLeftRegister(address indexed base, uint64 indexed epoch);
     /// @notice An entry was written (or, with `feed == address(0)`, removed)
     ///         by proposal `id`.
     /// @custom:event-category informational/config
@@ -544,6 +558,15 @@ contract VaipakamFeedRegistry is Ownable2Step, IFeedRegistryPairBase {
         for (uint256 i; i < changes.length; ++i) {
             _apply(changes[i], p.directorySha256, p.directoryDate, i, id, p.byOwner, e);
         }
+        // PRC-542: judged once the whole proposal stands, so a change of
+        // source inside one proposal is not a departure.
+        for (uint256 i; i < changes.length; ++i) {
+            address b = changes[i].base;
+            if (changes[i].feed == address(0) && liveEntriesOf[b] == 0 && leftRegisterAt[b] != e) {
+                leftRegisterAt[b] = e;
+                emit AssetLeftRegister(b, e);
+            }
+        }
         emit ProposalExecuted(id, msg.sender);
         emit EpochAdvanced(e, id);
     }
@@ -677,6 +700,7 @@ contract VaipakamFeedRegistry is Ownable2Step, IFeedRegistryPairBase {
             delete _pairOf[k];
             delete _kindOf[k];
             _keys.remove(k);
+            --liveEntriesOf[c.base];
             emit FeedSet(c.base, c.quote, c.kind, previous, address(0), "", Category.Low, id);
             return;
         }
@@ -690,6 +714,7 @@ contract VaipakamFeedRegistry is Ownable2Step, IFeedRegistryPairBase {
         e.directorySha256 = dirHash;
         e.pair = c.pair;
         if (_keys.add(k)) {
+            ++liveEntriesOf[c.base];
             _pairOf[k] = [c.base, c.quote];
             _kindOf[k] = c.kind;
         }

@@ -14,7 +14,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { bundleWith, deployFromSource } from '@vaipakam/anvil-harness/fixture';
+import { bundleWith, deployFromSource, proveFixtureCollateral } from '@vaipakam/anvil-harness/fixture';
 import { assertNothingListening, spawnAnvil } from '@vaipakam/anvil-harness/process';
 import { ANVIL_URL } from './lib/anvil';
 import { E2E_BUNDLE, E2E_BUNDLE_RUN_ID, FIXTURE_FILE, STATE_DIR, e2eRunId } from './lib/artifacts';
@@ -61,6 +61,11 @@ export default async function globalSetup(): Promise<void> {
   console.log('[e2e] anvil ready (bare chain)');
 
   const { diamond, admin, adminKey, artifact } = await deployFromSource(ANVIL_URL);
+  // #4164: a fresh Diamond has no proven tier, so every loan the specs open
+  // would refuse `ExposureLimitReached`; the mock tokens get the top proven
+  // tier and their pools decide the limit (the suites' `deepAsset`).
+  const proven = await proveFixtureCollateral(ANVIL_URL, diamond, artifact);
+  console.log(`[e2e] proven tier set on ${proven.length} mock tokens`);
   // The governance page reads the timelock the deployment records, so it
   // goes into the bundle as `timelock`, as a deploy records it. The admin's
   // funded key deploys it and is its proposer; nothing queued is executed.

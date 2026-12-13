@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibConfidenceTier} from "../libraries/LibConfidenceTier.sol";
 import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessControl.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {OracleFacet} from "./OracleFacet.sol";
@@ -622,7 +623,7 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
     function _tiers(address asset, bool reportMeasured) private view returns (Tiers memory t) {
         if (asset == address(0)) return t;
         t.effective = OracleFacet(address(this)).getEffectiveLiquidityTier(asset);
-        t.proven = LibVaipakam.storageSlot().confidenceTier[asset].proven;
+        t.proven = LibConfidenceTier.provenNow(asset); // PRC-542
         if (t.proven <= t.effective && !reportMeasured) {
             t.depth = t.proven;
             t.measured = t.effective; // at least this; not reported

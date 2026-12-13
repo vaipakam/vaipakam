@@ -36,4 +36,8 @@ interface IVersionedFeedRegistry {
 
     /// @notice The live rate entry for `token` into `underlying`.
     function rateEntry(address token, address underlying) external view returns (Entry memory);
+
+    /// @notice The latest epoch at whose end `base` had no entry left,
+    ///         having had one (PRC-542); zero for never.
+    function leftRegisterAt(address base) external view returns (uint64);
 }

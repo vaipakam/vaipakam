@@ -3866,6 +3866,12 @@ library LibVaipakam {
         uint32 restoreLastHour;
         uint32 topProofFrom;
         uint32[4] heldAtHour;
+        /// @dev PRC-542: the register of feeds the record was last written
+        ///      against, and its epoch then. The asset's primary source
+        ///      leaving that register after `sourceEpoch` (or the register
+        ///      itself being replaced) returns the record to none.
+        address sourceRegistry;
+        uint64 sourceEpoch;
     }
 
     /// @notice #4399 — the state of an asset's pledged total beside the

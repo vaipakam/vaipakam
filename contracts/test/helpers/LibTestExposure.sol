@@ -11,7 +11,7 @@ import {OracleFacet} from "../../src/facets/OracleFacet.sol";
 /// @dev    The exposure limit sizes from min(measured, proven) (PRC-540), so
 ///         a suite that opens loans against a large collateral and is not
 ///         about the limit gives the asset the tier it measures. The slot is
-///         `confidenceTier[asset]` in the Diamond storage, Storage slot 804
+///         `confidenceTier[asset]` in the Diamond storage, Storage slot 796
 ///         (contracts/storage-layout/layout.golden.json), and the proven tier
 ///         is byte 1 of that word; the other bytes are kept. A layout change
 ///         that moves it shows at once in `CollateralConcentrationTest`,
@@ -25,7 +25,7 @@ library LibTestExposure {
     }
 
     function slotOf(address asset) internal pure returns (bytes32) {
-        return keccak256(abi.encode(asset, _base() + 804));
+        return keccak256(abi.encode(asset, _base() + 796));
     }
 
     function setProven(address diamond, address asset, uint8 tier) internal {
@@ -35,20 +35,20 @@ library LibTestExposure {
         vm.store(diamond, slot, bytes32(word));
     }
 
-    /// @dev `collateralPledged[asset]`, Storage slot 727. For a test that
+    /// @dev `collateralPledged[asset]`, Storage slot 719. For a test that
     ///      needs the total near the limit without opening the loans that
     ///      would put it there; nothing releases it, so it is not for a test
     ///      that closes loans in that asset.
     function setPledged(address diamond, address asset, uint256 amount) internal {
-        vm.store(diamond, keccak256(abi.encode(asset, _base() + 727)), bytes32(amount));
+        vm.store(diamond, keccak256(abi.encode(asset, _base() + 719)), bytes32(amount));
     }
 
     /// @dev #4399 — mark `asset`'s pledged record short, dated now:
-    ///      `pledgeRecord[asset]`, Storage slot 808; `short` is byte 0 and
+    ///      `pledgeRecord[asset]`, Storage slot 800; `short` is byte 0 and
     ///      `shortSince` bytes 10-17 of the record's first word.
     function setShort(address diamond, address asset) internal {
         uint256 word = 1 | (uint256(uint64(block.timestamp)) << 80);
-        vm.store(diamond, keccak256(abi.encode(asset, _base() + 808)), bytes32(word));
+        vm.store(diamond, keccak256(abi.encode(asset, _base() + 800)), bytes32(word));
     }
 
     /// @dev Give `asset` the exposure limit of a deep asset: proven tier

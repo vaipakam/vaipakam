@@ -432,8 +432,13 @@ contract ConfidenceTierFacet is DiamondAccessControl, IConfidenceTierCap {
     {
         LibConfidenceTier.Settled memory o;
         (c, o) = LibConfidenceTier.settle(asset, nowTs);
+        // PRC-542: a write never loses the record on a register it could
+        // not read.
+        if (o.sourceUnreadable) revert LibConfidenceTier.SourceRegisterUnreadable(asset);
         if (o.restored) emit ConfidenceRestored(asset, c.held);
         if (o.cause != LibConfidenceTier.LossCause.None) emit ConfidenceStepLost(asset, o.lostFrom, o.lostTo, o.cause);
+        if (o.provenFrom != 0) emit ProvenTierSet(asset, o.provenFrom, 0);
+        LibConfidenceTier.stamp(asset, c);
     }
 
     function _max(uint256 a, uint256 b) private pure returns (uint256) {

@@ -15,6 +15,10 @@
     "SaleVehicleNotMatchable"
   ],
   "entries": {
+    "SourceRegisterUnreadable": {
+      "actor": "operator",
+      "message": "The register of price feeds could not be read, so whether this token's price source is still registered is not known. Its confidence record is left as it was; try again once the register answers."
+    },
     "ConfidenceAtTop": {
       "actor": "user",
       "message": "This token already holds the top confidence tier and has proven it, so there is no further step to take."

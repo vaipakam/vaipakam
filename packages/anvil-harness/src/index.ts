@@ -11,6 +11,7 @@ export {
   deployFromSource,
   E2E_CHAIN_ID,
   PRESENTED_CHAIN_SLUGS,
+  proveFixtureCollateral,
   readContractsJson,
   REPO_ROOT,
   runForgeScript,

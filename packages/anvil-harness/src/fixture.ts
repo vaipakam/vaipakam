@@ -40,7 +40,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createPublicClient, createWalletClient, getAddress, http, keccak256, toBytes, type Abi, type Hex } from 'viem';
+import { createPublicClient, createWalletClient, encodeAbiParameters, getAddress, http, keccak256, toBytes, type Abi, type Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { explainMinedRevert } from './minedRevert';
 import { anvilControl, assertLoopbackUrl, type AnvilControl } from './rpc';
@@ -439,6 +439,72 @@ export async function deployFromSource(
   await anvil.rpc('anvil_setChainId', [presentAs]);
 
   return { diamond, admin: artifact.admin as `0x${string}`, adminKey, deployerKey, artifact };
+}
+
+/** The Diamond's storage base (ERC-7201, "vaipakam.storage"), as
+ *  `LibVaipakam` and `contracts/test/helpers/LibTestExposure.sol` have it. */
+const DIAMOND_STORAGE_BASE = 0x76f6f3ffb4e1cbadb2d289330bfeb7bd9d50e6e2407a61733161f6e3e1d10e00n;
+
+/** Where `confidenceTier[asset].proven` sits: the Storage slot of the
+ *  mapping and the byte of the record's first word, read from the storage
+ *  golden file so a layout change moves this with it. */
+function provenTierPlace(): { slot: bigint; byte: number } {
+  const golden = fs.readFileSync(path.join(CONTRACTS_DIR, 'storage-layout', 'layout.golden.json'), 'utf8');
+  const m = /"L\|vaipakam@(\d+)\[address\]\|0\|(\d+)\|uint8\|confidenceTier\[\]\.proven"/.exec(golden);
+  if (!m) throw new Error('the storage golden file has no confidenceTier[].proven line; update provenTierPlace');
+  return { slot: BigInt(m[1]!), byte: Number(m[2]!) };
+}
+
+/**
+ * #4164 — give every token of the fixture's mock rig the top proven
+ * confidence tier, so its exposure limit sizes from the tier its pools
+ * measure (PRC-540: the limit reads min(measured, proven)). A fresh Diamond
+ * has no proven tier, which a chain earns from an hour-by-hour reading
+ * record no e2e run can wait for, and every loan large enough for a spec
+ * then refuses `ExposureLimitReached`. The local-chain counterpart of the
+ * contract suites' `LibTestExposure.deepAsset`: the proven byte is written
+ * directly (there is no setter), every other byte of the record is kept, and
+ * the measured tier is the real pools' answer, not a stand-in.
+ *
+ * For a tier that opens loans and is not about the limit. A tier testing
+ * the limit or the confidence record itself must not call it.
+ *
+ * @returns the tokens given the tier.
+ */
+export async function proveFixtureCollateral(
+  url: string,
+  diamond: `0x${string}`,
+  artifact: Record<string, unknown>,
+): Promise<`0x${string}`[]> {
+  const anvil = anvilControl(url);
+  const pub = createPublicClient({ transport: http(url) });
+  const { slot, byte } = provenTierPlace();
+  const mocks = (artifact.testnetMocks ?? {}) as Record<string, unknown>;
+  const candidates = new Set<string>();
+  for (const v of Object.values(mocks)) if (typeof v === 'string' && /^0x[0-9a-fA-F]{40}$/.test(v)) candidates.add(getAddress(v));
+  if (typeof artifact.weth === 'string') candidates.add(getAddress(artifact.weth));
+  const proven: `0x${string}`[] = [];
+  for (const a of candidates) {
+    const token = a as `0x${string}`;
+    // A token answers totalSupply(); a feed, a pool or a router does not.
+    try {
+      await pub.readContract({
+        address: token,
+        abi: [{ type: 'function', name: 'totalSupply', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] }],
+        functionName: 'totalSupply',
+      });
+    } catch {
+      continue;
+    }
+    const key = keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'uint256' }], [token, DIAMOND_STORAGE_BASE + slot]));
+    const word = BigInt(await anvil.rpc<string>('eth_getStorageAt', [diamond, key, 'latest']));
+    const shift = BigInt(byte * 8);
+    const next = (word & ~(0xffn << shift)) | (3n << shift);
+    await anvil.rpc('anvil_setStorageAt', [diamond, key, `0x${next.toString(16).padStart(64, '0')}`]);
+    proven.push(token);
+  }
+  if (proven.length === 0) throw new Error('the fixture artifact names no mock token to give a proven tier');
+  return proven;
 }
 
 /**

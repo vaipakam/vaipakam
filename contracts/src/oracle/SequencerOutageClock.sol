@@ -130,12 +130,15 @@ contract SequencerOutageClock {
     ///      unreadable-sequencer episode's window. The cross-check wait
     ///      (PRC-115) reads it up to now; a loan's late-fee start (#4404) up
     ///      to the moment the fee is priced. Rounds are walked back from the
-    ///      latest, at most {SEQUENCER_ROUNDS_WALKED} of them. An up round
-    ///      whose previous round cannot be read counts only its recovery
-    ///      grace, as {_feedWindow} does. When the walk stops at its bound
-    ///      with history still after `since`, the time from `since` to the
-    ///      oldest round read counts as outage: a wait opens later, never
-    ///      sooner, and a late fee starts later, never sooner. A latest round
+    ///      latest, at most {SEQUENCER_ROUNDS_WALKED} of them. Wherever the
+    ///      walk stops with the record not read back as far as `since` (its
+    ///      bound reached, or a round before the oldest read that cannot be
+    ///      read, such as the first round of a phase), the time from `since`
+    ///      to the oldest round read counts as outage (PLT-091), one rule on
+    ///      both branches: a wait opens later, never sooner, and a late fee
+    ///      starts later, never sooner. Like an unreadable episode (PLT-090)
+    ///      that unread time counts for at most `unknownCap`, back from the
+    ///      oldest round read. A latest round
     ///      with a missing or future start is a broken feed, down from now:
     ///      nothing of it is behind now yet.
     function outageBetween(
@@ -167,16 +170,16 @@ contract SequencerOutageClock {
                 // Nothing older can reach `since`: every older window ends
                 // by this round's start plus the grace.
                 if (lo + SEQUENCER_GRACE_PERIOD <= since) break;
-                if (i == SEQUENCER_ROUNDS_WALKED) {
-                    // History after `since` left unread: count it as down.
-                    (a, b, total) = _mergeWindow(a, b, since, lo, since, until, total);
-                    break;
-                }
-                (bool earlier, LibSafeRead.Round memory p) = _prevRound(feed, r);
+                (bool earlier, LibSafeRead.Round memory p) =
+                    i == SEQUENCER_ROUNDS_WALKED ? (false, r) : _prevRound(feed, r);
                 if (!earlier) {
-                    // The state before `r` is unknown: an up round counts
-                    // its recovery grace only.
-                    if (r.answer == 0) (a, b, total) = _mergeWindow(a, b, lo, lo, since, until, total);
+                    // PLT-091: the record is not read back as far as `since`
+                    // (the walk's bound, or an earlier round that cannot be
+                    // read). The time it does not reach counts as down, for at
+                    // most the cap (PLT-090), on either branch alike.
+                    uint256 from = lo > unknownCap ? lo - unknownCap : 0;
+                    if (from < since) from = since;
+                    (a, b, total) = _mergeWindow(a, b, from, lo, since, until, total);
                     break;
                 }
                 next = lo;

@@ -1133,4 +1133,98 @@ contract DepthTieredLtv is Test {
     }
 
 
+
+    // ─── #4409 review: PRC-542, the source leaving the register ─────────
+
+    /// @dev The register answers the two reads the departure rule makes.
+    function _register(uint64 epoch_, uint64 leftAt) internal {
+        vm.mockCall(mockRegistry, abi.encodeWithSignature("epoch()"), abi.encode(epoch_));
+        vm.mockCall(mockRegistry, abi.encodeWithSignature("leftRegisterAt(address)", mockAsset), abi.encode(leftAt));
+    }
+
+    /// @dev Earn two steps (both proven when held) against register epoch 5.
+    function _provenTwo() internal {
+        _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
+        _register(5, 0);
+        _earn(2);
+        assertEq(_ct().getConfidenceTier(mockAsset).proven, 2, "two steps, proven when held");
+    }
+
+    /// @custom:spec PRC-542
+    function test_proven_sourceLeavesTheRegister_returnsToNone() public {
+        _provenTwo();
+        _register(6, 6);
+        ConfidenceTierFacet.ConfidenceView memory v = _ct().getConfidenceTier(mockAsset);
+        assertEq(v.proven, 0, "the read already says none");
+        assertEq(v.held, 0, "and the asset starts again from none");
+        assertEq(OracleFacet(address(diamond)).getEffectiveLiquidityTier(mockAsset), 0);
+        vm.expectEmit(true, false, false, true, address(diamond));
+        emit ConfidenceTierFacet.ConfidenceStepLost(mockAsset, 2, 0, LibConfidenceTier.LossCause.SourceLeft);
+        vm.expectEmit(true, false, false, true, address(diamond));
+        emit ConfidenceTierFacet.ProvenTierSet(mockAsset, 2, 0);
+        vm.prank(rando);
+        _ct().recordReading(mockAsset);
+        assertEq(_ct().getConfidenceTier(mockAsset).proven, 0, "and the write keeps it");
+    }
+
+    /// @custom:spec PRC-542
+    function test_proven_sourceLeavesAndReturns_staysAtNone() public {
+        _provenTwo();
+        // Left at epoch 6 and back at 7, with no reading in between.
+        _register(7, 6);
+        assertEq(_ct().getConfidenceTier(mockAsset).proven, 0, "a return gives nothing back");
+        vm.prank(rando);
+        _ct().recordReading(mockAsset);
+        // Earned again from none, counting only hours after the return.
+        _readHours(23);
+        vm.expectRevert();
+        _ct().callStep(mockAsset);
+        _readHours(1);
+        vm.prank(rando);
+        assertEq(_ct().callStep(mockAsset), 1);
+        assertEq(_ct().getConfidenceTier(mockAsset).proven, 1);
+    }
+
+    /// @custom:spec PRC-542
+    function test_proven_changeOfPrimarySource_leavesItAsItIs() public {
+        _provenTwo();
+        // Later epochs that replaced the asset's feed, never leaving it
+        // without one: no departure recorded.
+        _register(12, 0);
+        assertEq(_ct().getConfidenceTier(mockAsset).proven, 2);
+        vm.prank(rando);
+        _ct().recordReading(mockAsset);
+        assertEq(_ct().getConfidenceTier(mockAsset).proven, 2);
+        assertEq(_ct().getConfidenceTier(mockAsset).held, 2);
+    }
+
+    /// @custom:spec PRC-542
+    function test_proven_departureBeforeTheRecord_doesNotCount() public {
+        // The asset left at epoch 3 and came back before it was proven.
+        _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
+        _register(5, 3);
+        _earn(2);
+        assertEq(_ct().getConfidenceTier(mockAsset).proven, 2);
+    }
+
+    /// @custom:spec PRC-542
+    function test_proven_registerReplaced_returnsToNone() public {
+        _provenTwo();
+        address other = makeAddr("otherRegistry");
+        LibTestPriceGuard.setAddress(address(diamond), PriceGuardState.Kind.FeedRegistry, other);
+        assertEq(_ct().getConfidenceTier(mockAsset).proven, 0, "a new register is a new source");
+    }
+
+    /// @custom:spec PRC-542
+    function test_proven_registerUnreadable_readsNoneAndWritesRefuse() public {
+        _provenTwo();
+        vm.mockCallRevert(mockRegistry, abi.encodeWithSignature("leftRegisterAt(address)", mockAsset), "");
+        assertEq(_ct().getConfidenceTier(mockAsset).proven, 0, "unknown reads as none");
+        vm.expectRevert(abi.encodeWithSelector(LibConfidenceTier.SourceRegisterUnreadable.selector, mockAsset));
+        vm.prank(rando);
+        _ct().recordReading(mockAsset);
+        // Readable again, nothing was lost.
+        _register(5, 0);
+        assertEq(_ct().getConfidenceTier(mockAsset).proven, 2);
+    }
 }

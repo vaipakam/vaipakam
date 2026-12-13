@@ -2,6 +2,10 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibPriceGuard} from "./LibPriceGuard.sol";
+import {IPriceGuard} from "../interfaces/IPriceGuard.sol";
+import {IVersionedFeedRegistry} from "../interfaces/IVersionedFeedRegistry.sol";
+import {LibSafeRead} from "../oracle/LibSafeRead.sol";
 
 /**
  * @title LibConfidenceTier — the one rule for an asset's on-chain
@@ -55,14 +59,33 @@ library LibConfidenceTier {
     uint256 internal constant HOUR_TIER_MASK = 0x03;
 
     /// @notice Why a step was lost.
-    enum LossCause { None, Failure, Silence, Lowering }
+    enum LossCause { None, Failure, Silence, Lowering, SourceLeft }
+
+    /// @notice Where the asset's primary source stands against the record's
+    ///         stamp (PRC-542).
+    enum Source { Stands, Left, Unreadable }
 
     /// @notice What {settle} found beyond the record itself.
+    /// @dev The gas each read of the register of feeds is handed, as the
+    ///      price guard hands its own (`REGISTRY_READ_GAS`).
+    uint256 internal constant REGISTER_READ_GAS = 20_000;
+
+    /// @notice The register of feeds could not be read, so whether `asset`'s
+    ///         primary source left it is not known (PRC-542).
+    error SourceRegisterUnreadable(address asset);
+
     struct Settled {
         uint8 lostFrom;
         uint8 lostTo;
         LossCause cause;
         bool restored;
+        /// @dev The proven tier before the source left (PRC-542), when it
+        ///      was not none.
+        uint8 provenFrom;
+        /// @dev The register could not be read, so whether the source left
+        ///      is not known: a read takes the record as none, a write
+        ///      refuses.
+        bool sourceUnreadable;
     }
 
     // ─── Settings ────────────────────────────────────────────────────────
@@ -169,6 +192,89 @@ library LibConfidenceTier {
             o.lostTo = 0;
             o.cause = LossCause.Silence;
             loseTo(c, 0, uint32(nowHour));
+        }
+        if (c.held != 0 || c.proven != 0) {
+            Source st = source(asset, c);
+            if (st != Source.Stands) {
+                // PRC-542: the primary source left the register, so the
+                // asset starts again from none, its proven tier with it. A
+                // register that cannot be read counts the same way here; a
+                // write refuses instead, so nothing is lost for good on it.
+                o.sourceUnreadable = st == Source.Unreadable;
+                if (c.held != 0) {
+                    o.lostFrom = c.held;
+                    o.lostTo = 0;
+                    o.cause = LossCause.SourceLeft;
+                }
+                o.provenFrom = c.proven;
+                c.proven = 0;
+                // forge-lint: disable-next-line(unsafe-typecast)
+                loseTo(c, 0, uint32(nowHour));
+                c.topProofFrom = 0;
+            }
+        }
+    }
+
+    /// @notice `asset`'s proven tier as it reads now (PRC-542): the stored
+    ///         tier, or none once its primary source has left the register
+    ///         since the record was written (or the register cannot be
+    ///         read).
+    function provenNow(address asset) internal view returns (uint8 p) {
+        LibVaipakam.ConfidenceTier storage s = LibVaipakam.storageSlot().confidenceTier[asset];
+        p = s.proven;
+        if (p == 0 || s.sourceRegistry == address(0)) return p;
+        LibVaipakam.ConfidenceTier memory c = s;
+        if (source(asset, c) != Source.Stands) p = 0;
+    }
+
+    /// @notice Whether `asset`'s primary source still stands against `c`'s
+    ///         stamp (PRC-542). A record never written against a register
+    ///         stands; a register replaced since the stamp counts as left.
+    function source(address asset, LibVaipakam.ConfidenceTier memory c) internal view returns (Source) {
+        if (c.sourceRegistry == address(0)) return Source.Stands;
+        (bool hasGuard, bool ok, address reg) = currentRegister();
+        if (!hasGuard || !ok) return Source.Unreadable;
+        if (reg != c.sourceRegistry) return Source.Left;
+        (bool read, uint256 at) = LibSafeRead.uintWord(
+            reg, abi.encodeCall(IVersionedFeedRegistry.leftRegisterAt, (asset)), REGISTER_READ_GAS, 64
+        );
+        if (!read) return Source.Unreadable;
+        return at > c.sourceEpoch ? Source.Left : Source.Stands;
+    }
+
+    /// @notice Stamp `c` with the register and epoch it is written against
+    ///         (PRC-542). No register, or one that keeps no epoch (not a
+    ///         Vaipakam register of feeds; every deploy names one), stamps
+    ///         zero: there is no departure record to compare with. Reverts
+    ///         {SourceRegisterUnreadable} when the guard cannot be asked.
+    /// @dev    The reads are handed a fixed gas ({REGISTER_READ_GAS}) and
+    ///         refuse to start short of it, so what they answer is a fact
+    ///         about the chain, never a caller's choice of gas.
+    function stamp(address asset, LibVaipakam.ConfidenceTier memory c) internal view {
+        (, bool ok, address reg) = currentRegister();
+        if (!ok) revert SourceRegisterUnreadable(asset);
+        uint256 e;
+        if (reg != address(0)) {
+            bool read;
+            (read, e) = LibSafeRead.uintWord(reg, abi.encodeCall(IVersionedFeedRegistry.epoch, ()), REGISTER_READ_GAS, 64);
+            if (!read) reg = address(0);
+        }
+        c.sourceRegistry = reg;
+        // forge-lint: disable-next-line(unsafe-typecast)
+        c.sourceEpoch = reg == address(0) ? 0 : uint64(e);
+    }
+
+    /// @notice The register of feeds the price guard reads now. Without a
+    ///         guard (`hasGuard` false) there is no register; `ok` is false
+    ///         when the guard cannot be asked; zero when it names none.
+    function currentRegister() internal view returns (bool hasGuard, bool ok, address reg) {
+        IPriceGuard g;
+        (hasGuard, g) = LibPriceGuard.tryGuard();
+        if (!hasGuard) return (false, true, address(0));
+        try g.feedRegistry() returns (address r) {
+            return (true, true, r);
+        } catch {
+            return (true, false, address(0));
         }
     }
 

@@ -38,6 +38,9 @@ graded response to concentration. Open loans are not touched. An asset with
 no confidence tier is given the most careful figures, as an untiered asset
 already was.
 
+
+The proven tier returns to none when the asset's primary source leaves the register of feeds. The register now records, per token, the last epoch at whose end it had no entry left, judged once a whole proposal stands, so a change of source inside one proposal is not a departure. Each confidence record keeps the register and epoch it was last written against; a departure after that, or a different register, puts the asset back at none, held steps and proven tier alike, and it earns them again from the next hour. Reads take an unreadable register as none; writes refuse until it can be read, so nothing is lost for good on a failed read.
+
 Closes #4083
 
 > Caveat: the keeper's reading pass ships disarmed; until it is armed (or

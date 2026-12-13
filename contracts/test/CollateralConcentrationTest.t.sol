@@ -37,6 +37,13 @@ contract ConcentrationStoreFacet {
         LibVaipakam.storageSlot().confidenceTier[asset].proven = tier;
     }
 
+    /// @dev #4409 review — the register and epoch the record was written
+    ///      against (PRC-542).
+    function setSourceStamp(address asset, address registry, uint64 epoch) external {
+        LibVaipakam.storageSlot().confidenceTier[asset].sourceRegistry = registry;
+        LibVaipakam.storageSlot().confidenceTier[asset].sourceEpoch = epoch;
+    }
+
     /// @dev #4164 — a loan opened from `offerId`, pledging `amount` of
     ///      `asset` (ERC-20 unless `nft`).
     function setLoan(uint256 loanId, uint256 offerId, address asset, uint256 amount, bool nft) external {
@@ -163,7 +170,7 @@ contract CollateralConcentrationTest is Test {
         diamond = new VaipakamDiamond(address(this), address(cutFacet));
         HelperTest helper = new HelperTest();
 
-        bytes4[] memory storeSel = new bytes4[](7);
+        bytes4[] memory storeSel = new bytes4[](8);
         storeSel[0] = ConcentrationStoreFacet.setPledged.selector;
         storeSel[1] = ConcentrationStoreFacet.setTiered.selector;
         storeSel[2] = ConcentrationStoreFacet.setAssetCeiling.selector;
@@ -171,6 +178,7 @@ contract CollateralConcentrationTest is Test {
         storeSel[4] = ConcentrationStoreFacet.setLoan.selector;
         storeSel[5] = ConcentrationStoreFacet.setRefinanceTarget.selector;
         storeSel[6] = ConcentrationStoreFacet.setSaleLink.selector;
+        storeSel[7] = ConcentrationStoreFacet.setSourceStamp.selector;
         bytes4[] memory priceSel = new bytes4[](3);
         priceSel[0] = NumeraireValueFacet.getNumeraireValue.selector;
         priceSel[1] = NumeraireValueFacet.getAmountForNumeraireValue.selector;
@@ -624,6 +632,20 @@ contract CollateralConcentrationTest is Test {
         );
         cc.setConcentrationConfig(500, 2000, 1000);
         cc.setConcentrationConfig(500, 1999, 1000);
+    }
+
+    /// @notice #4409 review: the limit reads the proven tier as it stands
+    ///         now, so a record whose source can no longer be shown to stand
+    ///         in the register it was written against sizes from none. This
+    ///         Diamond has no price guard, so the register cannot be asked.
+    /// @custom:statement PRC-542
+    function test_Exposure_ProvenTierWhoseSourceCannotBeShown_SizesFromNone() public {
+        _tiers(3, 3, 3);
+        assertEq(_exposure().provenTier, 3, "a record never stamped stands");
+        store.setSourceStamp(asset, makeAddr("register"), 5);
+        CollateralConcentrationFacet.Exposure memory e = _exposure();
+        assertEq(e.provenTier, 0);
+        assertEq(e.depthTier, 0);
     }
 
     /// @custom:statement PRC-540
