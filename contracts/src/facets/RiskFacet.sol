@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
+import {LibDefaultRoute} from "../libraries/LibDefaultRoute.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {SwapToRepayIntentFacet} from "./SwapToRepayIntentFacet.sol";
@@ -677,15 +678,12 @@ contract RiskFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCont
         // every external route ({LibInternalMatchPriority}, #2734).
         LibInternalMatchPriority.requireOutside(loanId, loan);
 
-        // Execution routing (README §1): HF-based liquidation requires the
-        // collateral to be swappable on the live network. If the active-
-        // network liquidity check fails, revert — the time-based default
-        // path in DefaultedFacet handles unswappable collateral via the
-        // full-collateral-transfer branch.
-        LibVaipakam.LiquidityStatus liquidity = OracleFacet(address(this))
-            .checkLiquidityOnActiveNetwork(loan.collateralAsset);
-        if (liquidity != LibVaipakam.LiquidityStatus.Liquid)
-            revert NonLiquidAsset();
+        // Execution routing (README §1): a loan whose collateral was liquid
+        // at opening is never refused on a live depth read (#4474, PRC-514):
+        // the sale below is tried at its least output and the fallback
+        // shares by worth when no route makes it. A distrusted price still
+        // refuses (#666). A loan illiquid at opening keeps the live check.
+        if (!LibDefaultRoute.liquidationSellable(loan)) revert NonLiquidAsset();
 
         // #2796 — the forced-sale host sizes the sale to the debt (the least
         // collateral whose worst-case proceeds cover the debt plus the
@@ -883,10 +881,9 @@ contract RiskFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCont
             if (block.timestamp > graceEnd) revert PartialAfterGrace(graceEnd, block.timestamp);
         }
 
-        LibVaipakam.LiquidityStatus liquidity = OracleFacet(address(this))
-            .checkLiquidityOnActiveNetwork(loan.collateralAsset);
-        if (liquidity != LibVaipakam.LiquidityStatus.Liquid)
-            revert NonLiquidAsset();
+        // #4474: a loan liquid at opening is never refused on a live depth
+        // read; a distrusted price still refuses (#666).
+        if (!LibDefaultRoute.liquidationSellable(loan)) revert NonLiquidAsset();
 
         // #395 (Codex r3 P2) — preserve internal-match priority: a keeper
         // must not use the partial route to sell collateral externally

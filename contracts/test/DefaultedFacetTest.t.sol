@@ -2395,6 +2395,35 @@ contract DefaultedFacetTest is Test {
         vm.clearMockedCalls();
     }
 
+    /// @dev #4474 (PRC-525, PRC-534, PRC-622): a loan liquid at opening whose
+    ///      collateral the live depth check now finds illiquid still defaults
+    ///      by sale; the depth read is not consulted and does not route it in
+    ///      kind.
+    /// @custom:spec PRC-525 functional
+    /// @custom:spec PRC-534 extra
+    function testTriggerDefault_liquidAtOpeningSellsWhateverLiveDepthSays() public {
+        uint256 loanId = createAndAcceptOffer(mockERC20, mockCollateralERC20, LibVaipakam.AssetType.ERC20,
+            1000 ether, 2000 ether, 30, 0, 0
+        );
+        vm.warp(block.timestamp + 33 days + 3);
+        MockVaultWithdraw.deliversAll(address(diamond));
+        vm.mockCall(address(diamond), abi.encodeWithSelector(VaipakamNFTFacet.updateNFTStatus.selector), "");
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.checkLiquidityOnActiveNetwork.selector, mockCollateralERC20),
+            abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
+        );
+        uint256 sellQuote = defaultQuote(address(diamond), loanId);
+        vm.expectCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.checkLiquidityOnActiveNetwork.selector, mockCollateralERC20),
+            0
+        );
+        vm.expectCall(address(diamond), abi.encodeWithSelector(ForcedSaleFacet.sellToNeed.selector));
+        DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
+        vm.clearMockedCalls();
+    }
+
     /// @dev #2419 — a loan illiquid on either leg at origination defaults in
     ///      kind on its consent without consulting the live market check, so
     ///      a distrusted collateral price (the check would refuse it, #666)
