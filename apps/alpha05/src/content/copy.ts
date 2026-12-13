@@ -1968,10 +1968,10 @@ export const copy = {
     discoveryIncomplete: A('Only your most recent reserve history was listed, so an older reserve may be missing. A running loan can be looked up by its number below.'),
     chainReading: B('Reading the position tokens this wallet holds from the chain…'),
     chainFound: A(
-      'Also read from the chain: the borrowings of the {{read}} position tokens this wallet holds, and {{remembered}} borrowings this browser showed you before. A borrower position you moved to another wallet, or a reserve seen only in another browser, is not found this way. Look up a running loan by its number below.',
+      'Also read from the chain: the borrowings of the {{read}} position tokens this wallet holds, and {{remembered}} borrowings this browser showed you before. A borrower position you moved to another wallet, a reserve seen only in another browser, or a reserve left on a borrowing whose loans have all ended (the chain names a loan’s borrowing only while it runs) is not found this way, unless this browser showed it to you before. Look up a running loan by its number below.',
     ),
     chainPartial: A(
-      'This wallet holds {{held}} position tokens; {{read}} were read and {{unanswered}} reads gave no answer, so a reserve may be missing. Look up a running loan by its number below.',
+      'This wallet holds {{held}} position tokens; {{read}} were read and {{unanswered}} reads gave no answer, so a reserve may be missing. A reserve left on a borrowing whose loans have all ended is not found from the chain either, unless this browser showed it to you before. Look up a running loan by its number below.',
     ),
     chainFailed: A(
       'The position tokens this wallet holds could not be read from the chain either ({{reason}}). The {{remembered}} borrowings this browser showed you before are still read. Look up a running loan by its number below.',
