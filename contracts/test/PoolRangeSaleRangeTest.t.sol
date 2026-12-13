@@ -133,4 +133,22 @@ contract PoolRangeSaleRangeTest is Test {
         assertGt(least, 30 + 90);
         assertLe(least, 30 + 100);
     }
+
+    /// @custom:spec PRC-544 extra
+    /// @notice #4083 r5: a path stopped short says a size fails when the rest
+    ///         of the range could not carry what is left even at the average
+    ///         depth, and otherwise gives only its least impact.
+    function test_restOfTheRangeAtTheAverageBoundsTheSale() public pure {
+        uint160 sqrtMean = LibPoolRange.sqrtPriceX96AtTick(0);
+        LibPoolRange.Path memory p = _oneLevel(1e18, 100);
+        p.end = LibPoolRange.sqrtPriceX96AtTick(-2224);
+        p.cap = 1e18;
+        (bool passed, uint256 impact) = LibPoolRange.saleImpactBps(p, sqrtMean, 1e24, 3000, true);
+        assertFalse(passed);
+        assertEq(impact, 10_000, "cannot fit even at the average depth");
+        p.cap = 1e30;
+        (passed, impact) = LibPoolRange.saleImpactBps(p, sqrtMean, 1e24, 3000, true);
+        assertFalse(passed);
+        assertLe(impact, 30 + 100, "could fit: only the least impact");
+    }
 }

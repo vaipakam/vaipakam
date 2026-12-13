@@ -121,12 +121,16 @@ library LibPoolRange {
     ///                 {MAX_WORDS}) rather than at the pool's own data. Anyone
     ///                 can spend a budget (initialized ticks cost dust), so a
     ///                 budget stop never lowers a reading (#4083 r5).
+    /// @param  end     The price at the probed range's edge.
+    /// @param  cap     The average liquidity: no stretch is credited more.
     struct Path {
         uint160[] edges;
         uint256[] levels;
         uint256 n;
         bool stopped;
         bool budget;
+        uint160 end;
+        uint256 cap;
     }
 
     /// @notice The price at `tick`, as a square root in 96-bit fixed point:
@@ -252,6 +256,8 @@ library LibPoolRange {
         if (limit > MAX_TICK) limit = MAX_TICK;
         // forge-lint: disable-next-line(unsafe-typecast)
         int24 end = int24(limit);
+        p.end = sqrtPriceX96AtTick(end);
+        p.cap = meanLiquidity;
         uint256 level = levelAtMeanTick;
         if (layout != LAYOUT_UNISWAP_V3 || spacing <= 0) {
             // Nothing past the average tick can be verified.
@@ -304,7 +310,9 @@ library LibPoolRange {
     ///         `impactBps` is then the LEAST impact the whole sale can have
     ///         (the rest valued at the price where the path ends), so a
     ///         caller can tell a size shown to fail from one a budget stop
-    ///         left undecided (#4083 r5).
+    ///         left undecided (#4083 r5); it is the full {BPS} when the rest
+    ///         of the probed range could not carry what is left even if all
+    ///         of it were credited the average liquidity.
     /// @dev    Within one stretch this is the constant-liquidity swap, the
     ///         same figure `LibSlippage.priceImpactBps` gives on the virtual
     ///         reserves; every rounding reads the pool as no deeper than the
@@ -338,6 +346,18 @@ library LibPoolRange {
             // where the path ends, so valuing it there gives the LEAST impact
             // the whole sale can have.
             if (a == 0) return (false, BPS);
+            // The rest of the probed range, past where the path ends, holds
+            // no more than the average liquidity: a rest it could not carry
+            // even so is shown to fail (rounded so it holds at least that).
+            if (p.end != 0) {
+                uint256 rest;
+                if (down ? p.end < a : p.end > a) {
+                    rest = down
+                        ? Math.mulDiv(Math.mulDiv(p.cap, Q96, p.end, Math.Rounding.Ceil), a - p.end, a, Math.Rounding.Ceil)
+                        : Math.mulDiv(p.cap, p.end - a, Q96, Math.Rounding.Ceil);
+                }
+                if (rem > rest) return (false, BPS);
+            }
             out += down
                 ? Math.mulDiv(Math.mulDiv(rem, a, Q96), a, Q96, Math.Rounding.Ceil)
                 : Math.mulDiv(Math.mulDiv(rem, Q96, a, Math.Rounding.Ceil), Q96, a, Math.Rounding.Ceil);

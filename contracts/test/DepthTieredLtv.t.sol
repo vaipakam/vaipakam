@@ -1093,22 +1093,27 @@ contract DepthTieredLtv is Test {
         _expectRefusedNothingWritten(_uni());
     }
 
-    /// @notice #4083 r5: a size whose least impact over the walked part is
-    ///         already past the bound is shown to fail, budget or not: a
-    ///         shallow dense pool reads failing, not refused.
+    /// @notice #4083 r5: a size shown to fail reads failing, budget or not:
+    ///         its least impact over the walked part is already past the
+    ///         bound, or the rest of the range could not carry what is left
+    ///         even if all of it were credited the average depth. A shallow
+    ///         dense pool reads failing, not refused.
     /// @custom:spec PRC-544 functional
     function test_reading_shallowDensePoolReadsFailingNotRefused() public {
-        // 0.5%: 64 ticks of price move with the 0.3% fee are past it.
-        ConfigFacet(address(diamond)).setLiquiditySlippageBps(50);
         _readingSees(L_TIER1);
         _dustOnSalePath(_uni(), LibPoolRange.MAX_CROSSINGS + 1);
+        // At 2%: $50k passes inside the walked 64 ticks; the rest of the
+        // range at Tier-1 depth cannot carry $500k.
         (uint8 tier,, address[] memory stopped,) = _read();
-        assertLt(tier, 3);
+        assertEq(tier, 1);
         assertEq(stopped.length, 1, "named");
-        // At the default 2% the same walk cannot tell, and refuses.
-        ConfigFacet(address(diamond)).setLiquiditySlippageBps(0);
-        vm.expectRevert(abi.encodeWithSelector(OracleFacet.ReadingRefused.selector, mockAsset, _uni()));
-        _read();
+        vm.prank(rando);
+        assertEq(_ct().recordReading(mockAsset), 1, "recorded");
+        // At 0.5%: 64 ticks of price move with the 0.3% fee are past it.
+        ConfigFacet(address(diamond)).setLiquiditySlippageBps(50);
+        (tier,, stopped,) = _read();
+        assertLt(tier, 3);
+        assertEq(stopped.length, 1);
     }
 
     /// @notice A tick record that cannot be read (the pool's own data) ends
