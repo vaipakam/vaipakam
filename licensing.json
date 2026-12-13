@@ -1,0 +1,80 @@
+{
+  "$comment": "The one map of which license covers each path (#4447). LICENSING.md explains it; licensing/check-licenses.mjs enforces it in CI and in predeploy-check.sh. A path belongs to the first group whose paths contain it, else to the default group. Third-party copies keep their upstream license and are never relicensed.",
+  "copyright": "Copyright (c) 2026 Rajasekar S P (proprietor of Vaipakam)",
+  "defaultGroup": "busl",
+  "groups": {
+    "apache": {
+      "license": "Apache-2.0",
+      "summary": "The integration surface: ABIs and typed loaders, the platform's own Solidity interfaces, the embedded lending kit and the public data feed's format.",
+      "paths": [
+        "packages/contracts/",
+        "packages/lend-kit/",
+        "contracts/src/interfaces/",
+        "contracts/src/crosschain/ICrossChainMessenger.sol",
+        "docs/PublicDataFeed.md"
+      ],
+      "licenseFiles": [
+        "packages/contracts/LICENSE",
+        "packages/lend-kit/LICENSE",
+        "contracts/src/interfaces/LICENSE",
+        "licensing/Apache-2.0.txt"
+      ],
+      "noticeFiles": [
+        "packages/contracts/NOTICE",
+        "packages/lend-kit/NOTICE",
+        "contracts/src/interfaces/NOTICE"
+      ]
+    },
+    "busl": {
+      "license": "BUSL-1.1",
+      "changeLicense": "GPL-3.0-or-later",
+      "changeLicenseTerm": "licensing/gpl-attribution-term.md",
+      "summary": "Everything else: the contracts, the apps, the Workers, the shared library, the docs and the scripts.",
+      "paths": [""],
+      "licenseFiles": ["LICENSE"],
+      "noticeFiles": ["NOTICE"]
+    }
+  },
+  "holderMirrors": [
+    {"path": "packages/lib/src/copyright.ts", "reason": "the copyright line the apps show"}
+  ],
+  "excluded": [
+    {"path": "contracts/lib/", "reason": "git submodules: outside dependencies, each under its own license"},
+    {"path": "packages/contracts/scripts/fixtures/", "reason": "inputs to the package's own checker tests; their headers are test data, not a license statement"}
+  ],
+  "thirdParty": [
+    {
+      "path": "contracts/src/interfaces/IERC4907.sol",
+      "license": "CC0-1.0",
+      "origin": "The EIP-4907 reference interface (https://github.com/rugpullindex/ERC4907)"
+    },
+    {
+      "path": "contracts/test/mocks/ERC4907Mock.sol",
+      "license": "CC0-1.0",
+      "origin": "Adapted from the EIP-4907 reference implementation (https://github.com/rugpullindex/ERC4907)"
+    },
+    {
+      "path": "contracts/src/vendor/chainlink/FeedRegistryInterface.sol",
+      "license": "MIT",
+      "origin": "Chainlink's FeedRegistryInterface (@chainlink/contracts), import path changed only"
+    },
+    {
+      "path": "contracts/script/e2e/ccipV2/MessageV1Codec.sol",
+      "license": "MIT",
+      "origin": "Copied unmodified from @chainlink/contracts-ccip@2.0.0, contracts/libraries/MessageV1Codec.sol"
+    },
+    {
+      "path": "contracts/test/mocks/Multicall3Mock.sol",
+      "license": "MIT",
+      "origin": "Mirrors Multicall3's aggregate3 (https://github.com/mds1/multicall3)"
+    }
+  ],
+  "packageFields": {
+    "busl": "BUSL-1.1",
+    "apache": "Apache-2.0"
+  },
+  "grants": {
+    "file": "licensing/additional-grants.md",
+    "address": "https://vaipakam.com/license/grants"
+  }
+}

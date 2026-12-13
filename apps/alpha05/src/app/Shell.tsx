@@ -17,6 +17,7 @@ import { OutstandingTx } from '../shared/tx/OutstandingTx';
 import { AccountQueue } from '../shared/tx/AccountQueue';
 import { PasskeyConfirm } from '../shared/passkey/PasskeyConfirm';
 import { NAV_ADVANCED, NAV_BASIC } from '../routes/pageMap';
+import { copyrightLine, LICENSING_URL } from '@vaipakam/lib/copyright';
 
 /** The desktop panel's collapsed choice is remembered per browser (a
  *  convenience; nothing depends on it, and an unreadable store means open). */
@@ -319,6 +320,9 @@ export function Shell() {
         </p>
         <p className="tier-b">
           <Link to="/wallet-keys">{text('walletKeys.footerLink')}</Link>
+        </p>
+        <p className="tier-b">
+          <a href={LICENSING_URL} target="_blank" rel="noreferrer">{copyrightLine()}</a>
         </p>
         <p className="tier-b">{format('shell.build', { hash: import.meta.env.VITE_BUILD_HASH ?? 'unknown', time: import.meta.env.VITE_BUILD_TIME ?? 'unknown' })}</p>
       </footer>

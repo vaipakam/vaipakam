@@ -605,6 +605,20 @@ else
   FAIL=1
 fi
 
+# ── 1g4. Licenses (#4447) ───────────────────────────────────────────────
+# Every file's SPDX header, every package.json license field, the group
+# LICENSE and NOTICE files and the root LICENSE's parameters agree with the
+# one map, licensing.json. No compile needed.
+echo
+echo "[predeploy 1g4/4] licenses (#4447)"
+if node "$SCRIPT_DIR/../../licensing/check-licenses.mjs"; then
+  : # the script prints its own line
+else
+  echo "  ✗ licenses out of step with licensing.json — run" >&2
+  echo "    node licensing/apply-headers.mjs, then check again (see above)" >&2
+  FAIL=1
+fi
+
 # ── 2. Forge test suite ───────────────────────────────────────────────
 echo
 if [ "$MODE_FULL" -eq 1 ]; then

@@ -2,6 +2,7 @@
   "name": "@vaipakam/alpha05",
   "private": true,
   "version": "0.0.1",
+  "license": "BUSL-1.1",
   "type": "module",
   "description": "The next Vaipakam connected app, rebuilt from docs/FunctionalSpecs under docs/DesignsAndPlans/Alpha05AppDesign.md. Served on its own Worker until it reaches parity with apps/app, which keeps serving app.vaipakam.com until then (#3180).",
   "engines": {

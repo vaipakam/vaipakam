@@ -5,6 +5,7 @@ import { openConsentBanner } from '../lib/consent';
 import { appUrl, isAppDestinationLive } from '../lib/appUrl';
 import './Footer.css';
 import { isProtocolConsolePublic } from '../lib/protocolConsoleVisibility';
+import { copyrightLine, LICENSING_URL } from '@vaipakam/lib/copyright';
 
 const GITHUB_URL = 'https://github.com/vaipakam';
 const X_URL = 'https://x.com/vaipakam';
@@ -107,8 +108,7 @@ export default function Footer() {
 
         <div className="footer-bottom">
           <p>
-            &copy; {new Date().getFullYear()} Vaipakam.{' '}
-            {t('footer.rightsReserved')}
+            {copyrightLine()}. {t('footer.rightsReserved')}
           </p>
           <Link to="/terms" className="footer-cookie-link">
             {t('footer.terms')}
@@ -123,7 +123,11 @@ export default function Footer() {
           >
             {t('footer.cookieSettings')}
           </button>
-          <p className="footer-license">{t('footer.license')}</p>
+          <p className="footer-license">
+            <a href={LICENSING_URL} target="_blank" rel="noreferrer">
+              {t('footer.license')}
+            </a>
+          </p>
         </div>
       </div>
     </footer>
