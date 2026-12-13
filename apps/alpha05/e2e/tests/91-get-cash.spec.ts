@@ -10,8 +10,9 @@
  * and the phone project; the chain is reverted after each test.
  */
 import type { Page } from '@playwright/test';
-import { maxUint256 } from 'viem';
-import { openLoan, postLenderOffer, waitOutTermsAge } from '@vaipakam/anvil-harness/lending';
+import { maxUint256, parseEther } from 'viem';
+import { TOKEN_ABI } from '@vaipakam/anvil-harness';
+import { openLoan, postLenderOffer, waitOutTermsAge, WETH } from '@vaipakam/anvil-harness/lending';
 import { anvilRpc } from '../lib/anvil';
 import { scenario, txDeadline } from '../lib/chain';
 import { connectWallet, expect, test } from '../lib/wallet';
@@ -108,8 +109,11 @@ test('the vault keeps lent funds apart: the loan’s principal shows as in loans
 
 test('buy a listed loan: the offer page states the loan for sale, and the purchase goes through one review', async ({ launchWallet }) => {
   test.setTimeout(240_000);
-  const sc = scenario();
+  // The seller is the fresh lender wallet, so the suite's lender wallet can
+  // buy from the browser with WETH wrapped from its own ETH.
+  const sc = scenario({ lender: 'freshLender' });
   const { loanId } = await openLoan(sc, { lender: 'lender', borrower: 'borrower', ...terms });
+  await scenario().write('lender', WETH, TOKEN_ABI, 'deposit', [], parseEther('1'));
   // Listed at the protocol at the loan's own rate (the form is covered above),
   // so the seller owes no top-up and the buyer pays the principal.
   const listed = await sc.diamondWrite('lender', 'createLoanSaleOffer', [loanId, 800n, true, 3600n, 0n, maxUint256, await txDeadline(sc)]);
@@ -117,7 +121,7 @@ test('buy a listed loan: the offer page states the loan for sale, and the purcha
   const { termsSetAt } = await sc.read<{ termsSetAt: bigint }>('getOffer', [offerId]);
   await waitOutTermsAge(sc, termsSetAt);
 
-  const { page } = await launchWallet('other');
+  const { page } = await launchWallet('lender');
   await page.goto(`/offers/${offerId}`);
   await connectWallet(page);
   const facts = page.getByTestId('offer-sale-facts');
