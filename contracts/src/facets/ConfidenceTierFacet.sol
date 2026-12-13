@@ -367,8 +367,9 @@ contract ConfidenceTierFacet is DiamondAccessControl, IConfidenceTierCap {
     /// @dev The E reading (#4083): the level at the average tick is rebuilt
     ///      from the present one ({LibPoolRange.levelAtMean}) under the
     ///      admission band; then each stretch toward the sale, out to twice
-    ///      the slippage bound in ticks (no tested size that passes reaches
-    ///      further), is credited the lower of its level and the average.
+    ///      the range a sale within the slippage bound can move the price
+    ///      ({LibPoolRange.saleRangeTicks}: no tested size that passes
+    ///      reaches further), is credited the lower of its level and the average.
     ///      Hosted here, not in `OracleFacet`, for EIP-170 room; one entry
     ///      for every caller of a reading (E-5).
     function readPool(
@@ -391,7 +392,7 @@ contract ConfidenceTierFacet is DiamondAccessControl, IConfidenceTierCap {
         if (!ok) return (mark | LibPoolRange.NOTE_UNREAD, impacts);
         LibPoolRange.Path memory p = LibPoolRange.salePath(
             pool, layout, spacing, ticks[1], level, liquidity[1], assetIsToken0,
-            2 * LibVaipakam.cfgLiquiditySlippageBps() + 1
+            LibPoolRange.saleRangeTicks(LibVaipakam.cfgLiquiditySlippageBps())
         );
         for (uint256 i; i < 4; ++i) {
             if (amountsIn[i] == 0) continue;

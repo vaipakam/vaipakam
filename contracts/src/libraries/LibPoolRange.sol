@@ -179,6 +179,31 @@ library LibPoolRange {
         }
     }
 
+    /// @notice How far from the average tick a sale within `slippageBps` can
+    ///         move the price: the probed range {salePath} walks.
+    /// @dev    A sale's impact compares what it gets with the average price.
+    ///         On one level that is (1 - fee) * sqrt(P_end / P_mean) (or its
+    ///         inverse going up), so an impact of at most s needs
+    ///         sqrt(r) >= (1 - s) / (1 - fee) >= 1 - s, that is
+    ///         |ticks| <= 2 * -ln(1 - s) / ln(1.0001). That is exact for a
+    ///         path on one level (a full-range position, the shape of the
+    ///         deep pools the tiers test), and longer than needed where the
+    ///         level thickens away from the average. A path that THINS away
+    ///         from it can pass with a longer move; the walk then stops short
+    ///         and that size reads as failing, which only ever lowers a tier
+    ///         (no finite range covers every shape; the crossing cap bounds
+    ///         the walk in any case). It is bounded without a logarithm by
+    ///         -ln(1 - s) <= s / (1 - s) and 1 / ln(1.0001) < 10001, then
+    ///         rounded up, plus one tick for the end tick's rounding. At the
+    ///         10% ceiling that is 2,224 ticks; `2 * slippageBps + 1` (the
+    ///         first-order figure) fell short of 2 * -ln(0.9) / ln(1.0001)
+    ///         = 2,107, so a sale near the ceiling that passed could run past
+    ///         the walk and read as failing.
+    function saleRangeTicks(uint256 slippageBps) internal pure returns (uint256) {
+        if (slippageBps >= BPS) return uint256(int256(MAX_TICK)) * 2;
+        return Math.mulDiv(2 * slippageBps, 10_001, BPS - slippageBps, Math.Rounding.Ceil) + 1;
+    }
+
     /// @notice The stretches a sale from `meanTick` meets, each credited the
     ///         lower of its level and `meanLiquidity`, out to `rangeTicks`
     ///         from the average tick (the probed range).
