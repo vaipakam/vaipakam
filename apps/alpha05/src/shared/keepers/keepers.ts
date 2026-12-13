@@ -11,16 +11,22 @@
  * this app runs on a network is the deployment record's, never a guess.
  */
 import { getAddress, type Abi, type PublicClient } from 'viem';
-import { ProfileFacetABI } from '@vaipakam/contracts/abis';
+import { AdminFacetABI, ProfileFacetABI } from '@vaipakam/contracts/abis';
 import { getDeployment } from '@vaipakam/contracts/deployments';
 import type { CopyKey } from '../copy/useCopy';
 
 type Hex = `0x${string}`;
 
 export const PROFILE_ABI = ProfileFacetABI as Abi;
+const ADMIN_ABI = AdminFacetABI as Abi;
 
-/** `LibVaipakam.MAX_APPROVED_KEEPERS`. */
+/** `LibVaipakam.MAX_APPROVED_KEEPERS`: the most keepers a wallet may hold
+ *  that the platform has not stopped. */
 export const MAX_KEEPERS = 5;
+
+/** `LibVaipakam.MAX_KEEPER_LIST_ENTRIES`: the most entries the wallet's list
+ *  may hold, stopped keepers included (#4325). */
+export const MAX_KEEPER_LIST_ENTRIES = 2 * MAX_KEEPERS;
 
 /** Whose side an action drives. */
 export type ActionSide = 'lender' | 'borrower' | 'account';
@@ -79,6 +85,12 @@ export function retiredIn(mask: number): (typeof RETIRED_ACTIONS)[number][] {
 export interface KeeperGrant {
   keeper: Hex;
   actions: number;
+  /** #4325 — whether governance stopped this keeper for every account
+   *  (`isKeeperStopped`). A stopped keeper can take no step and does not
+   *  count toward `MAX_KEEPERS`. Null when it could not be read, and then
+   *  counted as live, so the app never offers a place it cannot show is
+   *  free. Absent means the same as null. */
+  stopped?: boolean | null;
 }
 
 export interface KeeperSettings {
@@ -92,8 +104,37 @@ export async function readKeeperSettings(c: PublicClient, diamond: Hex, account:
   const at = { blockNumber: block };
   const read = <T>(functionName: string, args: readonly unknown[]) => c.readContract({ address: diamond, abi: PROFILE_ABI, functionName, args, ...at }) as Promise<T>;
   const [access, list] = await Promise.all([read<boolean>('getKeeperAccess', [account]), read<readonly Hex[]>('getApprovedKeepers', [account])]);
-  const keepers = await Promise.all(list.map(async (k) => ({ keeper: getAddress(k), actions: Number(await read<number>('getKeeperActions', [account, k])) })));
+  const stoppedOf = (k: Hex) =>
+    (c.readContract({ address: diamond, abi: ADMIN_ABI, functionName: 'isKeeperStopped', args: [k], ...at }) as Promise<boolean>).then(
+      (v) => v,
+      () => null,
+    );
+  const keepers = await Promise.all(
+    list.map(async (k) => {
+      const [actions, stopped] = await Promise.all([read<number>('getKeeperActions', [account, k]), stoppedOf(k)]);
+      return { keeper: getAddress(k), actions: Number(actions), stopped };
+    }),
+  );
   return { access, keepers, blockNumber: block };
+}
+
+/** The approved keepers that count toward `MAX_KEEPERS`: every one not
+ *  read as stopped. */
+export function liveKeeperCount(s: KeeperSettings): number {
+  return s.keepers.filter((k) => k.stopped !== true).length;
+}
+
+/** The approved keepers the platform stopped. */
+export function stoppedKeepers(s: KeeperSettings): KeeperGrant[] {
+  return s.keepers.filter((k) => k.stopped === true);
+}
+
+/** Whether one more keeper may be approved, by the contract's two bounds
+ *  (`approveKeeper`): the whole list, stopped keepers included, and the live
+ *  keepers. */
+export function addRoom(s: KeeperSettings): 'open' | 'full' | 'listFull' {
+  if (s.keepers.length >= MAX_KEEPER_LIST_ENTRIES) return 'listFull';
+  return liveKeeperCount(s) >= MAX_KEEPERS ? 'full' : 'open';
 }
 
 /** The keeper this app runs on `chainId`, from the deployment record; null
@@ -153,7 +194,7 @@ export function changeRefusal(c: KeeperChange, s: KeeperSettings): CopyKey | nul
     case 'approve':
       if (c.actions === 0 || (c.actions & ~ALL_ACTIONS) !== 0) return 'keepers.pickAction';
       if (grantOf(s, c.keeper)) return 'keepers.alreadyApproved';
-      return s.keepers.length >= MAX_KEEPERS ? 'keepers.full' : null;
+      return addRoom(s) === 'listFull' ? 'keepers.listFull' : addRoom(s) === 'full' ? 'keepers.full' : null;
     case 'actions': {
       const g = grantOf(s, c.keeper);
       if (!g) return 'keepers.notApproved';
@@ -169,7 +210,7 @@ export function changeRefusal(c: KeeperChange, s: KeeperSettings): CopyKey | nul
 export function changeMoved(c: KeeperChange, a: KeeperSettings, b: KeeperSettings): boolean {
   if (a.access !== b.access) return true;
   if (c.kind === 'access') return false;
-  if (c.kind === 'approve' && a.keepers.length !== b.keepers.length) return true;
+  if (c.kind === 'approve' && (a.keepers.length !== b.keepers.length || liveKeeperCount(a) !== liveKeeperCount(b))) return true;
   return (grantOf(a, c.keeper)?.actions ?? 0) !== (grantOf(b, c.keeper)?.actions ?? 0);
 }
 

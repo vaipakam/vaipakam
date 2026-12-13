@@ -43,10 +43,11 @@
 // the contract's floor at the block the call lands in.
 //
 // Why every minute (and not a staggered slot): the shortest grace in the
-// default schedule is one hour (loans under seven days), and every minute of
-// it without a floor listing is a minute a buyer at the floor cannot take
-// the NFT. A slot every fifteen minutes or hour would give a one-hour grace
-// most of its window unlisted.
+// deploy settings is six hours (loans under seven days, #4423; the compiled
+// default and the setter's floor are one hour), and every minute of it
+// without a floor listing is a minute a buyer at the floor cannot take the
+// NFT. A slot every fifteen minutes or hour would leave a short grace
+// unlisted for a large part of its window.
 //
 // What it does not do: cancel a stale listing after grace
 // (`cancelExpiredPrepayListing` is an open owner question on #2984), or

@@ -3,28 +3,30 @@
  * for getting lent funds back before the due date, with today's routes:
  *
  *   - Leave it: the loan runs to its due date (always listed first);
- *   - Sell now: the instant market's handover at face value, where a slot
- *     with the takeover consent admits the loan, or a sale into a standing
- *     buy offer;
+ *   - Sell now: every buyer that would take the loan now, through the
+ *     protocol's one door (`LenderCashOutFacet.sellNow`): an Auto-lend slot
+ *     that takes it over at face value, a slot that buys existing loans at
+ *     its own price, or a standing buy offer. Each is listed by what reaches
+ *     the seller's vault, measured by the door's own preview
+ *     (`previewSellNow`), most first, with its source;
  *   - Sell at my price: a sale listing at a rate the lender states.
  *
  * Whether each route is open is the protocol's own answer: the sale-exit
  * verdict (`saleExitVerdict`, every refusal with the earliest time it can
  * lift) for the route, and a dry run from the lender's wallet for each
- * candidate counterparty, read through the protocol's preview of that exact
- * step (`previewTakeover`, `previewDirectSale`), which runs the step's own
- * admission. What the lender receives is the preview's figure too: the
- * principal the incoming Auto-lend pays, or the sale's net, the rate
- * shortfall left for the buyer and the funds held for the lender that move
- * with the position. The sale is then bound to the net and held amount the
- * review showed. Nothing here re-derives a rule the contracts hold.
+ * candidate buyer, the door's preview, which runs each fill exactly as the
+ * sale would and unwinds it. What the lender receives is that preview's
+ * figure: what reached the seller's vault. A buy offer's preview
+ * (`previewDirectSale`) also gives the funds held for the lender that move
+ * with the position. The sale is sent with the buyers best first and the
+ * reviewed figure as its least, so it fills only at that figure or better.
+ * Nothing here re-derives a rule the contracts hold.
  */
 import { parseEventLogs, type Abi, type Log, type PublicClient } from 'viem';
 import {
   DIAMOND_ABI_VIEM,
   EarlyWithdrawalDirectFacetABI,
   EarlyWithdrawalFacetABI,
-  InstantTakeoverFacetABI,
   LenderCashOutFacetABI,
   LoanFacetABI,
   MarketLedgerFacetABI,
@@ -43,9 +45,8 @@ import { takeoverRouted } from '../capability/routes';
 type Hex = `0x${string}`;
 
 export const SALE_VERDICT = SaleExitVerdictFacetABI as Abi;
-export const TAKEOVER = InstantTakeoverFacetABI as Abi;
-/** The slot routes' previews live on the cash-out door's facet. */
-const TAKEOVER_PREVIEW = LenderCashOutFacetABI as Abi;
+/** The lender's one door for cash (#3760). */
+export const CASH_OUT = LenderCashOutFacetABI as Abi;
 export const DIRECT_SALE = EarlyWithdrawalDirectFacetABI as Abi;
 export const LISTING = EarlyWithdrawalFacetABI as Abi;
 const LEDGER = MarketLedgerFacetABI as Abi;
@@ -54,7 +55,10 @@ const LOAN = LoanFacetABI as Abi;
 
 /** How many of the pair's offers and slots are looked at as counterparties. */
 const OFFER_PAGE = 20;
-const SLOT_PROBES = 8;
+/** `LenderCashOutFacet.MAX_SELL_NOW_SOURCES`: buyers per call. */
+export const MAX_SELL_NOW_SOURCES = 8;
+/** How many buyers the preview runs (in calls of `MAX_SELL_NOW_SOURCES`). */
+export const SELL_NOW_PROBES = 3 * MAX_SELL_NOW_SOURCES;
 
 /** The loan facts the door reads from the loan page. */
 export interface CashLoan {
@@ -93,30 +97,84 @@ export function routeState(rows: readonly { reason: Hex; reopensAt: bigint }[]):
  *  interest by time. Also what the loan's statement says about the route. */
 export type HandoverReach = 'yes' | 'unrouted' | 'not-instant' | 'full-term';
 
-/** `none` carries whether the search saw every candidate: false when the
- *  network's Auto-lend list or the probe cap was longer than what was read,
- *  so a slot that would take the loan may exist beyond it. */
-export type Handover = { kind: 'ready'; owner: Hex; slot: number; receives: bigint } | { kind: 'none'; complete: boolean; refusals: Refusal[] } | { kind: 'out-of-reach'; why: Exclude<HandoverReach, 'yes'> };
+/** One buyer for the sale now, as the door names it
+ *  (`LenderCashOutFacet.SourceKind`): an Auto-lend slot with the takeover
+ *  consent (face value), a slot that buys existing loans (its own price,
+ *  never above par), or a standing buy offer. */
+export type SellSource =
+  | { kind: 'takeover'; owner: Hex; slot: number }
+  | { kind: 'buyingSlot'; owner: Hex; slot: number }
+  | { kind: 'buyOffer'; offerId: bigint; rateBps: bigint };
 
-/** A sale into a standing buy offer, as the protocol previews it: the net to
- *  the seller's vault, the rate shortfall the seller leaves for the buyer,
- *  and the funds held for the lender that move with the position. As for the
- *  handover, `none` says whether every buy offer on the pair was read. */
-export type DirectSale = { kind: 'ready'; offerId: bigint; rateBps: bigint; net: bigint; shortfall: bigint; held: bigint } | { kind: 'none'; complete: boolean };
+/** A buyer the door's preview filled: what reached the seller's vault, and,
+ *  for a buy offer, the funds held for the lender that move with the
+ *  position. */
+export interface SellOption {
+  source: SellSource;
+  received: bigint;
+  held: bigint;
+}
+
+/** Every buyer read for the sale now: the ones that would take it, most to
+ *  the seller first; the ones that would refuse, with the protocol's reason;
+ *  and whether the search saw every candidate (false when a list was longer
+ *  than what was read, or more buyers were found than the preview runs). */
+export interface SellNow {
+  options: SellOption[];
+  refused: { source: SellSource; refusal: Refusal }[];
+  complete: boolean;
+  /** The most held funds the buy offers' previews would move: the bound the
+   *  sale is sent with. */
+  maxHeld: bigint;
+}
 
 export interface GetCash {
   direct: RouteState;
   listing: RouteState;
   reach: HandoverReach;
-  handover: Handover;
-  sale: DirectSale;
+  sellNow: SellNow;
   /** The principal outstanding when read (the page's figure can be older). */
   principal: bigint;
   readAt: number;
 }
 
-/** The pair's slots that could take the loan over, by their own terms (all
- *  of them: the caller probes the first `SLOT_PROBES` and states the rest). */
+/** The door's argument for one buyer (`CashSource`). */
+export function sourceArg(s: SellSource): { kind: number; slotOwner: Hex; slot: number; offerId: bigint } {
+  const none = '0x0000000000000000000000000000000000000000' as Hex;
+  if (s.kind === 'buyOffer') return { kind: 1, slotOwner: none, slot: 0, offerId: s.offerId };
+  return { kind: s.kind === 'takeover' ? 0 : 2, slotOwner: s.owner, slot: s.slot, offerId: 0n };
+}
+
+/** The same buyer, by identity. */
+export function sameSource(a: SellSource, b: SellSource): boolean {
+  if (a.kind !== b.kind) return false;
+  if (a.kind === 'buyOffer' || b.kind === 'buyOffer') return a.kind === 'buyOffer' && b.kind === 'buyOffer' && a.offerId === b.offerId;
+  return a.owner.toLowerCase() === b.owner.toLowerCase() && a.slot === b.slot;
+}
+
+/** A buyer's identity as text, for keys. */
+export function sourceKey(s: SellSource): string {
+  return s.kind === 'buyOffer' ? `o${s.offerId}` : `${s.kind}:${s.owner.toLowerCase()}:${s.slot}`;
+}
+
+/** The buyers by what reaches the seller, most first; equal figures keep the
+ *  order they were read in. */
+export function rankOptions(options: readonly SellOption[]): SellOption[] {
+  return options
+    .map((o, i) => ({ o, i }))
+    .sort((a, b) => (a.o.received === b.o.received ? a.i - b.i : a.o.received > b.o.received ? -1 : 1))
+    .map((x) => x.o);
+}
+
+/** The sale now: the first `MAX_SELL_NOW_SOURCES` buyers in the order given,
+ *  filling only if the seller's vault receives at least `least`. */
+export function sellNowCall(tokenId: bigint, options: readonly SellOption[], least: bigint, maxHeld: bigint, validUntil: bigint) {
+  const sources = options.slice(0, MAX_SELL_NOW_SOURCES).map((o) => sourceArg(o.source));
+  return { abi: CASH_OUT, functionName: 'sellNow', args: [tokenId, sources, least, maxHeld, validUntil] as const };
+}
+
+/** The pair's slots that could take the loan over at face value, by their
+ *  own terms: the rate and room for the whole principal. */
 export function handoverCandidates(intents: readonly IntentSummary[], loan: CashLoan, me: Hex): IntentSummary[] {
   const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
   return intents
@@ -143,14 +201,6 @@ export function buyOfferCandidate(o: StoredOffer, loan: CashLoan, me: Hex): bool
   return o.amount === loan.principal && o.amountFilled === 0n;
 }
 
-export function takeoverCall(loanId: bigint, owner: Hex, slot: number, validUntil: bigint) {
-  return { abi: TAKEOVER, functionName: 'takeoverInstant', args: [loanId, owner, slot, validUntil] as const };
-}
-
-export function directSaleCall(loanId: bigint, offerId: bigint, minNet: bigint, maxHeld: bigint, validUntil: bigint) {
-  return { abi: DIRECT_SALE, functionName: 'sellLoanViaBuyOffer', args: [loanId, offerId, minNet, maxHeld, validUntil] as const };
-}
-
 export function listingCall(loanId: bigint, rateBps: bigint, consent: boolean, listingSeconds: bigint, minNet: bigint, maxHeld: bigint, validUntil: bigint) {
   return { abi: LISTING, functionName: 'createLoanSaleOffer', args: [loanId, rateBps, consent, listingSeconds, minNet, maxHeld, validUntil] as const };
 }
@@ -165,17 +215,6 @@ export async function readHandoverReach(c: PublicClient, diamond: Hex, loan: Cas
   return loan.fullTermInterest ? 'full-term' : 'yes';
 }
 
-/** The protocol's preview of a takeover into one slot. */
-export async function previewTakeover(c: PublicClient, diamond: Hex, loanId: bigint, caller: Hex, incoming: Hex, slot: number) {
-  const [accepted, refusal, principalPaid] = (await c.readContract({
-    address: diamond,
-    abi: TAKEOVER_PREVIEW,
-    functionName: 'previewTakeover',
-    args: [loanId, caller, incoming, slot],
-  })) as readonly [boolean, Hex, bigint];
-  return { accepted, refusal, principalPaid };
-}
-
 /** The protocol's preview of a sale into one standing buy offer. */
 export async function previewDirectSale(c: PublicClient, diamond: Hex, loanId: bigint, offerId: bigint, seller: Hex) {
   const [accepted, refusal, net, shortfall, held] = (await c.readContract({
@@ -187,83 +226,120 @@ export async function previewDirectSale(c: PublicClient, diamond: Hex, loanId: b
   return { accepted, refusal, net, shortfall, held };
 }
 
-/** The first slot the protocol's preview admits for the takeover. A slot it
- *  refuses gives its reason (an Auto-lend short of unlent funds among them),
- *  kept so "none" can say why. */
-async function readHandover(own: OwnStateClient, diamond: Hex, loan: CashLoan): Promise<Handover> {
-  const intents = (await own.read((c) => readLenderIntents(c, diamond))).value;
-  const all = handoverCandidates(intents.intents, loan, own.account);
-  const cands = all.slice(0, SLOT_PROBES);
-  // The search saw every slot only when the list was read to its end and
-  // every candidate was probed.
-  const complete = BigInt(intents.scanned) >= intents.total && all.length <= SLOT_PROBES;
-  // A candidate that could not be read is not a candidate that refused: with
-  // none ready, an unread one makes the answer unknown, never "none".
-  let unread: string | null = null;
-  const refusals: Refusal[] = [];
-  for (const i of cands) {
-    const consent = await own
-      .read((c) => readInstantSlot(c, diamond, i.owner, loan.lending, loan.collateral, i.slot))
-      .then(
-        (x) => x.value.takeover,
-        (e: unknown) => {
-          unread = e instanceof Error ? e.message : String(e);
-          return false;
-        },
-      );
-    if (!consent) continue;
-    const p = await own.read((c) => previewTakeover(c, diamond, loan.loanId, own.account, i.owner, i.slot)).then(
-      (x) => x.value,
-      (e: unknown) => {
-        unread = e instanceof Error ? e.message : String(e);
-        return null;
-      },
-    );
-    if (p === null) continue;
-    if (p.accepted) return { kind: 'ready', owner: i.owner, slot: i.slot, receives: p.principalPaid };
-    refusals.push(refusalFromData(p.refusal, 0n));
-  }
-  if (unread !== null) throw new Error(unread);
-  return { kind: 'none', complete, refusals };
+/** The pair's Auto-lend slots that could buy the loan: on the loan's pair,
+ *  someone else's and not the borrower's. What a slot could lend NEW is not
+ *  asked: a buying slot pays the loan's price, which can sit below its
+ *  smallest new fill, so the door's preview judges the rest (rate, terms,
+ *  price, balance, room). */
+export function buyingCandidates(intents: readonly IntentSummary[], loan: CashLoan, me: Hex): IntentSummary[] {
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  return intents.filter(
+    (i) =>
+      same(i.lendingAsset, loan.lending) &&
+      same(i.collateralAsset, loan.collateral) &&
+      !same(i.owner, me) &&
+      (loan.borrower === null || !same(i.owner, loan.borrower)),
+  );
 }
 
-/** The standing buy offer that nets the lender most now, by the protocol's
- *  preview of each sale. */
-async function readDirectSale(own: OwnStateClient, diamond: Hex, loan: CashLoan): Promise<DirectSale> {
-  const { ids, total } = (await own.read((c) => readPairOfferIds(c, diamond, loan.lending, loan.collateral, OFFER_PAGE))).value;
-  const complete = BigInt(ids.length) >= total;
-  const offers = await Promise.all(
-    ids.map((id) =>
-      own
-        .read((c) => readOffer(c, diamond, id))
-        .then(
-          (x) => ({ id, o: x.value }),
-          (e: unknown) => ({ id, unread: e instanceof Error ? e.message : String(e) }),
-        ),
-    ),
-  );
-  // As for the handover: an unread preview leaves the answer unknown.
-  let unread: string | null = null;
-  let best: Extract<DirectSale, { kind: 'ready' }> | null = null;
-  for (const x of offers) {
-    if ('unread' in x) {
-      unread = x.unread;
-      continue;
+/** Slots whose consents are read at once. */
+const CONSENT_READS = 12;
+
+/** `f` over `items`, at most `limit` running at once, results in order. */
+export async function mapLimit<T, R>(items: readonly T[], limit: number, f: (x: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let next = 0;
+  const run = async () => {
+    while (next < items.length) {
+      const at = next++;
+      out[at] = await f(items[at]!);
     }
-    if (!buyOfferCandidate(x.o, loan, own.account)) continue;
-    const p = await own.read((c) => previewDirectSale(c, diamond, loan.loanId, x.id, own.account)).then(
-      (r) => r.value,
-      (e: unknown) => {
-        unread = e instanceof Error ? e.message : String(e);
-        return null;
-      },
-    );
-    if (p === null || !p.accepted) continue;
-    if (best === null || p.net > best.net) best = { kind: 'ready', offerId: x.id, rateBps: x.o.interestRateBps, net: p.net, shortfall: p.shortfall, held: p.held };
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, run));
+  return out;
+}
+
+/** The door's own preview of selling to these buyers, each run on its own
+ *  and unwound (an `eth_call`: the preview writes before it unwinds). */
+export async function previewSellNow(c: PublicClient, diamond: Hex, tokenId: bigint, caller: Hex, sources: readonly SellSource[], maxHeld: bigint) {
+  const { result } = await c.simulateContract({
+    address: diamond,
+    abi: CASH_OUT,
+    functionName: 'previewSellNow',
+    args: [tokenId, caller, sources.map(sourceArg), maxHeld],
+    account: caller,
+  });
+  return result as unknown as readonly { filled: boolean; received: bigint; reason: Hex }[];
+}
+
+/** Every buyer that would take the loan now, by the door's preview. A
+ *  consent or offer that could not be read is not a buyer that refused:
+ *  with no buyer found, an unread one makes the answer unknown (thrown),
+ *  never "none"; with buyers found, it makes the search partial. */
+async function readSellNow(own: OwnStateClient, diamond: Hex, loan: CashLoan, tokenId: bigint, reach: HandoverReach): Promise<SellNow> {
+  let unread: string | null = null;
+  const note = (e: unknown) => {
+    unread = e instanceof Error ? e.message : String(e);
+  };
+  const [intents, offerPage] = await Promise.all([
+    own.read((c) => readLenderIntents(c, diamond, { includeEmpty: true })).then((x) => x.value),
+    own.read((c) => readPairOfferIds(c, diamond, loan.lending, loan.collateral, OFFER_PAGE)).then((x) => x.value),
+  ]);
+  let complete = BigInt(intents.scanned) >= intents.total && BigInt(offerPage.ids.length) >= offerPage.total;
+
+  const sources: SellSource[] = [];
+  const held = new Map<string, bigint>();
+  // Each slot's two consents, read CONSENT_READS slots at a time: one slot
+  // after another took a round trip per slot on a busy pair.
+  const consents = await mapLimit(buyingCandidates(intents.intents, loan, own.account), CONSENT_READS, async (i) => {
+    const [instant, buying] = await Promise.all([
+      reach === 'yes' && handoverCandidates([i], loan, own.account).length > 0
+        ? own.read((c) => readInstantSlot(c, diamond, i.owner, loan.lending, loan.collateral, i.slot)).then((x) => x.value.takeover, (e: unknown) => (note(e), false))
+        : Promise.resolve(false),
+      own
+        .read(
+          (c) =>
+            c.readContract({ address: diamond, abi: CASH_OUT, functionName: 'getBuyingSlot', args: [i.owner, loan.lending, loan.collateral, i.slot] }) as Promise<{ consent: boolean }>,
+        )
+        .then((x) => x.value.consent, (e: unknown) => (note(e), false)),
+    ]);
+    return { i, instant, buying };
+  });
+  for (const { i, instant, buying } of consents) {
+    if (instant) sources.push({ kind: 'takeover', owner: i.owner, slot: i.slot });
+    if (buying) sources.push({ kind: 'buyingSlot', owner: i.owner, slot: i.slot });
   }
-  if (best !== null) return best;
-  if (unread !== null) throw new Error(unread);
-  return { kind: 'none', complete };
+  const offers = await Promise.all(offerPage.ids.map((id) => own.read((c) => readOffer(c, diamond, id)).then((x) => ({ id, o: x.value }), (e: unknown) => (note(e), null))));
+  for (const x of offers) {
+    if (x === null || !buyOfferCandidate(x.o, loan, own.account)) continue;
+    // The sale's own preview gives the held funds that move with it.
+    const p = await own.read((c) => previewDirectSale(c, diamond, loan.loanId, x.id, own.account)).then((r) => r.value, (e: unknown) => (note(e), null));
+    if (p === null) continue;
+    const src: SellSource = { kind: 'buyOffer', offerId: x.id, rateBps: x.o.interestRateBps };
+    sources.push(src);
+    held.set(x.id.toString(), p.held);
+  }
+  if (sources.length > SELL_NOW_PROBES) complete = false;
+  const probed = sources.slice(0, SELL_NOW_PROBES);
+  const maxHeld = [...held.values()].reduce((m, h) => (h > m ? h : m), 0n);
+
+  const options: SellOption[] = [];
+  const refused: SellNow['refused'] = [];
+  for (let at = 0; at < probed.length; at += MAX_SELL_NOW_SOURCES) {
+    const chunk = probed.slice(at, at + MAX_SELL_NOW_SOURCES);
+    const out = await own.read((c) => previewSellNow(c, diamond, tokenId, own.account, chunk, maxHeld)).then((x) => x.value, (e: unknown) => (note(e), null));
+    if (out === null) continue;
+    out.forEach((r, n) => {
+      const source = chunk[n]!;
+      if (r.filled) options.push({ source, received: r.received, held: source.kind === 'buyOffer' ? (held.get(source.offerId.toString()) ?? 0n) : 0n });
+      else if (r.reason !== '0x') refused.push({ source, refusal: refusalFromData(r.reason, 0n) });
+    });
+  }
+  if (unread !== null) {
+    if (options.length === 0) throw new Error(unread);
+    complete = false;
+  }
+  return { options: rankOptions(options), refused, complete, maxHeld };
 }
 
 /** The principal outstanding now. The handover pays exactly this, so it is
@@ -274,7 +350,7 @@ export async function readPrincipalNow(c: PublicClient, diamond: Hex, loanId: bi
   return d.principal;
 }
 
-export async function readGetCash(own: OwnStateClient, diamond: Hex, page: CashLoan): Promise<GetCash> {
+export async function readGetCash(own: OwnStateClient, diamond: Hex, page: CashLoan, tokenId: bigint): Promise<GetCash> {
   const principal = (await own.read((c) => readPrincipalNow(c, diamond, page.loanId))).value;
   const loan: CashLoan = { ...page, principal };
   const [verdict, reach] = await Promise.all([
@@ -290,12 +366,8 @@ export async function readGetCash(own: OwnStateClient, diamond: Hex, page: CashL
   ]);
   const direct = routeState(verdict[0]);
   const listing = routeState(verdict[1]);
-  const open = direct.kind === 'open';
-  const [handover, sale] = await Promise.all([
-    reach !== 'yes' ? Promise.resolve<Handover>({ kind: 'out-of-reach', why: reach }) : open ? readHandover(own, diamond, loan) : Promise.resolve<Handover>({ kind: 'none', complete: true, refusals: [] }),
-    open ? readDirectSale(own, diamond, loan) : Promise.resolve<DirectSale>({ kind: 'none', complete: true }),
-  ]);
-  return { direct, listing, reach, handover, sale, principal, readAt: Date.now() };
+  const sellNow: SellNow = direct.kind === 'open' ? await readSellNow(own, diamond, loan, tokenId, reach) : { options: [], refused: [], complete: true, maxHeld: 0n };
+  return { direct, listing, reach, sellNow, principal, readAt: Date.now() };
 }
 
 /** What a listing at this rate and expiry records: the least the lender
@@ -309,19 +381,16 @@ export async function quoteListing(c: PublicClient, diamond: Hex, loanId: bigint
   return { minNet, maxHeld };
 }
 
-/** Whether "no lender is taking a loan like this" is known: both searches
- *  that found nothing saw every candidate. A route out of reach, or one that
- *  found a taker, does not make the answer partial. */
-export function searchedAll(g: Pick<GetCash, 'handover' | 'sale'>): boolean {
-  return (g.handover.kind !== 'none' || g.handover.complete) && (g.sale.kind !== 'none' || g.sale.complete);
+/** Whether the search for buyers saw every candidate. */
+export function searchedAll(g: Pick<GetCash, 'sellNow'>): boolean {
+  return g.sellNow.complete;
 }
 
 /** A key for the read: a re-read that differs is a change. */
 export function getCashKey(g: GetCash): string {
   const r = (s: RouteState) => (s.kind === 'open' ? 'open' : `closed:${s.reopensAt}:${s.refusals.map((x) => x.code).join(',')}`);
-  const h = g.handover.kind === 'ready' ? `${g.handover.owner}:${g.handover.slot}:${g.handover.receives}` : g.handover.kind === 'none' ? `none:${g.handover.complete}` : g.handover.kind;
-  const s = g.sale.kind === 'ready' ? `${g.sale.offerId}:${g.sale.net}:${g.sale.held}` : `none:${g.sale.complete}`;
-  return [r(g.direct), r(g.listing), g.reach, h, s, g.principal].join('|');
+  const now = g.sellNow.options.map((o) => `${sourceKey(o.source)}=${o.received}/${o.held}`).join(',');
+  return [r(g.direct), r(g.listing), g.reach, now, g.sellNow.complete, g.sellNow.maxHeld, g.principal].join('|');
 }
 
 /** What a transaction of this door did, from its own logs: the handover's
@@ -330,10 +399,14 @@ export interface CashLogs {
   takenOverPaid: bigint | null;
   sold: boolean;
   listed: boolean;
+  /** What the door's sale measured into the seller's vault
+   *  (`SellNowFilled.received`), and the buyer's kind. */
+  soldNow: { received: bigint; kind: SellSource['kind'] } | null;
 }
 
 export function cashLogs(logs: readonly Log[], diamond: Hex, loanId: bigint): CashLogs {
-  const out: CashLogs = { takenOverPaid: null, sold: false, listed: false };
+  const out: CashLogs = { takenOverPaid: null, sold: false, listed: false, soldNow: null };
+  const kinds: SellSource['kind'][] = ['takeover', 'buyOffer', 'buyingSlot'];
   const mine = logs.filter((l) => l.address.toLowerCase() === diamond.toLowerCase());
   const parsed = parseEventLogs({ abi: DIAMOND_ABI_VIEM, logs: mine as Log[], strict: false }) as unknown as readonly { eventName: string; args: Record<string, unknown> }[];
   for (const e of parsed) {
@@ -341,6 +414,7 @@ export function cashLogs(logs: readonly Log[], diamond: Hex, loanId: bigint): Ca
     if (e.eventName === 'InstantTakenOver' && typeof e.args.principalPaid === 'bigint') out.takenOverPaid = e.args.principalPaid;
     if (e.eventName === 'LoanSold') out.sold = true;
     if (e.eventName === 'LoanSaleOfferLinked') out.listed = true;
+    if (e.eventName === 'SellNowFilled' && typeof e.args.received === 'bigint') out.soldNow = { received: e.args.received, kind: kinds[Number(e.args.kind)] ?? 'buyOffer' };
   }
   return out;
 }

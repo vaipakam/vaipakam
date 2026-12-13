@@ -16,15 +16,17 @@ export default function Hero() {
           <h1 className="hero-title">
             {t('hero.titleLine1')}
             <br />
-            {/* Each phrase is its own no-wrap span (from the translation
-                string), so a narrow screen breaks between the two phrases
-                and never inside one (#4397). */}
+            {/* The lead line (#4437): each phrase is its own no-wrap span
+                (from the translation string), so a narrow screen breaks
+                between phrases and never inside one (#4397). Each carries
+                the claim it makes (src/content/claims.json). */}
             <span className="hero-gradient">
               <Trans
                 i18nKey="hero.titleLine2"
                 components={{
-                  rate: <span className="hero-phrase" />,
-                  term: <span className="hero-phrase" />,
+                  rate: <span className="hero-phrase" data-claim="fixed-terms" />,
+                  term: <span className="hero-phrase" data-claim="fixed-terms" />,
+                  vault: <span className="hero-phrase" data-claim="own-vault" />,
                 }}
               />
             </span>

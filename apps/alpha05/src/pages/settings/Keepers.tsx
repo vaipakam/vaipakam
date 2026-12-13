@@ -15,6 +15,10 @@ import {
   CHANGE_SIGNATURES,
   KEEPER_ACTIONS,
   MAX_KEEPERS,
+  MAX_KEEPER_LIST_ENTRIES,
+  addRoom,
+  liveKeeperCount,
+  stoppedKeepers,
   RETIRED_MASK,
   PROFILE_ABI,
   changeCall,
@@ -203,9 +207,10 @@ export function Keepers({ chain, own }: { chain: SupportedChain; own: OwnStateCl
       )}
       {s === null && status.state !== 'failed' && <p className="tier-b">{text('keepers.reading')}</p>}
       {s !== null && (
-        <div data-testid="settings-keepers-state" data-access={s.access ? 'on' : 'off'} data-count={s.keepers.length}>
+        <div data-testid="settings-keepers-state" data-access={s.access ? 'on' : 'off'} data-count={s.keepers.length} data-live={liveKeeperCount(s)}>
           <p className="tier-a">{text(s.access ? 'keepers.stateOn' : 'keepers.stateOff')}</p>
-          <p className="tier-b">{s.keepers.length === 0 ? text('keepers.noneApproved') : format('keepers.countApproved', { count: String(s.keepers.length), max: String(MAX_KEEPERS) })}</p>
+          <p className="tier-b">{s.keepers.length === 0 ? text('keepers.noneApproved') : format('keepers.countApproved', { count: String(liveKeeperCount(s)), max: String(MAX_KEEPERS) })}</p>
+          {stoppedKeepers(s).length > 0 && <p className="tier-b">{format('keepers.countStopped', { count: String(stoppedKeepers(s).length) })}</p>}
           <p className="tier-a">{text('keepers.inertAlone')}</p>
           <p className="tier-a">{text('keepers.neverFunds')}</p>
           <p className="tier-a">{text('keepers.followHolder')}</p>
@@ -311,11 +316,13 @@ function KeeperControls({
       {s.keepers.length > 0 && (
         <ul className="approval-rows" data-testid="settings-keepers-list">
           {s.keepers.map((k) => (
-            <li key={k.keeper} data-keeper={k.keeper.toLowerCase()} data-actions={k.actions} data-testid="settings-keeper-row">
+            <li key={k.keeper} data-keeper={k.keeper.toLowerCase()} data-actions={k.actions} data-stopped={k.stopped === true ? 'yes' : k.stopped === false ? 'no' : 'unknown'} data-testid="settings-keeper-row">
               <p className="tier-a">{keeperName(k.keeper, network, chainName, copy)}</p>
               <p className="tier-b">{actionsLine(k.actions, copy)}</p>
+              {k.stopped === true && <p className="tier-a" data-testid="settings-keeper-stopped">{format('keepers.stoppedRow', { max: String(MAX_KEEPERS) })}</p>}
+              {(k.stopped === null || k.stopped === undefined) && <p className="tier-a">{format('keepers.stoppedUnread', { max: String(MAX_KEEPERS) })}</p>}
               <RetiredNote held={k.actions} advanced={advanced && !paused} />
-              {advanced && !paused && <ActionPicker initial={liveActions(k.actions)} clears={(k.actions & RETIRED_MASK) !== 0} submitKey="keepers.saveActions" onSubmit={(actions) => onChoose({ kind: 'actions', keeper: k.keeper, actions })} />}
+              {advanced && !paused && k.stopped !== true && <ActionPicker initial={liveActions(k.actions)} clears={(k.actions & RETIRED_MASK) !== 0} submitKey="keepers.saveActions" onSubmit={(actions) => onChoose({ kind: 'actions', keeper: k.keeper, actions })} />}
               {!paused && (
                 <p className="actions">
                   <button type="button" className="btn" onClick={() => onChoose({ kind: 'revoke', keeper: k.keeper })} data-testid="settings-keeper-revoke">
@@ -327,8 +334,9 @@ function KeeperControls({
           ))}
         </ul>
       )}
-      {!paused && advanced && s.keepers.length < MAX_KEEPERS && <AddKeeper s={s} network={network} chainName={chainName} chainId={chainId} diamond={diamond} account={account} onChoose={onChoose} />}
-      {!paused && advanced && s.keepers.length >= MAX_KEEPERS && <p className="tier-b">{format('keepers.fullNote', { max: String(MAX_KEEPERS) })}</p>}
+      {!paused && advanced && addRoom(s) === 'open' && <AddKeeper s={s} network={network} chainName={chainName} chainId={chainId} diamond={diamond} account={account} onChoose={onChoose} />}
+      {!paused && advanced && addRoom(s) === 'full' && <p className="tier-b">{format('keepers.fullNote', { max: String(MAX_KEEPERS) })}</p>}
+      {!paused && advanced && addRoom(s) === 'listFull' && <p className="tier-b">{format('keepers.listFullNote', { max: String(MAX_KEEPER_LIST_ENTRIES) })}</p>}
       {!paused && !advanced && <p className="tier-b">{text('keepers.basicPointer')}</p>}
     </>
   );
