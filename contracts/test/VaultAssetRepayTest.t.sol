@@ -46,10 +46,12 @@ contract VaultAssetRepayTest is SetupTest {
 
     function setUp() public {
         setupHelper();
-        mockOraclePrice(mockERC20, 1_000 * 1e8, 8);
-        mockOraclePrice(mockCollateralERC20, 1_000 * 1e8, 8);
+        // Every price is $1, so the swap mock trades one for one and the
+        // loans sit under the #4164 exposure limit set up by SetupTest.
+        mockOraclePrice(mockERC20, 1e8, 8);
+        mockOraclePrice(mockCollateralERC20, 1e8, 8);
         payTok = address(new ERC20Mock("PayToken", "PAY", 18));
-        mockOraclePrice(payTok, 1_000 * 1e8, 8);
+        mockOraclePrice(payTok, 1e8, 8);
 
         adapter = new MockSwapAdapter("swap");
         ERC20Mock(mockERC20).mint(address(adapter), 1_000_000 ether);
@@ -443,6 +445,26 @@ contract VaultAssetRepayTest is SetupTest {
         assertEq(uint8(_loan(loanId).status), uint8(LibVaipakam.LoanStatus.Repaid), "repaid from the wallet");
     }
 
+    /// @dev PLT-065: the sale route asks the opening screen, so a set screen
+    ///      that cannot be read refuses it; the plain repayment from a wallet
+    ///      is a close-out and stays open on the outage.
+    function test_unreadableScreen_refused_walletStaysOpen() public {
+        _addToVault(borrower, payTok, 2000 ether);
+        MockSanctionsList sanctions = new MockSanctionsList();
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(sanctions));
+        sanctions.setRevertOnRead(true);
+        _repayExpecting(
+            borrower,
+            _req(loanId, payTok, 2000 ether, 0, true, 0),
+            abi.encodeWithSelector(IVaipakamErrors.SanctionsOracleUnavailable.selector)
+        );
+        vm.startPrank(borrower);
+        IERC20(mockERC20).approve(address(diamond), type(uint256).max);
+        RepayFacet(address(diamond)).repayLoan(loanId);
+        vm.stopPrank();
+        assertEq(uint8(_loan(loanId).status), uint8(LibVaipakam.LoanStatus.Repaid), "repaid from the wallet");
+    }
+
     /// @dev The lending asset refused on delivery to the lender's vault: the
     ///      lender's due waits in the holder's vault under a lien for the
     ///      lender side, as after a wallet repayment, and the loan closes.
@@ -483,7 +505,7 @@ contract VaultAssetRepayTest is SetupTest {
         _addToVault(borrower, payTok, sell);
 
         vm.warp(opensAt - 1);
-        mockOraclePrice(payTok, 1_000 * 1e8, 8);
+        mockOraclePrice(payTok, 1e8, 8);
         _repayExpecting(
             borrower,
             _req(id2, payTok, sell, 0, true, 0),

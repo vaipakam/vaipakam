@@ -422,9 +422,12 @@ contract VaultAssetRepayFacet is IVaipakamErrors {
         if (loan.borrower != caller) {
             return abi.encodeWithSelector(CollateralNotInCallersVault.selector, loanId, loan.borrower);
         }
-        if (LibVaipakam.isSanctionedAddress(caller)) {
-            return abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, caller);
-        }
+        // The opening screen (PLT-065): a flagged holder is refused (#4210
+        // ruling), and so is any holder while a set screen cannot be read.
+        // This route sells into the market; the ordinary repayments stay open
+        // on an outage, so no close-out depends on it.
+        bytes memory screen = LibVaipakam.openingScreenRefusal(caller);
+        if (screen.length != 0) return screen;
         if (payAsset == address(0) || payAsset == loan.principalAsset || sellAmount == 0) {
             return abi.encodeWithSelector(VaultAssetNotSellable.selector, payAsset);
         }
