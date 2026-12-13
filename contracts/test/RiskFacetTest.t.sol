@@ -3396,6 +3396,37 @@ contract RiskFacetTest is Test {
         vm.clearMockedCalls();
     }
 
+    /// @dev #4474 (P3): a loan illiquid at opening whose collateral later
+    ///      passes the depth test is refused by every health-factor
+    ///      liquidation, from its recorded standing.
+    /// @custom:spec PRC-525 functional
+    function testHfLiquidations_illiquidAtOpeningRefusedWhenDepthArrives() public {
+        uint256 loanId = createAndAcceptOffer();
+        {
+            LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(loanId);
+            l.collateralLiquidity = LibVaipakam.LiquidityStatus.Illiquid;
+            TestMutatorFacet(address(diamond)).setLoan(loanId, l);
+        }
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId),
+            abi.encode(HF_SCALE - 1)
+        );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.checkLiquidityOnActiveNetwork.selector, mockCollateralERC20),
+            abi.encode(LibVaipakam.LiquidityStatus.Liquid)
+        );
+        vm.expectRevert(IVaipakamErrors.NonLiquidAsset.selector);
+        RiskFacet(address(diamond)).triggerLiquidation(loanId, 1, defaultAdapterCalls());
+        vm.expectRevert(IVaipakamErrors.NonLiquidAsset.selector);
+        RiskFacet(address(diamond)).triggerPartialLiquidation(loanId, 5_000, defaultAdapterCalls());
+        LibSwap.SplitCall[] memory splits = new LibSwap.SplitCall[](0);
+        vm.expectRevert(IVaipakamErrors.NonLiquidAsset.selector);
+        RiskSplitLiquidationFacet(address(diamond)).triggerLiquidationSplit(loanId, splits);
+        vm.clearMockedCalls();
+    }
+
     /// @dev #4474: a distrusted collateral price still refuses (#666).
     /// @custom:spec PRC-514 functional
     function testTriggerLiquidation_distrustedPriceStillRefuses() public {

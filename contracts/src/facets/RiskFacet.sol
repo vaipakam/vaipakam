@@ -682,7 +682,8 @@ contract RiskFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCont
         // at opening is never refused on a live depth read (#4474, PRC-514):
         // the sale below is tried at its least output and the fallback
         // shares by worth when no route makes it. A distrusted price still
-        // refuses (#666). A loan illiquid at opening keeps the live check.
+        // refuses (#666). A loan illiquid at opening is refused from its
+        // recorded standing, never from a live depth read.
         if (!LibDefaultRoute.liquidationSellable(loan)) revert NonLiquidAsset();
 
         // #2796 — the forced-sale host sizes the sale to the debt (the least
@@ -881,8 +882,8 @@ contract RiskFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCont
             if (block.timestamp > graceEnd) revert PartialAfterGrace(graceEnd, block.timestamp);
         }
 
-        // #4474: a loan liquid at opening is never refused on a live depth
-        // read; a distrusted price still refuses (#666).
+        // #4474: decided from the loan's recorded standing, never a live
+        // depth read; a distrusted price still refuses (#666).
         if (!LibDefaultRoute.liquidationSellable(loan)) revert NonLiquidAsset();
 
         // #395 (Codex r3 P2) — preserve internal-match priority: a keeper

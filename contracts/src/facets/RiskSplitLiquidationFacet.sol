@@ -142,8 +142,8 @@ contract RiskSplitLiquidationFacet is
             ),
             bytes4(0)
         );
-        // #4474: a loan liquid at opening is never refused on a live depth
-        // read; a distrusted price still refuses (#666).
+        // #4474: decided from the loan's recorded standing, never a live
+        // depth read; a distrusted price still refuses (#666).
         if (!LibDefaultRoute.liquidationSellable(loan)) revert NonLiquidAsset();
 
         // #395 (Codex r5 P2) — preserve internal-match priority on the split

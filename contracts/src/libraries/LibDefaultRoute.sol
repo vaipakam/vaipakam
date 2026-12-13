@@ -67,18 +67,20 @@ library LibDefaultRoute {
 
     /// @notice Whether a health-factor liquidation (full, partial or split)
     ///         of `loan` may sell its collateral now (#4474, PRC-514).
-    /// @dev    A loan whose collateral was liquid at opening is never refused
-    ///         on a live depth read: the sale is tried at its least output
-    ///         and the fallback shares by worth when no route makes it. A
-    ///         distrusted (or missing) collateral price still refuses, with
-    ///         the price read's own error (#666). A loan illiquid at opening
-    ///         keeps the live check.
+    /// @dev    Decided from the loan's recorded standing alone, never from a
+    ///         live depth read. A loan liquid on both legs at opening is never
+    ///         refused on depth: the sale is tried at its least output and the
+    ///         fallback shares by worth when no route makes it. Its collateral
+    ///         price is read, so a distrusted (or missing) price still refuses
+    ///         with the price read's own error (#666). A loan illiquid on
+    ///         either leg at opening is refused, whatever the live depth says
+    ///         now: it settles only by its recorded default route.
     function liquidationSellable(LibVaipakam.Loan storage loan) internal view returns (bool) {
-        if (loan.collateralLiquidity == LibVaipakam.LiquidityStatus.Liquid) {
-            OracleFacet(address(this)).getAssetPrice(loan.collateralAsset);
-            return true;
-        }
-        return OracleFacet(address(this)).checkLiquidityOnActiveNetwork(loan.collateralAsset) ==
-            LibVaipakam.LiquidityStatus.Liquid;
+        if (
+            loan.collateralLiquidity != LibVaipakam.LiquidityStatus.Liquid ||
+            loan.principalLiquidity != LibVaipakam.LiquidityStatus.Liquid
+        ) return false;
+        OracleFacet(address(this)).getAssetPrice(loan.collateralAsset);
+        return true;
     }
 }
