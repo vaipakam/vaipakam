@@ -173,3 +173,13 @@ test('kept findings are sent even when the lists cannot be had', async () => {
   assert.deepEqual(b.state.pending, []);
   assert.deepEqual(b.problems.map((p) => p.key).filter((k) => !k.startsWith('blind')), ['lists']);
 });
+
+test('when no run has completed yet, the first run\'s window start holds until one does', async () => {
+  const fail = async () => ({ rows: [OWN], failed: ['%a%: HTTP 503'], searches: 23 });
+  const d1 = await run({ search: fail });
+  const c = chat();
+  const later = NOW + 5 * DAY;
+  await run({ state: d1.state, now: later, search: rowsSearch([OWN, look('vaipakam-early.io', NOW + DAY)]), send: c });
+  assert.equal(c.sent.length, 1);
+  assert.match(c.sent[0], /vaipakam-early\.io/);
+});

@@ -126,7 +126,10 @@ export async function runDaily({ cfg, state: loaded, now, lists, search, probeCe
   // The window reaches back to the last complete run when that is older than
   // two days, so a run after a gap looks at the days the gap missed.
   const floor = now - LOOKBACK_DAYS * DAY_MS;
-  const since = Math.max(floor, Math.min(now - WINDOW_MS, state.lastCompleteMs ?? now));
+  // Before the first complete run, the start of the first run's window holds,
+  // so failed first runs do not let the window slide past what they missed.
+  const covered = state.lastCompleteMs ?? Date.parse(`${state.firstDay}T00:00:00Z`) - WINDOW_MS;
+  const since = Math.max(floor, Math.min(now - WINDOW_MS, covered));
 
   if (ctx) {
     if (test) rows = [...rows, { name_value: TEST_NAME, entry_timestamp: new Date(now).toISOString() }];
