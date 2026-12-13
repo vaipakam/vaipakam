@@ -102,9 +102,38 @@ export function useChainFinds(kind: RememberedKind, own: OwnStateClient, chain: 
   };
 }
 
+/** The note's facts, numbers and text only. React's development build
+ *  logs a component's changed props with `JSON.stringify`, which throws on a
+ *  bigint, so the note never receives the found ids or the walk itself. */
+export interface ChainFindsNoteFacts {
+  active: boolean;
+  walkError: string | null;
+  remembered: number;
+  /** Null while the walk has not answered. */
+  walk: { read: number; held: number; unanswered: number; partial: boolean } | null;
+}
+
+export function chainFindsNoteFacts(finds: ChainFinds): ChainFindsNoteFacts {
+  const w = finds.walk;
+  return {
+    active: finds.active,
+    walkError: finds.walkError,
+    remembered: finds.remembered,
+    walk:
+      w === null
+        ? null
+        : {
+            read: w.walk.read,
+            held: w.walk.held,
+            unanswered: w.walk.unanswered + w.unanswered,
+            partial: !walkComplete(w.walk) || w.unanswered > 0,
+          },
+  };
+}
+
 /** What the chain read found, and what it cannot find. `prefix` is the
  *  list's copy block (`sellerClaim` or `reserve`). */
-export function ChainFindsNote({ finds, prefix, testId }: { finds: ChainFinds; prefix: 'sellerClaim' | 'reserve'; testId: string }) {
+export function ChainFindsNote({ finds, prefix, testId }: { finds: ChainFindsNoteFacts; prefix: 'sellerClaim' | 'reserve'; testId: string }) {
   const { text, format } = useCopy();
   if (!finds.active) return null;
   if (finds.walkError !== null) {
@@ -115,12 +144,11 @@ export function ChainFindsNote({ finds, prefix, testId }: { finds: ChainFinds; p
     );
   }
   if (finds.walk === null) return <p className="tier-b">{text(`${prefix}.chainReading`)}</p>;
-  const { walk, unanswered } = finds.walk;
-  const partial = !walkComplete(walk) || unanswered > 0;
+  const walk = finds.walk;
   return (
     <div data-testid={testId}>
       <p className="tier-a">{format(`${prefix}.chainFound`, { read: String(walk.read), remembered: String(finds.remembered) })}</p>
-      {partial && <p className="tier-a">{format(`${prefix}.chainPartial`, { held: String(walk.held), read: String(walk.read), unanswered: String(walk.unanswered + unanswered) })}</p>}
+      {walk.partial && <p className="tier-a">{format(`${prefix}.chainPartial`, { held: String(walk.held), read: String(walk.read), unanswered: String(walk.unanswered) })}</p>}
     </div>
   );
 }
