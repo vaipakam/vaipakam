@@ -33,6 +33,8 @@ const BuyVPFIMarketing = lazy(() => import('./pages/BuyVPFIMarketing'));
 const DiscordPage = lazy(() => import('./pages/Discord'));
 const TermsPage = lazy(() => import('./pages/TermsPage'));
 const PrivacyPage = lazy(() => import('./pages/PrivacyPage'));
+const SupportPage = lazy(() => import('./pages/SupportPage'));
+const IncidentsPage = lazy(() => import('./pages/IncidentsPage'));
 const DataRights = lazy(() => import('./pages/DataRights'));
 const Overview = lazy(() => import('./pages/Overview'));
 const UserGuide = lazy(() => import('./pages/UserGuide'));
@@ -152,6 +154,8 @@ function pageRoutes(): ReactElement {
           decision. */}
       <Route path="terms/:versionSlug" element={<TermsPage />} />
       <Route path="privacy" element={<PrivacyPage />} />
+      <Route path="support" element={<SupportPage />} />
+      <Route path="incidents" element={<IncidentsPage />} />
       <Route path="data-rights" element={<PublicDataRights />} />
       <Route path="help/overview" element={<Overview />} />
       <Route path="help/basic" element={<UserGuide variant="basic" />} />
