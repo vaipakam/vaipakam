@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { encodeAbiParameters, encodeEventTopics, type Abi, type Log } from 'viem';
-import { DefaultedFacetABI, ForcedSaleFacetABI, RepayPeriodicFacetABI } from '@vaipakam/contracts/abis';
+import { DefaultedFacetABI, ForcedSaleFacetABI, RepayPeriodicFacetABI, RiskMatchLiquidationFacetABI } from '@vaipakam/contracts/abis';
 import { bonusFromLogs, measureRun, runBlockers, runChanged, runReceipt, type RunGate, type RunReview } from './review';
 
 type Hex = `0x${string}`;
@@ -10,7 +10,7 @@ const OTHER = '0x00000000000000000000000000000000000000bb' as Hex;
 const copy = { text: (k: string) => k, format: (k: string, v?: Record<string, string>) => `${k}${v ? JSON.stringify(v) : ''}` } as never;
 const amount = (v: bigint) => `${v}`;
 
-const gate = (over: Partial<RunGate> = {}): RunGate => ({ block: 1n, quoteAccepted: true, saleDue: true, dryRun: null, ending: 'sale', defaulted: true, bonus: 5n, periodEnd: null, ...over });
+const gate = (over: Partial<RunGate> = {}): RunGate => ({ block: 1n, quoteAccepted: true, saleDue: true, dryRun: null, ending: 'sale', defaulted: true, bonus: 5n, handlingFee: 3n, periodEnd: null, ...over });
 const review = (over: Partial<RunReview> = {}, g: Partial<RunGate> = {}): RunReview => ({
   identity: '1:0xaa',
   step: 'default',
@@ -105,6 +105,21 @@ describe('run it yourself: the receipt', () => {
     const r = runReceipt(review({}, { bonus: null }), amount, copy);
     expect(r.rows.find((x) => x.label === 'runYourself.rowBonus')?.value.kind).toBe('unknown');
   });
+  it('states the handling fee and the treasury share of a sale, unknown when unread', () => {
+    const r = runReceipt(review(), amount, copy);
+    expect(r.rows.find((x) => x.label === 'runYourself.rowHandlingFee')?.value).toEqual({ kind: 'text', text: 'runYourself.handlingFeeValue{"amount":"3"}' });
+    expect(r.rows.find((x) => x.label === 'runYourself.rowTreasuryShare')?.value.kind).toBe('unknown');
+    expect(r.consequences).toContain('runYourself.loseTreasuryFirst');
+    expect(runReceipt(review({}, { handlingFee: null }), amount, copy).rows.find((x) => x.label === 'runYourself.rowHandlingFee')?.value.kind).toBe('unknown');
+  });
+  it('a period stamp sells nothing: its own consequence, no fee or bonus lines', () => {
+    const q = { step: 'settle' as const, loanId: 7n, sell: 0n, calls: [], route: 'none' as const, periodEnd: 500n };
+    const r = runReceipt(review({ step: 'settle', quote: q }, { ending: 'stamp', saleDue: false, defaulted: false, bonus: 0n, handlingFee: 0n, periodEnd: 500n }), amount, copy);
+    expect(r.consequences[0]).toBe('runYourself.loseStamp');
+    expect(r.consequences).not.toContain('runYourself.loseTreasuryFirst');
+    expect(r.consequences).not.toContain('runYourself.loseBonusFirst');
+    expect(r.rows.some((x) => x.label === 'runYourself.rowHandlingFee')).toBe(false);
+  });
 });
 
 function eventLog(abi: Abi, eventName: string, values: Record<string, unknown>): Log {
@@ -120,26 +135,34 @@ function eventLog(abi: Abi, eventName: string, values: Record<string, unknown>):
 
 describe('run it yourself: what the send did', () => {
   it('a default that defaulted is done', () => {
-    const legs = measureRun(review(), [eventLog(DefaultedFacetABI as Abi, 'LoanDefaulted', { loanId: 7n })], DIAMOND, ME, amount, copy);
+    const legs = measureRun(review(), [eventLog(DefaultedFacetABI as Abi, 'LoanDefaulted', { loanId: 7n })], DIAMOND, ME, amount, copy, null);
     expect(legs[0].status).toBe('done');
   });
   it('a default that went into the fallback reports that, not "nothing changed"', () => {
-    const legs = measureRun(review(), [eventLog(DefaultedFacetABI as Abi, 'LoanFallbackPending', { loanId: 7n })], DIAMOND, ME, amount, copy);
+    const legs = measureRun(review(), [eventLog(DefaultedFacetABI as Abi, 'LoanFallbackPending', { loanId: 7n })], DIAMOND, ME, amount, copy, null);
     expect(legs.map((l) => l.status)).toEqual(['done', 'not-done']);
     expect(legs[0].label).toContain('runYourself.legFallback');
   });
   it('a recorded failed sale reports the deferral', () => {
-    const legs = measureRun(review(), [eventLog(ForcedSaleFacetABI as Abi, 'ForcedSaleFallbackDeferred', { loanId: 7n, fallbackOpensAt: 1_000n })], DIAMOND, ME, amount, copy);
+    const legs = measureRun(review(), [eventLog(ForcedSaleFacetABI as Abi, 'ForcedSaleFallbackDeferred', { loanId: 7n, fallbackOpensAt: 1_000n })], DIAMOND, ME, amount, copy, null);
     expect(legs[0].label).toContain('runYourself.legDeferred');
   });
   it('a receipt with none of the endings is unknown', () => {
-    const legs = measureRun(review(), [], DIAMOND, ME, amount, copy);
+    const legs = measureRun(review(), [], DIAMOND, ME, amount, copy, null);
     expect(legs).toEqual([{ status: 'unknown', label: 'runYourself.legDefault{"id":"7"}', reason: 'runYourself.endingNotRead' }]);
   });
   it('a settlement of a later period than the one reviewed says so', () => {
     const q = { step: 'settle' as const, loanId: 7n, sell: 0n, calls: [], route: 'none' as const, periodEnd: 500n };
     const r = review({ step: 'settle', quote: q }, { ending: 'stamp', periodEnd: 500n });
-    const legs = measureRun(r, [eventLog(RepayPeriodicFacetABI as Abi, 'PeriodicInterestSettled', { loanId: 7n, periodEndAt: 600n })], DIAMOND, ME, amount, copy);
+    const legs = measureRun(r, [eventLog(RepayPeriodicFacetABI as Abi, 'PeriodicInterestSettled', { loanId: 7n, periodEndAt: 600n })], DIAMOND, ME, amount, copy, null);
     expect(legs.some((l) => l.label.includes('runYourself.legOtherPeriod'))).toBe(true);
+  });
+  it('a match that cleared only part of the debt says so, from the loan after the receipt', () => {
+    const log = eventLog(RiskMatchLiquidationFacetABI as Abi, 'InternalMatchLegSettled', { loanId: 7n });
+    const part = measureRun(review(), [log], DIAMOND, ME, amount, copy, { status: 0, principal: 40n });
+    expect(part[0].label).toBe('runYourself.legMatchedPart{"id":"7","amount":"40"}');
+    expect(part[1]).toMatchObject({ status: 'not-done', reason: 'runYourself.notDefaultedMatchedPart' });
+    expect(measureRun(review(), [log], DIAMOND, ME, amount, copy, null)[0].status).toBe('unknown');
+    expect(measureRun(review(), [log], DIAMOND, ME, amount, copy, { status: 1, principal: 0n })[0].label).toBe('runYourself.legMatched{"id":"7"}');
   });
 });

@@ -7,7 +7,7 @@ import { refusalFromError, StatedRefusal } from '../../shared/eligibility/refusa
 import { WhyLink } from '../../shared/help/WhyLink';
 import { tokenAmount, type TokenMetaMap } from '../../shared/reads/tokens';
 import type { DueRun } from '../../shared/runYourself/due';
-import { measureRun, readRunReview, runBlockers, runCall, runChanged, runReceipt, type RunLoan, type RunReview } from '../../shared/runYourself/review';
+import { measureRun, readRunLoanAfter, readRunReview, runBlockers, runCall, runChanged, runReceipt, type RunLoan, type RunReview } from '../../shared/runYourself/review';
 import { OVERDUE_MARGIN_SEC } from '../../shared/runYourself/steps';
 import { sendWrite } from '../../shared/tx/send';
 import { askThrough } from '../../shared/tx/simulate';
@@ -102,7 +102,8 @@ function RunFlow({ loan, due, chain, own, meta, onClose }: RunItYourselfCardProp
       setStep(format('accept.stepOf', { n: '1', total: '1', what: text('runYourself.stepSend') }));
       return sendWrite(config, { address: diamond, ...call, chainId: chain.chainId, account });
     },
-    measure: async (receipt) => (review ? measureRun(review, receipt.logs, diamond, account, amount, copy) : []),
+    measure: async (receipt) =>
+      review ? measureRun(review, receipt.logs, diamond, account, amount, copy, await readRunLoanAfter(own, diamond, loan.id, receipt.blockNumber)) : [],
     release: async () => null,
   });
 
@@ -236,6 +237,7 @@ function RunFlow({ loan, due, chain, own, meta, onClose }: RunItYourselfCardProp
         explorer={chain.blockExplorer}
         next={null}
         gate={gate}
+        publicQueue
         onClose={close}
       />
     </div>

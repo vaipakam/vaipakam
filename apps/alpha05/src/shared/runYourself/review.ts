@@ -15,7 +15,7 @@
  * is stated as unknown.
  */
 import { encodeFunctionData, parseEventLogs, type Abi, type Log, type PublicClient } from 'viem';
-import { DefaultedFacetABI, ForcedSaleFacetABI, RepayPeriodicFacetABI, RiskMatchLiquidationFacetABI } from '@vaipakam/contracts/abis';
+import { DefaultedFacetABI, ForcedSaleFacetABI, LoanFacetABI, RepayPeriodicFacetABI, RiskMatchLiquidationFacetABI } from '@vaipakam/contracts/abis';
 import {
   FORCED_SALE_KIND,
   forcedSaleQuoteAccepted,
@@ -32,6 +32,7 @@ import type { AdapterCall } from '@vaipakam/lib/swapRoutes';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess } from '../copy/useCopy';
 import { refusalFromError } from '../eligibility/refusal';
+import { STATUS_ACTIVE } from '../eligibility/repay';
 import type { Refusal } from '../eligibility/types';
 import type { Receipt, ReceiptRow } from '../receipt/types';
 import type { LegOutcome } from '../tx/outcome';
@@ -46,6 +47,7 @@ type Copy = Pick<CopyAccess, 'text' | 'format'>;
 const DEFAULTED = DefaultedFacetABI as Abi;
 const PERIODIC = RepayPeriodicFacetABI as Abi;
 const FORCED_SALE = ForcedSaleFacetABI as Abi;
+const LOAN = LoanFacetABI as Abi;
 
 /** `LibVaipakam.AssetType.ERC20`: a sale exists only between two of them. */
 const ERC20 = 0;
@@ -103,6 +105,10 @@ export interface RunGate {
   /** The caller's bonus in the lending asset, from the dry run's own
    *  `ForcedSaleSettled`; 0 when no forced sale ran; null when unknown. */
   bonus: bigint | null;
+  /** The handling fee the sale pays the treasury, in the lending asset,
+   *  from the dry run's own `ForcedSaleSettled`; 0 when no forced sale
+   *  ran; null when unknown. */
+  handlingFee: bigint | null;
   /** The end of the period a settlement would settle at this block, or
    *  'unread'; null for a default. Another caller's settlement moves it on,
    *  and the call itself is not bound to a period, so a moved period ends
@@ -210,16 +216,29 @@ async function simulate(c: PublicClient, diamond: Hex, account: Hex, q: RunQuote
   }
 }
 
-/** The caller's bonus from a run's logs: the `ForcedSaleSettled` this
- *  caller is named in, 0 when no forced sale ran, null when the logs were
- *  not given. */
-export function bonusFromLogs(logs: readonly Log[] | null, diamond: Hex, loanId: bigint, account: Hex): bigint | null {
-  if (logs === null) return null;
+/** What a run's `ForcedSaleSettled` for this loan says: the caller's
+ *  bonus (0 unless the caller is the one named) and the handling fee paid
+ *  to the treasury. Both are 0 when no forced sale ran, null when the logs
+ *  were not given. */
+export function saleFromLogs(
+  logs: readonly Log[] | null,
+  diamond: Hex,
+  loanId: bigint,
+  account: Hex,
+): { bonus: bigint | null; handlingFee: bigint | null } {
+  if (logs === null) return { bonus: null, handlingFee: null };
   const own = logs.filter((l) => l.address.toLowerCase() === diamond.toLowerCase());
   const sales = parseEventLogs({ abi: FORCED_SALE, logs: own, eventName: 'ForcedSaleSettled', strict: false }) as unknown as { args: Record<string, unknown> }[];
   const hit = sales.find((e) => BigInt(e.args.loanId as bigint) === loanId);
-  if (!hit) return 0n;
-  return String(hit.args.keeper).toLowerCase() === account.toLowerCase() ? BigInt(hit.args.keeperBonus as bigint) : 0n;
+  if (!hit) return { bonus: 0n, handlingFee: 0n };
+  const bonus = String(hit.args.keeper).toLowerCase() === account.toLowerCase() ? BigInt(hit.args.keeperBonus as bigint) : 0n;
+  const handlingFee = hit.args.handlingFee === undefined ? null : BigInt(hit.args.handlingFee as bigint);
+  return { bonus, handlingFee };
+}
+
+/** The caller's bonus from a run's logs (see `saleFromLogs`). */
+export function bonusFromLogs(logs: readonly Log[] | null, diamond: Hex, loanId: bigint, account: Hex): bigint | null {
+  return saleFromLogs(logs, diamond, loanId, account).bonus;
 }
 
 /** The gate at one block, from one source. */
@@ -247,7 +266,7 @@ export async function readRunGate(own: OwnStateClient, diamond: Hex, quote: RunQ
       const quoteAccepted = quote.sell === 0n ? true : plan === null ? 'unread' : forcedSaleQuoteAccepted(plan, quote.sell);
       const sim = await simulate(c, diamond, account, quote, block);
       if (sim.kind === 'reverted') {
-        return { block, quoteAccepted, saleDue, dryRun: refusalFromError(sim.error), ending: 'unknown', defaulted: false, bonus: null, periodEnd };
+        return { block, quoteAccepted, saleDue, dryRun: refusalFromError(sim.error), ending: 'unknown', defaulted: false, bonus: null, handlingFee: null, periodEnd };
       }
       if (quote.step === 'default') {
         const detail = await previewCloseOutDetail({ client: c, diamond, account, loanId: quote.loanId, sellAmount: quote.sell, calls: quote.calls, blockNumber: block });
@@ -259,7 +278,7 @@ export async function readRunGate(own: OwnStateClient, diamond: Hex, quote: RunQ
           dryRun: null,
           ending: detail.preview,
           defaulted: detail.defaulted,
-          bonus: bonusFromLogs(logs, diamond, quote.loanId, account),
+          ...saleFromLogs(logs, diamond, quote.loanId, account),
           periodEnd,
         };
       }
@@ -270,7 +289,7 @@ export async function readRunGate(own: OwnStateClient, diamond: Hex, quote: RunQ
         dryRun: null,
         ending: quote.sell === 0n ? 'stamp' : sim.logs === null ? 'unknown' : 'sale',
         defaulted: false,
-        bonus: bonusFromLogs(sim.logs, diamond, quote.loanId, account),
+        ...saleFromLogs(sim.logs, diamond, quote.loanId, account),
         periodEnd,
       };
     })
@@ -351,6 +370,7 @@ export function runReceipt(r: RunReview, amount: (v: bigint) => string, copy: Co
   const { text, format } = copy;
   const g = r.gate;
   const id = r.loan.id.toString();
+  const stamp = r.step === 'settle' && g.ending === 'stamp';
   const rows: ReceiptRow[] = [
     { label: text('runYourself.rowStep'), value: { kind: 'text', text: text(r.step === 'default' ? 'runYourself.stepDefault' : 'runYourself.stepSettle') }, binding: true },
     { label: text('runYourself.rowWho'), value: { kind: 'text', text: text('runYourself.anyone') }, binding: false },
@@ -393,13 +413,35 @@ export function runReceipt(r: RunReview, amount: (v: bigint) => string, copy: Co
             : { kind: 'text', text: format('runYourself.bonusValue', { amount: amount(g.bonus) }) },
       binding: false,
     },
+    // A stamp sells nothing, so the treasury takes nothing from it. Any
+    // other ending may sell, and a sale pays the treasury first.
+    ...(stamp
+      ? []
+      : [
+          {
+            label: text('runYourself.rowHandlingFee'),
+            value:
+              g.handlingFee === null
+                ? { kind: 'unknown' as const, why: text('runYourself.handlingFeeUnknown') }
+                : g.handlingFee === 0n
+                  ? { kind: 'text' as const, text: text('runYourself.handlingFeeNone') }
+                  : { kind: 'text' as const, text: format('runYourself.handlingFeeValue', { amount: amount(g.handlingFee) }) },
+            binding: false,
+          },
+          {
+            label: text('runYourself.rowTreasuryShare'),
+            value: { kind: 'unknown' as const, why: text('runYourself.treasuryShareWhy') },
+            binding: false,
+          },
+        ]),
   ];
   return {
     title: format(r.step === 'default' ? 'runYourself.titleDefault' : 'runYourself.titleSettle', { id }),
     rows,
     consequences: [
-      text(r.step === 'default' ? 'runYourself.loseDefault' : 'runYourself.loseSettle'),
-      ...(g.bonus !== null && g.bonus > 0n ? [text('runYourself.loseBonusFirst')] : []),
+      text(r.step === 'default' ? 'runYourself.loseDefault' : stamp ? 'runYourself.loseStamp' : 'runYourself.loseSettle'),
+      ...(!stamp ? [text('runYourself.loseTreasuryFirst')] : []),
+      ...(!stamp && g.bonus !== null && g.bonus > 0n ? [text('runYourself.loseBonusFirst')] : []),
       text(r.step === 'default' ? 'runYourself.loseOthers' : 'runYourself.loseOthersSettle'),
       ...(r.step === 'default' ? [text('runYourself.loseEndingMayDiffer')] : []),
       text('runYourself.loseGasLost'),
@@ -410,6 +452,30 @@ export function runReceipt(r: RunReview, amount: (v: bigint) => string, copy: Co
 }
 
 type Parsed = { eventName: string; args: Record<string, unknown> };
+
+/** The loan as read at the receipt's block, for telling a whole internal
+ *  match from a partial one. */
+export interface RunLoanAfter {
+  status: number;
+  principal: bigint;
+}
+
+/** Read the loan at the receipt's block; null when it cannot be read. */
+export async function readRunLoanAfter(own: OwnStateClient, diamond: Hex, loanId: bigint, blockNumber: bigint): Promise<RunLoanAfter | null> {
+  try {
+    return await own
+      .read(async (c) => {
+        const d = (await c.readContract({ address: diamond, abi: LOAN, functionName: 'getLoanDetails', args: [loanId], blockNumber })) as unknown as {
+          status: number | bigint;
+          principal: bigint;
+        };
+        return { status: Number(d.status), principal: BigInt(d.principal) };
+      })
+      .then((x) => x.value);
+  } catch {
+    return null;
+  }
+}
 
 /** The Diamond's own events in a receipt, decoded against `abi`. */
 function events(abi: Abi, logs: readonly Log[], diamond: Hex): Parsed[] {
@@ -427,7 +493,15 @@ const MATCH = RiskMatchLiquidationFacetABI as Abi;
  * Each is reported as what it is; a receipt with none of the step's
  * endings is reported as unknown, never as "nothing changed".
  */
-export function measureRun(r: RunReview, logs: readonly Log[], diamond: Hex, account: Hex, amount: (v: bigint) => string, copy: Copy): LegOutcome[] {
+export function measureRun(
+  r: RunReview,
+  logs: readonly Log[],
+  diamond: Hex,
+  account: Hex,
+  amount: (v: bigint) => string,
+  copy: Copy,
+  after: RunLoanAfter | null,
+): LegOutcome[] {
   const { text, format } = copy;
   const id = r.loan.id.toString();
   const loanId = r.loan.id;
@@ -445,8 +519,17 @@ export function measureRun(r: RunReview, logs: readonly Log[], diamond: Hex, acc
     const matched = events(MATCH, logs, diamond).some(
       (e) => (e.eventName === 'InternalMatchLegSettled' && (forLoan(e) || forLoan(e, 'payingLoanId'))) || (e.eventName === 'InternalMatchExecuted' && (forLoan(e, 'loanIdA') || forLoan(e, 'loanIdB') || forLoan(e, 'loanIdC'))),
     );
-    if (matched)
+    if (matched) {
+      // A match can clear all of the debt or only part of it; only the
+      // loan as it stands after the receipt says which.
+      if (after === null) return [{ status: 'unknown', label: format('runYourself.legMatchedPartUnknown', { id }), reason: text('runYourself.matchAfterUnread') }];
+      if (after.status === STATUS_ACTIVE)
+        return [
+          { status: 'done', label: format('runYourself.legMatchedPart', { id, amount: amount(after.principal) }) },
+          { status: 'not-done', label, reason: text('runYourself.notDefaultedMatchedPart') },
+        ];
       return [{ status: 'done', label: format('runYourself.legMatched', { id }) }, { status: 'not-done', label, reason: text('runYourself.notDefaultedMatched') }];
+    }
     if (deferred)
       return [
         { status: 'done', label: format('runYourself.legDeferred', { id, at: formatUtc(Number(deferred.args.fallbackOpensAt as bigint)) }) },
