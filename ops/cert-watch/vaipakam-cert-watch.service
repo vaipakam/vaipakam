@@ -1,0 +1,76 @@
+# The certificate watch (ops/cert-watch/README.md, #4460 part 3).
+#
+# An always-on reader of every Certificate Transparency log the browsers
+# accept, looking for certificates issued for look-alikes of our name. It
+# sends nothing on chain and holds no key: its one credential is the ops bot
+# token, and only in CERT_WATCH_MODE=armed does it send a finding.
+#
+# It runs beside the keeper on the keeper machine at the lowest priority, with
+# hard caps, so whatever it does the keeper keeps the machine: Nice 19, the
+# smallest CPU and IO weights, a CPU quota and a memory cap. The env file is
+# root-only (0600); LoadCredential hands a copy to this service's dynamic user
+# alone, and `env -i` starts Node with an empty environment, so neither the
+# keeper's nor the sanctions services' keys or settings are ever readable here.
+#
+# Logs: journalctl -u vaipakam-cert-watch
+
+[Unit]
+Description=Vaipakam certificate watch
+Documentation=https://github.com/vaipakam/vaipakam/blob/main/ops/cert-watch/README.md
+Wants=network-online.target
+After=network-online.target
+# Restarted after a crash; if it keeps crashing, systemd gives up and the
+# failure unit tells the ops chat, since a stopped watch cannot say so itself.
+StartLimitIntervalSec=1h
+StartLimitBurst=10
+OnFailure=vaipakam-cert-watch-failed.service
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=vaipakam-cert-watch
+StateDirectoryMode=0700
+LoadCredential=cert-watch.env:/etc/vaipakam/cert-watch.env
+ExecStart=/usr/bin/env -i STATE_DIRECTORY=/var/lib/vaipakam-cert-watch /usr/local/bin/node --max-old-space-size=160 --env-file=%d/cert-watch.env /opt/vaipakam-cert-watch/current/ops/cert-watch/src/main.mjs
+Restart=always
+RestartSec=60
+# Exit 2 is a settings error: restarting cannot fix it, so the unit fails
+# (and the failure unit says so) instead of looping.
+RestartPreventExitStatus=2
+TimeoutStopSec=60
+
+# The caps. Measured 2026-12-13: the accepted logs grow by about 3,800
+# entries a second in all, and reading them costs about 15% of one core
+# before the network work, so the quota is three quarters of one core; the
+# weights still give the keeper the machine whenever both want it. The
+# testnet run measures whether the keeper's tick keeps its time (README §4).
+MemoryMax=256M
+CPUQuota=75%
+CPUWeight=10
+IOWeight=10
+Nice=19
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+# MemoryDenyWriteExecute is deliberately NOT set: V8's JIT needs W+X pages.
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

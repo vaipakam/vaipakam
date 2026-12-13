@@ -1,0 +1,178 @@
+/**
+ * One pass of the certificate watch over every accepted log, and the checks
+ * that make it fail loudly. Everything outside (the logs, the lists, the
+ * clock, the chat) is passed in, so the tests drive it whole.
+ *
+ * A pass, per log:
+ *   - a log seen for the first time starts at its current size: the watch
+ *     reports certificates logged from the day it starts, and the backtest
+ *     covers the time before;
+ *   - it reads from its position towards the log's current size, at most
+ *     `maxEntriesPerLog` entries a pass, and records how far it got;
+ *   - a log whose position has not reached a size the log stated within
+ *     `staleAfterMs` (2 hours) is reported once, and again when it recovers.
+ *
+ * Each certificate's names go through the look-alike rule. A registrable
+ * domain is reported the first time any certificate names it, whichever log
+ * and whether precertificate or final; later certificates for it (the final
+ * after the precertificate, a renewal) are counted and written to the
+ * journal, not sent. In silent mode nothing about a finding is sent.
+ */
+import { readCertificate, DerError } from './x509.mjs';
+import { matchCertificate } from './match.mjs';
+import { day } from './state.mjs';
+
+export const STALE_AFTER_MS = 2 * 60 * 60 * 1000;
+export const LIST_STALE_AFTER_MS = 24 * 60 * 60 * 1000;
+
+function entryLink(log, index) {
+  return log.kind === 'rfc6962'
+    ? `${log.url.replace(/\/?$/, '/')}ct/v1/get-entries?start=${index}&end=${index}`
+    : `${log.description} entry ${index}`;
+}
+
+function findingText(f, cert, log, entry) {
+  return [
+    `Look-alike certificate: ${f.domain}`,
+    `Matched: ${f.step} (${f.name})`,
+    `All names: ${cert.names.join(', ')}`,
+    `Issuer: ${cert.issuer ?? 'unknown'}`,
+    `Valid from: ${cert.notBefore ?? 'unknown'}`,
+    `Logged: ${new Date(entry.timestamp).toISOString()} (${entry.kind === 'precert' ? 'precertificate' : 'certificate'})`,
+    `Log entry: ${entryLink(log, entry.index)}`,
+    'Next: the look-alike routine in the incident runbook (#4324).',
+  ].join('\n');
+}
+
+/**
+ * @param {object} deps
+ * @param {object[]} deps.logs accepted logs (logList.acceptingLogs)
+ * @param {(log: object) => {head(): Promise<number>, entries(start: number, size: number): Promise<{entries: object[], skipped: object[], next: number}>}} deps.clientFor
+ * @param {object} deps.state the record (state.mjs), changed in place
+ * @param {object} deps.ctx the look-alike rule's context (match.mjs)
+ * @param {boolean} deps.armed whether findings are sent
+ * @param {(text: string) => Promise<void>} deps.send the ops chat
+ * @param {(text: string) => void} deps.log the journal
+ * @param {() => number} deps.now
+ * @param {number} [deps.maxEntriesPerLog]
+ * @param {number} [deps.concurrency]
+ */
+export async function runPass(deps) {
+  const { logs, state, now, concurrency = 4 } = deps;
+  const queue = [...logs];
+  const workers = Array.from({ length: Math.min(concurrency, queue.length) }, async () => {
+    for (let log = queue.shift(); log; log = queue.shift()) await readLog(deps, log);
+  });
+  await Promise.all(workers);
+
+  // A log that left the accepted list is no longer read or checked.
+  const current = new Set(logs.map((l) => l.id));
+  for (const id of Object.keys(state.logs)) if (!current.has(id)) delete state.logs[id];
+
+  await checkStale(deps, now());
+}
+
+async function readLog(deps, log) {
+  const { state, now, maxEntriesPerLog = 50_000 } = deps;
+  const rec = (state.logs[log.id] ??= {
+    pos: null,
+    firstSeenAt: new Date(now()).toISOString(),
+    caughtUpAt: null,
+    staleAlertedAt: null,
+    error: null,
+  });
+  rec.kind = log.kind;
+  rec.description = log.description;
+  try {
+    const headAt = now();
+    const size = await deps.clientFor(log).head();
+    if (rec.pos === null || rec.pos > size) {
+      if (rec.pos !== null) deps.log(`[cert-watch] ${log.description}: position ${rec.pos} is past the log's size ${size}; restarting at ${size}`);
+      rec.pos = size;
+    }
+    let read = 0;
+    while (rec.pos < size && read < maxEntriesPerLog) {
+      const { entries, skipped, next } = await deps.clientFor(log).entries(rec.pos, size);
+      if (next <= rec.pos) break; // the log gave nothing new; try again next pass
+      const counts = day(state, now());
+      counts.entries += entries.length;
+      counts.skipped += skipped.length;
+      for (const s of skipped) deps.log(`[cert-watch] ${log.description}: skipped entry ${s.index}: ${s.reason}`);
+      for (const entry of entries) await examine(deps, log, entry);
+      read += next - rec.pos;
+      rec.pos = next;
+    }
+    if (rec.pos >= size) rec.caughtUpAt = new Date(headAt).toISOString();
+    rec.error = null;
+  } catch (e) {
+    rec.error = `${e.name}: ${e.message}`;
+    deps.log(`[cert-watch] ${log.description}: ${rec.error}`);
+  }
+}
+
+async function examine(deps, log, entry) {
+  let cert;
+  try {
+    cert = readCertificate(entry.der, { tbs: entry.tbs });
+  } catch (e) {
+    if (!(e instanceof DerError)) throw e;
+    day(deps.state, deps.now()).skipped += 1;
+    deps.log(`[cert-watch] ${log.description}: entry ${entry.index} not readable: ${e.message}`);
+    return;
+  }
+  for (const f of matchCertificate(cert.names, deps.ctx)) {
+    const counts = day(deps.state, deps.now());
+    const seen = deps.state.seen[f.domain];
+    if (seen) {
+      seen.lastAt = new Date(deps.now()).toISOString();
+      seen.count += 1;
+      counts.repeats += 1;
+      deps.log(`[cert-watch] again: ${f.domain} (${entry.kind}, ${log.description} entry ${entry.index}); reported ${seen.firstAt}`);
+      continue;
+    }
+    deps.state.seen[f.domain] = {
+      firstAt: new Date(deps.now()).toISOString(),
+      lastAt: new Date(deps.now()).toISOString(),
+      count: 1,
+      step: f.step,
+      names: cert.names.slice(0, 20),
+      log: log.id,
+      index: entry.index,
+    };
+    counts.findings += 1;
+    const text = findingText(f, cert, log, entry);
+    if (deps.armed) await deps.send(text);
+    else deps.log(`[cert-watch] silent finding:\n${text}`);
+  }
+}
+
+async function checkStale(deps, t) {
+  const { state } = deps;
+  for (const [id, rec] of Object.entries(state.logs)) {
+    // A log never read up to date counts from when the watch first saw it.
+    const since = Date.parse(rec.caughtUpAt ?? rec.firstSeenAt);
+    const stale = !(t - since <= STALE_AFTER_MS);
+    if (stale && !rec.staleAlertedAt) {
+      rec.staleAlertedAt = new Date(t).toISOString();
+      await deps.send(
+        `Certificate watch: ${rec.description ?? id} has not been read up to date since ${rec.caughtUpAt ?? `it was added (${rec.firstSeenAt})`}` +
+          `${rec.error ? ` (last error: ${rec.error})` : ''}. Look-alike certificates in it are not being seen.`,
+      );
+    } else if (!stale && rec.staleAlertedAt) {
+      rec.staleAlertedAt = null;
+      await deps.send(`Certificate watch: ${rec.description ?? id} is read up to date again.`);
+    }
+  }
+  const refreshed = state.lists.refreshedAt ? Date.parse(state.lists.refreshedAt) : null;
+  const listStale = refreshed === null || t - refreshed > LIST_STALE_AFTER_MS;
+  const lastAlert = state.lists.staleAlertedAt ? Date.parse(state.lists.staleAlertedAt) : null;
+  if (listStale && (lastAlert === null || t - lastAlert > LIST_STALE_AFTER_MS)) {
+    state.lists.staleAlertedAt = new Date(t).toISOString();
+    await deps.send(
+      `Certificate watch: its lists (accepted logs, look-alike characters, public suffixes) were last refreshed ` +
+        `${state.lists.refreshedAt ?? 'never'}. A log added since is not being read.`,
+    );
+  } else if (!listStale && lastAlert !== null) {
+    state.lists.staleAlertedAt = null;
+  }
+}
