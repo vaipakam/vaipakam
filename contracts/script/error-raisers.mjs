@@ -684,10 +684,12 @@ export function renderRaisers(raisers, declarations = {}) {
   return `{\n  "_readme": ${JSON.stringify(readme)},\n  "declarations": {\n${decl.join(',\n')}\n  },\n  "raisers": {\n${lines.join(',\n')}\n  }\n}\n`;
 }
 
-/** Signatures of every error the exported interfaces declare. */
+/** Signatures of every error the exported interfaces declare: the files,
+ *  and the shared error and event list the facets' files leave to
+ *  `_shared.json` (#4443). */
 export function exportedErrorSignatures(manifest, abiDir = join(REPO_ROOT, 'packages', 'contracts', 'src', 'abis')) {
   const out = new Set();
-  for (const name of [...manifest.facets, ...(manifest.proxy ?? []), ...(manifest.standalone ?? [])]) {
+  for (const name of ['_shared', ...manifest.facets, ...(manifest.proxy ?? []), ...(manifest.standalone ?? [])]) {
     let abi;
     try {
       abi = JSON.parse(readFileSync(join(abiDir, `${name}.json`), 'utf8'));

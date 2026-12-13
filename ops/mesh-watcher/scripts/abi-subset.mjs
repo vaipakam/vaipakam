@@ -56,10 +56,18 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const SUBSET_PATH = join(HERE, '..', 'src', 'abiSubset.json');
 const ABI_DIR = join(HERE, '..', '..', '..', 'packages', 'contracts', 'src', 'abis');
 
-/** Load the compiled ABI of `facet` (a file name under packages/contracts/src/abis). */
+const MANIFEST_PATH = join(HERE, '..', '..', '..', 'packages', 'contracts', 'scripts', 'diamond-facets.json');
+
+/** Load the compiled ABI of `facet` (a file name under packages/contracts/src/abis).
+ *  A Diamond facet's file holds its functions only; its errors and events are
+ *  the shared list in `_shared.json` (#4443), so a facet's whole ABI is the
+ *  two together, as the package's `XFacetABI` export is. */
 function loadCompiled(facet) {
   if (!/^[A-Za-z0-9]+$/.test(facet)) throw new Error(`not a facet name: ${facet}`);
-  return JSON.parse(readFileSync(join(ABI_DIR, `${facet}.json`), 'utf8'));
+  const own = JSON.parse(readFileSync(join(ABI_DIR, `${facet}.json`), 'utf8'));
+  const { facets } = JSON.parse(readFileSync(MANIFEST_PATH, 'utf8'));
+  if (!facets.includes(facet)) return own;
+  return [...own, ...JSON.parse(readFileSync(join(ABI_DIR, '_shared.json'), 'utf8'))];
 }
 
 /** The entry types the subset may carry. */

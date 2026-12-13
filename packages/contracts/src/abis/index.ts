@@ -1,230 +1,230 @@
-import OfferCreateFacetABI from './OfferCreateFacet.json';
+import OfferCreateFacetABI from './facet/OfferCreateFacet';
 // #396 v0.5 — gasless signed off-chain offer book fill surface.
-import SignedOfferFacetABI from './SignedOfferFacet.json';
+import SignedOfferFacetABI from './facet/SignedOfferFacet';
 // #393 v1 — LenderIntentVault standing-terms surface.
-import LenderIntentFacetABI from './LenderIntentFacet.json';
+import LenderIntentFacetABI from './facet/LenderIntentFacet';
 // #398 v1.5 — ERC-4626 aggregator adapter factory (facet) + the adapter impl
 // (standalone per-aggregator contract; named export only, NOT spread into the
 // combined Diamond ABI since its functions live on the adapter, not the Diamond).
-import AggregatorAdapterFactoryFacetABI from './AggregatorAdapterFactoryFacet.json';
+import AggregatorAdapterFactoryFacetABI from './facet/AggregatorAdapterFactoryFacet';
 import AggregatorAdapterImplementationABI from './AggregatorAdapterImplementation.json';
-import BackstopFacetABI from './BackstopFacet.json';
-import ConsolidationFacetABI from './ConsolidationFacet.json';
+import BackstopFacetABI from './facet/BackstopFacet';
+import ConsolidationFacetABI from './facet/ConsolidationFacet';
 // #671 — self-sovereign progressive risk-access facet.
-import RiskAccessFacetABI from './RiskAccessFacet.json';
+import RiskAccessFacetABI from './facet/RiskAccessFacet';
 // #1104 — read-only risk preview cluster + cross-facet gate asserts, split
 // off RiskAccessFacet for EIP-170 headroom.
-import RiskPreviewFacetABI from './RiskPreviewFacet.json';
+import RiskPreviewFacetABI from './facet/RiskPreviewFacet';
 // #1212 (E-10 Claim-All) — generic best-effort delegatecall batcher.
-import MulticallFacetABI from './MulticallFacet.json';
+import MulticallFacetABI from './facet/MulticallFacet';
 import BackstopVaultImplementationABI from './BackstopVaultImplementation.json';
-import OfferAcceptFacetABI from './OfferAcceptFacet.json';
-import OfferPreviewFacetABI from './OfferPreviewFacet.json';
-import OfferCancelFacetABI from './OfferCancelFacet.json';
-import OfferMatchFacetABI from './OfferMatchFacet.json';
-import OfferMutateFacetABI from './OfferMutateFacet.json';
+import OfferAcceptFacetABI from './facet/OfferAcceptFacet';
+import OfferPreviewFacetABI from './facet/OfferPreviewFacet';
+import OfferCancelFacetABI from './facet/OfferCancelFacet';
+import OfferMatchFacetABI from './facet/OfferMatchFacet';
+import OfferMutateFacetABI from './facet/OfferMutateFacet';
 // T-086 Round-8 (#358) — borrow-OR-sell parallel-sale entry +
 // non-destructive unwind. Carved off OfferCreateFacet so solc's viaIR
 // jump-table reservation stays under the "Tag too large" ICE ceiling.
-import OfferParallelSaleFacetABI from './OfferParallelSaleFacet.json';
-import LoanFacetABI from './LoanFacet.json';
-import RepayFacetABI from './RepayFacet.json';
+import OfferParallelSaleFacetABI from './facet/OfferParallelSaleFacet';
+import LoanFacetABI from './facet/LoanFacet';
+import RepayFacetABI from './facet/RepayFacet';
 // Issue #66 — periodic-interest + NFT-rental daily-deduction cluster
 // split out of RepayFacet to stay under the EIP-170 runtime-size limit.
-import RepayPeriodicFacetABI from './RepayPeriodicFacet.json';
+import RepayPeriodicFacetABI from './facet/RepayPeriodicFacet';
 // T-090 — Borrower-initiated swap-to-repay surface. Swaps collateral
 // asset → principal asset and applies the proceeds to a full or partial
 // loan repay in one transaction.
-import SwapToRepayFacetABI from './SwapToRepayFacet.json';
+import SwapToRepayFacetABI from './facet/SwapToRepayFacet';
 // #2416 — the partial swap-to-repay route, split off SwapToRepayFacet.
-import SwapToRepayPartialFacetABI from './SwapToRepayPartialFacet.json';
+import SwapToRepayPartialFacetABI from './facet/SwapToRepayPartialFacet';
 // T-090 v1.1 (#389) — intent-based swap-to-repay sibling facet.
-import SwapToRepayIntentFacetABI from './SwapToRepayIntentFacet.json';
+import SwapToRepayIntentFacetABI from './facet/SwapToRepayIntentFacet';
 // T-087 Sub 3.B — 1inch LOP v4 callback dispatcher.
-import IntentDispatchFacetABI from './IntentDispatchFacet.json';
-import AutoLifecycleFacetABI from './AutoLifecycleFacet.json';
-import AutoLifecycleSettingsFacetABI from './AutoLifecycleSettingsFacet.json';
-import AutoExtendChargeFacetABI from './AutoExtendChargeFacet.json';
-import EncumbranceMutateFacetABI from './EncumbranceMutateFacet.json';
-import IntentConfigFacetABI from './IntentConfigFacet.json';
-import DefaultedFacetABI from './DefaultedFacet.json';
-import RiskFacetABI from './RiskFacet.json';
-import RiskMatchLiquidationFacetABI from './RiskMatchLiquidationFacet.json';
+import IntentDispatchFacetABI from './facet/IntentDispatchFacet';
+import AutoLifecycleFacetABI from './facet/AutoLifecycleFacet';
+import AutoLifecycleSettingsFacetABI from './facet/AutoLifecycleSettingsFacet';
+import AutoExtendChargeFacetABI from './facet/AutoExtendChargeFacet';
+import EncumbranceMutateFacetABI from './facet/EncumbranceMutateFacet';
+import IntentConfigFacetABI from './facet/IntentConfigFacet';
+import DefaultedFacetABI from './facet/DefaultedFacet';
+import RiskFacetABI from './facet/RiskFacet';
+import RiskMatchLiquidationFacetABI from './facet/RiskMatchLiquidationFacet';
 // #1566 slice 2 — the liquidation-fallback custody host (vault-held custody row,
 // `FallbackCustodyMoved`); the custody census reads `getFallbackCustody`.
-import FallbackCustodyFacetABI from './FallbackCustodyFacet.json';
+import FallbackCustodyFacetABI from './facet/FallbackCustodyFacet';
 // #2472 — the swap-attempt host (each failover swap attempt in its own frame).
-import SwapAttemptFacetABI from './SwapAttemptFacet.json';
+import SwapAttemptFacetABI from './facet/SwapAttemptFacet';
 // #2440 — the treasury fee host (every fee drawn from a wallet or a vault).
-import TreasuryFeeFacetABI from './TreasuryFeeFacet.json';
+import TreasuryFeeFacetABI from './facet/TreasuryFeeFacet';
 // #2419 — the valuation host (the one 1e18 numeraire-value rule).
-import NumeraireValueFacetABI from './NumeraireValueFacet.json';
+import NumeraireValueFacetABI from './facet/NumeraireValueFacet';
 // #2769 — the paid-notification fee host (charge + consent).
-import NotificationFeeFacetABI from './NotificationFeeFacet.json';
+import NotificationFeeFacetABI from './facet/NotificationFeeFacet';
 // #2795 — the forced-sale host (sized to the debt, lender first).
-import ForcedSaleFacetABI from './ForcedSaleFacet.json';
+import ForcedSaleFacetABI from './facet/ForcedSaleFacet';
 // #1841 — the sale-exit verdict host (both lender-exit routes, one rule).
-import SaleExitVerdictFacetABI from './SaleExitVerdictFacet.json';
+import SaleExitVerdictFacetABI from './facet/SaleExitVerdictFacet';
 // #1209 / #1808 — the seller-claim host (seller-first payout, claimAsSeller).
-import SellerClaimFacetABI from './SellerClaimFacet.json';
+import SellerClaimFacetABI from './facet/SellerClaimFacet';
 // #1558 — the refinance payoff-permit host (attach, remove, size).
-import RefinancePayoffFacetABI from './RefinancePayoffFacet.json';
+import RefinancePayoffFacetABI from './facet/RefinancePayoffFacet';
 // #2748 — the rate-model host (model, band, offer-rate clamp).
-import RateModelFacetABI from './RateModelFacet.json';
-import RiskSplitLiquidationFacetABI from './RiskSplitLiquidationFacet.json';
+import RateModelFacetABI from './facet/RateModelFacet';
+import RiskSplitLiquidationFacetABI from './facet/RiskSplitLiquidationFacet';
 // The discounted liquidation route, moved off RiskFacet (EIP-170 headroom).
-import RiskDiscountedLiquidationFacetABI from './RiskDiscountedLiquidationFacet.json';
+import RiskDiscountedLiquidationFacetABI from './facet/RiskDiscountedLiquidationFacet';
 // Protected account mode and the depository vault.
-import ProtectedAccountFacetABI from './ProtectedAccountFacet.json';
-import VaultPayoutFacetABI from './VaultPayoutFacet.json';
-import VaultDepositoryFacetABI from './VaultDepositoryFacet.json';
-import OfferBookFacetABI from './OfferBookFacet.json';
-import SaleFloorFacetABI from './SaleFloorFacet.json';
-import VaultOutflowFacetABI from './VaultOutflowFacet.json';
-import ForcedSalePreviewFacetABI from './ForcedSalePreviewFacet.json';
-import OfferPriceGuardFacetABI from './OfferPriceGuardFacet.json';
-import SignedOfferMatchFacetABI from './SignedOfferMatchFacet.json';
-import LoanClockFacetABI from './LoanClockFacet.json';
-import MarketLedgerFacetABI from './MarketLedgerFacet.json';
-import InstantMarketFacetABI from './InstantMarketFacet.json';
-import InstantFillFacetABI from './InstantFillFacet.json';
-import InstantTakeoverFacetABI from './InstantTakeoverFacet.json';
-import OfferMaterializeFacetABI from './OfferMaterializeFacet.json';
-import CollectionOfferFacetABI from './CollectionOfferFacet.json';
-import ReadyBalanceFacetABI from './ReadyBalanceFacet.json';
-import FeeLevelsFacetABI from './FeeLevelsFacet.json';
-import SettlementLegFacetABI from './SettlementLegFacet.json';
-import RecoveryClawbackFacetABI from './RecoveryClawbackFacet.json';
-import CollateralConcentrationFacetABI from './CollateralConcentrationFacet.json';
-import CollateralLienFacetABI from './CollateralLienFacet.json';
-import StandingInstructionFacetABI from './StandingInstructionFacet.json';
-import IntegratorFacetABI from './IntegratorFacet.json';
-import StandingOfferCheckFacetABI from './StandingOfferCheckFacet.json';
-import ReferralFacetABI from './ReferralFacet.json';
-import LenderCashOutFacetABI from './LenderCashOutFacet.json';
-import PositionWorthFacetABI from './PositionWorthFacet.json';
-import FallbackMatchLegFacetABI from './FallbackMatchLegFacet.json';
-import OutflowLimitFacetABI from './OutflowLimitFacet.json';
+import ProtectedAccountFacetABI from './facet/ProtectedAccountFacet';
+import VaultPayoutFacetABI from './facet/VaultPayoutFacet';
+import VaultDepositoryFacetABI from './facet/VaultDepositoryFacet';
+import OfferBookFacetABI from './facet/OfferBookFacet';
+import SaleFloorFacetABI from './facet/SaleFloorFacet';
+import VaultOutflowFacetABI from './facet/VaultOutflowFacet';
+import ForcedSalePreviewFacetABI from './facet/ForcedSalePreviewFacet';
+import OfferPriceGuardFacetABI from './facet/OfferPriceGuardFacet';
+import SignedOfferMatchFacetABI from './facet/SignedOfferMatchFacet';
+import LoanClockFacetABI from './facet/LoanClockFacet';
+import MarketLedgerFacetABI from './facet/MarketLedgerFacet';
+import InstantMarketFacetABI from './facet/InstantMarketFacet';
+import InstantFillFacetABI from './facet/InstantFillFacet';
+import InstantTakeoverFacetABI from './facet/InstantTakeoverFacet';
+import OfferMaterializeFacetABI from './facet/OfferMaterializeFacet';
+import CollectionOfferFacetABI from './facet/CollectionOfferFacet';
+import ReadyBalanceFacetABI from './facet/ReadyBalanceFacet';
+import FeeLevelsFacetABI from './facet/FeeLevelsFacet';
+import SettlementLegFacetABI from './facet/SettlementLegFacet';
+import RecoveryClawbackFacetABI from './facet/RecoveryClawbackFacet';
+import CollateralConcentrationFacetABI from './facet/CollateralConcentrationFacet';
+import CollateralLienFacetABI from './facet/CollateralLienFacet';
+import StandingInstructionFacetABI from './facet/StandingInstructionFacet';
+import IntegratorFacetABI from './facet/IntegratorFacet';
+import StandingOfferCheckFacetABI from './facet/StandingOfferCheckFacet';
+import ReferralFacetABI from './facet/ReferralFacet';
+import LenderCashOutFacetABI from './facet/LenderCashOutFacet';
+import PositionWorthFacetABI from './facet/PositionWorthFacet';
+import FallbackMatchLegFacetABI from './facet/FallbackMatchLegFacet';
+import OutflowLimitFacetABI from './facet/OutflowLimitFacet';
 import OutflowLimitConfigABI from './OutflowLimitConfig.json';
-import SwapToRepaySettleFacetABI from './SwapToRepaySettleFacet.json';
-import TreasuryParkFacetABI from './TreasuryParkFacet.json';
-import CollateralSwapFacetABI from './CollateralSwapFacet.json';
-import CollateralSwapCheckFacetABI from './CollateralSwapCheckFacet.json';
-import LenderAdvanceFacetABI from './LenderAdvanceFacet.json';
-import LenderSideFacetABI from './LenderSideFacet.json';
-import RateLinkFacetABI from './RateLinkFacet.json';
+import SwapToRepaySettleFacetABI from './facet/SwapToRepaySettleFacet';
+import TreasuryParkFacetABI from './facet/TreasuryParkFacet';
+import CollateralSwapFacetABI from './facet/CollateralSwapFacet';
+import CollateralSwapCheckFacetABI from './facet/CollateralSwapCheckFacet';
+import LenderAdvanceFacetABI from './facet/LenderAdvanceFacet';
+import LenderSideFacetABI from './facet/LenderSideFacet';
+import RateLinkFacetABI from './facet/RateLinkFacet';
 // #3843 — the sale reads, split off RiskPreviewFacet (EIP-170).
-import SaleAdmissionFacetABI from './SaleAdmissionFacet.json';
+import SaleAdmissionFacetABI from './facet/SaleAdmissionFacet';
 // #3843 — backstop Role B (absorb) governance, split off BackstopFacet.
-import BackstopAbsorbFacetABI from './BackstopAbsorbFacet.json';
-import IntentPreviewFacetABI from './IntentPreviewFacet.json';
-import ExitInstructionFacetABI from './ExitInstructionFacet.json';
-import LendingBalanceFacetABI from './LendingBalanceFacet.json';
-import BorrowingFacetABI from './BorrowingFacet.json';
-import StandingInstructionPlanFacetABI from './StandingInstructionPlanFacet.json';
-import ExitInstructionSettingsFacetABI from './ExitInstructionSettingsFacet.json';
-import EarlyWithdrawalSettleFacetABI from './EarlyWithdrawalSettleFacet.json';
-import RewardStagingViewFacetABI from './RewardStagingViewFacet.json';
-import FlashLoanFacetABI from './FlashLoanFacet.json';
-import VaultRepayFacetABI from './VaultRepayFacet.json';
-import ClaimFacetABI from './ClaimFacet.json';
-import ClaimViewFacetABI from './ClaimViewFacet.json';
-import LenderIntentViewFacetABI from './LenderIntentViewFacet.json';
-import OracleFacetABI from './OracleFacet.json';
-import OracleAdminFacetABI from './OracleAdminFacet.json';
-import VaultFactoryFacetABI from './VaultFactoryFacet.json';
-import VaipakamNFTFacetABI from './VaipakamNFTFacet.json';
-import VaipakamNFTMetadataFacetABI from './VaipakamNFTMetadataFacet.json';
-import ProfileFacetABI from './ProfileFacet.json';
-import FeeEntitlementFacetABI from './FeeEntitlementFacet.json';
-import AdminFacetABI from './AdminFacet.json';
-import AddCollateralFacetABI from './AddCollateralFacet.json';
-import PartialWithdrawalFacetABI from './PartialWithdrawalFacet.json';
-import PrecloseFacetABI from './PrecloseFacet.json';
-import PrecloseOffsetFacetABI from './PrecloseOffsetFacet.json';
-import RefinanceFacetABI from './RefinanceFacet.json';
-import EarlyWithdrawalFacetABI from './EarlyWithdrawalFacet.json';
-import EarlyWithdrawalDirectFacetABI from './EarlyWithdrawalDirectFacet.json';
-import TreasuryFacetABI from './TreasuryFacet.json';
-import PayrollFacetABI from './PayrollFacet.json';
-import DiamondLoupeFacetABI from './DiamondLoupeFacet.json';
-import MetricsFacetABI from './MetricsFacet.json';
-import MetricsDashboardFacetABI from './MetricsDashboardFacet.json';
-import VPFITokenFacetABI from './VPFITokenFacet.json';
-import VPFIDiscountFacetABI from './VPFIDiscountFacet.json';
+import BackstopAbsorbFacetABI from './facet/BackstopAbsorbFacet';
+import IntentPreviewFacetABI from './facet/IntentPreviewFacet';
+import ExitInstructionFacetABI from './facet/ExitInstructionFacet';
+import LendingBalanceFacetABI from './facet/LendingBalanceFacet';
+import BorrowingFacetABI from './facet/BorrowingFacet';
+import StandingInstructionPlanFacetABI from './facet/StandingInstructionPlanFacet';
+import ExitInstructionSettingsFacetABI from './facet/ExitInstructionSettingsFacet';
+import EarlyWithdrawalSettleFacetABI from './facet/EarlyWithdrawalSettleFacet';
+import RewardStagingViewFacetABI from './facet/RewardStagingViewFacet';
+import FlashLoanFacetABI from './facet/FlashLoanFacet';
+import VaultRepayFacetABI from './facet/VaultRepayFacet';
+import ClaimFacetABI from './facet/ClaimFacet';
+import ClaimViewFacetABI from './facet/ClaimViewFacet';
+import LenderIntentViewFacetABI from './facet/LenderIntentViewFacet';
+import OracleFacetABI from './facet/OracleFacet';
+import OracleAdminFacetABI from './facet/OracleAdminFacet';
+import VaultFactoryFacetABI from './facet/VaultFactoryFacet';
+import VaipakamNFTFacetABI from './facet/VaipakamNFTFacet';
+import VaipakamNFTMetadataFacetABI from './facet/VaipakamNFTMetadataFacet';
+import ProfileFacetABI from './facet/ProfileFacet';
+import FeeEntitlementFacetABI from './facet/FeeEntitlementFacet';
+import AdminFacetABI from './facet/AdminFacet';
+import AddCollateralFacetABI from './facet/AddCollateralFacet';
+import PartialWithdrawalFacetABI from './facet/PartialWithdrawalFacet';
+import PrecloseFacetABI from './facet/PrecloseFacet';
+import PrecloseOffsetFacetABI from './facet/PrecloseOffsetFacet';
+import RefinanceFacetABI from './facet/RefinanceFacet';
+import EarlyWithdrawalFacetABI from './facet/EarlyWithdrawalFacet';
+import EarlyWithdrawalDirectFacetABI from './facet/EarlyWithdrawalDirectFacet';
+import TreasuryFacetABI from './facet/TreasuryFacet';
+import PayrollFacetABI from './facet/PayrollFacet';
+import DiamondLoupeFacetABI from './facet/DiamondLoupeFacet';
+import MetricsFacetABI from './facet/MetricsFacet';
+import MetricsDashboardFacetABI from './facet/MetricsDashboardFacet';
+import VPFITokenFacetABI from './facet/VPFITokenFacet';
+import VPFIDiscountFacetABI from './facet/VPFIDiscountFacet';
 // T-087 Sub 1.B — accumulator facet carved off LibVPFIDiscount.
-import VPFIDiscountAccumulatorFacetABI from './VPFIDiscountAccumulatorFacet.json';
+import VPFIDiscountAccumulatorFacetABI from './facet/VPFIDiscountAccumulatorFacet';
 // T-087 Sub 2.C — mirror-side tier-push receiver facet.
-import MirrorTierReceiverFacetABI from './MirrorTierReceiverFacet.json';
+import MirrorTierReceiverFacetABI from './facet/MirrorTierReceiverFacet';
 // T-087 Sub 2.D — protocol-funded mirror broadcast orchestrator.
-import ProtocolBroadcastFacetABI from './ProtocolBroadcastFacet.json';
-import InteractionRewardsFacetABI from './InteractionRewardsFacet.json';
+import ProtocolBroadcastFacetABI from './facet/ProtocolBroadcastFacet';
+import InteractionRewardsFacetABI from './facet/InteractionRewardsFacet';
 // #1351 slice 2c — CLAIM entry points split off for EIP-170 headroom.
-import RewardClaimFacetABI from './RewardClaimFacet.json';
-import PerkFacetABI from './PerkFacet.json';
-import RewardHorizonSweepFacetABI from './RewardHorizonSweepFacet.json';
+import RewardClaimFacetABI from './facet/RewardClaimFacet';
+import PerkFacetABI from './facet/PerkFacet';
+import RewardHorizonSweepFacetABI from './facet/RewardHorizonSweepFacet';
 // #1306 follow-up — read-only lens split off InteractionRewardsFacet.
-import InteractionRewardsLensFacetABI from './InteractionRewardsLensFacet.json';
+import InteractionRewardsLensFacetABI from './facet/InteractionRewardsLensFacet';
 // #687-A removed the cross-chain VPFI buy contracts (VpfiBuyAdapter /
 // VpfiBuyReceiver) along with the fixed-rate sale.
-import RewardReporterFacetABI from './RewardReporterFacet.json';
-import RewardAggregatorFacetABI from './RewardAggregatorFacet.json';
-import RewardBroadcastFacetABI from './RewardBroadcastFacet.json';
-import RewardRemittanceFacetABI from './RewardRemittanceFacet.json';
-import RewardRemittanceLensFacetABI from './RewardRemittanceLensFacet.json';
-import RewardRemitDestinationFacetABI from './RewardRemitDestinationFacet.json';
-import RewardCompensationDispatchFacetABI from './RewardCompensationDispatchFacet.json';
-import RewardCommitmentFacetABI from './RewardCommitmentFacet.json';
-import RewardCustodyFacetABI from './RewardCustodyFacet.json';
-import RewardReconciliationFacetABI from './RewardReconciliationFacet.json';
-import RewardIngressFacetABI from './RewardIngressFacet.json';
-import RewardEpochFacetABI from './RewardEpochFacet.json';
-import RewardEpochViewFacetABI from './RewardEpochViewFacet.json';
-import RewardStagingFacetABI from './RewardStagingFacet.json';
-import RewardStagingSettleFacetABI from './RewardStagingSettleFacet.json';
-import RewardStagingDomainFacetABI from './RewardStagingDomainFacet.json';
-import RewardClosureFacetABI from './RewardClosureFacet.json';
-import RewardEraFacetABI from './RewardEraFacet.json';
-import ServiceCapacityFacetABI from './ServiceCapacityFacet.json';
-import OfferMatchIntentFacetABI from './OfferMatchIntentFacet.json';
-import RepatriationFacetABI from './RepatriationFacet.json';
-import ConfigFacetABI from './ConfigFacet.json';
-import NumeraireConfigFacetABI from './NumeraireConfigFacet.json';
-import LegalFacetABI from './LegalFacet.json';
+import RewardReporterFacetABI from './facet/RewardReporterFacet';
+import RewardAggregatorFacetABI from './facet/RewardAggregatorFacet';
+import RewardBroadcastFacetABI from './facet/RewardBroadcastFacet';
+import RewardRemittanceFacetABI from './facet/RewardRemittanceFacet';
+import RewardRemittanceLensFacetABI from './facet/RewardRemittanceLensFacet';
+import RewardRemitDestinationFacetABI from './facet/RewardRemitDestinationFacet';
+import RewardCompensationDispatchFacetABI from './facet/RewardCompensationDispatchFacet';
+import RewardCommitmentFacetABI from './facet/RewardCommitmentFacet';
+import RewardCustodyFacetABI from './facet/RewardCustodyFacet';
+import RewardReconciliationFacetABI from './facet/RewardReconciliationFacet';
+import RewardIngressFacetABI from './facet/RewardIngressFacet';
+import RewardEpochFacetABI from './facet/RewardEpochFacet';
+import RewardEpochViewFacetABI from './facet/RewardEpochViewFacet';
+import RewardStagingFacetABI from './facet/RewardStagingFacet';
+import RewardStagingSettleFacetABI from './facet/RewardStagingSettleFacet';
+import RewardStagingDomainFacetABI from './facet/RewardStagingDomainFacet';
+import RewardClosureFacetABI from './facet/RewardClosureFacet';
+import RewardEraFacetABI from './facet/RewardEraFacet';
+import ServiceCapacityFacetABI from './facet/ServiceCapacityFacet';
+import OfferMatchIntentFacetABI from './facet/OfferMatchIntentFacet';
+import RepatriationFacetABI from './facet/RepatriationFacet';
+import ConfigFacetABI from './facet/ConfigFacet';
+import NumeraireConfigFacetABI from './facet/NumeraireConfigFacet';
+import LegalFacetABI from './facet/LegalFacet';
 // T-086 step 5 — executor↔diamond trust boundary for Seaport
 // prepay collateral sales (see contracts/src/seaport/CollateralListingExecutor.sol).
-import PrepayListingFacetABI from './PrepayListingFacet.json';
+import PrepayListingFacetABI from './facet/PrepayListingFacet';
 // T-086 step 6 — borrower-facing post / update / cancel / cancelExpired
 // entry points for the FIXED-PRICE prepay listing flow.
-import NFTPrepayListingFacetABI from './NFTPrepayListingFacet.json';
+import NFTPrepayListingFacetABI from './facet/NFTPrepayListingFacet';
 // T-086 Round-5 Block B (#309) — Dutch-decay post + update sibling
 // facet. Shares LibVaipakam storage with NFTPrepayListingFacet;
 // split for solc jump-table budget reasons (see facet natspec).
-import NFTPrepayDutchListingFacetABI from './NFTPrepayDutchListingFacet.json';
+import NFTPrepayDutchListingFacetABI from './facet/NFTPrepayDutchListingFacet';
 // T-086 Round-6 / Block D (#345) — atomic match-rotation entry
 // point via Seaport matchAdvancedOrders. Sibling facet sharing
 // LibVaipakam storage with NFTPrepayListingFacet; kills the v1
 // English-mode race window §15.3 deliberately accepted.
-import NFTPrepayListingAtomicFacetABI from './NFTPrepayListingAtomicFacet.json';
+import NFTPrepayListingAtomicFacetABI from './facet/NFTPrepayListingAtomicFacet';
 // T-086 Round-7 (#355) — permissionless grace-period
 // `autoListAtFloorOnGrace` entry point. Sibling facet sharing
 // LibVaipakam storage with the other three prepay-listing facets.
-import NFTPrepayAutoListFacetABI from './NFTPrepayAutoListFacet.json';
+import NFTPrepayAutoListFacetABI from './facet/NFTPrepayAutoListFacet';
 // #2394 — internal facets, exported so the Diamond ABI decodes every event
 // and error the Diamond can emit (owner decision 2026-10-04).
-import DiamondCutFacetABI from './DiamondCutFacet.json';
-import AccessControlFacetABI from './AccessControlFacet.json';
-import OwnershipFacetABI from './OwnershipFacet.json';
-import ReceiverFacetABI from './ReceiverFacet.json';
-import OfferAcceptFeeFacetABI from './OfferAcceptFeeFacet.json';
-import OfferAcceptTermsFacetABI from './OfferAcceptTermsFacet.json';
-import RewardClaimWalkFacetABI from './RewardClaimWalkFacet.json';
+import DiamondCutFacetABI from './facet/DiamondCutFacet';
+import AccessControlFacetABI from './facet/AccessControlFacet';
+import OwnershipFacetABI from './facet/OwnershipFacet';
+import ReceiverFacetABI from './facet/ReceiverFacet';
+import OfferAcceptFeeFacetABI from './facet/OfferAcceptFeeFacet';
+import OfferAcceptTermsFacetABI from './facet/OfferAcceptTermsFacet';
+import RewardClaimWalkFacetABI from './facet/RewardClaimWalkFacet';
 // #2399 — the Diamond PROXY contract. Its errors and events (notably
 // `FunctionDoesNotExist`, the fallback's revert for an unrouted selector) are
 // merged into `DIAMOND_ABI`; its own constructor / fallback / receive are not.
 import VaipakamDiamondABI from './VaipakamDiamond.json';
-import RewardForfeitWalkFacetABI from './RewardForfeitWalkFacet.json';
-import RewardSweepWalkFacetABI from './RewardSweepWalkFacet.json';
+import RewardForfeitWalkFacetABI from './facet/RewardForfeitWalkFacet';
+import RewardSweepWalkFacetABI from './facet/RewardSweepWalkFacet';
 // FlashLoanLiquidationPath.md Phase 3 — standalone reference
 // receiver. Named export only; deliberately NOT spread into
 // DIAMOND_ABI below (it's not part of the diamond's selector set).
@@ -273,6 +273,17 @@ import RateReferenceReadsABI from './RateReferenceReads.json';
 import VaipakamVaultImplementationABI from './VaipakamVaultImplementation.json';
 import VaultProtectionABI from './VaultProtection.json';
 import VaultRecoveryABI from './VaultRecovery.json';
+
+
+// #4443 — each facet's file holds its own entries (functions, and a
+// constructor, receive or fallback where it has one); the platform's errors
+// and events are written once, in `_shared.json`. `XFacetABI` is composed in
+// `./facet/<Facet>.ts` as the facet's own entries followed by that one list,
+// so each facet ABI decodes every platform error and event, including a revert
+// that passed through a self-call from another facet. One module per facet
+// lets a bundler put each ABI with the page that reads it. Standalone
+// contracts and the proxy keep their whole ABI in their own file.
+export { SHARED_ABI } from './withShared';
 
 export {
   OfferCreateFacetABI,

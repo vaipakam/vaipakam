@@ -16,7 +16,7 @@
  * is counted and the count stated, never dropped in silence.
  */
 import { decodeEventLog, type Abi, type Log, type PublicClient } from 'viem';
-import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
+import { SHARED_ABI } from '@vaipakam/contracts/abis';
 import { POSITION_NFT_INDEXED_EVENTS } from '@vaipakam/lib/positionNft';
 import { RPC_PROXY_MAX_LOG_RANGE_BLOCKS } from '@vaipakam/lib/rpcProxyPolicy';
 import { STATED_ARGS } from './activity';
@@ -87,7 +87,7 @@ export function findsIn(logs: readonly Log[], diamond: Hex, nft: Hex | null, wal
     if (!isNft && at !== diamond.toLowerCase()) continue;
     let decoded: { eventName: string; args: Record<string, unknown> };
     try {
-      decoded = decodeEventLog({ abi: (isNft ? POSITION_NFT_INDEXED_EVENTS : DIAMOND_ABI_VIEM) as Abi, data: log.data, topics: log.topics }) as unknown as typeof decoded;
+      decoded = decodeEventLog({ abi: (isNft ? POSITION_NFT_INDEXED_EVENTS : SHARED_ABI) as Abi, data: log.data, topics: log.topics }) as unknown as typeof decoded;
     } catch {
       out.unreadable += 1;
       continue;

@@ -149,26 +149,5 @@
       }
     ],
     "stateMutability": "view"
-  },
-  {
-    "type": "error",
-    "name": "OraclePriceDivergence",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "PriceReadOutOfGas",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "TokenDecimalsUnreadable",
-    "inputs": [
-      {
-        "name": "token",
-        "type": "address",
-        "internalType": "address"
-      }
-    ]
   }
 ]
