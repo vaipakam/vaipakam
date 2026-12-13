@@ -29,7 +29,7 @@ async function openDoor(page: Page, loanId: bigint): Promise<void> {
   await expect(page.getByTestId('get-cash-leave')).toBeVisible();
 }
 
-test('sell now: a standing buy offer is found, its figure stated, and the sale goes through one review', async ({ launchWallet }) => {
+test('sell now: a standing buy offer is listed with what the seller receives, and the sale goes through one review', async ({ launchWallet }) => {
   test.setTimeout(240_000);
   const sc = scenario();
   const { loanId } = await openLoan(sc, { lender: 'lender', borrower: 'borrower', ...terms });
@@ -41,21 +41,26 @@ test('sell now: a standing buy offer is found, its figure stated, and the sale g
 
   const { page } = await launchWallet('lender');
   await openDoor(page, loanId);
-  const sale = page.getByTestId('get-cash-sale');
-  await expect(sale).toHaveAttribute('data-offer', buyOfferId.toString(), { timeout: 90_000 });
-  // Same rate as the loan: no interest difference, so the lender nets the principal.
-  await expect(sale).toHaveAttribute('data-net', '500000000000000000');
-  await expect(sale).toContainText('You receive 0.5 WETH into your vault now.');
-  await expect(sale).toContainText('Interest earned and not yet paid stays yours.');
+  const options = page.getByTestId('get-cash-options');
+  await expect(options).toBeVisible({ timeout: 90_000 });
+  const option = options.getByTestId('get-cash-option').first();
+  await expect(option).toHaveAttribute('data-kind', 'buyOffer');
+  await expect(option).toHaveAttribute('data-offer', buyOfferId.toString());
+  // Same rate as the loan: no interest difference, so the lender receives the principal.
+  await expect(option).toHaveAttribute('data-received', '500000000000000000');
+  await expect(option).toContainText(`Standing offer #${buyOfferId}, at 8% a year`);
+  await expect(option).toContainText('You receive 0.5 WETH into your vault now.');
+  await expect(options).toContainText('Interest earned and not yet paid stays yours.');
   await fitsWidth(page);
 
-  await sale.getByTestId('get-cash-sale-go').click();
-  const flow = page.getByTestId('get-cash-sale-panel');
-  await expect(flow).toContainText('Sell this loan into a standing offer', { timeout: 60_000 });
-  await expect(flow).toContainText(`#${buyOfferId}, at 8% a year`);
+  await options.getByTestId('get-cash-now-go').click();
+  const flow = page.getByTestId('get-cash-now-panel');
+  await expect(flow).toContainText('Sell this loan now', { timeout: 60_000 });
+  await expect(flow).toContainText(`Standing offer #${buyOfferId}, at 8% a year`);
+  await expect(flow).toContainText('If no listed buyer pays at least this when it runs, the sale stops and nothing moves.');
   await flow.getByRole('button', { name: 'Confirm in wallet' }).click();
   await expect(flow.locator('[data-phase="measured"]')).toHaveAttribute('data-verdict', 'done', { timeout: 120_000 });
-  await expect(flow).toContainText('Sold: the loan has a new lender');
+  await expect(flow).toContainText('Sold: 0.5 WETH paid to your vault');
 });
 
 test('sell at my price: the quote follows the typed rate, the listing goes through, and the door then says listing is not open', async ({ launchWallet }) => {
