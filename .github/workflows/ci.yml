@@ -1816,6 +1816,25 @@ jobs:
       - name: The wave suite runner
         run: bash contracts/script/run-wave-suites.test.sh
 
+  # The certificate watch (#4460 part 3, ops/cert-watch): the look-alike
+  # rule, the search patterns and the daily run, against fakes of the search,
+  # the chat and the site's certificate. No dependencies and seconds to run,
+  # so not path-gated.
+  cert-watch:
+    name: certificate watch (unconditional)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Certificate watch tests
+        run: node --test ops/cert-watch/test/*.test.mjs
+
   # The specification's tags and gap report (#3948, CanonicalSpecDesign
   # §10.4). Un-path-gated like the jobs above: a tag lives in a contract
   # test, a contract, an app or a package test, and the job is seconds (only
