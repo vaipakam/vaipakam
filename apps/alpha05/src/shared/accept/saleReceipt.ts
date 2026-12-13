@@ -163,9 +163,14 @@ export function saleGraceSeconds(sale: Pick<SaleFacts, 'dueAt' | 'graceEnd'>): b
 }
 
 /** The early-repayment illustration for a buyer: measured from now, not
- *  from the loan's start, with the claims paid ahead of the buyer named. */
+ *  from the loan's start, with the claims paid ahead of the buyer named.
+ *  A full-term loan's least interest is fixed when its interest clock
+ *  starts (`LibLoanClock.minimumInterestSeconds`), so a later pause moves
+ *  the due date without raising it: on a paused loan, or one whose pause
+ *  record was not read, the interest to the due date is only an upper
+ *  bound for an early repayment, and the line says so. */
 export function saleEarlyLine(
-  sale: Pick<SaleFacts, 'dueAt'>,
+  sale: Pick<SaleFacts, 'dueAt' | 'pauseCredit'>,
   fullTerm: boolean,
   interestToDue: bigint,
   now: number,
@@ -173,7 +178,10 @@ export function saleEarlyLine(
   copy: Pick<CopyAccess, 'format'>,
 ): string {
   const full = amountText(interestToDue);
-  if (fullTerm) return copy.format('saleTake.earlyFull', { full });
+  if (fullTerm) {
+    if (sale.pauseCredit === null) return copy.format('saleTake.earlyFullUnread', { full });
+    return copy.format(sale.pauseCredit > 0n ? 'saleTake.earlyFullPaused' : 'saleTake.earlyFull', { full });
+  }
   const mid = now + Math.floor(Math.max(0, sale.dueAt - now) / 2);
   return copy.format('saleTake.earlyProRata', { date: formatUtc(mid), half: amountText(interestToDue / 2n), full });
 }

@@ -15,11 +15,13 @@
 import type { Abi, Log, PublicClient } from 'viem';
 import { parseEventLogs } from 'viem';
 import { DAYS_PER_YEAR } from '../offers/model';
-import { EarlyWithdrawalSettleFacetABI, LoanFacetABI, PositionWorthFacetABI, SaleAdmissionFacetABI, SellerClaimFacetABI } from '@vaipakam/contracts/abis';
+import { answerOrNull } from '../reads/answer';
+import { EarlyWithdrawalSettleFacetABI, LoanClockFacetABI, LoanFacetABI, PositionWorthFacetABI, SaleAdmissionFacetABI, SellerClaimFacetABI } from '@vaipakam/contracts/abis';
 
 type Hex = `0x${string}`;
 
 const LOAN = LoanFacetABI as Abi;
+const LOAN_CLOCK = LoanClockFacetABI as Abi;
 const WORTH = PositionWorthFacetABI as Abi;
 const ADMISSION = SaleAdmissionFacetABI as Abi;
 const SETTLE = EarlyWithdrawalSettleFacetABI as Abi;
@@ -62,6 +64,12 @@ export interface SaleFacts {
   dueAt: number;
   graceEnd: number;
   pastDue: boolean;
+  /** Paused time the loan's due date has been moved by since it started
+   *  (`LoanClockFacet.getLoanDeadlines`), or null when unread. A full-term
+   *  loan's least interest is fixed when its interest clock starts, so a
+   *  pause after that moves the due date without raising what an early
+   *  repayment owes (`LibLoanClock.minimumInterestSeconds`). */
+  pauseCredit: bigint | null;
   /** Interest earlier holders earned and were not yet paid: it is paid
    *  first from the borrower's later interest, before the buyer's share. */
   sellerClaimsAhead: bigint;
@@ -117,12 +125,13 @@ interface WorthRow {
 export async function readSaleFacts(c: PublicClient, diamond: Hex, loanId: bigint, blockNumber?: bigint): Promise<SaleFacts> {
   const at = blockNumber === undefined ? {} : { blockNumber };
   const loan = (await c.readContract({ address: diamond, abi: LOAN, functionName: 'getLoanDetails', args: [loanId], ...at })) as LoanRow;
-  const [worth, bounds, ledger] = await Promise.all([
+  const [worth, bounds, ledger, deadlines] = await Promise.all([
     c.readContract({ address: diamond, abi: WORTH, functionName: 'positionWorth', args: [loan.lenderTokenId], ...at }) as Promise<WorthRow>,
     c.readContract({ address: diamond, abi: ADMISSION, functionName: 'getSaleListingBounds', args: [loanId], ...at }) as Promise<
       readonly [boolean, bigint, bigint, bigint, bigint]
     >,
     c.readContract({ address: diamond, abi: SELLER, functionName: 'getInterestLedger', args: [loanId], ...at }) as Promise<readonly [bigint, bigint, number, readonly unknown[]]>,
+    answerOrNull(c.readContract({ address: diamond, abi: LOAN_CLOCK, functionName: 'getLoanDeadlines', args: [loanId], ...at }) as Promise<readonly [bigint, bigint, bigint, bigint]>),
   ]);
   const [recorded, minSellerNet, maxHeld, expiry, heldNow] = bounds;
   return {
@@ -142,6 +151,7 @@ export async function readSaleFacts(c: PublicClient, diamond: Hex, loanId: bigin
     dueAt: Number(worth.dueAt),
     graceEnd: Number(worth.graceEnd),
     pastDue: worth.pastDue,
+    pauseCredit: deadlines === null ? null : deadlines[1],
     sellerClaimsAhead: worth.sellerClaimsAhead,
     sellerEarnedNow: ledger[0],
     heldNow,

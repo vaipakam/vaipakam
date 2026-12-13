@@ -253,6 +253,7 @@ function saleFacts(over: Partial<SaleFacts> = {}): SaleFacts {
     graceEnd: 2_000_100_000,
     pastDue: false,
     sellerClaimsAhead: 0n,
+    pauseCredit: 0n,
     sellerEarnedNow: 0n,
     heldNow: 0n,
     advance: null,

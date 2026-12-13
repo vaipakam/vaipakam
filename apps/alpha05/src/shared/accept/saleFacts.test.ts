@@ -26,6 +26,7 @@ const facts: SaleFacts = {
   graceEnd: 200,
   pastDue: false,
   sellerClaimsAhead: 0n,
+  pauseCredit: 0n,
   sellerEarnedNow: 3n,
   heldNow: 0n,
   advance: null,

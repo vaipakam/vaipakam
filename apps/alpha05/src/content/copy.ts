@@ -6208,6 +6208,12 @@ export const copy = {
     earlyFull: A(
       'If the borrower repays early, the whole term’s interest is still owed. The part for the time after now, about {{full}}, is yours, before the protocol’s share; the interest earned before now goes to the seller and any earlier holders.',
     ),
+    earlyFullPaused: A(
+      'If the borrower repays early, the whole term’s interest is still owed, counted as the term stood when the loan’s interest clock last started. This loan was paused, which moved its due date but not that amount, so the part for the time after now is at most {{full}}, and less for a repayment before the due date; this page does not work out the exact figure. That part is yours, before the protocol’s share; the interest earned before now goes to the seller and any earlier holders.',
+    ),
+    earlyFullUnread: A(
+      'If the borrower repays early, the whole term’s interest is still owed, counted as the term stood when the loan’s interest clock last started. Whether the loan was paused could not be read, and a pause moves its due date but not that amount, so the part for the time after now is at most {{full}}. That part is yours, before the protocol’s share; the interest earned before now goes to the seller and any earlier holders.',
+    ),
     loseAdvance: A('An advance against this position is open: what it is owed is paid first from what reaches the position.'),
     loseTopUp: A('The seller pays the extra interest at the listing’s rate for the rest of the term into the funds held for you, at the sale.'),
     loseFirst: A('Another buyer can take this listing first. Then this transaction stops and nothing moves.'),
