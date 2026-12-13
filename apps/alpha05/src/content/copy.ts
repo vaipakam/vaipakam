@@ -2157,6 +2157,9 @@ export const copy = {
     loseExitReduce: A(
       'By this read, part of the debt is repaid and the loan stays open on less collateral. If prices move before the send lands and repaying part would no longer be enough, the protocol repays the whole debt and closes the loan instead. After a reduction, the next one can run only after the protocol’s interval.',
     ),
+    loseExitReduceCloses: A(
+      'By this read, the whole debt is repaid and the loan ends. Your instruction is a reduction, so the protocol works it out again when the send lands: if prices improve, it may repay only part and leave the loan open.',
+    ),
     loseExitDeadline: A('The send must land within five minutes of the block read, or the protocol refuses it.'),
     titleExitClose: B('Run your exit instruction: close loan #{{id}}'),
     titleExitReduce: B('Run your exit instruction: reduce loan #{{id}}'),

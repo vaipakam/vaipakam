@@ -287,12 +287,15 @@ const CALM_NOW: Record<number, CopyKey> = { 0: 'runYourself.calmNowCalm', 1: 'ru
 export function exitReceipt(r: ExitReview, copy: Copy): Receipt {
   const { text, format } = copy;
   const v = r.read.preview;
+  // What the preview plans now, and what the call sent can do. Only runExit
+  // always closes: runReduce works its plan out again when it lands, so it may
+  // close the loan or leave it open whatever this read planned.
   const closes = v.form === EXIT_FORM.Close;
+  const sendsClose = r.form === EXIT_FORM.Close;
   // The sale and its least are the preview at the read block: the run works
-  // them out again from the prices when it lands, so neither binds. A
-  // reduction can close the loan when it lands, so its step does not bind.
+  // them out again from the prices when it lands, so neither binds.
   const rows: ReceiptRow[] = [
-    { label: text('runYourself.rowStep'), value: { kind: 'text', text: text(closes ? 'runYourself.stepExitClose' : 'runYourself.stepExitReduce') }, binding: closes },
+    { label: text('runYourself.rowStep'), value: { kind: 'text', text: text(closes ? 'runYourself.stepExitClose' : 'runYourself.stepExitReduce') }, binding: sendsClose },
     {
       label: text('runYourself.rowHealth'),
       value: { kind: 'text', text: format('runYourself.healthValue', { now: healthText(v.healthFactor), level: healthText(r.read.levelHf) }) },
@@ -318,14 +321,14 @@ export function exitReceipt(r: ExitReview, copy: Copy): Receipt {
   );
   const consequences = [
     text('runYourself.loseExitSale'),
-    text(closes ? 'runYourself.loseExitClose' : 'runYourself.loseExitReduce'),
+    text(sendsClose ? 'runYourself.loseExitClose' : closes ? 'runYourself.loseExitReduceCloses' : 'runYourself.loseExitReduce'),
     text('runYourself.loseExitDeadline'),
     text('runYourself.loseVpfiFee'),
     text('runYourself.loseRunnerFirst'),
     text('runYourself.loseGasLost'),
   ];
   return {
-    title: format(closes ? 'runYourself.titleExitClose' : 'runYourself.titleExitReduce', { id: r.read.loanId.toString() }),
+    title: format(sendsClose ? 'runYourself.titleExitClose' : 'runYourself.titleExitReduce', { id: r.read.loanId.toString() }),
     rows,
     consequences,
     prompts: 1,
