@@ -30,7 +30,7 @@ admitted for the same asset on a network, so that lenders have a choice
 | C8 | Reviewed by outside reviewers, and live for a stated time with a clean record of honouring withdrawals | Record |
 | C9 | The measured gas of bringing money back is within the return gas, at most 600,000 | Measured by the gas suite before the proposal |
 | C10 | Where the venue has a manager who can change where its money is placed (a curator, an allocator or an allocation list), every change that widens the placements (a new market, a raised limit) meets the same scheduled-change rule as C6, or the placements are fixed. A change that only narrows them (lowering a cap, removing a market) may be immediate | Record; the upgrade watch also reads scheduled placement changes, so a widening is seen while it waits |
-| C11 | Every setting an admin can change at once that alters what a withdrawal returns (an exit fee, a withdrawal limit) stays within the venue's margin, or waits like code under C6. The record lists each such setting, its bound and who can change it. A withdrawal pause is allowed, and is watched | Record, per venue |
+| C11 | Every setting an admin can change at once that alters what a withdrawal returns (an exit fee, a withdrawal limit) stays within the lowest margin the venue has had since it was admitted, or waits like code under C6. The record lists each such setting, its bound and who can change it. When a count-again step finds terms above that margin, it sets a haircut that covers them in the same step. A withdrawal pause is allowed, and is watched | Record, per venue |
 | C12 | The record names how the upgrade watch reads each change path (the schedule contract and the event or view it reads). A venue whose schedule the watch cannot read is marked not counted, and is not admitted | Record, per venue |
 
 A venue built to take its depositors' money to cover losses as a backstop is
@@ -132,7 +132,8 @@ outside reviewers, and its upgrade path meets C6.
    the upgrade or vault timelock, the size against the floor, and the
    asset's tier. Each record also lists, for C6 and C10, every change
    path with the schedule that names the new implementation and its code
-   hash; for C11, every instant setting that alters a withdrawal, its bound
+   hash, and, for a venue that places money in other markets, every inner
+   market's upgrade path and delay; for C11, every instant setting that alters a withdrawal, its bound
    and who can change it; and for C12, how the watch reads each path. Each
    record above is filled in.
 2. The gas suite measures the return gas of each candidate (C9).
