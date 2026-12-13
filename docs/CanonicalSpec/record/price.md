@@ -213,7 +213,7 @@ OA the owner's answer of 2026-11-22, 13:30 UTC, on the three price rules.
 | PRC-541 | N | New. Raised by the conflict read; the security review. Approved by the owner on 2026-11-22, 15:05 UTC. Changed: an obligation handover is named among the steps that take on new exposure, and counts only the increase, as a loan that replaces a loan does. Raised by the exposure limit's build (#4164); the owner approved on 2026-12-09, 08:26 UTC. | dd94141f34d398e4 |
 | PRC-542 | C | Raised by threats PRC-T22, PRC-T23, PRC-T28, PRC-T43. Changed: the top step is proven only after the proving time of clearing hours. Approved by the owner on 2026-11-29, 14:02 UTC. | 69f10882121d9787 |
 | PRC-543 | N | New. Raised by threat PRC-T40; the conflict read. Approved by the owner on 2026-11-22, 15:05 UTC. | 2359e22fa150dffb |
-| PRC-544 | N | New. The design `docs/DesignsAndPlans/OnChainConfidenceTierDesign.md`, rule 1: a reading is the chain's own measurement around averages, recorded by anyone. Approved by the owner on 2026-11-29, 14:02 UTC. Changed: how far a sale can follow the average depth is read from the pool's liquidity at each price as it stands, each part of the range credited the lower of the two and none past where the reading stops, and liquidity added never lowers a reading. It had said nothing done in one block changes a reading. Raised in review of the confidence tier's build (#4083); the owner approved the text on 2026-12-13, 04:08 UTC. | 9cff873d8d4c4561 |
+| PRC-544 | N | New. The design `docs/DesignsAndPlans/OnChainConfidenceTierDesign.md`, rule 1: a reading is the chain's own measurement around averages, recorded by anyone. Approved by the owner on 2026-11-29, 14:02 UTC. Changed: how far a sale can follow the average depth is read from the pool's liquidity at each price as it stands, each part of the range credited the lower of the two and none past where the reading stops, and liquidity added never lowers a reading. It had said nothing done in one block changes a reading. Raised in review of the confidence tier's build (#4083); the owner approved the text on 2026-12-13, 04:08 UTC. Changed: a pool's present price is read only as PRC-552 says, with the owner's approval of 2026-12-13, 04:17 UTC. | 8303969d28d47574 |
 | PRC-545 | N | New. The same design, rules 2 and 3: an hour's verdict is its lowest reading, and only ended hours count. Approved by the owner on 2026-11-29, 14:02 UTC. | f11a052224ea6c8f |
 | PRC-546 | N | New. Raised by threat PRC-T44; the security review's read of 2026-11-29. Approved by the owner on 2026-11-29, 14:02 UTC. | 2105d2938d0684ce |
 | PRC-547 | N | New. The same design, rule 7, and the owner's decision of 2026-11-29, 12:34 UTC: the keeper only holds. Approved by the owner on 2026-11-29, 14:02 UTC. | dbfcf897f7a09cd6 |
@@ -221,6 +221,7 @@ OA the owner's answer of 2026-11-22, 13:30 UTC, on the three price rules.
 | PRC-549 | N | New. The same design, rule 5, and PRC-513: a pool with no average record gives no reading. Approved by the owner on 2026-11-29, 14:02 UTC. | 4686d47f3e22f90f |
 | PRC-550 | K | PR, risk model, the last point: every figure is bounded and changed under a delay, and the quick levers only take away. | 078e5698fd92ab7e |
 | PRC-551 | N | New. Raised by the conflict read. Approved by the owner on 2026-11-22, 15:05 UTC. | 3dc6cb92c4091bb7 |
+| PRC-552 | N | New. Raised in review of the confidence tier's build (#4083): a pool priced apart from its own average refuses a reading only where it is deep enough to count. Approved by the owner on 2026-12-13, 04:17 UTC. | 595311423f6279ac |
 | PRC-600 | K | PR, the valuing rule: one rule for every value, the debt side rounds up, the collateral side and a value set against a threshold round down. PRC-011 for a distrusted price. | d954fbcc665fc350 |
 | PRC-601 | K | PR, risk model and "LTV Breach": the two ratios, the health read against the line the loan recorded. PRC-253 and PRC-340 for the version and the settling time. | 2ff653812d4705c3 |
 | PRC-602 | K | PR, the valuing rule: a bound a preview derives is one the binding check accepts. | b98a18542228fdcc |
@@ -327,6 +328,11 @@ owner's confirmation. Each was read for conflict before it was entered.
   range up to the first price at which any position starts or ends, however small, and said
   nothing done in one block changes a reading. Raised in review of the confidence tier's build
   (#4083); the owner approved the text on 2026-12-13, 04:08 UTC.
+- PRC-552 is added, with its figure PRM-115: a reading taken while one of the asset's pools is
+  priced apart from its own average is refused where that pool is at least half as deep as the
+  deepest, and otherwise is recorded with that pool giving nothing and named. PRC-544 points to
+  it in place of the check of PRC-515. Raised in review of the confidence tier's build (#4083);
+  the owner approved on 2026-12-13, 04:17 UTC.
 
 ## Dropped
 

@@ -6,8 +6,8 @@ Every test the PRC statements and models owe, one row per obligation. A test nam
 obligation it satisfies by its id: `@custom:spec <id>` on a contract test, or `[<id>]` at the
 start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 
-231 statements and 7 models owe 3580 obligations:
-83 abuse, 2259 dimension-pair, 226 extra, 195 functional, 55 invariant, 93 pair, 205 process, 216 refused, 28 route, 62 step, 158 unit.
+232 statements and 7 models owe 3582 obligations:
+83 abuse, 2259 dimension-pair, 227 extra, 196 functional, 55 invariant, 93 pair, 205 process, 216 refused, 28 route, 62 step, 158 unit.
 
 ## Statements
 
@@ -749,6 +749,8 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PRC-549 functional` |  |
 | `PRC-549 process` | on at least one path |
 | `PRC-549 extra` | with an asset whose only pools keep no record, one with a pool of each kind, and a pool whose record is shorter than the reading window |
+| `PRC-552 functional` | refused, and nothing changed |
+| `PRC-552 extra` | with a pool deep enough to count one step inside and outside the band, a shallower pool outside it, two pools of equal depth, the deepest pool moved in the reader's own transaction, and a reading in a later block |
 | `PRC-530 unit` |  |
 | `PRC-530 functional` |  |
 | `PRC-530 process` | on at least one path |

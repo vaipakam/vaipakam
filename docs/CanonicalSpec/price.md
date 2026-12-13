@@ -3292,14 +3292,14 @@ Silence puts new loans on the most careful figures (PRC-526) until the step is r
 **Who:** anyone.
 **When:** a reading of an asset is recorded.
 
-A reading is the chain's own measurement of an asset's tier (PRC-520), taken as a close-out
-reads depth (PRC-514): on each pool's average price and average depth over the reading window
-[PRM-103], without the check of a pool's present price (PRC-515). How far a sale can follow
-that depth is read from the pool's liquidity at each price as it stands: each part of the range
-is credited the lower of that liquidity and the average depth, and none past where the reading
-stops. Liquidity added never lowers a reading. A size the reading cannot follow is not passed.
-Recording a reading moves no balance and gives the recorder nothing.
-Each reading is published with the asset, the tier read, the pools read and who recorded it.
+A reading is the chain's own measurement of an asset's tier (PRC-520), taken as a close-out reads
+depth (PRC-514): on each pool's average price and average depth over the reading window [PRM-103].
+A pool's present price is read only as PRC-552 says, not by PRC-515. How far a sale can follow that
+depth is read from the pool's liquidity at each price as it stands: each part of the range is
+credited the lower of that liquidity and the average depth, and none past where the reading stops.
+Liquidity added never lowers a reading. A size the reading cannot follow is not passed. Recording a
+reading moves no balance and gives the recorder nothing. Each reading is published with the asset,
+the tier read, the pools read and who recorded it.
 
 - **Tests owed:** the defaults for a rule, with liquidity added in the block of the reading (a
   little at the average price, and across a fall in the pool's liquidity), liquidity taken out
@@ -3391,6 +3391,26 @@ no tier (PRC-526).
 
 - **Tests owed:** the defaults for a rule, with an asset whose only pools keep no record, one
   with a pool of each kind, and a pool whose record is shorter than the reading window.
+
+### PRC-552 · refusal
+
+**Who:** anyone.
+**When:** a reading of an asset is recorded while one of its pools has a present price further
+than the consistency band [PRM-063] from that pool's own average price over the reading window.
+
+Where that pool is deep enough to count [PRM-115], the reading is refused and nothing is
+recorded. An hour with no reading has no verdict (PRC-545).
+Where it is shallower, the reading is recorded, that pool gives it nothing, and the reading names
+the pool.
+A pool's depth here is its depth at its average price and average liquidity over the reading
+window, measured against the deepest of the asset's pools.
+
+- **Refused as:** a pool deep enough to count is priced apart from its own average; the reading
+  can be tried again when it is not.
+- **Refused for:** anyone.
+- **Tests owed:** the defaults for a refusal, with a pool deep enough to count one step inside
+  and outside the band, a shallower pool outside it, two pools of equal depth, the deepest pool
+  moved in the reader's own transaction, and a reading in a later block.
 
 ### Model: one step of an asset's confidence tier
 
