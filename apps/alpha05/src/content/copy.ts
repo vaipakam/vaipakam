@@ -1991,6 +1991,7 @@ export const copy = {
     recoveryValue: B('{{recovered}} of the {{owed}} it is for; {{paid}} reaches the lender side after the treasury’s interest share'),
     recoveryUnknown: A('The dry run’s record was not given, so what the sale recovers is not shown.'),
     rowUnrecovered: B('Left unrecovered'),
+    clearedUnknown: A('The booking’s record was not given, so how much of the period’s interest stays owed is not shown.'),
     unrecoveredNone: B('Nothing: the sale covers what it is for'),
     unrecoveredDefault: B('{{amount}} is not recovered by the sale'),
     unrecoveredSettle: B('{{amount}} of the period’s interest stays owed on the loan'),

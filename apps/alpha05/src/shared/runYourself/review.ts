@@ -30,11 +30,11 @@ import {
 } from '@vaipakam/lib/routeBuilder';
 import type { AdapterCall } from '@vaipakam/lib/swapRoutes';
 import type { OwnStateClient } from '../../chain/ownRail';
-import type { CopyAccess } from '../copy/useCopy';
+import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import { refusalFromError } from '../eligibility/refusal';
 import { STATUS_ACTIVE } from '../eligibility/repay';
 import type { Refusal } from '../eligibility/types';
-import type { Receipt, ReceiptRow } from '../receipt/types';
+import { figured, textValue, type Receipt, type ReceiptRow, type ReceiptValue } from '../receipt/types';
 import type { LegOutcome } from '../tx/outcome';
 import { isRevert } from '../tx/simulate';
 import { formatUtc } from '../ui/format';
@@ -226,13 +226,25 @@ async function simulate(c: PublicClient, diamond: Hex, account: Hex, q: RunQuote
  *  handling fee and the borrower's extra, by the sale's one waterfall), and
  *  what of it reached the lender side (net of the treasury's interest
  *  share, Codex #4448 r8). */
-export type SaleRecovery = { owed: bigint; recovered: bigint; lenderPaid: bigint } | 'none' | null;
+export type SaleRecovery = {
+  owed: bigint;
+  recovered: bigint;
+  lenderPaid: bigint;
+  /** What the step cleared of what it was for: for a settlement, the
+   *  interest the booking itself counted as settled (`InterestPaymentBooked`
+   *  `settled`: what reached the lender side and the treasury, so a token
+   *  that delivers short leaves the rest owed, Codex #4448 r9); for a
+   *  default, the gross recovery (the loan ends either way). null when the
+   *  booking's record was not found. */
+  cleared: bigint | null;
+} | 'none' | null;
 
-/** What a forced sale left unrecovered: 0 when it covered what it was for.
- *  Measured on the gross recovery, so the treasury's paid share of the
- *  interest never reads as unpaid debt. */
-export function saleShortfall(r: { owed: bigint; recovered: bigint }): bigint {
-  return r.owed > r.recovered ? r.owed - r.recovered : 0n;
+/** What a forced sale left unpaid of what it was for: 0 when it cleared it
+ *  all, null when what it cleared is unknown. Never measured on the lender
+ *  side's net share, so the treasury's paid share never reads as unpaid. */
+export function saleShortfall(r: { owed: bigint; cleared: bigint | null }): bigint | null {
+  if (r.cleared === null) return null;
+  return r.owed > r.cleared ? r.owed - r.cleared : 0n;
 }
 
 /** What a run's `ForcedSaleSettled` for this loan says: the caller's
@@ -260,9 +272,24 @@ export function saleFromLogs(
     const [debt, proceeds, keeperBonus, fee, extra, lenderPaid] = figures as bigint[];
     const out = keeperBonus + fee + extra;
     const gross = proceeds > out ? proceeds - out : 0n;
-    recovery = { owed: debt, recovered: gross < debt ? gross : debt, lenderPaid };
+    const recovered = gross < debt ? gross : debt;
+    const periodic = Number(a.kind) === PERIODIC_SALE_KIND;
+    recovery = { owed: debt, recovered, lenderPaid, cleared: periodic ? settledFromLogs(own, loanId) : recovered };
   }
   return { bonus, handlingFee, recovery };
+}
+
+/** `ForcedSaleKind.PeriodicSettlement`'s ordinal in `ForcedSaleSettled.kind`. */
+const PERIODIC_SALE_KIND = 0;
+/** `LibInterestPayment.SOURCE_PERIODIC_SALE`. */
+const SOURCE_PERIODIC_SALE = 0;
+
+/** The interest a periodic sale's own booking counted as settled for this
+ *  loan, or null when the record is not among the logs. */
+function settledFromLogs(own: readonly Log[], loanId: bigint): bigint | null {
+  const booked = parseEventLogs({ abi: PERIODIC, logs: [...own], eventName: 'InterestPaymentBooked', strict: false }) as unknown as { args: Record<string, unknown> }[];
+  const hit = booked.find((e) => BigInt(e.args.loanId as bigint) === loanId && Number(e.args.source) === SOURCE_PERIODIC_SALE);
+  return hit && typeof hit.args.settled === 'bigint' ? hit.args.settled : null;
 }
 
 /** The caller's bonus from a run's logs (see `saleFromLogs`). */
@@ -433,8 +460,10 @@ export function runBlockers(r: RunReview, copy: Copy): string[] {
   return [];
 }
 
-export function runReceipt(r: RunReview, amount: (v: bigint) => string, copy: Copy): Receipt {
+export function runReceipt(r: RunReview, amount: (v: bigint, exact?: boolean) => string, copy: Copy): Receipt {
   const { text, format } = copy;
+  const fig = (key: CopyKey, vals: Record<string, bigint>) =>
+    textValue(figured((x) => format(key, Object.fromEntries(Object.entries(vals).map(([k, v]) => [k, amount(v, x)])))));
   const g = r.gate;
   const id = r.loan.id.toString();
   const stamp = r.step === 'settle' && g.ending === 'stamp';
@@ -477,7 +506,7 @@ export function runReceipt(r: RunReview, amount: (v: bigint) => string, copy: Co
           ? { kind: 'unknown', why: text('runYourself.bonusUnknown') }
           : g.bonus === 0n
             ? { kind: 'text', text: text('runYourself.bonusNone') }
-            : { kind: 'text', text: format('runYourself.bonusValue', { amount: amount(g.bonus) }) },
+            : fig('runYourself.bonusValue', { amount: g.bonus }),
       binding: false,
     },
     // A stamp sells nothing, so the treasury takes nothing from it. Any
@@ -492,10 +521,10 @@ export function runReceipt(r: RunReview, amount: (v: bigint) => string, copy: Co
                 ? { kind: 'unknown' as const, why: text('runYourself.handlingFeeUnknown') }
                 : g.handlingFee === 0n
                   ? { kind: 'text' as const, text: text('runYourself.handlingFeeNone') }
-                  : { kind: 'text' as const, text: format('runYourself.handlingFeeValue', { amount: amount(g.handlingFee) }) },
+                  : fig('runYourself.handlingFeeValue', { amount: g.handlingFee }),
             binding: false,
           },
-          ...recoveryRows(r, amount, copy),
+          ...recoveryRows(r, fig, copy),
           {
             label: text('runYourself.rowTreasuryShare'),
             value: { kind: 'unknown' as const, why: text('runYourself.treasuryShareWhy') },
@@ -510,7 +539,7 @@ export function runReceipt(r: RunReview, amount: (v: bigint) => string, copy: Co
       text(r.step === 'default' ? 'runYourself.loseDefault' : stamp ? 'runYourself.loseStamp' : 'runYourself.loseSettle'),
       ...(!stamp ? [text('runYourself.loseHandlingFee'), text('runYourself.loseTreasuryShare')] : []),
       ...(!stamp && g.bonus !== null && g.bonus > 0n ? [text('runYourself.loseBonusFirst')] : []),
-      ...(!stamp && g.recovery !== null && g.recovery !== 'none' && saleShortfall(g.recovery) > 0n
+      ...(!stamp && g.recovery !== null && g.recovery !== 'none' && (saleShortfall(g.recovery) ?? 0n) > 0n
         ? [text(r.step === 'default' ? 'runYourself.loseShortDefault' : 'runYourself.loseShortSettle')]
         : []),
       text(r.step === 'default' ? 'runYourself.loseOthers' : 'runYourself.loseOthersSettle'),
@@ -525,8 +554,8 @@ export function runReceipt(r: RunReview, amount: (v: bigint) => string, copy: Co
 /** The lender side's recovery from the sale, and what it leaves unpaid, as
  *  receipt rows. Unknown when the dry run's record was not given; none when
  *  no sale ran. */
-function recoveryRows(r: RunReview, amount: (v: bigint) => string, copy: Copy): ReceiptRow[] {
-  const { text, format } = copy;
+function recoveryRows(r: RunReview, fig: (key: CopyKey, vals: Record<string, bigint>) => ReceiptValue, copy: Copy): ReceiptRow[] {
+  const { text } = copy;
   const rec = r.gate.recovery;
   if (rec === 'none') return [];
   if (rec === null)
@@ -535,15 +564,17 @@ function recoveryRows(r: RunReview, amount: (v: bigint) => string, copy: Copy): 
   return [
     {
       label: text('runYourself.rowLenderRecovery'),
-      value: { kind: 'text', text: format('runYourself.recoveryValue', { recovered: amount(rec.recovered), owed: amount(rec.owed), paid: amount(rec.lenderPaid) }) },
+      value: fig('runYourself.recoveryValue', { recovered: rec.recovered, owed: rec.owed, paid: rec.lenderPaid }),
       binding: false,
     },
     {
       label: text('runYourself.rowUnrecovered'),
       value:
-        short === 0n
-          ? { kind: 'text', text: text('runYourself.unrecoveredNone') }
-          : { kind: 'text', text: format(r.step === 'default' ? 'runYourself.unrecoveredDefault' : 'runYourself.unrecoveredSettle', { amount: amount(short) }) },
+        short === null
+          ? { kind: 'unknown', why: text('runYourself.clearedUnknown') }
+          : short === 0n
+            ? { kind: 'text', text: text('runYourself.unrecoveredNone') }
+            : fig(r.step === 'default' ? 'runYourself.unrecoveredDefault' : 'runYourself.unrecoveredSettle', { amount: short }),
       binding: false,
     },
   ];
@@ -559,7 +590,8 @@ function recoveryLegs(step: SaleStep, logs: readonly Log[], diamond: Hex, loanId
     { status: 'done', label: copy.format('runYourself.legRecoveryValue', { recovered: amount(rec.recovered), owed: amount(rec.owed), paid: amount(rec.lenderPaid) }) },
   ];
   const short = saleShortfall(rec);
-  if (short > 0n)
+  if (short === null) legs.push({ status: 'unknown', label: copy.text('runYourself.rowUnrecovered'), reason: copy.text('runYourself.clearedUnknown') });
+  else if (short > 0n)
     legs.push({
       status: 'not-done',
       label: copy.format(step === 'default' ? 'runYourself.unrecoveredDefault' : 'runYourself.unrecoveredSettle', { amount: amount(short) }),

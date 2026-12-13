@@ -10,7 +10,7 @@ const OTHER = '0x00000000000000000000000000000000000000bb' as Hex;
 const copy = { text: (k: string) => k, format: (k: string, v?: Record<string, string>) => `${k}${v ? JSON.stringify(v) : ''}` } as never;
 const amount = (v: bigint) => `${v}`;
 
-const gate = (over: Partial<RunGate> = {}): RunGate => ({ block: 1n, quoteAccepted: true, saleDue: true, dryRun: null, ending: 'sale', defaulted: true, bonus: 5n, handlingFee: 3n, recovery: { owed: 100n, recovered: 100n, lenderPaid: 98n }, periodEnd: null, ...over });
+const gate = (over: Partial<RunGate> = {}): RunGate => ({ block: 1n, quoteAccepted: true, saleDue: true, dryRun: null, ending: 'sale', defaulted: true, bonus: 5n, handlingFee: 3n, recovery: { owed: 100n, recovered: 100n, lenderPaid: 98n, cleared: 100n }, periodEnd: null, ...over });
 const review = (over: Partial<RunReview> = {}, g: Partial<RunGate> = {}): RunReview => ({
   identity: '1:0xaa',
   step: 'default',
@@ -118,25 +118,41 @@ describe('run it yourself: the receipt', () => {
     expect(full.rows.find((x) => x.label === 'runYourself.rowLenderRecovery')?.value).toEqual({ kind: 'text', text: 'runYourself.recoveryValue{"recovered":"100","owed":"100","paid":"98"}' });
     expect(full.rows.find((x) => x.label === 'runYourself.rowUnrecovered')?.value).toEqual({ kind: 'text', text: 'runYourself.unrecoveredNone' });
     expect(full.consequences).not.toContain('runYourself.loseShortDefault');
-    const short = runReceipt(review({}, { recovery: { owed: 100n, recovered: 60n, lenderPaid: 58n } }), amount, copy);
+    const short = runReceipt(review({}, { recovery: { owed: 100n, recovered: 60n, lenderPaid: 58n, cleared: 60n } }), amount, copy);
     expect(short.rows.find((x) => x.label === 'runYourself.rowUnrecovered')?.value).toEqual({ kind: 'text', text: 'runYourself.unrecoveredDefault{"amount":"40"}' });
     expect(short.consequences).toContain('runYourself.loseShortDefault');
-    const settle = runReceipt(review({ step: 'settle' }, { recovery: { owed: 10n, recovered: 4n, lenderPaid: 3n } }), amount, copy);
+    const settle = runReceipt(review({ step: 'settle' }, { recovery: { owed: 10n, recovered: 5n, lenderPaid: 3n, cleared: 4n } }), amount, copy);
     expect(settle.rows.find((x) => x.label === 'runYourself.rowUnrecovered')?.value).toEqual({ kind: 'text', text: 'runYourself.unrecoveredSettle{"amount":"6"}' });
     expect(settle.consequences).toContain('runYourself.loseShortSettle');
     expect(runReceipt(review({}, { recovery: null }), amount, copy).rows.find((x) => x.label === 'runYourself.rowLenderRecovery')?.value.kind).toBe('unknown');
   });
   it('the outcome states the recovery from the receipt, and a shortfall as not done', () => {
-    const logs = [eventLog(DefaultedFacetABI as Abi, 'LoanDefaulted', { loanId: 7n }), saleLog(OTHER, 0n, 7n, { debt: 100n, proceeds: 80n, handlingFee: 0n, borrowerExtra: 0n, lenderPaid: 68n })];
+    const logs = [eventLog(DefaultedFacetABI as Abi, 'LoanDefaulted', { loanId: 7n }), saleLog(OTHER, 0n, 7n, { kind: 3, debt: 100n, proceeds: 80n, handlingFee: 0n, borrowerExtra: 0n, lenderPaid: 68n })];
     const legs = measureRun(review(), logs, DIAMOND, ME, amount, copy, null);
     expect(legs[1].label).toBe('runYourself.legRecoveryValue{"recovered":"80","owed":"100","paid":"68"}');
     expect(legs[2]).toMatchObject({ status: 'not-done', label: 'runYourself.unrecoveredDefault{"amount":"20"}' });
     // A covered sale whose treasury share leaves the lender side less than
     // the debt is not a shortfall (Codex #4448 r8).
-    const covered = [logs[0], saleLog(OTHER, 2n, 7n, { debt: 100n, proceeds: 110n, handlingFee: 3n, borrowerExtra: 5n, lenderPaid: 90n })];
+    const covered = [logs[0], saleLog(OTHER, 2n, 7n, { kind: 3, debt: 100n, proceeds: 110n, handlingFee: 3n, borrowerExtra: 5n, lenderPaid: 90n })];
     const c = measureRun(review(), covered, DIAMOND, ME, amount, copy, null);
     expect(c[1].label).toBe('runYourself.legRecoveryValue{"recovered":"100","owed":"100","paid":"90"}');
     expect(c.some((l) => l.status === 'not-done')).toBe(false);
+  });
+  it('a periodic sale counts as cleared only what its booking settled (Codex #4448 r9)', () => {
+    const sale = saleLog(OTHER, 0n, 7n, { kind: 0, debt: 100n, proceeds: 100n, handlingFee: 0n, borrowerExtra: 0n, lenderPaid: 81n });
+    const settled = eventLog(RepayPeriodicFacetABI as Abi, 'PeriodicInterestSettled', { loanId: 7n, periodEndAt: 500n });
+    const booked = eventLog(RepayPeriodicFacetABI as Abi, 'InterestPaymentBooked', { loanId: 7n, source: 0, gross: 100n, recovered: 100n, lenderPaid: 81n, treasuryPaid: 10n, settled: 91n });
+    const q = { step: 'settle' as const, loanId: 7n, sell: 10n, calls: [], route: 'found' as const, periodEnd: 500n };
+    const r = review({ step: 'settle', quote: q }, { periodEnd: 500n });
+    const legs = measureRun(r, [settled, sale, booked], DIAMOND, ME, amount, copy, null);
+    expect(legs.find((l) => l.status === 'not-done')?.label).toBe('runYourself.unrecoveredSettle{"amount":"9"}');
+    const unread = measureRun(r, [settled, sale], DIAMOND, ME, amount, copy, null);
+    expect(unread.find((l) => l.label === 'runYourself.rowUnrecovered')?.status).toBe('unknown');
+  });
+  it('figures in the receipt carry their exact digits', () => {
+    const short = (v: bigint, exact?: boolean) => (exact ? `${v}.000001` : `${v}`);
+    const row = runReceipt(review(), short, copy).rows.find((x) => x.label === 'runYourself.rowHandlingFee');
+    expect(row?.value).toEqual({ kind: 'text', text: 'runYourself.handlingFeeValue{"amount":"3"}', exact: 'runYourself.handlingFeeValue{"amount":"3.000001"}' });
   });
   it('a period stamp sells nothing: its own consequence, no fee or bonus lines', () => {
     const q = { step: 'settle' as const, loanId: 7n, sell: 0n, calls: [], route: 'none' as const, periodEnd: 500n };

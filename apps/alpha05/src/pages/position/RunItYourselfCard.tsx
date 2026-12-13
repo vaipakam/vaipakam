@@ -83,7 +83,7 @@ function RunFlow({ loan, due, chain, own, meta, onClose }: RunItYourselfCardProp
   const [review, setReview] = useStoredValue<RunReview>(`${flowKey}:review`);
   const [loadError, setLoadError] = useState<string | null>(null);
   const setStep = useTxNote(flowKey);
-  const amount = (v: bigint) => tokenAmount(v, loan.principalAsset, meta, format);
+  const amount = (v: bigint, exact?: boolean) => tokenAmount(v, loan.principalAsset, meta, format, exact);
 
   const tx = useTrackedTx({
     key: flowKey,
