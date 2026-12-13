@@ -105,6 +105,16 @@ export type ForcedCloseReadiness =
    *  collateral valuation decides the outcome — so the in-kind copy,
    *  which says exactly those two things, was wrong about both. */
   | 'ready-rental'
+  /** Past grace on a loan liquid at opening whose PAIR has no usable
+   *  price now (#2419, #4474): a leg reads `Unavailable` or a zero price,
+   *  or its token's decimals cannot be used. `LibDefaultRoute.erc20Route`
+   *  answers `UnpricedFallback`: nothing is sold, the whole collateral
+   *  leaves the borrower's vault and the loan enters the fallback, where
+   *  the lender can claim collateral and the borrower can still cure.
+   *  Submittable with an empty try-list, since no sale is attempted. Its
+   *  own state because neither the in-kind copy (the loan ends) nor the
+   *  sale copy (an exchange route) describes it. */
+  | 'ready-unpriced-fallback'
   /** Still inside the term or its grace period. The chain said so. */
   | 'not-yet'
   /** The L2 sequencer is down or inside its 1h recovery window.
@@ -135,6 +145,12 @@ export type ForcedCloseReadiness =
    *  changes. Distinct from `ready-needs-route`, where the app is the
    *  limitation and a keeper could act; here nobody can (round 28 P2). */
   | 'blocked-no-consent'
+  /** Past grace on a loan liquid at opening, but a leg's price is one the
+   *  oracle quorum DISTRUSTS (`PriceStatus.Divergent`, #666). The route
+   *  rule refuses rather than guess: the whole `triggerDefault` reverts
+   *  `OraclePriceDivergence` for every caller until the feeds agree. A
+   *  wait, not a missing route and not a refusal on the loan's terms. */
+  | 'blocked-price-distrusted'
   /** A read this decision depends on has not answered, or failed.
    *
    *  Distinct from `not-yet` because they are opposite errors: showing
@@ -147,6 +163,10 @@ export type ForcedCloseReadiness =
    *  sitting in fallback. There is nothing to force. The card does not
    *  render at all in this state. */
   | 'not-applicable';
+
+/** The pair's price as the default's route rule reads it (#4474): see
+ *  `pairPriceOf` in `forcedCloseReads.ts`. */
+export type PairPrice = 'priced' | 'unpriced' | 'distrusted';
 
 export interface ForcedCloseInput {
   /** `LoanStatus.Active`. Affirmative only — an unread status is not
@@ -208,25 +228,30 @@ export interface ForcedCloseInput {
    *  own question is the only way this stays correct when any of those
    *  move. `undefined` = unread. */
   internalMatchCandidate: boolean | undefined;
-  /** Collateral is ILLIQUID per `OracleFacet.checkLiquidityOnActiveNetwork`,
-   *  the classifier `triggerDefault` routes on.
+  /** Both legs were Liquid WHEN THE LOAN OPENED — the loan's stored
+   *  `collateralLiquidity` and `principalLiquidity`.
    *
-   *  Not `checkLiquidity` (#666): the two are no longer interchangeable.
-   *  When the Illiquid verdict would rest on a price the oracle quorum
-   *  distrusts, the settlement classifier reverts (and so does the
-   *  default), while `checkLiquidity` still reads Illiquid. That read
-   *  failing leaves this field `undefined`, so the card states `unknown`
-   *  rather than predicting an in-kind close the chain refuses.
-   *  `undefined` = unread. */
-  collateralIlliquid: boolean | undefined;
+   *  This, not a live depth read, is what `LibDefaultRoute.erc20Route`
+   *  decides on since #4474 (PRC-525, PRC-534, PRC-622): depth moves
+   *  between the opening and the close-out and must never decide who is
+   *  paid what. A loan liquid at opening is never sent in kind on a depth
+   *  reading; one that was not moves in kind only with both parties'
+   *  consent. The app used to ask `checkLiquidityOnActiveNetwork` here,
+   *  which predicted an in-kind close (or a refusal) for a loan the chain
+   *  now sells. `undefined` = unread. */
+  liquidAtOpening: boolean | undefined;
+  /** The pair's price now, for a loan liquid at opening: `priced`,
+   *  `unpriced` (the default enters the fallback without a sale) or
+   *  `distrusted` (the default reverts). `undefined` = unread. */
+  pairPrice: PairPrice | undefined;
   /** `RiskFacet.calculateLTV(loanId) > cfgVolatilityLtvThresholdBps()`
    *  — the >110% value collapse that hands the lender the collateral
    *  in kind with no swap attempt.
    *
-   *  Only meaningful for LIQUID collateral: `calculateLTV` reverts
-   *  `IlliquidLoanNoRiskMath` on an illiquid loan, which is why the
-   *  order below never reaches this field in that case. `undefined` =
-   *  unread. */
+   *  Only meaningful for a loan liquid at opening with a priced pair:
+   *  `calculateLTV` reverts `IlliquidLoanNoRiskMath` on a loan illiquid at
+   *  opening, and needs both prices, which is why the order below never
+   *  reaches this field otherwise. `undefined` = unread. */
   ltvCollapsed: boolean | undefined;
 }
 
@@ -235,17 +260,17 @@ export interface ForcedCloseInput {
  *
  * ## The ordering rule that matters
  *
- * **Sequencer health is judged BEFORE liquidity, and that is load-bearing
- * rather than stylistic.** `OracleFacet._checkLiquidity` opens with
- * `if (!_sequencerHealthy()) return Illiquid;` — so while the sequencer
- * is down, EVERY asset reads illiquid. Judging liquidity first would
- * therefore route a perfectly liquid ERC-20 position to
- * `ready-in-kind` and offer a one-click close, which
- * `triggerDefault` refuses at its own `SequencerUnhealthy` check before
- * it ever looks at collateral. The lender pays gas to be told no, and
- * the card's explanation of what would have happened is wrong as well:
- * it would have described an in-kind transfer for a loan that is
- * destined for a swap once the sequencer recovers.
+ * **Sequencer health is judged BEFORE the pair's price, and that is
+ * load-bearing rather than stylistic.** While the sequencer is down the
+ * price reads stop answering as priced, so judging the price first would
+ * route a perfectly priced position to `ready-unpriced-fallback` and
+ * offer a one-click close, which `triggerDefault` refuses at its own
+ * `SequencerUnhealthy` check before it ever looks at collateral. The
+ * lender pays gas to be told no, and the card's explanation of what would
+ * have happened is wrong as well: it would have described a fallback for
+ * a loan that is destined for a sale once the sequencer recovers. (Until
+ * #4474 the same held for the live liquidity read, which read every asset
+ * illiquid during an outage.)
  *
  * That is the same defect shape as inferring grace locally — a
  * derived answer standing in for the chain's — and it is why both are
@@ -297,10 +322,10 @@ export function decideForcedClose(input: ForcedCloseInput): ForcedCloseReadiness
   if (input.defaultable === undefined) return 'unknown';
   if (!input.defaultable) return 'not-yet';
 
-  // BEFORE liquidity — see the doc comment above. Still ahead of every
-  // collateral question, because `_checkLiquidity` reads Illiquid for
+  // BEFORE the pair's price — see the doc comment above. Still ahead of
+  // every collateral question, because the price reads fail for
   // EVERY asset while the sequencer is down, so classifying collateral
-  // during an outage misroutes a liquid position into the in-kind arm.
+  // during an outage misroutes a priced position into the fallback arm.
   if (input.sequencerHealthy === false) return 'blocked-sequencer';
   if (input.sequencerHealthy === undefined) return 'unknown';
 
@@ -368,14 +393,23 @@ export function decideForcedClose(input: ForcedCloseInput): ForcedCloseReadiness
   if (input.collateralIsNft === undefined) return 'unknown';
   if (input.collateralIsNft) return inKindIfConsented(input.consentFromBoth);
 
-  if (input.collateralIlliquid === undefined) return 'unknown';
-  if (input.collateralIlliquid) return inKindIfConsented(input.consentFromBoth);
+  // `LibDefaultRoute.erc20Route`, in its own order (#4474). What the
+  // loan WAS at opening decides first; no live depth read takes part.
+  if (input.liquidAtOpening === undefined) return 'unknown';
+  if (!input.liquidAtOpening) return inKindIfConsented(input.consentFromBoth);
 
-  // Liquid collateral: a genuine >110% LTV collapse also skips the
-  // swap and hands over the collateral in kind. Deliberately NOT
-  // consent-gated — that arm of the contract's condition stands on the
-  // collapse alone, and adding a gate the chain does not have would
-  // withhold a close-out that would in fact succeed.
+  // Liquid at opening: the pair's price now. No usable price on either
+  // leg sends the default into the fallback without a sale, and that
+  // outranks a distrusted other leg (`LibFallback.tryOracleRate`); a
+  // distrusted price reverts the whole default.
+  if (input.pairPrice === undefined) return 'unknown';
+  if (input.pairPrice === 'unpriced') return 'ready-unpriced-fallback';
+  if (input.pairPrice === 'distrusted') return 'blocked-price-distrusted';
+
+  // A priced pair: a genuine >110% LTV collapse skips the sale and hands
+  // over the collateral in kind. Deliberately NOT consent-gated — that
+  // arm stands on the collapse alone, and adding a gate the chain does
+  // not have would withhold a close-out that would in fact succeed.
   if (input.ltvCollapsed === undefined) return 'unknown';
   if (input.ltvCollapsed) return 'ready-in-kind';
 
@@ -428,7 +462,8 @@ function inKindIfConsented(
 
 /** Whether this readiness can be submitted with an EMPTY try-list.
  *
- *  `ready-in-kind`, `ready-internal-match` and `ready-rental`. The
+ *  `ready-in-kind`, `ready-internal-match`, `ready-rental` and
+ *  `ready-unpriced-fallback` (which attempts no sale at all). The
  *  internal match is NOT an in-kind close — the protocol settles against
  *  an opposing position and pays in the lent asset — but it shares the
  *  property that matters here: `triggerDefault(loanId, [])` succeeds
@@ -443,7 +478,8 @@ export function canSubmitWithoutRoute(readiness: ForcedCloseReadiness): boolean 
   return (
     readiness === 'ready-in-kind' ||
     readiness === 'ready-internal-match' ||
-    readiness === 'ready-rental'
+    readiness === 'ready-rental' ||
+    readiness === 'ready-unpriced-fallback'
   );
 }
 

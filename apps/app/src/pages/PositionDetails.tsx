@@ -1278,12 +1278,21 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
 
   const forcedCloseReads = useForcedCloseReads({
     loanId: Number.isFinite(loanId) ? loanId : undefined,
-    // A rental's collateral leg is an NFT and `checkLiquidity` is an
-    // ERC-20 question — but the decision never asks it for a rental,
-    // so leaving this undefined disables a read nothing consults.
+    // The pair's price reads are ERC-20 questions on both legs (#4474).
+    // A rental's principal and an NFT collateral are not, and the
+    // decision never asks them there, so leaving either undefined
+    // disables reads nothing consults.
     collateralAsset:
-      loan.data && loan.data.collateralAssetType === AssetType.ERC20
+      loan.data &&
+      loan.data.assetType === AssetType.ERC20 &&
+      loan.data.collateralAssetType === AssetType.ERC20
         ? (loan.data.collateralAsset as `0x${string}`)
+        : undefined,
+    principalAsset:
+      loan.data &&
+      loan.data.assetType === AssetType.ERC20 &&
+      loan.data.collateralAssetType === AssetType.ERC20
+        ? (loan.data.lendingAsset as `0x${string}`)
         : undefined,
     // Round 28 P2 — the RECONCILED active predicate, not the raw
     // indexed row. A borrower who cures `FallbackPending` back to
@@ -1794,7 +1803,8 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
     // issued for it, so without this the decision waited on an answer
     // that could not arrive.
     collateralIsNft: forcedCloseReads.collateralIsNft,
-    collateralIlliquid: forcedCloseReads.collateralIlliquid,
+    liquidAtOpening: forcedCloseReads.liquidAtOpening,
+    pairPrice: forcedCloseReads.pairPrice,
     ltvCollapsed: forcedCloseReads.ltvCollapsed,
   };
   const forcedCloseReadiness = decideForcedClose(forcedCloseInput);
