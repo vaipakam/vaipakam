@@ -36,7 +36,8 @@ describe('an offer’s page', () => {
     expect(detailAction(detail({}, offer({ assetType: 1, offerType: OFFER_BORROWER, creator: BORROWER })), LENDER)).toEqual({ kind: 'take-request' });
     expect(detailAction(detail({}, offer({ assetType: 1, offerType: OFFER_BORROWER, creator: BORROWER })), null)).toEqual({ kind: 'connect' });
     expect(detailAction(detail({}, offer({ collateralAssetType: 1 })), BORROWER)).toEqual({ kind: 'elsewhere', why: 'nft' });
-    expect(detailAction(detail({ purpose: 'loan-sale', linkedLoanId: 2n }), BORROWER)).toEqual({ kind: 'elsewhere', why: 'loan-sale' });
+    expect(detailAction(detail({ purpose: 'loan-sale', linkedLoanId: 2n }), BORROWER)).toEqual({ kind: 'accept' });
+    expect(detailAction(detail({ purpose: 'loan-sale', linkedLoanId: 2n }), null)).toEqual({ kind: 'connect' });
     expect(detailAction(detail({ purpose: 'offset', linkedLoanId: 2n }), null)).toEqual({ kind: 'elsewhere', why: 'offset' });
   });
   it('offers nothing on an ended offer', () => {
@@ -44,7 +45,7 @@ describe('an offer’s page', () => {
     expect(detailAction(detail({ purpose: 'loan-sale', linkedLoanId: 2n, routeDead: true }), BORROWER)).toEqual({ kind: 'clear-dead' });
     expect(detailAction(detail({ purpose: 'offset', linkedLoanId: 2n, routeDead: true }), null)).toEqual({ kind: 'connect' });
     expect(detailAction(detail({ purpose: 'offset', linkedLoanId: 2n, routeDead: true }), LENDER)).toEqual({ kind: 'cancel' });
-    expect(detailAction(detail({ purpose: 'loan-sale', linkedLoanId: 2n, routeDead: null }), BORROWER)).toEqual({ kind: 'elsewhere', why: 'loan-sale' });
+    expect(detailAction(detail({ purpose: 'loan-sale', linkedLoanId: 2n, routeDead: null }), BORROWER)).toEqual({ kind: 'accept' });
     for (const state of ['accepted', 'cancelled', 'sale-consumed'] as const) expect(detailAction(detail({ state }), BORROWER)).toEqual({ kind: 'none' });
   });
   it('reads an offer number from the address bar and nothing else', () => {
