@@ -220,6 +220,18 @@
         "\\bscarcity\\b",
         "\\bstaking\\s+(?:yield|returns?|rewards?)\\b"
       ]
+    },
+    {
+      "id": "retired-support-address",
+      "why": "One published support address (owner decision 2026-12-13, #4471): the old address stays only as a mail alias, never shown.",
+      "say": "{{supportEmail}} in copy, or SUPPORT_EMAIL from @vaipakam/lib/contacts in code",
+      "language": "all",
+      "reads": [
+        "text"
+      ],
+      "terms": [
+        "\\bsupport@vaipakam\\.com\\b"
+      ]
     }
   ]
 }
