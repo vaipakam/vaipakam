@@ -31,6 +31,7 @@ import {RefinanceFacet} from "../src/facets/RefinanceFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {MetricsFacet} from "../src/facets/MetricsFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
+import {LoanClockFacet} from "../src/facets/LoanClockFacet.sol";
 import {FeeLevelsFacet} from "../src/facets/FeeLevelsFacet.sol";
 import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
 import {ClaimViewFacet} from "../src/facets/ClaimViewFacet.sol";
@@ -478,6 +479,14 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         internal
         returns (uint256 loanId)
     {
+        return _buildActiveLoanFor(collateralLiquidity, 30);
+    }
+
+    /// @dev `_buildActiveLoanWith` for a term of `termDays` (#4424).
+    function _buildActiveLoanFor(LibVaipakam.LiquidityStatus collateralLiquidity, uint256 termDays)
+        internal
+        returns (uint256 loanId)
+    {
         mockOracleLiquidity(mockERC20, LibVaipakam.LiquidityStatus.Liquid);
         mockOraclePrice(mockERC20, 1e8, 8);
         mockOracleLiquidity(mockCollateralERC20, collateralLiquidity);
@@ -503,7 +512,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
                 interestRateBps: 500,
                 collateralAsset: mockCollateralERC20,
                 collateralAmount: LOAN_COLLATERAL,
-                durationDays: 30,
+                durationDays: termDays,
                 assetType: LibVaipakam.AssetType.ERC20,
                 tokenId: 0,
                 quantity: 0,
@@ -782,6 +791,61 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         (uint64 opensAt, uint64 closesAt, ) = _f().getAutoExtendWindow(loanId);
         assertEq(uint256(opensAt), maturity - 3 days, "opens 3 days before maturity");
         assertEq(uint256(closesAt), maturity + LibVaipakam.gracePeriod(l.durationDays), "closes at grace end");
+    }
+
+    /// @notice #4424 — on a short loan the window is term-scaled: a 4-day
+    ///         loan's continuation window opens half its term (2 days) before
+    ///         the due date, and the due-window view says the same.
+    function test_4424_ShortLoan_WindowOpensHalfTheTermBeforeTheDueDate() public {
+        uint256 loanId = _buildActiveLoanFor(LibVaipakam.LiquidityStatus.Liquid, 4);
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        uint256 maturity = uint256(l.startTime) + 4 days;
+        (uint64 opensAt, uint64 closesAt, ) = _f().getAutoExtendWindow(loanId);
+        assertEq(uint256(opensAt), maturity - 2 days, "opens half the term before the due date");
+        (uint256 cOpens, uint256 rOpens, uint256 m, uint256 closes, uint256 lead) =
+            LoanClockFacet(address(diamond)).getDueWindow(loanId);
+        assertEq(cOpens, uint256(opensAt), "the view and the extension agree");
+        assertEq(closes, uint256(closesAt), "both close at the grace end");
+        assertEq(m, maturity, "due date");
+        assertEq(lead, 2 days, "lead is half the term");
+        assertEq(rOpens, maturity, "no repay-at-due instruction: no repayment lead");
+    }
+
+    /// @notice #4424 — the first-day floor is gone: a 1-day loan's window
+    ///         opens 12 hours in, never at its start.
+    function test_4424_OneDayLoan_WindowOpensAtHalfTerm() public {
+        uint256 loanId = _buildActiveLoanFor(LibVaipakam.LiquidityStatus.Liquid, 1);
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        (uint64 opensAt,, ) = _f().getAutoExtendWindow(loanId);
+        assertEq(uint256(opensAt), uint256(l.startTime) + 12 hours, "opens at half the term");
+    }
+
+    /// @notice #4424 — the repayment lead is the borrower's own lead cut to a
+    ///         third of the term-scaled lead: on a 30-day loan a 1-day lead
+    ///         stands; on a 2-day loan (lead 1 day) it is cut to 8 hours.
+    function test_4424_RepaymentLead_CutToAThirdOfTheLead() public {
+        uint256 longLoan = _buildActiveLoanFor(LibVaipakam.LiquidityStatus.Liquid, 30);
+        vm.prank(borrower);
+        _si().setStandingInstructions(
+            0, longLoan, StandingInstructionFacet.InstructionInput(0, 0, false, true, uint32(1 days))
+        );
+        (, uint256 rOpens, uint256 m, , ) = LoanClockFacet(address(diamond)).getDueWindow(longLoan);
+        assertEq(rOpens, m - 1 days, "30-day loan: the borrower's 1-day lead stands");
+
+        uint256 shortLoan = _buildActiveLoanFor(LibVaipakam.LiquidityStatus.Liquid, 2);
+        vm.prank(borrower);
+        _si().setStandingInstructions(
+            0, shortLoan, StandingInstructionFacet.InstructionInput(0, 0, false, true, uint32(1 days))
+        );
+        (, uint256 rOpens2, uint256 m2, , uint256 lead2) = LoanClockFacet(address(diamond)).getDueWindow(shortLoan);
+        assertEq(lead2, 1 days, "2-day loan: lead is half the term");
+        assertEq(rOpens2, m2 - 8 hours, "the repayment lead is a third of it");
+    }
+
+    /// @notice #4424 — the due-window view refuses a loan that is not active.
+    function test_4424_DueWindow_RefusedForAnUnknownLoan() public {
+        vm.expectRevert(IVaipakamErrors.InvalidLoanStatus.selector);
+        LoanClockFacet(address(diamond)).getDueWindow(999_999);
     }
 
     /// @notice #2738 — an extension before the window opens is refused, so a
