@@ -36,7 +36,9 @@ logged) and `serial_number`.
   look-alike with no logging time is told, marked as such.
 - **Retries.** Each search is tried up to 3 times, 30 seconds apart, and the
   searches are 5 seconds apart. A search that still fails is a failure,
-  never an empty answer.
+  never an empty answer. The searches have 40 minutes in all, inside the
+  workflow's 60-minute limit; a search not finished by then is a failure,
+  and what the others found is still judged and the state is still saved.
 - **The lists.** Unicode's confusables table and the public suffix list are
   fetched fresh each run. If either cannot be had, the run fails.
 - **Blind spot.** The search matches letters as written, so a look-alike
@@ -85,16 +87,21 @@ issue closes itself on the first run with nothing wrong.
   so its silence proves nothing; the run is incomplete.
 - **blind**: a day since the first run with no complete run. Each such day
   is named once, by date.
-- **delivery**: the ops chat did not take an alert. The domains are not
-  recorded as told, so the next run sends them again.
+- **delivery**: the ops chat did not take an alert. The findings are kept in
+  the state and sent first on the next run, even once they are older than
+  the window.
 - **probe**: the official certificate could not be read, so whether the
   search is current is unknown.
 - **state**: no state from an earlier run was found (the first run, or a
   lost cache), so gaps before today cannot be checked.
 - **config**: a setting is missing or malformed (named, never its value).
 
-The state (domains told, days with a complete run) is carried from run to run
-in the Actions cache.
+The state (domains told, findings waiting to be told, days with a complete
+run) is carried from run to run in the Actions cache. That cache can be read
+by others (a fork's pull request can read the base branch's caches), so the
+state is stored only encrypted (AES-256-GCM, under a key derived from the ops
+bot token). Changing the token makes the old state unreadable: the next run
+reports `state`, and look-alikes from the last two days may be told again.
 
 ## 4. Settings and arming
 
@@ -103,7 +110,7 @@ Repository variables: `CERT_WATCH_MODE` (unset: the job does not run;
 sending them; `armed`: it also sends them), `CERT_WATCH_SEARCH_URL`,
 `CERT_WATCH_OWN_DOMAINS` (the official domains first, then the look-alikes
 registered in advance) and `CERT_WATCH_NARROW`. Secrets, in the `main-only`
-environment: `TG_OPS_BOT_TOKEN` and `TG_OPS_CHAT_ID`.
+environment: `TG_OPS_BOT_TOKEN` and `TG_OPS_CHAT_ID`, needed in both modes.
 
 Before arming:
 

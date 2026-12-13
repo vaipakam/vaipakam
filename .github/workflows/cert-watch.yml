@@ -20,7 +20,7 @@ name: Certificate watch
 # search's URL template with {q}), CERT_WATCH_OWN_DOMAINS (the official
 # domains first, then the pre-registered look-alikes), CERT_WATCH_NARROW (1 to
 # apply the narrowing rule). Secrets, in the `main-only` environment:
-# TG_OPS_BOT_TOKEN and TG_OPS_CHAT_ID. It ships off.
+# TG_OPS_BOT_TOKEN and TG_OPS_CHAT_ID, needed in both modes. It ships off.
 
 on:
   schedule:
@@ -46,7 +46,8 @@ jobs:
     # admits only main.
     environment: main-only
     runs-on: ubuntu-latest
-    # 23 searches, each up to three tries of 180 s, 30 s apart, 5 s between.
+    # The searches stop at 40 minutes in all (daily.mjs), leaving time to
+    # judge what they found and save the state.
     timeout-minutes: 60
     outputs:
       verdict: ${{ steps.check.outcome }}
@@ -67,8 +68,10 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
-      # The state (what was told, which days ran complete) carries from run to
-      # run in the cache, newest first. A miss is reported by the run itself.
+      # The state (what was told, what waits to be, which days ran complete)
+      # carries from run to run in the cache, newest first. Caches can be read
+      # by others, so daily.mjs stores it only encrypted. A miss is reported by
+      # the run itself.
       - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ runner.temp }}/cert-watch-state.json

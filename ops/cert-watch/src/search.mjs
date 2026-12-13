@@ -80,14 +80,18 @@ export function countFirstSeen(rows, ctx, sinceMs) {
 /** How often one search is asked before it counts as failed, and the wait between. */
 export const SEARCH_ATTEMPTS = 3;
 export const RETRY_WAIT_MS = 30_000;
+/** The longest one request may take. */
+export const REQUEST_TIMEOUT_MS = 180_000;
 
 /**
  * Every pattern's search, one at a time with a pause between, so the search
  * is never pressed. A search that fails is asked again after a wait, up to
  * SEARCH_ATTEMPTS times; one that still fails is reported, never taken as
- * "nothing found".
+ * "nothing found". Nothing is asked after `deadlineMs` (an absolute time),
+ * and no request runs past it: a search not finished by then is reported as
+ * failed, and what earlier searches found is still returned.
  */
-export async function searchPatternsAll({ template, patterns = searchPatterns(), delayMs = 5000, retryWaitMs = RETRY_WAIT_MS, fetchImpl = fetch }) {
+export async function searchPatternsAll({ template, patterns = searchPatterns(), delayMs = 5000, retryWaitMs = RETRY_WAIT_MS, deadlineMs = Infinity, clock = Date.now, fetchImpl = fetch }) {
   if (!template || !template.includes('{q}')) throw new Error('the search URL must be a template containing {q}');
   const rows = [];
   const failed = [];
@@ -95,8 +99,13 @@ export async function searchPatternsAll({ template, patterns = searchPatterns(),
     const url = template.replace('{q}', encodeURIComponent(p));
     let error = null;
     for (let attempt = 1; attempt <= SEARCH_ATTEMPTS; attempt++) {
+      const left = deadlineMs - clock();
+      if (left <= 0) {
+        error ??= 'not reached before the time limit';
+        break;
+      }
       try {
-        const res = await fetchImpl(url, { signal: AbortSignal.timeout(180_000) });
+        const res = await fetchImpl(url, { signal: AbortSignal.timeout(Math.min(REQUEST_TIMEOUT_MS, left)) });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const body = await res.json();
         if (!Array.isArray(body)) throw new Error('answer is not a list');
@@ -105,11 +114,11 @@ export async function searchPatternsAll({ template, patterns = searchPatterns(),
         break;
       } catch (e) {
         error = e.message;
-        if (attempt < SEARCH_ATTEMPTS && retryWaitMs) await sleep(retryWaitMs);
+        if (attempt < SEARCH_ATTEMPTS && retryWaitMs && deadlineMs - clock() > retryWaitMs) await sleep(retryWaitMs);
       }
     }
     if (error) failed.push(`${p}: ${error}`);
-    if (delayMs && i < patterns.length - 1) await sleep(delayMs);
+    if (delayMs && i < patterns.length - 1 && deadlineMs - clock() > delayMs) await sleep(delayMs);
   }
   return { rows, failed, searches: patterns.length };
 }

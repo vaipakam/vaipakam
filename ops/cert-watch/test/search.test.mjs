@@ -66,3 +66,14 @@ test('countFirstSeen keeps the first sighting of each domain within the window',
   assert.deepEqual(perDay, { '2026-11-20': 1 });
   assert.deepEqual(untimed, ['vaipakan.org'], 'a validity date is never taken as the logging time');
 });
+
+test('searchPatternsAll stops at its time limit, keeps what it found and reports the rest as failed', async () => {
+  let t = 0;
+  const slow = async () => {
+    t += 1000;
+    return { ok: true, json: async () => [{ name_value: 'x' }] };
+  };
+  const r = await searchPatternsAll({ template: 'https://s.test/?q={q}', patterns: ['%a%', '%b%', '%c%'], delayMs: 0, retryWaitMs: 0, deadlineMs: 1500, clock: () => t, fetchImpl: slow });
+  assert.equal(r.rows.length, 2);
+  assert.deepEqual(r.failed, ['%c%: not reached before the time limit']);
+});

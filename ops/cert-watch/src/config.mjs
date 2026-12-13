@@ -44,7 +44,8 @@ export function readConfig(env) {
       psl: env.CERT_WATCH_PSL_URL || DEFAULTS.PSL_URL,
     },
   };
-  if (cfg.armed && (!cfg.token || !cfg.chatId)) errors.push('CERT_WATCH_MODE=armed needs TG_OPS_BOT_TOKEN and TG_OPS_CHAT_ID');
+  // Needed in both modes: the chat for the test alert, the token for the state's key.
+  if (!cfg.token || !cfg.chatId) errors.push('the watch needs TG_OPS_BOT_TOKEN and TG_OPS_CHAT_ID');
   return { cfg, errors };
 }
 

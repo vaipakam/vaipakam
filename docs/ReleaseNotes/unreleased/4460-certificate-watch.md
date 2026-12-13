@@ -25,7 +25,8 @@ the last complete one. An alert the chat does not accept is sent again on the
 next run.
 
 The repository and its logs are public, so look-alike domains go to the ops
-chat only, never to the run's log or an issue.
+chat only, never to the run's log or an issue. The state carried between runs
+holds domains, so it is stored only encrypted.
 
 It ships off. The owner sets the search address and our domains, runs a
 90-day backtest by hand, runs it silent once, sends the test alert (a reserved

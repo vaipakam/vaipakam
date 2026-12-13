@@ -24,6 +24,8 @@ async function main(argv) {
   const delayMs = Number(arg(argv, '--delay-ms', 5000));
   const { cfg, errors } = readConfig({
     CERT_WATCH_STATE_FILE: '(not used by the backtest)',
+    TG_OPS_BOT_TOKEN: '(not used by the backtest)',
+    TG_OPS_CHAT_ID: '(not used by the backtest)',
     CERT_WATCH_OWN_DOMAINS: arg(argv, '--own', process.env.CERT_WATCH_OWN_DOMAINS ?? 'vaipakam.com'),
     CERT_WATCH_SEARCH_URL: arg(argv, '--search-url', process.env.CERT_WATCH_SEARCH_URL),
     CERT_WATCH_NARROW: argv.includes('--narrow') ? '1' : process.env.CERT_WATCH_NARROW,

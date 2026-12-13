@@ -21,7 +21,7 @@
  * tests drive it without one; `main` wires the real ones.
  */
 import { readFileSync, writeFileSync, existsSync, appendFileSync } from 'node:fs';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, randomBytes, createCipheriv, createDecipheriv, hkdfSync } from 'node:crypto';
 import tls from 'node:tls';
 import { fileURLToPath } from 'node:url';
 import { readConfig, loadLists } from './config.mjs';
@@ -36,11 +36,15 @@ export const WINDOW_MS = 2 * DAY_MS;
 export const LOOKBACK_DAYS = 30;
 /** How long the official site's certificate may take to show in the search. */
 export const BEHIND_AFTER_MS = 2 * DAY_MS;
+/** How long the searches may take in all, inside the workflow's 60-minute limit. */
+export const SEARCH_BUDGET_MS = 40 * 60_000;
+/** The most undelivered findings kept for the next run. */
+export const PENDING_LIMIT = 500;
 /** The name the manual test alert uses; `.invalid` can never be registered. */
 export const TEST_NAME = 'vaipakam-drill.invalid';
 
 export function emptyState() {
-  return { version: 1, firstDay: null, lastCompleteMs: null, completeDays: [], toldBlind: [], seen: {} };
+  return { version: 1, firstDay: null, lastCompleteMs: null, completeDays: [], toldBlind: [], seen: {}, pending: [] };
 }
 
 const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10);
@@ -90,7 +94,7 @@ export async function runDaily({ cfg, state: loaded, now, lists, search, probeCe
   const problems = [];
   const counts = { searches: 0, failedSearches: 0, rows: 0, matched: 0, new: 0, told: 0, untimed: 0 };
   if (!loaded) {
-    problems.push({ key: 'state', text: 'No state from an earlier run was found, so days before today cannot be checked for gaps and recent look-alikes may be told again. Expected on the first run only.' });
+    problems.push({ key: 'state', text: 'No readable state from an earlier run was found, so days before today cannot be checked for gaps and recent look-alikes may be told again. Expected on the first run only, or after the ops bot token changed.' });
   }
   state.firstDay ??= today;
 
@@ -138,8 +142,12 @@ export async function runDaily({ cfg, state: loaded, now, lists, search, probeCe
       .filter((f) => !state.seen[f.domain])
       .sort((a, b) => (a.t ?? Infinity) - (b.t ?? Infinity));
     const testFound = fresh.filter((f) => f.domain === TEST_NAME);
-    const found = fresh.filter((f) => f.domain !== TEST_NAME);
-    counts.new = found.length;
+    const newFound = fresh.filter((f) => f.domain !== TEST_NAME);
+    counts.new = newFound.length;
+    // Findings an earlier run could not deliver come first, whatever the
+    // window now covers, until the chat takes them.
+    const known = new Set(newFound.map((f) => f.domain));
+    const found = [...state.pending.filter((f) => !state.seen[f.domain] && !known.has(f.domain)), ...newFound];
     if (test) {
       if (!send) problems.push({ key: 'test', text: 'The test alert was asked for, but the ops chat is not set up, so it was not sent.' });
       else if (!testFound.length) problems.push({ key: 'test', text: 'The test name did not pass the look-alike rule, so no test alert was sent.' });
@@ -149,13 +157,17 @@ export async function runDaily({ cfg, state: loaded, now, lists, search, probeCe
       if (armed) {
         if (send && (await send(alertText(found)))) {
           for (const f of found) state.seen[f.domain] = today;
+          state.pending = [];
           counts.told = found.length;
         } else {
-          problems.push({ key: 'delivery', text: `The ops chat did not take an alert for ${found.length} new look-alike domain(s); it is sent again on the next run.` });
+          // Kept in the state, which is encrypted, and sent again next run.
+          state.pending = found.slice(-PENDING_LIMIT);
+          problems.push({ key: 'delivery', text: `The ops chat did not take an alert for ${found.length} look-alike domain(s); they are kept and sent again on the next run.` });
         }
       } else {
         // Silent: recorded, never sent, so arming does not replay the backlog.
         for (const f of found) state.seen[f.domain] = today;
+        state.pending = [];
       }
     }
   }
@@ -207,10 +219,32 @@ export function probeCert(host, { timeoutMs = 20_000 } = {}) {
   });
 }
 
-function readState(file) {
-  if (!existsSync(file)) return null;
+/**
+ * The state holds look-alike domains (those told and those waiting to be),
+ * and the Actions cache it travels in can be read by others (a fork's pull
+ * request can read the base branch's caches). So it is stored only
+ * encrypted, AES-256-GCM, under a key derived from the ops bot token: one
+ * secret fewer to keep, and a changed token reads as "no state", reported.
+ */
+export function stateKey(token) {
+  return Buffer.from(hkdfSync('sha256', token, 'vaipakam-cert-watch', 'state v1', 32));
+}
+
+export function sealState(state, key) {
+  const iv = randomBytes(12);
+  const c = createCipheriv('aes-256-gcm', key, iv);
+  const data = Buffer.concat([c.update(JSON.stringify(state), 'utf8'), c.final()]);
+  return JSON.stringify({ sealed: 1, iv: iv.toString('base64'), tag: c.getAuthTag().toString('base64'), data: data.toString('base64') });
+}
+
+/** The state, or null when there is none or it cannot be opened with this key. */
+export function openState(text, key) {
   try {
-    const s = JSON.parse(readFileSync(file, 'utf8'));
+    const box = JSON.parse(text);
+    if (box?.sealed !== 1) return null;
+    const d = createDecipheriv('aes-256-gcm', key, Buffer.from(box.iv, 'base64'));
+    d.setAuthTag(Buffer.from(box.tag, 'base64'));
+    const s = JSON.parse(Buffer.concat([d.update(Buffer.from(box.data, 'base64')), d.final()]).toString('utf8'));
     return s && s.version === 1 ? { ...emptyState(), ...s } : null;
   } catch {
     return null;
@@ -235,20 +269,22 @@ async function main(env) {
     return 1;
   }
   const test = env.CERT_WATCH_TEST === '1';
-  const send = cfg.token && cfg.chatId ? opsChat({ token: cfg.token, chatId: cfg.chatId }) : null;
-  const loaded = readState(cfg.stateFile);
+  const send = opsChat({ token: cfg.token, chatId: cfg.chatId });
+  const key = stateKey(cfg.token);
+  const loaded = existsSync(cfg.stateFile) ? openState(readFileSync(cfg.stateFile, 'utf8'), key) : null;
+  const deadlineMs = Date.now() + SEARCH_BUDGET_MS;
   const { state, problems, counts, complete } = await runDaily({
     cfg,
     state: loaded,
     now: Date.now(),
     lists: () => loadLists(cfg),
-    search: (patterns) => searchPatternsAll({ template: cfg.searchUrl, patterns }),
+    search: (patterns) => searchPatternsAll({ template: cfg.searchUrl, patterns, deadlineMs }),
     probeCert: (host) => probeCert(host),
     send,
     armed: cfg.armed,
     test,
   });
-  writeFileSync(cfg.stateFile, JSON.stringify(state));
+  writeFileSync(cfg.stateFile, sealState(state, key));
   // Counts only: the log is public.
   console.log(`[cert-watch] mode ${cfg.armed ? 'armed' : 'silent'}; ${counts.searches} searches, ${counts.failedSearches} failed; ${counts.rows} rows; ${counts.matched} look-alike domains in the window, ${counts.new} new, ${counts.told} told; run ${complete ? 'complete' : 'INCOMPLETE'}.`);
   for (const p of problems) console.log(`::error title=Certificate watch::${p.text}`);

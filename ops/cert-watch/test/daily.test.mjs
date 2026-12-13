@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runDaily, emptyState, normalSerial, TEST_NAME } from '../src/daily.mjs';
+import { runDaily, emptyState, normalSerial, TEST_NAME, stateKey, sealState, openState } from '../src/daily.mjs';
 import { matchName } from '../src/match.mjs';
 
 const DAY = 86_400_000;
@@ -123,4 +123,28 @@ test('the narrowing rule drops one-edit labels shorter than the name', () => {
   assert.equal(matchName('vaipakm.com', { ...ctx, narrow: true }), null);
   assert.equal(matchName('vaipakan.com', { ...ctx, narrow: true })?.step, 'one edit');
   assert.equal(matchName('vaipakam-x.com', { ...ctx, narrow: true })?.step, 'contains');
+});
+
+test('a finding the chat refused is kept and sent once the chat is back, even after it leaves the window', async () => {
+  const logged = NOW - 36 * 3600_000;
+  const rows = [OWN, look('vaipakam-help.io', logged)];
+  const a = await run({ search: rowsSearch(rows), send: chat(false) });
+  assert.equal(a.state.pending.length, 1);
+  const up = chat(true);
+  const b = await run({ state: a.state, now: NOW + DAY, search: rowsSearch(rows), send: up });
+  assert.equal(up.sent.length, 1, 'the kept finding is sent though the window no longer covers it');
+  assert.match(up.sent[0], /vaipakam-help\.io/);
+  assert.deepEqual(b.state.pending, []);
+  assert.ok(b.state.seen['vaipakam-help.io']);
+});
+
+test('the state is stored only encrypted, and another key cannot open it', () => {
+  const st = { ...emptyState(), seen: { 'vaipakam-help.io': '2026-12-13' } };
+  const key = stateKey('token-a');
+  const sealed = sealState(st, key);
+  assert.ok(!sealed.includes('vaipakam'), 'no domain in the stored text');
+  assert.deepEqual(openState(sealed, key).seen, st.seen);
+  assert.equal(openState(sealed, stateKey('token-b')), null);
+  assert.equal(openState(JSON.stringify(st), key), null, 'a plain state is not accepted');
+  assert.equal(openState('not json', key), null);
 });
