@@ -161,3 +161,26 @@ test('an alert lists a bounded number of names, each cut to 100 characters, and 
   assert.ok(line.length < 3000, 'well inside one chat message');
   assert.equal(namesLine(['a.example', 'b.example']), 'Names (2): a.example, b.example');
 });
+
+test('a slow log stops at its time budget and goes on next pass', async () => {
+  const a = fakeLog('a', [fixture, fixture, fixture, fixture, fixture, fixture], { size: 0 });
+  const state = emptyState();
+  state.lists.refreshedAt = new Date(0).toISOString();
+  const t = { now: 1000 };
+  const { d } = deps([a], state, t, { maxMsPerLog: 100 });
+  await runPass(d);
+  assert.equal(state.logs.a.pos, 0);
+  const firstCaughtUp = state.logs.a.caughtUpAt;
+  a.client.head = async () => 6;
+  const batches = a.client.entries;
+  a.client.entries = async (start, s) => {
+    t.now += 60; // each batch is slow
+    return batches(start, s);
+  };
+  await runPass(d);
+  assert.equal(state.logs.a.pos, 4, 'two batches of two fit in the budget, then the pass ends');
+  assert.equal(state.logs.a.caughtUpAt, firstCaughtUp, 'not caught up this pass');
+  await runPass(d);
+  assert.equal(state.logs.a.pos, 6, 'goes on from its position');
+  assert.notEqual(state.logs.a.caughtUpAt, firstCaughtUp);
+});

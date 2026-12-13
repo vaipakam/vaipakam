@@ -66,6 +66,7 @@ export function readConfig(env) {
     passIntervalSec: int('CERT_WATCH_PASS_SECONDS', 60, 10, 3600),
     concurrency: int('CERT_WATCH_CONCURRENCY', 4, 1, 32),
     maxEntriesPerLog: int('CERT_WATCH_MAX_ENTRIES_PER_PASS', 50_000, 256, 10_000_000),
+    maxSecondsPerLog: int('CERT_WATCH_MAX_SECONDS_PER_LOG', 300, 10, 3600),
     urls: {
       logList: env.CERT_WATCH_LOG_LIST_URL || DEFAULTS.LOG_LIST_URL,
       confusables: env.CERT_WATCH_CONFUSABLES_URL || DEFAULTS.CONFUSABLES_URL,
@@ -194,6 +195,7 @@ async function run(cfg) {
       log,
       now: Date.now,
       maxEntriesPerLog: cfg.maxEntriesPerLog,
+      maxMsPerLog: cfg.maxSecondsPerLog * 1000,
       concurrency: cfg.concurrency,
     });
     saveState(cfg.stateDir, state);

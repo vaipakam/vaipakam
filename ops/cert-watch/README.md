@@ -131,7 +131,10 @@ How it is held apart from anything else on the machine:
    second, so skipping it leaves about 2,800 (about 600 GB a day). A log
    that asks the reader to slow down is asked again after the wait it
    names, up to three times; a watch that still cannot keep up says so
-   through the 2-hour alert.
+   through the 2-hour alert. Each log is read for at most 5 minutes a pass
+   (`CERT_WATCH_MAX_SECONDS_PER_LOG`), so one slow log cannot hold back the
+   health check, the record or the alerts of the others; it goes on from
+   its position next pass.
 
 Both counts go on the card. Then set `CERT_WATCH_MODE=armed` and restart.
 

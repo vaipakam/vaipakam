@@ -8,7 +8,8 @@
  *     reports certificates logged from the day it starts, and the backtest
  *     covers the time before;
  *   - it reads from its position towards the log's current size, at most
- *     `maxEntriesPerLog` entries a pass, and records how far it got;
+ *     `maxEntriesPerLog` entries and `maxMsPerLog` of time a pass, and
+ *     records how far it got;
  *   - a log whose position has not reached a size the log stated within
  *     `staleAfterMs` (2 hours) is reported once, and again when it recovers.
  *
@@ -64,8 +65,14 @@ function findingText(f, cert, log, entry) {
  * @param {(text: string) => void} deps.log the journal
  * @param {() => number} deps.now
  * @param {number} [deps.maxEntriesPerLog]
+ * @param {number} [deps.maxMsPerLog] how long one log may be read in a pass;
+ *   a slow log stops at its position and goes on next pass, so it cannot
+ *   hold back the health check, the record or the alerts of the others
  * @param {number} [deps.concurrency]
  */
+/** The default time budget for reading one log in a pass. */
+export const MAX_MS_PER_LOG = 5 * 60 * 1000;
+
 export async function runPass(deps) {
   const { logs, state, now, concurrency = 4 } = deps;
   const queue = [...logs];
@@ -82,7 +89,7 @@ export async function runPass(deps) {
 }
 
 async function readLog(deps, log) {
-  const { state, now, maxEntriesPerLog = 50_000 } = deps;
+  const { state, now, maxEntriesPerLog = 50_000, maxMsPerLog = MAX_MS_PER_LOG } = deps;
   const rec = (state.logs[log.id] ??= {
     pos: null,
     firstSeenAt: new Date(now()).toISOString(),
@@ -100,7 +107,8 @@ async function readLog(deps, log) {
       rec.pos = size;
     }
     let read = 0;
-    while (rec.pos < size && read < maxEntriesPerLog) {
+    const until = now() + maxMsPerLog;
+    while (rec.pos < size && read < maxEntriesPerLog && now() < until) {
       const { entries, skipped, next } = await deps.clientFor(log).entries(rec.pos, size);
       if (next <= rec.pos) break; // the log gave nothing new; try again next pass
       const counts = day(state, now());
