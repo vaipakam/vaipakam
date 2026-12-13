@@ -91,6 +91,7 @@
  */
 
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync, renameSync, rmSync } from 'node:fs';
+import { readComposedAbi } from './build-diamond-abi.mjs';
 import { readManifest, regenerateEntries, withManifestLock, writeSnapshotGuarded, livePublicationsInProgress } from './archive-manifest.mjs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -471,9 +472,12 @@ function isNoCommitRevert(err) {
 }
 const WANT_CORROBORATION = process.argv.includes('--corroborate');
 
+/** A facet's whole ABI: its own functions followed by the shared errors and
+ *  events (#4443), which a facet's own file no longer carries. The census
+ *  needs both: `IntentNoCommit` is its proof of absence, and the intent
+ *  lifecycle events are read from the shared list. */
 function loadAbi(name) {
-  const raw = JSON.parse(readFileSync(join(ABIS, `${name}.json`), 'utf8'));
-  return Array.isArray(raw) ? raw : raw.abi;
+  return readComposedAbi(name, ABIS);
 }
 
 function pick(abi, names) {
