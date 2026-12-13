@@ -2605,6 +2605,8 @@
       },
       "extendAnyone": "Both sides’ limits allow an extension, so anyone may send it in the window, at a rate inside both limits. No keeper permission is needed.",
       "extendHolderOnly": "Both sides’ limits allow an extension, but the protocol’s automatic extension is switched off: only the borrower-position holder can send it, directly on the contract.",
+      "extendAccountHeld": "Both sides’ limits allow an extension, but this account is locked or replaced, so no one else may send it: only the account’s manager can, directly on the contract.",
+      "extendAccountUnknown": "Both sides’ limits allow an extension. Whether anyone else may send it depends on this account’s protection, which could not be read now. The account’s manager can always send it directly on the contract.",
       "extendNeedsBoth": "No one can send an extension yet: both sides need limits on that share a rate and a new end date after the current one.",
       "lenderFunding": "The borrower pays each extension’s charge from their vault. You receive it as interest, less the protocol’s usual cut, as at repayment.",
       "reserve": {

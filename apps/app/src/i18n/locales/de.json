@@ -4587,6 +4587,8 @@
       },
       "extendAnyone": "Die Grenzen beider Seiten erlauben eine Verlängerung, daher darf sie jeder im Zeitfenster senden, zu einem Zinssatz innerhalb beider Grenzen. Eine Keeper-Berechtigung ist nicht nötig.",
       "extendHolderOnly": "Die Grenzen beider Seiten erlauben eine Verlängerung, aber die automatische Verlängerung des Protokolls ist ausgeschaltet: Nur der Inhaber der Kreditnehmerposition kann sie senden, direkt über den Vertrag.",
+      "extendAccountHeld": "Die Grenzen beider Seiten erlauben eine Verlängerung, aber dieses Konto ist gesperrt oder ersetzt, daher darf niemand sonst sie senden: Nur der Verwalter des Kontos kann das, direkt über den Vertrag.",
+      "extendAccountUnknown": "Die Grenzen beider Seiten erlauben eine Verlängerung. Ob jemand anderes sie senden darf, hängt vom Schutz dieses Kontos ab, der gerade nicht gelesen werden konnte. Der Verwalter des Kontos kann sie jederzeit direkt über den Vertrag senden.",
       "extendNeedsBoth": "Noch kann niemand eine Verlängerung senden: Beide Seiten brauchen eingeschaltete Grenzen mit einem gemeinsamen Zinssatz und einem neuen Enddatum nach dem aktuellen.",
       "lenderFunding": "Der Kreditnehmer zahlt die Gebühr jeder Verlängerung aus seinem Vault. Sie erhalten sie als Zinsen, abzüglich des üblichen Anteils des Protokolls, wie bei der Rückzahlung.",
       "reserve": {
@@ -5394,6 +5396,7 @@
     "VaultAssetUnpricedNeedsConsent": "Einer dieser Tokens hat gerade keinen Preis. Nennen Sie den geringsten Betrag im Kredit-Asset, den Sie akzeptieren, und stimmen Sie einem Verkauf ohne Preis zu, oder wählen Sie einen anderen Token.",
     "ConfidenceStepCapped": "Die Governance hat die Vertrauensstufe dieses Tokens herabgesetzt, daher kann er nicht über diese Stufe steigen, bis die Herabsetzung aufgehoben ist.",
     "VaultAssetNotSellable": "Wählen Sie einen anderen Token als das Kredit-Asset des Kredits und einen Betrag über null. Um im Kredit-Asset selbst zu zahlen, zahlen Sie direkt aus Ihrem Vault zurück.",
-    "ConfidenceStepPaused": "Die jüngsten Ablesungen dieses Tokens schlagen fehl, daher ist die Zählung für seinen nächsten Vertrauensschritt pausiert, bis sie wieder sauber sind."
+    "ConfidenceStepPaused": "Die jüngsten Ablesungen dieses Tokens schlagen fehl, daher ist die Zählung für seinen nächsten Vertrauensschritt pausiert, bis sie wieder sauber sind.",
+    "SourceRegisterUnreadable": "Das Register der Preisfeeds konnte nicht gelesen werden, daher ist unbekannt, ob die Preisquelle dieses Tokens noch registriert ist. Sein Vertrauensdatensatz bleibt unverändert; versuchen Sie es erneut, sobald das Register antwortet."
   }
 }

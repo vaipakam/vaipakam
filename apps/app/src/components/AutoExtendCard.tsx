@@ -26,7 +26,7 @@ import { ensureAllowance, trackApproval, useTokenMeta } from '../contracts/erc20
 import { assertErc20BalanceLive, assertPositionNftHeldLive } from '../contracts/preflights';
 import { readLoanLive } from '../contracts/loanLive';
 import { assertWalletNotSanctionedLive } from '../data/sanctions';
-import { ownFundingVerdict, ownWithdrawalVerdict, useProtectedAccount } from '../data/protectedAccount';
+import { accountHold, ownFundingVerdict, ownWithdrawalVerdict, useProtectedAccount } from '../data/protectedAccount';
 import { captureTxError } from '../lib/errors';
 import { formatBpsAsPercent, formatDateTime, formatTokenAmount, formatTokenAmountExact, parseExactUnits, shortAddress } from '../lib/format';
 import { MAX_INTEREST_BPS, percentToBps } from '../lib/offerSchema';
@@ -712,14 +712,25 @@ function LimitsEditor({
  * #3934 (K3) — who may send the extension. It needs no keeper permission:
  * once both sides' limits admit one, anyone may send it while the
  * automatic-extension switch is on, and the borrower-position holder may
- * always send it directly. Read from the two consents and the switch only.
+ * always send it directly. Read from the two consents, the switch and the
+ * borrower account's protection: an automated send skips a locked or
+ * replaced account. Shown only to the borrower-position holder, so that
+ * account is the connected wallet.
  */
 function ExtendEligibilityLine({ band, switchOn }: { band: ConsentBand; switchOn: boolean }) {
   const a = copy.autoExtend;
-  const verdict = extendEligibility(band, switchOn);
+  const protection = useProtectedAccount();
+  const verdict = extendEligibility(band, switchOn, accountHold(protection.data, protection.isError));
+  const text = {
+    anyone: a.extendAnyone,
+    holderOnly: a.extendHolderOnly,
+    accountHeld: a.extendAccountHeld,
+    accountUnknown: a.extendAccountUnknown,
+    needsBoth: a.extendNeedsBoth,
+  }[verdict];
   return (
     <p className="muted" data-testid="auto-extend-eligibility" data-verdict={verdict}>
-      {verdict === 'anyone' ? a.extendAnyone : verdict === 'holderOnly' ? a.extendHolderOnly : a.extendNeedsBoth}
+      {text}
     </p>
   );
 }

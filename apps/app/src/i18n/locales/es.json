@@ -4587,6 +4587,8 @@
       },
       "extendAnyone": "Los límites de ambas partes permiten una extensión, así que cualquiera puede enviarla dentro de la ventana, a una tasa dentro de ambos límites. No hace falta permiso de keeper.",
       "extendHolderOnly": "Los límites de ambas partes permiten una extensión, pero la extensión automática del protocolo está desactivada: solo el titular de la posición prestataria puede enviarla, directamente en el contrato.",
+      "extendAccountHeld": "Los límites de ambas partes permiten una extensión, pero esta cuenta está bloqueada o reemplazada, así que nadie más puede enviarla: solo el administrador de la cuenta puede hacerlo, directamente en el contrato.",
+      "extendAccountUnknown": "Los límites de ambas partes permiten una extensión. Si alguien más puede enviarla depende de la protección de esta cuenta, que no se pudo leer ahora. El administrador de la cuenta siempre puede enviarla directamente en el contrato.",
       "extendNeedsBoth": "Nadie puede enviar una extensión todavía: ambas partes necesitan límites activos que compartan una tasa y una nueva fecha de fin posterior a la actual.",
       "lenderFunding": "El prestatario paga el cargo de cada extensión desde su vault. Tú lo recibes como intereses, menos la parte habitual del protocolo, igual que en el reembolso.",
       "reserve": {
@@ -5394,6 +5396,7 @@
     "VaultAssetUnpricedNeedsConsent": "Uno de estos tokens no tiene precio ahora. Indica el mínimo que aceptarás en el activo prestado y acepta vender sin precio, o elige otro token.",
     "ConfidenceStepCapped": "La gobernanza ha rebajado el nivel de confianza de este token, así que no puede subir por encima de ese nivel hasta que se levante la rebaja.",
     "VaultAssetNotSellable": "Elige un token distinto del activo prestado del préstamo y una cantidad mayor que cero. Para pagar en el propio activo prestado, reembolsa directamente desde tu Vault.",
-    "ConfidenceStepPaused": "Las lecturas recientes de este token están fallando, así que el recuento hacia su siguiente paso de confianza está en pausa hasta que vuelvan a estar limpias."
+    "ConfidenceStepPaused": "Las lecturas recientes de este token están fallando, así que el recuento hacia su siguiente paso de confianza está en pausa hasta que vuelvan a estar limpias.",
+    "SourceRegisterUnreadable": "No se pudo leer el registro de fuentes de precio, así que no se sabe si la fuente de precio de este token sigue registrada. Su registro de confianza queda como estaba; inténtalo de nuevo cuando el registro responda."
   }
 }

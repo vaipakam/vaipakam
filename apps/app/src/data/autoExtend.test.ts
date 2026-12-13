@@ -180,17 +180,26 @@ describe('extendEligibility', () => {
   const overlap = { kind: 'overlap', minRateBps: 500, maxRateBps: 700, latestEnd: 2_000_000_000 } as const;
 
   it('lets anyone send the extension when both limits admit one and the switch is on', () => {
-    expect(extendEligibility(overlap, true)).toBe('anyone');
+    expect(extendEligibility(overlap, true, 'open')).toBe('anyone');
   });
 
   it('leaves only the holder when the switch is off', () => {
-    expect(extendEligibility(overlap, false)).toBe('holderOnly');
+    expect(extendEligibility(overlap, false, 'open')).toBe('holderOnly');
   });
 
   it('needs both sides while the limits admit no extension, whatever the switch', () => {
-    expect(extendEligibility({ kind: 'missing', borrower: false, lender: true }, true)).toBe('needsBoth');
-    expect(extendEligibility({ kind: 'noOverlap', minRateBps: 800, maxRateBps: 700, latestEnd: 1 }, true)).toBe('needsBoth');
-    expect(extendEligibility({ kind: 'endTooEarly', latestEnd: 1, currentEnd: 2 }, false)).toBe('needsBoth');
+    expect(extendEligibility({ kind: 'missing', borrower: false, lender: true }, true, 'open')).toBe('needsBoth');
+    expect(extendEligibility({ kind: 'noOverlap', minRateBps: 800, maxRateBps: 700, latestEnd: 1 }, true, 'open')).toBe('needsBoth');
+    expect(extendEligibility({ kind: 'endTooEarly', latestEnd: 1, currentEnd: 2 }, false, 'open')).toBe('needsBoth');
+  });
+
+  it('does not say anyone may send it while the borrower account is locked or replaced', () => {
+    expect(extendEligibility(overlap, true, 'held')).toBe('accountHeld');
+    expect(extendEligibility(overlap, false, 'held')).toBe('holderOnly');
+  });
+
+  it('does not claim anyone while the account protection is unread', () => {
+    expect(extendEligibility(overlap, true, 'unknown')).toBe('accountUnknown');
   });
 });
 

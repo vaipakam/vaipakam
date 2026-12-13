@@ -4587,6 +4587,8 @@
       },
       "extendAnyone": "Les limites des deux côtés permettent une prolongation : n’importe qui peut donc l’envoyer pendant la fenêtre, à un taux compris dans les deux limites. Aucune autorisation de keeper n’est nécessaire.",
       "extendHolderOnly": "Les limites des deux côtés permettent une prolongation, mais la prolongation automatique du protocole est désactivée : seul le détenteur de la position emprunteur peut l’envoyer, directement sur le contrat.",
+      "extendAccountHeld": "Les limites des deux parties permettent une prolongation, mais ce compte est verrouillé ou remplacé, donc personne d’autre ne peut l’envoyer : seul le gestionnaire du compte le peut, directement sur le contrat.",
+      "extendAccountUnknown": "Les limites des deux parties permettent une prolongation. Savoir si quelqu’un d’autre peut l’envoyer dépend de la protection de ce compte, qui n’a pas pu être lue pour le moment. Le gestionnaire du compte peut toujours l’envoyer directement sur le contrat.",
       "extendNeedsBoth": "Personne ne peut encore envoyer de prolongation : les deux côtés doivent avoir des limites activées partageant un taux et une nouvelle date de fin postérieure à l’actuelle.",
       "lenderFunding": "L’emprunteur paie les frais de chaque prolongation depuis son vault. Vous les recevez en intérêts, moins la part habituelle du protocole, comme au remboursement.",
       "reserve": {
@@ -5394,6 +5396,7 @@
     "VaultAssetUnpricedNeedsConsent": "L’un de ces jetons n’a pas de prix pour le moment. Indiquez le minimum que vous accepterez dans l’actif prêté et acceptez de vendre sans prix, ou choisissez un autre jeton.",
     "ConfidenceStepCapped": "La gouvernance a abaissé le niveau de confiance de ce jeton, il ne peut donc pas dépasser ce niveau tant que l’abaissement n’est pas levé.",
     "VaultAssetNotSellable": "Choisissez un jeton autre que l’actif prêté du prêt, et un montant supérieur à zéro. Pour payer dans l’actif prêté lui-même, remboursez directement depuis votre vault.",
-    "ConfidenceStepPaused": "Les relevés récents de ce jeton échouent, donc le décompte vers sa prochaine étape de confiance est en pause jusqu’à ce qu’ils redeviennent sans incident."
+    "ConfidenceStepPaused": "Les relevés récents de ce jeton échouent, donc le décompte vers sa prochaine étape de confiance est en pause jusqu’à ce qu’ils redeviennent sans incident.",
+    "SourceRegisterUnreadable": "Le registre des flux de prix n’a pas pu être lu, on ne sait donc pas si la source de prix de ce jeton est toujours enregistrée. Son enregistrement de confiance reste tel quel ; réessayez quand le registre répond."
   }
 }

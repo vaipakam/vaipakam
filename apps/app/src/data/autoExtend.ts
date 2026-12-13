@@ -405,15 +405,25 @@ export function useExtendFunding(loanId: number) {
  *   may still extend directly on the contract);
  * - `needsBoth`: the limits do not admit one yet (a side is off, the rates
  *   do not overlap, or no end date both accept is after the current one).
+ * An automated send also skips a borrower account that is locked or replaced
+ * (`AutoLifecycleFacet._plan`), so with the switch on the verdict reads the
+ * borrower account's protection too:
+ * - `accountHeld`: that account is locked or replaced, so only its manager
+ *   may send the extension;
+ * - `accountUnknown`: its protection could not be read, so "anyone" is not
+ *   claimed.
  * Whether the window is open, and the funding, are stated elsewhere on the
  * card; this promises nothing about either.
  */
 export function extendEligibility(
   band: ConsentBand,
   switchOn: boolean,
-): 'anyone' | 'holderOnly' | 'needsBoth' {
+  account: 'open' | 'held' | 'unknown',
+): 'anyone' | 'holderOnly' | 'accountHeld' | 'accountUnknown' | 'needsBoth' {
   if (band.kind !== 'overlap') return 'needsBoth';
-  return switchOn ? 'anyone' : 'holderOnly';
+  if (!switchOn) return 'holderOnly';
+  if (account === 'held') return 'accountHeld';
+  return account === 'unknown' ? 'accountUnknown' : 'anyone';
 }
 
 // ─── Withdrawal outcomes ───────────────────────────────────────────────
