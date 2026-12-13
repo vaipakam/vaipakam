@@ -90,7 +90,7 @@ Execution, callable by anyone once the period's end is reached:
 
 ### 4.3 Repay at the due date
 
-Settings: on or off, and how long before the due date to run (a governed bound, from zero to 24 hours, default one hour).
+Settings: on or off, and how long before the due date to run (a governed bound, from zero to 24 hours, default one hour). Amended 2026-12-13 (owner decision, `DueDatePlanDesign.md` 4.6): the run also opens no earlier than L / 3 before the due date, where L = min(3 days, half the term), so a lead longer than that is read as L / 3 on a short loan (4 hours on a 1-day loan); on a loan of six days or more the bound is unchanged.
 
 Execution, callable by anyone from that moment until the grace period ends:
 
