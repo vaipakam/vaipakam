@@ -108,6 +108,7 @@ export const copy = {
     sourceUnproven: B('Index {{n}} not used: {{reason}}'),
     sourceBehind: B('Index {{n}} not used: it is behind, at block {{block}}.'),
     sourceLevel: B('Index {{n}} not used: it is at the same block, and an earlier index is read first.'),
+    sourceSilent: B('Index {{n}} not used: its latest check failed, and another index answered.'),
     source: B('Where world figures come from.'),
     why: C(
       "World figures (the offer book, other people's loans, metrics) come from the index, which scans each chain on a rotation of a few minutes and announces changes over a push rail. Every figure carries the block and age of the scan it came from; your own positions never come from the index, they are read from the chain through your wallet.",

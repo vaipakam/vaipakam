@@ -43,7 +43,10 @@ function SourcesLine({ sources }: { sources: RailSources }) {
         <span key={o.origin}>
           {o.reason.kind === 'unproven'
             ? format('rail.sourceUnproven', { n: String(o.index + 1), reason: o.reason.reason })
-            : format(o.reason.kind === 'level' ? 'rail.sourceLevel' : 'rail.sourceBehind', { n: String(o.index + 1), block: String(o.reason.lastBlock) })}{' '}
+            : format(o.reason.kind === 'level' ? 'rail.sourceLevel' : o.reason.kind === 'silent' ? 'rail.sourceSilent' : 'rail.sourceBehind', {
+                n: String(o.index + 1),
+                block: String(o.reason.lastBlock),
+              })}{' '}
         </span>
       ))}
     </p>

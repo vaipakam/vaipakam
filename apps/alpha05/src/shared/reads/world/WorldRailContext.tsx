@@ -2,12 +2,12 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type R
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { useAccount } from 'wagmi';
 import { indexerOrigins } from '../../../chain/endpoints';
-import { DEFAULT_CHAIN, getSupportedChain } from '../../../chain/chains';
+import { DEFAULT_CHAIN, SUPPORTED_CHAINS, getSupportedChain } from '../../../chain/chains';
 import { announceOwnChange } from '../signals';
 import { worldKey } from '../identityKey';
 import { createIndexerClient, type IndexerClient, type IndexerPoster } from './indexerClient';
 import { freshnessOf, withCursor, type Freshness, type IngestHealth } from './ingestHealth';
-import { chooseOrigin, type OriginPassReason } from './indexerFailover';
+import { chooseOrigin, routeClients, type OriginPassReason } from './indexerFailover';
 import { invalidationsFor, openPushRail, pushRailUrl, type PushState } from './pushRail';
 
 /** How often the index's freshness is polled while the tab is visible. The
@@ -15,7 +15,15 @@ import { invalidationsFor, openPushRail, pushRailUrl, type PushState } from './p
 export const HEALTH_POLL_MS = 60_000;
 
 export interface WorldRail {
+  /** The index client for the rail's chain (see {@link indexerFor}). */
   indexer: IndexerClient & IndexerPoster;
+  /** The index client for any supported chain: its scan reads go to the
+   *  origin that proves that chain's contract (#4427 A5), judged from the
+   *  same health answers as the rail's. The signed-order book and every
+   *  write stay on the first origin whichever origin is chosen: that book
+   *  lives in the database of the index that received each order, so moving
+   *  it with the scan would lose orders on a switch. */
+  indexerFor: (chainId: number) => IndexerClient & IndexerPoster;
   /** The chain the rail describes (the wallet's, else the default). */
   chainId: number;
   freshness: Freshness;
@@ -44,6 +52,9 @@ const ORIGINS = indexerOrigins(import.meta.env);
 const CLIENTS: readonly (IndexerClient & IndexerPoster)[] = ORIGINS.length > 0 ? ORIGINS.map((o) => createIndexerClient(o)) : [createIndexerClient(null)];
 const NONE = CLIENTS[0]!.origin === null;
 
+/** One routed client per origin (#4427 A5): see {@link routeClients}. */
+const ROUTED = routeClients(CLIENTS);
+
 export function WorldRailProvider({ children }: { children: ReactNode }) {
   const { chainId: walletChainId, address } = useAccount();
   const chain = getSupportedChain(walletChainId) ?? DEFAULT_CHAIN;
@@ -71,36 +82,43 @@ export function WorldRailProvider({ children }: { children: ReactNode }) {
     return () => clearInterval(id);
   }, []);
 
-  const choice = useMemo(() => {
-    if (NONE) return null;
-    return chooseOrigin(
-      CLIENTS.map((client, i) => {
-        const h = healths[i]!;
-        return {
-          origin: client.origin!,
-          health: h.data ?? null,
-          error: h.error ? h.error.message : null,
-          elapsedSec: h.dataUpdatedAt ? Math.max(0, (nowMs - h.dataUpdatedAt) / 1000) : 0,
-        };
-      }),
-      chain.chainId,
-      chain.diamondAddress,
-    );
-  }, [healths, nowMs, chain.chainId, chain.diamondAddress]);
+  // The choice for every supported chain, from the same health answers (one
+  // answer covers every chain the origin scans).
+  const choices = useMemo(() => {
+    const out = new Map<number, ReturnType<typeof chooseOrigin>>();
+    if (NONE) return out;
+    const answers = CLIENTS.map((client, i) => {
+      const h = healths[i]!;
+      return {
+        origin: client.origin!,
+        health: h.data ?? null,
+        error: h.error ? h.error.message : null,
+        elapsedSec: h.dataUpdatedAt ? Math.max(0, (nowMs - h.dataUpdatedAt) / 1000) : 0,
+      };
+    });
+    for (const c of SUPPORTED_CHAINS) out.set(c.chainId, chooseOrigin(answers, c.chainId, c.diamondAddress));
+    return out;
+  }, [healths, nowMs]);
+  const choice = choices.get(chain.chainId) ?? null;
   const chosen = choice?.index ?? 0;
-  const INDEXER = CLIENTS[chosen]!;
+  const INDEXER = ROUTED[chosen]!;
+  const signature = SUPPORTED_CHAINS.map((c) => `${c.chainId}:${choices.get(c.chainId)?.index ?? 0}`).join(',');
 
-  // A change of origin re-reads every world figure from the new one: the
-  // query keys name the chain, not the origin, so the old answers would
-  // otherwise stand until their next refetch.
-  const firstChoice = useRef(true);
+  // A change of origin for a chain re-reads every world figure of that chain
+  // from the new one. A read still in flight from the old origin is
+  // cancelled first: invalidating alone would let it land and be cached as
+  // the new origin's answer. The health polls themselves are left alone.
+  const lastSignature = useRef(signature);
   useEffect(() => {
-    if (firstChoice.current) {
-      firstChoice.current = false;
-      return;
+    const before = new Map(lastSignature.current.split(',').map((e) => e.split(':') as [string, string]));
+    lastSignature.current = signature;
+    for (const entry of signature.split(',')) {
+      const [cid, idx] = entry.split(':') as [string, string];
+      if (before.get(cid) === idx) continue;
+      const filters = { queryKey: worldKey(Number(cid)), predicate: (q: { queryKey: readonly unknown[] }) => q.queryKey[2] !== 'ingestHealth' };
+      void queryClient.cancelQueries(filters).then(() => queryClient.invalidateQueries(filters));
     }
-    void queryClient.invalidateQueries({ queryKey: worldKey(chain.chainId) });
-  }, [chosen, chain.chainId, queryClient]);
+  }, [signature, queryClient]);
 
   // The push rail's state belongs to one chain on one origin: a cursor from
   // another origin must never age this one's stamp.
@@ -146,6 +164,7 @@ export function WorldRailProvider({ children }: { children: ReactNode }) {
     const pushForChain = push.key === railKey ? push : null;
     return {
       indexer: INDEXER,
+      indexerFor: (chainId: number) => ROUTED[choices.get(chainId)?.index ?? 0]!,
       chainId: chain.chainId,
       freshness: withCursor(polled, pushForChain?.cursor ?? null, nowMs / 1000),
       push: { state: pushForChain?.state ?? (NONE ? 'off' : 'connecting'), lastFrameAt: pushForChain?.lastFrameAt ?? null },
@@ -154,7 +173,7 @@ export function WorldRailProvider({ children }: { children: ReactNode }) {
       },
       sources: { count: NONE ? 0 : CLIENTS.length, chosen, others: choice?.others ?? [] },
     };
-  }, [choice, healths, nowMs, chain.chainId, chain.diamondAddress, push, INDEXER, chosen, railKey]);
+  }, [choice, choices, healths, nowMs, chain.chainId, chain.diamondAddress, push, INDEXER, chosen, railKey]);
 
   return <WorldRailContext.Provider value={value}>{children}</WorldRailContext.Provider>;
 }

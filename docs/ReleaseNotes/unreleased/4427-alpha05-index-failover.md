@@ -6,6 +6,10 @@ An origin that cannot prove it describes this build's contract is never read, wh
 
 Under the stamp, a line says which index is read and why each other one was not: not proven (with the reason), behind, or level with an earlier one. Changing index refreshes every index read, and the live update stream is kept per index, so one index's updates never age another's stamp.
 
+The choice is made per network from the same health answers, so a page showing another network (the rates page) reads the index that proves that network. An origin whose latest check failed gives way to one that answered, even if its last answer was further ahead. When the choice changes, reads still in flight from the old index are cancelled before everything is read again.
+
+The signed-order book and every write stay on the first index whichever one is read for the chain: an order lives only in the database of the index that received it, so moving the book with the chain reads would hide orders on a switch.
+
 A malformed fallback origin, or fallbacks named with no first origin, stops the build with a message that does not echo the value. The content security policy lists every named origin.
 
 Advances #4427.

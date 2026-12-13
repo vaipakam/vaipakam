@@ -6,7 +6,10 @@
  * freshness stamp applies ({@link freshnessOf}): an origin is a candidate only
  * when its answer PROVES it describes this build's protocol contract on the
  * chain (fresh or stale, never unknown or unavailable). Among the candidates
- * the freshest wins: the highest scanned block, then the list order. An
+ * one that answered its latest check beats one whose latest check failed
+ * (a failed re-read keeps its last answer, aged, which must not hold the rail
+ * on an origin that has gone quiet); then the highest scanned block, then
+ * the list order. An
  * origin that cannot prove its deployment is refused by name, with its
  * reason, never read from.
  *
@@ -15,6 +18,7 @@
  * to an origin it could not attribute.
  */
 import { freshnessOf, type Freshness, type IngestHealth } from './ingestHealth';
+import type { IndexerClient, IndexerPoster } from './indexerClient';
 
 /** One origin's latest health answer, or why there is none. */
 export interface OriginHealth {
@@ -42,36 +46,71 @@ export type OriginPassReason =
   | { kind: 'unproven'; reason: string }
   | { kind: 'behind'; lastBlock: number }
   /** Proved and at the same block as the one read, which is earlier in the list. */
-  | { kind: 'level'; lastBlock: number };
+  | { kind: 'level'; lastBlock: number }
+  /** Proved by an earlier answer, but its latest check failed while another
+   *  proved origin answered. */
+  | { kind: 'silent'; lastBlock: number };
 
 export function chooseOrigin(answers: readonly OriginHealth[], chainId: number, diamond: string): OriginChoice | null {
   if (answers.length === 0) return null;
   const judged = answers.map((a) => ({ origin: a.origin, freshness: freshnessOf({ health: a.health, error: a.error, chainId, diamond, elapsedSec: a.elapsedSec }) }));
+  type Proved = Extract<Freshness, { lastBlock: number }>;
+  const proved = (f: Freshness): f is Proved => f.kind === 'fresh' || f.kind === 'stale';
+  // Rank: answered its latest check, then the highest block; the list order
+  // breaks a tie (the first candidate seen keeps its place).
+  const better = (a: Proved, b: Proved): boolean => {
+    const aLive = a.refreshError === null;
+    const bLive = b.refreshError === null;
+    if (aLive !== bLive) return aLive;
+    return a.lastBlock > b.lastBlock;
+  };
   let best = -1;
   judged.forEach((j, i) => {
     const f = j.freshness;
-    if (f.kind !== 'fresh' && f.kind !== 'stale') return;
-    if (best === -1) {
-      best = i;
-      return;
-    }
-    const b = judged[best]!.freshness as Extract<Freshness, { lastBlock: number }>;
-    if (f.lastBlock > b.lastBlock) best = i;
+    if (!proved(f)) return;
+    if (best === -1 || better(f, judged[best]!.freshness as Proved)) best = i;
   });
   const index = best === -1 ? 0 : best;
+  const chosenF = judged[index]!.freshness;
   const others = judged
     .map((j, i) => ({ j, i }))
     .filter(({ i }) => i !== index)
     .map(({ j, i }) => {
       const f = j.freshness;
-      const chosenBlock = (judged[index]!.freshness as { lastBlock?: number }).lastBlock;
-      const reason: OriginPassReason =
-        'lastBlock' in f
-          ? f.lastBlock === chosenBlock
-            ? { kind: 'level', lastBlock: f.lastBlock }
-            : { kind: 'behind', lastBlock: f.lastBlock }
-          : { kind: 'unproven', reason: f.reason };
+      let reason: OriginPassReason;
+      if (!proved(f)) reason = { kind: 'unproven', reason: f.reason };
+      else if (proved(chosenF) && f.refreshError !== null && chosenF.refreshError === null) reason = { kind: 'silent', lastBlock: f.lastBlock };
+      else if (proved(chosenF) && f.lastBlock === chosenF.lastBlock) reason = { kind: 'level', lastBlock: f.lastBlock };
+      else reason = { kind: 'behind', lastBlock: f.lastBlock };
       return { index: i, origin: j.origin, reason };
     });
   return { index, freshness: judged[index]!.freshness, others };
+}
+
+/** The off-chain stores the app writes to and reads back. They live only in
+ *  the database of the origin that received them, so they never follow the
+ *  scan's failover: a signed order listed on one index is not on another.
+ *  `/signed-offers` is the only such route the app uses, and every POST the
+ *  app makes is a write to it. */
+export const FIRST_ORIGIN_PATHS: readonly string[] = ['/signed-offers'];
+
+export function onFirstOrigin(path: string): boolean {
+  return FIRST_ORIGIN_PATHS.some((p) => path === p || path.startsWith(`${p}?`) || path.startsWith(`${p}/`));
+}
+
+type Client = IndexerClient & IndexerPoster;
+
+/** One client per origin: its scan reads go to that origin; the off-chain
+ *  stores ({@link FIRST_ORIGIN_PATHS}) and every write go to the first. */
+export function routeClients(clients: readonly Client[]): readonly Client[] {
+  const first = clients[0];
+  return clients.map((client, i) =>
+    i === 0 || first === undefined
+      ? client
+      : {
+          origin: client.origin,
+          getJson: <T>(path: string, opts?: { timeoutMs?: number; signal?: AbortSignal }) => (onFirstOrigin(path) ? first.getJson<T>(path, opts) : client.getJson<T>(path, opts)),
+          postJson: (path: string, body: unknown, opts?: { timeoutMs?: number }) => first.postJson(path, body, opts),
+        },
+  );
 }
