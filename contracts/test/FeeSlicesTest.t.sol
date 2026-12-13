@@ -388,6 +388,18 @@ contract FeeSlicesTest is SetupTest {
         assertEq(p.reserve, 8 ether);
     }
 
+    /// #4409 r7 — the same party rule on the borrower side: the integrator
+    /// came to hold the borrower offer it was named on, so its slice is not
+    /// paid (the matcher's still is).
+    function test_integratorSlice_notPaidWhenTheIntegratorHoldsTheBorrowerSide() public {
+        (uint256 lo, uint256 bo) = _offers();
+        _move(bo, integ);
+        Paid memory p = _matchAndRead(lo, bo);
+        assertEq(p.integrator, 0, "no integrator slice to a party");
+        assertEq(p.matcher, 4 ether, "the third-party matcher is still paid");
+        assertEq(p.reserve, 8 ether);
+    }
+
     // ── Settings ─────────────────────────────────────────────────────────
 
     event LifMatcherFeeBpsSet(address indexed by, uint16 oldBps, uint16 newBps);

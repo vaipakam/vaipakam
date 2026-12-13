@@ -408,9 +408,30 @@ contract OfferAcceptFeeFacet is IVaipakamErrors {
     ///      its creator. A position token that moved before the fill makes
     ///      its new holder a party; the creator whose vault still funds that
     ///      side stays one.
+    ///      The ONE party rule every paid slice asks (matcher, integrator,
+    ///      inviter), Codex #4409 r7: no slice reaches either side's holder
+    ///      or funding wallet.
     function _isParty(ChargeCtx memory c, address who) private pure returns (bool) {
-        return who == c.lender || who == c.lenderParty || who == c.borrower
-            || (c.borrowerFunder != address(0) && who == c.borrowerFunder);
+        return _isBorrowerSide(c, who) || _isLenderSide(c, who);
+    }
+
+    /// @dev The borrower position's holder, or the wallet funding the
+    ///      borrower side (a borrower offer's creator).
+    function _isBorrowerSide(ChargeCtx memory c, address who) private pure returns (bool) {
+        return who == c.borrower || (c.borrowerFunder != address(0) && who == c.borrowerFunder);
+    }
+
+    /// @dev The lender position's holder, or the wallet funding the lender
+    ///      side.
+    function _isLenderSide(ChargeCtx memory c, address who) private pure returns (bool) {
+        return who == c.lender || who == c.lenderParty;
+    }
+
+    /// @dev Whether `who` is the integrator `integrator` or one of its
+    ///      registered addresses.
+    function _ofIntegrator(address who, address integrator) private view returns (bool) {
+        return who != address(0)
+            && (who == integrator || LibVaipakam.storageSlot().integratorOfAddress[who] == integrator);
     }
 
     /// @dev #4226 — divide C, the fee charged, into fixed slices: the
@@ -435,13 +456,13 @@ contract OfferAcceptFeeFacet is IVaipakamErrors {
         charge.integrator = c.integrator;
         (uint256 rateBps, LibIntegrator.Refusal refusal) =
             LibIntegrator.rateForLoan(c.integrator, c.borrower, c.lenderParty);
-        // Codex #4449 r1 — each side is refused for the integrator by its
-        // holder AND by the wallet funding it, whichever names it.
+        // Codex #4449 r1, #4409 r7 — the party rule ({_isParty}) refuses the
+        // integrator when it, or an address registered to it, holds or funds
+        // either side: every one of the four party addresses is asked.
         if (refusal == LibIntegrator.Refusal.None) {
-            mapping(address => address) storage integratorOf = LibVaipakam.storageSlot().integratorOfAddress;
-            if (c.borrowerFunder != address(0) && integratorOf[c.borrowerFunder] == c.integrator) {
+            if (_ofIntegrator(c.borrower, c.integrator) || _ofIntegrator(c.borrowerFunder, c.integrator)) {
                 (rateBps, refusal) = (0, LibIntegrator.Refusal.BorrowerIsIntegrator);
-            } else if (integratorOf[c.lender] == c.integrator) {
+            } else if (_ofIntegrator(c.lender, c.integrator) || _ofIntegrator(c.lenderParty, c.integrator)) {
                 (rateBps, refusal) = (0, LibIntegrator.Refusal.LenderIsIntegrator);
             }
         }
@@ -516,8 +537,11 @@ contract OfferAcceptFeeFacet is IVaipakamErrors {
         uint256 share = c.share;
         if (c.inviter == address(0) || (c.cut == 0 && share == 0)) return 0;
         LibReferral.Outcome outcome = LibReferral.Outcome.NoShare;
-        if (share > 0 && (c.inviter == c.lender || c.inviter == c.lenderParty)) {
-            outcome = LibReferral.Outcome.InviterIsLender;
+        // #4409 r7 — the same party rule as the other slices: an inviter who
+        // holds or funds either side (a borrower offer's creator who moved
+        // its token to the wallet it invited, say) is paid nothing.
+        if (share > 0 && _isParty(c, c.inviter)) {
+            outcome = LibReferral.Outcome.InviterIsParty;
         } else if (share > 0) {
             (bool ok, bytes memory ret) = address(this).call(
                 abi.encodeCall(ReferralFacet.payReferralShare, (c.lender, c.lendingAsset, share, c.borrower, c.offerId))

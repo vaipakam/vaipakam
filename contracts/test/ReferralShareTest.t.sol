@@ -33,6 +33,7 @@ import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
 import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
+import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {RefinancePayoffPermitHelper} from "./helpers/RefinancePayoffPermitHelper.sol";
 
 /// @title ReferralShareTest — #3722
@@ -491,9 +492,38 @@ contract ReferralShareTest is SetupTest {
         uint256 l0 = IERC20(mockERC20).balanceOf(lender);
         uint256 t0 = _treasuryBal();
         vm.expectEmit(true, true, true, true, address(diamond));
-        emit ReferralShareSettled(_nextLoanId(), borrower, lender, mockERC20, offerId, CUT, SHARE, LibReferral.Outcome.InviterIsLender);
+        emit ReferralShareSettled(_nextLoanId(), borrower, lender, mockERC20, offerId, CUT, SHARE, LibReferral.Outcome.InviterIsParty);
         _accept(offerId);
         assertEq(IERC20(mockERC20).balanceOf(lender), l0, "nothing to the lender's wallet");
+        assertEq(_treasuryBal() - t0, CHARGED, "the slice stays in the remainder");
+        assertEq(ref.getReferralTotals(mockERC20).shareRedirected, SHARE);
+    }
+
+    /// #4409 r7 — the inviter funds the borrower side: the borrower offer's
+    /// creator moves its token to a wallet it invited, and its vault still
+    /// posts the collateral. It is a party to the loan, so the slice stays in
+    /// the remainder; the invited holder's cut still applies.
+    function test_inviterFundsTheBorrowerSide_sliceStaysInTheRemainder() public {
+        address invited = makeAddr("invitedHolder");
+        vm.prank(invited);
+        ref.bindInviter(borrower);
+        vm.prank(borrower);
+        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+            _params(LibVaipakam.OfferType.Borrower, 30), type(uint64).max
+        );
+        LibTestTiming.waitOutTermsAge(address(diamond), offerId);
+        LibTestPositionNFT.move(
+            address(diamond), OfferCancelFacet(address(diamond)).getOffer(offerId).positionTokenId, invited
+        );
+        ERC20Mock(mockERC20).mint(lender, PRINCIPAL);
+        uint256 b0 = IERC20(mockERC20).balanceOf(borrower);
+        uint256 t0 = _treasuryBal();
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit ReferralShareSettled(
+            _nextLoanId(), invited, borrower, mockERC20, offerId, CUT, SHARE, LibReferral.Outcome.InviterIsParty
+        );
+        LibAcceptTestSigner.signAndAcceptVia(address(diamond), lender, lenderPk, offerId, address(0));
+        assertEq(IERC20(mockERC20).balanceOf(borrower), b0, "nothing to the funding creator's wallet");
         assertEq(_treasuryBal() - t0, CHARGED, "the slice stays in the remainder");
         assertEq(ref.getReferralTotals(mockERC20).shareRedirected, SHARE);
     }
