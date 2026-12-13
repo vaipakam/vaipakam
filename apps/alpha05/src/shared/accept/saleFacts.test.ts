@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { encodeEventTopics, type Abi, type Log } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
-import { saleCompleted, saleFactsKey, saleInterestToDue, saleTopUp, type SaleFacts } from './saleFacts';
+import type { PublicClient } from 'viem';
+import { readSaleFacts, saleCompleted, saleFactsKey, saleInterestToDue, saleTopUp, type SaleFacts } from './saleFacts';
 
 type Hex = `0x${string}`;
 const DIAMOND: Hex = '0x00000000000000000000000000000000000000e5';
@@ -13,6 +14,7 @@ const facts: SaleFacts = {
   lenderTokenId: 41n,
   active: true,
   borrower: '0x00000000000000000000000000000000000000f6',
+  borrowerHolder: '0x00000000000000000000000000000000000000f6',
   principal: 1000n,
   loanRateBps: 800n,
   durationDays: 90n,
@@ -54,6 +56,7 @@ describe('saleFactsKey', () => {
     expect(saleFactsKey(facts)).not.toBe(saleFactsKey({ ...facts, durationDays: 91n }));
     expect(saleFactsKey(facts)).not.toBe(saleFactsKey({ ...facts, heldNow: 1n }));
     expect(saleFactsKey(facts)).not.toBe(saleFactsKey({ ...facts, advance: { owed: 1n } }));
+    expect(saleFactsKey(facts)).not.toBe(saleFactsKey({ ...facts, borrowerHolder: '0x00000000000000000000000000000000000000f7' }));
     expect(saleFactsKey(facts)).not.toBe(saleFactsKey(null));
   });
 });
@@ -79,5 +82,67 @@ describe('saleInterestToDue', () => {
     expect(saleInterestToDue(f, 900)).toBe(100n);
     expect(saleInterestToDue(f, 1_000)).toBe(0n);
     expect(saleInterestToDue(f, 2_000)).toBe(0n);
+  });
+});
+
+describe('readSaleFacts', () => {
+  const HOLDER: Hex = '0x00000000000000000000000000000000000000f7';
+  const client = (deadlines: readonly [bigint, bigint, bigint, bigint], worthDue: bigint, worthGrace: bigint) =>
+    ({
+      readContract: async ({ functionName }: { functionName: string }) => {
+        switch (functionName) {
+          case 'getLoanDetails':
+            return {
+              status: 0,
+              borrower: '0x00000000000000000000000000000000000000f6',
+              principal: 1000n,
+              interestRateBps: 800n,
+              durationDays: 90n,
+              collateralAmount: 5n,
+              lenderTokenId: 41n,
+              borrowerTokenId: 42n,
+              treasuryFeeBpsAtInit: 200,
+              liquidationLtvBpsAtInit: 8000,
+            };
+          case 'positionWorth':
+            return {
+              status: 0,
+              collateralAsset: '0x00000000000000000000000000000000000000b2',
+              collateralAmount: 5n,
+              owedNow: 1010n,
+              owedKnown: true,
+              ltvBps: 1n,
+              healthFactor: 1n,
+              riskKnown: true,
+              dueAt: worthDue,
+              graceEnd: worthGrace,
+              pastDue: false,
+              sellerClaimsAhead: 0n,
+              advanceOpen: false,
+              advanceOwed: 0n,
+            };
+          case 'getSaleListingBounds':
+            return [false, 0n, 0n, 0n, 0n];
+          case 'getInterestLedger':
+            return [3n, 0n, 0, []];
+          case 'getLoanDeadlines':
+            return deadlines;
+          case 'ownerOf':
+            return HOLDER;
+          default:
+            throw new Error(functionName);
+        }
+      },
+    }) as unknown as PublicClient;
+  it('reads the borrower position holder and the dates from the loan clock', async () => {
+    const f = await readSaleFacts(client([90n, 5n, 100n, 200n], 100n, 200n), DIAMOND, 9n);
+    expect(f.borrowerHolder).toBe(HOLDER);
+    expect(f.dueAt).toBe(100);
+    expect(f.graceEnd).toBe(200);
+    expect(f.pauseCredit).toBe(5n);
+  });
+  it('refuses when the position read could not read the loan clock (Codex #4440 r7)', async () => {
+    await expect(readSaleFacts(client([90n, 5n, 100n, 200n], 0n, 0n), DIAMOND, 9n)).rejects.toThrow('loan clock');
+    await expect(readSaleFacts(client([0n, 0n, 0n, 0n], 0n, 0n), DIAMOND, 9n)).rejects.toThrow('loan clock');
   });
 });

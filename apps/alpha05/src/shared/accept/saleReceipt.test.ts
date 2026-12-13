@@ -34,8 +34,4 @@ describe('saleEarlyLine', () => {
     const line = saleEarlyLine({ dueAt: 2, pauseCredit: 5n * 86_400n }, true, 300n, 1, amt, copy) as string;
     expect(line).toBe('saleTake.earlyFullPaused:{"full":"300"}');
   });
-  it('gives only an upper bound when the pause record was not read', () => {
-    const line = saleEarlyLine({ dueAt: 2, pauseCredit: null }, true, 300n, 1, amt, copy) as string;
-    expect(line).toBe('saleTake.earlyFullUnread:{"full":"300"}');
-  });
 });

@@ -77,7 +77,10 @@ export function saleReceipt(r: AcceptReview, sale: SaleFacts, meta: TokenMetaMap
     ),
     line('saleTake.rowHeld', format('saleTake.heldValue', { amount: exactTokenAmount(sale.heldNow, lending, meta, format) }), false),
     ...(sale.advance !== null ? [{ label: text('saleTake.rowAdvance'), value: amount(lending, sale.advance.owed), binding: false }] : []),
-    line('saleTake.rowBorrower', sale.borrower, false),
+    line('saleTake.rowBorrower', sale.borrowerHolder, false),
+    // The address the loan records, when a transfer of the borrower
+    // position has not been consolidated yet.
+    ...(sale.borrower.toLowerCase() !== sale.borrowerHolder.toLowerCase() ? [line('saleTake.rowBorrowerRecorded', sale.borrower, false)] : []),
     { label: text('saleTake.rowOwed'), value: sale.owedNow === null ? unknown : amount(lending, sale.owedNow), binding: false },
     { label: text('saleTake.rowPrincipal'), value: amount(lending, sale.principal), binding: false },
     { label: text('saleTake.rowCollateral'), value: amount(sale.collateralAsset, sale.collateralAmount), binding: false },
@@ -179,7 +182,6 @@ export function saleEarlyLine(
 ): string {
   const full = amountText(interestToDue);
   if (fullTerm) {
-    if (sale.pauseCredit === null) return copy.format('saleTake.earlyFullUnread', { full });
     return copy.format(sale.pauseCredit > 0n ? 'saleTake.earlyFullPaused' : 'saleTake.earlyFull', { full });
   }
   const mid = now + Math.floor(Math.max(0, sale.dueAt - now) / 2);

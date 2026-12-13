@@ -589,7 +589,11 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, onClose,
             ) : (
               review.consent === false && <p className="tier-b">{text(lender ? 'lendAccept.shareOff' : 'accept.feeOff')}</p>
             )}
-            <WhyLink summaryKey={lender ? 'lendAccept.feeSummary' : 'accept.feeSummary'} detailKey={lender ? 'lendAccept.feeWhy' : 'accept.feeWhy'} />
+            {isSaleTake(review) ? (
+              <WhyLink summaryKey="saleTake.feeSummary" detailKey="saleTake.feeWhy" />
+            ) : (
+              <WhyLink summaryKey={lender ? 'lendAccept.feeSummary' : 'accept.feeSummary'} detailKey={lender ? 'lendAccept.feeWhy' : 'accept.feeWhy'} />
+            )}
             <WhyLink summaryKey="accept.signSummary" detailKey={lender ? 'lendAccept.signWhy' : 'accept.signWhy'} />
             <ApprovalWindowChoice step="acceptOffer" chain={chain} state={approvalWindow} />
             {blockers.length === 0 && (

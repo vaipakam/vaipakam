@@ -15,8 +15,7 @@
 import type { Abi, Log, PublicClient } from 'viem';
 import { parseEventLogs } from 'viem';
 import { DAYS_PER_YEAR } from '../offers/model';
-import { answerOrNull } from '../reads/answer';
-import { EarlyWithdrawalSettleFacetABI, LoanClockFacetABI, LoanFacetABI, PositionWorthFacetABI, SaleAdmissionFacetABI, SellerClaimFacetABI } from '@vaipakam/contracts/abis';
+import { EarlyWithdrawalSettleFacetABI, LoanClockFacetABI, LoanFacetABI, PositionWorthFacetABI, SaleAdmissionFacetABI, SellerClaimFacetABI, VaipakamNFTFacetABI } from '@vaipakam/contracts/abis';
 
 type Hex = `0x${string}`;
 
@@ -26,6 +25,7 @@ const WORTH = PositionWorthFacetABI as Abi;
 const ADMISSION = SaleAdmissionFacetABI as Abi;
 const SETTLE = EarlyWithdrawalSettleFacetABI as Abi;
 const SELLER = SellerClaimFacetABI as Abi;
+const NFT = VaipakamNFTFacetABI as Abi;
 
 /** `LibVaipakam.LoanStatus.Active`. */
 const LOAN_ACTIVE = 0;
@@ -36,7 +36,14 @@ export interface SaleFacts {
   lenderTokenId: bigint;
   /** Whether the loan is running (a sale of any other loan is refused). */
   active: boolean;
+  /** The address the loan records as its borrower: the custody address
+   *  its collateral and claims are held for, which a transfer of the
+   *  borrower position does not change until it is consolidated. */
   borrower: Hex;
+  /** Who holds the borrower position token now: the counterparty the sale
+   *  admits the buyer against (`LoanFacet.initiateLoan` resolves the
+   *  continuing borrower by `ownerOf(borrowerTokenId)`). */
+  borrowerHolder: Hex;
   principal: bigint;
   /** The loan's own yearly rate, in bps. */
   loanRateBps: bigint;
@@ -60,16 +67,18 @@ export interface SaleFacts {
   owedNow: bigint | null;
   /** Loan-to-value (bps) and health factor (1e18), or null when unread. */
   risk: { ltvBps: bigint; healthFactor: bigint } | null;
-  /** When the loan falls due and when its grace ends (unix seconds). */
+  /** When the loan falls due and when its grace ends (unix seconds), from
+   *  the loan clock (`LoanClockFacet.getLoanDeadlines`). The read refuses
+   *  when the clock cannot be read: a due date of zero would price the
+   *  sale as owing no interest. */
   dueAt: number;
   graceEnd: number;
   pastDue: boolean;
-  /** Paused time the loan's due date has been moved by since it started
-   *  (`LoanClockFacet.getLoanDeadlines`), or null when unread. A full-term
-   *  loan's least interest is fixed when its interest clock starts, so a
-   *  pause after that moves the due date without raising what an early
-   *  repayment owes (`LibLoanClock.minimumInterestSeconds`). */
-  pauseCredit: bigint | null;
+  /** Paused time the loan's due date has been moved by since it started.
+   *  A full-term loan's least interest is fixed when its interest clock
+   *  starts, so a pause after that moves the due date without raising what
+   *  an early repayment owes (`LibLoanClock.minimumInterestSeconds`). */
+  pauseCredit: bigint;
   /** Interest earlier holders earned and were not yet paid: it is paid
    *  first from the borrower's later interest, before the buyer's share. */
   sellerClaimsAhead: bigint;
@@ -91,12 +100,20 @@ export interface SaleFacts {
 
 interface LoanRow {
   status: number;
+  /** The address the loan records as its borrower: the custody address
+   *  its collateral and claims are held for, which a transfer of the
+   *  borrower position does not change until it is consolidated. */
   borrower: Hex;
+  /** Who holds the borrower position token now: the counterparty the sale
+   *  admits the buyer against (`LoanFacet.initiateLoan` resolves the
+   *  continuing borrower by `ownerOf(borrowerTokenId)`). */
+  borrowerHolder: Hex;
   principal: bigint;
   interestRateBps: bigint;
   durationDays: bigint;
   collateralAmount: bigint;
   lenderTokenId: bigint;
+  borrowerTokenId: bigint;
   treasuryFeeBpsAtInit: number;
   liquidationLtvBpsAtInit: number;
 }
@@ -125,20 +142,27 @@ interface WorthRow {
 export async function readSaleFacts(c: PublicClient, diamond: Hex, loanId: bigint, blockNumber?: bigint): Promise<SaleFacts> {
   const at = blockNumber === undefined ? {} : { blockNumber };
   const loan = (await c.readContract({ address: diamond, abi: LOAN, functionName: 'getLoanDetails', args: [loanId], ...at })) as LoanRow;
-  const [worth, bounds, ledger, deadlines] = await Promise.all([
+  const [worth, bounds, ledger, deadlines, borrowerHolder] = await Promise.all([
     c.readContract({ address: diamond, abi: WORTH, functionName: 'positionWorth', args: [loan.lenderTokenId], ...at }) as Promise<WorthRow>,
     c.readContract({ address: diamond, abi: ADMISSION, functionName: 'getSaleListingBounds', args: [loanId], ...at }) as Promise<
       readonly [boolean, bigint, bigint, bigint, bigint]
     >,
     c.readContract({ address: diamond, abi: SELLER, functionName: 'getInterestLedger', args: [loanId], ...at }) as Promise<readonly [bigint, bigint, number, readonly unknown[]]>,
-    answerOrNull(c.readContract({ address: diamond, abi: LOAN_CLOCK, functionName: 'getLoanDeadlines', args: [loanId], ...at }) as Promise<readonly [bigint, bigint, bigint, bigint]>),
+    c.readContract({ address: diamond, abi: LOAN_CLOCK, functionName: 'getLoanDeadlines', args: [loanId], ...at }) as Promise<readonly [bigint, bigint, bigint, bigint]>,
+    c.readContract({ address: diamond, abi: NFT, functionName: 'ownerOf', args: [loan.borrowerTokenId], ...at }) as Promise<Hex>,
   ]);
   const [recorded, minSellerNet, maxHeld, expiry, heldNow] = bounds;
+  const [, pauseCredit, maturity, graceEnd] = deadlines;
+  // The position read takes its dates from the same clock and reports zero
+  // when it could not read it: a zero or a disagreement is an unread clock,
+  // never a due date.
+  if (maturity === 0n || worth.dueAt !== maturity || worth.graceEnd !== graceEnd) throw new Error('the loan clock could not be read');
   return {
     loanId,
     lenderTokenId: loan.lenderTokenId,
     active: Number(loan.status) === LOAN_ACTIVE,
     borrower: loan.borrower,
+    borrowerHolder,
     principal: loan.principal,
     loanRateBps: BigInt(loan.interestRateBps),
     durationDays: BigInt(loan.durationDays),
@@ -148,10 +172,10 @@ export async function readSaleFacts(c: PublicClient, diamond: Hex, loanId: bigin
     liquidationLtvBps: Number(loan.liquidationLtvBpsAtInit) === 0 ? null : BigInt(loan.liquidationLtvBpsAtInit),
     owedNow: worth.owedKnown ? worth.owedNow : null,
     risk: worth.riskKnown ? { ltvBps: BigInt(worth.ltvBps), healthFactor: worth.healthFactor } : null,
-    dueAt: Number(worth.dueAt),
-    graceEnd: Number(worth.graceEnd),
+    dueAt: Number(maturity),
+    graceEnd: Number(graceEnd),
     pastDue: worth.pastDue,
-    pauseCredit: deadlines === null ? null : deadlines[1],
+    pauseCredit,
     sellerClaimsAhead: worth.sellerClaimsAhead,
     sellerEarnedNow: ledger[0],
     heldNow,
@@ -193,7 +217,7 @@ export function saleInterestToDue(f: Pick<SaleFacts, 'principal' | 'loanRateBps'
 export function saleFactsKey(f: SaleFacts | null): string {
   if (f === null) return 'unread';
   const b = f.bounds === null ? 'none' : `${f.bounds.minSellerNet}:${f.bounds.maxHeld}:${f.bounds.expiry}`;
-  return [f.loanId, f.lenderTokenId, f.active, f.principal, f.loanRateBps, f.durationDays, f.collateralAmount, f.treasuryFeeBps, f.liquidationLtvBps ?? 'none', f.dueAt, f.sellerClaimsAhead, f.heldNow, f.advance?.owed ?? 'none', b].join('|');
+  return [f.loanId, f.lenderTokenId, f.active, f.borrower, f.borrowerHolder, f.principal, f.loanRateBps, f.durationDays, f.collateralAmount, f.treasuryFeeBps, f.liquidationLtvBps ?? 'none', f.dueAt, f.sellerClaimsAhead, f.heldNow, f.advance?.owed ?? 'none', b].join('|');
 }
 
 /** Whether this transaction completed the sale of `loanId` to `buyer`, from

@@ -319,7 +319,8 @@ function SaleListingFacts({ detail: d, chain, meta }: { detail: Extract<OfferDet
   const top = saleTopUp(f, d.offer.interestRateBps, now);
   return (
     <Facts title={text('saleTake.factsTitle')} id="offer-sale-facts" testId="offer-sale-facts">
-      <Fact label={text('saleTake.rowBorrower')} value={shortAddress(f.borrower)} unknown={unknown} />
+      <Fact label={text('saleTake.rowBorrower')} value={shortAddress(f.borrowerHolder)} unknown={unknown} />
+      {f.borrower.toLowerCase() !== f.borrowerHolder.toLowerCase() && <Fact label={text('saleTake.rowBorrowerRecorded')} value={shortAddress(f.borrower)} unknown={unknown} />}
       <Fact label={text('saleTake.rowPrincipal')} value={amt(f.principal)} unknown={unknown} />
       <Fact label={text('saleTake.rowOwed')} value={f.owedNow === null ? null : amt(f.owedNow)} unknown={unknown} />
       <Fact label={text('saleTake.rowLoanRate')} value={format('accept.rate', { rate: formatBps(f.loanRateBps) })} unknown={unknown} />

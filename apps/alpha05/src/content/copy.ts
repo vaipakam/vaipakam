@@ -6186,6 +6186,7 @@ export const copy = {
     heldValue: B('{{amount}}; at most this moves to you'),
     rowAdvance: B('Owed on an advance, paid first'),
     rowBorrower: B('Borrower'),
+    rowBorrowerRecorded: B('Borrower address the loan record still names'),
     rowOwed: B('The borrower owes now'),
     rowPrincipal: B('Principal outstanding'),
     rowCollateral: B('Collateral held'),
@@ -6211,8 +6212,10 @@ export const copy = {
     earlyFullPaused: A(
       'If the borrower repays early, the whole term’s interest is still owed, counted as the term stood when the loan’s interest clock last started. This loan was paused, which moved its due date but not that amount, so the part for the time after now is at most {{full}}, and less for a repayment before the due date; this page does not work out the exact figure. That part is yours, before the protocol’s share; the interest earned before now goes to the seller and any earlier holders.',
     ),
-    earlyFullUnread: A(
-      'If the borrower repays early, the whole term’s interest is still owed, counted as the term stood when the loan’s interest clock last started. Whether the loan was paused could not be read, and a pause moves its due date but not that amount, so the part for the time after now is at most {{full}}. That part is yours, before the protocol’s share; the interest earned before now goes to the seller and any earlier holders.',
+    feeSummary: B('Buying a running loan charges no initiation fee; you pay the listed amount.'),
+    feeWhy: C(
+      'Buying a listed loan opens no new loan, so no initiation fee is charged and no share of one is paid to you for sending it. You pay the listed amount; it goes to the seller, and the loan carries on with its borrower as it stands. When the borrower pays interest later, the protocol keeps its share of your part, at the rate set when the loan opened. The figures shown are read from the chain for this listing.',
+      'lend-fee',
     ),
     loseAdvance: A('An advance against this position is open: what it is owed is paid first from what reaches the position.'),
     loseTopUp: A('The seller pays the extra interest at the listing’s rate for the rest of the term into the funds held for you, at the sale.'),

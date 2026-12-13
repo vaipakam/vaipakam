@@ -240,6 +240,7 @@ function saleFacts(over: Partial<SaleFacts> = {}): SaleFacts {
     lenderTokenId: 41n,
     active: true,
     borrower: BORROWER,
+    borrowerHolder: BORROWER,
     principal: 2n * 10n ** 18n,
     loanRateBps: 800n,
     durationDays: 30n,
