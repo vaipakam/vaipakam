@@ -348,6 +348,37 @@ contract VaultAssetRepayTest is SetupTest {
         assertEq(uint8(_loan(loanId).status), uint8(LibVaipakam.LoanStatus.Repaid), "repaid with consent");
     }
 
+    /// @dev PLT-090: with the sequencer down or in its recovery grace, no sale
+    ///      runs, not even an unpriced one the holder consented to (its price
+    ///      read never reaches the sequencer check); the preview says so, and
+    ///      the plain repayment from a wallet stays open.
+    function test_sequencerUnhealthy_unpricedSaleRefused_walletStaysOpen() public {
+        vm.warp(vm.getBlockTimestamp() + 30 days);
+        uint256 due = _due(loanId);
+        uint256 sell = due + 10 ether;
+        _addToVault(borrower, payTok, sell);
+        _unpriced(payTok);
+        vm.mockCall(
+            address(diamond), abi.encodeWithSelector(OracleFacet.sequencerHealthyRecording.selector), abi.encode(false)
+        );
+        vm.mockCall(address(diamond), abi.encodeWithSelector(OracleFacet.sequencerHealthy.selector), abi.encode(false));
+
+        VaultAssetRepayFacet.SaleRepay memory r = _req(loanId, payTok, sell, due, true, 0);
+        r.acceptUnpriced = true;
+        bytes memory down = abi.encodeWithSelector(VaultAssetRepayFacet.SequencerUnhealthy.selector);
+        _repayExpecting(borrower, r, down);
+        VaultAssetRepayFacet.VaultAssetRepayPreview memory p = VaultAssetRepayFacet(address(diamond))
+            .previewRepayWithVaultAsset(loanId, borrower, payTok, sell, due, true, 0);
+        assertEq(p.refusal, down, "the preview names the refusal");
+        assertEq(_own(borrower, payTok), sell, "nothing sold");
+
+        vm.startPrank(borrower);
+        IERC20(mockERC20).approve(address(diamond), type(uint256).max);
+        RepayFacet(address(diamond)).repayLoan(loanId);
+        vm.stopPrank();
+        assertEq(uint8(_loan(loanId).status), uint8(LibVaipakam.LoanStatus.Repaid), "repaid from the wallet");
+    }
+
     /// @dev Proceeds short of what the repayment needs: nothing moves.
     function test_proceedsShortOfTheNeed_nothingMoves() public {
         vm.warp(vm.getBlockTimestamp() + 30 days);

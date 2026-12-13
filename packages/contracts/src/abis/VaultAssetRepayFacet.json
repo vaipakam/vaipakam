@@ -4431,6 +4431,11 @@
   },
   {
     "type": "error",
+    "name": "SequencerUnhealthy",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "ServiceCapacityArmingDark",
     "inputs": [
       {

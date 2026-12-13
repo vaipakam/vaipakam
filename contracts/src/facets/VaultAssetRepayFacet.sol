@@ -25,6 +25,7 @@ import {TreasuryParkFacet} from "./TreasuryParkFacet.sol";
 import {RepayFacet} from "./RepayFacet.sol";
 import {RepayPeriodicFacet} from "./RepayPeriodicFacet.sol";
 import {VaultOutflowFacet} from "./VaultOutflowFacet.sol";
+import {OracleFacet} from "./OracleFacet.sol";
 
 /**
  * @title VaultAssetRepayFacet
@@ -183,6 +184,10 @@ contract VaultAssetRepayFacet is IVaipakamErrors {
     error VaultAssetUnpricedNeedsConsent(address payAsset, address principalAsset);
     /// @notice Every route in the holder's list failed or was refused.
     error VaultAssetSaleAllRoutesFailed();
+    /// @notice The L2 sequencer is down or inside its recovery grace
+    ///         (PLT-090): no sale runs, priced or not. Same signature as the
+    ///         liquidation routes' refusal.
+    error SequencerUnhealthy();
     /// @notice The sale brought less than its floor.
     error VaultAssetSaleBelowFloor(uint256 received, uint256 floor);
     /// @notice What the sale brought does not cover what the repayment needs;
@@ -366,6 +371,10 @@ contract VaultAssetRepayFacet is IVaipakamErrors {
         uint256 baseline
     ) private returns (uint256 received, uint256 routeUsed, uint256 floor, uint8 floorSource) {
         _requireOpen(loan, r.loanId, msg.sender, r.payAsset, r.sellAmount);
+        // PLT-090: the sequencer is asked on its own, before any price read,
+        // so a sale with no price (one whose read never reaches the
+        // sequencer check) cannot run during an outage or its recovery.
+        if (!OracleFacet(address(this)).sequencerHealthyRecording()) revert SequencerUnhealthy();
         address principalAsset = loan.principalAsset;
         bool priced;
         (priced,, floor, floorSource) = _floor(r.payAsset, principalAsset, r.sellAmount, r.minOut);
@@ -452,6 +461,9 @@ contract VaultAssetRepayFacet is IVaipakamErrors {
         if (LibPausable.paused()) return abi.encodeWithSelector(LibPausable.EnforcedPause.selector);
         e = _callerRefusal(loan, loanId, caller, payAsset, sellAmount);
         if (e.length != 0) return e;
+        if (!OracleFacet(address(this)).sequencerHealthy()) {
+            return abi.encodeWithSelector(SequencerUnhealthy.selector);
+        }
         if (!priced && minOut == 0) {
             return abi.encodeWithSelector(VaultAssetUnpricedNeedsConsent.selector, payAsset, loan.principalAsset);
         }
