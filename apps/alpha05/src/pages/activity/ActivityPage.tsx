@@ -9,6 +9,7 @@ import { WhyLink } from '../../shared/help/WhyLink';
 import { ASSET_ERC20 } from '../../shared/positions/model';
 import { useTokenMeta, type TokenMetaMap } from '../../shared/reads/tokens';
 import { formatUtc, shortAddress } from '../../shared/ui/format';
+import { ChainSearch } from './ChainSearch';
 
 type Hex = `0x${string}`;
 
@@ -65,6 +66,7 @@ export function ActivityPage() {
               {format(query.data ? 'activity.failedCached' : 'activity.failed', { reason })}
             </p>
           )}
+          {failed && <ChainSearch key={`${chain.chainId}:${account}`} chain={chain} wallet={account} />}
           {!failed && query.data === undefined && <p className="tier-b">{text('activity.reading')}</p>}
           {walletComplete === false && (
             <p className="tier-a" data-testid="activity-incomplete">
