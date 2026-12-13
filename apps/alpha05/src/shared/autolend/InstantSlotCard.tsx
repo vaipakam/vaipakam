@@ -76,7 +76,7 @@ export function InstantSlotCard({ intent, active, chain, own, meta }: InstantSlo
     },
     unwind: async () => null,
     measure: async (receipt) => {
-      const got = presetLogs(receipt.logs, diamond, account, i.lendingAsset, i.collateralAsset, i.slot, null).instant;
+      const got = presetLogs(receipt.logs, diamond, account, i.lendingAsset, i.collateralAsset, i.slot).instant;
       const label = text('autoLend.legInstant');
       return [
         got !== null && got.fills === picked.fills && got.takeover === picked.takeover && !got.renewal

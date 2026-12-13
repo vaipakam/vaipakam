@@ -107,7 +107,6 @@ export function LendPage() {
   const [pendingAuto, setPendingAuto] = useStoredValue<AutoLendDraft>(`${AUTOLEND_KEY}:pending`);
   const [, setAutoTyped] = useStoredValue<AutoLendInput>(`${AUTOLEND_KEY}:input`);
   const [, setAutoPreset] = useStoredValue<LendPreset>(`${AUTOLEND_KEY}:preset`);
-  const [, setAutoConfirm] = useStoredValue<string>(`${AUTOLEND_KEY}:keeperConfirm`);
   /** #3761 — the form this deployment asks with, and the choice it opens on:
    *  the lender's last one on this device, else Auto-lend (pre-selected), or
    *  nothing in the "choose one" form. */
@@ -300,7 +299,6 @@ export function LendPage() {
               if (recorded) {
                 setAutoTyped(null);
                 setAutoPreset(null);
-                setAutoConfirm(null);
                 lendChoice.refetch();
               }
             }}

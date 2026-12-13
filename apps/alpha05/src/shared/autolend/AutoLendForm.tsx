@@ -20,7 +20,7 @@ import {
   type AutoLendField,
   type AutoLendInput,
 } from './autoLend';
-import { loadRemembered, openingPreset, readPresetFacts, readRollRunner, regainKey, saveRemembered, type LendPreset } from './preset';
+import { loadRemembered, openingPreset, readPresetFacts, readRollRunner, saveRemembered, type LendPreset } from './preset';
 import { useWorldRail } from '../reads/world/WorldRailContext';
 import { PresetChoices } from './PresetChoices';
 
@@ -78,13 +78,12 @@ export function AutoLendForm({ chain, own, lending, collateral, meta, onReview, 
   });
   const factsRead = useOwnRead(
     ['autolend', 'preset', lending.toLowerCase(), collateral.toLowerCase()],
-    async (c) => readPresetFacts(c, diamond, own.account, chain.chainId, lending, collateral, FIRST_SLOT, await readRollRunner(world.indexer, chain.chainId, diamond)),
+    async (c) => readPresetFacts(c, diamond, own.account, lending, collateral, FIRST_SLOT, await readRollRunner(world.indexer, chain.chainId, diamond)),
     { enabled: !isChange },
   );
   const facts = factsRead.data;
   const [storedPreset, setPreset] = useStoredValue<LendPreset>(`${flowKey}:preset`);
   const preset: LendPreset = { ...(storedPreset ?? openingPreset(remembered?.preset ?? null, facts?.relend ?? null, facts?.roll ?? null)), proRata: input.proRata };
-  const [confirmed, setConfirmed] = useStoredValue<string>(`${flowKey}:keeperConfirm`);
   const decimals = meta?.[lending.toLowerCase()]?.decimals ?? null;
   const symbol = assetName(lending, meta);
   const maxDays = reads.data?.maxDays ?? null;
@@ -122,11 +121,8 @@ export function AutoLendForm({ chain, own, lending, collateral, meta, onReview, 
       onReview(autoLendDraft(lending, collateral, parsed.parsed, true, change.slot));
       return;
     }
-    // The keeper list counts as confirmed only as it reads now.
-    const r = facts?.relend;
-    const list = r && r.kind === 'grant' && r.regain.length > 0 ? regainKey(r.regain) : null;
     saveRemembered(chain.chainId, own.account, { runs: 'keep', preset });
-    onReview(autoLendDraft(lending, collateral, parsed.parsed, false, FIRST_SLOT, preset, list !== null && confirmed === list ? list : null));
+    onReview(autoLendDraft(lending, collateral, parsed.parsed, false, FIRST_SLOT, preset));
   };
 
   const field = (f: AutoLendField, label: string, hint: string, value: string, onChange: (v: string) => void, mode: 'decimal' | 'numeric' = 'decimal') => (
@@ -210,12 +206,10 @@ export function AutoLendForm({ chain, own, lending, collateral, meta, onReview, 
           preset={preset}
           facts={facts}
           failed={factsRead.state === 'failed'}
-          confirmed={confirmed}
           onPreset={(next) => {
             setPreset(next);
             if (next.proRata !== input.proRata) set({ proRata: next.proRata });
           }}
-          onConfirm={setConfirmed}
         />
       )}
       {isAdvanced && (

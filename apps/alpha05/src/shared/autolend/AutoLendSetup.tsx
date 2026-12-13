@@ -172,7 +172,7 @@ export function AutoLendSetup({ draft, chain, own, meta, terms, onEdit, onClose,
         legs.push({ status: 'not-done', label: text(d.change ? 'autoLend.legChanged' : 'autoLend.legNotSet'), reason: text('autoLend.notSet') });
       }
       // #3761 — the choices the batch carried, each read from its own log.
-      legs.push(...presetLegs(presetLogs(receipt.logs, diamond, account, d.lending, d.collateral, d.slot, review.preset.keeper), review.effective, copy));
+      legs.push(...presetLegs(presetLogs(receipt.logs, diamond, account, d.lending, d.collateral, d.slot), review.effective, copy));
       const fund = d.parsed.fund;
       // A change that adds nothing moves nothing.
       if (fund === 0n) return legs;
