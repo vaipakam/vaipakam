@@ -24,12 +24,17 @@ checked this run (and that is said, never read as agreement).
   lists as open that the chain does not is checked by its own record.
 - **Open offers**: `getActiveOffersPaginated` against `/offers/active`.
 - **Auto-lend capital**: the funded balances and slots on chain, put through
-  the lend book's own range rule, against `/market/lend-book`. The count of
-  active slots is not compared (the chain's list holds only balances that can
-  fund a fill), and the run says so.
+  the lend book's own range rule, against `/market/lend-book`, every range
+  either side names. A pair compared in the last run is compared again even
+  when the chain no longer lists it (its last funded slot left), against no
+  capital, until neither side shows any. A pair the index shows that the
+  chain never listed is not discovered: the indexer has no route listing its
+  pairs. The count of active slots is not compared (the chain's list holds
+  only balances that can fund a fill), and the run says so.
 - **Activity**: a random sample of recent `/activity` rows checked against
   their transaction receipts (same block, same event, same values). Rows that
-  differed last run are checked again first.
+  differed last run are read again from the index by position and checked
+  first, so a row the index has since corrected or removed clears.
 - **Overdue steps**: loans past grace, periodic payments past grace and
   missing hourly price checkpoints, each counted only on a chain whose
   reviewed desired state arms the keeper pass that should have acted
@@ -38,7 +43,8 @@ checked this run (and that is said, never read as agreement).
 
 A part the chain cannot answer (a view that reverts, or an answer that does
 not decode with this build's ABI because the chain runs other code) is
-reported as "not checked" for that part; the other parts still run.
+reported as "not checked" for that part; the other parts still run, and the
+status line names every part not compared rather than claiming agreement.
 
 ## When it alerts
 

@@ -91,6 +91,11 @@ describe('Auto-lend capital', () => {
     expect(r.findings.map((f) => f.key)).toEqual([`autolend:${C}:${pair}:d8-30`]);
   });
 
+  it('reports capital only the index shows', () => {
+    const r = compareAutoLend(C, pair, { slots: [], balances: new Map() }, { judgedAt: 1_800_000_000, autoLend: { state: 'shown', activeSlots: 1, ranges: [{ key: 'd8-30', total: '300' }] } });
+    expect(r.findings.map((f) => f.text)).toEqual([`Auto-lend ${pair}, terms d8-30: capital on the chain 0, in the index 300`]);
+  });
+
   it('leaves a book the index does not show unchecked, and says so', () => {
     const book = chainBook([slot], funded).get(pair)!;
     const r = compareAutoLend(C, pair, book, { judgedAt: 0, autoLend: { state: 'too-many' } });

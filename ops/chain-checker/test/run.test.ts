@@ -75,9 +75,31 @@ describe('a whole chain', () => {
     m.index.activity = [{ ...m.index.activity[0]!, args: { ...m.index.activity[0]!.args, version: 9 } }];
     const first = await run(m);
     expect(first.activityRecheck).toHaveLength(1);
+    // The row has left the latest window, but the index still holds it.
+    m.index.olderActivity = m.index.activity;
     m.index.activity = [];
     const second = await run(m, first);
     expect(second.confirmed).toEqual([`activity:${C}:0xaa:3`]);
+  });
+
+  it('rechecks a differing activity row as the index holds it now', async () => {
+    const m = agreeingModel();
+    const honest = m.index.activity[0]!;
+    m.index.activity = [{ ...honest, args: { ...honest.args, version: 9 } }];
+    const first = await run(m);
+    // The index corrects the row: the next run compares the corrected row.
+    m.index.activity = [];
+    m.index.olderActivity = [honest];
+    const corrected = await run(m, first);
+    expect(corrected.findings).toEqual([]);
+    expect(corrected.activityRecheck).toEqual([]);
+    // The index removes the row: nothing is left to differ.
+    m.index.activity = [{ ...honest, args: { ...honest.args, version: 9 } }];
+    const again = await run(m);
+    m.index.activity = [];
+    m.index.olderActivity = [];
+    const removed = await run(m, again);
+    expect(removed.findings).toEqual([]);
   });
 
   it('carries findings unchanged through a run that could not check', async () => {
@@ -104,6 +126,7 @@ describe('a whole chain', () => {
       findings: [],
       confirmed: [],
       activityRecheck: [],
+      autoLendPairs: [],
       line: 'chain 11155111: not checked this run (no deployment in the bundle)',
     };
     expect(problems([out], new Map([[11155111, out]]))).toEqual([]);
@@ -121,6 +144,31 @@ describe('a part the chain cannot answer', () => {
     const s = await checkChain({ chainId: C, name: 'base-sepolia', diamond: DIAMOND, chain, index: fakeIndex(m), health: m.index.health[0], armed: new Set(), previous: null, now: 'n', random: () => 0 });
     expect(s.findings.map((f) => f.key)).toEqual([`unchecked:${C}:loans`, `offer:${C}:7:missing`]);
     expect(s.findings[0]!.text).toMatch(/^loans not checked: getLoanDetails: the answer does not decode/);
+  });
+
+  it('keeps comparing the other parts when the open loan list cannot be read', async () => {
+    const m = agreeingModel();
+    m.index.offers = [];
+    const chain = fakeChain(m);
+    chain.activeLoanIds = async () => {
+      throw new RpcFailure('refused', null, 'getActiveLoansPaginated: execution reverted');
+    };
+    const s = await checkChain({ chainId: C, name: 'base-sepolia', diamond: DIAMOND, chain, index: fakeIndex(m), health: m.index.health[0], armed: new Set(), previous: null, now: 'n', random: () => 0 });
+    expect(s.checked).not.toBeNull();
+    expect(s.findings.map((f) => f.key)).toEqual([`unchecked:${C}:loans`, `offer:${C}:7:missing`]);
+  });
+
+  it('never states agreement on a part it did not compare', async () => {
+    const m = agreeingModel();
+    const chain = fakeChain(m);
+    chain.loan = async () => {
+      throw new RpcFailure('refused', null, 'getLoanDetails: execution reverted');
+    };
+    const s = await checkChain({ chainId: C, name: 'base-sepolia', diamond: DIAMOND, chain, index: fakeIndex(m), health: m.index.health[0], armed: new Set(), previous: null, now: 'n', random: () => 0 });
+    expect(s.line).not.toMatch(/matches/);
+    expect(s.line).toMatch(/no difference at block \d+ in what was compared; not compared: loans not checked: getLoanDetails: execution reverted/);
+    const whole = await run(agreeingModel());
+    expect(whole.line).toMatch(/the index matches the chain at block \d+$/);
   });
 });
 
@@ -166,6 +214,31 @@ describe('twice running', () => {
 });
 
 describe('Auto-lend in a whole chain', () => {
+  const OWNER = '0x1111111111111111111111111111111111111111';
+  const PAIR = `${USDC}/${WETH}`.toLowerCase();
+
+  it('compares a pair whose chain capital is gone against none, until neither side has any', async () => {
+    const m = agreeingModel();
+    m.funded = [{ owner: OWNER, lendingAsset: USDC, balance: 300n, activeSlots: 1 }];
+    m.slots = [{ owner: OWNER, lendingAsset: USDC, collateralAsset: WETH, slot: 0, maxExposure: 500n, minRateBps: 400, maxDurationDays: 30, minFillAmount: 10n, livePrincipal: 0n, lendUntil: 0 }];
+    const stale = { judgedAt: Number(m.timestamp), autoLend: { state: 'shown', activeSlots: 1, ranges: [{ key: 'd1-7', total: '300' }, { key: 'd8-30', total: '300' }] } };
+    m.index.lendBook = new Map([[PAIR, stale]]);
+    const first = await run(m);
+    expect(first.findings).toEqual([]);
+    expect(first.autoLendPairs).toEqual([PAIR]);
+    // The lender withdraws; the chain's list drops the pair, the index misses it.
+    m.funded = [];
+    m.slots = [];
+    const second = await run(m, first);
+    expect(second.findings.map((f) => f.key)).toEqual([`autolend:${C}:${PAIR}:d1-7`, `autolend:${C}:${PAIR}:d8-30`]);
+    expect(second.autoLendPairs).toEqual([PAIR]);
+    // The index catches up: the pair is compared once more, then dropped.
+    m.index.lendBook = new Map();
+    const third = await run(m, second);
+    expect(third.findings).toEqual([]);
+    expect(third.autoLendPairs).toEqual([]);
+  });
+
   it('says so when the indexer does not serve the lend book', async () => {
     const m = agreeingModel();
     m.funded = [{ owner: '0x1111111111111111111111111111111111111111', lendingAsset: USDC, balance: 300n, activeSlots: 1 }];

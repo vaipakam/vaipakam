@@ -97,6 +97,15 @@ export function indexApi(origin: string, opts: { fetch?: typeof fetch; timeoutMs
       }
       return out.slice(0, max);
     },
+    async activityAt(chainId, blockNumber, logIndex) {
+      // The route pages strictly before a position, so the row at
+      // (block, logIndex) is the first one before (block, logIndex + 1).
+      const { body } = await get('/activity', { chainId, limit: 1, before: `${blockNumber}:${logIndex + 1}` });
+      const b = body as { events?: IndexActivityRow[] };
+      if (!Array.isArray(b.events)) throw new IndexReadFailure('/activity: no events list');
+      const row = b.events[0];
+      return row && row.blockNumber === blockNumber && row.logIndex === logIndex ? row : null;
+    },
     async lendBook(chainId, lendingAsset, collateralAsset) {
       const { status, body } = await get('/market/lend-book', { chainId, lendingAsset, collateralAsset });
       if (status === 404) return 'not-served';

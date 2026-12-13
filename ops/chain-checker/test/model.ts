@@ -74,6 +74,8 @@ export interface Model {
     byId: Map<number, IndexLoan>;
     offers: number[];
     activity: IndexActivityRow[];
+    /** Rows the index still holds beyond the latest window (read by position only). */
+    olderActivity?: IndexActivityRow[];
     lendBook: Map<string, IndexLendBook> | 'not-served';
   };
 }
@@ -150,6 +152,8 @@ export function fakeIndex(m: Model): IndexApi {
     loan: async (_c, id) => m.index.byId.get(id) ?? m.index.active.find((l) => l.loanId === id) ?? null,
     activeOfferIds: async () => m.index.offers,
     activity: async (_c, max) => m.index.activity.slice(0, max),
+    activityAt: async (_c, b, l) =>
+      [...m.index.activity, ...(m.index.olderActivity ?? [])].find((r) => r.blockNumber === b && r.logIndex === l) ?? null,
     lendBook: async (_c, l, c) => {
       if (m.index.lendBook === 'not-served') return 'not-served';
       return m.index.lendBook.get(`${l}/${c}`) ?? { judgedAt: Number(m.timestamp), autoLend: { state: 'shown', activeSlots: 0, ranges: [] } };

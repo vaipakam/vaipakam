@@ -174,16 +174,19 @@ export function compareAutoLend(
   if (book.autoLend.state !== 'shown' || !('ranges' in book.autoLend)) {
     return { findings: [], unchecked: `Auto-lend ${pair}: the index does not show the book (${book.autoLend.state})` };
   }
-  const expected = autoLendRanges(chain.slots, chain.balances, book.judgedAt);
+  const expected = new Map<string, string>(autoLendRanges(chain.slots, chain.balances, book.judgedAt).map((r) => [r.key, r.total]));
   const shown = new Map(book.autoLend.ranges.map((r) => [r.key, r.total]));
   const findings: Finding[] = [];
-  for (const r of expected) {
-    const got = shown.get(r.key) ?? '0';
-    if (got !== r.total) {
+  // Every range either side names: a range only the index shows is capital
+  // the chain does not have.
+  for (const key of new Set([...expected.keys(), ...shown.keys()])) {
+    const want = norm(expected.get(key) ?? '0');
+    const got = norm(shown.get(key) ?? '0');
+    if (got !== want) {
       findings.push({
-        key: `autolend:${chainId}:${pair}:${r.key}`,
+        key: `autolend:${chainId}:${pair}:${key}`,
         kind: 'autolend-capital',
-        text: `Auto-lend ${pair}, terms ${r.key}: capital on the chain ${r.total}, in the index ${got}`,
+        text: `Auto-lend ${pair}, terms ${key}: capital on the chain ${want}, in the index ${got}`,
       });
     }
   }

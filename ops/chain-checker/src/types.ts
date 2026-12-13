@@ -115,6 +115,8 @@ export interface IndexApi {
   activeOfferIds(chainId: number): Promise<number[]>;
   /** The latest activity rows, newest first, up to `max`. */
   activity(chainId: number, max: number): Promise<IndexActivityRow[]>;
+  /** The index's row at one log position as it stands now, or null when it holds none there. */
+  activityAt(chainId: number, blockNumber: number, logIndex: number): Promise<IndexActivityRow | null>;
   /** The lend book of one pair, or 'not-served' when the route is not on this indexer. */
   lendBook(chainId: number, lendingAsset: string, collateralAsset: string): Promise<IndexLendBook | 'not-served'>;
 }

@@ -82,6 +82,7 @@ async function main(): Promise<void> {
         findings: prev?.findings ?? [],
         confirmed: [],
         activityRecheck: prev?.activityRecheck ?? [],
+        autoLendPairs: prev?.autoLendPairs ?? [],
         line: `${name}: not checked this run (${why})`,
       });
       continue;
