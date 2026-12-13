@@ -5146,6 +5146,7 @@
     "AdvancePayeeFlagged": "The slot owner of this advance is flagged by the sanctions check. Its money stays set aside for it until the flag clears.",
     "PartialRepayWorsensHealthFactor": "This partial repayment would lower the loan health factor instead of improving it. A partial repay must not worsen HF — adjust the amount and try again.",
     "NotLenderPosition": "This token is not the lender position of a live loan.",
+    "ReadingRefused": "One of this token's larger markets could not be read at its average price just now (its price has moved too far from that average), so no liquidity reading is taken and nothing is recorded. Try again in a later block.",
     "AmountMustBePositive": "Enter an amount greater than zero.",
     "LendingSlotLimitReached": "You already have as many active Auto-lend slots on this asset as allowed. End one before setting another. Nothing was changed.",
     "VaultAssetSaleAllRoutesFailed": "No route could sell the token for at least the least you set. Nothing was sold. Try again later, or with other routes or another figure.",
