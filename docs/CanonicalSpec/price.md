@@ -4055,6 +4055,23 @@ opened on.
 - **Tests owed:** the defaults for a never, with every setting of this section moved to each end
   of its range while a loan is open, and each check of that loan read before and after.
 
+### PRC-625 · rule
+
+**Who:** a loan, and a collateral swap.
+**When:** it opens, or a swap records new figures.
+
+The loan opens only where the line it would record is no lower, and the discount of its tier no
+larger, than the borrower's bound for that opening, stated in the borrower's offer, the borrower's
+acceptance or the borrower's own call (PRC-620). A discounted route closed for the loan meets any
+bound. A collateral swap records new figures only inside the bound the holder states in it, and
+otherwise does not happen. So nobody can move these figures against the borrower: they can only
+stop the opening.
+
+- **Tests owed:** the defaults for a rule, with the line and the discount at the borrower's
+  bound, one step outside it and inside it, on each route that opens a loan and on a collateral
+  swap, depth taken out in the opening's own transaction, and a discounted route closed for the
+  loan against a discount bound.
+
 ## 7.4 Concentration
 
 ### PRC-630 · rule
