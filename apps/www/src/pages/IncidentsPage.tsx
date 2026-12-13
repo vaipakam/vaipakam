@@ -89,14 +89,18 @@ export default function IncidentsPage() {
             <li>
               <strong>Time is given back.</strong> The paused time is added
               to every open loan&apos;s due date and grace period. No loan
-              defaults, pays a late fee or is liquidated during a pause; a
-              liquidation that became possible waits until the pause ends.
+              falls due, defaults or is liquidated during a pause, and no
+              late fee is charged for the time paused; a late fee a loan
+              already owed before the pause is still owed. A liquidation
+              that became possible waits until the pause ends.
             </li>
             <li>
               <strong>The escape withdrawal.</strong> Once a pause has lasted
               the escape period (7 days by default), you can
               withdraw your free assets, the ones no loan or offer is
-              using, from your own vault to your own wallet.
+              using, from your own vault to your own wallet. If a recovery
+              address is in force for your vault, the escape withdrawal pays
+              that recovery address instead.
             </li>
           </ul>
           <p>Two things do not change during a pause:</p>
