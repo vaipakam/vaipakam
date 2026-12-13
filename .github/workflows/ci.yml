@@ -1173,11 +1173,13 @@ jobs:
       # The placement is sound because every path that can touch a
       # frozen archive is under `apps/`, which sets `workspaces=true`
       # in the change detector: whenever this job is path-skipped, no
-      # archive changed. PR-only — push/schedule runs have no base.
+      # archive changed. Runs on PRs and session-branch pushes (merge base
+      # with main); main pushes and the schedule have no reviewed base.
       - name: Published Terms archives are unchanged from the base
-        if: github.event_name == 'pull_request'
+        # Also on a session-branch push, against its merge base with main.
+        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref != 'refs/heads/main')
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || needs.detect-changes.outputs.branch_base }}
         run: |
           set -euo pipefail
           # The default pull_request checkout is the TEST MERGE commit
@@ -1384,7 +1386,10 @@ jobs:
       - name: Baselines may only shrink — apps/app
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          # A session-branch push compares with its merge base with main
+          # (detect-changes' branch_base), as its PR would; main keeps the
+          # previous tip.
+          PUSH_BEFORE_SHA: ${{ github.ref != 'refs/heads/main' && needs.detect-changes.outputs.branch_base || github.event.before }}
         run: |
           if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
             BASE="${PR_BASE_SHA}"
@@ -1408,7 +1413,10 @@ jobs:
       - name: Gas budgets raised only with a reason
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          # A session-branch push compares with its merge base with main
+          # (detect-changes' branch_base), as its PR would; main keeps the
+          # previous tip.
+          PUSH_BEFORE_SHA: ${{ github.ref != 'refs/heads/main' && needs.detect-changes.outputs.branch_base || github.event.before }}
         run: |
           if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
             BASE="${PR_BASE_SHA}"
