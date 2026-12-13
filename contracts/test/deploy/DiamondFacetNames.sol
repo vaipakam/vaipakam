@@ -190,7 +190,9 @@ abstract contract DiamondFacetNames {
     ///      off SettlementLegFacet, #3268).
     ///      160 → 161 with `VaultRepayFacet` (#4211, repayment from the
     ///      payer's own vault balance).
-    function cutFacetNames() internal pure returns (string[161] memory) {
+    ///      161 → 162 with `LoanOpenRecordFacet` (the loan's opening record,
+    ///      split off LoanFacet for EIP-170, #3851).
+    function cutFacetNames() internal pure returns (string[162] memory) {
         return [
             "AccessControlFacet",
             "AddCollateralFacet",
@@ -212,6 +214,8 @@ abstract contract DiamondFacetNames {
             "InteractionRewardsLensFacet",
             "LegalFacet",
             "LoanFacet",
+            // #3851 — the loan's opening record, split off LoanFacet.
+            "LoanOpenRecordFacet",
             "MetricsDashboardFacet",
             "MetricsFacet",
             "OfferAcceptFacet",

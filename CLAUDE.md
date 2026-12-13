@@ -102,6 +102,7 @@ Cross-facet calls use `address(this).call(abi.encodeWithSelector(...))` — this
 | **OfferAcceptFeeFacet** | The borrower-LIF charge + net-principal delivery `_acceptOffer` reaches via `crossFacetCall`. Split out of `OfferAcceptFacet` in #1835, which had reached 24,412 bytes — 164 under EIP-170, less than one cross-facet call, so every queued accept-path change was undeployable (the #1780 condition again). The seam was ALREADY a Diamond boundary: the charge has been `external` + `address(this)`-gated since it was written, run behind a self-call so its stack depth stays out of `_acceptOffer`'s at-budget viaIR frame. Selector unchanged by the move. **The two must be refreshed together** — one behaviour across a self-call, so refreshing either alone runs half the accept on pre-split code |
 | **OfferAcceptTermsFacet** | The accept-terms check (#662): `verifyAndBindAccept`, the `address(this)`-gated self-call that verifies the acceptor's EIP-712 `AcceptTerms` signature, consumes its nonce, binds every loan-affecting field against the stored offer and injects the acknowledgements the accept reads. Split off `OfferAcceptFacet` in #3851 as a pure move, to make room for the offer travelling as a value. The direct accepts (`acceptOffer`, `acceptOfferWithPermit`), `SignedOfferFacet` and `CollectionOfferFacet` all self-call it. Its four errors (`OfferTermsMismatch`, `AcceptSignatureInvalid`, `AcceptorMismatch`, `AcceptNonceUsed`) are declared in `IVaipakamErrors`, selectors unchanged. **`verifyAndBindAccept` is NOT on OfferAcceptFacet any more.** **Refreshed together with OfferAcceptFacet, SignedOfferFacet and CollectionOfferFacet**: an accept refreshed without the host reverts `FunctionDoesNotExist` before any value moves. `RefreshAllFacetsInPlace` and `ReplaceStaleFacets` carry it; hand-built test Diamonds add it with `LibTestAcceptTermsCut.withAcceptTermsHost` |
 | **LoanFacet**          | Initiate loans, enforce HF >= 1.5 and LTV constraints                       |
+| **LoanOpenRecordFacet** | The loan's opening record (#3851): `recordLoanOpened`, the `address(this)`-gated self-call `LoanFacet.initiateLoan` makes for every loan it announces (never for a lender-sale vehicle). It emits `LoanInitiated` and `LoanInitiatedDetails` (still declared on `LoanFacet` and emitted by name, so `LoanFacetABI` keeps them), records the rate warnings and the integrator's loan, and states the health factor the opening gate computed (handed over in `LibCarried.OpenRecord`, never priced again). It records and emits only: no guard of its own, no value moves, no loan term written. Split off `LoanFacet` when same-call loan creation left it 17 bytes of EIP-170 room. **The two events are NOT emitted from LoanFacet's code any more.** **Refreshed together with LoanFacet**: a LoanFacet refreshed without the host reverts `FunctionDoesNotExist` on every loan it opens (a hard revert, never an unannounced loan). `RefreshAllFacetsInPlace` and `RedeployFacets` carry it; hand-built test Diamonds add it with `LibTestLoanOpenRecordCut.withLoanOpenRecordHost` |
 | **RepayFacet**         | Full/partial repayment, NFT daily deductions, late fees                     |
 | **DefaultedFacet**     | Time-based defaults (grace period expired)                                  |
 | **RiskFacet**          | LTV/Health Factor calculation, HF-based liquidation via 0x swap             |
@@ -543,6 +544,15 @@ runs half of it on old code:
   already route `syncTierRecord` (`PredatesTierRecordSeam`). Never add a
   per-facet tier stamp in new code; write the balance through the two
   writers.
+
+- **LoanOpenRecordFacet + LoanFacet (#3851).** Every loan LoanFacet opens
+  (the lender-sale vehicle aside) ends in a self-call to
+  `LoanOpenRecordFacet.recordLoanOpened`, which emits `LoanInitiated` and
+  `LoanInitiatedDetails` and records the integrator's loan. A LoanFacet
+  refreshed without the host reverts `FunctionDoesNotExist` on every loan it
+  opens (a hard revert, never an unannounced loan); a host refreshed without
+  the new LoanFacet is never called, and the old LoanFacet keeps emitting the
+  old events itself. `RefreshAllFacetsInPlace` and `RedeployFacets` carry both.
 
 - **RefinancePayoffFacet + RefinanceFacet + OfferAcceptFeeFacet (#1558,
   #3042).** The borrower attaches the payoff permit through the first; the

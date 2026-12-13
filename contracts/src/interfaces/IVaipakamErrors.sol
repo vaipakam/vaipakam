@@ -36,7 +36,8 @@ interface IVaipakamErrors {
     ///         its new loan failed without a reason of its own.
     error KeeperLatchFailed();
     /// @notice The self-call that records an opened loan and emits its
-    ///         details event failed without a reason (W6b seam move).
+    ///         events (`LoanOpenRecordFacet.recordLoanOpened`, #3851) failed
+    ///         without a reason.
     error OpenedLoanRecordFailed();
     error NFTRenterUpdateFailed();
     error NFTTransferFailed();

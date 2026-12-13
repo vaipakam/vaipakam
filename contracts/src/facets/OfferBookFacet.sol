@@ -10,6 +10,9 @@ import {LibRiskMath} from "../libraries/LibRiskMath.sol";
 import {LibOfferAdmission} from "../libraries/LibOfferAdmission.sol";
 import {LibOfferPriceGuard} from "../libraries/LibOfferPriceGuard.sol";
 import {LibRefinanceRequest} from "../libraries/LibRefinanceRequest.sol";
+import {LibOfferCreate} from "../libraries/LibOfferCreate.sol";
+import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
+import {LibPriceGuard} from "../libraries/LibPriceGuard.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {CollateralConcentrationFacet} from "./CollateralConcentrationFacet.sol";
 import {OracleFacet} from "./OracleFacet.sol";
@@ -117,6 +120,49 @@ contract OfferBookFacet is IVaipakamErrors {
         // route, the guard is theirs.
         uint16 armedGuard = LibOfferPriceGuard.takeArmed(offer.creator);
         if (armedGuard != 0) LibOfferPriceGuard.record(LibVaipakam.storageSlot(), offerId, armedGuard);
+    }
+
+    /**
+     * @notice Check and build an offer that will never rest on the book
+     *         (#3851): the side a same-call fill builds for an Auto-lend slot
+     *         or for the instant borrower's own request. Runs, on the value
+     *         and in creation's order, every check an offer creation runs
+     *         ({LibOfferCreate.build}), then the checks of the book's entry
+     *         that apply to an offer filled the moment it exists: the
+     *         protected-account screen, the opening rule (network open,
+     *         Terms current), the rate-priced principal refusal, the value
+     *         floor and the rate terms (the link, and the warning band with
+     *         the step's acknowledgement). The open-offer cap does not apply:
+     *         it counts only offers a wallet posts to the book.
+     * @dev Diamond-internal and writes nothing: the value's id is zero, it
+     *      carries no position token, no lien, no book entry and no terms
+     *      age (its source's own age is checked by its builder). A value
+     *      never carries a lender's "either" marks, a refinance target or a
+     *      sale link, which only a posted offer may carry.
+     * @param creator The side's party: the slot's owner, or the borrower.
+     * @param params  The side's terms, from storage or the caller's own
+     *                request, as its builder checked them.
+     * @return offer  The value, with id zero.
+     */
+    function buildOfferValue(address creator, LibVaipakam.CreateOfferParams calldata params)
+        external
+        returns (LibVaipakam.Offer memory offer)
+    {
+        if (msg.sender != address(this)) revert UnauthorizedCrossFacetCall();
+        if (params.refinanceTargetLoanId != 0 || params.lifecycleFlex != 0) revert OfferCreateFacet.InvalidOfferType();
+        offer = LibOfferCreate.build(creator, params);
+        LibProtectedAccount.requireCanOpen(creator);
+        LibTerms.requireMayOpen(creator);
+        if (offer.assetType != LibVaipakam.AssetType.ERC20) revert OfferCreateFacet.InvalidOfferType();
+        LibPriceGuard.requireNotRatePricedLending(offer.lendingAsset);
+        LibOfferAdmission.enforceValue(offer.lendingAsset, offer.assetType, offer.amount);
+        RateLinkFacet(address(this)).requireLinkAdmissible(offer.lendingAsset, offer.linkKind, offer.linkMarginBps);
+        uint256 checkedRate = offer.offerType == LibVaipakam.OfferType.Lender || offer.interestRateBpsMax == 0
+            ? offer.interestRateBps
+            : offer.interestRateBpsMax;
+        RateLinkFacet(address(this)).checkRateWrite(
+            offer.lendingAsset, offer.durationDays, checkedRate, params.rateFarFromAverageAcknowledged
+        );
     }
 
     /**

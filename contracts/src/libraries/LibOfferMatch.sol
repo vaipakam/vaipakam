@@ -317,7 +317,7 @@ library LibOfferMatch {
     ///         match: what is left under its ceiling for a ranged offer, its
     ///         posted amount for a single-value one. The same figure the
     ///         collateral check in {_previewMatchCore} compares against.
-    function _borrowerCollateralAvailable(LibVaipakam.Offer storage B) private view returns (uint256) {
+    function _borrowerCollateralAvailable(LibVaipakam.Offer memory B) private pure returns (uint256) {
         uint256 collMax = B.collateralAmountMax == 0 ? B.collateralAmount : B.collateralAmountMax;
         if (collMax > B.collateralAmount) {
             return collMax > B.collateralAmountFilled ? collMax - B.collateralAmountFilled : 0;
@@ -447,6 +447,18 @@ library LibOfferMatch {
         );
     }
 
+    /// @notice #3851 — {previewMatch} on two offer values: a stored offer as
+    ///         its entry loaded it, or a side built in the call (id 0). The
+    ///         checks keyed by a stored id (sale and offset vehicles,
+    ///         collection parents) are the entry's, which a value never is.
+    function previewMatchValues(
+        LibVaipakam.Offer memory L,
+        LibVaipakam.Offer memory B,
+        uint256 borrowerCollFloor
+    ) internal view returns (MatchResult memory r) {
+        return _previewMatchCore(L, B, LibVaipakam.storageSlot(), borrowerCollFloor);
+    }
+
     /// @dev #3744 — the owner of the loan side an offer creates: the holder
     ///      of its position token, or its creator when it carries none.
     function _sideOwner(uint256 token, address creator) private view returns (address h) {
@@ -456,23 +468,22 @@ library LibOfferMatch {
 
     /// @notice Struct-based core of `previewMatch` — runs the full
     ///         match-admission mirror on offer VALUES instead of stored ids.
-    /// @dev    The lender leg is `memory` so a not-yet-stored intent slice can
-    ///         be previewed through the SAME predicates the on-chain fill runs;
-    ///         the borrower leg stays `storage` because a #625 intent fill
-    ///         always targets a stored borrower offer and the
-    ///         refinance-carryover (`matchAdmissible`) + expiry helpers it
-    ///         feeds take a storage ref. An `Offer memory` param is a single
-    ///         memory pointer (not a 40-field stack spill), so this carries no
-    ///         viaIR stack cost. `previewMatch` loads both stored offers and
-    ///         delegates here — behaviour is byte-identical for the id path.
-    /// @param  L Lender-side offer values (a stored lender offer copied to
-    ///         memory, or a synthesized intent slice).
-    /// @param  B Borrower-side stored offer.
+    /// @dev    Both legs are values (#3851), so a side built in the call (an
+    ///         intent slice, the instant borrower's request) is checked by the
+    ///         SAME predicates as a stored offer. A refinance request (B with
+    ///         a refinance target) exists only on the book, so its admission
+    ///         reads the stored record by its id. An `Offer memory` param is a
+    ///         single memory pointer (not a 40-field stack spill), so this
+    ///         carries no viaIR stack cost. `previewMatch` loads both stored
+    ///         offers and delegates here.
+    /// @param  L Lender-side offer value (a stored lender offer copied to
+    ///         memory, or a slot's side built in the call).
+    /// @param  B Borrower-side offer value.
     /// @param  s Diamond storage pointer (refinance-target + risk-param reads).
     /// @param  borrowerCollFloor See the id-based overload's dev note above.
     function _previewMatchCore(
         LibVaipakam.Offer memory L,
-        LibVaipakam.Offer storage B,
+        LibVaipakam.Offer memory B,
         LibVaipakam.Storage storage s,
         uint256 borrowerCollFloor
     )
@@ -512,9 +523,12 @@ library LibOfferMatch {
             return r;
         }
         if (B.refinanceTargetLoanId != 0) {
+            // A refinance request exists only on the book (#3851): a value
+            // built in the call never carries one.
             if (
+                B.id == 0 ||
                 !LibAutoRefinanceCheck.matchAdmissible(
-                    s, B.refinanceTargetLoanId, B
+                    s, B.refinanceTargetLoanId, s.offers[B.id]
                 )
             ) {
                 r.errorCode = MatchError.RefinanceTagged;
@@ -535,9 +549,9 @@ library LibOfferMatch {
         // to be self-trade is still primarily expired, not a
         // racing self-trade attempt; the indexer-facing classifier
         // should reflect that.
-        // L may be a memory slice, so it is read through the same rule on its
-        // `expiresAt`; B stays a storage read.
-        if (LibVaipakam.offerExpiryPassed(L.expiresAt) || LibVaipakam.isOfferExpired(B)) {
+        // Both sides are values (#3851), read through the same rule on their
+        // `expiresAt`.
+        if (LibVaipakam.offerExpiryPassed(L.expiresAt) || LibVaipakam.offerExpiryPassed(B.expiresAt)) {
             r.errorCode = MatchError.OfferExpired;
             return r;
         }
@@ -909,8 +923,8 @@ library LibOfferMatch {
     ///      here and is refused by {_lifecycleTermsAgree}, as before.
     function _durationsAgree(
         LibVaipakam.Offer memory L,
-        LibVaipakam.Offer storage B
-    ) private view returns (bool) {
+        LibVaipakam.Offer memory B
+    ) private pure returns (bool) {
         uint256 bTerm = B.durationDays;
         if (L.durationDays == bTerm) return true;
         return !L.useFullTermInterest && !B.useFullTermInterest && bTerm < L.durationDays;
@@ -924,8 +938,8 @@ library LibOfferMatch {
     ///      asset stay exact.
     function _lifecycleTermsAgree(
         LibVaipakam.Offer memory L,
-        LibVaipakam.Offer storage B
-    ) private view returns (bool) {
+        LibVaipakam.Offer memory B
+    ) private pure returns (bool) {
         uint8 flex = L.lifecycleFlex;
         return L.useFullTermInterest == B.useFullTermInterest
             && (L.allowsPartialRepay == B.allowsPartialRepay

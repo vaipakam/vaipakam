@@ -116,6 +116,8 @@ const loanDetails = (d: Partial<Record<string, unknown>>) => ({
   healthFactorAtInit: 0n,
   lenderTokenId: 1n,
   borrowerTokenId: 2n,
+  sourceKind: 0, // #3851: where the loan came from
+  sourceRef: `0x${'0'.repeat(64)}`,
   treasuryFeeBpsAtInit: 200,
   loanInitiationFeeBpsAtInit: 20,
   integrator: '0x0000000000000000000000000000000000000000',

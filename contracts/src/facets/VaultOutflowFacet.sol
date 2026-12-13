@@ -575,12 +575,19 @@ contract VaultOutflowFacet is IVaipakamErrors, DiamondAccessControl {
             // no token is live; for a lender offer the acceptor as the accept
             // recorded it in this transaction. Paid into its vault as free
             // money, which the borrower withdraws.
-            LibVaipakam.Offer storage offer = s.offers[o.ref];
-            if (offer.offerType == LibVaipakam.OfferType.Borrower) {
-                if (offer.positionTokenId != 0) payeeOwner = LibPositionNFT.core().holderOf(offer.positionTokenId);
-                if (payeeOwner == address(0)) payeeOwner = offer.creator;
+            // #3851 — an offer carried as a value (`ref` 0) has no record:
+            // its accept passes the borrower it resolved in `o.to` (this entry
+            // is Diamond-only), and the policy pays that borrower's vault.
+            if (o.ref == 0) {
+                payeeOwner = o.to;
             } else {
-                payeeOwner = LibAcceptContext.acceptor(o.ref);
+                LibVaipakam.Offer storage offer = s.offers[o.ref];
+                if (offer.offerType == LibVaipakam.OfferType.Borrower) {
+                    if (offer.positionTokenId != 0) payeeOwner = LibPositionNFT.core().holderOf(offer.positionTokenId);
+                    if (payeeOwner == address(0)) payeeOwner = offer.creator;
+                } else {
+                    payeeOwner = LibAcceptContext.acceptor(o.ref);
+                }
             }
             if (payeeOwner == address(0)) revert OutflowRecipientInvalid(c, address(0));
             o.to = LibFacet.getOrCreateVault(payeeOwner);

@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibCarried} from "./LibCarried.sol";
 import {LibPairCalm} from "./LibPairCalm.sol";
 
 /// @dev The one host of the guard's refusal (`OfferPriceGuardFacet`), named
@@ -139,7 +140,14 @@ library LibOfferPriceGuard {
         internal
         view
     {
-        if (s.offerPriceGuard[offerId].maxMoveBps != 0 || s.offerPriceGuard[otherOfferId].maxMoveBps != 0) {
+        // #3851 — id 0 is a side built in the call, never a stored offer: it
+        // carries no maker guard (a slot side is checked by the slot's own
+        // calm rule at admission), so it is skipped here by name and the
+        // guard row is never read for it.
+        if (
+            (offerId != 0 && s.offerPriceGuard[offerId].maxMoveBps != 0)
+                || (otherOfferId != 0 && s.offerPriceGuard[otherOfferId].maxMoveBps != 0)
+        ) {
             IOfferPriceGuardHost(address(this)).requireOfferPriceGuardsClear(offerId, otherOfferId);
         }
     }
@@ -187,6 +195,7 @@ library LibOfferPriceGuard {
         view
         returns (Status st, uint256 moveBps)
     {
+        LibCarried.requireStored(offerId); // #3851 — never read the empty row
         LibVaipakam.OfferPriceGuard storage g = s.offerPriceGuard[offerId];
         if (g.maxMoveBps == 0) return (Status.Off, 0);
         LibVaipakam.Offer storage o = s.offers[offerId];

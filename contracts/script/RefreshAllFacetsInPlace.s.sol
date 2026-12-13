@@ -62,6 +62,7 @@ import {RiskMatchLiquidationFacet} from "../src/facets/RiskMatchLiquidationFacet
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {OfferAcceptFeeFacet} from "../src/facets/OfferAcceptFeeFacet.sol";
 import {OfferAcceptTermsFacet} from "../src/facets/OfferAcceptTermsFacet.sol";
+import {LoanOpenRecordFacet} from "../src/facets/LoanOpenRecordFacet.sol";
 import {OfferMutateFacet} from "../src/facets/OfferMutateFacet.sol";
 import {PrepayListingFacet} from "../src/facets/PrepayListingFacet.sol";
 import {NFTPrepayListingFacet} from "../src/facets/NFTPrepayListingFacet.sol";
@@ -465,7 +466,11 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
     // 160 -> 161: VaultRepayFacet (#4211, repayment from the payer's own
     // vault balance). Its selectors are new (Adds); RepayFacet self-calls
     // its leg hosts, so the two are refreshed together.
-    uint256 public constant EXPECTED_FACETS = 161;
+    // 161 -> 162: LoanOpenRecordFacet (#3851) - the loan's opening record,
+    // split off LoanFacet when same-call loan creation left it no EIP-170
+    // room. Its one selector, `recordLoanOpened`, is new (an Add); LoanFacet
+    // self-calls it for every loan, so the two are refreshed together.
+    uint256 public constant EXPECTED_FACETS = 162;
 
     /// @notice #1566 slice 3 - the target Diamond predates the fill lock; see
     ///         {_requireSlice3Diamond}.
@@ -1775,6 +1780,12 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
             "treasuryParkFacet", ArtifactDeploy.deploy(type(TreasuryParkFacet).name), _getTreasuryParkSelectors()
         );
         items[160] = Item("vaultRepayFacet", ArtifactDeploy.deploy(type(VaultRepayFacet).name), _getVaultRepaySelectors());
+        // #3851 — the loan's opening record, split off LoanFacet.
+        items[161] = Item(
+            "loanOpenRecordFacet",
+            ArtifactDeploy.deploy(type(LoanOpenRecordFacet).name),
+            _getLoanOpenRecordSelectors()
+        );
         items[26] = Item("rewardReporterFacet", ArtifactDeploy.deploy(type(RewardReporterFacet).name), _getRewardReporterSelectors());
         // #1222 M3 B3 — `getChainRecycledLedger` /
         // `getChainDailyRecycledCredit` moved here from ConfigFacet (EIP-170).
