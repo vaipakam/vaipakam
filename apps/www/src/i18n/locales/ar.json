@@ -330,7 +330,7 @@
         "tableLoanTerm": "مدة القرض",
         "tableGracePeriod": "فترة السماح",
         "row1Term": "أقل من أسبوع",
-        "row1Grace": "ساعة واحدة",
+        "row1Grace": "6 ساعات",
         "row2Term": "أسبوع – شهر",
         "row2Grace": "يوم واحد",
         "row3Term": "1 – 3 شهور",

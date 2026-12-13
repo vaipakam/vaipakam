@@ -330,7 +330,7 @@
         "tableLoanTerm": "대출 기간",
         "tableGracePeriod": "유예 기간",
         "row1Term": "1주 미만",
-        "row1Grace": "1시간",
+        "row1Grace": "6시간",
         "row2Term": "1주 – 1개월",
         "row2Grace": "1일",
         "row3Term": "1 – 3개월",

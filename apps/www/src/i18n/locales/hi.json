@@ -330,7 +330,7 @@
         "tableLoanTerm": "ऋण अवधि",
         "tableGracePeriod": "ग्रेस अवधि",
         "row1Term": "1 सप्ताह से कम",
-        "row1Grace": "1 घंटा",
+        "row1Grace": "6 घंटे",
         "row2Term": "1 सप्ताह – 1 महीना",
         "row2Grace": "1 दिन",
         "row3Term": "1 – 3 महीने",

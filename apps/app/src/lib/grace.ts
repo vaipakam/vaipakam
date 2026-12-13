@@ -1,7 +1,7 @@
 /**
  * Grace-window schedule — ONE encoding of LibVaipakam.gracePeriod's
  * compile-time default buckets, shared by the display label
- * (offerSchema.gracePeriodLabel) and the submit-time gate
+ * (data/protocol.ts, live rows first) and the submit-time gate
  * (contracts/preflights.readGraceSecondsLive). Keeping seconds and
  * labels derived from the same table is what stops the shown grace
  * and the enforced grace from drifting apart.

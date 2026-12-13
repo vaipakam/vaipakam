@@ -330,7 +330,7 @@
         "tableLoanTerm": "Durée du prêt",
         "tableGracePeriod": "Période de grâce",
         "row1Term": "Moins d'1 semaine",
-        "row1Grace": "1 heure",
+        "row1Grace": "6 heures",
         "row2Term": "1 semaine – 1 mois",
         "row2Grace": "1 jour",
         "row3Term": "1 – 3 mois",
