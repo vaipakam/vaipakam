@@ -18,6 +18,9 @@ const chat = (ok = true) => {
 };
 const look = (name, ms) => ({ name_value: name, entry_timestamp: new Date(ms).toISOString(), serial_number: 'ff' });
 
+/** Whether an alert text lists `domain` as one of its findings (each finding is a "- <domain> (...)" line). */
+const listsDomain = (text, domain) => text.split('\n').some((l) => l.split(' ')[1] === domain && l.startsWith('- '));
+
 function run(over) {
   return runDaily({ cfg, state: emptyState(), now: NOW, lists, search: rowsSearch([OWN]), probeCert: probeOk, send: chat(), armed: true, ...over });
 }
@@ -36,7 +39,7 @@ test('armed: a new look-alike is sent once, and a send the chat refused is repor
   const a = await run({ search: rowsSearch(rows), send: down });
   assert.deepEqual(a.problems.map((p) => p.key), ['delivery']);
   assert.equal(down.sent.length, 1);
-  assert.ok(down.sent[0].includes('vaipakam-help.io'));
+  assert.ok(listsDomain(down.sent[0], 'vaipakam-help.io'));
   const up = chat(true);
   const b = await run({ state: a.state, now: NOW + 3600_000, search: rowsSearch(rows), send: up });
   assert.deepEqual(b.problems, []);
@@ -133,7 +136,7 @@ test('a finding the chat refused is kept and sent once the chat is back, even af
   const up = chat(true);
   const b = await run({ state: a.state, now: NOW + DAY, search: rowsSearch(rows), send: up });
   assert.equal(up.sent.length, 1, 'the kept finding is sent though the window no longer covers it');
-  assert.ok(up.sent[0].includes('vaipakam-help.io'));
+  assert.ok(listsDomain(up.sent[0], 'vaipakam-help.io'));
   assert.deepEqual(b.state.pending, []);
   assert.ok(b.state.seen['vaipakam-help.io']);
 });
@@ -181,7 +184,7 @@ test('when no run has completed yet, the first run\'s window start holds until o
   const later = NOW + 5 * DAY;
   await run({ state: d1.state, now: later, search: rowsSearch([OWN, look('vaipakam-early.io', NOW + DAY)]), send: c });
   assert.equal(c.sent.length, 1);
-  assert.ok(c.sent[0].includes('vaipakam-early.io'));
+  assert.ok(listsDomain(c.sent[0], 'vaipakam-early.io'));
 });
 
 test('a send that stops part-way keeps only what was not told, and the next run carries on from there', async () => {
@@ -221,7 +224,7 @@ test('a catch-up keeps the two-day overlap behind the last complete run', async 
   // Logged a day before the last complete run, but only searchable after it.
   await run({ state: d1.state, now: later, search: rowsSearch([OWN, look('vaipakam-late.io', NOW - DAY)]), send: c });
   assert.equal(c.sent.length, 1);
-  assert.ok(c.sent[0].includes('vaipakam-late.io'));
+  assert.ok(listsDomain(c.sent[0], 'vaipakam-late.io'));
 });
 
 test('sending stops at the run\'s time limit, keeps the rest and says so, so the progress is saved', async () => {
