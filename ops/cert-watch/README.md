@@ -125,9 +125,12 @@ How it is held apart from anything else on the machine:
    grow by about **3,800 entries a second** together (about 330 million a
    day), an entry is about 2.5 KB, so reading all of them is about **9 MB a
    second, roughly 800 GB a day** before compression, and reading the
-   entries alone costs about 15% of one core. Skipping the busiest operator
-   cuts that by its share. A watch that cannot keep up says so through the
-   2-hour alert.
+   entries alone costs about 15% of one core. The 7-day measurement the
+   same day put the busiest operator at about 800 of 3,600 entries a
+   second, so skipping it leaves about 2,800 (about 600 GB a day). A log
+   that asks the reader to slow down is asked again after the wait it
+   names, up to three times; a watch that still cannot keep up says so
+   through the 2-hour alert.
 
 Both counts go on the card. Then set `CERT_WATCH_MODE=armed` and restart.
 

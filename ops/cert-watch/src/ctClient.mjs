@@ -18,10 +18,31 @@ export class LogHttpError extends Error {
   }
 }
 
-async function get(fetchImpl, url) {
-  const res = await fetchImpl(url, { headers: HEADERS, signal: AbortSignal.timeout(TIMEOUT_MS) });
-  if (!res.ok) throw new LogHttpError(url, res.status);
-  return res;
+/** A log that asks us to slow down (429, or 503 while busy) is asked again
+ *  up to this many times, after the wait it names in Retry-After (seconds),
+ *  bounded to [1 s, 60 s], or 5 s when it names none. Past that the pass
+ *  for that log fails as before and the next pass tries again; a log that
+ *  stays refused falls behind and the 2-hour alert says so. */
+export const RETRIES_WHEN_BUSY = 3;
+const BUSY = new Set([429, 503]);
+
+export function retryWaitMs(header) {
+  const secs = Number(header);
+  if (!Number.isFinite(secs) || header === null || header === '') return 5_000;
+  return Math.min(60_000, Math.max(1_000, Math.round(secs * 1000)));
+}
+
+async function get(fetchImpl, url, { sleep } = {}) {
+  sleep ??= (ms) => new Promise((r) => setTimeout(r, ms));
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetchImpl(url, { headers: HEADERS, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (res.ok) return res;
+    if (BUSY.has(res.status) && attempt < RETRIES_WHEN_BUSY) {
+      await sleep(retryWaitMs(res.headers?.get?.('retry-after') ?? null));
+      continue;
+    }
+    throw new LogHttpError(url, res.status);
+  }
 }
 
 function withSlash(u) {
@@ -47,11 +68,11 @@ function parseEach(items, parse) {
 }
 
 /** An RFC 6962 log (`url` is its base, ending in `/`). */
-export function rfc6962Log(url, { fetchImpl = fetch, batch = 256 } = {}) {
+export function rfc6962Log(url, { fetchImpl = fetch, batch = 256, sleep } = {}) {
   const base = withSlash(url);
   return {
     async head() {
-      const body = await (await get(fetchImpl, `${base}ct/v1/get-sth`)).json();
+      const body = await (await get(fetchImpl, `${base}ct/v1/get-sth`, { sleep })).json();
       const size = Number(body.tree_size);
       if (!Number.isSafeInteger(size) || size < 0) throw new EntryError('unreadable tree head');
       return size;
@@ -59,7 +80,7 @@ export function rfc6962Log(url, { fetchImpl = fetch, batch = 256 } = {}) {
     async entries(start, size) {
       if (start >= size) return { entries: [], skipped: [], next: start };
       const last = Math.min(size, start + batch) - 1;
-      const body = await (await get(fetchImpl, `${base}ct/v1/get-entries?start=${start}&end=${last}`)).json();
+      const body = await (await get(fetchImpl, `${base}ct/v1/get-entries?start=${start}&end=${last}`, { sleep })).json();
       const list = Array.isArray(body.entries) ? body.entries : [];
       // A log may answer with fewer entries than asked, never more.
       const items = list.slice(0, last - start + 1).map((e, i) => [start + i, e.leaf_input]);
@@ -70,10 +91,10 @@ export function rfc6962Log(url, { fetchImpl = fetch, batch = 256 } = {}) {
 }
 
 /** A log on the static (tiled) interface (`url` is its monitoring prefix). */
-export function tiledLog(url, { fetchImpl = fetch } = {}) {
+export function tiledLog(url, { fetchImpl = fetch, sleep } = {}) {
   const base = withSlash(url);
   async function tile(n, width) {
-    const res = await get(fetchImpl, `${base}${tilePath(n, width)}`);
+    const res = await get(fetchImpl, `${base}${tilePath(n, width)}`, { sleep });
     let bytes = Buffer.from(await res.arrayBuffer());
     // Some servers send the gzip body without a Content-Encoding header.
     if (bytes[0] === 0x1f && bytes[1] === 0x8b) bytes = gunzipSync(bytes);
@@ -81,7 +102,7 @@ export function tiledLog(url, { fetchImpl = fetch } = {}) {
   }
   return {
     async head() {
-      return checkpointSize(await (await get(fetchImpl, `${base}checkpoint`)).text());
+      return checkpointSize(await (await get(fetchImpl, `${base}checkpoint`, { sleep })).text());
     },
     async entries(start, size) {
       if (start >= size) return { entries: [], skipped: [], next: start };

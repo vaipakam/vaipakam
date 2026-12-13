@@ -106,3 +106,34 @@ test('acceptingLogs keeps usable and qualified logs of both interfaces whose win
   assert.deepEqual(acceptingLogs(list, now).map((l) => [l.id, l.kind]), [['a', 'rfc6962'], ['d', 'tiled']]);
   assert.throws(() => acceptingLogs({ operators: [] }, now));
 });
+
+test('a busy log is asked again after its Retry-After, then given up on', async () => {
+  const { retryWaitMs, RETRIES_WHEN_BUSY } = await import('../src/ctClient.mjs');
+  assert.equal(retryWaitMs('2'), 2_000);
+  assert.equal(retryWaitMs('0'), 1_000);
+  assert.equal(retryWaitMs('600'), 60_000);
+  assert.equal(retryWaitMs(null), 5_000);
+  assert.equal(retryWaitMs('Wed, 21 Oct 2026 07:28:00 GMT'), 5_000);
+
+  const waits = [];
+  const sleep = async (ms) => { waits.push(ms); };
+  let calls = 0;
+  const busyThenOk = async () => {
+    calls += 1;
+    if (calls < 3) return new Response('slow down', { status: 429, headers: { 'retry-after': '2' } });
+    return new Response('example.com/log\n1234\nhash\n', { status: 200 });
+  };
+  assert.equal(await tiledLog('https://log.example/', { fetchImpl: busyThenOk, sleep }).head(), 1234);
+  assert.deepEqual(waits, [2_000, 2_000]);
+
+  calls = 0;
+  waits.length = 0;
+  const alwaysBusy = async () => { calls += 1; return new Response('', { status: 503 }); };
+  await assert.rejects(tiledLog('https://log.example/', { fetchImpl: alwaysBusy, sleep }).head(), /HTTP 503/);
+  assert.equal(calls, RETRIES_WHEN_BUSY + 1);
+
+  calls = 0;
+  const notFound = async () => { calls += 1; return new Response('', { status: 500 }); };
+  await assert.rejects(tiledLog('https://log.example/', { fetchImpl: notFound, sleep }).head(), /HTTP 500/);
+  assert.equal(calls, 1);
+});
