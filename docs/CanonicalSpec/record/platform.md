@@ -30,6 +30,7 @@ FL `docs/DesignsAndPlans/FlashLendingDesign.md`.
 | PLT-013 | K | OP "3.7", "What the vault promises after B3". Restated for the vault as VLT-080. | f5ea99cdf5a94567 |
 | PLT-020 | K | Owner decision 2026-11-19, 18:56 UTC (card 19:05 UTC): no campaign, no advice to move, no comparison with another lender's rate, facts the platform can substantiate, neutral ids. `docs/DesignsAndPlans/DefaultPathsDesign.md` for a pre-selected setting shown before signing. | f1e8ae0a6b7e07c6 |
 | PLT-030 | K | Owner decisions 2026-11-17 (the fee levels) and 2026-11-19, 17:25 UTC (the same for every loan) | d458e4e81bfbbb89 |
+| PLT-031 | N | New. The design card #4525: each fee's ceiling lowered to about half again its level today, fixed in the platform's code and stated beside the fee. Its ceilings are PRM-117 to PRM-125. PRM-126 and PRM-127 state the two ceilings already fixed near their levels in code, the internal match fee's and the late fee's. The owner approved the text and the figures on 2026-12-14, 15:07 UTC. | 1438fb282ebd2838 |
 | PLT-040 | K | Owner decision 2026-10-20. D2 "The decision", and "3. Gating": "Everything else stays paused". Changed: it owes a line for who places and who lifts the pause. Approved by the owner on 2026-11-29, 09:31 UTC, with the glossary. | 65d45acf2ba9f3fe |
 | PLT-041 | C | D2 "The decision", "Stays open". The exception: PR, "The platform does not support tokens that deliver less than they send". Changed: one exception, for a part repayment while the loan's lien is split. Entered for the owner's confirmation with this folder, under his approval of the section on 2026-11-22, 09:17 UTC. Changed: two more exceptions, a repayment from the borrower's own vault, which may wait (VLT-157), and a repayment or collateral added from that vault while the account is locked (VLT-422); from a wallet both stay open. Raised by the review of #4211; approved by the owner on 2026-12-08, 02:56 UTC. | 1b7cfa5ba0bf1fc4 |
 | PLT-042 | K | D2 "The decision", "Time credit", and "2. One loan clock" | 27b33f7062e0baab |
@@ -130,6 +131,10 @@ owner's confirmation. Each was read for conflict before it was entered.
   the platform reads, or more outages than one read walks back), and that time then counted in
   full. PRM-106 now also bounds such a span. Raised by #4455; the owner approved on 2026-12-13,
   07:31 UTC.
+- PLT-031 is new: every fee has a ceiling fixed in the platform's code, a higher one needs new
+  code, and every surface that states a fee states its ceiling. PRM-117 to PRM-127 hold the
+  ceilings. Raised by the study of an outside fixed-rate platform (#4525); the owner approved on
+  2026-12-14, 15:07 UTC.
 
 ## Mistakes answered
 
