@@ -2330,6 +2330,12 @@ library LibVaipakam {
         // rate (a lender's floor, a borrower's ceiling) is outside the band;
         // never stored. On a signed offer it is part of what is signed.
         bool rateFarFromAverageAcknowledged;
+        // #4475 — a BORROWER's bound on what the loan stamps at opening: the
+        // lowest liquidation line and the largest liquidation discount they
+        // accept ({LibCollateralStamp.Bound}; none = 0 / 10000). Read only on
+        // a borrower's offer; a lender's offer leaves both zero.
+        uint16 minLiquidationLtvBps;
+        uint16 maxLiqDiscountBps;
     }
 
     /// @notice #3635 A / #3713 — the rate terms of an intent slot write
@@ -2636,6 +2642,11 @@ library LibVaipakam {
         // refinance request). A change of either is a change of terms. Appended.
         uint8 linkKind;
         int16 linkMarginBps;
+        // #4475 — the borrower's bound on the loan's opening stamp, from a
+        // borrower's offer ({CreateOfferParams.minLiquidationLtvBps}). Zero
+        // on a lender's offer, whose borrower states it when accepting.
+        uint16 minLiquidationLtvBps;
+        uint16 maxLiqDiscountBps;
     }
 
     /**

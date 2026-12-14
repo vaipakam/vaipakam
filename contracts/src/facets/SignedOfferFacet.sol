@@ -101,7 +101,7 @@ contract SignedOfferFacet is DiamondReentrancyGuard, DiamondPausable {
         OfferAcceptTermsFacet(address(this)).verifyAndBindAccept(
             offerId, orderHash, terms, acceptSig, msg.sender
         );
-        loanId = _routeAccept(offerId, terms.riskAndTermsConsent);
+        loanId = _routeAccept(offerId, terms);
         emit SignedOfferFilled(orderHash, o.signer, msg.sender, offerId, loanId);
     }
 
@@ -138,7 +138,7 @@ contract SignedOfferFacet is DiamondReentrancyGuard, DiamondPausable {
         OfferAcceptTermsFacet(address(this)).verifyAndBindAccept(
             offerId, orderHash, terms, acceptSig, msg.sender
         );
-        loanId = _routeAccept(offerId, terms.riskAndTermsConsent);
+        loanId = _routeAccept(offerId, terms);
         emit SignedOfferFilled(orderHash, o.signer, msg.sender, offerId, loanId);
     }
 
@@ -486,7 +486,7 @@ contract SignedOfferFacet is DiamondReentrancyGuard, DiamondPausable {
     ///      `acceptOfferInternal` is gated `msg.sender == address(this)`; the
     ///      self-call satisfies it. `_acceptOffer` resolves the acceptor to
     ///      the taker (the original caller).
-    function _routeAccept(uint256 offerId, bool acceptorConsent)
+    function _routeAccept(uint256 offerId, LibAcceptTerms.AcceptTerms calldata terms)
         private
         returns (uint256 loanId)
     {
@@ -495,8 +495,8 @@ contract SignedOfferFacet is DiamondReentrancyGuard, DiamondPausable {
             abi.encodeWithSelector(
                 OfferAcceptFacet.acceptStoredInternal.selector,
                 offerId, // #3851 — the slice, read once by the accept
-                acceptorConsent,
-                LibCarried.taken(msg.sender)
+                terms.riskAndTermsConsent,
+                LibCarried.acceptedBy(msg.sender, terms.minLiquidationLtvBps, terms.maxLiqDiscountBps)
             )
         );
         loanId = abi.decode(res, (uint256));

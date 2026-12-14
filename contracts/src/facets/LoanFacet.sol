@@ -31,7 +31,7 @@ import {VaipakamNFTFacet} from "./VaipakamNFTFacet.sol";
 import {ProfileFacet} from "./ProfileFacet.sol";
 import {OracleFacet} from "./OracleFacet.sol";
 import {CollateralConcentrationFacet} from "./CollateralConcentrationFacet.sol";
-import {OfferPreviewFacet} from "./OfferPreviewFacet.sol";
+import {CadenceAdmissionFacet} from "./CadenceAdmissionFacet.sol";
 import {RateLinkFacet} from "./RateLinkFacet.sol";
 import {LoanOpenRecordFacet} from "./LoanOpenRecordFacet.sol";
 import {LibOfferPriceGuard} from "../libraries/LibOfferPriceGuard.sol";
@@ -586,7 +586,7 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         // vehicle is exempt, as at create: it carries the live loan's cadence
         // and opens no new position.
         if (!ctx.isLenderSaleVehicle) {
-            OfferPreviewFacet(address(this)).requireOriginationCadenceAdmitted(
+            CadenceAdmissionFacet(address(this)).requireOriginationCadenceAdmitted(
                 LibCarried.CadenceTerms({
                     lendingAsset: offer.lendingAsset,
                     assetType: offer.assetType,
@@ -925,9 +925,15 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
             loan,
             offer,
             ctx.acceptorRiskAndTermsConsent,
-            ctx.lendingAssetLiquidity,
-            ctx.collateralLiquidity
+            ctx.lendingAssetLiquidity
         );
+        // The collateral's risk stamps (liquidation loan-to-value, opening
+        // cap, concentration level, discounted-liquidation tier) through the
+        // one rule the collateral swap re-stamps with (#4191), so the two
+        // cannot differ. Each is immutable for the loan's life on this
+        // collateral; a later admin retune applies to new loans only. #4475 —
+        // taken inside the borrower's bound ({_stampBound}).
+        LibCollateralStamp.stamp(loan, ctx.collateralLiquidity, true, _stampBound(offer, ctx));
         _copyPartyFields(loan, offer, ctx.acceptor);
         _snapshotLenderDiscount(loan);
         _snapshotBorrowerDiscount(loan);
@@ -1132,28 +1138,44 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
             );
     }
 
+    /// @dev #4475 — the borrower's bound on the opening stamp, always from the
+    ///      borrower's side of the step that opens the loan: a borrower's
+    ///      offer carries its own (a posted or signed offer, every match side,
+    ///      an instant borrow's built side, a refinance request); a lender's
+    ///      offer is accepted by its borrower, whose signed acceptance terms
+    ///      the accept carried in the fill. A lender-sale vehicle binds no
+    ///      borrower (its record carries the sold loan's terms), so it takes
+    ///      the bound of none.
+    function _stampBound(LibVaipakam.Offer calldata offer, InitCtx memory ctx)
+        private
+        pure
+        returns (LibCollateralStamp.Bound memory b)
+    {
+        if (ctx.isLenderSaleVehicle) return LibCollateralStamp.none();
+        if (offer.offerType == LibVaipakam.OfferType.Borrower) {
+            b.minLiquidationLtvBps = offer.minLiquidationLtvBps;
+            b.maxLiqDiscountBps = offer.maxLiqDiscountBps;
+        } else {
+            b.minLiquidationLtvBps = ctx.fill.boundMinLiquidationLtvBps;
+            b.maxLiqDiscountBps = ctx.fill.boundMaxLiqDiscountBps;
+        }
+    }
+
     function _copyAssetFields(
         LibVaipakam.Loan storage loan,
         LibVaipakam.Offer calldata offer,
         bool acceptorRiskAndTermsConsent,
-        LibVaipakam.LiquidityStatus lendingAssetLiquidity,
-        LibVaipakam.LiquidityStatus collateralLiquidity
+        LibVaipakam.LiquidityStatus lendingAssetLiquidity
     ) private {
         // Split further: each half stays below --ir-minimum's stack budget.
-        _copyPrincipalAssetFields(
-            loan,
-            offer,
-            lendingAssetLiquidity,
-            collateralLiquidity
-        );
+        _copyPrincipalAssetFields(loan, offer, lendingAssetLiquidity);
         _copyCollateralAssetFields(loan, offer, acceptorRiskAndTermsConsent);
     }
 
     function _copyPrincipalAssetFields(
         LibVaipakam.Loan storage loan,
         LibVaipakam.Offer calldata offer,
-        LibVaipakam.LiquidityStatus lendingAssetLiquidity,
-        LibVaipakam.LiquidityStatus collateralLiquidity
+        LibVaipakam.LiquidityStatus lendingAssetLiquidity
     ) private {
         loan.principalAsset = offer.lendingAsset;
         loan.collateralAsset = offer.collateralAsset;
@@ -1208,12 +1230,6 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         loan.minHealthFactorAtInit = uint64(
             LibVaipakam.admissionHealthFactorFloor()
         );
-        // The collateral's risk stamps (liquidation loan-to-value, opening
-        // cap, concentration level, discounted-liquidation tier) through the
-        // one rule the collateral swap re-stamps with (#4191), so the two
-        // cannot differ. Each is immutable for the loan's life on this
-        // collateral; a later admin retune applies to new loans only.
-        LibCollateralStamp.stamp(loan, collateralLiquidity, true);
     }
 
     function _copyCollateralAssetFields(

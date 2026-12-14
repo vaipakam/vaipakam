@@ -78,7 +78,9 @@ contract OfferFillModeTest is SetupTest {
             useFullTermInterest: false,
             linkKind: 0,
             linkMarginBps: 0,
-            rateFarFromAverageAcknowledged: false
+            rateFarFromAverageAcknowledged: false,
+            minLiquidationLtvBps: 0,
+            maxLiqDiscountBps: 10_000
         });
     }
 
@@ -123,7 +125,9 @@ contract OfferFillModeTest is SetupTest {
             useFullTermInterest: false,
             linkKind: 0,
             linkMarginBps: 0,
-            rateFarFromAverageAcknowledged: false
+            rateFarFromAverageAcknowledged: false,
+            minLiquidationLtvBps: 0,
+            maxLiqDiscountBps: 10_000
         });
         vm.prank(borrower);
         uint256 oid_ = OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);

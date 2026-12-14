@@ -90,6 +90,10 @@ contract InstantFillFacet {
         // #3713 section 6.4 — the borrower's acknowledgement of a fill whose
         // actual rate is outside the warning band around the term average.
         bool rateFarFromAverageAcknowledged;
+        // #4475 — the borrower's bound on the loan's opening stamp, carried on
+        // the borrower side this fill builds.
+        uint16 minLiquidationLtvBps;
+        uint16 maxLiqDiscountBps;
     }
 
     /// @notice What one fill opened.
@@ -366,6 +370,8 @@ contract InstantFillFacet {
         // the request's band acknowledgement (the same flag the origination
         // check reads for this fill).
         p.rateFarFromAverageAcknowledged = r.rateFarFromAverageAcknowledged;
+        p.minLiquidationLtvBps = r.minLiquidationLtvBps;
+        p.maxLiqDiscountBps = r.maxLiqDiscountBps;
         p.fillMode = LibVaipakam.FillMode.Partial;
         p.periodicInterestCadence = LibVaipakam.PeriodicInterestCadence.None;
         p.useFullTermInterest = false; // every instant-market loan carries interest by time

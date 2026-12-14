@@ -273,7 +273,7 @@ contract CollectionOfferFacet is DiamondReentrancyGuard, DiamondPausable, Diamon
     ) external nonReentrant whenNotPaused returns (uint256 loanId) {
         uint256 slice = _drawSlice(offerId, tokenId, proof, msg.sender);
         OfferAcceptTermsFacet(address(this)).verifyAndBindAccept(slice, fillKey(offerId, tokenId), terms, signature, msg.sender);
-        loanId = _acceptSlice(slice, terms.riskAndTermsConsent);
+        loanId = _acceptSlice(slice, terms);
         _afterFill(LibVaipakam.storageSlot(), offerId, tokenId, slice, loanId);
     }
 
@@ -309,7 +309,7 @@ contract CollectionOfferFacet is DiamondReentrancyGuard, DiamondPausable, Diamon
         OfferAcceptTermsFacet(address(this)).verifyAndBindAccept(
             slice, signedFillKey(orderHash, take.tokenId), terms, acceptSig, msg.sender
         );
-        loanId = _acceptSlice(slice, terms.riskAndTermsConsent);
+        loanId = _acceptSlice(slice, terms);
         emit SignedCollectionOfferFilled(
             orderHash, o.signer, msg.sender, take.tokenId, slice, loanId, uint16(o.loans - (filledBefore / o.amount) - 1)
         );
@@ -591,14 +591,14 @@ contract CollectionOfferFacet is DiamondReentrancyGuard, DiamondPausable, Diamon
     }
 
     /// @dev Route the slice through the ordinary accept, as the caller.
-    function _acceptSlice(uint256 slice, bool consent) private returns (uint256 loanId) {
+    function _acceptSlice(uint256 slice, LibAcceptTerms.AcceptTerms calldata terms) private returns (uint256 loanId) {
         // The caller is the taker: carried to the accept in its fill (#3851).
         bytes memory res = LibFacet.crossFacetCallReturn(
             abi.encodeWithSelector(
                 OfferAcceptFacet.acceptStoredInternal.selector,
                 slice, // #3851 — the slice, read once by the accept
-                consent,
-                LibCarried.taken(msg.sender)
+                terms.riskAndTermsConsent,
+                LibCarried.acceptedBy(msg.sender, terms.minLiquidationLtvBps, terms.maxLiqDiscountBps)
             ),
             bytes4(0)
         );

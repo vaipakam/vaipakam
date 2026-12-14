@@ -286,6 +286,11 @@ export interface CreateOfferPayload {
   /** #3713 — the maker confirmed a rate far from the term average. This form
    *  does not ask yet, so such a rate is refused by name on posting. */
   rateFarFromAverageAcknowledged: boolean;
+  /** #4475 — a borrower maker's bound on the loan's opening stamp: the
+   *  lowest liquidation line and the largest discount it accepts, in basis
+   *  points (no bound = 0 and 10000). Read only on a borrower offer. */
+  minLiquidationLtvBps: number;
+  maxLiqDiscountBps: number;
 }
 
 /**
@@ -683,6 +688,8 @@ export function toCreateOfferPayload(
     linkKind: 0,
     linkMarginBps: 0,
     rateFarFromAverageAcknowledged: false,
+    minLiquidationLtvBps: 0, // #4475 — no bound on the opening stamp
+    maxLiqDiscountBps: 10_000,
   };
 }
 
@@ -770,6 +777,8 @@ export function toRefinanceOfferPayload(
     linkKind: 0,
     linkMarginBps: 0,
     rateFarFromAverageAcknowledged: false,
+    minLiquidationLtvBps: 0, // #4475 — no bound on the opening stamp
+    maxLiqDiscountBps: 10_000,
   };
 }
 

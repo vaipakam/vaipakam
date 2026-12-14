@@ -75,6 +75,10 @@ export const ACCEPT_TERMS_FIELD_SOURCE = {
   integrator: 'acceptor',
   // #3713 — the acceptor's confirmation of a rate far from the term average.
   rateFarFromAverageAcknowledged: 'acceptor',
+  // #4475 — the borrower's bound on the opening stamp. This app signs "no
+  // bound" (0 / 10000) until its follow-up fills it from the preview.
+  minLiquidationLtvBps: 'acceptor',
+  maxLiqDiscountBps: 'acceptor',
   // `as const` keeps each entry's literal kind (so `ReviewedKey` can select
   // on it); `satisfies` still makes the table exhaustive over the signed
   // struct and refuses a key it does not have.

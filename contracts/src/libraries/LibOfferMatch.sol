@@ -94,7 +94,7 @@ library LibOfferMatch {
         // posted. Reported only by `OfferMatchFacet.previewMatch`, after the
         // capacity check, because loan creation runs after the match core and
         // the charge. The exact refusal is
-        // `OfferPreviewFacet.requireOriginationCadenceAdmitted`'s revert for
+        // `CadenceAdmissionFacet.requireOriginationCadenceAdmitted`'s revert for
         // the borrower offer and `matchAmount`. Appended last to keep every
         // prior ordinal ABI-stable.
         CadenceNotAdmitted,
@@ -140,7 +140,12 @@ library LibOfferMatch {
         // #3844 — the borrower offer was posted to take over a loan's
         // obligation; only that loan's handover consumes it, so `matchOffers`
         // reverts `TakeoverOfferNotFillable`. Appended.
-        TakeoverOffer
+        TakeoverOffer,
+        // #4475 — the collateral's opening stamp is outside the bound the
+        // borrower offer carries; loan creation reverts
+        // `OpeningStampBelowBound`. Reported by the match and intent
+        // previews. Appended.
+        OpeningStampOutsideBound
     }
 
     /// @notice Structured return from `previewMatch`. Bots check

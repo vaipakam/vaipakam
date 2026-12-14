@@ -10,6 +10,8 @@ import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
 import {ClaimViewFacet} from "../src/facets/ClaimViewFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
+import {CollateralConcentrationFacet} from "../src/facets/CollateralConcentrationFacet.sol";
+import {LibCollateralStamp} from "../src/libraries/LibCollateralStamp.sol";
 import {LoanClockFacet} from "../src/facets/LoanClockFacet.sol";
 import {MetricsFacet} from "../src/facets/MetricsFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
@@ -238,7 +240,9 @@ contract RefinanceFacetTest is SetupTest {
             useFullTermInterest: false,
             linkKind: 0,
             linkMarginBps: 0,
-            rateFarFromAverageAcknowledged: false
+            rateFarFromAverageAcknowledged: false,
+            minLiquidationLtvBps: 0,
+            maxLiqDiscountBps: 10_000
         });
     }
 
@@ -375,6 +379,50 @@ contract RefinanceFacetTest is SetupTest {
         bool delivered,
         LibIntegrator.Refusal refusal
     );
+
+    /// @dev #4475 — replace the fixture's refinance request with one that
+    ///      carries the borrower's opening-stamp bound.
+    function _requestWithBound(uint16 minLine, uint16 maxDiscount) internal {
+        vm.warp(vm.getBlockTimestamp() + 1 days); // past the cancel cooldown
+        vm.prank(borrower);
+        OfferCancelFacet(address(diamond)).cancelOffer(taggedOfferId);
+        LibVaipakam.CreateOfferParams memory p =
+            _params(LibVaipakam.OfferType.Borrower, NEW_RATE_BPS, COLLATERAL, oldLoanId);
+        p.minLiquidationLtvBps = minLine;
+        p.maxLiqDiscountBps = maxDiscount;
+        vm.prank(borrower);
+        taggedOfferId = OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        RefinancePayoffPermitHelper.attach(address(diamond), borrower, mockERC20, taggedOfferId);
+        vm.warp(vm.getBlockTimestamp() + 15 days);
+    }
+
+    /// @notice #4475 — the replacement loan's stamp is taken against the
+    ///         bound the refinance request carries: at the bound it opens.
+    function test_4475_refinanceAtTheBoundOpens() public {
+        (uint16 line, uint16 discount) =
+            CollateralConcentrationFacet(address(diamond)).getOpeningStamp(mockCollateralERC20);
+        _requestWithBound(line, discount);
+        uint256 newLoanId = _accept();
+        LibVaipakam.Loan memory ln = LoanFacet(address(diamond)).getLoanDetails(newLoanId);
+        assertEq(ln.liquidationLtvBpsAtInit, line, "line");
+        assertEq(ln.liqDiscountBpsAtInit, discount, "discount");
+    }
+
+    /// @notice #4475 — one step outside the request's bound refuses the
+    ///         whole refinance; the old loan stays open.
+    function test_4475_refinanceLineOneStepBelowTheBoundIsRefused() public {
+        (uint16 line, uint16 discount) =
+            CollateralConcentrationFacet(address(diamond)).getOpeningStamp(mockCollateralERC20);
+        _requestWithBound(line + 1, discount);
+        _acceptExpectingRevert(
+            abi.encodeWithSelector(LibCollateralStamp.OpeningStampBelowBound.selector, line, line + 1, discount, discount)
+        );
+        assertEq(
+            uint8(LoanFacet(address(diamond)).getLoanDetails(oldLoanId).status),
+            uint8(LibVaipakam.LoanStatus.Active),
+            "old loan stays open"
+        );
+    }
 
     /// @notice #3682 — a refinance request naming an integrator pays it when
     ///         the request is accepted, and the settlement event names the

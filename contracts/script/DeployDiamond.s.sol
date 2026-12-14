@@ -34,6 +34,7 @@ import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {OfferAcceptFeeFacet} from "../src/facets/OfferAcceptFeeFacet.sol";
 import {OfferAcceptTermsFacet} from "../src/facets/OfferAcceptTermsFacet.sol";
 import {LoanOpenRecordFacet} from "../src/facets/LoanOpenRecordFacet.sol";
+import {CadenceAdmissionFacet} from "../src/facets/CadenceAdmissionFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
 import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
@@ -501,6 +502,10 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #3851 — the loan's opening record, split out of LoanFacet for
         // EIP-170 headroom.
         LoanOpenRecordFacet loanOpenRecordFacet = LoanOpenRecordFacet(ArtifactDeploy.deploy(type(LoanOpenRecordFacet).name));
+        // #4475 — the cadence rule's host, split off OfferPreviewFacet for
+        // EIP-170 headroom.
+        CadenceAdmissionFacet cadenceAdmissionFacet =
+            CadenceAdmissionFacet(ArtifactDeploy.deploy(type(CadenceAdmissionFacet).name));
         RepayFacet repayFacet = RepayFacet(ArtifactDeploy.deploy(type(RepayFacet).name));
         RepayPeriodicFacet repayPeriodicFacet = RepayPeriodicFacet(ArtifactDeploy.deploy(type(RepayPeriodicFacet).name));
         SwapToRepayFacet swapToRepayFacet = SwapToRepayFacet(ArtifactDeploy.deploy(type(SwapToRepayFacet).name));
@@ -818,7 +823,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
         // ── Step 3: Build facet cuts ────────────────────────────────────
         // 37 facets (DiamondCutFacet already added by constructor)
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](162);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](163);
 
         cuts[0] = _buildCut(address(loupeFacet), _getLoupeSelectors());
         cuts[1] = _buildCut(address(ownershipFacet), _getOwnershipSelectors());
@@ -1005,6 +1010,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         cuts[160] = _buildCut(address(vaultRepayFacet), _getVaultRepaySelectors());
         // #3851 — the loan's opening record, split off LoanFacet (EIP-170).
         cuts[161] = _buildCut(address(loanOpenRecordFacet), _getLoanOpenRecordSelectors());
+        // #4475 — the cadence rule's host, split off OfferPreviewFacet (EIP-170).
+        cuts[162] = _buildCut(address(cadenceAdmissionFacet), _getCadenceAdmissionSelectors());
         cuts[26] = _buildCut(address(rewardReporterFacet), _getRewardReporterSelectors());
         cuts[27] = _buildCut(address(rewardAggregatorFacet), _getRewardAggregatorSelectors());
         cuts[28] = _buildCut(address(configFacet), _getConfigSelectors());
@@ -1745,6 +1752,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writeFacet("offerMutateFacet",        address(offerMutateFacet));
         Deployments.writeFacet("loanFacet",               address(loanFacet));
         Deployments.writeFacet("loanOpenRecordFacet",     address(loanOpenRecordFacet));
+        Deployments.writeFacet("cadenceAdmissionFacet",   address(cadenceAdmissionFacet));
         Deployments.writeFacet("repayFacet",              address(repayFacet));
         Deployments.writeFacet("repayPeriodicFacet",      address(repayPeriodicFacet));
         Deployments.writeFacet("swapToRepayFacet",        address(swapToRepayFacet));
@@ -2698,15 +2706,15 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      OfferAcceptFacet for EIP-170 headroom. #3009 adds the cadence
     ///      admission preview and the self-called check it collects from.
     ///      #3025 adds the origination check loan creation and the accept and
-    ///      match previews call.
+    ///      match previews call. #4475 moved that check and the self-called
+    ///      cadence check to `CadenceAdmissionFacet`
+    ///      ({_getCadenceAdmissionSelectors}).
     function _getOfferPreviewSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](5);
+        s = new bytes4[](3);
         s[0] = OfferPreviewFacet.previewAccept.selector;
-        s[1] = OfferPreviewFacet.requireCadenceAdmitted.selector;
-        s[2] = OfferPreviewFacet.previewCadenceAdmission.selector;
-        s[3] = OfferPreviewFacet.requireOriginationCadenceAdmitted.selector;
+        s[1] = OfferPreviewFacet.previewCadenceAdmission.selector;
         // #3552 — the signed-order accept preview.
-        s[4] = OfferPreviewFacet.previewSignedOfferAccept.selector;
+        s[2] = OfferPreviewFacet.previewSignedOfferAccept.selector;
     }
 
     /// @dev OfferMatchFacet — Range Orders Phase 1 bot-driven offer
@@ -2793,11 +2801,20 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[0] = LoanOpenRecordFacet.recordLoanOpened.selector;
     }
 
+    /// @dev #4475 — `CadenceAdmissionFacet`, the one runtime host of the
+    ///      periodic-interest cadence rule, split off OfferPreviewFacet for
+    ///      EIP-170 headroom. Selectors unchanged by the move.
+    function _getCadenceAdmissionSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](2);
+        s[0] = CadenceAdmissionFacet.requireCadenceAdmitted.selector;
+        s[1] = CadenceAdmissionFacet.requireOriginationCadenceAdmitted.selector;
+    }
+
     /// @dev Selectors for `CollateralConcentrationFacet` (#3685) — the
     ///      one host of the new-loan init-LTV cap and the per-asset
     ///      collateral concentration it steps down at the High level.
     function _getCollateralConcentrationSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](7);
+        s = new bytes4[](10);
         s[0] = CollateralConcentrationFacet.setConcentrationConfig.selector;
         s[1] = CollateralConcentrationFacet.setAssetConcentrationConfig.selector;
         s[2] = CollateralConcentrationFacet.getConcentrationConfig.selector;
@@ -2805,6 +2822,9 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[4] = CollateralConcentrationFacet.getConcentration.selector;
         s[5] = CollateralConcentrationFacet.newLoanInitLtvCapBps.selector;
         s[6] = CollateralConcentrationFacet.loanConcentrationAtInit.selector;
+        s[7] = CollateralConcentrationFacet.getOpeningStamp.selector;
+        s[8] = CollateralConcentrationFacet.openingStampOutsideBound.selector; // #4475
+        s[9] = CollateralConcentrationFacet.openingStampOutsideBoundOf.selector; // #4475
     }
 
     /// @dev Selectors for `CollateralLienFacet` (#3685) — the collateral-lien

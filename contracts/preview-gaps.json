@@ -136,7 +136,7 @@
     "CollateralConcentrationFacet.setConcentrationConfig(uint16,uint16,uint16)": "no preview named",
     "CollateralSwapCheckFacet.previewSwapCollateral(uint256,address,address,uint8)": "no preview named",
     "CollateralSwapCheckFacet.setSwapInSlot(address,address,uint8,bool)": "no preview named",
-    "CollateralSwapFacet.swapCollateral(uint256,address,uint8,uint256,struct:LibSwap.AdapterCall[],uint64)": "no preview named",
+    "CollateralSwapFacet.swapCollateral(uint256,address,uint8,uint256,struct:LibCollateralStamp.Bound,struct:LibSwap.AdapterCall[],uint64)": "no preview named",
     "CollectionOfferFacet.createCollectionOffer(struct:LibVaipakam.CreateOfferParams,struct:LibCollateralSet.SetInput,uint16,uint256[],uint64)": "no preview named",
     "CollectionOfferFacet.fillCollectionOffer(uint256,uint256,bytes32[],struct:LibAcceptTerms.AcceptTerms,bytes)": "no preview named",
     "CollectionOfferFacet.fillSignedCollectionOffer(struct:LibSignedOffer.SignedOffer,bytes,struct:LibSignedOffer.OfferSet,struct:CollectionOfferFacet.SignedTake,struct:LibAcceptTerms.AcceptTerms,bytes,struct:LibSignedOffer.FillAuth)": "no preview named",

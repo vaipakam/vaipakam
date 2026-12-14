@@ -90,7 +90,9 @@ contract ScenarioFallbackClaimRaceTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
         });
         vm.prank(lender);
         offerId = OfferCreateFacet(diamond).createOffer(p, type(uint64).max);

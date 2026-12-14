@@ -20,7 +20,7 @@ import {LibRiskAccess} from "./LibRiskAccess.sol";
 import {LibRefinanceRequest} from "./LibRefinanceRequest.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {OfferBookFacet} from "../facets/OfferBookFacet.sol";
-import {OfferPreviewFacet} from "../facets/OfferPreviewFacet.sol";
+import {CadenceAdmissionFacet} from "../facets/CadenceAdmissionFacet.sol";
 import {VaipakamNFTFacet} from "../facets/VaipakamNFTFacet.sol";
 import {EncumbranceMutateFacet} from "../facets/EncumbranceMutateFacet.sol";
 import {ProfileFacet} from "../facets/ProfileFacet.sol";
@@ -384,9 +384,9 @@ library LibOfferCreate {
         // legs are liquid ERC-20), the principal-threshold matrix and the
         // interval-shorter-than-duration filter. Offer mutation and the
         // cadence preview read the same rule. It runs through a self-call to
-        // its one copy on OfferPreviewFacet, so its refusal reverts this
+        // its one copy on CadenceAdmissionFacet, so its refusal reverts this
         // create unchanged and this facet (near EIP-170) carries only the call.
-        OfferPreviewFacet(address(this)).requireCadenceAdmitted(
+        CadenceAdmissionFacet(address(this)).requireCadenceAdmitted(
             LibCadenceAdmission.Terms({
                 lendingAsset: params.lendingAsset,
                 amount: params.amount,
@@ -801,6 +801,13 @@ library LibOfferCreate {
         // the book, `OfferBookFacet.openOfferOnBook`.
         offer.linkKind = params.linkKind;
         offer.linkMarginBps = params.linkMarginBps;
+        // #4475 — the borrower's bound on the opening stamp. Copied as given
+        // for either kind (no branch: OfferBookFacet has no EIP-170 room for
+        // one); loan creation reads it only from a BORROWER's offer
+        // (`LoanFacet._stampBound`), and a lender's offer's borrower states
+        // the bound when accepting, so on a lender's offer it is inert.
+        offer.minLiquidationLtvBps = params.minLiquidationLtvBps;
+        offer.maxLiqDiscountBps = params.maxLiqDiscountBps;
         // #1347 — the creator's Full VPFI tariff opt-in (`Offer.creatorFull` /
         // `creatorMaxCStar` / `creatorAllowFullDowngrade`) is NOT a
         // `CreateOfferParams` field: it is authorized post-create by the creator

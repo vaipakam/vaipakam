@@ -10,6 +10,7 @@ import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {NumeraireConfigFacet} from "../src/facets/NumeraireConfigFacet.sol";
 import {OfferMutateFacet} from "../src/facets/OfferMutateFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
+import {CadenceAdmissionFacet} from "../src/facets/CadenceAdmissionFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
 import {LibOfferMatch} from "../src/libraries/LibOfferMatch.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
@@ -105,7 +106,9 @@ contract PeriodicInterestCadenceTest is SetupTest {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
         });
     }
 
@@ -550,10 +553,10 @@ contract PeriodicInterestCadenceTest is SetupTest {
         });
         // Diamond-only since #3851: it takes carried figures.
         vm.expectRevert(IVaipakamErrors.UnauthorizedCrossFacetCall.selector);
-        OfferPreviewFacet(address(diamond)).requireOriginationCadenceAdmitted(terms);
+        CadenceAdmissionFacet(address(diamond)).requireOriginationCadenceAdmitted(terms);
         vm.prank(address(diamond));
         vm.expectPartialRevert(IVaipakamErrors.CadenceNotAllowed.selector);
-        OfferPreviewFacet(address(diamond)).requireOriginationCadenceAdmitted(terms);
+        CadenceAdmissionFacet(address(diamond)).requireOriginationCadenceAdmitted(terms);
     }
 
     /// @dev External hop so `expectRevert` lands on the accept itself rather

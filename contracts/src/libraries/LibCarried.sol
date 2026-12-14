@@ -101,6 +101,12 @@ library LibCarried {
         /// The reference the kind gives meaning to; zero on a direct accept
         /// (loan creation fills in the accepted offer's id).
         bytes32 sourceRef;
+        /// #4475 — a BORROWER acceptor's bound on the loan's opening stamp,
+        /// from the acceptance terms they signed ({acceptedBy}). Read only
+        /// when the accepted offer is a lender's; a borrower's offer carries
+        /// its own bound. Zero (no discount accepted) unless an accept set it.
+        uint16 boundMinLiquidationLtvBps;
+        uint16 boundMaxLiqDiscountBps;
     }
 
     /// @notice The figures the origination rate reads
@@ -180,7 +186,7 @@ library LibCarried {
     }
 
     /// @notice The figures the cadence rule reads at origination
-    ///         (`OfferPreviewFacet.requireOriginationCadenceAdmitted`).
+    ///         (`CadenceAdmissionFacet.requireOriginationCadenceAdmitted`).
     struct CadenceTerms {
         address lendingAsset;
         LibVaipakam.AssetType assetType;
@@ -217,5 +223,20 @@ library LibCarried {
     ///         a self-call: `taker` is the accept's real caller.
     function taken(address taker) internal pure returns (Fill memory f) {
         f.taker = taker;
+    }
+
+    /// @notice #4475 — the fill of a direct accept whose acceptor signed
+    ///         acceptance terms: `taker` as in {taken} (zero when the
+    ///         accept's own caller is the taker), and the bound the acceptor
+    ///         signed, which loan creation applies when the acceptor is the
+    ///         borrower (the accepted offer is a lender's).
+    function acceptedBy(address taker, uint16 minLiquidationLtvBps, uint16 maxLiqDiscountBps)
+        internal
+        pure
+        returns (Fill memory f)
+    {
+        f.taker = taker;
+        f.boundMinLiquidationLtvBps = minLiquidationLtvBps;
+        f.boundMaxLiqDiscountBps = maxLiqDiscountBps;
     }
 }

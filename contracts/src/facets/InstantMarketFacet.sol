@@ -138,6 +138,13 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
         uint64 validUntil;
         bool riskAndTermsConsent;
         bool rateFarFromAverageAcknowledged;
+        /// @dev #4475 — the borrower's bound on each loan's opening stamp:
+        ///      the lowest liquidation line and the largest liquidation
+        ///      discount accepted (none = 0 / 10000). A source whose loan
+        ///      would stamp outside it is skipped and reported, like any
+        ///      refusing source.
+        uint16 minLiquidationLtvBps;
+        uint16 maxLiqDiscountBps;
         /// @dev The borrower's borrowing on this pair the loans join; 0 opens
         ///      a new one (Borrowing A ruling 7). A named borrowing's
         ///      settings bind the new loans at once, and a loan they could
@@ -637,6 +644,8 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
         fr.amountWanted = req.amountWanted;
         fr.collateralOffered = req.collateralOffered;
         fr.rateFarFromAverageAcknowledged = req.rateFarFromAverageAcknowledged;
+        fr.minLiquidationLtvBps = req.minLiquidationLtvBps;
+        fr.maxLiqDiscountBps = req.maxLiqDiscountBps;
     }
 
     /// @notice #3761 — whether the instant market is on, and whether

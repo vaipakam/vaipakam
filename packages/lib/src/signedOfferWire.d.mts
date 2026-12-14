@@ -53,6 +53,8 @@ export type SignedOfferFields = readonly [
   { readonly name: 'linkKind'; readonly type: 'uint8' },
   { readonly name: 'linkMarginBps'; readonly type: 'int16' },
   { readonly name: 'rateFarFromAverageAcknowledged'; readonly type: 'bool' },
+  { readonly name: 'minLiquidationLtvBps'; readonly type: 'uint16' },
+  { readonly name: 'maxLiqDiscountBps'; readonly type: 'uint16' },
 ];
 
 export const SIGNED_OFFER_FIELDS: SignedOfferFields;
@@ -84,6 +86,12 @@ export const NO_RATE_LINK: Readonly<{
   linkKind: '0';
   linkMarginBps: '0';
   rateFarFromAverageAcknowledged: false;
+}>;
+
+/** #4475 — the stamp-bound fields of an order that sets no bound. */
+export const NO_STAMP_BOUND: Readonly<{
+  minLiquidationLtvBps: '0';
+  maxLiqDiscountBps: '10000';
 }>;
 
 export interface SignedOfferColumns {

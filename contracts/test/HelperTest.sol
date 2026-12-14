@@ -8,6 +8,7 @@ import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {OfferAcceptFeeFacet} from "../src/facets/OfferAcceptFeeFacet.sol";
 import {LibTestAcceptTermsCut} from "./helpers/LibTestAcceptTermsCut.sol";
 import {LibTestLoanOpenRecordCut} from "./helpers/LibTestLoanOpenRecordCut.sol";
+import {CadenceAdmissionFacet} from "../src/facets/CadenceAdmissionFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
 import {SignedOfferMatchFacet} from "../src/facets/SignedOfferMatchFacet.sol";
@@ -791,12 +792,20 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](5);
+        selectors = new bytes4[](3);
         selectors[0] = OfferPreviewFacet.previewAccept.selector;
-        selectors[1] = OfferPreviewFacet.requireCadenceAdmitted.selector;
-        selectors[2] = OfferPreviewFacet.previewCadenceAdmission.selector;
-        selectors[3] = OfferPreviewFacet.requireOriginationCadenceAdmitted.selector;
-        selectors[4] = OfferPreviewFacet.previewSignedOfferAccept.selector;
+        selectors[1] = OfferPreviewFacet.previewCadenceAdmission.selector;
+        selectors[2] = OfferPreviewFacet.previewSignedOfferAccept.selector;
+        return selectors;
+    }
+
+    /// @dev #4475 — `CadenceAdmissionFacet`, the cadence rule's host, split
+    ///      off OfferPreviewFacet for EIP-170 headroom. Mirrors
+    ///      `DeployDiamond._getCadenceAdmissionSelectors`.
+    function getCadenceAdmissionFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](2);
+        selectors[0] = CadenceAdmissionFacet.requireCadenceAdmitted.selector;
+        selectors[1] = CadenceAdmissionFacet.requireOriginationCadenceAdmitted.selector;
         return selectors;
     }
 
@@ -1402,7 +1411,7 @@ contract HelperTest {
     /// @dev #3685 — the new-loan cap host and collateral concentration.
     ///      Mirrors `DeployDiamond._getCollateralConcentrationSelectors`.
     function getCollateralConcentrationFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](7);
+        selectors = new bytes4[](10);
         selectors[0] = CollateralConcentrationFacet.setConcentrationConfig.selector;
         selectors[1] = CollateralConcentrationFacet.setAssetConcentrationConfig.selector;
         selectors[2] = CollateralConcentrationFacet.getConcentrationConfig.selector;
@@ -1410,6 +1419,9 @@ contract HelperTest {
         selectors[4] = CollateralConcentrationFacet.getConcentration.selector;
         selectors[5] = CollateralConcentrationFacet.newLoanInitLtvCapBps.selector;
         selectors[6] = CollateralConcentrationFacet.loanConcentrationAtInit.selector;
+        selectors[7] = CollateralConcentrationFacet.getOpeningStamp.selector;
+        selectors[8] = CollateralConcentrationFacet.openingStampOutsideBound.selector; // #4475
+        selectors[9] = CollateralConcentrationFacet.openingStampOutsideBoundOf.selector; // #4475
     }
 
     /// @dev #3681 — the loan reserve and the standing instructions.

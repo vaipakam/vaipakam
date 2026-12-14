@@ -126,6 +126,11 @@ library LibSignedOffer {
         uint8 linkKind;
         int16 linkMarginBps;
         bool rateFarFromAverageAcknowledged;
+        // #4475 — a BORROWER's bound on the loan's opening stamp (the lowest
+        // liquidation line and the largest liquidation discount accepted;
+        // none = 0 / 10000). Signed; zero on a lender's order.
+        uint16 minLiquidationLtvBps;
+        uint16 maxLiqDiscountBps;
     }
 
     /// @dev keccak256 of the canonical type string. The string MUST list the
@@ -182,7 +187,9 @@ library LibSignedOffer {
         "uint64 startTime,"
         "uint8 linkKind,"
         "int16 linkMarginBps,"
-        "bool rateFarFromAverageAcknowledged"
+        "bool rateFarFromAverageAcknowledged,"
+        "uint16 minLiquidationLtvBps,"
+        "uint16 maxLiqDiscountBps"
         ")"
     );
 
@@ -247,7 +254,9 @@ library LibSignedOffer {
         "uint64 startTime,"
         "uint8 linkKind,"
         "int16 linkMarginBps,"
-        "bool rateFarFromAverageAcknowledged"
+        "bool rateFarFromAverageAcknowledged,"
+        "uint16 minLiquidationLtvBps,"
+        "uint16 maxLiqDiscountBps"
         ")"
     );
 
@@ -292,7 +301,7 @@ library LibSignedOffer {
         "uint256 nonce,uint256 deadline,uint8 setKind,uint256 setLow,uint256 setHigh,"
         "bytes32 setRoot,uint32 setListCount,bytes32 setListHash,bytes32 exclusionsHash,"
         "uint16 loans,uint64 startTime,uint8 linkKind,int16 linkMarginBps,"
-        "bool rateFarFromAverageAcknowledged)"
+        "bool rateFarFromAverageAcknowledged,uint16 minLiquidationLtvBps,uint16 maxLiqDiscountBps)"
         "TokenPermissions(address token,uint256 amount)";
 
     bytes32 private constant EIP712_DOMAIN_TYPEHASH = keccak256(
@@ -674,7 +683,9 @@ library LibSignedOffer {
                     o.loans,
                     o.startTime
                 ),
-                abi.encode(o.linkKind, o.linkMarginBps, o.rateFarFromAverageAcknowledged)
+                abi.encode(
+                    o.linkKind, o.linkMarginBps, o.rateFarFromAverageAcknowledged, o.minLiquidationLtvBps, o.maxLiqDiscountBps
+                )
             )
         );
     }
@@ -799,6 +810,8 @@ library LibSignedOffer {
         p.linkKind = o.linkKind;
         p.linkMarginBps = o.linkMarginBps;
         p.rateFarFromAverageAcknowledged = o.rateFarFromAverageAcknowledged;
+        p.minLiquidationLtvBps = o.minLiquidationLtvBps;
+        p.maxLiqDiscountBps = o.maxLiqDiscountBps;
     }
 
     /// @notice Map a `SignedOffer` to a SLICE of it sized `fillAmount` — used

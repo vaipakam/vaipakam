@@ -41,6 +41,7 @@ import {MockRentableNFT721} from "./mocks/MockRentableNFT721.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
+import {LibTestCadenceAdmissionCut} from "./helpers/LibTestCadenceAdmissionCut.sol"; // #4475
 
 /**
  * @title VaultFactoryFacetTest
@@ -136,8 +137,8 @@ contract VaultFactoryFacetTest is Test {
             functionSelectors: helperTest.getNumeraireValueFacetSelectors()
         });
         // #3009 - offer creation and mutation admit a periodic-interest
-        // cadence through a self-call to OfferPreviewFacet's one copy of the
-        // rule, so a hand-built Diamond that cuts OfferCreateFacet must cut it.
+        // cadence through a self-call to CadenceAdmissionFacet (#4475, cut
+        // below); the accept preview stays on OfferPreviewFacet.
         cuts[10] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(OfferPreviewFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
@@ -160,7 +161,7 @@ contract VaultFactoryFacetTest is Test {
             functionSelectors: helperTest.getTestMutatorFacetSelectors()
         });
         cuts[5] = IDiamondCut.FacetCut({facetAddress: address(offerCancelFacet), action: IDiamondCut.FacetCutAction.Add, functionSelectors: helperTest.getOfferCancelFacetSelectors()});
-        IDiamondCut(address(diamond)).diamondCut(LibTestProtectedCut.withProtected(cuts), address(0), "");
+        IDiamondCut(address(diamond)).diamondCut(LibTestProtectedCut.withProtected(LibTestCadenceAdmissionCut.withCadenceHost(cuts)), address(0), "");
         // #3242 — wei-sized offers below the $10 floor; see {TestOfferFloor}.
         TestOfferFloor.lower(address(diamond));
 

@@ -116,6 +116,7 @@ Cross-facet calls use `address(this).call(abi.encodeWithSelector(...))` — this
 | **ProfileFacet**       | User country (sanctions), KYC verification                                  |
 | **AdminFacet**         | Treasury, 0x proxy, allowance target config                                 |
 | **OfferBookFacet** | The step where a new offer enters the book (#3242): `openOfferOnBook`, the `address(this)`-gated self-call every `OfferCreateFacet` creation ends with, applies the two book bounds (the $10 value floor on a liquid priced principal, the per-wallet open-offer cap), records the offer in the active index and emits `OfferCreated` + `OfferCreatedDetails` (still `OfferCreateFacet`'s declarations, emitted by name, so topic hashes are unchanged). Also `requireOfferValueAdmitted` (OfferMutateFacet's amount re-check) and `getOfferBookBounds(wallet)`. Split off `OfferCreateFacet`, which had about 100 bytes of EIP-170 headroom. **`OfferCreatedDetails` is no longer emitted from OfferCreateFacet's code.** Refreshed together with OfferCreateFacet and OfferMutateFacet |
+| **CadenceAdmissionFacet** | The cadence rule's one runtime host (#4475): `requireCadenceAdmitted` (offer creation and the amount change self-call it) and `requireOriginationCadenceAdmitted` (loan creation and the origination previews), both Diamond-only. Moved whole off `OfferPreviewFacet` when the opening-stamp bound left that facet over EIP-170; selectors unchanged. **They are NOT on OfferPreviewFacet any more.** Refreshed together with OfferPreviewFacet, OfferCreateFacet, OfferMutateFacet, LoanFacet and OfferPriceGuardFacet |
 | **OfferMaterializeFacet** | Turns an offer agreed off the book into a normal on-chain offer at the moment it fills (#3328): `createSignedOfferVault` / `createSignedOfferWallet`, the Diamond-only entries the signed-offer accept and match (`SignedOfferFacet`, `SignedOfferMatchFacet`) and the standing-intent slice (`LibIntentFill`) self-call. Split off `OfferCreateFacet` along the "how the creator's assets arrive" seam: what an offer IS (validation, record, position token, book entry) is `LibOfferCreate`, inlined in both facets, so there is one creation rule. **The materialize entries are NOT on OfferCreateFacet any more.** Refreshed together with OfferCreateFacet (one rule, two hosts) and with the facets that self-call it |
 | **CollectionOfferFacet** | NFT collection offers (#3328): one lender offer against a set of tokens (whole collection, id range, or a Merkle-listed set) for several loans. `createCollectionOffer` posts a PARENT offer (an all-or-nothing lender offer whose principal lien reserves every loan; the set lives in `s.collectionOffer`) through the Diamond-only `OfferCreateFacet.createCollectionParent`. Each fill draws a one-token lender SLICE from the parent (`OfferMaterializeFacet.createCollectionSlice`) and runs it through the ordinary accept (`fillCollectionOffer`, via `verifyAndBindAccept` + `acceptOfferInternal`) or the ordinary match core (`matchCollectionOffer`, via the Diamond-only `OfferMatchFacet.matchCoreInternal`), so every origination check applies per fill. Also `reduceCollectionLoans` (released principal to the lender's wallet) and the governed limits. The parent itself is refused by every ordinary route (`CollectionParentNotFillable`: accept and its preview, match and its preview, edit, direct loan sale). **Refreshed together with OfferCreateFacet, OfferMaterializeFacet, OfferAcceptFacet, OfferMatchFacet and every facet that carries the parent refusal** |
 | **SaleFloorFacet** | The one rule for a forced sale's slippage floor (#3359): `saleFloorBps` returns the per-tier figure (2.5% / 3.5% / 4.5% by OracleFacet's `getCloseOutLiquidityTier`) when the pair is calm against both of the last two hourly checkpoints and the collateral covers 110% of the debt, else the full `cfgMaxLiquidationSlippageBps`. ForcedSaleFacet (sizing and minimum output, reported as `ForcedSalePlan.floorBps`) and RiskFacet's partial liquidation self-call it. Also the permissionless hourly checkpoint writer `checkpointHourlyPrices` and the bounded settings. Its own facet because ForcedSaleFacet had about 300 bytes of EIP-170 headroom. **Refreshed together with ForcedSaleFacet, RiskFacet and OracleFacet**; `RedeployFacets` refuses a Diamond that does not already route `saleFloorBps` (`PredatesSaleFloorRule`) |
@@ -434,12 +435,14 @@ runs half of it on old code:
   operator's manual pause, already in force
   (`PerRentalRowsCrossingNeedsManualPause` otherwise).
 
-- **OfferPreviewFacet + OfferCreateFacet + OfferMutateFacet — the cadence
-  admission rule (#3009).** Whether an offer may carry a periodic-interest
-  cadence is decided by one library, `LibCadenceAdmission`, whose one runtime
-  copy is `OfferPreviewFacet.requireCadenceAdmitted`. Creation and the amount
-  re-check on mutation self-call it, and `previewCadenceAdmission` collects
-  its refusals. A creator or mutator refreshed without the host reverts
+- **CadenceAdmissionFacet + OfferPreviewFacet + OfferCreateFacet +
+  OfferMutateFacet — the cadence admission rule (#3009).** Whether an offer
+  may carry a periodic-interest cadence is decided by one library,
+  `LibCadenceAdmission`, whose one runtime copy is
+  `CadenceAdmissionFacet.requireCadenceAdmitted` (on OfferPreviewFacet until
+  #4475 moved both cadence hosts off it for EIP-170 room, selectors
+  unchanged). Creation and the amount re-check on mutation self-call it, and
+  OfferPreviewFacet's `previewCadenceAdmission` collects its refusals. A creator or mutator refreshed without the host reverts
   `FunctionDoesNotExist` on every create (or amount change) a sale vehicle
   does not exempt: a hard revert, never a second rule. A host refreshed
   without them leaves the old copies in the callers, which can answer the
@@ -513,9 +516,12 @@ runs half of it on old code:
   Never compute `startTime + durationDays * 1 days`, or a maturity plus a grace
   period, as a deadline in new code; read `LibLoanClock`.
 
-- **OfferPreviewFacet + every facet that admits a periodic-interest cadence
-  (#3009, #3025).** The cadence rule lives once, in `LibCadenceAdmission`, and
-  is reached through OfferPreviewFacet: OfferCreateFacet, OfferMutateFacet and
+- **CadenceAdmissionFacet + every facet that admits a periodic-interest
+  cadence (#3009, #3025, #4475).** The cadence rule lives once, in
+  `LibCadenceAdmission`, and is reached through CadenceAdmissionFacet (split
+  off OfferPreviewFacet in #4475; **`requireCadenceAdmitted` and
+  `requireOriginationCadenceAdmitted` are NOT on OfferPreviewFacet any
+  more**): OfferCreateFacet, OfferMutateFacet and
   OfferAcceptFacet self-call `requireCadenceAdmitted` when an offer is posted
   or changed, and LoanFacet self-calls `requireOriginationCadenceAdmitted` for
   every loan it opens from an offer (the lender-sale vehicle excepted), which
