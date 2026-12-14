@@ -212,8 +212,18 @@ function flashLine(s: FlashStanding, format: ReturnType<typeof useCopy>['format'
       return text(s.consentOn ? 'waitingFacts.flashAssetOffConsent' : 'waitingFacts.flashAssetOff');
     case 'off':
       return text('waitingFacts.flashOff');
+    case 'paused':
+      return text(
+        s.which === 'platform'
+          ? s.consentOn
+            ? 'waitingFacts.flashPlatformPausedConsent'
+            : 'waitingFacts.flashPlatformPaused'
+          : s.consentOn
+            ? 'waitingFacts.flashAssetPausedConsent'
+            : 'waitingFacts.flashAssetPaused',
+      );
     case 'on':
-      return format('waitingFacts.flashOn', { fee: bpsPercent(s.feeBps) });
+      return format(s.drawsNow === true ? 'waitingFacts.flashOn' : s.drawsNow === false ? 'waitingFacts.flashOnNoDraws' : 'waitingFacts.flashOnDrawsUnknown', { fee: bpsPercent(s.feeBps) });
   }
 }
 

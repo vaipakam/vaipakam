@@ -166,7 +166,7 @@ test('a lender sets up Auto-lend: one choice, an exact approval, terms and fundi
   const waiting = page.getByTestId('autolend-waiting-row');
   await expect(waiting).toHaveAttribute('data-asset', WETH.toLowerCase());
   await expect(waiting.getByTestId('autolend-waiting-now')).toContainText('Waiting now: 0.5 WETH. On average it has waited since');
-  await expect(waiting).toHaveAttribute('data-flash', /^(network-off|auto-lend-off|asset-not-eligible|off|on)$/);
+  await expect(waiting).toHaveAttribute('data-flash', /^(network-off|auto-lend-off|paused|asset-not-eligible|off|on)$/);
   await expect(waiting.getByTestId('autolend-waiting-fees')).toContainText('to date. No 30-day figure is stated');
   await expect(waiting.getByTestId('autolend-waiting-venue')).toContainText('Not available on this network.');
   await fitsWidth(page);

@@ -19,8 +19,8 @@ type Hex = `0x${string}`;
 const USDC: Hex = '0x00000000000000000000000000000000000000a1';
 const DIAMOND: Hex = '0x00000000000000000000000000000000000000d1';
 const OWNER: Hex = '0x00000000000000000000000000000000000000e1';
-const net = (p: Partial<FlashNetwork> = {}): Known<FlashNetwork> => ({ known: true, value: { enabled: true, autoLendOn: true, minFeeBps: 1, maxFeeBps: 100, platformShareBps: 0, ...p } });
-const consent = (p: Partial<FlashConsent> = {}): Known<FlashConsent> => ({ known: true, value: { on: false, feeBps: 0, eligible: true, ...p } });
+const net = (p: Partial<FlashNetwork> = {}): Known<FlashNetwork> => ({ known: true, value: { enabled: true, autoLendOn: true, platformPaused: false, minFeeBps: 1, maxFeeBps: 100, platformShareBps: 0, ...p } });
+const consent = (p: Partial<FlashConsent> = {}): Known<FlashConsent> => ({ known: true, value: { on: false, feeBps: 0, eligible: true, assetPaused: false, drawableNow: null, ...p } });
 
 describe('flashStanding', () => {
   it('says not here when the step is not deployed', () => {
@@ -33,11 +33,17 @@ describe('flashStanding', () => {
   it('names a consent the network or the asset does not let take draws', () => {
     expect(flashStanding(net({ enabled: false }), consent({ on: true }))).toEqual({ kind: 'network-off', consentOn: true });
     expect(flashStanding(net(), consent({ on: true, eligible: false }))).toEqual({ kind: 'asset-not-eligible', consentOn: true });
+    // flashLoan refuses every loan under the platform pause or the asset's own pause.
+    expect(flashStanding(net({ platformPaused: true }), consent({ on: true, drawableNow: 10n }))).toEqual({ kind: 'paused', which: 'platform', consentOn: true });
+    expect(flashStanding(net(), consent({ on: true, assetPaused: true, drawableNow: 10n }))).toEqual({ kind: 'paused', which: 'asset', consentOn: true });
     // FlashLoanFacet skips every lender while the network's Auto-lend switch is off.
     expect(flashStanding(net({ autoLendOn: false }), consent({ on: true, feeBps: 5 }))).toEqual({ kind: 'auto-lend-off', consentOn: true });
   });
   it('states on with its fee, and off', () => {
-    expect(flashStanding(net(), consent({ on: true, feeBps: 5 }))).toEqual({ kind: 'on', feeBps: 5, minFeeBps: 1, maxFeeBps: 100 });
+    expect(flashStanding(net(), consent({ on: true, feeBps: 5, drawableNow: 10n }))).toEqual({ kind: 'on', feeBps: 5, minFeeBps: 1, maxFeeBps: 100, drawsNow: true });
+    // The protocol's own source rule draws nothing (a fresh consent, an owner who may not open): said, never "may draw".
+    expect(flashStanding(net(), consent({ on: true, feeBps: 5, drawableNow: 0n }))).toMatchObject({ kind: 'on', drawsNow: false });
+    expect(flashStanding(net(), consent({ on: true, feeBps: 5 }))).toMatchObject({ kind: 'on', drawsNow: null });
     expect(flashStanding(net(), consent()).kind).toBe('off');
   });
 });
@@ -45,7 +51,7 @@ describe('flashStanding', () => {
 describe('consentReviewOpen and receivesNothing', () => {
   it('offers turning on only where it can take draws, and turning off whenever a consent is on', () => {
     expect(consentReviewOpen({ kind: 'off', minFeeBps: 1, maxFeeBps: 100 })).toEqual({ turnOn: true, change: false, turnOff: false });
-    expect(consentReviewOpen({ kind: 'on', feeBps: 5, minFeeBps: 1, maxFeeBps: 100 })).toEqual({ turnOn: false, change: true, turnOff: true });
+    expect(consentReviewOpen({ kind: 'on', feeBps: 5, minFeeBps: 1, maxFeeBps: 100, drawsNow: true })).toEqual({ turnOn: false, change: true, turnOff: true });
     expect(consentReviewOpen({ kind: 'network-off', consentOn: true })).toEqual({ turnOn: false, change: false, turnOff: true });
     expect(consentReviewOpen({ kind: 'network-off', consentOn: false })).toEqual({ turnOn: false, change: false, turnOff: false });
     expect(consentReviewOpen({ kind: 'auto-lend-off', consentOn: true })).toEqual({ turnOn: false, change: false, turnOff: true });
@@ -55,8 +61,11 @@ describe('consentReviewOpen and receivesNothing', () => {
     expect(receivesNothing({ kind: 'off', minFeeBps: 1, maxFeeBps: 100 })).toBe(true);
     expect(receivesNothing({ kind: 'not-here' })).toBe(true);
     expect(receivesNothing({ kind: 'auto-lend-off', consentOn: true })).toBe(true);
+    expect(receivesNothing({ kind: 'paused', which: 'asset', consentOn: true })).toBe(true);
+    expect(receivesNothing({ kind: 'on', feeBps: 5, minFeeBps: 1, maxFeeBps: 100, drawsNow: false })).toBe(true);
+    expect(receivesNothing({ kind: 'on', feeBps: 5, minFeeBps: 1, maxFeeBps: 100, drawsNow: null })).toBe(false);
     expect(receivesNothing({ kind: 'asset-not-eligible', consentOn: true })).toBe(true);
-    expect(receivesNothing({ kind: 'on', feeBps: 5, minFeeBps: 1, maxFeeBps: 100 })).toBe(false);
+    expect(receivesNothing({ kind: 'on', feeBps: 5, minFeeBps: 1, maxFeeBps: 100, drawsNow: true })).toBe(false);
     expect(receivesNothing({ kind: 'unknown' })).toBe(false);
   });
 });
@@ -136,6 +145,9 @@ describe('readWaitingFacts', () => {
     getLendingWaitingSince: 0n,
     getFlashConsent: [true, 5, 0n, 0n],
     isFlashEligible: true,
+    isAssetPaused: false,
+    paused: false,
+    maxFlashLoan: 0n,
   };
   it('fails the read when a balance cannot be read, never drops the row', async () => {
     await expect(readWaitingFacts(client({ ...all, getLendingBalance: new Error('rpc down') }), DIAMOND, OWNER, [USDC])).rejects.toThrow('rpc down');
