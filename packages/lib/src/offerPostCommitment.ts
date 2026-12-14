@@ -371,19 +371,27 @@ export function vaultProof(c: OfferPostCommitment, proof: number, sig: Hex): Vau
 }
 
 /**
- * Runtime code that answers every call with the ERC-1271 "valid signature"
- * value: `PUSH4 0x1626ba7e PUSH1 0xe0 SHL PUSH1 0 MSTORE PUSH1 0x20 PUSH1 0
- * RETURN`.
+ * Runtime code that answers every call with its own 4-byte selector,
+ * left-aligned in one word: `PUSH1 0 CALLDATALOAD PUSH1 0xe0 SHR PUSH1 0xe0
+ * SHL PUSH1 0 MSTORE PUSH1 0x20 PUSH1 0 RETURN`.
  *
- * Only for a READ-ONLY dry run of a post that has not been signed yet: placed
- * at the creator's address through an `eth_call` state override, it lets the
- * vault's signature check pass (`SignatureChecker` asks an account with code
- * through ERC-1271), so the dry run reaches every check after the proof (the
- * lien, the book bounds, the Terms rule) instead of stopping at the missing
- * signature. Nothing is sent and nothing is written; the real post carries
- * the creator's real signature.
+ * Every callback a post makes to its creator is answered by returning the
+ * function's own selector, so the one rule answers them all: ERC-1271
+ * `isValidSignature` (`0x1626ba7e`, the vault's signature check, which
+ * `SignatureChecker` asks an account with code), and the ERC-721 / ERC-1155
+ * receipt checks (`onERC721Received` `0x150b7a02`, `onERC1155Received`
+ * `0xf23a6e61`), which the position token's safe mint makes once the
+ * creator's address has code.
+ *
+ * Only for a READ-ONLY dry run of a post that has not been signed yet:
+ * placed at the creator's address through an `eth_call` state override, it
+ * lets the dry run pass the signature check AND the position-token mint, so
+ * it reaches every check after the proof (the lien, the book bounds, the
+ * Terms rule) instead of stopping at the missing signature. Nothing is sent
+ * and nothing is written; the real post carries the creator's real
+ * signature.
  */
-export const DRY_RUN_SIGNER_CODE = '0x631626ba7e60e01b60005260206000f3' as const;
+export const DRY_RUN_SIGNER_CODE = '0x60003560e01c60e01b60005260206000f3' as const;
 
 /** A placeholder signature proof for such a dry run (any bytes pass the
  *  stand-in signer above). */

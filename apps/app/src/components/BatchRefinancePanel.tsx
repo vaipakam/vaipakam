@@ -421,7 +421,6 @@ export function BatchRefinancePanel({
         }
         const go = late.filter((p): p is ReadyPlan => p.kind === 'ready');
         if (go.length === 0) continue;
-        for (const p of go) sentPlans.set(p.loanId, p);
         // The deadline every request in this send carries (#3412), read
         // from chain time immediately before the send is built.
         const validUntil = await readTxValidUntil(ctx.publicClient);
@@ -430,22 +429,40 @@ export function BatchRefinancePanel({
         // (#3379 B3 part 2c): one free signature per request, since each
         // names its own loan and terms.
         setStage({ kind: 'sending', step: 'committing' });
-        const vault = await creatorVaultAddress(ctx.publicClient, walletChain.diamondAddress, address);
         const proofs = new Map<number, VaultProof>();
-        for (const p of go) {
-          proofs.set(
-            p.loanId,
-            await signOfferPostProof({
-              walletClient,
-              owner: address,
-              chainId: walletChain.chainId,
-              vault,
-              params: p.payload,
-              stake: refinanceRequestStake(p),
-              deadline: validUntil,
-            }),
-          );
+        try {
+          const vault = await creatorVaultAddress(ctx.publicClient, walletChain.diamondAddress, address);
+          for (const p of go) {
+            proofs.set(
+              p.loanId,
+              await signOfferPostProof({
+                walletClient,
+                owner: address,
+                chainId: walletChain.chainId,
+                vault,
+                params: p.payload,
+                stake: refinanceRequestStake(p),
+                deadline: validUntil,
+              }),
+            );
+          }
+        } catch (err) {
+          // Before the first send nothing was posted: the outer catch sets
+          // the approval back and returns to the review.
+          if (!sent) throw err;
+          // After an earlier send, those requests stand: this send and
+          // every later one are left out with the reason, and the loop
+          // ends so the earlier requests still get their payoff permits
+          // below and the results say what was and was not posted.
+          const reason = captureTxError(err);
+          for (const id of chunks.slice(index).flat()) {
+            if (!late.some((p) => p.loanId === id && p.kind === 'refused')) {
+              leftOut.push({ loanId: id, kind: 'left-out', reason });
+            }
+          }
+          break;
         }
+        for (const p of go) sentPlans.set(p.loanId, p);
         setStage({ kind: 'sending', step: 'submitting' });
         let submitted: `0x${string}` | null = null;
         let mined: Mined;

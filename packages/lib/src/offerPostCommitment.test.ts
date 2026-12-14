@@ -234,9 +234,51 @@ describe('proof typed data', () => {
 });
 
 describe('dry-run stand-in signer', () => {
-  it('is the ERC-1271 magic-value responder', () => {
-    // PUSH4 0x1626ba7e · PUSH1 0xe0 · SHL · PUSH1 0 · MSTORE · PUSH1 0x20 · PUSH1 0 · RETURN
-    expect(DRY_RUN_SIGNER_CODE).toBe('0x631626ba7e60e01b60005260206000f3');
+  /** Runs the stand-in's code on `calldata`: an interpreter of exactly the
+   *  opcodes it uses (any other opcode fails the test). */
+  function run(code: string, calldata: string): string {
+    const bytes = code.slice(2).match(/../g)!.map((h) => parseInt(h, 16));
+    const data = calldata.slice(2);
+    const word = (off: number) => BigInt(`0x${data.slice(off * 2, off * 2 + 64).padEnd(64, '0')}`);
+    const M = (1n << 256n) - 1n;
+    const stack: bigint[] = [];
+    let mem = 0n;
+    for (let pc = 0; pc < bytes.length; ) {
+      const op = bytes[pc];
+      if (op === 0x60) {
+        stack.push(BigInt(bytes[pc + 1]));
+        pc += 2;
+        continue;
+      }
+      pc += 1;
+      if (op === 0x35) stack.push(word(Number(stack.pop()!)));
+      else if (op === 0x1c) {
+        const shift = stack.pop()!;
+        stack.push(stack.pop()! >> shift);
+      } else if (op === 0x1b) {
+        const shift = stack.pop()!;
+        stack.push((stack.pop()! << shift) & M);
+      } else if (op === 0x52) {
+        expect(stack.pop()).toBe(0n);
+        mem = stack.pop()!;
+      } else if (op === 0xf3) {
+        expect(stack.pop()).toBe(0n);
+        expect(stack.pop()).toBe(32n);
+        return `0x${mem.toString(16).padStart(64, '0')}`;
+      } else throw new Error(`unexpected opcode 0x${op.toString(16)}`);
+    }
+    throw new Error('no RETURN');
+  }
+  const left = (sel: string) => `${sel}${'0'.repeat(56)}`;
+
+  it('answers each callback a post makes to the creator with its own selector', () => {
+    expect(DRY_RUN_SIGNER_CODE).toBe('0x60003560e01c60e01b60005260206000f3');
+    // ERC-1271 isValidSignature(bytes32,bytes): the vault's signature check.
+    const sigCheck = `0x1626ba7e${'11'.repeat(32)}${'0'.repeat(62)}40${'0'.repeat(64)}`;
+    expect(run(DRY_RUN_SIGNER_CODE, sigCheck)).toBe(left('0x1626ba7e'));
+    // onERC721Received / onERC1155Received: the position token's safe mint.
+    expect(run(DRY_RUN_SIGNER_CODE, `0x150b7a02${'22'.repeat(128)}`)).toBe(left('0x150b7a02'));
+    expect(run(DRY_RUN_SIGNER_CODE, `0xf23a6e61${'33'.repeat(160)}`)).toBe(left('0xf23a6e61'));
   });
 });
 
