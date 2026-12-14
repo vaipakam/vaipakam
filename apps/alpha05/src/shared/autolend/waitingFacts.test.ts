@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeFunctionData, encodeEventTopics, encodeAbiParameters, encodeFunctionData, getAddress, type Log } from 'viem';
+import { type PublicClient, decodeFunctionData, encodeEventTopics, encodeAbiParameters, encodeFunctionData, getAddress, type Log } from 'viem';
 import {
   FLASH,
   consentLogged,
@@ -8,6 +8,7 @@ import {
   feeWithin,
   flashConsentCall,
   flashStanding,
+  readWaitingFacts,
   receivesNothing,
   type FlashConsent,
   type FlashNetwork,
@@ -18,7 +19,7 @@ type Hex = `0x${string}`;
 const USDC: Hex = '0x00000000000000000000000000000000000000a1';
 const DIAMOND: Hex = '0x00000000000000000000000000000000000000d1';
 const OWNER: Hex = '0x00000000000000000000000000000000000000e1';
-const net = (p: Partial<FlashNetwork> = {}): Known<FlashNetwork> => ({ known: true, value: { enabled: true, minFeeBps: 1, maxFeeBps: 100, platformShareBps: 0, ...p } });
+const net = (p: Partial<FlashNetwork> = {}): Known<FlashNetwork> => ({ known: true, value: { enabled: true, autoLendOn: true, minFeeBps: 1, maxFeeBps: 100, platformShareBps: 0, ...p } });
 const consent = (p: Partial<FlashConsent> = {}): Known<FlashConsent> => ({ known: true, value: { on: false, feeBps: 0, eligible: true, ...p } });
 
 describe('flashStanding', () => {
@@ -32,6 +33,8 @@ describe('flashStanding', () => {
   it('names a consent the network or the asset does not let take draws', () => {
     expect(flashStanding(net({ enabled: false }), consent({ on: true }))).toEqual({ kind: 'network-off', consentOn: true });
     expect(flashStanding(net(), consent({ on: true, eligible: false }))).toEqual({ kind: 'asset-not-eligible', consentOn: true });
+    // FlashLoanFacet skips every lender while the network's Auto-lend switch is off.
+    expect(flashStanding(net({ autoLendOn: false }), consent({ on: true, feeBps: 5 }))).toEqual({ kind: 'auto-lend-off', consentOn: true });
   });
   it('states on with its fee, and off', () => {
     expect(flashStanding(net(), consent({ on: true, feeBps: 5 }))).toEqual({ kind: 'on', feeBps: 5, minFeeBps: 1, maxFeeBps: 100 });
@@ -45,11 +48,13 @@ describe('consentReviewOpen and receivesNothing', () => {
     expect(consentReviewOpen({ kind: 'on', feeBps: 5, minFeeBps: 1, maxFeeBps: 100 })).toEqual({ turnOn: false, change: true, turnOff: true });
     expect(consentReviewOpen({ kind: 'network-off', consentOn: true })).toEqual({ turnOn: false, change: false, turnOff: true });
     expect(consentReviewOpen({ kind: 'network-off', consentOn: false })).toEqual({ turnOn: false, change: false, turnOff: false });
+    expect(consentReviewOpen({ kind: 'auto-lend-off', consentOn: true })).toEqual({ turnOn: false, change: false, turnOff: true });
     expect(consentReviewOpen({ kind: 'unknown' })).toEqual({ turnOn: false, change: false, turnOff: false });
   });
   it('says the balance receives nothing only when that is known', () => {
     expect(receivesNothing({ kind: 'off', minFeeBps: 1, maxFeeBps: 100 })).toBe(true);
     expect(receivesNothing({ kind: 'not-here' })).toBe(true);
+    expect(receivesNothing({ kind: 'auto-lend-off', consentOn: true })).toBe(true);
     expect(receivesNothing({ kind: 'asset-not-eligible', consentOn: true })).toBe(true);
     expect(receivesNothing({ kind: 'on', feeBps: 5, minFeeBps: 1, maxFeeBps: 100 })).toBe(false);
     expect(receivesNothing({ kind: 'unknown' })).toBe(false);
@@ -111,5 +116,34 @@ describe('consentLogged', () => {
   });
   it('ignores another lender, another asset and another contract', () => {
     expect(consentLogged([log(DIAMOND, USDC, true, 5), log(OWNER, DIAMOND, true, 5), log(OWNER, USDC, true, 5, USDC)], DIAMOND, OWNER, USDC)).toBeNull();
+  });
+});
+
+describe('readWaitingFacts', () => {
+  const client = (reads: Record<string, unknown>) =>
+    ({
+      getBlockNumber: async () => 7n,
+      readContract: async ({ functionName }: { functionName: string }) => {
+        const v = reads[functionName];
+        if (v instanceof Error) throw v;
+        return v;
+      },
+    }) as unknown as PublicClient;
+  const all = {
+    getFlashLendingConfig: [true, 1, 100, 8],
+    getFlashPlatformShare: [0, 0n],
+    isLenderIntentEnabled: false,
+    getLendingWaitingSince: 0n,
+    getFlashConsent: [true, 5, 0n, 0n],
+    isFlashEligible: true,
+  };
+  it('fails the read when a balance cannot be read, never drops the row', async () => {
+    await expect(readWaitingFacts(client({ ...all, getLendingBalance: new Error('rpc down') }), DIAMOND, OWNER, [USDC])).rejects.toThrow('rpc down');
+  });
+  it('answers every asset asked for, an empty balance included, with the Auto-lend switch', async () => {
+    const got = await readWaitingFacts(client({ ...all, getLendingBalance: 0n }), DIAMOND, OWNER, [USDC]);
+    expect(got.assets.map((a) => a.balance)).toEqual([0n]);
+    expect(got.network.known && got.network.value.autoLendOn).toBe(false);
+    expect(flashStanding(got.network, got.assets[0]!.consent).kind).toBe('auto-lend-off');
   });
 });

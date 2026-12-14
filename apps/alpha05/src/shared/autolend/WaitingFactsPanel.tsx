@@ -18,7 +18,7 @@ import { readValidUntil } from '../tx/deadline';
 import { ApprovalWindowChoice, useApprovalWindow } from '../tx/ApprovalWindow';
 import { sendWrite } from '../tx/send';
 import { askThrough } from '../tx/simulate';
-import { useStoredValue } from '../tx/txStore';
+import { useStoredValue, useTxEntries } from '../tx/txStore';
 import { useTrackedTx } from '../tx/useTrackedTx';
 import { ActionFlow, reviewIdentity, type Recheck } from '../ui/ActionFlow';
 import { formatUtcDate } from '../ui/format';
@@ -42,6 +42,8 @@ import {
 
 type Hex = `0x${string}`;
 type ReviewKind = 'on' | 'change' | 'off';
+/** The tracked consent flow's key is this prefix and the lending asset. */
+const FLOW_PREFIX = 'autolend.flash.';
 
 /**
  * #4547 — one facts panel per lending balance on the Auto-lend section: what
@@ -53,7 +55,15 @@ type ReviewKind = 'on' | 'change' | 'off';
 export function WaitingFactsPanel({ assets, chain, own, meta }: { assets: readonly Hex[]; chain: SupportedChain; own: OwnStateClient; meta: TokenMetaMap | null }) {
   const { text, format } = useCopy();
   const diamond = chain.diamondAddress;
-  const sorted = [...new Set(assets.map((a) => a.toLowerCase() as Hex))].sort();
+  // A consent flow still open (in review, out, or waiting on its receipt)
+  // keeps its row after the balance it was opened on is spent, so its
+  // progress, outcome and "Check again" stay reachable.
+  const open = new Set(
+    useTxEntries()
+      .filter(([k, e]) => k.startsWith(FLOW_PREFIX) && e.phase.kind !== 'idle')
+      .map(([k]) => k.slice(FLOW_PREFIX.length).toLowerCase() as Hex),
+  );
+  const sorted = [...new Set([...assets, ...open].map((a) => a.toLowerCase() as Hex))].sort();
   const read = useOwnRead(['autolend', 'waitingFacts', ...sorted], (c) => readWaitingFacts(c, diamond, own.account, sorted), { enabled: sorted.length > 0 });
   const world = useWorldRail();
   const fees = useQuery({
@@ -71,7 +81,7 @@ export function WaitingFactsPanel({ assets, chain, own, meta }: { assets: readon
       world.indexer.origin === null ? null : fees.status === 'error' ? (fees.error instanceof IndexerUnavailable ? fees.error.message : (fees.error as Error).message) : null;
     body = (
       <ul className="autolend-waiting-list">
-        {read.data.assets.map((a) => (
+        {read.data.assets.filter((a) => a.balance > 0n || open.has(a.asset.toLowerCase() as Hex)).map((a) => (
           <WaitingAssetRow
             key={a.asset}
             a={a}
@@ -120,7 +130,7 @@ function WaitingAssetRow({
   const { text, format } = useCopy();
   const amt = (v: bigint) => tokenAmount(v, a.asset, meta, format);
   const standing = flashStanding(network, a.consent);
-  const key = `autolend.flash.${a.asset}`;
+  const key = `${FLOW_PREFIX}${a.asset}`;
   const [review, setReview] = useStoredValue<ReviewKind>(`${key}:review`);
   const opens = consentReviewOpen(standing);
   const amount = amt(a.balance);
@@ -196,6 +206,8 @@ function flashLine(s: FlashStanding, format: ReturnType<typeof useCopy>['format'
       return text('waitingFacts.flashUnknown');
     case 'network-off':
       return text(s.consentOn ? 'waitingFacts.flashNetworkOffConsent' : 'waitingFacts.flashNetworkOff');
+    case 'auto-lend-off':
+      return text(s.consentOn ? 'waitingFacts.flashAutoLendOffConsent' : 'waitingFacts.flashAutoLendOff');
     case 'asset-not-eligible':
       return text(s.consentOn ? 'waitingFacts.flashAssetOffConsent' : 'waitingFacts.flashAssetOff');
     case 'off':
@@ -259,6 +271,13 @@ function FlashConsentReview({
   const [consented, setConsented] = useStoredValue<boolean>(`${storeKey}:consent`);
   const [openedFor, setOpenedFor] = useStoredValue<string>(`${storeKey}:openedFor`);
   const [readAt] = useState(() => Date.now());
+  // From Confirm until the wallet is asked, the fee and the consent are held
+  // as they were confirmed: the send uses that render's values, so an edit in
+  // between would sign a fee the review no longer shows.
+  // Held while the tracker stays in the very review phase Confirm was pressed
+  // in: any move (out to the wallet, or back to review after a refusal) is a
+  // new phase, which frees the inputs again.
+  const [confirmedIn, setConfirmedIn] = useState<object | null>(null);
   const identity = reviewIdentity(own);
   const on = kind !== 'off';
   const min = network?.minFeeBps ?? 0;
@@ -321,17 +340,24 @@ function FlashConsentReview({
   const receipt: Receipt = { title, rows, consequences, prompts: 1, readAt };
 
   const recheck = async (): Promise<Recheck> => {
+    const phase = tx.phase;
+    setConfirmedIn(phase);
+    let found: Recheck;
     try {
       const { asked } = await ask();
-      if (asked.kind === 'reverted') return { kind: 'refused', refusal: refusalFromError(asked.error) };
-      if (asked.kind === 'unreadable') return { kind: 'unreadable', reason: asked.reason };
-      return { kind: 'ok' };
+      found = asked.kind === 'reverted' ? { kind: 'refused', refusal: refusalFromError(asked.error) } : asked.kind === 'unreadable' ? { kind: 'unreadable', reason: asked.reason } : { kind: 'ok' };
     } catch (e) {
-      return { kind: 'unreadable', reason: refusalFromError(e).reason };
+      found = { kind: 'unreadable', reason: refusalFromError(e).reason };
     }
+    // Back to an editable review only when the wallet will not be asked; an
+    // ok re-check moves the tracker out of review, which holds the inputs.
+    if (found.kind !== 'ok') setConfirmedIn((held) => (held === phase ? null : held));
+    return found;
   };
+  const confirming = confirmedIn !== null && confirmedIn === tx.phase;
 
   const close = () => {
+    setConfirmedIn(null);
     setFeeInput(null);
     setConsented(null);
     setOpenedFor(null);
@@ -347,7 +373,7 @@ function FlashConsentReview({
     node: (
       <div className="accept-gate">
         {on && (
-          <fieldset disabled={tx.phase.kind !== 'review'}>
+          <fieldset disabled={tx.phase.kind !== 'review' || confirming}>
             <label>
               <span>{text('waitingFacts.feeLabel')}</span>
               <input type="text" inputMode="decimal" value={feeInput ?? ''} onChange={(e) => setFeeInput(e.target.value)} data-testid="autolend-flash-fee" />

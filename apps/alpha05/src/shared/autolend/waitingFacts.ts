@@ -19,7 +19,7 @@
  * out rather than guessed. Everything here is a read or pure.
  */
 import { parseEventLogs, type Abi, type Log, type PublicClient } from 'viem';
-import { FlashLoanFacetABI, LendingBalanceFacetABI } from '@vaipakam/contracts/abis';
+import { FlashLoanFacetABI, LenderIntentFacetABI, LendingBalanceFacetABI } from '@vaipakam/contracts/abis';
 import { parseFlashFeesAnswer, type FlashFeesAnswer } from '@vaipakam/lib/flashFeesAnswer';
 import { routeState, selectorOf } from '../capability/routes';
 import type { IndexerClient } from '../reads/world/indexerClient';
@@ -28,6 +28,7 @@ type Hex = `0x${string}`;
 
 export const FLASH = FlashLoanFacetABI as Abi;
 const BALANCE = LendingBalanceFacetABI as Abi;
+const INTENT = LenderIntentFacetABI as Abi;
 
 /** A figure read, or why it was not. `absent`: the protocol here has no such
  *  read (the step is not deployed on this network). */
@@ -36,6 +37,9 @@ export type Known<T> = { known: true; value: T } | { known: false; why: 'absent'
 /** The network's single-transaction lending settings. */
 export interface FlashNetwork {
   enabled: boolean;
+  /** The network's Auto-lend switch: while it is off, the protocol skips
+   *  every lender, so no consent takes draws (FlashLoanFacet's source rule). */
+  autoLendOn: boolean;
   minFeeBps: number;
   maxFeeBps: number;
   /** The part of each fee the platform keeps now, in bps of the fee. */
@@ -80,20 +84,18 @@ export async function readWaitingFacts(c: PublicClient, diamond: Hex, owner: Hex
   const block = await c.getBlockNumber();
   const at = { blockNumber: block } as const;
   const network = await guarded(c, diamond, FLASH, 'getFlashLendingConfig', async (): Promise<FlashNetwork> => {
-    const [cfg, share] = await Promise.all([
+    const [cfg, share, autoLendOn] = await Promise.all([
       c.readContract({ address: diamond, abi: FLASH, functionName: 'getFlashLendingConfig', ...at }) as Promise<readonly [boolean, number, number, number]>,
       c.readContract({ address: diamond, abi: FLASH, functionName: 'getFlashPlatformShare', ...at }) as Promise<readonly [number, bigint]>,
+      c.readContract({ address: diamond, abi: INTENT, functionName: 'isLenderIntentEnabled', ...at }) as Promise<boolean>,
     ]);
-    return { enabled: cfg[0], minFeeBps: Number(cfg[1]), maxFeeBps: Number(cfg[2]), platformShareBps: Number(share[1]) };
+    return { enabled: cfg[0], autoLendOn, minFeeBps: Number(cfg[1]), maxFeeBps: Number(cfg[2]), platformShareBps: Number(share[1]) };
   });
   const rows = await Promise.all(
-    assets.map(async (asset): Promise<WaitingAssetFacts | null> => {
-      let balance: bigint;
-      try {
-        balance = (await c.readContract({ address: diamond, abi: BALANCE, functionName: 'getLendingBalance', args: [owner, asset], ...at })) as bigint;
-      } catch {
-        return null;
-      }
+    assets.map(async (asset): Promise<WaitingAssetFacts> => {
+      // A balance that cannot be read fails the whole read (stated, and
+      // retried through another source), never a row quietly left out.
+      const balance = (await c.readContract({ address: diamond, abi: BALANCE, functionName: 'getLendingBalance', args: [owner, asset], ...at })) as bigint;
       const waitingSince = await guarded(c, diamond, BALANCE, 'getLendingWaitingSince', async () => {
         const t = Number((await c.readContract({ address: diamond, abi: BALANCE, functionName: 'getLendingWaitingSince', args: [owner, asset], ...at })) as bigint);
         return t === 0 ? null : t;
@@ -111,7 +113,9 @@ export async function readWaitingFacts(c: PublicClient, diamond: Hex, owner: Hex
       return { asset, balance, waitingSince, consent };
     }),
   );
-  return { block, network, assets: rows.filter((r): r is WaitingAssetFacts => r !== null && r.balance > 0n) };
+  // Every asset asked for is answered, an empty balance included: the panel
+  // decides which to show (an open consent flow keeps its row).
+  return { block, network, assets: rows };
 }
 
 /** Where single-transaction lending stands for one balance. */
@@ -121,6 +125,9 @@ export type FlashStanding =
   | { kind: 'unknown' }
   /** The network has it switched off; a consent set earlier takes no draws. */
   | { kind: 'network-off'; consentOn: boolean }
+  /** The network's Auto-lend switch is off: the protocol skips every lender,
+   *  so a consent set takes no draws. */
+  | { kind: 'auto-lend-off'; consentOn: boolean }
   /** Governance does not let this asset be lent this way now. */
   | { kind: 'asset-not-eligible'; consentOn: boolean }
   | { kind: 'off'; minFeeBps: number; maxFeeBps: number }
@@ -132,6 +139,7 @@ export function flashStanding(network: Known<FlashNetwork>, consent: Known<Flash
   const n = network.value;
   const k = consent.value;
   if (!n.enabled) return { kind: 'network-off', consentOn: k.on };
+  if (!n.autoLendOn) return { kind: 'auto-lend-off', consentOn: k.on };
   if (!k.eligible) return { kind: 'asset-not-eligible', consentOn: k.on };
   return k.on ? { kind: 'on', feeBps: k.feeBps, minFeeBps: n.minFeeBps, maxFeeBps: n.maxFeeBps } : { kind: 'off', minFeeBps: n.minFeeBps, maxFeeBps: n.maxFeeBps };
 }
@@ -139,7 +147,7 @@ export function flashStanding(network: Known<FlashNetwork>, consent: Known<Flash
 /** Whether the consent review may be opened: turning on needs the network on
  *  and the asset eligible; turning off is always open while a consent is on. */
 export function consentReviewOpen(s: FlashStanding): { turnOn: boolean; change: boolean; turnOff: boolean } {
-  const consentOn = s.kind === 'on' || ((s.kind === 'network-off' || s.kind === 'asset-not-eligible') && s.consentOn);
+  const consentOn = s.kind === 'on' || ((s.kind === 'network-off' || s.kind === 'auto-lend-off' || s.kind === 'asset-not-eligible') && s.consentOn);
   return { turnOn: s.kind === 'off', change: s.kind === 'on', turnOff: consentOn };
 }
 
@@ -149,7 +157,7 @@ export function consentReviewOpen(s: FlashStanding): { turnOn: boolean; change: 
  * (and the outside venue is not available here). Unknown states say nothing.
  */
 export function receivesNothing(s: FlashStanding): boolean {
-  return s.kind === 'not-here' || s.kind === 'network-off' || s.kind === 'asset-not-eligible' || s.kind === 'off';
+  return s.kind === 'not-here' || s.kind === 'network-off' || s.kind === 'auto-lend-off' || s.kind === 'asset-not-eligible' || s.kind === 'off';
 }
 
 /** The fees received for one asset, from the index's answer. */

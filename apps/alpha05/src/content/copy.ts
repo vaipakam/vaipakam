@@ -6228,6 +6228,8 @@ export const copy = {
     flashNetworkOff: A('Switched off on this network now, so no single-transaction loan draws from this balance.'),
     flashNetworkOffConsent: A('Your consent is on, but single-transaction lending is switched off on this network now, so nothing draws from this balance.'),
     flashAssetOff: A('This asset cannot be lent in single transactions on this network now, so nothing draws from this balance.'),
+    flashAutoLendOff: A('Auto-lend is switched off on this network now, so no single-transaction loan draws from this balance.'),
+    flashAutoLendOffConsent: A('Your consent is on, but Auto-lend is switched off on this network now, so nothing draws from this balance.'),
     flashAssetOffConsent: A('Your consent is on, but this asset cannot be lent in single transactions on this network now, so nothing draws from this balance.'),
     flashOff: A('Off. No single-transaction loan draws from this balance.'),
     flashOn: A('On, at a fee of {{fee}} of the amount drawn. A single-transaction loan may draw from this balance; the amount and the fee come back in that same transaction.'),
