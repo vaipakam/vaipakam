@@ -296,13 +296,15 @@ export function signNewReceipt(d: SignDraft, r: SignReview, amount: AmountWords,
     { label: text('signNew.rowLapses'), value: { kind: 'text', text: lapseText(d.order, copy) }, binding: true },
     { label: text('signNew.rowFills'), value: { kind: 'text', text: text('signNew.fillsWhole') }, binding: true },
     // #4475 — a borrower's order: the two figures a loan fixes at opening,
-    // as the order signs them.
+    // as the order signs them. A lender fills it later, so the classes that
+    // decide what the figures do are the fill's, not today's.
     ...(d.draft.side === 'borrower'
       ? stampRows(
           d.lendingClass ?? 'distrusted',
           d.collateralClass ?? 'illiquid',
           { lineBps: Number(d.order.minLiquidationLtvBps), discountBps: Number(d.order.maxLiqDiscountBps) },
           copy,
+          'later',
         )
       : []),
     {

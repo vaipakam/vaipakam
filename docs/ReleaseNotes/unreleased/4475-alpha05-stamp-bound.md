@@ -20,7 +20,10 @@ liquidated on them: it settles in kind at default. When the borrowed asset's
 price is not trusted now, the review says liquidation waits on a trusted
 price. The discount row also says the discounted sale runs only while the
 network's setting for it is on. That setting can change while the loan is
-open, and the app cannot read it yet. A lender's offer or acceptance, a rental and an NFT
+open, and the app cannot read it yet. For a posted request or a signed
+order, which a lender fills later, the review shows the figures and the bound
+but says that whether they can be used is settled by both assets' prices at
+the fill, since the loan takes its classes then. A lender's offer or acceptance, a rental and an NFT
 request sign no bound, since no borrower's figures are in question there.
 
 The bound is the exact figure shown, with no tolerance. If the figures get

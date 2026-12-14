@@ -204,11 +204,16 @@ describe('the review', () => {
     const liquid = signDraftFrom(draftOf({ side: 'borrower' }), 84532, ME, { ...TERMS, stamp: { lineBps: 8_000, discountBps: 350 }, collateralClass: 'liquid', lendingClass: 'liquid' }, { nonce: 9n });
     const rows = signNewReceipt(liquid, free, amount, copy).rows;
     expect(rows.map((x) => x.label)).toEqual(expect.arrayContaining(['openingStamp.rowLine', 'openingStamp.rowDiscount']));
-    // No market price: no stamp read, no bound signed, and one row saying neither figure applies.
+    // A lender fills it later, so the rows leave what the figures do to the fill (Codex #4490 r4).
+    expect(rows.filter((x) => x.label.startsWith('openingStamp.')).map((x) => (x.value.kind === 'text' ? x.value.text : ''))).toEqual([
+      'openingStamp.lineLater(80)',
+      'openingStamp.discountLater(3.5)',
+    ]);
+    // No market price now: no stamp read, no bound signed, and one row saying so.
     const illiquid = signDraftFrom(draftOf({ side: 'borrower' }), 84532, ME, { ...TERMS, stamp: null, collateralClass: 'illiquid', lendingClass: 'liquid' }, { nonce: 9n });
     expect(illiquid.order).toMatchObject({ minLiquidationLtvBps: '0', maxLiqDiscountBps: '10000' });
     const lines = signNewReceipt(illiquid, free, amount, copy).rows.filter((x) => x.label.startsWith('openingStamp.'));
-    expect(lines).toEqual([expect.objectContaining({ label: 'openingStamp.rowLine', value: { kind: 'text', text: 'openingStamp.notLiquid' } })]);
+    expect(lines).toEqual([expect.objectContaining({ label: 'openingStamp.rowLine', value: { kind: 'text', text: 'openingStamp.notLiquidLater' } })]);
   });
 });
 

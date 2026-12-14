@@ -83,16 +83,34 @@ export function sameStamp(a: OpeningStamp | null, b: OpeningStamp | null): boole
  *  is distrusted now cannot be until the price is trusted again. The rows
  *  say which, and the discount row always says that the discounted sale
  *  is a network setting the app does not read (there is no getter for it),
- *  which can be switched off while the loan is open. */
+ *  which can be switched off while the loan is open.
+ *
+ *  `opening: 'later'` is for what a lender fills after the borrower signs
+ *  (a posted request, a signed order). The loan then takes both assets'
+ *  classes, and the stamp, at the fill (`LoanFacet` reads them again), so
+ *  the classes read now do not settle what the figures will do: those rows
+ *  state the bound and say that the rest is decided at the fill. */
 export function stampRows(
   lendingClass: AssetClass,
   collateralClass: AssetClass,
   stamp: OpeningStamp | null,
   copy: Pick<CopyAccess, 'text' | 'format'>,
+  opening: 'now' | 'later' = 'now',
 ): ReceiptRow[] {
   const { text, format } = copy;
   if (!stampApplies(collateralClass) || stamp === null) {
-    return [{ label: text('openingStamp.rowLine'), value: { kind: 'text', text: text('openingStamp.notLiquid') }, binding: true }];
+    const key = opening === 'later' ? 'openingStamp.notLiquidLater' : 'openingStamp.notLiquid';
+    return [{ label: text('openingStamp.rowLine'), value: { kind: 'text', text: text(key) }, binding: true }];
+  }
+  if (opening === 'later') {
+    const discountLater =
+      stamp.discountBps === 0
+        ? text('openingStamp.discountNoneLater')
+        : format('openingStamp.discountLater', { pct: formatBps(BigInt(stamp.discountBps)) });
+    return [
+      { label: text('openingStamp.rowLine'), value: { kind: 'text', text: format('openingStamp.lineLater', { pct: formatBps(BigInt(stamp.lineBps)) }) }, binding: true },
+      { label: text('openingStamp.rowDiscount'), value: { kind: 'text', text: discountLater }, binding: true },
+    ];
   }
   const settlement = settlementOf(lendingClass, collateralClass);
   const line = formatBps(BigInt(stamp.lineBps));

@@ -60,4 +60,16 @@ describe('#4475 — the opening stamp and its bound', () => {
     const texts = stampRows('distrusted', 'liquid', { lineBps: 8_000, discountBps: 350 }, copy).map((r) => (r.value.kind === 'text' ? r.value.text : ''));
     expect(texts).toEqual(['openingStamp.lineUnknown 80', 'openingStamp.discountUnknown 3.5']);
   });
+
+  it('leaves what the figures do to the fill when a lender fills later, whatever the classes now (Codex #4490 r4)', () => {
+    const read = (rows: ReturnType<typeof stampRows>) => rows.map((r) => (r.value.kind === 'text' ? r.value.text : ''));
+    for (const lending of ['liquid', 'illiquid', 'distrusted'] as const) {
+      expect(read(stampRows(lending, 'liquid', { lineBps: 8_000, discountBps: 350 }, copy, 'later'))).toEqual([
+        'openingStamp.lineLater 80',
+        'openingStamp.discountLater 3.5',
+      ]);
+    }
+    expect(read(stampRows('liquid', 'liquid', { lineBps: 8_000, discountBps: 0 }, copy, 'later'))[1]).toBe('openingStamp.discountNoneLater');
+    expect(read(stampRows('liquid', 'illiquid', null, copy, 'later'))).toEqual(['openingStamp.notLiquidLater']);
+  });
 });
