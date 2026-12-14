@@ -273,8 +273,13 @@ export function OfferForm({ side, flowKey, chain, own, pair, meta, onReview, onC
   const floorTyped = ranged && !lender && input.collateralFloor.trim() !== '';
   const floor = floorTyped && collateralDecimals !== null ? parseAmount(input.collateralFloor, collateralDecimals) : null;
   const shapeError =
-    ranged && !lender && amount?.ok && amountMax?.ok && collateral?.ok
-      ? rangeError(amount.value, amountMax.value, collateral.value, floor?.ok ? floor.value : collateral.value)
+    ranged && !lender
+      ? rangeError(
+          amount?.ok ? amount.value : null,
+          amountMax?.ok ? amountMax.value : null,
+          collateral?.ok ? collateral.value : null,
+          floor?.ok ? floor.value : null,
+        )
       : null;
   const partShape = lender && amount?.ok && minPart?.ok ? partError(minPart.value, amount.value) : null;
   // #3520: a mode that fills in parts needs the smallest amount below the

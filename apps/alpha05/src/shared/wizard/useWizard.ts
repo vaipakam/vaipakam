@@ -68,8 +68,17 @@ export function useWizard({ flowKey, identity, count, fresh, onCleared }: UseWiz
   const [clearedFor, setClearedFor] = useState<string | null>(null);
   if (dropped && !fresh && clearedFor !== identity) setClearedFor(identity);
   const cleared = clearedFor === identity;
-  // A flow with nothing typed starts at its first step, whatever was kept.
-  const state = fresh ? startState(identity) : kept;
+  const state = kept;
+
+  // A flow that becomes empty (opened with nothing typed, or cleared after
+  // a post) starts again at its first step. The reset is taken once, when
+  // the flow turns empty, so a step chosen from the list before anything is
+  // typed stays chosen (Codex #4553 r1).
+  useEffect(() => {
+    if (fresh) setStored(startState(identity));
+    // Keyed on the turn to empty alone; the identity change has its own drop.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fresh]);
 
   useEffect(() => {
     if (!dropped) return;

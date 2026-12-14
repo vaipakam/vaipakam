@@ -208,6 +208,11 @@ test('the request is a step wizard: one decision per step, nothing chosen for th
 
   const title = page.getByTestId('wizard-step-title');
   await expect(title).toContainText('Step 1 of 5: Amount');
+  // A step chosen from the list before anything is typed stays chosen.
+  await page.getByTestId('wizard-goto-term').click();
+  await expect(title).toContainText('Step 3 of 5: Term');
+  await page.getByTestId('wizard-goto-amount').click();
+  await expect(title).toContainText('Step 1 of 5: Amount');
   // Next on an empty step names the problem and stays on that step.
   await page.getByTestId('wizard-next').click();
   await expect(page.getByText('Enter an amount.').first()).toBeVisible();

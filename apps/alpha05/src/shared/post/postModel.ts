@@ -182,9 +182,16 @@ export function shownFillMode(chosen: FillMode, ranged: boolean): FillMode {
  *  or the floor collateral above what is locked. */
 export type RangeError = 'max-below-min' | 'floor-above-lock';
 
-export function rangeError(amount: bigint, amountMax: bigint, collateral: bigint, floor: bigint): RangeError | null {
-  if (amountMax < amount) return 'max-below-min';
-  if (floor > collateral) return 'floor-above-lock';
+/**
+ * Each half of the range is checked from its own two figures, so the amount
+ * step can refuse a reversed range before any collateral is typed (#4520,
+ * RB-WIZARD: Next stays on a step whose values do not stand). A figure not
+ * yet read (`null`) leaves only its own half unchecked. A floor left empty
+ * is passed as `null`: the whole lock is the floor then.
+ */
+export function rangeError(amount: bigint | null, amountMax: bigint | null, collateral: bigint | null, floor: bigint | null): RangeError | null {
+  if (amount !== null && amountMax !== null && amountMax < amount) return 'max-below-min';
+  if (collateral !== null && floor !== null && floor > collateral) return 'floor-above-lock';
   return null;
 }
 
