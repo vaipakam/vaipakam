@@ -1,0 +1,615 @@
+/**
+ * #4190 — the auto-pause watcher's rule.
+ *
+ * A separate service beside the keeper (`keeper-host.mjs --auto-pause`, its
+ * own unit, env file, key and lease; `host/autoPauseHost.ts`). It watches four
+ * signals, each a rule with numbers, and may open the platform's bounded pause
+ * window, `AdminFacet.autoPause(reason)`, for the ones the design allows to.
+ * Its key holds WATCHER_ROLE and no other role: it can open a window, never
+ * extend one, never unpause, and the chain refuses a new window until the
+ * cooldown after the last one has passed.
+ *
+ *   1. price: the price guard's own status for an asset reads distrusted
+ *      (`getAssetPriceStatus` = Divergent, read from the guard, never
+ *      recomputed) on every read for AUTO_PAUSE_PRICE_HOLD_SEC (default
+ *      15 minutes) and at least AUTO_PAUSE_PRICE_MIN_READS reads (default 3).
+ *   2. room: an asset's withdrawal limit has less than
+ *      AUTO_PAUSE_ROOM_FLOOR_BPS of its capacity left (default 5%) on every
+ *      read for AUTO_PAUSE_ROOM_HOLD_SEC (default 30 minutes). The waiting
+ *      queue half follows the queue (#4230).
+ *   Signals 1 and 2 are about one asset, and the platform window would stop
+ *   every asset, so they ALERT ONLY until the per-asset pause entry (#4498)
+ *   is on chain. That is this module's rule (`ALERT_ONLY`), not a setting.
+ *   3. code: the code the Diamond runs differs from the network's recorded
+ *      anchor (`autoPauseCode.ts`). A change whose transaction carries the
+ *      recorded owner's execution (the Timelock's `CallExecuted` targeting the
+ *      changed contract, or before handover the recorded admin's own
+ *      transaction) is EXPLAINED: it alerts "record update owed" until the
+ *      bundle's anchor matches, and never pauses. An UNEXPLAINED change
+ *      pauses once a read in a later block confirms it, read again from the
+ *      second endpoint when one is set. With no anchor the signal reports "no
+ *      record" and never pauses.
+ *   4. ledger: an ERC-20 holding whose own record says more is liened and
+ *      held than the holder has (`liened + held > balanceOf`), in a user
+ *      vault, or the treasury record against the Diamond's balance where the
+ *      Diamond is the treasury. It pauses once two reads at least
+ *      AUTO_PAUSE_LEDGER_CONFIRM_SEC apart (default 5 minutes), in different
+ *      blocks, both show it. An asset named in AUTO_PAUSE_ALERT_ONLY_ASSETS
+ *      (one that rebases or takes a fee in transfer) alerts only.
+ *
+ * Every signal that starts, trips or clears is posted to the operator chat,
+ * armed or not. Disarmed (AUTO_PAUSE_ENABLED unset) it reads, keeps its
+ * timers and alerts, and never sends. The on-chain reason has one short form
+ * (`pauseReason`), so every automatic pause says which signal fired.
+ *
+ * This module holds the rules and the run; the reads and the one send are the
+ * chain adapter's (`host/autoPauseChain.ts`), the stores the host's.
+ */
+import type { Address, Hex } from 'viem';
+import { placeCodeChange, type ChangeTx, type CodeCheck, type Explanation } from './autoPauseCode';
+import { planLedgerReads, type VaultSource } from './autoPauseLedger';
+
+export type SignalId = 'price' | 'room' | 'code' | 'vault-ledger' | 'treasury-ledger';
+
+/** The signal's number on the card, as the on-chain reason states it. */
+export const SIGNAL_NUMBER: Record<SignalId, number> = {
+  price: 1,
+  room: 2,
+  code: 3,
+  'vault-ledger': 4,
+  'treasury-ledger': 4,
+};
+
+/**
+ * The signals that never open the platform window, and why. Signals 1 and 2
+ * concern one asset; stopping the whole platform for them is outside the
+ * design until the per-asset entry exists.
+ */
+export const ALERT_ONLY: Partial<Record<SignalId, string>> = {
+  price: 'one asset only; the per-asset pause entry is not on chain yet (#4498), so this alerts only',
+  room: 'one asset only; the per-asset pause entry is not on chain yet (#4498), so this alerts only',
+};
+
+export interface AutoPauseSettings {
+  priceHoldSec: number;
+  priceMinReads: number;
+  roomHoldSec: number;
+  /** Room left below this share of capacity, in basis points, counts. */
+  roomFloorBps: number;
+  ledgerConfirmSec: number;
+  /** `chainId:asset` (lowercase) of assets whose ledger signal alerts only. */
+  alertOnlyAssets: string[];
+}
+
+export const AUTO_PAUSE_DEFAULTS: AutoPauseSettings = {
+  priceHoldSec: 15 * 60,
+  priceMinReads: 3,
+  roomHoldSec: 30 * 60,
+  roomFloorBps: 500,
+  ledgerConfirmSec: 5 * 60,
+  alertOnlyAssets: [],
+};
+
+type NumericSetting = Exclude<keyof AutoPauseSettings, 'alertOnlyAssets'>;
+
+/** The bounds each number is held inside; a value outside is refused, not clamped. */
+export const SETTING_BOUNDS: Record<NumericSetting, [number, number]> = {
+  priceHoldSec: [5 * 60, 6 * 3600],
+  priceMinReads: [3, 60],
+  roomHoldSec: [5 * 60, 6 * 3600],
+  roomFloorBps: [1, 5000],
+  ledgerConfirmSec: [5 * 60, 3600],
+};
+
+export const SETTING_ENV: Record<keyof AutoPauseSettings, string> = {
+  priceHoldSec: 'AUTO_PAUSE_PRICE_HOLD_SEC',
+  priceMinReads: 'AUTO_PAUSE_PRICE_MIN_READS',
+  roomHoldSec: 'AUTO_PAUSE_ROOM_HOLD_SEC',
+  roomFloorBps: 'AUTO_PAUSE_ROOM_FLOOR_BPS',
+  ledgerConfirmSec: 'AUTO_PAUSE_LEDGER_CONFIRM_SEC',
+  alertOnlyAssets: 'AUTO_PAUSE_ALERT_ONLY_ASSETS',
+};
+
+/**
+ * The settings from the environment. A value that is not a whole number, is
+ * outside its bounds, or (for the asset list) is not `chainId:0xaddress`, is
+ * refused by name, and the service then does not start: a watcher running on
+ * a setting nobody meant is worse than none.
+ */
+export function readAutoPauseSettings(vars: Record<string, string | undefined>): { settings: AutoPauseSettings; refused: string[] } {
+  const settings: AutoPauseSettings = { ...AUTO_PAUSE_DEFAULTS, alertOnlyAssets: [] };
+  const refused: string[] = [];
+  for (const key of Object.keys(SETTING_BOUNDS) as NumericSetting[]) {
+    const raw = vars[SETTING_ENV[key]]?.trim();
+    if (raw === undefined || raw === '') continue;
+    if (!/^\d+$/.test(raw)) {
+      refused.push(`${SETTING_ENV[key]} is not a whole number`);
+      continue;
+    }
+    const n = Number(raw);
+    const [lo, hi] = SETTING_BOUNDS[key];
+    if (n < lo || n > hi) {
+      refused.push(`${SETTING_ENV[key]} must be from ${lo} to ${hi}`);
+      continue;
+    }
+    settings[key] = n;
+  }
+  const list = vars[SETTING_ENV.alertOnlyAssets]?.trim();
+  if (list) {
+    for (const entry of list.split(',').map((e) => e.trim()).filter(Boolean)) {
+      if (!/^\d+:0x[0-9a-fA-F]{40}$/.test(entry)) {
+        refused.push(`${SETTING_ENV.alertOnlyAssets} entry "${entry}" is not chainId:0xaddress`);
+        continue;
+      }
+      settings.alertOnlyAssets.push(entry.toLowerCase());
+    }
+    settings.alertOnlyAssets = [...new Set(settings.alertOnlyAssets)].sort();
+  }
+  return { settings, refused };
+}
+
+/** The settings as one line, printed at start-up and compared each run. */
+export function settingsLine(s: AutoPauseSettings): string {
+  return [
+    `price distrusted for ${s.priceHoldSec}s over at least ${s.priceMinReads} reads (alert only until #4498)`,
+    `room below ${s.roomFloorBps} bps for ${s.roomHoldSec}s (alert only until #4498)`,
+    'code: an unexplained change pauses once a later block confirms it',
+    `ledger: pauses once confirmed ${s.ledgerConfirmSec}s later in a later block`,
+    `ledger alert-only assets: ${s.alertOnlyAssets.length ? s.alertOnlyAssets.join(', ') : 'none'}`,
+  ].join('; ');
+}
+
+/**
+ * Signal 2's test: room left below the floor share of capacity. A limit that
+ * is not set (capacity 0) never holds.
+ */
+export function roomBelowFloor(capacity: bigint, roomNow: bigint, floorBps: number): boolean {
+  if (capacity === 0n) return false;
+  return roomNow * 10_000n < capacity * BigInt(floorBps);
+}
+
+/** Signal 4's test: the record says more is spoken for than the holder has. */
+export function ledgerShort(liened: bigint, held: bigint, balance: bigint): boolean {
+  return liened + held > balance;
+}
+
+/** One signal's reading on one run. `holding` false clears its row. */
+export interface Observation {
+  signal: SignalId;
+  /** What the signal is about: an asset, `holder:asset`, or the Diamond (lowercase). */
+  subject: string;
+  /** The asset for the on-chain reason, or null for a platform-wide signal. */
+  asset: Address | null;
+  holding: boolean;
+  /** The figures, short: they go into the on-chain reason. */
+  figures: string;
+  /** More for the operators, when there is more to say. */
+  detail?: string;
+  /** The block this reading was taken at. */
+  block: bigint;
+  /** Why this reading alerts but never pauses, when it does. */
+  withheld?: string;
+}
+
+/** A signal that could not be read this run. Never counted either way. */
+export interface Unreadable {
+  signal: SignalId;
+  subject: string;
+  why: string;
+}
+
+export type Reading = Observation | Unreadable;
+
+export const isObservation = (r: Reading): r is Observation => 'holding' in r;
+
+/** Where the platform's pause stands, read in one block. */
+export interface PauseStatus {
+  block: bigint;
+  /** The chain's time at that block. */
+  chainTime: number;
+  paused: boolean;
+  /** Unix seconds an auto-pause window ends, 0 when none is open. */
+  pausedUntil: number;
+  /** The first time a new window may open, 0 when none ever has. */
+  availableAt: number;
+}
+
+/** What the watcher's key holds on a network. */
+export interface RoleCheck {
+  watcher: boolean;
+  /** Every other Diamond role the key holds, by name. */
+  others: string[];
+}
+
+export function roleRefusal(r: RoleCheck): string | null {
+  if (r.others.length > 0) return `the watcher key holds ${r.others.join(', ')}; it may hold WATCHER_ROLE and nothing else`;
+  if (!r.watcher) return 'the watcher key does not hold WATCHER_ROLE';
+  return null;
+}
+
+export type SendOutcome =
+  | { kind: 'sent'; hash: Hex; status: 'success' | 'reverted' | 'pending' }
+  | { kind: 'refused'; reason: string };
+
+/** One ledger read: a holder, an asset, the record and the balance. */
+export interface LedgerFigures {
+  holder: Address;
+  asset: Address;
+  liened: bigint;
+  held: bigint;
+  balance: bigint;
+}
+
+/** A ledger read that failed, by holder and asset. */
+export interface LedgerUnread {
+  holder: Address;
+  asset: Address;
+  why: string;
+}
+
+/** One network as the watcher sees it: reads and the one send. */
+export interface AutoPauseChain {
+  chainId: number;
+  name: string;
+  diamond: Address;
+  watcher: Address;
+  roles(): Promise<RoleCheck>;
+  status(): Promise<PauseStatus>;
+  /** Signals 1 and 2 for the open pairs' assets, at `block`. */
+  observeAssets(settings: AutoPauseSettings, block: bigint): Promise<Reading[]>;
+  /** Signal 3's comparison at `block`, from the main endpoint. */
+  checkCode(block: bigint): Promise<CodeCheck>;
+  /**
+   * The same comparison from the second endpoint at its own latest block, or
+   * null when no second endpoint is set.
+   */
+  checkCodeSecond(): Promise<CodeCheck | null>;
+  /** The code-change transactions in `[from, to]`. */
+  codeChanges(from: bigint, to: bigint): Promise<ChangeTx[]>;
+  /** Whether a change transaction carries the recorded owner's execution. */
+  explainChange(tx: ChangeTx): Promise<Explanation>;
+  /** The ERC-20 assets a vault record can hold a lien or a held amount in. */
+  ledgerAssets(): Promise<Address[]>;
+  /** Each vault's record and balance for each asset, at `block`. */
+  vaultLedgers(vaults: Address[], assets: Address[], block: bigint): Promise<(LedgerFigures | LedgerUnread)[]>;
+  /**
+   * The treasury record against the Diamond's balance for each asset at
+   * `block`, or why it does not apply (the Diamond is not the treasury).
+   */
+  treasuryLedgers(assets: Address[], block: bigint): Promise<(LedgerFigures | LedgerUnread)[] | { notApplicable: string }>;
+  /** Simulate, then send `autoPause(reason)` from the watcher key. */
+  autoPause(reason: string): Promise<SendOutcome>;
+}
+
+/** One open signal's stored state. */
+export interface SignalRow {
+  since: number;
+  lastSeen: number;
+  reads: number;
+  firstBlock: bigint;
+}
+
+/** The watcher's signal rows (keeper private database, migration 0022). */
+export interface SignalStore {
+  open(chainId: number): Promise<Map<string, SignalRow>>;
+  upsert(chainId: number, signal: SignalId, subject: string, row: SignalRow): Promise<void>;
+  clear(chainId: number, signal: SignalId, subject: string): Promise<void>;
+  recordSend(row: { chainId: number; diamond: Address; at: number; signal: SignalId; subject: string; reason: string; hash: string | null; outcome: string }): Promise<void>;
+}
+
+/** Named marks per network (chain 0 for the service's own). */
+export interface MarkStore {
+  get(chainId: number, name: string): Promise<string | null>;
+  set(chainId: number, name: string, value: string): Promise<void>;
+  remove(chainId: number, name: string): Promise<void>;
+}
+
+export const storeKey = (signal: SignalId, subject: string) => `${signal}|${subject.toLowerCase()}`;
+
+/**
+ * A gap between reads longer than this restarts a signal's count: a condition
+ * nobody read for that long is not known to have held through it.
+ */
+export const MAX_SEEN_GAP_SEC = 10 * 60;
+
+/** What it takes for a holding reading to trip. */
+export function tripRule(signal: SignalId, s: AutoPauseSettings): { holdSec: number; minReads: number; laterBlock: boolean } {
+  switch (signal) {
+    case 'price':
+      return { holdSec: s.priceHoldSec, minReads: s.priceMinReads, laterBlock: false };
+    case 'room':
+      return { holdSec: s.roomHoldSec, minReads: 1, laterBlock: false };
+    case 'code':
+      return { holdSec: 0, minReads: 2, laterBlock: true };
+    default:
+      return { holdSec: s.ledgerConfirmSec, minReads: 2, laterBlock: true };
+  }
+}
+
+/** The decision for one observation, with the row to store. */
+export type Verdict =
+  | { kind: 'clear' }
+  | { kind: 'watching'; row: SignalRow; started: boolean }
+  | { kind: 'tripped'; row: SignalRow; heldSec: number; withheld?: string };
+
+export function judge(obs: Observation, prior: SignalRow | undefined, nowSec: number, settings: AutoPauseSettings): Verdict {
+  if (!obs.holding) return { kind: 'clear' };
+  const fresh = prior === undefined || nowSec - prior.lastSeen > MAX_SEEN_GAP_SEC;
+  const row: SignalRow = fresh
+    ? { since: nowSec, lastSeen: nowSec, reads: 1, firstBlock: obs.block }
+    : { since: prior.since, lastSeen: nowSec, reads: prior.reads + 1, firstBlock: prior.firstBlock };
+  const rule = tripRule(obs.signal, settings);
+  const heldSec = nowSec - row.since;
+  const met = heldSec >= rule.holdSec && row.reads >= rule.minReads && (!rule.laterBlock || obs.block > row.firstBlock);
+  if (!met) return { kind: 'watching', row, started: fresh };
+  return { kind: 'tripped', row, heldSec, withheld: ALERT_ONLY[obs.signal] ?? obs.withheld };
+}
+
+/** The on-chain reason's byte limit. */
+export const REASON_MAX_BYTES = 160;
+
+/**
+ * The on-chain reason, one fixed form: `auto-pause s<n> <asset|-> <figures>
+ * b<block>`, at most 160 bytes, printable ASCII only. The figures are cut,
+ * never the rest.
+ */
+export function pauseReason(obs: Observation, block: bigint): string {
+  const head = `auto-pause s${SIGNAL_NUMBER[obs.signal]} ${obs.asset ? obs.asset.toLowerCase() : '-'} `;
+  const tail = ` b${block}`;
+  const room = REASON_MAX_BYTES - head.length - tail.length;
+  let figures = obs.figures.replace(/[^\x20-\x7e]/g, '?');
+  if (figures.length > room) figures = `${figures.slice(0, Math.max(0, room - 1))}~`;
+  return head + figures + tail;
+}
+
+export interface RunDeps {
+  chains: AutoPauseChain[];
+  store: SignalStore;
+  marks: MarkStore;
+  vaults: VaultSource;
+  settings: AutoPauseSettings;
+  armed: boolean;
+  /** Renew the lease; false stops the run before any send. */
+  holdLease: () => Promise<boolean>;
+  /** Post to the operator chat under a key, re-sent at most every interval. */
+  alert: (chainId: number | null, key: string, text: string, minIntervalSec: number) => Promise<void>;
+  nowSec: () => number;
+  log: (line: string) => void;
+}
+
+/** Re-post a standing condition at most this often. */
+export const REALERT_SEC = 6 * 3600;
+/** The full vault sweep must finish within this; older, the operators hear. */
+export const SWEEP_MAX_AGE_SEC = 24 * 3600;
+
+const shortError = (err: unknown) => (err instanceof Error ? err.message.split('\n')[0] : String(err));
+
+/** One run over every network. One network's failure never stops another's. */
+export async function runAutoPause(deps: RunDeps): Promise<void> {
+  await noteSettings(deps);
+  for (const chain of deps.chains) {
+    try {
+      await runChain(chain, deps);
+    } catch (err) {
+      deps.log(`[auto-pause] ${chain.name}: run failed: ${shortError(err)}`);
+    }
+  }
+}
+
+/** Post the settings to the operator chat whenever they differ from the last run's. */
+async function noteSettings(deps: RunDeps): Promise<void> {
+  const line = settingsLine(deps.settings);
+  const last = await deps.marks.get(0, 'settings');
+  if (last === line) return;
+  await deps.alert(null, `auto-pause:settings:${fnv1a(line)}`, `Auto-pause watcher settings ${last === null ? 'in force' : 'changed'}: ${line}.${last === null ? '' : ` Before: ${last}.`}`, 0);
+  await deps.marks.set(0, 'settings', line);
+}
+
+async function runChain(chain: AutoPauseChain, deps: RunDeps): Promise<void> {
+  const now = deps.nowSec();
+  const tag = `[auto-pause] ${chain.name}`;
+  const roles = await chain.roles();
+  const keyRefused = roleRefusal(roles);
+  if (keyRefused !== null) {
+    deps.log(`${tag}: ${keyRefused}; reading only`);
+    await deps.alert(chain.chainId, `auto-pause:key:${chain.chainId}`, `Auto-pause watcher on ${chain.name}: ${keyRefused}. It reads and alerts but sends nothing until the key holds WATCHER_ROLE alone.`, REALERT_SEC);
+  }
+  const at = await chain.status();
+  const open = await deps.store.open(chain.chainId);
+
+  // Each step reads its own signals; a step that fails as a whole reports
+  // one unreadable line and keeps every row of its signals as it was.
+  const readings: Reading[] = [];
+  const failed = new Set<SignalId>();
+  const step = async (signals: SignalId[], read: () => Promise<Reading[]>) => {
+    try {
+      readings.push(...(await read()));
+    } catch (err) {
+      for (const s of signals) failed.add(s);
+      readings.push({ signal: signals[0], subject: '*', why: shortError(err) });
+    }
+  };
+  await step(['price', 'room'], () => chain.observeAssets(deps.settings, at.block));
+  await step(['code'], async () => [await codeReading(chain, deps, at.block)]);
+  await step(['vault-ledger', 'treasury-ledger'], () => ledgerReadings(chain, deps, open, at.block, now));
+
+  const seen = new Set<string>();
+  const tripped: { obs: Observation; heldSec: number }[] = [];
+  for (const r of readings) {
+    const key = storeKey(r.signal, r.subject);
+    seen.add(key);
+    if (!isObservation(r)) {
+      // Unreadable: the row stays as it was, neither counted nor cleared.
+      deps.log(`${tag}: ${r.signal} ${r.subject} unreadable: ${r.why}`);
+      await deps.alert(chain.chainId, `auto-pause:unreadable:${chain.chainId}:${key}`, `Auto-pause watcher on ${chain.name}: signal ${SIGNAL_NUMBER[r.signal]} (${r.signal}) for ${r.subject} could not be read: ${r.why}. It is not counted while it cannot be read.`, REALERT_SEC);
+      continue;
+    }
+    const prior = open.get(key);
+    const v = judge(r, prior, now, deps.settings);
+    if (v.kind === 'clear') {
+      if (prior) {
+        await deps.store.clear(chain.chainId, r.signal, r.subject);
+        await deps.alert(chain.chainId, `auto-pause:clear:${chain.chainId}:${key}:${prior.since}`, `Auto-pause watcher on ${chain.name}: ${r.signal} for ${r.subject} has cleared (${r.figures}).`, REALERT_SEC);
+      }
+      continue;
+    }
+    await deps.store.upsert(chain.chainId, r.signal, r.subject, v.row);
+    const more = r.detail ? ` ${r.detail}` : '';
+    if (v.kind === 'watching') {
+      if (v.started) {
+        const rule = tripRule(r.signal, deps.settings);
+        const until = ALERT_ONLY[r.signal] ?? r.withheld;
+        await deps.alert(chain.chainId, `auto-pause:start:${chain.chainId}:${key}:${v.row.since}`, `Auto-pause watcher on ${chain.name}: signal ${SIGNAL_NUMBER[r.signal]} (${r.signal}) for ${r.subject} is holding: ${r.figures}.${more} It trips after ${rule.holdSec}s and ${rule.minReads} reads${rule.laterBlock ? ' in a later block' : ''}${until ? `; ${until}` : ''}.`, REALERT_SEC);
+      }
+      continue;
+    }
+    if (v.withheld) {
+      await deps.alert(chain.chainId, `auto-pause:withheld:${chain.chainId}:${key}:${v.row.since}`, `Auto-pause watcher on ${chain.name}: signal ${SIGNAL_NUMBER[r.signal]} (${r.signal}) for ${r.subject} has held ${v.heldSec}s: ${r.figures}.${more} No pause: ${v.withheld}.`, REALERT_SEC);
+      continue;
+    }
+    tripped.push({ obs: r, heldSec: v.heldSec });
+  }
+
+  // A row no longer reported (an asset or vault that left the read set) is
+  // cleared, so a later return starts its count again; the rows of a step
+  // that failed as a whole stay. Open ledger rows are read every run
+  // (`planLedgerReads`), so one missing here was read and found gone.
+  for (const key of open.keys()) {
+    if (seen.has(key)) continue;
+    const i = key.indexOf('|');
+    const signal = key.slice(0, i) as SignalId;
+    if (failed.has(signal)) continue;
+    await deps.store.clear(chain.chainId, signal, key.slice(i + 1));
+  }
+
+  if (tripped.length === 0) return;
+  await sendPause(chain, deps, tripped, keyRefused, now);
+}
+
+/** Signal 3: the comparison, confirmed from the second endpoint, and placed. */
+async function codeReading(chain: AutoPauseChain, deps: RunDeps, block: bigint): Promise<Reading> {
+  const subject = chain.diamond.toLowerCase();
+  const c = await chain.checkCode(block);
+  if (c.state === 'no-record') return { signal: 'code', subject, why: `no record: ${c.why}; this signal never pauses without one` };
+  if (c.state === 'match') {
+    await deps.marks.set(chain.chainId, 'code-match', block.toString());
+    for (const m of ['code-scan', 'code-found', 'code-unexplained']) await deps.marks.remove(chain.chainId, m);
+    return { signal: 'code', subject, asset: null, holding: false, figures: 'matches the recorded anchor', block };
+  }
+  const second = await chain.checkCodeSecond();
+  if (second !== null && second.state !== 'mismatch') {
+    return { signal: 'code', subject, why: `the main endpoint reads a change (${c.moved.join('; ')}) and the second endpoint reads ${second.state}; not counted until they agree` };
+  }
+  const placed = await placeCodeChange({
+    chainId: chain.chainId,
+    block,
+    marks: deps.marks,
+    changes: (f, t) => chain.codeChanges(f, t),
+    explain: (tx) => chain.explainChange(tx),
+  });
+  if (placed.kind === 'placing') return { signal: 'code', subject, why: placed.why };
+  const obs: Observation = {
+    signal: 'code',
+    subject,
+    asset: null,
+    holding: true,
+    figures: placed.figures,
+    detail: `Moved: ${c.moved.join('; ')}. ${placed.detail}`,
+    block,
+  };
+  if (placed.kind !== 'unexplained') obs.withheld = placed.detail;
+  return obs;
+}
+
+/** Signal 4: the vaults due a read this run, and the treasury record. */
+async function ledgerReadings(chain: AutoPauseChain, deps: RunDeps, open: Map<string, SignalRow>, block: bigint, now: number): Promise<Reading[]> {
+  const out: Reading[] = [];
+  const assets = await chain.ledgerAssets();
+  const openVaults = [...open.keys()]
+    .filter((k) => k.startsWith('vault-ledger|'))
+    .map((k) => k.slice('vault-ledger|'.length).split(':')[0] as Address);
+  const plan = await planLedgerReads({ chainId: chain.chainId, marks: deps.marks, source: deps.vaults, openVaults, nowSec: now });
+  if (plan.sweepAgeSec > SWEEP_MAX_AGE_SEC) {
+    await deps.alert(chain.chainId, `auto-pause:sweep:${chain.chainId}`, `Auto-pause watcher on ${chain.name}: the sweep of every vault's record has gone ${Math.floor(plan.sweepAgeSec / 3600)} h without completing (${plan.vaultCount} vaults); signal 4 is reading late.`, REALERT_SEC);
+  }
+  deps.log(`[auto-pause] ${chain.name}: ledger reads ${plan.vaults.length} of ${plan.vaultCount} vaults x ${assets.length} assets; sweep age ${plan.sweepAgeSec}s`);
+  const alertOnly = new Set(deps.settings.alertOnlyAssets);
+  const toReading = (signal: SignalId, f: LedgerFigures | LedgerUnread): Reading => {
+    const subject = `${f.holder}:${f.asset}`.toLowerCase();
+    if ('why' in f) return { signal, subject, why: f.why };
+    const obs: Observation = {
+      signal,
+      subject,
+      asset: f.asset,
+      holding: ledgerShort(f.liened, f.held, f.balance),
+      figures: `${signal === 'treasury-ledger' ? 'treasury' : `vault ${f.holder.toLowerCase()}`} liened ${f.liened} held ${f.held} bal ${f.balance}`,
+      block,
+    };
+    if (alertOnly.has(`${chain.chainId}:${f.asset.toLowerCase()}`)) obs.withheld = 'the asset is on the alert-only list (it rebases or takes a fee in transfer)';
+    return obs;
+  };
+  if (plan.vaults.length > 0 && assets.length > 0) {
+    for (const f of await chain.vaultLedgers(plan.vaults, assets, block)) out.push(toReading('vault-ledger', f));
+  }
+  await plan.commit();
+  const t = await chain.treasuryLedgers(assets, block);
+  if (Array.isArray(t)) for (const f of t) out.push(toReading('treasury-ledger', f));
+  return out;
+}
+
+async function sendPause(chain: AutoPauseChain, deps: RunDeps, tripped: { obs: Observation; heldSec: number }[], keyRefused: string | null, now: number): Promise<void> {
+  const first = tripped[0];
+  const status = await chain.status();
+  const reason = pauseReason(first.obs, first.obs.block);
+  const others = tripped.length > 1 ? ` Also tripped: ${tripped.slice(1).map((t) => `${t.obs.signal} ${t.obs.subject}`).join(', ')}.` : '';
+  const key = storeKey(first.obs.signal, first.obs.subject);
+  const detail = first.obs.detail ? ` ${first.obs.detail}` : '';
+  const hold = (why: string) =>
+    deps.alert(chain.chainId, `auto-pause:trip:${chain.chainId}:${key}:${why.slice(0, 24)}`, `Auto-pause watcher on ${chain.name}: TRIPPED ${reason}.${detail}${others} Not sent: ${why}.`, REALERT_SEC);
+
+  if (status.paused) return hold('the platform is already paused');
+  if (status.pausedUntil > status.chainTime) return hold(`an automatic window is already open until ${isoTime(status.pausedUntil)}`);
+  if (status.availableAt > status.chainTime) return hold(`the on-chain cooldown runs until ${isoTime(status.availableAt)}; the Pauser Safe can pause by hand`);
+  if (keyRefused !== null) return hold(keyRefused);
+  if (!deps.armed) return hold('the watcher is not armed (AUTO_PAUSE_ENABLED unset)');
+  if (!(await deps.holdLease())) return hold('this copy does not hold the auto-pause lease');
+
+  const out = await chain.autoPause(reason);
+  await deps.store.recordSend({
+    chainId: chain.chainId,
+    diamond: chain.diamond,
+    at: now,
+    signal: first.obs.signal,
+    subject: first.obs.subject,
+    reason,
+    hash: out.kind === 'sent' ? out.hash : null,
+    outcome: out.kind === 'sent' ? out.status : `refused: ${out.reason}`,
+  });
+  let said: string;
+  if (out.kind === 'sent') {
+    let windowEnd = 'unknown (the window could not be read after the send)';
+    try {
+      const after = await chain.status();
+      if (after.pausedUntil > 0) windowEnd = isoTime(after.pausedUntil);
+    } catch {
+      // stated as unknown above
+    }
+    said = `AUTO-PAUSE SENT on ${chain.name} (${out.status}), tx ${out.hash}. Reason on chain: ${reason}.${detail}${others} The window ends by itself at ${windowEnd}. If this is a real fault, the Pauser Safe must put a standing pause in place before then.`;
+  } else {
+    said = `Auto-pause on ${chain.name} NOT sent: the chain refused it in simulation (${out.reason}). Reason it would have carried: ${reason}.${others} The Pauser Safe can pause by hand.`;
+  }
+  deps.log(`[auto-pause] ${chain.name}: ${said}`);
+  await deps.alert(chain.chainId, `auto-pause:send:${chain.chainId}:${now}`, said, 0);
+}
+
+/** A short stable tag for an alert key (FNV-1a, 32 bits). */
+function fnv1a(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, '0');
+}
+
+const isoTime = (sec: number) => `${new Date(sec * 1000).toISOString().replace('.000', '')} (${sec})`;

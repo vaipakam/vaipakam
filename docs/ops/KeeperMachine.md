@@ -550,6 +550,82 @@ To stop it, `systemctl disable --now vaipakam-safety-relayer`. Its display
 copy then goes stale, and after ten minutes the agent refuses new messages
 as "not running"; queued messages expire by their own deadline.
 
+## 4c. The auto-pause watcher (#4190)
+
+The watcher reads four signals on every network each minute and, when one of
+them holds long enough to show a real fault, calls the Diamond's
+`autoPause(reason)`: a timed pause that ends by itself. It is a first
+response only. A real fault needs a standing pause by the Pauser Safe before
+the window ends, and every pause alert says when that is.
+
+**What it is.** The keeper's own attested bundle, started as
+`keeper-host.mjs --auto-pause` by `vaipakam-auto-pause.service`, with its own
+env file (`/etc/vaipakam/auto-pause.env`, template `auto-pause.env.example`),
+its own key and its own lease (`auto-pause`). Its key holds the Diamond's
+`WATCHER_ROLE` and nothing else, never `PAUSER_ROLE`; on a network where it
+holds any other role, or not that one, the watcher reads and alerts and sends
+nothing. It refuses to start while `KEEPER_PRIVATE_KEY` or
+`SAFETY_RELAYER_PRIVATE_KEY` is in its environment, and the keeper and the
+fee relayer refuse `AUTO_PAUSE_PRIVATE_KEY` in theirs. The updater installs
+the unit with every kit and restarts it when it is running; it never enables
+it. Its state is in the keeper's private database (migration `0022`); it
+writes nothing to the shared database.
+
+**The four signals.**
+
+1. **Price guard distrusted.** An open pair's asset reads Divergent on the
+   price guard on every read for 15 minutes, over at least 3 reads.
+2. **Withdraw room nearly gone.** An asset's outflow room is below 5% of its
+   capacity on every read for 30 minutes.
+3. **Code changed.** The live code no longer matches the network's
+   storage-layout anchor, the record the bundle carries. A change whose every
+   transaction carries the recorded owner's execution (the Timelock's
+   `CallExecuted` on the changed contract, or before handover the recorded
+   admin's own transaction) alerts "record update owed" and never pauses. A
+   change without it pauses once a later block confirms it, and, where
+   `AUTO_PAUSE_SECOND_RPC_<chainId>` is set, once the second endpoint agrees.
+   A network with no anchor reports "no record" and never pauses on this
+   signal.
+4. **A record says more is spoken for than is held.** A vault's liened plus
+   held amount of an asset is above its balance, or, where the Diamond is the
+   treasury, the treasury record is above the Diamond's balance, at two reads
+   at least 5 minutes apart in different blocks. Each run reads the vaults
+   with open signals, the vaults that moved since the last run, and a slice
+   of every vault; the whole sweep completes within a day, and the operators
+   hear when it does not. An asset on `AUTO_PAUSE_ALERT_ONLY_ASSETS` (one
+   that rebases or takes a fee in transfer) alerts only.
+
+**Signals 1 and 2 alert only** until the per-asset pause entry (#4498) is on
+chain: pausing the whole platform for one asset is more than either signal
+justifies. They still count and post as the others do.
+
+**Settings.** The holds, the reads, the floor and the alert-only list are
+settings in the env file, each bounded; a value out of bounds stops the
+service at start-up. The values in force are printed at start-up and posted
+to the ops chat, and so is every change.
+
+**What it never does.** It never sends while not armed, while the platform is
+already paused, while an automatic window is open, before the on-chain
+cooldown ends, or without its lease. Each of those is posted as "TRIPPED ...
+Not sent" with the reason. Every send is recorded with its reason and
+transaction in `keeper_auto_pause_send`.
+
+**Turning it on** (each step needs the owner's OK):
+
+1. Create a fresh account for the watcher, grant it `WATCHER_ROLE` on each
+   network's Diamond (through the Timelock where it owns the roles), and fund
+   it with what one pause send costs.
+2. Write `/etc/vaipakam/auto-pause.env` from the template (root, mode 600),
+   with the database settings, the RPCs and, where there is one, a second
+   endpoint per network.
+3. `systemctl enable --now vaipakam-auto-pause`, and confirm in
+   `journalctl -u vaipakam-auto-pause` that it reports itself not armed, the
+   settings, and no key refusal on any network.
+4. Set `AUTO_PAUSE_ENABLED=true` and restart the unit.
+
+To stop it, `systemctl disable --now vaipakam-auto-pause`. Stopping it
+lifts no pause it sent: a window ends by itself.
+
 ## 5. Start disarmed, validate, then arm
 
 The cutover. Confirm §2 first, because enabling the unit also starts it at

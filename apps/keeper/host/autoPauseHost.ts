@@ -1,0 +1,298 @@
+/**
+ * The auto-pause watcher's host (#4190): `keeper-host.mjs --auto-pause`.
+ *
+ * The same attested bundle as the keeper, started by its own unit
+ * (`vaipakam-auto-pause.service`) with its own env file and key. No two
+ * services share a key:
+ *   - this mode refuses to start while `KEEPER_PRIVATE_KEY` or
+ *     `SAFETY_RELAYER_PRIVATE_KEY` is in its environment, and needs
+ *     `AUTO_PAUSE_PRIVATE_KEY`;
+ *   - the keeper and relayer modes refuse to start while
+ *     `AUTO_PAUSE_PRIVATE_KEY` is in theirs (`main.ts`, `safetyRelayerHost.ts`).
+ *
+ * Each minute: confirm both databases' schemas, hold the `auto-pause` lease
+ * (one copy per watcher, as the keeper holds `keeper`), then one run
+ * (`src/autoPause.ts`). The lease is renewed at the start of the run, before
+ * the send, and by the tick runner while a long run is still going. Armed only
+ * by `AUTO_PAUSE_ENABLED=true`; disarmed, it reads, keeps its counts and
+ * alerts, and sends nothing.
+ *
+ * It reads the shared database (the open pairs' assets, the vaults, the
+ * activity rows that say which vaults moved) and writes only its own tables
+ * in the keeper's private database (migration 0022). It writes no shared
+ * table; what it did is on chain (`AutoPaused`) and in the operator chat.
+ */
+import { hostname as osHostname } from 'node:os';
+import { createSchemaGate } from '@vaipakam/lib/d1SchemaGate';
+import { getDeployment } from '@vaipakam/contracts/deployments';
+import type { Address, Hex } from 'viem';
+import { readAutoPauseSettings, runAutoPause, settingsLine, type MarkStore, type SignalId, type SignalRow, type SignalStore } from '../src/autoPause';
+import { ANCHOR_FILES } from '../src/autoPauseAnchors';
+import type { VaultSource } from '../src/autoPauseLedger';
+import { getChainConfigs, type Env } from '../src/env';
+import { armEpochFence } from '../src/epochFence';
+import { sendOpsAlert } from '../src/opsAlert';
+import { trackedPairAssets } from '../src/priceCheckpoint';
+import { snapshotAssets } from '../src/dailyOracleSnapshot';
+import { claimRunnerLease } from '../src/runnerLease';
+import { PRIVATE_DB_ID } from '../scripts/lib/keeper-databases.mjs';
+import { autoPauseChain } from './autoPauseChain';
+import { createD1HttpDatabase } from './d1Http';
+import { HOST_SETTINGS } from './hostEnv';
+import { createPrivateDbGate } from './privateDbGate';
+
+export const AUTO_PAUSE_KEY = 'AUTO_PAUSE_PRIVATE_KEY';
+export const AUTO_PAUSE_FLAG = 'AUTO_PAUSE_ENABLED';
+export const AUTO_PAUSE_LEASE = 'auto-pause';
+/** A second endpoint per network that must agree before a code change counts. */
+export const secondRpcName = (chainId: number) => `AUTO_PAUSE_SECOND_RPC_${chainId}`;
+
+type Vars = Record<string, string | undefined>;
+
+/** Why this environment may not run the watcher, or null. */
+export function autoPauseEnvRefusal(vars: Vars): string | null {
+  if (vars.KEEPER_PRIVATE_KEY) return 'KEEPER_PRIVATE_KEY is set; the watcher never holds the keeper key';
+  if (vars.SAFETY_RELAYER_PRIVATE_KEY) return 'SAFETY_RELAYER_PRIVATE_KEY is set; the watcher never holds the relayer key';
+  const key = vars[AUTO_PAUSE_KEY];
+  if (!key) return `${AUTO_PAUSE_KEY} is not set`;
+  if (!/^0x[0-9a-fA-F]{64}$/.test(key)) return `${AUTO_PAUSE_KEY} is not a 32-byte hex key`;
+  const { refused } = readAutoPauseSettings(vars);
+  if (refused.length > 0) return `settings refused: ${refused.join('; ')}`;
+  return null;
+}
+
+export function autoPauseArmed(vars: Vars): boolean {
+  return vars[AUTO_PAUSE_FLAG] === 'true';
+}
+
+/** The start-up lines: posture and settings, said once. */
+export function autoPauseStartLines(vars: Vars): string[] {
+  const { settings } = readAutoPauseSettings(vars);
+  return [
+    autoPauseArmed(vars) ? 'armed' : `not armed (${AUTO_PAUSE_FLAG} unset): reads and alerts, sends nothing`,
+    `settings: ${settingsLine(settings)}`,
+  ];
+}
+
+function holder(vars: Vars, hostname?: () => string): string {
+  return vars.AUTO_PAUSE_RUNNER_ID || `host:${(hostname ?? osHostname)()}`;
+}
+
+async function claimLease(keeperDb: D1Database, vars: Vars, hostname?: () => string) {
+  return claimRunnerLease(keeperDb, holder(vars, hostname), undefined, undefined, AUTO_PAUSE_LEASE);
+}
+
+/** The tick runner's `onSkip`: a run still going at the next minute renews the lease. */
+export function createAutoPauseLeaseRenewal(deps: { vars: () => Vars; log: (line: string) => void; fetchFn?: typeof fetch; hostname?: () => string }) {
+  return async (): Promise<void> => {
+    const vars = deps.vars();
+    const accountId = vars[HOST_SETTINGS.accountId];
+    const apiToken = vars[HOST_SETTINGS.apiToken];
+    if (!accountId || !apiToken) return;
+    const keeperDb = createD1HttpDatabase({ accountId, databaseId: PRIVATE_DB_ID, apiToken, fetchFn: deps.fetchFn });
+    const lease = await claimLease(keeperDb, vars, deps.hostname);
+    if (!lease.held) deps.log(`[auto-pause] lease not renewed during a long run: ${lease.reason}`);
+  };
+}
+
+/** The signal rows, in the keeper's private database. */
+export function d1SignalStore(db: D1Database): SignalStore {
+  return {
+    async open(chainId) {
+      const rows = await db
+        .prepare('SELECT signal, subject, since, last_seen, reads, first_block FROM keeper_auto_pause_signal WHERE chain_id = ?1')
+        .bind(chainId)
+        .all<{ signal: string; subject: string; since: number; last_seen: number; reads: number; first_block: string }>();
+      const out = new Map<string, SignalRow>();
+      for (const r of rows.results ?? []) {
+        out.set(`${r.signal}|${r.subject}`, { since: Number(r.since), lastSeen: Number(r.last_seen), reads: Number(r.reads), firstBlock: BigInt(r.first_block) });
+      }
+      return out;
+    },
+    async upsert(chainId, signal, subject, row) {
+      await db
+        .prepare(
+          `INSERT INTO keeper_auto_pause_signal (chain_id, signal, subject, since, last_seen, reads, first_block)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+           ON CONFLICT (chain_id, signal, subject) DO UPDATE SET
+             since = excluded.since, last_seen = excluded.last_seen, reads = excluded.reads, first_block = excluded.first_block`,
+        )
+        .bind(chainId, signal, subject.toLowerCase(), row.since, row.lastSeen, row.reads, row.firstBlock.toString())
+        .run();
+    },
+    async clear(chainId, signal: SignalId, subject) {
+      await db.prepare('DELETE FROM keeper_auto_pause_signal WHERE chain_id = ?1 AND signal = ?2 AND subject = ?3').bind(chainId, signal, subject.toLowerCase()).run();
+    },
+    async recordSend(r) {
+      await db
+        .prepare(
+          `INSERT INTO keeper_auto_pause_send (chain_id, diamond, at, signal, subject, reason, tx_hash, outcome)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`,
+        )
+        .bind(r.chainId, r.diamond.toLowerCase(), r.at, r.signal, r.subject, r.reason, r.hash, r.outcome)
+        .run();
+    },
+  };
+}
+
+/** The named marks, in the keeper's private database. */
+export function d1MarkStore(db: D1Database, nowSec: () => number): MarkStore {
+  return {
+    async get(chainId, name) {
+      const row = await db.prepare('SELECT value FROM keeper_auto_pause_mark WHERE chain_id = ?1 AND name = ?2').bind(chainId, name).first<{ value: string }>();
+      return row ? row.value : null;
+    },
+    async set(chainId, name, value) {
+      await db
+        .prepare(
+          `INSERT INTO keeper_auto_pause_mark (chain_id, name, value, updated_at) VALUES (?1, ?2, ?3, ?4)
+           ON CONFLICT (chain_id, name) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+        )
+        .bind(chainId, name, value, nowSec())
+        .run();
+    },
+    async remove(chainId, name) {
+      await db.prepare('DELETE FROM keeper_auto_pause_mark WHERE chain_id = ?1 AND name = ?2').bind(chainId, name).run();
+    },
+  };
+}
+
+/** The vaults, from the shared database the indexer writes (read only). */
+export function d1VaultSource(db: D1Database): VaultSource {
+  return {
+    async movedVaults(chainId, afterBlock, toBlock) {
+      const rows = await db
+        .prepare(
+          `SELECT DISTINCT uv.vault AS vault
+             FROM activity_events ae
+             JOIN user_vaults uv
+               ON uv.chain_id = ae.chain_id
+              AND (lower(uv.account) = lower(ae.actor) OR lower(uv.vault) = lower(ae.vault_emitter))
+            WHERE ae.chain_id = ?1 AND ae.block_number > ?2 AND ae.block_number <= ?3`,
+        )
+        .bind(chainId, afterBlock, toBlock)
+        .all<{ vault: string }>();
+      return (rows.results ?? []).map((r) => r.vault.toLowerCase() as Address);
+    },
+    async latestActivityBlock(chainId) {
+      const row = await db.prepare('SELECT MAX(block_number) AS b FROM activity_events WHERE chain_id = ?1').bind(chainId).first<{ b: number | null }>();
+      return row?.b == null ? null : Number(row.b);
+    },
+    async vaultCount(chainId) {
+      const row = await db.prepare('SELECT COUNT(*) AS n FROM user_vaults WHERE chain_id = ?1').bind(chainId).first<{ n: number }>();
+      return Number(row?.n ?? 0);
+    },
+    async vaultsPage(chainId, offset, limit) {
+      const rows = await db
+        .prepare('SELECT vault FROM user_vaults WHERE chain_id = ?1 ORDER BY vault LIMIT ?2 OFFSET ?3')
+        .bind(chainId, limit, offset)
+        .all<{ vault: string }>();
+      return (rows.results ?? []).map((r) => r.vault.toLowerCase() as Address);
+    },
+  };
+}
+
+/**
+ * The ERC-20 assets any loan or open offer on the network has named: the
+ * only assets a vault record can carry a lien or a held amount in.
+ */
+export async function ledgerAssets(db: D1Database, chainId: number): Promise<Address[]> {
+  const rows = await db
+    .prepare(
+      `SELECT lending_asset AS asset FROM loans WHERE chain_id = ?1 AND asset_type = 0
+       UNION SELECT collateral_asset FROM loans WHERE chain_id = ?1 AND collateral_asset_type = 0
+       UNION SELECT lending_asset FROM offers WHERE chain_id = ?1 AND asset_type = 0 AND is_stub = 0
+       UNION SELECT collateral_asset FROM offers WHERE chain_id = ?1 AND collateral_asset_type = 0 AND is_stub = 0`,
+    )
+    .bind(chainId)
+    .all<{ asset: string }>();
+  return snapshotAssets((rows.results ?? []).map((r) => r.asset), chainId, 'autoPause');
+}
+
+/** One minute of the watcher. Rebuilt from the environment each time. */
+export function createAutoPauseTick(deps: { vars: () => Vars; log: (line: string) => void; fetchFn?: typeof fetch; hostname?: () => string }) {
+  const gate = createSchemaGate();
+  const privateGate = createPrivateDbGate();
+  return async (): Promise<void> => {
+    const vars = deps.vars();
+    const refused = autoPauseEnvRefusal(vars);
+    if (refused !== null) {
+      deps.log(`[auto-pause] run declined: ${refused}`);
+      return;
+    }
+    const accountId = vars[HOST_SETTINGS.accountId];
+    const databaseId = vars[HOST_SETTINGS.databaseId];
+    const apiToken = vars[HOST_SETTINGS.apiToken];
+    if (!accountId || !databaseId || !apiToken) {
+      deps.log('[auto-pause] run declined: the database settings are not all set');
+      return;
+    }
+    if (databaseId.toLowerCase() === PRIVATE_DB_ID.toLowerCase()) {
+      deps.log(`[auto-pause] run declined: ${HOST_SETTINGS.databaseId} names the keeper's private database`);
+      return;
+    }
+    const db = createD1HttpDatabase({ accountId, databaseId, apiToken, fetchFn: deps.fetchFn });
+    const keeperDb = createD1HttpDatabase({ accountId, databaseId: PRIVATE_DB_ID, apiToken, fetchFn: deps.fetchFn });
+    const schema = await gate.check(db);
+    if (schema.state !== 'current') {
+      deps.log(`[auto-pause] run declined: the shared database schema is ${schema.state === 'unknown' ? 'unreadable' : `missing ${schema.missing.join(', ')}`}`);
+      return;
+    }
+    const priv = await privateGate.check(keeperDb);
+    if (!priv.ok) {
+      deps.log(priv.line.replace('[keeper-host] tick', '[auto-pause] run'));
+      return;
+    }
+    const lease = await claimLease(keeperDb, vars, deps.hostname);
+    if (!lease.held) {
+      deps.log(`[auto-pause] run declined: ${lease.reason}`);
+      return;
+    }
+    const { settings } = readAutoPauseSettings(vars);
+    const key = vars[AUTO_PAUSE_KEY] as Hex;
+    const configs = getChainConfigs(vars as unknown as Env);
+    // The epoch fence, as the keeper arms it: a chain-scoped operator alert
+    // is posted only while the indexer is settled on the Diamond this run
+    // was started for (epochFence.ts).
+    armEpochFence(db, configs);
+    const now = () => Math.floor(Date.now() / 1000);
+    const alertEnv = { TG_OPS_BOT_TOKEN: vars.TG_OPS_BOT_TOKEN, TG_OPS_CHAT_ID: vars.TG_OPS_CHAT_ID, KEEPER_DB: keeperDb } as unknown as Env;
+    const chains = configs.flatMap((c) => {
+      const dep = getDeployment(c.id);
+      if (!dep) return [];
+      return [
+        autoPauseChain({
+          chainId: c.id,
+          name: c.name,
+          rpc: c.rpc,
+          secondRpc: vars[secondRpcName(c.id)] || undefined,
+          diamond: c.diamond as Address,
+          privateKey: key,
+          admin: dep.admin as Address,
+          timelock: dep.timelock as Address | undefined,
+          pairAssets: () => trackedPairAssets({ DB: db } as unknown as Env, c.id),
+          ledgerAssets: () => ledgerAssets(db, c.id),
+          anchorJson: ANCHOR_FILES[c.id]?.json,
+        }),
+      ];
+    });
+    await runAutoPause({
+      chains,
+      store: d1SignalStore(keeperDb),
+      marks: d1MarkStore(keeperDb, now),
+      vaults: d1VaultSource(db),
+      settings,
+      armed: autoPauseArmed(vars),
+      holdLease: async () => {
+        const renewed = await claimLease(keeperDb, vars, deps.hostname);
+        if (!renewed.held) deps.log(`[auto-pause] lease lost mid-run: ${renewed.reason}`);
+        return renewed.held;
+      },
+      alert: async (chainId, alertKey, text, minIntervalSec) => {
+        await sendOpsAlert(alertEnv, alertKey, text, minIntervalSec, now(), chainId);
+      },
+      nowSec: now,
+      log: deps.log,
+    });
+  };
+}

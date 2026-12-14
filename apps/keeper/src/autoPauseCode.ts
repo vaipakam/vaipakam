@@ -1,0 +1,235 @@
+/**
+ * #4190 signal 3 — the code the Diamond runs, against the network's recorded
+ * storage-layout anchor (`contracts/deployments/<slug>/storage-layout.anchor.json`).
+ *
+ * The anchor's `codeFingerprint` is computed by the deploy and refresh
+ * scripts (`contracts/script/lib/StorageLayoutRecord.sol`, `liveCodeMap` and
+ * `codeFingerprint`). This module recomputes the same fingerprint from the
+ * live chain with one difference, stated: the PROXY LIST is the anchor's
+ * own. The scripts discover proxies by walking the deployment artifact and
+ * the Diamond's satellites; repeating that walk here would be a second copy
+ * of a rule that already has one. So a proxy that the chain reaches but the
+ * anchor never named is not seen by this signal; every named proxy's
+ * implementation and code is.
+ *
+ * Each part is compared on its own as well, so the alert says what moved:
+ * the Diamond, its diamondCut facet, the facet list, the vault or adapter
+ * template, a proxy's implementation, or the code at any of them.
+ *
+ * `codehash` follows EIP-1052, as the scripts read it: zero for an account
+ * that does not exist (no code, no balance, nonce 0), else the hash of its
+ * code (the hash of empty for an account with no code).
+ */
+import { encodeAbiParameters, keccak256, type Address, type Hex } from 'viem';
+
+export interface CodeAnchor {
+  diamond: Address;
+  cutFacet: Address;
+  vaultTemplate: Address;
+  adapterTemplate: Address;
+  proxies: Address[];
+  implementations: Address[];
+  facetsFingerprint: Hex;
+  codeHashes: Hex;
+  codeFingerprint: Hex;
+}
+
+/** The live reads the fingerprint needs. */
+export interface CodeReader {
+  facetAddress(selector: Hex): Promise<Address>;
+  facetAddresses(): Promise<Address[]>;
+  /** `getVaultBeacon()`, zero when it reverts or is not routed. */
+  vaultBeacon(): Promise<Address>;
+  /** `beacon.implementation()`, zero when it reverts. */
+  beaconImplementation(beacon: Address): Promise<Address>;
+  /** `aggregatorAdapterTemplate()`, zero when it reverts or is not routed. */
+  adapterTemplate(): Promise<Address>;
+  /** The EIP-1967 implementation slot, zero for an account with no code. */
+  implementationOf(proxy: Address): Promise<Address>;
+  /** The EIP-1052 code hash. */
+  codeHash(account: Address): Promise<Hex>;
+}
+
+const DIAMOND_CUT_SELECTOR = '0x1f931c1c' as Hex;
+const ZERO = '0x0000000000000000000000000000000000000000' as Address;
+
+export type CodeCheck =
+  | { state: 'match' }
+  | { state: 'mismatch'; moved: string[] }
+  | { state: 'no-record'; why: string };
+
+const lc = (a: string) => a.toLowerCase();
+
+export function parseAnchor(json: unknown): CodeAnchor | null {
+  if (!json || typeof json !== 'object') return null;
+  const o = json as Record<string, unknown>;
+  const addr = (v: unknown) => (typeof v === 'string' && /^0x[0-9a-fA-F]{40}$/.test(v) ? (v as Address) : null);
+  const word = (v: unknown) => (typeof v === 'string' && /^0x[0-9a-fA-F]{64}$/.test(v) ? (v as Hex) : null);
+  const list = (v: unknown) => (Array.isArray(v) && v.every((x) => addr(x) !== null) ? (v as Address[]) : null);
+  const a = {
+    diamond: addr(o.diamond),
+    cutFacet: addr(o.cutFacet),
+    vaultTemplate: addr(o.vaultTemplate),
+    adapterTemplate: addr(o.adapterTemplate),
+    proxies: list(o.proxies),
+    implementations: list(o.implementations),
+    facetsFingerprint: word(o.facetsFingerprint),
+    codeHashes: word(o.codeHashes),
+    codeFingerprint: word(o.codeFingerprint),
+  };
+  if (Object.values(a).some((v) => v === null)) return null;
+  if (a.proxies!.length !== a.implementations!.length) return null;
+  return a as CodeAnchor;
+}
+
+const addrList = (xs: Address[]) => encodeAbiParameters([{ type: 'address[]' }], [xs]);
+
+export async function checkCode(diamond: Address, anchor: CodeAnchor | null, read: CodeReader): Promise<CodeCheck> {
+  if (anchor === null) return { state: 'no-record', why: 'the bundle carries no storage-layout anchor for this network' };
+  if (lc(anchor.diamond) !== lc(diamond)) {
+    return { state: 'no-record', why: `the bundle's anchor names Diamond ${anchor.diamond}, not ${diamond}` };
+  }
+  const cutFacet = await read.facetAddress(DIAMOND_CUT_SELECTOR);
+  const facets = await read.facetAddresses();
+  const beacon = await read.vaultBeacon();
+  const vaultTemplate = beacon === ZERO ? ZERO : await read.beaconImplementation(beacon);
+  const adapterTemplate = await read.adapterTemplate();
+  const proxies = anchor.proxies;
+  const implementations: Address[] = [];
+  for (const p of proxies) implementations.push(await read.implementationOf(p));
+
+  const hashes: Hex[] = [];
+  for (const a of [diamond, cutFacet, ...facets, vaultTemplate, adapterTemplate, ...proxies, ...implementations]) {
+    hashes.push(await read.codeHash(a));
+  }
+  const codeHashes = keccak256(encodeAbiParameters([{ type: 'bytes32[]' }], [hashes]));
+  const fingerprint = keccak256(
+    encodeAbiParameters(
+      [
+        { type: 'address' },
+        { type: 'address' },
+        { type: 'address[]' },
+        { type: 'address' },
+        { type: 'address' },
+        { type: 'address[]' },
+        { type: 'address[]' },
+        { type: 'bytes32' },
+      ],
+      [diamond, cutFacet, facets, vaultTemplate, adapterTemplate, proxies, implementations, codeHashes],
+    ),
+  );
+  if (lc(fingerprint) === lc(anchor.codeFingerprint)) return { state: 'match' };
+
+  const moved: string[] = [];
+  if (lc(cutFacet) !== lc(anchor.cutFacet)) moved.push(`diamondCut facet ${anchor.cutFacet} -> ${cutFacet}`);
+  if (lc(keccak256(addrList(facets))) !== lc(anchor.facetsFingerprint)) moved.push('the facet list');
+  if (lc(vaultTemplate) !== lc(anchor.vaultTemplate)) moved.push(`vault template ${anchor.vaultTemplate} -> ${vaultTemplate}`);
+  if (lc(adapterTemplate) !== lc(anchor.adapterTemplate)) moved.push(`adapter template ${anchor.adapterTemplate} -> ${adapterTemplate}`);
+  proxies.forEach((p, i) => {
+    if (lc(implementations[i]) !== lc(anchor.implementations[i])) moved.push(`proxy ${p} implementation ${anchor.implementations[i]} -> ${implementations[i]}`);
+  });
+  if (lc(codeHashes) !== lc(anchor.codeHashes)) moved.push('the code at one or more of those addresses');
+  if (moved.length === 0) moved.push('the fingerprint (no single part named)');
+  return { state: 'mismatch', moved };
+}
+
+/** One transaction that changed code the anchor records, from its event. */
+export interface ChangeTx {
+  hash: Hex;
+  block: bigint;
+  /** The contract whose code or routing changed (the event's emitter). */
+  emitter: Address;
+  /** The event that says so. */
+  event: string;
+}
+
+/** Whether a change carries the recorded owner's execution, and how. */
+export type Explanation = { kind: 'explained'; how: string } | { kind: 'unexplained'; why: string };
+
+/** The marks the placement keeps per network (a `MarkStore` subset). */
+export interface PlacementMarks {
+  get(chainId: number, name: string): Promise<string | null>;
+  set(chainId: number, name: string, value: string): Promise<void>;
+}
+
+/** The most blocks one run scans for change events; a longer gap reads on. */
+export const MAX_SCAN_BLOCKS = 20_000n;
+
+export type Placement =
+  /** Not yet scanned up to the read block; counted neither way. */
+  | { kind: 'placing'; why: string }
+  /** No block where the code last matched is recorded, so the change cannot be placed. */
+  | { kind: 'unplaceable'; figures: string; detail: string }
+  /** Every change found carries the recorded owner's execution. */
+  | { kind: 'explained'; figures: string; detail: string }
+  /** A change without it, or code that moved with no change transaction at all. */
+  | { kind: 'unexplained'; figures: string; detail: string };
+
+/**
+ * Place a code change between the last block where the code matched the
+ * anchor (`code-match`, written by the run) and `block`, by the change
+ * events in between. Kept as marks, so a restart loses nothing and each run
+ * scans only what it has not scanned:
+ *
+ *   code-scan         the last block scanned
+ *   code-found        how many change transactions were found
+ *   code-unexplained  the first change without the owner's execution
+ *
+ * The run clears all three when the code matches again. Marks move only
+ * after a whole scan step has read cleanly; a failed read throws and the
+ * next run repeats the step.
+ */
+export async function placeCodeChange(deps: {
+  chainId: number;
+  block: bigint;
+  marks: PlacementMarks;
+  changes: (from: bigint, to: bigint) => Promise<ChangeTx[]>;
+  explain: (tx: ChangeTx) => Promise<Explanation>;
+}): Promise<Placement> {
+  const { chainId, block, marks } = deps;
+  const matchMark = await marks.get(chainId, 'code-match');
+  if (matchMark === null) {
+    const detail =
+      'The change cannot be placed: no block where the code last matched the anchor is recorded (the code differed when this service first read it), so it alerts only. Update the record, or confirm the change by hand.';
+    return { kind: 'unplaceable', figures: 'code differs; change not placeable', detail };
+  }
+  const matchBlock = BigInt(matchMark);
+  let scanned = BigInt((await marks.get(chainId, 'code-scan')) ?? matchMark);
+  let found = Number((await marks.get(chainId, 'code-found')) ?? '0');
+  let unexplained = await marks.get(chainId, 'code-unexplained');
+  if (unexplained === null && scanned < block) {
+    const to = scanned + MAX_SCAN_BLOCKS < block ? scanned + MAX_SCAN_BLOCKS : block;
+    const txs = await deps.changes(scanned + 1n, to);
+    const byHash = new Map<string, ChangeTx>();
+    for (const t of txs) if (!byHash.has(t.hash.toLowerCase())) byHash.set(t.hash.toLowerCase(), t);
+    let firstUnexplained: string | null = null;
+    for (const t of byHash.values()) {
+      const e = await deps.explain(t);
+      if (e.kind === 'unexplained' && firstUnexplained === null) firstUnexplained = `${t.hash} (${t.event} on ${t.emitter}, block ${t.block}): ${e.why}`;
+    }
+    found += byHash.size;
+    scanned = to;
+    await marks.set(chainId, 'code-found', String(found));
+    if (firstUnexplained !== null) {
+      unexplained = firstUnexplained;
+      await marks.set(chainId, 'code-unexplained', firstUnexplained);
+    }
+    await marks.set(chainId, 'code-scan', scanned.toString());
+  }
+  if (unexplained !== null) {
+    return { kind: 'unexplained', figures: `code changed, unexplained tx ${unexplained.slice(0, 66)}`, detail: `Unexplained change: ${unexplained}.` };
+  }
+  if (scanned < block) return { kind: 'placing', why: `placing the code change: scanned to block ${scanned} of ${block}` };
+  if (found === 0) {
+    return {
+      kind: 'unexplained',
+      figures: `code changed after b${matchBlock}, no change tx`,
+      detail: `The code differs and no change transaction was found after block ${matchBlock}, when it last matched.`,
+    };
+  }
+  return {
+    kind: 'explained',
+    figures: `code changed by the recorded owner after b${matchBlock}`,
+    detail: `Every change since block ${matchBlock} (${found} transaction${found === 1 ? '' : 's'}) carries the recorded owner's execution. Record update owed: the bundle's anchor must be updated to match.`,
+  };
+}
