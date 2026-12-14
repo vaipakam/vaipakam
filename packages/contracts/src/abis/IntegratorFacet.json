@@ -104,12 +104,12 @@
     "inputs": [],
     "outputs": [
       {
-        "name": "defaultRateBps",
+        "name": "sliceBps",
         "type": "uint256",
         "internalType": "uint256"
       },
       {
-        "name": "ceilingBps",
+        "name": "maxSliceBps",
         "type": "uint256",
         "internalType": "uint256"
       }

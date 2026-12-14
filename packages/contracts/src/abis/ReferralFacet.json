@@ -74,7 +74,7 @@
         "internalType": "uint256"
       },
       {
-        "name": "ceilingBps",
+        "name": "maxSlicesSumBps",
         "type": "uint256",
         "internalType": "uint256"
       }
