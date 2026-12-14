@@ -1,4 +1,4 @@
-## Indexer, agent and app — the user guides move into one shared package (PR #TBD)
+## Indexer, agent and app — the user guides move into one shared package (PR #4532)
 
 The Basic and Advanced user guides, in all ten languages, now live in their own
 package instead of inside the website. The site reads them from there exactly as
