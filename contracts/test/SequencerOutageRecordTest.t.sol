@@ -339,4 +339,90 @@ contract SequencerOutageRecordTest is Test {
         assertLt(one, 150_000, "record cost");
         assertLt(read, 120_000, "read cost");
     }
+
+    // ── the record's events and reads, named ───────────────────────────
+
+    /// @dev Binding states the guard it bound to.
+    /// @custom:spec PLT-091 functional
+    function test_bind_emitsOutageRecordBound() public {
+        SequencerOutageRecord r = new SequencerOutageRecord();
+        SequencerOutageClock c = new SequencerOutageClock(r);
+        RecordGuardStub g = new RecordGuardStub();
+        g.wire(address(c));
+        vm.expectEmit(true, false, false, true, address(r));
+        emit SequencerOutageRecord.OutageRecordBound(address(g));
+        r.bind(address(g));
+        assertEq(r.guard(), address(g));
+    }
+
+    /// @dev One closed outage: the record appends its span through the
+    ///      recovery grace, states it and the time it reached, and its reads
+    ///      return the span and the outage inside any part of it.
+    /// @custom:spec PLT-091 functional
+    function test_record_emitsTheSpanAndTheAdvance_windowAtAndOutageInReadIt() public {
+        uint64 down = uint64(start + 1 days);
+        uint64 hi = uint64(start + 1 days + 30 minutes + GRACE);
+        _outage(feed, down, 30 minutes);
+        vm.warp(start + 2 days);
+        vm.expectEmit(true, false, false, true, address(rec));
+        emit SequencerOutageRecord.OutageRecorded(0, down, hi);
+        vm.expectEmit(true, true, false, true, address(rec));
+        emit SequencerOutageRecord.OutageRecordAdvanced(uint64(start + 2 days), address(feed), address(this));
+        assertTrue(rec.record());
+
+        SequencerOutageRecord.Window memory w = rec.windowAt(0);
+        assertEq(w.lo, down, "span start");
+        assertEq(w.hi, hi, "span end, grace included");
+        assertEq(w.before, 0, "nothing recorded before the first span");
+        vm.expectRevert();
+        rec.windowAt(1);
+
+        assertEq(rec.outageIn(start, start + 2 days), 30 minutes + GRACE, "the whole span");
+        assertEq(rec.outageIn(down + 10 minutes, down + 20 minutes), 10 minutes, "inside the span");
+        assertEq(rec.outageIn(down + 1 hours, start + 30 days), 30 minutes, "counted only up to the observation");
+        assertEq(rec.outageIn(start + 30 days, start + 31 days), 0, "after the observation");
+        assertEq(rec.outageIn(start - 1 days, start), 0, "before the record began");
+    }
+
+    /// @dev An outage still open when recorded, then recorded again after it
+    ///      ends: the second call widens the same span and states it again
+    ///      under the same index.
+    /// @custom:spec PLT-091 functional
+    function test_record_openOutageWidened_emitsTheSameIndex() public {
+        uint64 down = uint64(start + 1 days);
+        vm.warp(down);
+        feed.setStatus(1, down);
+        vm.warp(down + 2 hours);
+        vm.expectEmit(true, false, false, true, address(rec));
+        emit SequencerOutageRecord.OutageRecorded(0, down, down + 2 hours);
+        rec.record();
+        vm.warp(down + 5 hours);
+        feed.setStatus(0, down + 5 hours);
+        vm.warp(down + 2 days);
+        vm.expectEmit(true, false, false, true, address(rec));
+        emit SequencerOutageRecord.OutageRecorded(0, down, uint64(down + 5 hours + GRACE));
+        rec.record();
+        assertEq(rec.windowCount(), 1);
+        assertEq(rec.windowAt(0).hi, down + 5 hours + GRACE);
+    }
+
+    /// @dev A gap the record cannot read back is stated with where it began,
+    ///      the capped start counted, and the oldest round read.
+    /// @custom:spec PLT-091 functional
+    function test_record_unreadGap_emitsOutageUnreadRecorded() public {
+        uint256 gap = CAP + 1;
+        vm.warp(start + gap - 1 minutes);
+        feed.setStatus(1, vm.getBlockTimestamp());
+        vm.warp(start + gap);
+        feed.setStatus(0, vm.getBlockTimestamp());
+        feed.setRoundMissing(2, true);
+        vm.warp(vm.getBlockTimestamp() + 1 days);
+        uint64 from = uint64(start + gap - CAP);
+        vm.expectEmit(false, false, false, true, address(rec));
+        emit SequencerOutageRecord.OutageUnreadRecorded(uint64(start), from, uint64(start + gap), address(feed));
+        vm.expectEmit(true, false, false, true, address(rec));
+        emit SequencerOutageRecord.OutageRecorded(0, from, uint64(start + gap + GRACE));
+        rec.record();
+        assertEq(rec.windowAt(0).lo, from, "the gap counts from the capped start");
+    }
 }
