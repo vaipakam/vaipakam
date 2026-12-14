@@ -3862,7 +3862,7 @@
       "prepayListingBufferHint": "Wie weit der Preis eines Angebots über dem geschuldeten Betrag liegen muss, damit Zinsen, die bis zur Ausführung durch einen Käufer hinzukommen, noch gedeckt sind.",
       "prepayListingBufferUnset": "nicht festgelegt, daher wird jedes neue Angebot abgelehnt",
       "baskets": "Sicherheitenkorb",
-      "basketsHint": "Ob ein Angebot einen Korb nennen darf: zwei oder drei Sicherheiten-Token statt einem. Aus lehnt neue Korb-Angebote ab.",
+      "basketsHint": "Ob ein Angebot einen Korb nennen darf: zwei oder drei Sicherheiten-Token statt einem. Aus lehnt neue Korb-Angebote ab und ebenso die Eröffnung eines Kredits aus einem bereits veröffentlichten; bereits laufende Korb-Kredite behalten jeden Schritt.",
       "rewardsHeading": "VPFI-Gebührentarif und Belohnungen",
       "fullTariff": "Vollständiger VPFI-Gebührentarif",
       "fullTariffHint": "So angezeigt, wie er wirkt: nur aktiv, solange sein Schalter an ist und dieses Netzwerk das VPFI-Hauptnetzwerk ist. Deaktiviert lehnt jede Anmeldung zum vollständigen Tarif ab.",

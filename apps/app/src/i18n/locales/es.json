@@ -3862,7 +3862,7 @@
       "prepayListingBufferHint": "Cuánto por encima de lo adeudado debe estar el precio de un anuncio, para que los intereses añadidos antes de que un comprador lo complete sigan cubiertos.",
       "prepayListingBufferUnset": "no establecido, así que se rechaza todo anuncio nuevo",
       "baskets": "Cesta de garantías",
-      "basketsHint": "Si una oferta puede indicar una cesta: dos o tres tokens de garantía en lugar de uno. Desactivado rechaza nuevas ofertas con cesta.",
+      "basketsHint": "Si una oferta puede indicar una cesta: dos o tres tokens de garantía en lugar de uno. Desactivado rechaza nuevas ofertas con cesta y la apertura de un préstamo desde una ya publicada; los préstamos con cesta ya abiertos conservan cada paso.",
       "rewardsHeading": "Tarifa de comisiones VPFI y recompensas",
       "fullTariff": "Tarifa completa de comisiones VPFI",
       "fullTariffHint": "Se muestra tal como actúa: activa solo mientras su interruptor está activado y esta red es la red principal de VPFI. Desactivada rechaza toda adhesión a la tarifa completa.",

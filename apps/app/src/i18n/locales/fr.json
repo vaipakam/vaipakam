@@ -3862,7 +3862,7 @@
       "prepayListingBufferHint": "De combien le prix d’une mise en vente doit dépasser le montant dû, pour que les intérêts ajoutés avant qu’un acheteur ne l’exécute restent couverts.",
       "prepayListingBufferUnset": "non défini, donc toute nouvelle mise en vente est refusée",
       "baskets": "Panier de garanties",
-      "basketsHint": "Si une offre peut désigner un panier : deux ou trois jetons de garantie au lieu d'un seul. Désactivé refuse les nouvelles offres avec panier.",
+      "basketsHint": "Si une offre peut désigner un panier : deux ou trois jetons de garantie au lieu d'un seul. Désactivé refuse les nouvelles offres avec panier et l'ouverture d'un prêt à partir d'une offre déjà publiée ; les prêts avec panier déjà ouverts conservent chaque étape.",
       "rewardsHeading": "Barème de frais VPFI et récompenses",
       "fullTariff": "Barème complet de frais VPFI",
       "fullTariffHint": "Affiché tel qu’il agit : actif seulement tant que son interrupteur est activé et que ce réseau est le réseau principal de VPFI. Désactivé refuse toute adhésion au barème complet.",

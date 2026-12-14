@@ -3862,7 +3862,7 @@
       "prepayListingBufferHint": "挂单价格必须高出欠款多少，以便在买家成交前新增的利息仍能被覆盖。",
       "prepayListingBufferUnset": "未设置，因此所有新挂单都会被拒绝",
       "baskets": "抵押品组合",
-      "basketsHint": "报价是否可以指定组合：用两到三种抵押代币代替一种。关闭时拒绝新的组合报价。",
+      "basketsHint": "报价是否可以指定组合：用两到三种抵押代币代替一种。关闭时拒绝新的组合报价，也拒绝从已发布的组合报价开立贷款；已开立的组合贷款保留每一个步骤。",
       "rewardsHeading": "VPFI 费率与奖励",
       "fullTariff": "VPFI 完整费率",
       "fullTariffHint": "按其实际作用显示：仅在其开关开启且本网络为 VPFI 主网络时生效。关闭会拒绝所有选择完整费率的申请。",
