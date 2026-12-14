@@ -1132,8 +1132,12 @@ contract DepthTieredLtv is Test {
 
     /// @notice Walk-bound ruling: on a spacing-1 pool (whose reach is wider
     ///         than the ceiling) dust that fills the bound exactly is read in
-    ///         full; one edge more stops the walk at the bound, the pool is
-    ///         named, and nothing is lowered.
+    ///         full. With one edge more the walk would reach the bound, but
+    ///         this deep pool absorbs every tested size well before it, and
+    ///         the walk ends once every size is decided (#4510): it is read in
+    ///         full, not named, and nothing is lowered. (A walk that does stop
+    ///         at the bound with a size open is named:
+    ///         test_reading_undecidedPoolRefusesOnlyWhereItDecides.)
     /// @custom:spec PRC-544 functional
     /// @custom:spec PRC-553 functional
     function test_reading_dustAtTheReadBound() public {
@@ -1148,9 +1152,9 @@ contract DepthTieredLtv is Test {
         assertEq(tier, 3, "the bound met exactly: read in full");
         assertEq(stopped.length, 0);
         _dustOnSalePath(pool, LibPoolRange.READ_CEILING - overhead + 1);
-        (,, stopped,) = _read();
-        assertEq(stopped.length, 1, "one past it: stopped and named");
-        assertEq(stopped[0], pool);
+        (tier,, stopped,) = _read();
+        assertEq(tier, 3, "one past it: every size decided before the bound");
+        assertEq(stopped.length, 0, "not stopped, not named");
         (, uint8 atMost,) = _tiers();
         assertEq(atMost, 3, "never lowered");
         // Burned, the next reading records in full.
