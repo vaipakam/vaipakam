@@ -18,6 +18,7 @@ import {
   TimeoutError,
 } from 'viem';
 import { isContractAnswered, submitErrorText } from './errors';
+import { copy } from '../content/copy';
 
 // A revert carrying only the decoded error NAME (no selector bytes) — the
 // decoder keys it by the name, which is what the locale bundle mirrors.
@@ -47,6 +48,17 @@ describe('submitErrorText — localized contract errors', () => {
 
     await i18n.changeLanguage('en');
     expect(submitErrorText(MAX_LENDING_REVERT)).toMatch(/collateral is too low/i);
+  });
+
+  // #4507 — the two confidence-step refusals say how often the tier is checked.
+  it('adds the confidence-tier help line to the two confidence-step refusals only', () => {
+    const help = copy.tokenSecurity.tierConfidenceHelp;
+    for (const name of ['ConfidenceAtTop', 'ConfidenceStepCapped']) {
+      const text = submitErrorText({ revert: { name } });
+      expect(text.endsWith(` ${help}`)).toBe(true);
+      expect(text.length).toBeGreaterThan(help.length + 1);
+    }
+    expect(submitErrorText(MAX_LENDING_REVERT)).not.toContain(help);
   });
 });
 
