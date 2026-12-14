@@ -37,7 +37,8 @@ import { IndexerUnavailable, type IndexerPoster } from '../reads/world/indexerCl
 import { lapseText, orderSentence, type AmountWords } from './cancelSigned';
 import { bookAnswer, nonceAboveFloor, orderHashOf, signedStake, type BookAnswer, type SignedOrderWire } from './signedOrder';
 import { NO_COLLECTION, NO_RATE_LINK } from '@vaipakam/lib/signedOfferWire';
-import { boundFromStamp, readOpeningStamp, stampRows, type OpeningStamp } from '../risk/openingStamp';
+import { boundFromStamp, readOpeningStamp, stampApplies, stampRows, type OpeningStamp } from '../risk/openingStamp';
+import { readAssetClass, type AssetClass } from '../offers/assets';
 import { loanRiskKey } from '../risk/keyRisks';
 import { namesTaker } from './privateLink';
 
@@ -63,14 +64,18 @@ export interface SignTerms {
   cancelFloor: bigint;
   /** #4475 — for a borrower's order, the liquidation line and discount a
    *  loan on its collateral would fix at opening now, which the order signs
-   *  as its bound; null for a lender's order. */
+   *  as its bound; null for a lender's order, and for collateral with no
+   *  market price, which records neither figure. */
   stamp: OpeningStamp | null;
+  /** #4475 — the class of a borrower's collateral as read with the terms
+   *  (only priced collateral carries a stamp); null for a lender's order. */
+  collateralClass: AssetClass | null;
 }
 
 /** `borrowerCollateral` is the collateral of a borrower's order, whose
  *  opening stamp is read now (#4475); null for a lender's order. */
 export async function readSignTerms(c: PublicClient, diamond: Hex, account: Hex, borrowerCollateral: Hex | null = null): Promise<SignTerms> {
-  const [treasuryFeeBps, lif, cancelFloor, stamp] = await Promise.all([
+  const [treasuryFeeBps, lif, cancelFloor, collateralClass] = await Promise.all([
     readTreasuryFeeBps(c, diamond),
     readLifTerms(c, diamond),
     (c.readContract({ address: diamond, abi: SIGNED_OFFER, functionName: 'signedOfferCancelFloor', args: [account] }) as Promise<bigint>).catch(
@@ -81,9 +86,15 @@ export async function readSignTerms(c: PublicClient, diamond: Hex, account: Hex,
         throw e;
       },
     ),
-    borrowerCollateral === null ? Promise.resolve(null) : readOpeningStamp(c, diamond, borrowerCollateral),
+    borrowerCollateral === null ? Promise.resolve(null) : readAssetClass(c, diamond, borrowerCollateral),
   ]);
-  return { treasuryFeeBps, lif, cancelFloor, stamp };
+  // Collateral with no market price records neither figure at opening, so
+  // its order signs no bound and its review says the line does not apply.
+  const stamp =
+    borrowerCollateral !== null && collateralClass !== null && stampApplies(collateralClass)
+      ? await readOpeningStamp(c, diamond, borrowerCollateral)
+      : null;
+  return { treasuryFeeBps, lif, cancelFloor, stamp, collateralClass };
 }
 
 /** The order under review: built once, with its nonce, for one wallet on
@@ -95,6 +106,9 @@ export interface SignDraft {
   draft: PostDraft;
   order: SignedOrderWire;
   orderHash: Hex;
+  /** #4475 — the borrower collateral's class the order's bound was read
+   *  for; null for a lender's order. */
+  collateralClass: AssetClass | null;
 }
 
 /** The order as signed, kept until the offer book's answer is known. */
@@ -205,7 +219,7 @@ export function signDraftFrom(
   opts: { nonce?: bigint; taker?: Hex | null } = {},
 ): SignDraft {
   const order = signedOrderFrom(draft, account, opts.nonce ?? nonceAboveFloor(terms.cancelFloor), terms, opts.taker ?? null);
-  return { identity: identityOf(chainId, account), chainId, draft, order, orderHash: orderHashOf(order) };
+  return { identity: identityOf(chainId, account), chainId, draft, order, orderHash: orderHashOf(order), collateralClass: terms.collateralClass };
 }
 
 /** What the review reads from the chain: its clock, and what the signer's
@@ -270,7 +284,11 @@ export function signNewReceipt(d: SignDraft, r: SignReview, amount: AmountWords,
     // #4475 — a borrower's order: the two figures a loan fixes at opening,
     // as the order signs them.
     ...(d.draft.side === 'borrower'
-      ? stampRows('liquid', { lineBps: Number(d.order.minLiquidationLtvBps), discountBps: Number(d.order.maxLiqDiscountBps) }, copy)
+      ? stampRows(
+          d.collateralClass ?? 'illiquid',
+          { lineBps: Number(d.order.minLiquidationLtvBps), discountBps: Number(d.order.maxLiqDiscountBps) },
+          copy,
+        )
       : []),
     {
       label: text('signNew.rowFeeCaps'),
