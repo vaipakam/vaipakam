@@ -129,7 +129,16 @@ export function checkGuides({ files, records, lock, preMainnet = false, knownGap
 
       // Marker parity: the same statements per section, and a summary
       // wherever English has one (a translation follows the English text).
-      for (const s of parsed.get(f.name).sections) {
+      // Every English section must also be a section here (its anchor on a
+      // `##` or `###` heading), or its markers are never compared and the
+      // shared reader cannot find it. A missing anchor is reported above.
+      const ownSections = new Map(parsed.get(f.name).sections.map((s) => [s.anchor, s]));
+      for (const e of enSections.values()) {
+        if (!ownSections.has(e.anchor) && theirs.has(e.anchor)) {
+          report('markers', `${f.name}: #${e.anchor} is not a section here (its anchor must sit on the line before a ## or ### heading, as in ${en.name})`);
+        }
+      }
+      for (const s of ownSections.values()) {
         const e = enSections.get(s.anchor);
         if (!e) continue;
         if (e.statements.join(',') !== s.statements.join(',')) {

@@ -91,3 +91,9 @@ test('a stale known gap is refused', () => {
   assert.match(t, /KNOWN_GAPS entry Basic:s.a:de no longer diverges/);
   assert.match(t, /KNOWN_CHAPTER_GAPS Basic:de records 1/);
 });
+
+test('an English section that is not a section in a translation is refused', () => {
+  const en = guide(section('s.a', { summary: 'Short.' }));
+  const de = guide('<a id="s.a"></a>\n\n#### s.a\n\nBody.\n\n');
+  assert.match(texts(run(en, de)), /Basic.de.md: #s.a is not a section here/);
+});
