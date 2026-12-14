@@ -20,7 +20,7 @@ import { useTerms } from '../../shared/terms/useTerms';
 import { useTermsGate } from '../../shared/terms/useTermsGate';
 import { inFlight, useStoredValue, useTxEntries, useTxEntry, useTxStore } from '../../shared/tx/txStore';
 import { transition } from '../../shared/tx/track';
-import type { TxPhase } from '../../shared/tx/outcome';
+import type { LegOutcome, TxPhase } from '../../shared/tx/outcome';
 import { Notice } from '../../shared/ui/Notice';
 import { reviewIdentity } from '../../shared/ui/ActionFlow';
 import { formatBps, shortAddress } from '../../shared/ui/format';
@@ -607,15 +607,7 @@ function PickResult({ pick, last, onOpen }: { pick: LendPick; last: TxPhase | nu
     return (
       <li data-testid={`lend-now-result-${id}`}>
         {format('lendNow.resultMeasured', { id })}
-        <ul className="legs">
-          {phase.outcome.legs.map((l) => (
-            <li key={l.label} data-status={l.status}>
-              <span className="leg-label">{l.label}</span>
-              {': '}
-              {l.status === 'done' ? text('finish.legDone') : l.reason}
-            </li>
-          ))}
-        </ul>
+        <ResultLegs legs={phase.outcome.legs} />
       </li>
     );
   }
@@ -641,7 +633,39 @@ function PickResult({ pick, last, onOpen }: { pick: LendPick; last: TxPhase | nu
     );
   }
   if (phase.kind === 'superseded') {
-    return <li data-testid={`lend-now-result-${id}`}>{format('lendNow.resultSuperseded', { id })}</li>;
+    // The flow's clean-up (an approval put back, or not) and any earlier
+    // step that landed are stated here: the pick cannot be reopened, and
+    // Done clears its tracker, so this is the last place they are shown.
+    const unwound = phase.unwound ?? [];
+    const landed = phase.landed ?? [];
+    return (
+      <li data-testid={`lend-now-result-${id}`}>
+        {format('lendNow.resultSuperseded', { id })}
+        {unwound.length > 0 && <ResultLegs legs={unwound} />}
+        {landed.length > 0 && (
+          <>
+            <p className="tier-b">{text('flow.earlierSteps')}</p>
+            <ResultLegs legs={landed} />
+          </>
+        )}
+      </li>
+    );
   }
   return <li data-testid={`lend-now-result-${id}`}>{format('lendNow.resultNotSent', { id, why: phase.kind === 'failed' ? text('lendNow.resultFailed') : text('lendNow.resultNone') })}</li>;
+}
+
+/** One pick's legs as its result states them: each done, or why not. */
+function ResultLegs({ legs }: { legs: readonly LegOutcome[] }) {
+  const { text } = useCopy();
+  return (
+    <ul className="legs">
+      {legs.map((l) => (
+        <li key={l.label} data-status={l.status}>
+          <span className="leg-label">{l.label}</span>
+          {': '}
+          {l.status === 'done' ? text('finish.legDone') : l.reason}
+        </li>
+      ))}
+    </ul>
+  );
 }
