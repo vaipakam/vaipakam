@@ -8,6 +8,7 @@ import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import { ASSET_ERC20 } from '../offers/acceptTerms';
 import { lifRateText } from '../offers/initiationFee';
 import { acceptFigures, listFee } from '../offers/model';
+import { allInRow } from '../offers/allInRow';
 import type { Receipt } from '../receipt/types';
 import { exactTokenAmount, tokenAmount, type TokenMetaMap } from '../reads/tokens';
 import { formatBps, formatSpan } from '../ui/format';
@@ -97,6 +98,20 @@ export function borrowerReceipt(r: AcceptReview, meta: TokenMetaMap | null, copy
       value: amount(lending, f.owedAtDue),
       binding: true,
     },
+    // #4444 — interest and fee together, as one yearly figure on what arrives.
+    allInRow(
+      {
+        amount: f.principal,
+        interest: f.interest,
+        fee: f.fee,
+        termDays: o.durationDays,
+        rateBps: f.rateBps,
+        feeBasis: 'own',
+        proRata: !o.useFullTermInterest,
+      },
+      (v, exact) => (exact ? exactTokenAmount(v, lending, meta, format) : tokenAmount(v, lending, meta, format)),
+      copy,
+    ),
     {
       label: text('accept.rowDue'),
       value: {

@@ -11,6 +11,7 @@ import { figured, textValue, type Receipt, type ReceiptText } from '../receipt/t
 import { assetName, exactTokenAmount, tokenAmount, type TokenMetaMap } from '../reads/tokens';
 import { formatBps, formatScaled, formatSpan, formatUtc } from '../ui/format';
 import { lifRateText } from '../offers/initiationFee';
+import { allInRow } from '../offers/allInRow';
 import { pageHandoff } from '../../routes/pageMap';
 import { isRanged, postFigures, ZERO, type ParsedPost } from './postModel';
 import { lockedName, ltvText, needsApproval, promptCount, type LtvRead, type PostReview, type StartGate } from './postReview';
@@ -117,6 +118,22 @@ export function requestReceipt(r: PostReview, meta: TokenMetaMap | null, copy: P
     ...(largest
       ? [{ label: text(parsed.cadence !== 0 ? 'request.rowOweLargestTotal' : 'request.rowOweLargest'), value: amount(pair.lending, largest.owedAtDue), binding: true }]
       : []),
+    // #4444 — interest and fee together, as one yearly figure, at the asked
+    // rate (the highest the request admits) and today's list fee. The figure
+    // is the same for any amount in a range: both parts scale with it.
+    allInRow(
+      {
+        amount: parsed.amount,
+        interest: f.interest,
+        fee: f.fee,
+        termDays: BigInt(parsed.durationDays),
+        rateBps: parsed.rateBps,
+        feeBasis: 'list',
+        proRata: !parsed.fullTerm,
+      },
+      (v, exact) => (exact ? exactTokenAmount(v, pair.lending, meta, format) : tokenAmount(v, pair.lending, meta, format)),
+      copy,
+    ),
     textRow('accept.rowInterest', text(parsed.fullTerm ? (parsed.allowsPartialRepay ? 'accept.fullTermPartial' : 'accept.fullTerm') : 'accept.proRata'), true),
     ...scheduleRows(r, meta, copy, advanced, keeper),
     ...tariffRows(r.tariff, parsed, copy),

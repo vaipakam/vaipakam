@@ -19,6 +19,8 @@ import { detailAction, detailRouteVerdict, readOfferDetail, type OfferDetail } f
 import { collateralWords } from '../../shared/offers/collateralWords';
 import { offerAmount, offerLine } from '../../shared/offers/offerLine';
 import { WhyNotMatching } from '../../shared/offers/WhyNotMatching';
+import { AllInFact } from '../../shared/offers/AllInFact';
+import { viewerWouldBorrow } from '../../shared/offers/allInRow';
 import type { OfferState } from '../../shared/offers/reads';
 import { ASSET_ERC20, OFFER_TYPE_LENDER } from '../../shared/positions/model';
 import { useScreenChain } from '../../shared/reads/chainRead';
@@ -202,6 +204,9 @@ function OfferBody({
   // shown as unread) or failed (shown as unread). Nothing is shown while the
   // first read is in flight.
   const guardShown = guard.state === 'failed' || guard.state === 'ready' || guardHeld.bps !== null;
+  // #4444 — the cost in all, where this wallet would be the borrower: on a
+  // lender's offer it could take, or on its own open request.
+  const wouldBorrow = viewerWouldBorrow({ viewer: viewer !== null, mine, lend, erc20, open: d.state === 'open', purpose: d.purpose });
   const offersPage = PAGES.find((p) => p.path === '/offers/:id');
   const currentHref = offersPage ? currentAppHref(offersPage, { id: d.id.toString() }) : null;
 
@@ -240,6 +245,7 @@ function OfferBody({
         )}
         <Fact label={text('offerPage.factDuration')} value={format('offerPage.days', { days: o.durationDays.toString() })} unknown={unknown} />
         <Fact label={text('offerPage.factExpires')} value={o.expiresAt > 0n ? formatUtc(Number(o.expiresAt)) : text('offerPage.never')} unknown={unknown} />
+        {wouldBorrow && walletChain && <AllInFact offer={o} diamond={walletChain.diamondAddress as Hex} meta={meta} />}
       </Facts>
       {mine && d.state === 'open' && d.purpose === 'plain' && erc20 && erc20Collateral && walletChain && own && <WhyNotMatching offer={o} chain={walletChain} own={own} />}
       {d.purpose === 'refinance' && <p className="tier-a">{format('offerPage.refinanceNote', { loan: o.refinanceTargetLoanId.toString() })}</p>}
