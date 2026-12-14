@@ -424,7 +424,9 @@ window before anyone is invited.
    On a network whose pending transactions are public (every network but Base,
    Arbitrum and OP Mainnet and their Sepolia networks), readings go only by a
    private route (`PRIVATE_TX_RPCS`), never by a public one: without one the
-   pass skips the readings and alerts the ops chat. See
+   pass skips the readings and alerts the ops chat. Sepolia and BNB testnet
+   are the exception: no provider offers a private route there and a testnet
+   holds no value, so readings go in the open on them. See
    [`KeeperMachine.md`](KeeperMachine.md) §5, where the flag is listed.
 
    **On a mainnet the keeper's readings go by private send, at varied times

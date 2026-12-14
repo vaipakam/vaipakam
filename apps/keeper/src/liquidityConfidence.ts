@@ -79,7 +79,7 @@ import {
   type ReadingDraw,
   type ReadingSends,
 } from './tierEvidence';
-import { pendingTxsArePublic, unseenSendRoute, withPrivateOnly } from './submissionRoute';
+import { mustSendUnseen, unseenSendRoute, withPrivateOnly } from './submissionRoute';
 import { resolveOpsAlert, sendOpsAlert } from './opsAlert';
 import { getOpsAlert } from './db';
 import { runNoVerdictAlert, toConfidenceHour, type NoVerdictDeps } from './confidenceNoVerdict';
@@ -771,8 +771,9 @@ async function runRelayForChain(
 
   // PRC-528: on a network whose pending transactions are public, a reading
   // goes only by the chain's private route, never by a public one. `unseen`
-  // is null where pending transactions are not public (the chain's own route).
-  const unseen = pendingTxsArePublic(chain.id) ? unseenSendRoute(chain.id) : null;
+  // is null where pending transactions are not public, and on the testnets
+  // no provider offers a private route for (the chain's own route).
+  const unseen = mustSendUnseen(chain.id) ? unseenSendRoute(chain.id) : null;
   let unseenRefused = 0;
 
   // #4450: the no-verdict alert, beside the asset loop in the alert queue.

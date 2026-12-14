@@ -341,6 +341,25 @@ export function pendingTxsArePublic(chainId: number): boolean {
   return !SEQUENCER_PRIVATE_CHAIN_IDS.has(chainId);
 }
 
+/**
+ * Testnets whose pending transactions are public but where a send that must
+ * not be seen pending goes in the open anyway: no provider offers a private
+ * route on them (checked 2026-12-14), and a testnet holds no value a foreseen
+ * reading could take, so hiding its time protects nothing there. Mainnets are
+ * never listed: an unlisted network keeps the strict rule.
+ */
+export const OPEN_TESTNET_CHAIN_IDS: ReadonlySet<number> = new Set([
+  11155111, // Sepolia
+  97, // BNB Smart Chain testnet
+]);
+
+/** Whether a send that must not be seen pending needs a private route on
+ *  `chainId`: its pending transactions are public and it is not one of the
+ *  open testnets. */
+export function mustSendUnseen(chainId: number): boolean {
+  return pendingTxsArePublic(chainId) && !OPEN_TESTNET_CHAIN_IDS.has(chainId);
+}
+
 const privateOnlyStore = new AsyncLocalStorage<{ what: string }>();
 
 /** Run `fn` with every send it makes allowed only by a private route, with no
@@ -356,12 +375,13 @@ export function privateOnlyScope(): string | null {
 
 /**
  * How a send that must not be seen pending can go on `chainId` now: `open`
- * (a network with no public pending transactions: the chain's own route),
+ * (a network with no public pending transactions, or an open testnet: the
+ * chain's own route),
  * `private` (the armed private route, with no public fallback), or why it
  * cannot go at all.
  */
 export function unseenSendRoute(chainId: number): { how: 'open' | 'private' } | { refused: string } {
-  if (!pendingTxsArePublic(chainId)) return { how: 'open' };
+  if (!mustSendUnseen(chainId)) return { how: 'open' };
   const route = armedSubmissionRoute(chainId);
   if ('unread' in route) return { refused: route.unread };
   if (route.kind !== 'private') {

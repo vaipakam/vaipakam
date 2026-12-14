@@ -15,6 +15,7 @@ import {
   readSubmissionRoutes,
   resetSubmissionRoutes,
   submissionRouteFor,
+  mustSendUnseen,
   pendingTxsArePublic,
   unseenSendRoute,
   withPrivateOnly,
@@ -783,6 +784,15 @@ describe('#4451 — sends that go only by a private route', () => {
   it('counts every network as showing pending transactions except the single-sequencer ones', () => {
     for (const id of [8453, 84532, 42161, 421614, 10, 11155420, 31337]) expect(pendingTxsArePublic(id)).toBe(false);
     for (const id of [1, 11155111, 56, 97, 137, 1101, 999_999]) expect(pendingTxsArePublic(id)).toBe(true);
+  });
+
+  it('lets only the listed testnets send openly; every mainnet and unknown network stays strict', () => {
+    for (const id of [11155111, 97, 8453, 84532]) expect(mustSendUnseen(id)).toBe(false);
+    for (const id of [1, 56, 137, 1101, 999_999]) expect(mustSendUnseen(id)).toBe(true);
+    armSubmissionRoutes(readSubmissionRoutes('', ''), memoryNonceReservations());
+    expect(unseenSendRoute(97)).toEqual({ how: 'open' });
+    expect(unseenSendRoute(11155111)).toEqual({ how: 'open' });
+    expect(unseenSendRoute(56)).toMatchObject({ refused: expect.stringContaining('no private route') });
   });
 
   it('says how an unseen send can go: open, private, or refused with the reason', () => {
