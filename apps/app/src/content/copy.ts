@@ -1557,6 +1557,32 @@ const copySource = {
     refinanceOf: tmpl('Accepting also pays off and closes loan #{{id}}.', ['id']),
     linkedLabel: 'Linked loan',
     linkedTo: tmpl('Accepting also settles against loan #{{id}}, as described above.', ['id']),
+    // #4475 — the borrower's bound on the loan's opening stamp.
+    stampHeading: 'Recorded when the loan opens',
+    stampChecking: 'Reading the liquidation line and discount this loan would record…',
+    stampCheckFailed:
+      'Couldn’t read the liquidation line and discount this loan would record, so there is nothing to sign yet.',
+    stampLineLabel: 'Liquidation line',
+    stampLine: tmpl(
+      '{{pct}} of the collateral’s value. Above it, the loan may be liquidated.',
+      ['pct'],
+    ),
+    stampDiscountLabel: 'Liquidation discount',
+    stampDiscount: tmpl(
+      '{{pct}}. A discounted liquidation may buy the collateral this far below its price.',
+      ['pct'],
+    ),
+    stampDiscountNone: 'None. The discounted liquidation is closed for this collateral.',
+    stampBoundNote:
+      'Both stay fixed for the life of the loan. Your signature accepts this line or higher and this discount or lower. If either moves the other way before the loan opens, the loan does not open.',
+    stampSummary: tmpl(
+      'Recorded when the new loan opens and fixed for its life: liquidation line {{line}} of the collateral’s value, liquidation discount {{discount}}. Your request accepts this line or higher and this discount or lower; if either moves the other way first, the loan does not open.',
+      ['line', 'discount'],
+    ),
+    stampSummaryNoDiscount: tmpl(
+      'Recorded when the new loan opens and fixed for its life: liquidation line {{line}} of the collateral’s value, and no liquidation discount (the discounted liquidation is closed for this collateral). Your request accepts this line or higher and no discount; if either moves the other way first, the loan does not open.',
+      ['line'],
+    ),
   },
 
   match: {

@@ -73,6 +73,7 @@ import {
   toCreateOfferPayload,
   validateOfferTerms,
   withConsent,
+  NO_STAMP_BOUND,
   type OfferTerms,
 } from '../lib/offerSchema';
 import {
@@ -120,6 +121,14 @@ import {
 import { copy } from '../content/copy';
 import { FlowDoneCard, ReviewFooter } from './FlowFinish';
 import { LifecycleTermsList } from './LifecycleTermsList';
+import { OpeningStampList } from './OpeningStampList';
+import { useOpeningStampReview } from '../contracts/useOpeningStampReview';
+import {
+  acceptorBindsStamp,
+  makerBindsStamp,
+  readOpeningStamp,
+  stampBoundToSign,
+} from '../contracts/openingStamp';
 import { TokenScreenBanner } from './TokenScreenBanner';
 import {
   cadenceText,
@@ -171,6 +180,13 @@ import { idleAware } from '../lib/idle';
 import { readPositionOwnerOn } from '../contracts/positionNft';
 import { FailedReadNote } from './ServiceReference';
 import { LenderWaitFacts } from './LenderWaitFacts';
+
+/** #4475 — the stamp bound every PREVIEW of a posting carries (the receipt,
+ *  the locked amount, the cadence terms, the dry runs). `createOffer` only
+ *  stores the bound, so no preview's figures or outcome depend on it. The
+ *  send carries the reviewed bound instead (`postStampBound`). */
+const PREVIEW_STAMP_BOUND = NO_STAMP_BOUND;
+const ZERO_ADDR = '0x0000000000000000000000000000000000000000';
 
 type Side = 'lender' | 'borrower';
 type FlowStep = 'details' | 'choose' | 'terms' | 'review' | 'done';
@@ -796,7 +812,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
       const payload = toCreateOfferPayload(withConsent(form, false), {
         lending: lendingMeta.data?.decimals,
         collateral: collateralMeta.data?.decimals,
-      }, bookFloor);
+      }, bookFloor, PREVIEW_STAMP_BOUND);
       return side === 'lender' ? payload.amountMax : payload.collateralAmount;
     } catch {
       return undefined;
@@ -1025,7 +1041,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
       const p = toCreateOfferPayload(withConsent(form, false), {
         lending: lending.decimals,
         collateral: collateral.decimals,
-      }, bookFloor);
+      }, bookFloor, PREVIEW_STAMP_BOUND);
       return {
         lendingAsset: p.lendingAsset as Address,
         amount: p.amount,
@@ -1068,6 +1084,10 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     enabled:
       Boolean(readClient) && isAddressLike(liqLegA) && isAddressLike(liqLegB),
     staleTime: 60_000,
+    // #4475 — polled like the opening stamp it gates: a collateral that
+    // turns liquid while the review is open must show the figures its
+    // signature now binds (Codex #4486 r4).
+    refetchInterval: idleAware(60_000),
     queryFn: async () => {
       // failClosed: an unreadable liquidity status must land the query
       // in error/retry — silently rendering "no warning" would let the
@@ -1100,6 +1120,38 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     collateral: indexerCollateralIlliquid || legLiquidity.data?.collateral === true,
   };
   const reviewIsIlliquid = reviewIlliquidLegs.lending || reviewIlliquidLegs.collateral;
+  // #4475 — the liquidation line and discount the loan would record when it
+  // opens, shown to the borrower and signed as their bound: a borrower
+  // accepting a lender's offer, or posting a borrower offer. Waits for the
+  // liquidity answer: an illiquid collateral records neither.
+  const postStampBinds =
+    mode === 'post' &&
+    makerBindsStamp({
+      offerType: side === 'lender' ? 0 : 1,
+      collateralAssetType: form.collateralAssetType === 'erc20' ? 0 : 1,
+      collateralAsset: isAddressLike(form.collateralAsset) ? form.collateralAsset : ZERO_ADDR,
+    });
+  const openingStamp = useOpeningStampReview(
+    !liquidityKnown
+      ? null
+      : mode === 'accept'
+        ? selected
+          ? {
+              binds: acceptorBindsStamp({
+                offerType: selected.offerType,
+                collateralAssetType: selected.collateralAssetType,
+                collateralAsset: selected.collateralAsset,
+              }),
+              collateralAsset: selected.collateralAsset,
+            }
+          : null
+        : { binds: postStampBinds, collateralAsset: form.collateralAsset },
+    // The LIVE answer decides whether a stamp is recorded, as it does in
+    // the signers: the indexer's stored flag stays in the disclosure's
+    // union above, but an offer posted against collateral that is liquid
+    // now must still show (and bind) the figures (Codex #4486 r1).
+    legLiquidity.data?.collateral === true,
+  );
 
   // The liquidity query resolves asynchronously — if the illiquid
   // warning appears AFTER the user already ticked consent, that
@@ -1164,7 +1216,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
       const payload = toCreateOfferPayload(withConsent(form, true), {
         lending: lendingMeta.data?.decimals,
         collateral: collateralMeta.data?.decimals,
-      }, bookFloor);
+      }, bookFloor, PREVIEW_STAMP_BOUND);
       return {
         to: walletChain.diamondAddress,
         data: encodeFunctionData({
@@ -1218,6 +1270,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
         withConsent(form, true),
         { lending: lendingMeta.data.decimals, collateral: collateralMeta.data.decimals },
         bookFloor,
+        PREVIEW_STAMP_BOUND,
       );
       return {
         to: walletChain.diamondAddress,
@@ -1360,7 +1413,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
       const payload = toCreateOfferPayload(withConsent(form, false), {
         lending: lending.decimals,
         collateral: collateral.decimals,
-      }, bookFloor);
+      }, bookFloor, PREVIEW_STAMP_BOUND);
       const principal = payload.amountMax;
       const rateBps = side === 'lender' ? payload.interestRateBps : payload.interestRateBpsMax;
       const interest = fullTermInterest(principal, rateBps, payload.durationDays);
@@ -1616,6 +1669,9 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     fullTariff.allowDowngrade,
     grace.label,
     reviewAssertions,
+    // #4475 — new figures withdraw a consent given against the old ones.
+    openingStamp.stamp?.liquidationLtvBps,
+    openingStamp.stamp?.liqDiscountBps,
   ]);
   // The receipt's fee row must quote the GOVERNED values — hold the
   // sign button until the live config read lands rather than letting
@@ -1653,6 +1709,9 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     linkedLoanKnown &&
     // #2725 — every lifecycle term the signature binds has been read and shown.
     lifecycleKnown &&
+    // #4475 — the opening stamp a borrower's signature binds has been read
+    // and shown (or none is bound).
+    openingStamp.known &&
     (!acceptIsLoanSale || saleReviewReady) &&
     // #2523 — an OFFSET link signs once its own review is positively clear
     // (earlier loan active, term fits, no swap order, poster funded). A
@@ -1728,7 +1787,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
       const payload = toCreateOfferPayload(withConsent(form, false), {
         lending: lendingMeta.data?.decimals,
         collateral: collateralMeta.data?.decimals,
-      }, bookFloor);
+      }, bookFloor, PREVIEW_STAMP_BOUND);
       return {
         token: (side === 'lender'
           ? payload.lendingAsset
@@ -1820,11 +1879,31 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
       void queryClient.invalidateQueries({ queryKey: ['protocolFees'] });
       throw new Error(copy.match.termsChanged);
     }
+    // #4475 — a borrower offer carries the stamp bound its review showed,
+    // re-read live first: figures that moved against the borrower force a
+    // re-review rather than posting a bound no loan could meet now. A
+    // lender's offer, or a collateral that stamps nothing, carries none.
+    const postStampBound = await stampBoundToSign({
+      binds: postStampBinds,
+      reviewed: openingStamp.stamp ?? null,
+      collateralIlliquidNow: postCollateralIlliquid,
+      readLive: () =>
+        readOpeningStamp(
+          publicClient,
+          walletChain.diamondAddress,
+          form.collateralAsset as Address,
+        ),
+    }).catch((err: unknown) => {
+      // Shown again with the current liquidity and figures.
+      void queryClient.invalidateQueries({ queryKey: ['legLiquidity'] });
+      void queryClient.invalidateQueries({ queryKey: ['openingStamp'] });
+      throw err;
+    });
     // What is SENT: the consent as the review holds it now (canSign required it).
     const payload = toCreateOfferPayload(withConsent(form, consent.given), {
       lending: lendingMeta.data?.decimals,
       collateral: collateralMeta.data?.decimals,
-    }, bookFloor);
+    }, bookFloor, postStampBound);
     const token = (side === 'lender'
       ? payload.lendingAsset
       : payload.collateralAsset) as `0x${string}`;
@@ -2091,6 +2170,9 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
         prepayAsset: selected.prepayAsset as Address,
         ...lifecycle,
         illiquidLegs: reviewIlliquidLegs,
+        // #4475 — the stamp the review showed; the signer refuses one it
+        // binds but the review did not show.
+        openingStamp: openingStamp.stamp ?? null,
       };
       if (saleReviewed) {
         // The review's settlement/maturity/status gates ran on a CACHED
@@ -2197,6 +2279,9 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
         void queryClient.invalidateQueries({ queryKey: ['offerSaleReview'] });
         void queryClient.invalidateQueries({ queryKey: ['offerLinkedLoan'] });
         void queryClient.invalidateQueries({ queryKey: ['offerLifecycle'] });
+        // #4475 — a stamp refusal: re-read the liquidity and the figures.
+        void queryClient.invalidateQueries({ queryKey: ['legLiquidity'] });
+        void queryClient.invalidateQueries({ queryKey: ['openingStamp'] });
       }
       throw err;
     }
@@ -3083,6 +3168,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
                 </p>
               )
             ) : null}
+            <OpeningStampList review={openingStamp} />
             {receipt ? (
               <SimulationPreview tx={simTx} result={preSign.result} />
             ) : null}
