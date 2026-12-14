@@ -1705,8 +1705,8 @@ assert it.
   shape): one signed transaction per user action, never a multi-step
   sequence the user can abandon midway.
 - **General origination and liquidity classification never gate asset
-  ELIGIBILITY on admin or governance configuration;** the treasury
-  backstop may gate, and so may an explicitly specialised surface whose
+  ELIGIBILITY on admin or governance configuration;** an explicitly
+  specialised surface may gate where its
   design makes an allowlist its primary defence — the swap-to-repay
   intent path requires both legs on its per-token allowlists
   (`SwapToRepayIntentFacet`, `cfgIntentAllowed*Tokens`) against

@@ -1,12 +1,13 @@
 /**
- * #3649 — the loan initiation fee's TERM RULE, as the contracts apply it
- * (`LibInitiationFee`). The fee is not one flat rate: it depends on the
- * agreed term of the loan, under four settings the Diamond reports through
- * `FeeLevelsFacet.getLoanInitiationFeeTerms`:
+ * #4226 — the loan opening fee's RULE, as the contracts apply it
+ * (`LibInitiationFee`). The fee depends on the agreed term of the loan,
+ * under three settings the Diamond reports through
+ * `FeeLevelsFacet.getLoanInitiationFee`:
  *
- * - `baseBps` (B) for a term up to `baseTermDays` (T0);
- * - from there a straight line to `yearlyBps` (Y) at `yearDays` (D);
- * - past `yearDays`, the yearly rate pro rata: Y × term / D.
+ * - a term up to `firstPeriodDays` (n) pays the first-period rate (r1) by
+ *   the day: r1 × term / n;
+ * - a longer term pays r1 plus the yearly rate (y) by the day after the
+ *   first period: r1 + y × (term − n) / 365.
  *
  * The rate is a fraction of one basis point (`num / den`); the fee on a
  * principal is `principal × num / (den × 10_000)`, rounded down, exactly as
@@ -15,34 +16,32 @@
  *
  * Every figure here is computed from settings READ from the Diamond. There
  * is no default set in the app: a surface without the read shows the fee as
- * not yet known rather than a guessed rate (#3649 follow-up — a single flat
- * fallback could not be right for a term-scaled fee).
+ * not yet known rather than a guessed rate.
  */
 
-/** The four settings in force, defaults already resolved by the contract. */
+/** The three settings in force, defaults already resolved by the contract. */
 export interface LifTerms {
-  /** Rate for a term up to `baseTermDays`, bps. */
-  baseBps: number;
-  /** The longest term charged the base rate, days. */
-  baseTermDays: number;
-  /** Rate at `yearDays`, and the yearly rate pro rata beyond it, bps. */
+  /** The rate a loan of the whole first period pays, bps. */
+  firstPeriodBps: number;
+  /** The first period, days. */
+  firstPeriodDays: number;
+  /** The yearly rate added by the day after the first period, bps. */
   yearlyBps: number;
-  /** The one-year point of the rule, days. */
-  yearDays: number;
 }
 
 const BASIS_POINTS = 10_000n;
+/** The rule's year, in days (fixed in the contract, not a setting). */
+export const LIF_YEAR_DAYS = 365;
 
 /** The rate for an agreed term of `termDays`, as `num / den` basis points. */
 export function lifRateFraction(terms: LifTerms, termDays: number): { num: bigint; den: bigint } {
   const t = BigInt(Math.max(0, Math.trunc(termDays)));
-  const b = BigInt(terms.baseBps);
-  const t0 = BigInt(terms.baseTermDays);
+  const r1 = BigInt(terms.firstPeriodBps);
+  const n = BigInt(terms.firstPeriodDays);
   const y = BigInt(terms.yearlyBps);
-  const d = BigInt(terms.yearDays);
-  if (t <= t0) return { num: b, den: 1n };
-  if (t <= d) return { num: b * (d - t) + y * (t - t0), den: d - t0 };
-  return { num: y * t, den: d };
+  const year = BigInt(LIF_YEAR_DAYS);
+  if (t <= n) return { num: r1 * t, den: n };
+  return { num: r1 * year + y * (t - n), den: year };
 }
 
 /** The rate in whole basis points, rounded up (what a fee cap must admit). */
@@ -86,9 +85,8 @@ export function lifRatePercentText(terms: LifTerms, termDays: number): string {
 export function sameLifTerms(a: LifTerms | null, b: LifTerms | null): boolean {
   if (a === null || b === null) return false;
   return (
-    a.baseBps === b.baseBps &&
-    a.baseTermDays === b.baseTermDays &&
-    a.yearlyBps === b.yearlyBps &&
-    a.yearDays === b.yearDays
+    a.firstPeriodBps === b.firstPeriodBps &&
+    a.firstPeriodDays === b.firstPeriodDays &&
+    a.yearlyBps === b.yearlyBps
   );
 }

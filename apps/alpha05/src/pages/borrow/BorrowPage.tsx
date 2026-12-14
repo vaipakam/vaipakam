@@ -125,7 +125,7 @@ export function BorrowPage() {
   const diamond = (chain?.diamondAddress ?? '0x') as Hex;
   const world = useWorldRail();
   // #3205 — the indexer's moved verdict for offers bound to a loan position.
-  const flows = indexerPositionFlowReader(world.indexer, chain?.chainId ?? world.chainId);
+  const flows = indexerPositionFlowReader(world.indexerFor(chain?.chainId ?? world.chainId), chain?.chainId ?? world.chainId);
   const lending = pair.lending ?? ('0x' as Hex);
   const collateral = pair.collateral ?? ('0x' as Hex);
   const ownMatches = useOwnRead(
@@ -334,7 +334,6 @@ export function BorrowPage() {
             side="borrower"
             picks={takeNowPicks(choice, view.data)}
             stale={view.error !== null}
-            matcher={view.data?.matcher ?? null}
             meta={meta}
             takeDisabled={takeDisabled}
             onTake={(id) => {

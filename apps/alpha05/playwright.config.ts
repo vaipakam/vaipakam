@@ -33,6 +33,23 @@ const STUB_PORT = Number(process.env.ALPHA05_E2E_STUB_PORT ?? 8789);
 const STUB_ORIGIN = `http://127.0.0.1:${STUB_PORT}`;
 const APP_PORT = 4175;
 
+/** The app's build environment for an e2e run: the dev server below uses it,
+ *  and so does the speed tier's production build (`e2e/perf/global-setup.ts`). */
+export const APP_E2E_ENV: Record<string, string> = {
+  APP_E2E: '1',
+  APP_E2E_RUN_ID: process.env.APP_E2E_RUN_ID as string,
+  VITE_DEFAULT_CHAIN_ID: '84532',
+  // alpha05 never takes a per-chain RPC URL (endpoints.ts refuses one):
+  // the stub stands in for the read-only proxy, whose route for the
+  // chain forwards to Anvil. The public endpoint behind it is the real
+  // Base Sepolia, where the fixture Diamond has no code, so a read that
+  // fell through would fail loudly rather than pass on live state.
+  VITE_RPC_PROXY_ORIGIN: STUB_ORIGIN,
+  VITE_INDEXER_ORIGIN: STUB_ORIGIN,
+  VITE_AGENT_ORIGIN: STUB_ORIGIN,
+  VITE_WALLETCONNECT_PROJECT_ID: '',
+};
+
 export default defineConfig({
   testDir: './e2e/tests',
   globalSetup: './e2e/global-setup.ts',
@@ -65,19 +82,6 @@ export default defineConfig({
     reuseExistingServer: false,
     stdout: 'pipe',
     stderr: 'pipe',
-    env: {
-      APP_E2E: '1',
-      APP_E2E_RUN_ID: process.env.APP_E2E_RUN_ID,
-      VITE_DEFAULT_CHAIN_ID: '84532',
-      // alpha05 never takes a per-chain RPC URL (endpoints.ts refuses one):
-      // the stub stands in for the read-only proxy, whose route for the
-      // chain forwards to Anvil. The public endpoint behind it is the real
-      // Base Sepolia, where the fixture Diamond has no code, so a read that
-      // fell through would fail loudly rather than pass on live state.
-      VITE_RPC_PROXY_ORIGIN: STUB_ORIGIN,
-      VITE_INDEXER_ORIGIN: STUB_ORIGIN,
-      VITE_AGENT_ORIGIN: STUB_ORIGIN,
-      VITE_WALLETCONNECT_PROJECT_ID: '',
-    },
+    env: APP_E2E_ENV,
   },
 });

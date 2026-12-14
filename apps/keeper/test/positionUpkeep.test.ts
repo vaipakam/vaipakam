@@ -1,7 +1,7 @@
 /**
- * #3097 — the position upkeep pass: the daily NFT-rental deduction and the
- * backstop fill, run against a fake Diamond that applies the contract's own
- * admission rules to each call.
+ * #3097 — the position upkeep pass: the daily NFT-rental deduction, run
+ * against a fake Diamond that applies the contract's own admission rules to
+ * each call.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -16,24 +16,15 @@ import {
 } from 'viem';
 import {
   ABI,
-  BACKSTOP_FLOOR_ITEM,
   MAX_DEDUCTIONS_PER_RUN,
-  MAX_FILLS_PER_RUN,
   ONE_DAY,
   deductedFee,
   describeReport,
-  filledEvent,
-  heldWords,
-  limitFromRefusal,
-  offerDue,
-  offerFinished,
   positionUpkeepOnce,
   rentalVerdict,
   runPositionUpkeep,
-  type BackstopOffer,
   type RentalLoan,
 } from '../src/positionUpkeep';
-import { encodePos, type EventLedger, type LedgerPos, type LedgerRow } from '../src/eventLedger';
 import { SEND_RESERVE_MS } from '../src/runWindow';
 import { memoryScanCursors } from '../src/scanCursors';
 import type { KeeperContext } from '../src/keeper';
@@ -69,45 +60,14 @@ const rental = (over: Partial<RentalLoan> = {}): RentalLoan => ({
   ...over,
 });
 
-/** A borrower offer opted into the backstop, past its eligibility time. */
-const USDC: Address = '0x00000000000000000000000000000000000000a1';
-const WETH: Address = '0x00000000000000000000000000000000000000a2';
-const DAY_END = NOW + 3_600n;
-
-const optedIn = (over: Partial<BackstopOffer> = {}): BackstopOffer => ({
-  offerType: 1,
-  accepted: false,
-  lendingAsset: USDC,
-  amountMax: 1_000n,
-  amountFilled: 0n,
-  expiresAt: NOW + ONE_DAY,
-  backstopEligibleAfter: NOW - 60n,
-  ...over,
-});
-
 class FakeDiamond {
   chainServed = CHAIN;
   now = NOW;
   paused = false;
-  backstopOn = true;
   loans = new Map<bigint, RentalLoan>();
-  offers = new Map<bigint, BackstopOffer>();
-  /** The finalized block's view of the offers, when it lags the head. */
-  finalOffers: Map<bigint, BackstopOffer> | null = null;
-  /** Offers the contract refuses at fill for a reason past the offer's own
-   *  record (an intent cap), by error name. */
-  fillRefusal = new Map<bigint, string>();
-  /** #3734 — the arguments a refusal in `fillRefusal` carries. */
-  fillRefusalArgs = new Map<bigint, readonly unknown[]>();
-  /** #3849 — the backstop's daily limit per lending asset (lowercase); an
-   *  asset absent here has no limit set in this fake. */
-  dayLimit = new Map<string, { limit: bigint; used: bigint }>();
-  /** Assets whose `getBackstopDailyLimit` read fails. */
-  limitReadFails = new Set<string>();
   sent: { fn: string; id: bigint }[] = [];
   simulated: { fn: string; id: bigint }[] = [];
   lastLogs: ReturnType<typeof logOf>[] = [];
-  nextLoanId = 900n;
 
   readContract = async ({ functionName, args = [], blockNumber }: { functionName: string; args?: readonly unknown[]; blockNumber?: bigint }): Promise<unknown> => {
     const a = args as readonly any[];
@@ -120,16 +80,6 @@ class FakeDiamond {
       }
       case 'getLoanDetails':
         return { ...this.loans.get(a[0])! };
-      case 'getOffer': {
-        const book = blockNumber !== undefined && this.finalOffers !== null ? this.finalOffers : this.offers;
-        return { ...(book.get(a[0]) ?? { offerType: 0, accepted: false, lendingAsset: USDC, amountMax: 0n, amountFilled: 0n, expiresAt: 0n, backstopEligibleAfter: 0n }) };
-      }
-      case 'getBackstopDailyLimit': {
-        const k = String(a[0]).toLowerCase();
-        if (this.limitReadFails.has(k)) throw new Error('rpc timeout');
-        const l = this.dayLimit.get(k) ?? { limit: 10n ** 30n, used: 0n };
-        return [l.limit, l.used, l.limit > l.used ? l.limit - l.used : 0n, DAY_END, l.limit * 5n, 2000];
-      }
       default:
         throw new Error(`unexpected read ${functionName}`);
     }
@@ -160,27 +110,6 @@ class FakeDiamond {
         l.lastDeductTime += ONE_DAY;
         if ((l.lastDeductTime - l.startTime) / ONE_DAY >= l.durationDays) l.status = 1;
         this.lastLogs = [logOf('AutoDailyDeducted', { loanId: id, dayFeeDeducted: l.principal })];
-      };
-    }
-    if (fn === 'backstopFill') {
-      if (!this.backstopOn) throw revert('BackstopDisabled');
-      const o = this.offers.get(id)!;
-      if (o.offerType !== 1 || o.backstopEligibleAfter === 0n || this.now < o.backstopEligibleAfter || this.now >= o.expiresAt || o.accepted) {
-        throw revert('OfferNotBackstopFillable');
-      }
-      const why = this.fillRefusal.get(id);
-      if (why !== undefined) throw revert(why, this.fillRefusalArgs.get(id) ?? []);
-      const lim = this.dayLimit.get(o.lendingAsset.toLowerCase());
-      const need = o.amountMax - o.amountFilled;
-      if (lim !== undefined && lim.used + need > lim.limit) {
-        throw revert('BackstopDailyLimitExceeded', [o.lendingAsset, need, lim.limit, lim.used, DAY_END]);
-      }
-      return () => {
-        if (lim !== undefined) lim.used += need;
-        o.accepted = true;
-        o.amountFilled = o.amountMax;
-        const loanId = this.nextLoanId++;
-        this.lastLogs = [logOf('BackstopFilled', { offerId: id, loanId, fillAmount: o.amountMax })];
       };
     }
     throw new Error(`unexpected call ${fn}`);
@@ -221,25 +150,6 @@ class FakeDiamond {
   }
 }
 
-class FakeLedger implements EventLedger {
-  rows: LedgerRow[] = [];
-
-  add(offerId: bigint, block?: number): void {
-    const n = block ?? this.rows.length + 1;
-    this.rows.push({ kind: 'OfferBackstopEligibilitySet', args: { offerId: offerId.toString(), eligibleAfter: '1' }, blockAt: n, block: n, log: 0, tx: '0x' });
-  }
-
-  async matching(): Promise<LedgerRow[] | null> {
-    throw new Error('unexpected ledger lookup');
-  }
-
-  async page(_chainId: number, kinds: readonly string[], after: LedgerPos | null, limit: number) {
-    expect(kinds).toEqual(['OfferBackstopEligibilitySet']);
-    const rest = this.rows.filter((r) => after === null || r.block > after.block || (r.block === after.block && r.log > after.log));
-    return { rows: rest.slice(0, limit), more: rest.length > limit };
-  }
-}
-
 describe('rentalVerdict', () => {
   it('finds a day due only on an active NFT rental with an unused agreed day, a whole day since its last deduction and the prepayment to cover it', () => {
     expect(rentalVerdict(rental(), NOW)).toEqual({ kind: 'due', lastDay: false });
@@ -261,26 +171,11 @@ describe('rentalVerdict', () => {
   });
 });
 
-describe('offerDue / offerFinished', () => {
-  it('reads an opted-in offer from its own record against the clock', () => {
-    expect(offerDue(optedIn(), NOW)).toBe(true);
-    expect(offerDue(optedIn({ backstopEligibleAfter: NOW + 1n }), NOW), 'before its eligibility time').toBe(false);
-    expect(offerDue(optedIn({ offerType: 0 }), NOW), 'a lender offer').toBe(false);
-    expect(offerDue(optedIn({ amountFilled: 1_000n }), NOW), 'nothing unfilled').toBe(false);
-    expect(offerFinished(optedIn({ accepted: true }), NOW)).toBe(true);
-    expect(offerFinished(optedIn({ backstopEligibleAfter: 0n }), NOW), 'opt-in cleared, or the offer deleted').toBe(true);
-    expect(offerFinished(optedIn({ expiresAt: NOW }), NOW), 'expired').toBe(true);
-    expect(offerFinished(optedIn({ backstopEligibleAfter: NOW + 1n }), NOW), 'waiting is not finished').toBe(false);
-  });
-});
-
 describe('receipt events', () => {
-  it('reads the outcome from the Diamond\'s own event for this loan or offer only', () => {
+  it('reads the outcome from the Diamond\'s own event for this loan only', () => {
     expect(deductedFee(DIAMOND, 1n, [logOf('AutoDailyDeducted', { loanId: 1n, dayFeeDeducted: 100n })])).toBe(100n);
     expect(deductedFee(DIAMOND, 1n, [logOf('AutoDailyDeducted', { loanId: 2n, dayFeeDeducted: 100n })])).toBeNull();
     expect(deductedFee(DIAMOND, 1n, [{ ...logOf('AutoDailyDeducted', { loanId: 1n, dayFeeDeducted: 100n }), address: KEEPER }])).toBeNull();
-    expect(filledEvent(DIAMOND, 3n, [logOf('BackstopFilled', { offerId: 3n, loanId: 9n, fillAmount: 5n })])).toEqual({ loanId: 9n, amount: 5n });
-    expect(filledEvent(DIAMOND, 4n, [logOf('BackstopFilled', { offerId: 3n, loanId: 9n, fillAmount: 5n })])).toBeNull();
   });
 });
 
@@ -299,28 +194,24 @@ describe('runPositionUpkeep', () => {
 
 describe('a run', () => {
   let d: FakeDiamond;
-  let ledger: FakeLedger;
   let cursors: ReturnType<typeof memoryScanCursors>;
 
   beforeEach(() => {
     d = new FakeDiamond();
-    ledger = new FakeLedger();
     cursors = memoryScanCursors();
     vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});
   });
   afterEach(() => vi.restoreAllMocks());
 
-  const run = (opts: { backstopFill?: boolean; sendDeadline?: number; visit?: number } = {}) =>
+  const run = (opts: { sendDeadline?: number; visit?: number } = {}) =>
     positionUpkeepOnce(CHAIN, DIAMOND, {
       client: d.client(),
       readClient: d.client(),
       context: () => d.ctx(),
       sendDeadline: opts.sendDeadline ?? Number.POSITIVE_INFINITY,
       cursors,
-      ledger,
       visit: opts.visit ?? 0,
-      backstopFill: opts.backstopFill,
     });
   const sent = () => d.sent.map((s) => `${s.fn}(${s.id})`);
 
@@ -338,7 +229,7 @@ describe('a run', () => {
       expect(r.deducted).toEqual([{ loanId: 1n, fee: 100n, closed: false }]);
       expect(r.rentalsHeld).toHaveLength(2);
       expect(describeReport(r)).toContain('deducted=1(100) open');
-      expect(describeReport(r)).toContain('backstop-fill=off (BACKSTOP_FILL_ENABLED not armed)');
+      expect(describeReport(r)).not.toMatch(/backstop/);
     });
 
     it('says from the loan\'s status after it that the last agreed day closed the rental', async () => {
@@ -409,166 +300,6 @@ describe('a run', () => {
     });
   });
 
-  describe('backstop fill', () => {
-    it('fills an opted-in offer past its eligibility time and not one still waiting, and reads the loan from the receipt', async () => {
-      d.offers.set(1n, optedIn());
-      d.offers.set(2n, optedIn({ backstopEligibleAfter: NOW + 3600n }));
-      ledger.add(1n);
-      ledger.add(2n);
-      const r = await run({ backstopFill: true });
-      expect(sent()).toEqual(['backstopFill(1)']);
-      expect(r.fills).toMatchObject({ off: null, named: 2, due: 1, filled: [{ offerId: 1n, loanId: 900n, amount: 1_000n }] });
-      expect(describeReport(r)).toContain('backstop-filled=1->loan 900(1000)');
-      // The filled row lifts the floor; the waiting one holds it.
-      expect(cursors.rows.get(BACKSTOP_FLOOR_ITEM)).toBe(encodePos(ledger.rows[0]));
-    });
-
-    it('is off unless its own flag arms it', async () => {
-      d.offers.set(1n, optedIn());
-      ledger.add(1n);
-      const r = await run();
-      expect(d.sent).toEqual([]);
-      expect(r.fills).toBeNull();
-    });
-
-    it('sends nothing when the simulation refuses: an intent cap is the run\'s refusal, an offer no longer fillable is the offer\'s', async () => {
-      d.offers.set(1n, optedIn());
-      d.offers.set(2n, optedIn());
-      ledger.add(1n);
-      ledger.add(2n);
-      d.fillRefusal.set(1n, 'LenderIntentExposureExceeded');
-      d.fillRefusal.set(2n, 'OfferNotBackstopFillable');
-      const r = await run({ backstopFill: true });
-      expect(d.sent).toEqual([]);
-      expect(r.refused.get('fill:1')).toBe('LenderIntentExposureExceeded');
-      expect(r.fills?.declined).toEqual([expect.stringMatching(/^offer 2: not fillable/)]);
-      expect(cursors.rows.has(BACKSTOP_FLOOR_ITEM), 'neither row is finished').toBe(false);
-    });
-
-    it('declines an offer whose borrower is not current on the Terms, naming the wallet and version, and records no refusal (#3734)', async () => {
-      d.offers.set(1n, optedIn());
-      d.offers.set(2n, optedIn());
-      ledger.add(1n);
-      ledger.add(2n);
-      const wallet = '0x00000000000000000000000000000000000000b7';
-      d.fillRefusal.set(1n, 'TermsNotAccepted');
-      d.fillRefusalArgs.set(1n, [wallet, 3]);
-      const r = await run({ backstopFill: true });
-      expect(r.fills?.declined).toEqual([`offer 1: ${wallet} has not accepted Terms version 3; it waits until that wallet accepts`]);
-      expect(r.refused.has('fill:1')).toBe(false);
-      expect(r.fills?.filled.map((f) => f.offerId)).toEqual([2n]);
-    });
-
-    it('stops the step when the backstop is switched off on the chain', async () => {
-      for (let i = 1n; i <= 3n; i += 1n) {
-        d.offers.set(i, optedIn());
-        ledger.add(i);
-      }
-      d.backstopOn = false;
-      const r = await run({ backstopFill: true });
-      expect(d.simulated.filter((s) => s.fn === 'backstopFill'), 'one try, not three').toHaveLength(1);
-      expect(d.sent).toEqual([]);
-      expect(r.fills?.off).toMatch(/switched off/);
-    });
-
-    it('moves its floor past expired, cancelled and cleared offers only on what the finalized block shows', async () => {
-      d.offers.set(1n, optedIn({ expiresAt: NOW - 1n }));
-      // Offer 2 was cancelled (deleted): it reads all zero.
-      d.offers.set(3n, optedIn({ backstopEligibleAfter: 0n }));
-      ledger.add(1n);
-      ledger.add(2n);
-      ledger.add(3n);
-      d.finalOffers = new Map([[1n, optedIn({ expiresAt: NOW - 1n })], [3n, optedIn()]]);
-      await run({ backstopFill: true });
-      expect(d.sent).toEqual([]);
-      expect(cursors.rows.get(BACKSTOP_FLOOR_ITEM), 'offer 3 is not cleared at the finalized block yet').toBe(encodePos(ledger.rows[1]));
-      d.finalOffers = null;
-      await run({ backstopFill: true });
-      expect(cursors.rows.get(BACKSTOP_FLOOR_ITEM)).toBe(encodePos(ledger.rows[2]));
-    });
-
-    describe('the daily limit (#3849)', () => {
-      it('fills oldest first and passes over an offer larger than the room left while a smaller later one fits', async () => {
-        d.offers.set(5n, optedIn({ amountMax: 600n }));
-        d.offers.set(3n, optedIn({ amountMax: 300n }));
-        d.offers.set(4n, optedIn({ amountMax: 500n }));
-        for (const id of [5n, 3n, 4n]) ledger.add(id);
-        d.dayLimit.set(USDC.toLowerCase(), { limit: 1_000n, used: 100n });
-        const r = await run({ backstopFill: true });
-        // Room 900: offer 3 (300) fills, offer 4 (500) fills, offer 5 (600) waits.
-        expect(sent()).toEqual(['backstopFill(3)', 'backstopFill(4)']);
-        expect(r.fills?.held).toEqual([heldWords(5n, 600n, { limit: 1_000n, roomLeft: 100n, dayEnd: DAY_END })]);
-        expect(describeReport(r)).toContain('backstop-held=offer 5: 600 is more than the 100 left of today');
-        expect(d.simulated.filter((x) => x.fn === 'backstopFill').map((x) => x.id), 'the held offer costs no simulation').toEqual([3n, 4n]);
-      });
-
-      it('keeps the oldest when the room fits only one, and a smaller later offer still takes what is left', async () => {
-        d.offers.set(1n, optedIn({ amountMax: 800n }));
-        d.offers.set(2n, optedIn({ amountMax: 900n }));
-        d.offers.set(3n, optedIn({ amountMax: 150n }));
-        for (const id of [1n, 2n, 3n]) ledger.add(id);
-        d.dayLimit.set(USDC.toLowerCase(), { limit: 1_000n, used: 0n });
-        const r = await run({ backstopFill: true });
-        expect(sent()).toEqual(['backstopFill(1)', 'backstopFill(3)']);
-        expect(r.fills?.held).toEqual([expect.stringMatching(/^offer 2: 900 is more than the 200 left/)]);
-      });
-
-      it('reads each lending asset\'s room on its own', async () => {
-        d.offers.set(1n, optedIn({ amountMax: 500n }));
-        d.offers.set(2n, optedIn({ amountMax: 500n, lendingAsset: WETH }));
-        ledger.add(1n);
-        ledger.add(2n);
-        d.dayLimit.set(USDC.toLowerCase(), { limit: 400n, used: 0n });
-        d.dayLimit.set(WETH.toLowerCase(), { limit: 1_000n, used: 0n });
-        const r = await run({ backstopFill: true });
-        expect(sent()).toEqual(['backstopFill(2)']);
-        expect(r.fills?.held).toEqual([expect.stringMatching(/^offer 1: 500 is more than the whole daily limit of 400/)]);
-      });
-
-      it('reads the contract\'s refusal at the fill as a wait for the day\'s end, not as a fault', async () => {
-        d.offers.set(1n, optedIn({ amountMax: 500n }));
-        ledger.add(1n);
-        // The read said there was room; another caller used it before the fill.
-        d.limitReadFails.add(USDC.toLowerCase());
-        d.dayLimit.set(USDC.toLowerCase(), { limit: 1_000n, used: 700n });
-        const r = await run({ backstopFill: true });
-        expect(d.sent).toEqual([]);
-        expect(r.refused.size, 'not the run\'s refusal').toBe(0);
-        expect(r.fills?.held).toEqual([heldWords(1n, 500n, { limit: 1_000n, roomLeft: 300n, dayEnd: DAY_END })]);
-        expect(r.unread.get(`fill:${USDC.toLowerCase()}`)).toMatch(/daily room/);
-        expect(cursors.rows.has(BACKSTOP_FLOOR_ITEM), 'the offer is not finished').toBe(false);
-      });
-
-      it('tries an offer whose asset\'s room could not be read, and lets the contract decide', async () => {
-        d.offers.set(1n, optedIn());
-        ledger.add(1n);
-        d.limitReadFails.add(USDC.toLowerCase());
-        const r = await run({ backstopFill: true });
-        expect(sent()).toEqual(['backstopFill(1)']);
-        expect(r.fills?.held).toEqual([]);
-      });
-    });
-
-    it('limitFromRefusal reads the day from the refusal and says nothing when it did not decode', () => {
-      expect(limitFromRefusal([USDC, 5n, 100n, 120n, DAY_END])).toEqual({ limit: 100n, roomLeft: 0n, dayEnd: DAY_END });
-      expect(limitFromRefusal(undefined)).toBeNull();
-      expect(limitFromRefusal([USDC])).toBeNull();
-      expect(heldWords(9n, 5n, null)).toMatch(/waits for the day's end/);
-    });
-
-    it('takes at most its share of sends a run, whatever the rental step found', async () => {
-      for (let i = 1; i <= MAX_DEDUCTIONS_PER_RUN + 2; i += 1) d.loans.set(BigInt(i), rental());
-      for (let i = 1n; i <= BigInt(MAX_FILLS_PER_RUN + 1); i += 1n) {
-        d.offers.set(i, optedIn());
-        ledger.add(i);
-      }
-      const r = await run({ backstopFill: true });
-      expect(d.sent.filter((s) => s.fn === 'autoDeductDaily')).toHaveLength(MAX_DEDUCTIONS_PER_RUN);
-      expect(d.sent.filter((s) => s.fn === 'backstopFill')).toHaveLength(MAX_FILLS_PER_RUN);
-      expect(r.fills?.filled).toHaveLength(MAX_FILLS_PER_RUN);
-    });
-  });
-
   describe('the run deadline', () => {
     // A send starts before the deadline and its receipt arrives inside the
     // final send reserve, after the read cutoff: every read after it is
@@ -602,54 +333,9 @@ describe('a run', () => {
       }
     });
 
-    it('reports a fill whose receipt lands past the read cutoff, and leaves the floor for the next run', async () => {
-      vi.useFakeTimers({ toFake: ['Date'] });
-      try {
-        d.offers.set(1n, optedIn());
-        ledger.add(1n);
-        const sendDeadline = Date.now() + SEND_RESERVE_MS + 22_000;
-        receiptLateBy(25_000);
-        const r = await run({ backstopFill: true, sendDeadline });
-        expect(sent()).toEqual(['backstopFill(1)']);
-        expect(r.fills?.filled).toEqual([{ offerId: 1n, loanId: 900n, amount: 1_000n }]);
-        expect(describeReport(r)).toContain('backstop-filled=1->loan 900(1000)');
-        expect(cursors.rows.has(BACKSTOP_FLOOR_ITEM), 'no read past the cutoff moves the floor').toBe(false);
-        // The next run, in time, lifts it.
-        vi.setSystemTime(Date.now() + 60_000);
-        d.waitForTransactionReceipt = async ({ hash }: { hash: string }) => ({ transactionHash: hash, status: 'success', logs: d.lastLogs, blockNumber: 121n });
-        await run({ backstopFill: true });
-        expect(cursors.rows.get(BACKSTOP_FLOOR_ITEM)).toBe(encodePos(ledger.rows[0]));
-      } finally {
-        vi.useRealTimers();
-      }
-    });
-
-    it('keeps every landed deduction and fill when a later read of the run passes the cutoff', async () => {
-      vi.useFakeTimers({ toFake: ['Date'] });
-      try {
-        d.loans.set(1n, rental());
-        d.offers.set(1n, optedIn());
-        ledger.add(1n);
-        const sendDeadline = Date.now() + SEND_RESERVE_MS + 22_000;
-        // The deduction's receipt pushes the clock past the read cutoff, so
-        // the fill step's reads are refused: nothing of it is sent.
-        receiptLateBy(25_000);
-        const r = await run({ backstopFill: true, sendDeadline });
-        expect(sent()).toEqual(['autoDeductDaily(1)']);
-        expect(r.deducted).toEqual([{ loanId: 1n, fee: 100n, closed: 'unknown' }]);
-        expect(r.fills).not.toBeNull();
-        expect(r.fills?.filled).toEqual([]);
-        expect(r.unread.get('run')).toMatch(/deadline/);
-      } finally {
-        vi.useRealTimers();
-      }
-    });
-
     it('sends nothing once the deadline has passed', async () => {
       d.loans.set(1n, rental());
-      d.offers.set(1n, optedIn());
-      ledger.add(1n);
-      const r = await run({ backstopFill: true, sendDeadline: Date.now() - 1 });
+      const r = await run({ sendDeadline: Date.now() - 1 });
       expect(d.sent).toEqual([]);
       expect(d.simulated).toEqual([]);
       expect(r.unread.get('run')).toMatch(/deadline/);
@@ -660,10 +346,10 @@ describe('a run', () => {
       const slow = d.readContract;
       d.readContract = (args) =>
         args.functionName === 'getActiveLoansCount' ? new Promise((resolve) => setTimeout(() => resolve(slow(args)), 3_000)) : slow(args);
-      // A read window of 22 s: the rental step may use half, and its window
-      // read stops two stage reserves before that, about 1 s in.
+      // A read window of 11 s: the window read stops two stage reserves
+      // before that, about 1 s in.
       const t0 = Date.now();
-      const r = await run({ sendDeadline: Date.now() + SEND_RESERVE_MS + 22_000 });
+      const r = await run({ sendDeadline: Date.now() + SEND_RESERVE_MS + 11_000 });
       const took = Date.now() - t0;
       expect(took).toBeGreaterThanOrEqual(500);
       expect(took).toBeLessThan(2_500);
@@ -671,18 +357,5 @@ describe('a run', () => {
       expect(r.unread.get('deduct')).toMatch(/read cutoff/);
     });
 
-    it('leaves the backstop step time for its reads when the rental window is slow', async () => {
-      d.loans.set(1n, rental());
-      d.offers.set(1n, optedIn());
-      ledger.add(1n);
-      const slow = d.readContract;
-      d.readContract = (args) =>
-        args.functionName === 'getActiveLoansCount' ? new Promise((resolve) => setTimeout(() => resolve(slow(args)), 60_000)) : slow(args);
-      // The rental step's window read is abandoned about 1 s in (above); the
-      // backstop step's reads and its send still have their time.
-      const r = await run({ backstopFill: true, sendDeadline: Date.now() + SEND_RESERVE_MS + 22_000 });
-      expect(r.unread.get('deduct')).toMatch(/read cutoff/);
-      expect(sent()).toEqual(['backstopFill(1)']);
-    }, 15_000);
   });
 });

@@ -129,13 +129,13 @@ describe('planNotifications', () => {
     expect(rows.some((r) => r.recipient === LENDER)).toBe(false);
   });
 
-  it('skips a burned/cash-satisfied side (0x0 current owner) — the backstop lender case', () => {
-    // BackstopAbsorbedLoan burns + cash-satisfies the lender NFT
-    // (lender_current_owner → 0x0), so only the live borrower (residual
-    // claim) is notified — the cashed-out lender is not pinged.
+  it('skips a burned side (0x0 current owner)', () => {
+    // A side whose position token is already burned
+    // (lender_current_owner → 0x0) is not notified; only the live
+    // borrower is.
     const rows = planNotifications(
       84532,
-      [log('BackstopAbsorbedLoan', 7)],
+      [log('HFLiquidationTriggered', 7)],
       new Map([[7, parties(LENDER, BORROWER, ZERO, BORROWER)]]),
       new Map(),
       1,
@@ -306,7 +306,7 @@ describe('planNotifications', () => {
     }
   });
 
-  it('maps the swap-to-repay + backstop paths that have no LoanRepaid/Defaulted companion (Codex #1292 r1)', () => {
+  it('maps the swap-to-repay and liquidation paths that have no LoanRepaid/Defaulted companion (Codex #1292 r1)', () => {
     // These emit only their own event on-chain, so without a direct
     // mapping the affected wallets would get no inbox row.
     expect(EVENT_NOTIF_MAP.SwapToRepayExecuted).toEqual({
@@ -316,10 +316,6 @@ describe('planNotifications', () => {
     expect(EVENT_NOTIF_MAP.SwapToRepayPartialExecuted).toEqual({
       kind: 'partial_repay',
       recipients: 'lender',
-    });
-    expect(EVENT_NOTIF_MAP.BackstopAbsorbedLoan).toEqual({
-      kind: 'loan_defaulted',
-      recipients: 'both',
     });
     // Terminal HF liquidations emit only HFLiquidationTriggered /
     // LiquidationDiscounted (no LoanDefaulted companion) — mapped so a
@@ -908,6 +904,7 @@ describe('#3719 — terms and protection rows', () => {
         linkKind: 1,
         linkMarginBps: -25,
         warnings: 4,
+        subject: { lendingAsset: USDC, collateralAsset: WETH, durationDays: 60n },
       }, 400n, 1),
     ]);
     expect(rows.map((r) => [r.kind, r.recipient, r.loanId, r.createdAt])).toEqual([
@@ -931,16 +928,23 @@ describe('#3719 — terms and protection rows', () => {
       linkKind: 1,
       linkMarginBps: -25,
       warnings: 4,
+      lendingAsset: USDC.toLowerCase(),
+      collateralAsset: WETH.toLowerCase(),
+      durationDays: 60,
     });
-    expect(edited.lendingAsset, 'the edit event names no asset, so none is rebuilt').toBeUndefined();
+    // An edit event from a build that did not name its subject: nothing is rebuilt.
+    const [older] = plan([ev('OfferModified', { offerId: 12n, creator: BORROWER, amount: 1n, amountMax: 1n }, 401n, 0)]);
+    const olderBag = JSON.parse(older.dataJson);
+    expect(olderBag.lendingAsset, 'no asset named, so none is rebuilt').toBeUndefined();
+    expect(olderBag.durationDays).toBeUndefined();
   });
 
   it('a lending slot\'s terms go to the slot owner', () => {
     const [row] = plan([
-      ev('LenderIntentRateTermsSet', { owner: LENDER, lendingAsset: USDC, collateralAsset: WETH, slot: 2, linkKind: 1, linkMarginBps: 50, warnings: 0 }),
+      ev('LenderIntentRateTermsSet', { owner: LENDER, lendingAsset: USDC, collateralAsset: WETH, slot: 2, linkKind: 1, linkMarginBps: 50, warnings: 0, maxDurationDays: 90 }),
     ]);
     expect(row).toMatchObject({ kind: 'slot_terms', recipient: LENDER });
-    expect(JSON.parse(row.dataJson)).toEqual({ slot: 2, lendingAsset: USDC.toLowerCase(), collateralAsset: WETH.toLowerCase(), linkKind: 1, linkMarginBps: 50, warnings: 0 });
+    expect(JSON.parse(row.dataJson)).toEqual({ slot: 2, lendingAsset: USDC.toLowerCase(), collateralAsset: WETH.toLowerCase(), maxDurationDays: 90, linkKind: 1, linkMarginBps: 50, warnings: 0 });
   });
 
   it('each step that LOWERS protection is a row; the same event raising it is not', () => {

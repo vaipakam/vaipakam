@@ -196,7 +196,7 @@ library LibRiskAccess {
     // ─────────────────────────────────────────────────────────────────────────
 
     /// @notice The actor's currently-effective tier.
-    /// @dev    A protocol-managed vault (sale vehicle / backstop) reports its raw
+    /// @dev    A protocol-managed vault (sale vehicle) reports its raw
     ///         opted-in tier with no freshness/cooldown gate. Otherwise:
     ///          - if the version anchor is STALE (a terms bump re-locked it), the
     ///            tier falls all the way to `BlueChipOnly` — the user must

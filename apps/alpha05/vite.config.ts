@@ -160,8 +160,16 @@ export default defineConfig(({ mode, command }) => {
           // the boot payload stays small and vendor code stays cacheable
           // across app deploys.
           manualChunks(id: string) {
-            if (/[\\/]packages[\\/]contracts[\\/]src[\\/](abis[\\/]|diamondAbi\.json)/.test(id)) {
-              return 'contract-abis';
+            // A facet's own functions travel with the page that reads them
+            // (#4443), so a page pays only for its own ABIs. The two files
+            // every page shares, the errors and events written once and the
+            // Diamond's whole ABI, each get one long-cached chunk; they change
+            // only on a contract export.
+            if (/[\\/]packages[\\/]contracts[\\/]src[\\/]abis[\\/]_shared\.json/.test(id)) {
+              return 'abi-shared';
+            }
+            if (/[\\/]packages[\\/]contracts[\\/]src[\\/]diamondAbi\.json/.test(id)) {
+              return 'abi-diamond';
             }
             if (id.includes('node_modules')) {
               // viem on its own: the read-only link page reads through it

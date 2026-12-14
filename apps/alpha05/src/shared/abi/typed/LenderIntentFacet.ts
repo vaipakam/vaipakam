@@ -27,24 +27,6 @@ export default [
   },
   {
     "type": "function",
-    "name": "getLendingSlotLimits",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "maxSlots",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "maxClosingDays",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
     "name": "getMinIntentFillNumeraire",
     "inputs": [],
     "outputs": [
@@ -239,24 +221,6 @@ export default [
         "name": "enabled",
         "type": "bool",
         "internalType": "bool"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "setLendingSlotLimits",
-    "inputs": [
-      {
-        "name": "maxSlots",
-        "type": "uint8",
-        "internalType": "uint8"
-      },
-      {
-        "name": "maxClosingDays",
-        "type": "uint8",
-        "internalType": "uint8"
       }
     ],
     "outputs": [],

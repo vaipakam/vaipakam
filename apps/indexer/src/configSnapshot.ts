@@ -59,7 +59,7 @@ import { chainNotServed } from './servedChain';
  *  backstop covers any future setter missing from this list. */
 const CONFIG_EVENT_NAMES: ReadonlySet<string> = new Set([
   // ConfigFacet
-  'FeesConfigSet',
+  'TreasuryFeeBpsSet',
   'LiquidationConfigSet',
   'MaxSwapToRepaySlippageBpsSet',
   'RiskConfigSet',
@@ -71,7 +71,10 @@ const CONFIG_EVENT_NAMES: ReadonlySet<string> = new Set([
   'PartialFillEnabledSet',
   'GraceBucketsUpdated',
   'AssetMinPartialBpsUpdated',
+  // FeeLevelsFacet (#4226): the opening fee's rate and the matcher slice
+  // both reach the served bundle.
   'LifMatcherFeeBpsSet',
+  'LoanInitiationFeeSet',
   'PrepayListingBufferBpsSet',
   'PrepayListingEnabledSet',
   'PrepayListingDutchGraceMarginSecSet',
@@ -89,7 +92,11 @@ const CONFIG_EVENT_NAMES: ReadonlySet<string> = new Set([
   'LiquidityTierSizesSet',
   'TierMaxInitLtvBpsSet',
   'PaaAssetsSet',
-  'KeeperTierSet',
+  // The on-chain confidence tier's governed settings and lowerings (#4083);
+  // the keeper's readings, steps and holds are not settings.
+  'ConfidenceTierConfigSet',
+  'ConfidenceTierLowered',
+  'ConfidenceLoweringLifted',
   'RiskAccessGateEnabledSet',
   'DiscountPathEnabledSet',
   'TierLiqDiscountBpsSet',
@@ -123,15 +130,11 @@ const CONFIG_EVENT_NAMES: ReadonlySet<string> = new Set([
   'ZeroExProxySet',
   'AllowanceTargetSet',
   'SanctionsOracleSet',
-  // #2685 — chain-level settings and the backstop switches, which wrote
+  // #2685 — chain-level settings, which wrote
   // silently until they gained these events. The oracle wiring moved to the
   // price guard in #3272 part 2; the guard announces its own changes, and
   // its settings are refreshed on this snapshot's schedule.
   'UniswapV3FactorySet',
-  'BackstopEnabledSet',
-  'BackstopFillEnabledSet',
-  'BackstopAbsorbEnabledSet',
-  'MinBackstopDelaySet',
   // #2071 — the setters of the single-output settings published beside the
   // bundle are NOT listed here: each `PROTOCOL_KNOB_GETTERS` entry names its
   // own setter events and they are added below (Codex #2815 r1), so a new

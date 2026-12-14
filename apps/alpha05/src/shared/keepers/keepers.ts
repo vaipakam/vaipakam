@@ -37,28 +37,30 @@ export type ActionScope = 'loan' | 'account';
 
 /** Every action bit the protocol lets a wallet grant (`KEEPER_ACTION_*`),
  *  in bit order, with whose side it drives, where it reaches and the line
- *  that explains it. Bit 4 (the old refinance delegation) and bits 0 to 3
- *  (see `RETIRED_ACTIONS`) are retired, and granting them is refused. */
+ *  that explains it. Bit 4 (the old refinance delegation) and bits 0 to 3, 5
+ *  and 7 (see `RETIRED_ACTIONS`) are retired, and granting them is refused. */
 export const KEEPER_ACTIONS: readonly { bit: number; side: ActionSide; scope: ActionScope; key: CopyKey }[] = [
-  // The protocol checks this bit on the borrower side only; the lender
-  // consents to an extension through its own per-loan limits instead.
-  { bit: 1 << 5, side: 'borrower', scope: 'loan', key: 'keepers.actExtend' },
   { bit: 1 << 6, side: 'lender', scope: 'account', key: 'keepers.actSignedFill' },
-  { bit: 1 << 7, side: 'lender', scope: 'account', key: 'keepers.actAutoRoll' },
   { bit: 1 << 8, side: 'account', scope: 'account', key: 'keepers.actLock' },
 ];
 
-/** The four bits a keeper may still hold from an older grant that no step
+/** The bits a keeper may still hold from an older grant that no step
  *  reads any more, each with the name it went by: finishing a lender sale
- *  (0x01), finishing an offset close (0x02), starting a lender sale (0x04)
- *  and starting an early close (0x08). Those steps are the holder's own now,
- *  and `approveKeeper` / `setKeeperActions` refuse them, so a save clears
+ *  (0x01), finishing an offset close (0x02), starting a lender sale (0x04),
+ *  starting an early close (0x08), extending a loan (0x20) and
+ *  putting repaid money back into standing offers (0x80). Those steps need no
+ *  keeper permission now, and `approveKeeper` / `setKeeperActions` refuse them, so a save clears
  *  them rather than sending them back. */
 export const RETIRED_ACTIONS: readonly { bit: number; key: CopyKey }[] = [
   { bit: 1 << 0, key: 'keepers.retiredCompleteSale' },
   { bit: 1 << 1, key: 'keepers.retiredCompleteOffset' },
   { bit: 1 << 2, key: 'keepers.retiredStartSale' },
   { bit: 1 << 3, key: 'keepers.retiredStartPreclose' },
+  // #3934 (K3): anyone may send an extension inside both sides' limits, and
+  // anyone may roll or re-commit a slot's loans while its "lend again what
+  // comes back" setting is on (the owner always), so neither needs a keeper.
+  { bit: 1 << 5, key: 'keepers.retiredExtend' },
+  { bit: 1 << 7, key: 'keepers.retiredAutoRoll' },
 ];
 
 /** The retired bits together. */
@@ -67,7 +69,7 @@ export const RETIRED_MASK = RETIRED_ACTIONS.reduce((m, a) => m | a.bit, 0);
 /** The bits that reach across the account without a loan naming the keeper. */
 export const ACCOUNT_ACTIONS = KEEPER_ACTIONS.filter((a) => a.scope === 'account').reduce((m, a) => m | a.bit, 0);
 
-/** `KEEPER_ACTION_ALL`: every grantable bit (0x1E0). */
+/** `KEEPER_ACTION_ALL`: every grantable bit (0x140). */
 export const ALL_ACTIONS = KEEPER_ACTIONS.reduce((m, a) => m | a.bit, 0);
 
 /** The part of a held mask a change may send back: its grantable bits. */

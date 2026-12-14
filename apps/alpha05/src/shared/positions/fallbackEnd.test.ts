@@ -9,7 +9,7 @@ const COLL = '0x00000000000000000000000000000000000000c0' as Hex;
 const BORROWER = '0x00000000000000000000000000000000000000bb' as Hex;
 const copy = { text: (k: string) => k, format: (k: string, v?: Record<string, string>) => `${k}${v ? JSON.stringify(v) : ''}` } as never;
 
-const end = (over: Partial<FallbackEnd> = {}): FallbackEnd => ({ enteredAt: 1_000n, waitSeconds: 2_592_000n, endAt: 2_593_000n, finishable: false, lenderLegParked: false, ...over });
+const end = (over: Partial<FallbackEnd> = {}): FallbackEnd => ({ enteredAt: 1_000n, waitSeconds: 2_592_000n, endAt: 2_593_000n, finishable: false, lenderLegParked: false, chainNow: null, ...over });
 const review = (over: Partial<FinishReview> = {}): FinishReview => ({ identity: '1:0xaa', loanId: 7n, end: end({ finishable: true }), dryRun: null, readAt: 1, ...over });
 
 function eventLog(abi: Abi, eventName: string, args: Record<string, unknown>, address: Hex = DIAMOND): Log {

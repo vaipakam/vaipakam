@@ -24,7 +24,6 @@
  */
 import { parseEventLogs, type Abi, type Log, type PublicClient } from 'viem';
 import {
-  DIAMOND_ABI_VIEM,
   EarlyWithdrawalDirectFacetABI,
   EarlyWithdrawalFacetABI,
   LenderCashOutFacetABI,
@@ -32,6 +31,7 @@ import {
   MarketLedgerFacetABI,
   SaleAdmissionFacetABI,
   SaleExitVerdictFacetABI,
+  SHARED_ABI,
 } from '@vaipakam/contracts/abis';
 import type { OwnStateClient } from '../../chain/ownRail';
 import { readInstantSlot } from '../autolend/preset';
@@ -41,6 +41,7 @@ import { readLenderIntents, type IntentSummary } from '../offers/intents';
 import type { StoredOffer } from '../offers/acceptTerms';
 import { readOffer, readPairOfferIds } from '../offers/reads';
 import { takeoverRouted } from '../capability/routes';
+import { mapLimit } from '../reads/mapLimit';
 
 type Hex = `0x${string}`;
 
@@ -245,20 +246,6 @@ export function buyingCandidates(intents: readonly IntentSummary[], loan: CashLo
 /** Slots whose consents are read at once. */
 const CONSENT_READS = 12;
 
-/** `f` over `items`, at most `limit` running at once, results in order. */
-export async function mapLimit<T, R>(items: readonly T[], limit: number, f: (x: T) => Promise<R>): Promise<R[]> {
-  const out: R[] = new Array(items.length);
-  let next = 0;
-  const run = async () => {
-    while (next < items.length) {
-      const at = next++;
-      out[at] = await f(items[at]!);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, run));
-  return out;
-}
-
 /** The door's own preview of selling to these buyers, each run on its own
  *  and unwound (an `eth_call`: the preview writes before it unwinds). */
 export async function previewSellNow(c: PublicClient, diamond: Hex, tokenId: bigint, caller: Hex, sources: readonly SellSource[], maxHeld: bigint) {
@@ -408,7 +395,7 @@ export function cashLogs(logs: readonly Log[], diamond: Hex, loanId: bigint): Ca
   const out: CashLogs = { takenOverPaid: null, sold: false, listed: false, soldNow: null };
   const kinds: SellSource['kind'][] = ['takeover', 'buyOffer', 'buyingSlot'];
   const mine = logs.filter((l) => l.address.toLowerCase() === diamond.toLowerCase());
-  const parsed = parseEventLogs({ abi: DIAMOND_ABI_VIEM, logs: mine as Log[], strict: false }) as unknown as readonly { eventName: string; args: Record<string, unknown> }[];
+  const parsed = parseEventLogs({ abi: SHARED_ABI as Abi, logs: mine as Log[], strict: false }) as unknown as readonly { eventName: string; args: Record<string, unknown> }[];
   for (const e of parsed) {
     if (e.args.loanId !== loanId) continue;
     if (e.eventName === 'InstantTakenOver' && typeof e.args.principalPaid === 'bigint') out.takenOverPaid = e.args.principalPaid;

@@ -5,6 +5,8 @@ import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibInitiationFee} from "../libraries/LibInitiationFee.sol";
 import {LibFeeFloor} from "../libraries/LibFeeFloor.sol";
 import {LibFeeShares} from "../libraries/LibFeeShares.sol";
+import {LibIntegrator} from "../libraries/LibIntegrator.sol";
+import {LibReferral} from "../libraries/LibReferral.sol";
 import {LibVPFIDiscount} from "../libraries/LibVPFIDiscount.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessControl.sol";
@@ -12,194 +14,249 @@ import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessCont
 /**
  * @title  FeeLevelsFacet
  * @author Vaipakam Developer Team
- * @notice #3649 — the loan initiation fee by term
- *         (`docs/DesignsAndPlans/FeeLevelsDesign.md`): its term settings and
- *         the views that state the fee for a principal and a term; and the
- *         treasury floors of the fees that feed the reserve (stage 3,
- *         {LibFeeFloor}). The rule
- *         itself is {LibInitiationFee}; every charger and preview reads it.
+ * @notice #3649 / #4226 — the loan opening fee
+ *         (`docs/DesignsAndPlans/FeeLevelsDesign.md`): its three settings and
+ *         the views that state the fee for a principal and a term; the
+ *         matcher's slice of it ({LibFeeShares}); the split of the remainder
+ *         and of the interest share between the treasury and the reserve
+ *         ({LibFeeFloor}); and the one read of every fee setting in force
+ *         with its limits ({getFeeSettings}). The amount's rule is
+ *         {LibInitiationFee}; every charger and preview reads it.
  * @dev    Part of the Diamond Standard (EIP-2535). Its own facet because
- *         `ConfigFacet`, which keeps the base rate and the interest share
- *         (`setFeesConfig`), had about 500 bytes of EIP-170 room. The base
- *         rate is one of the four settings the rule reads; it stays where it
- *         was set and is bounded against these.
+ *         `ConfigFacet` had about 500 bytes of EIP-170 room. Since #4226 all
+ *         three settings of the opening fee, the first-period rate included,
+ *         are set here and only here.
  */
 contract FeeLevelsFacet is DiamondAccessControl {
-    /// @notice A term setting is outside its bounds, or the four settings
-    ///         together would make the rate fall with the term or the fee at
-    ///         the longest admissible term exceed the fee ceiling.
-    error InvalidLoanInitiationFeeTerms(uint256 baseTermDays, uint256 yearlyBps, uint256 yearDays);
+    /// @notice #4226 — an opening-fee setting is outside its bounds: the
+    ///         first-period rate above {MAX_FIRST_PERIOD_BPS}, the first period
+    ///         outside {MIN_FIRST_PERIOD_DAYS}..{MAX_FIRST_PERIOD_DAYS} days, or
+    ///         the yearly rate above {MAX_YEARLY_BPS}.
+    error InvalidLoanInitiationFee(uint256 firstPeriodBps, uint256 firstPeriodDays, uint256 yearlyBps);
 
-    /// @notice Emitted when the term settings change. Zero in a field means
-    ///         its default.
-    event LoanInitiationFeeTermsSet(uint16 baseTermDays, uint16 yearlyBps, uint16 yearDays);
-
-    /// @notice A treasury floor is outside its bounds.
-    error InvalidTreasuryFeeFloors(uint256 initiationBps, uint256 interestBps);
-    /// @notice #3682 — a fee-share ceiling outside 40% to 70% (0 = default).
-    error InvalidFeeShareCeiling(uint256 ceilingBps);
-
-    /// @notice Emitted when the treasury floors change. Zero in a field means
-    ///         its default.
-    event TreasuryFeeFloorsSet(uint16 initiationBps, uint16 interestBps);
-    /// @notice #3682 — the per-loan fee-share ceiling changed (0 = default).
-    event FeeShareCeilingSet(uint16 ceilingBps);
-    /// @notice The matcher's rate changed (0 = the 1% default), in basis
-    ///         points of the initiation fee's part above the treasury floor.
-    ///         Same signature as before #3722 moved it here from ConfigFacet.
+    /// @notice #4226 — the opening fee's settings changed, from the old
+    ///         values in force (defaults resolved) to the new ones.
     /// @custom:event-category informational/config
-    event LifMatcherFeeBpsSet(uint16 newBps);
-    /// @notice A matcher's rate above the 50% fee ceiling. Same signature as
-    ///         ConfigFacet's.
-    error InvalidFeeBps(uint256 bps, uint256 maxAllowed);
+    event LoanInitiationFeeSet(
+        address indexed by,
+        uint16 oldFirstPeriodBps,
+        uint16 oldFirstPeriodDays,
+        uint16 oldYearlyBps,
+        uint16 newFirstPeriodBps,
+        uint16 newFirstPeriodDays,
+        uint16 newYearlyBps
+    );
 
-    /// @dev The matcher's rate's outer bound, ConfigFacet's `MAX_FEE_BPS`.
-    uint16 private constant MAX_MATCHER_FEE_BPS = 5_000;
+    /// @notice #4226 — the treasury's part of the remainder outside 25% to
+    ///         75%, or the interest floor above its bound or above half the
+    ///         interest share in force.
+    error InvalidTreasuryFeeSplit(uint256 remainderTreasuryBps, uint256 interestFloorBps);
 
-    /// @dev The settings' bounds. The base term is a short loan; the one-year
-    ///      point is about a year; the yearly rate may not push the fee at the
-    ///      longest term the platform admits (`MAX_OFFER_DURATION_DAYS_CEIL`)
-    ///      above {MAX_FEE_BPS}, the ceiling every protocol fee shares.
-    uint256 private constant MIN_BASE_TERM_DAYS = 1;
-    uint256 private constant MAX_BASE_TERM_DAYS = 90;
-    uint256 private constant MIN_YEAR_DAYS = 180;
-    uint256 private constant MAX_YEAR_DAYS = 730;
-    uint256 private constant MAX_FEE_BPS = 5_000;
-    /// @dev The treasury floors' outer bounds (#3649 stage 3): 0.2% of the
-    ///      principal and 5% of the interest. Inside them the half rule
-    ///      binds: a floor may not exceed half the rate it is taken from
-    ///      (checked here against the rates in force, and by
-    ///      `ConfigFacet.setFeesConfig` against the floors in force), so the
-    ///      part above the floor never closes.
-    uint256 private constant MAX_INITIATION_FLOOR_BPS = 20;
+    /// @notice #4226 — the split between the treasury and the reserve
+    ///         changed, from the old values in force (defaults resolved) to
+    ///         the new ones: the treasury's part of a remainder, and the
+    ///         interest floor.
+    /// @custom:event-category informational/config
+    event TreasuryFeeSplitSet(
+        address indexed by,
+        uint16 oldRemainderTreasuryBps,
+        uint16 oldInterestFloorBps,
+        uint16 newRemainderTreasuryBps,
+        uint16 newInterestFloorBps
+    );
+    /// @notice #4226 — the matcher's slice changed, in basis points of the
+    ///         initiation fee charged, from the old rate in force to the new.
+    /// @custom:event-category informational/config
+    event LifMatcherFeeBpsSet(address indexed by, uint16 oldBps, uint16 newBps);
+
+    /// @notice #4226 — every fee setting in force (defaults resolved) and the
+    ///         limits each may be set within, for the app and the site. Rates
+    ///         in basis points; the slices are of the fee charged, the
+    ///         invited reduction of the fee after the hold discount, the
+    ///         treasury's part of the remainder, the interest floor of the
+    ///         interest a treasury share is taken from.
+    struct FeeSettings {
+        uint256 firstPeriodBps;
+        uint256 firstPeriodDays;
+        uint256 yearlyBps;
+        uint256 matcherBps;
+        uint256 integratorBps;
+        uint256 inviterBps;
+        uint256 invitedReductionBps;
+        uint256 referralPeriodDays;
+        uint256 remainderTreasuryBps;
+        uint256 interestFloorBps;
+        uint256 maxFirstPeriodBps;
+        uint256 minFirstPeriodDays;
+        uint256 maxFirstPeriodDays;
+        uint256 maxYearlyBps;
+        uint256 maxSliceBps;
+        uint256 maxSlicesSumBps;
+        uint256 maxInvitedReductionBps;
+        uint256 minReferralPeriodDays;
+        uint256 maxReferralPeriodDays;
+        uint256 minRemainderTreasuryBps;
+        uint256 maxRemainderTreasuryBps;
+        uint256 maxInterestFloorBps;
+    }
+
+    /// @dev #4226 — the opening fee's bounds (owner decision 2026-12-02):
+    ///      first-period rate 0 to 0.5%, first period 7 to 90 days, yearly
+    ///      rate 0 to 2%. Inside them the fee at the longest term the
+    ///      platform admits (`MAX_OFFER_DURATION_DAYS_CEIL`) is under 25%,
+    ///      well below the 50% ceiling every protocol fee shares; a test
+    ///      pins it, so the setter needs no separate ceiling check.
+    uint16 private constant MAX_FIRST_PERIOD_BPS = 50;
+    uint16 private constant MIN_FIRST_PERIOD_DAYS = 7;
+    uint16 private constant MAX_FIRST_PERIOD_DAYS = 90;
+    uint16 private constant MAX_YEARLY_BPS = 200;
+    /// @dev The interest floor's outer bound (#3649 stage 3): 5% of the
+    ///      interest. Inside it the half rule binds: it may not exceed half
+    ///      the interest share (checked here against the share in force, and
+    ///      by `ConfigFacet.setTreasuryFeeBps` against the floor in force), so
+    ///      the reserve's part of an interest share never closes.
     uint256 private constant MAX_INTEREST_FLOOR_BPS = 500;
 
     /**
-     * @notice Set the initiation fee's term settings: the term up to which
-     *         the base rate applies, the yearly rate, and the one-year point
-     *         at which the rate reaches it. Pass 0 for a field to restore its
-     *         default (30 days, 1% a year, 365 days).
+     * @notice #4226 — set the opening fee's three settings: the first-period
+     *         rate (bps), the first period (days) and the yearly rate (bps).
+     *         A loan up to the first period pays the first-period rate by the
+     *         day; past it, the first-period rate plus the yearly rate by the
+     *         day. Zero is a valid rate. Every call sets all three.
      * @dev    ADMIN_ROLE (the Timelock after handover). A loan's fee is fixed
      *         when it opens, so a change never reprices an open loan; an
      *         extension's added fee is priced on the settings in force when
-     *         it takes effect. Refuses settings under which the rate would
-     *         fall with the term (base rate above the yearly rate, base term
-     *         not before the one-year point) or the fee at the longest
-     *         admissible term would exceed the fee ceiling.
+     *         it takes effect. Refuses a value outside its bound
+     *         ({InvalidLoanInitiationFee}).
      */
-    function setLoanInitiationFeeTerms(uint16 baseTermDays, uint16 yearlyBps, uint16 yearDays)
+    function setLoanInitiationFee(uint16 firstPeriodBps, uint16 firstPeriodDays, uint16 yearlyBps)
         external
         onlyRole(LibAccessControl.ADMIN_ROLE)
     {
-        LibVaipakam.LifTermConfig storage c = LibVaipakam.storageSlot().lifTermCfg;
-        c.baseTermDays = baseTermDays;
-        c.yearlyBps = yearlyBps;
-        c.yearDays = yearDays;
-        (uint256 b, uint256 t0, uint256 y, uint256 d) = LibInitiationFee.terms();
         if (
-            t0 < MIN_BASE_TERM_DAYS || t0 > MAX_BASE_TERM_DAYS || d < MIN_YEAR_DAYS || d > MAX_YEAR_DAYS
-                || y < b || y * LibVaipakam.MAX_OFFER_DURATION_DAYS_CEIL > MAX_FEE_BPS * d
-        ) revert InvalidLoanInitiationFeeTerms(t0, y, d);
-        emit LoanInitiationFeeTermsSet(baseTermDays, yearlyBps, yearDays);
+            firstPeriodBps > MAX_FIRST_PERIOD_BPS || firstPeriodDays < MIN_FIRST_PERIOD_DAYS
+                || firstPeriodDays > MAX_FIRST_PERIOD_DAYS || yearlyBps > MAX_YEARLY_BPS
+        ) revert InvalidLoanInitiationFee(firstPeriodBps, firstPeriodDays, yearlyBps);
+        (uint256 oldR1, uint256 oldN, uint256 oldY) = LibInitiationFee.terms();
+        LibVaipakam.storageSlot().lifTermCfg = LibVaipakam.LifTermConfig({
+            firstPeriodBps: firstPeriodBps,
+            firstPeriodDays: firstPeriodDays,
+            yearlyBps: yearlyBps,
+            set: true
+        });
+        emit LoanInitiationFeeSet(
+            msg.sender, uint16(oldR1), uint16(oldN), uint16(oldY), firstPeriodBps, firstPeriodDays, yearlyBps
+        );
     }
 
     /**
-     * @notice Set the treasury floors of the two fees that feed the reserve
-     *         (`ShortfallReserveDesign.md` section 8): the share of a loan's
-     *         principal the treasury keeps from its initiation fee, and the
-     *         share of the interest it keeps from its share of interest. The
-     *         part of each fee above its floor is the reserve's. Pass 0 for a
-     *         field to restore its default (0.1% and 1%). Refuses a floor
-     *         above half the rate it is taken from (the base initiation rate
-     *         and the interest share in force), or above 0.2% / 5%.
+     * @notice #4226 — set how the fees that feed the reserve are divided
+     *         between the treasury and the reserve
+     *         (`ShortfallReserveDesign.md` section 8): the treasury's part of
+     *         an initiation fee's remainder and of an extension's added fee,
+     *         25% to 75%; and the treasury's floor on its share of interest,
+     *         a share of the interest (0 restores the 1% default), at most 5%
+     *         and at most half the interest share in force.
      * @dev    ADMIN_ROLE (the Timelock after handover). A change applies to
      *         fees collected after it and never touches one already
      *         collected; it moves no amount a user pays, only how the
      *         treasury's receipt is split.
      */
-    function setTreasuryFeeFloors(uint16 initiationBps, uint16 interestBps)
+    function setTreasuryFeeSplit(uint16 remainderTreasuryBps, uint16 interestFloorBps)
         external
         onlyRole(LibAccessControl.ADMIN_ROLE)
     {
-        if (initiationBps > MAX_INITIATION_FLOOR_BPS || interestBps > MAX_INTEREST_FLOOR_BPS) {
-            revert InvalidTreasuryFeeFloors(initiationBps, interestBps);
-        }
+        if (
+            remainderTreasuryBps < LibVaipakam.FEE_REMAINDER_TREASURY_BPS_MIN
+                || remainderTreasuryBps > LibVaipakam.FEE_REMAINDER_TREASURY_BPS_MAX
+                || interestFloorBps > MAX_INTEREST_FLOOR_BPS
+        ) revert InvalidTreasuryFeeSplit(remainderTreasuryBps, interestFloorBps);
+        (uint256 oldRemainder, uint256 oldInterest) = LibFeeFloor.settings();
         LibVaipakam.FeeFloorConfig storage c = LibVaipakam.storageSlot().feeFloorCfg;
-        c.initiationBps = initiationBps;
-        c.interestBps = interestBps;
-        (uint256 initiationFloor, uint256 interestFloor) = LibFeeFloor.floorsBps();
-        if (
-            2 * initiationFloor > LibVaipakam.cfgLoanInitiationFeeBps()
-                || 2 * interestFloor > LibVaipakam.cfgTreasuryFeeBps()
-        ) revert InvalidTreasuryFeeFloors(initiationFloor, interestFloor);
-        emit TreasuryFeeFloorsSet(initiationBps, interestBps);
+        c.remainderTreasuryBps = remainderTreasuryBps;
+        c.interestBps = interestFloorBps;
+        (, uint256 interestFloor) = LibFeeFloor.settings();
+        if (2 * interestFloor > LibVaipakam.cfgTreasuryFeeBps()) {
+            revert InvalidTreasuryFeeSplit(remainderTreasuryBps, interestFloor);
+        }
+        emit TreasuryFeeSplitSet(
+            msg.sender, uint16(oldRemainder), uint16(oldInterest), remainderTreasuryBps, uint16(interestFloor)
+        );
     }
 
     /**
-     * @notice #3682 / #3722 — set the per-loan ceiling on the parts taken from
-     *         the initiation fee's part above the treasury floor (the new
-     *         user's referral cut and the matcher's, integrator's and inviter's
-     *         shares together), in basis points of that part. 0 restores the
-     *         60% default; otherwise 40% to 70% (`ReferralFeeShareDesign.md`
-     *         2.1). Refused with `LibFeeShares.MatcherAndCutAboveCeiling`
-     *         when it would sit below the matcher's rate plus the referral cut
-     *         rate, which are never reduced at a loan. When the sum would
-     *         exceed it, the inviter's share is reduced first, then the
-     *         integrator's; the reserve receives the rest. Applies to fees
-     *         collected after it.
-     */
-    function setFeeShareCeiling(uint16 ceilingBps) external onlyRole(LibAccessControl.ADMIN_ROLE) {
-        if (
-            ceilingBps != 0
-                && (ceilingBps < LibVaipakam.FEE_SHARE_CEILING_BPS_MIN || ceilingBps > LibVaipakam.FEE_SHARE_CEILING_BPS_MAX)
-        ) revert InvalidFeeShareCeiling(ceilingBps);
-        LibVaipakam.storageSlot().feeShareCfg.ceilingBps = ceilingBps;
-        LibFeeShares.requireMatcherAndCutFit();
-        emit FeeShareCeilingSet(ceilingBps);
-    }
-
-    /**
-     * @notice Set the matcher's share of the initiation fee, in basis points
-     *         of the fee's part above the treasury floor. 0 restores the
-     *         default (1%); at most 50%.
-     * @dev    ADMIN_ROLE. Moved here from ConfigFacet in #3722 (ConfigFacet
-     *         had no room left under EIP-170), beside the per-loan ceiling it
-     *         is checked against: refused with
-     *         `LibFeeShares.MatcherAndCutAboveCeiling` when the new rate plus
-     *         the referral cut rate would pass that ceiling, so a matcher's
-     *         share is never reduced at a loan. Read it with
-     *         `ConfigFacet.getLifMatcherFeeBps`. Applies to fees collected
-     *         after it.
+     * @notice #4226 — set the matcher's slice of the initiation fee charged,
+     *         paid when a matcher made the fill, in basis points, 0 to 30%.
+     *         Zero is a rate (no slice).
+     * @dev    ADMIN_ROLE. Refused with `LibFeeShares.SlicesAboveLimit` when
+     *         the matcher's, integrator's and inviter's slices together would
+     *         pass 50%, so the remainder is never under half of the fee
+     *         charged. Read it with `ConfigFacet.getLifMatcherFeeBps` or
+     *         {getFeeSettings}. Applies to fees collected after it.
      */
     function setLifMatcherFeeBps(uint16 newBps) external onlyRole(LibAccessControl.ADMIN_ROLE) {
-        if (newBps > MAX_MATCHER_FEE_BPS) revert InvalidFeeBps(newBps, MAX_MATCHER_FEE_BPS);
-        LibVaipakam.storageSlot().protocolCfg.lifMatcherFeeBps = newBps;
-        LibFeeShares.requireMatcherAndCutFit();
-        emit LifMatcherFeeBpsSet(newBps);
+        LibFeeShares.requireSliceInLimit(newBps);
+        uint256 oldBps = LibVaipakam.cfgLifMatcherFeeBps();
+        LibVaipakam.FeeShareConfig storage c = LibVaipakam.storageSlot().feeShareCfg;
+        c.matcherBps = newBps;
+        c.matcherSet = true;
+        LibFeeShares.requireSlicesFit();
+        emit LifMatcherFeeBpsSet(msg.sender, uint16(oldBps), newBps);
     }
 
-    /// @notice The per-loan ceiling in force, default resolved, in basis
-    ///         points of the initiation fee's part above the treasury floor.
-    function getFeeShareCeiling() external view returns (uint256) {
-        return LibFeeShares.ceilingBps();
+    /// @notice The split in force, defaults resolved, in basis points: the
+    ///         treasury's part of a remainder, and the interest floor.
+    function getTreasuryFeeSplit() external view returns (uint256 remainderTreasuryBps, uint256 interestFloorBps) {
+        return LibFeeFloor.settings();
     }
 
-    /// @notice The treasury floors in force, defaults resolved, in basis
-    ///         points: of the principal for the initiation fee, of the
-    ///         interest for the interest share.
-    function getTreasuryFeeFloors() external view returns (uint256 initiationBps, uint256 interestBps) {
-        return LibFeeFloor.floorsBps();
+    /// @notice #4226 — every fee setting in force and its limits ({FeeSettings}).
+    function getFeeSettings() external view returns (FeeSettings memory f) {
+        (f.firstPeriodBps, f.firstPeriodDays, f.yearlyBps) = LibInitiationFee.terms();
+        f.matcherBps = LibVaipakam.cfgLifMatcherFeeBps();
+        f.integratorBps = LibIntegrator.sliceBps();
+        (f.invitedReductionBps, f.inviterBps) = LibReferral.rates();
+        f.referralPeriodDays = LibReferral.periodDays();
+        (f.remainderTreasuryBps, f.interestFloorBps) = LibFeeFloor.settings();
+        f.maxFirstPeriodBps = MAX_FIRST_PERIOD_BPS;
+        f.minFirstPeriodDays = MIN_FIRST_PERIOD_DAYS;
+        f.maxFirstPeriodDays = MAX_FIRST_PERIOD_DAYS;
+        f.maxYearlyBps = MAX_YEARLY_BPS;
+        f.maxSliceBps = LibVaipakam.FEE_SLICE_BPS_MAX;
+        f.maxSlicesSumBps = LibVaipakam.FEE_SLICES_SUM_BPS_MAX;
+        f.maxInvitedReductionBps = LibVaipakam.REFERRAL_RATE_BPS_MAX;
+        f.minReferralPeriodDays = LibVaipakam.REFERRAL_PERIOD_DAYS_MIN;
+        f.maxReferralPeriodDays = LibVaipakam.REFERRAL_PERIOD_DAYS_MAX;
+        f.minRemainderTreasuryBps = LibVaipakam.FEE_REMAINDER_TREASURY_BPS_MIN;
+        f.maxRemainderTreasuryBps = LibVaipakam.FEE_REMAINDER_TREASURY_BPS_MAX;
+        f.maxInterestFloorBps = MAX_INTEREST_FLOOR_BPS;
     }
 
-    /// @notice The four settings in force, defaults resolved: base rate
-    ///         (bps), base term (days), yearly rate (bps), one-year point
-    ///         (days).
-    function getLoanInitiationFeeTerms()
+    /// @notice #4226 — the opening fee's settings in force (defaults
+    ///         resolved) and the bounds each may be set within.
+    function getLoanInitiationFee()
         external
         view
-        returns (uint256 baseBps, uint256 baseTermDays, uint256 yearlyBps, uint256 yearDays)
+        returns (
+            uint256 firstPeriodBps,
+            uint256 firstPeriodDays,
+            uint256 yearlyBps,
+            uint256 maxFirstPeriodBps,
+            uint256 minFirstPeriodDays,
+            uint256 maxFirstPeriodDays,
+            uint256 maxYearlyBps
+        )
     {
-        return LibInitiationFee.terms();
+        (firstPeriodBps, firstPeriodDays, yearlyBps) = LibInitiationFee.terms();
+        return (
+            firstPeriodBps,
+            firstPeriodDays,
+            yearlyBps,
+            MAX_FIRST_PERIOD_BPS,
+            MIN_FIRST_PERIOD_DAYS,
+            MAX_FIRST_PERIOD_DAYS,
+            MAX_YEARLY_BPS
+        );
     }
 
     /**

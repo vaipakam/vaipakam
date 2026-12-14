@@ -614,13 +614,13 @@ const copySource = {
        relink. Claiming a control erases more than it does is the exact
        defect this page is built to avoid, and I wrote it. */
     scopeAlerts:
-      'Alerts. If you linked Telegram, that connection is held by the alerts service, not by your browser. Unlinking in Settings removes the Telegram connection itself; your alert preferences stay on that service so they are there if you link again. Email support@vaipakam.com to have those removed too.',
+      'Alerts. If you linked Telegram, that connection is held by the alerts service, not by your browser. Unlinking in Settings removes the Telegram connection itself; your alert preferences stay on that service so they are there if you link again. Email {{supportEmail}} to have those removed too.',
     /* #2002 — the promised in-app signed erasure now exists (the card
        above), so this line points UP at it rather than at email. The
        email route stays named: it works, and it is the only route in
        a build with no support-service connection. */
     scopeDiagnostics:
-      'Error reports kept by our support service. Those are separate from your browser, so the local erase above does not reach them — the "error reports" section on this page sends a signed erasure request for them, and emailing support@vaipakam.com works as well.',
+      'Error reports kept by our support service. Those are separate from your browser, so the local erase above does not reach them — the "error reports" section on this page sends a signed erasure request for them, and emailing {{supportEmail}} works as well.',
     /* #2002 — the signed server-side erasure card. The service's
        responses are DELIBERATELY uniform (a legal hold — possibly one
        the service is forbidden to mention — must be indistinguishable
@@ -638,7 +638,7 @@ const copySource = {
        the request arrives, so both routes say a request is PROCESSED,
        never that removal is guaranteed. */
     diagNotConfigured:
-      'This build is not connected to the support service, so the signed request cannot be sent from here. Email support@vaipakam.com and we will process an erasure request for your wallet.',
+      'This build is not connected to the support service, so the signed request cannot be sent from here. Email {{supportEmail}} and we will process an erasure request for your wallet.',
     /* #2009 — the service verifies smart-account signatures
        on-chain (ERC-1271/6492), so every account type gets the
        signature controls and the old detection-and-email-route
@@ -647,7 +647,7 @@ const copySource = {
        chain to verify, which is neither "invalid" nor a generic
        failure — retrying immediately cannot help. */
     diagVerifyUnavailable:
-      'The support service could not verify your wallet\u2019s signature right now \u2014 the network your wallet account lives on was not reachable from the service. This does not mean the signature was wrong. Try again in a little while, or email support@vaipakam.com and we will process an erasure request for your wallet.',
+      'The support service could not verify your wallet\u2019s signature right now \u2014 the network your wallet account lives on was not reachable from the service. This does not mean the signature was wrong. Try again in a little while, or email {{supportEmail}} and we will process an erasure request for your wallet.',
     /* #2008 rounds 3–5 — the signature stays valid for ten minutes
        from the moment the prompt opens. This one message covers BOTH
        expiry routes honestly: a late approval held back before
@@ -673,17 +673,17 @@ const copySource = {
        describe: still honest about the one-network scope, just
        without the name. */
     diagProcessedChainOnly: tmpl(
-      'Your erasure request was processed for records from {{network}} only. A smart-account wallet’s signature is verified on one network at a time, so records captured on other networks are not covered — switch to another network and repeat the request there, or email support@vaipakam.com and we will process it for your wallet everywhere.',
+      'Your erasure request was processed for records from {{network}} only. A smart-account wallet’s signature is verified on one network at a time, so records captured on other networks are not covered — switch to another network and repeat the request there, or email {{supportEmail}} and we will process it for your wallet everywhere.',
       ['network'],
     ),
     diagProcessedChainUnknown:
-      'Your erasure request was processed for one network’s records only — the network that verified your wallet’s signature. A smart-account wallet’s signature is verified on one network at a time, so records captured on other networks are not covered — switch networks and repeat the request there, or email support@vaipakam.com and we will process it for your wallet everywhere.',
+      'Your erasure request was processed for one network’s records only — the network that verified your wallet’s signature. A smart-account wallet’s signature is verified on one network at a time, so records captured on other networks are not covered — switch networks and repeat the request there, or email {{supportEmail}} and we will process it for your wallet everywhere.',
     diagUniformNote:
       'The confirmation is deliberately the same for every wallet: it does not say whether any records existed, so nothing about your records can be read from it. Where the law requires some records to be kept, the check below reports that only when the law allows saying so.',
     diagStatusClear: 'No retained records are reported for this wallet.',
     diagRetainedLabel: 'The service reports that some records were retained:',
     diagUnavailable:
-      'The support service cannot process erasure requests right now. Try again later, or email support@vaipakam.com and we will process an erasure request for your wallet.',
+      'The support service cannot process erasure requests right now. Try again later, or email {{supportEmail}} and we will process an erasure request for your wallet.',
     diagError:
       'The request could not be completed, and nothing may have been erased. Try again in a moment.',
     /* Review round 2 P2 — the export reads only THIS tab's session
@@ -1164,6 +1164,8 @@ const copySource = {
       warnConcentration: 'Warning accepted: the collateral was at or above the concentration caution level.',
       warnOther: tmpl('A warning this build does not know was recorded (flag {{bit}}).', ['bit']),
       editNotStated: 'This edit does not name the assets or the term, so its amounts are not shown here.',
+      // A lending slot's longest term, the one its rate warnings are judged at.
+      slotTerm: tmpl('Longest term: {{days}} days', ['days']),
       nft: tmpl('NFT {{addr}}', ['addr']),
       // An NFT leg: the collection, its token id, and an ERC-1155's quantity.
       nftToken: tmpl('NFT {{addr}} #{{tokenId}}', ['addr', 'tokenId']),
@@ -1356,7 +1358,7 @@ const copySource = {
       ['id'],
     ),
     mailHint: 'Prefer email, or want to add more? Write to us quoting the ticket number:',
-    mailButton: 'Email support@vaipakam.com',
+    mailButton: 'Email {{supportEmail}}',
     invalidMessage: 'Write a few words about what happened first.',
     invalidEmail:
       'That email doesn’t look complete — fix it or clear the field (it’s optional).',
@@ -3781,7 +3783,7 @@ const copySource = {
   keepers: {
     title: 'Keeper permissions',
     blurb:
-      'Keepers are third-party services (or your own bot) you can allow to run specific loan actions FOR you. Today that is one action: extending a loan in place. Closing a loan early and selling a position need no keeper permission: you start them yourself, or through your own sale instruction. Everything here is off until you turn it on, and three switches must all agree before a keeper can act: the master switch, the action on that keeper, and a per-loan switch on each loan’s page.',
+      'Keepers are third-party services (or your own bot) you can allow to act FOR you. Today you can grant one action here: locking your protected account when you send LOCK from your linked chat. Extending a loan, closing it early and selling a position need no keeper permission: an extension both sides agreed to can be run by anyone, and the rest you start yourself or through your own instructions. Everything here is off until you turn it on, and two switches must both agree before a keeper can act: the master switch and the action on that keeper.',
     safetyNote:
       'A keeper can never receive your money — payouts always go to whoever holds the position. You can revoke any keeper (or flip the master switch off) at any time, and the protocol can pause all keepers at once. If a position changes hands, these permissions apply to the new holder’s settings, not yours.',
     masterLabel:
@@ -3790,20 +3792,20 @@ const copySource = {
     // One entry per grantable action, keyed by name so the bit table
     // in data/keepers.ts can never drift by reordering.
     actions: {
-      extend: {
-        label: 'Extend a loan in place for me',
-        side: 'acts on loans you borrowed',
+      lock: {
+        label: 'Lock my protected account for me',
+        side: 'acts on your account',
         blurb:
-          'Extend a loan without reopening it — only when BOTH sides have opted into extension limits.',
+          'Lock your protected account at once when you send LOCK from your linked chat. It works only while protection is on, and it can never unlock or move anything.',
       },
     },
     enabledOn:
-      'Keeper access enabled. Keepers can now act where you granted permissions AND the loan’s own switch is on.',
+      'Keeper access enabled. Keepers can now act where you granted permissions.',
     enabledOff:
       'Keeper access disabled — no keeper can act for you anywhere while this stays off.',
     addTitle: 'Approve a keeper',
     add: 'Approve keeper',
-    added: 'Keeper approved. Remember: it can only act on loans where you also flip that loan’s keeper switch.',
+    added: 'Keeper approved.',
     alreadyListed:
       'That keeper is already approved — edit its permissions above instead.',
     save: 'Save permissions',
@@ -3813,31 +3815,18 @@ const copySource = {
     maskUnreadable:
       'We couldn’t read this keeper’s current permissions, so editing is disabled (saving now could silently overwrite them). Retry in a moment; revoking still works.',
     retiredBitsNote:
-      'This keeper still holds older permissions (early close, offset close, listing or completing a position sale) that no longer let it do anything: those steps are yours alone now. Saving clears them.',
+      'This keeper still holds older permissions (early close, offset close, listing or completing a position sale, extending a loan, or putting repaid money back into your offers) that no longer let it do anything. Saving clears them.',
     extraBitsNote:
       'This keeper also holds advanced permissions not shown here — they are preserved unchanged when you save.',
     atCap: tmpl(
       `You’ve reached the maximum of {{max}} approved keepers — revoke one to add another.`,
       ['max'],
     ),
-    perLoanReminder:
-      'Approving a keeper here is not enough by itself: each loan’s page has a per-loan keeper switch that must also be on.',
     loading: 'Loading your keeper settings…',
     staleWarning:
       'We couldn’t refresh your keeper settings just now — what’s shown may be slightly stale. Revoking and saving still work.',
     unavailable:
       'We couldn’t load your keeper settings right now — please try again in a moment.',
-    loanTitle: 'Keepers for this loan',
-    loanBlurb:
-      'Your approved keepers can act on this loan only while its switch is on. Actions stay bounded by the permissions you granted in Settings.',
-    loanToggleOn: 'Keeper enabled for this loan.',
-    loanToggleOff: 'Keeper disabled for this loan.',
-    loanEnablesUnavailable:
-      'We couldn’t read this loan’s keeper switches right now — the toggles are paused until the read succeeds (their shown state may be stale).',
-    loanNoKeepers:
-      'You haven’t approved any keepers yet — set them up under Settings → Keeper permissions.',
-    loanMasterOff:
-      'Your keeper master switch is off, so nothing can run even with this loan’s switch on — turn it on under Settings → Keeper permissions.',
   },
 
   /** Lender-side Layer 1 awareness card (LenderEarlyWithdrawalUXDesign
@@ -5470,13 +5459,16 @@ const copySource = {
       whenThisEnds:
         'When you turn them off, the lender position passes to someone else, or the loan ends.',
     },
-    keeperReady: 'A keeper you allow may send the extension for you.',
-    keeperNone:
-      'No keeper is allowed to extend this loan for you yet. In Settings, turn keeper access on and give a keeper the extend permission; then, with advanced mode on, switch that keeper on for this loan on this page.',
-    keeperPaused: 'Delegated keepers are paused protocol-wide, so no keeper can send an extension right now.',
-    keeperUnknown: 'We couldn’t check your keeper permissions for this loan.',
-    keeperRetired:
-      'This account has been replaced, so the keeper permissions it gave no longer count: no keeper can send an extension for it.',
+    extendAnyone:
+      'Both sides’ limits allow an extension, so anyone may send it in the window, at a rate inside both limits. No keeper permission is needed.',
+    extendHolderOnly:
+      'Both sides’ limits allow an extension, but the protocol’s automatic extension is switched off: only the borrower-position holder can send it, directly on the contract.',
+    extendAccountHeld:
+      'Both sides’ limits allow an extension, but this account is locked or replaced, so no one else may send it: only the account’s manager can, directly on the contract.',
+    extendAccountUnknown:
+      'Both sides’ limits allow an extension. Whether anyone else may send it depends on this account’s protection, which could not be read now. The account’s manager can always send it directly on the contract.',
+    extendNeedsBoth:
+      'No one can send an extension yet: both sides need limits on that share a rate and a new end date after the current one.',
     lenderFunding:
       'The borrower pays each extension’s charge from their vault. You receive it as interest, less the protocol’s usual cut, as at repayment.',
     reserve: {
@@ -6070,7 +6062,7 @@ const copySource = {
         '{{rate}} bps · offers #{{lenderId}} × #{{borrowerId}}',
         ['rate', 'lenderId', 'borrowerId'],
       ),
-      body: 'These top-of-book offers can cross. Anyone can execute this match and earn the matcher fee — you pay the network gas to execute it.',
+      body: 'These top-of-book offers can cross. Anyone who is neither the lender nor the borrower can execute this match and earn the matcher fee. You pay the network gas to execute it.',
       amount: tmpl(
         `{{amount}} {{symbol}} would match.`,
         ['amount', 'symbol'],
@@ -6890,6 +6882,13 @@ const copySource = {
         'This offer can’t be taken right now: this network is closing, so no new loan may start on it. Loans already open run to their own end, and repaying, claiming and withdrawing keep working. Nothing was sent.',
       takeoverOffer:
         'This request is reserved for taking over a named loan, so it can’t be accepted or matched. Nothing was sent.',
+      // #4164 — the platform's exposure limit for the collateral asset.
+      exposureLimitReached:
+        'This offer can’t be taken right now: its collateral would take the total pledged in that asset past the platform’s limit for it. The room can come back as loans in that asset close or as the asset proves deeper markets. Nothing was sent.',
+      // #4399 — the asset's pledged total is short; new loans in it are
+      // stopped until a correction.
+      pledgeRecordShort:
+        'This offer can’t be taken right now: new loans against this collateral asset are stopped until the platform’s record of the total pledged in it is corrected. Loans already open are not affected. Nothing was sent.',
       // #4475 — the collateral's opening stamp is outside the bound the
       // borrower's offer carries; loan creation would refuse it.
       openingStampOutsideBound:
@@ -6974,11 +6973,11 @@ const copySource = {
     // lives in a lazy chunk with a default-value fallback; these strings
     // are ABI-free and shared by both).
     faqQuestion: 'What fees does Vaipakam charge?',
-    // #3649 — the initiation fee is TERM-SCALED, so the answer states the
-    // rule with its four live settings, never one flat rate.
+    // #4226 — the opening fee is by the day, so the answer states the rule
+    // with its three live settings, never one flat rate.
     faqAnswer: tmpl(
-      `Vaipakam charges a loan initiation fee on the borrowed amount that depends on the loan’s term: {{basePct}} for a term of up to {{baseDays}} days, rising evenly to {{yearPct}} at {{yearDays}} days, and past {{yearDays}} days {{yearPct}} for every {{yearDays}} days of the term, pro rata. Vaipakam keeps {{yieldPct}} of the interest you earn. Late repayment adds 1% of the outstanding amount after day one, growing 0.5% per day, capped at 5%. Network gas is separate and goes to the blockchain, not to Vaipakam.`,
-      ['basePct', 'baseDays', 'yearPct', 'yearDays', 'yieldPct'],
+      `Vaipakam charges a loan opening fee on the borrowed amount that depends on the loan’s term: {{firstPct}} for a term of {{firstDays}} days, by the day for a shorter term, and past {{firstDays}} days {{firstPct}} plus {{yearPct}} a year for the days beyond, pro rata. Vaipakam keeps {{yieldPct}} of the interest you earn. Late repayment adds 1% of the outstanding amount after day one, growing 0.5% per day, capped at 5%. Network gas is separate and goes to the blockchain, not to Vaipakam.`,
+      ['firstPct', 'firstDays', 'yearPct', 'yieldPct'],
     ),
     // Non-committal variant for the disconnected /help fallback — the
     // exact loan-initiation and interest-fee percentages are live,
@@ -7327,7 +7326,6 @@ const copySource = {
       OwedAtDefaultRecorded: 'Amount owed at default recorded',
       OwedAtInternalMatchRecorded: 'Amount cleared by internal matching recorded',
       FallbackShortfallAtInternalMatch: 'Amount left unpaid at internal match recorded',
-      BackstopAbsorbedLoan: 'Loan absorbed by backstop',
       LoanExtended: 'Loan extended',
       LoanRefinanced: 'Loan refinanced',
       RefinancePayoffSettled: 'Loan refinanced',
@@ -7377,6 +7375,7 @@ const copySource = {
       HeldLegReleased: 'Held lender payment delivered',
       LenderLegPaid: 'Lender payment made',
       RepaymentPaidFromVault: 'Repayment paid from vault',
+      RepaidWithVaultAsset: 'Repaid by selling a vault token',
       CollateralAddedFromVault: 'Collateral added from vault',
       ForcedSaleFallbackDeferred: 'Collateral sale failed; it can be tried again',
       ExtensionFeeCharged: 'Initiation fee paid for the added term',
@@ -7420,6 +7419,7 @@ const copySource = {
       RewardEntryForfeitSettled: 'Rewards forfeited',
       AutoDailyDeducted: 'Daily rental fee paid',
       AutoExtendBorrowerCapsChanged: 'Automatic extension limits updated',
+      TermAfterContinuingSet: 'Term after continuing set',
       AutoExtendLenderCapsChanged: 'Automatic extension limits updated',
       AutoListOptOutCleared: 'Automatic grace-period listing on',
       AutoListOptedOut: 'Automatic grace-period listing off',
@@ -7479,7 +7479,9 @@ const copySource = {
       IntentCalmCheckSet: 'Auto-lend price check changed',
       LenderIntentIntegratorNamed: 'Auto-lend integrator named',
       LenderIntentRateTermsSet: 'Auto-lend rate link set',
+      RelendReturnsSet: 'Auto-lend setting to lend again what comes back changed',
       IntegratorShareSettled: 'Integrator fee share settled',
+      MatcherSliceSettled: 'Matcher fee share settled',
       ReferralShareSettled: 'Referral fee share settled',
       InviterBound: 'Invitation accepted',
       AccountClawedBack: 'Balance moved to the recovery address',
@@ -7487,8 +7489,6 @@ const copySource = {
       RefinancePayoffPermitSet: 'Refinance payoff permit signed',
       RefinancePayoffPermitCleared: 'Refinance payoff permit removed',
       RefinancePayoffPulled: 'Refinance payoff paid',
-      BackstopFilled: 'Funded by the backstop',
-      BackstopLoanClaimed: 'Backstop recovery claimed',
       BorrowerSurplusClaimed: 'Surplus claimed',
       ClaimRetryExecuted: 'Collateral sale retried',
       CollateralConsolidated: 'Collateral consolidated',
@@ -7497,7 +7497,6 @@ const copySource = {
       HFLiquidationTriggered: 'Liquidation triggered',
       IntentMatched: 'Order matched',
       IntentPriorityFill: 'Priority credit used for a fill',
-      LenderBackstopOptInSet: 'Backstop exit choice updated',
       LiquidationDiscounted: 'Liquidated at a discount',
       LiquidationFallback: 'Collateral sale failed',
       LiquidationFallbackOracleUnavailable: 'Collateral sale failed: no price available',
@@ -7509,7 +7508,6 @@ const copySource = {
       LoanSaleListingTornDown: 'Loan sale listing removed',
       LoanStatusChanged: 'Loan status updated',
       NotificationFeeBilled: 'Notification fee charged',
-      OfferBackstopEligibilitySet: 'Backstop eligibility set',
       OfferCreatorFullTariffSet: 'Fee choice recorded for the offer',
       OfferKeeperEnabled: 'Keeper permission updated',
       OfferSaleProceedsCredited: 'Sale proceeds credited to the vault',
@@ -7734,7 +7732,7 @@ const copySource = {
     recourseTestListUpstreamUnread:
       'This wallet is on this test network’s own test list. Whether the sanctions list it extends also flags it could not be checked just now. If you did not expect this, contact the operator of this test network.',
     recourseOtherList:
-      'This wallet is on a sanctions list this network screens against. If you believe this is an error, email support@vaipakam.com.',
+      'This wallet is on a sanctions list this network screens against. If you believe this is an error, email {{supportEmail}}.',
     recourseBannedSource:
       'None of the lists this deployment screens against flags the wallet itself: it is flagged because the sender it declared when recovering tokens is. The flag lifts on its own once that sender is removed from the list that flags it.',
     // Shown AFTER the wallet's own line, when its declared recovery sender
@@ -7754,7 +7752,7 @@ const copySource = {
     recourseSenderTestListUpstreamUnread:
       'That sender is on this test network’s own test list. Whether the sanctions list it extends also flags it could not be checked just now. If you did not expect this, contact the operator of this test network.',
     recourseSenderOtherList:
-      'That sender is on a sanctions list this network screens against. If you believe this is an error, email support@vaipakam.com.',
+      'That sender is on a sanctions list this network screens against. If you believe this is an error, email {{supportEmail}}.',
     recourseBannedSourceUnread:
       'This wallet also declared a sender when recovering tokens, and whether that sender is flagged too could not be checked just now. If it is, the wallet stays flagged until that sender is also removed from the list.',
     // The lookup itself failed: not even whether a sender was declared is
@@ -8875,19 +8873,17 @@ const copySource = {
     feesHeading: 'Fees',
     treasuryFee: 'Treasury fee',
     treasuryFeeHint: 'Cut of interest at settlement.',
-    // #3649 — the bundle carries the BASE rate of a term-scaled fee.
-    loanInitiationFee: 'Loan initiation fee, base rate',
-    loanInitiationFeeHint: 'Charged once, at accept, for the shortest terms; the rate rises with a longer term.',
-    lifBaseTerm: 'Loan initiation fee, base term',
-    lifBaseTermHint: 'The longest term charged the base rate.',
-    lifYearlyRate: 'Loan initiation fee, yearly rate',
-    lifYearlyRateHint: 'The rate at the one-year point; a longer term pays this rate a year, pro rata. Between the base term and the one-year point the rate rises in a straight line.',
-    lifYearPoint: 'Loan initiation fee, one-year point',
-    lifYearPointHint: 'The term at which the yearly rate is reached.',
+    // #4226 — the bundle carries the FIRST-PERIOD rate of the opening fee.
+    loanInitiationFee: 'Loan opening fee, first-period rate',
+    loanInitiationFeeHint: 'Charged once, at accept: the rate for a loan of the whole first period. A shorter loan pays it by the day.',
+    lifFirstPeriod: 'Loan opening fee, first period',
+    lifFirstPeriodHint: 'The days the first-period rate covers; a loan up to this term pays that rate by the day.',
+    lifYearlyRate: 'Loan opening fee, yearly rate',
+    lifYearlyRateHint: 'Added by the day after the first period: a longer loan pays the first-period rate plus this rate for each year beyond the first period, pro rata.',
     liquidationHandlingFee: 'Liquidation handling fee',
     matcherFee: 'Matcher fee',
     matcherFeeHint:
-      'Paid to whoever submits a match: this rate of the initiation fee’s part above the treasury floor, counted on the fee before any referral cut. A borrower’s own instant borrow pays none.',
+      'Paid only to a third party who submits a match, never to the borrower or the lender of the loan: this share of the opening fee the borrower is charged. Accepting an offer yourself pays none, and neither does a borrower’s own instant borrow.',
     notificationFee: 'Notification fee (per loan side)',
     notificationFeeHint:
       'Charged in VPFI once per loan side, at the first paid-tier notification, to a wallet that agreed to pay it. This is the figure in force, which is the protocol’s default when governance has not set one.',

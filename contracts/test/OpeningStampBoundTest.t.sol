@@ -14,7 +14,6 @@ import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibAcceptTerms} from "../src/libraries/LibAcceptTerms.sol";
 import {LibCollateralStamp} from "../src/libraries/LibCollateralStamp.sol";
 import {LibOfferMatch} from "../src/libraries/LibOfferMatch.sol";
-import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
 
@@ -40,19 +39,26 @@ contract OpeningStampBoundTest is SetupTest {
         mockOraclePrice(mockCollateralERC20, 100e8, 8);
         vm.prank(owner);
         ConfigFacet(address(diamond)).setPartialFillEnabled(true);
-        // A discount the stamp can record: close-out tier 3, keeper tier 3.
+        // The collateral has an effective tier at opening, so the
+        // discounted route is open to its loans (PRC-535, PRC-615).
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getEffectiveLiquidityTier.selector, mockCollateralERC20),
+            abi.encode(uint8(3))
+        );
+        // A discount the stamp can record: effective close-out tier 3.
         _setDepth(3);
     }
 
     // ── helpers ─────────────────────────────────────────────────────────
 
-    /// @dev Set the collateral's close-out and keeper tier, so the stamp
+    /// @dev Set the collateral's effective close-out tier (its close-out
+    ///      depth tier under its confidence tier, #4083), so the stamp
     ///      records that tier's discount.
     function _setDepth(uint8 tier) internal {
-        TestMutatorFacet(address(diamond)).setKeeperTierRaw(mockCollateralERC20, tier == 0 ? 1 : tier);
         vm.mockCall(
             address(diamond),
-            abi.encodeWithSelector(OracleFacet.getCloseOutLiquidityTier.selector, mockCollateralERC20),
+            abi.encodeWithSelector(OracleFacet.getEffectiveCloseOutLiquidityTier.selector, mockCollateralERC20),
             abi.encode(tier)
         );
     }

@@ -47,7 +47,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { toFunctionSelector } from 'viem';
-import { ABI_DIR, readManifest, readFacetAbi } from './build-diamond-abi.mjs';
+import { ABI_DIR, readManifest, readComposedAbi } from './build-diamond-abi.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const PKG_DIR = join(HERE, '..');
@@ -85,7 +85,7 @@ export function platformErrors(manifest, abiDir = ABI_DIR) {
   const problems = [];
   const names = [...manifest.facets, ...(manifest.proxy ?? []), ...(manifest.standalone ?? [])];
   for (const contract of names) {
-    for (const e of readFacetAbi(contract, abiDir)) {
+    for (const e of readComposedAbi(contract, abiDir, manifest)) {
       if (e.type !== 'error') continue;
       const signature = errorSignature(e);
       const selector = toFunctionSelector(signature).toLowerCase();

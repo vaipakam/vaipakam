@@ -584,6 +584,27 @@ h1 {
   margin: -8px 0 8px;
   font-size: 0.9rem;
 }
+/* #4444 — what a figure leaves out, under its value, and its sum in words. */
+.receipt-note {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.9rem;
+  font-weight: 400;
+  color: var(--text-body);
+}
+.receipt-sum {
+  margin-top: 4px;
+  font-size: 0.9rem;
+  font-weight: 400;
+}
+.receipt-sum summary {
+  cursor: pointer;
+  color: var(--text-muted);
+  min-height: 24px;
+}
+.receipt-sum p {
+  margin: 4px 0 0;
+}
 
 .btn {
   font: inherit;

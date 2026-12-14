@@ -7100,20 +7100,6 @@ export async function processLoanLogs(
       const r = await flipLoanStatus(env, chainId, a, log, 'defaulted');
       if (r) statusUpdates++;
       await _clearClosedLoanSideTables(env, chainId, Number(a.loanId as bigint));
-    } else if (log.eventName === 'BackstopAbsorbedLoan') {
-      // #630 backstop Role B — the liquidator-of-last-resort bought out the
-      // lender slice of a FallbackPending loan for cash. This is the lender-side
-      // terminal: the loan goes Defaulted (the backstop took the collateral; the
-      // borrower keeps any residual claim). A co-emitted `LoanSettled` in the same
-      // tx (when the borrower has nothing left) then flips defaulted → settled via
-      // the handler below. Without this branch an absorbed loan would never leave
-      // FallbackPending in the index (it emits no `LenderFundsClaimed`).
-      const r = await flipLoanStatus(env, chainId, a, log, 'defaulted');
-      if (r) statusUpdates++;
-      // Mirror LoanDefaulted: clear any indexed prepay-listing
-      // row on this terminal so the frontend can't serve a stale live listing
-      // (the on-chain LibPrepayCleanup clear emits no cancel event).
-      await _clearClosedLoanSideTables(env, chainId, Number(a.loanId as bigint));
     } else if (log.eventName === 'FallbackFinishedInKind') {
       // #3865 — a loan left in the fallback state past its dated end was
       // finished in kind by anyone (`FallbackCustodyFacet.finishFallbackInKind`).

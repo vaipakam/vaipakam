@@ -283,7 +283,7 @@ this harness and are worth keeping:
   stated value or stay exactly as it was. A position the step creates passes
   `before = null` and states every field except `CHAIN_ASSIGNED_AT_CREATION`
   (ids, timestamps, accumulators), building its terms with
-  `termsFromOffer(storedOffer)` and its stamps with `liveStamps()`; `ANY` is
+  `termsFromOffer(storedOffer)` and its stamps with `liveStamps(durationDays)`; `ANY` is
   only for a token id a step re-mints on an existing position. A row that checks one field of a position
   leaves every other field unchecked, and adding them row by row never ends.
 - **An input a scenario CHOOSES is derived, or declared.** The same holds

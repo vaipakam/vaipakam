@@ -9,7 +9,9 @@
  *                     `deployments.json` keyed by `chainId`.
  *
  * Per-file ABI imports (e.g. `@vaipakam/contracts/abis/OfferFacet.json`)
- * are also exposed via the package.json `exports` map.
+ * are also exposed via the package.json `exports` map. A FACET's file holds
+ * its functions only since #4443 (the shared errors and events are in
+ * `_shared.json`); import `XFacetABI` from `./abis` for the whole ABI.
  *
  * `./recycle-backing` is the one piece of LOGIC here: the recycle-backing
  * verdict the indexer serves and the dashboard displays. It sits beside the

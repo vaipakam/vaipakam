@@ -22,6 +22,10 @@
       "types": "./src/address.ts",
       "default": "./src/address.ts"
     },
+    "./contacts": {
+      "types": "./src/contacts.d.mts",
+      "default": "./src/contacts.mjs"
+    },
     "./buildTime": {
       "types": "./src/buildTime.d.mts",
       "default": "./src/buildTime.mjs"

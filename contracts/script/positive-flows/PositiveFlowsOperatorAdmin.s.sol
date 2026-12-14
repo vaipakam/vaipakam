@@ -139,10 +139,7 @@ contract PositiveFlowsOperatorAdmin is PositiveFlowsStaged {
             return;
         }
         if (_eq(name, INITIATION_FEE)) {
-            (uint256 treasuryBps,) = ConfigFacet(diamond).getFeesConfig();
-            Signers.start(adminSigner);
-            ConfigFacet(diamond).setFeesConfig(uint16(treasuryBps), uint16(value));
-            vm.stopBroadcast();
+            _setFirstPeriodBps(value);
             return;
         }
         super._restore(name, value);
@@ -446,8 +443,12 @@ contract PositiveFlowsOperatorAdmin is PositiveFlowsStaged {
 
     // ─── PF-324: Admin config knob inside its bounds ───────────────────────
 
-    /// @dev The knob is the loan initiation fee (`setFeesConfig`), chosen
-    ///      because its effect on the next loan can be measured exactly.
+    /// @dev The knob is the opening fee's first-period rate
+    ///      (`FeeLevelsFacet.setLoanInitiationFee`, #4226), chosen because its
+    ///      effect on the next loan can be measured exactly: the round-trip
+    ///      loan's term is the default first period ({DURATION_DAYS} = 30
+    ///      days), so it pays the first-period rate whole. The other two
+    ///      settings are passed back unchanged.
     ///      The scenario shows the three things PF-324 asks of a knob:
     ///        1. A value above the cap is refused (`InvalidFeeBps`).
     ///        2. A value inside the cap lands and the getter reports it.
@@ -456,38 +457,50 @@ contract PositiveFlowsOperatorAdmin is PositiveFlowsStaged {
     ///      The range master flags are not used here: they gated nothing
     ///      and were retired in #2812 (ranged offers are always on), so
     ///      they could not show a knob affecting a flow.
-    /// @dev `ConfigFacet`'s fee ceiling (its private `MAX_FEE_BPS`, 50%),
-    ///      which the setter names in `InvalidFeeBps`.
-    uint256 private constant FEE_CAP_BPS = 5_000;
+    /// @dev The first-period rate's bound (`FeeLevelsFacet`'s private
+    ///      `MAX_FIRST_PERIOD_BPS`, 0.5%), read from `getLoanInitiationFee`.
+    function _feeCapBps() internal view returns (uint256 cap) {
+        (,,, cap,,,) = FeeLevelsFacet(diamond).getLoanInitiationFee();
+    }
+
+    /// @dev Set the first-period rate, keeping the first period and the
+    ///      yearly rate in force.
+    function _setFirstPeriodBps(uint256 bps) internal {
+        (, uint256 n, uint256 y,,,,) = FeeLevelsFacet(diamond).getLoanInitiationFee();
+        Signers.start(adminSigner);
+        FeeLevelsFacet(diamond).setLoanInitiationFee(uint16(bps), uint16(n), uint16(y));
+        vm.stopBroadcast();
+    }
 
     /// @dev Steps 1 and 2: the loan at the configured fee, the refusal above
     ///      the cap, and the new fee landing. Posts the offer the third step
     ///      fills at the new fee.
     function _changeFeeKnob(uint256 offerId) internal {
-        (uint256 treasuryBps, uint256 originalLifBps) = ConfigFacet(diamond).getFeesConfig();
+        (uint256 originalLifBps, uint256 n, uint256 y,,,,) = FeeLevelsFacet(diamond).getLoanInitiationFee();
         console.log("Loan initiation fee bps pre:", originalLifBps);
         require(
             _fillRoundTrip(offerId) == _netInitiationFee(originalLifBps),
             "PF-324: the first loan should pay the configured initiation fee"
         );
 
-        // Step 1: above the cap is refused, with the cap named.
+        // Step 1: above the bound is refused, with the values named.
+        uint256 cap = _feeCapBps();
         _requireRefused(
             admin,
-            abi.encodeWithSelector(ConfigFacet.setFeesConfig.selector, uint16(treasuryBps), uint16(FEE_CAP_BPS + 1)),
-            abi.encodeWithSelector(ConfigFacet.InvalidFeeBps.selector, FEE_CAP_BPS + 1, FEE_CAP_BPS),
-            "PF-324: an initiation fee above the 50% cap should be refused with InvalidFeeBps"
+            abi.encodeWithSelector(
+                FeeLevelsFacet.setLoanInitiationFee.selector, uint16(cap + 1), uint16(n), uint16(y)
+            ),
+            abi.encodeWithSelector(FeeLevelsFacet.InvalidLoanInitiationFee.selector, cap + 1, n, y),
+            "PF-324: a first-period rate above its bound should be refused with InvalidLoanInitiationFee"
         );
-        console.log("Initiation fee above the cap refused with InvalidFeeBps");
+        console.log("Initiation fee above the bound refused with InvalidLoanInitiationFee");
 
         // Step 2: a different value inside the cap lands and is visible.
         // Step down instead of up when the current fee is near the cap. The
         // original is recorded first, so an abandoned run puts it back.
-        uint256 newLifBps = originalLifBps + 10 <= FEE_CAP_BPS ? originalLifBps + 10 : originalLifBps - 10;
+        uint256 newLifBps = originalLifBps + 10 <= cap ? originalLifBps + 10 : originalLifBps - 10;
         _toRestore(INITIATION_FEE, originalLifBps);
-        Signers.start(adminSigner);
-        ConfigFacet(diamond).setFeesConfig(uint16(treasuryBps), uint16(newLifBps));
-        vm.stopBroadcast();
+        _setFirstPeriodBps(newLifBps);
         (, uint256 lifBps) = ConfigFacet(diamond).getFeesConfig();
         require(lifBps == newLifBps, "PF-324: the getter should report the new initiation fee");
         require(
@@ -500,7 +513,7 @@ contract PositiveFlowsOperatorAdmin is PositiveFlowsStaged {
     /// @dev Step 3: the next loan pays the new fee, and the original comes
     ///      back. The original is the value recorded to put back.
     function _nextLoanPaysNewFee(uint256 offerId) internal {
-        (uint256 treasuryBps, uint256 lifBps) = ConfigFacet(diamond).getFeesConfig();
+        (, uint256 lifBps) = ConfigFacet(diamond).getFeesConfig();
         require(
             _fillRoundTrip(offerId) == _netInitiationFee(lifBps),
             "PF-324: the next loan should pay the new initiation fee"
@@ -508,32 +521,33 @@ contract PositiveFlowsOperatorAdmin is PositiveFlowsStaged {
         console.log("The next loan paid the new initiation fee at bps:", lifBps);
 
         // Restores the effective value read before the change. Where the
-        // fee was on its library default, it is now stored as an explicit
-        // value equal to that default (`setFeesConfig` has no "keep the
-        // default" input other than 0, and the getter does not say which was
-        // set).
+        // settings were on their defaults, they are now stored as explicit
+        // values equal to those defaults (#4226: once set, the stored values
+        // are the settings).
         uint256 originalLifBps = _restoreValueOf(INITIATION_FEE);
-        Signers.start(adminSigner);
-        ConfigFacet(diamond).setFeesConfig(uint16(treasuryBps), uint16(originalLifBps));
-        vm.stopBroadcast();
+        _setFirstPeriodBps(originalLifBps);
         (, lifBps) = ConfigFacet(diamond).getFeesConfig();
         require(lifBps == originalLifBps, "PF-324: the original initiation fee should be restored");
     }
 
     /// @dev What `_fillRoundTrip` measures as the fee: the initiation fee on
-    ///      LOAN_AMOUNT for the round trip's term at base rate `lifBps`, less
+    ///      LOAN_AMOUNT for the round trip's term at first-period rate `lifBps`, less
     ///      the matcher's share, which goes back to the accepting borrower
     ///      (the matcher on a direct accept). The fee is read from the
-    ///      Diamond's own quote (#3649, the rate by term), which must be the
-    ///      base rate for a term inside the base term; the matcher's share is
+    ///      Diamond's own quote (#4226, the rate by day), which must be the
+    ///      first-period rate scaled by the term for a term inside the first
+    ///      period; the matcher's share is
     ///      {_matcherShareOf}. The
     ///      round-trip borrower holds no VPFI, so no discount applies.
     function _netInitiationFee(uint256 lifBps) internal view returns (uint256) {
         (uint256 gross, uint256 rateBpsDown,) =
             FeeLevelsFacet(diamond).quoteLoanInitiationFee(LOAN_AMOUNT, DURATION_DAYS);
-        (, uint256 baseTermDays,,) = FeeLevelsFacet(diamond).getLoanInitiationFeeTerms();
-        if (DURATION_DAYS <= baseTermDays) {
-            require(rateBpsDown == lifBps, "PF-324: the round trip's term should pay the base initiation rate");
+        (, uint256 firstPeriodDays,,,,,) = FeeLevelsFacet(diamond).getLoanInitiationFee();
+        if (DURATION_DAYS <= firstPeriodDays) {
+            require(
+                rateBpsDown == (lifBps * DURATION_DAYS) / firstPeriodDays,
+                "PF-324: the round trip's term should pay the first-period rate by day"
+            );
         }
         return gross - _matcherShareOf(gross, LOAN_AMOUNT);
     }

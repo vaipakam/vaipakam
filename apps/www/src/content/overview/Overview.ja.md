@@ -202,9 +202,10 @@ Feesは2つだけで、どちらも小さいものです。
   **interest**の割合です（principalの割合ではありません）。1,000 USDC、
   30-day、8% APRのloanでは、lenderは約6.58 USDCのinterestを得て、
   そのうちdefault rateで約0.132 USDCが利息手数料になります。
-- **Loan Initiation Fee** — lending amountにかかる一回限りのfeeで、
-  origination時にborrowerが支払います。料率はlaunch前に更新中です。
-  上の30日・1,000 USDC loanなら、現在の設定で `{liveValue:exampleInitiationFee}` USDCです。
+- **Loan Initiation Fee** — loanの期間の1日ごとに数えるlending amountの割合で、
+  origination時にborrowerが支払います。最初の `{liveValue:lifFirstPeriodDays}` 日は
+  `{liveValue:loanInitiationFeeBps}`% を日割りで、その後は1日ごとに年 `{liveValue:lifYearlyBps}`% を日割りで
+  かかります。上の30日・1,000 USDC loanなら `{liveValue:exampleInitiationFee}` USDCです。
 
 どちらのfeeも、vaultにVPFIをholdすることで**最大
 `{liveValue:tier4DiscountBps}`% discount**を受けられます（下記参照）。

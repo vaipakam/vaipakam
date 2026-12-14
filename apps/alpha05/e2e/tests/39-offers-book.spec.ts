@@ -152,15 +152,18 @@ test('the creator cancels an offer from its page, and the finish card stays afte
   await expect(page.getByTestId('offer-no-terms')).toBeVisible();
 });
 
-test('with the index down, the book says it could not be read instead of showing no offers', async ({ launchWallet }) => {
+test('with the index down, the book is read from the chain and says what it cannot check (#4427 A3)', async ({ launchWallet }) => {
   await setIndexPosture('down');
   const { page } = await launchWallet('visitor', { preAuthorized: false });
   await page.goto('/offers');
   // The wallet control settles after the page; connect once it offers to.
   await expect(page.getByRole('button', { name: 'Connect wallet' })).toBeVisible();
   await connectWallet(page);
-  await expect(page.getByTestId('offer-book-failed')).toContainText('The offer book could not be read, so nothing here means no offers', { timeout: 60_000 });
-  await expect(page.getByTestId('offer-book-rows')).toHaveCount(0);
-  await expect(page.getByTestId('offer-book-count')).toHaveCount(0);
+  // Never a bare "could not be read" once the chain answered, and never an
+  // empty book without saying where the list came from.
+  await expect(page.getByTestId('offer-book-from-chain')).toContainText('This list was read from the chain at block', { timeout: 60_000 });
+  await expect(page.getByTestId('offer-book-chain-unchecked')).toContainText('Both are unknown here, not cleared.');
+  await expect(page.getByTestId('offer-book-count')).toContainText(/open offers/);
+  await expect(page.getByTestId('offer-book-failed')).toHaveCount(0);
   await fitsWidth(page);
 });

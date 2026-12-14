@@ -11,6 +11,8 @@ import { assetName, exactTokenAmount, tokenAmount, type TokenMetaMap } from '../
 import { loanRiskKey } from '../risk/keyRisks';
 import { formatBps } from '../ui/format';
 import { lifFeeOf, lifRateText } from '../offers/initiationFee';
+import { interestAtDue } from '../offers/model';
+import { allInRow } from '../offers/allInRow';
 import { coverage, planOf, restOf, walletDrawCeiling, type BorrowNowReview } from './borrowNow';
 
 type Hex = `0x${string}`;
@@ -86,6 +88,29 @@ export function borrowNowReceipt(r: BorrowNowReview, diamond: Hex, meta: TokenMe
       });
       rows.push({ label: text('borrowNow.rowNet'), value: { kind: 'amount', asset: t.lending, amount: plan.total - fee }, binding: false });
     }
+    // #4444 — each loan's cost in all, as one yearly figure: its own amount,
+    // its source's rate and the list fee for its amount (a discount can only
+    // lower it). Every instant-market loan charges interest by time.
+    const lif = r.lif;
+    plan.fills.forEach((f, i) => {
+      rows.push(
+        allInRow(
+          {
+            amount: f.amount,
+            interest: interestAtDue(f.amount, f.rateBps, BigInt(t.termDays)),
+            fee: lif === null ? null : lifFeeOf(f.amount, lif, t.termDays),
+            termDays: BigInt(t.termDays),
+            rateBps: f.rateBps,
+            feeBasis: 'list',
+            proRata: true,
+            partialRepay: t.allowsPartialRepay,
+            label: format('allIn.rowLoan', { n: String(i + 1) }),
+          },
+          (v, exact) => amt(t.lending, v, exact),
+          copy,
+        ),
+      );
+    });
     // What this block's fills lock; more may be ready when it confirms, and
     // the call can then lock up to all the collateral offered.
     rows.push({ label: text('borrowNow.rowLocked'), value: { kind: 'amount', asset: t.collateral, amount: plan.collateralLocked }, binding: false });

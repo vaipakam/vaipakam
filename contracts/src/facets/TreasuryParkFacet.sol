@@ -106,10 +106,7 @@ contract TreasuryParkFacet is ITreasuryParkHost, IVaipakamErrors, DiamondReentra
         }
         LibEncumbrance.encumberParkedLeg(owner, asset, held);
         s.parkedTreasury[owner][asset] += held;
-        {
-            uint256 floor = LibFeeFloor.floorOf(basis);
-            s.parkedTreasuryFloor[owner][asset] += floor < held ? floor : held;
-        }
+        s.parkedTreasuryFloor[owner][asset] += LibFeeFloor.treasuryPartOf(basis, held);
         emit TreasuryShareParked(owner, asset, held);
         return (0, true);
     }

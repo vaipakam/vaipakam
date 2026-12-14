@@ -123,13 +123,6 @@ export const EVENT_NOTIF_MAP: Readonly<Record<string, NotifMapping>> = {
   // proceeds (Active -> Repaid) and emits only this event: the lender has a
   // claim to make, and the borrower was paid or has a held remainder.
   PrepayCollateralSaleSettled: { kind: 'loan_repaid', recipients: 'both' },
-  // Backstop absorption terminalizes the loan to Defaulted via
-  // `terminalizeFromAny` and emits ONLY `BackstopAbsorbedLoan` — no
-  // `LoanDefaulted` companion (ClaimFacet.sol) — so the affected
-  // borrower would otherwise get no terminal row (Codex #1292 r1). The
-  // lender NFT is burned in this path, so `recipientFor` skips that
-  // side; the borrower (with the residual collateral claim) is notified.
-  BackstopAbsorbedLoan: { kind: 'loan_defaulted', recipients: 'both' },
   // #3865 — the dated finish of a loan left in the fallback state
   // terminalizes it to Defaulted and emits ONLY `FallbackFinishedInKind` (no
   // `LoanDefaulted` companion). Both holders now have a claim ready: the
@@ -233,6 +226,7 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
   InterestPaidFromReserve: "PR2 — interest paid from the payment reserve → borrower; the keeper's #3681 owner alerts carry it meanwhile",
   DueRepaymentRun: '#3681 — companion of LoanRepaid in the same transaction, which carries the loan_repaid row',
   RepaymentLegsFromReserve: "#3681 — companion of the reserve repayment's LoanRepaid, which carries the row",
+  RepaidWithVaultAsset: "#4210 — companion of the LoanRepaid or PartialRepaid that RepayFacet emits in the same transaction, which carries the row",
   InterestPaymentBooked:
     'companion of InterestPaidFromReserve, the periodic sale or an internal match (#3819), which carry the user-facing meaning',
   LoanInterestPaid: '#3755 — companion statement of the interest inside a repayment, settlement or sale whose own event carries the row; the lending totals read it',
@@ -413,10 +407,8 @@ export interface LoanParties {
  *     `loans.lender` is the origination `offer.creator`, but the matched
  *     position was seeded to `lender_current_owner` — so the loan_matched
  *     row reaches the wallet that actually holds the new position;
- *   - a backstop absorption: the lender NFT is BURNED and cash-satisfied,
- *     so `lender_current_owner` is `0x0` → skipped here → the cashed-out
- *     lender is not spuriously pinged; the live borrower (residual claim)
- *     is notified;
+ *   - a burned lender NFT: `lender_current_owner` is `0x0` → skipped
+ *     here, and the live borrower is notified;
  *   - a secondary-market sale: the current holder, who now owns the
  *     claim, is notified rather than the exited seller.
  *
@@ -549,7 +541,7 @@ export function planNotifications(
       // This gate keys off the END-OF-BATCH projected status — materialize
       // runs after every same-batch status flip — so a properly-handled
       // terminal event (LoanRepaid / LoanDefaulted / swap-to-repay /
-      // preclose / offset / refinance / backstop / HF liquidation #1293)
+      // preclose / offset / refinance / HF liquidation #1293)
       // has already flipped D1 to terminal and passes.
       if (
         TERMINAL_NOTIF_KINDS.has(mapping.kind) &&

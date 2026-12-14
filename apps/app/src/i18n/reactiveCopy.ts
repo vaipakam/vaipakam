@@ -44,6 +44,7 @@
  */
 
 import i18n from 'i18next';
+import { fillContacts } from '@vaipakam/lib/contacts';
 import {
   isTmpl,
   englishVariant,
@@ -97,7 +98,9 @@ export function createTranslatedCopy<T extends object>(
       if (typeof prop === 'symbol') return value;
 
       if (typeof value === 'string') {
-        if (!i18n.isInitialized) return value;
+        // Before i18next is ready, fill the contact placeholders here
+        // (#4471); i18next fills them itself from its defaultVariables.
+        if (!i18n.isInitialized) return fillContacts(value);
         return i18n.t(`${prefix}.${prop}`, { defaultValue: value });
       }
 

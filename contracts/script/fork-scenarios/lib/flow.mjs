@@ -60,6 +60,8 @@ export const ABIS = {
   // #3410 — the consent and caps setters and readers.
   autoLifecycleSettings: abi('AutoLifecycleSettingsFacet'),
   config: abi('ConfigFacet'),
+  // #4226 — the opening fee's per-day rule and its slices.
+  feeLevels: abi('FeeLevelsFacet'),
   offerCancel: abi('OfferCancelFacet'),
   numeraireConfig: abi('NumeraireConfigFacet'),
   repayPeriodic: abi('RepayPeriodicFacet'),
@@ -514,15 +516,46 @@ export async function dynamicIncentiveBps(collateralAsset, principalAsset, soldC
 
 /** The live fee configuration a loan opened now would stamp. */
 export async function liveFees() {
-  const [treasuryFeeBps, lifBps] = await read(ABIS.config, 'getFeesConfig');
+  const [treasuryFeeBps] = await read(ABIS.config, 'getFeesConfig');
+  const [firstPeriodBps, firstPeriodDays, yearlyBps] = await read(ABIS.feeLevels, 'getLoanInitiationFee');
   const matcherBps = await read(ABIS.config, 'getLifMatcherFeeBps');
-  return { treasuryFeeBps, lifBps, matcherBps: BigInt(matcherBps) };
+  return {
+    treasuryFeeBps,
+    firstPeriodBps: BigInt(firstPeriodBps),
+    firstPeriodDays: BigInt(firstPeriodDays),
+    yearlyBps: BigInt(yearlyBps),
+    matcherBps: BigInt(matcherBps),
+  };
 }
 
-/** Loan-initiation fee on `amount`, and its matcher / treasury split. */
-export function lifSplit(amount, lifBps, matcherBps) {
-  const lif = (amount * BigInt(lifBps)) / 10_000n;
-  const toMatcher = (lif * BigInt(matcherBps)) / 10_000n;
+const LIF_YEAR_DAYS = 365n;
+
+/** #4226 — the opening fee's rate for `termDays` as `num / den` bps
+ *  (LibInitiationFee.rateFraction): the first-period rate by the day up to
+ *  the first period, then plus the yearly rate by the day past it. */
+function lifRateFraction(termDays, fees) {
+  const t = BigInt(termDays);
+  if (t <= fees.firstPeriodDays) return [fees.firstPeriodBps * t, fees.firstPeriodDays];
+  return [fees.firstPeriodBps * LIF_YEAR_DAYS + fees.yearlyBps * (t - fees.firstPeriodDays), LIF_YEAR_DAYS];
+}
+
+/** The rate a loan of `termDays` stamps, whole bps rounded down. */
+export function lifStampBps(termDays, fees) {
+  const [num, den] = lifRateFraction(termDays, fees);
+  return num / den;
+}
+
+/**
+ * The opening fee on `amount` for `termDays`, and its matcher / remainder
+ * split. `thirdPartyMatcher` is false for a direct accept and for a match a
+ * party to the loan sent: no slice is paid to a party (#4226), so the
+ * remainder (treasury and reserve, both paid to the treasury address) is
+ * the whole fee. No integrator or inviter takes part in these scenarios.
+ */
+export function lifSplit(amount, termDays, fees, thirdPartyMatcher = false) {
+  const [num, den] = lifRateFraction(termDays, fees);
+  const lif = (amount * num) / (den * 10_000n);
+  const toMatcher = thirdPartyMatcher ? (lif * fees.matcherBps) / 10_000n : 0n;
   return { lif, toMatcher, toTreasury: lif - toMatcher };
 }
 
@@ -757,11 +790,11 @@ export function termsFromOffer(offer) {
  * configuration, read from its getters, plus the asset-derived risk stamps as
  * the chain reports them for the collateral.
  */
-export async function liveStamps() {
+export async function liveStamps(termDays) {
   const fees = await liveFees();
   const [lenderBonusBps, treasuryBps] = await read(ABIS.config, 'getFallbackSplit');
   return {
-    treasuryFeeBpsAtInit: fees.treasuryFeeBps, loanInitiationFeeBpsAtInit: fees.lifBps,
+    treasuryFeeBpsAtInit: fees.treasuryFeeBps, loanInitiationFeeBpsAtInit: lifStampBps(termDays, fees),
     minHealthFactorAtInit: await read(ABIS.risk, 'getMinHealthFactor'),
     fallbackLenderBonusBpsAtInit: lenderBonusBps, fallbackTreasuryBpsAtInit: treasuryBps,
   };

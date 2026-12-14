@@ -418,11 +418,6 @@ export default [
             "internalType": "bool"
           },
           {
-            "name": "backstopEligibleAfter",
-            "type": "uint64",
-            "internalType": "uint64"
-          },
-          {
             "name": "rentalBufferBpsAtCreate",
             "type": "uint16",
             "internalType": "uint16"

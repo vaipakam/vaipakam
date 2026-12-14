@@ -45,7 +45,7 @@ import {
   capsArgs,
   consentBand,
   fundingCover,
-  keeperVerdict,
+  extendEligibility,
   queuedRaiseAt,
   reserveReleased,
   readAutoExtendState,
@@ -176,26 +176,30 @@ describe('fundingCover', () => {
   });
 });
 
-describe('keeperVerdict', () => {
-  const K1 = '0x00000000000000000000000000000000000000C1';
-  const K2 = '0x00000000000000000000000000000000000000C2';
-  const on = { [K1.toLowerCase()]: true, [K2.toLowerCase()]: true };
+describe('extendEligibility', () => {
+  const overlap = { kind: 'overlap', minRateBps: 500, maxRateBps: 700, latestEnd: 2_000_000_000 } as const;
 
-  it('is ready when a keeper switched on for the loan has the extend permission', () => {
-    expect(keeperVerdict({ enabled: true, keepers: [{ keeper: K1, actions: 0x20 }] }, on)).toBe('ready');
-    expect(keeperVerdict({ enabled: true, keepers: [{ keeper: K1, actions: null }, { keeper: K2, actions: 0x21 }] }, on)).toBe('ready');
+  it('lets anyone send the extension when both limits admit one and the switch is on', () => {
+    expect(extendEligibility(overlap, true, 'open')).toBe('anyone');
   });
 
-  it('is unknown, never none, while a keeper switched on for the loan has an unread permission', () => {
-    expect(keeperVerdict({ enabled: true, keepers: [{ keeper: K1, actions: null }, { keeper: K2, actions: 0x01 }] }, on)).toBe('unknown');
+  it('leaves only the holder when the switch is off', () => {
+    expect(extendEligibility(overlap, false, 'open')).toBe('holderOnly');
   });
 
-  it('is none when access is off, or no keeper on for the loan may extend', () => {
-    expect(keeperVerdict({ enabled: false, keepers: [{ keeper: K1, actions: 0x20 }] }, on)).toBe('none');
-    expect(keeperVerdict({ enabled: true, keepers: [{ keeper: K1, actions: 0x20 }] }, {})).toBe('none');
-    expect(keeperVerdict({ enabled: true, keepers: [{ keeper: K1, actions: 0x01 }] }, on)).toBe('none');
-    // An unread keeper that is not on for this loan cannot send it either.
-    expect(keeperVerdict({ enabled: true, keepers: [{ keeper: K1, actions: null }] }, {})).toBe('none');
+  it('needs both sides while the limits admit no extension, whatever the switch', () => {
+    expect(extendEligibility({ kind: 'missing', borrower: false, lender: true }, true, 'open')).toBe('needsBoth');
+    expect(extendEligibility({ kind: 'noOverlap', minRateBps: 800, maxRateBps: 700, latestEnd: 1 }, true, 'open')).toBe('needsBoth');
+    expect(extendEligibility({ kind: 'endTooEarly', latestEnd: 1, currentEnd: 2 }, false, 'open')).toBe('needsBoth');
+  });
+
+  it('does not say anyone may send it while the borrower account is locked or replaced', () => {
+    expect(extendEligibility(overlap, true, 'held')).toBe('accountHeld');
+    expect(extendEligibility(overlap, false, 'held')).toBe('holderOnly');
+  });
+
+  it('does not claim anyone while the account protection is unread', () => {
+    expect(extendEligibility(overlap, true, 'unknown')).toBe('accountUnknown');
   });
 });
 

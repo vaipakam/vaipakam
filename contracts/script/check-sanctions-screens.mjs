@@ -55,6 +55,11 @@ export const REGISTRY = 'sanctionsConfirmedFlagged';
 /** Sites that may touch the registry directly, with their counts. */
 export const REGISTRY_SITES = [
   {
+    site: "src/libraries/LibVaipakam.sol:LibVaipakam.assertOwnerOwnListingClear",
+    uses: 1,
+    reason: "The owner wallet's own marker only, for the steps that pay an account's recovery address (the clawback, the sweep, the escape to it): they pay an address fixed in advance and screened itself (#4379, owner decision 2026-12-09).",
+  },
+  {
     site: "src/facets/InteractionRewardsLensFacet.sol:InteractionRewardsLensFacet.getRewardSanctionsStatus",
     uses: 1,
     reason: "A view of this address's own raw marker.",
@@ -168,11 +173,6 @@ export const LENIENT_SITES = [
     site: "src/facets/ClaimFacet.sol:ClaimFacet._claimAsLenderImpl",
     uses: 1,
     reason: "A collection of what a loan owes.",
-  },
-  {
-    site: "src/facets/ClaimFacet.sol:ClaimFacet._claimViaBackstopImpl",
-    uses: 2,
-    reason: "Retired backstop route (#4137), removed in the refactor; a collection.",
   },
   {
     site: "src/facets/ClaimFacet.sol:ClaimFacet.claimAsBorrower",
@@ -423,11 +423,6 @@ export const LENIENT_SITES = [
     site: "src/facets/VaultFactoryFacet.sol:VaultFactoryFacet.getOrCreateUserVault",
     uses: 2,
     reason: "A vault holds what a wallet is owed; every opening step that uses it asks the strict screen.",
-  },
-  {
-    site: "src/facets/VaultFactoryFacet.sol:VaultFactoryFacet.vaultDeliverERC20From",
-    uses: 1,
-    reason: "Routing: tags locked proceeds for a flagged recipient.",
   },
   {
     site: "src/facets/VPFIDiscountFacet.sol:VPFIDiscountFacet.pokeMyTier",

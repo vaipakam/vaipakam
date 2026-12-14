@@ -665,10 +665,16 @@ library LibOfferMatchExecute {
             mr.matchAmount,
             mr.matchRateBps,
             lenderRemaining,
-            // lifMatcherFee (event display, gross): the matcher share of the
-            // LIST-rate LIF (#1352: the paid share is on the borrower's
-            // discounted LIF; the exact amount is the on-chain transfer).
-            // #3649 — the fee for the borrower side's term (the loan's); no
+            // lifMatcherFee (event display, gross): the matcher slice of the
+            // LIST-rate fee. The slice actually paid is of the fee CHARGED
+            // (after the holder's discount and the invited reduction, #4226),
+            // so it can be lower than this figure; `MatcherSliceSettled`
+            // states the slice paid and whether it was delivered. Computed
+            // at the list rate here on purpose: threading the borrower's
+            // hold-tier discount into this facet inlines the discount resolver
+            // and pushes OfferMatchFacet past the EIP-170 runtime-size limit,
+            // and this is a convenience estimate, not the authoritative amount.
+            // #3649 — the fee for the borrower offer's term (the loan's); no
             // matcher (an instant fill) takes no share.
             matcher == address(0) ? 0 : (LibInitiationFee.feeOf(mr.matchAmount, B.durationDays)
                 * LibVaipakam.cfgLifMatcherFeeBps()) / LibVaipakam.BASIS_POINTS,

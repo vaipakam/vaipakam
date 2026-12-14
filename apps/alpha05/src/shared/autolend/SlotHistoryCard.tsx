@@ -62,7 +62,7 @@ export function SlotHistoryCard({ intent, chain }: { intent: IntentSummary; chai
   const ref = { chainId: chain.chainId, owner: intent.owner, lendingAsset: intent.lendingAsset, collateralAsset: intent.collateralAsset, slot: intent.slot };
   const read = useQuery({
     queryKey: worldKey(chain.chainId, 'slotHistory', intent.owner.toLowerCase(), intent.lendingAsset.toLowerCase(), intent.collateralAsset.toLowerCase(), intent.slot),
-    queryFn: () => readSlotHistory(world.indexer, ref),
+    queryFn: () => readSlotHistory(world.indexerFor(ref.chainId), ref),
     enabled: world.indexer.origin !== null,
     staleTime: 10 * 60_000,
     retry: 1,

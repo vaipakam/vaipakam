@@ -86,14 +86,21 @@ library LibCollateralStamp {
             if (!fresh) _clear(loan);
             return;
         }
-        loan.liquidationLtvBpsAtInit = liquidationLtvBps(loan.collateralAsset);
+        uint8 effTier = effectiveTier(loan.collateralAsset);
+        loan.liquidationLtvBpsAtInit = uint16(LibVaipakam.cfgTierLiquidationLtvBps(effTier));
         // #3685 — the cap and the concentration level from the one host the
-        // admission gate reads, so the stamp and the gate cannot differ.
-        (uint256 assetCap,, uint8 level,) =
-            CollateralConcentrationFacet(address(this)).newLoanInitLtvCapBps(loan.collateralAsset);
+        // admission gate reads, so the stamp and the gate cannot differ. At
+        // origination the same call admits what the loan adds to its
+        // collateral's pledged total under the exposure limit (#4164,
+        // PRC-540); a collateral swap asks the limit in its own check
+        // (`CollateralSwapCheckFacet.requireSwapAdmissible`), after the lien
+        // has moved the pledge onto the new asset.
+        (uint256 assetCap,, uint8 level,) = fresh
+            ? CollateralConcentrationFacet(address(this)).openingCap(loan.id)
+            : CollateralConcentrationFacet(address(this)).newLoanInitLtvCapBps(loan.collateralAsset);
         loan.initLtvCapBpsAtInit = uint16(assetCap);
         if (level != 0 || !fresh) LibVaipakam.storageSlot().loanConcentrationAtInit[loan.id] = level;
-        _stampLiqDiscount(loan, fresh);
+        _stampLiqDiscount(loan, effTier, fresh);
         requireInsideBound(loan, bound);
     }
 
@@ -112,14 +119,26 @@ library LibCollateralStamp {
     }
 
     /// @dev #910 / #3351 — the discounted liquidation's tier and discount:
-    ///      the lower of the collateral's CLOSE-OUT depth tier and its keeper
-    ///      tier. The close-out read credits each pool's window-mean depth at
-    ///      the feed price, so a price pushed or depth pulled in this block
-    ///      cannot lower it. A tier of 0 stamps nothing, and the discounted
-    ///      route refuses such a loan. The read is a plain call: a swallowed
-    ///      out-of-gas would let the caller's gas limit choose the stamp.
-    function _stampLiqDiscount(LibVaipakam.Loan storage loan, bool fresh) private {
-        uint8 tier = liqDiscountTier(loan.collateralAsset);
+    ///      the lower of the collateral's CLOSE-OUT depth tier and its
+    ///      confidence tier (#4083). The close-out read credits each pool's
+    ///      window-mean depth at the feed price, so a price pushed or depth
+    ///      pulled in this block cannot lower it. A tier of 0 stamps nothing,
+    ///      and the discounted route refuses such a loan. The read is a plain
+    ///      call: a swallowed out-of-gas would let the caller's gas limit
+    ///      choose the stamp.
+    ///
+    ///      The route is open only to a loan whose collateral had an
+    ///      effective tier at its opening (PRC-535, PRC-615): `openingTier`
+    ///      is that tier, the one the loan's other figures were stamped from,
+    ///      and a zero there stamps nothing whatever the close-out depth
+    ///      reads (the two are separate reads, and the close-out one is not
+    ///      held to the opening floor probe). A re-stamp (the collateral
+    ///      swap) keeps a closed route closed: a loan that opened without the
+    ///      route never gains it later (PRC-535's "for the loan's life").
+    function _stampLiqDiscount(LibVaipakam.Loan storage loan, uint8 openingTier, bool fresh) private {
+        bool closedForLife = !fresh && loan.liqDiscountTierAtInit == 0;
+        // #4083 — the close-out tier under the asset's confidence tier.
+        uint8 tier = closedForLife ? 0 : _liqDiscountTierFrom(loan.collateralAsset, openingTier);
         if (tier == 0) {
             if (!fresh) {
                 loan.liqDiscountTierAtInit = 0;
@@ -131,36 +150,43 @@ library LibCollateralStamp {
         loan.liqDiscountBpsAtInit = LibVaipakam.effectiveTierLiqDiscountBps(tier);
     }
 
-    /// @notice The liquidation line a loan on liquid `asset` would stamp now.
+    /// @notice The effective liquidity tier a loan on `asset` stamps its
+    ///         liquidation line from.
     /// @dev    Low-level staticcall + fallback so the stamp stays operational
     ///         on test diamonds that don't cut `getEffectiveLiquidityTier`
     ///         into their oracle surface. Failure ⇒ tier 0 (unclassified),
     ///         whose liquidation loan-to-value is the conservative lowest-tier
     ///         default. A read that ran short of gas reverts by name instead,
     ///         so the caller's gas limit cannot pick the tier stamped on the
-    ///         loan (#3504). {stamp} and the preview ({CollateralConcentrationFacet.getOpeningStamp},
-    ///         #4475) both read it, so they cannot differ.
-    function liquidationLtvBps(address asset) internal view returns (uint16) {
+    ///         loan (#3504).
+    function effectiveTier(address asset) internal view returns (uint8) {
         (bool ok, bytes memory ret) =
             LibPriceRead.trySelfRead(abi.encodeWithSelector(OracleFacet.getEffectiveLiquidityTier.selector, asset));
-        uint8 effTier = ok ? abi.decode(ret, (uint8)) : 0;
-        return uint16(LibVaipakam.cfgTierLiquidationLtvBps(effTier));
+        return ok ? abi.decode(ret, (uint8)) : 0;
     }
 
-    /// @notice #910 / #3351 — the discounted liquidation's tier a loan on
-    ///         liquid `asset` would stamp now: the lower of the collateral's
-    ///         CLOSE-OUT depth tier and its keeper tier. 0 stamps nothing,
-    ///         and the discounted route refuses such a loan.
-    /// @dev    The close-out read credits each pool's window-mean depth at the
-    ///         feed price, so a price pushed or depth pulled in this block
-    ///         cannot lower it. The read is a plain call: a swallowed
-    ///         out-of-gas would let the caller's gas limit choose the stamp.
-    function liqDiscountTier(address asset) internal view returns (uint8 tier) {
-        tier = OracleFacet(address(this)).getCloseOutLiquidityTier(asset);
-        if (tier != 0) {
-            uint8 keeperTier = LibVaipakam.effectiveKeeperTier(asset);
-            if (keeperTier < tier) tier = keeperTier;
-        }
+    /// @notice The liquidation line a loan on liquid `asset` would stamp now.
+    ///         {stamp} and the preview ({CollateralConcentrationFacet.getOpeningStamp},
+    ///         #4475) both read the same tier, so they cannot differ.
+    function liquidationLtvBps(address asset) internal view returns (uint16) {
+        return uint16(LibVaipakam.cfgTierLiquidationLtvBps(effectiveTier(asset)));
+    }
+
+    /// @notice #910 / #3351 / #4083 — the discounted liquidation's tier a
+    ///         loan opened now on liquid `asset` would stamp: zero when the
+    ///         asset has no effective tier at opening (PRC-535, PRC-615),
+    ///         else its close-out depth tier under its confidence tier. 0
+    ///         stamps nothing, and the discounted route refuses such a loan.
+    function liqDiscountTier(address asset) internal view returns (uint8) {
+        return _liqDiscountTierFrom(asset, effectiveTier(asset));
+    }
+
+    /// @dev The close-out tier under the confidence tier, or zero when the
+    ///      opening tier is zero. A plain call: a swallowed out-of-gas would
+    ///      let the caller's gas limit choose the stamp.
+    function _liqDiscountTierFrom(address asset, uint8 openingTier) private view returns (uint8) {
+        if (openingTier == 0) return 0;
+        return OracleFacet(address(this)).getEffectiveCloseOutLiquidityTier(asset);
     }
 
     /// @dev Clear every collateral stamp (a re-stamp onto an asset that is

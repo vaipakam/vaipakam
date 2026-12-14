@@ -2,47 +2,48 @@
  * apps/keeper: the confidence-tier alert (#4075), a read-only step of the
  * confidence-tier pass (`liquidityConfidence.ts`).
  *
- * The pass moves `keeperTier(asset)` on-chain by the approved rule
- * (`tierEvidence.ts`). A demotion changes the loan terms users can get, so an
- * operator is told, through the ops bot, of two things:
+ * Since #4083 an asset's confidence tier is earned on the chain
+ * (`ConfidenceTierFacet`), and the keeper's one lever is a hold below it where
+ * the sale routes clear less. The cap new loans take the lower of is the
+ * asset's `cap` (its proven tier as it reads now, the hold applied). Loan
+ * terms follow it, so an operator is told, through the ops bot, of two
+ * things:
  *
- *   1. A change. The chain's keeperTier differs from the tier operators were
- *      last told of. It is read from the chain, so it reports what landed
- *      (whoever sent it), never what this keeper only tried to send. The first
- *      tier seen for an asset is a baseline, not a change.
- *   2. A tier out of step with its evidence for longer than the rule needs to
- *      close the gap:
- *        - down: the routes measure less than keeperTier, and the rule's step
- *          down (at once) has not landed after {@link DOWN_WAIT_SEC};
- *        - up: the routes AND the chain's own measurement both clear the next
- *          step, and keeperTier has not moved after the rule's own time at
- *          depth for that step plus {@link UP_SLACK_SEC}.
- *      The time a condition has held is counted as the rule counts time at
- *      depth (an upward gap by the rule's own count): a gap between runs
- *      longer than the rule's interval does not count. Each step is bounded
- *      by a wall-clock stop the pass gives it. Either one names what keeps the keeper from sending, when
- *      something does. It re-sends every {@link RESEND_SEC} while it holds,
- *      each direction on its own record, and one recovery message closes it
- *      (also when the gap turns the other way). A tier capped by the chain's own
- *      measurement is not out of step: the chain enforces that cap.
+ *   1. A change. The chain's cap differs from the cap operators were last
+ *      told of. It is read from the chain, so it reports what landed
+ *      (a step, a lapse, a lowering or a hold, whoever sent it), never what
+ *      this keeper only tried to send. The first cap seen for an asset is a
+ *      baseline, not a change.
+ *   2. A cap out of step with the sale routes for longer than the pass needs
+ *      to close the gap ({@link HOLD_WAIT_SEC}):
+ *        - down: the routes clear less than the cap, and the hold that would
+ *          bring it down has not landed;
+ *        - up: a hold stands while the routes clear at least what the asset
+ *          reads as without it, and the release has not landed.
+ *      The time a condition has held counts only gaps between runs no longer
+ *      than {@link RUN_GAP_SEC}. Each step is bounded by a wall-clock stop the
+ *      pass gives it. Either one names what keeps the keeper from sending,
+ *      when something does. It re-sends every {@link RESEND_SEC} while it
+ *      holds, each direction on its own record, and one recovery message
+ *      closes it (also when the gap turns the other way). A tier capped by the
+ *      chain's own depth measurement is not out of step: the chain enforces
+ *      that cap, and steps up are the chain's, not the keeper's.
  *
- * A run in which no route answered, or the chain's measurement did not read
- * for the "up" question, changes no alert state: an unknown is never read as
- * agreement or as a gap. Ships disarmed behind `LIQUIDITY_TIER_ALERT_ENABLED`;
- * sends no transaction.
+ * A run in which no route answered changes no alert state: an unknown is
+ * never read as agreement or as a gap. Ships disarmed behind
+ * `LIQUIDITY_TIER_ALERT_ENABLED`; sends no transaction.
  */
 import type { Env, KeeperD1 } from './env';
 import { sendOpsAlert, type OpsAlertOutcome } from './opsAlert';
 import { clearOpsAlert, getOpsAlert } from './db';
 import { settleBy } from './batchRead';
-import { MAX_TIER, requiredSeconds, type TierRules } from './tierEvidence';
 
-/** A step down lands in the run that measures it; this covers a missed run
- *  or two and a slow send. */
-export const DOWN_WAIT_SEC = 6 * 3600;
-/** Added to the rule's own time at depth for a step up: runs that miss the
- *  interval restart the count, and the step lands a run after it qualifies. */
-export const UP_SLACK_SEC = 24 * 3600;
+/** A hold or its release lands in the run that measures the gap; this
+ *  covers a missed run or two and a slow send. */
+export const HOLD_WAIT_SEC = 6 * 3600;
+/** A gap between runs longer than this does not count toward the time a
+ *  condition has held (the pass runs every minute). */
+export const RUN_GAP_SEC = 15 * 60;
 /** How often an out-of-step alert repeats while it holds. */
 export const RESEND_SEC = 24 * 3600;
 
@@ -63,20 +64,21 @@ export interface TierAlertRow {
 
 /** What one run saw for an asset. */
 export interface TierObservation {
-  /** The chain's keeperTier now (1..3). */
-  keeperTier: number;
+  /** The chain's confidence cap now (`getConfidenceTier().cap`: the proven
+   *  tier as it reads, the keeper's hold applied), 0..3. */
+  cap: number;
+  /** What the asset reads as without the hold (`readsAs`). */
+  readsAs: number;
+  /** Whether a keeper hold is in force. */
+  holdInForce: boolean;
   /** The step the routes cleared, after any outside hold; null when no route
    *  answered this run. */
   measured: number | null;
   /** The routes' own step before any outside hold; null with `measured`. */
   routeTier: number | null;
-  /** The chain's own measurement (`getLiquidityTier`); null when unread. */
+  /** The chain's own depth measurement (`getLiquidityTier`); null when
+   *  unread. */
   chainTier: number | null;
-  /** The rule's own confirmed time toward keeperTier + 1 after this run
-   *  (`nextKeeperTier`'s evidence), or null when the rule is not counting
-   *  toward it. An upward gap is timed by this count alone (#4075 r4), so
-   *  the alert cannot run ahead of the rule it reports on. */
-  upDepthSec: number | null;
 }
 
 export type OutOfStep =
@@ -94,14 +96,14 @@ export interface TierAlertAssessment {
   rowUndelivered: TierAlertRow;
 }
 
-/** The gap the rule would close, for an observation with evidence. */
+/** The gap the pass would close, for an observation with evidence: a hold
+ *  down to what the routes clear, or the release of a hold they no longer
+ *  support (the same rule as `holdDecision`). */
 function gapOf(o: TierObservation): 'down' | 'up' | 'none' | 'unknown' {
   if (o.measured === null) return 'unknown';
-  if (Math.max(1, o.measured) < o.keeperTier) return 'down';
-  if (o.keeperTier >= MAX_TIER) return 'none';
-  if (o.measured <= o.keeperTier) return 'none';
-  if (o.chainTier === null) return 'unknown';
-  return o.chainTier > o.keeperTier ? 'up' : 'none';
+  if (o.measured < o.cap) return 'down';
+  if (o.holdInForce && o.measured >= o.readsAs && o.cap < o.readsAs) return 'up';
+  return 'none';
 }
 
 /** Apply the alert rule to one asset for one run. Pure. */
@@ -111,9 +113,8 @@ export function assessTierAlert(
   chainId: number,
   asset: string,
   nowSec: number,
-  rules: TierRules,
 ): TierAlertAssessment {
-  const change = prev !== null && prev.seen_tier !== o.keeperTier ? { from: prev.seen_tier, to: o.keeperTier } : null;
+  const change = prev !== null && prev.seen_tier !== o.cap ? { from: prev.seen_tier, to: o.cap } : null;
 
   const gap = gapOf(o);
   let outOfStep: OutOfStep;
@@ -131,30 +132,24 @@ export function assessTierAlert(
     outOfStep = { kind: 'none' };
     out = { out_dir: null, out_since: null, out_tier: null, out_last: null, out_held: null };
   } else {
-    const carry = prev !== null && prev.out_dir === gap && prev.out_tier === o.keeperTier && prev.out_since !== null;
+    const carry = prev !== null && prev.out_dir === gap && prev.out_tier === o.cap && prev.out_since !== null;
     const since = carry ? prev.out_since! : nowSec;
-    // Held time is counted as the rule counts time at depth (#4075 r3, r4).
-    // Up: the rule's own count, which it ends whenever it would (a gap
-    // longer than its interval, an unread chain measurement). Down: the rule
-    // steps down in the run that measures it, so the same interval rule is
-    // applied here to the time the gap has been seen.
+    // Held time counts only gaps between runs no longer than RUN_GAP_SEC, so
+    // sparse runs never add up to a stuck hold.
     const last = carry ? (prev.out_last ?? prev.out_since!) : nowSec;
     const step = nowSec - last;
-    const heldSec =
-      gap === 'up'
-        ? (o.upDepthSec ?? 0)
-        : (carry ? (prev.out_held ?? 0) : 0) + (step >= 0 && step <= rules.intervalSec ? step : 0);
-    const waitSec = gap === 'down' ? DOWN_WAIT_SEC : requiredSeconds(o.keeperTier + 1, rules) + UP_SLACK_SEC;
+    const heldSec = (carry ? (prev.out_held ?? 0) : 0) + (step >= 0 && step <= RUN_GAP_SEC ? step : 0);
+    const waitSec = HOLD_WAIT_SEC;
     outOfStep = { kind: heldSec > waitSec ? 'overdue' : 'waiting', dir: gap, since, heldSec, waitSec };
-    out = { out_dir: gap, out_since: since, out_tier: o.keeperTier, out_last: nowSec, out_held: heldSec };
+    out = { out_dir: gap, out_since: since, out_tier: o.cap, out_last: nowSec, out_held: heldSec };
   }
 
   const base = { chain_id: chainId, asset: asset.toLowerCase(), ...out };
   return {
     change,
     outOfStep,
-    row: { ...base, seen_tier: o.keeperTier },
-    rowUndelivered: { ...base, seen_tier: prev?.seen_tier ?? o.keeperTier },
+    row: { ...base, seen_tier: o.cap },
+    rowUndelivered: { ...base, seen_tier: prev?.seen_tier ?? o.cap },
   };
 }
 
@@ -164,7 +159,7 @@ export interface AlertContext {
   chainName: string;
   chainId: number;
   asset: string;
-  /** What keeps this keeper from sending a tier change, or null. */
+  /** What keeps this keeper from sending a hold or its release, or null. */
   sendBlocker: string | null;
   /** A note when outside market data held the top step back. */
   outsideHold: string | null;
@@ -181,24 +176,27 @@ function evidenceLine(o: TierObservation, ctx: AlertContext): string {
       : `the sale routes cleared tier ${o.routeTier}` +
         (o.measured !== null && o.measured !== o.routeTier ? `, held at ${o.measured} (${ctx.outsideHold ?? 'outside data'})` : '');
   const chain = o.chainTier === null ? "the chain's own measurement could not be read" : `the chain's own measurement is tier ${o.chainTier}`;
-  const effective =
-    o.chainTier === null ? 'unknown' : String(Math.min(o.chainTier, o.keeperTier));
-  return `Evidence: ${routes}; ${chain}. Effective tier (the lower of the two on-chain): ${effective}.`;
+  const effective = o.chainTier === null ? 'unknown' : String(Math.min(o.chainTier, o.cap));
+  const hold = o.holdInForce ? `; a keeper hold stands (without it the asset reads as tier ${o.readsAs})` : '';
+  return (
+    `Evidence: ${routes}; ${chain}${hold}. ` +
+    `Effective tier (the lower of the chain's measurement and the confidence cap): ${effective}.`
+  );
 }
 
 export function changeText(change: { from: number; to: number }, o: TierObservation, ctx: AlertContext): string {
   const word = change.to < change.from ? 'DEMOTED' : 'promoted';
   return (
-    `Confidence tier ${word} on ${ctx.chainName} (${ctx.chainId}): asset ${ctx.asset} keeperTier ${change.from} -> ${change.to}. ` +
+    `Confidence tier ${word} on ${ctx.chainName} (${ctx.chainId}): asset ${ctx.asset} confidence cap ${change.from} -> ${change.to}. ` +
     `${evidenceLine(o, ctx)} ` +
     effectOnNewLoans(change, o.chainTier, ctx.tieredTermsOn)
   );
 }
 
 /** What the change does to new loans' terms, stated only when it is known
- *  (#4075 r2): the effective tier is the lower of keeperTier and the chain's
+ *  (#4075 r2): the effective tier is the lower of the confidence cap and the chain's
  *  own measurement. Only the current measurement is known, so the message
- *  states the terms that apply now and the keeper change's own effect at
+ *  states the terms that apply now and the cap change's own effect at
  *  that measurement, never a before-and-after of the effective tier (#4075
  *  r6: the measurement may have moved since the last alert). While
  *  depthTieredLtvEnabled is off the opening cap ignores the tier, but the
@@ -227,12 +225,12 @@ function effectAtMeasurement(change: { from: number; to: number }, chainTier: nu
   if (before === after) {
     return (
       `Loans opened against this collateral from now get tier ${after}'s terms. At the chain's current measurement this ` +
-      `keeperTier change by itself does not move the effective tier; the measurement before it is not kept, so whether new loans' terms changed is not stated.`
+      `confidence cap change by itself does not move the effective tier; the measurement before it is not kept, so whether new loans' terms changed is not stated.`
     );
   }
   return (
     `Loans opened against this collateral from now get tier ${after}'s terms. At the chain's current measurement this ` +
-    `keeperTier change by itself moves the effective tier ${before} -> ${after}; the measurement before it is not kept.`
+    `confidence cap change by itself moves the effective tier ${before} -> ${after}; the measurement before it is not kept.`
   );
 }
 
@@ -240,12 +238,12 @@ export function outOfStepText(s: Extract<OutOfStep, { dir: 'down' | 'up' }>, o: 
   const hours = Math.floor(s.heldSec / 3600);
   const what =
     s.dir === 'down'
-      ? `the evidence calls for a step down from keeperTier ${o.keeperTier}, and it has not landed`
-      : `the evidence supports tier ${o.keeperTier + 1} and keeperTier is still ${o.keeperTier}`;
+      ? `the sale routes clear less than the confidence cap ${o.cap}, and the keeper's hold has not landed`
+      : `a keeper hold keeps the confidence cap at ${o.cap} while the routes clear tier ${o.readsAs}, and its release has not landed`;
   const why = ctx.sendBlocker ? ` Not sent because ${ctx.sendBlocker}.` : ' Sends are armed; check the keeper log for this asset.';
   return (
     `Confidence tier out of step on ${ctx.chainName} (${ctx.chainId}): asset ${ctx.asset}: ${what}, for at least ${hours}h ` +
-    `(longer than the ${Math.floor(s.waitSec / 3600)}h the rule needs). ${evidenceLine(o, ctx)}${why}`
+    `(longer than the ${Math.floor(s.waitSec / 3600)}h a hold or release needs). ${evidenceLine(o, ctx)}${why}`
   );
 }
 
@@ -331,7 +329,6 @@ export async function runTierAlert(
   o: TierObservation,
   ctx: AlertContext,
   nowSec: number,
-  rules: TierRules,
   /** Wall-clock ms by which every store call and post must have settled
    *  (#4075 r4); one still in flight then ends the step, state unchanged. */
   stopAtMs: number = Number.POSITIVE_INFINITY,
@@ -349,7 +346,7 @@ export async function runTierAlert(
   };
   try {
     const prev = await d.get(ctx.chainId, ctx.asset);
-    const a = assessTierAlert(prev, o, ctx.chainId, ctx.asset, nowSec, rules);
+    const a = assessTierAlert(prev, o, ctx.chainId, ctx.asset, nowSec);
     const notes: string[] = [];
 
     let row = a.row;
@@ -380,8 +377,8 @@ export async function runTierAlert(
         if ((await d.prior(openKey)) === null) continue;
         const now =
           s.kind === 'none'
-            ? `matches its evidence again: keeperTier ${o.keeperTier}`
-            : `is no longer out of step ${dir === 'up' ? 'upward' : 'downward'}; it is now out of step the other way, at keeperTier ${o.keeperTier}`;
+            ? `matches its evidence again: confidence cap ${o.cap}`
+            : `is no longer out of step ${dir === 'up' ? 'upward' : 'downward'}; it is now out of step the other way, at confidence cap ${o.cap}`;
         const outcome = await d.send(
           ctx.chainId,
           recoveredKey(ctx.chainId, ctx.asset, dir),

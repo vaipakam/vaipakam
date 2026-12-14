@@ -1960,6 +1960,8 @@ NOT covered live: the banned-adoption outcome (a sanctions-listed source), the u
 
 <a id="cov-per-second-interest-estimates"></a>
 
+**Who may send the extension (#3934, K3).** The extension needs no keeper permission: once both sides' limits admit one, anyone may send it while the protocol's automatic-extension switch is on, and the borrower-position holder may always send it directly. The card no longer reads keeper permissions for it. `extendEligibility` in `src/data/autoExtend.test.ts` pins the three verdicts from the consent band and the switch.
+
 ## Per-second interest in the app's own estimates (#3169)
 
 **Journey.** The contract now counts an ERC-20 loan's interest to the second on every path (#3169), with a full-term loan's minimum derived from the interest clock's start to the moved maturity. The app's own figures follow the same rule through one shared helper in `@vaipakam/lib/loanClock`: the refinance payoff the permit and the review quote (`refinancePayoffOf`), the offset completion bound, the remaining interest term a sale or transfer prices over, the partial-repay balance check on the loan page, and the fallback close-out estimate. The retired `interestRemainingDays` field is no longer read anywhere; the e2e refinance drive's payoff copy and its posture declaration follow it.
