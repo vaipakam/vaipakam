@@ -44,6 +44,7 @@ import {LibTestTiming} from "./helpers/LibTestTiming.sol";
 import {IntegratorFacet} from "../src/facets/IntegratorFacet.sol";
 import {LibIntegrator} from "../src/libraries/LibIntegrator.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
+import {OfferPostCommit} from "../script/lib/OfferPostCommit.sol";
 
 /// @dev Drives {LibRefinanceNetting} directly. Each case runs inside ONE call,
 ///      because the record is transient: it is meant to live for one
@@ -554,6 +555,23 @@ contract RefinanceFacetTest is SetupTest {
             COLLATERAL,
             "one lien, carried over"
         );
+    }
+
+    /// @notice #3379 B3 part 2c — a carry-over request signed the way the
+    ///         scripts and the app sign it (`OfferPostCommit.post`) names the
+    ///         carry-over header (nothing new set aside), and the creator's
+    ///         vault takes it.
+    function test_CarryOver_SignedRequestPosts() public {
+        vm.warp(block.timestamp + 5 minutes + 1);
+        vm.prank(borrower);
+        OfferCancelFacet(address(diamond)).cancelOffer(taggedOfferId);
+        LibVaipakam.CreateOfferParams memory p =
+            _params(LibVaipakam.OfferType.Borrower, NEW_RATE_BPS, COLLATERAL, oldLoanId);
+        assertTrue(OfferPostCommit.carryOver(address(diamond), borrower, p), "builder reads a carry-over");
+        vm.startPrank(borrower);
+        uint256 id = OfferPostCommit.post(borrowerPk, address(diamond), p, type(uint64).max);
+        vm.stopPrank();
+        assertTrue(OfferCancelFacet(address(diamond)).getOfferDetails(id).refinanceCarryOver, "carry-over request");
     }
 
     /// @notice A request that pledges fresh collateral returns the old

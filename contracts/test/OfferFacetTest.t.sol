@@ -30,6 +30,8 @@ import {TestOfferFloor} from "./helpers/TestOfferFloor.sol";
 import {LibUserVault} from "../src/libraries/LibUserVault.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
+import {OfferPostCommit} from "../script/lib/OfferPostCommit.sol";
+import {LibVaultCommitmentTypes} from "../src/vault/LibVaultCommitmentTypes.sol";
 import {IERC1155} from "@openzeppelin/contracts/token/ERC1155/IERC1155.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
@@ -746,6 +748,63 @@ contract OfferFacetTest is Test {
         vm.prank(user1);
         vm.expectRevert(IVaipakamErrors.PositionTokenNotAccepted.selector);
         LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
+    }
+
+    /// @notice #3379 B3 part 2c — an NFT stake brought by the owner's own send
+    ///         naming the commitment (the NFT-send proof) is not pulled again:
+    ///         the offer posts, where a second pull of the ERC-721 the vault
+    ///         already holds would revert.
+    function testCreateNFTRentalLenderOfferByNftSendProof() public {
+        LibVaipakam.CreateOfferParams memory p = LibVaipakam.CreateOfferParams({
+            integrator: address(0),
+            lifecycleFlex: 0,
+            offerType: LibVaipakam.OfferType.Lender,
+            lendingAsset: mockNft721,
+            amount: 10,
+            interestRateBps: 0,
+            collateralAsset: address(0),
+            collateralAmount: 0,
+            durationDays: 30,
+            assetType: LibVaipakam.AssetType.ERC721,
+            tokenId: 1,
+            quantity: 0,
+            creatorRiskAndTermsConsent: true,
+            prepayAsset: mockERC20,
+            collateralAssetType: LibVaipakam.AssetType.ERC20,
+            collateralTokenId: 0,
+            collateralQuantity: 0,
+            allowsPartialRepay: false,
+            allowsPrepayListing: false,
+            allowsParallelSale: false,
+            amountMax: 10,
+            interestRateBpsMax: 0,
+            collateralAmountMax: 0,
+            periodicInterestCadence: LibVaipakam.PeriodicInterestCadence.None,
+            expiresAt: 0,
+            fillMode: LibVaipakam.FillMode.Partial,
+            refinanceTargetLoanId: 0,
+            useFullTermInterest: false,
+            linkKind: 0,
+            linkMarginBps: 0,
+            rateFarFromAverageAcknowledged: false,
+            minLiquidationLtvBps: 0,
+            maxLiqDiscountBps: 10_000
+        });
+        address vault = OfferCreateFacet(address(diamond)).getUserVault(user1);
+        uint256 deadline = block.timestamp + 1 days;
+        bytes32 h = OfferPostCommit.commitment(address(diamond), p, false, 11, deadline);
+        vm.prank(user1);
+        IERC721(mockNft721).safeTransferFrom(user1, vault, 1, abi.encode(h));
+        vm.prank(user1);
+        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+            p,
+            type(uint64).max,
+            LibVaultCommitmentTypes.VaultProof({
+                proof: LibVaultCommitmentTypes.PROOF_NFT, nonce: 11, deadline: deadline, sig: ""
+            })
+        );
+        assertEq(IERC721(mockNft721).ownerOf(1), vault, "the vault holds the token");
+        assertEq(OfferCancelFacet(address(diamond)).getOffer(offerId).creator, user1);
     }
 
     function testCreateNFTRentalLenderOffer() public {
