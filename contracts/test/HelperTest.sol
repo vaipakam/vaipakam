@@ -11,6 +11,7 @@ import {LibTestLoanOpenRecordCut} from "./helpers/LibTestLoanOpenRecordCut.sol";
 import {CadenceAdmissionFacet} from "../src/facets/CadenceAdmissionFacet.sol";
 import {BasketFacet} from "../src/facets/BasketFacet.sol";
 import {BasketOfferFacet} from "../src/facets/BasketOfferFacet.sol";
+import {BasketSaleFacet} from "../src/facets/BasketSaleFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
 import {SignedOfferMatchFacet} from "../src/facets/SignedOfferMatchFacet.sol";
@@ -818,6 +819,14 @@ contract HelperTest {
     function getBasketOfferFacetSelectors() public pure returns (bytes4[] memory selectors) {
         selectors = new bytes4[](1);
         selectors[0] = BasketOfferFacet.createBasketOffer.selector;
+    }
+
+    /// @dev #4537 part C — `BasketSaleFacet`. Mirrors
+    ///      `DeployDiamond._getBasketSaleSelectors`.
+    function getBasketSaleFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](2);
+        selectors[0] = BasketSaleFacet.sellBasketToNeed.selector;
+        selectors[1] = BasketSaleFacet.previewBasketSale.selector;
     }
 
     /// @dev #4537 — `BasketFacet`, the basket switch and the collateral reads.

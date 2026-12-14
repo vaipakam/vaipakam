@@ -206,7 +206,9 @@ abstract contract DiamondFacetNames {
     ///      collateral views, #4537).
     ///      164 → 165 with `BasketOfferFacet` (posting a basket offer,
     ///      #4537 A3).
-    function cutFacetNames() internal pure returns (string[165] memory) {
+    ///      165 → 166 with `BasketSaleFacet` (the basket close-out sale,
+    ///      #4537 part C).
+    function cutFacetNames() internal pure returns (string[166] memory) {
         return [
             "AccessControlFacet",
             "AddCollateralFacet",
@@ -235,6 +237,7 @@ abstract contract DiamondFacetNames {
             // #4537 — basket loans: the switch and the collateral reads.
             "BasketFacet",
             "BasketOfferFacet",
+            "BasketSaleFacet",
             "MetricsDashboardFacet",
             "MetricsFacet",
             "OfferAcceptFacet",
