@@ -154,6 +154,41 @@ export function fillFor(
   return fill > 0n ? fill : remainder;
 }
 
+/**
+ * The protocol's preview of a fill of `fill` from `slot` into request `id`,
+ * as `solver` would send it on behalf of `initiator`: null where the
+ * preview gave no answer (an older Diamond, or a read that did not come
+ * back), never a made-up verdict.
+ */
+export async function previewSlotFill(
+  c: PublicClient,
+  diamond: Hex,
+  solver: Hex,
+  initiator: Hex,
+  slot: Pick<IntentSummary, 'owner' | 'lendingAsset' | 'collateralAsset' | 'slot'>,
+  id: bigint,
+  fill: bigint,
+  at?: { blockNumber: bigint },
+): Promise<IntentVerdict | null> {
+  const r = (await answerOrNull(
+    c.readContract({
+      address: diamond,
+      abi: INTENT_PREVIEW,
+      functionName: 'previewIntent',
+      args: [solver, initiator, slot.owner, slot.lendingAsset, slot.collateralAsset, slot.slot, id, fill],
+      ...(at ?? {}),
+    }),
+  )) as { intentError?: number; matchError?: number; riskBlock?: number; matchRateBps?: bigint; matchAmount?: bigint } | null;
+  if (r === null || r.intentError === undefined) return null;
+  return {
+    intentError: Number(r.intentError),
+    matchError: Number(r.matchError ?? 0),
+    riskBlock: Number(r.riskBlock ?? 0),
+    matchRateBps: r.matchRateBps ?? 0n,
+    matchAmount: r.matchAmount ?? 0n,
+  };
+}
+
 /** Reads every request and asks the preview for a fill from the slot, at
  *  one block, as `solver` would send it. */
 export async function readWhyIntent(c: PublicClient, diamond: Hex, slot: IntentSummary, ids: readonly bigint[], solver: Hex): Promise<WhyIntentRead> {
@@ -166,25 +201,7 @@ export async function readWhyIntent(c: PublicClient, diamond: Hex, slot: IntentS
         const [offer, state] = await Promise.all([readOffer(c, diamond, id, at), readOfferState(c, diamond, id, at)]);
         const fill = fillFor(offer, slot);
         if (state !== 'open') return { rank, offer, state, fill, verdict: null };
-        const r = (await answerOrNull(
-          c.readContract({
-            address: diamond,
-            abi: INTENT_PREVIEW,
-            functionName: 'previewIntent',
-            args: [solver, solver, slot.owner, slot.lendingAsset, slot.collateralAsset, slot.slot, id, fill],
-            ...at,
-          }),
-        )) as { intentError?: number; matchError?: number; riskBlock?: number; matchRateBps?: bigint; matchAmount?: bigint } | null;
-        const verdict =
-          r === null || r.intentError === undefined
-            ? null
-            : {
-                intentError: Number(r.intentError),
-                matchError: Number(r.matchError ?? 0),
-                riskBlock: Number(r.riskBlock ?? 0),
-                matchRateBps: r.matchRateBps ?? 0n,
-                matchAmount: r.matchAmount ?? 0n,
-              };
+        const verdict = await previewSlotFill(c, diamond, solver, solver, slot, id, fill, at);
         return { rank, offer, state, fill, verdict };
       } catch {
         unread += 1;
