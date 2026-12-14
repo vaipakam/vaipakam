@@ -499,6 +499,14 @@ export function calendarWindowSql(
       : `(CASE WHEN ${unmovedGraceEnd} >= ${outage.downAt} AND ${unmovedGraceEnd} < ${outage.windowEnd}
            THEN ${outage.windowEnd} ELSE ${unmovedGraceEnd} END)`;
   const endedArm = outage === null ? `0 AND ${graceEnd} < ?` : `${graceEnd} < ?`;
+  // The loan's LAST emittable moment, so a loan that can emit nothing more
+  // never takes a LIMIT slot (Codex #4514 r2): the end of the grace_ended week
+  // past the moved grace end, or, with the window unknown, the unmoved grace
+  // end itself, past which the planner emits neither grace stage.
+  const lastEmittableLeg =
+    outage === null
+      ? `${unmovedGraceEnd} > ?`
+      : `(${graceEnd} + ${GRACE_ENDED_WINDOW_SECONDS}) > ?`;
   const stageKind = `(CASE WHEN ${endedArm} THEN 'grace_ended'
                       WHEN ${effective} <= ? THEN 'grace_entered'
                       WHEN ${effective} - ? <= 86400 THEN 'maturity_1d'
@@ -528,7 +536,7 @@ export function calendarWindowSql(
             AND start_time > 0
             AND ${maturity} BETWEEN ? AND ?
             AND ${effective} <= ?
-            AND (${graceEnd} + ${GRACE_ENDED_WINDOW_SECONDS}) > ?
+            AND ${lastEmittableLeg}
             AND (
               NOT EXISTS (
                 SELECT 1 FROM notifications n
