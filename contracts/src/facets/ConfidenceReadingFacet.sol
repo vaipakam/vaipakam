@@ -44,6 +44,8 @@ contract ConfidenceReadingFacet is IConfidencePoolReader {
         uint256 balance;
         uint256 worth;
         uint256 depth;
+        /// @dev The price at its average tick, worked out once per reading.
+        uint160 sqrtMean;
         /// @dev Sizes it fails in both figures: the quote asset it holds is
         ///      less than the least a sale within the slippage bound must be
         ///      paid, and a pool never pays more than it holds.
@@ -193,6 +195,7 @@ contract ConfidenceReadingFacet is IConfidencePoolReader {
             f.balance = marks[4 * i + 2];
             f.worth = marks[4 * i + 3];
             uint160 sqrtMean = LibPoolRange.sqrtPriceX96AtTick(f.mean);
+            f.sqrtMean = sqrtMean;
             f.depth = LibPoolRange.assetDepth(f.avgLiq, sqrtMean, f.down);
             if (f.depth > deepest) deepest = f.depth;
             LibPoolRange.Path memory whole = LibPoolRange.stoppedPath(f.mean, f.avgLiq, f.down, run.range);
@@ -316,7 +319,6 @@ contract ConfidenceReadingFacet is IConfidencePoolReader {
         view
         returns (uint256 mark, uint256 spent)
     {
-        uint160 sqrtMean = LibPoolRange.sqrtPriceX96AtTick(f.mean);
         mark = f.depth << LibPoolRange.DEPTH_SHIFT;
         int24 spacing = LibPoolRange.spacingOf(f.pool);
         uint8 poolLayout = LibPoolRange.LAYOUT_UNISWAP_V3;
@@ -333,13 +335,23 @@ contract ConfidenceReadingFacet is IConfidencePoolReader {
         (bool ok, bool budget, uint256 level) =
             LibPoolRange.levelAtMean(f.pool, poolLayout, spacing, f.cur, f.curLiq, f.mean, run.band, r);
         if (!ok && !budget) return (mark | LibPoolRange.NOTE_UNREAD, given - r.left);
-        // A walk stopped at the bound before the average tick credits
-        // nothing, and each size is still decided on its own (PRC-553): the
-        // capped figure fails a size the whole range could not carry at the
-        // average liquidity, and every other size is undecided.
-        LibPoolRange.Path memory p = budget
-            ? LibPoolRange.stoppedPath(f.mean, f.avgLiq, assetIsToken0, range)
-            : LibPoolRange.salePath(f.pool, poolLayout, spacing, f.mean, level, f.avgLiq, assetIsToken0, range, r);
+        // Every size but those the pool fails exactly on its quote balance
+        // (masked out of every figure by the caller), decided as the walk
+        // goes; it ends once every one is decided (#4510).
+        LibPoolRange.Sale memory w = LibPoolRange.openSale(
+            f.sqrtMean, amountsIn, 0x0f & ~f.balFail, fee, f.avgLiq, limit, assetIsToken0, f.mean, range
+        );
+        if (budget) {
+            // A walk stopped at the bound before the average tick credits
+            // nothing, and each size is still decided on its own (PRC-553):
+            // the capped figure fails a size the whole range could not carry
+            // at the average liquidity, and every other size is undecided.
+            w.stopped = true;
+            w.budget = true;
+            LibPoolRange.finishSale(w);
+        } else {
+            LibPoolRange.walkSale(f.pool, poolLayout, spacing, f.mean, level, range, r, w);
+        }
         spent = given - r.left;
         uint256 undecided;
         // The passing and live bits, at their places in the mark.
@@ -348,11 +360,9 @@ contract ConfidenceReadingFacet is IConfidencePoolReader {
             if (amountsIn[i] == 0) continue;
             // The figure credited no more than the average depth: it can
             // clear a step (PRC-544).
-            (bool passed, uint256 imp) =
-                LibPoolRange.saleImpactBps(p, sqrtMean, amountsIn[i], fee, assetIsToken0, false);
-            if (passed) {
-                if (imp <= limit) bits |= uint256(1) << (LibPoolRange.CAPPED_PASS_SHIFT + i);
-            } else if (p.budget && imp <= limit) {
+            if (w.passed & (uint256(1) << i) != 0) {
+                if (w.impact[i] <= limit) bits |= uint256(1) << (LibPoolRange.CAPPED_PASS_SHIFT + i);
+            } else if (w.budget && w.impact[i] <= limit) {
                 // Not absorbed before a budget stop, and the least impact the
                 // whole sale can have is within the bound: undecided, never
                 // read as failing.
@@ -366,14 +376,13 @@ contract ConfidenceReadingFacet is IConfidencePoolReader {
             // and only the keeper's readings use it (PRC-545). No stretch is
             // credited less here, so a size the capped figure passes passes
             // here too.
-            (passed, imp) = LibPoolRange.saleImpactBps(p, sqrtMean, amountsIn[i], fee, assetIsToken0, true);
-            if (passed) {
-                if (imp <= limit) bits |= uint256(1) << (LibPoolRange.LIVE_PASS_SHIFT + i);
-            } else if (p.budget && imp <= limit) {
+            if (w.passed & (uint256(1) << (4 + i)) != 0) {
+                if (w.impact[4 + i] <= limit) bits |= uint256(1) << (LibPoolRange.LIVE_PASS_SHIFT + i);
+            } else if (w.budget && w.impact[4 + i] <= limit) {
                 bits |= uint256(1) << (LibPoolRange.LIVE_UNDECIDED_SHIFT + i);
             }
         }
-        mark |= p.stopped ? LibPoolRange.NOTE_STOPPED : LibPoolRange.NOTE_COUNTED;
+        mark |= w.stopped ? LibPoolRange.NOTE_STOPPED : LibPoolRange.NOTE_COUNTED;
         mark |= (undecided << LibPoolRange.UNDECIDED_SHIFT) | bits;
     }
 }

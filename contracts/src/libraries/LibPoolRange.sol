@@ -524,10 +524,230 @@ library LibPoolRange {
             }
             a = b;
         }
-        // The value given, in the other token, at the average price.
-        uint256 given = down
+        return _finish(out, rem, a, _given(amountIn, sqrtMean, down), p.end, p.cap, down, live);
+    }
+
+    /// @notice One pool's sale, every tested size at once, in both figures
+    ///         (#4510): what {walkSale} carries along the walk and returns.
+    ///         Figure 0 credits each stretch no more than the average
+    ///         liquidity, figure 1 the level as it stands; bit `4 * f + k`
+    ///         of `open` and `passed`, and `impact[4 * f + k]`, are size k in
+    ///         figure f. Each size ends as {saleImpactBps} would give it on
+    ///         the walk's path.
+    /// @param  rem    Each size after the pool's fee.
+    /// @param  given  Each size's value at the average price.
+    /// @param  taken  Per figure: what the stretches walked so far take in
+    ///                when used in full.
+    /// @param  paid   Per figure: what those stretches pay out.
+    /// @param  a      Where the walked stretches end (sqrt price, 96-bit).
+    struct Sale {
+        bool down;
+        uint256 cap;
+        uint256 limit;
+        uint256 a;
+        uint160 end;
+        uint256[4] rem;
+        uint256[4] given;
+        uint256[2] taken;
+        uint256[2] paid;
+        uint256 open;
+        uint256 passed;
+        uint256[8] impact;
+        bool stopped;
+        bool budget;
+    }
+
+    /// @notice A pool's sale before any stretch: the sizes in `want` with a
+    ///         non-zero amount are open in both figures.
+    function openSale(
+        uint160 sqrtMean,
+        uint256[4] memory amountsIn,
+        uint256 want,
+        uint24 feePips,
+        uint256 meanLiquidity,
+        uint256 limitBps,
+        bool down,
+        int24 meanTick,
+        uint256 rangeTicks
+    ) internal pure returns (Sale memory w) {
+        w.down = down;
+        w.cap = meanLiquidity;
+        w.limit = limitBps;
+        w.a = sqrtMean;
+        w.end = sqrtPriceX96AtTick(_rangeEndTick(meanTick, down, rangeTicks));
+        for (uint256 k; k < 4; ++k) {
+            if (want & (uint256(1) << k) == 0 || amountsIn[k] == 0) continue;
+            w.given[k] = _given(amountsIn[k], sqrtMean, down);
+            w.rem[k] = Math.mulDiv(amountsIn[k], FEE_DENOM - feePips, FEE_DENOM);
+            w.open |= (uint256(1) << k) | (uint256(1) << (4 + k));
+            // A size with no value at the average price, or nothing left
+            // after the fee, ends as it would after any walk.
+            if (w.given[k] == 0 || w.rem[k] == 0) {
+                for (uint256 f; f < 2; ++f) {
+                    (bool ok, uint256 imp) = _finish(0, w.rem[k], w.a, w.given[k], w.end, w.cap, down, f == 1);
+                    _close(w, 4 * f + k, ok, imp);
+                }
+            }
+        }
+    }
+
+    /// @notice Walk `pool` from `meanTick` toward the sale, as {salePath}
+    ///         does, and decide the sizes as it goes (#4510): each stretch's
+    ///         intake and payout are worked out once per figure (once for
+    ///         both when its level is within the average), and the walk ends
+    ///         as soon as every open size is decided: absorbed, or shown to
+    ///         fail because even the rest valued at the price reached could
+    ///         not bring it within the bound. Sizes still open where the walk
+    ///         stops are finished as {saleImpactBps} finishes them.
+    function walkSale(
+        address pool,
+        uint8 poolLayout,
+        int24 spacing,
+        int24 meanTick,
+        uint256 levelAtMeanTick,
+        uint256 rangeTicks,
+        Reads memory r,
+        Sale memory w
+    ) internal view {
+        if (w.open == 0) return;
+        if (poolLayout != LAYOUT_UNISWAP_V3 || spacing <= 0) {
+            // Nothing past the average tick can be verified.
+            w.stopped = true;
+            finishSale(w);
+            return;
+        }
+        int24 end = _rangeEndTick(meanTick, w.down, rangeTicks);
+        uint256 level = levelAtMeanTick;
+        int24 t = meanTick;
+        bool down = w.down;
+        while (true) {
+            (bool read, bool spent, int24 next, bool init) = _nextInWord(pool, spacing, t, down, r);
+            if (spent || !read) {
+                w.stopped = true;
+                w.budget = spent;
+                finishSale(w);
+                return;
+            }
+            if (down ? next <= end : next >= end) {
+                if (!_stretch(w, w.end, level)) finishSale(w);
+                return;
+            }
+            if (!init) {
+                // Nothing initialized left in this word: on to the next one.
+                t = down ? next - 1 : next;
+                continue;
+            }
+            if (_stretch(w, sqrtPriceX96AtTick(next), level)) return;
+            if (r.left == 0) {
+                w.stopped = true;
+                w.budget = true;
+                finishSale(w);
+                return;
+            }
+            --r.left;
+            bool moved;
+            (moved, level) = _cross(pool, next, level, down);
+            if (!moved) {
+                w.stopped = true;
+                finishSale(w);
+                return;
+            }
+            t = down ? next - 1 : next;
+        }
+    }
+
+    /// @notice Finish every size still open where the walk stopped, as
+    ///         {saleImpactBps} finishes a sale its path did not absorb.
+    function finishSale(Sale memory w) internal pure {
+        for (uint256 bit; bit < 8; ++bit) {
+            if (w.open & (uint256(1) << bit) == 0) continue;
+            uint256 f = bit >> 2;
+            uint256 k = bit & 3;
+            (bool ok, uint256 imp) =
+                _finish(w.paid[f], w.rem[k] - w.taken[f], w.a, w.given[k], w.end, w.cap, w.down, f == 1);
+            _close(w, bit, ok, imp);
+        }
+    }
+
+    /// @dev Take the stretch from `w.a` to `b` at `level` into every open
+    ///      size; true once no size is open.
+    function _stretch(Sale memory w, uint256 b, uint256 level) private pure returns (bool) {
+        uint256 a = w.a;
+        if (a != b) {
+            bool same = level <= w.cap;
+            uint256 cap;
+            uint256 full;
+            for (uint256 f; f < 2; ++f) {
+                if ((w.open >> (4 * f)) & 0x0f == 0) continue;
+                uint256 l = (f == 0 && !same) ? w.cap : level;
+                if (l == 0) continue;
+                // One stretch's intake and payout, once for both figures
+                // when both credit it the same.
+                if (f == 0 || !same || cap == 0) (cap, full) = _whole(l, a, b, w.down);
+                for (uint256 k; k < 4; ++k) {
+                    uint256 bit = 4 * f + k;
+                    if (w.open & (uint256(1) << bit) == 0) continue;
+                    uint256 left = w.rem[k] - w.taken[f];
+                    if (left > cap) continue;
+                    (bool ok, uint256 imp) =
+                        _finish(w.paid[f] + _part(l, a, b, left, w.down), 0, b, w.given[k], w.end, w.cap, w.down, f == 1);
+                    _close(w, bit, ok, imp);
+                }
+                w.taken[f] += cap;
+                w.paid[f] += full;
+            }
+            w.a = b;
+        }
+        // A size shown to fail now fails at the end of any longer walk:
+        // every later stretch pays at a worse price than `b`.
+        for (uint256 bit; bit < 8; ++bit) {
+            if (w.open & (uint256(1) << bit) == 0) continue;
+            if (_shownToFail(w, bit >> 2, bit & 3)) _close(w, bit, false, BPS);
+        }
+        return w.open == 0;
+    }
+
+    /// @dev Even if the rest of size k sold at the price reached, figure f
+    ///      would pay too little to pass. The rest is valued high (rounded
+    ///      up, plus the most the finish's own rounding can add), so this
+    ///      never fails a size a longer walk would pass or leave undecided.
+    function _shownToFail(Sale memory w, uint256 f, uint256 k) private pure returns (bool) {
+        uint256 a = w.a;
+        if (w.limit >= BPS || a == 0) return false;
+        uint256 left = w.rem[k] - w.taken[f];
+        uint256 most = w.down
+            ? Math.mulDiv(Math.mulDiv(left, a, Q96, Math.Rounding.Ceil), a, Q96, Math.Rounding.Ceil) + 1
+            : Math.mulDiv(Math.mulDiv(left, Q96, a, Math.Rounding.Ceil), Q96, a, Math.Rounding.Ceil) + Q96 / a + 2;
+        return Math.mulDiv(w.paid[f] + most, BPS, w.given[k], Math.Rounding.Ceil) < BPS - w.limit;
+    }
+
+    function _close(Sale memory w, uint256 bit, bool ok, uint256 imp) private pure {
+        w.open &= ~(uint256(1) << bit);
+        if (ok) w.passed |= uint256(1) << bit;
+        w.impact[bit] = imp;
+    }
+
+    /// @dev The value of `amountIn` of the asset, in the other token, at the
+    ///      average price `sqrtMean`: what a sale's payout is compared with.
+    function _given(uint256 amountIn, uint256 sqrtMean, bool down) private pure returns (uint256) {
+        return down
             ? Math.mulDiv(Math.mulDiv(amountIn, sqrtMean, Q96), sqrtMean, Q96)
             : Math.mulDiv(Math.mulDiv(amountIn, Q96, sqrtMean), Q96, sqrtMean);
+    }
+
+    /// @dev A sale's impact once the stretches it met have paid `out` and
+    ///      `rem` is left unsold where they end (`a`): the one rule
+    ///      {saleImpactBps} and {walkSale} both finish with.
+    function _finish(
+        uint256 out,
+        uint256 rem,
+        uint256 a,
+        uint256 given,
+        uint160 end,
+        uint256 cap,
+        bool down,
+        bool live
+    ) private pure returns (bool passed, uint256 impactBps) {
         if (given == 0) return (false, BPS);
         if (rem != 0) {
             // Not absorbed: the rest would sell at no better than the price
@@ -537,12 +757,12 @@ library LibPoolRange {
             // The rest of the probed range, past where the path ends, holds
             // no more than the average liquidity: a rest it could not carry
             // even so is shown to fail (rounded so it holds at least that).
-            if (!live && p.end != 0) {
+            if (!live && end != 0) {
                 uint256 rest;
-                if (down ? p.end < a : p.end > a) {
+                if (down ? end < a : end > a) {
                     rest = down
-                        ? Math.mulDiv(Math.mulDiv(p.cap, Q96, p.end, Math.Rounding.Ceil), a - p.end, a, Math.Rounding.Ceil)
-                        : Math.mulDiv(p.cap, p.end - a, Q96, Math.Rounding.Ceil);
+                        ? Math.mulDiv(Math.mulDiv(cap, Q96, end, Math.Rounding.Ceil), a - end, a, Math.Rounding.Ceil)
+                        : Math.mulDiv(cap, end - a, Q96, Math.Rounding.Ceil);
                 }
                 if (rem > rest) return (false, BPS);
             }
@@ -569,10 +789,7 @@ library LibPoolRange {
         returns (uint256)
     {
         if (sqrtMean == 0 || limitBps >= BPS) return 0;
-        uint256 given = down
-            ? Math.mulDiv(Math.mulDiv(amountIn, sqrtMean, Q96), sqrtMean, Q96)
-            : Math.mulDiv(Math.mulDiv(amountIn, Q96, sqrtMean), Q96, sqrtMean);
-        return Math.mulDiv(given, BPS - limitBps, BPS);
+        return Math.mulDiv(_given(amountIn, sqrtMean, down), BPS - limitBps, BPS);
     }
 
     /// @notice An asset-side depth for PRC-552's materiality: the pool's
@@ -586,24 +803,45 @@ library LibPoolRange {
 
     /// @dev Selling token0 from `a` down to at most `b` at liquidity `l`.
     function _stepDown(uint256 l, uint256 a, uint256 b, uint256 rem) private pure returns (uint256 out, uint256 left) {
-        // token0 the stretch absorbs: l * (a - b) / (a * b), in 96-bit terms.
-        uint256 cap = Math.mulDiv(Math.mulDiv(l, Q96, b), a - b, a);
-        if (rem > cap) return (Math.mulDiv(l, a - b, Q96), rem - cap);
-        // Where the price stops: l / (l / a + rem), rounded up (less out).
-        uint256 stop = Math.mulDiv(l, Q96, Math.mulDiv(l, Q96, a) + rem, Math.Rounding.Ceil);
-        if (stop > a) stop = a;
-        return (Math.mulDiv(l, a - stop, Q96), 0);
+        (uint256 cap, uint256 full) = _whole(l, a, b, true);
+        if (rem > cap) return (full, rem - cap);
+        return (_part(l, a, b, rem, true), 0);
     }
 
     /// @dev Selling token1 from `a` up to at most `b` at liquidity `l`.
     function _stepUp(uint256 l, uint256 a, uint256 b, uint256 rem) private pure returns (uint256 out, uint256 left) {
-        // token1 the stretch absorbs: l * (b - a).
-        uint256 cap = Math.mulDiv(l, b - a, Q96);
-        if (rem > cap) return (Math.mulDiv(Math.mulDiv(l, Q96, a), b - a, b), rem - cap);
+        (uint256 cap, uint256 full) = _whole(l, a, b, false);
+        if (rem > cap) return (full, rem - cap);
+        return (_part(l, a, b, rem, false), 0);
+    }
+
+    /// @dev One stretch from `a` to `b` at liquidity `l`, used in full: what
+    ///      it takes in (`cap`) and what it pays out (`full`).
+    function _whole(uint256 l, uint256 a, uint256 b, bool down) private pure returns (uint256 cap, uint256 full) {
+        if (down) {
+            // token0 the stretch absorbs: l * (a - b) / (a * b), in 96-bit terms.
+            cap = Math.mulDiv(Math.mulDiv(l, Q96, b), a - b, a);
+            full = Math.mulDiv(l, a - b, Q96);
+        } else {
+            // token1 the stretch absorbs: l * (b - a).
+            cap = Math.mulDiv(l, b - a, Q96);
+            full = Math.mulDiv(Math.mulDiv(l, Q96, a), b - a, b);
+        }
+    }
+
+    /// @dev What `rem` (no more than the stretch takes in) is paid when it
+    ///      ends inside the stretch from `a` toward `b`.
+    function _part(uint256 l, uint256 a, uint256 b, uint256 rem, bool down) private pure returns (uint256) {
+        if (down) {
+            // Where the price stops: l / (l / a + rem), rounded up (less out).
+            uint256 stop = Math.mulDiv(l, Q96, Math.mulDiv(l, Q96, a) + rem, Math.Rounding.Ceil);
+            if (stop > a) stop = a;
+            return Math.mulDiv(l, a - stop, Q96);
+        }
         // Where the price stops: a + rem / l, rounded down (less out).
-        uint256 stop = a + Math.mulDiv(rem, Q96, l);
-        if (stop > b) stop = b;
-        return (Math.mulDiv(Math.mulDiv(l, Q96, a), stop - a, stop), 0);
+        uint256 up = a + Math.mulDiv(rem, Q96, l);
+        if (up > b) up = b;
+        return Math.mulDiv(Math.mulDiv(l, Q96, a), up - a, up);
     }
 
     function _push(Path memory p, uint160 edge, uint256 level) private pure {
