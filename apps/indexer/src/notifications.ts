@@ -278,6 +278,8 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
   LenderLegPaid:
     'companion to the settlement step it rides in (#3268) — that step\'s own event notifies; the per-leg record (purpose, principal part, parked) is read from the event, not a separate inbox row',
   LoanInitiatedDetails: 'companion to LoanInitiated (mapped) — no separate row; its terms ride on the loan_matched row (#3719)',
+  BasketLegsOpened:
+    "#4537 — a basket loan's legs, recorded in collateral_legs; companion to the same step's LoanInitiated (mapped), which tells both parties the loan opened",
   // #3649 — the added initiation fee an extension charges the borrower-position
   // holder; it fires inside the extension itself.
   ExtensionFeeCharged:
