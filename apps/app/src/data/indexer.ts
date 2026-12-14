@@ -1247,6 +1247,8 @@ export interface ProtocolKnobValues {
   serviceCapacityEnabled?: boolean;
   keeperRewardEnabled?: boolean;
   prepayListingEnabled?: boolean;
+  /** #4537 — whether basket offers (2-3 collateral legs) may be posted. */
+  basketsEnabled?: boolean;
   prepayListingBufferBps?: string;
   /** Rewards and recycling: the platform margin in bps, the claim horizon
    *  in days (`'0'`: off, the deploy default) and the current lapse

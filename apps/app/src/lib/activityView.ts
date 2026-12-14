@@ -403,6 +403,8 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   ApprovalForAll: { label: 'Approval for all position NFTs', category: 'other', priority: 5 },
   NFTMinted: { label: 'Position NFT minted', category: 'other', priority: 5 },
   OfferCreatedDetails: { label: 'Offer created', category: 'offer', priority: 10 },
+  // #4537 — a basket offer's collateral tokens, stated with its OfferCreated.
+  BasketLegsOffered: { label: 'Offer collateral basket set', category: 'offer', priority: 10 },
   OfferCanceledDetails: { label: 'Offer cancelled', category: 'offer', priority: 10 },
   // #3358 — the maker set, changed or cleared their offer's price-move guard.
   OfferPriceGuardSet: { label: 'Offer price guard updated', category: 'offer', priority: 20 },
@@ -738,6 +740,7 @@ export function valueLeg(ev: IndexedActivityEvent): ValueLeg | null {
 const VALUE_GROUP: Record<string, string> = {
   OfferCreated: 'offer',
   OfferCreatedDetails: 'offer',
+  BasketLegsOffered: 'offer',
   OfferCanceled: 'offer',
   OfferCanceledDetails: 'offer',
   OfferModified: 'offer',
