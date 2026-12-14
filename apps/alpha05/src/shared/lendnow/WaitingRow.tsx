@@ -6,6 +6,7 @@ import { Notice } from '../ui/Notice';
 import { formatBps, formatSpan, shortAddress } from '../ui/format';
 import { fundingOf, openingHealthBps, pickOf, sameSource, slotKey, waitedSeconds, type LendPick, type Source, type WaitingRequest } from './model';
 import { slotVerdictText } from './slotFill';
+import type { PriceRisk } from '../whatIf/whatIf';
 
 type Hex = `0x${string}`;
 
@@ -19,6 +20,8 @@ interface WaitingRowProps {
   picks: readonly LendPick[];
   onPick: (source: Source) => void;
   disabled: boolean;
+  /** The lender's loan-to-value limit, applied to each slot's own ratio. */
+  maxLtvBps: bigint | null;
 }
 
 /**
@@ -28,22 +31,31 @@ interface WaitingRowProps {
  * waited; and which of the lender's sources can fund it now, with why each
  * other one cannot. Nothing is scored or recommended.
  */
-export function WaitingRow({ row, time, block, walletBalance, meta, picks, onPick, disabled }: WaitingRowProps) {
+export function WaitingRow({ row, time, block, walletBalance, meta, picks, onPick, disabled, maxLtvBps }: WaitingRowProps) {
   const copy = useCopy();
   const { text, format } = copy;
   const o = row.offer;
   const amt = (a: Hex, v: bigint) => tokenAmount(v, a, meta, format);
   const symbol = (a: Hex) => meta?.[a.toLowerCase()]?.symbol ?? shortAddress(a);
-  const funding = fundingOf(row, walletBalance);
+  const funding = fundingOf(row, walletBalance, maxLtvBps);
   const picked = pickOf(picks, o.id);
   const hf = openingHealthBps(row.price);
   const schedule = cadenceText(o.periodicInterestCadence, copy);
   const at = { block: block.toString() };
 
+  const ratioText = (p: PriceRisk): string => {
+    if (p.kind === 'ratio') {
+      const h = openingHealthBps(p);
+      return `${format('lendNow.ltv', { ltv: formatBps(p.ltvBps), liq: formatBps(p.liqLtvBps) })}${h !== null ? ` ${format('lendNow.health', { hf: formatUnits(h, 4) })}` : ''}`;
+    }
+    return p.kind === 'illiquid' ? text('lendNow.noPrice') : text('lendNow.ltvUnread');
+  };
   let ltv: string;
   if (row.price.kind === 'ratio') ltv = format('lendNow.ltv', { ltv: formatBps(row.price.ltvBps), liq: formatBps(row.price.liqLtvBps) });
   else if (row.price.kind === 'illiquid') ltv = text('lendNow.noPrice');
   else ltv = text('lendNow.ltvUnread');
+  // Each usable slot opens on its own collateral requirement: its ratio.
+  const slotRisk = (s: Source) => (s.kind === 'slot' ? row.slots.find((x) => slotKey(x.slot.collateralAsset, x.slot.slot) === slotKey(s.collateral, s.slot)) : undefined);
   const cap =
     row.ltvCap.kind === 'bps' ? format('lendNow.cap', { cap: formatBps(row.ltvCap.bps) }) : text('lendNow.capUnread');
 
@@ -117,9 +129,23 @@ export function WaitingRow({ row, time, block, walletBalance, meta, picks, onPic
         })}
       </div>
       {walletWhy !== null && <p className="tier-b">{format('lendNow.walletWhy', { why: walletWhy })}</p>}
+      {funding.usable.map((s) => {
+        const v = slotRisk(s);
+        if (s.kind !== 'slot' || v === undefined) return null;
+        return (
+          <p key={`risk:${slotKey(s.collateral, s.slot)}`} className="tier-b" data-testid={`lend-now-slot-risk-${o.id.toString()}-${s.slot}`}>
+            {format('lendNow.slotRisk', { slot: String(s.slot + 1), coll: amt(o.collateralAsset, v.verdict?.reqCollateral ?? 0n), risk: ratioText(v.price) })}
+          </p>
+        );
+      })}
       {funding.slots.map((s) => (
         <p key={slotKey(s.slot.collateralAsset, s.slot.slot)} className="tier-b">
-          {format('lendNow.slotWhy', { slot: String(s.slot.slot + 1), why: slotVerdictText(s.verdict, copy) ?? '' })}
+          {format('lendNow.slotWhy', {
+            slot: String(s.slot.slot + 1),
+            why: s.aboveLimit
+              ? format('lendNow.slotAboveLimit', { risk: ratioText(row.slots.find((x) => x.slot === s.slot)?.price ?? { kind: 'unread' }) })
+              : (slotVerdictText(s.verdict, copy) ?? ''),
+          })}
         </p>
       ))}
       {funding.noSlot && <p className="tier-b">{format('lendNow.noSlot', { coll: symbol(o.collateralAsset) })}</p>}

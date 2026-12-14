@@ -18,7 +18,7 @@ import { useWorldRail } from '../../shared/reads/world/WorldRailContext';
 import { TermsPrompt } from '../../shared/terms/TermsPrompt';
 import { useTerms } from '../../shared/terms/useTerms';
 import { useTermsGate } from '../../shared/terms/useTermsGate';
-import { useStoredValue, useTxEntry } from '../../shared/tx/txStore';
+import { useStoredValue, useTxEntries, useTxEntry } from '../../shared/tx/txStore';
 import type { TxPhase } from '../../shared/tx/outcome';
 import { Notice } from '../../shared/ui/Notice';
 import { formatBps, shortAddress } from '../../shared/ui/format';
@@ -56,11 +56,21 @@ interface Sending {
    *  was offered or the lender stopped. */
   at: number;
   stopped: boolean;
+  /** A pick left open by "Stop" whose transaction is still out (with the
+   *  wallet, sent, or its receipt unread), reopened from the results so its
+   *  own flow can follow it to its outcome. */
+  open?: string;
   /** Each closed pick's last phase, by its flow key, taken as its flow
    *  closed (the flow resets its tracker then, so the result list cannot
    *  read it back afterwards). A pick left open by "Stop" has none here and
    *  is read from its own tracker. */
   results?: Record<string, TxPhase>;
+}
+
+/** A transaction that may still run: with the wallet, sent, or sent with
+ *  its receipt unread. Its result cannot be stated as sent or not sent. */
+function outstanding(phase: TxPhase): boolean {
+  return phase.kind === 'signing' || phase.kind === 'submitted' || phase.kind === 'mined' || phase.kind === 'receipt-unknown';
 }
 
 function parsePart(v: string, decimals: number): bigint | null {
@@ -183,6 +193,13 @@ export function LendNowPage() {
       return { ...s, at: s.at + 1, results };
     });
   const stop = () => setSending((s) => (s === null ? s : { ...s, at: s.picks.length, stopped: true }));
+  const reopen = (key: string) => setSending((s) => (s === null ? s : { ...s, open: key }));
+  const closeReopened = (last?: TxPhase) =>
+    setSending((s) => {
+      if (s === null || s.open === undefined) return s;
+      const results = last !== undefined ? { ...s.results, [s.open]: last } : s.results;
+      return { ...s, open: undefined, results };
+    });
   const finish = () => {
     setSending(null);
     setPicks(null);
@@ -192,7 +209,25 @@ export function LendNowPage() {
   const termsOpen = termsGate.session !== null;
   const current = sending !== null && sending.at < sending.picks.length ? sending.picks[sending.at]! : null;
   const after = sending !== null && sending.at >= sending.picks.length;
+  const entries = useTxEntries();
+  // Each pick's phase as the results state it: the one stored as its flow
+  // closed, else its live tracker (a pick left open by "Stop").
+  const livePhase = (p: LendPick): TxPhase => {
+    const key = lendNowFlowKey(p);
+    return sending?.results?.[key] ?? entries.find(([k]) => k === key)?.[1].phase ?? { kind: 'idle' };
+  };
+  const reopened = sending !== null && after && sending.open !== undefined ? (sending.picks.find((p) => lendNowFlowKey(p) === sending.open) ?? null) : null;
+  // Done drops the batch, and with it the only way back to a flow still out.
+  const stillOut = sending !== null && after && sending.picks.some((p) => sending.results?.[lendNowFlowKey(p)] === undefined && outstanding(livePhase(p)));
   const busy = sending !== null;
+
+  /** A pick's own flow: the wallet-funded accept or the slot fill. */
+  const flowFor = (p: LendPick, c: NonNullable<typeof chain>, o: NonNullable<typeof own>, onClose: (last?: TxPhase) => void) =>
+    p.source.kind === 'wallet' ? (
+      <AcceptOffer key={lendNowFlowKey(p)} flowKey={lendNowFlowKey(p)} source={storedSource(p.offerId)} chain={c} own={o} meta={meta} terms={terms.data} onClose={onClose} />
+    ) : (
+      <SlotFill key={lendNowFlowKey(p)} flowKey={lendNowFlowKey(p)} offerId={p.offerId} collateral={p.source.collateral} slot={p.source.slot} chain={c} own={o} onClose={onClose} />
+    );
 
   return (
     <main className="page lend lend-now" aria-labelledby="lend-now-title">
@@ -359,6 +394,7 @@ export function LendNowPage() {
                   picks={chosen}
                   disabled={termsOpen}
                   onPick={(s) => setPicks((p) => togglePick(p ?? [], r.offer.id, s))}
+                  maxLtvBps={filters.maxLtvBps}
                 />
               ))}
             </ul>
@@ -424,20 +460,7 @@ export function LendNowPage() {
         <section className="borrow-section" aria-labelledby="lend-now-sending" data-testid="lend-now-sending">
           <h2 id="lend-now-sending">{format('lendNow.sendingTitle', { n: String(sending.at + 1), total: String(sending.picks.length) })}</h2>
           <p className="tier-b">{text('lendNow.sendingLead')}</p>
-          {current.source.kind === 'wallet' ? (
-            <AcceptOffer key={lendNowFlowKey(current)} flowKey={lendNowFlowKey(current)} source={storedSource(current.offerId)} chain={chain} own={own} meta={meta} terms={terms.data} onClose={next} />
-          ) : (
-            <SlotFill
-              key={lendNowFlowKey(current)}
-              flowKey={lendNowFlowKey(current)}
-              offerId={current.offerId}
-              collateral={current.source.collateral}
-              slot={current.source.slot}
-              chain={chain}
-              own={own}
-              onClose={next}
-            />
-          )}
+          {chain && own && flowFor(current, chain, own, next)}
           <button type="button" className="btn" onClick={stop}>
             {text('lendNow.stop')}
           </button>
@@ -448,9 +471,10 @@ export function LendNowPage() {
         <section className="borrow-section" aria-labelledby="lend-now-after" data-testid="lend-now-after">
           <h2 id="lend-now-after">{text('lendNow.afterTitle')}</h2>
           {sending.stopped && <p className="tier-a">{text('lendNow.stoppedNote')}</p>}
+          {chain && own && reopened !== null && <div data-testid="lend-now-reopened">{flowFor(reopened, chain, own, closeReopened)}</div>}
           <ul>
             {sending.picks.map((p) => (
-              <PickResult key={lendNowFlowKey(p)} pick={p} last={sending.results?.[lendNowFlowKey(p)] ?? null} />
+              <PickResult key={lendNowFlowKey(p)} pick={p} last={sending.results?.[lendNowFlowKey(p)] ?? null} onOpen={reopened === null ? () => reopen(lendNowFlowKey(p)) : null} />
             ))}
           </ul>
           {chain &&
@@ -469,7 +493,8 @@ export function LendNowPage() {
                 {format('lendNow.setUp', { lend: symbol(asset), coll: symbol(getAddress(c)) })}
               </button>
             ))}
-          <button type="button" className="btn btn-primary" onClick={finish}>
+          {stillOut && <p className="tier-b" data-testid="lend-now-still-out">{text('lendNow.stillOut')}</p>}
+          <button type="button" className="btn btn-primary" onClick={finish} disabled={stillOut}>
             {text('lendNow.done')}
           </button>
         </section>
@@ -478,13 +503,20 @@ export function LendNowPage() {
   );
 }
 
-/** One pick's result, from its own flow's tracker: the outcome it measured,
- *  or that it was not sent. */
-function PickResult({ pick, last }: { pick: LendPick; last: TxPhase | null }) {
+/** One pick's result: the phase stored as its flow closed, else its own
+ *  flow's live tracker. A transaction that may still run is never stated
+ *  as sent or not sent; while its tracker holds it, it can be reopened. */
+function PickResult({ pick, last, onOpen }: { pick: LendPick; last: TxPhase | null; onOpen: (() => void) | null }) {
   const { text, format } = useCopy();
   const entry = useTxEntry(lendNowFlowKey(pick));
   const phase = last ?? entry.phase;
   const id = pick.offerId.toString();
+  const follow =
+    last === null && outstanding(entry.phase) && onOpen !== null ? (
+      <button type="button" className="btn" onClick={onOpen} data-testid={`lend-now-follow-${id}`}>
+        {format('lendNow.follow', { id })}
+      </button>
+    ) : null;
   if (phase.kind === 'measured') {
     return (
       <li data-testid={`lend-now-result-${id}`}>
@@ -492,8 +524,29 @@ function PickResult({ pick, last }: { pick: LendPick; last: TxPhase | null }) {
       </li>
     );
   }
+  if (phase.kind === 'signing') {
+    return (
+      <li data-testid={`lend-now-result-${id}`}>
+        {format('lendNow.resultSigning', { id })} {follow}
+      </li>
+    );
+  }
+  if (phase.kind === 'receipt-unknown') {
+    return (
+      <li data-testid={`lend-now-result-${id}`}>
+        {format('lendNow.resultUnknown', { id })} {follow}
+      </li>
+    );
+  }
   if (phase.kind === 'submitted' || phase.kind === 'mined') {
-    return <li data-testid={`lend-now-result-${id}`}>{format('lendNow.resultOut', { id })}</li>;
+    return (
+      <li data-testid={`lend-now-result-${id}`}>
+        {format('lendNow.resultOut', { id })} {follow}
+      </li>
+    );
+  }
+  if (phase.kind === 'superseded') {
+    return <li data-testid={`lend-now-result-${id}`}>{format('lendNow.resultSuperseded', { id })}</li>;
   }
   return <li data-testid={`lend-now-result-${id}`}>{format('lendNow.resultNotSent', { id, why: phase.kind === 'failed' ? text('lendNow.resultFailed') : text('lendNow.resultNone') })}</li>;
 }

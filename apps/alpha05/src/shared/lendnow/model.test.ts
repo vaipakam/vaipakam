@@ -59,7 +59,8 @@ function slot(over: Partial<IntentSummary> = {}): IntentSummary {
   };
 }
 
-const OK: IntentVerdict = { intentError: 0, matchError: 0, riskBlock: 0, matchRateBps: 900n, matchAmount: E18 };
+const OK: IntentVerdict = { intentError: 0, matchError: 0, riskBlock: 0, matchRateBps: 900n, matchAmount: E18, reqCollateral: E18 };
+const RATIO = { kind: 'ratio', ltvBps: 5_000n, liqLtvBps: 8_000n } as const;
 const REFUSED: IntentVerdict = { ...OK, intentError: 3 };
 
 function request(id: bigint, over: Partial<WaitingRequest> = {}): WaitingRequest {
@@ -105,15 +106,26 @@ describe('fundingOf', () => {
   it('offers a setting whose preview refuses nothing and explains one that refuses', () => {
     const good = slot({ slot: 0 });
     const bad = slot({ slot: 1 });
-    const r = request(1n, { slots: [{ slot: good, fill: E18, verdict: OK }, { slot: bad, fill: E18, verdict: REFUSED }] });
+    const r = request(1n, { slots: [{ slot: good, fill: E18, verdict: OK, price: RATIO }, { slot: bad, fill: E18, verdict: REFUSED, price: RATIO }] });
     const f = fundingOf(r, null);
     expect(f.usable).toEqual([{ kind: 'slot', collateral: TLIQ, slot: 0 }]);
     expect(f.slots).toEqual([{ slot: bad, verdict: REFUSED }]);
     expect(f.noSlot).toBe(false);
   });
 
+  it('checks the lender\'s loan-to-value limit against the setting\'s own ratio', () => {
+    const tight = { kind: 'ratio', ltvBps: 7_500n, liqLtvBps: 8_000n } as const;
+    const r = request(1n, { slots: [{ slot: slot(), fill: E18, verdict: OK, price: tight }] });
+    expect(fundingOf(r, null, 8_000n).usable).toEqual([{ kind: 'slot', collateral: TLIQ, slot: 0 }]);
+    const f = fundingOf(r, null, 7_000n);
+    expect(f.usable).toEqual([]);
+    expect(f.slots).toEqual([{ slot: slot(), verdict: OK, aboveLimit: true }]);
+    const unread = request(1n, { slots: [{ slot: slot(), fill: E18, verdict: OK, price: { kind: 'unread' } as never }] });
+    expect(fundingOf(unread, null, 7_000n).usable).toEqual([]);
+  });
+
   it('treats an unanswered preview as not usable', () => {
-    const r = request(1n, { slots: [{ slot: slot(), fill: E18, verdict: null }] });
+    const r = request(1n, { slots: [{ slot: slot(), fill: E18, verdict: null, price: RATIO }] });
     expect(fundingOf(r, null).usable).toEqual([]);
   });
 });
@@ -172,15 +184,15 @@ describe('order and figures', () => {
   });
 
   it('a wallet pick moves the protocol figure, a setting pick its fill', () => {
-    const r = request(1n, { wallet: { kind: 'ok', preview: preview({ effectivePrincipal: 7n }) }, slots: [{ slot: slot(), fill: 9n, verdict: OK }] });
+    const r = request(1n, { wallet: { kind: 'ok', preview: preview({ effectivePrincipal: 7n }) }, slots: [{ slot: slot(), fill: 9n, verdict: OK, price: RATIO }] });
     expect(pickAmount(r, { kind: 'wallet' })).toBe(7n);
     expect(pickAmount(r, { kind: 'slot', collateral: TLIQ, slot: 0 })).toBe(9n);
   });
 });
 
 describe('picks', () => {
-  const a = request(1n, { slots: [{ slot: slot(), fill: 2n * E18, verdict: OK }] });
-  const b = request(2n, { slots: [{ slot: slot(), fill: 2n * E18, verdict: OK }] });
+  const a = request(1n, { slots: [{ slot: slot(), fill: 2n * E18, verdict: OK, price: RATIO }] });
+  const b = request(2n, { slots: [{ slot: slot(), fill: 2n * E18, verdict: OK, price: RATIO }] });
   const rows = rowsOf(a, b);
 
   it('one pick per request; the same source again drops it', () => {
@@ -226,7 +238,7 @@ describe('picks', () => {
 });
 
 describe('confirmationsOf', () => {
-  const rows = rowsOf(request(1n), request(2n), request(3n, { slots: [{ slot: slot(), fill: E18, verdict: OK }] }));
+  const rows = rowsOf(request(1n), request(2n), request(3n, { slots: [{ slot: slot(), fill: E18, verdict: OK, price: RATIO }] }));
   const wallet = (id: bigint): LendPick => ({ offerId: id, source: { kind: 'wallet' } });
 
   it('needs no approval within the allowance left', () => {

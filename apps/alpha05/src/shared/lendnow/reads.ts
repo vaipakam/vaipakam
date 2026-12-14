@@ -41,7 +41,7 @@ import type { IntentSummary } from '../offers/intents';
 import { readChainBook } from '../offers/chainBook';
 import { INTENT_VIEW } from '../autolend/autoLend';
 import { autoLendState, readOwnerLendingBalances, MY_AUTOLEND_LIMIT, type MyAutoLend } from '../autolend/myAutoLend';
-import { fillFor, previewSlotFill } from '../autolend/whyIntent';
+import { fillFor, previewSlotFill, verdictOk } from '../autolend/whyIntent';
 import { readPriceRisk, type PriceRisk } from '../whatIf/whatIf';
 import type { LendFunds, LtvCapRead, SlotVerdict, WaitingRequest, WalletVerdict } from './model';
 
@@ -239,12 +239,16 @@ async function readRow(
     if (state !== 'open') return { kind: 'skip', why: 'ended' };
     const { amount, rateBps } = roleTerms(offer);
     const mine = running.filter((s) => s.collateralAsset.toLowerCase() === offer.collateralAsset.toLowerCase());
+    const classes = Promise.all([classOf(offer.lendingAsset), classOf(offer.collateralAsset)]);
+    // The loan-to-value of `principal` against `locked`, or unread.
+    const risk = (principal: bigint, locked: bigint): Promise<PriceRisk> =>
+      classes.then(
+        (cl): Promise<PriceRisk> => readPriceRisk(c, diamond, offer.lendingAsset, principal, offer.collateralAsset, locked, cl, b),
+        (): PriceRisk => ({ kind: 'unread' }),
+      );
     const [wallet, price, ltvCap, slots] = await Promise.all([
       readWalletVerdict(c, diamond, account, id, b, state),
-      Promise.all([classOf(offer.lendingAsset), classOf(offer.collateralAsset)]).then(
-        (classes): Promise<PriceRisk> => readPriceRisk(c, diamond, offer.lendingAsset, amount, offer.collateralAsset, offer.collateralAmount, classes, b),
-        (): PriceRisk => ({ kind: 'unread' }),
-      ),
+      risk(amount, offer.collateralAmount),
       readCap(c, diamond, offer.collateralAsset, b),
       Promise.all(
         mine.map(async (slot): Promise<SlotVerdict> => {
@@ -252,7 +256,12 @@ async function readRow(
           // Asked as the lender sends it: the lender is the solver and the
           // initiator of its own fill.
           const verdict = await previewSlotFill(c, diamond, account, account, slot, id, fill, b).catch(() => null);
-          return { slot, fill, verdict };
+          // A slot fill locks the slot's own requirement for the amount and
+          // returns the rest of the posted collateral, so its ratio is read
+          // on that, not on the request's whole collateral.
+          const ok = verdict !== null && verdictOk(verdict) && verdict.reqCollateral > 0n;
+          const price: PriceRisk = ok ? await risk(verdict.matchAmount > 0n ? verdict.matchAmount : fill, verdict.reqCollateral).catch((): PriceRisk => ({ kind: 'unread' })) : { kind: 'unread' };
+          return { slot, fill, verdict, price };
         }),
       ),
     ]);

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { StoredOffer } from '../offers/acceptTerms';
 import type { IntentSummary } from '../offers/intents';
 import type { IntentVerdict } from '../autolend/whyIntent';
+import { lifFeeOf } from '../offers/initiationFee';
 import { filledLoan, measureSlotFill, slotFillBlockers, slotFillChanged, slotFillReceipt, type SlotFillReview } from './slotFill';
 
 const copy = { text: (k: string) => k, format: (k: string, v?: Record<string, string>) => (v ? `${k}:${Object.values(v).join('|')}` : k) } as never;
@@ -16,7 +17,7 @@ const BORROWER = '0x00000000000000000000000000000000000000b1' as const;
 
 const offer = (p: Partial<StoredOffer> = {}): StoredOffer =>
   ({ id: 9n, offerType: 1, creator: BORROWER, lendingAsset: LEND, collateralAsset: COLL, amount: 1000n, durationDays: 365n, refinanceTargetLoanId: 0n, useFullTermInterest: false, allowsPartialRepay: false, periodicInterestCadence: 0, allowsPrepayListing: false, allowsParallelSale: false, collateralAssetType: 0, parallelSaleOrderHash: `0x${'0'.repeat(64)}`, ...p }) as unknown as StoredOffer;
-const ok = (p: Partial<IntentVerdict> = {}): IntentVerdict => ({ intentError: 0, matchError: 0, riskBlock: 0, matchRateBps: 500n, matchAmount: 1000n, ...p });
+const ok = (p: Partial<IntentVerdict> = {}): IntentVerdict => ({ intentError: 0, matchError: 0, riskBlock: 0, matchRateBps: 500n, matchAmount: 1000n, reqCollateral: 0n, ...p });
 const review = (p: Partial<SlotFillReview> = {}): SlotFillReview => ({
   identity: 'x',
   offerId: 9n,
@@ -27,6 +28,7 @@ const review = (p: Partial<SlotFillReview> = {}): SlotFillReview => ({
   fill: 1000n,
   verdict: ok(),
   treasuryFeeBps: 1000n,
+  lif: null,
   classes: null,
   block: 5n,
   readAt: 0,
@@ -47,6 +49,7 @@ describe('slotFillChanged', () => {
     expect(slotFillChanged(review(), review({ fill: 900n }), copy)).toBe('lendNow.changedAmount');
     expect(slotFillChanged(review(), review({ verdict: ok({ matchRateBps: 600n }) }), copy)).toBe('lendNow.changedRate');
     expect(slotFillChanged(review(), review({ verdict: ok({ riskBlock: 2 }) }), copy)).toBe('lendNow.changedVerdict');
+    expect(slotFillChanged(review(), review({ lif: { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 80n } }), copy)).toBe('lendNow.changedFee');
     expect(slotFillChanged(review(), review({ block: 6n }), copy)).toBeNull();
   });
   it("reports the protocol's share moving, to or from unread, and the request's terms changing", () => {
@@ -62,7 +65,10 @@ describe('slotFillReceipt', () => {
   it('states the fill, the rate, the interest with its fee, and leaves the collateral to the fill', () => {
     const r = slotFillReceipt(review(), words, copy);
     const labels = r.rows.map((x) => x.label);
-    expect(labels.slice(0, 5)).toEqual(['lendNow.rowRequest', 'lendNow.rowFrom', 'lendNow.rowLent', 'lendNow.rowRate', 'lendNow.rowTerm']);
+    expect(labels.slice(0, 7)).toEqual(['lendNow.rowRequest', 'lendNow.rowFrom', 'lendNow.rowLent', 'lendNow.rowOpeningFee', 'lendNow.rowBorrowerGets', 'lendNow.rowRate', 'lendNow.rowTerm']);
+    // The opening fee terms were not read: both figures are unknown, never zero.
+    expect(r.rows[3].value.kind).toBe('unknown');
+    expect(r.rows[4].value.kind).toBe('unknown');
     // The request's lifecycle terms, as a wallet-funded accept states them.
     expect(labels).toEqual(expect.arrayContaining(['accept.rowInterest', 'accept.rowSchedule', 'accept.rowPartial']));
     expect(labels.slice(-2)).toEqual(['lendNow.rowCollateral', 'lendNow.rowInterest']);
@@ -82,6 +88,22 @@ describe('slotFillReceipt', () => {
     const r = slotFillReceipt(review({ offer: offer({ useFullTermInterest: true, periodicInterestCadence: 1 }) }), words, copy);
     expect(r.consequences[0]).toBe('lendAccept.loseFullTerm');
     expect(r.consequences.some((c) => String(c).startsWith('lendAccept.loseCadence'))).toBe(true);
+  });
+  it('states the opening fee, what the borrower receives, and the collateral the setting locks', () => {
+    const lif = { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 80n };
+    const r = slotFillReceipt(review({ fill: 1_000_000n, lif, verdict: ok({ matchAmount: 1_000_000n, reqCollateral: 1_500n }) }), words, copy);
+    const fee = lifFeeOf(1_000_000n, lif, 365n);
+    expect(fee).toBeGreaterThan(0n);
+    const byLabel = (l: string) => r.rows.find((x) => x.label === l)!;
+    expect(byLabel('lendNow.rowOpeningFee').value).toEqual({ kind: 'amount', asset: LEND, amount: fee });
+    expect(byLabel('lendNow.rowBorrowerGets').value).toEqual({ kind: 'amount', asset: LEND, amount: 1_000_000n - fee });
+    expect(byLabel('lendNow.rowCollateral').value).toEqual({ kind: 'amount', asset: COLL, amount: 1_500n });
+    expect(byLabel('lendNow.rowCollateral').binding).toBe(false);
+  });
+  it('names the loan a refinance pays off in place of what the borrower receives', () => {
+    const r = slotFillReceipt(review({ offer: offer({ refinanceTargetLoanId: 4n }), lif: { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 80n } }), words, copy);
+    expect(r.rows.some((x) => x.label === 'lendNow.rowPaysOff:4')).toBe(true);
+    expect(r.rows.some((x) => x.label === 'lendNow.rowBorrowerGets')).toBe(false);
   });
   it('says when the request repays a loan', () => {
     const r = slotFillReceipt(review({ offer: offer({ refinanceTargetLoanId: 4n }) }), words, copy);

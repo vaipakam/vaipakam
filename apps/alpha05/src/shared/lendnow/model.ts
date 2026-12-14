@@ -36,6 +36,10 @@ export interface SlotVerdict {
   /** The amount the preview was asked for (`fillFor`). */
   fill: bigint;
   verdict: IntentVerdict | null;
+  /** The loan-to-value this route would open at: the fill against the
+   *  collateral the slot's preview says it locks, not the whole posted
+   *  amount (the slot locks its own requirement and returns the rest). */
+  price: PriceRisk;
 }
 
 /** A loan-to-value cap the network applies to a new loan against the
@@ -78,7 +82,13 @@ export function sameSource(a: Source, b: Source): boolean {
 export type WalletWhy = { kind: 'refused'; why: NotTakeable } | { kind: 'short'; have: bigint; need: bigint } | { kind: 'unread' };
 
 /** Why a setting cannot fund a request: its first refusal, or no answer. */
-export type SlotWhy = { slot: IntentSummary; verdict: IntentVerdict | null };
+export type SlotWhy = {
+  slot: IntentSummary;
+  verdict: IntentVerdict | null;
+  /** The preview admits the fill, but the loan-to-value it would open at is
+   *  above the lender's own limit, or could not be read against it. */
+  aboveLimit?: true;
+};
 
 /** Which sources can fund a request now, and why each other one cannot. */
 export interface Funding {
@@ -103,7 +113,7 @@ export function pickAmount(r: WaitingRequest, s: Source): bigint {
  * wallet is not offered). A setting can when the protocol's preview of a
  * fill from it refuses nothing. Every source that cannot says why.
  */
-export function fundingOf(r: WaitingRequest, walletBalance: bigint | null): Funding {
+export function fundingOf(r: WaitingRequest, walletBalance: bigint | null, maxLtvBps: bigint | null = null): Funding {
   const usable: Source[] = [];
   let wallet: WalletWhy | null = null;
   if (r.wallet.kind === 'refused') wallet = { kind: 'refused', why: r.wallet.why };
@@ -112,8 +122,11 @@ export function fundingOf(r: WaitingRequest, walletBalance: bigint | null): Fund
   else usable.push({ kind: 'wallet' });
   const slots: SlotWhy[] = [];
   for (const s of r.slots) {
-    if (s.verdict !== null && verdictOk(s.verdict)) usable.push({ kind: 'slot', collateral: s.slot.collateralAsset, slot: s.slot.slot });
-    else slots.push({ slot: s.slot, verdict: s.verdict });
+    if (s.verdict === null || !verdictOk(s.verdict)) slots.push({ slot: s.slot, verdict: s.verdict });
+    // The slot opens on its own collateral requirement, so the lender's
+    // loan-to-value limit is checked against this route's ratio.
+    else if (maxLtvBps !== null && (s.price.kind !== 'ratio' || s.price.ltvBps > maxLtvBps)) slots.push({ slot: s.slot, verdict: s.verdict, aboveLimit: true });
+    else usable.push({ kind: 'slot', collateral: s.slot.collateralAsset, slot: s.slot.slot });
   }
   return { usable, wallet, slots, noSlot: r.slots.length === 0 };
 }

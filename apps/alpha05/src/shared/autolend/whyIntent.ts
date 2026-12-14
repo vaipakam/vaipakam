@@ -116,6 +116,10 @@ export interface IntentVerdict {
   riskBlock: number;
   matchRateBps: bigint;
   matchAmount: bigint;
+  /** The collateral the fill would lock (the slot's requirement for the
+   *  amount, at the preview's prices); the rest of what the request posted
+   *  goes back to the borrower. 0 when the preview did not size it. */
+  reqCollateral: bigint;
 }
 
 /** One request as the chain reads it, with the protocol's verdict. */
@@ -178,7 +182,7 @@ export async function previewSlotFill(
       args: [solver, initiator, slot.owner, slot.lendingAsset, slot.collateralAsset, slot.slot, id, fill],
       ...(at ?? {}),
     }),
-  )) as { intentError?: number; matchError?: number; riskBlock?: number; matchRateBps?: bigint; matchAmount?: bigint } | null;
+  )) as { intentError?: number; matchError?: number; riskBlock?: number; matchRateBps?: bigint; matchAmount?: bigint; reqCollateral?: bigint } | null;
   if (r === null || r.intentError === undefined) return null;
   return {
     intentError: Number(r.intentError),
@@ -186,6 +190,7 @@ export async function previewSlotFill(
     riskBlock: Number(r.riskBlock ?? 0),
     matchRateBps: r.matchRateBps ?? 0n,
     matchAmount: r.matchAmount ?? 0n,
+    reqCollateral: r.reqCollateral ?? 0n,
   };
 }
 

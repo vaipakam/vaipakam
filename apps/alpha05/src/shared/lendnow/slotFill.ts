@@ -28,6 +28,7 @@ import { loanRiskKey, settlementOf } from '../risk/keyRisks';
 import { formatBps } from '../ui/format';
 import type { LegOutcome } from '../tx/outcome';
 import { lenderTermConsequences, lenderTermRows } from '../accept/lenderReceipt';
+import { lifFeeOf, readLifTerms, sameLifTerms, type LifTerms } from '../offers/initiationFee';
 
 type Hex = `0x${string}`;
 type Copy = Pick<CopyAccess, 'text' | 'format'>;
@@ -53,6 +54,9 @@ export interface SlotFillReview {
   /** The protocol's share of the interest under today's setting; null when
    *  unread. */
   treasuryFeeBps: bigint | null;
+  /** The loan initiation fee rule in force, the fill's opening fee before
+   *  any discount the borrower holds; null when unread. */
+  lif: LifTerms | null;
   classes: readonly [AssetClass, AssetClass] | null;
   block: bigint;
   readAt: number;
@@ -72,12 +76,13 @@ export async function readSlotFillReview(own: OwnStateClient, diamond: Hex, offe
   const { value } = await own.read(async (c: PublicClient) => {
     const block = await c.getBlock({ blockTag: 'latest' });
     const b = { blockNumber: block.number };
-    const [offer, listed, fee] = await Promise.all([
+    const [offer, listed, fee, lif] = await Promise.all([
       readOffer(c, diamond, offerId, b),
       c.readContract({ address: diamond, abi: INTENT_VIEW, functionName: 'getLenderIntentsByOwner', args: [account, 0n, BigInt(MY_AUTOLEND_LIMIT)], ...b }) as Promise<
         readonly [readonly MyAutoLend[], bigint]
       >,
       readTreasuryFeeBps(c, diamond).catch(() => null),
+      readLifTerms(c, diamond).catch(() => null),
     ]);
     const row = listed[0].find(
       (r) => r.active && r.intent.slot === slotNo && r.intent.collateralAsset.toLowerCase() === collateral.toLowerCase() && r.intent.lendingAsset.toLowerCase() === offer.lendingAsset.toLowerCase(),
@@ -91,7 +96,7 @@ export async function readSlotFillReview(own: OwnStateClient, diamond: Hex, offe
         () => null,
       ),
     ]);
-    return { offer, slot, fill, verdict, fee, classes, block: block.number };
+    return { offer, slot, fill, verdict, fee, lif, classes, block: block.number };
   });
   return {
     identity,
@@ -103,6 +108,7 @@ export async function readSlotFillReview(own: OwnStateClient, diamond: Hex, offe
     fill: value.fill,
     verdict: value.verdict,
     treasuryFeeBps: value.fee,
+    lif: value.lif,
     classes: value.classes,
     block: value.block,
     readAt: Date.now(),
@@ -129,6 +135,7 @@ export function slotFillChanged(a: SlotFillReview, b: SlotFillReview, copy: Copy
   // The protocol's share, including a move to or from unread: the review
   // states it, so a change the reader did not see is never signed over.
   if (a.treasuryFeeBps !== b.treasuryFeeBps) return copy.text('lendNow.changedFee');
+  if ((a.lif === null) !== (b.lif === null) || (a.lif !== null && b.lif !== null && !sameLifTerms(a.lif, b.lif))) return copy.text('lendNow.changedFee');
   if (lifecycleKey(a.offer) !== lifecycleKey(b.offer)) return copy.text('lendNow.changedTerms');
   return null;
 }
@@ -169,6 +176,22 @@ export function slotFillReceipt(r: SlotFillReview, w: SlotFillWords, copy: Copy)
     binding: true,
   });
   rows.push({ label: text('lendNow.rowLent'), value: { kind: 'amount', asset: lending, amount: r.fill }, binding: true });
+  // The opening fee comes out of the amount lent, under the protocol's rule
+  // for the term; a discount the borrower holds can only lower it, so the
+  // fee is stated as at most this and what reaches the borrower (or the old
+  // loan's lender, on a refinance) as at least the rest.
+  const payoff = refinancePayoff(o);
+  const openFee = r.lif === null ? null : lifFeeOf(r.fill, r.lif, o.durationDays);
+  rows.push({
+    label: text('lendNow.rowOpeningFee'),
+    value: openFee === null ? { kind: 'unknown', why: text('lendNow.openingFeeUnread') } : { kind: 'amount', asset: lending, amount: openFee },
+    binding: false,
+  });
+  rows.push({
+    label: payoff === null ? text('lendNow.rowBorrowerGets') : format('lendNow.rowPaysOff', { id: payoff.toString() }),
+    value: openFee === null ? { kind: 'unknown', why: text('lendNow.openingFeeUnread') } : { kind: 'amount', asset: lending, amount: r.fill - openFee },
+    binding: false,
+  });
   rows.push({
     label: text('lendNow.rowRate'),
     value: rate === null ? { kind: 'unknown', why: text('lendNow.slotUnanswered') } : { kind: 'text', text: format('lendNow.ratePct', { rate: formatBps(rate) }) },
@@ -181,7 +204,12 @@ export function slotFillReceipt(r: SlotFillReview, w: SlotFillWords, copy: Copy)
   rows.push(...lenderTermRows(o, copy));
   // The collateral a part fill locks is the protocol's to work out at the
   // fill, in proportion to the amount; it is stated as such, never guessed.
-  rows.push({ label: text('lendNow.rowCollateral'), value: { kind: 'unknown', why: format('lendNow.collateralAtFill', { coll: w.symbol(o.collateralAsset) }) }, binding: true });
+  const locked = r.verdict !== null && r.verdict.reqCollateral > 0n ? r.verdict.reqCollateral : null;
+  rows.push(
+    locked === null
+      ? { label: text('lendNow.rowCollateral'), value: { kind: 'unknown', why: format('lendNow.collateralAtFill', { coll: w.symbol(o.collateralAsset) }) }, binding: true }
+      : { label: text('lendNow.rowCollateral'), value: { kind: 'amount', asset: o.collateralAsset, amount: locked }, binding: false, note: text('lendNow.collateralPreview') },
+  );
   if (rate !== null) {
     const interest = interestAtDue(r.fill, rate, o.durationDays);
     const feeNote: ReceiptText =
@@ -190,7 +218,6 @@ export function slotFillReceipt(r: SlotFillReview, w: SlotFillWords, copy: Copy)
         : figured((exact) => format('lendNow.feeNote', { fee: formatBps(r.treasuryFeeBps!), share: w.amount(lending, (interest * r.treasuryFeeBps!) / BPS, exact) }));
     rows.push({ label: text('lendNow.rowInterest'), value: { kind: 'amount', asset: lending, amount: interest }, binding: false, note: feeNote });
   }
-  const payoff = refinancePayoff(o);
   if (payoff !== null) consequences.push(format('lendNow.refinance', { loan: payoff.toString() }));
   consequences.push(...lenderTermConsequences(o, copy));
   consequences.push(text('lendNow.fromBalanceNote'));
