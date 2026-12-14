@@ -238,7 +238,7 @@
       "tierIlliquid": "Niveau de liquidité 0 sur 3 : la mesure on-chain propre à la plateforme trouve trop peu de profondeur dans les pools de ce jeton pour atteindre le niveau 1. Plus haut signifie plus profond.",
       "tierLine": "Niveau de liquidité {{tier}} sur 3 : la mesure propre de la plateforme, sur la chaîne, de la quantité de ce jeton que ses pools peuvent absorber. Plus haut signifie plus profond.",
       "tierHeld": "Ses pools mesurent le niveau {{measured}}, mais le plafond de confiance de la plateforme pour ce jeton est le niveau {{confirmed}} : le niveau le plus bas s’applique donc.",
-      "tierConfidenceHelp": "Niveau de confiance : acquis grâce à des relevés de profondeur enregistrés on-chain chaque heure (sur Ethereum, au moins toutes les 3 heures une fois acquis). Le keeper peut le maintenir plus bas immédiatement, jamais le relever.",
+      "tierConfidenceHelp": "Niveau de confiance : acquis grâce à des relevés de profondeur enregistrés on-chain chaque heure (sur Ethereum, au moins toutes les 3 heures une fois acquis, ou toutes les 4 quand le gas est très élevé). Le keeper peut le maintenir plus bas immédiatement, jamais le relever.",
       "tierUnread": "Nous n’avons pas pu lire le niveau de liquidité de ce jeton pour l’instant.",
       "rankLine": "Classé n° {{rank}} par taille de marché dans la liste {{source}} du {{date}}. Données de {{source}}."
     },
