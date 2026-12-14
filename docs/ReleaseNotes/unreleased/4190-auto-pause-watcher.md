@@ -1,4 +1,4 @@
-## Keeper — the auto-pause watcher (PR #<n>)
+## Keeper — the auto-pause watcher (PR #4501)
 
 The keeper machine gains a third process, the auto-pause watcher, started from the keeper's own attested bundle as `--auto-pause` under its own unit, env file, lease and key. Each minute it reads four signals on every network and, when one holds long enough to show a real fault, calls the Diamond's timed `autoPause` with a short fixed-form reason naming the signal, the asset and the figures. The pause ends by itself; every pause alert says when, and that a real fault needs a standing pause by the Pauser Safe before then.
 
