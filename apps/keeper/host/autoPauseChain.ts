@@ -21,6 +21,7 @@ import {
   parseAbi,
   parseAbiItem,
   parseEventLogs,
+  TransactionReceiptNotFoundError,
   toHex,
   type AbiEvent,
   type Address,
@@ -28,6 +29,7 @@ import {
   type PublicClient,
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
+import { assertEpochsHold, EpochFenceRefusal } from '../src/epochFence';
 import { DIAMOND_ABI_VIEM, PriceGuardABI, VaipakamTimelockABI, VaultBeaconABI } from '@vaipakam/contracts/abis';
 import { summarizeFailure } from '@vaipakam/lib/errorDescription';
 import { isRevertError } from '@vaipakam/lib/swapRoutes';
@@ -402,6 +404,18 @@ export function autoPauseChain(opts: AutoPauseChainOptions): AutoPauseChain {
       return out;
     },
 
+    async txCanonical(hash: string): Promise<boolean> {
+      try {
+        const r = await client.getTransactionReceipt({ hash: hash as Hex });
+        // The receipt's block must still be the block at that height.
+        const b = await client.getBlock({ blockNumber: r.blockNumber });
+        return lc(b.hash ?? '') === lc(r.blockHash);
+      } catch (err) {
+        if (err instanceof TransactionReceiptNotFoundError) return false;
+        throw err;
+      }
+    },
+
     async explainChange(tx: ChangeTx): Promise<Explanation> {
       const before = tx.block - 1n;
       // An adapter's own migration (the aggregator's call, or anyone's once a
@@ -516,6 +530,15 @@ export function autoPauseChain(opts: AutoPauseChainOptions): AutoPauseChain {
         // anything else throws, and the next run tries again.
         if (!isRevertError(err)) throw err;
         return { kind: 'refused', reason: summarizeFailure(err) };
+      }
+      // The pause is a send like any other keeper send: it goes only while
+      // the indexer's settled adoption is still the Diamond this run read
+      // (the epoch fence, as `submissionQueue` checks before signing).
+      try {
+        await assertEpochsHold();
+      } catch (err) {
+        if (!(err instanceof EpochFenceRefusal)) throw err;
+        return { kind: 'refused', reason: `the epoch fence refused the send (the indexer's settled Diamond is not this one, or could not be read): ${summarizeFailure(err)}` };
       }
       const hash = await wallet.writeContract(request as never);
       // Sent: whatever the receipt wait says, the hash is recorded, so a

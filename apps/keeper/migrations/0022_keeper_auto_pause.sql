@@ -14,7 +14,8 @@
 --
 -- keeper_auto_pause_mark: named values per chain the watcher carries from
 -- run to run (where the code last matched its record and how far the change
--- scan has read, the vault sweep's place and age, the activity cursor).
+-- scan has read, the vault sweep's place and age, the activity cursor,
+-- and the notices not yet posted).
 -- Chain 0 holds the service's own (the settings last posted).
 --
 -- Both carry `chain_id` and no `diamond` column, so the keeper's epoch reset

@@ -178,6 +178,7 @@ export type Explanation = { kind: 'explained'; how: string } | { kind: 'unexplai
 export interface PlacementMarks {
   get(chainId: number, name: string): Promise<string | null>;
   set(chainId: number, name: string, value: string): Promise<void>;
+  remove(chainId: number, name: string): Promise<void>;
 }
 
 /** The most blocks one run scans for change events; a longer gap reads on. */
@@ -191,7 +192,7 @@ export type Placement =
   /** Every change found carries the recorded owner's execution. */
   | { kind: 'explained'; figures: string; detail: string }
   /** A change without it, or code that moved with no change transaction at all. */
-  | { kind: 'unexplained'; figures: string; detail: string };
+  | { kind: 'unexplained'; figures: string; detail: string; tx?: string };
 
 /**
  * Place a code change between the last block where the code matched the
@@ -213,6 +214,8 @@ export async function placeCodeChange(deps: {
   marks: PlacementMarks;
   changes: (from: bigint, to: bigint) => Promise<ChangeTx[]>;
   explain: (tx: ChangeTx) => Promise<Explanation>;
+  /** Whether a transaction is still in the canonical chain (false once reorged out). */
+  canonical: (hash: string) => Promise<boolean>;
 }): Promise<Placement> {
   const { chainId, block, marks } = deps;
   const matchMark = await marks.get(chainId, 'code-match');
@@ -225,6 +228,15 @@ export async function placeCodeChange(deps: {
   let scanned = BigInt((await marks.get(chainId, 'code-scan')) ?? matchMark);
   let found = Number((await marks.get(chainId, 'code-found')) ?? '0');
   let unexplained = await marks.get(chainId, 'code-unexplained');
+  // A remembered unexplained change holds only while its transaction is still
+  // canonical: one a reorg dropped is forgotten with the scan behind it, and
+  // the range is placed again from the last match.
+  if (unexplained !== null && !(await deps.canonical(unexplained.slice(0, 66)))) {
+    for (const m of ['code-scan', 'code-found', 'code-unexplained']) await marks.remove(chainId, m);
+    scanned = matchBlock;
+    found = 0;
+    unexplained = null;
+  }
   if (unexplained === null && scanned < block) {
     const to = scanned + MAX_SCAN_BLOCKS < block ? scanned + MAX_SCAN_BLOCKS : block;
     const txs = await deps.changes(scanned + 1n, to);
@@ -256,7 +268,8 @@ export async function placeCodeChange(deps: {
     await marks.set(chainId, 'code-scan', scanned.toString());
   }
   if (unexplained !== null) {
-    return { kind: 'unexplained', figures: `code changed, unexplained tx ${unexplained.slice(0, 66)}`, detail: `Unexplained change: ${unexplained}.` };
+    const tx = unexplained.slice(0, 66);
+    return { kind: 'unexplained', figures: `code changed, unexplained tx ${tx}`, detail: `Unexplained change: ${unexplained}.`, tx };
   }
   if (scanned < block) return { kind: 'placing', why: `placing the code change: scanned to block ${scanned} of ${block}` };
   if (found === 0) {

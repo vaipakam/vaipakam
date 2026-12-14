@@ -187,7 +187,7 @@ const tx = (hash: string, block: bigint): ChangeTx => ({ hash: hash as Hex, bloc
 
 describe('placing a code change (#4190)', () => {
   const run = (marks: MarkStore, block: bigint, txs: ChangeTx[], explain: (t: ChangeTx) => Explanation) =>
-    placeCodeChange({ chainId: 1, block, marks, changes: async (f, t) => txs.filter((x) => x.block >= f && x.block <= t), explain: async (t) => explain(t) });
+    placeCodeChange({ chainId: 1, block, marks, changes: async (f, t) => txs.filter((x) => x.block >= f && x.block <= t), explain: async (t) => explain(t), canonical: async () => true });
 
   it('cannot place a change with no block where the code last matched: alert only', async () => {
     expect((await run(memMarks(), 100n, [], () => ({ kind: 'explained', how: '' }))).kind).toBe('unplaceable');
@@ -222,6 +222,21 @@ describe('placing a code change (#4190)', () => {
 });
 
 describe('placing a code change: every change in a transaction (#4190 Codex r1)', () => {
+  it('forgets an unexplained change a reorg dropped, and places the range again', async () => {
+    const A = `0x${'a1'.repeat(32)}`;
+    const B = `0x${'b2'.repeat(32)}`;
+    const marks = memMarks({ 'code-match': '10' });
+    const orphaned = new Set<string>();
+    const run = (block: bigint, txs: ChangeTx[], e: Explanation) =>
+      placeCodeChange({ chainId: 1, block, marks, changes: async () => txs, explain: async () => e, canonical: async (h) => !orphaned.has(h) });
+    const first = await run(100n, [tx(A, 50n)], { kind: 'unexplained', why: 'no owner step' });
+    expect(first).toMatchObject({ kind: 'unexplained', tx: A });
+    orphaned.add(A);
+    const again = await run(101n, [tx(B, 50n)], { kind: 'explained', how: 'timelock' });
+    expect(again.kind).toBe('explained');
+    expect(await marks.get(1, 'code-unexplained')).toBeNull();
+  });
+
   it('judges each emitter in one transaction on its own, and counts the transaction once', async () => {
     const BEACON = '0x3333333333333333333333333333333333333333' as Address;
     const both: ChangeTx[] = [tx('0xaa', 50n), { hash: '0xaa' as Hex, block: 50n, emitter: BEACON, event: 'CurrentVaultVersionSet' }];
@@ -232,6 +247,7 @@ describe('placing a code change: every change in a transaction (#4190 Codex r1)'
       marks,
       changes: async () => both,
       explain: async (t) => (t.emitter === BEACON ? { kind: 'unexplained', why: 'no owner step' } : { kind: 'explained', how: 'timelock' }),
+      canonical: async () => true,
     });
     expect(p.kind).toBe('unexplained');
     expect(p.kind === 'unexplained' && p.detail).toMatch(/CurrentVaultVersionSet/);
@@ -385,6 +401,7 @@ function fakeChain(over: { readings?: Reading[]; code?: CodeCheck; roles?: { wat
     checkCodeSecond: async () => null,
     codeChanges: async () => [],
     explainChange: async () => ({ kind: 'unexplained', why: 'x' }),
+    txCanonical: async () => true,
     ownershipChanges: async (from, to) => (over.owners ?? []).filter((o) => o.block >= from && o.block <= to),
     ledgerAssets: async () => [],
     vaultLedgers: async () => [],
@@ -500,18 +517,19 @@ describe('the run (#4190)', () => {
     expect(chain.sent).toEqual([]);
   });
 
-  it('keeps an ownership notice that was not delivered and posts it on a later run', async () => {
+  it('keeps a notice that was not delivered in the outbox and posts it on a later run', async () => {
     const move: OwnershipChange = { hash: '0xfeed' as Hex, block: 101n, emitter: DIAMOND, event: 'RoleGranted', detail: 'ADMIN_ROLE granted to c' };
     const chain = fakeChain({ owners: [move] });
     chain.next();
     const marks = memMarks({ 'code-match': '50', 'owner-scan': '100' });
     const base = { chains: [chain], store: memStore(), marks, vaults: vaultSource(), settings: settings(), armed: false, adopted: adoptedHere, holdLease: async () => true, nowSec: () => 0, log: () => {} };
     await runAutoPause({ ...base, alert: async (_c, _k, t) => !t.startsWith('OWNERSHIP') });
-    expect(marks.m.get('1|owner-scan')).toBe('100');
+    expect(marks.m.get('1|owner-scan')).toBe('101');
+    expect(marks.m.get('1|outbox')).toMatch(/ADMIN_ROLE granted to c/);
     const said: string[] = [];
     await runAutoPause({ ...base, alert: async (_c, _k, t) => void said.push(t) });
     expect(said.filter((a) => a.startsWith('OWNERSHIP'))).toHaveLength(1);
-    expect(marks.m.get('1|owner-scan')).toBe('101');
+    expect(marks.m.get('1|outbox')).toBeUndefined();
   });
 
   it('says when it read nothing for longer than the gap limit', async () => {
@@ -554,12 +572,13 @@ describe('the run (#4190)', () => {
     expect(chain.sent).toEqual([]);
     expect([...store.rows.keys()]).toEqual([`code|${DIAMOND.toLowerCase()}:explained`]);
     // A later scan finds a change without the owner's step.
-    marks.m.set('1|code-unexplained', '0xbb (DiamondCut on x, block 102): not the owner');
+    const BB = `0x${'bb'.repeat(32)}`;
+    marks.m.set('1|code-unexplained', `${BB} (DiamondCut on x, block 102): not the owner`);
     const deps = { chains: [chain], store, marks, vaults: vaultSource(), settings: settings(), armed: true, adopted: adoptedHere, holdLease: async () => true, alert: async () => {}, nowSec: () => 120, log: () => {} };
     chain.next();
     await runAutoPause(deps);
     expect(chain.sent).toEqual([]);
-    expect([...store.rows.keys()]).toEqual([`code|${DIAMOND.toLowerCase()}:unexplained`]);
+    expect([...store.rows.keys()]).toEqual([`code|${DIAMOND.toLowerCase()}:unexplained:${BB}`]);
     chain.next();
     await runAutoPause({ ...deps, nowSec: () => 180 });
     expect(chain.sent).toHaveLength(1);

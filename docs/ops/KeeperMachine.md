@@ -620,9 +620,16 @@ writes nothing to the shared database.
 transfer, or one started, on a watched contract (the Diamond, the vault
 beacon, the anchor's proxies and the Timelock), including a grant or revoke
 of an owner role; and any gap longer than ten minutes in the watcher's own
-runs on a network. An ownership notice that could not be posted (no
-operator channel, a failed post) is read again on the next run; the watcher
-does not move past it until it has gone out.
+runs on a network. Any notice the watcher could not post (no operator
+channel, a failed post, a fenced chain) is kept in its outbox and posted again
+at the start of later runs until it goes out.
+
+The pause itself is a send like any other keeper send: just before signing,
+the watcher checks the epoch fence (the indexer's settled Diamond is still the
+configured one) and sends nothing when it refuses. A remembered unexplained
+change holds only while its transaction is still in the canonical chain; one
+a reorg dropped is forgotten and the range is placed again, and a new
+unexplained change needs its own later-block confirmation.
 
 **Signals 1 and 2 alert only** until the per-asset pause entry (#4498) is on
 chain: pausing the whole platform for one asset is more than either signal

@@ -286,6 +286,8 @@ export interface AutoPauseChain {
   codeChanges(from: bigint, to: bigint): Promise<ChangeTx[]>;
   /** Whether a change transaction carries the recorded owner's execution. */
   explainChange(tx: ChangeTx): Promise<Explanation>;
+  /** Whether a transaction is still in the canonical chain (false once reorged out). */
+  txCanonical(hash: string): Promise<boolean>;
   /** Every move of who owns a watched contract in `[from, to]`. */
   ownershipChanges(from: bigint, to: bigint): Promise<OwnershipChange[]>;
   /** The ERC-20 assets a vault record can hold a lien or a held amount in. */
@@ -418,8 +420,8 @@ export interface RunDeps {
   /**
    * Post to the operator chat under a key, re-sent at most every interval.
    * Resolves false when the post neither went out now nor had gone out under
-   * that key before (no channel, a failed post, a fenced chain); a caller
-   * whose notice exists only in the post keeps it for a later run.
+   * that key before (no channel, a failed post, a fenced chain). The run
+   * keeps such a notice in its outbox and posts it again on later runs.
    */
   alert: (chainId: number | null, key: string, text: string, minIntervalSec: number) => Promise<boolean | void>;
   nowSec: () => number;
@@ -435,15 +437,72 @@ export const SWEEP_MAX_AGE_SEC = 24 * 3600;
 const shortError = (err: unknown) => summarizeFailure(err);
 
 /** One run over every network. One network's failure never stops another's. */
-export async function runAutoPause(deps: RunDeps): Promise<void> {
+export async function runAutoPause(raw: RunDeps): Promise<void> {
+  const deps = withOutbox(raw);
+  await flushOutbox(raw, 0);
   await noteSettings(deps);
   for (const chain of deps.chains) {
     try {
+      await flushOutbox(raw, chain.chainId);
       await runChain(chain, deps);
     } catch (err) {
       deps.log(`[auto-pause] ${chain.name}: run failed: ${shortError(err)}`);
     }
   }
+}
+
+/** The most undelivered notices kept per network; older ones are dropped, and the drop logged. */
+const OUTBOX_MAX = 50;
+
+interface PendingNotice {
+  chainId: number | null;
+  key: string;
+  text: string;
+  interval: number;
+}
+
+const readOutbox = (raw: string | null): PendingNotice[] => {
+  if (raw === null) return [];
+  try {
+    const v = JSON.parse(raw) as unknown;
+    return Array.isArray(v) ? (v as PendingNotice[]) : [];
+  } catch {
+    return [];
+  }
+};
+
+/**
+ * Every notice the watcher posts exists only in the post, so one that could
+ * not go out (no channel, a failed post, a fenced chain) is kept in the
+ * network's `outbox` mark and posted again at the start of later runs until
+ * it goes out. The wrapped `alert` resolves true once a notice is delivered
+ * or kept; a failure to keep it throws, and the run stops there.
+ */
+function withOutbox(deps: RunDeps): RunDeps {
+  return {
+    ...deps,
+    alert: async (chainId, key, text, interval) => {
+      if ((await deps.alert(chainId, key, text, interval)) !== false) return true;
+      const slot = chainId ?? 0;
+      const kept = readOutbox(await deps.marks.get(slot, 'outbox')).filter((p) => p.key !== key);
+      kept.push({ chainId, key, text, interval });
+      const dropped = kept.length - OUTBOX_MAX;
+      if (dropped > 0) deps.log(`[auto-pause] outbox ${slot}: ${dropped} undelivered notice(s) dropped (more than ${OUTBOX_MAX} kept)`);
+      await deps.marks.set(slot, 'outbox', JSON.stringify(kept.slice(-OUTBOX_MAX)));
+      return true;
+    },
+  };
+}
+
+/** Post the notices kept for `slot` again; those that still do not go out stay kept. */
+async function flushOutbox(deps: RunDeps, slot: number): Promise<void> {
+  const list = readOutbox(await deps.marks.get(slot, 'outbox'));
+  if (list.length === 0) return;
+  const still: PendingNotice[] = [];
+  for (const p of list) if ((await deps.alert(p.chainId, p.key, p.text, p.interval)) === false) still.push(p);
+  if (still.length === list.length) return;
+  if (still.length === 0) await deps.marks.remove(slot, 'outbox');
+  else await deps.marks.set(slot, 'outbox', JSON.stringify(still));
 }
 
 /** Post the settings to the operator chat whenever they differ from the last run's. */
@@ -504,7 +563,7 @@ async function runChain(chain: AutoPauseChain, deps: RunDeps): Promise<void> {
     }
   };
   await step(['price', 'room'], () => chain.observeAssets(deps.settings, at.block));
-  await step(['code'], () => codeReading(chain, deps, at.block));
+  await step(['code'], () => codeReading(chain, deps, open, at.block));
   await step(['vault-ledger', 'treasury-ledger'], () => ledgerReadings(chain, deps, open, at.block, now));
 
   const seen = new Set<string>();
@@ -621,7 +680,7 @@ async function ownershipReading(chain: AutoPauseChain, deps: RunDeps, block: big
 }
 
 /** Signal 3: the comparison, confirmed from the second endpoint, and placed. */
-async function codeReading(chain: AutoPauseChain, deps: RunDeps, block: bigint): Promise<Reading[]> {
+async function codeReading(chain: AutoPauseChain, deps: RunDeps, open: Map<string, SignalRow>, block: bigint): Promise<Reading[]> {
   const subject = chain.diamond.toLowerCase();
   const c = await chain.checkCode(block);
   if (c.state === 'no-record') return [{ signal: 'code', subject, why: `no record: ${c.why}; this signal never pauses without one` }];
@@ -629,9 +688,11 @@ async function codeReading(chain: AutoPauseChain, deps: RunDeps, block: bigint):
     await deps.marks.set(chain.chainId, 'code-match', block.toString());
     await deps.marks.set(chain.chainId, 'code-match-fp', c.fingerprint);
     for (const m of ['code-scan', 'code-found', 'code-unexplained']) await deps.marks.remove(chain.chainId, m);
-    // One cleared reading per placement, so whichever row is open is closed
-    // with its notice.
-    return CODE_PLACEMENTS.map((kind) => ({ signal: 'code' as const, subject: `${subject}:${kind}`, asset: null, holding: false, figures: 'matches the recorded anchor', block }));
+    // One cleared reading per open code row (and per placement), so whichever
+    // row is open is closed with its notice.
+    const subjects = new Set<string>(CODE_PLACEMENTS.map((kind) => `${subject}:${kind}`));
+    for (const key of open.keys()) if (key.startsWith('code|')) subjects.add(key.slice('code|'.length));
+    return [...subjects].map((s) => ({ signal: 'code' as const, subject: s, asset: null, holding: false, figures: 'matches the recorded anchor', block }));
   }
   const second = await chain.checkCodeSecond();
   if (second !== null && (second.state !== 'mismatch' || second.fingerprint.toLowerCase() !== c.fingerprint.toLowerCase())) {
@@ -644,14 +705,17 @@ async function codeReading(chain: AutoPauseChain, deps: RunDeps, block: bigint):
     marks: deps.marks,
     changes: (f, t) => chain.codeChanges(f, t),
     explain: (tx) => chain.explainChange(tx),
+    canonical: (hash) => chain.txCanonical(hash),
   });
   if (placed.kind === 'placing') return [{ signal: 'code', subject, why: placed.why }];
   // The row is keyed by how the change is placed, so a change first read as
   // explained (or unplaceable) and later found unexplained starts its own
-  // count: the later-block confirmation is of the unexplained reading.
+  // count: the later-block confirmation is of the unexplained reading. An
+  // unexplained row is keyed by its transaction too, so a change a reorg
+  // replaced is confirmed afresh, never on the dropped one's count.
   const obs: Observation = {
     signal: 'code',
-    subject: `${subject}:${placed.kind}`,
+    subject: placed.kind === 'unexplained' && placed.tx ? `${subject}:unexplained:${placed.tx.toLowerCase()}` : `${subject}:${placed.kind}`,
     asset: null,
     holding: true,
     figures: placed.figures,
