@@ -4,7 +4,7 @@ import { cadenceText, acceptErrorText, gateBlockText, stateText } from '../accep
 import { tokenAmount, type TokenMetaMap } from '../reads/tokenMeta';
 import { Notice } from '../ui/Notice';
 import { formatBps, formatSpan, shortAddress } from '../ui/format';
-import { fundingOf, openingHealthBps, pickOf, sameSource, slotKey, slotLends, waitedSeconds, type LendPick, type RouteLimits, type RouteOutside, type Source, type WaitingRequest } from './model';
+import { fundingOf, openingHealthBps, pickOf, sameSource, slotKey, slotLends, waitedSeconds, walletRateBps, type LendPick, type RouteLimits, type RouteOutside, type Source, type WaitingRequest } from './model';
 import { slotVerdictText } from './slotFill';
 import type { PriceRisk } from '../whatIf/whatIf';
 
@@ -75,7 +75,7 @@ export function WaitingRow({ row, time, block, walletBalance, meta, picks, onPic
         : funding.wallet.kind === 'unread'
           ? text('lendNow.walletUnread')
           : funding.wallet.kind === 'outside'
-            ? outsideText(funding.wallet.reason, row.price, row.rateBps, funding.wallet.amount, 'wallet')
+            ? outsideText(funding.wallet.reason, row.price, funding.wallet.rateBps, funding.wallet.amount, 'wallet')
           : funding.wallet.why.kind === 'state'
             ? stateText(funding.wallet.why.state, copy, 'lender')
             : funding.wallet.why.kind === 'refused'
@@ -105,7 +105,9 @@ export function WaitingRow({ row, time, block, walletBalance, meta, picks, onPic
         {format('lendNow.rowAsk', {
           id: o.id.toString(),
           amount: amt(o.lendingAsset, row.amount),
-          rate: formatBps(row.rateBps),
+          // The wallet's preview rate where read: for a rate-linked request it
+          // is the effective rate now, not the stored endpoint.
+          rate: formatBps(walletRateBps(row) ?? row.rateBps),
           days: o.durationDays.toString(),
           collateral: amt(o.collateralAsset, o.collateralAmount),
         })}

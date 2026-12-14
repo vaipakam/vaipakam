@@ -89,7 +89,7 @@ export type WalletWhy =
   | { kind: 'unread' }
   /** The protocol admits the accept, but it falls outside the lender's own
    *  limits ({@link routeOutside}); `amount` is what it would lend. */
-  | { kind: 'outside'; reason: RouteOutside; amount: bigint };
+  | { kind: 'outside'; reason: RouteOutside; amount: bigint; rateBps: bigint };
 
 /** Why a setting cannot fund a request: its first refusal, or no answer. */
 export type SlotWhy = {
@@ -148,6 +148,25 @@ export interface Funding {
   walletStep: RiskNeed | null;
 }
 
+/** The rate a direct accept by this wallet would open at: the preview's own
+ *  figure, which for a rate-linked request is the effective rate now, not the
+ *  stored endpoint. Null when the preview refused. */
+export function walletRateBps(r: WaitingRequest): bigint | null {
+  return r.wallet.kind === 'refused' ? null : r.wallet.preview.interestRateBps;
+}
+
+/** The best rate any route could open this request at now: the wallet's
+ *  preview and each slot's previewed match rate. With no previewed route,
+ *  the request's stored rate. The rate filter keeps a request while this
+ *  meets it; each route is then held to it on its own rate. */
+export function bestRateBps(r: WaitingRequest): bigint {
+  const rates: bigint[] = [];
+  const w = walletRateBps(r);
+  if (w !== null) rates.push(w);
+  for (const s of r.slots) if (s.verdict !== null && verdictOk(s.verdict)) rates.push(s.verdict.matchRateBps);
+  return rates.length === 0 ? r.rateBps : rates.reduce((a, b) => (b > a ? b : a));
+}
+
 /** The amount a pick moves: the protocol's own figure for a direct accept,
  *  the fill asked of the preview for a setting. */
 export function pickAmount(r: WaitingRequest, s: Source): bigint {
@@ -170,8 +189,9 @@ export function fundingOf(r: WaitingRequest, walletBalance: bigint | null, limit
   else if (walletBalance < r.wallet.preview.effectivePrincipal) wallet = { kind: 'short', have: walletBalance, need: r.wallet.preview.effectivePrincipal };
   else {
     const amount = r.wallet.preview.effectivePrincipal;
-    const out = routeOutside(limits, { price: r.price, rateBps: r.rateBps, amount });
-    if (out !== null) wallet = { kind: 'outside', reason: out, amount };
+    const rateBps = r.wallet.preview.interestRateBps;
+    const out = routeOutside(limits, { price: r.price, rateBps, amount });
+    if (out !== null) wallet = { kind: 'outside', reason: out, amount, rateBps };
     else usable.push({ kind: 'wallet' });
   }
   const slots: SlotWhy[] = [];
@@ -222,7 +242,7 @@ export function passes(r: WaitingRequest, f: LendFilters): boolean {
   if (f.collateral !== null && r.offer.collateralAsset.toLowerCase() !== f.collateral.toLowerCase()) return false;
   if (f.maxLtvBps !== null && (r.price.kind !== 'ratio' || r.price.ltvBps > f.maxLtvBps)) return false;
   if (f.maxTermDays !== null && r.offer.durationDays > f.maxTermDays) return false;
-  if (f.minRateBps !== null && r.rateBps < f.minRateBps) return false;
+  if (f.minRateBps !== null && bestRateBps(r) < f.minRateBps) return false;
   // A ranged request can be filled anywhere from its lower amount to its
   // upper one, so it stays listed while that range meets the lender's; each
   // route is then held to the range on what it would actually lend

@@ -9,6 +9,8 @@ import {
   filtersFromSlot,
   fundingOf,
   NO_LIMITS,
+  bestRateBps,
+  walletRateBps,
   NO_FILTERS,
   openingHealthBps,
   passes,
@@ -147,6 +149,20 @@ describe('fundingOf', () => {
     expect(fundingOf(r, null, { ...NO_LIMITS, minRateBps: 900n }).usable).toEqual([{ kind: 'slot', collateral: TLIQ, slot: 0 }]);
   });
 
+  it('holds the wallet to the rate its preview opens at, not the stored one (Codex #4505 r6)', () => {
+    // A rate-linked request stored at 10% whose effective rate is 6% now.
+    const r = request(1n, { rateBps: 1_000n, wallet: { kind: 'ok', preview: preview({ interestRateBps: 600n }) } });
+    expect(walletRateBps(r)).toBe(600n);
+    const f = fundingOf(r, 2n * E18, { ...NO_LIMITS, minRateBps: 800n });
+    expect(f.usable).toEqual([]);
+    expect(f.wallet).toEqual({ kind: 'outside', reason: 'belowRate', amount: E18, rateBps: 600n });
+    // The list keeps a request while some route's rate meets the filter.
+    expect(passes(r, { ...NO_FILTERS, minRateBps: 800n })).toBe(false);
+    const withSlot = request(2n, { rateBps: 500n, wallet: { kind: 'ok', preview: preview({ interestRateBps: 500n }) }, slots: [{ slot: slot(), fill: E18, verdict: OK, price: RATIO }] });
+    expect(bestRateBps(withSlot)).toBe(900n);
+    expect(passes(withSlot, { ...NO_FILTERS, minRateBps: 800n })).toBe(true);
+  });
+
   it('holds each route to the amount range on what it would lend (Codex #4505 r5)', () => {
     // A ranged request: the wallet accepts the lower 1, a slot fills 3.
     const big: IntentVerdict = { ...OK, matchAmount: 3n * E18 };
@@ -156,7 +172,7 @@ describe('fundingOf', () => {
     expect(capped.slots).toEqual([{ slot: slot(), verdict: big, outside: 'outsideAmount' }]);
     const floored = fundingOf(r, 2n * E18, { ...NO_LIMITS, amountMin: 2n * E18 });
     expect(floored.usable).toEqual([{ kind: 'slot', collateral: TLIQ, slot: 0 }]);
-    expect(floored.wallet).toEqual({ kind: 'outside', reason: 'outsideAmount', amount: E18 });
+    expect(floored.wallet).toEqual({ kind: 'outside', reason: 'outsideAmount', amount: E18, rateBps: 900n });
     // A slot whose room caps it below the lender's least is held back too.
     const small: IntentVerdict = { ...OK, matchAmount: E18 / 2n };
     const r2 = request(1n, { slots: [{ slot: slot(), fill: E18 / 2n, verdict: small, price: RATIO }] });

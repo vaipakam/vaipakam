@@ -9267,8 +9267,11 @@ export const copy = {
     walletBalanceUnread: B('Wallet balance could not be read.'),
     lendingBalance: B('In your lending balance: {{amount}}.'),
     lendingBalanceUnread: B('Lending balance could not be read.'),
-    lentNow: B('Lent now through your Auto-lend slots: {{amount}}.'),
-    lentNowPartial: B('Lent now through your Auto-lend slots: at least {{amount}}; not every slot was read.'),
+    // `getLenderIntentsByOwner` lists only slots still set: a stopped slot's
+    // open loans leave the list (`cancelLenderIntent` drops it from the
+    // owner's keys), so the figure says what it covers (Codex #4505 r6).
+    lentNow: B('Lent now through your Auto-lend slots still set: {{amount}}. Stopped slots are not counted.'),
+    lentNowPartial: B('Lent through slots still set: at least {{amount}}; some were not read. Stopped slots are not counted.'),
     lentNowUnread: B('Your Auto-lend slots could not be read: {{reason}}'),
     readAt: B('Read at block {{block}}.'),
     filtersTitle: B('Show only'),
