@@ -1159,7 +1159,8 @@ A lien never opens on the platform's word alone. It opens in two ways only:
 under the authorization, in that transaction, of the one entitled to its side (VLT-181);
 or as a draw on a commitment that still stands, authorized earlier by the one then entitled:
 an open offer, an amount set aside to lend, a due-date plan or a refinance request.
-A lien grows in the same two ways, and by a draw on a loan reserve into that loan's own lien.
+A lien grows in the same two ways, by a draw on a loan reserve into that loan's own lien, and by
+a move under a shared top-up (VLT-159).
 
 - **Against:** VLT-T17.
 - **Watch:** every lien recorded names an authorization or a standing commitment of its vault.
@@ -1255,7 +1256,8 @@ No other payment lowers it: not an opening, and not the purchase of the lender's
 
 ### VLT-128 · rule
 
-**Who:** whoever holds a collateral lien's own side's token.
+**Who:** whoever holds a collateral lien's own side's token, or anyone running a shared top-up
+that holder turned on (VLT-159).
 **When:** the lien, or part of it, is released to its own side.
 
 Outside a close-out in kind (VLT-143), a collateral lien is released in full to its own
@@ -1263,7 +1265,8 @@ side only when its own figure for the principal still owed is nil.
 It is released in part only as far as what stays still covers the principal owed at the
 lien's own loan-to-value limit, by the vault's own read of the price guard.
 Collateral with no price, or whose price the guard does not vouch for, returns only in full.
-What is released goes to this side's holder, by VLT-035 and VLT-038.
+What is released goes to this side's holder, by VLT-035 and VLT-038; under a shared top-up
+it goes into the own lien of another loan that holder holds, in the same vault (VLT-159).
 Every way a collateral lien ends is listed in VLT-142.
 
 - **Tests owed:** the defaults for a rule, with a part release at the edge of the limit.
@@ -1677,6 +1680,19 @@ between vaults. Collateral may still be added from a wallet.
 - **Tests owed:** the defaults for a rule, with a top-up from the Ready balance, one asked while the
   collateral is in another vault, and one larger than the free balance.
 
+### VLT-159 · rule
+
+**Who:** the vault.
+**When:** the owner has turned on a shared top-up for a group of their loans (VLT-129).
+
+Under a shared top-up the vault's owner turned on for a group, part of one loan's collateral
+moves into another loan's own lien only while the owner holds both borrower tokens, that loan
+is below the owner's trigger and the group's reserve is short, and only down to the owner's
+keep level, never past the limit of VLT-128. The source loan's lender is shown that the
+shared top-up is on and how far its cover can fall.
+
+- **Tests owed:** the defaults for a rule, with a move at the keep level and at the VLT-128 limit.
+
 ### Model: a lien
 
 **States:**
@@ -1697,13 +1713,13 @@ between vaults. Collateral may still be added from a wallet.
 | Recorded | Release | The one it answers to | VLT-125, VLT-131 | Released |
 | Recorded | Move custody to the new holder's vault | The platform, for the new holder | VLT-045 | Recorded |
 | Bound | Move custody to the new holder's vault | The platform, for the new holder | VLT-045 | Bound |
-| Bound | Add to it | The borrower's side's authorization, a draw on a loan reserve, or a draw on a standing commitment | VLT-121 | Bound |
+| Bound | Add to it | The borrower's side's authorization, a draw on a loan reserve, a move under a shared top-up, or a draw on a standing commitment | VLT-121, VLT-159 | Bound |
 | Bound | Pay the other side | A repayment, or a close-out | VLT-015, VLT-017, VLT-127, VLT-130 | Bound |
 | Bound | Pay the other side, leaving nothing | A close-out | VLT-015, VLT-017, VLT-127, VLT-130, VLT-142 | Released |
 | Bound | Replace the other side | The leaving side's record | VLT-132, VLT-133, VLT-134, VLT-135, VLT-136 | Bound |
 | Bound | Take fresh terms in place | Both sides' standing commitments | VLT-145 | Bound |
 | Bound | Take a date from a notice | The vault of the lender's side's holder | VLT-146 | Bound |
-| Bound | Release in part | Its own side's holder | VLT-128 | Bound |
+| Bound | Release in part | Its own side's holder, or a shared top-up that holder turned on | VLT-128, VLT-159 | Bound |
 | Bound | Carry to a new loan | The borrower's commitment | VLT-137, VLT-138 | Bound |
 | Bound | Split for a close-out in kind | A failed sale | VLT-143 | Split |
 | Split | Add to the rest | Collateral added short of a cure | VLT-149 | Split |
@@ -1724,13 +1740,13 @@ between vaults. Collateral may still be added from a wallet.
 | Bind | A second binding, or one with no receipt for the opening payment, VLT-125, VLT-126 |
 | Release | By anyone but the one the lien answers to, VLT-131 |
 | Move custody to the new holder's vault | To any vault but that of the side's present holder, VLT-045 |
-| Add to it | With none of the borrower's side's authorization, a draw on a loan reserve and a draw on a standing commitment, VLT-121 |
+| Add to it | With none of the borrower's side's authorization, a draw on a loan reserve, a move under a shared top-up and a draw on a standing commitment, VLT-121 |
 | Pay the other side | From a lien that is not bound or split, VLT-125. Beyond the lien, VLT-015. From another loan's lien, VLT-130. By a repayment that leaves principal owed, while the lien is split, VLT-155. A slice above its ceiling, VLT-147 |
 | Pay the other side, leaving nothing | As for any payment for the other side, and beyond the most the loan can owe, VLT-017 |
 | Replace the other side | Without the leaving side's own record, VLT-132 |
 | Take fresh terms in place | Without the lender's side's consent in the same call, or above the plan's highest rate, VLT-145 |
 | Take a date from a notice | From anyone but the genuine vault of the lender's side's holder, or to a later date, VLT-146 |
-| Release in part | Beyond what still covers the principal owed, or with no price the guard vouches for, VLT-128 |
+| Release in part | Beyond what still covers the principal owed, or with no price the guard vouches for, VLT-128. Under a shared top-up: while the owner does not hold both borrower tokens, with no loan of the group below the trigger while its reserve is short, or below the keep level, VLT-159 |
 | Carry to a new loan | While the earlier loan's principal still owed is above nil, or to another holder, VLT-138 |
 | Split for a close-out in kind | With no failed sale, VLT-143 |
 | Add to the rest | On a lien that is not split, VLT-149 |
