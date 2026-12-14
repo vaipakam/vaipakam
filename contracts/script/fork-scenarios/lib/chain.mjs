@@ -24,6 +24,7 @@ import {
 } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { nameRevert } from './selectors.mjs';
+import { readComposedAbi } from '../../../../packages/contracts/scripts/build-diamond-abi.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '../../../..');
@@ -34,8 +35,10 @@ export const CHAIN_SLUG = process.env.FORK_CHAIN_SLUG ?? 'base-sepolia';
 const ABI_DIR = path.join(REPO, 'packages/contracts/src/abis');
 const ARTIFACT = path.join(REPO, 'contracts/deployments', CHAIN_SLUG, 'addresses.json');
 
-/** Load a facet ABI from the committed per-facet export. */
-export const abi = (name) => JSON.parse(fs.readFileSync(path.join(ABI_DIR, `${name}.json`), 'utf8'));
+/** Load a facet ABI from the committed per-facet export, composed with the
+ *  errors and events the facets share (`_shared.json`, #4443), so a scenario
+ *  decodes an event such as `LoanSaleOfferLinked` from the facet's ABI. */
+export const abi = (name) => readComposedAbi(name, ABI_DIR);
 
 export const deployment = JSON.parse(fs.readFileSync(ARTIFACT, 'utf8'));
 export const DIAMOND = deployment.diamond;

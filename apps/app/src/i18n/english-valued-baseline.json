@@ -1426,7 +1426,7 @@
     ]
   },
   "copy.support.mailButton": {
-    "source": "Email support@vaipakam.com",
+    "source": "Email {{supportEmail}}",
     "locales": [
       "de",
       "es"

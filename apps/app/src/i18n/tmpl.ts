@@ -30,6 +30,7 @@
  */
 
 /** Marker for a tmpl entry — a symbol property on the callable. */
+import { fillContacts } from '@vaipakam/lib/contacts';
 export const TMPL = Symbol('vaipakam.tmpl');
 
 export type TmplArg = string | number;
@@ -93,7 +94,9 @@ export function tmpl(
     : { template, paramNames };
   const fn = ((...args: TmplArg[]) => {
     const params = toParams(meta, args);
-    return interpolate(englishVariant(meta, params), params);
+    // The contact placeholders (#4471) are filled here on the English /
+    // pre-init path; i18next fills them from its defaultVariables.
+    return fillContacts(interpolate(englishVariant(meta, params), params));
   }) as TmplFn;
   Object.defineProperty(fn, TMPL, { value: meta, enumerable: false });
   return fn;

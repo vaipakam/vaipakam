@@ -229,6 +229,11 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
     }
 
     /// @inheritdoc IPriceGuard
+    function sequencerOutageBetween(uint256, uint256) external view returns (uint256) {
+        _forward();
+    }
+
+    /// @inheritdoc IPriceGuard
     function sequencerRecoveryPending() external view returns (bool) {
         _forward();
     }
@@ -452,10 +457,6 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
 
     function feedMinAnswer(address feed) external view returns (int256) {
         return int256(uint256(_cfg[_id(Kind.FeedMinAnswer, _w(feed))]));
-    }
-
-    function assetDirectFeed(address asset) external view returns (address) {
-        return _addr(_cfg[_id(Kind.AssetDirectFeed, _w(asset))]);
     }
 
     function stableRefFeed(bytes32 symbol) external view returns (address) {

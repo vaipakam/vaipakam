@@ -338,6 +338,10 @@ abstract contract VaultProtectionBase {
     /// @notice #3246 part 2 — the step needs a recovery address (set, or in
     ///         force where stated).
     error RecoveryRequired();
+    /// @notice #4379 — a clawback needs a recovery address in force, and none
+    ///         is. `waitingInForceAt` is when the one that waits comes into
+    ///         force, or 0 when none waits.
+    error NoRecoveryInForce(uint64 waitingInForceAt);
     /// @notice The address may not be the recovery address (3.1).
     error BadRecovery(address recovery);
     /// @notice The recovery address can be cleared only while protected mode

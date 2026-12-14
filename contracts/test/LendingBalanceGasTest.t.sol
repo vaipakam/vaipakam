@@ -37,7 +37,7 @@ contract LendingBalanceGasTest is InstantMarketBase {
         }
         // The top of both governed ranges.
         vm.prank(owner);
-        LenderIntentFacet(address(diamond)).setLendingSlotLimits(32, 4);
+        LendingBalanceFacet(address(diamond)).setLendingSlotLimits(32, 4);
     }
 
     function _set(address who, address coll, uint8 slot, uint256 maxExposure, uint64 lendUntil) internal {

@@ -202,9 +202,6 @@ FACETS=(
   # needs its ABI to interact with adapter instances).
   "AggregatorAdapterFactoryFacet"
   "AggregatorAdapterImplementation"
-  # #399 v2.5 — backstop facet (Diamond) + the standalone treasury BackstopVault.
-  "BackstopFacet"
-  "BackstopVaultImplementation"
   # #594 — standalone holder-only consolidation entry points
   # (consolidateCollateralToHolder / consolidatePrincipalToHolder) + the
   # ConsolidationNotAllowed error.
@@ -350,6 +347,7 @@ FACETS=(
   "CollateralSwapCheckFacet"
   # #3268 — the treasury park (split off SettlementLegFacet).
   "TreasuryParkFacet"
+  "ConfidenceTierFacet"
   "LenderAdvanceFacet"
   "LenderSideFacet"
   # #3635 A / #3713 — the rate link and the warning band (bound, band check,
@@ -358,8 +356,6 @@ FACETS=(
   # #3843 — the sale reads (saleAdmission, quoteSellerBounds,
   # getSaleListingBounds), split off RiskPreviewFacet (EIP-170).
   "SaleAdmissionFacet"
-  # #3843 — backstop Role B (absorb) governance, split off BackstopFacet.
-  "BackstopAbsorbFacet"
   # #3843 — the standing-intent fill preview, split off RiskPreviewFacet.
   "IntentPreviewFacet"
   # Sell and repay before liquidation (#3752).
@@ -377,6 +373,7 @@ FACETS=(
   "FlashLoanFacet"
   # #4211 — repayment from the payer's own vault balance.
   "VaultRepayFacet"
+  "VaultAssetRepayFacet"
   "SwapToRepayFacet"
   "SwapToRepayPartialFacet"
   "SwapToRepayIntentFacet"
@@ -645,6 +642,20 @@ if [ "$fail" -ne 0 ]; then
   exit 1
 fi
 
+# #4443 — write the shared errors and events once. Every facet inherits the
+# platform's whole error and event list, so a whole `forge inspect` ABI per
+# facet repeated that list about 160 times (86% of the bundle's bytes). The
+# split rewrites each staged FACET file to its own entries (functions, and a
+# constructor, receive or fallback where it has one) and writes the shared
+# list to `_shared.json`; the package composes `XFacetABI` from the two, so
+# callers see the same whole ABI. Standalone contracts and the proxy keep
+# their whole ABI. Every step below reads the split form.
+if ! node "$CONTRACTS_PKG_DIR/scripts/build-diamond-abi.mjs" --split --abi-dir "$STAGE_DIR"; then
+  echo "" >&2
+  echo "The facet ABIs could not be split — NOTHING was published." >&2
+  exit 1
+fi
+
 # UX3-008 — build the combined Diamond ABI from the STAGED facets, before
 # anything is published (#2392 r1). The generator also refuses an ABI file the
 # manifest does not classify (or a manifest name with no file), so a facet
@@ -683,13 +694,22 @@ fi
 
 # Every inspect succeeded and the union is built; publish the complete set.
 # Same filesystem, so each rename is atomic and no reader can observe a
-# half-written file. Facets, union and facet list land together.
+# half-written file. Facets, shared list, union and facet list land together.
 for facet in "${FACETS[@]}"; do
   mv "$STAGE_DIR/$facet.json" "$OUT_DIR/$facet.json"
 done
+mv "$STAGE_DIR/_shared.json" "$OUT_DIR/_shared.json"
 mv "$STAGE_DIR/_diamondAbi.json" "$CONTRACTS_PKG_DIR/src/diamondAbi.json"
 mv "$STAGE_DIR/_errorRaisers.json" "$CONTRACTS_PKG_DIR/src/errorRaisers.json"
 mv "$STAGE_DIR/_errorCatalogue.json" "$CONTRACTS_PKG_DIR/src/errorCatalogue.json"
+
+# #4443 — one composed module per facet (`src/abis/facet/<Facet>.ts`), so a
+# facet added or removed above gets its module written or deleted. A new
+# facet still needs its line in the barrel, src/abis/index.ts.
+if ! node "$CONTRACTS_PKG_DIR/scripts/build-diamond-abi.mjs" --facet-modules; then
+  echo "The facet modules could not be written; the ABIs are published." >&2
+  exit 1
+fi
 
 # #3951 — the preview gap list, from the same AST build the raisers just read
 # and the catalogue just published. It also refuses a function comment that

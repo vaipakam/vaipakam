@@ -38,7 +38,6 @@ import {LibFeeEntitlement} from "../libraries/LibFeeEntitlement.sol";
 import {LibUserVault} from "../libraries/LibUserVault.sol";
 import {OfferAcceptFeeFacet} from "./OfferAcceptFeeFacet.sol";
 import {OfferAcceptTermsFacet} from "./OfferAcceptTermsFacet.sol";
-import {NumeraireValueFacet} from "./NumeraireValueFacet.sol";
 import {LibRefinanceNetting} from "../libraries/LibRefinanceNetting.sol";
 
 /**
@@ -1162,7 +1161,7 @@ contract OfferAcceptFacet is
                     LibFacet.crossFacetCallReturn(
                         abi.encodeWithSelector(
                             OfferAcceptFeeFacet.chargeBorrowerLifAndDeliver.selector,
-                            _feeOfferTerms(offer.id, offer),
+                            _feeOfferTerms(offer.id, offer, lender, fill),
                             offer.lendingAsset,
                             lender,
                             borrowerParty,
@@ -1484,11 +1483,13 @@ contract OfferAcceptFacet is
 
     /// @dev The accepted offer's figures the initiation-fee charge reads
     ///      (#3851), from the value the accept read.
-    function _feeOfferTerms(uint256 offerId, LibVaipakam.Offer memory offer)
-        private
-        pure
-        returns (LibCarried.FeeOfferTerms memory)
-    {
+    function _feeOfferTerms(
+        uint256 offerId,
+        LibVaipakam.Offer memory offer,
+        address lender,
+        LibCarried.Fill memory fill
+    ) private view returns (LibCarried.FeeOfferTerms memory) {
+        bool isLenderOffer = offer.offerType == LibVaipakam.OfferType.Lender;
         return LibCarried.FeeOfferTerms({
             offerId: offerId,
             isLenderOffer: offer.offerType == LibVaipakam.OfferType.Lender,
@@ -1496,7 +1497,16 @@ contract OfferAcceptFacet is
             durationDays: offer.durationDays,
             integrator: offer.integrator,
             isRefinanceAccept: LibRefinanceNetting.isRefinanceAcceptOf(offer.refinanceTargetLoanId, offer.offerType),
-            creatorFull: offer.creatorFull
+            creatorFull: offer.creatorFull,
+            // Codex #4449 r1 — the parties by who holds each side now, by the
+            // rule the loan's creation mints the positions by: a lender
+            // offer's side goes to its token's holder; on a borrower offer
+            // the lender is the acceptor, whose side in a match goes to the
+            // holder of the matched lender offer's token.
+            lenderParty: isLenderOffer
+                ? LibOfferRefund.holderOfMemory(offer)
+                : LibOfferRefund.acceptorSideOwner(lender, fill.lenderOfferId),
+            borrowerFunder: isLenderOffer ? address(0) : offer.creator
         });
     }
 
@@ -1586,52 +1596,41 @@ contract OfferAcceptFacet is
         });
     }
 
-    /// @dev 1e18-scaled numeraire value of `amount` units of `asset`, or 0 when
-    ///      the asset is illiquid (unpriced). Shared by both legs of
-    ///      {_calculateTransactionValueNumeraire}. #2419 — the value comes from
-    ///      the one shared rule ({NumeraireValueFacet.getLiquidNumeraireValue},
-    ///      rounded down), reached by self-call so the full-precision
-    ///      arithmetic is not inlined into this near-limit facet. An illiquid
-    ///      NFT-rental leg is worth 0 here, matching the prior explicit `+= 0`.
-    function _liquidNumeraireValue(address asset, uint256 amount)
-        private
-        view
-        returns (uint256)
-    {
-        return NumeraireValueFacet(address(this)).getLiquidNumeraireValue(asset, amount);
-    }
-
-    // Internal: Calculate transaction value in the active numeraire for KYC (liquid parts only)
-    /// @dev Value = (lent amount if liquid * price) + (collateral amount if liquid * price). For NFTs, rental value = amount * durationDays if liquid (but NFTs illiquid, ≡ 0).
-    ///      Scaled to 1e18 for threshold comparison. Prices come from
-    ///      `OracleFacet.getAssetPrice` which returns numeraire-quoted truth
-    ///      (USD by post-deploy default; whatever governance has rotated to
-    ///      otherwise) — see Numeraire generalization (b1) release notes.
+    /// @dev The KYC transaction value of a loan opening from `offer`: the one
+    ///      rule {LibCompliance.offerValueNumeraire} (#3044). For an ERC-20
+    ///      loan, the liquid principal; for an NFT rental, the whole term's
+    ///      rent (`lendingAmount`, the daily rate, times the duration) in the
+    ///      prepay asset; plus the liquid collateral in both cases. 1e18-scaled
+    ///      through `NumeraireValueFacet` (#2419), an illiquid leg worth 0.
     ///
     /// @dev #183 (Canonical Limit-Order Phase 2) — `lendingAmount` is
     ///      the actual loan principal (role-aware for direct-accept,
     ///      matcher-midpoint under matchOffers), NOT the raw
     ///      `offer.amount` (which under Phase 2 is the lender's
     ///      `minPartialFillAmount` for lender offers, NOT the lent
-    ///      amount). KYC must gate on real value at risk.
+    ///      amount). KYC must gate on real value at risk. For a lender-sale
+    ///      vehicle offer (collateralAmount == 0) the live loan's actual
+    ///      collateral is used, so KYC is not undercounted.
     function _calculateTransactionValueNumeraire(
         LibVaipakam.Offer memory offer,
         uint256 lendingAmount
-    ) internal view returns (uint256 valueNumeraire) {
+    ) internal view returns (uint256) {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-
-        // Lent asset value if liquid (illiquid / NFT-rental leg ≡ 0).
-        valueNumeraire = _liquidNumeraireValue(offer.lendingAsset, lendingAmount);
-
-        // Collateral value if liquid. For lender-sale vehicle offers
-        // (collateralAmount == 0) use the live loan's actual collateral amount so
-        // KYC is not undercounted.
         uint256 effectiveCollateral = offer.collateralAmount;
         uint256 linkedLoanId = offer.id == 0 ? 0 : s.saleOfferToLoanId[offer.id];
         if (linkedLoanId != 0 && effectiveCollateral == 0) {
             effectiveCollateral = s.loans[linkedLoanId].collateralAmount;
         }
-        valueNumeraire += _liquidNumeraireValue(offer.collateralAsset, effectiveCollateral);
+        return LibCompliance.offerValueNumeraire(
+            address(this),
+            offer.assetType,
+            offer.lendingAsset,
+            offer.prepayAsset,
+            lendingAmount,
+            offer.durationDays,
+            offer.collateralAsset,
+            effectiveCollateral
+        );
     }
 
     /// @notice #627 — public view exposing the canonical KYC transaction value
@@ -1887,6 +1886,14 @@ contract OfferAcceptFacet is
         // Ordered where `_acceptOffer` orders it, beside the collection-parent
         // refusal. APPENDED.
         TakeoverOffer,
+        // #4164 — the loan's collateral would take its asset's pledged value
+        // past the exposure limit (PRC-540); loan creation reverts
+        // `ExposureLimitReached`. APPENDED.
+        ExposureLimitReached,
+        // #4399 (PRC-636) — the collateral asset's pledged total is short, so
+        // new exposure in it is stopped until the record is corrected; loan
+        // creation reverts `PledgeRecordShort`. APPENDED.
+        PledgeRecordShort,
         // #4475 — the collateral's opening stamp is outside the bound the
         // borrower offer carries; loan creation reverts
         // `OpeningStampBelowBound`. Appended.

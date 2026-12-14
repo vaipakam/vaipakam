@@ -84,7 +84,7 @@ export function RatesPage() {
   const configured = world.indexer.origin !== null;
   const curve = useQuery({
     queryKey: worldKey(chain.chainId, 'rateCurve', asset?.toLowerCase() ?? null),
-    queryFn: () => readRateCurve(world.indexer, chain.chainId, asset!),
+    queryFn: () => readRateCurve(world.indexerFor(chain.chainId), chain.chainId, asset!),
     enabled: configured && asset !== null,
     staleTime: CURVE_STALE_MS,
     retry: 1,
@@ -93,7 +93,7 @@ export function RatesPage() {
   const [range, setRange] = useState<HistoryRange>(DEFAULT_HISTORY_RANGE);
   const history = useQuery({
     queryKey: worldKey(chain.chainId, 'rateHistory', asset?.toLowerCase() ?? null, term, range),
-    queryFn: () => readRateHistory(world.indexer, chain.chainId, asset!, term!, range),
+    queryFn: () => readRateHistory(world.indexerFor(chain.chainId), chain.chainId, asset!, term!, range),
     enabled: configured && asset !== null && term !== null,
     staleTime: CURVE_STALE_MS,
     retry: 1,

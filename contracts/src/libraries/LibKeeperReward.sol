@@ -95,13 +95,32 @@ library LibKeeperReward {
     uint32 internal constant MIN_TWAP_MAX_AGE_SEC = 600;     // 10 min
     uint32 internal constant MAX_TWAP_MAX_AGE_SEC = 86_400;  // 24 h
 
+    /// @dev #4350 — the priority fee per gas a reward is sized at, at most,
+    ///      above the block's base fee. Default 2 gwei; the setter bounds a
+    ///      chain's own value to [0.001 gwei, 100 gwei]. On a chain whose base
+    ///      fee is zero (BNB Chain) this carries the chain's normal price.
+    uint256 internal constant DEFAULT_MAX_TIP_WEI = 2 gwei;
+    uint256 internal constant MIN_MAX_TIP_WEI = 0.001 gwei;
+    uint256 internal constant MAX_MAX_TIP_WEI = 100 gwei;
+    /// @dev #4350 — the most VPFI one reward pays. Default 50 VPFI
+    ///      (0.05 ETH at the fixed rate); setter bounds [1, 10,000] VPFI.
+    uint256 internal constant DEFAULT_MAX_PER_CALL_VPFI = 50e18;
+    uint256 internal constant MIN_MAX_PER_CALL_VPFI = 1e18;
+    uint256 internal constant MAX_MAX_PER_CALL_VPFI = 10_000e18;
+
     /// @custom:event-category state-change/keeper-reward
+    /// @dev #4350 — `gasPrice` is the price the reward was sized at
+    ///      (min(tx.gasprice, block.basefee + the tip ceiling)), and
+    ///      `perCallCeilingHit` says the reward was clipped to the per-call
+    ///      ceiling.
     event KeeperRewardPaid(
         address indexed keeper,
         bytes32 indexed actionKind,
         uint256 gasUsed,
         uint256 ethEquivalent,
-        uint256 vpfiPaid
+        uint256 vpfiPaid,
+        uint256 gasPrice,
+        bool perCallCeilingHit
     );
     /// @custom:event-category informational/keeper-reward
     event KeeperRewardSkipped(
@@ -111,7 +130,9 @@ library LibKeeperReward {
     );
 
     /**
-     * @dev Pay the keeper a VPFI reward for `gasUsed` at `tx.gasprice`.
+     * @dev Pay the keeper a VPFI reward for `gasUsed` at {sizingGasPrice}
+     *      (never the caller's own bid above the base fee plus the tip
+     *      ceiling, #4350), clipped to the per-call ceiling.
      *      Returns the VPFI amount paid (zero if skipped). Never
      *      reverts — housekeeping must complete regardless.
      *
@@ -174,7 +195,11 @@ library LibKeeperReward {
         // ETH-equivalent value of the gas cost, then bumped by the
         // multiplier (e.g., 2x). The multiplier is bounded to
         // [1x, 10x] by the setter, so no risk of catastrophic overpay.
-        uint256 ethEquivalent = (gasUsed * tx.gasprice * uint256(multBps)) / uint256(BPS_DENOM);
+        // #4350 — the price the reward is sized at: never above the block's
+        // base fee plus the governed tip ceiling, so the caller's own bid
+        // cannot set the reward's size.
+        uint256 gasPrice = sizingGasPrice();
+        uint256 ethEquivalent = (gasUsed * gasPrice * uint256(multBps)) / uint256(BPS_DENOM);
         // Codex round-1 P1 — scale by 1e18 so VPFI ends up in raw
         // 18-decimal units. Without the scale, a 0.012-ETH gas cost
         // (1.2e16 wei) divided by 1e15 = 12 raw units instead of the
@@ -183,6 +208,16 @@ library LibKeeperReward {
         if (vpfiAmount == 0) {
             emit KeeperRewardSkipped(keeper, actionKind, "below-min-vpfi");
             return 0;
+        }
+        // #4350 — the per-call ceiling: a larger reward is clipped, and the
+        // event says so.
+        bool ceilingHit;
+        {
+            uint256 ceiling = maxPerCallVpfi();
+            if (vpfiAmount > ceiling) {
+                vpfiAmount = ceiling;
+                ceilingHit = true;
+            }
         }
 
         // Bound payout by available budget. If budget < computed reward,
@@ -269,8 +304,25 @@ library LibKeeperReward {
         // received). Budget was already debited by `diamondLost`
         // above, so the diamond-side accounting is in sync with
         // on-chain reality regardless of token quirks.
-        emit KeeperRewardPaid(keeper, actionKind, gasUsed, ethEquivalent, keeperGot);
+        emit KeeperRewardPaid(keeper, actionKind, gasUsed, ethEquivalent, keeperGot, gasPrice, ceilingHit);
         return keeperGot;
+    }
+
+    /// @notice #4350 — the gas price a reward is sized at:
+    ///         min(tx.gasprice, block.basefee + the tip ceiling). The base
+    ///         fee is the chain's, not the caller's; the ceiling is governed
+    ///         per chain ({LibVaipakam.Storage.cfgKeeperRewardMaxTipWei}).
+    function sizingGasPrice() internal view returns (uint256) {
+        uint256 tip = LibVaipakam.storageSlot().cfgKeeperRewardMaxTipWei;
+        if (tip == 0) tip = DEFAULT_MAX_TIP_WEI;
+        uint256 cap = block.basefee + tip;
+        return tx.gasprice < cap ? tx.gasprice : cap;
+    }
+
+    /// @notice #4350 — the most VPFI one reward pays.
+    function maxPerCallVpfi() internal view returns (uint256) {
+        uint256 v = LibVaipakam.storageSlot().cfgKeeperRewardMaxPerCallVpfi;
+        return v == 0 ? DEFAULT_MAX_PER_CALL_VPFI : v;
     }
 
     /// @dev Codex round-4..6 — low-level balanceOf that never

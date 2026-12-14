@@ -15,6 +15,7 @@ import {LibRiskAccess} from "../libraries/LibRiskAccess.sol";
 import {LibLoan} from "../libraries/LibLoan.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibDelivery} from "../libraries/LibDelivery.sol";
+import {LibVaultArrival} from "../libraries/LibVaultArrival.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibMetricsHooks} from "../libraries/LibMetricsHooks.sol";
@@ -589,10 +590,8 @@ contract EarlyWithdrawalDirectFacet is
             LibVaultOutflow.toDiamondExact(loan.lender, payAsset, priorHeld, loanId, OutflowReason.SALE);
             s.consolidationMoveFromUser = address(0);
             address newVault = LibFacet.getOrCreateVault(buyOffer.creator);
-            LibDelivery.pushExact(payAsset, newVault, priorHeld);
-            // T-051 — Diamond-side transfer to new lender's vault
-            // ticks the protocolTrackedVaultBalance counter.
-            LibVaipakam.recordVaultDeposit(buyOffer.creator, payAsset, priorHeld);
+            // T-051 — the arrival ticks the new lender's tracked holding.
+            LibVaultArrival.heldExact(buyOffer.creator, newVault, payAsset, priorHeld);
         }
 
         // #1123 — fail-closed position-movement gate BEFORE the burn/mint
@@ -969,15 +968,7 @@ contract EarlyWithdrawalDirectFacet is
         // (KYC/country off); load-bearing on the industrial fork where a
         // borrower's tier/country may have degraded since origination. Mirrors
         // the Option-2 (`initiateLoan`) sale-vehicle compliance recheck.
-        LibCompliance.enforceCountryAndKyc(
-            address(this),
-            buyOffer.creator,
-            currentBorrower,
-            loan.principalAsset,
-            loan.principal,
-            loan.collateralAsset,
-            loan.collateralAmount
-        );
+        LibCompliance.enforceCountryAndKyc(address(this), buyOffer.creator, currentBorrower, loan);
 
         // #671 phase 2 (Codex #729 r4) — re-gate the BUYER against the loan's
         // asset pair. This direct Option-1 sale bypasses acceptOffer /

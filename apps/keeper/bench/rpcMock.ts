@@ -386,11 +386,12 @@ function defaultFor(p: AbiParameter, fnName = '', chainKey = ''): unknown {
     // noise. 18 is the ordinary case.
     if (/^decimals$/i.test(fnName)) return 18n;
 
-    // The on-chain keeper tier must DIFFER from the aggregate the quote resolves
-    // to (tier 1), or liquidityConfidence logs `(no change)` and skips keeper
-    // signing + setKeeperTier. 2 > 1 is an immediate safety demotion — the
-    // transition this every-tick pass exists to perform (Codex #1945 r9).
-    if (/getkeepertier/i.test(fnName)) return 2n;
+    // The on-chain confidence tier must read ABOVE the aggregate the quote
+    // resolves to (tier 1), or liquidityConfidence logs `(hold unchanged)` and
+    // skips keeper signing + holdTier. Reading as 2 against routes clearing 1
+    // is a hold — the send this every-tick pass exists to make (Codex #1945
+    // r9, #4083).
+    if (/getconfidencetier/i.test(fnName) && /^(held|readsas|cap|proven)$/i.test(p.name ?? '')) return 2n;
 
     // A preview/quote ERROR CODE of 0 means "no error / fillable". The matcher
     // abandons a pair on any non-zero previewMatch.errorCode and the intent-fill

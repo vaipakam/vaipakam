@@ -353,10 +353,13 @@ describe('owner alerts (#3434)', () => {
     expect(outflowClassOf(0)).toEqual({ className: 'Owner', route: 'wallet' });
     expect(outflowClassOf(5)).toEqual({ className: 'Treasury', route: 'fee' });
     expect(outflowClassOf(OUTFLOW_CLASS_NAMES.indexOf('OwnRelease'))).toBeNull();
+    // #4137 — the retired backstop class names no recipient, so the vault
+    // refuses every movement in it and there is never one to alert on.
+    expect(outflowClassOf(OUTFLOW_CLASS_NAMES.indexOf('Retired11'))).toBeNull();
     // A class added on chain later is still reported, never dropped.
     expect(outflowClassOf(99)).toEqual({ className: 'Class99', route: 'platform' });
     for (let i = 0; i < OUTFLOW_CLASS_NAMES.length; i++) {
-      if (OUTFLOW_CLASS_NAMES[i] !== 'OwnRelease') expect(outflowClassOf(i), OUTFLOW_CLASS_NAMES[i]).not.toBeNull();
+      if (OUTFLOW_CLASS_NAMES[i] !== 'OwnRelease' && OUTFLOW_CLASS_NAMES[i] !== 'Retired11') expect(outflowClassOf(i), OUTFLOW_CLASS_NAMES[i]).not.toBeNull();
     }
   });
 

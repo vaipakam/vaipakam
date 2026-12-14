@@ -27,7 +27,7 @@
  * Everything here is pure, so the rules are tested once.
  */
 import { decodeErrorResult, encodeFunctionData, parseAbi, parseEventLogs, type Abi, type Log } from 'viem';
-import { ClaimFacetABI, DIAMOND_ABI_VIEM, LendingBalanceFacetABI, PayrollFacetABI, VPFIDiscountFacetABI } from '@vaipakam/contracts/abis';
+import { ClaimFacetABI, LendingBalanceFacetABI, PayrollFacetABI, SHARED_ABI, VPFIDiscountFacetABI } from '@vaipakam/contracts/abis';
 import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import { refusalFromError } from '../eligibility/refusal';
 import { claimVerdict } from '../eligibility/claim';
@@ -327,7 +327,7 @@ export function claimAllGasLimit(requiredEstimate: bigint): bigint {
 export function refusalFromRevertData(data: Hex): Refusal {
   if (data.length < 10) return refusalFromError(new Error('the call reverted without a reason'));
   try {
-    const d = decodeErrorResult({ abi: DIAMOND_ABI_VIEM as Abi, data });
+    const d = decodeErrorResult({ abi: SHARED_ABI as Abi, data });
     return refusalFromError({ raw: data, data: { errorName: d.errorName } });
   } catch {
     return refusalFromError({ raw: data });

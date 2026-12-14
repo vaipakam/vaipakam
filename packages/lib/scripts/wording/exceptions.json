@@ -2,6 +2,24 @@
   "$comment": "Files allowed to carry a term a rule in rules.json refuses (#3886). Each entry: file (repository-relative), rule (a rule id), kind ('not-yet-reworded': old wording waiting for its rewrite, a list that may only shrink, held by NOT_YET_REWORDED_CEILING in check-wording.mjs; 'quote': text that must quote the term, such as the Terms or a legal page), reason.",
   "exceptions": [
     {
+      "file": "docs/Terms/PrivacyPolicy.md",
+      "rule": "retired-support-address",
+      "kind": "quote",
+      "reason": "The published Privacy Policy text changes with the Terms restart at v1 (#4305, #4471), so the v1 text names the helpdesk address from the start; remove this entry with that change."
+    },
+    {
+      "file": "docs/ReleaseNotes/ReleaseNotes-2026-07-06.md",
+      "rule": "retired-support-address",
+      "kind": "quote",
+      "reason": "A dated release note is history and keeps the address it shipped with (#4471)."
+    },
+    {
+      "file": "docs/ReleaseNotes/ReleaseNotes-2026-12-07.md",
+      "rule": "retired-support-address",
+      "kind": "quote",
+      "reason": "A dated release note is history and keeps the address it shipped with (#4471)."
+    },
+    {
       "file": "apps/www/src/pages/terms/v1.md",
       "rule": "vault-custody",
       "kind": "quote",

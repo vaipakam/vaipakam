@@ -25,8 +25,8 @@ interface IHolderClaimDiamond {
 /**
  * @title  LibHolderClaim
  * @author Vaipakam Developer Team
- * @notice THE way a contract that holds a lender position (the backstop vault,
- *         an aggregator adapter) claims and receives the proceeds in the same
+ * @notice THE way a contract that holds a lender position (an aggregator
+ *         adapter) claims and receives the proceeds in the same
  *         transaction (#3205 part 2, Codex #3387 r2). A claim pays the holder's
  *         Vaipakam VAULT as free money; this library snapshots the holder's
  *         depository credit for the loan's principal and collateral, claims,

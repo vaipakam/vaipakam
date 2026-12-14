@@ -206,21 +206,5 @@
       }
     ],
     "stateMutability": "view"
-  },
-  {
-    "type": "error",
-    "name": "PositionNFTNotSet",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "PositionWorthNoToken",
-    "inputs": [
-      {
-        "name": "tokenId",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ]
   }
 ]

@@ -36,8 +36,6 @@ import {SettlementLegFacet} from "./SettlementLegFacet.sol";
  *           seller claims oldest first, then the holder takes the rest. The
  *           split runs when the holder claims or when a seller claims,
  *           whichever is first, so neither waits on the other.
- *         - **The backstop buyout** of a fallback lender slice splits its cash
- *           the same way ({settleSellerClaimsFrom}).
  *
  *         A seller withdraws what has reached their vault with {claimAsSeller}.
  *
@@ -218,22 +216,6 @@ contract SellerClaimFacet is DiamondReentrancyGuard, DiamondPausable {
         _resolve(LibVaipakam.storageSlot(), loanId);
     }
 
-    /// @notice Splits a terminal recovery that does not go through the claim
-    ///         row (the backstop's cash buyout of a fallback lender slice):
-    ///         pays the seller claims their ranked part of `recovery` out of
-    ///         `fromUser`'s vault and closes every claim.
-    /// @return paid What left `fromUser`'s vault for the sellers; the caller
-    ///              pays the holder `recovery - paid`.
-    function settleSellerClaimsFrom(
-        uint256 loanId,
-        address fromUser,
-        address asset,
-        uint256 recovery
-    ) external onlyDiamondInternal returns (uint256 paid) {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        paid = _splitAndPay(s, loanId, s.loans[loanId], fromUser, asset, recovery, false);
-    }
-
     /// @notice Pays the seller, at a sale, the interest the borrower already
     ///         paid on their position into `heldForLender` rather than to them:
     ///         a share parked because the holder was sanctions-frozen, or an
@@ -411,7 +393,7 @@ contract SellerClaimFacet is DiamondReentrancyGuard, DiamondPausable {
             );
             if (!released) return;
         }
-        _splitAndPay(s, loanId, loan, loan.lender, s.lenderClaims[loanId].asset, _rowRecovery(s, loanId), true);
+        _splitAndPay(s, loanId, loan, loan.lender, s.lenderClaims[loanId].asset, _rowRecovery(s, loanId));
     }
 
     /// @dev What a lender claim row offers the split. A row already paid, not
@@ -425,8 +407,8 @@ contract SellerClaimFacet is DiamondReentrancyGuard, DiamondPausable {
 
     /// @dev Ranks `recovery` (in `asset`) between the holder's principal and
     ///      the open seller claims, pays each seller's part from `fromUser`'s
-    ///      vault into their own, and closes every claim. With `fromClaimRow`
-    ///      the recovery is the terminal lender claim row: the sellers' part
+    ///      vault into their own, and closes every claim. The recovery is the
+    ///      terminal lender claim row: the sellers' part
     ///      comes off the row and off its lender-proceeds reservation BEFORE it
     ///      leaves the stored lender's vault, so the withdraw guard lets it go
     ///      and the rest stays reserved for the holder.
@@ -436,14 +418,13 @@ contract SellerClaimFacet is DiamondReentrancyGuard, DiamondPausable {
         LibVaipakam.Loan storage loan,
         address fromUser,
         address asset,
-        uint256 recovery,
-        bool fromClaimRow
+        uint256 recovery
     ) private returns (uint256 paid) {
         LibVaipakam.SellerInterestClaim[] memory claims = LibInterestLedger.closeAll(s, loanId);
         uint256 feeBps = LibVaipakam.effectiveTreasuryFeeBps(loan);
         uint256[] memory pays = _rank(s, loan, claims, asset, recovery, feeBps);
         for (uint256 i; i < pays.length; ++i) paid += pays[i];
-        if (fromClaimRow && paid > 0) {
+        if (paid > 0) {
             LibEncumbrance.reduceLenderProceeds(loanId, fromUser, asset, paid);
             LibLenderSide.subFinal(s, loanId, paid);
         }

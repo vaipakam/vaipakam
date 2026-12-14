@@ -15,7 +15,6 @@ import {Vm} from "forge-std/Vm.sol";
 ///      a hand-built suite Diamond may route none of them).
 interface IEndpointReads {
     function getTreasury() external view returns (address);
-    function getBackstopVault() external view returns (address);
     function getFusionLimitOrderProtocol() external view returns (address);
     function getCollateralListingExecutor() external view returns (address);
 }
@@ -118,7 +117,7 @@ library LibTestVaultBeacon {
         vm.etch(impl, fresh.code);
     }
 
-    /// @notice TEST CONVENIENCE — bring the vault code's backstop, 1inch
+    /// @notice TEST CONVENIENCE — bring the vault code's 1inch
     ///         order protocol and Seaport to what `diamond` is configured with
     ///         now (each read only where the Diamond routes it); the treasury,
     ///         the conduit, its key and the price guard are kept. The treasury
@@ -126,9 +125,6 @@ library LibTestVaultBeacon {
     ///         moves it.
     function sync(address diamond) internal {
         VaultOutflowTypes.VaultEndpoints memory e = endpointsOf(diamond);
-        try IEndpointReads(diamond).getBackstopVault() returns (address b) {
-            e.backstop = b;
-        } catch {}
         try IEndpointReads(diamond).getFusionLimitOrderProtocol() returns (address lop) {
             if (lop != address(0)) e.orderProtocol = lop;
         } catch {}

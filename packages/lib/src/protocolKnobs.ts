@@ -281,24 +281,27 @@ export const LABELLED_KNOB_GETTERS = [
     notPublished: { feesAccrued: 'a running total of fees billed, not a setting' },
     setterEvents: ['NotificationFeeSet'],
   },
-  // #3649 — the loan initiation fee's term rule, effective values (the
-  // defaults when governance has set none): the base rate applies up to
-  // `baseTermDays`, rises in a straight line to `yearlyBps` at `yearDays`,
-  // and a longer term pays `yearlyBps` a year, pro rata. Published so a
-  // reader can state the fee for any term, not only the base rate.
+  // #4226 — the opening fee's settings, effective values (the defaults
+  // when governance has set none): a loan up to `firstPeriodDays` pays the
+  // first-period rate by the day; a longer one pays it plus `yearlyBps` a
+  // year by the day after the first period. Published so a reader can state
+  // the fee for any term, not only the first-period rate.
   {
     kind: 'tuple',
-    getter: 'getLoanInitiationFeeTerms',
+    getter: 'getLoanInitiationFee',
     host: 'feeLevelsFacet',
     fields: {
-      baseTermDays: 'lifBaseTermDays',
+      firstPeriodDays: 'lifFirstPeriodDays',
       yearlyBps: 'lifYearlyBps',
-      yearDays: 'lifYearDays',
     },
     notPublished: {
-      baseBps: 'the base rate, already published as the config bundle\'s loanInitiationFeeBps',
+      firstPeriodBps: 'the first-period rate, already published as the config bundle\'s loanInitiationFeeBps',
+      maxFirstPeriodBps: 'a bound fixed in code, not a setting',
+      minFirstPeriodDays: 'a bound fixed in code, not a setting',
+      maxFirstPeriodDays: 'a bound fixed in code, not a setting',
+      maxYearlyBps: 'a bound fixed in code, not a setting',
     },
-    setterEvents: ['LoanInitiationFeeTermsSet'],
+    setterEvents: ['LoanInitiationFeeSet'],
   },
   // #3606 — the full fee tariff. `enabled` is the switch AS IT ACTS: on
   // only while the stored switch is on AND this is the canonical VPFI chain,

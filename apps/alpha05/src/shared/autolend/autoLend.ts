@@ -206,9 +206,6 @@ export interface AutoLendDraft {
    *  a change, which sends again the instant-market consents the slot had
    *  (setting the terms clears them) and touches no keeper permission. */
   preset: LendPreset | null;
-  /** The keeper list the lender confirmed (`regainKey`), where switching
-   *  keeper access back on would bring other approvals back; else null. */
-  relendConfirmed: string | null;
 }
 
 /** The slot a new setup takes. Several Auto-lends on one pair (#3626) are
@@ -223,9 +220,8 @@ export function autoLendDraft(
   change = false,
   slot = FIRST_SLOT,
   preset: LendPreset | null = null,
-  relendConfirmed: string | null = null,
 ): AutoLendDraft {
-  return { lending, collateral, slot, parsed, lendUntil: parsed.lendUntilDate === null ? 0n : lendUntilSeconds(parsed.lendUntilDate), change, preset, relendConfirmed };
+  return { lending, collateral, slot, parsed, lendUntil: parsed.lendUntilDate === null ? 0n : lendUntilSeconds(parsed.lendUntilDate), change, preset };
 }
 
 /** The exposure cap the protocol records: the typed cap, else, for a change,
@@ -454,7 +450,6 @@ export type SetupBlock =
   | { kind: 'minAboveExposure'; minFill: bigint }
   /** #3761 — re-lending would switch keeper access back on for other
    *  approvals, and the lender has not confirmed that list as it stands. */
-  | { kind: 'keeperList' }
   /** #3761 — a change, and the slot's instant-market consents could not be
    *  read, so they could not be sent again with the new terms. */
   | { kind: 'instantUnread' };

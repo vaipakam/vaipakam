@@ -13,6 +13,9 @@
 //   LAUNCH_CHECK_NETWORK=<open|closing|closed>: <what was read>|ok|differs|unknown
 //   LAUNCH_CHECK_ADDRESS_PLAN=<counts>|ok|differs|unknown   (#4365)
 //   LAUNCH_CHECK_TOKEN_IDS=<what was read>|ok|differs|unknown   (#4365)
+//   LAUNCH_CHECK_TIER=<asset>: measured <m>, confidence <c>, effective <e>
+//   LAUNCH_CHECK_TIERS=read|unknown   (#4083: a report for the run's summary,
+//     never a problem: every asset starts at no confidence on a fresh deploy)
 //   LAUNCH_CHECK_VERDICT=pass|differences|unknown
 // This file reads them and nothing else, so the issue names only rows and
 // states (design ruling: no finding detail in the issue).
@@ -101,6 +104,8 @@ export function judge(log, pauseLogText = '', slug = '') {
   // does not print it.
   let grace = null;
   const paused = new Set();
+  const tiers = [];
+  let tiersRead = null;
   for (const raw of log.split(/\r?\n/)) {
     const line = raw.trim();
     let m;
@@ -115,6 +120,8 @@ export function judge(log, pauseLogText = '', slug = '') {
     else if ((m = /^LAUNCH_CHECK_GRACE=(.*)\|(ok|differs|unknown)$/.exec(line))) grace = { text: m[1], status: m[2] };
     else if ((m = /^LAUNCH_CHECK_TOKEN_IDS=(.*)\|(ok|differs|unknown)$/.exec(line))) tokenIds = { text: m[1], status: m[2] };
     else if ((m = /^LAUNCH_CHECK_PAUSED=(0x[0-9a-fA-F]{40})$/.exec(line))) paused.add(m[1].toLowerCase());
+    else if ((m = /^LAUNCH_CHECK_TIER=(0x[0-9a-fA-F]{40}): (measured [0-3], confidence [0-3], effective [0-3])$/.exec(line))) tiers.push(`${m[1].toLowerCase()}: ${m[2]}`);
+    else if ((m = /^LAUNCH_CHECK_TIERS=(read|unknown)$/.exec(line))) tiersRead = m[1];
   }
   if (verdict === null || topology === null || pauses === null || network === null || sources === null || flash === null) return { broken: true, problems: [] };
   if (pauses === 'unknown' && paused.size !== 0) return { broken: true, problems: [] };
@@ -181,7 +188,9 @@ export function judge(log, pauseLogText = '', slug = '') {
       combined = 'differences';
     }
   }
-  return { broken: false, verdict: combined, problems, network: network.text };
+  // The liquidity tiers are reported, never judged (#4083, PRC-529).
+  const tierReport = tiersRead === 'read' ? tiers : ['not read'];
+  return { broken: false, verdict: combined, problems, network: network.text, tiers: tierReport };
 }
 
 function selftest() {
@@ -278,6 +287,13 @@ function selftest() {
   ok(grD.problems.length === 1 && grD.problems[0].key === 'grace:differs', 'the compiled 1-hour default differs');
   ok(judge(`${ap}LAUNCH_CHECK_GRACE=the grace rows are unreadable|unknown\nLAUNCH_CHECK_VERDICT=unknown`).problems[0].key === 'grace:unknown', 'unread grace is unknown');
   ok(judge(`${ap}LAUNCH_CHECK_GRACE=grace 1d 3600s; 0 rows, 6 differ|differs\nLAUNCH_CHECK_VERDICT=pass`).broken, 'a pass beside a grace difference is broken');
+  const T = '0x' + 'ef'.repeat(20);
+  const withTiers = judge(`${clean}\nLAUNCH_CHECK_TIER=${T}: measured 3, confidence 0, effective 0\nLAUNCH_CHECK_TIERS=read`);
+  ok(withTiers.verdict === 'pass' && withTiers.problems.length === 0, 'an asset with no confidence yet is a report, not a problem');
+  ok(withTiers.tiers.length === 1 && withTiers.tiers[0] === `${T}: measured 3, confidence 0, effective 0`, 'the tier line is reported');
+  const tu = judge(`${clean}\nLAUNCH_CHECK_TIERS=unknown`);
+  ok(tu.verdict === 'pass' && tu.tiers[0] === 'not read', 'unread tiers are reported as not read, never a problem');
+  ok(judge(clean).tiers[0] === 'not read', 'a run with no tier lines reports them as not read');
   if (failed) process.exit(1);
   console.log('launch-check-verdict selftest: ok');
 }
@@ -298,6 +314,13 @@ if (process.argv[2] === '--selftest') {
   // the daily count of open loans and offers and the earliest Closed day.
   console.log(`${slug}: network ${r.network}`);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `- ${slug}: network ${r.network}\n`);
+  // Each priced asset's measured, confidence and effective tier: before
+  // the network is unpaused, whether its launch assets hold their first
+  // steps (#4083, PRC-529). A report only.
+  for (const t of r.tiers) {
+    console.log(`${slug}: tier ${t}`);
+    if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `  - ${slug}: tier ${t}\n`);
+  }
   if (r.problems.length === 0) {
     console.log(`${slug}: agrees with the launch list`);
     process.exit(0);

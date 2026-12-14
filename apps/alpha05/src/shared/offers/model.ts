@@ -7,7 +7,7 @@
  */
 import { lifFeeOf, type LifTerms } from './initiationFee';
 import { ASSET_ERC20, OFFER_LENDER, roleTerms, type StoredOffer } from './acceptTerms';
-import type { AcceptErrorName, AcceptPreview, MatcherTerms, OfferState } from './reads';
+import type { AcceptErrorName, AcceptPreview, OfferState } from './reads';
 
 type Hex = `0x${string}`;
 
@@ -143,20 +143,18 @@ export function shortfall(balance: bigint, needed: bigint): bigint {
 /**
  * The figures an acceptance moves, from the protocol's preview: the net the
  * borrower receives is the recorded principal less the initiation fee,
- * which the protocol takes from the principal in the lending asset.
+ * which the protocol takes from the principal in the lending asset. No
+ * part of that fee comes back to either party (#4226): the matcher's slice
+ * is paid only to a third party who submits a match, never to the borrower
+ * or the lender of the loan, so a direct acceptance pays none.
  */
 export interface AcceptFigures {
   principal: bigint;
   fee: bigint;
-  /** The part of the fee the protocol pays to whoever submits the
-   *  acceptance (the matcher's share), which on a direct take is the
-   *  borrower: it reaches the wallet. */
-  feeBack: bigint;
   /** The principal less the fee: paid into the borrower's own vault,
-   *  credited as the borrower's funds, which the borrower withdraws. */
+   *  credited as the borrower's funds, which the borrower withdraws. It is
+   *  everything the borrower receives. */
   toVault: bigint;
-  /** Everything the borrower receives: `toVault` plus `feeBack`. */
-  received: bigint;
   collateral: bigint;
   refund: bigint;
   rateBps: bigint;
@@ -164,29 +162,12 @@ export interface AcceptFigures {
   owedAtDue: bigint;
 }
 
-/**
- * The share of an acceptance's initiation fee the protocol pays its
- * submitter (#3649): the matcher's rate of the fee's part above the
- * treasury floor. The floor is the initiation floor of the principal,
- * rounded up, and the part above it is sized on the fee before any
- * referral cut, as the protocol sizes it.
- */
-export function matcherShare(preview: AcceptPreview, terms: MatcherTerms): bigint {
-  const fee = preview.lifEstimate + preview.referralCut;
-  const floor = (preview.effectivePrincipal * terms.floorBps + BPS - 1n) / BPS;
-  const above = fee > floor ? fee - floor : 0n;
-  return (above * terms.bps) / BPS;
-}
-
-export function acceptFigures(preview: AcceptPreview, durationDays: bigint, matcher: MatcherTerms): AcceptFigures {
+export function acceptFigures(preview: AcceptPreview, durationDays: bigint): AcceptFigures {
   const interest = interestAtDue(preview.effectivePrincipal, preview.interestRateBps, durationDays);
-  const feeBack = matcherShare(preview, matcher);
   return {
     principal: preview.effectivePrincipal,
     fee: preview.lifEstimate,
-    feeBack,
     toVault: preview.effectivePrincipal - preview.lifEstimate,
-    received: preview.effectivePrincipal - preview.lifEstimate + feeBack,
     collateral: preview.collateralAmount,
     refund: preview.collateralResidualRefund,
     rateBps: preview.interestRateBps,
@@ -197,16 +178,15 @@ export function acceptFigures(preview: AcceptPreview, durationDays: bigint, matc
 
 /**
  * The figures a lender's acceptance moves, from the protocol's preview: the
- * principal leaves the wallet whole; the borrower's initiation fee is taken
- * from it on the way to the borrower, and the share the protocol pays the
- * submitter comes back to the lender's wallet. Interest at due is the
- * borrower's, before the protocol keeps its share of it when it is paid
- * (`protocolShareBps`, at most: a fee discount can lower it then).
+ * principal leaves the wallet whole and the borrower's initiation fee is
+ * taken from it on the way to the borrower; none of that fee comes back to
+ * the lender (#4226). Interest at due is the borrower's, before the
+ * protocol keeps its share of it when it is paid (`protocolShareBps`, at
+ * most: a fee discount can lower it then).
  */
 export interface LenderFigures {
   principal: bigint;
   fee: bigint;
-  feeBack: bigint;
   collateral: bigint;
   rateBps: bigint;
   interest: bigint;
@@ -216,13 +196,12 @@ export interface LenderFigures {
   backAtDue: bigint;
 }
 
-export function lenderFigures(preview: AcceptPreview, durationDays: bigint, matcher: MatcherTerms, protocolShareBps: bigint): LenderFigures {
+export function lenderFigures(preview: AcceptPreview, durationDays: bigint, protocolShareBps: bigint): LenderFigures {
   const interest = interestAtDue(preview.effectivePrincipal, preview.interestRateBps, durationDays);
   const protocolShare = (interest * protocolShareBps) / BPS;
   return {
     principal: preview.effectivePrincipal,
     fee: preview.lifEstimate,
-    feeBack: matcherShare(preview, matcher),
     collateral: preview.collateralAmount,
     rateBps: preview.interestRateBps,
     interest,

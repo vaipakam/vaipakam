@@ -126,7 +126,9 @@ contract CarriedEntriesDiamondOnlyTest is SetupTest {
             durationDays: 30,
             integrator: address(0),
             isRefinanceAccept: false,
-            creatorFull: false
+            creatorFull: false,
+            lenderParty: lender,
+            borrowerFunder: address(0)
         });
         vm.prank(outsider);
         _expectRefused();

@@ -225,10 +225,11 @@ Deux frais, tous les deux modestes :
   principal). Sur un prêt à 30 jours à 8 % APR de 1 000 USDC, le
   prêteur gagne ~6,58 USDC d'intérêts, dont ~0,132 USDC sont la
   Commission de Rendement au taux par défaut.
-- **Frais d'Initiation du Prêt** — des frais uniques sur le montant
-  prêté, payés par l'emprunteur à l'origination. Leur barème est en
-  cours de mise à jour avant le lancement. Sur le prêt de 1 000 USDC
-  à 30 jours ci-dessus, aux réglages actuels, c'est `{liveValue:exampleInitiationFee}` USDC.
+- **Frais d'Initiation du Prêt** — une part du montant prêté qui
+  se compte par jour de durée du prêt, payée par l'emprunteur à l'origination :
+  `{liveValue:loanInitiationFeeBps}` % sur les `{liveValue:lifFirstPeriodDays}` premiers jours, au jour,
+  puis `{liveValue:lifYearlyBps}` % par an, au jour, pour chaque jour suivant. Sur le prêt de 1 000 USDC à 30 jours ci-dessus, c'est
+  `{liveValue:exampleInitiationFee}` USDC.
 
 Les deux frais peuvent bénéficier d'une **remise allant jusqu'à
 `{liveValue:tier4DiscountBps}` %** en détenant du VPFI en vault

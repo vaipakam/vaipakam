@@ -4,6 +4,9 @@ pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibSlippage} from "../libraries/LibSlippage.sol";
+import {LibPoolRange} from "../libraries/LibPoolRange.sol";
+import {LibConfidenceTier} from "../libraries/LibConfidenceTier.sol";
+import {IConfidenceTierCap} from "../interfaces/IConfidenceTierCap.sol";
 import {LibPeerLTV} from "../libraries/LibPeerLTV.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
@@ -83,6 +86,12 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
     ///         the general limit and no counting reading confirms it (#4009):
     ///         a distrusted price. Bring a fresh reading and try again.
     error CrossCheckReadingNeeded(address asset, bytes32 feedId);
+    /// @notice #4083, PRC-552 — `pool` could not be read at its average
+    ///         price (its present price is off the admission band, or its
+    ///         level there could not be rebuilt) and is at least half as
+    ///         deep as `asset`'s deepest pool, so no reading of `asset` is
+    ///         taken now. Nothing is written; a later block may record.
+    error ReadingRefused(address asset, address pool);
     /// @notice Every secondary source that answered (Tellor, API3, DIA)
     ///         disagreed with the primary price: the price is distrusted.
     error OraclePriceDivergence();
@@ -354,7 +363,9 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
             band: LibVaipakam.cfgTwapConsistencyBps(),
             twapWindow: uint32(LibVaipakam.cfgTwapWindowSec()),
             quoteUnvalued: false,
-            closeOut: closeOut
+            closeOut: closeOut,
+            pools: new address[](0),
+            marks: new uint256[](0)
         });
         // Probe only the floor size; the other slots are 0 so
         // `_accumulatePoolImpacts` skips them via its
@@ -675,8 +686,7 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
 
     /// @notice The live secondary sources (Tellor, API3, DIA) for `asset`,
     ///         split by whether each agrees with the primary price: the
-    ///         price guard's count, read by the backstop's oracle-coverage
-    ///         gate (#638).
+    ///         price guard's count (#638).
     /// @dev    Reverts only when the primary price read does.
     function countLiveSecondaryOracleFeeds(
         address asset
@@ -797,25 +807,109 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
     }
 
     /**
-     * @notice The *effective* liquidity tier — `min(getLiquidityTier(asset),
-     *         keeperTier(asset))`, where `keeperTier` defaults to `1`
-     *         (today's `HF ≥ 1.5` baseline) until the off-chain
-     *         liquidity-confidence relay (`KEEPER_ROLE`, §4.4 step 5)
-     *         promotes the asset. This is what the loan-init LTV cap
-     *         consults when `depthTieredLtvEnabled`.
-     * @dev    The `min` means: a new asset opens at Tier 1 until the
-     *         keeper confirms; a compromised keeper can only *lower* an
-     *         asset's tier toward the no-keeper baseline, never raise it
-     *         above the on-chain ceiling; and an illiquid asset
-     *         (`getLiquidityTier == 0`) stays Tier 0 regardless of the
-     *         keeper default.
+     * @notice #4083 — the *effective* liquidity tier (PRC-522): the lowest of
+     *         the measured tier ({getLiquidityTier}) and the asset's
+     *         confidence tier as it reads now, with any keeper hold and any
+     *         lowering by governance ({ConfidenceTierFacet}). Every step that
+     *         uses a tier reads this: the cap on a new loan, the liquidation
+     *         line, the graded response to concentration and the class of
+     *         assets an account admits.
+     * @dev    The confidence tier only ever takes away: an asset that has
+     *         earned no step, or whose last reading is older than the
+     *         confidence age, reads 0 here however deep it measures, and is
+     *         then given the most careful figures (PRC-526).
      */
     function getEffectiveLiquidityTier(address asset) external view returns (uint8 tier) {
         if (asset == address(0)) return 0;
-        uint8 onChain = _liquidityTier(asset, LibVaipakam.storageSlot(), false);
-        if (onChain == 0) return 0;
-        uint8 keeper = LibVaipakam.effectiveKeeperTier(asset);
-        return onChain < keeper ? onChain : keeper;
+        return _underConfidence(asset, _liquidityTier(asset, LibVaipakam.storageSlot(), false));
+    }
+
+    /**
+     * @notice #4083 — {getCloseOutLiquidityTier} under the same confidence
+     *         cap as {getEffectiveLiquidityTier}: what a forced sale's floor
+     *         and a loan's discounted-liquidation stamp read (PRC-522).
+     */
+    function getEffectiveCloseOutLiquidityTier(address asset) external view returns (uint8 tier) {
+        if (asset == address(0)) return 0;
+        return _underConfidence(asset, _liquidityTier(asset, LibVaipakam.storageSlot(), true));
+    }
+
+    /// @dev `tier` under `asset`'s confidence tier as it reads now, from the
+    ///      one host of the rule (`ConfidenceTierFacet.confidenceCap`). A
+    ///      plain call: a Diamond that does not route the host reverts every
+    ///      tier read rather than reading a tier no rule capped.
+    function _underConfidence(address asset, uint8 tier) private view returns (uint8) {
+        if (tier == 0) return 0;
+        uint8 cap = IConfidenceTierCap(address(this)).confidenceCap(asset);
+        return cap < tier ? cap : tier;
+    }
+
+    /**
+     * @notice #4083 — a READING of `asset`'s tier (PRC-544): the measured
+     *         tier taken as a close-out reads depth, on each pool's average
+     *         price and average liquidity over the reading window alone. Each
+     *         pool is read from its liquidity levels ({LibPoolRange}): the
+     *         level at its average price is rebuilt from the present one, and
+     *         each stretch a sale meets is credited the lower of its level
+     *         and the average, so neither a position added for one
+     *         transaction nor one removed since can move the reading by more
+     *         than it held. A pool whose own record cannot answer for the
+     *         window gives nothing (PRC-549). A pool that cannot be read at
+     *         its average refuses the whole reading when it is material, and
+     *         is named and gives nothing otherwise (PRC-552). A size that a
+     *         walk's budget (crossings or bitmap words) left undecided is
+     *         never read as failing: when it is the size the tier turns on,
+     *         the whole reading is refused, however shallow the pool, since
+     *         anyone can spend a budget and nothing they do may lower a
+     *         reading (#4083 r5).
+     * @return tier    `0`..`3`.
+     * @return pools   The pools that counted.
+     * @return stopped Of those, the pools whose walk stopped at its bound.
+     * @return unread  The immaterial pools that gave nothing.
+     */
+    function readConfidenceTier(address asset)
+        external
+        view
+        returns (uint8 tier, address[] memory pools, address[] memory stopped, address[] memory unread)
+    {
+        // 3 factories x 4 fee tiers per quote asset.
+        uint256 n = 12 * LibVaipakam.effectivePaaAssets().length + 1;
+        address[] memory slots = new address[](n);
+        uint256[] memory marks = new uint256[](n);
+        if (asset != address(0)) tier = _liquidityTier(asset, LibVaipakam.storageSlot(), true, slots, marks);
+        // PRC-552: a pool that gave nothing refuses the whole reading when it
+        // is material (at least 1/MATERIAL_DIVISOR of the deepest pool's
+        // depth, PRM-115); a lesser one is named.
+        //
+        // #4083 r5: a size a budget left undecided in some pool refuses the
+        // whole reading, whatever that pool's depth, when it is the size the
+        // tier turns on: the first size no pool passes (sizes are cleared
+        // upward; at tier 0 either of the first two, the stricter reading).
+        // An undecided size another pool passes, or one above a size shown
+        // to fail, cannot move the verdict.
+        uint256 decisive = tier == 3 ? 0 : tier == 0 ? 3 : uint256(1) << (tier + 1);
+        uint256 deepest;
+        uint256[3] memory count;
+        for (uint256 i; i < n && slots[i] != address(0); ++i) {
+            if ((marks[i] >> LibPoolRange.UNDECIDED_SHIFT) & decisive != 0) revert ReadingRefused(asset, slots[i]);
+            if (marks[i] >> 8 > deepest) deepest = marks[i] >> 8;
+            ++count[marks[i] & LibPoolRange.NOTE_MASK];
+        }
+        pools = new address[](count[0] + count[1]);
+        stopped = new address[](count[1]);
+        unread = new address[](count[2]);
+        delete count;
+        for (uint256 i; i < n && slots[i] != address(0); ++i) {
+            uint256 note = marks[i] & LibPoolRange.NOTE_MASK;
+            uint256 depth = marks[i] >> 8;
+            if (note == LibPoolRange.NOTE_UNREAD) {
+                if (depth != 0 && depth * LibPoolRange.MATERIAL_DIVISOR >= deepest) revert ReadingRefused(asset, slots[i]);
+                unread[count[2]++] = slots[i];
+                continue;
+            }
+            pools[count[0]++] = slots[i];
+            if (note == LibPoolRange.NOTE_STOPPED) stopped[count[1]++] = slots[i];
+        }
     }
 
     // ─── Phase 4: autonomous tier-LTV cache ─────────────────────────────
@@ -1131,6 +1225,11 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
     ///      and the TWAP check still run. Set only by
     ///      {_distrustedQuoteThatClears}, whose result never counts toward
     ///      a Liquid verdict or a tier.
+    ///      `pools` (#4083) is non-empty only for a READING of the
+    ///      confidence tier ({readConfidenceTier}): the read is then a
+    ///      close-out read taken at each pool's own average price, a size
+    ///      that would leave the pool's measured range is not passed, and
+    ///      every pool that counted is written into the first free slot.
     // forge-lint: disable-next-line(pascal-case-struct)
     struct _TierCtx {
         uint256 pA;
@@ -1139,6 +1238,8 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
         uint32 twapWindow;
         bool quoteUnvalued;
         bool closeOut;
+        address[] pools;
+        uint256[] marks;
     }
 
     /// @dev For one resolved Uni-V3-clone pool, fold its best-route
@@ -1183,6 +1284,10 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
         if (!ctx.closeOut && curLiquidity < credited) credited = curLiquidity;
         if (credited == 0) return;
         if (credited > type(uint128).max) credited = type(uint128).max;
+        if (ctx.pools.length != 0) {
+            _readPool(pool, fee, ctx, assetIsToken0, [curTick, meanTick], [uint256(curLiquidity), credited], sizes, best);
+            return;
+        }
         uint256 reserveAsset;
         uint256 reserveQ;
         if (ctx.closeOut && !ctx.quoteUnvalued) {
@@ -1253,6 +1358,40 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
             if (amountIn == 0) continue;
             uint256 imp = LibSlippage.priceImpactBps(amountIn, reserveAsset, uint256(fee));
             if (imp < best[si]) best[si] = imp;
+        }
+    }
+
+    /// @dev #4083 — a READING's part for one pool (PRC-544, PRC-552): the
+    ///      pool is read from its liquidity levels at its own average price
+    ///      by the one host, `ConfidenceTierFacet.readPool`, and written with
+    ///      its mark into the first free slot. The admission guards do not
+    ///      run: the host reads the pool at its average, and a pool whose
+    ///      present tick is off the band gives nothing.
+    function _readPool(
+        address pool,
+        uint24 fee,
+        _TierCtx memory ctx,
+        bool assetIsToken0,
+        int24[2] memory ticks,
+        uint256[2] memory liquidity,
+        uint256[4] memory sizes,
+        uint256[4] memory best
+    ) private view {
+        uint256[4] memory amounts;
+        for (uint256 si; si < 4; ++si) {
+            if (best[si] != 0 && sizes[si] != 0) amounts[si] = Math.mulDiv(sizes[si], ctx.scaleA, ctx.pA * 1e6);
+        }
+        (uint256 mark, uint256[4] memory impacts) =
+            IConfidenceTierCap(address(this)).readPool(pool, fee, assetIsToken0, ticks, liquidity, amounts);
+        for (uint256 i; i < ctx.pools.length; ++i) {
+            if (ctx.pools[i] == address(0)) {
+                ctx.pools[i] = pool;
+                ctx.marks[i] = mark;
+                break;
+            }
+        }
+        for (uint256 si; si < 4; ++si) {
+            if (amounts[si] != 0 && impacts[si] < best[si]) best[si] = impacts[si];
         }
     }
 
@@ -1381,7 +1520,25 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
         view
         returns (uint8)
     {
-        (LibVaipakam.LiquidityStatus status, ) = _classifyLiquidity(asset, closeOut);
+        return _liquidityTier(asset, s, closeOut, new address[](0), new uint256[](0));
+    }
+
+    /// @dev {_liquidityTier}, collecting the pools read into `pools` when it
+    ///      is non-empty: a READING (#4083), which is a close-out read over
+    ///      the reading window at each pool's average price (see {_TierCtx}).
+    function _liquidityTier(
+        address asset,
+        LibVaipakam.Storage storage s,
+        bool closeOut,
+        address[] memory pools,
+        uint256[] memory marks
+    )
+        internal
+        view
+        returns (uint8)
+    {
+        bool reading = pools.length != 0;
+        (LibVaipakam.LiquidityStatus status, ) = _classifyLiquidity(asset, closeOut || reading);
         if (status != LibVaipakam.LiquidityStatus.Liquid) return 0;
         (bool okA, uint256 pA, uint8 dA) = tryGetAssetPrice(asset);
         if (!okA || pA == 0) return 0;
@@ -1391,9 +1548,11 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
             pA: pA,
             scaleA: 10 ** (uint256(dA) + uint256(tdA)),
             band: LibVaipakam.cfgTwapConsistencyBps(),
-            twapWindow: uint32(LibVaipakam.cfgTwapWindowSec()),
+            twapWindow: uint32(reading ? LibConfidenceTier.readingWindowSec() : LibVaipakam.cfgTwapWindowSec()),
             quoteUnvalued: false,
-            closeOut: closeOut
+            closeOut: closeOut || reading,
+            pools: pools,
+            marks: marks
         });
         uint256[4] memory sizes = [
             LibVaipakam.cfgFloorSizePad(),
