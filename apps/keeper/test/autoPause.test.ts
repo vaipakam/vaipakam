@@ -30,7 +30,7 @@ import {
   type SignalRow,
   type SignalStore,
 } from '../src/autoPause';
-import { MAX_SCAN_BLOCKS, checkCode, parseAnchor, placeCodeChange, type ChangeTx, type CodeCheck, type Explanation, type OwnershipChange } from '../src/autoPauseCode';
+import { MAX_SCAN_BLOCKS, checkCode, ownerCallIsChange, parseAnchor, placeCodeChange, type ChangeTx, type CodeCheck, type Explanation, type OwnershipChange } from '../src/autoPauseCode';
 import { planLedgerReads, sweepBudget, type VaultSource } from '../src/autoPauseLedger';
 import { autoPauseArmed, autoPauseEnvRefusal, extraLedgerAssets } from '../host/autoPauseHost';
 import { relayerEnvRefusal } from '../host/safetyRelayerHost';
@@ -39,6 +39,7 @@ const DIAMOND = '0x2c300b26bc15359e7948da61a1960303772b0335' as Address;
 const ASSET = '0x1111111111111111111111111111111111111111' as Address;
 const VAULT = '0x2222222222222222222222222222222222222222' as Address;
 const KEY = `0x${'11'.repeat(32)}`;
+const FP = `0x${'cd'.repeat(32)}` as Hex;
 const settings = (): AutoPauseSettings => ({ ...AUTO_PAUSE_DEFAULTS, alertOnlyAssets: [], ledgerExtraAssets: [] });
 
 function obs(signal: SignalId, block: bigint, holding = true, extra: Partial<Observation> = {}): Observation {
@@ -238,6 +239,24 @@ describe('placing a code change: every change in a transaction (#4190 Codex r1)'
   });
 });
 
+describe('an owner call explains only the change it makes (#4190 Codex r2)', () => {
+  const PROXY = '0x4444444444444444444444444444444444444444' as Address;
+  const IMPL = '0x5555555555555555555555555555555555555555' as Address;
+  it('a Diamond change needs a call to the Diamond', () => {
+    expect(ownerCallIsChange({ emitter: DIAMOND }, DIAMOND, DIAMOND.toUpperCase(), '0x1f931c1c')).toBe(true);
+    expect(ownerCallIsChange({ emitter: DIAMOND }, DIAMOND, PROXY, '0x')).toBe(false);
+  });
+  it('a proxy upgrade needs a call to the proxy or the Diamond that names the new implementation', () => {
+    const named = `0x3659cfe6000000000000000000000000${IMPL.slice(2)}`;
+    expect(ownerCallIsChange({ emitter: PROXY, implementation: IMPL }, DIAMOND, PROXY, named)).toBe(true);
+    expect(ownerCallIsChange({ emitter: PROXY, implementation: IMPL }, DIAMOND, DIAMOND, named)).toBe(true);
+    // An unrelated ready Timelock call to the Diamond in the same transaction.
+    expect(ownerCallIsChange({ emitter: PROXY, implementation: IMPL }, DIAMOND, DIAMOND, '0x12345678')).toBe(false);
+    expect(ownerCallIsChange({ emitter: PROXY, implementation: IMPL }, DIAMOND, ASSET, named)).toBe(false);
+    expect(ownerCallIsChange({ emitter: PROXY, implementation: IMPL }, DIAMOND, null, named)).toBe(false);
+  });
+});
+
 describe('the code comparison (#4190)', () => {
   const reader = {
     facetAddress: async () => DIAMOND,
@@ -403,7 +422,7 @@ async function twoRuns(chain: ReturnType<typeof fakeChain>, armed = true, marks 
 
 describe('the run (#4190)', () => {
   it('pauses once an unexplained code change is confirmed in a later block, and says when the window ends', async () => {
-    const chain = fakeChain({ code: { state: 'mismatch', moved: ['the facet list'] } });
+    const chain = fakeChain({ code: { state: 'mismatch', moved: ['the facet list'], fingerprint: FP } });
     const { alerts, store } = await twoRuns(chain);
     expect(chain.sent).toHaveLength(1);
     expect(chain.sent[0]).toMatch(/^auto-pause s3 - /);
@@ -413,23 +432,23 @@ describe('the run (#4190)', () => {
 
   it('never sends while not armed, or when the platform is already paused, or the key holds more than WATCHER_ROLE', async () => {
     for (const chain of [
-      fakeChain({ code: { state: 'mismatch', moved: ['x'] } }),
-      fakeChain({ code: { state: 'mismatch', moved: ['x'] }, st: status({ paused: true }) }),
-      fakeChain({ code: { state: 'mismatch', moved: ['x'] }, roles: { watcher: true, others: ['PAUSER_ROLE'] } }),
+      fakeChain({ code: { state: 'mismatch', moved: ['x'], fingerprint: FP } }),
+      fakeChain({ code: { state: 'mismatch', moved: ['x'], fingerprint: FP }, st: status({ paused: true }) }),
+      fakeChain({ code: { state: 'mismatch', moved: ['x'], fingerprint: FP }, roles: { watcher: true, others: ['PAUSER_ROLE'] } }),
     ]) {
       const { alerts } = await twoRuns(chain, false);
       expect(chain.sent).toEqual([]);
       expect(alerts.join('\n')).toMatch(/Not sent/);
     }
-    const paused = fakeChain({ code: { state: 'mismatch', moved: ['x'] }, st: status({ paused: true }) });
+    const paused = fakeChain({ code: { state: 'mismatch', moved: ['x'], fingerprint: FP }, st: status({ paused: true }) });
     expect((await twoRuns(paused)).alerts.join('\n')).toMatch(/already paused/);
-    const wide = fakeChain({ code: { state: 'mismatch', moved: ['x'] }, roles: { watcher: true, others: ['PAUSER_ROLE'] } });
+    const wide = fakeChain({ code: { state: 'mismatch', moved: ['x'], fingerprint: FP }, roles: { watcher: true, others: ['PAUSER_ROLE'] } });
     await twoRuns(wide);
     expect(wide.sent).toEqual([]);
   });
 
   it('a code change it cannot place alerts and never pauses', async () => {
-    const chain = fakeChain({ code: { state: 'mismatch', moved: ['x'] } });
+    const chain = fakeChain({ code: { state: 'mismatch', moved: ['x'], fingerprint: FP } });
     const { alerts } = await twoRuns(chain, true, memMarks());
     expect(chain.sent).toEqual([]);
     expect(alerts.join('\n')).toMatch(/No pause: The change cannot be placed/);
@@ -512,7 +531,7 @@ describe('the run (#4190)', () => {
   });
 
   it('a change first read as explained and later found unexplained needs its own later-block confirmation', async () => {
-    const chain = fakeChain({ code: { state: 'mismatch', moved: ['x'] } });
+    const chain = fakeChain({ code: { state: 'mismatch', moved: ['x'], fingerprint: FP } });
     chain.codeChanges = async () => [tx('0xaa', 60n)];
     chain.explainChange = async () => ({ kind: 'explained', how: 'timelock' });
     const marks = memMarks({ 'code-match': '50' });
@@ -534,7 +553,7 @@ describe('the run (#4190)', () => {
 
   it('writes nothing on a network until the keeper has adopted the configured Diamond', async () => {
     for (const adopted of [null, '0x9999999999999999999999999999999999999999']) {
-      const chain = fakeChain({ code: { state: 'mismatch', moved: ['x'] } });
+      const chain = fakeChain({ code: { state: 'mismatch', moved: ['x'], fingerprint: FP } });
       const marks = memMarks();
       const store = memStore();
       const alerts: { chain: number | null; text: string }[] = [];
@@ -572,7 +591,7 @@ describe('the run (#4190)', () => {
   });
 
   it('still says a pause was sent when its audit record cannot be written, and writes it on a later run', async () => {
-    const chain = fakeChain({ code: { state: 'mismatch', moved: ['the facet list'] } });
+    const chain = fakeChain({ code: { state: 'mismatch', moved: ['the facet list'], fingerprint: FP } });
     const store = memStore();
     store.failSends = true;
     const marks = memMarks({ 'code-match': '50' });
@@ -584,5 +603,34 @@ describe('the run (#4190)', () => {
     await runAutoPause({ chains: [chain], store, marks, vaults: vaultSource(), settings: settings(), armed: false, adopted: adoptedHere, holdLease: async () => true, alert: async () => {}, nowSec: () => 120, log: () => {} });
     expect(store.sends).toHaveLength(1);
     expect(marks.m.get('1|send-pending')).toBeUndefined();
+  });
+
+  it('posts the clearance when the code matches its record again', async () => {
+    let code: CodeCheck = { state: 'mismatch', moved: ['x'], fingerprint: FP };
+    const chain = fakeChain();
+    chain.checkCode = async () => code;
+    const store = memStore();
+    const { alerts } = await twoRuns(chain, false, memMarks({ 'code-match': '50' }), store);
+    expect(store.rows.size).toBe(1);
+    code = { state: 'match', fingerprint: FP };
+    const said: string[] = [];
+    chain.next();
+    await runAutoPause({ chains: [chain], store, marks: memMarks({ 'code-match': '50' }), vaults: vaultSource(), settings: settings(), armed: false, adopted: adoptedHere, holdLease: async () => true, alert: async (_c, _k, t) => void said.push(t), nowSec: () => 120, log: () => {} });
+    expect(store.rows.size).toBe(0);
+    expect(said.filter((t) => /code for .*:unexplained has cleared/.test(t))).toHaveLength(1);
+    expect(alerts.length).toBeGreaterThan(0);
+  });
+
+  it('counts a code change only when the second endpoint reads the same code', async () => {
+    const chain = fakeChain({ code: { state: 'mismatch', moved: ['x'], fingerprint: FP } });
+    chain.checkCodeSecond = async () => ({ state: 'mismatch', moved: ['y'], fingerprint: `0x${'ef'.repeat(32)}` as Hex });
+    const store = memStore();
+    const { alerts } = await twoRuns(chain, true, memMarks({ 'code-match': '50' }), store);
+    expect(chain.sent).toEqual([]);
+    expect(store.rows.size).toBe(0);
+    expect(alerts.join('\n')).toMatch(/second endpoint reads different code \(y\); not counted until they read the same code/);
+    chain.checkCodeSecond = async () => ({ state: 'mismatch', moved: ['x'], fingerprint: FP });
+    await twoRuns(chain, true, memMarks({ 'code-match': '50' }));
+    expect(chain.sent).toHaveLength(1);
   });
 });

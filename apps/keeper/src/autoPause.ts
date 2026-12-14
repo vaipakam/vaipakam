@@ -499,7 +499,7 @@ async function runChain(chain: AutoPauseChain, deps: RunDeps): Promise<void> {
     }
   };
   await step(['price', 'room'], () => chain.observeAssets(deps.settings, at.block));
-  await step(['code'], async () => [await codeReading(chain, deps, at.block)]);
+  await step(['code'], () => codeReading(chain, deps, at.block));
   await step(['vault-ledger', 'treasury-ledger'], () => ledgerReadings(chain, deps, open, at.block, now));
 
   const seen = new Set<string>();
@@ -607,19 +607,22 @@ async function ownershipReading(chain: AutoPauseChain, deps: RunDeps, block: big
 }
 
 /** Signal 3: the comparison, confirmed from the second endpoint, and placed. */
-async function codeReading(chain: AutoPauseChain, deps: RunDeps, block: bigint): Promise<Reading> {
+async function codeReading(chain: AutoPauseChain, deps: RunDeps, block: bigint): Promise<Reading[]> {
   const subject = chain.diamond.toLowerCase();
   const c = await chain.checkCode(block);
-  if (c.state === 'no-record') return { signal: 'code', subject, why: `no record: ${c.why}; this signal never pauses without one` };
+  if (c.state === 'no-record') return [{ signal: 'code', subject, why: `no record: ${c.why}; this signal never pauses without one` }];
   if (c.state === 'match') {
     await deps.marks.set(chain.chainId, 'code-match', block.toString());
     await deps.marks.set(chain.chainId, 'code-match-fp', c.fingerprint);
     for (const m of ['code-scan', 'code-found', 'code-unexplained']) await deps.marks.remove(chain.chainId, m);
-    return { signal: 'code', subject, asset: null, holding: false, figures: 'matches the recorded anchor', block };
+    // One cleared reading per placement, so whichever row is open is closed
+    // with its notice.
+    return CODE_PLACEMENTS.map((kind) => ({ signal: 'code' as const, subject: `${subject}:${kind}`, asset: null, holding: false, figures: 'matches the recorded anchor', block }));
   }
   const second = await chain.checkCodeSecond();
-  if (second !== null && second.state !== 'mismatch') {
-    return { signal: 'code', subject, why: `the main endpoint reads a change (${c.moved.join('; ')}) and the second endpoint reads ${second.state}; not counted until they agree` };
+  if (second !== null && (second.state !== 'mismatch' || second.fingerprint.toLowerCase() !== c.fingerprint.toLowerCase())) {
+    const reads = second.state === 'mismatch' ? `different code (${second.moved.join('; ')})` : second.state;
+    return [{ signal: 'code', subject, why: `the main endpoint reads a change (${c.moved.join('; ')}) and the second endpoint reads ${reads}; not counted until they read the same code` }];
   }
   const placed = await placeCodeChange({
     chainId: chain.chainId,
@@ -628,7 +631,7 @@ async function codeReading(chain: AutoPauseChain, deps: RunDeps, block: bigint):
     changes: (f, t) => chain.codeChanges(f, t),
     explain: (tx) => chain.explainChange(tx),
   });
-  if (placed.kind === 'placing') return { signal: 'code', subject, why: placed.why };
+  if (placed.kind === 'placing') return [{ signal: 'code', subject, why: placed.why }];
   // The row is keyed by how the change is placed, so a change first read as
   // explained (or unplaceable) and later found unexplained starts its own
   // count: the later-block confirmation is of the unexplained reading.
@@ -642,8 +645,11 @@ async function codeReading(chain: AutoPauseChain, deps: RunDeps, block: bigint):
     block,
   };
   if (placed.kind !== 'unexplained') obs.withheld = placed.detail;
-  return obs;
+  return [obs];
 }
+
+/** How a code change can be placed, each its own row (see `codeReading`). */
+const CODE_PLACEMENTS = ['explained', 'unplaceable', 'unexplained'] as const;
 
 /** Signal 4: the vaults due a read this run, and the treasury record. */
 async function ledgerReadings(chain: AutoPauseChain, deps: RunDeps, open: Map<string, SignalRow>, block: bigint, now: number): Promise<Reading[]> {

@@ -42,7 +42,7 @@ import {
   type RoleCheck,
   type SendOutcome,
 } from '../src/autoPause';
-import { checkCode, parseAnchor, type ChangeTx, type OwnershipChange, type CodeAnchor, type CodeCheck, type CodeReader, type Explanation } from '../src/autoPauseCode';
+import { checkCode, parseAnchor, type ChangeTx, type OwnershipChange, type CodeAnchor, type CodeCheck, type CodeReader, type Explanation, ownerCallIsChange } from '../src/autoPauseCode';
 
 /**
  * Every Diamond role (`LibAccessControl`, the one list). The watcher's key
@@ -209,19 +209,29 @@ export function autoPauseChain(opts: AutoPauseChainOptions): AutoPauseChain {
    * recorded admin's own transaction while it still holds the Diamond's admin
    * role. The owner is always the bundle's record, never a live owner read.
    */
-  async function ownerStep(hash: Hex, target: Address, before: bigint): Promise<string | null> {
+  async function ownerStep(hash: Hex, target: Address, before: bigint, implementation?: Address): Promise<string | null> {
+    // The owner's call must be the change itself: a call to the changed
+    // contract, or, for a proxy upgrade, a call to the Diamond whose data
+    // names the new implementation. Another owner call that only shares the
+    // transaction explains nothing (an open Timelock executor can bundle a
+    // ready, unrelated operation beside a change it did not make).
+    const isChange = (to: string | null | undefined, data: string | null | undefined) => ownerCallIsChange({ emitter: target, implementation }, diamond, to, data);
     if (opts.timelock) {
       const receipt = await client.getTransactionReceipt({ hash });
-      const executed = parseEventLogs({ abi: CALL_EXECUTED, logs: receipt.logs, strict: false }) as unknown as { address: Address; args: { target?: Address } }[];
+      const executed = parseEventLogs({ abi: CALL_EXECUTED, logs: receipt.logs, strict: false }) as unknown as { address: Address; args: { target?: Address; data?: Hex } }[];
       for (const e of executed) {
         if (lc(e.address) !== lc(opts.timelock)) continue;
         const t = e.args.target ? lc(e.args.target) : '';
-        if (t === lc(target) || t === lc(diamond)) return `the recorded Timelock executed a call to ${e.args.target} (tx ${hash})`;
+        if (isChange(t, e.args.data)) return `the recorded Timelock executed the change's own call to ${e.args.target} (tx ${hash})`;
       }
     }
     const sent = await client.getTransaction({ hash });
-    if (lc(sent.from) === lc(opts.admin) && (await readDiamond<boolean>('hasRole', [DIAMOND_ROLES[0].id, opts.admin], before))) {
-      return `the recorded admin sent it before handover (tx ${hash})`;
+    if (
+      lc(sent.from) === lc(opts.admin) &&
+      isChange(sent.to, sent.input) &&
+      (await readDiamond<boolean>('hasRole', [DIAMOND_ROLES[0].id, opts.admin], before))
+    ) {
+      return `the recorded admin sent the change's own call before handover (tx ${hash})`;
     }
     return null;
   }
@@ -241,13 +251,15 @@ export function autoPauseChain(opts: AutoPauseChainOptions): AutoPauseChain {
     const last = first + PROPOSAL_WINDOW_BLOCKS < before ? first + PROPOSAL_WINDOW_BLOCKS : before;
     const logs = (await client.getLogs({ address: beacon, events: PROPOSAL_EVENTS, fromBlock: first, toBlock: last, strict: false } as never)) as unknown as {
       transactionHash: Hex;
+      blockNumber: bigint;
       eventName: string;
       args: { id?: bigint; successorId?: bigint };
     }[];
     const wanted = Number(kind) === 1 ? 'CurrentVaultVersionProposed' : 'VaultRevokeProposed';
     const match = logs.filter((l) => l.eventName === wanted && l.args.id === id && (wanted === 'CurrentVaultVersionProposed' || l.args.successorId === successorId)).at(-1);
     if (!match) return { kind: 'unexplained', why: `the beacon's ${wanted} for version ${id} was not found where its timing puts it` };
-    const how = await ownerStep(match.transactionHash, beacon, before);
+    // The owner is judged when the proposal was made, not at the execution.
+    const how = await ownerStep(match.transactionHash, beacon, match.blockNumber - 1n);
     if (how === null) return { kind: 'unexplained', why: `the beacon's proposal (tx ${match.transactionHash}) was not the recorded owner's step` };
     return { kind: 'explained', how: `executed after a proposal: ${how}` };
   }
@@ -356,8 +368,10 @@ export function autoPauseChain(opts: AutoPauseChainOptions): AutoPauseChain {
       for (let start = from; start <= to; start += LOG_CHUNK) {
         const end = start + LOG_CHUNK - 1n < to ? start + LOG_CHUNK - 1n : to;
         const logs = await client.getLogs({ address: addresses, events: CHANGE_EVENTS, fromBlock: start, toBlock: end, strict: false } as never);
-        for (const l of logs as unknown as { transactionHash: Hex; blockNumber: bigint; address: Address; eventName: string }[]) {
-          out.push({ hash: l.transactionHash, block: l.blockNumber, emitter: l.address, event: l.eventName });
+        for (const l of logs as unknown as { transactionHash: Hex; blockNumber: bigint; address: Address; eventName: string; args?: { implementation?: Address } }[]) {
+          const change: ChangeTx = { hash: l.transactionHash, block: l.blockNumber, emitter: l.address, event: l.eventName };
+          if (l.eventName === 'Upgraded' && l.args?.implementation) change.implementation = l.args.implementation;
+          out.push(change);
         }
       }
       return out;
@@ -366,7 +380,7 @@ export function autoPauseChain(opts: AutoPauseChainOptions): AutoPauseChain {
     async explainChange(tx: ChangeTx): Promise<Explanation> {
       const before = tx.block - 1n;
       // The change's own transaction carries the recorded owner's execution.
-      const own = await ownerStep(tx.hash, tx.emitter, before);
+      const own = await ownerStep(tx.hash, tx.emitter, before, tx.implementation);
       if (own !== null) return { kind: 'explained', how: own };
       if (!BEACON_CHANGE_EVENTS.some((e) => e.name === tx.event)) {
         const sent = await client.getTransaction({ hash: tx.hash });

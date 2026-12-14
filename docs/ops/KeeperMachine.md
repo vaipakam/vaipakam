@@ -581,12 +581,19 @@ writes nothing to the shared database.
    storage-layout anchor, the record the bundle carries. A change whose
    owner-only step was taken by the owner the bundle records (the Timelock's
    `CallExecuted` on the changed contract, or before handover the recorded
-   admin's own transaction) alerts "record update owed" and never pauses. For
+   admin's own transaction to it) alerts "record update owed" and never
+   pauses. The owner's call must be the change itself: for a proxy upgrade, a
+   call to the proxy, or to the Diamond, whose data names the new
+   implementation; another owner call that only shares the transaction
+   explains nothing. For
    the vault beacon, whose executions anyone may send after the wait, the
-   step judged is the proposal the execution took; a guardian revoke onto a
+   step judged is the proposal the execution took, with the owner read at the
+   proposal's block; a guardian revoke onto a
    registered security successor is explained too. A change without such a
    step pauses once a later block confirms it, and, where
-   `AUTO_PAUSE_SECOND_RPC_<chainId>` is set, once the second endpoint agrees.
+   `AUTO_PAUSE_SECOND_RPC_<chainId>` is set, once the second endpoint reads
+   the same code. When the code matches its record again, the clearance is
+   posted.
    The watcher keeps the last block and fingerprint it verified, and after a
    restart scans for change transactions only from that block. A network with
    no anchor, or a change it cannot place (no verified block stored), reports

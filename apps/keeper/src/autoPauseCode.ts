@@ -55,7 +55,7 @@ const ZERO = '0x0000000000000000000000000000000000000000' as Address;
 
 export type CodeCheck =
   | { state: 'match'; fingerprint: Hex }
-  | { state: 'mismatch'; moved: string[] }
+  | { state: 'mismatch'; moved: string[]; fingerprint: Hex }
   | { state: 'no-record'; why: string };
 
 const lc = (a: string) => a.toLowerCase();
@@ -130,7 +130,7 @@ export async function checkCode(diamond: Address, anchor: CodeAnchor | null, rea
   });
   if (lc(codeHashes) !== lc(anchor.codeHashes)) moved.push('the code at one or more of those addresses');
   if (moved.length === 0) moved.push('the fingerprint (no single part named)');
-  return { state: 'mismatch', moved };
+  return { state: 'mismatch', moved, fingerprint };
 }
 
 /** One transaction that changed code the anchor records, from its event. */
@@ -141,6 +141,24 @@ export interface ChangeTx {
   emitter: Address;
   /** The event that says so. */
   event: string;
+  /** For a proxy's `Upgraded`, the implementation it names. */
+  implementation?: Address;
+}
+
+/**
+ * Whether an owner's call is the change itself, the rule `explainChange`
+ * applies to the recorded Timelock's executions and the recorded admin's own
+ * transactions: a call to the changed contract, or, for a proxy upgrade, a
+ * call to that proxy or to the Diamond whose data names the new
+ * implementation. Another owner call that only shares the transaction
+ * explains nothing.
+ */
+export function ownerCallIsChange(change: { emitter: Address; implementation?: Address }, diamond: Address, callTarget: string | null | undefined, data: string | null | undefined): boolean {
+  if (!callTarget) return false;
+  const t = lc(callTarget);
+  if (!change.implementation) return t === lc(change.emitter);
+  if (t !== lc(change.emitter) && t !== lc(diamond)) return false;
+  return lc(data ?? '').includes(lc(change.implementation).slice(2));
 }
 
 /** A move of who owns a watched contract, from its event. */
