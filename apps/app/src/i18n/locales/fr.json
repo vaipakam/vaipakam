@@ -4145,7 +4145,18 @@
       "refinanceLabel": "Refinancement",
       "refinanceOf": "Accepter rembourse et clôture aussi le prêt n° {{id}}.",
       "linkedLabel": "Prêt lié",
-      "linkedTo": "Accepter règle aussi le prêt n° {{id}}, comme décrit ci-dessus."
+      "linkedTo": "Accepter règle aussi le prêt n° {{id}}, comme décrit ci-dessus.",
+      "stampHeading": "Enregistré à l’ouverture du prêt",
+      "stampChecking": "Lecture du seuil de liquidation et de la décote que ce prêt enregistrerait…",
+      "stampCheckFailed": "Impossible de lire le seuil de liquidation et la décote que ce prêt enregistrerait ; il n’y a donc rien à signer pour l’instant.",
+      "stampLineLabel": "Seuil de liquidation",
+      "stampLine": "{{pct}} de la valeur de la garantie. Au-delà, le prêt peut être liquidé.",
+      "stampDiscountLabel": "Décote de liquidation",
+      "stampDiscount": "{{pct}}. Une liquidation avec décote peut acheter la garantie jusqu’à cet écart sous son prix.",
+      "stampDiscountNone": "Aucune. La liquidation avec décote est fermée pour cette garantie.",
+      "stampBoundNote": "Les deux restent fixes pendant toute la durée du prêt. Votre signature accepte ce seuil ou plus haut, et cette décote ou moins. Si l’un des deux évolue dans l’autre sens avant l’ouverture du prêt, le prêt ne s’ouvre pas.",
+      "stampSummary": "Enregistrés à l’ouverture du nouveau prêt et fixes pendant toute sa durée : seuil de liquidation {{line}} de la valeur de la garantie, décote de liquidation {{discount}}. Votre demande accepte ce seuil ou plus haut, et cette décote ou moins ; si l’un des deux évolue d’abord dans l’autre sens, le prêt ne s’ouvre pas.",
+      "stampSummaryNoDiscount": "Enregistrés à l’ouverture du nouveau prêt et fixes pendant toute sa durée : seuil de liquidation {{line}} de la valeur de la garantie, et aucune décote de liquidation (la liquidation avec décote est fermée pour cette garantie). Votre demande accepte ce seuil ou plus haut, sans décote ; si l’un des deux évolue d’abord dans l’autre sens, le prêt ne s’ouvre pas."
     },
     "batchSale": {
       "title": "Vos positions de prêteur issues de l’offre #{{offerId}}",
@@ -5059,6 +5070,7 @@
     "ERC721NonexistentToken": "Ce NFT n'existe pas.",
     "ERC721IncorrectOwner": "Vous ne possédez pas ce NFT.",
     "ERC721InvalidSender": "Expéditeur invalide pour le transfert du NFT.",
+    "OpeningStampBelowBound": "Le prêt s’ouvrirait avec un seuil de liquidation plus bas, ou une décote de liquidation plus grande, que la limite fixée. La profondeur de marché de la garantie a changé depuis. Consultez les nouveaux chiffres et fixez à nouveau la limite si vous les acceptez.",
     "ERC721InvalidReceiver": "Destinataire invalide pour le transfert du NFT.",
     "ERC721InsufficientApproval": "Approbation NFT manquante — approuvez d'abord le NFT.",
     "InvalidOfferType": "Type d'offre invalide — la durée doit être d'au moins 1 jour.",
