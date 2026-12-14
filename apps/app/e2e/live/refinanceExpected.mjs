@@ -484,7 +484,10 @@ export function expectedCreateOfferCall({ loan, loanId, rateBps, days, anchor })
         linkKind: 0, // #3635 A — no market link
         linkMarginBps: 0,
         rateFarFromAverageAcknowledged: false, // #3713
-        minLiquidationLtvBps: 0, // #4475 — no bound on the opening stamp
+        // #4475 — no bound: the drive's collateral is illiquid (asserted at the
+        // pinned head) and records no opening stamp. A liquid collateral's
+        // request would carry the stamp its review showed.
+        minLiquidationLtvBps: 0,
         maxLiqDiscountBps: 10_000,
       },
       validUntil: afterAnchor('transaction deadline', anchor, TX_DEADLINE_SEC),
@@ -583,7 +586,7 @@ export function expectedAcceptTerms({
     acceptorAllowFullDowngrade: false,
     integrator: '0x0000000000000000000000000000000000000000', // #3682
     rateFarFromAverageAcknowledged: false, // #3713
-    minLiquidationLtvBps: 0, // #4475 — no bound on the opening stamp
+    minLiquidationLtvBps: 0, // #4475 — the lender accepts; the borrower's request carries the bound
     maxLiqDiscountBps: 10_000,
   };
 }
