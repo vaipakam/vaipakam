@@ -32,10 +32,10 @@ import type { VaultSource } from '../src/autoPauseLedger';
 import { getChainConfigs, type Env } from '../src/env';
 import { armEpochFence } from '../src/epochFence';
 import { sendOpsAlert } from '../src/opsAlert';
-import { armSigningGuard, SIGNING_GUARD_ALERT_INTERVAL_SEC } from '../src/signingGuard';
+import { armSigningGuard, runUnderLeaseFence, SIGNING_GUARD_ALERT_INTERVAL_SEC } from '../src/signingGuard';
 import { trackedPairAssets } from '../src/priceCheckpoint';
 import { snapshotAssets } from '../src/dailyOracleSnapshot';
-import { claimRunnerLease } from '../src/runnerLease';
+import { claimRunnerLease, createPassLeaseFence, renewHeldLease, type LeaseFence } from '../src/runnerLease';
 import { PRIVATE_DB_ID } from '../scripts/lib/keeper-databases.mjs';
 import { autoPauseChain } from './autoPauseChain';
 import { createD1HttpDatabase } from './d1Http';
@@ -285,6 +285,11 @@ export function createAutoPauseTick(deps: { vars: () => Vars; log: (line: string
       deps.log(`[auto-pause] run declined: ${lease.reason}`);
       return;
     }
+    // The run answers for this acquisition (#4320): every signature renews
+    // it and every broadcast checks the margin left, so a run that outlives
+    // its lease (a suspended machine, a stalled read) sends nothing once a
+    // standby may hold it.
+    const fence: LeaseFence = { lease: AUTO_PAUSE_LEASE, holder: holder(vars, deps.hostname), acquiredAt: lease.acquiredAt };
     const { settings } = readAutoPauseSettings(vars);
     const key = vars[AUTO_PAUSE_KEY] as Hex;
     const configs = getChainConfigs(vars as unknown as Env);
@@ -329,7 +334,7 @@ export function createAutoPauseTick(deps: { vars: () => Vars; log: (line: string
         }),
       ];
     });
-    await runAutoPause({
+    await runUnderLeaseFence(createPassLeaseFence(keeperDb, fence), () => runAutoPause({
       chains,
       store: d1SignalStore(keeperDb),
       marks: d1MarkStore(keeperDb, now),
@@ -338,7 +343,7 @@ export function createAutoPauseTick(deps: { vars: () => Vars; log: (line: string
       armed: autoPauseArmed(vars),
       adopted: d1KeeperAdoption(keeperDb),
       holdLease: async () => {
-        const renewed = await claimLease(keeperDb, vars, deps.hostname);
+        const renewed = await renewHeldLease(keeperDb, fence);
         if (!renewed.held) deps.log(`[auto-pause] lease lost mid-run: ${renewed.reason}`);
         return renewed.held;
       },
@@ -348,6 +353,6 @@ export function createAutoPauseTick(deps: { vars: () => Vars; log: (line: string
       },
       nowSec: now,
       log: deps.log,
-    });
+    }));
   };
 }

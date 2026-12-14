@@ -28,7 +28,7 @@ import {
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { assertEpochsHold, EpochFenceRefusal } from '../src/epochFence';
-import { signGuarded, SigningRefused } from '../src/signingGuard';
+import { LeaseLapsedBeforeBroadcast, requireLeaseForBroadcast, signGuarded, SigningRefused } from '../src/signingGuard';
 import { withGasLimitRule } from '../src/submissionQueue';
 import { DIAMOND_ABI_VIEM, PriceGuardABI, VaipakamTimelockABI, VaultBeaconABI } from '@vaipakam/contracts/abis';
 import { summarizeFailure } from '@vaipakam/lib/errorDescription';
@@ -552,6 +552,14 @@ export function autoPauseChain(opts: AutoPauseChainOptions): AutoPauseChain {
       } catch (err) {
         if (!(err instanceof SigningRefused)) throw err;
         return { kind: 'refused', reason: `the signing guard held the pause: ${err.reason}` };
+      }
+      // The last check before the bytes leave: the run's lease must still
+      // leave the broadcast margin, or the signed pause is discarded.
+      try {
+        await requireLeaseForBroadcast(opts.chainId);
+      } catch (err) {
+        if (!(err instanceof LeaseLapsedBeforeBroadcast)) throw err;
+        return { kind: 'refused', reason: 'the run no longer holds its lease with the broadcast margin left; the signed pause was discarded' };
       }
       const hash = await client.sendRawTransaction({ serializedTransaction: serialized });
       // Sent: whatever the receipt wait says, the hash is recorded, so a

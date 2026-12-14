@@ -631,12 +631,16 @@ keeper's signing guard: the fee fields must sit within the chain's gas
 ceilings (`GAS_MAX_FEE_PER_GAS_WEI`, `GAS_MAX_PRIORITY_FEE_PER_GAS_WEI`,
 `GAS_MAX_TX_FEE_WEI` in the watcher's own env file, the built-in ceilings
 when unset), and a held pause is posted to the operator chat and tried again
-next run. What the change scan found holds only for the chain it read: the
+next run. Like a keeper pass, the run answers for the lease acquisition it
+started under: each signature renews that acquisition and each broadcast
+checks that the broadcast margin is still left, so a run that outlives its
+lease (a suspended machine, a stalled read) discards the signed pause. What the change scan found holds only for the chain it read: the
 last block scanned is kept with its hash, and when a reorg replaces it every
 explanation and unexplained change the scan held is dropped and the range is
-placed again from the last match. The block where the code last matched is
-kept with its hash too; when a reorg replaces it, that baseline steps back
-256 blocks and the range is placed again from there. Each change log is
+placed again from the last match. The block where the code last matched and
+the ownership scan's last block are kept with their hashes too; when a reorg
+replaces one, that cursor steps back 256 blocks and the range is read again
+from there, so an ownership move a reorg brings in is still posted. Each change log is
 judged on its own, so two upgrades of one proxy in one transaction are two
 changes. A new unexplained change needs its own later-block confirmation.
 

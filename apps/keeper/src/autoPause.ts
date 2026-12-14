@@ -53,7 +53,7 @@
  */
 import type { Address, Hex } from 'viem';
 import { summarizeFailure } from '@vaipakam/lib/errorDescription';
-import { MAX_SCAN_BLOCKS, PLACEMENT_MARKS, placeCodeChange, type ChangeTx, type CodeCheck, type Explanation, type OwnershipChange } from './autoPauseCode';
+import { MAX_SCAN_BLOCKS, PLACEMENT_MARKS, placeCodeChange, readBoundCursor, writeBoundCursor, type ChangeTx, type CodeCheck, type Explanation, type OwnershipChange } from './autoPauseCode';
 import { planLedgerReads, type VaultSource } from './autoPauseLedger';
 
 export type SignalId = 'price' | 'room' | 'code' | 'vault-ledger' | 'treasury-ledger';
@@ -644,16 +644,22 @@ async function noteDowntime(chain: AutoPauseChain, deps: RunDeps, now: number): 
  * scan starts at the first run's block and moves only after a clean read.
  */
 async function ownershipReading(chain: AutoPauseChain, deps: RunDeps, block: bigint): Promise<void> {
-  const mark = await deps.marks.get(chain.chainId, 'owner-scan');
-  if (mark === null) {
-    await deps.marks.set(chain.chainId, 'owner-scan', block.toString());
+  // A bound cursor (autoPauseCode.ts): a reorg that replaces a block already
+  // scanned steps it back, so an ownership move the new chain carries in that
+  // range is read and posted. A notice already posted for the old chain is
+  // posted again only if its interval has passed.
+  const cursor = await readBoundCursor(deps.marks, chain.chainId, 'owner-scan', (b) => chain.blockHash(b));
+  if (cursor === null) {
+    await writeBoundCursor(deps.marks, chain.chainId, 'owner-scan', block, await chain.blockHash(block));
     return;
   }
-  const from = BigInt(mark) + 1n;
+  const from = cursor.block + 1n;
   if (from > block) return;
   const to = from + MAX_SCAN_BLOCKS - 1n < block ? from + MAX_SCAN_BLOCKS - 1n : block;
   let moves: OwnershipChange[];
+  let before: string;
   try {
+    before = await chain.blockHash(to);
     moves = await chain.ownershipChanges(from, to);
   } catch (err) {
     await deps.alert(chain.chainId, `auto-pause:owner-unreadable:${chain.chainId}`, `Auto-pause watcher on ${chain.name}: ownership changes from block ${from} could not be read: ${shortError(err)}. It reads them again next run.`, REALERT_SEC);
@@ -676,7 +682,12 @@ async function ownershipReading(chain: AutoPauseChain, deps: RunDeps, block: big
     deps.log(`[auto-pause] ${chain.name}: ${undelivered} ownership notice(s) from blocks ${from}-${to} not delivered; read again next run`);
     return;
   }
-  await deps.marks.set(chain.chainId, 'owner-scan', to.toString());
+  // A reorg while the range was read moves nothing: the next run reads it again.
+  if ((await chain.blockHash(to)).toLowerCase() !== before.toLowerCase()) {
+    deps.log(`[auto-pause] ${chain.name}: block ${to} was replaced while ownership changes were read; read again next run`);
+    return;
+  }
+  await writeBoundCursor(deps.marks, chain.chainId, 'owner-scan', to, before);
 }
 
 /** Signal 3: the comparison, confirmed from the second endpoint, and placed. */
@@ -685,9 +696,8 @@ async function codeReading(chain: AutoPauseChain, deps: RunDeps, open: Map<strin
   const c = await chain.checkCode(block);
   if (c.state === 'no-record') return [{ signal: 'code', subject, why: `no record: ${c.why}; this signal never pauses without one` }];
   if (c.state === 'match') {
-    await deps.marks.set(chain.chainId, 'code-match', block.toString());
+    await writeBoundCursor(deps.marks, chain.chainId, 'code-match', block, await chain.blockHash(block));
     await deps.marks.set(chain.chainId, 'code-match-fp', c.fingerprint);
-    await deps.marks.set(chain.chainId, 'code-match-hash', await chain.blockHash(block));
     for (const m of PLACEMENT_MARKS) await deps.marks.remove(chain.chainId, m);
     // One cleared reading per open code row (and per placement), so whichever
     // row is open is closed with its notice.

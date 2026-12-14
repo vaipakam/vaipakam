@@ -183,9 +183,42 @@ export interface PlacementMarks {
   remove(chainId: number, name: string): Promise<void>;
 }
 
-/** The marks a placement keeps between runs; all cleared together. */
-/** How far the baseline steps back when a reorg replaced its block. */
+/** How far a cursor steps back when a reorg replaced its block. */
 export const REORG_REWIND_BLOCKS = 256n;
+
+/**
+ * A block cursor bound to the chain it was read on: the mark `name` holds the
+ * block, `${name}-hash` that block's hash. The one rule both scans (the code
+ * placement's baseline and the ownership scan) read their cursor by. When the
+ * block was replaced by a reorg, or no hash is kept, the cursor steps back
+ * {@link REORG_REWIND_BLOCKS} (deeper than the reorgs the watched chains
+ * make) and binds the block it lands on, so whatever the replaced range now
+ * holds is read again: a cursor can move back, never past a block it has not
+ * read on the current chain. Returns null when no cursor is kept.
+ */
+export async function readBoundCursor(
+  marks: PlacementMarks,
+  chainId: number,
+  name: string,
+  blockHash: (block: bigint) => Promise<string>,
+): Promise<{ block: bigint; rewound: boolean } | null> {
+  const mark = await marks.get(chainId, name);
+  if (mark === null) return null;
+  const block = BigInt(mark);
+  const kept = await marks.get(chainId, `${name}-hash`);
+  if (kept !== null && (await blockHash(block)).toLowerCase() === kept.toLowerCase()) return { block, rewound: false };
+  const rewound = block > REORG_REWIND_BLOCKS ? block - REORG_REWIND_BLOCKS : 0n;
+  await writeBoundCursor(marks, chainId, name, rewound, await blockHash(rewound));
+  return { block: rewound, rewound: true };
+}
+
+/** Move a bound cursor to `block`, read with `hash` before its range was read. */
+export async function writeBoundCursor(marks: PlacementMarks, chainId: number, name: string, block: bigint, hash: string): Promise<void> {
+  await marks.set(chainId, name, block.toString());
+  await marks.set(chainId, `${name}-hash`, hash);
+}
+
+/** The marks a placement keeps between runs; all cleared together. */
 
 export const PLACEMENT_MARKS = ['code-scan', 'code-scan-hash', 'code-found', 'code-unexplained'] as const;
 
@@ -231,27 +264,19 @@ export async function placeCodeChange(deps: {
   blockHash: (block: bigint) => Promise<string>;
 }): Promise<Placement> {
   const { chainId, block, marks } = deps;
-  const matchMark = await marks.get(chainId, 'code-match');
-  if (matchMark === null) {
+  // The baseline is a bound cursor: a reorg that replaces the block where the
+  // code last matched may have moved the change below it, so the baseline
+  // steps back and the range is placed again from there. A wider scan can
+  // only find more changes, never fewer.
+  const baseline = await readBoundCursor(marks, chainId, 'code-match', deps.blockHash);
+  if (baseline === null) {
     const detail =
       'The change cannot be placed: no block where the code last matched the anchor is recorded (the code differed when this service first read it), so it alerts only, and the launch check refuses arming in this state. Update the record, or confirm the change by hand.';
     return { kind: 'unplaceable', figures: 'code differs; change not placeable', detail };
   }
-  // The baseline is bound to its block's hash too. A reorg that replaces the
-  // block where the code last matched may have moved the change below it, so
-  // the baseline steps back REORG_REWIND_BLOCKS (deeper than the reorgs the
-  // watched chains make; the stepped-back block is bound by its own hash in
-  // turn) and the range is placed again from there: a wider scan can only
-  // find more changes, never fewer.
-  let matchBlock = BigInt(matchMark);
-  const matchHash = await marks.get(chainId, 'code-match-hash');
-  if (matchHash === null || (await deps.blockHash(matchBlock)).toLowerCase() !== matchHash.toLowerCase()) {
-    const rewound = matchBlock > REORG_REWIND_BLOCKS ? matchBlock - REORG_REWIND_BLOCKS : 0n;
-    for (const m of PLACEMENT_MARKS) await marks.remove(chainId, m);
-    await marks.set(chainId, 'code-match', rewound.toString());
-    await marks.set(chainId, 'code-match-hash', await deps.blockHash(rewound));
-    matchBlock = rewound;
-  }
+  if (baseline.rewound) for (const m of PLACEMENT_MARKS) await marks.remove(chainId, m);
+  const matchBlock = baseline.block;
+  const matchMark = matchBlock.toString();
   let scanned = BigInt((await marks.get(chainId, 'code-scan')) ?? matchMark);
   let found = Number((await marks.get(chainId, 'code-found')) ?? '0');
   let unexplained = await marks.get(chainId, 'code-unexplained');

@@ -568,6 +568,26 @@ describe('the run (#4190)', () => {
     expect(chain.sent).toEqual([]);
   });
 
+  it('reads ownership moves again when a reorg replaces a block already scanned (#4190 Codex r7)', async () => {
+    const move: OwnershipChange = { hash: '0xbeef' as Hex, block: 101n, emitter: DIAMOND, event: 'RoleGranted', detail: 'ADMIN_ROLE granted to d' };
+    const chain = fakeChain({ owners: [] });
+    chain.next();
+    let fork = 'a';
+    chain.blockHash = async (b) => `0x${fork}${b}`;
+    const marks = memMarks({ 'code-match': '50', 'owner-scan': '100', 'owner-scan-hash': '0xa100' });
+    const said: string[] = [];
+    const base = { chains: [chain], store: memStore(), marks, vaults: vaultSource(), settings: settings(), armed: false, adopted: adoptedHere, holdLease: async () => true, nowSec: () => 0, log: () => {} };
+    await runAutoPause({ ...base, alert: async (_c, _k, t) => void said.push(t) });
+    expect(marks.m.get('1|owner-scan')).toBe('101');
+    expect(said.filter((a) => a.startsWith('OWNERSHIP'))).toHaveLength(0);
+    // Block 101 is replaced by one carrying a role grant: it is read and posted.
+    fork = 'b';
+    chain.ownershipChanges = async (from, to) => [move].filter((o) => o.block >= from && o.block <= to);
+    await runAutoPause({ ...base, alert: async (_c, _k, t) => void said.push(t) });
+    expect(said.filter((a) => a.startsWith('OWNERSHIP'))).toHaveLength(1);
+    expect(said.find((a) => a.startsWith('OWNERSHIP'))).toMatch(/ADMIN_ROLE granted to d/);
+  });
+
   it('keeps a notice that was not delivered in the outbox and posts it on a later run', async () => {
     const move: OwnershipChange = { hash: '0xfeed' as Hex, block: 101n, emitter: DIAMOND, event: 'RoleGranted', detail: 'ADMIN_ROLE granted to c' };
     const chain = fakeChain({ owners: [move] });
