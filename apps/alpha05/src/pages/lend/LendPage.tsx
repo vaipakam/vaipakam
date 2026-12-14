@@ -160,7 +160,8 @@ export function LendPage() {
   const view: MatchesView = ownMatches;
 
   const assets: Hex[] = [...suggested.map((s) => s.address), ...(pair.lending ? [pair.lending] : []), ...(pair.collateral ? [pair.collateral] : [])];
-  const meta = useTokenMeta(assets).data;
+  const metaRead = useTokenMeta(assets);
+  const meta = metaRead.data;
 
   const termsOpen = termsGate.session !== null;
   const autoOpen = autoComposing === true || autoDraft !== null;
@@ -203,12 +204,18 @@ export function LendPage() {
 
   // #4100 — a pair whose Auto-lend is stopped: the form opens on the limits
   // the protocol still records for it (never the money).
-  const lendingDecimals = meta?.[lending.toLowerCase()]?.decimals ?? null;
-  const stoppedPrefill = lendChoice.data?.stopped && lendingDecimals !== null ? inputFromIntent(lendChoice.data.stopped, lendingDecimals) : null;
-  // The form waits for that read: a field typed on the defaults would be
+  const stopped = lendChoice.data?.stopped ?? null;
+  const lendingMeta = meta?.[lending.toLowerCase()];
+  const lendingDecimals = lendingMeta?.decimals ?? null;
+  const stoppedPrefill = stopped !== null && lendingDecimals !== null ? inputFromIntent(stopped, lendingDecimals) : null;
+  // The token's decimals could not be read (the read failed, or the token
+  // answered none): the recorded amounts cannot be shown, so the form opens
+  // on the defaults and says so (the review still reads the record).
+  const decimalsUnread = stopped !== null && lendingDecimals === null && (metaRead.state === 'failed' || lendingMeta !== undefined);
+  // The form waits for those reads: a field typed on the defaults would be
   // kept over the recorded limits once they arrive. A failed read opens on
   // the defaults (the review still reads the record it replaces).
-  const prefillPending = lendChoice.state === 'reading' || (lendChoice.data?.stopped != null && lendingDecimals === null);
+  const prefillPending = lendChoice.state === 'reading' || (stopped !== null && lendingDecimals === null && !decimalsUnread);
 
   const termsUnknown = connected && walletChain !== null && terms.state === 'failed';
   const takeDisabled = !connected || walletChain === null || terms.state !== 'ready' || termsOpen;
@@ -289,6 +296,12 @@ export function LendPage() {
               {text('autoLend.prefillReading')}
             </p>
           ) : (
+            <>
+            {decimalsUnread && (
+              <p className="tier-b" data-testid="autolend-prefill-unread">
+                {text('autoLend.prefillDecimalsUnread')}
+              </p>
+            )}
             <AutoLendForm
               chain={walletChain}
               own={own}
@@ -296,6 +309,7 @@ export function LendPage() {
               collateral={offerPair.collateral}
               meta={meta}
               prefill={stoppedPrefill ?? undefined}
+              prefillSolverOnly={stopped?.requiresKeeperAuth === true}
               onReview={reviewAuto}
               onCancel={() => setAutoComposing(null)}
               onOneTime={() => {
@@ -304,6 +318,7 @@ export function LendPage() {
                 setComposing(true);
               }}
             />
+            </>
           )}
         </section>
       )}

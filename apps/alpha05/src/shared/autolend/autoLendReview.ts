@@ -179,7 +179,7 @@ export async function readAutoLendReview(own: OwnStateClient, diamond: Hex, draf
   let effective: EffectivePreset;
   let instantCleared = false;
   if (draft.preset !== null) {
-    effective = effectivePreset({ ...draft.preset, proRata: draft.parsed.acceptsProRata }, preset.relend, preset.instant);
+    effective = effectivePreset({ ...draft.preset, proRata: draft.parsed.acceptsProRata }, preset.relend, preset.instant, base?.requiresKeeperAuth === true);
   } else {
     const c = changeEffective(instantRecord, draft.parsed.acceptsProRata, preset.instant, preset.relend, draft.lendUntil === 0n);
     effective = c.effective;
@@ -418,7 +418,7 @@ export function presetRows(r: AutoLendReview, copy: Copy): ReceiptRow[] {
   };
   rows.push(row('autoLend.rowRelend', relend(), e.relendStep));
   if (chosen !== null) {
-    const off = instantOff(e.proRata, r.preset.instant);
+    const off = instantOff(e.proRata, r.preset.instant, r.base?.requiresKeeperAuth === true);
     const instant = (on: boolean, picked: boolean): string => {
       if (on) return text('autoLend.instantOn');
       switch (off) {
@@ -430,6 +430,8 @@ export function presetRows(r: AutoLendReview, copy: Copy): ReceiptRow[] {
           return text('autoLend.instantOffUnknown');
         case 'needs-pro-rata':
           return text('autoLend.instantOffProRata');
+        case 'solver-only':
+          return text('autoLend.instantOffSolverOnly');
         default:
           return text(picked ? 'autoLend.instantOffUnknown' : 'autoLend.instantSwitchedOff');
       }

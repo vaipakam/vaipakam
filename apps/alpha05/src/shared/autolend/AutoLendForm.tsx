@@ -47,6 +47,9 @@ interface AutoLendFormProps {
    *  the protocol still records for it, which the form opens on (the money
    *  is never prefilled). */
   prefill?: AutoLendInput;
+  /** #4100 — the stopped record a start again restores keeps fills to the
+   *  services the lender allowed: the instant market's switches are off. */
+  prefillSolverOnly?: boolean;
   /** #3761 — the one link from the form to a one-time offer (a new setup). */
   onOneTime?: () => void;
 }
@@ -60,7 +63,7 @@ interface AutoLendFormProps {
  * is checked against the network's live maximum. The typed form is kept,
  * so a navigation away or a review closed to change a figure keeps it.
  */
-export function AutoLendForm({ chain, own, lending, collateral, meta, onReview, onCancel, flowKey = AUTOLEND_KEY, change, prefill, onOneTime }: AutoLendFormProps) {
+export function AutoLendForm({ chain, own, lending, collateral, meta, onReview, onCancel, flowKey = AUTOLEND_KEY, change, prefill, prefillSolverOnly = false, onOneTime }: AutoLendFormProps) {
   const { text, format } = useCopy();
   const { isAdvanced } = useMode();
   const isChange = change !== undefined;
@@ -220,6 +223,7 @@ export function AutoLendForm({ chain, own, lending, collateral, meta, onReview, 
           preset={preset}
           facts={facts}
           failed={factsRead.state === 'failed'}
+          solverOnly={prefillSolverOnly}
           onPreset={(next) => {
             setPreset(next);
             if (next.proRata !== input.proRata) set({ proRata: next.proRata });

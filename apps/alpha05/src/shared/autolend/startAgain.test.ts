@@ -44,5 +44,17 @@ describe('#4100 Start again drops what was not sent', () => {
     dropUnsentLendForms(store);
     expect(store.value(`${LEND_TERMS_KEY}:session`)).not.toBeNull();
     expect(store.value(`${AUTOLEND_KEY}:pending`)).not.toBeNull();
+    // The held action's form stays too, so Edit after the acceptance
+    // reopens what was typed.
+    expect(store.value(`${AUTOLEND_KEY}:input`)).toEqual({ amount: '1' });
+  });
+  it('still drops a form with no action held behind the Terms acceptance', () => {
+    const store = new TxStore();
+    fill(store);
+    store.setValue(`${AUTOLEND_KEY}:pending`, null);
+    store.update(LEND_TERMS_KEY, (e) => ({ ...e, phase: { kind: 'signing' } }));
+    dropUnsentLendForms(store);
+    expect(store.value(`${AUTOLEND_KEY}:input`)).toBeNull();
+    expect(store.value(`${LEND_OFFER_KEY}:pending`)).not.toBeNull();
   });
 });
