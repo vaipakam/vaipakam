@@ -2568,3 +2568,29 @@ a.btn {
 .page.private dd {
   overflow-wrap: anywhere;
 }
+
+/* #4518 — a topic heading's guide icon, and the guide section the help
+   panel shows: the summary, the "Read the guide" button, the section. */
+.topic-heading .topic-link {
+  margin-inline-start: 4px;
+}
+.guide-summary {
+  font-weight: 500;
+}
+.guide-open {
+  margin: 4px 0 8px;
+}
+.guide-section {
+  border-top: 1px solid var(--border);
+  margin-top: 8px;
+  padding-top: 4px;
+  overflow-wrap: anywhere;
+}
+.guide-section .guide-h {
+  font-size: 1rem;
+  color: var(--text-strong);
+  margin: 12px 0 4px;
+}
+.guide-section pre {
+  overflow-x: auto;
+}

@@ -52,6 +52,12 @@ export const copy = {
     why: B('Why?'),
     close: B('Close'),
     guideLink: B('Read more in the user guide'),
+    about: B('About {{topic}}'),
+    guideLoading: B('Loading this part of the guide…'),
+    guideMissing: A('This part of the guide could not be loaded here. The whole guide is at the link below.'),
+    guideOpen: B('Read the guide'),
+    guideInEnglish: B('Shown in English: this part of the guide is not in your language yet.'),
+    fullGuide: B('Open the whole guide'),
   },
   wallet: {
     connect: B('Connect wallet'),
