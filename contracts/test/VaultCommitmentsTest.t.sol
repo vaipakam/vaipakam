@@ -326,7 +326,7 @@ contract VaultCommitmentsTest is SetupTest {
         bytes32 h = T.structHash(T.KIND_SET_ASIDE, terms);
         vm.prank(acct);
         nft.safeTransferFrom(acct, address(vault), 42, abi.encode(h));
-        (address a, uint256 id, uint256 amt) = vc.nftSendOf(h);
+        (address a, uint256 id, uint256 amt) = vc.nftSendOf(h, address(nft));
         assertEq(a, address(nft));
         assertEq(id, 42);
         assertEq(amt, 1);
@@ -334,7 +334,7 @@ contract VaultCommitmentsTest is SetupTest {
         assertEq(tracked, 1, "the owner's send is in the record");
         _spend(terms, 2, "");
         assertTrue(vc.isUsed(h));
-        (a,,) = vc.nftSendOf(h);
+        (a,,) = vc.nftSendOf(h, address(nft));
         assertEq(a, address(0), "the send is consumed");
     }
 
@@ -395,12 +395,30 @@ contract VaultCommitmentsTest is SetupTest {
         bytes32 h = T.structHash(T.KIND_SET_ASIDE, terms);
         LyingNft liar = new LyingNft();
         liar.lie(address(vault), acct, 46, h);
-        (address a,,) = vc.nftSendOf(h);
-        assertEq(a, address(liar), "the send names the caller's own contract");
-        vm.expectRevert(
-            abi.encodeWithSelector(VaultCommitments.CommitmentNftMismatch.selector, h, address(liar), 46, 1)
-        );
+        (address a,,) = vc.nftSendOf(h, address(liar));
+        assertEq(a, address(liar), "the send is kept under the caller's own contract");
+        (a,,) = vc.nftSendOf(h, address(nft));
+        assertEq(a, address(0), "nothing is recorded for the real collection");
+        vm.expectRevert(abi.encodeWithSelector(VaultCommitments.CommitmentNotProven.selector, h, uint8(2)));
         _spend(terms, 2, "");
+    }
+
+    /// @dev A contract that calls the hook itself after the owner's genuine
+    ///      send, naming the same commitment, cannot replace that send's
+    ///      record: records are kept per reporting contract.
+    function test_lyingTokenContract_cannotOverwriteAGenuineSend() public {
+        nft.mint(acct, 48);
+        bytes memory terms = _terms(18, address(nft), 48, 1);
+        bytes32 h = T.structHash(T.KIND_SET_ASIDE, terms);
+        vm.prank(acct);
+        nft.safeTransferFrom(acct, address(vault), 48, abi.encode(h));
+        LyingNft liar = new LyingNft();
+        liar.lie(address(vault), acct, 48, h);
+        (address a, uint256 id,) = vc.nftSendOf(h, address(nft));
+        assertEq(a, address(nft), "the genuine send stands");
+        assertEq(id, 48);
+        _spend(terms, 2, "");
+        assertTrue(vc.isUsed(h));
     }
 
     function test_ownerTookTokenBack_refused() public {
