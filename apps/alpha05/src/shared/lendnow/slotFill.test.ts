@@ -30,6 +30,7 @@ const review = (p: Partial<SlotFillReview> = {}): SlotFillReview => ({
   treasuryFeeBps: 1000n,
   lif: null,
   classes: null,
+  refinanceCover: null,
   block: 5n,
   readAt: 0,
   ...p,

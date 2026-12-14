@@ -29,6 +29,7 @@ import { formatBps } from '../ui/format';
 import type { LegOutcome } from '../tx/outcome';
 import { lenderTermConsequences, lenderTermRows } from '../accept/lenderReceipt';
 import { lifFeeOf, readLifTerms, sameLifTerms, type LifTerms } from '../offers/initiationFee';
+import { readRefinanceCover, refinanceCoverRows, type RefinanceCover } from '../offers/refinanceCover';
 
 type Hex = `0x${string}`;
 type Copy = Pick<CopyAccess, 'text' | 'format'>;
@@ -58,6 +59,10 @@ export interface SlotFillReview {
    *  any discount the borrower holds; null when unread. */
   lif: LifTerms | null;
   classes: readonly [AssetClass, AssetClass] | null;
+  /** For a refinance request, the old loan's payoff and the borrower's
+   *  payoff permission at the same block; null for any other request.
+   *  Shown, never compared in a re-check (`refinanceCover.ts`). */
+  refinanceCover: RefinanceCover | null;
   block: bigint;
   readAt: number;
 }
@@ -89,14 +94,16 @@ export async function readSlotFillReview(own: OwnStateClient, diamond: Hex, offe
     );
     const slot = row?.intent ?? null;
     const fill = slot ? fillFor(offer, slot) : 0n;
-    const [verdict, classes] = await Promise.all([
+    const oldLoan = refinancePayoff(offer);
+    const [verdict, classes, refinanceCover] = await Promise.all([
       slot ? previewSlotFill(c, diamond, account, account, slot, offerId, fill, b).catch(() => null) : Promise.resolve(null),
       Promise.all([readAssetClass(c, diamond, offer.lendingAsset, b), readAssetClass(c, diamond, offer.collateralAsset, b)]).then(
         (r) => r as readonly [AssetClass, AssetClass],
         () => null,
       ),
+      oldLoan === null ? Promise.resolve(null) : readRefinanceCover(c, diamond, oldLoan, offerId, block.number),
     ]);
-    return { offer, slot, fill, verdict, fee, lif, classes, block: block.number };
+    return { offer, slot, fill, verdict, fee, lif, classes, refinanceCover, block: block.number };
   });
   return {
     identity,
@@ -110,6 +117,7 @@ export async function readSlotFillReview(own: OwnStateClient, diamond: Hex, offe
     treasuryFeeBps: value.fee,
     lif: value.lif,
     classes: value.classes,
+    refinanceCover: value.refinanceCover,
     block: value.block,
     readAt: Date.now(),
   };
@@ -203,6 +211,12 @@ export function slotFillReceipt(r: SlotFillReview, w: SlotFillWords, copy: Copy)
     value: openFee === null ? { kind: 'unknown', why: text('lendNow.openingFeeUnread') } : { kind: 'amount', asset: lending, amount: r.fill - openFee },
     binding: false,
   });
+  // A refinance fill goes through only while the borrower's payoff
+  // permission covers the rest of the old loan's payoff (§18.2 item 6).
+  if (payoff !== null) {
+    const cover: RefinanceCover = r.refinanceCover ?? { kind: 'unread' };
+    rows.push(...refinanceCoverRows(cover, payoff, lending, openFee === null ? null : r.fill - openFee, r.readAt / 1000, copy));
+  }
   rows.push({
     label: text('lendNow.rowRate'),
     value: rate === null ? { kind: 'unknown', why: text('lendNow.slotUnanswered') } : { kind: 'text', text: format('lendNow.ratePct', { rate: formatBps(rate) }) },

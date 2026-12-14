@@ -21,6 +21,7 @@ import { useTermsGate } from '../../shared/terms/useTermsGate';
 import { useStoredValue, useTxEntries, useTxEntry } from '../../shared/tx/txStore';
 import type { TxPhase } from '../../shared/tx/outcome';
 import { Notice } from '../../shared/ui/Notice';
+import { reviewIdentity } from '../../shared/ui/ActionFlow';
 import { formatBps, shortAddress } from '../../shared/ui/format';
 import {
   byTimeWaited,
@@ -53,8 +54,20 @@ export function lendNowFlowKey(p: LendPick): string {
     : `${KEY}.slot.${p.offerId.toString()}.${p.source.collateral.toLowerCase()}.${p.source.slot}`;
 }
 
+/** The lender's picks, with the wallet and network they were made under
+ *  (`reviewIdentity`): an offer id names a request on one network only, so
+ *  picks never carry over to another wallet or network. */
+interface Picked {
+  identity: string;
+  picks: LendPick[];
+}
+
 /** The picks being sent, one after another, and how far the sending got. */
 interface Sending {
+  /** The wallet and network the batch was started under. Under any other,
+   *  nothing in it is opened or advanced: its picks name requests and
+   *  transactions on that network only. */
+  identity: string;
   picks: LendPick[];
   /** The pick whose own flow is open now; `picks.length` once every pick
    *  was offered or the lender stopped. */
@@ -124,10 +137,14 @@ export function LendNowPage() {
   const [shown, setShown] = useState(LEND_NOW_BATCH);
   const [filters, setFilters] = useState<LendFilters>(NO_FILTERS);
   const [typed, setTyped] = useState({ maxLtv: '', maxTerm: '', minRate: '', amountMin: '', amountMax: '' });
-  const [picks, setPicks] = useStoredValue<LendPick[]>(`${KEY}:picks`);
-  const [sending, setSending] = useStoredValue<Sending>(`${KEY}:sending`);
+  const [picks, setPicks] = useStoredValue<Picked>(`${KEY}:picked`);
+  const [sending, setSending] = useStoredValue<Sending>(`${KEY}:batch`);
   const [pendingStart, setPendingStart] = useState(false);
-  const chosen = picks ?? [];
+  const identity = own !== null ? reviewIdentity(own) : null;
+  // Picks made under another wallet or network are not shown or sent here.
+  const chosen = picks !== null && picks.identity === identity ? picks.picks : [];
+  // A batch started under another wallet or network is held, not opened.
+  const foreign = sending !== null && sending.identity !== identity;
 
   const base = connected && chain !== null && own !== null;
   const ready = base && asset !== null;
@@ -180,7 +197,9 @@ export function LendNowPage() {
     return format('lendNow.overSlot', { slot: String(r.slot + 1), coll: symbol(r.collateral), total: amt(r.total), have: amt(r.have) });
   };
 
-  const begin = () => setSending({ picks: chosen, at: 0, stopped: false });
+  const begin = () => {
+    if (identity !== null) setSending({ identity, picks: chosen, at: 0, stopped: false });
+  };
   const start = () => {
     if (terms.data?.kind === 'needed') {
       setPendingStart(true);
@@ -211,8 +230,8 @@ export function LendNowPage() {
   };
 
   const termsOpen = termsGate.session !== null;
-  const current = sending !== null && sending.at < sending.picks.length ? sending.picks[sending.at]! : null;
-  const after = sending !== null && sending.at >= sending.picks.length;
+  const current = sending !== null && !foreign && sending.at < sending.picks.length ? sending.picks[sending.at]! : null;
+  const after = sending !== null && !foreign && sending.at >= sending.picks.length;
   const entries = useTxEntries();
   // Each pick's phase as the results state it: the one stored as its flow
   // closed, else its live tracker (a pick left open by "Stop").
@@ -222,7 +241,8 @@ export function LendNowPage() {
   };
   const reopened = sending !== null && after && sending.open !== undefined ? (sending.picks.find((p) => lendNowFlowKey(p) === sending.open) ?? null) : null;
   // Done drops the batch, and with it the only way back to a flow still out.
-  const stillOut = sending !== null && after && sending.picks.some((p) => sending.results?.[lendNowFlowKey(p)] === undefined && outstanding(livePhase(p)));
+  const anyOut = sending !== null && sending.picks.some((p) => sending.results?.[lendNowFlowKey(p)] === undefined && outstanding(livePhase(p)));
+  const stillOut = after && anyOut;
   const busy = sending !== null;
 
   /** A pick's own flow: the wallet-funded accept or the slot fill. */
@@ -397,7 +417,9 @@ export function LendNowPage() {
                   meta={meta}
                   picks={chosen}
                   disabled={termsOpen}
-                  onPick={(s) => setPicks((p) => togglePick(p ?? [], r.offer.id, s))}
+                  onPick={(s) => {
+                    if (identity !== null) setPicks((p) => ({ identity, picks: togglePick(p !== null && p.identity === identity ? p.picks : [], r.offer.id, s) }));
+                  }}
                   limits={filters}
                 />
               ))}
@@ -467,6 +489,17 @@ export function LendNowPage() {
           {chain && own && flowFor(current, chain, own, next)}
           <button type="button" className="btn" onClick={stop}>
             {text('lendNow.stop')}
+          </button>
+        </section>
+      )}
+
+      {foreign && (
+        <section className="borrow-section" aria-labelledby="lend-now-foreign" data-testid="lend-now-foreign">
+          <h2 id="lend-now-foreign">{text('lendNow.foreignTitle')}</h2>
+          <p className="tier-a">{text('lendNow.foreignNote')}</p>
+          {anyOut && <p className="tier-b">{text('lendNow.foreignOut')}</p>}
+          <button type="button" className="btn" onClick={finish} disabled={anyOut}>
+            {text('lendNow.foreignDrop')}
           </button>
         </section>
       )}

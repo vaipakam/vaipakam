@@ -53,6 +53,7 @@ function review(over: Partial<AcceptReview> = {}): AcceptReview {
     termsAge: null,
     priceRisk: { kind: 'ratio', ltvBps: 5000n, liqLtvBps: 8000n },
     lateFee: null,
+    refinanceCover: null,
     readAt: 1,
     ...over,
   } as AcceptReview;

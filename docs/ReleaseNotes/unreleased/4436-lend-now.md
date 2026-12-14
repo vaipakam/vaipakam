@@ -17,3 +17,7 @@ Each way of funding a request, your wallet or one of your slots, is held to your
 Closes #4436.
 
 > Caveat: there is no Anvil spec for the screen yet; its rules, reads and the slot fill are covered by unit tests.
+
+A refinance request now says, before the lender signs, what the borrower's own wallet still has to pay toward the old loan and whether the borrower's payoff permission covers it: none attached, already used, expired, too small, or attached until a stated time. The figures are the protocol's own read of the payoff and the permission, or are marked as unread. This shows on the review of a slot fill and on the ordinary review for taking a refinance request from the wallet, which is where Lend now's wallet picks go.
+
+Picks and a running batch are now tied to the wallet and network they were made on. An offer number only means something on its own network, so after a switch the picks are not shown, and a batch started elsewhere is held with a note to switch back rather than opened against the wrong network. It can be set aside once nothing in it may still run. Rates, loan-to-value figures and the platform fee on the Lend now screen now carry their percent sign.
