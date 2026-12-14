@@ -8697,6 +8697,7 @@ export const copy = {
       partialFill: { name: B('Partial-fill matching'), effect: B('Off: the order matcher is closed and an accepted offer fills once. Open loans are unaffected.') },
       lenderIntent: { name: B('Auto-lend (lender intents)'), effect: B('Off: no Auto-lend is filled. Open loans are unaffected.') },
       periodicInterest: { name: B('Periodic interest'), effect: B('Off: new loans cannot carry a periodic interest schedule.') },
+      baskets: { name: B('Collateral baskets'), effect: B('Off: no new basket offer is posted or filled. Open basket loans are unaffected.') },
       fullTariff: {
         name: B('Full fee tariff'),
         effect: B('Off: no new loan can opt into the full tariff. Open loans are unaffected.'),
@@ -8787,6 +8788,7 @@ export const copy = {
       priceGuard: B('Price guard'),
       rewardGraceSeconds: B('Reward day-close grace'),
       notificationFeeVpfi: B('Notification fee per loan side'),
+      basketsEnabled: B('Collateral baskets'),
       periodicInterestEnabled: B('Periodic interest'),
       numeraireSymbol: B('Numeraire'),
       minPrincipalForFinerCadence: B('Smallest principal for a finer payment schedule'),
