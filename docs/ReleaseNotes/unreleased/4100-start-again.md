@@ -1,4 +1,4 @@
-## alpha05 — "Start again" on an Auto-lend balance card (PR #<n>)
+## alpha05 — "Start again" on an Auto-lend balance card (PR #4506)
 
 A stopped Auto-lend is no longer listed (the protocol drops it from the
 wallet's list), so its money shows on its own balance card, "Set aside, not
