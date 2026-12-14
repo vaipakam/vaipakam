@@ -37,12 +37,21 @@ function OpenOnRequest({ request }: { request: number }) {
   // ConnectKit hands back a new `setOpen` on every provider render, so the
   // effect runs again when the list closes or changes view. Open it only for
   // a request not yet handled, or closing the list would open it again.
+  //
+  // The open waits one task. ConnectKit's own modal, rendered after this
+  // component inside the provider, closes the list from an effect on its
+  // first mount when no wallet is connected; opened in the same pass, the
+  // list was closed again before it showed. A request counts as handled
+  // only once the open has run, so an effect re-run that cancels the timer
+  // does not lose it.
   const handled = useRef(0);
   useEffect(() => {
-    if (request > handled.current) {
+    if (request <= handled.current) return;
+    const timer = window.setTimeout(() => {
       handled.current = request;
       setOpen(true);
-    }
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [request, setOpen]);
   return null;
 }
