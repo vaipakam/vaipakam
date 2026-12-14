@@ -45,7 +45,7 @@ export function WaitingRow({ row, time, block, walletBalance, meta, picks, onPic
   else if (row.price.kind === 'illiquid') ltv = text('lendNow.noPrice');
   else ltv = text('lendNow.ltvUnread');
   const cap =
-    row.ltvCap.kind === 'bps' ? format('lendNow.cap', { cap: formatBps(row.ltvCap.bps) }) : row.ltvCap.kind === 'none' ? text('lendNow.capNone') : text('lendNow.capUnread');
+    row.ltvCap.kind === 'bps' ? format('lendNow.cap', { cap: formatBps(row.ltvCap.bps) }) : text('lendNow.capUnread');
 
   const walletWhy =
     funding.wallet === null

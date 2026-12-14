@@ -27,6 +27,7 @@ import { figured, type Receipt, type ReceiptRow, type ReceiptText } from '../rec
 import { loanRiskKey, settlementOf } from '../risk/keyRisks';
 import { formatBps } from '../ui/format';
 import type { LegOutcome } from '../tx/outcome';
+import { lenderTermConsequences, lenderTermRows } from '../accept/lenderReceipt';
 
 type Hex = `0x${string}`;
 type Copy = Pick<CopyAccess, 'text' | 'format'>;
@@ -125,7 +126,28 @@ export function slotFillChanged(a: SlotFillReview, b: SlotFillReview, copy: Copy
   const oa = a.verdict !== null && verdictOk(a.verdict);
   const ob = b.verdict !== null && verdictOk(b.verdict);
   if (oa !== ob) return copy.text('lendNow.changedVerdict');
+  // The protocol's share, including a move to or from unread: the review
+  // states it, so a change the reader did not see is never signed over.
+  if (a.treasuryFeeBps !== b.treasuryFeeBps) return copy.text('lendNow.changedFee');
+  if (lifecycleKey(a.offer) !== lifecycleKey(b.offer)) return copy.text('lendNow.changedTerms');
   return null;
+}
+
+/** The request's terms the review states, as one comparable string. */
+function lifecycleKey(o: StoredOffer): string {
+  return [
+    o.durationDays,
+    o.useFullTermInterest,
+    o.allowsPartialRepay,
+    o.periodicInterestCadence,
+    o.allowsPrepayListing,
+    o.allowsParallelSale,
+    o.parallelSaleOrderHash,
+    o.collateralAsset,
+    o.collateralAssetType,
+  ]
+    .map(String)
+    .join('|');
 }
 
 export interface SlotFillWords {
@@ -153,6 +175,10 @@ export function slotFillReceipt(r: SlotFillReview, w: SlotFillWords, copy: Copy)
     binding: true,
   });
   rows.push({ label: text('lendNow.rowTerm'), value: { kind: 'text', text: format('lendNow.termDays', { days: o.durationDays.toString() }) }, binding: true });
+  // The request's lifecycle terms bind the loan the fill opens, as on a
+  // wallet-funded accept: how interest is owed, its schedule, part
+  // repayment and the rest, each stated even at its default.
+  rows.push(...lenderTermRows(o, copy));
   // The collateral a part fill locks is the protocol's to work out at the
   // fill, in proportion to the amount; it is stated as such, never guessed.
   rows.push({ label: text('lendNow.rowCollateral'), value: { kind: 'unknown', why: format('lendNow.collateralAtFill', { coll: w.symbol(o.collateralAsset) }) }, binding: true });
@@ -166,6 +192,7 @@ export function slotFillReceipt(r: SlotFillReview, w: SlotFillWords, copy: Copy)
   }
   const payoff = refinancePayoff(o);
   if (payoff !== null) consequences.push(format('lendNow.refinance', { loan: payoff.toString() }));
+  consequences.push(...lenderTermConsequences(o, copy));
   consequences.push(text('lendNow.fromBalanceNote'));
   const settlement = r.classes === null ? 'unknown' : settlementOf(r.classes[0], r.classes[1]);
   return {

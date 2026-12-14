@@ -8,6 +8,8 @@ For each request the lender picks where the money comes from: the wallet, or one
 
 Sending goes one pick at a time, each through its own reviewed flow: a wallet pick through the existing accept (Terms, the exact approval, a fresh check and the receipt), a slot pick through a new step that checks the fill again with a dry run as the signer just before sending and measures the loan from the transaction's logs. One refused pick does not stop the rest, and the lender can stop between picks. The end shows what happened to each pick, and offers to set up lending on each pair just used.
 
+A slot pick's review states the request's own terms the loan takes on (how interest is owed, its schedule, part repayment and the rest), as a wallet accept does, and its last check before sending stops if the protocol's share of the interest or those terms changed. A new-loan cap of zero is shown as a cap of zero, since it refuses every loan on that collateral. The end list keeps each pick's result after its flow closes.
+
 The list comes from the index, read in pages; if more requests wait than it read it says the oldest may be missing, and if the index cannot answer it reads the newest requests from the chain and says so. Everything else on a row is read from the chain at one block.
 
 Closes #4436.

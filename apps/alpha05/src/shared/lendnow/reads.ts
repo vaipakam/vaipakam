@@ -208,7 +208,9 @@ async function readCap(c: PublicClient, diamond: Hex, collateral: Hex, b: AtBloc
       >,
     );
     if (r === null) return { kind: 'unread' };
-    return r[0] === 0n ? { kind: 'none' } : { kind: 'bps', bps: r[0] };
+    // A zero cap binds: the opening check refuses any loan-to-value above
+    // it, so every loan on this collateral is refused today.
+    return { kind: 'bps', bps: r[0] };
   } catch {
     return { kind: 'unread' };
   }

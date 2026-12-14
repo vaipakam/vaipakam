@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { getAddress, isAddress, parseUnits } from 'viem';
+import { formatUnits, getAddress, isAddress, parseUnits } from 'viem';
 import { useAccount } from 'wagmi';
 import { useOwnStateClient } from '../../chain/ownRail';
 import { getSupportedChain } from '../../chain/chains';
@@ -19,6 +19,7 @@ import { TermsPrompt } from '../../shared/terms/TermsPrompt';
 import { useTerms } from '../../shared/terms/useTerms';
 import { useTermsGate } from '../../shared/terms/useTermsGate';
 import { useStoredValue, useTxEntry } from '../../shared/tx/txStore';
+import type { TxPhase } from '../../shared/tx/outcome';
 import { Notice } from '../../shared/ui/Notice';
 import { formatBps, shortAddress } from '../../shared/ui/format';
 import {
@@ -55,6 +56,11 @@ interface Sending {
    *  was offered or the lender stopped. */
   at: number;
   stopped: boolean;
+  /** Each closed pick's last phase, by its flow key, taken as its flow
+   *  closed (the flow resets its tracker then, so the result list cannot
+   *  read it back afterwards). A pick left open by "Stop" has none here and
+   *  is read from its own tracker. */
+  results?: Record<string, TxPhase>;
 }
 
 function parsePart(v: string, decimals: number): bigint | null {
@@ -95,7 +101,12 @@ export function LendNowPage() {
 
   const suggested = chain ? suggestedAssets(chain) : [];
   const fromLink = params.get('asset');
-  const [asset, setAsset] = useState<Hex | null>(fromLink && isAddress(fromLink) ? getAddress(fromLink) : (suggested[0]?.address ?? null));
+  // The lender's own pick, with the network it was made on (null for one a
+  // link carried, which holds on any network). Without a pick that holds
+  // here, the network's first suggested asset is shown, so a page opened
+  // before the wallet connected settles once the network is known.
+  const [picked, setPicked] = useState<{ chainId: number | null; asset: Hex } | null>(fromLink && isAddress(fromLink) ? { chainId: null, asset: getAddress(fromLink) } : null);
+  const asset: Hex | null = picked !== null && (picked.chainId === null || picked.chainId === chain?.chainId) ? picked.asset : (suggested[0]?.address ?? null);
   const [shown, setShown] = useState(LEND_NOW_BATCH);
   const [filters, setFilters] = useState<LendFilters>(NO_FILTERS);
   const [typed, setTyped] = useState({ maxLtv: '', maxTerm: '', minRate: '', amountMin: '', amountMax: '' });
@@ -104,7 +115,8 @@ export function LendNowPage() {
   const [pendingStart, setPendingStart] = useState(false);
   const chosen = picks ?? [];
 
-  const ready = connected && chain !== null && own !== null && asset !== null;
+  const base = connected && chain !== null && own !== null;
+  const ready = base && asset !== null;
   const ids = useOwnRead(['lendNow', 'ids', asset?.toLowerCase()], (c) => readRequestIds(world.indexerFor(chain!.chainId), chain!.chainId, c, diamond, asset!), {
     enabled: ready,
   });
@@ -163,7 +175,13 @@ export function LendNowPage() {
     }
     begin();
   };
-  const next = () => setSending((s) => (s === null ? s : { ...s, at: s.at + 1 }));
+  const next = (last?: TxPhase) =>
+    setSending((s) => {
+      if (s === null) return s;
+      const pick = s.picks[s.at];
+      const results = pick !== undefined && last !== undefined ? { ...s.results, [lendNowFlowKey(pick)]: last } : s.results;
+      return { ...s, at: s.at + 1, results };
+    });
   const stop = () => setSending((s) => (s === null ? s : { ...s, at: s.picks.length, stopped: true }));
   const finish = () => {
     setSending(null);
@@ -186,7 +204,7 @@ export function LendNowPage() {
       </p>
       {!connected && <p className="tier-b">{text('lend.connect')}</p>}
       {connected && chain === null && <p className="tier-b">{text('lend.unsupported')}</p>}
-      {ready && !busy && (
+      {base && !busy && (
         <section className="borrow-section" aria-labelledby="lend-now-asset">
           <h2 id="lend-now-asset">{text('lendNow.assetTitle')}</h2>
           <label className="field">
@@ -194,12 +212,14 @@ export function LendNowPage() {
             <select
               value={asset ?? ''}
               onChange={(e) => {
-                setAsset(getAddress(e.target.value));
+                if (e.target.value === '') return;
+                setPicked({ chainId: chain?.chainId ?? null, asset: getAddress(e.target.value) });
                 setShown(LEND_NOW_BATCH);
                 setPicks(null);
                 clearFilters();
               }}
             >
+              {asset === null && <option value="">{text('lendNow.assetNone')}</option>}
               {[...suggested.map((s) => s.address), ...(asset && !suggested.some((s) => s.address.toLowerCase() === asset.toLowerCase()) ? [asset] : [])].map((a) => (
                 <option key={a} value={a}>
                   {symbol(a)}
@@ -263,13 +283,16 @@ export function LendNowPage() {
               type="button"
               className="btn"
               onClick={() => {
-                const f = filtersFromSlot(s);
+                const slotFilters = filtersFromSlot(s);
+                const f = decimals === null ? { ...slotFilters, amountMin: null } : slotFilters;
                 setFilters(f);
                 setTyped({
                   maxLtv: f.maxLtvBps === null ? '' : formatBps(f.maxLtvBps),
                   maxTerm: f.maxTermDays === null ? '' : f.maxTermDays.toString(),
                   minRate: f.minRateBps === null ? '' : formatBps(f.minRateBps),
-                  amountMin: '',
+                  // The slot's smallest fill, in the lending token's own
+                  // units; left blank (and unfiltered) while they are unread.
+                  amountMin: f.amountMin === null || decimals === null ? '' : formatUnits(f.amountMin, decimals),
                   amountMax: '',
                 });
               }}
@@ -427,7 +450,7 @@ export function LendNowPage() {
           {sending.stopped && <p className="tier-a">{text('lendNow.stoppedNote')}</p>}
           <ul>
             {sending.picks.map((p) => (
-              <PickResult key={lendNowFlowKey(p)} pick={p} />
+              <PickResult key={lendNowFlowKey(p)} pick={p} last={sending.results?.[lendNowFlowKey(p)] ?? null} />
             ))}
           </ul>
           {chain &&
@@ -457,10 +480,10 @@ export function LendNowPage() {
 
 /** One pick's result, from its own flow's tracker: the outcome it measured,
  *  or that it was not sent. */
-function PickResult({ pick }: { pick: LendPick }) {
+function PickResult({ pick, last }: { pick: LendPick; last: TxPhase | null }) {
   const { text, format } = useCopy();
   const entry = useTxEntry(lendNowFlowKey(pick));
-  const phase = entry.phase;
+  const phase = last ?? entry.phase;
   const id = pick.offerId.toString();
   if (phase.kind === 'measured') {
     return (

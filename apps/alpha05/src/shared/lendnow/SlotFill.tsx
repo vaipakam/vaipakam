@@ -10,6 +10,7 @@ import { askThrough } from '../tx/simulate';
 import { useStoredValue, useTxNote } from '../tx/txStore';
 import { useMounted, useReviewRefresh } from '../tx/useReviewRefresh';
 import { useTrackedTx } from '../tx/useTrackedTx';
+import type { TxPhase } from '../tx/outcome';
 import { ActionFlow, reviewIdentity, type Recheck } from '../ui/ActionFlow';
 import { Notice } from '../ui/Notice';
 import { shortAddress } from '../ui/format';
@@ -25,7 +26,8 @@ interface SlotFillProps {
   slot: number;
   chain: SupportedChain;
   own: OwnStateClient;
-  onClose: () => void;
+  /** `last`: the transaction's phase before the flow reset (`ActionFlow`). */
+  onClose: (last?: TxPhase) => void;
 }
 
 /**
@@ -162,11 +164,11 @@ export function SlotFill({ flowKey, offerId, collateral, slot, chain, own, onClo
     return m && m.decimals !== null ? { symbol: m.symbol ?? shortAddress(a), decimals: m.decimals } : null;
   };
 
-  const close = () => {
+  const close = (last?: TxPhase) => {
     setReview(null);
     setStep(null);
     reviewOpened.current = false;
-    onClose();
+    onClose(last);
   };
 
   return (

@@ -15,7 +15,7 @@ const COLL = '0x00000000000000000000000000000000000000c1' as const;
 const BORROWER = '0x00000000000000000000000000000000000000b1' as const;
 
 const offer = (p: Partial<StoredOffer> = {}): StoredOffer =>
-  ({ id: 9n, offerType: 1, creator: BORROWER, lendingAsset: LEND, collateralAsset: COLL, amount: 1000n, durationDays: 365n, refinanceTargetLoanId: 0n, ...p }) as unknown as StoredOffer;
+  ({ id: 9n, offerType: 1, creator: BORROWER, lendingAsset: LEND, collateralAsset: COLL, amount: 1000n, durationDays: 365n, refinanceTargetLoanId: 0n, useFullTermInterest: false, allowsPartialRepay: false, periodicInterestCadence: 0, allowsPrepayListing: false, allowsParallelSale: false, collateralAssetType: 0, parallelSaleOrderHash: `0x${'0'.repeat(64)}`, ...p }) as unknown as StoredOffer;
 const ok = (p: Partial<IntentVerdict> = {}): IntentVerdict => ({ intentError: 0, matchError: 0, riskBlock: 0, matchRateBps: 500n, matchAmount: 1000n, ...p });
 const review = (p: Partial<SlotFillReview> = {}): SlotFillReview => ({
   identity: 'x',
@@ -49,24 +49,39 @@ describe('slotFillChanged', () => {
     expect(slotFillChanged(review(), review({ verdict: ok({ riskBlock: 2 }) }), copy)).toBe('lendNow.changedVerdict');
     expect(slotFillChanged(review(), review({ block: 6n }), copy)).toBeNull();
   });
+  it("reports the protocol's share moving, to or from unread, and the request's terms changing", () => {
+    expect(slotFillChanged(review(), review({ treasuryFeeBps: 1200n }), copy)).toBe('lendNow.changedFee');
+    expect(slotFillChanged(review(), review({ treasuryFeeBps: null }), copy)).toBe('lendNow.changedFee');
+    expect(slotFillChanged(review({ treasuryFeeBps: null }), review(), copy)).toBe('lendNow.changedFee');
+    expect(slotFillChanged(review(), review({ offer: offer({ useFullTermInterest: true }) }), copy)).toBe('lendNow.changedTerms');
+    expect(slotFillChanged(review(), review({ offer: offer({ periodicInterestCadence: 1 }) }), copy)).toBe('lendNow.changedTerms');
+  });
 });
 
 describe('slotFillReceipt', () => {
   it('states the fill, the rate, the interest with its fee, and leaves the collateral to the fill', () => {
     const r = slotFillReceipt(review(), words, copy);
     const labels = r.rows.map((x) => x.label);
-    expect(labels).toEqual(['lendNow.rowRequest', 'lendNow.rowFrom', 'lendNow.rowLent', 'lendNow.rowRate', 'lendNow.rowTerm', 'lendNow.rowCollateral', 'lendNow.rowInterest']);
+    expect(labels.slice(0, 5)).toEqual(['lendNow.rowRequest', 'lendNow.rowFrom', 'lendNow.rowLent', 'lendNow.rowRate', 'lendNow.rowTerm']);
+    // The request's lifecycle terms, as a wallet-funded accept states them.
+    expect(labels).toEqual(expect.arrayContaining(['accept.rowInterest', 'accept.rowSchedule', 'accept.rowPartial']));
+    expect(labels.slice(-2)).toEqual(['lendNow.rowCollateral', 'lendNow.rowInterest']);
     expect(r.rows[2].value).toEqual({ kind: 'amount', asset: LEND, amount: 1000n });
-    expect(r.rows[5].value.kind).toBe('unknown');
+    expect(r.rows.at(-2)!.value.kind).toBe('unknown');
     // 1000 at 5% for a year is 50.
-    expect(r.rows[6].value).toEqual({ kind: 'amount', asset: LEND, amount: 50n });
-    expect(r.consequences).toEqual(['lendNow.fromBalanceNote']);
+    expect(r.rows.at(-1)!.value).toEqual({ kind: 'amount', asset: LEND, amount: 50n });
+    expect(r.consequences).toEqual(['lendAccept.loseProRata', 'lendNow.fromBalanceNote']);
     expect(r.prompts).toBe(1);
   });
   it('states an unread rate as unknown and names no interest figure', () => {
     const r = slotFillReceipt(review({ verdict: null }), words, copy);
     expect(r.rows.find((x) => x.label === 'lendNow.rowRate')!.value.kind).toBe('unknown');
     expect(r.rows.some((x) => x.label === 'lendNow.rowInterest')).toBe(false);
+  });
+  it('states full-term interest and a schedule as the request sets them', () => {
+    const r = slotFillReceipt(review({ offer: offer({ useFullTermInterest: true, periodicInterestCadence: 1 }) }), words, copy);
+    expect(r.consequences[0]).toBe('lendAccept.loseFullTerm');
+    expect(r.consequences.some((c) => String(c).startsWith('lendAccept.loseCadence'))).toBe(true);
   });
   it('says when the request repays a loan', () => {
     const r = slotFillReceipt(review({ offer: offer({ refinanceTargetLoanId: 4n }) }), words, copy);
