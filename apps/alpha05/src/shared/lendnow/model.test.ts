@@ -8,6 +8,7 @@ import {
   confirmationsOf,
   filtersFromSlot,
   fundingOf,
+  NO_LIMITS,
   NO_FILTERS,
   openingHealthBps,
   passes,
@@ -116,12 +117,12 @@ describe('fundingOf', () => {
   it('checks the lender\'s loan-to-value limit against the setting\'s own ratio', () => {
     const tight = { kind: 'ratio', ltvBps: 7_500n, liqLtvBps: 8_000n } as const;
     const r = request(1n, { slots: [{ slot: slot(), fill: E18, verdict: OK, price: tight }] });
-    expect(fundingOf(r, null, 8_000n).usable).toEqual([{ kind: 'slot', collateral: TLIQ, slot: 0 }]);
-    const f = fundingOf(r, null, 7_000n);
+    expect(fundingOf(r, null, { ...NO_LIMITS, maxLtvBps: 8_000n }).usable).toEqual([{ kind: 'slot', collateral: TLIQ, slot: 0 }]);
+    const f = fundingOf(r, null, { ...NO_LIMITS, maxLtvBps: 7_000n });
     expect(f.usable).toEqual([]);
-    expect(f.slots).toEqual([{ slot: slot(), verdict: OK, aboveLimit: true }]);
+    expect(f.slots).toEqual([{ slot: slot(), verdict: OK, outside: 'aboveLimit' }]);
     const unread = request(1n, { slots: [{ slot: slot(), fill: E18, verdict: OK, price: { kind: 'unread' } as never }] });
-    expect(fundingOf(unread, null, 7_000n).usable).toEqual([]);
+    expect(fundingOf(unread, null, { ...NO_LIMITS, maxLtvBps: 7_000n }).usable).toEqual([]);
   });
 
   it('treats an unanswered preview as not usable', () => {
@@ -140,10 +141,26 @@ describe('fundingOf', () => {
   it('holds back a setting whose fill rate is below the lowest rate, by its own rate', () => {
     const cheap: IntentVerdict = { ...OK, matchRateBps: 900n };
     const r = request(1n, { rateBps: 1_200n, slots: [{ slot: slot(), fill: E18, verdict: cheap, price: RATIO }] });
-    const f = fundingOf(r, null, null, 1_000n);
+    const f = fundingOf(r, null, { ...NO_LIMITS, minRateBps: 1_000n });
     expect(f.usable).toEqual([]);
-    expect(f.slots).toEqual([{ slot: slot(), verdict: cheap, belowRate: true }]);
-    expect(fundingOf(r, null, null, 900n).usable).toEqual([{ kind: 'slot', collateral: TLIQ, slot: 0 }]);
+    expect(f.slots).toEqual([{ slot: slot(), verdict: cheap, outside: 'belowRate' }]);
+    expect(fundingOf(r, null, { ...NO_LIMITS, minRateBps: 900n }).usable).toEqual([{ kind: 'slot', collateral: TLIQ, slot: 0 }]);
+  });
+
+  it('holds each route to the amount range on what it would lend (Codex #4505 r5)', () => {
+    // A ranged request: the wallet accepts the lower 1, a slot fills 3.
+    const big: IntentVerdict = { ...OK, matchAmount: 3n * E18 };
+    const r = request(1n, { slots: [{ slot: slot(), fill: 3n * E18, verdict: big, price: RATIO }] });
+    const capped = fundingOf(r, 2n * E18, { ...NO_LIMITS, amountMax: 2n * E18 });
+    expect(capped.usable).toEqual([{ kind: 'wallet' }]);
+    expect(capped.slots).toEqual([{ slot: slot(), verdict: big, outside: 'outsideAmount' }]);
+    const floored = fundingOf(r, 2n * E18, { ...NO_LIMITS, amountMin: 2n * E18 });
+    expect(floored.usable).toEqual([{ kind: 'slot', collateral: TLIQ, slot: 0 }]);
+    expect(floored.wallet).toEqual({ kind: 'outside', reason: 'outsideAmount', amount: E18 });
+    // A slot whose room caps it below the lender's least is held back too.
+    const small: IntentVerdict = { ...OK, matchAmount: E18 / 2n };
+    const r2 = request(1n, { slots: [{ slot: slot(), fill: E18 / 2n, verdict: small, price: RATIO }] });
+    expect(fundingOf(r2, null, { ...NO_LIMITS, amountMin: E18 }).slots[0].outside).toBe('outsideAmount');
   });
 });
 
@@ -178,8 +195,14 @@ describe('filters', () => {
     expect(passes(r, { ...NO_FILTERS, collateral: TLIQ.toUpperCase() as Hex })).toBe(true);
     expect(passes(r, { ...NO_FILTERS, maxTermDays: 29n })).toBe(false);
     expect(passes(r, { ...NO_FILTERS, minRateBps: 901n })).toBe(false);
-    expect(passes(r, { ...NO_FILTERS, amountMin: E18 + 1n })).toBe(false);
-    expect(passes(r, { ...NO_FILTERS, amountMax: E18 - 1n })).toBe(false);
+    // A fixed-size request (its most equals its amount) is held to the range as is.
+    const fixed = request(3n, { offer: offer({ id: 3n, offerType: 1, creator: BORROWER, amountMax: E18 }) });
+    expect(passes(fixed, { ...NO_FILTERS, amountMin: E18 + 1n })).toBe(false);
+    expect(passes(fixed, { ...NO_FILTERS, amountMax: E18 - 1n })).toBe(false);
+    // A ranged request stays listed while its range meets the lender's.
+    const ranged = request(2n, { offer: offer({ id: 2n, offerType: 1, creator: BORROWER, amountMax: 5n * E18 }) });
+    expect(passes(ranged, { ...NO_FILTERS, amountMin: 3n * E18 })).toBe(true);
+    expect(passes(ranged, { ...NO_FILTERS, amountMin: 6n * E18 })).toBe(false);
   });
 });
 

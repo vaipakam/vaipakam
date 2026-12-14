@@ -83,20 +83,59 @@ export function sameSource(a: Source, b: Source): boolean {
 }
 
 /** Why the wallet cannot fund a request. */
-export type WalletWhy = { kind: 'refused'; why: NotTakeable } | { kind: 'short'; have: bigint; need: bigint } | { kind: 'unread' };
+export type WalletWhy =
+  | { kind: 'refused'; why: NotTakeable }
+  | { kind: 'short'; have: bigint; need: bigint }
+  | { kind: 'unread' }
+  /** The protocol admits the accept, but it falls outside the lender's own
+   *  limits ({@link routeOutside}); `amount` is what it would lend. */
+  | { kind: 'outside'; reason: RouteOutside; amount: bigint };
 
 /** Why a setting cannot fund a request: its first refusal, or no answer. */
 export type SlotWhy = {
   slot: IntentSummary;
   verdict: IntentVerdict | null;
-  /** The preview admits the fill, but the loan-to-value it would open at is
-   *  above the lender's own limit, or could not be read against it. */
-  aboveLimit?: true;
-  /** The preview admits the fill, but at a rate below the lender's own
-   *  lowest rate: a slot fill opens at the rate the match sets, which on a
-   *  ranged request can be under the request's highest. */
-  belowRate?: true;
+  /** The preview admits the fill, but it falls outside the lender's own
+   *  limits ({@link routeOutside}). */
+  outside?: RouteOutside;
 };
+
+/** The lender's own limits that apply to each route on its own terms:
+ *  the loan-to-value, rate and amount the route would actually open at. */
+export type RouteLimits = Pick<LendFilters, 'maxLtvBps' | 'minRateBps' | 'amountMin' | 'amountMax'>;
+
+export const NO_LIMITS: RouteLimits = { maxLtvBps: null, minRateBps: null, amountMin: null, amountMax: null };
+
+/** Why one route falls outside the lender's limits: its loan-to-value is
+ *  above the limit or could not be read against it, its rate is below the
+ *  lowest, or what it lends is outside the amount range. */
+export type RouteOutside = 'aboveLimit' | 'belowRate' | 'outsideAmount';
+
+/** The terms one route would open at. A slot fill opens on its own
+ *  collateral requirement, at the rate the match sets and for the amount
+ *  the slot fills (up to the request's upper amount, capped by the slot's
+ *  room); a wallet accept at the request's own figures. So the lender's
+ *  limits are checked against these, never only against the request. */
+export interface RouteTerms {
+  price: PriceRisk;
+  rateBps: bigint;
+  amount: bigint;
+}
+
+/** The ONE rule for whether a route is inside the lender's limits; null
+ *  when it is. Every route, wallet or slot, is checked by it. */
+export function routeOutside(l: RouteLimits, t: RouteTerms): RouteOutside | null {
+  if (l.maxLtvBps !== null && (t.price.kind !== 'ratio' || t.price.ltvBps > l.maxLtvBps)) return 'aboveLimit';
+  if (l.minRateBps !== null && t.rateBps < l.minRateBps) return 'belowRate';
+  if ((l.amountMin !== null && t.amount < l.amountMin) || (l.amountMax !== null && t.amount > l.amountMax)) return 'outsideAmount';
+  return null;
+}
+
+/** What a slot route would lend: the preview's match amount, else the fill
+ *  it was asked for. */
+export function slotLends(v: Pick<SlotVerdict, 'fill' | 'verdict'>): bigint {
+  return v.verdict !== null && v.verdict.matchAmount > 0n ? v.verdict.matchAmount : v.fill;
+}
 
 /** Which sources can fund a request now, and why each other one cannot. */
 export interface Funding {
@@ -123,21 +162,26 @@ export function pickAmount(r: WaitingRequest, s: Source): bigint {
  * wallet is not offered). A setting can when the protocol's preview of a
  * fill from it refuses nothing. Every source that cannot says why.
  */
-export function fundingOf(r: WaitingRequest, walletBalance: bigint | null, maxLtvBps: bigint | null = null, minRateBps: bigint | null = null): Funding {
+export function fundingOf(r: WaitingRequest, walletBalance: bigint | null, limits: RouteLimits = NO_LIMITS): Funding {
   const usable: Source[] = [];
   let wallet: WalletWhy | null = null;
   if (r.wallet.kind === 'refused') wallet = { kind: 'refused', why: r.wallet.why };
   else if (walletBalance === null) wallet = { kind: 'unread' };
   else if (walletBalance < r.wallet.preview.effectivePrincipal) wallet = { kind: 'short', have: walletBalance, need: r.wallet.preview.effectivePrincipal };
-  else usable.push({ kind: 'wallet' });
+  else {
+    const amount = r.wallet.preview.effectivePrincipal;
+    const out = routeOutside(limits, { price: r.price, rateBps: r.rateBps, amount });
+    if (out !== null) wallet = { kind: 'outside', reason: out, amount };
+    else usable.push({ kind: 'wallet' });
+  }
   const slots: SlotWhy[] = [];
   for (const s of r.slots) {
-    if (s.verdict === null || !verdictOk(s.verdict)) slots.push({ slot: s.slot, verdict: s.verdict });
-    // The slot opens on its own collateral requirement, so the lender's
-    // loan-to-value limit is checked against this route's ratio.
-    else if (maxLtvBps !== null && (s.price.kind !== 'ratio' || s.price.ltvBps > maxLtvBps)) slots.push({ slot: s.slot, verdict: s.verdict, aboveLimit: true });
-    // The slot opens at the rate the match sets, not the request's highest.
-    else if (minRateBps !== null && s.verdict.matchRateBps < minRateBps) slots.push({ slot: s.slot, verdict: s.verdict, belowRate: true });
+    if (s.verdict === null || !verdictOk(s.verdict)) {
+      slots.push({ slot: s.slot, verdict: s.verdict });
+      continue;
+    }
+    const out = routeOutside(limits, { price: s.price, rateBps: s.verdict.matchRateBps, amount: slotLends(s) });
+    if (out !== null) slots.push({ slot: s.slot, verdict: s.verdict, outside: out });
     else usable.push({ kind: 'slot', collateral: s.slot.collateralAsset, slot: s.slot.slot });
   }
   return { usable, wallet, slots, noSlot: r.slots.length === 0, walletStep: r.wallet.kind === 'step' && wallet === null ? r.wallet.need : null };
@@ -179,7 +223,12 @@ export function passes(r: WaitingRequest, f: LendFilters): boolean {
   if (f.maxLtvBps !== null && (r.price.kind !== 'ratio' || r.price.ltvBps > f.maxLtvBps)) return false;
   if (f.maxTermDays !== null && r.offer.durationDays > f.maxTermDays) return false;
   if (f.minRateBps !== null && r.rateBps < f.minRateBps) return false;
-  if (f.amountMin !== null && r.amount < f.amountMin) return false;
+  // A ranged request can be filled anywhere from its lower amount to its
+  // upper one, so it stays listed while that range meets the lender's; each
+  // route is then held to the range on what it would actually lend
+  // ({@link routeOutside}).
+  const hi = r.offer.amountMax > r.amount ? r.offer.amountMax : r.amount;
+  if (f.amountMin !== null && hi < f.amountMin) return false;
   if (f.amountMax !== null && r.amount > f.amountMax) return false;
   return true;
 }

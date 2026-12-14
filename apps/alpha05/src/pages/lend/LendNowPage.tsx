@@ -398,8 +398,7 @@ export function LendNowPage() {
                   picks={chosen}
                   disabled={termsOpen}
                   onPick={(s) => setPicks((p) => togglePick(p ?? [], r.offer.id, s))}
-                  maxLtvBps={filters.maxLtvBps}
-                  minRateBps={filters.minRateBps}
+                  limits={filters}
                 />
               ))}
             </ul>
@@ -489,6 +488,7 @@ export function LendNowPage() {
                 key={c}
                 type="button"
                 className="btn"
+                disabled={stillOut}
                 onClick={() => {
                   saveLastPair(LEND_PAIR_STORE, chain.chainId, { lending: asset, collateral: getAddress(c) });
                   finish();

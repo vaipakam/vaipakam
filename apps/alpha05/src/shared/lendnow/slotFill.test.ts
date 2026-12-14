@@ -52,6 +52,13 @@ describe('slotFillChanged', () => {
     expect(slotFillChanged(review(), review({ lif: { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 80n } }), copy)).toBe('lendNow.changedFee');
     expect(slotFillChanged(review(), review({ block: 6n }), copy)).toBeNull();
   });
+  it('reports the collateral the fill locks moving, to or from none named (Codex #4505 r5)', () => {
+    const at = (c: bigint) => review({ verdict: ok({ reqCollateral: c }) });
+    expect(slotFillChanged(at(500n), at(600n), copy)).toBe('lendNow.changedCollateral');
+    expect(slotFillChanged(at(0n), at(600n), copy)).toBe('lendNow.changedCollateral');
+    expect(slotFillChanged(at(500n), at(0n), copy)).toBe('lendNow.changedCollateral');
+    expect(slotFillChanged(at(500n), at(500n), copy)).toBeNull();
+  });
   it("reports the protocol's share moving, to or from unread, and the request's terms changing", () => {
     expect(slotFillChanged(review(), review({ treasuryFeeBps: 1200n }), copy)).toBe('lendNow.changedFee');
     expect(slotFillChanged(review(), review({ treasuryFeeBps: null }), copy)).toBe('lendNow.changedFee');

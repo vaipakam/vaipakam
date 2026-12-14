@@ -132,12 +132,23 @@ export function slotFillChanged(a: SlotFillReview, b: SlotFillReview, copy: Copy
   const oa = a.verdict !== null && verdictOk(a.verdict);
   const ob = b.verdict !== null && verdictOk(b.verdict);
   if (oa !== ob) return copy.text('lendNow.changedVerdict');
+  // The collateral the fill locks, including a move to or from unread: the
+  // protocol works it out from live prices and the slot's current limit
+  // (`LibIntentFill.admitFill`), so the figure the review showed can move
+  // while the amount, rate and verdict stay the same.
+  if (lockedCollateral(a) !== lockedCollateral(b)) return copy.text('lendNow.changedCollateral');
   // The protocol's share, including a move to or from unread: the review
   // states it, so a change the reader did not see is never signed over.
   if (a.treasuryFeeBps !== b.treasuryFeeBps) return copy.text('lendNow.changedFee');
   if ((a.lif === null) !== (b.lif === null) || (a.lif !== null && b.lif !== null && !sameLifTerms(a.lif, b.lif))) return copy.text('lendNow.changedFee');
   if (lifecycleKey(a.offer) !== lifecycleKey(b.offer)) return copy.text('lendNow.changedTerms');
   return null;
+}
+
+/** The collateral the review shows the fill locking, or null when the
+ *  preview names none (the review then says it is worked out at the fill). */
+function lockedCollateral(r: SlotFillReview): bigint | null {
+  return r.verdict !== null && r.verdict.reqCollateral > 0n ? r.verdict.reqCollateral : null;
 }
 
 /** The request's terms the review states, as one comparable string. */
@@ -204,7 +215,7 @@ export function slotFillReceipt(r: SlotFillReview, w: SlotFillWords, copy: Copy)
   rows.push(...lenderTermRows(o, copy));
   // The collateral a part fill locks is the protocol's to work out at the
   // fill, in proportion to the amount; it is stated as such, never guessed.
-  const locked = r.verdict !== null && r.verdict.reqCollateral > 0n ? r.verdict.reqCollateral : null;
+  const locked = lockedCollateral(r);
   rows.push(
     locked === null
       ? { label: text('lendNow.rowCollateral'), value: { kind: 'unknown', why: format('lendNow.collateralAtFill', { coll: w.symbol(o.collateralAsset) }) }, binding: true }

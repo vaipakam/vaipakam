@@ -12,6 +12,8 @@ A slot pick's review states the request's own terms the loan takes on (how inter
 
 The list comes from the index, read in pages; if more requests wait than it read it says the oldest may be missing, and if the index cannot answer it reads the newest requests from the chain and says so. Everything else on a row is read from the chain at one block.
 
+Each way of funding a request, your wallet or one of your slots, is held to your own limits on what it would actually lend: the loan-to-value, the lowest rate and the amount range. A slot fill stops if the collateral it would lock has changed since you reviewed it.
+
 Closes #4436.
 
 > Caveat: there is no Anvil spec for the screen yet; its rules, reads and the slot fill are covered by unit tests.

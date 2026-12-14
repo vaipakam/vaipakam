@@ -4,7 +4,7 @@ import { cadenceText, acceptErrorText, gateBlockText, stateText } from '../accep
 import { tokenAmount, type TokenMetaMap } from '../reads/tokenMeta';
 import { Notice } from '../ui/Notice';
 import { formatBps, formatSpan, shortAddress } from '../ui/format';
-import { fundingOf, openingHealthBps, pickOf, sameSource, slotKey, waitedSeconds, type LendPick, type Source, type WaitingRequest } from './model';
+import { fundingOf, openingHealthBps, pickOf, sameSource, slotKey, slotLends, waitedSeconds, type LendPick, type RouteLimits, type RouteOutside, type Source, type WaitingRequest } from './model';
 import { slotVerdictText } from './slotFill';
 import type { PriceRisk } from '../whatIf/whatIf';
 
@@ -20,11 +20,9 @@ interface WaitingRowProps {
   picks: readonly LendPick[];
   onPick: (source: Source) => void;
   disabled: boolean;
-  /** The lender's loan-to-value limit, applied to each slot's own ratio. */
-  maxLtvBps: bigint | null;
-  /** The lender's lowest-rate filter: a slot whose fill would open below
-   *  it is not offered. */
-  minRateBps: bigint | null;
+  /** The lender's loan-to-value, rate and amount limits, applied to each
+   *  route on what it would actually open at ({@link routeOutside}). */
+  limits: RouteLimits;
 }
 
 /**
@@ -34,13 +32,13 @@ interface WaitingRowProps {
  * waited; and which of the lender's sources can fund it now, with why each
  * other one cannot. Nothing is scored or recommended.
  */
-export function WaitingRow({ row, time, block, walletBalance, meta, picks, onPick, disabled, maxLtvBps, minRateBps }: WaitingRowProps) {
+export function WaitingRow({ row, time, block, walletBalance, meta, picks, onPick, disabled, limits }: WaitingRowProps) {
   const copy = useCopy();
   const { text, format } = copy;
   const o = row.offer;
   const amt = (a: Hex, v: bigint) => tokenAmount(v, a, meta, format);
   const symbol = (a: Hex) => meta?.[a.toLowerCase()]?.symbol ?? shortAddress(a);
-  const funding = fundingOf(row, walletBalance, maxLtvBps, minRateBps);
+  const funding = fundingOf(row, walletBalance, limits);
   const picked = pickOf(picks, o.id);
   const hf = openingHealthBps(row.price);
   const schedule = cadenceText(o.periodicInterestCadence, copy);
@@ -62,6 +60,13 @@ export function WaitingRow({ row, time, block, walletBalance, meta, picks, onPic
   const cap =
     row.ltvCap.kind === 'bps' ? format('lendNow.cap', { cap: formatBps(row.ltvCap.bps) }) : text('lendNow.capUnread');
 
+  // Why a route falls outside the lender's own limits, on its own terms.
+  const outsideText = (why: RouteOutside, price: PriceRisk, rateBps: bigint, amount: bigint, route: 'wallet' | 'slot'): string => {
+    if (why === 'outsideAmount') return format('lendNow.outsideAmount', { amount: amt(o.lendingAsset, amount) });
+    if (why === 'belowRate') return format(route === 'slot' ? 'lendNow.slotBelowRate' : 'lendNow.walletBelowRate', { rate: formatBps(rateBps) });
+    return format(route === 'slot' ? 'lendNow.slotAboveLimit' : 'lendNow.walletAboveLimit', { risk: ratioText(price) });
+  };
+
   const walletWhy =
     funding.wallet === null
       ? null
@@ -69,6 +74,8 @@ export function WaitingRow({ row, time, block, walletBalance, meta, picks, onPic
         ? format('lendNow.walletShort', { have: amt(o.lendingAsset, funding.wallet.have), need: amt(o.lendingAsset, funding.wallet.need) })
         : funding.wallet.kind === 'unread'
           ? text('lendNow.walletUnread')
+          : funding.wallet.kind === 'outside'
+            ? outsideText(funding.wallet.reason, row.price, row.rateBps, funding.wallet.amount, 'wallet')
           : funding.wallet.why.kind === 'state'
             ? stateText(funding.wallet.why.state, copy, 'lender')
             : funding.wallet.why.kind === 'refused'
@@ -83,8 +90,13 @@ export function WaitingRow({ row, time, block, walletBalance, meta, picks, onPic
     if (s.kind === 'wallet') return text('lendNow.fromWallet');
     // A slot fill opens at the rate the match sets, which on a ranged
     // request can be under the rate the request offers at most.
-    const rate = slotRisk(s)?.verdict?.matchRateBps;
-    return rate === undefined ? format('lendNow.fromSlotShort', { slot: String(s.slot + 1) }) : format('lendNow.fromSlotAt', { slot: String(s.slot + 1), rate: formatBps(rate) });
+    // The slot fills its own amount, up to the request's upper amount and
+    // capped by its room, so the label names it beside the rate.
+    const v = slotRisk(s);
+    const rate = v?.verdict?.matchRateBps;
+    return v === undefined || rate === undefined
+      ? format('lendNow.fromSlotShort', { slot: String(s.slot + 1) })
+      : format('lendNow.fromSlotAt', { slot: String(s.slot + 1), amount: amt(o.lendingAsset, slotLends(v)), rate: formatBps(rate) });
   };
 
   return (
@@ -153,11 +165,12 @@ export function WaitingRow({ row, time, block, walletBalance, meta, picks, onPic
         <p key={slotKey(s.slot.collateralAsset, s.slot.slot)} className="tier-b">
           {format('lendNow.slotWhy', {
             slot: String(s.slot.slot + 1),
-            why: s.aboveLimit
-              ? format('lendNow.slotAboveLimit', { risk: ratioText(row.slots.find((x) => x.slot === s.slot)?.price ?? { kind: 'unread' }) })
-              : s.belowRate && s.verdict !== null
-                ? format('lendNow.slotBelowRate', { rate: formatBps(s.verdict.matchRateBps) })
-                : (slotVerdictText(s.verdict, copy) ?? ''),
+            why: (() => {
+              const v = row.slots.find((x) => x.slot === s.slot);
+              return s.outside !== undefined && v !== undefined && s.verdict !== null
+                ? outsideText(s.outside, v.price, s.verdict.matchRateBps, slotLends(v), 'slot')
+                : (slotVerdictText(s.verdict, copy) ?? '');
+            })(),
           })}
         </p>
       ))}
