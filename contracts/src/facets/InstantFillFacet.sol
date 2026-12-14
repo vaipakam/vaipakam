@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 
 import {RateLinkFacet} from "./RateLinkFacet.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibDepositoryLedger} from "../libraries/LibDepositoryLedger.sol";
@@ -290,7 +291,7 @@ contract InstantFillFacet {
             o.offerType != LibVaipakam.OfferType.Lender
                 || o.assetType != LibVaipakam.AssetType.ERC20
                 || o.lendingAsset != r.lendingAsset
-                || o.collateralAsset != r.collateralAsset
+                || LibLoanCollateral.asset(o) != r.collateralAsset
                 || o.useFullTermInterest
         ) revert InstantOfferNotSource(offerId);
         rateBps = o.interestRateBps;

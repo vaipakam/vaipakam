@@ -2531,7 +2531,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      `_getOfferSelectors()` seven entries are partitioned across
     ///      the two getters below; selector VALUES are unchanged.
     function _getOfferCreateSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](7);
+        s = new bytes4[](8);
         s[0] = OfferCreateFacet.createOffer.selector;
         s[1] = OfferCreateFacet.getUserVault.selector;
         // Phase 8b.1 Permit2 addition.
@@ -2547,6 +2547,9 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // over, and the read of that record.
         s[5] = OfferCreateFacet.createTakeoverOffer.selector;
         s[6] = OfferCreateFacet.getTakeoverOfferLoan.selector;
+        // #3851 stage 2 — check and build a side that never rests on the book
+        // (moved off `OfferBookFacet` for its EIP-170 room, #4537).
+        s[7] = OfferCreateFacet.buildOfferValue.selector;
     }
 
     /// @dev Selectors for `OfferMaterializeFacet` (#3328, split off
@@ -3834,7 +3837,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
     /// @dev Selectors for `OfferBookFacet` (#3242) — the offer book's entry step and its bounds.
     function _getOfferBookSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](7);
+        s = new bytes4[](6);
         s[0] = OfferBookFacet.openOfferOnBook.selector;
         s[1] = OfferBookFacet.requireOfferValueAdmitted.selector;
         s[2] = OfferBookFacet.getOfferBookBounds.selector;
@@ -3842,8 +3845,6 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[4] = OfferBookFacet.requireOfferHolder.selector;
         // #3851 stage 1 — the one writer of a new offer record.
         s[5] = OfferBookFacet.recordOffer.selector;
-        // #3851 stage 2 — check and build a side that never rests on the book.
-        s[6] = OfferBookFacet.buildOfferValue.selector;
     }
 
     /// @dev Selectors for `SaleFloorFacet` (#3359) — the forced-sale floor

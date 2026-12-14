@@ -8,6 +8,10 @@ import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibPermit2, ISignatureTransfer} from "../libraries/LibPermit2.sol";
 import {LibOfferCreate} from "../libraries/LibOfferCreate.sol";
 import {LibOfferAdmission} from "../libraries/LibOfferAdmission.sol";
+import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
+import {LibTerms} from "../libraries/LibTerms.sol";
+import {LibPriceGuard} from "../libraries/LibPriceGuard.sol";
+import {RateLinkFacet} from "./RateLinkFacet.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
@@ -463,6 +467,51 @@ contract OfferCreateFacet is
         (offerId, ) = LibOfferCreate.setup(creator, params);
         _pullCreatorAssetsClassic(offerId, creator, params);
         LibOfferCreate.finish(creator, offerId, params, LibOfferAdmission.Route.OnBehalf);
+    }
+
+    /**
+     * @notice Check and build an offer that will never rest on the book
+     *         (#3851): the side a same-call fill builds for an Auto-lend slot
+     *         or for the instant borrower's own request. Runs, on the value
+     *         and in creation's order, every check an offer creation runs
+     *         ({LibOfferCreate.build}), then the checks of the book's entry
+     *         that apply to an offer filled the moment it exists: the
+     *         protected-account screen, the opening rule (network open,
+     *         Terms current), the rate-priced principal refusal, the value
+     *         floor and the rate terms (the link, and the warning band with
+     *         the step's acknowledgement). The open-offer cap does not apply:
+     *         it counts only offers a wallet posts to the book.
+     * @dev Moved here from `OfferBookFacet` (#4537) for that facet's EIP-170
+     *      room: it is creation's own build, which this facet already
+     *      carries. Diamond-internal and writes nothing: the value's id is zero, it
+     *      carries no position token, no lien, no book entry and no terms
+     *      age (its source's own age is checked by its builder). A value
+     *      never carries a lender's "either" marks, a refinance target or a
+     *      sale link, which only a posted offer may carry.
+     * @param creator The side's party: the slot's owner, or the borrower.
+     * @param params  The side's terms, from storage or the caller's own
+     *                request, as its builder checked them.
+     * @return offer  The value, with id zero.
+     */
+    function buildOfferValue(address creator, LibVaipakam.CreateOfferParams calldata params)
+        external
+        returns (LibVaipakam.Offer memory offer)
+    {
+        if (msg.sender != address(this)) revert UnauthorizedCrossFacetCall();
+        if (params.refinanceTargetLoanId != 0 || params.lifecycleFlex != 0) revert InvalidOfferType();
+        offer = LibOfferCreate.build(creator, params);
+        LibProtectedAccount.requireCanOpen(creator);
+        LibTerms.requireMayOpen(creator);
+        if (offer.assetType != LibVaipakam.AssetType.ERC20) revert InvalidOfferType();
+        LibPriceGuard.requireNotRatePricedLending(offer.lendingAsset);
+        LibOfferAdmission.enforceValue(offer.lendingAsset, offer.assetType, offer.amount);
+        RateLinkFacet(address(this)).requireLinkAdmissible(offer.lendingAsset, offer.linkKind, offer.linkMarginBps);
+        uint256 checkedRate = offer.offerType == LibVaipakam.OfferType.Lender || offer.interestRateBpsMax == 0
+            ? offer.interestRateBps
+            : offer.interestRateBpsMax;
+        RateLinkFacet(address(this)).checkRateWrite(
+            offer.lendingAsset, offer.durationDays, checkedRate, params.rateFarFromAverageAcknowledged
+        );
     }
 
     /// @notice #3328 — Diamond-only entry `CollectionOfferFacet` uses to post

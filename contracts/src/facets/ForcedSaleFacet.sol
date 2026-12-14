@@ -417,9 +417,9 @@ contract ForcedSaleFacet is IVaipakamErrors {
             revert ForcedSaleQuoteOutOfRange(loanId, quotedSell, plan.sell, plan.maxSell);
         }
         j.need = plan.need;
-        j.unsold = loan.collateralAmount - quotedSell;
+        j.unsold = LibLoanCollateral.amount(loan) - quotedSell;
         LibEncumbrance.decrementCollateralLien(loanId, quotedSell);
-        received = LibSanctionedLock.pullToDiamond(s, loan.borrower, loan.collateralAsset, quotedSell, loanId, OutflowReason.LIQUIDATION);
+        received = LibSanctionedLock.pullToDiamond(s, loan.borrower, LibLoanCollateral.asset(loan), quotedSell, loanId, OutflowReason.LIQUIDATION);
         j.minOut = LibSaleSizing.floorAtRate(rate, received, plan.floorBps);
     }
 
@@ -435,12 +435,12 @@ contract ForcedSaleFacet is IVaipakamErrors {
         LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[j.loanId];
         if (j.kind == ForcedSaleKind.HealthFactorSplitLiquidation) {
             got = LibSwap.swapWithSplit(
-                j.loanId, loan.collateralAsset, loan.principalAsset, amount, j.minOut, address(this), splits
+                j.loanId, LibLoanCollateral.asset(loan), loan.principalAsset, amount, j.minOut, address(this), splits
             );
             ok = true;
         } else {
             (ok, got, ) = LibSwap.swapWithFailover(
-                j.loanId, loan.collateralAsset, loan.principalAsset, amount, j.minOut, address(this), adapterCalls
+                j.loanId, LibLoanCollateral.asset(loan), loan.principalAsset, amount, j.minOut, address(this), adapterCalls
             );
         }
     }
@@ -455,7 +455,7 @@ contract ForcedSaleFacet is IVaipakamErrors {
         LibEncumbrance.releaseCollateralLien(j.loanId);
         uint256 rest = j.unsold == 0
             ? 0
-            : LibSanctionedLock.pullToDiamond(s, loan.borrower, loan.collateralAsset, j.unsold, j.loanId, OutflowReason.LIQUIDATION);
+            : LibSanctionedLock.pullToDiamond(s, loan.borrower, LibLoanCollateral.asset(loan), j.unsold, j.loanId, OutflowReason.LIQUIDATION);
         LibLoanCollateral.set(loan, alreadyHere + rest);
     }
 
@@ -513,7 +513,7 @@ contract ForcedSaleFacet is IVaipakamErrors {
         uint256 b;
         if (!LibVaipakam.isSanctionedAddress(keeper)) {
             uint256 expected = LibFallback.expectedSwapOutput(
-                address(this), loan.collateralAsset, loan.principalAsset, sold
+                address(this), LibLoanCollateral.asset(loan), loan.principalAsset, sold
             );
             b = LibEntitlement.liquidatorIncentiveBps(loan, proceeds, expected);
         }
@@ -674,7 +674,7 @@ contract ForcedSaleFacet is IVaipakamErrors {
         uint256 sold
     ) private {
         s.borrowerClaims[loanId] = LibVaipakam.ClaimInfo({
-            asset: loan.collateralAsset,
+            asset: LibLoanCollateral.asset(loan),
             amount: unsold,
             assetType: LibVaipakam.AssetType.ERC20,
             tokenId: 0,

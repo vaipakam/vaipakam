@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {LibFallback} from "./LibFallback.sol";
 import {OracleFacet} from "../facets/OracleFacet.sol";
 import {RiskFacet} from "../facets/RiskFacet.sol";
@@ -51,14 +52,14 @@ library LibDefaultRoute {
             loan.principalLiquidity == LibVaipakam.LiquidityStatus.Liquid;
         if (liquidLoan) {
             (bool pairPriced, ) = LibFallback.tryOracleRate(
-                address(this), loan.collateralAsset, loan.principalAsset
+                address(this), LibLoanCollateral.asset(loan), loan.principalAsset
             );
             if (!pairPriced) return Route.UnpricedFallback;
             // The live market check is read only where it can change the
             // route: a loan liquid at origination whose pair is priced. It
             // refuses a distrusted collateral price (#666).
             if (
-                OracleFacet(address(this)).checkLiquidityOnActiveNetwork(loan.collateralAsset) ==
+                OracleFacet(address(this)).checkLiquidityOnActiveNetwork(LibLoanCollateral.asset(loan)) ==
                 LibVaipakam.LiquidityStatus.Liquid
             ) {
                 return RiskFacet(address(this)).calculateLTV(loan.id) >

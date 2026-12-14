@@ -7,6 +7,7 @@ import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibRefinanceRequest} from "../libraries/LibRefinanceRequest.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibLenderSide} from "../libraries/LibLenderSide.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibAuth} from "../libraries/LibAuth.sol";
@@ -451,11 +452,11 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
 
             // Record borrower's claimable (collateral stays in borrower's vault)
             s.borrowerClaims[loanId] = LibVaipakam.ClaimInfo({
-                asset: loan.collateralAsset,
-                amount: loan.collateralAmount,
-                assetType: loan.collateralAssetType,
-                tokenId: loan.collateralTokenId,
-                quantity: loan.collateralQuantity,
+                asset: LibLoanCollateral.asset(loan),
+                amount: LibLoanCollateral.amount(loan),
+                assetType: LibLoanCollateral.assetType(loan),
+                tokenId: LibLoanCollateral.tokenId(loan),
+                quantity: LibLoanCollateral.quantity(loan),
                 claimed: false
             });
             // #998 S10 (#1006 / #1132) — the returned collateral is claim-gated

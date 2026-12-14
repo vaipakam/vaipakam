@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 
 import {LibCarried} from "./LibCarried.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {LibNumeraireValueRead} from "./LibNumeraireValueRead.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {OracleFacet} from "../facets/OracleFacet.sol";
@@ -102,8 +103,8 @@ library LibCadenceAdmission {
         return _originationTerms(
             offer.lendingAsset,
             offer.assetType,
-            offer.collateralAsset,
-            offer.collateralAssetType,
+            LibLoanCollateral.assetMem(offer),
+            LibLoanCollateral.assetTypeMem(offer),
             offer.durationDays,
             offer.periodicInterestCadence,
             principal

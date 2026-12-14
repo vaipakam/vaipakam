@@ -5,6 +5,7 @@ pragma solidity ^0.8.29;
 import {LibVaultLedger} from "./LibVaultLedger.sol";
 import {LibPledgeRecord} from "./LibPledgeRecord.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {LibRevert} from "./LibRevert.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
@@ -134,16 +135,18 @@ library LibEncumbrance {
         (address asset, uint256 tokenId, uint256 amount) =
             _encodeCollateralFields(loan);
 
+        LibVaipakam.AssetType cType = LibLoanCollateral.assetType(loan);
+
         s.loanCollateralLien[loanId] = LibVaipakam.Encumbrance({
             user: loan.borrower,
             asset: asset,
             tokenId: tokenId,
             amount: amount,
-            assetType: loan.collateralAssetType,
+            assetType: cType,
             released: false
         });
         _lien(loan.borrower, asset, tokenId, amount);
-        _pledge(loanId, asset, loan.collateralAssetType, amount);
+        _pledge(loanId, asset, cType, amount);
     }
 
     /// @notice Release a collateral lien in full. Idempotent — already-
@@ -240,16 +243,17 @@ library LibEncumbrance {
         if (lien.released || lien.user == address(0)) {
             if (loan.assetType != LibVaipakam.AssetType.ERC20) return;
             (address asset, uint256 tokenId, ) = _encodeCollateralFields(loan);
+            LibVaipakam.AssetType cType = LibLoanCollateral.assetType(loan);
             s.loanCollateralLien[loanId] = LibVaipakam.Encumbrance({
                 user: loan.borrower,
                 asset: asset,
                 tokenId: tokenId,
                 amount: added,
-                assetType: loan.collateralAssetType,
+                assetType: cType,
                 released: false
             });
             _lien(loan.borrower, asset, tokenId, added);
-            _pledge(loanId, asset, loan.collateralAssetType, added);
+            _pledge(loanId, asset, cType, added);
         } else {
             _lien(lien.user, lien.asset, lien.tokenId, added);
             lien.amount += added;
@@ -859,16 +863,17 @@ library LibEncumbrance {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         (address asset, uint256 tokenId, uint256 amount) =
             _encodeCollateralFields(loan);
+        LibVaipakam.AssetType cType = LibLoanCollateral.assetType(loan);
         s.loanCollateralLien[loanId] = LibVaipakam.Encumbrance({
             user: loan.borrower,
             asset: asset,
             tokenId: tokenId,
             amount: amount,
-            assetType: loan.collateralAssetType,
+            assetType: cType,
             released: false
         });
         _lien(loan.borrower, asset, tokenId, amount);
-        _pledge(loanId, asset, loan.collateralAssetType, amount);
+        _pledge(loanId, asset, cType, amount);
         notifyTierExclusion(loanId, false);
     }
 
@@ -922,7 +927,7 @@ library LibEncumbrance {
             oldLien.asset == newAsset &&
             oldLien.tokenId == newTokenId &&
             oldLien.amount == newAmount &&
-            oldLien.assetType == newLoan.collateralAssetType;
+            oldLien.assetType == LibLoanCollateral.assetType(newLoan);
 
         if (sameKey) {
             // Same (user, asset, tokenId, amount, kind) → just move
@@ -1140,17 +1145,18 @@ library LibEncumbrance {
         view
         returns (address asset, uint256 tokenId, uint256 amount)
     {
-        asset = loan.collateralAsset;
-        if (loan.collateralAssetType == LibVaipakam.AssetType.ERC20) {
+        asset = LibLoanCollateral.asset(loan);
+        LibVaipakam.AssetType cType = LibLoanCollateral.assetType(loan);
+        if (cType == LibVaipakam.AssetType.ERC20) {
             tokenId = 0;
-            amount = loan.collateralAmount;
-        } else if (loan.collateralAssetType == LibVaipakam.AssetType.ERC721) {
-            tokenId = loan.collateralTokenId;
+            amount = LibLoanCollateral.amount(loan);
+        } else if (cType == LibVaipakam.AssetType.ERC721) {
+            tokenId = LibLoanCollateral.tokenId(loan);
             amount = 1;
         } else {
             // ERC1155
-            tokenId = loan.collateralTokenId;
-            amount = loan.collateralQuantity;
+            tokenId = LibLoanCollateral.tokenId(loan);
+            amount = LibLoanCollateral.quantity(loan);
         }
     }
 

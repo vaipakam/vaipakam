@@ -762,10 +762,10 @@ library LibOfferCreate {
             if (offer.offerType != LibVaipakam.OfferType.Borrower) {
                 revert OfferCreateFacet.ParallelSaleRequiresBorrowerOffer();
             }
-            if (
-                offer.collateralAssetType != LibVaipakam.AssetType.ERC721 &&
-                offer.collateralAssetType != LibVaipakam.AssetType.ERC1155
-            ) {
+            // The creator's own params, which this step has just written
+            // into the value (#4537: the value is not stored yet).
+            LibVaipakam.AssetType cType = params.collateralAssetType;
+            if (cType != LibVaipakam.AssetType.ERC721 && cType != LibVaipakam.AssetType.ERC1155) {
                 revert OfferCreateFacet.ParallelSaleRequiresNFTCollateral();
             }
             // Codex round-8 P2 #4 — mirror the post-time

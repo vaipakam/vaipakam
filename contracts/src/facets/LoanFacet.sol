@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibPositionTokenId} from "../libraries/LibPositionTokenId.sol";
 import {LibCarried} from "../libraries/LibCarried.sol";
 import {LibInitiationFee} from "../libraries/LibInitiationFee.sol";
@@ -364,7 +365,7 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         // an asset the rental never uses.
         LibVaipakam.LiquidityStatus collateralLiquidity =
             offer.assetType == LibVaipakam.AssetType.ERC20
-                ? OracleFacet(address(this)).checkLiquidity(offer.collateralAsset)
+                ? OracleFacet(address(this)).checkLiquidity(LibLoanCollateral.assetCd(offer))
                 : LibVaipakam.LiquidityStatus.Illiquid;
 
         if (!isLenderSaleVehicle) {
@@ -582,8 +583,8 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
                 LibCarried.CadenceTerms({
                     lendingAsset: offer.lendingAsset,
                     assetType: offer.assetType,
-                    collateralAsset: offer.collateralAsset,
-                    collateralAssetType: offer.collateralAssetType,
+                    collateralAsset: LibLoanCollateral.assetCd(offer),
+                    collateralAssetType: LibLoanCollateral.assetTypeCd(offer),
                     durationDays: offer.durationDays,
                     cadence: offer.periodicInterestCadence,
                     principal: s.loans[ctx.loanId].principal
@@ -727,9 +728,9 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
             }
             if (
                 ctx.collateralLiquidity == LibVaipakam.LiquidityStatus.Illiquid &&
-                s.acceptAckIlliquidColl != offer.collateralAsset
+                s.acceptAckIlliquidColl != LibLoanCollateral.assetCd(offer)
             ) {
-                revert IlliquidAssetNotAcknowledged(offer.collateralAsset);
+                revert IlliquidAssetNotAcknowledged(LibLoanCollateral.assetCd(offer));
             }
         }
         if (ctx.isLenderSaleVehicle) {
@@ -750,9 +751,9 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
                         lendAsset: soldLoan.principalAsset,
                         lendType: soldLoan.assetType,
                         lendTokenId: soldLoan.tokenId,
-                        collAsset: soldLoan.collateralAsset,
-                        collType: soldLoan.collateralAssetType,
-                        collTokenId: soldLoan.collateralTokenId,
+                        collAsset: LibLoanCollateral.asset(soldLoan),
+                        collType: LibLoanCollateral.assetType(soldLoan),
+                        collTokenId: LibLoanCollateral.tokenId(soldLoan),
                         prepayAsset: soldLoan.prepayAsset
                     })
                 );
@@ -779,9 +780,9 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
                 lendAsset: pl.principalAsset,
                 lendType: pl.assetType,
                 lendTokenId: pl.tokenId,
-                collAsset: pl.collateralAsset,
-                collType: pl.collateralAssetType,
-                collTokenId: pl.collateralTokenId,
+                collAsset: LibLoanCollateral.asset(pl),
+                collType: LibLoanCollateral.assetType(pl),
+                collTokenId: LibLoanCollateral.tokenId(pl),
                 prepayAsset: pl.prepayAsset
             });
             // (Codex #729 r3) Re-gate the offer CREATOR against the LIVE
@@ -810,10 +811,9 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         // illiquid consent is not a term of it: `initiateLoan` has already
         // refused a loan without both parties' consent.
         if (!LibInitRiskGate.applies(ctx.lendingAssetLiquidity, ctx.collateralLiquidity)) return 0;
-        address collateralAsset = LibVaipakam
+        address collateralAsset = LibLoanCollateral.asset(LibVaipakam
             .storageSlot()
-            .loans[ctx.loanId]
-            .collateralAsset;
+            .loans[ctx.loanId]);
         // The figure the floor was checked against is the loan's opening
         // health factor (#3851): the opening record states it, never priced
         // again.
@@ -1103,7 +1103,7 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
             agreedRateBps = isERC20
                 ? (isLender ? offer.interestRateBps : offer.interestRateBpsMax)
                 : offer.interestRateBps;
-            loan.collateralAmount = offer.collateralAmount;
+            loan.collateralAmount = LibLoanCollateral.amountCd(offer);
             // matcher stamped by the legacy `_acceptOffer` post-init
             // hook (already in PR3-A).
         }
@@ -1170,7 +1170,7 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         LibVaipakam.LiquidityStatus lendingAssetLiquidity
     ) private {
         loan.principalAsset = offer.lendingAsset;
-        loan.collateralAsset = offer.collateralAsset;
+        loan.collateralAsset = LibLoanCollateral.assetCd(offer);
         loan.tokenId = offer.tokenId;
         loan.quantity = offer.quantity;
         loan.assetType = offer.assetType;
@@ -1231,9 +1231,9 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
     ) private {
         loan.riskAndTermsConsentFromBoth =
             acceptorRiskAndTermsConsent && offer.creatorRiskAndTermsConsent;
-        loan.collateralAssetType = offer.collateralAssetType;
-        loan.collateralTokenId = offer.collateralTokenId;
-        loan.collateralQuantity = offer.collateralQuantity;
+        loan.collateralAssetType = LibLoanCollateral.assetTypeCd(offer);
+        loan.collateralTokenId = LibLoanCollateral.tokenIdCd(offer);
+        loan.collateralQuantity = LibLoanCollateral.quantityCd(offer);
         // Phase 6: no per-side keeper bool to mirror anymore. Offer-level
         // keeper enables latch into loan-level via _latchOfferKeepersToLoan
         // inside the full _copyOfferIntoLoan pipeline below.

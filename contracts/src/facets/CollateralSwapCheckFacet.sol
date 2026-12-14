@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibAuth} from "../libraries/LibAuth.sol";
 import {LibAdvance} from "../libraries/LibAdvance.sol";
 import {LibBorrowing} from "../libraries/LibBorrowing.sol";
@@ -215,7 +216,7 @@ contract CollateralSwapCheckFacet is DiamondReentrancyGuard, DiamondPausable, IV
         if (msg.sender != address(this)) revert IVaipakamErrors.UnauthorizedCrossFacetCall();
         uint256 ltv = RiskFacet(address(this)).calculateLTV(loanId);
         if (ltv > slotMaxLtvBps) revert SwapInLtvAboveSlot(ltv, slotMaxLtvBps);
-        LibNewLoanRisk.requireAdmissible(loanId, LibVaipakam.storageSlot().loans[loanId].collateralAsset);
+        LibNewLoanRisk.requireAdmissible(loanId, LibLoanCollateral.asset(LibVaipakam.storageSlot().loans[loanId]));
     }
 
     /// @notice The oracle's expected output for `amount` of `fromAsset` in
@@ -250,8 +251,8 @@ contract CollateralSwapCheckFacet is DiamondReentrancyGuard, DiamondPausable, IV
     {
         LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
         p.hfFloor = LibVaipakam.admissionHealthFactorFloor();
-        if (loan.collateralAmount != 0 && newAsset != address(0) && newAsset != loan.collateralAsset) {
-            try this.expectedSwapOut(loan.collateralAsset, newAsset, loan.collateralAmount) returns (
+        if (LibLoanCollateral.amount(loan) != 0 && newAsset != address(0) && newAsset != LibLoanCollateral.asset(loan)) {
+            try this.expectedSwapOut(LibLoanCollateral.asset(loan), newAsset, LibLoanCollateral.amount(loan)) returns (
                 uint256 e, uint256 l
             ) {
                 (p.expectedOut, p.minOut) = (e, l);
@@ -281,18 +282,18 @@ contract CollateralSwapCheckFacet is DiamondReentrancyGuard, DiamondPausable, IV
     function _requireShape(LibVaipakam.Loan storage loan, uint256 loanId) private view {
         if (
             loan.assetType != LibVaipakam.AssetType.ERC20
-                || loan.collateralAssetType != LibVaipakam.AssetType.ERC20
+                || LibLoanCollateral.assetType(loan) != LibVaipakam.AssetType.ERC20
                 || loan.principalLiquidity != LibVaipakam.LiquidityStatus.Liquid
                 || loan.collateralLiquidity != LibVaipakam.LiquidityStatus.Liquid
         ) revert CollateralSwapLoanShape(loanId);
         LibFacet.requireAssetNotPaused(loan.principalAsset);
-        LibFacet.requireAssetNotPaused(loan.collateralAsset);
+        LibFacet.requireAssetNotPaused(LibLoanCollateral.asset(loan));
     }
 
     /// @dev The new asset: a different ERC-20 from both legs, not paused, and
     ///      priced as liquid now (the liquidity read origination takes).
     function _requireNewAsset(LibVaipakam.Loan storage loan, address newAsset) private view {
-        if (newAsset == address(0) || newAsset == loan.collateralAsset || newAsset == loan.principalAsset) {
+        if (newAsset == address(0) || newAsset == LibLoanCollateral.asset(loan) || newAsset == loan.principalAsset) {
             revert CollateralSwapAssetRefused(newAsset);
         }
         LibFacet.requireAssetNotPaused(newAsset);

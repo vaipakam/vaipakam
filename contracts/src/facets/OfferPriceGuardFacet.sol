@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibCarried} from "../libraries/LibCarried.sol";
 import {LibOfferPriceGuard} from "../libraries/LibOfferPriceGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
@@ -287,7 +288,7 @@ contract OfferPriceGuardFacet is DiamondPausable, IVaipakamErrors {
         if (held != OriginationRefusal.None) return held;
         if (blocked != address(0)) return OriginationRefusal.TermsNotAccepted;
         LibVaipakam.Offer storage o = s.offers[offerId];
-        OriginationRefusal ex = _exposureRefusal(offerId, o.collateralAssetType, o.lendingAsset, o.collateralAsset, collateralAmount);
+        OriginationRefusal ex = _exposureRefusal(offerId, LibLoanCollateral.assetType(o), o.lendingAsset, LibLoanCollateral.asset(o), collateralAmount);
         if (ex != OriginationRefusal.None) return ex;
         try CadenceAdmissionFacet(address(this)).requireOriginationCadenceAdmitted(_cadenceTerms(o, principal)) {} catch {
             return OriginationRefusal.CadenceNotAdmitted;
@@ -363,8 +364,8 @@ contract OfferPriceGuardFacet is DiamondPausable, IVaipakamErrors {
         return LibCarried.CadenceTerms({
             lendingAsset: o.lendingAsset,
             assetType: o.assetType,
-            collateralAsset: o.collateralAsset,
-            collateralAssetType: o.collateralAssetType,
+            collateralAsset: LibLoanCollateral.asset(o),
+            collateralAssetType: LibLoanCollateral.assetType(o),
             durationDays: o.durationDays,
             cadence: o.periodicInterestCadence,
             principal: principal

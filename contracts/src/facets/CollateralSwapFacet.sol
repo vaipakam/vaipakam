@@ -133,8 +133,8 @@ contract CollateralSwapFacet is DiamondReentrancyGuard, DiamondPausable, IVaipak
         // ({CollateralSwapCheckFacet.requireSwapOpen}), which the preview runs too.
         (address lender, uint256 slotMaxLtvBps) = _openFor(loanId, msg.sender, newAsset, slot);
 
-        address oldAsset = loan.collateralAsset;
-        uint256 oldAmount = loan.collateralAmount;
+        address oldAsset = LibLoanCollateral.asset(loan);
+        uint256 oldAmount = LibLoanCollateral.amount(loan);
         (, uint256 floor) = CollateralSwapCheckFacet(address(this)).expectedSwapOut(oldAsset, newAsset, oldAmount);
         if (minOut > floor) floor = minOut;
 

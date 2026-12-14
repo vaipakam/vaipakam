@@ -641,7 +641,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](7);
+        selectors = new bytes4[](8);
         selectors[0] = OfferCreateFacet.createOffer.selector;
         selectors[1] = OfferCreateFacet.getUserVault.selector;
         // Phase 8b.1 Permit2 addition.
@@ -653,6 +653,7 @@ contract HelperTest {
         // #3844 — the takeover offer and its record.
         selectors[5] = OfferCreateFacet.createTakeoverOffer.selector;
         selectors[6] = OfferCreateFacet.getTakeoverOfferLoan.selector;
+        selectors[7] = OfferCreateFacet.buildOfferValue.selector;
         return selectors;
     }
 
@@ -2068,14 +2069,13 @@ contract HelperTest {
 
     /// @dev Selectors for `OfferBookFacet` (#3242).
     function getOfferBookFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](7);
+        selectors = new bytes4[](6);
         selectors[0] = OfferBookFacet.openOfferOnBook.selector;
         selectors[1] = OfferBookFacet.requireOfferValueAdmitted.selector;
         selectors[2] = OfferBookFacet.getOfferBookBounds.selector;
         selectors[3] = OfferBookFacet.getMinOfferAmount.selector;
         selectors[4] = OfferBookFacet.requireOfferHolder.selector;
         selectors[5] = OfferBookFacet.recordOffer.selector;
-        selectors[6] = OfferBookFacet.buildOfferValue.selector;
     }
 
     function getClaimFacetSelectors()

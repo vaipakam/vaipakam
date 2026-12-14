@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibCarried} from "../libraries/LibCarried.sol";
 import {LibIntegrator} from "../libraries/LibIntegrator.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
@@ -54,7 +55,7 @@ contract LoanOpenRecordFacet is IVaipakamErrors {
             loan.lender,
             loan.borrower,
             loan.principal,
-            loan.collateralAmount,
+            LibLoanCollateral.amount(loan),
             LibPositionNFT.ownerOf(loan.lenderTokenId),
             LibPositionNFT.ownerOf(loan.borrowerTokenId)
         );
@@ -80,13 +81,13 @@ contract LoanOpenRecordFacet is IVaipakamErrors {
         // read it from {getLoanDeadlines} (#668 / #935).
         d.dueTimestamp = uint64(LibLoanClock.originalMaturity(loan));
         d.assetType = loan.assetType;
-        d.collateralAssetType = loan.collateralAssetType;
+        d.collateralAssetType = LibLoanCollateral.assetType(loan);
         d.tokenId = loan.tokenId;
         d.quantity = loan.quantity;
-        d.collateralAsset = loan.collateralAsset;
-        d.collateralAmount = loan.collateralAmount;
-        d.collateralTokenId = loan.collateralTokenId;
-        d.collateralQuantity = loan.collateralQuantity;
+        d.collateralAsset = LibLoanCollateral.asset(loan);
+        d.collateralAmount = LibLoanCollateral.amount(loan);
+        d.collateralTokenId = LibLoanCollateral.tokenId(loan);
+        d.collateralQuantity = LibLoanCollateral.quantity(loan);
         d.prepayAsset = loan.prepayAsset;
         d.prepayAmount = loan.prepayAmount;
         d.bufferAmount = loan.bufferAmount;

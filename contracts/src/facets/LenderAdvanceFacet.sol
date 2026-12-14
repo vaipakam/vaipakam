@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibAdvance} from "../libraries/LibAdvance.sol";
 import {LibAdvancePayAuth} from "../libraries/LibAdvancePayAuth.sol";
@@ -320,7 +321,7 @@ contract LenderAdvanceFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
     /// @dev    An external view so the classifier can collect its refusal.
     function requireAdvanceHealth(uint256 loanId) external view {
         LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
-        LibNewLoanRisk.requireAdmissible(loanId, loan.collateralAsset);
+        LibNewLoanRisk.requireAdmissible(loanId, LibLoanCollateral.asset(loan));
     }
 
     /// @notice A party to an advance may take on a new commitment: the Terms
@@ -386,8 +387,8 @@ contract LenderAdvanceFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
             _add(r, abi.encodeWithSelector(IVaipakamErrors.AssetPaused.selector, loan.principalAsset));
             if (_full(r)) return;
         }
-        if (LibFacet.isAssetPaused(loan.collateralAsset)) {
-            _add(r, abi.encodeWithSelector(IVaipakamErrors.AssetPaused.selector, loan.collateralAsset));
+        if (LibFacet.isAssetPaused(LibLoanCollateral.asset(loan))) {
+            _add(r, abi.encodeWithSelector(IVaipakamErrors.AssetPaused.selector, LibLoanCollateral.asset(loan)));
             if (_full(r)) return;
         }
         if (LibVaipakam.positionMovePartyBlocked(holder) && holder != caller) {
@@ -398,14 +399,14 @@ contract LenderAdvanceFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
         if (_full(r)) return;
         if (
             loan.assetType != LibVaipakam.AssetType.ERC20
-                || loan.collateralAssetType != LibVaipakam.AssetType.ERC20
-                || loan.principalAsset == loan.collateralAsset
+                || LibLoanCollateral.assetType(loan) != LibVaipakam.AssetType.ERC20
+                || loan.principalAsset == LibLoanCollateral.asset(loan)
                 || !LibRiskAccess._isBlueChip(loan.principalAsset)
-                || !LibRiskAccess._isBlueChip(loan.collateralAsset)
+                || !LibRiskAccess._isBlueChip(LibLoanCollateral.asset(loan))
         ) {
             _add(
                 r,
-                abi.encodeWithSelector(AdvancePairNotEligible.selector, loan.principalAsset, loan.collateralAsset)
+                abi.encodeWithSelector(AdvancePairNotEligible.selector, loan.principalAsset, LibLoanCollateral.asset(loan))
             );
             if (_full(r)) return;
         }
@@ -496,7 +497,7 @@ contract LenderAdvanceFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
         _position(s, r, loanId, caller);
         if (_full(r) || loan.status != LibVaipakam.LoanStatus.Active) return p;
         address lend = loan.principalAsset;
-        address coll = loan.collateralAsset;
+        address coll = LibLoanCollateral.asset(loan);
         LibVaipakam.LenderIntent memory intent = s.lenderIntent[slotOwner][lend][coll][slot];
 
         // The slot: consent (aged), live, its owner a fit party.
@@ -616,7 +617,7 @@ contract LenderAdvanceFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
     ) private returns (uint256 received) {
         LibVaipakam.Loan storage loan = s.loans[loanId];
         address lend = loan.principalAsset;
-        address coll = loan.collateralAsset;
+        address coll = LibLoanCollateral.asset(loan);
         address holder = LibPositionNFT.ownerOf(loan.lenderTokenId);
         // The position's money arrives in `loan.lender`'s vault, so that is
         // where the advance is repaid from; consolidation above made it the

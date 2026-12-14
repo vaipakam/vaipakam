@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibPriceCache} from "../libraries/LibPriceCache.sol";
 import {LibCarried} from "../libraries/LibCarried.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
@@ -289,7 +290,7 @@ contract OfferAcceptFacet is
         // #3987 — one price per asset for the whole accept.
         LibPriceCache.warmPair(
             LibVaipakam.storageSlot().offers[offerId].lendingAsset,
-            LibVaipakam.storageSlot().offers[offerId].collateralAsset
+            LibLoanCollateral.asset(LibVaipakam.storageSlot().offers[offerId])
         );
         return
             _acceptOffer(
@@ -436,7 +437,7 @@ contract OfferAcceptFacet is
             revert InvalidAssetType();
         }
         if (offer.assetType == LibVaipakam.AssetType.ERC20) {
-            if (offer.collateralAssetType != LibVaipakam.AssetType.ERC20) {
+            if (LibLoanCollateral.assetType(offer) != LibVaipakam.AssetType.ERC20) {
                 revert InvalidAssetType();
             }
         }
@@ -530,13 +531,13 @@ contract OfferAcceptFacet is
         // lending offers where the create-time collateral deposit
         // path actually fires.
         if (offer.assetType != LibVaipakam.AssetType.ERC20) return;
-        if (offer.collateralAssetType != LibVaipakam.AssetType.ERC20) return;
-        if (offer.collateralAmountMax <= offer.collateralAmount) return;
-        uint256 collRefund = offer.collateralAmountMax - offer.collateralAmount;
+        if (LibLoanCollateral.assetTypeMem(offer) != LibVaipakam.AssetType.ERC20) return;
+        if (offer.collateralAmountMax <= LibLoanCollateral.amountMem(offer)) return;
+        uint256 collRefund = offer.collateralAmountMax - LibLoanCollateral.amountMem(offer);
         // #3744 — to the vault of the holder of the offer's position token,
         // as free balance; the acceptor triggered it, so a holder who cannot
         // be paid never blocks the accept (held for the token instead).
-        LibOfferRefund.refund(offer.id, LibVaultOutflow.ERC20, offer.collateralAsset, 0, collRefund, false);
+        LibOfferRefund.refund(offer.id, LibVaultOutflow.ERC20, LibLoanCollateral.assetMem(offer), 0, collRefund, false);
     }
 
     /// @dev #573 — release the borrower offer-collateral lock on a DIRECT
@@ -558,7 +559,7 @@ contract OfferAcceptFacet is
             isMatch ||
             offer.offerType != LibVaipakam.OfferType.Borrower ||
             offer.assetType != LibVaipakam.AssetType.ERC20 ||
-            offer.collateralAssetType != LibVaipakam.AssetType.ERC20
+            LibLoanCollateral.assetTypeMem(offer) != LibVaipakam.AssetType.ERC20
         ) return;
         LibFacet.crossFacetCall(
             abi.encodeWithSelector(
@@ -798,9 +799,9 @@ contract OfferAcceptFacet is
                 maxRateEffective,
                 offer.durationDays,
                 offer.lendingAsset,
-                offer.collateralAsset,
+                LibLoanCollateral.assetMem(offer),
                 offer.assetType,
-                offer.collateralAssetType,
+                LibLoanCollateral.assetTypeMem(offer),
                 offer.prepayAsset,
                 offer.amount,
                 maxAmountEffective
@@ -811,7 +812,7 @@ contract OfferAcceptFacet is
         // since the offer was created. The offer creator can still cancel
         // and reclaim vaulted assets — cancelOffer is an exit path.
         LibFacet.requireAssetNotPaused(offer.lendingAsset);
-        LibFacet.requireAssetNotPaused(offer.collateralAsset);
+        LibFacet.requireAssetNotPaused(LibLoanCollateral.assetMem(offer));
 
         // Check countries compatible
         string memory creatorCountry = ProfileFacet(address(this))
@@ -1213,18 +1214,18 @@ contract OfferAcceptFacet is
         if (offer.offerType == LibVaipakam.OfferType.Lender) {
             if (offer.assetType == LibVaipakam.AssetType.ERC20) {
                 // ERC-20 lending: lock collateral based on collateral asset type
-                if (offer.collateralAssetType == LibVaipakam.AssetType.ERC20) {
+                if (LibLoanCollateral.assetTypeMem(offer) == LibVaipakam.AssetType.ERC20) {
                     _pullFromBorrower(
-                        borrower, borrowerVault, offer.collateralAsset, offer.collateralAmount,
+                        borrower, borrowerVault, LibLoanCollateral.assetMem(offer), LibLoanCollateral.amountMem(offer),
                         usePermit, permit, signature
                     );
                 } else {
                     LibFacet.depositNftToVault(
-                        offer.collateralAssetType,
-                        offer.collateralAsset,
+                        LibLoanCollateral.assetTypeMem(offer),
+                        LibLoanCollateral.assetMem(offer),
                         borrower,
-                        offer.collateralTokenId,
-                        offer.collateralQuantity
+                        LibLoanCollateral.tokenIdMem(offer),
+                        LibLoanCollateral.quantityMem(offer)
                     );
                 }
             }
@@ -1616,10 +1617,10 @@ contract OfferAcceptFacet is
         uint256 lendingAmount
     ) internal view returns (uint256) {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        uint256 effectiveCollateral = offer.collateralAmount;
+        uint256 effectiveCollateral = LibLoanCollateral.amountMem(offer);
         uint256 linkedLoanId = offer.id == 0 ? 0 : s.saleOfferToLoanId[offer.id];
         if (linkedLoanId != 0 && effectiveCollateral == 0) {
-            effectiveCollateral = s.loans[linkedLoanId].collateralAmount;
+            effectiveCollateral = LibLoanCollateral.amount(s.loans[linkedLoanId]);
         }
         return LibCompliance.offerValueNumeraire(
             address(this),
@@ -1628,7 +1629,7 @@ contract OfferAcceptFacet is
             offer.prepayAsset,
             lendingAmount,
             offer.durationDays,
-            offer.collateralAsset,
+            LibLoanCollateral.assetMem(offer),
             effectiveCollateral
         );
     }

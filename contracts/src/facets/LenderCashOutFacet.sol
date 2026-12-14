@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibDepositoryLedger} from "../libraries/LibDepositoryLedger.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
@@ -652,9 +653,9 @@ contract LenderCashOutFacet is DiamondReentrancyGuard, DiamondPausable {
                     lendAsset: loan.principalAsset,
                     lendType: loan.assetType,
                     lendTokenId: loan.tokenId,
-                    collAsset: loan.collateralAsset,
-                    collType: loan.collateralAssetType,
-                    collTokenId: loan.collateralTokenId,
+                    collAsset: LibLoanCollateral.asset(loan),
+                    collType: LibLoanCollateral.assetType(loan),
+                    collTokenId: LibLoanCollateral.tokenId(loan),
                     prepayAsset: loan.prepayAsset
                 })
             );
