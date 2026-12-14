@@ -103,6 +103,7 @@ export function borrowNowReceipt(r: BorrowNowReview, diamond: Hex, meta: TokenMe
             rateBps: f.rateBps,
             feeBasis: 'list',
             proRata: true,
+            partialRepay: t.allowsPartialRepay,
             label: format('allIn.rowLoan', { n: String(i + 1) }),
           },
           (v, exact) => amt(t.lending, v, exact),

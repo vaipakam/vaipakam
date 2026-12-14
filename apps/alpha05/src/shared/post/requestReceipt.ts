@@ -130,6 +130,7 @@ export function requestReceipt(r: PostReview, meta: TokenMetaMap | null, copy: P
         rateBps: parsed.rateBps,
         feeBasis: 'list',
         proRata: !parsed.fullTerm,
+        partialRepay: parsed.allowsPartialRepay,
       },
       (v, exact) => (exact ? exactTokenAmount(v, pair.lending, meta, format) : tokenAmount(v, pair.lending, meta, format)),
       copy,

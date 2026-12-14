@@ -108,6 +108,7 @@ export function borrowerReceipt(r: AcceptReview, meta: TokenMetaMap | null, copy
         rateBps: f.rateBps,
         feeBasis: 'own',
         proRata: !o.useFullTermInterest,
+        partialRepay: o.allowsPartialRepay,
       },
       (v, exact) => (exact ? exactTokenAmount(v, lending, meta, format) : tokenAmount(v, lending, meta, format)),
       copy,

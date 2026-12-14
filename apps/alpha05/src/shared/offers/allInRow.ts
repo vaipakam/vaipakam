@@ -22,6 +22,9 @@ export interface AllInRowInput extends AllInParts {
   /** Interest by time (an early repayment pays less interest) rather than
    *  the full term's interest whatever the repayment date. */
   proRata: boolean;
+  /** Under the full term's interest, whether the loan allows partial
+   *  repayments, which lower the future interest on what they repay. */
+  partialRepay: boolean;
   /** The row's label; defaults to "All in". */
   label?: string;
 }
@@ -41,7 +44,7 @@ export function allInRow(
   const { text, format } = copy;
   const cost = allInCost(input);
   const label = input.label ?? text('allIn.row');
-  const leaves: ReceiptText = `${text('allIn.leaves')} ${text(input.proRata ? 'allIn.early' : 'allIn.earlyFullTerm')}`;
+  const leaves: ReceiptText = `${text('allIn.leaves')} ${text(input.proRata ? 'allIn.early' : input.partialRepay ? 'allIn.earlyFullTermPartial' : 'allIn.earlyFullTerm')}`;
   if (cost.kind === 'unknown') {
     return { label, value: { kind: 'unknown', why: text(WHY_KEY[cost.why]) }, binding: false, note: leaves };
   }

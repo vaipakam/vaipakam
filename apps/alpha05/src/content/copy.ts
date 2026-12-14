@@ -7248,6 +7248,9 @@ export const copy = {
     leaves: A('Not counted: the late fee if repaid late, the paid notification fee if you turned it on, network fees, and any change in the collateral\'s value.'),
     early: A('Repaid before the due date, interest by time charges less interest, so the cost is lower.'),
     earlyFullTerm: A('The whole term\'s interest is owed even if repaid early.'),
+    earlyFullTermPartial: A(
+      'The whole term\'s interest is owed if the loan is closed early; a partial repayment lowers the future interest on what it repays, which lowers the cost.',
+    ),
     sumTitle: B('How this figure is worked out'),
     sumInterest: A('Interest to the due date: {{interest}}, which is {{rate}}% a year on {{amount}} for {{days}} days.'),
     sumFee: A('Loan initiation fee: {{fee}}, after any fee discount that applies to you now.'),

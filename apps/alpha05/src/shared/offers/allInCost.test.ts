@@ -82,7 +82,7 @@ const copy = { text: (k: string) => k, format: (k: string, v?: Record<string, st
 const amount = (v: bigint) => v.toString();
 
 describe('allInRow (#4444)', () => {
-  const base = { amount: AMOUNT, interest: interestAtDue(AMOUNT, RATE, 30n), fee: 2_000_000n, termDays: 30n, rateBps: RATE, proRata: true } as const;
+  const base = { amount: AMOUNT, interest: interestAtDue(AMOUNT, RATE, 30n), fee: 2_000_000n, termDays: 30n, rateBps: RATE, proRata: true, partialRepay: false } as const;
 
   it('states the figure with the parts it is made of, and the sum one tap away', () => {
     const row = allInRow({ ...base, feeBasis: 'own' }, amount, copy);
@@ -103,6 +103,8 @@ describe('allInRow (#4444)', () => {
   it('says what it leaves out, and how an early repayment changes it', () => {
     expect(allInRow({ ...base, feeBasis: 'own' }, amount, copy).note).toBe('allIn.leaves allIn.early');
     expect(allInRow({ ...base, feeBasis: 'own', proRata: false }, amount, copy).note).toBe('allIn.leaves allIn.earlyFullTerm');
+    // Under the full term's interest, a partial repayment still lowers the future interest on what it repays.
+    expect(allInRow({ ...base, feeBasis: 'own', proRata: false, partialRepay: true }, amount, copy).note).toBe('allIn.leaves allIn.earlyFullTermPartial');
   });
 
   it('at the list fee, says a discount can only lower it', () => {

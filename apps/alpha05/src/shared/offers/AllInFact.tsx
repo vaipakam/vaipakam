@@ -33,6 +33,7 @@ export function AllInFact({ offer: o, diamond, meta }: { offer: StoredOffer; dia
       rateBps,
       feeBasis: 'list',
       proRata: !o.useFullTermInterest,
+      partialRepay: o.allowsPartialRepay,
     },
     (v, exact) => (exact ? exactTokenAmount(v, o.lendingAsset, meta, format) : tokenAmount(v, o.lendingAsset, meta, format)),
     copy,
