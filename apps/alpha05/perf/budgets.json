@@ -50,13 +50,31 @@
       "source": "tasks",
       "unit": "ms",
       "what": "Time from navigation to the first screen accepting a click, cold cache, throttled network.",
-      "budget": 3300,
+      "budget": 11700,
       "tolerance": 0.5,
-      "toleranceReason": "The two runs differed by about 30%; half again covers runner noise while a doubling still fails.",
+      "toleranceReason": "Set from one run of the true cold load; half again covers runner noise while a doubling still fails. Revisit after a few more runs.",
       "history": [
         {
           "budget": 3300,
           "reason": "Set from the larger of Two passing runs of the CI speed tier on the local chain (#4487), on commits 5d3db6e and 3a61c06."
+        },
+        {
+          "budget": 11700,
+          "reason": "Raised from 3300 at ee779ea: the earlier runs did not have the Network domain on in the session that disabled the cache, so they loaded warm. With it on, a cold load fetches about 1.49 MB of scripts over the slow profile (1.47 Mbit/s, 562 ms latency), which takes about 11.7 s."
+        }
+      ]
+    },
+    "firstLoad.scriptBytes": {
+      "source": "tasks",
+      "unit": "bytes",
+      "what": "Script bytes the cold first load fetches, as sent over the network (compressed).",
+      "budget": 1486466,
+      "tolerance": 0.02,
+      "toleranceReason": "As the build's firstLoad.gzip, with room for the dev server's own compression differing from the build's.",
+      "history": [
+        {
+          "budget": 1486466,
+          "reason": "Set from the first run that counted it (ee779ea, after the Network domain was turned on)."
         }
       ]
     },
