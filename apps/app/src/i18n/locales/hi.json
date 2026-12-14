@@ -261,7 +261,9 @@
       "phaseSign": "Terms sign हो रहे हैं… ({{c}} of {{t}})",
       "phaseApprove": "Approving… ({{c}} of {{t}})",
       "phasePermit": "Permission sign हो रही है… ({{c}} of {{t}}) — free, no gas",
-      "phaseSend": "Submitting… ({{c}} of {{t}})"
+      "phaseSend": "Submitting… ({{c}} of {{t}})",
+      "createVault": "अगर अभी तक नहीं है तो अपना खुद का vault बनाएँ — एक बार का transaction, जो कुछ भी move नहीं करता।",
+      "signPost": "अभी पढ़ा हुआ offer sign करें — free signature, gas नहीं। आपका vault सिर्फ़ वही अलग रखता है जो यह signature बताता है।"
     },
     "dataRights": {
       "title": "आपका डेटा",
@@ -4197,7 +4199,8 @@
         "checking": "हर loan फिर से जाँचा जा रहा है…",
         "submitting": "अपने wallet में transaction confirm करें…",
         "signing": "अपने wallet में हर request का payoff permit sign करें…",
-        "attaching": "Permits attach करने वाले transaction को confirm करें…"
+        "attaching": "Permits attach करने वाले transaction को confirm करें…",
+        "committing": "अपने wallet में हर request sign करें — एक free signature जो ठीक उसी request का नाम लेता है…"
       },
       "reviewTitle": "ये refinance requests डालें",
       "loanPayoff": "Loan #{{id}}: आज इसे चुकाने के लिए ~{{payoff}}, जो किसी lender के इसकी request accept करते ही automatically settle होता है। नए loan का पैसा, उसकी initiation fee घटाकर, इसका ज़्यादातर हिस्सा cover करता है; बाक़ी आपके wallet से आता है।",

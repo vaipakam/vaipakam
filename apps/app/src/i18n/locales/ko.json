@@ -261,7 +261,9 @@
       "phaseSign": "terms signing… ({{c}} of {{t}})",
       "phaseApprove": "approving… ({{c}} of {{t}})",
       "phasePermit": "permission signing… ({{c}} of {{t}}) — free, no gas",
-      "phaseSend": "submitting… ({{c}} of {{t}})"
+      "phaseSend": "submitting… ({{c}} of {{t}})",
+      "createVault": "아직 없다면 내 Vault를 만드세요 — 아무것도 옮기지 않는 1회성 트랜잭션입니다.",
+      "signPost": "방금 읽은 오퍼에 서명하세요 — 무료 서명이며, 가스가 들지 않습니다. Vault는 이 서명이 지정한 것만 따로 둡니다."
     },
     "dataRights": {
       "title": "내 데이터",
@@ -4197,7 +4199,8 @@
         "checking": "각 대출을 다시 확인하는 중…",
         "submitting": "지갑에서 트랜잭션을 확인하세요…",
         "signing": "지갑에서 각 요청의 상환 퍼밋에 서명하세요…",
-        "attaching": "퍼밋을 첨부하는 트랜잭션을 확인하세요…"
+        "attaching": "퍼밋을 첨부하는 트랜잭션을 확인하세요…",
+        "committing": "지갑에서 각 요청에 서명하세요 — 바로 그 요청만 지정하는 무료 서명입니다…"
       },
       "reviewTitle": "이 리파이낸싱 요청 올리기",
       "loanPayoff": "대출 #{{id}}: 오늘 상환하려면 ~{{payoff}}, 대출자가 요청을 수락하면 자동으로 정산됩니다. 새 대출의 자금에서 개설 수수료를 뺀 금액이 대부분을 충당하고, 나머지는 지갑에서 나갑니다.",

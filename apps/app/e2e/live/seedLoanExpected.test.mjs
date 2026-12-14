@@ -9,7 +9,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { encodeFunctionData, erc20Abi, parseUnits } from 'viem';
+import { createWalletClient, custom, encodeFunctionData, erc20Abi, parseUnits } from 'viem';
+// The app's OWN commitment builders (#3379 B3 part 2c).
+import { offerPostCommitment, offerStake, signatureProofTypedData } from '@vaipakam/lib/offerPostCommitment';
 
 import { parseExactUnits } from '../../src/lib/format';
 import {
@@ -26,6 +28,7 @@ import {
   FORM_DURATION_BUCKETS_DAYS,
   formExactUnits,
   requestParams,
+  requestStake,
   requestRecordMismatches,
   seedPlanSteps,
   ZERO_ADDRESS,
@@ -237,6 +240,9 @@ describe('seedLoanExpected — the whole plan, in order', () => {
       storedRequest: () => stored,
       signedAcceptTerms: () =>
         plan.steps().find((s) => s.id === 'l-sign' && s.status === 'consumed')?.record ?? null,
+      borrowerVault: () => VAULT,
+      signedOfferPost: () =>
+        plan.steps().find((s) => s.id === 'b-post-sign' && s.status === 'consumed')?.record ?? null,
     });
     plan = createWritePlan(steps);
     return {
@@ -270,8 +276,37 @@ describe('seedLoanExpected — the whole plan, in order', () => {
   ];
   const typedActual = (params) => ({ signer: params[0], typedData: JSON.parse(params[1]) });
   const send = (t) => decodeTxForComparison(t, abiFor);
+  const VAULT = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
+  const POST_SIG = `0x${'cd'.repeat(65)}`;
+  const POST_NONCE = 2n ** 190n + 3n;
+  /** The OfferPost request viem's wallet client sends for the APP's
+   *  commitment (#3379 B3 part 2c), with the app's own stake rule. */
+  async function postRequest({ params = requestParams(INTENT), deadline = VALID_UNTIL, vault = VAULT } = {}) {
+    const calls = [];
+    const wallet = createWalletClient({
+      account: BORROWER,
+      transport: custom({
+        async request({ method, params: p }) {
+          calls.push({ method, params: p });
+          return POST_SIG;
+        },
+      }),
+    });
+    const c = offerPostCommitment(params, offerStake(params), { nonce: POST_NONCE, deadline });
+    await wallet.signTypedData({ account: BORROWER, ...signatureProofTypedData(c, CHAIN_ID, vault) });
+    const call = calls.find((x) => x.method === 'eth_signTypedData_v4');
+    return { params: call.params, actual: typedActual(call.params) };
+  }
+  /** Sign the commitment on the plan, keeping what the drive's gate keeps. */
+  async function signPost(plan, over) {
+    const req = await postRequest(over);
+    const r = plan.offer('borrower', 'typed', req.actual);
+    if (r.ok) plan.record(r.index, { params: req.params, signature: POST_SIG });
+    return r;
+  }
+  const PROOF = { proof: 1, nonce: POST_NONCE, deadline: VALID_UNTIL, sig: POST_SIG };
 
-  it('allows mint → approve → create → sign → approve → accept, and nothing after', () => {
+  it('allows mint → approve → commit → create → sign → approve → accept, and nothing after', async () => {
     const { plan, pin } = planFor({ needsMint: true });
     plan.arm('borrower');
     const mintTx = send(tx(BORROWER, TILQ, FAUCET_ABI, 'mint', [BORROWER, 1000n * 10n ** 18n]));
@@ -279,7 +314,8 @@ describe('seedLoanExpected — the whole plan, in order', () => {
     expect(plan.offer('borrower', 'tx', mintTx).ok).toBe(true);
     expect(plan.offer('borrower', 'tx', send(tx(BORROWER, TILQ, erc20Abi, 'approve', [DIAMOND, INTENT.collateralAmount]))).ok).toBe(true);
     const params = requestParams(INTENT);
-    expect(plan.offer('borrower', 'tx', send(tx(BORROWER, DIAMOND, ABI, 'createOffer', [params, VALID_UNTIL]))).ok).toBe(true);
+    expect((await signPost(plan)).ok).toBe(true);
+    expect(plan.offer('borrower', 'tx', send(tx(BORROWER, DIAMOND, ABI, 'createOffer', [params, VALID_UNTIL, PROOF]))).ok).toBe(true);
     plan.close();
 
     // The lender cannot sign before the request is pinned.
@@ -301,8 +337,10 @@ describe('seedLoanExpected — the whole plan, in order', () => {
   it('leaves the faucet step out when the borrower already holds the collateral', () => {
     const { plan } = planFor({ needsMint: false });
     expect(plan.steps().map((s) => s.id)).toEqual([
+      'b-vault',
       'b-approve-reset',
       'b-approve-set',
+      'b-post-sign',
       'b-create',
       'l-sign',
       'l-approve-reset',
@@ -311,7 +349,7 @@ describe('seedLoanExpected — the whole plan, in order', () => {
     ]);
   });
 
-  it('refuses an approval that is not EXACTLY the pull, and an accept on terms other than the signed ones', () => {
+  it('refuses an approval that is not EXACTLY the pull, and an accept on terms other than the signed ones', async () => {
     const { plan } = planFor({ needsMint: false });
     plan.arm('borrower');
     // Twice the collateral: refused, and the plan latches.
@@ -320,7 +358,8 @@ describe('seedLoanExpected — the whole plan, in order', () => {
 
     const second = planFor({ needsMint: false });
     second.plan.arm('borrower');
-    expect(second.plan.offer('borrower', 'tx', send(tx(BORROWER, DIAMOND, ABI, 'createOffer', [requestParams(INTENT), VALID_UNTIL]))).ok).toBe(true);
+    expect((await signPost(second.plan)).ok).toBe(true);
+    expect(second.plan.offer('borrower', 'tx', send(tx(BORROWER, DIAMOND, ABI, 'createOffer', [requestParams(INTENT), VALID_UNTIL, PROOF]))).ok).toBe(true);
     second.plan.close();
     second.pin(7n);
     second.plan.arm('lender');
@@ -337,15 +376,37 @@ describe('seedLoanExpected — the whole plan, in order', () => {
     expect(bad.why).toMatch(/nonce/);
   });
 
-  it('refuses a createOffer the form did not build (partial repay switched on)', () => {
+  it('refuses a commitment the form did not build (partial repay switched on)', async () => {
     const { plan } = planFor({ needsMint: false });
     plan.arm('borrower');
-    const r = plan.offer(
-      'borrower',
-      'tx',
-      send(tx(BORROWER, DIAMOND, ABI, 'createOffer', [{ ...requestParams(INTENT), allowsPartialRepay: true }, VALID_UNTIL])),
-    );
+    const r = await signPost(plan, { params: { ...requestParams(INTENT), allowsPartialRepay: true } });
     expect(r.ok).toBe(false);
     expect(r.why).toMatch(/allowsPartialRepay/);
+  });
+
+  // #3379 B3 part 2c — the commitment names the borrower's own vault and the
+  // collateral set aside, and the post carries exactly what was signed.
+  it('creates the vault only first, signs in its domain, and binds the post to the signature', async () => {
+    const { plan } = planFor({ needsMint: false });
+    plan.arm('borrower');
+    expect(plan.offer('borrower', 'tx', send(tx(BORROWER, DIAMOND, ABI, 'getOrCreateUserVault', [BORROWER]))).ok).toBe(true);
+    expect((await signPost(plan)).ok).toBe(true);
+    const bad = plan.offer(
+      'borrower',
+      'tx',
+      send(tx(BORROWER, DIAMOND, ABI, 'createOffer', [requestParams(INTENT), VALID_UNTIL, { ...PROOF, nonce: POST_NONCE + 1n }])),
+    );
+    expect(bad.ok).toBe(false);
+    expect(bad.why).toMatch(/proof\.nonce/);
+
+    const other = planFor({ needsMint: false });
+    other.plan.arm('borrower');
+    const wrongVault = await signPost(other.plan, { vault: LENDER });
+    expect(wrongVault.why).toMatch(/verifyingContract/);
+  });
+
+  it('expects the stake the app sets aside: the collateral, at collateralAmountMax', () => {
+    const params = requestParams(INTENT);
+    expect(requestStake(INTENT)).toEqual(offerStake(params));
   });
 });

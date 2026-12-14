@@ -57,6 +57,7 @@ import { flowDisabled } from '../lib/killSwitch';
 import { idleAware } from '../lib/idle';
 import { useActiveChain } from '../chain/useActiveChain';
 import { DIAMOND_ABI_VIEM, useDiamondWrite, useTermsBlockNonExitWrites } from '../contracts/diamond';
+import { ensureCreatorVault, signOfferPostProof } from '../contracts/offerPostProof';
 import { ensureAllowance, restoreAllowance } from '../contracts/erc20';
 import { TxNotSettledError } from '../contracts/ownReceipt';
 import { assertErc20BalanceLive, isAssetIlliquidLive } from '../contracts/preflights';
@@ -78,6 +79,7 @@ import {
   REQUEST_WINDOW_DAYS,
   checkRefinanceRequest,
   reviewedBoundMoved,
+  refinanceRequestStake,
   refinanceStatements,
 } from '../data/refinancePlan';
 import { useAutoRefinancePosture } from '../data/protocol';
@@ -574,7 +576,26 @@ export function RefinanceFlow({
       // Distinct from the request's own expiry above: this bounds when the
       // POSTING may land, that bounds how long the request stays fillable.
       const validUntil = await readTxValidUntil(publicClient);
-      const { receipt } = await write('createOffer', [payload, validUntil], {
+      // The holder's commitment to exactly this request, signed in its
+      // own vault's domain with the transaction's deadline (#3379 B3 part
+      // 2c). A refinance request sets nothing new aside: it carries the
+      // loan's collateral over (`refinanceRequestStake`).
+      const vault = await ensureCreatorVault({
+        publicClient,
+        diamond: walletChain.diamondAddress,
+        owner: address,
+        create: () => write('getOrCreateUserVault', [address]),
+      });
+      const proof = await signOfferPostProof({
+        walletClient,
+        owner: address,
+        chainId: walletChain.chainId,
+        vault,
+        params: payload,
+        stake: refinanceRequestStake(plan),
+        deadline: validUntil,
+      });
+      const { receipt } = await write('createOffer', [payload, validUntil, proof], {
         onSubmitted: (hash) => {
           createOfferTx = hash;
         },

@@ -261,7 +261,9 @@
       "phaseSign": "Signature des conditions… ({{c}} sur {{t}})",
       "phaseApprove": "Approbation… ({{c}} sur {{t}})",
       "phasePermit": "Signature de la permission… ({{c}} sur {{t}}) — gratuit, sans gas",
-      "phaseSend": "Soumission… ({{c}} sur {{t}})"
+      "phaseSend": "Soumission… ({{c}} sur {{t}})",
+      "createVault": "Créez votre propre vault, si vous n’en avez pas encore — une transaction unique qui ne déplace rien.",
+      "signPost": "Signez l’offre que vous venez de lire — une signature gratuite, sans gas. Votre vault ne met de côté que ce que nomme cette signature."
     },
     "dataRights": {
       "title": "Vos données",
@@ -4197,7 +4199,8 @@
         "checking": "Nouvelle vérification de chaque prêt…",
         "submitting": "Confirmez la transaction dans votre portefeuille…",
         "signing": "Signez dans votre portefeuille l’autorisation de remboursement de chaque demande…",
-        "attaching": "Confirmez la transaction qui joint les autorisations…"
+        "attaching": "Confirmez la transaction qui joint les autorisations…",
+        "committing": "Signez chaque demande dans votre wallet — une signature gratuite qui nomme exactement cette demande…"
       },
       "reviewTitle": "Publier ces demandes de refinancement",
       "loanPayoff": "Prêt #{{id}} : ~{{payoff}} pour le rembourser aujourd’hui, réglé automatiquement quand un prêteur accepte sa demande. L’argent du nouveau prêt, déduction faite de ses frais de mise en place, en couvre la majeure partie ; le reste provient de votre portefeuille.",

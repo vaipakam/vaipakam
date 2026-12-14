@@ -52,7 +52,8 @@
 //   (A') ONE ORDERED WRITE PLAN (#2422 r3). Those expected objects are the
 //       steps of ONE plan for the whole drive, declared before the first
 //       write (refinancePlanSteps → writePlan.mjs), in the app's order:
-//         b-caps? → b-permit2-reset? → b-permit2-set? → b-create →
+//         b-caps? → b-permit2-reset? → b-permit2-set? → b-vault? →
+//         b-post-sign → b-create →
 //         b-permit → b-attach →
 //         l-sign → l-approve-reset? → l-approve-set? → l-accept
 //       (`?` = optional: the form skips caps that already cover the terms,
@@ -1032,6 +1033,7 @@ function signingGateFor(role) {
     // Chain reads the borrower's permit steps are judged against, taken
     // BEFORE the judgement (which stays synchronous) and only from inputs
     // this run already holds — the anchor and the consumed createOffer.
+    if (role === 'borrower') await refreshBorrowerVaultOrSay();
     if (role === 'borrower') await prepareBorrowerPermit();
     const v = judge(role, method, params);
     if (!v.ok) {
@@ -2035,6 +2037,32 @@ let REQUEST_ID = null;
 let BORROWER_ANCHOR = null;
 let LENDER_ANCHOR = null;
 const chainNow = async () => (await pub.getBlock({ blockTag: 'latest' })).timestamp;
+/**
+ * The borrower's vault (#3379 B3 part 2c): the OfferPost commitment is
+ * signed in its EIP-712 domain. Read before every borrower signing request
+ * (`refreshBorrowerVault`) until one exists, so a vault the optional
+ * `b-vault` step created is seen by the signature that follows it. Null
+ * while the borrower has none, which refuses the signature step.
+ */
+let BORROWER_VAULT = null;
+async function refreshBorrowerVault() {
+  if (BORROWER_VAULT) return;
+  const v = await pub.readContract({
+    address: DIAMOND,
+    abi: DIAMOND_ABI,
+    functionName: 'getUserVaultAddress',
+    args: [BORROWER],
+  });
+  if (v && !/^0x0{40}$/i.test(v)) BORROWER_VAULT = v;
+}
+/** `refreshBorrowerVault`, a failed read said and left unjudgeable. */
+async function refreshBorrowerVaultOrSay() {
+  try {
+    await refreshBorrowerVault();
+  } catch (err) {
+    console.log(`info  the borrower's vault could not be read: ${String(err?.shortMessage ?? err?.message ?? err).split('\n')[0]}`);
+  }
+}
 // The drive's ONE write plan, built here — before the first write — from
 // the loan and the typed terms. See `refinancePlanSteps` for the order and
 // what each step may carry.
@@ -2066,6 +2094,9 @@ PLAN = createWritePlan(
     signedPayoffPermit: () => planSteps().find((st) => st.id === 'b-permit' && st.status === 'consumed')?.record ?? null,
     requestId: () => REQUEST_ID,
     signedAcceptTerms: () => planSteps().find((st) => st.id === 'l-sign' && st.status === 'consumed')?.record ?? null,
+    // The vault proof (#3379 B3 part 2c).
+    borrowerVault: () => BORROWER_VAULT,
+    signedOfferPost: () => planSteps().find((st) => st.id === 'b-post-sign' && st.status === 'consumed')?.record ?? null,
   }),
 );
 console.log(`pre   write plan: ${planSteps().map((st) => `${st.id}${st.optional ? '?' : ''}`).join(' → ')}`);

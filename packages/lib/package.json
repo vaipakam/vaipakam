@@ -50,6 +50,10 @@
       "types": "./src/txDeadline.ts",
       "default": "./src/txDeadline.ts"
     },
+    "./offerPostCommitment": {
+      "types": "./src/offerPostCommitment.ts",
+      "default": "./src/offerPostCommitment.ts"
+    },
     "./periodicEligibility": {
       "types": "./src/periodicEligibility.ts",
       "default": "./src/periodicEligibility.ts"

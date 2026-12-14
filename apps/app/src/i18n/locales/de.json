@@ -261,7 +261,9 @@
       "phaseSign": "Bedingungen signieren… ({{c}} von {{t}})",
       "phaseApprove": "Genehmigung… ({{c}} von {{t}})",
       "phasePermit": "Berechtigung signieren… ({{c}} von {{t}}) — kostenlos, kein Gas",
-      "phaseSend": "Einreichen… ({{c}} von {{t}})"
+      "phaseSend": "Einreichen… ({{c}} von {{t}})",
+      "createVault": "Erstellen Sie Ihren eigenen Vault, falls Sie noch keinen haben — eine einmalige Transaktion, die nichts bewegt.",
+      "signPost": "Unterzeichnen Sie das gerade gelesene Angebot — eine kostenlose Signatur, kein Gas. Ihr Vault stellt nur zurück, was diese Signatur nennt."
     },
     "dataRights": {
       "title": "Ihre Daten",
@@ -4197,7 +4199,8 @@
         "checking": "Jeder Kredit wird erneut geprüft…",
         "submitting": "Bestätigen Sie die Transaktion in Ihrer Wallet…",
         "signing": "Signieren Sie in Ihrer Wallet die Ablöse-Erlaubnis jeder Anfrage…",
-        "attaching": "Bestätigen Sie die Transaktion, die die Erlaubnisse anhängt…"
+        "attaching": "Bestätigen Sie die Transaktion, die die Erlaubnisse anhängt…",
+        "committing": "Unterzeichnen Sie jede Anfrage in Ihrer Wallet — eine kostenlose Signatur, die genau diese Anfrage nennt…"
       },
       "reviewTitle": "Diese Refinanzierungsanfragen stellen",
       "loanPayoff": "Kredit #{{id}}: ~{{payoff}}, um ihn heute abzulösen, automatisch beglichen, wenn ein Kreditgeber seine Anfrage annimmt. Das Geld des neuen Kredits, abzüglich seiner Abschlussgebühr, deckt den Großteil davon; der Rest kommt aus Ihrer Wallet.",

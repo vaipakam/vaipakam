@@ -261,7 +261,9 @@
       "phaseSign": "Firmando términos… ({{c}} de {{t}})",
       "phaseApprove": "Aprobando… ({{c}} de {{t}})",
       "phasePermit": "Firmando el permiso… ({{c}} de {{t}}) — gratis, sin gas",
-      "phaseSend": "Enviando… ({{c}} de {{t}})"
+      "phaseSend": "Enviando… ({{c}} de {{t}})",
+      "createVault": "Crea tu propio vault, si aún no tienes uno — una transacción única que no mueve nada.",
+      "signPost": "Firma la oferta que acabas de leer — una firma gratis, sin gas. Tu vault solo aparta lo que nombra esta firma."
     },
     "dataRights": {
       "title": "Tus datos",
@@ -4197,7 +4199,8 @@
         "checking": "Comprobando de nuevo cada préstamo…",
         "submitting": "Confirma la transacción en tu billetera…",
         "signing": "Firma en tu billetera el permiso de liquidación de cada solicitud…",
-        "attaching": "Confirma la transacción que adjunta los permisos…"
+        "attaching": "Confirma la transacción que adjunta los permisos…",
+        "committing": "Firma cada solicitud en tu wallet — una firma gratis que nombra exactamente esa solicitud…"
       },
       "reviewTitle": "Publicar estas solicitudes de refinanciación",
       "loanPayoff": "Préstamo #{{id}}: ~{{payoff}} para liquidarlo hoy, que se paga automáticamente cuando un prestamista acepta su solicitud. El dinero del nuevo préstamo, menos su comisión de apertura, cubre la mayor parte; el resto sale de tu billetera.",

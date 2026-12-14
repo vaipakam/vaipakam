@@ -34,6 +34,7 @@
  * loans turns a throw into that loan's refusal (`planRefinanceForBatch`).
  */
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
+import { offerStake, type OfferStake, type VaultProof } from '@vaipakam/lib/offerPostCommitment';
 import { copy } from '../content/copy';
 import { captureTxError } from '../lib/errors';
 import { formatDate } from '../lib/format';
@@ -435,6 +436,22 @@ export function reviewedBoundMoved(
   return plan.route !== reviewed.route || plan.bound > reviewed.bound;
 }
 
+/**
+ * What a ready request sets aside in the holder's vault (#3379 B3 part 2c):
+ * nothing new. The request carries the loan's own collateral over, which
+ * the protocol decides at creation (`LibAutoRefinanceCheck.isCarryOver`):
+ * the poster is the loan's borrower, the collateral is single-value and
+ * identical to the loan's, and the loan's collateral lien is live. The plan
+ * refuses a poster who is not the borrower and copies the collateral
+ * verbatim from the live loan, and an Active loan's collateral is under its
+ * lien, so a ready request always carries over. Were that ever wrong the
+ * vault would refuse the post (its commitment would name a different
+ * stake); it can never set aside something the holder did not sign for.
+ */
+export function refinanceRequestStake(plan: Pick<RefinanceRequestReady, 'payload'>): OfferStake {
+  return offerStake(plan.payload, { carryOver: true });
+}
+
 /** The Diamond calls a ready request makes, in order: the guardrail
  *  write when needed, then the request. The request's own validation
  *  refuses caps that do not cover it, so it can never post without the
@@ -443,6 +460,9 @@ export function reviewedBoundMoved(
 export function refinanceCalls(
   plan: RefinanceRequestReady,
   validUntil: bigint,
+  /** The holder's proof of the request's commitment (#3379 B3 part 2c),
+   *  signed for exactly this payload with `validUntil` as its deadline. */
+  proof: VaultProof,
 ): { functionName: string; args: readonly unknown[] }[] {
   const calls: { functionName: string; args: readonly unknown[] }[] = [];
   if (plan.caps) {
@@ -451,7 +471,7 @@ export function refinanceCalls(
       args: [BigInt(plan.loanId), true, plan.caps.rateBps, plan.caps.maxNewExpiry],
     });
   }
-  calls.push({ functionName: 'createOffer', args: [plan.payload, validUntil] });
+  calls.push({ functionName: 'createOffer', args: [plan.payload, validUntil, proof] });
   return calls;
 }
 

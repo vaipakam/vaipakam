@@ -19,10 +19,22 @@ import {
   keccak256,
   parseEther,
   parseUnits,
+  type Account,
+  type Address,
   type Hex,
 } from 'viem';
 import type { Page } from '@playwright/test';
 import { txValidUntil } from '@vaipakam/lib/txDeadline';
+import {
+  PROOF_SIG,
+  offerPostCommitment,
+  offerStake,
+  randomCommitmentNonce,
+  signatureProofTypedData,
+  vaultProof,
+  type CreateOfferParamsLike,
+  type VaultProof,
+} from '@vaipakam/lib/offerPostCommitment';
 import { gasLimitFromEstimate } from '@vaipakam/lib/gasLimit';
 import { chooseMenuValue, newestOfferIdFor, newestLoanIdFor } from './flows';
 import {
@@ -124,6 +136,54 @@ export interface DeskOfferTerms {
   allowsPrepayListing?: boolean;
   periodicInterestCadence?: number;
   useFullTermInterest?: boolean;
+}
+
+/**
+ * The vault proof a direct-write seed posts with (#3379 B3 part 2c): the
+ * creator's vault (created first when it has none, as the app does), then
+ * the OfferPost / TakeoverPost commitment over exactly `params` and what it
+ * sets aside, signed with the role's key in that vault's domain. Built by
+ * the app's own `@vaipakam/lib/offerPostCommitment`, so a seed cannot post
+ * an offer the app would sign differently.
+ */
+export async function signSeedOfferProof(
+  account: Account,
+  params: CreateOfferParamsLike,
+  validUntil: bigint,
+  takeoverLoanId?: bigint,
+): Promise<VaultProof> {
+  const wallet = walletFor(account);
+  const read = () =>
+    pub.readContract({
+      address: DIAMOND,
+      abi: DIAMOND_ABI_VIEM,
+      functionName: 'getUserVaultAddress',
+      args: [account.address],
+    }) as Promise<Address>;
+  let vault = await read();
+  if (/^0x0{40}$/i.test(vault)) {
+    const h = await wallet.writeContract({
+      address: DIAMOND,
+      abi: DIAMOND_ABI_VIEM,
+      functionName: 'getOrCreateUserVault',
+      args: [account.address],
+      account,
+      chain: forkChain,
+    });
+    await confirm(h, 'getOrCreateUserVault (seed)');
+    vault = await read();
+  }
+  const commitment = offerPostCommitment(
+    params,
+    offerStake(params),
+    { nonce: randomCommitmentNonce(), deadline: validUntil },
+    takeoverLoanId,
+  );
+  const sig = await wallet.signTypedData({
+    ...signatureProofTypedData(commitment, forkChain.id, vault),
+    account,
+  } as Parameters<typeof wallet.signTypedData>[0]);
+  return vaultProof(commitment, PROOF_SIG, sig);
 }
 
 /** Direct-write seeding (the lib/seed.ts pattern): approve + createOffer
@@ -241,13 +301,17 @@ export async function seedDeskOffer(opts: {
   // The transaction deadline (#3412): the chain's latest block time plus
   // the shared window, never the host clock (the e2e chain's clock is warped).
   const { timestamp: chainNow } = await pub.getBlock({ blockTag: 'latest' });
+  const validUntil = txValidUntil(chainNow);
+  // The creator's commitment to exactly this offer (#3379 B3 part 2c),
+  // signed in its own vault's domain, as the app signs it.
+  const proof = await signSeedOfferProof(account, params, validUntil, opts.takeoverLoanId);
   const hash =
     opts.takeoverLoanId !== undefined
       ? await wallet.writeContract({
           address: DIAMOND,
           abi: DIAMOND_ABI_VIEM,
           functionName: 'createTakeoverOffer',
-          args: [opts.takeoverLoanId, params, txValidUntil(chainNow)],
+          args: [opts.takeoverLoanId, params, validUntil, proof],
           account,
           chain: forkChain,
         })
@@ -255,7 +319,7 @@ export async function seedDeskOffer(opts: {
           address: DIAMOND,
           abi: DIAMOND_ABI_VIEM,
           functionName: 'createOffer',
-          args: [params, txValidUntil(chainNow)],
+          args: [params, validUntil, proof],
           account,
           chain: forkChain,
         });

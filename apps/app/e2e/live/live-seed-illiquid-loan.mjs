@@ -45,7 +45,8 @@
 //       expected object (seedLoanExpected.mjs, compared by
 //       expectedPayload.mjs — a field the expected object does not name is
 //       a mismatch), declared before the first write:
-//         b-mint? → b-approve-reset? → b-approve-set? → b-create →
+//         b-mint? → b-vault? → b-approve-reset? → b-approve-set? →
+//         b-post-sign → b-create →
 //         l-sign → l-approve-reset? → l-approve-set? → l-accept
 //       (`b-mint` is in the plan only when the borrower needs tILQ; the
 //       approvals mirror erc20.ts `ensureAllowance` and must be EXACTLY the
@@ -571,6 +572,23 @@ let REQUEST_ID = null;
 let REQUEST_STORED = null;
 let BORROWER_ANCHOR = null;
 let LENDER_ANCHOR = null;
+/**
+ * The borrower's vault (#3379 B3 part 2c): the OfferPost commitment is
+ * signed in its EIP-712 domain. Read before every borrower signing request
+ * until one exists, so a vault the optional `b-vault` step created is seen
+ * by the signature that follows it. Null refuses the signature step.
+ */
+let BORROWER_VAULT = null;
+async function refreshBorrowerVault() {
+  if (BORROWER_VAULT) return;
+  const v = await pub.readContract({
+    address: DIAMOND,
+    abi: DIAMOND_ABI,
+    functionName: 'getUserVaultAddress',
+    args: [BORROWER],
+  });
+  if (v && !/^0x0{40}$/i.test(v)) BORROWER_VAULT = v;
+}
 PLAN = createWritePlan(
   seedPlanSteps({
     abi: DIAMOND_ABI,
@@ -588,6 +606,8 @@ PLAN = createWritePlan(
     requestId: () => REQUEST_ID,
     storedRequest: () => REQUEST_STORED,
     signedAcceptTerms: () => PLAN.steps().find((s) => s.id === 'l-sign' && s.status === 'consumed')?.record ?? null,
+    borrowerVault: () => BORROWER_VAULT,
+    signedOfferPost: () => PLAN.steps().find((s) => s.id === 'b-post-sign' && s.status === 'consumed')?.record ?? null,
   }),
 );
 console.log(`\npre   write plan: ${PLAN.steps().map((s) => `${s.id}${s.optional ? '?' : ''}`).join(' → ')}`);
@@ -627,6 +647,13 @@ function judge(role, method, params) {
 }
 function signingGateFor(role) {
   return async (method, params) => {
+    if (role === 'borrower') {
+      try {
+        await refreshBorrowerVault();
+      } catch (err) {
+        console.log(`info  the borrower's vault could not be read: ${String(err?.shortMessage ?? err?.message ?? err).split('\n')[0]}`);
+      }
+    }
     const v = judge(role, method, params);
     if (!v.ok) {
       refusals.push(`${role}: ${method} — ${v.why}`);
