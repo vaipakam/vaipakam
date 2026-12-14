@@ -10,8 +10,7 @@
  */
 import { LEND_ACCEPT_KEY } from '../accept/AcceptOffer';
 import { LEND_OFFER_KEY } from '../post/OfferForm';
-import type { TxPhase } from '../tx/outcome';
-import { holdsFlow, inFlight, useStoredValue, useTxEntry, useTxStore, type TxStore } from '../tx/txStore';
+import { holdsFlow, inFlight, useStoredValue, useTxEntries, useTxStore, type TxEntry, type TxStore } from '../tx/txStore';
 import { AUTOLEND_KEY } from './AutoLendForm';
 
 type Hex = `0x${string}`;
@@ -35,17 +34,30 @@ export function startAgainPair(want: StartAgain | null, chainId: number, last: {
   return { lending: want.lending, collateral: same ? last.collateral : null };
 }
 
-/** Whether "Start again" waits: while the Lend page's Terms acceptance is
- *  out with the wallet or the chain, the actions it holds (and their forms
- *  and pair) belong to that acceptance, so the link waits for it to finish
- *  or close rather than change the page under it. */
-export function startAgainWaits(termsPhase: TxPhase): boolean {
-  return inFlight(termsPhase);
+/** The Lend page's three flows. Each one's own steps (its Terms
+ *  acceptance, a risk-access step, an approval) are kept under its key
+ *  followed by a dot. */
+const LEND_FLOWS = [LEND_ACCEPT_KEY, LEND_OFFER_KEY, AUTOLEND_KEY] as const;
+
+/** Whether a transaction key belongs to the Lend page: one of its flows or a
+ *  step one of them started. */
+export function onLendPage(key: string): boolean {
+  return LEND_FLOWS.some((k) => key === k || key.startsWith(`${k}.`));
+}
+
+/** Whether "Start again" waits: while any transaction the Lend page started
+ *  (a flow, or a step inside one such as the Terms acceptance or a
+ *  risk-access step) is out with the wallet or the chain, or was sent and
+ *  its receipt could not be read (it may still be running, as the shell's
+ *  outstanding list says), the page's forms belong to it, so the link waits
+ *  for it to finish or close rather than change the page under it. */
+export function startAgainWaits(entries: readonly (readonly [string, TxEntry])[]): boolean {
+  return entries.some(([key, e]) => onLendPage(key) && (inFlight(e.phase) || e.phase.kind === 'receipt-unknown'));
 }
 
 /** Drops every form on the Lend page that was opened and not sent, and the
  *  Terms prompt with the actions it holds. A step already sent is kept.
- *  Never called while the Terms acceptance is out (`startAgainWaits`). */
+ *  Never called while a Lend page transaction is out (`startAgainWaits`). */
 export function dropUnsentLendForms(store: Pick<TxStore, 'get' | 'setValue' | 'value'>): void {
   // A flow past its review (with the wallet, sent, or ended and not yet
   // read) keeps its inputs: the page shows it whenever it is mounted.
@@ -64,19 +76,20 @@ export function dropUnsentLendForms(store: Pick<TxStore, 'get' | 'setValue' | 'v
  *  and not sent (a one-time offer, an offer being taken, an Auto-lend setup
  *  or its review), so the page opens on the Auto-lend setup and the form on
  *  the protocol's figures. An action held behind the Terms prompt (the
- *  `:pending` keys) is dropped with the prompt. While the Terms acceptance
- *  is out with the wallet or the chain, `waits` is true and `start` does
- *  nothing: the card shows the link as waiting. A step already sent is
+ *  `:pending` keys) is dropped with the prompt. While any Lend page
+ *  transaction is out with the wallet or the chain (`startAgainWaits`),
+ *  `waits` is true and `start` does nothing: the card shows the link as
+ *  waiting. A step already sent is
  *  kept. */
 export function useStartAgain(): { want: StartAgain | null; waits: boolean; start: (chainId: number | null, lending: Hex) => void; clear: () => void } {
   const store = useTxStore();
-  const waits = startAgainWaits(useTxEntry(LEND_TERMS_KEY).phase);
+  const waits = startAgainWaits(useTxEntries());
   const [want, setWant] = useStoredValue<StartAgain>(KEY);
   return {
     want,
     waits,
     start: (chainId, lending) => {
-      if (chainId === null || startAgainWaits(store.get(LEND_TERMS_KEY).phase)) return;
+      if (chainId === null || startAgainWaits(store.all())) return;
       dropUnsentLendForms(store);
       store.setValue(`${AUTOLEND_KEY}:runs`, 'keep');
       setWant({ chainId, lending });

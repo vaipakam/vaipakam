@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { dropUnsentLendForms, LEND_TERMS_KEY, startAgainPair, startAgainWaits } from './startAgain';
 import type { TxPhase } from '../tx/outcome';
+import type { TxEntry } from '../tx/txStore';
 import { TxStore } from '../tx/txStore';
 import { LEND_ACCEPT_KEY } from '../accept/AcceptOffer';
 import { LEND_OFFER_KEY } from '../post/OfferForm';
@@ -38,8 +39,13 @@ describe('#4100 Start again drops what was not sent', () => {
     for (const k of [LEND_ACCEPT_KEY, LEND_OFFER_KEY, AUTOLEND_KEY]) expect(store.value(`${k}:pending`)).toBeNull();
     expect(store.value(`${AUTOLEND_KEY}:input`)).toBeNull();
   });
-  it('waits while the Terms acceptance is with the wallet or the chain, and not otherwise', () => {
-    expect(startAgainWaits({ kind: 'signing' } satisfies TxPhase)).toBe(true);
-    expect(startAgainWaits({ kind: 'idle' } satisfies TxPhase)).toBe(false);
+  it('waits while any Lend page transaction, a flow or a step inside one, is with the wallet or the chain or may still be running', () => {
+    const at = (kind: TxPhase['kind']): TxEntry => ({ phase: { kind } as TxPhase, frozen: null, submission: null, note: null, shown: 0 });
+    expect(startAgainWaits([[LEND_TERMS_KEY, at('signing')]])).toBe(true);
+    expect(startAgainWaits([[`${AUTOLEND_KEY}.risk`, at('submitted')]])).toBe(true);
+    expect(startAgainWaits([[LEND_OFFER_KEY, at('mined')]])).toBe(true);
+    expect(startAgainWaits([[`${LEND_ACCEPT_KEY}.risk`, at('receipt-unknown')]])).toBe(true);
+    expect(startAgainWaits([[`${AUTOLEND_KEY}.risk`, at('review')], [LEND_TERMS_KEY, at('idle')]])).toBe(false);
+    expect(startAgainWaits([['borrow.accept.risk', at('signing')], [`${AUTOLEND_KEY}x.risk`, at('signing')]])).toBe(false);
   });
 });
