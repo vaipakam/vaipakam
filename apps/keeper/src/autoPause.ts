@@ -52,6 +52,7 @@
  * chain adapter's (`host/autoPauseChain.ts`), the stores the host's.
  */
 import type { Address, Hex } from 'viem';
+import { summarizeFailure } from '@vaipakam/lib/errorDescription';
 import { MAX_SCAN_BLOCKS, placeCodeChange, type ChangeTx, type CodeCheck, type Explanation, type OwnershipChange } from './autoPauseCode';
 import { planLedgerReads, type VaultSource } from './autoPauseLedger';
 
@@ -390,7 +391,8 @@ export const REALERT_SEC = 6 * 3600;
 /** The full vault sweep must finish within this; older, the operators hear. */
 export const SWEEP_MAX_AGE_SEC = 24 * 3600;
 
-const shortError = (err: unknown) => (err instanceof Error ? err.message.split('\n')[0] : String(err));
+/** A failure as one short line with every URL and credential removed (#2759): RPC errors carry the endpoint. */
+const shortError = (err: unknown) => summarizeFailure(err);
 
 /** One run over every network. One network's failure never stops another's. */
 export async function runAutoPause(deps: RunDeps): Promise<void> {

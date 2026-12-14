@@ -112,7 +112,8 @@ const OWNERSHIP_EVENTS: AbiEvent[] = [
   ...eventsNamed(DIAMOND_ABI_VIEM, ['RoleGranted', 'RoleRevoked', 'RoleAdminChanged']),
 ];
 
-const msg = (err: unknown) => (err instanceof Error ? err.message.split('\n')[0] : String(err));
+/** A failure as one short line with every URL and credential removed (#2759): RPC errors carry the endpoint. */
+const msg = (err: unknown) => summarizeFailure(err);
 const lc = (a: string) => a.toLowerCase();
 
 export interface AutoPauseChainOptions {
