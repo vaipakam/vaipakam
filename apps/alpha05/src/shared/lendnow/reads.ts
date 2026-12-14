@@ -43,6 +43,7 @@ import { INTENT_VIEW } from '../autolend/autoLend';
 import { autoLendState, readOwnerLendingBalances, MY_AUTOLEND_LIMIT, type MyAutoLend } from '../autolend/myAutoLend';
 import { fillFor, previewSlotFill, verdictOk } from '../autolend/whyIntent';
 import { readPriceRisk, type PriceRisk } from '../whatIf/whatIf';
+import { needFromAcceptCode } from '../risk/riskAccess';
 import type { LendFunds, LtvCapRead, SlotVerdict, WaitingRequest, WalletVerdict } from './model';
 
 type Hex = `0x${string}`;
@@ -277,7 +278,12 @@ async function readWalletVerdict(c: PublicClient, diamond: Hex, account: Hex, id
     const [preview, g] = await Promise.all([readPreview(c, diamond, id, account, b), readAcceptGate(c, diamond, id, account, b)]);
     const gate = gateBlock(g, g === 0 ? 0 : await readCreatorGate(c, diamond, id, b));
     const why = notTakeable(state, preview, null, gate);
-    return why === null ? { kind: 'ok', preview } : { kind: 'refused', why };
+    if (why === null) return { kind: 'ok', preview };
+    // A risk-access block this wallet clears itself (never the borrower's):
+    // the review offers the step and signs only after it, so the wallet
+    // stays a source, marked as needing it.
+    const need = why.kind === 'gate' && !why.block.creator ? needFromAcceptCode(why.block.code) : null;
+    return need !== null ? { kind: 'step', preview, need } : { kind: 'refused', why };
   } catch (e) {
     return { kind: 'refused', why: { kind: 'unread', reason: reason(e) } };
   }

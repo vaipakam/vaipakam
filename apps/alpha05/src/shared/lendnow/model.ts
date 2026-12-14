@@ -19,14 +19,18 @@ import type { IntentSummary } from '../offers/intents';
 import type { IntentVerdict } from '../autolend/whyIntent';
 import { verdictOk } from '../autolend/whyIntent';
 import type { PriceRisk } from '../whatIf/whatIf';
+import type { RiskNeed } from '../risk/riskAccess';
 
 type Hex = `0x${string}`;
 
 const BPS = 10_000n;
 
 /** The wallet's verdict on one request: the protocol's preview of a direct
- *  accept by this wallet, or the reason none can be taken. */
-export type WalletVerdict = { kind: 'ok'; preview: AcceptPreview } | { kind: 'refused'; why: NotTakeable };
+ *  accept by this wallet; or that preview with a risk-access step this
+ *  wallet can take itself in the review (a tier, a pair consent, a mid-tier
+ *  acknowledgement), which the review asks before it signs; or the reason
+ *  none can be taken. */
+export type WalletVerdict = { kind: 'ok'; preview: AcceptPreview } | { kind: 'step'; preview: AcceptPreview; need: RiskNeed } | { kind: 'refused'; why: NotTakeable };
 
 /** One of the lender's own running Auto-lend slots on the request's pair,
  *  with the protocol's preview of a fill from it, asked as the lender would
@@ -88,6 +92,10 @@ export type SlotWhy = {
   /** The preview admits the fill, but the loan-to-value it would open at is
    *  above the lender's own limit, or could not be read against it. */
   aboveLimit?: true;
+  /** The preview admits the fill, but at a rate below the lender's own
+   *  lowest rate: a slot fill opens at the rate the match sets, which on a
+   *  ranged request can be under the request's highest. */
+  belowRate?: true;
 };
 
 /** Which sources can fund a request now, and why each other one cannot. */
@@ -97,12 +105,14 @@ export interface Funding {
   slots: SlotWhy[];
   /** The lender has no running setting on this request's pair. */
   noSlot: boolean;
+  /** The wallet can fund it after a risk-access step it takes in the review. */
+  walletStep: RiskNeed | null;
 }
 
 /** The amount a pick moves: the protocol's own figure for a direct accept,
  *  the fill asked of the preview for a setting. */
 export function pickAmount(r: WaitingRequest, s: Source): bigint {
-  if (s.kind === 'wallet') return r.wallet.kind === 'ok' ? r.wallet.preview.effectivePrincipal : r.amount;
+  if (s.kind === 'wallet') return r.wallet.kind === 'refused' ? r.amount : r.wallet.preview.effectivePrincipal;
   return r.slots.find((x) => slotKey(x.slot.collateralAsset, x.slot.slot) === slotKey(s.collateral, s.slot))?.fill ?? r.amount;
 }
 
@@ -113,7 +123,7 @@ export function pickAmount(r: WaitingRequest, s: Source): bigint {
  * wallet is not offered). A setting can when the protocol's preview of a
  * fill from it refuses nothing. Every source that cannot says why.
  */
-export function fundingOf(r: WaitingRequest, walletBalance: bigint | null, maxLtvBps: bigint | null = null): Funding {
+export function fundingOf(r: WaitingRequest, walletBalance: bigint | null, maxLtvBps: bigint | null = null, minRateBps: bigint | null = null): Funding {
   const usable: Source[] = [];
   let wallet: WalletWhy | null = null;
   if (r.wallet.kind === 'refused') wallet = { kind: 'refused', why: r.wallet.why };
@@ -126,9 +136,11 @@ export function fundingOf(r: WaitingRequest, walletBalance: bigint | null, maxLt
     // The slot opens on its own collateral requirement, so the lender's
     // loan-to-value limit is checked against this route's ratio.
     else if (maxLtvBps !== null && (s.price.kind !== 'ratio' || s.price.ltvBps > maxLtvBps)) slots.push({ slot: s.slot, verdict: s.verdict, aboveLimit: true });
+    // The slot opens at the rate the match sets, not the request's highest.
+    else if (minRateBps !== null && s.verdict.matchRateBps < minRateBps) slots.push({ slot: s.slot, verdict: s.verdict, belowRate: true });
     else usable.push({ kind: 'slot', collateral: s.slot.collateralAsset, slot: s.slot.slot });
   }
-  return { usable, wallet, slots, noSlot: r.slots.length === 0 };
+  return { usable, wallet, slots, noSlot: r.slots.length === 0, walletStep: r.wallet.kind === 'step' && wallet === null ? r.wallet.need : null };
 }
 
 /** The filters the lender types. Every one starts empty: nothing is

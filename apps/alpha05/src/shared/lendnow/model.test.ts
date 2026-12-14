@@ -128,6 +128,23 @@ describe('fundingOf', () => {
     const r = request(1n, { slots: [{ slot: slot(), fill: E18, verdict: null, price: RATIO }] });
     expect(fundingOf(r, null).usable).toEqual([]);
   });
+
+  it('keeps a wallet whose only refusal the lender can clear in the review, and names the step', () => {
+    const r = request(1n, { wallet: { kind: 'step', preview: preview(), need: 'tier' } });
+    const f = fundingOf(r, 2n * E18);
+    expect(f.usable).toEqual([{ kind: 'wallet' }]);
+    expect(f.walletStep).toBe('tier');
+    expect(fundingOf(request(1n), 2n * E18).walletStep).toBeNull();
+  });
+
+  it('holds back a setting whose fill rate is below the lowest rate, by its own rate', () => {
+    const cheap: IntentVerdict = { ...OK, matchRateBps: 900n };
+    const r = request(1n, { rateBps: 1_200n, slots: [{ slot: slot(), fill: E18, verdict: cheap, price: RATIO }] });
+    const f = fundingOf(r, null, null, 1_000n);
+    expect(f.usable).toEqual([]);
+    expect(f.slots).toEqual([{ slot: slot(), verdict: cheap, belowRate: true }]);
+    expect(fundingOf(r, null, null, 900n).usable).toEqual([{ kind: 'slot', collateral: TLIQ, slot: 0 }]);
+  });
 });
 
 describe('filters', () => {

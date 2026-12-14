@@ -22,6 +22,9 @@ interface WaitingRowProps {
   disabled: boolean;
   /** The lender's loan-to-value limit, applied to each slot's own ratio. */
   maxLtvBps: bigint | null;
+  /** The lender's lowest-rate filter: a slot whose fill would open below
+   *  it is not offered. */
+  minRateBps: bigint | null;
 }
 
 /**
@@ -31,13 +34,13 @@ interface WaitingRowProps {
  * waited; and which of the lender's sources can fund it now, with why each
  * other one cannot. Nothing is scored or recommended.
  */
-export function WaitingRow({ row, time, block, walletBalance, meta, picks, onPick, disabled, maxLtvBps }: WaitingRowProps) {
+export function WaitingRow({ row, time, block, walletBalance, meta, picks, onPick, disabled, maxLtvBps, minRateBps }: WaitingRowProps) {
   const copy = useCopy();
   const { text, format } = copy;
   const o = row.offer;
   const amt = (a: Hex, v: bigint) => tokenAmount(v, a, meta, format);
   const symbol = (a: Hex) => meta?.[a.toLowerCase()]?.symbol ?? shortAddress(a);
-  const funding = fundingOf(row, walletBalance, maxLtvBps);
+  const funding = fundingOf(row, walletBalance, maxLtvBps, minRateBps);
   const picked = pickOf(picks, o.id);
   const hf = openingHealthBps(row.price);
   const schedule = cadenceText(o.periodicInterestCadence, copy);
@@ -78,7 +81,10 @@ export function WaitingRow({ row, time, block, walletBalance, meta, picks, onPic
 
   const sourceLabel = (s: Source) => {
     if (s.kind === 'wallet') return text('lendNow.fromWallet');
-    return format('lendNow.fromSlotShort', { slot: String(s.slot + 1) });
+    // A slot fill opens at the rate the match sets, which on a ranged
+    // request can be under the rate the request offers at most.
+    const rate = slotRisk(s)?.verdict?.matchRateBps;
+    return rate === undefined ? format('lendNow.fromSlotShort', { slot: String(s.slot + 1) }) : format('lendNow.fromSlotAt', { slot: String(s.slot + 1), rate: formatBps(rate) });
   };
 
   return (
@@ -129,6 +135,11 @@ export function WaitingRow({ row, time, block, walletBalance, meta, picks, onPic
         })}
       </div>
       {walletWhy !== null && <p className="tier-b">{format('lendNow.walletWhy', { why: walletWhy })}</p>}
+      {funding.walletStep !== null && (
+        <p className="tier-b" data-testid={`lend-now-wallet-step-${o.id.toString()}`}>
+          {text('lend.rowRiskStep')}
+        </p>
+      )}
       {funding.usable.map((s) => {
         const v = slotRisk(s);
         if (s.kind !== 'slot' || v === undefined) return null;
@@ -144,7 +155,9 @@ export function WaitingRow({ row, time, block, walletBalance, meta, picks, onPic
             slot: String(s.slot.slot + 1),
             why: s.aboveLimit
               ? format('lendNow.slotAboveLimit', { risk: ratioText(row.slots.find((x) => x.slot === s.slot)?.price ?? { kind: 'unread' }) })
-              : (slotVerdictText(s.verdict, copy) ?? ''),
+              : s.belowRate && s.verdict !== null
+                ? format('lendNow.slotBelowRate', { rate: formatBps(s.verdict.matchRateBps) })
+                : (slotVerdictText(s.verdict, copy) ?? ''),
           })}
         </p>
       ))}

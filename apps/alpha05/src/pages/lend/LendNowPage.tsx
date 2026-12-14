@@ -399,6 +399,7 @@ export function LendNowPage() {
                   disabled={termsOpen}
                   onPick={(s) => setPicks((p) => togglePick(p ?? [], r.offer.id, s))}
                   maxLtvBps={filters.maxLtvBps}
+                  minRateBps={filters.minRateBps}
                 />
               ))}
             </ul>
@@ -524,7 +525,16 @@ function PickResult({ pick, last, onOpen }: { pick: LendPick; last: TxPhase | nu
   if (phase.kind === 'measured') {
     return (
       <li data-testid={`lend-now-result-${id}`}>
-        {format('lendNow.resultMeasured', { id, legs: phase.outcome.legs.map((l) => l.label).join('; ') })}
+        {format('lendNow.resultMeasured', { id })}
+        <ul className="legs">
+          {phase.outcome.legs.map((l) => (
+            <li key={l.label} data-status={l.status}>
+              <span className="leg-label">{l.label}</span>
+              {': '}
+              {l.status === 'done' ? text('finish.legDone') : l.reason}
+            </li>
+          ))}
+        </ul>
       </li>
     );
   }
