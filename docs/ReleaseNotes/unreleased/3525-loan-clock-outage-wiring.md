@@ -10,4 +10,6 @@ In the app, every check that refuses an action once grace has ended (repayment, 
 
 The agent's periodic interest reminder names the period's payment deadline, which an outage does not move, so it needs no change.
 
+The Advanced user guide's two default sentences now say that a grace end falling inside a network outage moves to the outage's end, in every language.
+
 Advances #3525.

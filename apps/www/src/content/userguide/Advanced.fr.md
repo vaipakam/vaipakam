@@ -2308,7 +2308,7 @@ Les frais sont le `lifEstimate` de `previewAccept` : `getLoanInitiationFee` (le 
 
 ### Borrow: Risques
 
-Un prêt passé la fin de son délai de grâce (`getEffectiveGraceSeconds` après l'échéance, que le temps de pause décale) peut être mis en défaut par n'importe qui : la garantie liquide est vendue pour le prêteur, la garantie illiquide est transférée telle quelle. Une garantie liquide peut aussi être liquidée dès que le facteur de santé passe sous 1. `useFullTermInterest` facture les intérêts de toute la durée en cas de remboursement anticipé ; un calendrier d'intérêts règle une période manquée par une vente forcée de garantie.
+Un prêt passé la fin de son délai de grâce (`getEffectiveGraceSeconds` après l'échéance, que le temps de pause décale; une fin de grâce tombant pendant une panne du réseau passe à la fin de la panne) peut être mis en défaut par n'importe qui : la garantie liquide est vendue pour le prêteur, la garantie illiquide est transférée telle quelle. Une garantie liquide peut aussi être liquidée dès que le facteur de santé passe sous 1. `useFullTermInterest` facture les intérêts de toute la durée en cas de remboursement anticipé ; un calendrier d'intérêts règle une période manquée par une vente forcée de garantie.
 
 <a id="borrow-request"></a>
 
@@ -2386,7 +2386,7 @@ Les frais sont le `lifEstimate` de `previewAccept`, et ils sont à l'emprunteur 
 
 ### Lend: Risques
 
-Un prêt passé la fin de sa grâce (`getEffectiveGraceSeconds` après l'échéance, que le temps en pause décale) peut être mis en défaut par n'importe qui : la garantie liquide est vendue pour le prêteur, la garantie illiquide est transférée telle quelle. Si les deux côtés sont liquides, le prêt peut être liquidé dès que le facteur de santé passe sous 1, et la vente paie le prêteur en premier. Un côté illiquide exclut la liquidation fondée sur le prix, et en cas de défaut le prêteur reçoit toute la garantie. `useFullTermInterest` impose un plancher d'intérêts en cas de remboursement anticipé ; sans lui, les intérêts sont au prorata. Un calendrier d'intérêts périodiques règle une période manquée par une vente forcée de garantie au prêteur. Le NFT de position du prêteur porte la créance : le transférer transfère le prêt.
+Un prêt passé la fin de sa grâce (`getEffectiveGraceSeconds` après l'échéance, que le temps en pause décale; une fin de grâce tombant pendant une panne du réseau passe à la fin de la panne) peut être mis en défaut par n'importe qui : la garantie liquide est vendue pour le prêteur, la garantie illiquide est transférée telle quelle. Si les deux côtés sont liquides, le prêt peut être liquidé dès que le facteur de santé passe sous 1, et la vente paie le prêteur en premier. Un côté illiquide exclut la liquidation fondée sur le prix, et en cas de défaut le prêteur reçoit toute la garantie. `useFullTermInterest` impose un plancher d'intérêts en cas de remboursement anticipé ; sans lui, les intérêts sont au prorata. Un calendrier d'intérêts périodiques règle une période manquée par une vente forcée de garantie au prêteur. Le NFT de position du prêteur porte la créance : le transférer transfère le prêt.
 
 <a id="lend-offer"></a>
 

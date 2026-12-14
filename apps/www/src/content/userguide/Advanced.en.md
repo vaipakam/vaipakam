@@ -2490,7 +2490,7 @@ The fee is `previewAccept`'s `lifEstimate`: the principal at the rate `getLoanIn
 
 ### Borrow: Risks
 
-A loan past its grace end (`getEffectiveGraceSeconds` after the due date, which paused time moves) can be defaulted by anyone: liquid collateral is sold for the lender, illiquid collateral is transferred as-is. Liquid collateral can also be liquidated once the health factor is below 1. `useFullTermInterest` charges the full term's interest on early repayment; a periodic-interest cadence settles a missed period by a forced sale of collateral.
+A loan past its grace end (`getEffectiveGraceSeconds` after the due date, which paused time moves; a grace end that falls inside a network outage moves to the outage's end) can be defaulted by anyone: liquid collateral is sold for the lender, illiquid collateral is transferred as-is. Liquid collateral can also be liquidated once the health factor is below 1. `useFullTermInterest` charges the full term's interest on early repayment; a periodic-interest cadence settles a missed period by a forced sale of collateral.
 
 <a id="borrow-request"></a>
 
@@ -2568,7 +2568,7 @@ The fee is `previewAccept`'s `lifEstimate`, and it is the borrower's: the princi
 
 ### Lend: Risks
 
-A loan past its grace end (`getEffectiveGraceSeconds` after the due date, which paused time moves) can be defaulted by anyone: liquid collateral is sold for the lender, illiquid collateral is transferred as-is. With both legs liquid the loan can be liquidated once the health factor is below 1, and the sale pays the lender first. An illiquid leg rules out price-based liquidation, and on default the lender receives all the collateral. `useFullTermInterest` floors the interest on early repayment; without it interest is pro-rata. A periodic-interest cadence settles a missed period by a forced sale of collateral to the lender. The lender's position NFT carries the claim: transferring it transfers the loan.
+A loan past its grace end (`getEffectiveGraceSeconds` after the due date, which paused time moves; a grace end that falls inside a network outage moves to the outage's end) can be defaulted by anyone: liquid collateral is sold for the lender, illiquid collateral is transferred as-is. With both legs liquid the loan can be liquidated once the health factor is below 1, and the sale pays the lender first. An illiquid leg rules out price-based liquidation, and on default the lender receives all the collateral. `useFullTermInterest` floors the interest on early repayment; without it interest is pro-rata. A periodic-interest cadence settles a missed period by a forced sale of collateral to the lender. The lender's position NFT carries the claim: transferring it transfers the loan.
 
 <a id="lend-offer"></a>
 
