@@ -35,7 +35,7 @@
       "source": "build",
       "unit": "bytes",
       "what": "The contract ABI chunks among the first-screen files, summed after gzip.",
-      "budget": 195335,
+      "budget": 197139,
       "tolerance": 0.005,
       "toleranceReason": "The ABIs change only when the contracts do, and such a change should state its cost here. Half a percent (about 1 kB) covers compression differences between Node versions.",
       "before": 378880,
@@ -43,6 +43,10 @@
         {
           "budget": 195335,
           "reason": "Set at the figure after part 1 (#4485): the shared errors and events once, the whole Diamond ABI, and the shell's facets."
+        },
+        {
+          "budget": 197139,
+          "reason": "Raised by #4451 (wave 9 confidence reading): the Diamond ABI gains the confidence reading facet's function and the reading's new errors and events (the total read bound, undecided sizes, the hour verdicts), all on the shared list the first screen loads."
         }
       ]
     },
