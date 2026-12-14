@@ -204,8 +204,8 @@ function OfferBody({
   // shown as unread) or failed (shown as unread). Nothing is shown while the
   // first read is in flight.
   const guardShown = guard.state === 'failed' || guard.state === 'ready' || guardHeld.bps !== null;
-  // #4444 — the cost in all, where this wallet would be the borrower: on a
-  // lender's offer it could take, or on its own open request.
+  // #4444 — the cost in all, where this wallet would be the borrower of a
+  // plain loan: a lender's offer it could take, or its own open request.
   const wouldBorrow = viewerWouldBorrow({ viewer: viewer !== null, mine, lend, erc20, open: d.state === 'open', purpose: d.purpose });
   const offersPage = PAGES.find((p) => p.path === '/offers/:id');
   const currentHref = offersPage ? currentAppHref(offersPage, { id: d.id.toString() }) : null;

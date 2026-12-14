@@ -122,16 +122,17 @@ describe('allInRow (#4444)', () => {
 
 describe('viewerWouldBorrow (#4444)', () => {
   const base = { viewer: true, mine: false, lend: true, erc20: true, open: true, purpose: 'plain' };
-  it("shows on a lender's offer to another wallet, and on the wallet's own request", () => {
+  it("shows on a lender's offer to another wallet, and on the wallet's own plain request", () => {
     expect(viewerWouldBorrow(base)).toBe(true);
     expect(viewerWouldBorrow({ ...base, lend: false, mine: true })).toBe(true);
-    expect(viewerWouldBorrow({ ...base, lend: false, mine: true, purpose: 'refinance' })).toBe(true);
   });
   it("is absent on a lender's view, a listing, a rental, a closed offer, or with no wallet", () => {
     expect(viewerWouldBorrow({ ...base, mine: true })).toBe(false);
     expect(viewerWouldBorrow({ ...base, lend: false })).toBe(false);
     expect(viewerWouldBorrow({ ...base, purpose: 'loan-sale' })).toBe(false);
     expect(viewerWouldBorrow({ ...base, purpose: 'offset' })).toBe(false);
+    // A refinance's new principal pays the old lender: nothing is received.
+    expect(viewerWouldBorrow({ ...base, lend: false, mine: true, purpose: 'refinance' })).toBe(false);
     expect(viewerWouldBorrow({ ...base, erc20: false })).toBe(false);
     expect(viewerWouldBorrow({ ...base, open: false })).toBe(false);
     expect(viewerWouldBorrow({ ...base, viewer: false })).toBe(false);

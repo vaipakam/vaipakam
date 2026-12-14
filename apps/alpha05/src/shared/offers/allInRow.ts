@@ -89,9 +89,11 @@ export function sumWords(
   ];
 }
 
-/** Whether a viewer of an offer's page would be its borrower: on a lender's
- *  open offer it did not post, or on its own open request (a plain loan or a
- *  refinance). Never on a lender's view, a sale or offset listing, or a rental. */
+/** Whether a viewer of an offer's page would be its borrower, on a plain
+ *  loan: a lender's open offer it did not post, or its own open request.
+ *  Never on a lender's view, a sale or offset listing, or a rental. Not on a
+ *  refinance request either: its new principal pays the old lender, so the
+ *  borrower receives none of it and the line's base does not apply. */
 export function viewerWouldBorrow(p: { viewer: boolean; mine: boolean; lend: boolean; erc20: boolean; open: boolean; purpose: string }): boolean {
-  return p.viewer && p.erc20 && p.open && (p.purpose === 'plain' || p.purpose === 'refinance') && (p.lend ? !p.mine : p.mine);
+  return p.viewer && p.erc20 && p.open && p.purpose === 'plain' && (p.lend ? !p.mine : p.mine);
 }
