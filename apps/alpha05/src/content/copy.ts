@@ -5305,16 +5305,16 @@ export const copy = {
     priceIlliquid: A('A price fall does not liquidate this loan: one of its assets has no protocol price, so no price-based liquidation applies.'),
     priceUnread: A('What a price fall does to this loan could not be read, so it is not shown.'),
     lateBorrower: A(
-      'If you repay after the due date, a late fee is added. Once the grace period of {{span}} ends, anyone can start the default, which settles the loan from your collateral.',
+      'If you repay after the due date, a late fee is added. Once the grace period of {{span}} ends, anyone can start the default, which settles the loan from your collateral. A pause or a network outage can move its end later.',
     ),
     lateLender: A(
-      'If the borrower repays after the due date, a late fee is added for you. Once the grace period of {{span}} ends, anyone can start the default, which settles the loan from the collateral.',
+      'If the borrower repays after the due date, a late fee is added for you. Once the grace period of {{span}} ends, anyone can start the default, which settles the loan from the collateral. A pause or a network outage can move its end later.',
     ),
     lateBorrowerFee: A(
-      'If you repay after the due date, a late fee is added: {{first}}% of the principal on the first day, {{perDay}}% more each further day, at most {{cap}}%. Once the grace period of {{span}} ends, anyone can start the default, which settles the loan from your collateral.',
+      'If you repay after the due date, a late fee is added: {{first}}% of the principal on the first day, {{perDay}}% more each further day, at most {{cap}}%. Once the grace period of {{span}} ends, anyone can start the default, which settles the loan from your collateral. A pause or a network outage can move its end later.',
     ),
     lateLenderFee: A(
-      'If the borrower repays after the due date, a late fee is added for you: {{first}}% of the principal on the first day, {{perDay}}% more each further day, at most {{cap}}%. Once the grace period of {{span}} ends, anyone can start the default, which settles the loan from the collateral.',
+      'If the borrower repays after the due date, a late fee is added for you: {{first}}% of the principal on the first day, {{perDay}}% more each further day, at most {{cap}}%. Once the grace period of {{span}} ends, anyone can start the default, which settles the loan from the collateral. A pause or a network outage can move its end later.',
     ),
     earlyFullBorrower: A('If you repay early, the whole term’s interest, {{full}}, is still owed. The initiation fee is not returned.'),
     earlyProRataBorrower: A('If you repay halfway through the term, you pay about {{half}} in interest instead of {{full}}. The initiation fee is not returned.'),
@@ -7783,6 +7783,10 @@ export const copy = {
     periodOwe: B('{{amount}}, every {{days}} days'),
     rowPeriodGrace: B('Grace for a missed period'),
     periodGraceUnread: B('Could not be read now, so its length is not known'),
+    // The period's grace end moves with a pause (`LibPeriodicInterest.periodEndAt`
+    // carries the pause credit) but not with a sequencer outage, unlike a
+    // loan's grace end (#3525), so this line names only the pause.
+    periodGrace: A("{{span}} under today's settings, which governance can change. A pause can move its end later."),
     rowPeriodSettle: B('Who settles a missed period'),
     settleUnknown: B('Anyone may, after its grace; whether the keeper service does it here is not known'),
     settleArmed: B('Anyone may, after its grace; the keeper service does it here'),
