@@ -8128,7 +8128,21 @@ export const copy = {
     rowLine: B('Liquidation line, fixed at opening'),
     line: B('{{pct}}% loan-to-value; past it, anyone may liquidate. The loan opens only at this line or higher.'),
     rowDiscount: B('Discounted sale, fixed at opening'),
-    discount: B('A liquidator may buy your collateral at up to {{pct}}% off. The loan opens only at this or less.'),
+    discount: B(
+      'A liquidator may buy your collateral at up to {{pct}}% off. The loan opens only at this or less. This discounted sale runs only while the network’s setting for it is switched on; that setting can change while the loan is open, and this page cannot read it.',
+    ),
+    lineInKind: B(
+      '{{pct}}% loan-to-value is recorded, but the asset you borrow has no market price, so this loan is never liquidated on price: it settles in kind at default, as stated below. The loan opens only at this line or higher.',
+    ),
+    lineUnknown: B(
+      '{{pct}}% loan-to-value; past it, anyone may liquidate, but only while the asset you borrow has a trusted price. Its price is not trusted now. The loan opens only at this line or higher.',
+    ),
+    discountInKind: B(
+      'Up to {{pct}}% off is recorded, but no discounted sale can run on this loan: the asset you borrow has no market price. The loan opens only at this or less.',
+    ),
+    discountUnknown: B(
+      'A liquidator may buy your collateral at up to {{pct}}% off, but only while the asset you borrow has a trusted price (not trusted now) and while the network’s setting for this sale is switched on, which this page cannot read. The loan opens only at this or less.',
+    ),
     discountNone: B('Closed for this collateral now. The loan opens only if it is still closed.'),
     notLiquid: B('Does not apply: this collateral has no market price.'),
     changed: B('The liquidation line or the discounted sale'),

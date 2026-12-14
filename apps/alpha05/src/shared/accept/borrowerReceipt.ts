@@ -93,7 +93,7 @@ export function borrowerReceipt(r: AcceptReview, meta: TokenMetaMap | null, copy
       : []),
     ...valueRows(r, meta, copy),
     // #4475 — the two figures the loan fixes at opening, signed as a bound.
-    ...stampRows(r.collateralClass, r.stamp, copy),
+    ...stampRows(r.lendingClass, r.collateralClass, r.stamp, copy),
     {
       label: text('accept.rowRate'),
       value: {

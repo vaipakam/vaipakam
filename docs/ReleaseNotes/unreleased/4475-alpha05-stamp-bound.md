@@ -14,7 +14,13 @@ if it is still closed. If either figure moves before signing, the review
 names it as a change.
 
 Collateral with no market price records neither figure, and the review says
-the line does not apply. A lender's offer or acceptance, a rental and an NFT
+the line does not apply. When the borrowed asset has no market price, the
+figures are still recorded and signed, but the review says the loan is never
+liquidated on them: it settles in kind at default. When the borrowed asset's
+price is not trusted now, the review says liquidation waits on a trusted
+price. The discount row also says the discounted sale runs only while the
+network's setting for it is on. That setting can change while the loan is
+open, and the app cannot read it yet. A lender's offer or acceptance, a rental and an NFT
 request sign no bound, since no borrower's figures are in question there.
 
 The bound is the exact figure shown, with no tolerance. If the figures get

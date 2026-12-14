@@ -22,6 +22,7 @@ import type { CopyAccess } from '../copy/useCopy';
 import type { AssetClass } from '../offers/assets';
 import type { ReceiptRow } from '../receipt/types';
 import { formatBps } from '../ui/format';
+import { settlementOf } from './keyRisks';
 import { NO_STAMP_BOUND, type StampBound } from './stampBound';
 
 export { NO_STAMP_BOUND, type StampBound };
@@ -72,25 +73,46 @@ export function sameStamp(a: OpeningStamp | null, b: OpeningStamp | null): boole
 
 /** The review rows: the line and the discount, each binding, in plain
  *  words. Collateral with no market price gets one row saying neither
- *  applies. */
-export function stampRows(collateralClass: AssetClass, stamp: OpeningStamp | null, copy: Pick<CopyAccess, 'text' | 'format'>): ReceiptRow[] {
+ *  applies.
+ *
+ *  The stamp is recorded whenever the collateral is priced, but what it
+ *  does depends on the lent asset too: the health-factor liquidation and
+ *  the discounted sale both price the debt, so a loan whose lent asset has
+ *  no market price records the figures yet can never be liquidated on
+ *  them (it settles in kind at default), and one whose lent asset's price
+ *  is distrusted now cannot be until the price is trusted again. The rows
+ *  say which, and the discount row always says that the discounted sale
+ *  is a network setting the app does not read (there is no getter for it),
+ *  which can be switched off while the loan is open. */
+export function stampRows(
+  lendingClass: AssetClass,
+  collateralClass: AssetClass,
+  stamp: OpeningStamp | null,
+  copy: Pick<CopyAccess, 'text' | 'format'>,
+): ReceiptRow[] {
   const { text, format } = copy;
   if (!stampApplies(collateralClass) || stamp === null) {
     return [{ label: text('openingStamp.rowLine'), value: { kind: 'text', text: text('openingStamp.notLiquid') }, binding: true }];
   }
+  const settlement = settlementOf(lendingClass, collateralClass);
+  const line = formatBps(BigInt(stamp.lineBps));
+  const discount = formatBps(BigInt(stamp.discountBps));
+  const lineText =
+    settlement === 'in-kind'
+      ? format('openingStamp.lineInKind', { pct: line })
+      : settlement === 'unknown'
+        ? format('openingStamp.lineUnknown', { pct: line })
+        : format('openingStamp.line', { pct: line });
+  const discountText =
+    stamp.discountBps === 0
+      ? text('openingStamp.discountNone')
+      : settlement === 'in-kind'
+        ? format('openingStamp.discountInKind', { pct: discount })
+        : settlement === 'unknown'
+          ? format('openingStamp.discountUnknown', { pct: discount })
+          : format('openingStamp.discount', { pct: discount });
   return [
-    {
-      label: text('openingStamp.rowLine'),
-      value: { kind: 'text', text: format('openingStamp.line', { pct: formatBps(BigInt(stamp.lineBps)) }) },
-      binding: true,
-    },
-    {
-      label: text('openingStamp.rowDiscount'),
-      value: {
-        kind: 'text',
-        text: stamp.discountBps === 0 ? text('openingStamp.discountNone') : format('openingStamp.discount', { pct: formatBps(BigInt(stamp.discountBps)) }),
-      },
-      binding: true,
-    },
+    { label: text('openingStamp.rowLine'), value: { kind: 'text', text: lineText }, binding: true },
+    { label: text('openingStamp.rowDiscount'), value: { kind: 'text', text: discountText }, binding: true },
   ];
 }

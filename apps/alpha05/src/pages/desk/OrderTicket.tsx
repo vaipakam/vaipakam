@@ -179,7 +179,7 @@ export function OrderTicket({
       // is what the wallet signs.
       // #3327: the fee caps and the cancel floor are read now, so the order
       // signs the fees the review shows and a nonce the floor has not burned.
-      const signTerms = signing ? await own.read((c) => readSignTerms(c, diamond, own.account, next.side === 'borrower' ? next.pair.collateral : null)) : null;
+      const signTerms = signing ? await own.read((c) => readSignTerms(c, diamond, own.account, next.side === 'borrower' ? { lending: next.pair.lending, collateral: next.pair.collateral } : null)) : null;
       if (!current()) return;
       const signed = signTerms !== null ? signDraftFrom(next, own.chainId, own.account, signTerms.value, { taker: check.taker }) : null;
       // OFF-35: an offer is new exposure, so Terms not yet accepted are
@@ -236,7 +236,7 @@ export function OrderTicket({
             // The fee caps and the cancel floor are read when the review
             // opens, never carried across the Terms step.
             own
-              .read((c) => readSignTerms(c, diamond, own.account, waiting.side === 'borrower' ? waiting.pair.collateral : null))
+              .read((c) => readSignTerms(c, diamond, own.account, waiting.side === 'borrower' ? { lending: waiting.pair.lending, collateral: waiting.pair.collateral } : null))
               .then((t) => {
                 // The taker is read from the ticket as it stands: the form
                 // is not shown while the Terms are asked.

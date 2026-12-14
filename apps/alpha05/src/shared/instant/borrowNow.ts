@@ -32,6 +32,7 @@ import { balanceKey, intentTermDays, type IntentSummary } from '../offers/intent
 import { DEFAULT_INPUT, parseAmount, parseDays, parseRateBps, type ParseError, type PostInput } from '../post/postModel';
 import { NO_STAMP_BOUND, type StampBound } from '../risk/stampBound';
 import type { OpeningStamp } from '../risk/openingStamp';
+import type { AssetClass } from '../offers/assets';
 
 type Hex = `0x${string}`;
 
@@ -590,6 +591,9 @@ export interface BorrowNowReview {
   /** #4475 — the liquidation line and discount each loan would fix at
    *  opening, read before the plan, which the borrow signs as its bound. */
   stamp: OpeningStamp;
+  /** #4475 — the lent asset's class: the stamp is liquidated on only while
+   *  the lent asset is priced. */
+  lendingClass: AssetClass;
   readAt: number;
 }
 

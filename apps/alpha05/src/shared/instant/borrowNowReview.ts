@@ -40,6 +40,7 @@ import {
 } from './borrowNow';
 
 import { boundFromStamp, readOpeningStamp, type OpeningStamp } from '../risk/openingStamp';
+import { readAssetClass, type AssetClass } from '../offers/assets';
 import type { StampBound } from '../risk/stampBound';
 
 type Hex = `0x${string}`;
@@ -127,7 +128,7 @@ export async function askPlan(
 export async function readBorrowNowReview(own: OwnStateClient, diamond: Hex, given: BorrowNowTerms, identity: string): Promise<BorrowNowReview> {
   const t = withOrder(given);
   const account = own.account;
-  const [config, found, free, allowance, walletHas, risk, lif, stamp] = await Promise.all([
+  const [config, found, free, allowance, walletHas, risk, lif, stamp, lendingClass] = await Promise.all([
     own.read((c) => readInstantConfig(c, diamond)).then((x) => x.value),
     own.read((c) => readSources(c, diamond, t, account)).then((x) => x.value),
     own.read((c) => readFreeCollateral(c, diamond, account, t.collateral)).then((x) => x.value),
@@ -141,6 +142,9 @@ export async function readBorrowNowReview(own: OwnStateClient, diamond: Hex, giv
     // #4475 — what each loan would fix at opening; a failed read fails the
     // review, as the borrow signs it as its bound.
     own.read((c) => readOpeningStamp(c, diamond, t.collateral)).then((x) => x.value as OpeningStamp),
+    // #4475 — whether the stamp is ever liquidated on depends on the lent
+    // asset being priced too; a failed read fails the review.
+    own.read((c) => readAssetClass(c, diamond, t.lending)).then((x) => x.value as AssetClass),
   ]);
   const bound = boundFromStamp(stamp);
   const { complete: searchComplete } = found;
@@ -158,7 +162,7 @@ export async function readBorrowNowReview(own: OwnStateClient, diamond: Hex, giv
     ? (await allowanceSteps({ accepts: (amount) => own.read((c) => tokenAcceptsApproval(c, t.collateral, account, diamond, amount)).then((x) => x.value) }, allowance, walletPart))
         .length
     : 0;
-  const base = { terms: t, sources, searchComplete, choice, maxFills: config.maxFills, walletPart, allowance, approvalNeeded, approvalSteps, identity, risk, lif, stamp, readAt: Date.now() };
+  const base = { terms: t, sources, searchComplete, choice, maxFills: config.maxFills, walletPart, allowance, approvalNeeded, approvalSteps, identity, risk, lif, stamp, lendingClass, readAt: Date.now() };
   if (!config.enabled) return { ...base, state: { kind: 'market-off' } };
   if (sources.length === 0) return { ...base, state: { kind: searchComplete ? 'no-source' : 'none-found' } };
   // A wallet short of the whole collateral may still cover a part fill: each

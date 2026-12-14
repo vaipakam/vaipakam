@@ -168,6 +168,12 @@ describe('#4475 — the opening stamp, signed as the borrower’s bound', () => 
     expect(rows.find((r) => r.label === 'openingStamp.rowLine')).toMatchObject({ binding: true });
     expect(rows.find((r) => r.label === 'openingStamp.rowDiscount')).toMatchObject({ binding: true });
   });
+  it('says the recorded stamp is never liquidated on when the lent asset has no price (Codex #4490 r3)', () => {
+    const rows = acceptReceipt(review({ stamp, lendingClass: 'illiquid' }), null, copy).rows;
+    const text = (label: string) => rows.find((r) => r.label === label)?.value;
+    expect(JSON.stringify(text('openingStamp.rowLine'))).toContain('openingStamp.lineInKind');
+    expect(JSON.stringify(text('openingStamp.rowDiscount'))).toContain('openingStamp.discountInKind');
+  });
   it('names a moved stamp as a change, since the signature carries it', () => {
     expect(changedBetween(review({ stamp }), review({ stamp: { ...stamp, discountBps: 400 } }), copy)).toBe('openingStamp.changed');
     expect(changedBetween(review({ stamp }), review({ stamp }), copy)).toBeNull();

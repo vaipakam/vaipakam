@@ -19,6 +19,7 @@ const review = (over: Partial<BorrowNowReview>): BorrowNowReview =>
     risk: null,
     lif: null,
     stamp: { lineBps: 8_000, discountBps: 350 },
+    lendingClass: 'liquid',
     readAt: 0,
     ...over,
   }) as BorrowNowReview;

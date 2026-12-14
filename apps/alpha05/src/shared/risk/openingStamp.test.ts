@@ -32,7 +32,7 @@ describe('#4475 — the opening stamp and its bound', () => {
   });
 
   it('states both figures in plain words, each binding', () => {
-    const rows = stampRows('liquid', { lineBps: 8_000, discountBps: 350 }, copy);
+    const rows = stampRows('liquid', 'liquid', { lineBps: 8_000, discountBps: 350 }, copy);
     expect(rows).toHaveLength(2);
     expect(rows.every((r) => r.binding)).toBe(true);
     const texts = rows.map((r) => (r.value.kind === 'text' ? r.value.text : ''));
@@ -41,10 +41,23 @@ describe('#4475 — the opening stamp and its bound', () => {
   });
 
   it('says a closed discounted sale stays closed, and that no-price collateral carries neither', () => {
-    const closed = stampRows('liquid', { lineBps: 8_000, discountBps: 0 }, copy);
+    const closed = stampRows('liquid', 'liquid', { lineBps: 8_000, discountBps: 0 }, copy);
     expect(closed[1]!.value).toEqual({ kind: 'text', text: copy.text('openingStamp.discountNone') });
-    const none = stampRows('illiquid', null, copy);
+    const none = stampRows('liquid', 'illiquid', null, copy);
     expect(none).toHaveLength(1);
     expect(none[0]!.value).toEqual({ kind: 'text', text: copy.text('openingStamp.notLiquid') });
+  });
+
+  it('says a stamp on a loan whose lent asset has no price is recorded but never liquidated on (Codex #4490 r3)', () => {
+    const rows = stampRows('illiquid', 'liquid', { lineBps: 8_000, discountBps: 350 }, copy);
+    expect(rows).toHaveLength(2);
+    expect(rows.every((r) => r.binding)).toBe(true);
+    const texts = rows.map((r) => (r.value.kind === 'text' ? r.value.text : ''));
+    expect(texts).toEqual(['openingStamp.lineInKind 80', 'openingStamp.discountInKind 3.5']);
+  });
+
+  it('says a stamp waits on a trusted price while the lent asset is distrusted', () => {
+    const texts = stampRows('distrusted', 'liquid', { lineBps: 8_000, discountBps: 350 }, copy).map((r) => (r.value.kind === 'text' ? r.value.text : ''));
+    expect(texts).toEqual(['openingStamp.lineUnknown 80', 'openingStamp.discountUnknown 3.5']);
   });
 });
