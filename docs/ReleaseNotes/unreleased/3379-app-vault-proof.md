@@ -1,4 +1,4 @@
-## Thread — Offer posting in the app signs the vault commitment (PR #TBD)
+## Thread — Offer posting in the app signs the vault commitment (PR #4559)
 
 Since the vault commitments of #3379 (part 2c), a new offer is posted only with the creator's own proof: a signature, made in the creator's own vault, over exactly the offer and over what the offer sets aside in that vault. The connected app now asks for it on every route that posts an offer: the offer form, the Rate Desk ticket, the refinance request (alone and in a batch) and the NFT listing. The wallet shows one extra free signature, named "Sign the offer you just read", between the approval and the post.
 
