@@ -39,6 +39,13 @@ contract OpeningStampBoundTest is SetupTest {
         mockOraclePrice(mockCollateralERC20, 100e8, 8);
         vm.prank(owner);
         ConfigFacet(address(diamond)).setPartialFillEnabled(true);
+        // The collateral has an effective tier at opening, so the
+        // discounted route is open to its loans (PRC-535, PRC-615).
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getEffectiveLiquidityTier.selector, mockCollateralERC20),
+            abi.encode(uint8(3))
+        );
         // A discount the stamp can record: effective close-out tier 3.
         _setDepth(3);
     }
