@@ -185,6 +185,21 @@ test('a lender sets up Auto-lend: one choice, an exact approval, terms and fundi
   await expect(page.getByTestId('autolend-card')).toHaveCount(0);
   await expect(page.getByTestId('autolend-share-idle')).toContainText('0.5 WETH of the waiting money sits behind a stopped or ended Auto-lend');
   await fitsWidth(page);
+
+  // #4100 — "Start again" opens Lend on Auto-lend for the asset, on the pair
+  // last used for it here, and the form opens on the limits the stopped
+  // Auto-lend still records (never the money).
+  await sc.diamondWrite('admin', 'setLenderIntentEnabled', [true]);
+  await kept.getByTestId('autolend-start-again').click();
+  await expect(page.getByTestId('lend-choice')).toHaveAttribute('data-autolend', 'open', { timeout: 60_000 });
+  await expect(page.getByTestId('lend-choice-keep')).toBeChecked();
+  await page.getByTestId('lend-offer-open').click();
+  await expect(page.getByTestId('autolend-prefilled')).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId('autolend-rate')).toHaveValue('5');
+  await expect(page.getByTestId('autolend-ltv')).toHaveValue('50');
+  await expect(page.getByTestId('autolend-days')).toHaveValue('30');
+  await expect(page.getByTestId('autolend-amount')).toHaveValue('');
+  await fitsWidth(page);
 });
 
 test('with Auto-lend switched off on the network, the option is closed and says why', async ({ launchWallet }) => {

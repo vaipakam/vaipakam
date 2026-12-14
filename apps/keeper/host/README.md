@@ -89,6 +89,18 @@ build carries the safety-step facet's binding (none does yet). `--check`
 works as for the keeper. The runbook section is
 [`docs/ops/KeeperMachine.md`](../../../docs/ops/KeeperMachine.md) §4b.
 
+## The auto-pause watcher mode (#4190)
+
+`keeper-host.mjs --auto-pause` runs the auto-pause watcher instead of the
+keeper: its own minute clock, its own lease (`auto-pause`), its own env file
+(`deploy/auto-pause.env.example`) and its own key, `AUTO_PAUSE_PRIVATE_KEY`,
+which holds the Diamond's `WATCHER_ROLE` and nothing else. It refuses to
+start while `KEEPER_PRIVATE_KEY` or `SAFETY_RELAYER_PRIVATE_KEY` is set, and
+the keeper and relayer modes refuse `AUTO_PAUSE_PRIVATE_KEY`. It sends
+nothing unless `AUTO_PAUSE_ENABLED=true`. `--check` works as for the keeper.
+The runbook section is
+[`docs/ops/KeeperMachine.md`](../../../docs/ops/KeeperMachine.md) §4c.
+
 ## Installing it on a machine
 
 [`deploy/`](deploy/) is the install kit for an Ubuntu machine: an

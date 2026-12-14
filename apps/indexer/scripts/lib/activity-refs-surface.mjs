@@ -206,16 +206,26 @@ export function deriveActivityRefsSurface() {
    * decodes, so coverage reads it directly — there is no member list left to
    * resolve, and so no member that could silently drop out of coverage.
    *
-   * The barrel must still say so in the one shape this can read: an import of
+   * The barrel (or the one module it re-exports it from) must still say so in
+   * the one shape this can read: an import of
    * `../diamondAbi.json` and `export const DIAMOND_ABI = <that import>;`.
    * Anything else — the spread array coming back, an extra entry appended, a
    * different file — fails here rather than letting events into the decoded
    * set that coverage cannot see.
    */
-  const unionImport = barrelSrc.match(
+  // #4443 — the barrel may re-export it from a sibling module (so a bundle
+  // that splits by page loads the union only with the code that reads it).
+  // Follow exactly one such re-export and apply the same check there.
+  const reExport = barrelSrc.match(/export\s*\{[^}]*\bDIAMOND_ABI\b[^}]*\}\s*from\s*['"]\.\/([A-Za-z0-9_-]+)['"]/);
+  const unionSrc = reExport
+    ? readFileSync(join(ABI_DIR, `${reExport[1]}.ts`), 'utf8')
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/(^|[^:])\/\/[^\n]*/g, '$1')
+    : barrelSrc;
+  const unionImport = unionSrc.match(
     /import\s+([A-Za-z0-9_]+)\s+from\s+['"]\.\.\/diamondAbi\.json['"]/,
   );
-  const assigned = barrelSrc.match(/export const DIAMOND_ABI\s*=\s*([^;\n]+);/);
+  const assigned = unionSrc.match(/export const DIAMOND_ABI\s*=\s*([^;\n]+);/);
   if (!unionImport || !assigned || assigned[1].trim() !== unionImport[1]) {
     throw new Error(
       '[activity-refs surface] could not locate DIAMOND_ABI as the diamondAbi.json union in the abis barrel.\n' +
