@@ -723,6 +723,8 @@ const NEAREST_MAX = 10;
  * to a loan (a sale or offset vehicle) is served; any other offer answers
  * `eligible: false` with the reason, never an empty list that would read as
  * "nothing on the other side".
+ * A basket offer (#4537, collateral legs in place of one collateral asset)
+ * has no pair, so it answers `reason: 'basket'`.
  *
  * Candidates are the open, unexpired, token-for-token offers of the other
  * side on the same two assets, not bound to a loan and not from the same
@@ -759,6 +761,8 @@ export async function handleOfferNearest(req: Request, env: Env, offerIdRaw: str
           ? 'expired'
           : me.asset_type !== 0 || me.collateral_asset_type !== 0
             ? 'not-erc20'
+            : me.collateral_asset === '0x0000000000000000000000000000000000000000'
+              ? 'basket'
             : me.is_sale_vehicle === 1 || me.is_offset_vehicle === 1
               ? 'loan-bound'
               : null;

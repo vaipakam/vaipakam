@@ -14,6 +14,11 @@ read, with the block they were read at, or a plain statement that the legs
 have not been read yet, which is never served as "no collateral". A database
 before the new migration answers the same way rather than failing.
 
+A basket is no pair, so it never counts toward a pair's depth or best rates:
+the market summary leaves basket offers out, the nearest-counterparty route
+answers a basket offer with the reason `basket`, and the rate-candle route
+refuses the zero collateral address instead of charting baskets as a market.
+
 The basket switch is published in the indexer's settings snapshot, refreshed
 whenever the switch changes, so a reader can say whether basket offers may be
 posted now.

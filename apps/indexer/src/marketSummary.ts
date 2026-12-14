@@ -120,6 +120,12 @@ const TOUCHED_MARKETS = `
  *  literal from this module, never caller input). Binds: ?1 chainId,
  *  ?3 nowSec (?2 stays sinceSec for the sweep's scope; the one-market
  *  variant re-purposes ?2/?4 for the triple). */
+/** #4537 — an ERC-20 offer whose single collateral is the zero address is a
+ *  basket (two or three collateral legs, `collateralLegs.ts`). A basket is
+ *  not a pair (design: a pair slot never fills a basket), so it never counts
+ *  toward a pair's depth or best rates here. A fixed literal, not input. */
+const ZERO_COLLATERAL = '0x0000000000000000000000000000000000000000';
+
 function recomputeSql(scope: string): string {
   return `
   INSERT INTO market_summary (chain_id, lending_asset, collateral_asset,
@@ -139,6 +145,7 @@ function recomputeSql(scope: string): string {
        WHERE chain_id = ?1 AND status = 'active'
          AND asset_type = 0 AND collateral_asset_type = 0
          AND is_stub = 0 AND is_sale_vehicle = 0 AND is_offset_vehicle = 0 AND takeover_loan_id = 0
+         AND collateral_asset <> '${ZERO_COLLATERAL}'
          AND (expires_at = 0 OR expires_at > ?3)
          AND (lending_asset, collateral_asset, duration_days) IN (${scope})
        GROUP BY lending_asset, collateral_asset, duration_days
@@ -154,6 +161,7 @@ function recomputeSql(scope: string): string {
          AND asset_type = 0 AND collateral_asset_type = 0
          AND (expires_at = 0 OR expires_at > ?3)
          AND (deadline = 0 OR deadline > ?3)
+         AND collateral_asset <> '${ZERO_COLLATERAL}'
          AND (lending_asset, collateral_asset, duration_days) IN (${scope})
        GROUP BY lending_asset, collateral_asset, duration_days
     )

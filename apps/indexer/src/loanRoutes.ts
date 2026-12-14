@@ -1908,6 +1908,12 @@ export async function handleLoansRateCandles(
   ) {
     return jsonResponse({ error: 'market-filter-required' }, 400);
   }
+  // #4537 — an ERC-20 loan whose single collateral is the zero address is a
+  // basket (collateral legs). Baskets are no pair, so the zero address names
+  // no market here and is refused rather than charted as one.
+  if (market.collateralAsset === '0x0000000000000000000000000000000000000000') {
+    return jsonResponse({ error: 'basket-not-a-market' }, 400);
+  }
   // Own-property lookups only: a raw query key like `interval=toString`
   // must read as undefined (→ 400), never an inherited Object.prototype
   // member (Codex #1139 round-1 P3). The enum objects are null-prototype
