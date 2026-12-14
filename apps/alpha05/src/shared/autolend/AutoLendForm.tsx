@@ -68,6 +68,10 @@ export function AutoLendForm({ chain, own, lending, collateral, meta, onReview, 
   const [remembered] = useState(() => (isChange ? null : loadRemembered(chain.chainId, own.account)));
   const [stored, setStored] = useStoredValue<AutoLendInput>(`${flowKey}:input`);
   const opening = isChange ? undefined : prefill;
+  // #4100 — a change, or a start again over a stopped record, replaces a
+  // record in place: money may be added or not, and a limit left empty keeps
+  // the recorded one (the review reads that record as its base).
+  const replaces = isChange || opening !== undefined;
   const input = stored ?? change?.initial ?? opening ?? { ...DEFAULT_AUTOLEND_INPUT, proRata: remembered?.preset.proRata ?? DEFAULT_AUTOLEND_INPUT.proRata };
   const set = (patch: Partial<AutoLendInput>) => setStored({ ...input, ...patch });
   const [touched, setTouched] = useState<Partial<Record<AutoLendField, boolean>>>({});
@@ -93,7 +97,7 @@ export function AutoLendForm({ chain, own, lending, collateral, meta, onReview, 
   const symbol = assetName(lending, meta);
   const maxDays = reads.data?.maxDays ?? null;
   const today = localToday();
-  const parsed = decimals !== null && maxDays !== null ? parseAutoLend(input, decimals, maxDays, isAdvanced, today, isChange) : null;
+  const parsed = decimals !== null && maxDays !== null ? parseAutoLend(input, decimals, maxDays, isAdvanced, today, replaces) : null;
   const errors = parsed && !parsed.ok ? parsed.errors : {};
 
   const errorText = (field: AutoLendField, e: AutoLendError | undefined): string | null => {
@@ -167,10 +171,10 @@ export function AutoLendForm({ chain, own, lending, collateral, meta, onReview, 
       )}
       {field(
         'amount',
-        format(isChange ? 'autoLend.addAmountLabel' : 'autoLend.amountLabel', { symbol }),
+        format(replaces ? 'autoLend.addAmountLabel' : 'autoLend.amountLabel', { symbol }),
         reads.data
-          ? format(isChange ? 'autoLend.addAmountHint' : 'autoLend.amountHint', { have: tokenAmount(reads.data.balance, lending, meta, format) })
-          : text(isChange ? 'autoLend.addAmountHintPlain' : 'autoLend.amountHintPlain'),
+          ? format(replaces ? 'autoLend.addAmountHint' : 'autoLend.amountHint', { have: tokenAmount(reads.data.balance, lending, meta, format) })
+          : text(replaces ? 'autoLend.addAmountHintPlain' : 'autoLend.amountHintPlain'),
         input.amount,
         (v) => set({ amount: v }),
       )}
@@ -225,10 +229,10 @@ export function AutoLendForm({ chain, own, lending, collateral, meta, onReview, 
       {isAdvanced && (
         <fieldset className="advanced-set" data-testid="autolend-advanced">
           <legend>{text('autoLend.advancedTitle')}</legend>
-          {field('exposure', format('autoLend.exposureLabel', { symbol }), text(isChange ? 'autoLend.exposureHintChange' : 'autoLend.exposureHint'), input.exposure, (v) =>
+          {field('exposure', format('autoLend.exposureLabel', { symbol }), text(replaces ? 'autoLend.exposureHintChange' : 'autoLend.exposureHint'), input.exposure, (v) =>
             set({ exposure: v }),
           )}
-          {field('minFill', format('autoLend.minFillLabel', { symbol }), text(isChange ? 'autoLend.minFillHintChange' : 'autoLend.minFillHint'), input.minFill, (v) =>
+          {field('minFill', format('autoLend.minFillLabel', { symbol }), text(replaces ? 'autoLend.minFillHintChange' : 'autoLend.minFillHint'), input.minFill, (v) =>
             set({ minFill: v }),
           )}
         </fieldset>

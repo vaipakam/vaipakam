@@ -21,3 +21,5 @@ with its wording: no listed Auto-lend is stopped any more, so nothing could
 reach it. The review still names a record found stopped at review time.
 
 Closes #4100
+
+Starting again over a stopped Auto-lend replaces that record in place, as a change does: the fill restriction and market link it recorded are kept, the money already waiting counts, and adding more is optional. Following the link also closes any form on the Lend page that was opened and not sent, so the page opens on the Auto-lend setup; a step already with the wallet or sent is kept.

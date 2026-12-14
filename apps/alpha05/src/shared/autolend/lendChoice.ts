@@ -8,7 +8,7 @@
  */
 import type { PublicClient } from 'viem';
 import { readIntentGates } from '../offers/intents';
-import { FIRST_SLOT, fillPosture, readIntent, type FillPosture, type IntentRecord } from './autoLend';
+import { FIRST_SLOT, fillPosture, readIntent, stoppedRecord, type FillPosture, type IntentRecord } from './autoLend';
 
 type Hex = `0x${string}`;
 
@@ -29,11 +29,7 @@ export async function readLendChoice(c: PublicClient, diamond: Hex, account: Hex
   return { posture: fillPosture(gates), has: intent.active, stopped: stoppedRecord(intent) };
 }
 
-/** #4100 — a record that was set once (`termsSetAt` is written by every set
- *  and kept by a stop) and is not running now; null otherwise. */
-export function stoppedRecord(r: IntentRecord): IntentRecord | null {
-  return !r.active && r.termsSetAt > 0n ? r : null;
-}
+export { stoppedRecord };
 
 /** Whether the Auto-lend option may be chosen, and why not. A posture that
  *  could not be read leaves it open: the review reads the gates again and

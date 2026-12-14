@@ -8,8 +8,9 @@
  * Auto-lend still records on that pair (`lendChoice.stopped`), never on a
  * guess.
  */
-import { useStoredValue } from '../tx/txStore';
-import type { AutoLendInput } from './autoLend';
+import { LEND_ACCEPT_KEY } from '../accept/AcceptOffer';
+import { LEND_OFFER_KEY } from '../post/OfferForm';
+import { holdsFlow, useStoredValue, useTxStore } from '../tx/txStore';
 import { AUTOLEND_KEY } from './AutoLendForm';
 
 type Hex = `0x${string}`;
@@ -32,19 +33,26 @@ export function startAgainPair(want: StartAgain | null, chainId: number, last: {
 }
 
 /** The stored request, with the two steps that set and clear it. Starting
- *  chooses Auto-lend and drops a form typed earlier, so the form opens on
- *  the protocol's figures. */
+ *  chooses Auto-lend and drops every form on the Lend page that was opened
+ *  and not sent (a one-time offer, an offer being taken, an Auto-lend setup
+ *  or its review), so the page opens on the Auto-lend setup and the form on
+ *  the protocol's figures. A step already sent is kept: its own record
+ *  (the `:pending` keys) is never touched here. */
 export function useStartAgain(): { want: StartAgain | null; start: (chainId: number | null, lending: Hex) => void; clear: () => void } {
+  const store = useTxStore();
   const [want, setWant] = useStoredValue<StartAgain>(KEY);
-  const [, setRuns] = useStoredValue<'once' | 'keep'>(`${AUTOLEND_KEY}:runs`);
-  const [, setTyped] = useStoredValue<AutoLendInput>(`${AUTOLEND_KEY}:input`);
   return {
     want,
     start: (chainId, lending) => {
       if (chainId === null) return;
+      // A flow past its review (with the wallet, sent, or ended and not yet
+      // read) keeps its inputs: the page shows it whenever it is mounted.
+      const open = (flow: string) => !holdsFlow(store.get(flow).phase);
+      if (open(AUTOLEND_KEY)) for (const k of ['input', 'composing', 'draft', 'preset']) store.setValue(`${AUTOLEND_KEY}:${k}`, null);
+      if (open(LEND_OFFER_KEY)) for (const k of ['input', 'composing', 'draft', 'choice']) store.setValue(`${LEND_OFFER_KEY}:${k}`, null);
+      if (open(LEND_ACCEPT_KEY)) store.setValue(`${LEND_ACCEPT_KEY}:offer`, null);
+      store.setValue(`${AUTOLEND_KEY}:runs`, 'keep');
       setWant({ chainId, lending });
-      setRuns('keep');
-      setTyped(null);
     },
     clear: () => setWant(null),
   };

@@ -3,6 +3,8 @@ import { decodeFunctionData, encodeEventTopics, encodeAbiParameters, type Abi, t
 import { MulticallFacetABI } from '@vaipakam/contracts/abis';
 import {
   autoLendDraft,
+  replacedRecord,
+  setupSteps,
   bpsText,
   DEFAULT_AUTOLEND_INPUT,
   earliestLendUntil,
@@ -379,6 +381,19 @@ describe('whether Auto-lend can run here', () => {
     expect(stoppedRecord(rec)).toBe(rec);
     expect(stoppedRecord({ ...rec, active: true })).toBeNull();
     expect(stoppedRecord({ ...rec, termsSetAt: 0n })).toBeNull();
+  });
+
+  it('#4100: a new setup over a stopped record keeps its fill restriction and market link, and counts the money waiting', () => {
+    const stopped = { ...NONE, active: false, maxExposure: 900n * E6, minFillAmount: 50n * E6, requiresKeeperAuth: true, termsSetAt: 1_700_000_000n, linkKind: 1, linkMarginBps: 25 };
+    const d = autoLendDraft(USDC, WETH, parsed());
+    const f = facts({ record: stopped, unlent: 300n * E6 });
+    expect(replacedRecord(d, f)).toBe(stopped);
+    expect(replacedRecord(d, facts())).toBeNull();
+    expect(setAsideAfter(d, f)).toBe(300n * E6 + d.parsed.fund);
+    const [terms] = setupSteps(d, 10n * E6, true, NOW + DAY, replacedRecord(d, f));
+    const args = terms!.args as readonly unknown[];
+    expect(args[8]).toBe(true);
+    expect(args[12]).toMatchObject({ linkKind: 1, linkMarginBps: 25 });
   });
 });
 

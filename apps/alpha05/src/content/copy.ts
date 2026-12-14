@@ -7171,7 +7171,7 @@ export const copy = {
     loseChangeOpen: A('Loans already made keep the terms they were made on. The new limits apply to new loans only.'),
     loseStartAgain: A('This starts the Auto-lend again: new loans can be made from it once the new terms have waited.'),
     loseBelowLent: A('{{lent}} is already counted against your most at once, which reaches the new limit, so no new loan is made until enough of those loans end.'),
-    loseKeeperOnly: A('Only matching services you have allowed can fill it, as before. This change keeps that.'),
+    loseKeeperOnly: A('Only matching services you have allowed can fill it, as before, and this keeps that.'),
     losePriority: A('This Auto-lend is set for priority routing, and any change of terms switches that off. Set it again afterwards if you want it.'),
     losePriorityUnknown: A('Whether this Auto-lend is set for priority routing could not be read. Any change of terms switches that off.'),
     blockMissing: A('This pair carries no Auto-lend to change any more. Close this and look at Positions again.'),
