@@ -1142,10 +1142,11 @@ The owner is screened as the caller, as for any deposit.
 
 A position lien is the vault's record of what it holds for one side of one position:
 an open offer, a loan's collateral, or a rental's prepayment.
-It names the position, the asset, its token id and the amount; this side's position token
-and, once there is one, the other side's; and the budgets of VLT-019.
-A collateral lien also records, from the terms its owner committed:
-the principal still owed, the loan-to-value limit it opened under, what VLT-016 needs,
+It names the position, the asset, its token id and the amount (for a basket, each of its assets
+with its amount, VLT-164); this side's position token and, once there is one, the other side's;
+and the budgets of VLT-019.
+A collateral lien also records, from the terms its owner committed: the principal still owed,
+the loan-to-value limit it opened under (for a basket, one for each asset), what VLT-016 needs,
 and the earliest time the collateral may be taken for a missed due date.
 
 - **Tests owed:** the defaults for a rule, for each kind of position lien.
@@ -1203,10 +1204,10 @@ Where that holder has no vault the opening is refused (VLT-073). None is created
 
 The fill moves principal only within the amount set aside and the slot's exposure cap, in
 the asset set aside, before the slot's end date, for a loan whose collateral is under a lien
-in a genuine vault, in the slot's collateral asset.
-The collateral must cover the principal at the slot's own loan-to-value limit, by the vault's
-own read of the price guard.
-A fill never touches free balance outside the amount set aside.
+in a genuine vault, in the slot's collateral asset, or for a basket slot in assets it names.
+The collateral must cover the principal at the slot's own loan-to-value limit (for a basket,
+each asset at the slot's limit for it, VLT-164), by the vault's own read of the price guard.
+A pair slot never fills a basket. A fill never touches free balance outside the amount set aside.
 It pays no one but the borrower's side and the payees of its budgets (VLT-019).
 
 - **Tests owed:** the defaults for a rule, one path past each bound.
@@ -1693,6 +1694,23 @@ shared top-up is on and how far its cover can fall.
 
 - **Tests owed:** the defaults for a rule, with a move at the keep level and at the VLT-128 limit.
 
+### VLT-164 · rule
+
+**Who:** the vault that holds a loan's collateral.
+**When:** the loan's collateral is a basket of two or three assets.
+
+A basket's collateral lien names each asset with its own amount and loan-to-value limit.
+Its assets are fixed when the loan opens: an amount may rise or fall, and no asset is added
+or dropped while the loan is open.
+What it covers is the sum, over its assets, of each one's value by the price guard times that
+asset's own limit. It is never valued at one price for the whole.
+A part release (VLT-128) of any asset is judged on that sum, and none is made while any of its
+assets has no price or a price the guard does not vouch for.
+A close-out in kind (VLT-143) records its split for each asset (FCL owed: the share of each).
+
+- **Tests owed:** the defaults for a rule, with a part release at the edge of the sum, with each
+  asset in turn unpriced and not vouched for, and with a fourth asset refused.
+
 ### Model: a lien
 
 **States:**
@@ -1740,13 +1758,13 @@ shared top-up is on and how far its cover can fall.
 | Bind | A second binding, or one with no receipt for the opening payment, VLT-125, VLT-126 |
 | Release | By anyone but the one the lien answers to, VLT-131 |
 | Move custody to the new holder's vault | To any vault but that of the side's present holder, VLT-045 |
-| Add to it | With none of the borrower's side's authorization, a draw on a loan reserve, a move under a shared top-up and a draw on a standing commitment, VLT-121 |
+| Add to it | With none of the borrower's side's authorization, a draw on a loan reserve, a move under a shared top-up and a draw on a standing commitment, VLT-121. An asset a basket's lien does not already name, VLT-164 |
 | Pay the other side | From a lien that is not bound or split, VLT-125. Beyond the lien, VLT-015. From another loan's lien, VLT-130. By a repayment that leaves principal owed, while the lien is split, VLT-155. A slice above its ceiling, VLT-147 |
 | Pay the other side, leaving nothing | As for any payment for the other side, and beyond the most the loan can owe, VLT-017 |
 | Replace the other side | Without the leaving side's own record, VLT-132 |
 | Take fresh terms in place | Without the lender's side's consent in the same call, or above the plan's highest rate, VLT-145 |
 | Take a date from a notice | From anyone but the genuine vault of the lender's side's holder, or to a later date, VLT-146 |
-| Release in part | Beyond what still covers the principal owed, or with no price the guard vouches for, VLT-128. Under a shared top-up: while the owner does not hold both borrower tokens, while the receiving loan is not below the owner's trigger, while the group's reserve is not short, or below the keep level, VLT-159 |
+| Release in part | Beyond what still covers the principal owed, or with no price the guard vouches for, VLT-128. Under a shared top-up: while the owner does not hold both borrower tokens, while the receiving loan is not below the owner's trigger, while the group's reserve is not short, or below the keep level, VLT-159. On a basket, while any of its assets has no price or a price the guard does not vouch for, VLT-164 |
 | Carry to a new loan | While the earlier loan's principal still owed is above nil, or to another holder, VLT-138 |
 | Split for a close-out in kind | With no failed sale, VLT-143 |
 | Add to the rest | On a lien that is not split, VLT-149 |
