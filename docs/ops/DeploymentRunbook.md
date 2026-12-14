@@ -435,8 +435,13 @@ window before anyone is invited.
    fixed minute tells anyone when to move liquidity around it. So the
    keeper's reading sends use a private route only, and when that route is
    down the reading is skipped and ops is alerted; it never falls back to a
-   public send. Each hour's readings go at times drawn afresh within the
-   hour, still at least the confirmation gap apart. The launch declares this
+   public send. On Base, Arbitrum and OP Mainnet the sequencer keeps pending
+   transactions unseen, so the ordinary send is the private route there; every
+   other mainnet needs `PRIVATE_TX_RPCS`. Each hour's readings go at times
+   drawn afresh within the hour, still at least the confirmation gap apart
+   (the keeper draws them itself; there is no setting). Before declaring
+   `private-varied`, confirm on the keeper machine that the no-private-route
+   alert is quiet for every mainnet in the set. The launch declares this
    for the Governance Safe to review: set `KEEPER_READING_SEND=private-varied`
    when running `Launch.s.sol` (`public` declares anything else; unset leaves
    the launch check row "keeper readings sent privately" NOT CHECKED). A
