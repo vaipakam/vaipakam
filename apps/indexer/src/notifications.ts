@@ -284,6 +284,7 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
     'companion to the same transaction\'s LoanExtended, which carries the extension\'s row (PR2 entry above); the fee is shown on the payer\'s Activity page',
   // ── Internal / companion / transient — no user-facing notification ─
   OfferCreated: 'own action — the creator initiated it; no inbound notification',
+  BasketLegsOffered: "#4537 — a basket offer's legs, recorded in collateral_legs; own action — the creator posted the offer, as OfferCreated in the same step",
   OfferCreatedDetails: "no LOAN-PARTY row: the creator's own terms row (`offer_terms`) comes from @vaipakam/lib/termsAlertNotifications (#3719)",
   CollectionOfferCreated: 'own action — the lender posted its own collection offer (#3328)',
   CollectionOfferReduced: 'own action — the lender lowered its own collection offer\'s loan count (#3328)',

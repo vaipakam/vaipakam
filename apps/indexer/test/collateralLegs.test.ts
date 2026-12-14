@@ -16,6 +16,7 @@ import {
 import { createBudget } from '../src/subrequestBudget';
 import { DIAMOND_BASKET_ABI } from '../src/diamondAbi';
 import { handleLoanById } from '../src/loanRoutes';
+import { processOfferLogs } from '../src/chainIndexer';
 import type { Env } from '../src/env';
 
 const MIGRATIONS_DIR = new URL('../migrations/', import.meta.url);
@@ -252,5 +253,41 @@ describe('what the routes serve', () => {
     expect(body1.collateralLegs).toEqual({ state: 'not-read' });
     const body2 = (await (await handleLoanById(new Request(`https://x/loans/2?chainId=${CHAIN}`), env, '2')).json()) as Record<string, unknown>;
     expect(body2.collateralLegs).toBeNull();
+  });
+});
+
+describe('BasketLegsOffered', () => {
+  const log = (offerId: number, block: bigint, assets: string[], amounts: bigint[], caps: number[]) => ({
+    eventName: 'BasketLegsOffered',
+    args: { offerId: BigInt(offerId), assets, amounts, lenderCapsBps: caps },
+    blockNumber: block,
+    transactionHash: '0x' + '11'.repeat(32),
+    logIndex: 1,
+  });
+
+  it('records the offer legs at the event block, so the lane makes no read', async () => {
+    const h = createSqliteD1(migrations());
+    seedOffer(h, 9, { last_event_block: 100 });
+    const env = { DB: h.d1 as D1Database } as unknown as Env;
+    const client = stubClient({});
+    await processOfferLogs([log(9, 100n, [WETH.toUpperCase().replace('0X', '0x'), WBTC], [0n, 0n], [6000, 0])], env, CHAIN, client, DIAMOND);
+    expect(legRows(h)).toEqual([
+      { holder_kind: 'offer', holder_id: 9, leg_index: 0, asset: WETH, amount: '0', opening_cap_bps: 0, lender_cap_bps: 6000, read_block: 100 },
+      { holder_kind: 'offer', holder_id: 9, leg_index: 1, asset: WBTC, amount: '0', opening_cap_bps: 0, lender_cap_bps: 0, read_block: 100 },
+    ]);
+    expect(await selectLegHolders(h.d1 as D1Database, CHAIN, 'offer', 200n)).toEqual([]);
+  });
+
+  it('a replay of an older range never overwrites a later read', async () => {
+    const h = createSqliteD1(migrations());
+    seedOffer(h, 9, { last_event_block: 100 });
+    const env = { DB: h.d1 as D1Database } as unknown as Env;
+    await refreshCollateralLegs(stubClient({ 'getOfferCollateral:9': legsAnswer(3) }), DIAMOND, CHAIN, env, createBudget(), 200n);
+    await processOfferLogs([log(9, 100n, [WETH], [1n], [0])], env, CHAIN, stubClient({}), DIAMOND);
+    const rows = legRows(h) as { read_block: number }[];
+    expect(rows).toHaveLength(3);
+    expect(rows.every((r) => r.read_block === 200)).toBe(true);
+    const read = h.db.prepare('SELECT found, read_block FROM collateral_leg_reads WHERE holder_id = 9').get();
+    expect(read).toEqual({ found: 'basket', read_block: 200 });
   });
 });

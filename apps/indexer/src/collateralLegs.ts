@@ -128,9 +128,10 @@ export async function recordLegRead(
     db
       .prepare(
         `DELETE FROM collateral_legs
-          WHERE chain_id = ? AND holder_kind = ? AND holder_id = ? AND leg_index >= ?`,
+          WHERE chain_id = ? AND holder_kind = ? AND holder_id = ? AND leg_index >= ?
+            AND read_block <= ?`,
       )
-      .bind(chainId, holder, id, legs.length),
+      .bind(chainId, holder, id, legs.length, Number(atBlock)),
   ];
   legs.forEach((leg, index) => {
     statements.push(
@@ -144,7 +145,8 @@ export async function recordLegRead(
              asset = excluded.asset, amount = excluded.amount,
              opening_cap_bps = excluded.opening_cap_bps,
              lender_cap_bps = excluded.lender_cap_bps,
-             read_block = excluded.read_block, updated_at = excluded.updated_at`,
+             read_block = excluded.read_block, updated_at = excluded.updated_at
+           WHERE excluded.read_block >= collateral_legs.read_block`,
         )
         .bind(chainId, holder, id, index, leg.asset, leg.amount.toString(), leg.openingCapBps, leg.lenderCapBps, Number(atBlock), now),
     );
