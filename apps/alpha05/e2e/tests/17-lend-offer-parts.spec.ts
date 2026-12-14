@@ -15,7 +15,7 @@ import type { Page } from '@playwright/test';
 import { scenario } from '../lib/chain';
 import { accountFor } from '../lib/wallets';
 import { connectWallet, expect, onPhone, openMenu, test } from '../lib/wallet';
-import { chooseTerm, formField } from '../lib/wizard';
+import { chooseTerm, formField, openStep } from '../lib/wizard';
 
 /** Nothing on the page is wider than the window (a phone never scrolls sideways). */
 async function fitsWidth(page: Page): Promise<void> {
@@ -55,6 +55,8 @@ test('a lender posts an offer in parts: the whole amount locked, the smallest pa
   await (await formField(page, 'request-amount')).fill('0.2');
   await (await formField(page, 'request-rate')).fill('6');
   await (await formField(page, 'request-range')).check();
+  // The collateral's note is on the collateral step (#4520).
+  await openStep(page, 'collateral');
   await expect(page.getByText('For the whole amount; a match lending a part asks a matching share of it.')).toBeVisible();
   // The smallest part cannot be more than the whole amount.
   await (await formField(page, 'lend-offer-part')).fill('0.3');
@@ -68,12 +70,12 @@ test('a lender posts an offer in parts: the whole amount locked, the smallest pa
   // all or none is the mode shown and the modes that fill in parts are off.
   const fill = await formField(page, 'request-fill');
   await (await formField(page, 'lend-offer-part')).fill('0.2');
-  await expect(fill.getByRole('radio', { name: /All or none: one borrower/ })).toBeChecked();
-  await expect(fill.getByRole('radio', { name: /Partial/ })).toBeDisabled();
+  await expect((await formField(page, 'request-fill')).getByRole('radio', { name: /All or none: one borrower/ })).toBeChecked();
+  await expect((await formField(page, 'request-fill')).getByRole('radio', { name: /Partial/ })).toBeDisabled();
   await expect(await formField(page, 'request-fill-shape')).toHaveText('Both ends are the same size, so it fills whole, in one match.');
   await (await formField(page, 'lend-offer-part')).fill('0.05');
   // All or none takes no parts; immediate or cancel needs an expiry.
-  await expect(fill.getByRole('radio', { name: /All or none: one borrower/ })).toBeDisabled();
+  await expect((await formField(page, 'request-fill')).getByRole('radio', { name: /All or none: one borrower/ })).toBeDisabled();
   await (await formField(page, 'request-expiry')).selectOption('7d');
   await fill.getByRole('radio', { name: /Immediate or cancel/ }).check();
   // A collateral the protocol finds too small is named as the lender's to raise.

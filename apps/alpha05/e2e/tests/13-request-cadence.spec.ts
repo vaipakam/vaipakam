@@ -47,7 +47,7 @@ test('while periodic interest is switched off, only interest at repayment is off
   const cadence = await formField(page, 'request-cadence');
   await expect(cadence.getByText('Enter the amount and choose a term to see which schedules are open.')).toBeVisible();
   await (await formField(page, 'request-amount')).fill('0.25');
-  await expect(cadence).toContainText('Switched off on this network now; only interest at repayment is open.', { timeout: 60_000 });
+  await expect(await formField(page, 'request-cadence')).toContainText('Switched off on this network now; only interest at repayment is open.', { timeout: 60_000 });
   await expect(await schedule(page, /All at repayment/)).toBeChecked();
   await expect(await schedule(page, /Every month/)).toBeDisabled();
   await expect(await schedule(page, /Every year/)).toBeDisabled();
@@ -83,7 +83,7 @@ test('a monthly request is offered only on terms the protocol admits, applies in
   await (await formField(page, 'request-amount')).fill(String(wholeWeth));
   await (await formField(page, 'request-duration')).getByRole('radio', { name: '60 days' }).check();
   await expect(await schedule(page, /Every month/)).toBeEnabled({ timeout: 60_000 });
-  await expect(cadence).toContainText('The period (90 days) must be shorter than the loan (60 days).');
+  await expect(await formField(page, 'request-cadence')).toContainText('The period (90 days) must be shorter than the loan (60 days).');
   await expect(await schedule(page, /Every quarter/)).toBeDisabled();
   await (await schedule(page, /Every month/)).check();
   await fitsWidth(page);

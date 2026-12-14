@@ -75,14 +75,15 @@ test('a lender posts an offer in parts with a monthly schedule and the Full tari
 
   // Admitted at the smallest part: below the threshold the finer
   // schedules close, though the whole amount clears it.
-  const cadence = await formField(page, 'request-cadence');
-  const monthly = cadence.getByRole('radio', { name: /Every month/ });
+  // The schedule is on the options step and the part on the amount step, so
+  // each check opens the schedule's step again (#4520).
+  const monthly = async () => (await formField(page, 'request-cadence')).getByRole('radio', { name: /Every month/ });
   await (await formField(page, 'lend-offer-part')).fill('0.01');
-  await expect(cadence).toContainText(/Needs a loan worth at least 1,000\.00 [^;]+; this one is worth [\d,.]+ [^.]+\./, { timeout: 60_000 });
-  await expect(monthly).toBeDisabled();
+  await expect(await formField(page, 'request-cadence')).toContainText(/Needs a loan worth at least 1,000\.00 [^;]+; this one is worth [\d,.]+ [^.]+\./, { timeout: 60_000 });
+  await expect(await monthly()).toBeDisabled();
   await (await formField(page, 'lend-offer-part')).fill(String(part));
-  await expect(monthly).toBeEnabled({ timeout: 60_000 });
-  await monthly.check();
+  await expect(await monthly()).toBeEnabled({ timeout: 60_000 });
+  await (await monthly()).check();
 
   // The tariff is quoted at the whole amount, the largest loan (a direct take).
   await (await formField(page, 'request-tariff-opt')).check({ timeout: 60_000 });
