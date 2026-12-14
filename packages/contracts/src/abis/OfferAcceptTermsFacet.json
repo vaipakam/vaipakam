@@ -301,6 +301,11 @@
         "internalType": "uint256"
       },
       {
+        "name": "offerKey",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      },
+      {
         "name": "basket",
         "type": "tuple",
         "internalType": "struct LibBasketAcceptTerms.BasketAcceptTerms",
