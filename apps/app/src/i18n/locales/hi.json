@@ -5125,6 +5125,7 @@
     "NotNFTRental": "यह कार्रवाई केवल NFT rental loans पर लागू होती है।",
     "PartialRepayWorsensHealthFactor": "यह partial repayment loan health factor को सुधारने के बजाय घटा देगा। Partial repay HF खराब नहीं कर सकता — amount adjust करें और retry करें।",
     "PartialSwapWorsensHealthFactor": "यह collateral swap-to-repay loan health factor को सुधारने के बजाय घटा देगा। Swap को ऐसा adjust करें कि HF खराब न हो।",
+    "BasketNotSupported": "यह ऋण या ऑफ़र कई संपार्श्विक परिसंपत्तियों की एक बास्केट रखता है, और यह चरण केवल एक ही संपार्श्विक परिसंपत्ति पर काम करता है।",
     "NotDefaultedYet": "Loan अभी defaulted नहीं है — grace period expire नहीं हुआ है।",
     "LiquidationFailed": "Liquidation swap विफल हुआ — कृपया फिर कोशिश करें।",
     "InsufficientProceeds": "Liquidation proceeds loan cover करने के लिए अपर्याप्त थे।",

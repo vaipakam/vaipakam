@@ -5125,6 +5125,7 @@
     "NotNFTRental": "Diese Aktion gilt nur für NFT-Mietkredite.",
     "PartialRepayWorsensHealthFactor": "Diese Teilrückzahlung würde den Gesundheitsfaktor des Kredits senken statt verbessern. Eine Teilrückzahlung darf den HF nicht verschlechtern — passen Sie den Betrag an und versuchen Sie es erneut.",
     "PartialSwapWorsensHealthFactor": "Dieser Sicherheiten-Swap zur Rückzahlung würde den Gesundheitsfaktor des Kredits senken statt verbessern. Passen Sie den Swap so an, dass er den HF nicht verschlechtert.",
+    "BasketNotSupported": "Dieser Kredit oder dieses Angebot hält einen Korb aus mehreren Sicherheiten, und dieser Schritt funktioniert nur mit einer einzigen Sicherheit.",
     "NotDefaultedYet": "Der Kredit ist noch nicht ausgefallen — die Nachfrist ist nicht abgelaufen.",
     "LiquidationFailed": "Liquidations-Swap fehlgeschlagen — bitte erneut versuchen.",
     "InsufficientProceeds": "Die Liquidationserlöse reichten nicht aus, um den Kredit zu decken.",

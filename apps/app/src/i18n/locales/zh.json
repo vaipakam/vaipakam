@@ -5125,6 +5125,7 @@
     "NotNFTRental": "此操作仅适用于 NFT 租赁贷款。",
     "PartialRepayWorsensHealthFactor": "此部分还款会降低贷款健康因子，而不是改善。部分还款不能恶化 HF — 请调整金额后重试。",
     "PartialSwapWorsensHealthFactor": "此抵押品 swap-to-repay 会降低贷款健康因子，而不是改善。请调整 swap，确保不恶化 HF。",
+    "BasketNotSupported": "此贷款或报价持有由多种抵押资产组成的组合，而此步骤仅适用于单一抵押资产。",
     "NotDefaultedYet": "贷款尚未违约 — 宽限期尚未结束。",
     "LiquidationFailed": "清算 swap 失败 — 请重试。",
     "InsufficientProceeds": "清算所得不足以覆盖贷款。",
