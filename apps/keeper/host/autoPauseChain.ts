@@ -12,7 +12,6 @@
  */
 import {
   createPublicClient,
-  createWalletClient,
   decodeFunctionResult,
   encodeFunctionData,
   erc20Abi,
@@ -29,6 +28,8 @@ import {
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { assertEpochsHold, EpochFenceRefusal } from '../src/epochFence';
+import { signGuarded, SigningRefused } from '../src/signingGuard';
+import { withGasLimitRule } from '../src/submissionQueue';
 import { DIAMOND_ABI_VIEM, PriceGuardABI, VaipakamTimelockABI, VaultBeaconABI } from '@vaipakam/contracts/abis';
 import { summarizeFailure } from '@vaipakam/lib/errorDescription';
 import { isRevertError } from '@vaipakam/lib/swapRoutes';
@@ -144,7 +145,6 @@ export function autoPauseChain(opts: AutoPauseChainOptions): AutoPauseChain {
   const transport = http(opts.rpc, { timeout: 15_000, retryCount: 1 });
   const client = createPublicClient({ transport }) as PublicClient;
   const second = opts.secondRpc ? (createPublicClient({ transport: http(opts.secondRpc, { timeout: 15_000, retryCount: 1 }) }) as PublicClient) : null;
-  const wallet = createWalletClient({ account, transport });
   const diamond = opts.diamond;
   const anchor: CodeAnchor | null = opts.anchorJson === undefined ? null : parseAnchor(opts.anchorJson);
   const anchorMissing =
@@ -394,8 +394,8 @@ export function autoPauseChain(opts: AutoPauseChainOptions): AutoPauseChain {
       for (let start = from; start <= to; start += LOG_CHUNK) {
         const end = start + LOG_CHUNK - 1n < to ? start + LOG_CHUNK - 1n : to;
         const logs = await client.getLogs({ address: addresses, events: CHANGE_EVENTS, fromBlock: start, toBlock: end, strict: false } as never);
-        for (const l of logs as unknown as { transactionHash: Hex; blockNumber: bigint; address: Address; eventName: string; args?: { implementation?: Address } }[]) {
-          const change: ChangeTx = { hash: l.transactionHash, block: l.blockNumber, emitter: l.address, event: l.eventName };
+        for (const l of logs as unknown as { transactionHash: Hex; blockNumber: bigint; logIndex: number; address: Address; eventName: string; args?: { implementation?: Address } }[]) {
+          const change: ChangeTx = { hash: l.transactionHash, block: l.blockNumber, emitter: l.address, event: l.eventName, logIndex: l.logIndex };
           if (l.eventName === 'Upgraded' && l.args?.implementation) change.implementation = l.args.implementation;
           out.push(change);
         }
@@ -509,15 +509,14 @@ export function autoPauseChain(opts: AutoPauseChainOptions): AutoPauseChain {
 
     async autoPause(reason: string): Promise<SendOutcome> {
       await sameNetwork(client);
-      let request;
       try {
-        ({ request } = await client.simulateContract({
+        await client.simulateContract({
           account,
           address: diamond,
           abi: DIAMOND_ABI_VIEM,
           functionName: 'autoPause',
           args: [reason],
-        } as never));
+        } as never);
       } catch (err) {
         // Only the chain executing the call and answering no is a refusal;
         // anything else throws, and the next run tries again.
@@ -533,7 +532,28 @@ export function autoPauseChain(opts: AutoPauseChainOptions): AutoPauseChain {
         if (!(err instanceof EpochFenceRefusal)) throw err;
         return { kind: 'refused', reason: `the epoch fence refused the send (the indexer's settled Diamond is not this one, or could not be read): ${summarizeFailure(err)}` };
       }
-      const hash = await wallet.writeContract(request as never);
+      // Signed here, under the keeper's signing guard (#3543): the fee fields
+      // are held to the chain's ceilings before the key signs, and the chain
+      // id signed over is the configured one, never one an RPC reported. A
+      // fee above the ceiling is a refusal like the chain's own, and the
+      // next run tries again.
+      const prepared = withGasLimitRule(
+        {},
+        await client.prepareTransactionRequest({
+          account,
+          to: diamond,
+          data: encodeFunctionData({ abi: DIAMOND_ABI_VIEM, functionName: 'autoPause', args: [reason] } as never),
+          chain: undefined,
+        } as never),
+      );
+      let serialized: Hex;
+      try {
+        serialized = await signGuarded(opts.chainId, account, prepared as object);
+      } catch (err) {
+        if (!(err instanceof SigningRefused)) throw err;
+        return { kind: 'refused', reason: `the signing guard held the pause: ${err.reason}` };
+      }
+      const hash = await client.sendRawTransaction({ serializedTransaction: serialized });
       // Sent: whatever the receipt wait says, the hash is recorded, so a
       // failed wait never hides a transaction already on its way.
       try {

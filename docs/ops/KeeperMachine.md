@@ -626,11 +626,19 @@ at the start of later runs until it goes out.
 
 The pause itself is a send like any other keeper send: just before signing,
 the watcher checks the epoch fence (the indexer's settled Diamond is still the
-configured one) and sends nothing when it refuses. What the change scan
-found holds only for the chain it read: the last block scanned is kept with
-its hash, and when a reorg replaces it every explanation and unexplained
-change the scan held is dropped and the range is placed again from the last
-match. A new unexplained change needs its own later-block confirmation.
+configured one) and sends nothing when it refuses. It is signed under the
+keeper's signing guard: the fee fields must sit within the chain's gas
+ceilings (`GAS_MAX_FEE_PER_GAS_WEI`, `GAS_MAX_PRIORITY_FEE_PER_GAS_WEI`,
+`GAS_MAX_TX_FEE_WEI` in the watcher's own env file, the built-in ceilings
+when unset), and a held pause is posted to the operator chat and tried again
+next run. What the change scan found holds only for the chain it read: the
+last block scanned is kept with its hash, and when a reorg replaces it every
+explanation and unexplained change the scan held is dropped and the range is
+placed again from the last match. The block where the code last matched is
+kept with its hash too; when a reorg replaces it, that baseline steps back
+256 blocks and the range is placed again from there. Each change log is
+judged on its own, so two upgrades of one proxy in one transaction are two
+changes. A new unexplained change needs its own later-block confirmation.
 
 **Signals 1 and 2 alert only** until the per-asset pause entry (#4498) is on
 chain: pausing the whole platform for one asset is more than either signal

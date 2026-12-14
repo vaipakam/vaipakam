@@ -267,6 +267,45 @@ describe('placing a code change: every change in a transaction (#4190 Codex r1)'
   });
 });
 
+describe('placing a code change: each log and the baseline (#4190 Codex r6)', () => {
+  it('judges two upgrades of one proxy in one transaction separately', async () => {
+    const PROXY = '0x4444444444444444444444444444444444444444' as Address;
+    const GOOD = '0x5555555555555555555555555555555555555555' as Address;
+    const BAD = '0x6666666666666666666666666666666666666666' as Address;
+    const up = (impl: Address, logIndex: number): ChangeTx => ({ hash: '0xaa' as Hex, block: 50n, emitter: PROXY, event: 'Upgraded', implementation: impl, logIndex });
+    const p = await placeCodeChange({
+      chainId: 1,
+      block: 100n,
+      marks: memMarks({ 'code-match': '10', 'code-match-hash': '0xa' }),
+      changes: async () => [up(GOOD, 1), up(BAD, 2)],
+      explain: async (t) => (t.implementation === BAD ? { kind: 'unexplained', why: 'not the template' } : { kind: 'explained', how: 'template' }),
+      blockHash: async (b) => `0x${b.toString(16)}`,
+    });
+    expect(p.kind).toBe('unexplained');
+  });
+
+  it('steps the baseline back when a reorg replaced the block where the code last matched', async () => {
+    const marks = memMarks({ 'code-match': '300', 'code-match-hash': '0xold', 'code-scan': '400', 'code-scan-hash': '0x190', 'code-found': '1' });
+    const seen: bigint[] = [];
+    const p = await placeCodeChange({
+      chainId: 1,
+      block: 400n,
+      marks,
+      changes: async (f, t) => {
+        seen.push(f, t);
+        return [tx(`0x${'cc'.repeat(32)}`, 100n)];
+      },
+      explain: async () => ({ kind: 'unexplained', why: 'no owner step' }),
+      blockHash: async (b) => `0x${b.toString(16)}`,
+    });
+    // The change below the old baseline is found: the scan restarts at 300 - 256.
+    expect(await marks.get(1, 'code-match')).toBe('44');
+    expect(await marks.get(1, 'code-match-hash')).toBe('0x2c');
+    expect(seen[0]).toBe(45n);
+    expect(p.kind).toBe('unexplained');
+  });
+});
+
 describe('an owner call explains only the change it makes (#4190 Codex r2)', () => {
   const PROXY = '0x4444444444444444444444444444444444444444' as Address;
   const IMPL = '0x5555555555555555555555555555555555555555' as Address;

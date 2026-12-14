@@ -32,6 +32,7 @@ import type { VaultSource } from '../src/autoPauseLedger';
 import { getChainConfigs, type Env } from '../src/env';
 import { armEpochFence } from '../src/epochFence';
 import { sendOpsAlert } from '../src/opsAlert';
+import { armSigningGuard, SIGNING_GUARD_ALERT_INTERVAL_SEC } from '../src/signingGuard';
 import { trackedPairAssets } from '../src/priceCheckpoint';
 import { snapshotAssets } from '../src/dailyOracleSnapshot';
 import { claimRunnerLease } from '../src/runnerLease';
@@ -293,6 +294,22 @@ export function createAutoPauseTick(deps: { vars: () => Vars; log: (line: string
     armEpochFence(db, configs);
     const now = () => Math.floor(Date.now() / 1000);
     const alertEnv = { TG_OPS_BOT_TOKEN: vars.TG_OPS_BOT_TOKEN, TG_OPS_CHAT_ID: vars.TG_OPS_CHAT_ID, KEEPER_DB: keeperDb } as unknown as Env;
+    // The signing guard, as the keeper arms it (#3543): the pause is signed
+    // only within the chain's gas ceilings, read from this service's own
+    // environment (the built-in ceilings when unset), and a held pause is
+    // reported to the operator chat.
+    armSigningGuard(
+      {
+        GAS_MAX_FEE_PER_GAS_WEI: vars.GAS_MAX_FEE_PER_GAS_WEI,
+        GAS_MAX_PRIORITY_FEE_PER_GAS_WEI: vars.GAS_MAX_PRIORITY_FEE_PER_GAS_WEI,
+        GAS_MAX_TX_FEE_WEI: vars.GAS_MAX_TX_FEE_WEI,
+      },
+      {
+        held: async (chainId, line) => {
+          await sendOpsAlert(alertEnv, `auto-pause-signing-held:${chainId}`, `Auto-pause watcher send held on chain ${chainId}: ${line}`, SIGNING_GUARD_ALERT_INTERVAL_SEC, now(), chainId);
+        },
+      },
+    );
     const chains = configs.flatMap((c) => {
       const dep = getDeployment(c.id);
       if (!dep) return [];

@@ -143,6 +143,8 @@ export interface ChangeTx {
   event: string;
   /** For a proxy's `Upgraded`, the implementation it names. */
   implementation?: Address;
+  /** The log's index in its block, so each log is judged on its own. */
+  logIndex?: number;
 }
 
 /**
@@ -182,6 +184,9 @@ export interface PlacementMarks {
 }
 
 /** The marks a placement keeps between runs; all cleared together. */
+/** How far the baseline steps back when a reorg replaced its block. */
+export const REORG_REWIND_BLOCKS = 256n;
+
 export const PLACEMENT_MARKS = ['code-scan', 'code-scan-hash', 'code-found', 'code-unexplained'] as const;
 
 /** The most blocks one run scans for change events; a longer gap reads on. */
@@ -208,6 +213,10 @@ export type Placement =
  *   code-unexplained  the first change without the owner's execution
  *   code-scan-hash    the hash of the last block scanned (a reorg drops the rest)
  *
+ * `code-match` is bound by `code-match-hash`, which the run writes with it;
+ * a reorg that replaces that block steps the baseline back
+ * {@link REORG_REWIND_BLOCKS}.
+ *
  * The run clears all three when the code matches again. Marks move only
  * after a whole scan step has read cleanly; a failed read throws and the
  * next run repeats the step.
@@ -228,7 +237,21 @@ export async function placeCodeChange(deps: {
       'The change cannot be placed: no block where the code last matched the anchor is recorded (the code differed when this service first read it), so it alerts only, and the launch check refuses arming in this state. Update the record, or confirm the change by hand.';
     return { kind: 'unplaceable', figures: 'code differs; change not placeable', detail };
   }
-  const matchBlock = BigInt(matchMark);
+  // The baseline is bound to its block's hash too. A reorg that replaces the
+  // block where the code last matched may have moved the change below it, so
+  // the baseline steps back REORG_REWIND_BLOCKS (deeper than the reorgs the
+  // watched chains make; the stepped-back block is bound by its own hash in
+  // turn) and the range is placed again from there: a wider scan can only
+  // find more changes, never fewer.
+  let matchBlock = BigInt(matchMark);
+  const matchHash = await marks.get(chainId, 'code-match-hash');
+  if (matchHash === null || (await deps.blockHash(matchBlock)).toLowerCase() !== matchHash.toLowerCase()) {
+    const rewound = matchBlock > REORG_REWIND_BLOCKS ? matchBlock - REORG_REWIND_BLOCKS : 0n;
+    for (const m of PLACEMENT_MARKS) await marks.remove(chainId, m);
+    await marks.set(chainId, 'code-match', rewound.toString());
+    await marks.set(chainId, 'code-match-hash', await deps.blockHash(rewound));
+    matchBlock = rewound;
+  }
   let scanned = BigInt((await marks.get(chainId, 'code-scan')) ?? matchMark);
   let found = Number((await marks.get(chainId, 'code-found')) ?? '0');
   let unexplained = await marks.get(chainId, 'code-unexplained');
@@ -249,17 +272,19 @@ export async function placeCodeChange(deps: {
     const to = scanned + MAX_SCAN_BLOCKS < block ? scanned + MAX_SCAN_BLOCKS : block;
     const before = await deps.blockHash(to);
     const txs = await deps.changes(scanned + 1n, to);
-    // Every distinct change is judged on its own, even when one transaction
-    // carries several (a cut on the Diamond and a beacon step together): the
-    // explanation depends on the emitter and the event, so one explained
-    // change never covers another in the same transaction. The count is of
-    // transactions.
+    // Every change log is judged on its own, even when one transaction
+    // carries several (a cut on the Diamond and a beacon step together, or
+    // two upgrades of one proxy): the explanation depends on the emitter, the
+    // event and the implementation, so one explained change never covers
+    // another in the same transaction. The count is of transactions.
     const byChange = new Map<string, ChangeTx>();
     const hashes = new Set<string>();
     for (const t of txs) {
       const hash = t.hash.toLowerCase();
       hashes.add(hash);
-      const id = `${hash}|${t.emitter.toLowerCase()}|${t.event}`;
+      // One entry per log: two upgrades of one proxy in one transaction name
+      // different implementations, and each is judged.
+      const id = t.logIndex !== undefined ? `${hash}|${t.logIndex}` : `${hash}|${t.emitter.toLowerCase()}|${t.event}|${(t.implementation ?? '').toLowerCase()}`;
       if (!byChange.has(id)) byChange.set(id, t);
     }
     let firstUnexplained: string | null = null;

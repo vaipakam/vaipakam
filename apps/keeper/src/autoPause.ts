@@ -687,6 +687,7 @@ async function codeReading(chain: AutoPauseChain, deps: RunDeps, open: Map<strin
   if (c.state === 'match') {
     await deps.marks.set(chain.chainId, 'code-match', block.toString());
     await deps.marks.set(chain.chainId, 'code-match-fp', c.fingerprint);
+    await deps.marks.set(chain.chainId, 'code-match-hash', await chain.blockHash(block));
     for (const m of PLACEMENT_MARKS) await deps.marks.remove(chain.chainId, m);
     // One cleared reading per open code row (and per placement), so whichever
     // row is open is closed with its notice.
