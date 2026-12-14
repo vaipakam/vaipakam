@@ -266,6 +266,33 @@ contract RateAuctionTest is SetupTest {
         assertEq(_view(id).auction.smallestBid, 2_500 ether);
     }
 
+    /// AUC-054 / AUC-056: the smallest bid is never below the smallest loan
+    /// the platform opens (the offer value floor). With the floor above the
+    /// cap-derived figure, a smallest bid under the floor is refused at the
+    /// open, naming the floor's amount, so a full bid can never be one the
+    /// settle's loan opening would refuse.
+    function test_open_smallestBidAtLeastTheOfferValueFloor() public {
+        uint256 floorValue = NumeraireValueFacet(address(diamond)).getNumeraireValue(mockERC20, 2 * SMALL, false);
+        vm.prank(owner);
+        NumeraireConfigFacet(address(diamond)).setMinOfferValueNumeraire(floorValue);
+        uint256 floorAmount =
+            NumeraireValueFacet(address(diamond)).getAmountForNumeraireValue(mockERC20, floorValue, true);
+        assertGt(floorAmount, SMALL, "the floor is above the cap-derived smallest bid");
+        RateAuctionFacet.OpenRequest memory r = _req();
+        r.smallestBid = SMALL;
+        vm.prank(taker);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IVaipakamErrors.ParameterOutOfRange.selector, bytes32("smallestBid"), SMALL, floorAmount, WANT
+            )
+        );
+        RateAuctionFacet(address(diamond)).openRateAuction(r);
+        r.smallestBid = floorAmount;
+        uint256 id = _open(r);
+        assertEq(_view(id).auction.smallestBid, floorAmount);
+        assertEq(_view(id).auction.minLoanAmount, floorAmount, "smallest bid and smallest loan agree");
+    }
+
     /// AUC-010: the closing time between one hour away and the ceiling.
     function test_open_refusedCloseOutOfRange() public {
         RateAuctionFacet.OpenRequest memory r = _req();

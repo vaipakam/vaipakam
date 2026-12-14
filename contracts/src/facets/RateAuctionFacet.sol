@@ -744,8 +744,9 @@ contract RateAuctionFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcc
     ///      least amount from that size up to the amount wanted, and the
     ///      smallest bid at least the stated share of the amount wanted and at
     ///      least twice the amount wanted divided by the borrowing's cap on
-    ///      open loans in force now (AUC-056), and never above the amount
-    ///      wanted.
+    ///      open loans in force now (AUC-056), at least the smallest loan
+    ///      the platform opens (the offer value floor, AUC-054), and never
+    ///      above the amount wanted.
     /// @dev The smallest loan the platform opens, in `asset`: the offer value
     ///      floor converted at this moment, rounded up (AUC-054).
     function _smallestLoan(address asset) private view returns (uint256) {
@@ -774,6 +775,12 @@ contract RateAuctionFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcc
         if (loanCap < 2) revert RateAuctionLoanCapTooLow(loanCap);
         uint256 capBid = (2 * r.amountWanted + loanCap - 1) / loanCap;
         if (capBid > minBid) minBid = capBid;
+        // Every bid opens as a loan of at least the smallest bid, so the
+        // smallest bid is never below the smallest loan the platform opens
+        // (the offer value floor, AUC-054); a full bid under it could never
+        // settle.
+        uint256 floorBid = _smallestLoan(r.lendingAsset);
+        if (floorBid > minBid) minBid = floorBid;
         if (r.smallestBid < minBid || r.smallestBid > r.amountWanted) {
             revert IVaipakamErrors.ParameterOutOfRange("smallestBid", r.smallestBid, minBid, r.amountWanted);
         }
