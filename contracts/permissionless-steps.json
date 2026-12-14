@@ -1258,7 +1258,7 @@
       "class": "user",
       "why": "a preview read by eth_call: it runs the step without the sale and unwinds it, so nothing it does remains"
     },
-    "CollateralSwapFacet.swapCollateral(uint256,address,uint8,uint256,struct:LibSwap.AdapterCall[],uint64)": {
+    "CollateralSwapFacet.swapCollateral(uint256,address,uint8,uint256,struct:LibCollateralStamp.Bound,struct:LibSwap.AdapterCall[],uint64)": {
       "class": "user",
       "why": "the borrower position's manager swaps its own loan's collateral into an asset the lender position holder's slot agreed to (the manager check runs first, in CollateralSwapCheckFacet.requireSwapOpen); no step waits on it"
     },
