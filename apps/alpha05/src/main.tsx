@@ -3,9 +3,8 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import { WagmiProvider } from 'wagmi';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { ConnectKitProvider } from 'connectkit';
 import { wagmiConfig } from './chain/wagmi';
-import { ThemeProvider, useTheme } from './app/ThemeContext';
+import { ThemeProvider } from './app/ThemeContext';
 import { ModeProvider } from './app/ModeContext';
 import { CapabilityProvider } from './shared/capability/CapabilityContext';
 import { HelpProvider } from './shared/help/HelpContext';
@@ -13,7 +12,6 @@ import { WorldRailProvider } from './shared/reads/world/WorldRailContext';
 import { ErrorBoundary } from './app/ErrorBoundary';
 import { TxStoreProvider } from './shared/tx/txStore';
 import { App } from './App';
-import { WalletNeeded } from './shared/wallet/WalletNeeded';
 import { startInstall } from './shared/install/install';
 import { confirmFrameOrigin, frameState, type FrameWindow } from './chain/safeOrigins';
 import { FramedRefusal } from './app/FramedRefusal';
@@ -62,17 +60,6 @@ const queryClient = new QueryClient({
   },
 });
 
-/** ConnectKit takes the RESOLVED theme, so the bridge lives under ThemeProvider.
- *  The picker carries the self-custody notice (#3671) as its disclaimer. */
-function ConnectKitThemed({ children }: { children: React.ReactNode }) {
-  const { resolved } = useTheme();
-  return (
-    <ConnectKitProvider mode={resolved} options={{ hideNoWalletCTA: true, hideQuestionMarkCTA: true, disclaimer: <WalletNeeded testId="picker-wallet-needed" /> }}>
-      {children}
-    </ConnectKitProvider>
-  );
-}
-
 const root = createRoot(document.getElementById('root')!);
 
 function mountApp() {
@@ -82,21 +69,19 @@ function mountApp() {
         <WagmiProvider config={wagmiConfig}>
           <QueryClientProvider client={queryClient}>
             <ThemeProvider>
-              <ConnectKitThemed>
-                <ModeProvider>
-                  <CapabilityProvider>
-                    <WorldRailProvider>
-                      <HelpProvider>
-                        <TxStoreProvider>
-                          <BrowserRouter>
-                            <App />
-                          </BrowserRouter>
-                        </TxStoreProvider>
-                      </HelpProvider>
-                    </WorldRailProvider>
-                  </CapabilityProvider>
-                </ModeProvider>
-              </ConnectKitThemed>
+              <ModeProvider>
+                <CapabilityProvider>
+                  <WorldRailProvider>
+                    <HelpProvider>
+                      <TxStoreProvider>
+                        <BrowserRouter>
+                          <App />
+                        </BrowserRouter>
+                      </TxStoreProvider>
+                    </HelpProvider>
+                  </WorldRailProvider>
+                </CapabilityProvider>
+              </ModeProvider>
             </ThemeProvider>
           </QueryClientProvider>
         </WagmiProvider>
