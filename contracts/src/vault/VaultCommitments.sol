@@ -129,8 +129,9 @@ contract VaultCommitments {
         _onlyOwner();
         C.Layout storage c = C.layout();
         if (c.used[commitment]) revert CommitmentUsedAlready(commitment);
+        // A send record that names it can never be used now (it is keyed by
+        // the reporting token contract, so it is not cleared here).
         c.used[commitment] = true;
-        delete c.nftSend[commitment];
         emit CommitmentRevoked(commitment);
     }
 
@@ -189,9 +190,14 @@ contract VaultCommitments {
         return C.layout().used[commitment];
     }
 
-    /// @notice The NFT send that names `commitment`, if any.
-    function nftSendOf(bytes32 commitment) external view returns (address asset, uint256 tokenId, uint256 amount) {
-        C.NftSend storage s = C.layout().nftSend[commitment];
+    /// @notice The send of a token of `collection` that names `commitment`,
+    ///         if any.
+    function nftSendOf(bytes32 commitment, address collection)
+        external
+        view
+        returns (address asset, uint256 tokenId, uint256 amount)
+    {
+        C.NftSend storage s = C.layout().nftSend[commitment][collection];
         return (s.asset, s.tokenId, s.amount);
     }
 
@@ -288,12 +294,12 @@ contract VaultCommitments {
             // An ERC-1271 owner is asked by static call, so it cannot re-enter.
             if (!SignatureChecker.isValidSignatureNow(_owner(), digest, sig)) revert CommitmentNotProven(h, proof);
         } else if (proof == T.PROOF_NFT) {
-            C.NftSend memory s = c.nftSend[h];
+            C.NftSend memory s = c.nftSend[h][asset];
             if (s.asset == address(0)) revert CommitmentNotProven(h, proof);
             if (s.asset != asset || s.tokenId != tokenId || amount == 0 || amount > s.amount) {
                 revert CommitmentNftMismatch(h, s.asset, s.tokenId, s.amount);
             }
-            delete c.nftSend[h];
+            delete c.nftSend[h][asset];
         } else {
             revert CommitmentProofUnknown(proof);
         }
@@ -341,7 +347,7 @@ contract VaultCommitments {
                 h = bytes32(data);
                 C.Layout storage c = C.layout();
                 if (c.used[h]) revert CommitmentUsedAlready(h);
-                c.nftSend[h] = C.NftSend({asset: msg.sender, tokenId: tokenId, amount: amount});
+                c.nftSend[h][msg.sender] = C.NftSend({asset: msg.sender, tokenId: tokenId, amount: amount});
             }
             emit OwnerNftSent(msg.sender, tokenId, amount, h);
             return;

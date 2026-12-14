@@ -31,9 +31,12 @@ library LibVaultCommitmentsStorage {
         ///         the owner. Either way it can never be used again.
         mapping(bytes32 commitment => bool) used;
         /// @notice The NFT that the owner's own send named each commitment
-        ///         with. It authorizes that commitment once, for that token
-        ///         and amount only.
-        mapping(bytes32 commitment => NftSend) nftSend;
+        ///         with, kept per reporting token contract: a contract that
+        ///         calls the receive hook itself writes only under its own
+        ///         address, so it can never replace or pre-empt the record of
+        ///         another collection's send. It authorizes that commitment
+        ///         once, for that token and amount only.
+        mapping(bytes32 commitment => mapping(address asset => NftSend)) nftSend;
     }
 
     function layout() internal pure returns (Layout storage l) {

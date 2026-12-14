@@ -57,6 +57,11 @@
         "name": "commitment",
         "type": "bytes32",
         "internalType": "bytes32"
+      },
+      {
+        "name": "collection",
+        "type": "address",
+        "internalType": "address"
       }
     ],
     "outputs": [
