@@ -49,7 +49,9 @@ test('the rate warning compares an offer with recent loans on its pair and term,
   const { page } = await launchWallet('lender');
   await openForm(page, 'lend', tliq);
   await term(page, 45);
-  const check = await formField(page, 'rate-check');
+  // #4520: the term sits on its own step, so the rate step is reopened
+  // (through formField) after every term change.
+  let check = await formField(page, 'rate-check');
 
   // Before a rate is typed, the recent middle rate is shown as a note.
   await expect(check).toContainText('a middle rate of 8% a year, 2 loans, 30 days', { timeout: 30_000 });
@@ -81,18 +83,21 @@ test('the rate warning compares an offer with recent loans on its pair and term,
 
   // Another term with no loans: nothing to compare, said so.
   await term(page, 46);
+  check = await formField(page, 'rate-check');
   await expect(check).toContainText('No confirmed loans on this pair and term in the last 30 days', { timeout: 30_000 });
 
   // Loans on the pair whose terms the index has not confirmed are stated,
   // so "no confirmed loans" never hides loans whose term is unknown.
   await setUnplacedLoans(3, false);
   await term(page, 48);
+  check = await formField(page, 'rate-check');
   await expect(check).toContainText('3 loans on this pair have terms the index has not confirmed; they are not compared.', { timeout: 30_000 });
   await setUnplacedLoans(0, false);
 
   // The index down: not compared, and the reason given.
   await setIndexPosture('down');
   await term(page, 47);
+  check = await formField(page, 'rate-check');
   await expect(check).toContainText('Recent rates could not be read', { timeout: 30_000 });
   await expect(check).toContainText('so this rate is not compared');
   await setIndexPosture('live');

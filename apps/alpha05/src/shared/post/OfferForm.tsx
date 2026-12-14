@@ -528,8 +528,12 @@ export function OfferForm({ side, flowKey, chain, own, pair, meta, onReview, onC
   const rangeAmountOk = !ranged || (lender ? minPart?.ok === true && partShape === null : amountMax?.ok === true && shapeError !== 'max-below-min');
   const rangeCollateralOk = !ranged || lender || ((!floorTyped || floor?.ok === true) && shapeError !== 'floor-above-lock');
   const rangeRateOk = rateOther === null || (rateOther.ok && rateOtherOrder === null);
+  // A ranged lending offer's floor binds its smallest part, a field only
+  // Advanced shows: in Basic that check waits for the last step, beside the
+  // notice that names the range and can clear it.
+  const hiddenFloorShort = floorShort && lender && ranged && !isAdvanced;
   const stepOk = [
-    amount?.ok === true && !floorShort && (!isAdvanced || rangeAmountOk),
+    amount?.ok === true && (!floorShort || hiddenFloorShort) && (!isAdvanced || rangeAmountOk),
     collateralOk && (!isAdvanced || rangeCollateralOk),
     durationDays !== null,
     rate.ok && (!isAdvanced || rangeRateOk),
@@ -538,7 +542,7 @@ export function OfferForm({ side, flowKey, chain, own, pair, meta, onReview, onC
       cadenceBlock === null &&
       tariffBlock === null &&
       guardBlock === null &&
-      (isAdvanced || (rangeAmountOk && rangeCollateralOk && rangeRateOk)),
+      (isAdvanced || (rangeAmountOk && rangeCollateralOk && rangeRateOk && !hiddenFloorShort)),
   ];
   /** Next shows the errors of the step being left, and moves on only when
    *  that step is complete; the last step opens the review. */
@@ -1271,6 +1275,11 @@ export function OfferForm({ side, flowKey, chain, own, pair, meta, onReview, onC
               </button>
             </Notice>
           )
+        )}
+        {hiddenFloorShort && floorText !== null && (
+          <Notice tone="warn" tier="A">
+            <span data-testid="request-part-floor">{floorText}</span>
+          </Notice>
         )}
         {fillBlock === 'ioc-open' && !isAdvanced && (
           <Notice tone="warn" tier="A">
