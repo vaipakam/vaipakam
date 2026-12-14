@@ -1,4 +1,4 @@
-## alpha05 — posting signs the vault commitment (PR #TBD)
+## alpha05 — posting signs the vault commitment (PR #4558)
 
 Posting now asks the creator's own vault for consent, as the protocol requires since the vault commitment's second part: the post names exactly what it sets aside in the vault, and the vault checks the owner's signature before anything is put under a lien. alpha05's three posting flows (an offer or request on Lend and Borrow, an NFT listing for rent, and a rental request) now ask the wallet for one signature, in the vault's own domain, after any approval and before the post. The signature is free: it is not a transaction. Each flow's step counter counts it.
 
