@@ -41,7 +41,7 @@ test('each side sees four stated totals with an as-of time, and each total links
     }
     const held = role === 'lender' ? 'lent' : 'borrowed';
     await expect(glance.getByTestId(`glance-${held}`)).toHaveAttribute('data-state', 'value');
-    await expect(glance.getByTestId('glance-as-of')).toContainText('As of block');
+    await expect(glance.getByTestId('glance-as-of')).toContainText('as of block');
     await expect(glance.getByTestId('glance-failed')).toHaveCount(0);
     expect(await glance.innerText()).not.toMatch(KEPT_OFF);
     await noOverflow(page);

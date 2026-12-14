@@ -63,4 +63,26 @@ describe('sumFigure', () => {
     const r = sumFigure({ assets: [{ asset: N, amount: 1n, priceable: false }], complete: true }, values([]));
     expect(r.kind).toBe('noPrice');
   });
+
+  it('names an NFT collection whose tokens are not listed, so a vault holding only one is never a zero', () => {
+    const assets = groupByAsset([{ asset: N, amount: 0n, priceable: false, uncounted: true }]);
+    expect(assets).toEqual([{ asset: N, amount: 0n, priceable: false, uncounted: true }]);
+    const r = sumFigure({ assets, complete: true }, values([]));
+    expect(r.kind).toBe('noPrice');
+    if (r.kind !== 'noPrice') return;
+    expect(r.assets[0]?.uncounted).toBe(true);
+  });
+
+  it('keeps a listed token of a collection marked as not fully counted', () => {
+    const assets = groupByAsset([
+      { asset: N, amount: 1n, priceable: false },
+      { asset: N, amount: 0n, priceable: false, uncounted: true },
+      { asset: A, amount: 5n, priceable: true },
+    ]);
+    const r = sumFigure({ assets, complete: true }, values([[A, { kind: 'value', value: 7n }]]));
+    expect(r.kind).toBe('value');
+    if (r.kind !== 'value') return;
+    expect(r.value).toBe(7n);
+    expect(r.unpriced).toEqual([{ asset: N, amount: 1n, priceable: false, uncounted: true, value: { kind: 'unpriced' } }]);
+  });
 });

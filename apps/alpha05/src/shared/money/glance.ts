@@ -36,6 +36,10 @@ export interface GlanceLine {
   asset: Hex;
   amount: bigint | null;
   priceable: boolean;
+  /** An NFT collection whose tokens the app cannot list (the deposit record
+   *  keeps no token ids): the figure names it as held with no price, and
+   *  says its tokens are not counted, instead of leaving it out. */
+  uncounted?: boolean;
 }
 
 /** What one figure is made of before valuation. `complete` false = a list
@@ -50,6 +54,7 @@ export interface GlanceAsset {
   asset: Hex;
   amount: bigint | null;
   priceable: boolean;
+  uncounted?: boolean;
 }
 
 /** Each figure's lines summed per asset, in first-seen order. An asset with
@@ -59,10 +64,12 @@ export function groupByAsset(lines: readonly GlanceLine[]): GlanceAsset[] {
   const out: GlanceAsset[] = [];
   for (const l of lines) {
     const hit = out.find((a) => a.asset.toLowerCase() === l.asset.toLowerCase() && a.priceable === l.priceable);
-    if (hit) hit.amount = hit.amount === null || l.amount === null ? null : hit.amount + l.amount;
-    else out.push({ asset: l.asset, amount: l.amount, priceable: l.priceable });
+    if (hit) {
+      hit.amount = hit.amount === null || l.amount === null ? null : hit.amount + l.amount;
+      if (l.uncounted) hit.uncounted = true;
+    } else out.push({ asset: l.asset, amount: l.amount, priceable: l.priceable, ...(l.uncounted ? { uncounted: true } : {}) });
   }
-  return out.filter((a) => a.amount !== 0n);
+  return out.filter((a) => a.amount !== 0n || a.uncounted === true);
 }
 
 /** The protocol's valuation of one asset's amount. `unread` = the read
@@ -75,6 +82,8 @@ export interface ValuedAsset {
   amount: bigint;
   /** An ERC-20 amount (false: an NFT count, or a leg with no amount). */
   priceable: boolean;
+  /** An NFT collection whose tokens are not counted (see GlanceLine). */
+  uncounted?: boolean;
   value: AssetValue;
 }
 
@@ -98,7 +107,7 @@ export function sumFigure(input: { assets: readonly GlanceAsset[]; complete: boo
     if (a.amount === null) return { kind: 'notRead' };
     const value: AssetValue = a.priceable ? (values.get(a.asset.toLowerCase()) ?? { kind: 'unread' }) : { kind: 'unpriced' };
     if (value.kind === 'unread') return { kind: 'notRead' };
-    valued.push({ asset: a.asset, amount: a.amount, priceable: a.priceable, value });
+    valued.push({ asset: a.asset, amount: a.amount, priceable: a.priceable, ...(a.uncounted ? { uncounted: true } : {}), value });
   }
   const priced = valued.filter((v) => v.value.kind === 'value');
   const unpriced = valued.filter((v) => v.value.kind !== 'value');

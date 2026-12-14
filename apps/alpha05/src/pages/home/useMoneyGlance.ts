@@ -14,7 +14,8 @@ export type GlanceState = { kind: 'reading' } | GlanceResult;
 
 export interface MoneyGlance {
   figures: Record<GlanceFigure, GlanceState>;
-  /** The block the totals are as of and its time; null before an answer. */
+  /** The block the prices and owed amounts are read at, and its time; null
+   *  before an answer. The balances come from each source's own latest read. */
   asOf: { block: bigint; at: number } | null;
   /** Why the valuation read failed, when it did. */
   failed: string | null;
@@ -41,9 +42,12 @@ export function useMoneyGlance(book: PositionBookRead): MoneyGlance {
   const free: Pending | null =
     holdings.data !== null
       ? {
-          assets: groupByAsset(
-            holdings.data.rows.map((r): GlanceLine => ({ asset: r.asset, amount: holdingFigures(r).withdrawable, priceable: r.standard === 'erc20' })),
-          ),
+          // An NFT collection the deposit record names is held with no price
+          // and its tokens are not listed, so it is named, never left out.
+          assets: groupByAsset([
+            ...holdings.data.rows.map((r): GlanceLine => ({ asset: r.asset, amount: holdingFigures(r).withdrawable, priceable: r.standard === 'erc20' })),
+            ...holdings.data.collections.map((c): GlanceLine => ({ asset: c.asset, amount: 0n, priceable: false, uncounted: true })),
+          ]),
           complete: holdings.data.listComplete && holdings.data.positionsComplete,
         }
       : holdings.state === 'failed'

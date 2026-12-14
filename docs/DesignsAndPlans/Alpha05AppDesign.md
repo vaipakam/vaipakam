@@ -3026,14 +3026,17 @@ switches.
 Home is the user's dashboard, in this order: "What needs you now" first,
 then "Your money at a glance", then a short list of positions (five loans,
 with a link to see all on Positions), then the rest as before. The glance
-holds four figures, each one total in the numeraire as of a stated block
-and time: Free in your vault (what may be withdrawn now, per asset, VLT-011
+holds four figures, each one total in the numeraire: Free in your vault (what may be withdrawn now, per asset, VLT-011
 and VLT-013), Lent out (principal outstanding on the lender positions the
 wallet holds), Borrowed (owed now: principal plus interest to date, the
 protocol's own repayment amount) and Ready to claim (the RB-CLAIM-WITHDRAW
 total). Assets are valued by the protocol's own rule, debt rounded up and
-assets rounded down, all at one block. An asset with no price is never
-counted as zero: the figure reads "plus N assets with no price" and lists
+assets rounded down. The prices and the borrowed amounts are read at one
+stated block and time; the balances come from each page's own latest read,
+and the as-of line says they can be a few blocks apart. An NFT collection
+whose tokens the vault's record does not list is named in Free in your
+vault as held with no price and not counted, never left out. An asset with
+no price is never counted as zero: the figure reads "plus N assets with no price" and lists
 them; a figure whose every asset is unpriced reads "no price"; a figure
 any part of which could not be read reads "not read", never zero. Each
 figure links to where it is acted on: Vault, Positions filtered to lending

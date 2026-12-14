@@ -59,7 +59,7 @@ export function MoneyGlance({ book }: { book: PositionBookRead }) {
       </dl>
       {glance.asOf && (
         <p className="tier-c" data-testid="glance-as-of">
-          {format('glance.asOf', { block: glance.asOf.block.toString(), when: formatUtc(glance.asOf.at) })} {text('glance.rounding')}
+          {format('glance.asOf', { block: glance.asOf.block.toString(), when: formatUtc(glance.asOf.at) })} {text('glance.sources')} {text('glance.rounding')}
         </p>
       )}
       {glance.failed !== null && (
@@ -109,6 +109,7 @@ export function MoneyGlance({ book }: { book: PositionBookRead }) {
   }
 
   function assetLine(a: ValuedAsset): string {
+    if (a.uncounted) return format('glance.assetUncounted', { name: assetName(a.asset, meta) });
     const amount = a.priceable ? tokenAmount(a.amount, a.asset, meta, format) : assetName(a.asset, meta);
     if (a.value.kind === 'value') return format('glance.assetValued', { amount, value: valueText(a.value.value) });
     return format('glance.assetNoPrice', { amount });
