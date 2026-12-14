@@ -50,12 +50,15 @@ The borrow flow offers it as one of two shapes, shown as facts, the borrower cho
 
 This covers liquidation, the time-based default, the periodic interest sale, swap-to-repay and the exit instruction.
 
+- A basket has one liquidation entry, and the chain decides its form, never the caller. It opens while the health factor (3.2) is below 1. Below the closing line (**0.90 proposed**, a bounded setting from 0.80 to 0.95, ADMIN through the timelock; the number waits for the owner's approval), the step closes the loan. Above it, the step is first a partial one, up to the partial-liquidation close factor in force; if a leg sale in that part would lower the health factor, or the health factor is still below 1 after it, the same call goes on as a step that closes the loan. Every single-asset liquidation entry refuses a basket by name. The time-based default always closes the loan. A full swap-to-repay and the exit instruction's close are the borrower-side holder's own choices.
 - The chain sets the order of sale, never the caller: the deepest tier first, ties to the larger value.
-- Each leg is sold under its own sale floor (`SaleFloorFacet`, by that leg's tier and that leg's pair with the lending asset).
+- Each leg is sold under its own sale floor (`SaleFloorFacet`, by that leg's tier and that leg's pair with the lending asset). The tier is the one the leg had at opening, which a later tier change may only tighten (#4422).
 - Each leg is sold to need: the sale stops once what the step needs is covered. The next leg is touched only for what is left.
-- Where the step leaves the loan open (a partial liquidation, the periodic interest sale, a partial swap-to-repay and the exit instruction's reduce), the health factor is read again after each leg is sold, and a leg sale that would lower it is refused, as a partial step on a single-asset loan is. A step that closes the loan (a full liquidation, the time-based default, a full swap-to-repay and the exit instruction's close) sells each leg to need under its own floor without that check: no loan is left whose health factor could fall, and on a loan worth less than its debt any sale at a fair price lowers it.
-- The caller's reward is reckoned on each leg's proceeds and capped over the whole close-out, as today: at most 3% of the smaller of the proceeds and the debt.
-- A leg whose every sale route fails is passed over and the next leg is tried. Only if the need is still not met after the last leg does the loan go to the in-kind close-out.
+- Where the step leaves the loan open (the partial part of a liquidation, the periodic interest sale, a partial swap-to-repay and the exit instruction's reduce), the health factor is read again after each leg is sold, and a leg sale that would lower it is refused, as a partial step on a single-asset loan is. A step that closes the loan (a liquidation that closes it, the time-based default, a full swap-to-repay and the exit instruction's close) sells each leg to need under its own floor without that check: no loan is left whose health factor could fall, and on a loan worth less than its debt any sale at a fair price lowers it.
+- On a step that closes the loan, once the need is covered the selling stops, and what is left of every leg returns in kind to the borrower position holder's vault, released from the lien. Nothing more is sold than the step needs.
+- The caller's reward is reckoned on each leg's proceeds and capped once, over the whole close-out, as today: at most 3% of the smaller of the proceeds and the debt.
+- A leg whose every sale route fails is never passed over for a thinner one, on any step. On a liquidation or the time-based default, the selling stops there and the whole loan goes to the in-kind close-out (3.5): what the legs already sold in that call raised stands, and the split covers what is still owed over what is left of every leg. On any other step (the periodic interest sale, a swap-to-repay, the exit instruction), the step is refused, naming the leg, and nothing is sold.
+- One event per leg sold or returned, at the transfer: the loan, the leg's asset, the amount, where it went and why.
 
 **3.5 The in-kind close-out**
 
@@ -174,6 +177,9 @@ A1 goes first; the others branch from it. A2, A3, B and C run side by side. D, E
 ## 11. Alternatives considered
 
 - **Leg 0 in the single fields and the other legs beside them.** Fewer changed reads, but every route nobody updated would read the first leg as the whole collateral: a plausible wrong figure where the chosen design refuses. Refused.
+- **The caller picks a full or a partial liquidation**, as on a single-asset loan. A caller could pick the closing form to skip the leg check and take its reward on more proceeds. Refused for baskets.
+- **Closing on the health-factor line alone, with no partial first.** It closes loans a partial sale would have restored. Refused.
+- **A leg whose routes fail passed over for the next one** (the first draft of 3.4). A caller could fail a deeper leg's routes on purpose to force the sale of a thinner one. Refused.
 - **The limit on the lowest tier present only, against all the others** (the first draft of 3.2). With three tiers, a small leg in the thinnest tier made a middle-tier leg count in full, so adding one dust leg lifted the limit. Refused.
 - **One lien per leg.** Each leg's lien alone does not cover the principal, so each release would need the others' figures and every lien statement would need a basket clause. One lien naming several assets keeps the lien statements as they are and changes two of them.
 - **Basket fills from the owner's pair slots.** One loan would be funded from one slot but bound by several, whose exposure, term and rate rules would have to agree. Refused for its own slot.
