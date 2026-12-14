@@ -45,8 +45,12 @@
           "reason": "Set at the figure after part 1 (#4485): the shared errors and events once, the whole Diamond ABI, and the shell's facets."
         },
         {
+          "budget": 196938,
+          "reason": "Raised to the figure measured on the W9 batch branch (2ca009e): the contract ABI grew with the W8 and W9 contract changes, including the opening-stamp bound fields (#4475). The Diamond ABI moves out of the first load with #4499 on main, so this budget drops again once W9 meets main."
+        },
+        {
           "budget": 199926,
-          "reason": "The rate auction (#4132) adds RateAuctionFacet and RateAuctionSettleFacet to the Diamond, so their functions, events and errors join the whole Diamond ABI on the first screen: about 4.6 kB gzip. Measured by the CI speed check on 31fd41c."
+          "reason": "The rate auction (#4132) adds RateAuctionFacet and RateAuctionSettleFacet to the Diamond, so their functions, events and errors join the whole Diamond ABI on the first screen: about 3 kB gzip above the W9 figure. Measured by the CI speed check on 31fd41c, which carries W9 at 2ca009e."
         }
       ]
     },
