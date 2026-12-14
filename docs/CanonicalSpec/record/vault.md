@@ -110,14 +110,14 @@ section 8 at commit `fd82367df8`.
 | VLT-115 | K | OP "3.7.2", item 1, for the releases and the adoption. PR "Depository Vault", for a cancelled payout. The return from the Ready balance: PR "Protected Account Mode". Changed with section 6: it cites VLT-512 and VLT-326 where it cited sections 4 and 6. Confirmed by the owner with section 6 on 2026-11-23, 05:16 UTC. | fe108fad7a22fea9 |
 | VLT-116 | K | OI "Which vault makes the pull for a payer that is no party to the loan": a contract caller "may send the tokens to its vault's address in the same transaction and pay from free balance under its own call". | 75f65344f8772bf1 |
 | VLT-120 | K | OP "3.7.2", item 3, first paragraph, and "The lien therefore records". | 66687c62da4d7bcc |
-| VLT-121 | K | OP "3.7.2", item 3, last paragraph: "A lien never opens on the Diamond's word alone". An open offer is named as a commitment drawn on, for a match with no owner present. A top-up from a loan reserve: OP "3.7.2", item 2 "Authorized earlier by the one then entitled". | a9e880d3ae97a4c2 |
+| VLT-121 | C | OP "3.7.2", item 3, last paragraph: "A lien never opens on the Diamond's word alone". An open offer is named as a commitment drawn on, for a match with no owner present. A top-up from a loan reserve: OP "3.7.2", item 2 "Authorized earlier by the one then entitled". Changed with VLT-159: a lien also grows by a move under a shared top-up (#4534). Entered for the owner's confirmation. | 3960a6aa25ca0665 |
 | VLT-122 | K | OP "3.7.3", "Each side's token" | fc1dffe3971f79c0 |
 | VLT-123 | K | OP "3.7.3", "The paying side". The last sentence: OP "3.7.2", item 5, "An opening or a purchase that cannot be delivered reverts", with VLT-034. | 54c079146b594e20 |
 | VLT-124 | K | OP "3.7.7". OP "3.7.3", "The paying side", last sentence. | 8e84b312af55bff7 |
 | VLT-125 | K | OP "3.7.3", "The locking side" The release of an unbound lien cites VLT-131. | 7fbdf09a0ba23bab |
 | VLT-126 | K | OP "3.7.3", last paragraph. | 946009d52d654a62 |
 | VLT-127 | K | OP "3.7.2", item 3, last paragraph. Item 4: "So the principal a lien records as owed" | ee61a21f93b6ec0e |
-| VLT-128 | K | OP "3.7.4", the row "A lien released into free balance", for a collateral lien. | 79c79dd6ca9637c1 |
+| VLT-128 | C | OP "3.7.4", the row "A lien released into free balance", for a collateral lien. Changed: anyone running a shared top-up the holder turned on may release part of a loan's collateral lien, into the own lien of another loan that holder holds in the same vault (VLT-159). The design note on a shared top-up from spare collateral, and the security review's conditions on it (#4534). The owner approved on 2026-12-14, 15:01 UTC. | f589920c89cb408b |
 | VLT-129 | K | OP "3.7.2", "A borrowing holds no lien" (ruled 2026-11-20) | 7c1a5ccc97cebe75 |
 | VLT-130 | K | Same paragraph, its reason. Owner decisions 2026-11-19 and 2026-11-20 against a shared collateral holding. PLT-011. | 09677a800616ef9c |
 | VLT-131 | K | OP "3.7.5", first paragraph. | 7b90ecf200a7ae14 |
@@ -143,6 +143,7 @@ section 8 at commit `fd82367df8`.
 | VLT-156 | N | New. #4211, the builder's design for repaying and adding collateral from the holder's own vault, and the design ruling on it with its amendment after the security review. Approved by the owner on 2026-12-08, 01:51 UTC. | a67ba36bc4048e47 |
 | VLT-157 | N | New. The wait and the lock apply to every step at the holder's own choice that pays the lender's side from the holder's vault, by its free balance or by a sale of the collateral. #4211, the builder's design for repaying and adding collateral from the holder's own vault, and the design ruling on it with its amendment after the security review. Approved by the owner on 2026-12-08, 01:51 UTC. Changed before it was merged: every such step waits by whatever route it is taken, a listing of NFT collateral named among them, and the steps that never wait are every step the platform takes to settle the loan, a periodic settlement included. Approved by the owner on 2026-12-08, 02:56 UTC. Changed: rent from a rental's prepayment paid before its day is such a step, and a rental's return, which pays only the rent then owed (VLT-148), and a day's rent never wait. Raised by the build of #4211; approved by the owner on 2026-12-08, 05:12 UTC. Changed: a sale of the collateral for another asset (the swap of a loan's collateral, #4191) is such a step, so it waits while the side is newly held and a lock refuses it (VLT-422). Raised by the build of #4211; the owner approved on 2026-12-09, 12:32 UTC. | 174b1b4bdab30364 |
 | VLT-158 | N | New. #4211, the builder's design for repaying and adding collateral from the holder's own vault, and the design ruling on it with its amendment after the security review. Approved by the owner on 2026-12-08, 01:51 UTC. | 7c573c95e41cffc5 |
+| VLT-159 | N | New. The design note on a shared top-up from spare collateral (#4534): part of one loan's collateral moves into another loan's own lien, on need only and down to the owner's keep level, and the source loan's lender is shown it. The security review's conditions on it. The owner approved on 2026-12-14, 15:01 UTC. | dd11132a8622028b |
 | VLT-150 | K | OP "3.7.2", item 4, first paragraph. The backstop's vault as a payer: OI "The backstop's buyout" "The backstop's fixed address": as a lender the backstop acts through an ordinary vault it owns (VLT-210, the re-read's E1). | 60aa67d617db94ce |
 | VLT-151 | K | OP "3.7.2", item 4, "The purpose is set by the paying vault". | 20ddbb8a46e333f5 |
 | VLT-152 | K | OP "3.7.2", item 5, last sentence. | f647cca085b0b246 |
@@ -465,6 +466,14 @@ owner's confirmation. Each was read for conflict before it was entered.
   collateral (#4191), among the steps that wait, and a lock refuses it as VLT-422 says. The swap
   itself is owed to the loan rules. Raised by the build of #4211; the owner approved on
   2026-12-09, 12:32 UTC.
+- VLT-128 lets anyone running a shared top-up the holder turned on release part of a loan's
+  collateral lien into the own lien of another loan that holder holds, in the same vault, and the
+  new VLT-159 states when: on need only, while the owner holds both borrower tokens, and down to
+  the owner's keep level, never past VLT-128's limit; the source loan's lender is shown it. The
+  owner approved on 2026-12-14, 15:01 UTC (#4534).
+- VLT-121 names a move under a shared top-up among the ways a lien grows, and the model of a lien
+  names it in its steps "Add to it" and "Release in part" and their refusals, as VLT-128 and
+  VLT-159 state. Entered for the owner's confirmation with VLT-159.
 
 ## Mistakes answered
 
