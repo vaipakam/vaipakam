@@ -37,6 +37,13 @@
       "class": "user",
       "why": "an ERC-20 transfer the holder approved"
     },
+    "AutoLifecycleFacet.extendLoanInPlace(uint256)": {
+      "class": "keeper",
+      "pass": "autoLifecycle",
+      "flag": "AUTO_EXTEND_ENABLED",
+      "evidence": "apps/keeper/src/autoLifecycle.ts",
+      "note": "#3934 (K3): open to anyone, rate and term by rule (previewExtension states both and any refusal); once per window, since a run moves the window; no service-capacity charge. The step's stop is the automatic-extension switch (cfgAutoExtendEnabled, AdminFacet.setAutoExtendEnabled): an automated run is refused while it is off; the global keeper pause (keepersPaused) does not reach this step, since no keeper approval is read. The borrower holder's manager may always extend. The keeper pass has its own arming flag, AUTO_EXTEND_ENABLED, shipped disarmed, and does not read keepersPaused"
+    },
     "AutoLifecycleSettingsFacet.setAutoOptInOnNewLoan(bool)": {
       "class": "user",
       "why": "the user's own setting"
@@ -45,21 +52,15 @@
       "class": "user",
       "why": "the user's own setting"
     },
-    "BackstopFacet.backstopFill(uint256)": {
-      "class": "keeper",
-      "pass": "positionUpkeep",
-      "flag": "BACKSTOP_FILL_ENABLED",
-      "evidence": "apps/keeper/src/positionUpkeep.ts",
-      "callerChooses": "which eligible borrower offer the backstop fills, and so which offer uses the day's room in its lending asset (first come, first served; the keeper's own order is oldest eligible first)",
-      "boundedBy": "the backstop's daily limit per lending asset per UTC day, a governed share of its lending capital in the asset (LibBackstopDailyLimit.consume, checked in MarketLedgerFacet.onSlotFilled, #3849); the borrower's own opt-in and its deadline, the offer's whole amount and terms, the pair's funded capital and exposure cap, and the liquidity, oracle-coverage, calm-price and sanctions gates (BackstopFacet.backstopFill, LibIntentFill.admitFill)"
-    },
-    "BackstopVaultImplementation.initialize(address)": {
-      "class": "init",
-      "why": "the deployment, or the Diamond's factory, initializes each proxy once in the transaction that creates it"
-    },
     "CcipMessenger.initialize(address)": {
       "class": "init",
       "why": "the deployment, or the Diamond's factory, initializes each proxy once in the transaction that creates it"
+    },
+    "CollateralConcentrationFacet.countPledged(address,uint256)": {
+      "class": "keeper",
+      "pass": "protocolUpkeep",
+      "flag": "PLEDGE_COUNT_ENABLED",
+      "evidence": "apps/keeper/src/pledgeRecordUpkeep.ts"
     },
     "CollectionOfferFacet.createCollectionOffer(struct:LibVaipakam.CreateOfferParams,struct:LibCollateralSet.SetInput,uint16,uint256[],uint64)": {
       "class": "user",
@@ -77,6 +78,18 @@
       "class": "gap",
       "issue": "#3688",
       "why": "pairs a collection offer with a posted borrower offer whose token is in the set, for the usual match share; the keeper matcher does not index collection offers yet"
+    },
+    "ConfidenceTierFacet.callStep(address)": {
+      "class": "keeper",
+      "pass": "liquidityConfidence",
+      "flag": "CONFIDENCE_READING_ENABLED",
+      "evidence": "apps/keeper/src/liquidityConfidence.ts"
+    },
+    "ConfidenceTierFacet.recordReading(address)": {
+      "class": "keeper",
+      "pass": "liquidityConfidence",
+      "flag": "CONFIDENCE_READING_ENABLED",
+      "evidence": "apps/keeper/src/liquidityConfidence.ts"
     },
     "ConsolidationFacet.consolidateCollateralToHolder(uint256)": {
       "class": "user",
@@ -159,7 +172,7 @@
       "pass": "matcher",
       "flag": "HELD_RECOMMIT_ENABLED",
       "evidence": "apps/keeper/src/matcher.ts",
-      "note": "#3864: refused while the network is closing (NetworkClosing), by name, the closing part of the opening rule only; the held payments stay for the position holder's claim, and the keeper's matcher should disarm the step at the switch"
+      "note": "#3864: refused while the network is closing (NetworkClosing), by name, the closing part of the opening rule only; the held payments stay for the position holder's claim, and the keeper's matcher should disarm the step at the switch; #3934 (K3): anyone may run it while the origin slot lends again what comes back (the owner always), with no service-capacity charge, once per held payment (the held amount is taken); the keeper pass reads getRelendReturns per slot (the AUTO_ROLL keeper bit is retired, no approval is read) and does not read keepersPaused"
     },
     "LendingBalanceFacet.addLendingBalance(address,uint256)": {
       "class": "user",
@@ -197,7 +210,7 @@
       "pass": "matcher",
       "flag": "KEEPER_ENABLED",
       "evidence": "apps/keeper/src/matcher.ts",
-      "note": "#3864: refused while the network is closing (NetworkClosing), by name, the closing part of the opening rule only; the repaid loan's lender claims normally instead, and the keeper's matcher should disarm the step at the switch"
+      "note": "#3864: refused while the network is closing (NetworkClosing), by name, the closing part of the opening rule only; the repaid loan's lender claims normally instead, and the keeper's matcher should disarm the step at the switch; #3934 (K3): anyone may run it while the origin slot lends again what comes back (the owner always), with no service-capacity charge, once per repaid loan (the claim is consumed); the keeper pass reads getRelendReturns per slot (the AUTO_ROLL keeper bit is retired, no approval is read) and does not read keepersPaused"
     },
     "LenderIntentFacet.setLenderIntent(address,address,uint8,uint256,uint256,uint16,uint32,uint256,bool,uint64,bool,bool,struct:LibVaipakam.IntentRateTerms,uint64)": {
       "class": "user",
@@ -916,6 +929,10 @@
       "flag": "PROTOCOL_UPKEEP_ENABLED",
       "evidence": "apps/keeper/src/protocolUpkeep.ts"
     },
+    "VaultAssetRepayFacet.repayWithVaultAsset(struct:VaultAssetRepayFacet.SaleRepay,struct:LibSwap.AdapterCall[])": {
+      "class": "user",
+      "why": "the borrower-side holder sells their own vault token to repay their own loan; it serves that holder alone, so no keeper is owed"
+    },
     "VaultRecovery.cancelPositionMove(struct:VaultProtectionBase.Auth)": {
       "gate": "refuses every direct call (onlyDelegateCall: it runs only inside a vault, through the vault's protect); there the write is authorized by its key alone, by a direct call from that key or the key's EIP-712 signature (ERC-1271 for a contract wallet) bound to the chain, the vault, the key's next nonce for the purpose and an expiry",
       "class": "gated"
@@ -1173,10 +1190,6 @@
     "ReadyBalanceFacet.releaseReady(address,address,uint256)": {
       "class": "gated",
       "gate": "the account itself or one of its active signers (`_requireOwnerOrSigner` refuses any other msg.sender); it only moves Ready back to the Protected balance (#3344)"
-    },
-    "BackstopFacet.setOfferBackstopEligible(uint256,uint64)": {
-      "class": "user",
-      "why": "the holder of a borrower offer's position token opts its own offer into backstop eligibility. The gate is a self-call to the one holder rule on OfferBookFacet (#3744), which this reader does not follow; the caller can only be the token's holder, so no keeper is owed"
     },
     "CollectionOfferFacet.reduceCollectionLoans(uint256,uint16)": {
       "class": "user",

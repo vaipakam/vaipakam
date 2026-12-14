@@ -111,17 +111,20 @@ contract OfferMutateFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         uint8 warnings,
         // #3744 — who changed it: the holder of the offer's token (or its
         // manager); `creator` stays the offer's identity.
-        address by
+        address by,
+        // #3719 — the offer's subject, restated so an edit names its own
+        // assets and term without an earlier record. One tuple, so the emit
+        // stays within the stack (like OfferCreatedDetails' `fields`).
+        OfferSubject subject
     );
 
-    /// @notice #2737 — re-declared byte-identical from `BackstopFacet`, so
-    ///         the topic hash is the same one the opt-in emits. Emitted here
-    ///         with `eligibleAfter == 0` when an edit clears an offer's
-    ///         backstop eligibility.
-    event OfferBackstopEligibilitySet(
-        uint256 indexed offerId,
-        uint64 eligibleAfter
-    );
+    /// @notice #3719 — what an offer is about: its lending asset, its
+    ///         collateral asset and its term in days. No edit changes them.
+    struct OfferSubject {
+        address lendingAsset;
+        address collateralAsset;
+        uint256 durationDays;
+    }
 
     // ── Errors ──────────────────────────────────────────────────────
 
@@ -970,17 +973,6 @@ contract OfferMutateFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
     ///      `warnings` is the mask the offer's checked rate carries after
     ///      the edit.
     function _emitModified(uint256 offerId, LibVaipakam.Offer storage offer, uint8 warnings) private {
-        // #2737 — every mutator changes the offer's economics (amount, rate
-        // or collateral), so a standing backstop opt-in no longer describes
-        // the offer that would be filled: the borrower could opt a small offer
-        // in, wait out the mandatory delay, then edit it to the terms they
-        // want and fill against treasury capital in the same block, so the
-        // final terms never sat in the market. The edit clears the opt-in;
-        // the borrower opts in again and waits the delay out on the new terms.
-        if (offer.backstopEligibleAfter != 0) {
-            offer.backstopEligibleAfter = 0;
-            emit OfferBackstopEligibilitySet(offerId, 0);
-        }
         // #3443 — the terms changed now, so the offer fills again only once
         // the new terms have stood the minimum age.
         LibTiming.stampOfferTerms(offer);
@@ -1000,7 +992,8 @@ contract OfferMutateFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
             offer.linkKind,
             offer.linkMarginBps,
             warnings,
-            msg.sender
+            msg.sender,
+            OfferSubject(offer.lendingAsset, offer.collateralAsset, offer.durationDays)
         );
     }
 }

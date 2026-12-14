@@ -19,7 +19,6 @@ import {
   RiskPreviewFacetABI,
   IntentPreviewFacetABI,
   ConfigFacetABI,
-  FeeLevelsFacetABI,
   VaultFactoryFacetABI,
 } from '@vaipakam/contracts/abis';
 import type { AtBlock } from '../tx/anchored';
@@ -40,7 +39,6 @@ export const RISK_PREVIEW = RiskPreviewFacetABI as Abi;
 /** `previewIntent` — on IntentPreviewFacet since #3843. */
 export const INTENT_PREVIEW = IntentPreviewFacetABI as Abi;
 export const CONFIG = ConfigFacetABI as Abi;
-export const FEE_LEVELS = FeeLevelsFacetABI as Abi;
 export const VAULT_FACTORY = VaultFactoryFacetABI as Abi;
 
 /** `LibMetricsTypes.OfferState`, by enum position. */
@@ -338,22 +336,6 @@ export async function readTreasuryFeeBps(client: PublicClient, diamond: Hex): Pr
     abi: CONFIG,
     functionName: 'getTreasuryFeeBps',
   })) as bigint;
-}
-
-/** What the protocol pays whoever submits an acceptance or match (#3649):
- *  its rate, applied to the initiation fee's part above the treasury floor,
- *  and that floor, in basis points of the principal. */
-export interface MatcherTerms {
-  bps: bigint;
-  floorBps: bigint;
-}
-
-export async function readMatcherTerms(client: PublicClient, diamond: Hex): Promise<MatcherTerms> {
-  const [bps, floors] = await Promise.all([
-    client.readContract({ address: diamond, abi: CONFIG, functionName: 'getLifMatcherFeeBps' }) as Promise<bigint>,
-    client.readContract({ address: diamond, abi: FEE_LEVELS, functionName: 'getTreasuryFeeFloors' }) as Promise<readonly [bigint, bigint]>,
-  ]);
-  return { bps, floorBps: floors[0] };
 }
 
 export async function readVault(client: PublicClient, diamond: Hex, account: Hex, b?: AtBlock): Promise<Hex> {

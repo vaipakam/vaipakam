@@ -1261,7 +1261,7 @@ contract SignedOfferMatcherTest is SetupTest {
         _fundActorVault(signer, mockERC20, PRINCIPAL);
         uint256 borrowerOfferId = _postBorrowerCounterparty(borrower, PRINCIPAL);
         bytes memory sig = _sign(o);
-        ConfigFacet(address(diamond)).setFeesConfig(300, 20);
+        ConfigFacet(address(diamond)).setTreasuryFeeBps(300);
         vm.prank(keeper);
         vm.expectRevert(
             abi.encodeWithSelector(LibSignedOffer.SignedOfferTreasuryFeeAboveCap.selector, uint256(300), uint256(200))

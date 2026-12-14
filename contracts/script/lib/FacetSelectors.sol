@@ -52,7 +52,7 @@ library FacetSelectors {
     /// @dev    #3272 part 2 retired `getSequencerUptimeFeed`: the feed is the
     ///         price guard's `SequencerFeed` entry.
     function oracle() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](23);
+        s = new bytes4[](25);
         s[0] = OracleFacet.checkLiquidity.selector;
         s[1] = OracleFacet.getAssetPrice.selector;
         s[2] = OracleFacet.calculateLTV.selector;
@@ -81,6 +81,9 @@ library FacetSelectors {
         s[21] = OracleFacet.warmPricePair.selector;
         // #4009: whether the asset's answer needs a cross-check reading now.
         s[22] = OracleFacet.crossCheckNeeded.selector;
+        // #4083 — the confidence tier's reading, and the close-out tier under it.
+        s[23] = OracleFacet.readConfidenceTier.selector;
+        s[24] = OracleFacet.getEffectiveCloseOutLiquidityTier.selector;
     }
 
     /// @notice Full external selector surface of {VaultFactoryFacet} (34).
@@ -319,22 +322,21 @@ library FacetSelectors {
     ///         (`PredatesInterestLedger`), so on every Diamond they cut the
     ///         #1209 selectors are already routed.
     function encumbranceMutate() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](15);
-        s[0] = EncumbranceMutateFacet.assertNotFrozenParty.selector;
-        s[1] = EncumbranceMutateFacet.createOfferPrincipalLien.selector;
-        s[2] = EncumbranceMutateFacet.decrementOfferPrincipalLien.selector;
-        s[3] = EncumbranceMutateFacet.holdBorrowerSurplus.selector;
-        s[4] = EncumbranceMutateFacet.getTierExclusion.selector;
-        s[5] = EncumbranceMutateFacet.getVpfiOwedToOthers.selector;
-        s[6] = EncumbranceMutateFacet.incrementOfferPrincipalLien.selector;
-        s[7] = EncumbranceMutateFacet.recordSanctionsFrozenClaimant.selector;
-        s[8] = EncumbranceMutateFacet.recordSanctionsFrozenClaimantBoth.selector;
-        s[9] = EncumbranceMutateFacet.refreshTierExclusion.selector;
-        s[10] = EncumbranceMutateFacet.releaseOfferPrincipalLien.selector;
-        s[11] = EncumbranceMutateFacet.syncTierExclusion.selector;
-        s[12] = EncumbranceMutateFacet.terminalize.selector;
-        s[13] = EncumbranceMutateFacet.terminalizeFromAny.selector;
-        s[14] = EncumbranceMutateFacet.payHeldBorrowerExtra.selector;
+        s = new bytes4[](14);
+        s[0] = EncumbranceMutateFacet.createOfferPrincipalLien.selector;
+        s[1] = EncumbranceMutateFacet.decrementOfferPrincipalLien.selector;
+        s[2] = EncumbranceMutateFacet.holdBorrowerSurplus.selector;
+        s[3] = EncumbranceMutateFacet.getTierExclusion.selector;
+        s[4] = EncumbranceMutateFacet.getVpfiOwedToOthers.selector;
+        s[5] = EncumbranceMutateFacet.incrementOfferPrincipalLien.selector;
+        s[6] = EncumbranceMutateFacet.recordSanctionsFrozenClaimant.selector;
+        s[7] = EncumbranceMutateFacet.recordSanctionsFrozenClaimantBoth.selector;
+        s[8] = EncumbranceMutateFacet.refreshTierExclusion.selector;
+        s[9] = EncumbranceMutateFacet.releaseOfferPrincipalLien.selector;
+        s[10] = EncumbranceMutateFacet.syncTierExclusion.selector;
+        s[11] = EncumbranceMutateFacet.terminalize.selector;
+        s[12] = EncumbranceMutateFacet.terminalizeFromAny.selector;
+        s[13] = EncumbranceMutateFacet.payHeldBorrowerExtra.selector;
     }
 
     /// @notice #1503 item 28 — the RETIRED 3-argument
@@ -600,7 +602,7 @@ library FacetSelectors {
         s[4] = SaleExitVerdictFacet.getLoanOffsetOffer.selector;
     }
 
-    /// @notice Full external selector surface of {SellerClaimFacet} (9).
+    /// @notice Full external selector surface of {SellerClaimFacet} (8).
     ///
     /// @dev    #1209 / #1808. The seller-claim host: the seller-first payout
     ///         and the terminal split every interest path and ClaimFacet
@@ -615,16 +617,15 @@ library FacetSelectors {
     ///         (`getSellerClaimFacetSelectors`) return it, and
     ///         `RedeploySelectorParityTest` pins it to the compiled ABI.
     function sellerClaim() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](9);
+        s = new bytes4[](8);
         s[0] = SellerClaimFacet.paySellersFirst.selector;
         s[1] = SellerClaimFacet.resolveSellerClaims.selector;
-        s[2] = SellerClaimFacet.settleSellerClaimsFrom.selector;
-        s[3] = SellerClaimFacet.claimAsSeller.selector;
-        s[4] = SellerClaimFacet.getInterestLedger.selector;
-        s[5] = SellerClaimFacet.getSellerInterestHeld.selector;
-        s[6] = SellerClaimFacet.settleParkedInterestAtSale.selector;
-        s[7] = SellerClaimFacet.getSellersShareOfLenderClaim.selector;
-        s[8] = SellerClaimFacet.paySellersFromVault.selector;
+        s[2] = SellerClaimFacet.claimAsSeller.selector;
+        s[3] = SellerClaimFacet.getInterestLedger.selector;
+        s[4] = SellerClaimFacet.getSellerInterestHeld.selector;
+        s[5] = SellerClaimFacet.settleParkedInterestAtSale.selector;
+        s[6] = SellerClaimFacet.getSellersShareOfLenderClaim.selector;
+        s[7] = SellerClaimFacet.paySellersFromVault.selector;
     }
 
     /// @notice Full external selector surface of {RefinancePayoffFacet} (3):

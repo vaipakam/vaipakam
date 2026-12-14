@@ -206,21 +206,6 @@ library LibLenderSide {
         s.lenderClaims[loanId].claimed = true;
     }
 
-    /**
-     * @notice The backstop's cash for `loanId`'s lender slice, `amount` of
-     *         the lending asset from `fromOwner`'s vault, is the slice's arrival: an open
-     *         advance takes its part first (moved into the stored lender's
-     *         vault and set aside), and the holder is paid the rest.
-     * @return toAdvance What went to the advance (0 when none is open).
-     */
-    function absorbAdvance(LibVaipakam.Storage storage s, uint256 loanId, address fromOwner, uint256 amount)
-        internal
-        returns (uint256 toAdvance)
-    {
-        if (!s.advances[loanId].open) return 0;
-        toAdvance = _call(abi.encodeCall(ILenderSideHost.absorbArrival, (loanId, fromOwner, amount)));
-    }
-
     /// @notice `amount` of the final claim left for a prior seller of the
     ///         position (`SellerClaimFacet`).
     function subFinal(LibVaipakam.Storage storage s, uint256 loanId, uint256 amount) internal {

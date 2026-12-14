@@ -17,14 +17,14 @@ import {LibIntentFill} from "../libraries/LibIntentFill.sol";
  * @title  OfferMatchIntentFacet
  * @author Vaipakam Developer Team
  * @notice #393 v1-b — the standing-intent fill: a solver (directly, through an
- *         aggregator adapter, or through the backstop vault) fills a lender's
+ *         or through an aggregator adapter) fills a lender's
  *         STANDING INTENT against an on-chain borrower offer, materializing the
  *         lender slice and initiating the loan through the shared match core.
  * @dev    #1219 (S-4) — split out of `OfferMatchFacet`, which sat 293 B under
  *         the EIP-170 ceiling when the capacity gates arrived (less than one
  *         cross-facet call), so the three fill gates could not inline there.
- *         This entry is the one the capacity design names for the solver,
- *         backstop and adapter routes, so it is the clean host for its gate.
+ *         This entry is the one the capacity design names for the solver
+ *         and adapter routes, so it is the clean host for its gate.
  *         The execution core runs through `OfferMatchFacet.matchCoreInternal`
  *         (#3635 A: inlined here it put this facet over EIP-170 once the rate
  *         link joined the core), with the solver named as the matcher, so the
@@ -88,7 +88,7 @@ contract OfferMatchIntentFacet is DiamondReentrancyGuard, DiamondPausable {
         if (!s.protocolCfg.partialFillEnabled) revert LibOfferMatchExecute.FunctionDisabled(3);
         if (!s.protocolCfg.lenderIntentEnabled) revert LibOfferMatchExecute.FunctionDisabled(4);
         // #633 — when the aggregator-adapter feature is paused, freeze fills of an
-        // aggregator's intent specifically (user/backstop intents keep matching).
+        // aggregator's intent specifically (user intents keep matching).
         if (
             s.isAggregatorAdapter[lender] &&
             LibVaipakam.cfgAggregatorAdaptersPaused()

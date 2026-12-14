@@ -383,16 +383,11 @@ contract AggregatorAdapterTest is SetupTest {
         uint256 fill = 500 ether;
         _match(fill);
 
-        // idle ~ (deposit - fill) PLUS the matcher LIF kickback this adapter
-        // earned on the fill — it is recorded as `loan.matcher`, so the Diamond
-        // pays it the LIF kickback in the LENDING asset. #626 round-6 P2 re-liens
-        // that raw balance into idle so it re-enters NAV (instead of stranding
-        // outside ERC-4626 accounting until a manual sweep). So idle is STRICTLY
-        // ABOVE (deposit - fill) by the kickback (1% of the 0.2% LIF on the fill, rev-8 freeze #1352).
+        // idle == deposit - fill exactly. The adapter sends the match, but it
+        // is also the lender (its slot funds the loan), a party to the loan,
+        // so no matcher slice of the opening fee is paid to it (#4226).
         uint256 idle = _idle();
-        assertGt(idle, DEPOSIT - fill, "matcher kickback re-funded into idle");
-        // ...but the kickback is a small fee, not a double-count of the fill.
-        assertApproxEqAbs(idle, DEPOSIT - fill, 0.01 ether, "idle ~ deposit - fill + kickback");
+        assertEq(idle, DEPOSIT - fill, "no matcher slice to the lending adapter");
         uint256 live = LenderIntentViewFacet(address(diamond))
             .getLenderIntentLivePrincipal(
                 address(adapter), mockERC20, mockCollateralERC20, 0

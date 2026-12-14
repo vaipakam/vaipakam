@@ -1,43 +1,30 @@
 /**
- * apps/keeper — the confidence-tier pass (`keeperTier`, §4.4 step 5 of
- * docs/DesignsAndPlans/MarketRateWidgetAndDepthTieredLTV.md), under the rule
- * the owner approved on 2026-11-29 (draft 2, with security's additions).
+ * apps/keeper — the confidence-tier pass (#4083,
+ * docs/DesignsAndPlans/OnChainConfidenceTierDesign.md).
  *
- * The on-chain `getLiquidityTier` view is a deliberately conservative
- * pre-screen (Uni-V3-clone family only, single-hop, in-tick approximation).
- * Each run this pass asks the platform's own sale routes (0x / 1inch, through
- * the same machinery the liquidator uses) what a sale of each tier's test
- * size would net, and moves `keeperTier(asset)` by the rule in
- * `tierEvidence.ts`:
- *   - a step up one at a time, after the routes AND the chain's own
- *     measurement have confirmed that step's depth for the whole time at
- *     depth (`LIQ_CONFIDENCE_STEP_HOURS`, 24 by default, for a step below the
- *     top; `LIQ_CONFIDENCE_TOP_STEP_DAYS`, 7 by default, for the top), with
- *     no time counted across a gap over `LIQ_CONFIDENCE_INTERVAL_MINUTES`
- *     (15 by default) between runs with evidence;
- *   - a step down at once, by any number of steps;
- *   - a run in which no route answers changes nothing;
- *   - each run starts at a random point in the first
- *     `LIQ_CONFIDENCE_JITTER_SECONDS` (20 by default) of its minute, so run
- *     times cannot be predicted inside the cadence;
- *   - outside market data (DeFiLlama, CoinGecko, each behind its own switch
- *     and key, #4077) only holds an asset at the top step one below it, on a
- *     clear answer against it (`outsideTierSources.ts`).
- * The chain enforces the ceiling: `effectiveTier = min(getLiquidityTier,
- * keeperTier)`, so a compromised KEEPER_ROLE key can only lower a tier.
- *
- * Gating: the pass always measures and keeps its evidence (keeper-private,
- * `keeper_tier_evidence`), so when sends are armed the tiers catch up on
- * evidence already gathered. It sends `setKeeperTier` only when
- * `LIQUIDITY_TIER_ENABLED` is on (shipped off), the keeper can sign
- * (`KEEPER_ENABLED` and `KEEPER_PRIVATE_KEY`), and `depthTieredLtvEnabled` is
- * on for the chain. Each change it would make is stated with its evidence
- * either way.
+ * An asset's confidence tier is earned on the chain (`ConfidenceTierFacet`):
+ * readings that anyone may record, hourly verdicts, steps that anyone may
+ * call. This pass, every minute, for each asset it covers (the collateral of
+ * active loans and of open offers, and any asset named in
+ * `CONFIDENCE_EXTRA_ASSETS`), does what `tierEvidence.ts` sets out:
+ *   - records one reading an hour, at a minute drawn at random for that
+ *     hour, and calls any step the chain says is due
+ *     (`CONFIDENCE_READING_ENABLED`, shipped off);
+ *   - asks the platform's own sale routes (0x / 1inch, through the same
+ *     machinery the liquidator uses) what a sale of each tier's test size
+ *     would net, and outside market data (DeFiLlama, CoinGecko, each behind
+ *     its own switch and key) at the top, and holds the asset below its
+ *     confidence tier where they clear less, with the reason
+ *     (`LIQUIDITY_TIER_ENABLED`, shipped off). The hold lapses on chain
+ *     after the confidence age; the pass renews or releases it.
+ * Readings run while the platform is paused and before launch (PRC-529).
+ * Every send also needs the keeper to sign (`KEEPER_ENABLED` and
+ * `KEEPER_PRIVATE_KEY`). Each step is stated with its evidence either way.
  *
  * Alert (#4075, `tierAlert.ts`): behind its own `LIQUIDITY_TIER_ALERT_ENABLED`
- * (shipped off), the pass tells the ops chat when an asset's keeperTier on
- * chain changes, and when the tier stays out of step with its evidence for
- * longer than the rule needs to close the gap. Read-only.
+ * (shipped off), the pass tells the ops chat when an asset's confidence cap on
+ * chain changes, and when a hold or its release stays unlanded for longer than
+ * the pass needs to close the gap. Read-only.
  */
 
 import {
@@ -46,11 +33,11 @@ import {
   erc20Abi,
   type Abi,
   type Address,
-  type Hex,
   type PublicClient,
 } from 'viem';
 import {
   ConfigFacetABI,
+  ConfidenceTierFacetABI,
   OracleFacetABI,
   MetricsFacetABI,
   LoanFacetABI,
@@ -71,13 +58,13 @@ import { batchedRead } from './batchRead';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import { describePostures, MARKET_DATA_SETTINGS, sourcePostures } from './marketDataSources';
 import {
-  getTierEvidence,
+  holdDecision,
   MAX_TIER,
   measuredStep,
-  nextKeeperTier,
-  putTierEvidence,
-  type TierEvidenceRow,
-  type TierRules,
+  readingDue,
+  stepDue,
+  toConfidenceView,
+  type ConfidenceView,
 } from './tierEvidence';
 import { d1TierAlertDeps, runTierAlert, tierAlertArmed, type AlertContext, type TierObservation } from './tierAlert';
 import { OPS_POST_TIMEOUT_MS } from './opsAlert';
@@ -91,12 +78,14 @@ import {
   type SourceTally,
 } from './outsideTierSources';
 
-/** ConfigFacet hosts `getDepthTierConfigBundle` / `getPaaAssets` /
- *  `getKeeperTier` / `setKeeperTier`; OracleFacet `getAssetPrice`;
- *  MetricsFacet `getActiveLoansCount` / `getActiveLoansPaginated`;
- *  LoanFacet `getLoanDetails`. Merge so viem resolves every selector. */
+/** ConfigFacet hosts `getDepthTierConfigBundle` / `getPaaAssets`;
+ *  ConfidenceTierFacet the tier's reads and steps; OracleFacet
+ *  `getAssetPrice`; MetricsFacet `getActiveLoansCount` /
+ *  `getActiveLoansPaginated`; LoanFacet `getLoanDetails`. Merge so viem
+ *  resolves every selector. */
 const RELAY_ABI: Abi = [
   ...(ConfigFacetABI as Abi),
+  ...(ConfidenceTierFacetABI as Abi),
   ...(OracleFacetABI as Abi),
   ...(MetricsFacetABI as Abi),
   ...(LoanFacetABI as Abi),
@@ -126,7 +115,7 @@ const MAX_ASSETS_PER_TICK = 24;
  * structs past the cap.
  */
 const DETAIL_CHUNK = MAX_ASSETS_PER_TICK;
-/** Hard cap on `setKeeperTier` submissions per tick. */
+/** Hard cap on submissions (readings, steps, holds) per chain per tick. */
 const MAX_SUBMITS_PER_TICK = 8;
 
 /** `LibVaipakam.AssetType.ERC20` / `LoanStatus.Active`. */
@@ -143,15 +132,6 @@ function boundedSetting(v: string | undefined, dflt: number, min: number, max: n
   return Number.isInteger(n) && n >= min && n <= max ? n : dflt;
 }
 
-/** The rule's times from the settings (rule 3 and the gap rule). */
-export function tierRules(env: Env): TierRules {
-  return {
-    stepSec: boundedSetting(env.LIQ_CONFIDENCE_STEP_HOURS, 24, 24, 720) * 3_600,
-    topStepSec: boundedSetting(env.LIQ_CONFIDENCE_TOP_STEP_DAYS, 7, 7, 90) * 86_400,
-    intervalSec: boundedSetting(env.LIQ_CONFIDENCE_INTERVAL_MINUTES, 15, 1, 60) * 60,
-  };
-}
-
 /** How far into its minute a run may start (rule 2). */
 export function jitterSec(env: Env): number {
   return boundedSetting(env.LIQ_CONFIDENCE_JITTER_SECONDS, 20, 5, 40);
@@ -165,15 +145,12 @@ export function jitterSec(env: Env): number {
 async function loadConfig(
   client: PublicClient,
   diamond: Address,
-  env: Env,
 ): Promise<
   | {
       slippageBps: bigint;
+      /** `depthTieredLtvEnabled`: whether the opening cap reads the tier. */
+      tieredTermsOn: boolean;
       sizesPad: readonly [bigint, bigint, bigint, bigint]; // floor, t1, t2, t3
-      rules: TierRules;
-      /** `depthTieredLtvEnabled`: when off, evidence is still kept but no
-       *  `setKeeperTier` is sent. */
-      submitGloballyEnabled: boolean;
     }
   | null
 > {
@@ -190,7 +167,6 @@ async function loadConfig(
   // (depthTieredLtvEnabled[0], liquiditySlippageBps[1], twapWindowSec[2],
   //  twapConsistencyBps[3], floorSizePad[4], tier1SizePad[5],
   //  tier2SizePad[6], tier3SizePad[7], tier1MaxInitLtvBps[8], …)
-  const depthTieredLtvEnabled = Boolean(bundle[0]);
   const slippageBps = BigInt(bundle[1] as bigint);
   const floorSizePad = BigInt(bundle[4] as bigint);
   const tier1SizePad = BigInt(bundle[5] as bigint);
@@ -199,9 +175,8 @@ async function loadConfig(
   if (slippageBps === 0n || floorSizePad === 0n) return null; // sanity
   return {
     slippageBps,
+    tieredTermsOn: Boolean(bundle[0]),
     sizesPad: [floorSizePad, tier1SizePad, tier2SizePad, tier3SizePad],
-    rules: tierRules(env),
-    submitGloballyEnabled: depthTieredLtvEnabled,
   };
 }
 
@@ -338,10 +313,8 @@ async function collectPageAssets(
  * dozens of sequential aggregator HTTP round-trips, during which a feed round
  * can advance. Reusing an early asset's quote-token price against a later
  * asset's live aggregator response computes slippage across two different
- * market instants. That matters asymmetrically here: a tier PROMOTION needs
- * `minChecks` consecutive ticks and would absorb a blip, but a DEMOTION is
- * immediate by design, so one stale price can drop an asset's keeperTier — and
- * keeperTier governs LTV. The pre-existing code already carries a smaller
+ * market instants. That matters here because a hold is sent at once, so one
+ * stale price can hold an asset's tier down — and the tier governs LTV. The pre-existing code already carries a smaller
  * version of this window within a single asset's own quote loop; widening it
  * across every asset in the tick is what made it worth refusing. Roughly 72
  * requests per tick are given back for it, and that is the right trade.
@@ -577,53 +550,102 @@ interface RunShared {
   readonly tally: SourceTally;
 }
 
+/** Truthy flag value. */
+function flagOn(v: string | undefined): boolean {
+  return v === 'true' || v === '1';
+}
+
+/**
+ * The minute of each hour at which each asset's reading is due, drawn at
+ * random the first time the pass sees that (chain, asset, hour), so the time
+ * cannot be foretold inside the hour (PRC-528). Kept in the process: a
+ * restart draws again, which only makes the time less predictable.
+ */
+const drawnMinutes = new Map<string, number>();
+
+/** The drawn minute for `key` in `hour`, drawing it on first sight; the
+ *  previous hours' draws are dropped. */
+export function drawnMinute(key: string, hour: number, random: () => number): number {
+  const k = `${key}:${hour}`;
+  let m = drawnMinutes.get(k);
+  if (m === undefined) {
+    for (const old of drawnMinutes.keys()) {
+      if (Number(old.slice(old.lastIndexOf(':') + 1)) < hour) drawnMinutes.delete(old);
+    }
+    m = Math.floor(random() * 50);
+    drawnMinutes.set(k, m);
+  }
+  return m;
+}
+
+/** The collateral assets of the chain's open ERC-20 offers (the indexer's
+ *  record), and the assets named in `CONFIDENCE_EXTRA_ASSETS` (comma list):
+ *  with the active loans' collateral, every asset the pass covers. */
+async function offeredAndAskedAssets(env: Env, chainId: number): Promise<Address[]> {
+  const out: string[] = [];
+  try {
+    const rows = await env.DB.prepare(
+      `SELECT DISTINCT collateral_asset AS asset FROM offers
+         WHERE chain_id = ?1 AND status = 'active' AND is_stub = 0 AND collateral_asset_type = 0`,
+    )
+      .bind(chainId)
+      .all<{ asset: string }>();
+    for (const r of rows.results ?? []) out.push(r.asset);
+  } catch (err) {
+    console.error(`[keeper] liq-confidence chain=${chainId} open offers unreadable: ${redactedError(err, { stack: false }).slice(0, 200)}`);
+  }
+  for (const a of (env.CONFIDENCE_EXTRA_ASSETS ?? '').split(',')) out.push(a.trim());
+  return out.filter((a): a is Address => /^0x[0-9a-fA-F]{40}$/.test(a) && !/^0x0{40}$/.test(a));
+}
+
 async function runRelayForChain(
   env: Env,
   chain: ChainConfig,
   client: PublicClient,
-  /** This run's deadline (#2572): no tier change is signed after it. */
+  /** This run's deadline (#2572): nothing is signed after it. */
   deadlineMs: number,
   /** This run's index ({@link runIndex}), which picks the asset to start at. */
   run: number,
   shared: RunShared,
+  random: () => number,
 ): Promise<void> {
   const diamond = chain.diamond as Address;
-  const cfg = await loadConfig(client, diamond, env);
+  const cfg = await loadConfig(client, diamond);
   if (!cfg) return; // facet not cut / RPC error / degenerate config
 
-  // The keeper EOA: the quotes' transaction origin (read-only here) and
-  // the `setKeeperTier` signer. Reads work without the key (0x is then
-  // not asked; each aggregator's taker is its adapter either way); writes
-  // need `isKeeperEnabled` and this pass's own switch.
+  // The keeper EOA: the quotes' transaction origin (read-only here) and the
+  // signer of readings, steps and holds. Reads work without the key (0x is
+  // then not asked); every send needs `isKeeperEnabled` and its own switch.
   const ctx = buildKeeperContext(env, chain, client, { notAfterMs: deadlineMs });
-  const armed = env.LIQUIDITY_TIER_ENABLED === 'true' || env.LIQUIDITY_TIER_ENABLED === '1';
-  const sendBlocker = !cfg.submitGloballyEnabled
-    ? 'depthTieredLtvEnabled is off on this chain'
-    : !armed
-      ? `LIQUIDITY_TIER_ENABLED ${describeFlagValue(env.LIQUIDITY_TIER_ENABLED, false)}`
-      : !isKeeperEnabled(env) || ctx === null
-        ? 'the keeper cannot sign'
-        : null;
+  const cannotSign = !isKeeperEnabled(env) || ctx === null ? 'the keeper cannot sign' : null;
+  const readingBlocker =
+    cannotSign ??
+    (flagOn(env.CONFIDENCE_READING_ENABLED)
+      ? null
+      : `CONFIDENCE_READING_ENABLED ${describeFlagValue(env.CONFIDENCE_READING_ENABLED, false)}`);
+  const holdBlocker =
+    cannotSign ??
+    (flagOn(env.LIQUIDITY_TIER_ENABLED)
+      ? null
+      : `LIQUIDITY_TIER_ENABLED ${describeFlagValue(env.LIQUIDITY_TIER_ENABLED, false)}`);
   const txOrigin = ctx?.wallet.account?.address as Address | undefined;
-  // #4075: the ops alert for a tier change, or a tier out of step with its
-  // evidence. Read-only, behind its own flag; the step never throws.
+  // #4075: the ops alert for a confidence cap change, or a hold or release
+  // that has not landed. Read-only, behind its own flag; never throws.
   const alertDeps = tierAlertArmed(env) ? d1TierAlertDeps(env) : null;
   const alertCtx = (asset: string, outsideHold: string | null): AlertContext => ({
     chainName: chain.name,
     chainId: chain.id,
     asset: asset.toLowerCase(),
-    sendBlocker,
+    sendBlocker: holdBlocker,
     outsideHold,
-    tieredTermsOn: cfg.submitGloballyEnabled,
+    tieredTermsOn: cfg.tieredTermsOn,
   });
   // Alerts run beside the asset loop, one at a time in a queue of their own
-  // (#4075 r1-r2): a slow ops chat never delays a tier send or the next
-  // asset, and the alerts are not starved by a loop that uses the whole
-  // window. A step starts only while it can finish (two bounded posts plus
-  // its store calls) inside half the run's margin past the deadline, so a
-  // slow chat cannot cost the pass its next run. A step not started keeps its
-  // state and is assessed again next run. A step never throws, so a loop that
-  // throws leaves no rejection behind.
+  // (#4075 r1-r2): a slow ops chat never delays a send or the next asset, and
+  // the alerts are not starved by a loop that uses the whole window. A step
+  // starts only while it can finish inside half the run's margin past the
+  // deadline. A step not started keeps its state and is assessed again next
+  // run. A step never throws, so a loop that throws leaves no rejection.
   let alertQueue: Promise<void> = Promise.resolve();
   let alertsLeft = 0;
   const alert = (asset: string, o: TierObservation, outsideHold: string | null): void => {
@@ -638,16 +660,16 @@ async function runRelayForChain(
         o,
         alertCtx(asset, outsideHold),
         Math.floor(Date.now() / 1000),
-        cfg.rules,
         alertStopMs(deadlineMs),
       );
       console.log(`[keeper] liq-confidence chain=${chain.name} asset=${asset.toLowerCase()} ${note}`);
     });
   };
+  const seen0 = (v: ConfidenceView) => ({ cap: v.cap, readsAs: v.readsAs, holdInForce: v.holdInForce });
   // Lazily, once per chain tick — see `aggregatorConfirmedTier`. The
   // testnet mock adapter is left out of the MEASUREMENT: it pays a fixed,
-  // prefunded amount, which is not market depth and must never earn a tier
-  // (#2480 r7). It stays on the liquidation path, which reads its own
+  // prefunded amount, which is not market depth and must never decide a
+  // hold (#2480 r7). It stays on the liquidation path, which reads its own
   // standing.
   let standing: Promise<RosterStanding | null> | undefined;
   const standingOnce = () =>
@@ -658,11 +680,19 @@ async function runRelayForChain(
 
   // Discovery reads before anything is quoted or sent, so it stops at the
   // read cutoff (#2572 r8, rule 3) and the assets it found are still evaluated.
-  const { assets, cutShort } = await activeCollateralAssets(client, diamond, run, readCutoffMs(deadlineMs));
+  const { assets: loanAssets, cutShort } = await activeCollateralAssets(client, diamond, run, readCutoffMs(deadlineMs));
   if (cutShort) {
     console.log(
-      `[keeper] liq-confidence chain=${chain.name} read cutoff reached during asset discovery; evaluating ${assets.length} asset(s) found, the rest of the book next run`,
+      `[keeper] liq-confidence chain=${chain.name} read cutoff reached during asset discovery; evaluating ${loanAssets.length} asset(s) found, the rest of the book next run`,
     );
+  }
+  const seen = new Set<string>();
+  const assets: Address[] = [];
+  for (const a of [...loanAssets, ...(await offeredAndAskedAssets(env, chain.id))]) {
+    const k = a.toLowerCase();
+    if (seen.has(k)) continue;
+    seen.add(k);
+    assets.push(a);
   }
   if (assets.length === 0) return;
 
@@ -671,32 +701,72 @@ async function runRelayForChain(
   const cache = newTickCache();
   let submits = 0;
 
+  const send = async (fn: 'recordReading' | 'callStep' | 'holdTier', args: readonly unknown[], said: string) => {
+    if (submits >= MAX_SUBMITS_PER_TICK) {
+      console.log(`${said}; not sent: submit cap reached`);
+      return;
+    }
+    try {
+      const account = ctx!.wallet.account!;
+      const hash = await ctx!.wallet.writeContract({
+        address: diamond,
+        abi: RELAY_ABI,
+        functionName: fn,
+        args: args as never,
+        account,
+        chain: ctx!.wallet.chain,
+      });
+      submits += 1;
+      console.log(`${said}; ${fn} tx=${hash}`);
+    } catch (err) {
+      // Not sent, or not known to be: the next run reads the chain again.
+      reportSendError(`${said}; ${fn}`, err, `failed: ${redactedError(err, { stack: false }).slice(0, 250)}`);
+    }
+  };
+
   // From a start that moves each run (#2572 r5, rule 2): the deadline below
-  // would otherwise cut the same assets off every run, and their demotions are
-  // the fail-safe.
+  // would otherwise cut the same assets off every run.
   for (const asset of rotate(assets, run)) {
-    // #2572 r4 — past the deadline nothing more is signed, and a run still in
-    // flight holds back the next one, whose demotions are the fail-safe.
     if (Date.now() >= deadlineMs) {
       console.log(`[keeper] liq-confidence chain=${chain.name} run deadline reached; remaining assets left for the next run`);
       break;
     }
     const key = asset.toLowerCase();
-    let keeperTier: number;
+    let view: ConfidenceView;
     try {
-      keeperTier = Number(
+      view = toConfidenceView(
         (await client.readContract({
           address: diamond,
           abi: RELAY_ABI,
-          functionName: 'getKeeperTier',
+          functionName: 'getConfidenceTier',
           args: [asset],
-        })) as number | bigint,
+        })) as Record<string, unknown>,
       );
     } catch {
       continue;
     }
-    if (keeperTier < 1 || keeperTier > MAX_TIER) keeperTier = 1;
+    const nowSec = Math.floor(Date.now() / 1000);
+    const head =
+      `[keeper] liq-confidence chain=${chain.name} asset=${key} held=${view.held} reads=${view.readsAs} ` +
+      `proven=${view.proven} counted=${view.counted}/${view.needed}`;
 
+    // 1. The hour's reading (PRC-528), at the drawn minute.
+    const minute = drawnMinute(`${chain.id}:${key}`, Math.floor(nowSec / 3600), random);
+    if (readingDue(view, nowSec, minute)) {
+      if (readingBlocker !== null) console.log(`${head}: reading due (not sent: ${readingBlocker})`);
+      else await send('recordReading', [asset], `${head}: reading`);
+    }
+    // 2. A step the chain says is due (PRC-521, PRC-542).
+    if (stepDue(view)) {
+      if (readingBlocker !== null) console.log(`${head}: step due (not sent: ${readingBlocker})`);
+      else await send('callStep', [asset], `${head}: step`);
+    }
+    // 3. The hold (PRC-547): only where the asset reads above none.
+    if (view.readsAs === 0 && !view.holdInForce) {
+      // No hold to judge; the alert still reports a cap change the chain shows.
+      alert(asset, { ...seen0(view), measured: null, routeTier: null, chainTier: null }, null);
+      continue;
+    }
     const routeTier = await aggregatorConfirmedTier(
       env,
       client,
@@ -709,130 +779,56 @@ async function runRelayForChain(
       cache,
       await standingOnce(),
     );
-    // Rule 1: no route answered — no evidence, nothing moves, nothing written.
-    // The alert still reports a tier change the chain shows.
-    if (routeTier === null) {
-      alert(asset, { keeperTier, measured: null, routeTier: null, chainTier: null, upDepthSec: null }, null);
-      continue;
-    }
-
-    // Rule 6: outside sources are read only when the routes reach the top
-    // tier, the one step they can hold back.
-    let measured = routeTier;
+    // Outside sources are read only when the routes reach the top tier, the
+    // one step they can hold back.
     let outside = '';
+    let outsideHolds = false;
     let outsideHold: string | null = null;
     if (routeTier === MAX_TIER) {
       const readings = await readOutsideSources(env, chain.id, asset);
       tallyReadings(shared.tally, readings);
       const holding = holdingSources(readings);
-      if (holding.length > 0) {
-        measured = MAX_TIER - 1;
+      outsideHolds = holding.length > 0;
+      if (outsideHolds) {
         outsideHold = `held by outside market data: ${holding.map((src) => MARKET_DATA_SETTINGS[src].name).join(', ')}`;
       }
       outside =
         ' outside=' +
         readings
           .map((r) => `${MARKET_DATA_SETTINGS[r.source].name}:${r.asked ? r.answer : 'not asked'}`)
-          .join(',') +
-        (holding.length > 0 ? ` (held one step below the top)` : '');
+          .join(',');
     }
-
-    // Rule 3 and 5: the chain's own measurement of the same sizes.
-    let chainTier: number | null;
-    try {
-      chainTier = Number(
-        (await client.readContract({
-          address: diamond,
-          abi: RELAY_ABI,
-          functionName: 'getLiquidityTier',
-          args: [asset],
-        })) as number | bigint,
-      );
-    } catch {
-      chainTier = null;
+    const target = holdDecision(view, routeTier, outsideHolds, nowSec);
+    if (alertDeps !== null) {
+      // The chain's own depth measurement, for the alert's evidence line only.
+      let chainTier: number | null = null;
+      if (routeTier !== null) {
+        try {
+          chainTier = Number(
+            (await client.readContract({
+              address: diamond,
+              abi: RELAY_ABI,
+              functionName: 'getLiquidityTier',
+              args: [asset],
+            })) as number | bigint,
+          );
+        } catch {
+          chainTier = null;
+        }
+      }
+      const measured = routeTier === null ? null : outsideHolds && view.readsAs >= MAX_TIER ? MAX_TIER - 1 : routeTier;
+      alert(asset, { ...seen0(view), measured, routeTier, chainTier }, outsideHold);
     }
-
-    let recorded: TierEvidenceRow | null;
-    try {
-      recorded = await getTierEvidence(env.KEEPER_DB, chain.id, key);
-    } catch (err) {
-      console.error(
-        `[keeper] liq-confidence chain=${chain.name} asset=${key} evidence unreadable, skipped: ${redactedError(err, { stack: false }).slice(0, 200)}`,
-      );
-      continue;
-    }
-    const nowSec = Math.floor(Date.now() / 1000);
-    const { target, row, held, note } = nextKeeperTier(
-      recorded,
-      { measured, chainTier },
-      keeperTier,
-      chain.id,
-      key,
-      nowSec,
-      cfg.rules,
-    );
-    // Rule 8: each step and its evidence is stated.
-    // The upward gap is timed by the rule's own count (`held` is the
-    // evidence the store keeps until a send lands), never a second count.
-    const upDepthSec = held.toward_tier === keeperTier + 1 ? held.depth_seconds : null;
-    alert(asset, { keeperTier, measured, routeTier, chainTier, upDepthSec }, outsideHold);
-    const said =
-      `[keeper] liq-confidence chain=${chain.name} asset=${key} agg=${routeTier} measured=${measured} ` +
-      `chain=${chainTier ?? 'unread'} keeperTier=${keeperTier}${outside}: ${note}`;
-
+    const said = `${head} routes=${routeTier ?? 'unanswered'}${outside}`;
     if (target === null) {
-      await putTierEvidence(env.KEEPER_DB, row);
-      console.log(`${said} (no change)`);
+      console.log(`${said} (hold unchanged)`);
       continue;
     }
-    // From here a target exists. Until a send for it is accepted the store
-    // keeps `held` — the evidence, with the chain's current tier (#2572 r4).
-    if (sendBlocker !== null) {
-      await putTierEvidence(env.KEEPER_DB, held);
-      console.log(`${said}; would set keeperTier ${keeperTier}→${target} (not sent: ${sendBlocker})`);
+    if (holdBlocker !== null) {
+      console.log(`${said}; would hold at ${target.tier} (${target.why}; not sent: ${holdBlocker})`);
       continue;
     }
-    if (submits >= MAX_SUBMITS_PER_TICK) {
-      await putTierEvidence(env.KEEPER_DB, held);
-      console.log(`[keeper] liq-confidence chain=${chain.name} submit cap reached`);
-      break;
-    }
-    let hash: Hex;
-    try {
-      const account = ctx!.wallet.account!;
-      hash = await ctx!.wallet.writeContract({
-        address: diamond,
-        abi: RELAY_ABI,
-        functionName: 'setKeeperTier',
-        args: [asset, target],
-        account,
-        chain: ctx!.wallet.chain,
-      });
-    } catch (err) {
-      // Not sent, or not known to be: the store keeps the evidence, and the
-      // next run re-reads the chain's tier and re-derives the target from
-      // fresh quotes. A deadline refusal reads as a deferral (#2572).
-      reportSendError(
-        `[keeper] liq-confidence chain=${chain.name} asset=${key} setKeeperTier ${keeperTier}→${target}`,
-        err,
-        `failed: ${redactedError(err, { stack: false }).slice(0, 250)}`,
-      );
-      await putTierEvidence(env.KEEPER_DB, held);
-      continue;
-    }
-    // Sent: the hash is logged before any bookkeeping (#2572 r5), and a
-    // bookkeeping failure is reported on its own without stopping the other
-    // assets. A row left unwritten still names the old tier, so once the
-    // change lands the next run starts a new count (see `nextKeeperTier`).
-    submits += 1;
-    console.log(`${said}; setKeeperTier ${keeperTier}→${target} tx=${hash}`);
-    try {
-      await putTierEvidence(env.KEEPER_DB, row);
-    } catch (err) {
-      console.error(
-        `[keeper] liq-confidence chain=${chain.name} asset=${key} tx=${hash} sent but its evidence was not recorded: ${redactedError(err, { stack: false }).slice(0, 200)}`,
-      );
-    }
+    await send('holdTier', [asset, target.tier, target.reason], `${said}; hold at ${target.tier} (${target.why})`);
   }
   // The alerts already queued finish here, each bounded (see `alert`).
   await alertQueue;
@@ -842,18 +838,16 @@ async function runRelayForChain(
 }
 
 /**
- * Rule 8 — the rule's settings and the outside sources' postures, stated
- * once per run, naming no key. Returns the line.
+ * The pass's rule and the outside sources' postures, stated once per run,
+ * naming no key. Returns the line.
  */
 export function stateTierRule(env: Env): string {
-  const r = tierRules(env);
   const line =
-    `[keeper] liq-confidence rule: a step up needs its depth confirmed by the sale routes and the ` +
-    `chain's own measurement for ${r.stepSec}s (${r.topStepSec}s to the top tier), counting no gap ` +
-    `over ${r.intervalSec}s between runs; a step down is at once; runs start at a random point in ` +
-    `the first ${jitterSec(env)}s of each minute; no on-chain governance lowering exists yet; ` +
-    `outside sources only hold the top tier back (a clear answer against holds it one step below; ` +
-    `a failed request holds nothing): ` +
+    `[keeper] liq-confidence rule: the confidence tier is earned on the chain (ConfidenceTierFacet); ` +
+    `this pass records one reading an hour per covered asset at a minute drawn at random, calls steps ` +
+    `the chain says are due, and holds an asset below its tier where the sale routes clear less (or ` +
+    `an outside source answers clearly against it at the top), renewing the hold while that stands; ` +
+    `runs start at a random point in the first ${jitterSec(env)}s of each minute: ` +
     describePostures(sourcePostures(env, OUTSIDE_TIER_SOURCES));
   console.log(line);
   return line;
@@ -889,7 +883,7 @@ export async function runLiquidityConfidence(env: Env, tick: PassTick, deps: Run
       }
       try {
         const client = createPublicClient({ transport: http(chain.rpc) });
-        await runRelayForChain(env, chain, client, tick.deadlineMs, run, shared);
+        await runRelayForChain(env, chain, client, tick.deadlineMs, run, shared, deps.random);
       } catch (err) {
         console.error(
           `[keeper] runLiquidityConfidence chain=${chain.name} failed: ${redactedError(err, { stack: false }).slice(0, 250)}`,

@@ -38,7 +38,7 @@ interface IVaultOutflowHost {
  * @notice The typed doors every facet uses to move an asset out of a user
  *         vault (#3205 part 2, `VaultOutflowPolicyDesign.md` §3.2). Each helper
  *         takes only what its class allows: a class whose payee comes from
- *         state (the position holder, the treasury, the backstop, the Diamond)
+ *         state (the position holder, the treasury, the Diamond)
  *         takes no recipient at all, so a facet cannot name one.
  * @dev    Every helper is one self-call to `VaultOutflowFacet`, the one
  *         policy host; nothing else in the Diamond calls the vault's
@@ -255,14 +255,6 @@ library LibVaultOutflow {
         received = _go(user, ERC20, asset, 0, amount, address(0), VaultOutflowTypes.OutflowClass.Treasury, ref, 0, reason);
     }
 
-    /// @notice To the backstop vault.
-    function toBackstop(address user, uint8 kind, address asset, uint256 tokenId, uint256 amount, uint256 ref, uint8 reason)
-        internal
-        returns (uint256)
-    {
-        return _go(user, kind, asset, tokenId, amount, address(0), VaultOutflowTypes.OutflowClass.Backstop, ref, 0, reason);
-    }
-
     /// @notice To the Diamond, within this transaction; `reason` names the
     ///         onward leg.
     function toDiamond(address user, uint8 kind, address asset, uint256 tokenId, uint256 amount, uint256 ref, uint8 reason)
@@ -442,8 +434,8 @@ library LibVaultOutflow {
 
     /// @notice A sanctioned-lock or custody deposit whose class the caller
     ///         chose from loan state (`LibSanctionedLock.depositLockedFromVault`
-    ///         picks one of claim custody, backstop or seller claim); one call
-    ///         for all three keeps the facets that inline it under EIP-170.
+    ///         picks claim custody or seller claim); one call
+    ///         for both keeps the facets that inline it under EIP-170.
     ///         The policy still derives and checks the payee for the class.
     function toCustodyClass(
         address user,

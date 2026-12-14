@@ -82,6 +82,7 @@ import {LibAcceptTerms} from "../src/libraries/LibAcceptTerms.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 import {MockVaultWithdraw, VaultOutflowStubFailure} from "./helpers/MockVaultWithdraw.sol";
 import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
+import {ConfidenceTierFacet} from "../src/facets/ConfidenceTierFacet.sol";
 import {VPFIDiscountAccumulatorFacet} from "../src/facets/VPFIDiscountAccumulatorFacet.sol";
 import {LibTestPriceGuard} from "./helpers/LibTestPriceGuard.sol";
 
@@ -154,7 +155,7 @@ contract OfferFacetTest is Test {
         HelperTest helperTest = new HelperTest();
 
         // Prepare cuts for required facets
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](18);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](19);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(OfferCreateFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
@@ -275,6 +276,12 @@ contract OfferFacetTest is Test {
             facetAddress: ArtifactDeploy.deploy(type(VPFIDiscountAccumulatorFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getVpfiDiscountAccumulatorFacetSelectors()
+        });
+        // #4083 — the effective tier reads the on-chain confidence cap.
+        cuts[18] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(ConfidenceTierFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getConfidenceTierFacetSelectors()
         });
         cuts = LibTestCollateralCut.withCollateralHosts(cuts); // #3685
         cuts = LibTestAcceptTermsCut.withAcceptTermsHost(
@@ -400,7 +407,7 @@ contract OfferFacetTest is Test {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](1);
+        selectors = new bytes4[](2);
         // #662 anti-phishing accept binding — the public entry now takes the
         // EIP-712-signed `AcceptTerms` struct + signature. Cut the new 3-arg
         // selector so the typed accept calls route through the diamond. The
@@ -408,6 +415,8 @@ contract OfferFacetTest is Test {
         // `hashAcceptTerms` view was removed for EIP-170 headroom (#730), and the
         // direct-path offerKey is likewise client-side.
         selectors[0] = OfferAcceptFacet.acceptOffer.selector;
+        // #3044 — the KYC value view, read by the rental value test.
+        selectors[1] = OfferAcceptFacet.calculateTransactionValueNumeraire.selector;
         return selectors;
     }
 
@@ -454,7 +463,7 @@ contract OfferFacetTest is Test {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](6);
+        selectors = new bytes4[](7);
         selectors[0] = OracleFacet.checkLiquidity.selector;
         selectors[1] = OracleFacet.getAssetPrice.selector;
         selectors[2] = OracleFacet.calculateLTV.selector;
@@ -465,8 +474,10 @@ contract OfferFacetTest is Test {
         // #910 — a liquid loan's origination stamps its discounted-liquidation
         // tier from the close-out read, and that read is not swallowed.
         selectors[4] = OracleFacet.getCloseOutLiquidityTier.selector;
-        // #3987 — every accept keeps the guard's answers for its pair first.
-        selectors[5] = OracleFacet.warmPricePair.selector;
+        // #4083 — that stamp reads the close-out tier under the confidence cap.
+        selectors[5] = OracleFacet.getEffectiveCloseOutLiquidityTier.selector;
+        // Every accept warms the pair's prices first (`LibPriceCache.warmPair`).
+        selectors[6] = OracleFacet.warmPricePair.selector;
         return selectors;
     }
 
@@ -2606,6 +2617,56 @@ contract OfferFacetTest is Test {
 
         LibAcceptTestSigner.signAndAccept(address(diamond), user2, user2Pk, offerId);
         vm.clearMockedCalls();
+    }
+
+    /// @dev #3044 — an NFT rental's KYC value is the whole term's rent (the
+    ///      daily rate times the duration, in the prepay asset), not the
+    ///      rented NFT (worth 0) plus a collateral a rental no longer carries.
+    ///      100 a day for 30 days at $1 = $3,000.
+    function testRentalKycValueIsTheWholeTermsRent() public {
+        vm.prank(user1);
+        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+            LibVaipakam.CreateOfferParams({
+                integrator: address(0),
+                lifecycleFlex: 0,
+                offerType: LibVaipakam.OfferType.Lender,
+                lendingAsset: mockNft721,
+                amount: 100 ether,
+                interestRateBps: 0,
+                collateralAsset: address(0),
+                collateralAmount: 0,
+                durationDays: 30,
+                assetType: LibVaipakam.AssetType.ERC721,
+                tokenId: 1,
+                quantity: 0,
+                creatorRiskAndTermsConsent: true,
+                prepayAsset: mockERC20,
+                collateralAssetType: LibVaipakam.AssetType.ERC20,
+                collateralTokenId: 0,
+                collateralQuantity: 0,
+                allowsPartialRepay: false,
+                allowsPrepayListing: false,
+                allowsParallelSale: false,
+                amountMax: 100 ether,
+                interestRateBpsMax: 0,
+                collateralAmountMax: 0,
+                periodicInterestCadence: LibVaipakam.PeriodicInterestCadence.None,
+                expiresAt: 0,
+                fillMode: LibVaipakam.FillMode.Partial,
+                refinanceTargetLoanId: 0,
+                useFullTermInterest: false,
+                linkKind: 0,
+                linkMarginBps: 0,
+                rateFarFromAverageAcknowledged: false
+            }),
+            type(uint64).max
+        );
+
+        assertEq(
+            OfferAcceptFacet(address(diamond)).calculateTransactionValueNumeraire(offerId, 100 ether),
+            3_000e18,
+            "a rental is valued at its whole term's rent"
+        );
     }
 
     /// @dev Covers cancelOffer Lender ERC721 withdraw fails.

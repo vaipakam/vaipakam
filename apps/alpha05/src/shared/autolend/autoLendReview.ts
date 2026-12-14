@@ -6,8 +6,6 @@
  */
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess, CopyKey } from '../copy/useCopy';
-import { actionsIn, type KeeperGrant } from '../keepers/keepers';
-import { actionsLine } from '../keepers/keeperReceipt';
 import { judgeDryRun, type CreateVerdict } from '../post/postReview';
 import { tokenAcceptsApproval } from '../offers/reads';
 import { bpsPercent } from '../offers/priceGuard';
@@ -51,7 +49,6 @@ import {
   type InstantSlotRecord,
   type PresetFacts,
   type PresetLogs,
-  AUTO_ROLL,
   RENEWAL_BUILT,
   readRollRunner,
 } from './preset';
@@ -85,10 +82,10 @@ export interface AutoLendReview {
    *  checks it when each loan is made, not when the setup is sent, so the
    *  review reads it now rather than let every fill fail. */
   risk: RiskNeed | null;
-  /** Whether the protocol's keeper may put repaid money back behind the
-   *  setup (`KEEPER_ACTION_AUTO_ROLL`): the protocol refuses that roll from
-   *  a keeper the wallet has not allowed, and the money then comes back as
-   *  a claim instead of being lent again. */
+  /** Whether repaid money may be put back behind the setup: the slot's
+   *  "lend again what comes back" setting (#3934 K3). Off, the protocol
+   *  refuses the roll from anyone but the owner, and the money stays free in
+   *  the owner's lending balance instead of being lent again. */
   roll: RollPermission;
   /** The highest loan-to-value the network takes for the pair at the
    *  review's prices; null when it could not be read. Checked at each fill,
@@ -99,8 +96,9 @@ export interface AutoLendReview {
    *  switched it off (a new or restarted Auto-lend starts with it on). null
    *  when it could not be read. */
   calm: CalmStatus | null;
-  /** #3761 — what the lender's choices stand on (keeper settings, the
-   *  instant market's reach for the pair), and what the batch carries. */
+  /** #3761 — what the lender's choices stand on (the slot's re-lend
+   *  setting, the instant market's reach for the pair), and what the batch
+   *  carries. */
   preset: PresetFacts;
   effective: EffectivePreset;
   /** For a change, the slot's instant-market consents as recorded (setting
@@ -114,24 +112,18 @@ export interface AutoLendReview {
 }
 
 /** `vpfi`: the protocol never rolls a VPFI loan
- *  (`LenderIntentVpfiRollUnsupported`), whatever the keeper settings. */
-export type RollPermission = 'allowed' | 'not-allowed' | 'vpfi' | 'unknown' | 'no-keeper';
+ *  (`LenderIntentVpfiRollUnsupported`), whatever the slot's setting. */
+export type RollPermission = 'allowed' | 'not-allowed' | 'vpfi' | 'unknown';
 
-/** The roll permission the setup leaves: what is given now, or what the
- *  batch gives. */
+/** The re-lend setting the setup leaves. */
 export function rollAfter(e: EffectivePreset): RollPermission {
   switch (e.relend) {
-    case 'given':
-    case 'granted':
+    case 'on':
       return 'allowed';
-    case 'vpfi':
-      return 'vpfi';
-    case 'unknown':
-      return 'unknown';
-    case 'no-keeper':
-      return 'no-keeper';
-    default:
+    case 'off':
       return 'not-allowed';
+    default:
+      return e.relend;
   }
 }
 
@@ -157,7 +149,7 @@ export async function readAutoLendReview(own: OwnStateClient, diamond: Hex, draf
   const minFill = resolvedMinFill(draft.parsed, facts.floor, base);
   const [risk, preset, instantRecord, ltvCap, handover, calm] = await Promise.all([
     readRiskNeed(own, diamond, draft.lending, draft.collateral),
-    own.read((c) => readPresetFacts(c, diamond, account, own.chainId, draft.lending, draft.collateral, draft.slot, rollRunner)).then((x) => x.value),
+    own.read((c) => readPresetFacts(c, diamond, account, draft.lending, draft.collateral, draft.slot, rollRunner)).then((x) => x.value),
     draft.change
       ? own
           .read((c) => readInstantSlotForChange(c, diamond, account, draft.lending, draft.collateral, draft.slot, facts.blockNumber))
@@ -186,10 +178,9 @@ export async function readAutoLendReview(own: OwnStateClient, diamond: Hex, draf
   let effective: EffectivePreset;
   let instantCleared = false;
   if (draft.preset !== null) {
-    effective = effectivePreset({ ...draft.preset, proRata: draft.parsed.acceptsProRata }, preset.relend, preset.instant, draft.relendConfirmed);
-    if (effective.relend === 'unconfirmed') blocks.push({ kind: 'keeperList' });
+    effective = effectivePreset({ ...draft.preset, proRata: draft.parsed.acceptsProRata }, preset.relend, preset.instant);
   } else {
-    const c = changeEffective(instantRecord, draft.parsed.acceptsProRata, preset.instant, preset.relend);
+    const c = changeEffective(instantRecord, draft.parsed.acceptsProRata, preset.instant, preset.relend, draft.lendUntil === 0n);
     effective = c.effective;
     instantCleared = c.cleared;
     if (draft.change && instantRecord === null) blocks.push({ kind: 'instantUnread' });
@@ -260,7 +251,7 @@ export function reviewKey(r: AutoLendReview): string {
     r.facts.lent,
     String(r.facts.priority),
     presetFactsKey(r.preset),
-    JSON.stringify({ ...r.effective, keeper: r.effective.keeper.map((k) => JSON.stringify(k)) }),
+    JSON.stringify(r.effective),
     r.instantRecord === null ? 'x' : `${r.instantRecord.fills}${r.instantRecord.renewal}${r.instantRecord.takeover}`,
     String(r.instantCleared),
   ].join('|');
@@ -291,8 +282,6 @@ export function blockText(b: SetupBlock, r: AutoLendReview, meta: TokenMetaMap |
       return format('autoLend.blockLtvCap', { ltv: bpsPercent(r.draft.parsed.maxInitLtvBps), cap: bpsPercent(b.capBps) });
     case 'ltvClosed':
       return text('autoLend.blockLtvClosed');
-    case 'keeperList':
-      return text('autoLend.blockKeeperList');
     case 'instantUnread':
       return text('autoLend.blockInstantUnread');
   }
@@ -373,9 +362,7 @@ export function autoLendReceipt(r: AutoLendReview, meta: TokenMetaMap | null, co
           ? 'autoLend.loseRelendOff'
           : r.roll === 'vpfi'
             ? 'autoLend.loseRelendVpfi'
-            : r.roll === 'no-keeper'
-              ? 'autoLend.loseRelendNoKeeper'
-              : 'autoLend.loseRelendUnknown',
+            : 'autoLend.loseRelendUnknown',
     ),
     text('autoLend.loseVault'),
   ];
@@ -410,37 +397,25 @@ export function autoLendReceipt(r: AutoLendReview, meta: TokenMetaMap | null, co
 /** #3761 — the receipt rows for the lender's choices: each stated as the
  *  batch carries it, with the reason where it is off whatever was chosen. */
 export function presetRows(r: AutoLendReview, copy: Copy): ReceiptRow[] {
-  const { text, format } = copy;
+  const { text } = copy;
   const e = r.effective;
   const chosen = r.draft.preset;
   const row = (labelKey: CopyKey, value: string, binding: boolean): ReceiptRow => ({ label: text(labelKey), value: { kind: 'text', text: value }, binding });
   const rows: ReceiptRow[] = [];
   const relend = (): string => {
+    const kept = chosen === null;
     switch (e.relend) {
-      case 'given':
-        return text(chosen !== null && !chosen.relend ? 'autoLend.relendGivenKept' : 'autoLend.relendGiven');
-      case 'granted': {
-        const s = r.preset.relend;
-        const regain = s.kind === 'grant' && s.regain.length > 0;
-        if (regain) return text('autoLend.relendGrantedRegain');
-        if (s.kind === 'grant' && s.kept !== 0) return format('autoLend.relendGrantedAdd', { keeper: r.preset.keeper ?? '', actions: actionsLine(s.kept, copy) });
-        return format('autoLend.relendGranted', { keeper: r.preset.keeper ?? '' });
-      }
+      case 'on':
+        return text(kept ? 'autoLend.relendKeptOn' : 'autoLend.relendOn');
       case 'off':
-        return text('autoLend.relendOff');
+        return text(kept ? 'autoLend.relendKeptOff' : 'autoLend.relendOff');
       case 'vpfi':
         return text('autoLend.relendVpfi');
-      case 'full':
-        return text('autoLend.relendFull');
-      case 'unconfirmed':
-        return text('autoLend.relendUnconfirmed');
       case 'unknown':
         return text('autoLend.relendUnknown');
-      case 'no-keeper':
-        return text('autoLend.relendNoKeeper');
     }
   };
-  rows.push(row('autoLend.rowRelend', relend(), e.relend === 'granted'));
+  rows.push(row('autoLend.rowRelend', relend(), e.relendStep));
   if (chosen !== null) {
     const off = instantOff(e.proRata, r.preset.instant);
     const instant = (on: boolean, picked: boolean): string => {
@@ -469,15 +444,11 @@ export function presetRows(r: AutoLendReview, copy: Copy): ReceiptRow[] {
 
 /** #3761 — what the lender's choices mean, stated before signing. */
 export function presetConsequences(r: AutoLendReview, copy: Copy): ReceiptText[] {
-  const { text, format } = copy;
+  const { text } = copy;
   const e = r.effective;
   const out: ReceiptText[] = [];
-  const s = r.preset.relend;
-  if (e.relend === 'granted' && s.kind === 'grant' && s.regain.length > 0) {
-    out.push(format('autoLend.loseRelendRegain', { list: s.regain.map((g) => regainLine(g, copy)).join('; ') }));
-  }
-  // #3763 rule 7: a permission given or held is not a runner.
-  if ((e.relend === 'granted' || e.relend === 'given') && r.preset.roll !== 'running') {
+  // #3763 rule 7: a setting that allows the roll is not a runner.
+  if (e.relend === 'on' && r.preset.roll !== 'running') {
     out.push(text(r.preset.roll === 'unknown' ? 'autoLend.loseRelendRunUnknown' : 'autoLend.loseRelendNoRun'));
   }
   if (anyInstant(e)) {
@@ -508,15 +479,9 @@ export function openEndedSections(draft: AutoLendDraft, handover: boolean, copy:
   ];
 }
 
-/** One keeper approval switching access back on restores, in plain words. */
-export function regainLine(g: KeeperGrant, copy: Copy): string {
-  const acts = actionsIn(g.actions).map((a) => copy.text(a.key));
-  return copy.format('autoLend.regainLine', { keeper: g.keeper, actions: acts.length > 0 ? acts.join(', ') : copy.text('autoLend.regainNone') });
-}
-
 /** #3761 — the outcome of each choice the batch carried, measured from its
- *  own logs: the instant-market consents as recorded, and the keeper's roll
- *  permission (and keeper access, where the batch switched it on). */
+ *  own logs: the instant-market consents and the re-lend setting as
+ *  recorded. */
 export function presetLegs(logs: PresetLogs, e: EffectivePreset, copy: Copy): LegOutcome[] {
   const { text } = copy;
   const legs: LegOutcome[] = [];
@@ -526,13 +491,9 @@ export function presetLegs(logs: PresetLogs, e: EffectivePreset, copy: Copy): Le
     if (got !== null && got.fills === e.fills && got.renewal === e.renewal && got.takeover === e.takeover) legs.push({ status: 'done', label });
     else legs.push({ status: 'not-done', label, reason: text('autoLend.legInstantMissing') });
   }
-  if (e.keeper.length > 0) {
-    const label = text('autoLend.legRelend');
-    const wantsAccess = e.keeper.some((c) => c.kind === 'access');
-    const wantsActions = e.keeper.some((c) => c.kind === 'approve' || c.kind === 'actions');
-    const actionsOk = !wantsActions || (logs.keeperActions !== null && (logs.keeperActions & AUTO_ROLL) !== 0);
-    const accessOk = !wantsAccess || logs.access === true;
-    if (actionsOk && accessOk) legs.push({ status: 'done', label });
+  if (e.relendStep && (e.relend === 'on' || e.relend === 'off')) {
+    const label = text(e.relend === 'on' ? 'autoLend.legRelend' : 'autoLend.legRelendOff');
+    if (logs.relend === (e.relend === 'on')) legs.push({ status: 'done', label });
     else legs.push({ status: 'not-done', label, reason: text('autoLend.legRelendMissing') });
   }
   return legs;

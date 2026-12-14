@@ -27,7 +27,10 @@ export type NotShownReason =
   /** The contract exposes no read for it. */
   | 'no-getter'
   /** An explanatory section of the document, not a setting. */
-  | 'explanatory';
+  | 'explanatory'
+  /** The contract reports it, but this page does not read it yet: a stated
+   *  gap, not a reason it is left out for good. */
+  | 'not-read-yet';
 
 export type DocCoverage =
   | {
@@ -42,8 +45,20 @@ export type DocCoverage =
 /** Keyed by the heading text exactly as the document writes it, after `### `. */
 export const DOC_COVERAGE: Readonly<Record<string, DocCoverage>> = {
   'Treasury fee on lender interest': { shown: ['treasuryFeeBps'] },
-  'Loan-initiation fee': { shown: ['loanInitiationFeeBps', 'lifBaseTermDays', 'lifYearlyBps', 'lifYearDays'] },
-  'LIF matcher kickback': { shown: ['lifMatcherFeeBps'] },
+  'Loan-initiation fee': { shown: ['loanInitiationFeeBps', 'lifFirstPeriodDays', 'lifYearlyBps'] },
+  // #4226 — the opening fee's slices, each a rate of the fee the borrower
+  // is charged. Only the matcher's rate is read here today; the others are
+  // reported by `FeeLevelsFacet.getFeeSettings`, which this page does not
+  // read yet.
+  'Slices of the opening fee (#4226)': {
+    shown: ['lifMatcherFeeBps'],
+    alsoNotShown: {
+      integratorDefaultRate: 'not-read-yet',
+      referralRates: 'not-read-yet',
+      referralPeriodDays: 'not-read-yet',
+      treasuryFeeSplit: 'not-read-yet',
+    },
+  },
   'VPFI tier discount thresholds + tier discount BPS': { shown: ['tierThresholds', 'tierDiscountBps'] },
   'Liquidation handling fee + max slippage + max liquidator incentive': {
     shown: ['liquidationHandlingFeeBps', 'maxLiquidationSlippageBps', 'maxLiquidatorIncentiveBps'],

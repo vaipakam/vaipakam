@@ -103,6 +103,10 @@ class FakeDiamond {
   registry = new Set<string>();
   /** What the oracle answers by the time the refresh is simulated. */
   statusAtSend: Map<string, number> | null = null;
+  // #4399 step 8 — per asset: the total, the stop, a running count, and the
+  // live liens a finished count would find; `nextLoanId` bounds a count.
+  pledges = new Map<string, { pledged: bigint; short: boolean; counting: boolean; cursor: bigint; shortSince: bigint; running: bigint; liens: bigint }>();
+  nextLoanId = 2500n;
 
   readContract = async ({ functionName, args = [], blockNumber }: { functionName: string; args?: readonly unknown[]; blockNumber?: bigint }): Promise<unknown> => {
     const a = args as readonly any[];
@@ -134,6 +138,11 @@ class FakeDiamond {
       }
       case 'getSanctionsOracle':
         return this.oracle;
+      case 'getPledgeRecord': {
+        const r = this.pledges.get(String(a[0]).toLowerCase());
+        if (r === undefined) return [0n, { short: false, counting: false, cursor: 0n, shortSince: 0n, running: 0n }];
+        return [r.pledged, { short: r.short, counting: r.counting, cursor: r.cursor, shortSince: r.shortSince, running: r.running }];
+      }
       case 'sanctionsStatus':
         return this.status.get(String(a[0]).toLowerCase()) ?? SANCTIONS.Clean;
       case 'isSanctionsConfirmedFlagged':
@@ -198,6 +207,21 @@ class FakeDiamond {
           const [retired, remaining] = this.compactResult(ix, BigInt(a[1]));
           this.lastLogs = retired > 0n ? [logOf('RewardEntryIndexCompacted', { user: a[0], retired, remaining })] : [];
           this.indexes.set(user, { total: remaining, settled: ix.settled - retired });
+        };
+      }
+      case 'countPledged': {
+        const r = this.pledges.get(String(a[0]).toLowerCase());
+        if (r === undefined) throw revert('InvalidAddress');
+        return () => {
+          if (!r.counting) Object.assign(r, { counting: true, cursor: 1n });
+          const next = r.cursor + BigInt(a[1]);
+          if (next > this.nextLoanId) {
+            this.lastLogs = [logOf('PledgedAmountCorrected', { asset: a[0], before: r.pledged, after_: r.liens, byGovernance: false })];
+            Object.assign(r, { pledged: r.liens, short: false, counting: false, cursor: 0n, shortSince: 0n, running: 0n });
+          } else {
+            this.lastLogs = [];
+            r.cursor = next;
+          }
         };
       }
       case 'refreshSanctionsFlag': {
@@ -329,8 +353,14 @@ describe('a run', () => {
   let d: FakeDiamond;
   let ledger: FakeLedger;
   let cursors: ReturnType<typeof memoryScanCursors>;
+  let collateralAssets: string[] = [];
+  let alerts: string[] = [];
+  let cleared: string[] = [];
 
   beforeEach(() => {
+    collateralAssets = [];
+    alerts = [];
+    cleared = [];
     d = new FakeDiamond();
     ledger = new FakeLedger();
     cursors = memoryScanCursors();
@@ -353,6 +383,8 @@ describe('a run', () => {
       tierExclusion?: boolean;
       rewardIndex?: boolean;
       sanctionsFlags?: boolean;
+      pledgeAlert?: boolean;
+      pledgeCount?: boolean;
       sendDeadline?: number;
     } = {},
   ) =>
@@ -368,6 +400,15 @@ describe('a run', () => {
       tierExclusion: opts.tierExclusion,
       rewardIndex: opts.rewardIndex,
       sanctionsFlags: opts.sanctionsFlags,
+      pledgeAlert: opts.pledgeAlert,
+      pledgeCount: opts.pledgeCount,
+      collateralAssets: async () => collateralAssets,
+      pledgeAlertSend: async (asset) => {
+        alerts.push(asset);
+      },
+      pledgeAlertClear: async (asset) => {
+        cleared.push(asset);
+      },
       loanParties: async (after, limit) => [...parties].sort().filter((p) => p > after).slice(0, limit),
       cursors,
       ledger,
@@ -466,9 +507,10 @@ describe('a run', () => {
       d.getChainId = async () => {
         throw new PastRunDeadline('getChainId: past the read cutoff — read next run');
       };
-      const r = await run({ salesSync: true, tierPush: true, tierExclusion: true, rewardIndex: true, sanctionsFlags: true });
+      const r = await run({ salesSync: true, tierPush: true, tierExclusion: true, rewardIndex: true, sanctionsFlags: true, pledgeAlert: true, pledgeCount: true });
       expect(d.sent).toEqual([]);
       const line = describeReport(r);
+      expect(line).toContain('pledge-record=not worked (not reached this run)');
       expect(line).toContain('sale-sanctions-sync=not worked (not reached this run)');
       expect(line).toContain('tier-push-retry=not worked (not reached this run)');
       expect(line).toContain('tier-exclusion-refresh=not worked (not reached this run)');
@@ -732,6 +774,49 @@ describe('a run', () => {
       expect(refreshSends()).toEqual([]);
       expect(r.sanctionsFlags!.off).toMatch(/no sanctions oracle is set/);
       expect(cursors.rows.has(SCREEN_NEXT_ITEM)).toBe(false);
+    });
+  });
+  describe('step 8: pledge record (#4399)', () => {
+    const countSends = () => d.sent.filter((s) => s.fn === 'countPledged');
+    const [S, OK, RUN] = [addr(0x5a), addr(0x6b), addr(0x7c)];
+    beforeEach(() => {
+      collateralAssets = [S, OK, RUN, 'not-an-address'];
+      d.pledges.set(S, { pledged: 0n, short: true, counting: false, cursor: 0n, shortSince: 900n, running: 0n, liens: 70n });
+      d.pledges.set(OK, { pledged: 5n, short: false, counting: false, cursor: 0n, shortSince: 0n, running: 0n, liens: 5n });
+      d.pledges.set(RUN, { pledged: 9n, short: false, counting: true, cursor: 2001n, shortSince: 0n, running: 3n, liens: 9n });
+    });
+
+    it('reads and sends nothing while both flags are unset', async () => {
+      const r = await run();
+      expect(countSends()).toEqual([]);
+      expect(alerts).toEqual([]);
+      expect(r.pledgeRecord).toBeNull();
+      expect(describeReport(r)).toContain('pledge-record=off');
+    });
+
+    it('alerts for a short asset and clears the others, sending nothing without the count flag', async () => {
+      const r = await run({ pledgeAlert: true });
+      expect(alerts).toEqual([S]);
+      expect(cleared.sort()).toEqual([OK, RUN].sort());
+      expect(countSends()).toEqual([]);
+      expect(r.pledgeRecord!.assets).toBe(3);
+      expect(r.pledgeRecord!.short).toEqual([`${S}: since 900`]);
+      expect(describeReport(r)).toContain(`pledge-counting=${RUN}@2001`);
+    });
+
+    it('counts a short asset and carries on a running count, within its share of sends', async () => {
+      const r = await run({ pledgeCount: true });
+      expect(alerts).toEqual([]);
+      // S needs three sends (ids 1..2500 at 1000 a send); its share is three.
+      expect(countSends().map((s) => s.args[0])).toEqual([S, S, S]);
+      expect(d.pledges.get(S)).toMatchObject({ pledged: 70n, short: false, counting: false });
+      expect(r.pledgeRecord!.counted).toEqual([`${S}: at 1001`, `${S}: at 2001`, `${S}: finished, total 70`]);
+      expect(r.budgetReached.has('pledge-count')).toBe(true);
+      // The next run finishes the running count on RUN.
+      d.sent = [];
+      const r2 = await run({ pledgeCount: true });
+      expect(countSends().map((s) => s.args[0])).toEqual([RUN]);
+      expect(r2.pledgeRecord!.counted).toEqual([`${RUN}: finished, total 9`]);
     });
   });
 });

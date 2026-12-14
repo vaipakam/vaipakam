@@ -73,6 +73,14 @@ contract LenderIntentSlotsTest is SetupTest {
         );
     }
 
+    /// @dev #3719 row 8 — a slot edit's rate-terms event names both assets
+    ///      and the slot's longest term beside the warnings.
+    function test_slotEditEvent_namesAssetsAndTerm() public {
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit LenderIntentFacet.LenderIntentRateTermsSet(lender, mockERC20, mockCollateralERC20, 0, 0, 0, 0, MAX_DURATION);
+        _setSlot(0, LOW_FLOOR);
+    }
+
     /// @dev Add `amount` to the lender's one lending balance in the asset.
     function _addBalance(uint256 amount) internal {
         ERC20Mock(mockERC20).mint(lender, amount);

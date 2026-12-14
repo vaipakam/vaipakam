@@ -8,7 +8,6 @@ import LenderIntentFacetABI from './facet/LenderIntentFacet';
 // combined Diamond ABI since its functions live on the adapter, not the Diamond).
 import AggregatorAdapterFactoryFacetABI from './facet/AggregatorAdapterFactoryFacet';
 import AggregatorAdapterImplementationABI from './AggregatorAdapterImplementation.json';
-import BackstopFacetABI from './facet/BackstopFacet';
 import ConsolidationFacetABI from './facet/ConsolidationFacet';
 // #671 — self-sovereign progressive risk-access facet.
 import RiskAccessFacetABI from './facet/RiskAccessFacet';
@@ -17,7 +16,6 @@ import RiskAccessFacetABI from './facet/RiskAccessFacet';
 import RiskPreviewFacetABI from './facet/RiskPreviewFacet';
 // #1212 (E-10 Claim-All) — generic best-effort delegatecall batcher.
 import MulticallFacetABI from './facet/MulticallFacet';
-import BackstopVaultImplementationABI from './BackstopVaultImplementation.json';
 import OfferAcceptFacetABI from './facet/OfferAcceptFacet';
 import OfferPreviewFacetABI from './facet/OfferPreviewFacet';
 import OfferCancelFacetABI from './facet/OfferCancelFacet';
@@ -110,13 +108,13 @@ import SwapToRepaySettleFacetABI from './facet/SwapToRepaySettleFacet';
 import TreasuryParkFacetABI from './facet/TreasuryParkFacet';
 import CollateralSwapFacetABI from './facet/CollateralSwapFacet';
 import CollateralSwapCheckFacetABI from './facet/CollateralSwapCheckFacet';
+import ConfidenceTierFacetABI from './facet/ConfidenceTierFacet';
 import LenderAdvanceFacetABI from './facet/LenderAdvanceFacet';
 import LenderSideFacetABI from './facet/LenderSideFacet';
 import RateLinkFacetABI from './facet/RateLinkFacet';
 // #3843 — the sale reads, split off RiskPreviewFacet (EIP-170).
 import SaleAdmissionFacetABI from './facet/SaleAdmissionFacet';
-// #3843 — backstop Role B (absorb) governance, split off BackstopFacet.
-import BackstopAbsorbFacetABI from './facet/BackstopAbsorbFacet';
+// #3843 — the standing-intent fill preview, split off RiskPreviewFacet.
 import IntentPreviewFacetABI from './facet/IntentPreviewFacet';
 import ExitInstructionFacetABI from './facet/ExitInstructionFacet';
 import LendingBalanceFacetABI from './facet/LendingBalanceFacet';
@@ -127,6 +125,7 @@ import EarlyWithdrawalSettleFacetABI from './facet/EarlyWithdrawalSettleFacet';
 import RewardStagingViewFacetABI from './facet/RewardStagingViewFacet';
 import FlashLoanFacetABI from './facet/FlashLoanFacet';
 import VaultRepayFacetABI from './facet/VaultRepayFacet';
+import VaultAssetRepayFacetABI from './facet/VaultAssetRepayFacet';
 import ClaimFacetABI from './facet/ClaimFacet';
 import ClaimViewFacetABI from './facet/ClaimViewFacet';
 import LenderIntentViewFacetABI from './facet/LenderIntentViewFacet';
@@ -291,8 +290,6 @@ export {
   LenderIntentFacetABI,
   AggregatorAdapterFactoryFacetABI,
   AggregatorAdapterImplementationABI,
-  BackstopFacetABI,
-  BackstopVaultImplementationABI,
   ConsolidationFacetABI,
   RiskAccessFacetABI,
   RiskPreviewFacetABI,
@@ -365,11 +362,11 @@ export {
   TreasuryParkFacetABI,
   CollateralSwapFacetABI,
   CollateralSwapCheckFacetABI,
+  ConfidenceTierFacetABI,
   LenderAdvanceFacetABI,
   LenderSideFacetABI,
   RateLinkFacetABI,
   SaleAdmissionFacetABI,
-  BackstopAbsorbFacetABI,
   IntentPreviewFacetABI,
   ExitInstructionFacetABI,
   LendingBalanceFacetABI,
@@ -380,6 +377,7 @@ export {
   RewardStagingViewFacetABI,
   FlashLoanFacetABI,
   VaultRepayFacetABI,
+  VaultAssetRepayFacetABI,
   ClaimFacetABI,
   ClaimViewFacetABI,
   LenderIntentViewFacetABI,

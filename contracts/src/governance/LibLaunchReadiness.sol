@@ -21,7 +21,6 @@ interface ILaunchReadableDiamond {
     function getVPFIToken() external view returns (address);
     function getVaultBeacon() external view returns (address);
     function getRiskAccessUnlockCooldown() external view returns (uint64);
-    function getBackstopVault() external view returns (address);
     function getFusionLimitOrderProtocol() external view returns (address);
     function getCollateralListingExecutor() external view returns (address);
     function hasRole(bytes32 role, address account) external view returns (bool);
@@ -95,7 +94,6 @@ interface ILaunchVaultBeacon {
 /// @dev #3431 — the endpoints a vault implementation fixes in its code.
 interface ILaunchVaultCode {
     function TREASURY() external view returns (address);
-    function BACKSTOP() external view returns (address);
     function SEAPORT() external view returns (address);
     function ORDER_PROTOCOL() external view returns (address);
     function CONDUIT() external view returns (address);
@@ -362,11 +360,9 @@ library LibLaunchReadiness {
 
     /// @dev #3431 — every vault pays or approves only the endpoints fixed in
     ///      its CODE. One that differs from the Diamond's own setting would
-    ///      refuse every fee, backstop payment, swap-to-repay fill or listing
-    ///      fill, each with a named error but only once a user tried. So the
-    ///      launch refuses first: its backstop must be the Diamond's
-    ///      backstop vault, its order
-    ///      protocol the Diamond's 1inch protocol, and, once a listing
+    ///      refuse every fee, swap-to-repay fill or listing fill, each with a
+    ///      named error but only once a user tried. So the launch refuses
+    ///      first: its order protocol must be the Diamond's 1inch protocol, and, once a listing
     ///      executor is configured, its Seaport the executor's and its conduit
     ///      one the executor allows. Its conduit key must resolve, through its
     ///      Seaport's conduit controller, to its conduit. The treasury is not
@@ -395,12 +391,6 @@ library LibLaunchReadiness {
             c.detail = "the vault code fixes no endpoints (TREASURY() unreadable)";
             return c;
         }
-        try d.getBackstopVault() returns (address b) {
-            if (b != v.BACKSTOP()) {
-                c.detail = "the vault code's BACKSTOP is not the Diamond's backstop vault";
-                return c;
-            }
-        } catch {}
         try d.getFusionLimitOrderProtocol() returns (address lop) {
             if (lop != address(0) && lop != v.ORDER_PROTOCOL()) {
                 c.detail = "the vault code's ORDER_PROTOCOL is not the Diamond's 1inch order protocol: every swap-to-repay commit would be refused";
@@ -439,7 +429,7 @@ library LibLaunchReadiness {
             }
         } catch {}
         c.met = true;
-        c.detail = "the vault code's backstop, order protocol, price guard, Seaport and conduit match the Diamond's";
+        c.detail = "the vault code's order protocol, price guard, Seaport and conduit match the Diamond's";
     }
 
     /// @dev #3431 — whether the vault code's conduit key resolves, through

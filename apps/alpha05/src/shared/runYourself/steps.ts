@@ -84,10 +84,13 @@ export const ON_PLAN: Readonly<Record<OnPlanStep, { signature: string; pass: str
   reduce: { signature: 'ExitInstructionFacet.runReduce(uint256,struct:LibSwap.AdapterCall[],uint64)', pass: 'exitRunner' },
 };
 
-/** Steps on one loan that a later part of #4428 will offer. Empty since
- *  part 3 offered the exit instruction's runs; kept so a new step can be
- *  placed here, and the test still reads it. */
-export const LATER: Readonly<Record<string, string>> = {};
+/** Steps on one loan that a later part of #4428 will offer. The in-place
+ *  extension (#3934, K3) runs by rule inside its window and is open to
+ *  anyone, so it belongs on the loan's page; until that part builds its
+ *  due time and preview, it is listed here rather than offered. */
+export const LATER: Readonly<Record<string, string>> = {
+  'AutoLifecycleFacet.extendLoanInPlace(uint256)': 'autoLifecycle',
+};
 
 /** Why a keeper-backed step is not offered on a loan's page. */
 export type NotOfferedReason =
@@ -102,8 +105,6 @@ export type NotOfferedReason =
   /** The slot owner's own convenience: an unrolled repayment is still
    *  claimed by the lender side as any other, so nobody is left stuck. */
   | 'claimInstead'
-  /** The retired backstop's fill; the platform does not lend (#4137). */
-  | 'backstopRetired'
   /** Platform upkeep that touches no single loan's outcome. */
   | 'platformUpkeep';
 
@@ -130,11 +131,13 @@ export const NOT_OFFERED_PASSES: Readonly<Record<string, NotOfferedReason>> = {
   rewardDeliveryConflict: 'platformUpkeep',
   remitAck: 'platformUpkeep',
   rewardStagingUpkeep: 'platformUpkeep',
+  // A collateral asset's confidence reading and its tier step: per asset,
+  // not per loan, so no party waits on them.
+  liquidityConfidence: 'platformUpkeep',
 };
 
 /** Single steps not offered, inside passes that have offered ones. */
 export const NOT_OFFERED_STEPS: Readonly<Record<string, NotOfferedReason>> = {
-  'BackstopFacet.backstopFill': 'backstopRetired',
   'OfferMatchFacet.matchOffers': 'matching',
   'OfferMatchIntentFacet.matchIntent': 'matching',
   'LenderIntentFacet.recommitHeldToIntent': 'ownStepElsewhere',

@@ -68,6 +68,14 @@ export const E2E_BUNDLE_RUN_ID = path.resolve(HERE, '..', '.state', 'deployments
  */
 export const E2E_ADMIN_KEY = path.resolve(HERE, '..', '.state', 'admin-key.json');
 
+/**
+ * #4083 — the Diamond and the fixture tokens global setup gave the top
+ * confidence tier (`proveFixtureCollateral`), so `anvil.ts` can stamp the tier
+ * again after a spec moves the clock. Written by `deployFixture` before the
+ * run-id stamp.
+ */
+export const E2E_CONFIDENCE = path.resolve(HERE, '..', '.state', 'confidence.json');
+
 export function loadAdminKey(): `0x${string}` {
   const rec = JSON.parse(fs.readFileSync(E2E_ADMIN_KEY, 'utf8')) as { runId?: string; adminKey?: string };
   if (rec.runId !== e2eRunId() || !rec.adminKey || !/^0x[0-9a-fA-F]{64}$/.test(rec.adminKey)) {

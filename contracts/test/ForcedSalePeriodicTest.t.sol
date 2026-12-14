@@ -187,6 +187,12 @@ contract ForcedSalePeriodicTest is SetupTest {
             abi.encodeWithSelector(OracleFacet.getCloseOutLiquidityTier.selector, mockCollateralERC20),
             abi.encode(uint8(3))
         );
+        // #4083 — the sale floor reads the tier under the confidence cap.
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getEffectiveCloseOutLiquidityTier.selector, mockCollateralERC20),
+            abi.encode(uint8(3))
+        );
         address[] memory assets = new address[](2);
         assets[0] = mockCollateralERC20;
         assets[1] = mockERC20;

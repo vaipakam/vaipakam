@@ -216,10 +216,12 @@ Dos comisiones, ambas pequeñas:
   En un préstamo a 30 días al 8% APR de 1.000 USDC, el prestamista
   gana ~6,58 USDC de intereses, de los cuales ~0,132 USDC son la
   Comisión sobre Rendimiento al tipo por defecto.
-- **Comisión de Iniciación del Préstamo** — una comisión única sobre
-  el importe prestado, pagada por el prestatario en el origen. Su
-  tarifa se está actualizando antes del lanzamiento. En el préstamo
-  de 1.000 USDC a 30 días de arriba, con la configuración actual, eso es `{liveValue:exampleInitiationFee}` USDC.
+- **Comisión de Iniciación del Préstamo** — una parte del importe
+  prestado que se cuenta por día del plazo del préstamo, pagada por el
+  prestatario en el origen: `{liveValue:loanInitiationFeeBps}`% durante los primeros
+  `{liveValue:lifFirstPeriodDays}` días, por día, y luego `{liveValue:lifYearlyBps}`% al año,
+  por día, por cada día posterior. En el préstamo
+  de 1.000 USDC a 30 días de arriba, eso es `{liveValue:exampleInitiationFee}` USDC.
 
 Ambas comisiones pueden tener un **descuento de hasta el
 `{liveValue:tier4DiscountBps}`%** manteniendo VPFI en vault (ver más

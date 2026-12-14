@@ -25,7 +25,7 @@ export function lenderReceipt(r: AcceptReview, meta: TokenMetaMap | null, copy: 
   const o = r.offer;
   // Read for a lender review; zero only if a borrower review reaches here.
   const shareBps = r.protocolShareBps ?? 0n;
-  const f = lenderFigures(r.preview, o.durationDays, r.matcher, shareBps);
+  const f = lenderFigures(r.preview, o.durationDays, shareBps);
   const lending = o.lendingAsset;
   const collateral = o.collateralAsset;
   const amount = (asset: Hex, value: bigint) => ({ kind: 'amount' as const, asset, amount: value });
@@ -42,9 +42,8 @@ export function lenderReceipt(r: AcceptReview, meta: TokenMetaMap | null, copy: 
       binding: true,
     },
     { label: text('lendAccept.rowFee'), value: amount(lending, f.fee), binding: true },
-    ...(f.feeBack > 0n ? [{ label: text('lendAccept.rowFeeBack'), value: amount(lending, f.feeBack), binding: true }] : []),
     // The borrower's own Full tariff is confirmed only as the loan opens,
-    // and it lowers the fee (and the share paid back), never raises it.
+    // and it lowers the fee, never raises it.
     ...(o.creatorFull ? [textRow('lendAccept.rowFeeTariff', text('lendAccept.feeTariff'), false)] : []),
     { label: text('lendAccept.rowCollateral'), value: amount(collateral, f.collateral), binding: true },
     ...valueRows(r, meta, copy),

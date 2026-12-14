@@ -8,37 +8,40 @@ import {
   sameLifTerms,
 } from './initiationFee';
 
-// The contract defaults (#3649): 0.2% up to 30 days, 0.5% at 365 days, then
-// 0.5% a year pro rata.
-const T = { baseBps: 20, baseTermDays: 30, yearlyBps: 50, yearDays: 365 };
+// The contract defaults (#4226): 0.2% for a 30-day first period, by the
+// day, then 0.8% a year by the day after it.
+const T = { firstPeriodBps: 20, firstPeriodDays: 30, yearlyBps: 80 };
 
-describe('the initiation fee term rule (mirrors LibInitiationFee)', () => {
-  it('charges the base rate up to the base term', () => {
-    expect(lifFeeOf(1_000_000n, T, 1)).toBe(2_000n);
+describe('the opening fee rule (mirrors LibInitiationFee)', () => {
+  it('charges the first-period rate by the day', () => {
+    expect(lifFeeOf(1_000_000n, T, 1)).toBe(66n); // 0.2% / 30, rounded down
+    expect(lifFeeOf(1_000_000n, T, 15)).toBe(1_000n);
     expect(lifFeeOf(1_000_000n, T, 30)).toBe(2_000n);
     expect(formatLifRate(T, 30)).toBe('0.2%');
+    expect(lifRateBpsDown(T, 1)).toBe(0);
+    expect(lifRateBpsUp(T, 1)).toBe(1);
   });
 
-  it('rises in a straight line to the yearly rate at the one-year point', () => {
-    // 31 days: (20·334 + 50·1) / 335 = 20.089… bps.
+  it('adds the yearly rate by the day after the first period, with no step', () => {
+    // 31 days: (20·365 + 80·1) / 365 = 20.219… bps.
     expect(lifRateBpsDown(T, 31)).toBe(20);
     expect(lifRateBpsUp(T, 31)).toBe(21);
-    expect(lifFeeOf(1_000_000n, T, 31)).toBe(2_008n);
-    expect(lifRatePercentText(T, 31)).toBe('0.201');
-    expect(lifFeeOf(1_000_000n, T, 365)).toBe(5_000n);
-    expect(formatLifRate(T, 365)).toBe('0.5%');
+    expect(lifFeeOf(1_000_000n, T, 31)).toBe(2_021n);
+    expect(lifRatePercentText(T, 31)).toBe('0.203');
+    // 395 days: 0.2% + 0.8% = 1%.
+    expect(lifFeeOf(1_000_000n, T, 395)).toBe(10_000n);
+    expect(formatLifRate(T, 395)).toBe('1%');
   });
 
-  it('takes the yearly rate pro rata past one year, with no step', () => {
-    expect(lifFeeOf(1_000_000n, T, 730)).toBe(10_000n);
-    expect(lifRateBpsUp(T, 366)).toBe(51);
-    expect(lifRateBpsDown(T, 366)).toBe(50);
-    expect(lifFeeOf(3_650_000n, T, 366)).toBe(18_300n);
+  it('takes a zero rate as a setting', () => {
+    const Z = { firstPeriodBps: 0, firstPeriodDays: 30, yearlyBps: 0 };
+    expect(lifFeeOf(1_000_000n, Z, 30)).toBe(0n);
+    expect(lifFeeOf(1_000_000n, Z, 4_000)).toBe(0n);
   });
 
   it('rounds the displayed rate up so it is never below the rate charged', () => {
-    // 200 days: (20·165 + 50·170) / 335 = 35.223… bps → 0.35223…% → "0.353%".
-    expect(formatLifRate(T, 200)).toBe('0.353%');
+    // 200 days: (20·365 + 80·170) / 365 = 57.260… bps → "0.573%".
+    expect(formatLifRate(T, 200)).toBe('0.573%');
   });
 
   it('compares two reads, and an unread side never matches', () => {

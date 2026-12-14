@@ -425,14 +425,14 @@ contract TermsGateTest is SetupTest {
 
         _expectTerms(borrower, 2);
         vm.prank(borrower);
-        AutoLifecycleFacet(address(diamond)).extendLoanInPlace(loanId, 500, 30);
+        AutoLifecycleFacet(address(diamond)).extendLoanInPlace(loanId);
 
         assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).startTime, startBefore, "start unchanged");
         assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).durationDays, 30, "term unchanged");
 
         _accept(borrower, 2, H2);
         vm.prank(borrower);
-        AutoLifecycleFacet(address(diamond)).extendLoanInPlace(loanId, 500, 30);
+        AutoLifecycleFacet(address(diamond)).extendLoanInPlace(loanId);
         assertGt(LoanFacet(address(diamond)).getLoanDetails(loanId).startTime, startBefore, "extended");
     }
 
@@ -463,7 +463,7 @@ contract TermsGateTest is SetupTest {
         vm.warp(at);
         _expectTerms(lender, 2);
         vm.prank(borrower);
-        AutoLifecycleFacet(address(diamond)).extendLoanInPlace(loanId, 500, 30);
+        AutoLifecycleFacet(address(diamond)).extendLoanInPlace(loanId);
     }
 
     // ─── Never asked ──────────────────────────────────────────────────────

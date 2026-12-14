@@ -81,4 +81,24 @@ contract LoanClockFacet is IVaipakamErrors {
     function getSequencerOutageWindow() external view returns (uint256 downAt, uint256 windowEnd) {
         return LibLoanClock.guardOutageWindow();
     }
+
+    /**
+     * @notice #4404 — the total time from `from` to `to` (never past now)
+     *         inside any sequencer outage window: every outage the uptime
+     *         feed's rounds show in that span and the unreadable-sequencer
+     *         episode, each with its recovery window. A loan's late fee
+     *         starts at its due date moved later by this figure from the due
+     *         date to the moment the fee is priced. Zero where the network
+     *         has no sequencer feed (an L1) or the guard cannot be read. The
+     *         feed's rounds are read back a bounded number; history in the
+     *         span left unread counts as outage, so the figure is never less
+     *         than the true one. The one host of the guard read: the late fee
+     *         reaches it by self-call ({LibLoanClock.outageBetween}).
+     * @param from The start of the span.
+     * @param to The end of the span; time after now is not counted.
+     * @return total The time inside an outage window, in seconds.
+     */
+    function getSequencerOutageBetween(uint256 from, uint256 to) external view returns (uint256 total) {
+        return LibLoanClock.guardOutageBetween(from, to);
+    }
 }

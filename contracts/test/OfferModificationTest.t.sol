@@ -150,6 +150,20 @@ contract OfferModificationTest is SetupTest {
         assertEq(o.interestRateBpsMax, 900, "ceiling updated");
     }
 
+    /// @dev #3719 row 8 — an edit's event names the offer's own assets and
+    ///      term, so an alert built from it needs no earlier record.
+    function testEditEventNamesAssetsAndTerm() public {
+        uint256 id = _createLender();
+        vm.expectEmit(true, true, false, true, address(diamond));
+        emit OfferMutateFacet.OfferModified(
+            id, lender, 1000 ether, 1000 ether, 700, 900, 5000 ether, 5000 ether,
+            address(0), 0, 0, 0, lender,
+            OfferMutateFacet.OfferSubject(mockERC20, mockCollateralERC20, 30)
+        );
+        vm.prank(lender);
+        _mutate().setOfferRate(id, 700, 900, 0, 0, false, type(uint64).max);
+    }
+
     function testSetOfferRateRevertsInvalidRange() public {
         uint256 id = _createLender();
         vm.prank(lender);

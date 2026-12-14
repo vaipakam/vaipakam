@@ -112,6 +112,12 @@ contract SaleFloorTest is SetupTest {
             abi.encodeWithSelector(OracleFacet.getCloseOutLiquidityTier.selector, mockCollateralERC20),
             abi.encode(t)
         );
+        // #4083 — the sale floor reads the tier under the confidence cap.
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getEffectiveCloseOutLiquidityTier.selector, mockCollateralERC20),
+            abi.encode(t)
+        );
     }
 
     function _assets() internal view returns (address[] memory a) {

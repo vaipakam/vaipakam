@@ -5547,13 +5547,25 @@ contract RiskFacetTest is Test {
     // ─────────────────────────────────────────────────────────────────────
 
     /// @dev Open a loan while the collateral's close-out tier reads
-    ///      `closeOutTier` and its keeper tier is `keeperTier`.
+    ///      `closeOutTier` and its confidence tier is `keeperTier` (#4083:
+    ///      the stamp reads the close-out tier under the confidence tier,
+    ///      `OracleFacet.getEffectiveCloseOutLiquidityTier`, whose min is
+    ///      pinned in ConfidenceTierTest).
     function _openWithTiers(uint8 closeOutTier, uint8 keeperTier) private returns (uint256 loanId) {
-        TestMutatorFacet(address(diamond)).setKeeperTierRaw(mockCollateralERC20, keeperTier);
+        // The opening tier (PRC-615: a loan opened with none stamps none).
+        return _openWithTiers(closeOutTier, keeperTier, keeperTier);
+    }
+    function _openWithTiers(uint8 closeOutTier, uint8 keeperTier, uint8 openingTier) private returns (uint256 loanId) {
         vm.mockCall(
             address(diamond),
-            abi.encodeWithSelector(OracleFacet.getCloseOutLiquidityTier.selector, mockCollateralERC20),
-            abi.encode(closeOutTier)
+            abi.encodeWithSelector(OracleFacet.getEffectiveLiquidityTier.selector, mockCollateralERC20),
+            abi.encode(openingTier)
+        );
+        TestMutatorFacet(address(diamond)).setConfidenceTierRaw(mockCollateralERC20, keeperTier);
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getEffectiveCloseOutLiquidityTier.selector, mockCollateralERC20),
+            abi.encode(closeOutTier < keeperTier ? closeOutTier : keeperTier)
         );
         // The fixture's own mocks (the collateral reads Liquid) stay in
         // place: clearing them here would open later cases illiquid.
@@ -5593,6 +5605,16 @@ contract RiskFacetTest is Test {
         assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).liqDiscountTierAtInit, 3, "close-out tier stamped");
     }
 
+    /// @notice PRC-535 / PRC-615 (owner-account review): a loan whose
+    ///         collateral had no effective tier at its opening never takes the
+    ///         discounted route, whatever the separate close-out read finds.
+    function test_910_noOpeningTier_stampsNoDiscountWhateverTheCloseOutReads() public {
+        uint256 loanId = _openWithTiers(3, 3, 0);
+        LibVaipakam.Loan memory ln = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        assertEq(ln.liqDiscountTierAtInit, 0, "no tier at opening: the route is closed");
+        assertEq(ln.liqDiscountBpsAtInit, 0);
+    }
+
     /// @notice After the start, nothing moves the discount: not a live tier
     ///         read at liquidation, not a keeper-tier change, not a retune of
     ///         the discount table. The liquidation and its preview both
@@ -5602,7 +5624,7 @@ contract RiskFacetTest is Test {
         uint16 stamped = LibVaipakam.tierLiqDiscountLibraryDefaultBps(3);
         assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).liqDiscountBpsAtInit, stamped, "stamped");
 
-        TestMutatorFacet(address(diamond)).setKeeperTierRaw(mockCollateralERC20, 1);
+        TestMutatorFacet(address(diamond)).setConfidenceTierRaw(mockCollateralERC20, 1);
         TestMutatorFacet(address(diamond)).setTierLiqDiscountBpsRaw(1500, 1000, 800);
 
         TestMutatorFacet(address(diamond)).setDiscountPathEnabledRaw(true);

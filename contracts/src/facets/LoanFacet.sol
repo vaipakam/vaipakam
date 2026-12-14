@@ -339,15 +339,7 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
             // whose live loan the buyer is stepping into. No-op on the retail
             // deploy (KYC/country off); load-bearing on the industrial fork where
             // a borrower's tier/country may have degraded since origination.
-            LibCompliance.enforceCountryAndKyc(
-                address(this),
-                acceptor,
-                currentBorrower,
-                linked.principalAsset,
-                linked.principal,
-                linked.collateralAsset,
-                linked.collateralAmount
-            );
+            LibCompliance.enforceCountryAndKyc(address(this), acceptor, currentBorrower, linked);
         }
 
         LibVaipakam.LiquidityStatus lendingAssetLiquidity = OracleFacet(

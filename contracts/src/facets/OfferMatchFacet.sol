@@ -48,7 +48,7 @@ import {OfferPreviewFacet} from "./OfferPreviewFacet.sol";
  *      across the codebase.
  *
  *      #1219 (S-4) — HOST SPLIT. `matchIntent` (the standing-intent fill the
- *      solver / backstop / adapter routes enter) lives in
+ *      solver / adapter routes enter) lives in
  *      `OfferMatchIntentFacet` since the capacity gates landed: this facet
  *      sat 293 B under EIP-170, less than one cross-facet call, so the three
  *      fill gates could not inline here. The match-execution core both hosts
@@ -124,7 +124,8 @@ contract OfferMatchFacet is DiamondReentrancyGuard, DiamondPausable {
                 result.matchAmount,
                 lenderOfferId,
                 st.offers[lenderOfferId].creator,
-                st.offers[borrowerOfferId].creator
+                st.offers[borrowerOfferId].creator,
+                result.reqCollateral
             );
             if (r == OfferPriceGuardFacet.OriginationRefusal.NetworkClosing) {
                 result.errorCode = LibOfferMatch.MatchError.NetworkClosing;
@@ -136,6 +137,10 @@ contract OfferMatchFacet is DiamondReentrancyGuard, DiamondPausable {
                 result.errorCode = LibOfferMatch.MatchError.PriceGuardRefused;
             } else if (r == OfferPriceGuardFacet.OriginationRefusal.OfferHolderFlagged) {
                 result.errorCode = LibOfferMatch.MatchError.OfferHolderFlagged;
+            } else if (r == OfferPriceGuardFacet.OriginationRefusal.ExposureLimitReached) {
+                result.errorCode = LibOfferMatch.MatchError.ExposureLimitReached;
+            } else if (r == OfferPriceGuardFacet.OriginationRefusal.PledgeRecordShort) {
+                result.errorCode = LibOfferMatch.MatchError.PledgeRecordShort;
             }
         }
     }
@@ -143,10 +148,9 @@ contract OfferMatchFacet is DiamondReentrancyGuard, DiamondPausable {
     /// @notice Range Orders Phase 1 — match a lender offer against a
     ///         borrower offer. Permissionless; `msg.sender` is recorded
     ///         on the resulting loan as the matcher and receives the
-    ///         LIF kickback (see `cfgLifMatcherFeeBps`) at terminal
-    ///         (lender-asset path: at match via `_acceptOffer` LIF
-    ///         split; VPFI path: at proper close / default via
-    ///         `LibVPFIDiscount`).
+    ///         matcher's slice of the initiation fee charged (see
+    ///         `cfgLifMatcherFeeBps`, #4226), at match, through the
+    ///         `_acceptOffer` fee charge.
     /// @dev    Gated on the `partialFillEnabled` master flag (default
     ///         off on a fresh deploy). When active, validates via
     ///         `LibOfferMatch.previewMatch`, carries the match terms,

@@ -304,6 +304,7 @@ contract SequencerOutageLoanClockTest is SetupTest {
     /// @dev The maturity falls inside the outage: no fee through the end of
     ///      the recovery window, then the schedule runs from there.
     /// @custom:spec PLT-090 functional
+    /// @custom:spec PLT-091 functional
     function test_lateFee_noFeeForTheOutageAroundTheMaturity() public {
         uint256 loanId = _openLoan();
         _wireFeed();
@@ -342,6 +343,72 @@ contract SequencerOutageLoanClockTest is SetupTest {
         assertEq(LoanClockProbeFacet(address(diamond)).probeLateFee(loanId), (PRINCIPAL * 150) / 10_000);
         vm.warp(upAt + RECOVERY + 1 days);
         assertEq(LoanClockProbeFacet(address(diamond)).probeLateFee(loanId), (PRINCIPAL * 200) / 10_000);
+    }
+
+    /// @dev #4404: two outages after the maturity. The time inside BOTH
+    ///      windows is taken out of the late time, not only the latest.
+    /// @custom:spec PLT-090 functional
+    /// @custom:spec PLT-091 functional
+    function test_lateFee_everyOutageAfterTheMaturityIsTakenOut() public {
+        uint256 loanId = _openLoan();
+        _wireFeed();
+        (uint256 maturity,) = _deadlines(loanId);
+        // 1 day late, a 1-day outage + 1h recovery, 1 day late, another
+        // 1-day outage + 1h recovery, then 1 more day late: 3 days counted.
+        uint256 d1 = maturity + 1 days;
+        uint256 up1 = d1 + 1 days;
+        uint256 d2 = up1 + RECOVERY + 1 days;
+        uint256 up2 = d2 + 1 days;
+        _outage(d1, up1);
+        _outage(d2, up2);
+        uint256 end = up2 + RECOVERY + 1 days;
+
+        vm.warp(end - 1);
+        assertEq(LoanClockProbeFacet(address(diamond)).probeLateFee(loanId), (PRINCIPAL * 200) / 10_000, "2 whole days");
+        vm.warp(end);
+        assertEq(
+            LoanClockProbeFacet(address(diamond)).probeLateFee(loanId),
+            (PRINCIPAL * 250) / 10_000,
+            "3 days late; with only the latest window counted it would be 4 days and 1 hour"
+        );
+
+        // The read the late fee takes, and the span it is bounded to.
+        assertEq(guard.sequencerOutageBetween(maturity, end), 2 * (1 days + RECOVERY), "both windows");
+        assertEq(guard.sequencerOutageBetween(maturity, up1), 1 days, "clipped to the end of the span");
+        assertEq(guard.sequencerOutageBetween(maturity, end + 30 days), 2 * (1 days + RECOVERY), "never past now");
+        assertEq(guard.sequencerOutageBetween(end, maturity), 0, "an empty span");
+        assertEq(LoanClockFacet(address(diamond)).getSequencerOutageBetween(maturity, end), 2 * (1 days + RECOVERY));
+    }
+
+    /// @dev #4404: four outages after the maturity, more than the bounded
+    ///      walk reads back. The time before the oldest round it reads,
+    ///      from the maturity on, counts as outage: the fee is only lower.
+    /// @custom:spec PLT-091 functional
+    function test_lateFee_historyBeyondTheWalkCountsAsOutage() public {
+        uint256 loanId = _openLoan();
+        _wireFeed();
+        (uint256 maturity,) = _deadlines(loanId);
+        uint256[4] memory down;
+        for (uint256 k; k < 4; ++k) {
+            down[k] = maturity + 1 days + k * 2 days;
+            _outage(down[k], down[k] + 1 minutes);
+        }
+        uint256 end = down[3] + 1 minutes + RECOVERY + 1 days;
+        vm.warp(end);
+        // The walk reads the last six rounds: back to the second outage's
+        // down round. From the maturity through that outage's recovery
+        // counts as outage, then the last two windows.
+        uint256 counted = (down[1] + 1 minutes + RECOVERY - maturity) + 2 * (1 minutes + RECOVERY);
+        assertEq(guard.sequencerOutageBetween(maturity, end), counted, "unread history counts as outage");
+        // Late time: the two gaps between the last three outages and the
+        // last day, 5 days less 2 minutes and 2 hours: 4 whole days.
+        assertEq(LoanClockProbeFacet(address(diamond)).probeLateFee(loanId), (PRINCIPAL * 300) / 10_000);
+    }
+
+    /// @dev #4404: without a feed the late fee read is zero.
+    function test_outageBetween_noFeedIsZero() public view {
+        assertEq(guard.sequencerOutageBetween(0, block.timestamp), 0);
+        assertEq(LoanClockFacet(address(diamond)).getSequencerOutageBetween(0, block.timestamp), 0);
     }
 
     function test_lateFee_unchangedWithoutAFeed() public {

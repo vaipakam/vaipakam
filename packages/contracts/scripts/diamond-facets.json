@@ -5,7 +5,6 @@
     "SignedOfferFacet",
     "LenderIntentFacet",
     "AggregatorAdapterFactoryFacet",
-    "BackstopFacet",
     "ConsolidationFacet",
     "RiskAccessFacet",
     "RiskPreviewFacet",
@@ -77,6 +76,7 @@
     "CollateralSwapFacet",
     "CollateralSwapCheckFacet",
     "TreasuryParkFacet",
+    "ConfidenceTierFacet",
     "LenderAdvanceFacet",
     "LenderSideFacet",
     "ExitInstructionFacet",
@@ -88,6 +88,7 @@
     "RewardStagingViewFacet",
     "FlashLoanFacet",
     "VaultRepayFacet",
+    "VaultAssetRepayFacet",
     "ClaimFacet",
     "ClaimViewFacet",
     "LenderIntentViewFacet",
@@ -161,7 +162,6 @@
     "DiamondCutFacet",
     "RateLinkFacet",
     "SaleAdmissionFacet",
-    "BackstopAbsorbFacet",
     "IntentPreviewFacet"
   ],
   "proxy": [
@@ -170,7 +170,6 @@
   "standalone": [
     "OutflowLimitConfig",
     "AggregatorAdapterImplementation",
-    "BackstopVaultImplementation",
     "FlashLoanLiquidator",
     "KeeperBackupUpkeep",
     "RiskPremiumRateModel",

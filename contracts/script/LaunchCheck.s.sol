@@ -46,6 +46,8 @@ import {PriceGuardState} from "../src/oracle/PriceGuardState.sol";
  *        LAUNCH_CHECK_FLASH=<summary>|ok|differs|unknown
  *        LAUNCH_CHECK_ADDRESS_PLAN=<counts>|ok|differs|unknown   (#4365, see {_addressPlan})
  *        LAUNCH_CHECK_TOKEN_IDS=<what was read>|ok|differs|unknown   (#4365, see {_tokenIds})
+ *        LAUNCH_CHECK_TIER=<asset>: measured <m>, confidence <c>, effective <e>
+ *        LAUNCH_CHECK_TIERS=read|unknown   (a report, never a difference, #4083)
  *        LAUNCH_CHECK_VERDICT=pass|differences|unknown
  *      The paused assets are listed for the workflow to compare with the
  *      open entries of `docs/ops/AssetPauseLog.md` (#3880), which this
@@ -111,6 +113,7 @@ contract LaunchCheck is HandoverGate {
         console.log(string.concat("LAUNCH_CHECK_ADDRESS_PLAN=", plan, "|", planStatus));
         console.log(string.concat("LAUNCH_CHECK_TOKEN_IDS=", ids, "|", idsStatus));
         _pauses(json, diamond);
+        _tiers(json, diamond);
         console.log(
             string.concat(
                 "LAUNCH_CHECK_VERDICT=",
@@ -556,6 +559,85 @@ contract LaunchCheck is HandoverGate {
             if (_eq(rows[i].id, id)) return rows[i].expected == LaunchList.State.On;
         }
         return false;
+    }
+
+    /// @dev Each priced asset's liquidity tiers (#4083, PRC-529): the tier
+    ///      measured now, the confidence the asset has earned on chain (its
+    ///      cap: the held step as new loans read it, the keeper's hold
+    ///      applied) and the effective tier, the lower of the two. A report,
+    ///      never a difference: every asset starts with no confidence at a
+    ///      fresh deploy, and the network is unpaused only once its launch
+    ///      assets hold their first steps, which this lets the operator see.
+    ///      One line per asset, the asset and three numbers only; unknown
+    ///      when the assets or a tier cannot be read.
+    ///        LAUNCH_CHECK_TIER=<asset>: measured <m>, confidence <c>, effective <e>
+    ///        LAUNCH_CHECK_TIERS=read|unknown
+    function _tiers(string memory json, address diamond) internal {
+        try this.tierFindings(json, diamond) returns (
+            address[] memory assets, uint8[] memory measured, uint8[] memory confidence, uint8[] memory effective
+        ) {
+            for (uint256 i; i < assets.length; ++i) {
+                console.log(
+                    string.concat(
+                        "LAUNCH_CHECK_TIER=",
+                        vm.toString(assets[i]),
+                        ": measured ",
+                        vm.toString(measured[i]),
+                        ", confidence ",
+                        vm.toString(confidence[i]),
+                        ", effective ",
+                        vm.toString(effective[i])
+                    )
+                );
+            }
+            console.log("LAUNCH_CHECK_TIERS=read");
+        } catch {
+            if (_detail()) console.log("launch check: the liquidity tiers could not be read");
+            console.log("LAUNCH_CHECK_TIERS=unknown");
+        }
+    }
+
+    /// @notice The tiers {_tiers} prints, for every base the feed registry
+    ///         prices (the set {priceSourceFindings} reads).
+    /// @dev External only so `_tiers` can catch a failed read as unknown.
+    function tierFindings(string memory json, address diamond)
+        external
+        returns (address[] memory assets, uint8[] memory measured, uint8[] memory confidence, uint8[] memory effective)
+    {
+        require(msg.sender == address(this), "LaunchCheck: internal");
+        IPriceGuardSources guard = IPriceGuardSources(_registryPointer(diamond, RegistryKeys.PRICE_GUARD));
+        require(address(guard).code.length != 0, "LaunchCheck: the price guard has no code");
+        address registry =
+            address(uint160(uint256(guard.config(PriceGuardState.Kind.FeedRegistry, bytes32(0)))));
+        require(registry.code.length != 0, "LaunchCheck: the guard names no feed registry");
+        address[] memory bases = _pricedBases(json, registry);
+        uint256 n;
+        for (uint256 a; a < bases.length; ++a) {
+            if (bases[a].code.length != 0) ++n; // a denominator is not a token
+        }
+        assets = new address[](n);
+        measured = new uint8[](n);
+        confidence = new uint8[](n);
+        effective = new uint8[](n);
+        uint256 k;
+        for (uint256 a; a < bases.length; ++a) {
+            if (bases[a].code.length == 0) continue;
+            assets[k] = bases[a];
+            measured[k] = _tierRead(diamond, abi.encodeWithSignature("getLiquidityTier(address)", bases[a]));
+            confidence[k] = _tierRead(diamond, abi.encodeWithSignature("confidenceCap(address)", bases[a]));
+            effective[k] = _tierRead(diamond, abi.encodeWithSignature("getEffectiveLiquidityTier(address)", bases[a]));
+            ++k;
+        }
+    }
+
+    /// @dev One tier read through the Diamond: a number 0 to 3, else refused.
+    function _tierRead(address diamond, bytes memory data) internal view returns (uint8) {
+        (bool ok, bytes memory ret) = diamond.staticcall(data);
+        require(ok && ret.length == 32, "LaunchCheck: a liquidity tier is unreadable");
+        uint256 t = abi.decode(ret, (uint256));
+        require(t <= 3, "LaunchCheck: a liquidity tier is out of range");
+        // forge-lint: disable-next-line(unsafe-typecast)
+        return uint8(t);
     }
 
     /// @dev Every base the registry's `FeedSet` history leaves with a live

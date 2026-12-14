@@ -7,6 +7,7 @@ import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibCollateralStamp} from "../libraries/LibCollateralStamp.sol";
 import {LibConsolidation} from "../libraries/LibConsolidation.sol";
+import {LibVaultArrival} from "../libraries/LibVaultArrival.sol";
 import {LibDelivery} from "../libraries/LibDelivery.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibIntentFill} from "../libraries/LibIntentFill.sol";
@@ -133,8 +134,7 @@ contract CollateralSwapFacet is DiamondReentrancyGuard, DiamondPausable, IVaipak
         );
         if (!success) revert CollateralSwapAllRoutesFailed();
         if (spent != oldAmount) revert CollateralSwapPartialFill(spent, oldAmount);
-        LibDelivery.pushExact(newAsset, LibFacet.getOrCreateVault(loan.borrower), out);
-        LibVaipakam.recordVaultDeposit(loan.borrower, newAsset, out);
+        LibVaultArrival.heldExact(loan.borrower, LibFacet.getOrCreateVault(loan.borrower), newAsset, out);
 
         _rebase(loan, loanId, newAsset, out, lender, slot);
         CollateralSwapCheckFacet(address(this)).requireSwapAdmissible(loanId, slotMaxLtvBps);
@@ -199,6 +199,14 @@ contract CollateralSwapFacet is DiamondReentrancyGuard, DiamondPausable, IVaipak
         address lender,
         uint8 slot
     ) private {
+        // #4164 (PRC-540, PRC-541) — the swap is new exposure in the new
+        // asset and counts there in full: its exposure limit is asked here,
+        // after the sale, on the amount measured in the vault and before the
+        // new lien is written, in the same transaction, so a refusal undoes
+        // the sale. The old pledge was in another asset, so its release frees
+        // room only there. #4399 (PRC-636) — a short new asset refuses; a
+        // short old asset does not, since on that side this is a release.
+        CollateralConcentrationFacet(address(this)).requireExposureRoom(newAsset, amount);
         LibLoanCollateral.replaceAsset(loan, newAsset, amount);
         LibFacet.crossFacetCall(
             abi.encodeWithSelector(CollateralLienFacet.recreateCollateralLien.selector, loanId), bytes4(0)

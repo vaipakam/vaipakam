@@ -242,7 +242,7 @@ const FILL_MODE_AON = 1;
 //  AggregatorPaused, Inactive, RetiredVpfiLending, KeeperUnauthorized,
 //  BelowMinFill, ExposureExceeded, DurationTooLong, FullTermRequired,
 //  PartialRepayNotAllowed, CollateralUnresolvable, CapitalInsufficient, …,
-//  PairUnpriced = 28, BackstopDailyLimit = 29, TakeoverOffer = 30):
+//  PairUnpriced = 28, RetiredDailyLimit = 29 (#4137, never returned), TakeoverOffer = 30):
 
 /** GLOBAL codes — identical for every intent + borrower this tick, so the whole
  *  pass stops (Codex #748 r2/r3). 3/4 (the master kill-switches) additionally
@@ -451,10 +451,14 @@ interface IntentPreview {
 // After the fill pass, the keeper pages the on-chain registry of fully-repaid
 // intent loans (`getRollableIntentLoans`, the WI-2c part-2a discovery surface)
 // and AUTO-ROLLS each via `rollIntentLoan` — re-lending the proceeds straight
-// back into the lender's intent capital with no claim/refund round-trip. The
-// keeper must hold the lender's `KEEPER_ACTION_AUTO_ROLL` delegation (or be the
-// owner); a loan it isn't delegated for reverts, so the pass skips every later
-// loan with the SAME owner once one reverts for that reason.
+// back into the lender's intent capital with no claim/refund round-trip. Since
+// #3934 (K3) anyone may run the roll and the re-commit for a slot whose owner
+// leaves "lend again what comes back" on (`getRelendReturns`); there is no
+// keeper delegation and no `keepersPaused` gate on this step. The pass reads
+// that setting once per slot and leaves every loan of a slot with it off to
+// its owner. A slot the roll still refuses (`RelendReturnsOff`: the setting
+// changed, or the owner's account is locked or retired) is skipped for the
+// rest of the run.
 // ═══════════════════════════════════════════════════════════════════════
 
 /** Pagination size for `getRollableIntentLoans`. */
@@ -466,6 +470,10 @@ export interface RollableIntentLoan {
   owner: Address;
   lendingAsset: Address;
   collateralAsset: Address;
+  /** #3626 — the slot the loan was filled from; the roll returns to it, and
+   *  its "lend again what comes back" setting decides whether the keeper may
+   *  run the step (#3934 K3). */
+  slot: number;
   amount: bigint;
   /** #3629 — an OPEN loan with payments held for the lender position (a
    *  `recommitHeldToIntent` candidate); false for a fully repaid loan (a
@@ -1656,6 +1664,7 @@ function liftRollable(raw: Record<string, unknown>): RollableIntentLoan {
     owner: raw['owner'] as Address,
     lendingAsset: raw['lendingAsset'] as Address,
     collateralAsset: raw['collateralAsset'] as Address,
+    slot: Number((raw['slot'] as bigint | number | undefined) ?? 0),
     amount: BigInt(raw['amount'] as bigint | number),
     open: Boolean(raw['open']),
     held: BigInt((raw['held'] as bigint | number | undefined) ?? 0),
@@ -1793,12 +1802,44 @@ const ROLL_LEFT_TO_CLAIM = new Set([
   'LenderIntentEnded', // #3618 — the intent's lend-until time leaves no room
 ]);
 
-/** The roll pass's verdict on a failed `rollIntentLoan` estimate. Pure;
- *  pinned by the tests. */
-export function rollEstimateRefusal(err: unknown): 'unauthorized' | 'leftToClaim' | 'failed' {
-  if (redactedError(err, { stack: false }).includes('KeeperAccessRequired')) return 'unauthorized';
+/** The roll pass's verdict on a failed `rollIntentLoan` /
+ *  `recommitHeldToIntent` estimate. `relendOff` is the slot's refusal to be
+ *  run by anyone but its owner (#3934 K3). Pure; pinned by the tests. */
+export function rollEstimateRefusal(err: unknown): 'relendOff' | 'leftToClaim' | 'failed' {
   const name = revertErrorName(err);
+  if (name === 'RelendReturnsOff') return 'relendOff';
   return name !== null && ROLL_LEFT_TO_CLAIM.has(name) ? 'leftToClaim' : 'failed';
+}
+
+/** The key of the slot a registry row's loan returns to: one
+ *  `getRelendReturns` read answers every loan of the slot. Pure. */
+export function relendSlotKey(loan: RollableIntentLoan): string {
+  return [
+    loan.owner.toLowerCase(),
+    loan.lendingAsset.toLowerCase(),
+    loan.collateralAsset.toLowerCase(),
+    loan.slot,
+  ].join('|');
+}
+
+/** Whether the slot lends again what comes back, so anyone may run its roll
+ *  and re-commit (`LenderIntentViewFacet.getRelendReturns`, #3934 K3). Null
+ *  when it cannot be read; the slot's loans then wait for the next run. */
+async function readRelendReturns(ctx: KeeperContext, loan: RollableIntentLoan): Promise<boolean | null> {
+  try {
+    const [enabled] = (await ctx.client.readContract({
+      address: ctx.diamond,
+      abi: MATCHER_ABI,
+      functionName: 'getRelendReturns',
+      args: [loan.owner, loan.lendingAsset, loan.collateralAsset, loan.slot],
+    })) as readonly [boolean, boolean];
+    return enabled;
+  } catch (err) {
+    console.log(
+      `[matcher] chain=${ctx.chainId} roll pass: re-lend setting unread for loan=${Number(loan.loanId)}'s slot, left for the next run: ${summarizeFailure(err, 200)}`,
+    );
+    return null;
+  }
 }
 
 /** The platform's VPFI token, lower-cased, or null when it does not read (the
@@ -1823,9 +1864,9 @@ async function submitRoll(
   ctx: KeeperContext,
   loanId: bigint,
   route: RollRoute,
-): Promise<{ ok: boolean; unauthorized: boolean }> {
+): Promise<{ ok: boolean; relendOff: boolean }> {
   const account = ctx.wallet.account;
-  if (!account) return { ok: false, unauthorized: false };
+  if (!account) return { ok: false, relendOff: false };
   const { functionName } = route;
   let hash: Hex;
   try {
@@ -1838,12 +1879,12 @@ async function submitRoll(
       chain: ctx.wallet.chain,
     });
   } catch (err) {
-    const errStr = redactedError(err, { stack: false });
-    // KeeperAccessRequired — the keeper isn't AUTO_ROLL-delegated for this loan's
-    // owner; every later loan with the SAME owner is equally unrollable, so the
-    // caller skips them rather than re-probing each.
-    const unauthorized = errStr.includes('KeeperAccessRequired');
-    if (!unauthorized) {
+    // RelendReturnsOff — the slot stopped lending again what comes back (or
+    // its owner's account was locked or retired) since the setting was read;
+    // every later loan of the SAME slot is refused alike, so the caller skips
+    // them rather than re-probing each.
+    const relendOff = revertErrorName(err) === 'RelendReturnsOff';
+    if (!relendOff) {
       reportSendError(
         `[matcher] chain=${ctx.chainId} ${functionName} loan=${Number(loanId)}`,
         err,
@@ -1851,7 +1892,7 @@ async function submitRoll(
         console.log,
       );
     }
-    return { ok: false, unauthorized };
+    return { ok: false, relendOff };
   }
   try {
     const receipt = await ownReceipt(ctx.client, {
@@ -1862,26 +1903,28 @@ async function submitRoll(
       console.log(
         `[matcher] chain=${ctx.chainId} ${functionName} loan=${Number(loanId)} reverted on-chain tx=${hash}`,
       );
-      return { ok: false, unauthorized: false };
+      return { ok: false, relendOff: false };
     }
   } catch (err) {
     console.log(
       `[matcher] chain=${ctx.chainId} ${functionName} loan=${Number(loanId)} receipt wait failed tx=${hash}: ${summarizeFailure(err, 200)}`,
     );
-    return { ok: false, unauthorized: false };
+    return { ok: false, relendOff: false };
   }
   console.log(
     `[matcher] chain=${ctx.chainId} ${functionName === 'rollIntentLoan' || functionName === 'rollLoan' ? 'intent-rolled' : 'held-recommitted'} loan=${Number(loanId)}${route.address === ctx.diamond ? '' : ` via adapter ${route.address}`} tx=${hash}`,
   );
-  return { ok: true, unauthorized: false };
+  return { ok: true, relendOff: false };
 }
 
 /**
  * Auto-roll pass: page all fully-repaid intent loans + roll each via
  * `rollIntentLoan`. Shares the per-tick submit budget (`submitsUsed`) + wall-time
- * budget with the match/fill passes, and self-gates on `keepersPaused` (re-read
- * before each submit). A loan whose owner the keeper isn't AUTO_ROLL-delegated
- * for reverts; every later loan with that owner is then skipped. A loan worth
+ * budget with the match/fill passes. It runs a slot's loans only while that
+ * slot lends again what comes back (`getRelendReturns`, read once per slot,
+ * #3934 K3); it does not read `keepersPaused`, which no longer gates this open
+ * step. A slot the roll refuses with `RelendReturnsOff` is skipped for the
+ * rest of the run. A loan worth
  * less than {@link ROLL_MIN_VALUE_TO_GAS} times its gas is left for its owner
  * (#2760 item 3, rollGasFloor.ts).
  */
@@ -1895,10 +1938,6 @@ async function runIntentRollPass(
 ): Promise<void> {
   if (overBudget() || submitsUsed >= MAX_SUBMITS_PER_TICK) return;
   if (!ctx.wallet.account) return;
-  if (await keepersPaused(ctx)) {
-    logKeepersPausedOnce(ctx);
-    return;
-  }
 
   const rollable = await listRollableLoans(ctx, registryReadWindow(ctx, overBudget, passEndMs), run);
   if (rollable.length === 0) return;
@@ -1930,10 +1969,12 @@ async function runIntentRollPass(
   let leftToClaim = 0;
   let recommitted = 0;
   let otherKeeper = 0;
-  const unauthorizedOwners = new Set<string>();
+  let relendOff = 0;
+  // Per slot: whether it lends again what comes back. A slot the roll refused
+  // during the run is set to false too.
+  const relendBySlot = new Map<string, boolean | null>();
   for (const loan of rollable) {
     if (submits >= MAX_SUBMITS_PER_TICK || overBudget()) break;
-    if (unauthorizedOwners.has(loan.owner.toLowerCase())) continue;
     // #3629 — an open loan's held payments are re-committed only when that
     // step is armed; a repaid loan is rolled as before.
     const step = rollStepFor(loan, recommitArmed);
@@ -1950,17 +1991,27 @@ async function runIntentRollPass(
       leftToClaim += 1;
       continue;
     }
-    // Re-read the pause immediately before committing gas (mirrors the fill
-    // pass — the AUTO_ROLL auth path enforces keepersPaused on-chain anyway, but
-    // skip the doomed submit + its gas).
-    if (await keepersPaused(ctx)) {
-      logKeepersPausedOnce(ctx);
-      return;
+    // #3934 (K3) — the slot's owner decides whether anyone else may run this
+    // step. Off: the loan is left to its owner. An adapter's own forwarder
+    // calls as the owner, which the setting does not bind, so only the
+    // Diamond route reads it.
+    const slotKey = relendSlotKey(loan);
+    if (route.address === ctx.diamond) {
+      let relend = relendBySlot.get(slotKey);
+      if (relend === undefined) {
+        relend = await readRelendReturns(ctx, loan);
+        relendBySlot.set(slotKey, relend);
+      }
+      if (relend !== true) {
+        if (relend === false) relendOff += 1;
+        continue;
+      }
     }
     // #2760 item 3 — the keeper pays this roll's whole fee and earns nothing
     // back, so it rolls only when the amount is worth that fee (see
-    // rollGasFloor.ts). The estimate is also where an undelegated owner first
-    // shows: it reverts `KeeperAccessRequired` before anything is signed.
+    // rollGasFloor.ts). The estimate also catches a slot whose setting changed
+    // since it was read: it reverts `RelendReturnsOff` before anything is
+    // signed.
     let feeWei: bigint;
     try {
       feeWei = await estimateTxFeeWei(ctx.client, ctx.chainId, {
@@ -1972,8 +2023,9 @@ async function runIntentRollPass(
       });
     } catch (err) {
       const refusal = rollEstimateRefusal(err);
-      if (refusal === 'unauthorized') {
-        unauthorizedOwners.add(loan.owner.toLowerCase());
+      if (refusal === 'relendOff') {
+        relendBySlot.set(slotKey, false);
+        relendOff += 1;
       } else if (refusal === 'leftToClaim') {
         leftToClaim += 1;
       } else {
@@ -2035,13 +2087,14 @@ async function runIntentRollPass(
     if (res.ok) {
       if (step === 'roll') rolled += 1;
       else recommitted += 1;
-    } else if (res.unauthorized) {
-      unauthorizedOwners.add(loan.owner.toLowerCase());
+    } else if (res.relendOff) {
+      relendBySlot.set(slotKey, false);
+      relendOff += 1;
     }
   }
-  if (rolled > 0 || recommitted > 0 || declinedDust > 0 || leftToClaim > 0 || otherKeeper > 0) {
+  if (rolled > 0 || recommitted > 0 || declinedDust > 0 || leftToClaim > 0 || otherKeeper > 0 || relendOff > 0) {
     console.log(
-      `[matcher] chain=${ctx.chainId} roll pass: ${rolled} loan(s) rolled, ${recommitted} open loan(s) re-committed their held payments, ${declinedDust} worth less than ${ROLL_MIN_VALUE_TO_GAS}x their gas left for their owners, ${leftToClaim} that settle through their owner's claim, ${otherKeeper} owned by an adapter another keeper runs (${rollable.length} candidate(s))`,
+      `[matcher] chain=${ctx.chainId} roll pass: ${rolled} loan(s) rolled, ${recommitted} open loan(s) re-committed their held payments, ${declinedDust} worth less than ${ROLL_MIN_VALUE_TO_GAS}x their gas left for their owners, ${leftToClaim} that settle through their owner's claim, ${otherKeeper} owned by an adapter another keeper runs, ${relendOff} whose slot does not lend again what comes back left for their owners (${rollable.length} candidate(s))`,
     );
   }
 }

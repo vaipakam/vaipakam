@@ -243,6 +243,14 @@ contract VaipakamFeedRegistry is Ownable2Step, IFeedRegistryPairBase {
     mapping(bytes32 key => Past[]) private _history;
     EnumerableSet.Bytes32Set private _keys;
 
+    /// @dev The epochs at which each price pair's entry was removed, in
+    ///      order (PRC-542: when a source left).
+    mapping(bytes32 key => uint64[]) private _removedAt;
+
+    /// @notice The most removals {departedSince} examines in one call; past
+    ///         it the answer is "departed", the careful one.
+    uint256 public constant MAX_DEPARTURE_CHECKS = 8;
+
     /// @custom:event-category informational/admin
     event ProposerSet(address indexed account, bool enabled);
     /// @notice `account` lost proposing authority; its proposals made before
@@ -398,6 +406,37 @@ contract VaipakamFeedRegistry is Ownable2Step, IFeedRegistryPairBase {
         Entry storage e = _entries[_key(base, quote, EntryKind.Price)];
         if (e.feed == address(0)) return bytes32(0);
         return _baseSymbol(e.pair);
+    }
+
+    /// @notice Whether `base` was left with no price entry for any of
+    ///         `quotes` at the end of some epoch after `fromEpoch` (PRC-542):
+    ///         the caller names the quotes its price route reads, so an entry
+    ///         it does not read keeps nothing alive, and a change of source
+    ///         that leaves one of them bound is not a departure.
+    /// @dev    Each removal of one of the pairs after `fromEpoch` is a
+    ///         candidate; it is a departure when every pair is unbound as of
+    ///         its epoch. At most {MAX_DEPARTURE_CHECKS} removals are
+    ///         examined; past that the answer is `true` with `at` zero.
+    /// @return departed Whether such an epoch exists.
+    /// @return at       The latest such epoch found, or zero.
+    function departedSince(address base, address[] calldata quotes, uint64 fromEpoch)
+        external
+        view
+        returns (bool departed, uint64 at)
+    {
+        uint256 checks;
+        for (uint256 i; i < quotes.length; ++i) {
+            uint64[] storage r = _removedAt[_key(base, quotes[i], EntryKind.Price)];
+            for (uint256 j = r.length; j > 0; --j) {
+                uint64 e = r[j - 1];
+                if (e <= fromEpoch) break;
+                if (++checks > MAX_DEPARTURE_CHECKS) return (true, 0);
+                if (e > at && _noneBound(base, quotes, e)) {
+                    departed = true;
+                    at = e;
+                }
+            }
+        }
     }
 
     /// @notice {pairBase} as of registry epoch `at` (#3437).
@@ -564,6 +603,27 @@ contract VaipakamFeedRegistry is Ownable2Step, IFeedRegistryPairBase {
         return keccak256(abi.encode(base, quote, kind));
     }
 
+    /// @dev Whether none of (`base`, `quotes[i]`) had a price feed at `at`.
+    function _noneBound(address base, address[] calldata quotes, uint64 at) private view returns (bool) {
+        for (uint256 i; i < quotes.length; ++i) {
+            if (_feedAt(_key(base, quotes[i], EntryKind.Price), at) != address(0)) return false;
+        }
+        return true;
+    }
+
+    /// @dev {_at}'s feed alone, without decoding the pair's name.
+    function _feedAt(bytes32 k, uint64 at) private view returns (address) {
+        Entry storage e = _entries[k];
+        if (e.feed != address(0) && at >= e.sinceEpoch) return e.feed;
+        Past[] storage h = _history[k];
+        for (uint256 i = h.length; i > 0; --i) {
+            Past storage past = h[i - 1];
+            if (at >= past.untilEpoch) return address(0);
+            if (at >= past.sinceEpoch) return past.feed;
+        }
+        return address(0);
+    }
+
     /// @dev The binding of key `k` at epoch `at`: the live entry when it was
     ///      written at or before `at`, else the kept binding that covered
     ///      `at`, else none. History is in epoch order, so the walk is from
@@ -677,6 +737,7 @@ contract VaipakamFeedRegistry is Ownable2Step, IFeedRegistryPairBase {
             delete _pairOf[k];
             delete _kindOf[k];
             _keys.remove(k);
+            _removedAt[k].push(newEpoch);
             emit FeedSet(c.base, c.quote, c.kind, previous, address(0), "", Category.Low, id);
             return;
         }

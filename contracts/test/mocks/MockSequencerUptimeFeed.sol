@@ -26,6 +26,10 @@ contract MockSequencerUptimeFeed is AggregatorV3Interface {
     mapping(uint80 => int256) public roundAnswer;
     mapping(uint80 => uint256) public roundStartedAt;
 
+    /// @dev #4404 — rounds whose `getRoundData` reverts, as a real feed's
+    ///      history may be unreadable.
+    mapping(uint80 => bool) public roundMissing;
+
     error NoDataPresent();
 
     /// @param initialAnswer 0 = up, 1 = down at construction.
@@ -45,6 +49,22 @@ contract MockSequencerUptimeFeed is AggregatorV3Interface {
         roundStartedAt[roundId_] = newStartedAt;
     }
 
+    /// @dev #4404 — a new round under an explicit id, such as round 1 of a
+    ///      new phase (`(phase << 64) | 1`), which has no readable round
+    ///      before it.
+    function setStatusAtRound(uint80 id, int256 newAnswer, uint256 newStartedAt) external {
+        answer_ = newAnswer;
+        startedAt_ = newStartedAt;
+        roundId_ = id;
+        roundAnswer[id] = newAnswer;
+        roundStartedAt[id] = newStartedAt;
+    }
+
+    /// @dev #4404 — make round `id`'s `getRoundData` revert.
+    function setRoundMissing(uint80 id, bool missing) external {
+        roundMissing[id] = missing;
+    }
+
     function description() external pure override returns (string memory) {
         return "MockSequencerUptimeFeed";
     }
@@ -59,7 +79,7 @@ contract MockSequencerUptimeFeed is AggregatorV3Interface {
         override
         returns (uint80, int256, uint256, uint256, uint80)
     {
-        if (_roundId == 0 || _roundId > roundId_) revert NoDataPresent();
+        if (_roundId == 0 || _roundId > roundId_ || roundMissing[_roundId]) revert NoDataPresent();
         return (_roundId, roundAnswer[_roundId], roundStartedAt[_roundId], roundStartedAt[_roundId], _roundId);
     }
 
