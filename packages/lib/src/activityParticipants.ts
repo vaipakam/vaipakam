@@ -469,6 +469,8 @@ const LOCAL_NOT_A_PARTY: ReadonlyMap<string, Readonly<Record<string, string>>> =
   ['ApprovalForAll', { operator: 'the operator approved for every position NFT' }],
   // #3682 — the integrator an offer or intent names is configured, not acting.
   ['OfferModified', { integrator: 'the integrator the offer names' }],
+  // #4537 — a basket offer's collateral assets, stated beside OfferCreated.
+  ['BasketLegsOffered', { assets: "the basket's collateral assets" }],
   ['LenderIntentIntegratorNamed', { integrator: 'the integrator the owner named' }],
   ['UntrackedAdopted', { declaredSource: 'the address the owner declared sent the asset' }],
   // #3808 — a waiting exit change cancelled at a lock is always cancelled by
