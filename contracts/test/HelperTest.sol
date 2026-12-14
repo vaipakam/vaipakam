@@ -1235,10 +1235,11 @@ contract HelperTest {
     }
 
     function getLoanClockFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](3);
+        selectors = new bytes4[](4);
         selectors[0] = LoanClockFacet.getLoanDeadlines.selector;
         selectors[1] = LoanClockFacet.getSequencerOutageWindow.selector;
         selectors[2] = LoanClockFacet.getSequencerOutageBetween.selector;
+        selectors[3] = LoanClockFacet.getDueWindow.selector;
     }
 
     /// @dev #3649 — the initiation fee's term schedule.
