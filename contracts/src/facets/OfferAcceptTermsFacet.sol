@@ -124,11 +124,14 @@ contract OfferAcceptTermsFacet is IVaipakamErrors {
     ///         ({BasketLoanFacet}); the basket entry stages exactly the legs
     ///         signed here.
     /// @param offerId   The stored basket offer.
+    /// @param offerKey  keccak256(abi.encode(offerId)) for a posted offer; the
+    ///                  basket order hash for a signed basket order.
     /// @param basket    The acceptor's signed basket acceptance.
     /// @param signature ECDSA / ERC-1271 signature over `basket`.
     /// @param acceptor  The caller of the basket entry (the funds-mover).
     function verifyAndBindBasketAccept(
         uint256 offerId,
+        bytes32 offerKey,
         LibBasketAcceptTerms.BasketAcceptTerms calldata basket,
         bytes calldata signature,
         address acceptor
@@ -147,7 +150,7 @@ contract OfferAcceptTermsFacet is IVaipakamErrors {
         ) revert OfferTermsMismatch(5);
         _openAccept(t, acceptor);
         if (!LibBasketAcceptTerms.verify(basket, signature)) revert AcceptSignatureInvalid();
-        _bindAndInject(offerId, keccak256(abi.encode(offerId)), t, true);
+        _bindAndInject(offerId, offerKey, t, true);
     }
 
     /// @dev Steps 1-3 of every acceptance, single or basket: the signing

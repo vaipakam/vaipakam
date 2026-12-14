@@ -68,6 +68,7 @@ import {BasketFacet} from "../src/facets/BasketFacet.sol";
 import {BasketOfferFacet} from "../src/facets/BasketOfferFacet.sol";
 import {BasketLoanFacet} from "../src/facets/BasketLoanFacet.sol";
 import {BasketAcceptFacet} from "../src/facets/BasketAcceptFacet.sol";
+import {BasketSignedOfferFacet} from "../src/facets/BasketSignedOfferFacet.sol";
 import {OfferMutateFacet} from "../src/facets/OfferMutateFacet.sol";
 import {PrepayListingFacet} from "../src/facets/PrepayListingFacet.sol";
 import {NFTPrepayListingFacet} from "../src/facets/NFTPrepayListingFacet.sol";
@@ -488,7 +489,7 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
     // Diamond-only hosts, moved off OfferPreviewFacet for EIP-170 room. Same
     // selectors (Replace onto the new address); refreshed with the creators,
     // the mutator, loan creation and OfferPreviewFacet.
-    uint256 public constant EXPECTED_FACETS = 167;
+    uint256 public constant EXPECTED_FACETS = 168;
 
     /// @notice #1566 slice 3 - the target Diamond predates the fill lock; see
     ///         {_requireSlice3Diamond}.
@@ -1826,6 +1827,12 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
         );
         items[166] = Item(
             "basketAcceptFacet", ArtifactDeploy.deploy(type(BasketAcceptFacet).name), _getBasketAcceptSelectors()
+        );
+        // #4537 A3c — accepting a lender's signed basket offer.
+        items[167] = Item(
+            "basketSignedOfferFacet",
+            ArtifactDeploy.deploy(type(BasketSignedOfferFacet).name),
+            _getBasketSignedOfferSelectors()
         );
         items[26] = Item("rewardReporterFacet", ArtifactDeploy.deploy(type(RewardReporterFacet).name), _getRewardReporterSelectors());
         // #1222 M3 B3 — `getChainRecycledLedger` /

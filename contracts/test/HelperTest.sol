@@ -13,6 +13,7 @@ import {BasketFacet} from "../src/facets/BasketFacet.sol";
 import {BasketOfferFacet} from "../src/facets/BasketOfferFacet.sol";
 import {BasketLoanFacet} from "../src/facets/BasketLoanFacet.sol";
 import {BasketAcceptFacet} from "../src/facets/BasketAcceptFacet.sol";
+import {BasketSignedOfferFacet} from "../src/facets/BasketSignedOfferFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
 import {SignedOfferMatchFacet} from "../src/facets/SignedOfferMatchFacet.sol";
@@ -818,8 +819,9 @@ contract HelperTest {
     /// @dev #4537 A3 — `BasketOfferFacet`. Mirrors
     ///      `DeployDiamond._getBasketOfferSelectors`.
     function getBasketOfferFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](1);
+        selectors = new bytes4[](2);
         selectors[0] = BasketOfferFacet.createBasketOffer.selector;
+        selectors[1] = BasketOfferFacet.createSignedBasketOfferVault.selector;
     }
 
     /// @dev #4537 A3b — `BasketLoanFacet`. Mirrors
@@ -836,6 +838,14 @@ contract HelperTest {
     function getBasketAcceptFacetSelectors() public pure returns (bytes4[] memory selectors) {
         selectors = new bytes4[](1);
         selectors[0] = BasketAcceptFacet.acceptBasketOffer.selector;
+    }
+
+    /// @dev #4537 A3c — `BasketSignedOfferFacet`. Mirrors
+    ///      `DeployDiamond._getBasketSignedOfferSelectors`.
+    function getBasketSignedOfferFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](2);
+        selectors[0] = BasketSignedOfferFacet.acceptSignedBasketOffer.selector;
+        selectors[1] = BasketSignedOfferFacet.cancelSignedBasketOffer.selector;
     }
 
     /// @dev #4537 — `BasketFacet`, the basket switch and the collateral reads.

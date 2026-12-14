@@ -151,13 +151,16 @@ library LibBasketOfferCreate {
     /// @param offerId The recorded offer.
     /// @param params  The creation parameters.
     /// @param legs    The recorded legs.
+    /// @param route   How the offer reached the book: posted by its creator,
+    ///                or materialized from a signed order at its fill.
     function finish(
         address creator,
         uint256 offerId,
         LibVaipakam.CreateOfferParams calldata params,
-        LibVaipakam.BasketLeg[] calldata legs
+        LibVaipakam.BasketLeg[] calldata legs,
+        LibOfferAdmission.Route route
     ) internal {
-        LibOfferCreate.mintOfferToken(creator, offerId, params.offerType, LibOfferAdmission.Route.UserPosted);
+        LibOfferCreate.mintOfferToken(creator, offerId, params.offerType, route);
         if (params.offerType == LibVaipakam.OfferType.Lender) {
             LibFacet.crossFacetCall(
                 abi.encodeWithSelector(
@@ -172,9 +175,7 @@ library LibBasketOfferCreate {
         } else {
             LibEncumbrance.lienOfferBasket(offerId, creator, legs);
         }
-        OfferBookFacet(address(this)).openOfferOnBook(
-            offerId, LibOfferAdmission.Route.UserPosted, params.rateFarFromAverageAcknowledged
-        );
+        OfferBookFacet(address(this)).openOfferOnBook(offerId, route, params.rateFarFromAverageAcknowledged);
     }
 
     /// @dev The offer fields {LibOfferCreate._writeOfferCollateralFields}

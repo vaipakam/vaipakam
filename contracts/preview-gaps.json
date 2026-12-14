@@ -71,6 +71,8 @@
     "AutoLifecycleSettingsFacet.setDefaultAutoRefinanceCaps(bool,uint16,uint64)": "no preview named",
     "AutoLifecycleSettingsFacet.setTermAfterContinuing(uint256,uint256,uint16)": "no preview named",
     "BasketAcceptFacet.acceptBasketOffer(uint256,struct:LibBasketAcceptTerms.BasketAcceptTerms,bytes)": "no preview named",
+    "BasketSignedOfferFacet.acceptSignedBasketOffer(struct:LibSignedOffer.SignedOffer,struct:LibBasketAcceptTerms.CollateralLeg[],bytes,struct:LibBasketAcceptTerms.BasketAcceptTerms,bytes,struct:LibSignedOffer.FillAuth)": "no preview named",
+    "BasketSignedOfferFacet.cancelSignedBasketOffer(struct:LibSignedOffer.SignedOffer,struct:LibBasketAcceptTerms.CollateralLeg[])": "no preview named",
     "BasketFacet.setBasketsEnabled(bool)": "no preview named",
     "BasketOfferFacet.createBasketOffer(struct:LibVaipakam.CreateOfferParams,struct:LibVaipakam.BasketLeg[],uint64)": "no preview named",
     "BorrowingFacet.cancelGather(uint256)": "no preview named",
