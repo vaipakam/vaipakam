@@ -1,4 +1,4 @@
-## alpha05 — what waiting money is doing (PR #<n>)
+## alpha05 — what waiting money is doing (PR #4568)
 
 The Auto-lend section on Positions now carries one facts panel per lending
 balance. Each panel states the balance and the average time its money has
