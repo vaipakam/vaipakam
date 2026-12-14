@@ -8,6 +8,7 @@ import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibAutoExtend} from "../libraries/LibAutoExtend.sol";
+import {LibDueWindow} from "../libraries/LibDueWindow.sol";
 import {LibIntentTerms} from "../libraries/LibIntentTerms.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibStandingInstructions} from "../libraries/LibStandingInstructions.sol";
@@ -107,13 +108,12 @@ contract AutoLifecycleFacet is DiamondReentrancyGuard, DiamondPausable {
     ///         duration cap exists to protect.
     error AutoExtendDurationOutOfRange();
     /// @notice #2738 — extend called before the loan's extension window
-    ///         opens ({getAutoExtendWindow}). The window opens
-    ///         {AUTO_EXTEND_WINDOW} before the loan's effective maturity, so
-    ///         a loan is re-termed (interest settled, start reset, rate
-    ///         moved) only near the end of the term both parties agreed,
-    ///         never early in it; and never within the first day after its
-    ///         start (Codex round-1 P1 on T-092: the start reset would let a
-    ///         borrower roll the obligation forward without accrual landing).
+    ///         opens ({getAutoExtendWindow}). The window opens the loan's
+    ///         continuation lead ({LibDueWindow.lead}: the shorter of three
+    ///         days and half the term, #4424) before its effective maturity,
+    ///         so a loan is re-termed (interest settled, start reset, rate
+    ///         moved) only in the later half of the term both parties
+    ///         agreed, never early in it.
     /// @param  opensAt The earliest timestamp an extension is accepted.
     error AutoExtendWindowNotOpen(uint256 opensAt);
     /// @notice #2738 — the proposed term would make the loan defaultable
@@ -175,17 +175,18 @@ contract AutoLifecycleFacet is DiamondReentrancyGuard, DiamondPausable {
 
     // ─── Extension window — #2738 ────────────────────────────────────
 
-    /// @notice How long before a loan's effective maturity its extension
-    ///         window opens (#2738). Fixed, not a governance knob: it is
-    ///         part of what both parties consent to when they set their
-    ///         auto-extend caps.
-    uint256 internal constant AUTO_EXTEND_WINDOW = LibAutoExtend.WINDOW;
+    /// @notice The longest lead before a loan's effective maturity at
+    ///         which its extension window opens (#2738, term-scaled by
+    ///         #4424): the lead is the shorter of this and half the term.
+    ///         Fixed, not a governance knob: it is part of what both parties
+    ///         consent to when they set their auto-extend caps.
+    uint256 internal constant AUTO_EXTEND_WINDOW = LibDueWindow.MAX_LEAD;
 
     /// @notice #2738 — when an active loan may be extended in place: from
-    ///         `opensAt` to `closesAt`, both inclusive. `opensAt` is
-    ///         {AUTO_EXTEND_WINDOW} before the loan's effective
-    ///         (pause-adjusted) maturity, or one day after its start if that
-    ///         is later; `closesAt` is its effective grace end, past which
+    ///         `opensAt` to `closesAt`, both inclusive. `opensAt` is the
+    ///         loan's continuation lead (the shorter of {AUTO_EXTEND_WINDOW}
+    ///         and half the term, #4424) before its effective
+    ///         (pause-adjusted) maturity; `closesAt` is its effective grace end, past which
     ///         the loan may be defaulted. The keeper reads this rather than
     ///         computing the window itself, so the rule lives in one place.
     /// @dev    An extension inside the window must also leave the loan
@@ -505,8 +506,8 @@ contract AutoLifecycleFacet is DiamondReentrancyGuard, DiamondPausable {
         LibVaipakam.assertNoLiveIntentCommit(loanId);
         // #2407 — refused while a live refinance request targets the loan.
         LibRefinanceRequest.assertNone(loanId);
-        // #2738 — the one extension window ({_extendWindow}): it opens
-        // AUTO_EXTEND_WINDOW before the effective maturity and closes at the
+        // #2738 / #4424 — the one extension window ({_extendWindow}): it
+        // opens the term-scaled lead before the effective maturity and closes at the
         // grace end, past which the default is the lender's resolution.
         (uint256 windowOpensAt, uint256 graceEndNow) = _extendWindow(loan);
         if (block.timestamp < windowOpensAt) revert AutoExtendWindowNotOpen(windowOpensAt);
