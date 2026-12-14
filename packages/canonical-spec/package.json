@@ -2,6 +2,7 @@
   "name": "@vaipakam/canonical-spec",
   "private": true,
   "version": "0.0.1",
+  "license": "BUSL-1.1",
   "type": "module",
   "description": "The canonical specification's tools (#3948): the folder check, the generated test catalogue, the test tags with their gap report, and the path runner's data. No dependencies.",
   "bin": {

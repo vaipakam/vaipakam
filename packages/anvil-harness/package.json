@@ -2,6 +2,7 @@
   "name": "@vaipakam/anvil-harness",
   "private": true,
   "version": "0.0.1",
+  "license": "BUSL-1.1",
   "type": "module",
   "description": "Node-only test harness for the local-Anvil tiers: JSON-RPC control of an anvil node (time travel, balances, state dump), spawning one, deploying the repository's CURRENT contracts onto it from source (contracts/script/e2e/DeployE2EFixture.s.sol), a local CCIP lane between two such nodes with the relay that carries it (contracts/script/e2e/E2ELocalCcip.sol), the two-chain reward mesh built on them by the operator scripts, and the scenario chain client every suite drives (parties, writes, reads, clock). Shared by the connected app's e2e suite (apps/app/e2e), the keeper's Anvil scenarios (apps/keeper/e2e) and the protocol's (packages/protocol-e2e). Never imported by runtime code: it spawns processes and reads the filesystem.",
   "exports": {
