@@ -460,43 +460,7 @@ library LibOfferCreate {
         LibVaipakam.CreateOfferParams calldata params,
         LibOfferAdmission.Route route
     ) internal {
-        // Protected account mode — a locked or retired account posts no offer.
-        LibProtectedAccount.requireCanOpen(creator);
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        LibVaipakam.Offer storage offer = s.offers[offerId];
-
-        // #3443 — the terms are set now, so the offer can be filled only once
-        // they have stood the minimum age. A signed offer materialized for its
-        // own fill carries no age: its terms were set off-chain, and it is
-        // bound by its signature and the taker's signed terms instead.
-        if (route != LibOfferAdmission.Route.SignedMaterialize) {
-            LibTiming.stampOfferTerms(offer);
-        }
-
-        offer.positionTokenId = LibPositionTokenId.next(s);
-        // Reverse map: tokenId → offerId. Mirrors the loan-side
-        // `loanIdByPositionTokenId` populated by LibMetricsHooks at
-        // LoanInitiated. Lets MetricsFacet's `getUserPositionOffers`
-        // view enumerate offers whose creator-NFT a given user holds
-        // (including secondary-market recipients). Cleared at offer
-        // cancel and at accept (when the tokenId transitions to a
-        // loan and `loanIdByPositionTokenId` takes over).
-        s.offerIdByPositionTokenId[offer.positionTokenId] = offerId;
-        (bool success, ) = address(VaipakamNFTFacet(address(this))).call(
-            abi.encodeWithSelector(
-                VaipakamNFTFacet.mintNFT.selector,
-                // #3744 — a collection slice's token goes to the holder of
-                // the parent offer's token (bound by the drawer); every
-                // other offer's token to its creator.
-                LibOfferRefund.takeSliceTokenTo(creator),
-                offer.positionTokenId,
-                offerId,
-                0,
-                params.offerType == LibVaipakam.OfferType.Lender,
-                LibVaipakam.LoanPositionStatus.OfferCreated
-            )
-        );
-        if (!success) revert IVaipakamErrors.NFTMintFailed();
+        mintOfferToken(creator, offerId, params.offerType, route);
 
         // Offer-creator escrow lock. An offer pre-vaults the creator's
         // ERC20 stake into their own vault at create-time (the pull ran
@@ -570,6 +534,59 @@ library LibOfferCreate {
         // warning band on the checked rate with the creator's acknowledgement.
         // A refusal reverts this whole create.
         OfferBookFacet(address(this)).openOfferOnBook(offerId, route, params.rateFarFromAverageAcknowledged);
+    }
+
+
+    /// @notice The opening of {finish} every offer shares, basket offers
+    ///         included (#4537): the protected-account check, the terms' age
+    ///         stamp and the offer's position token.
+    /// @param creator   The offer's creator.
+    /// @param offerId   The recorded offer.
+    /// @param offerType The offer's side.
+    /// @param route     How the offer was posted.
+    function mintOfferToken(
+        address creator,
+        uint256 offerId,
+        LibVaipakam.OfferType offerType,
+        LibOfferAdmission.Route route
+    ) internal {
+        // Protected account mode — a locked or retired account posts no offer.
+        LibProtectedAccount.requireCanOpen(creator);
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Offer storage offer = s.offers[offerId];
+
+        // #3443 — the terms are set now, so the offer can be filled only once
+        // they have stood the minimum age. A signed offer materialized for its
+        // own fill carries no age: its terms were set off-chain, and it is
+        // bound by its signature and the taker's signed terms instead.
+        if (route != LibOfferAdmission.Route.SignedMaterialize) {
+            LibTiming.stampOfferTerms(offer);
+        }
+
+        offer.positionTokenId = LibPositionTokenId.next(s);
+        // Reverse map: tokenId → offerId. Mirrors the loan-side
+        // `loanIdByPositionTokenId` populated by LibMetricsHooks at
+        // LoanInitiated. Lets MetricsFacet's `getUserPositionOffers`
+        // view enumerate offers whose creator-NFT a given user holds
+        // (including secondary-market recipients). Cleared at offer
+        // cancel and at accept (when the tokenId transitions to a
+        // loan and `loanIdByPositionTokenId` takes over).
+        s.offerIdByPositionTokenId[offer.positionTokenId] = offerId;
+        (bool success, ) = address(VaipakamNFTFacet(address(this))).call(
+            abi.encodeWithSelector(
+                VaipakamNFTFacet.mintNFT.selector,
+                // #3744 — a collection slice's token goes to the holder of
+                // the parent offer's token (bound by the drawer); every
+                // other offer's token to its creator.
+                LibOfferRefund.takeSliceTokenTo(creator),
+                offer.positionTokenId,
+                offerId,
+                0,
+                offerType == LibVaipakam.OfferType.Lender,
+                LibVaipakam.LoanPositionStatus.OfferCreated
+            )
+        );
+        if (!success) revert IVaipakamErrors.NFTMintFailed();
     }
 
     /**

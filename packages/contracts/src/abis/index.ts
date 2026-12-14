@@ -220,6 +220,7 @@ import OfferAcceptTermsFacetABI from './facet/OfferAcceptTermsFacet';
 import LoanOpenRecordFacetABI from './facet/LoanOpenRecordFacet';
 import CadenceAdmissionFacetABI from './facet/CadenceAdmissionFacet';
 import BasketFacetABI from './facet/BasketFacet';
+import BasketOfferFacetABI from './facet/BasketOfferFacet';
 import RewardClaimWalkFacetABI from './facet/RewardClaimWalkFacet';
 // #2399 — the Diamond PROXY contract. Its errors and events (notably
 // `FunctionDoesNotExist`, the fallback's revert for an unrouted selector) are
@@ -452,6 +453,7 @@ export {
   LoanOpenRecordFacetABI,
   CadenceAdmissionFacetABI,
   BasketFacetABI,
+  BasketOfferFacetABI,
   RewardClaimWalkFacetABI,
   VaipakamDiamondABI,
   RewardForfeitWalkFacetABI,

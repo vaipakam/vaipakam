@@ -1702,6 +1702,30 @@
     "BasketNotSupported": {
       "actor": "user",
       "message": "This loan or offer holds a basket of collateral assets, and this step works only on a single collateral asset."
+    },
+    "BasketsDisabled": {
+      "actor": "user",
+      "message": "Loans with a basket of collateral assets are switched off on this network right now. Use a single collateral asset, or try again once they are switched on."
+    },
+    "BasketLegsInvalid": {
+      "actor": "user",
+      "message": "A basket names two or three different collateral assets, none of them the asset being lent, each a plain token. Change the assets and try again."
+    },
+    "BasketLegNotPriced": {
+      "actor": "user",
+      "message": "One asset in the basket has no trusted price right now, so it cannot back a loan. Remove it from the basket or try again later."
+    },
+    "BasketLegNotLiquid": {
+      "actor": "user",
+      "message": "One asset in the basket cannot be sold readily enough to back a loan. Remove it from the basket."
+    },
+    "BasketLegTermsInvalid": {
+      "actor": "user",
+      "message": "A basket asset's terms do not fit the offer: a lender names each asset with a limit above zero and no amount, a borrower names each asset with an amount and no limit."
+    },
+    "BasketOfferShapeInvalid": {
+      "actor": "user",
+      "message": "A basket offer lends a plain token, names its collateral only in the basket, and a borrower's basket offer is filled whole and states its most it will borrow."
     }
   }
 }

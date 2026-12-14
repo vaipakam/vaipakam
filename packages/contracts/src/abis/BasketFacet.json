@@ -106,6 +106,51 @@
   },
   {
     "type": "function",
+    "name": "requireBasketLegsAdmitted",
+    "inputs": [
+      {
+        "name": "legs",
+        "type": "tuple[]",
+        "internalType": "struct LibVaipakam.BasketLeg[]",
+        "components": [
+          {
+            "name": "asset",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "amount",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "openingCapBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "lenderCapBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          }
+        ]
+      },
+      {
+        "name": "lendingAsset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "lenderSide",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "setBasketsEnabled",
     "inputs": [
       {
