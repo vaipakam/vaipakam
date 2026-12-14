@@ -63,6 +63,7 @@ describe("withChainDeadlines (#2808)", () => {
       maturity: START + 32 * DAY,
       // 30 days of duration takes the default 3-day grace.
       graceEnd: START + 35 * DAY,
+      graceEndMayMove: true,
       pauseInForce: false,
       asOf: NOW,
     });

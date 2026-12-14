@@ -196,6 +196,7 @@ function deadlinesJson(row: LoanRow, clock: LoanClockView): Record<string, unkno
     graceSecondsFromBuckets(graceBuckets, durationDays),
     pauseLog,
     clock.nowSec,
+    null, // #3525: the outage window is wired in the follow-up; unmoved until then
   );
   return {
     available: true,
@@ -203,6 +204,9 @@ function deadlinesJson(row: LoanRow, clock: LoanClockView): Record<string, unkno
     pauseCredit: Number(d.pauseCredit),
     maturity: Number(d.maturity),
     graceEnd: Number(d.graceEnd),
+    // #3525 — true while the outage window is not read here: the grace end
+    // is the unmoved one and a recent outage may still move it later.
+    graceEndMayMove: d.graceEndMayMove,
     pauseInForce: pauseInForceAt(pauseLog, clock.nowSec),
     asOf: Number(clock.nowSec),
   };
