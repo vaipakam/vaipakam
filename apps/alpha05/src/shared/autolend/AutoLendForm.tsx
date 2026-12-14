@@ -42,7 +42,11 @@ interface AutoLendFormProps {
   flowKey?: string;
   /** A change of an Auto-lend already on the pair, in its slot: the form
    *  opens on its recorded limits (`initial`), and adding money is optional. */
-  change?: { initial: AutoLendInput; restart: boolean; slot: number };
+  change?: { initial: AutoLendInput; slot: number };
+  /** #4100 — a new setup on a pair whose Auto-lend is stopped: the limits
+   *  the protocol still records for it, which the form opens on (the money
+   *  is never prefilled). */
+  prefill?: AutoLendInput;
   /** #3761 — the one link from the form to a one-time offer (a new setup). */
   onOneTime?: () => void;
 }
@@ -56,14 +60,15 @@ interface AutoLendFormProps {
  * is checked against the network's live maximum. The typed form is kept,
  * so a navigation away or a review closed to change a figure keeps it.
  */
-export function AutoLendForm({ chain, own, lending, collateral, meta, onReview, onCancel, flowKey = AUTOLEND_KEY, change, onOneTime }: AutoLendFormProps) {
+export function AutoLendForm({ chain, own, lending, collateral, meta, onReview, onCancel, flowKey = AUTOLEND_KEY, change, prefill, onOneTime }: AutoLendFormProps) {
   const { text, format } = useCopy();
   const { isAdvanced } = useMode();
   const isChange = change !== undefined;
   // #3761 — the lender's last choices on this device, else the pre-selected.
   const [remembered] = useState(() => (isChange ? null : loadRemembered(chain.chainId, own.account)));
   const [stored, setStored] = useStoredValue<AutoLendInput>(`${flowKey}:input`);
-  const input = stored ?? change?.initial ?? { ...DEFAULT_AUTOLEND_INPUT, proRata: remembered?.preset.proRata ?? DEFAULT_AUTOLEND_INPUT.proRata };
+  const opening = isChange ? undefined : prefill;
+  const input = stored ?? change?.initial ?? opening ?? { ...DEFAULT_AUTOLEND_INPUT, proRata: remembered?.preset.proRata ?? DEFAULT_AUTOLEND_INPUT.proRata };
   const set = (patch: Partial<AutoLendInput>) => setStored({ ...input, ...patch });
   const [touched, setTouched] = useState<Partial<Record<AutoLendField, boolean>>>({});
   const [asked, setAsked] = useState(false);
@@ -153,8 +158,13 @@ export function AutoLendForm({ chain, own, lending, collateral, meta, onReview, 
         confirm();
       }}
     >
-      <h3 id="autolend-form-title">{text(!isChange ? 'autoLend.formTitle' : change.restart ? 'autoLend.startTitle' : 'autoLend.changeTitle')}</h3>
+      <h3 id="autolend-form-title">{text(!isChange ? 'autoLend.formTitle' : 'autoLend.changeTitle')}</h3>
       {isChange && <p className="tier-b">{text('autoLend.changeLead')}</p>}
+      {opening !== undefined && stored === null && (
+        <p className="tier-b" data-testid="autolend-prefilled">
+          {text('autoLend.prefillLead')}
+        </p>
+      )}
       {field(
         'amount',
         format(isChange ? 'autoLend.addAmountLabel' : 'autoLend.amountLabel', { symbol }),

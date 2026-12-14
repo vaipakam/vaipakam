@@ -198,8 +198,8 @@ export interface AutoLendDraft {
   /** Which of the wallet's Auto-lends on the pair (#3626: up to eight, slots
    *  0 to 7). A new setup takes the first slot; a change keeps its own. */
   slot: number;
-  /** A change of the Auto-lend already on the pair (new limits, or starting
-   *  a stopped or ended one again) rather than a new setup: the protocol
+  /** A change of a listed Auto-lend on the pair (new limits, on a running
+   *  one or one whose end date has passed) rather than a new setup: the protocol
    *  replaces the recorded terms in place, and money may be added or not. */
   change: boolean;
   /** #3761 — the choices the lender made on the form (a new setup); null for
