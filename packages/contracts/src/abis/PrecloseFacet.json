@@ -2251,6 +2251,32 @@
   },
   {
     "type": "error",
+    "name": "OpeningStampBelowBound",
+    "inputs": [
+      {
+        "name": "lineBps",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "boundLineBps",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "discountBps",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "boundDiscountBps",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "OutflowLoanUnnamed",
     "inputs": [
       {

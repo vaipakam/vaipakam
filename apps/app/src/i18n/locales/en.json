@@ -3333,6 +3333,7 @@
         "rateRangeEmpty": "This offer’s rate follows the market reference, which has moved past the offer’s own rate limit, so no rate is acceptable right now. It may clear later. Nothing was sent.",
         "networkClosing": "This offer can’t be taken right now: this network is closing, so no new loan may start on it. Loans already open run to their own end, and repaying, claiming and withdrawing keep working. Nothing was sent.",
         "takeoverOffer": "This request is reserved for taking over a named loan, so it can’t be accepted or matched. Nothing was sent.",
+        "openingStampOutsideBound": "The collateral’s liquidation line or discount is now outside the limit the borrower set on this request, so the loan would not open. Nothing was sent.",
         "unknown": "The protocol won’t accept this offer right now. Nothing was sent — refresh and try again, or check back shortly."
       },
       "walletConnectFirst": "Connect a wallet on a supported network first.",
@@ -5188,6 +5189,7 @@
     "EscapeClosed": "The escape route is not open yet. The time shown is when it opens under the current pause; a time of zero means no administrative pause is in force, so use the ordinary withdrawal. Nothing was sent.",
     "ERC721InvalidSender": "Invalid sender for NFT transfer.",
     "RateAuctionLoanCapTooLow": "No rate auction can open while a borrowing may hold only one loan: the smallest bid would have to be twice the amount wanted. The platform's limit on loans in one borrowing must be at least two.",
+    "OpeningStampBelowBound": "The loan would open with a liquidation line lower, or a liquidation discount larger, than the bound you set. The collateral's market depth changed since you set it. Review the new figures and set the bound again if you accept them.",
     "ExitFormInvalid": "The exit instruction must be either close the loan or reduce it. Nothing was changed.",
     "KeeperAccessRequired": "Keeper access required — you are not authorized to execute on behalf of this party.",
     "PrincipalNotKYCd": "This action requires identity verification (KYC) for this size on this deployment.",

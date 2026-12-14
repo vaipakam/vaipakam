@@ -116,6 +116,10 @@ contract CollateralSwapCheckFacet is DiamondReentrancyGuard, DiamondPausable, IV
         uint256 hfFloor;
         uint256 slotMaxLtvBps;
         bytes refusal;
+        /// #4475 — the liquidation line and the discount the new collateral
+        /// would record, for the holder's bound on {CollateralSwapFacet.swapCollateral}.
+        uint256 liquidationLtvBpsAfter;
+        uint256 liqDiscountBpsAfter;
     }
 
     // ─── The slot's consent ──────────────────────────────────────────
@@ -256,7 +260,7 @@ contract CollateralSwapCheckFacet is DiamondReentrancyGuard, DiamondPausable, IV
         try CollateralSwapFacet(address(this)).simulateSwapCollateral(loanId, caller, newAsset, slot, p.expectedOut) {}
         catch (bytes memory r) {
             if (r.length >= 4 && bytes4(r) == CollateralSwapFacet.CollateralSwapSimulated.selector) {
-                (p.ltvBpsAfter, p.hfAfter, p.capBps, p.slotMaxLtvBps, p.refusal) = _decodeSimulated(r);
+                _decodeSimulated(r, p);
                 // #4211 — the run moves no collateral, so it never meets the
                 // vault outflow's holder-step guard, which the step meets
                 // when the collateral leaves the vault (after the open
@@ -380,15 +384,12 @@ contract CollateralSwapCheckFacet is DiamondReentrancyGuard, DiamondPausable, IV
     }
 
     /// @dev Strip the selector and read the run's findings.
-    function _decodeSimulated(bytes memory r)
-        private
-        pure
-        returns (uint256 ltv, uint256 hf, uint256 cap, uint256 slotMax, bytes memory refusal)
-    {
+    function _decodeSimulated(bytes memory r, SwapCollateralPreview memory p) private pure {
         bytes memory body = new bytes(r.length - 4);
         for (uint256 i; i < body.length; ++i) {
             body[i] = r[i + 4];
         }
-        (, ltv, hf, cap, slotMax, refusal) = abi.decode(body, (uint256, uint256, uint256, uint256, uint256, bytes));
+        (, p.ltvBpsAfter, p.hfAfter, p.capBps, p.slotMaxLtvBps, p.refusal, p.liquidationLtvBpsAfter, p.liqDiscountBpsAfter)
+        = abi.decode(body, (uint256, uint256, uint256, uint256, uint256, bytes, uint256, uint256));
     }
 }

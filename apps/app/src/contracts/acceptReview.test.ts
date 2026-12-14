@@ -60,6 +60,8 @@ function signedTerms(): AcceptTerms {
     acceptorAllowFullDowngrade: false,
     integrator: ZERO,
     rateFarFromAverageAcknowledged: false, // #3713
+    minLiquidationLtvBps: 0, // #4475 — no bound on the opening stamp
+    maxLiqDiscountBps: 10_000,
   };
 }
 

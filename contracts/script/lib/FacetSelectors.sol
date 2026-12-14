@@ -457,6 +457,7 @@ library FacetSelectors {
     }
 
     /// @notice Full external selector surface of {OfferPreviewFacet} (3).
+    ///         #4475 moved the two cadence checks to `CadenceAdmissionFacet`.
     ///
     /// @dev    #1649. Paired with {riskPreview} for the same reason, one step
     ///         milder. `ReplaceStaleFacets` refreshes `OfferAcceptFacet`, which
@@ -466,12 +467,10 @@ library FacetSelectors {
     ///         the preview/accept divergence #1503 exists to remove,
     ///         reintroduced by a partial refresh.
     function offerPreview() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](5);
+        s = new bytes4[](3);
         s[0] = OfferPreviewFacet.previewAccept.selector;
-        s[1] = OfferPreviewFacet.requireCadenceAdmitted.selector;
-        s[2] = OfferPreviewFacet.previewCadenceAdmission.selector;
-        s[3] = OfferPreviewFacet.requireOriginationCadenceAdmitted.selector;
-        s[4] = OfferPreviewFacet.previewSignedOfferAccept.selector;
+        s[1] = OfferPreviewFacet.previewCadenceAdmission.selector;
+        s[2] = OfferPreviewFacet.previewSignedOfferAccept.selector;
     }
 
     /// @notice Full external selector surface of {FallbackCustodyFacet} (9).

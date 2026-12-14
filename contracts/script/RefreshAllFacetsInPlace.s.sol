@@ -63,6 +63,7 @@ import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {OfferAcceptFeeFacet} from "../src/facets/OfferAcceptFeeFacet.sol";
 import {OfferAcceptTermsFacet} from "../src/facets/OfferAcceptTermsFacet.sol";
 import {LoanOpenRecordFacet} from "../src/facets/LoanOpenRecordFacet.sol";
+import {CadenceAdmissionFacet} from "../src/facets/CadenceAdmissionFacet.sol";
 import {OfferMutateFacet} from "../src/facets/OfferMutateFacet.sol";
 import {PrepayListingFacet} from "../src/facets/PrepayListingFacet.sol";
 import {NFTPrepayListingFacet} from "../src/facets/NFTPrepayListingFacet.sol";
@@ -472,11 +473,15 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
     // split off LoanFacet when same-call loan creation left it no EIP-170
     // room. Its one selector, `recordLoanOpened`, is new (an Add); LoanFacet
     // self-calls it for every loan, so the two are refreshed together.
-    // 162 -> 164: #4132 the rate auction, RateAuctionFacet (the borrower's
+    // 162 -> 163: CadenceAdmissionFacet (#4475) - the cadence rule's two
+    // Diamond-only hosts, moved off OfferPreviewFacet for EIP-170 room. Same
+    // selectors (Replace onto the new address); refreshed with the creators,
+    // the mutator, loan creation and OfferPreviewFacet.
+    // 163 -> 165: #4132 the rate auction, RateAuctionFacet (the borrower's
     // and bidder's entries) and RateAuctionSettleFacet (close, settle,
     // release). All their selectors are new (Adds); the two are refreshed
     // together.
-    uint256 public constant EXPECTED_FACETS = 164;
+    uint256 public constant EXPECTED_FACETS = 165;
 
     /// @notice #1566 slice 3 - the target Diamond predates the fill lock; see
     ///         {_requireSlice3Diamond}.
@@ -1792,11 +1797,17 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
             ArtifactDeploy.deploy(type(LoanOpenRecordFacet).name),
             _getLoanOpenRecordSelectors()
         );
-        // #4132 - the rate auction; refreshed together.
+        // #4475 — the cadence rule's host, split off OfferPreviewFacet.
         items[162] = Item(
+            "cadenceAdmissionFacet",
+            ArtifactDeploy.deploy(type(CadenceAdmissionFacet).name),
+            _getCadenceAdmissionSelectors()
+        );
+        // #4132 - the rate auction; refreshed together.
+        items[163] = Item(
             "rateAuctionFacet", ArtifactDeploy.deploy(type(RateAuctionFacet).name), _getRateAuctionSelectors()
         );
-        items[163] = Item(
+        items[164] = Item(
             "rateAuctionSettleFacet",
             ArtifactDeploy.deploy(type(RateAuctionSettleFacet).name),
             _getRateAuctionSettleSelectors()

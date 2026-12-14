@@ -680,6 +680,8 @@
     "L|vaipakam@19[uint256]|25|30|int16|offers[].linkMarginBps",
     "L|vaipakam@19[uint256]|25|8|uint8|offers[].lifecycleFlex",
     "L|vaipakam@19[uint256]|25|9|address|offers[].integrator",
+    "L|vaipakam@19[uint256]|26|0|uint16|offers[].minLiquidationLtvBps",
+    "L|vaipakam@19[uint256]|26|2|uint16|offers[].maxLiqDiscountBps",
     "L|vaipakam@19[uint256]|2|0|address|offers[].lendingAsset",
     "L|vaipakam@19[uint256]|3|0|uint256|offers[].amount",
     "L|vaipakam@19[uint256]|4|0|uint256|offers[].interestRateBps",

@@ -726,7 +726,9 @@ contract BaseSepoliaInternalMatch is RepriceTestnetMock {
             useFullTermInterest: false,
             linkKind: 0,
             linkMarginBps: 0,
-            rateFarFromAverageAcknowledged: false
+            rateFarFromAverageAcknowledged: false,
+            minLiquidationLtvBps: 0,
+            maxLiqDiscountBps: 10_000
         });
     }
 

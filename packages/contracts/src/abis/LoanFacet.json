@@ -552,6 +552,16 @@
             "name": "linkMarginBps",
             "type": "int16",
             "internalType": "int16"
+          },
+          {
+            "name": "minLiquidationLtvBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "maxLiqDiscountBps",
+            "type": "uint16",
+            "internalType": "uint16"
           }
         ]
       },
@@ -634,6 +644,16 @@
             "name": "sourceRef",
             "type": "bytes32",
             "internalType": "bytes32"
+          },
+          {
+            "name": "boundMinLiquidationLtvBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "boundMaxLiqDiscountBps",
+            "type": "uint16",
+            "internalType": "uint16"
           }
         ]
       }
@@ -2876,6 +2896,32 @@
     "type": "error",
     "name": "OpenedLoanRecordFailed",
     "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "OpeningStampBelowBound",
+    "inputs": [
+      {
+        "name": "lineBps",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "boundLineBps",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "discountBps",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "boundDiscountBps",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
   },
   {
     "type": "error",

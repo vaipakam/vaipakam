@@ -221,6 +221,7 @@ import ReceiverFacetABI from './ReceiverFacet.json';
 import OfferAcceptFeeFacetABI from './OfferAcceptFeeFacet.json';
 import OfferAcceptTermsFacetABI from './OfferAcceptTermsFacet.json';
 import LoanOpenRecordFacetABI from './LoanOpenRecordFacet.json';
+import CadenceAdmissionFacetABI from './CadenceAdmissionFacet.json';
 import RewardClaimWalkFacetABI from './RewardClaimWalkFacet.json';
 // #2399 — the Diamond PROXY contract. Its errors and events (notably
 // `FunctionDoesNotExist`, the fallback's revert for an unrouted selector) are
@@ -443,6 +444,7 @@ export {
   OfferAcceptFeeFacetABI,
   OfferAcceptTermsFacetABI,
   LoanOpenRecordFacetABI,
+  CadenceAdmissionFacetABI,
   RewardClaimWalkFacetABI,
   VaipakamDiamondABI,
   RewardForfeitWalkFacetABI,

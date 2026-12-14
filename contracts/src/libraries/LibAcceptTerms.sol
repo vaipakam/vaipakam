@@ -77,6 +77,8 @@ library LibAcceptTerms {
         bool acceptorAllowFullDowngrade; // #1347 — if the acceptor's Full opt-in cannot complete (kill-switch off, over-max, vault-short), true silently downgrades to HoldOnly/None instead of reverting the accept (rev-15 §4/§6). Only read when `acceptorFull`.
         address integrator; // #3682 — the integrator a BORROWER acceptor names (address(0) = none). Read only when the acceptor is the borrower (a lender's offer); a lender acceptor's value is ignored.
         bool rateFarFromAverageAcknowledged; // #3713 §6.4 — the acceptor confirmed taking a rate outside the warning band around the term average. Needed only when the loan's actual rate is outside it; a rate inside when signed and outside when the transaction lands is refused.
+        uint16 minLiquidationLtvBps; // #4475 — a BORROWER acceptor's bound on the loan's opening stamp: the lowest liquidation line accepted. Read only when the acceptor is the borrower (a lender's offer); a lender acceptor's value is ignored (the borrower's offer carries it).
+        uint16 maxLiqDiscountBps; // #4475 — with the above: the largest liquidation discount accepted (none = 10000).
     }
 
     /// @dev keccak256 of the canonical type string. The string MUST list the
@@ -120,7 +122,9 @@ library LibAcceptTerms {
         "uint256 acceptorMaxCStar,"
         "bool acceptorAllowFullDowngrade,"
         "address integrator,"
-        "bool rateFarFromAverageAcknowledged"
+        "bool rateFarFromAverageAcknowledged,"
+        "uint16 minLiquidationLtvBps,"
+        "uint16 maxLiqDiscountBps"
         ")"
     );
 
@@ -206,7 +210,9 @@ library LibAcceptTerms {
                     a.acceptorMaxCStar,
                     a.acceptorAllowFullDowngrade,
                     a.integrator,
-                    a.rateFarFromAverageAcknowledged
+                    a.rateFarFromAverageAcknowledged,
+                    a.minLiquidationLtvBps,
+                    a.maxLiqDiscountBps
                 )
             )
         );

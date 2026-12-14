@@ -425,6 +425,7 @@ FACETS=(
   "OfferAcceptFeeFacet"
   "OfferAcceptTermsFacet"
   "LoanOpenRecordFacet"
+  "CadenceAdmissionFacet"
   "RewardClaimWalkFacet"
   "RewardForfeitWalkFacet"
   "RewardSweepWalkFacet"

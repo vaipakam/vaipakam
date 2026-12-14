@@ -75,6 +75,9 @@ export interface DeploymentFacets {
   /** #3851 — the loan's opening record, split off `loanFacet` for
    *  EIP-170 headroom; refreshed together with it. */
   loanOpenRecordFacet?: HexAddress;
+  /** #4475 — the cadence rule's hosts, split off `offerPreviewFacet` for
+   *  EIP-170 headroom. */
+  cadenceAdmissionFacet?: HexAddress;
   offerCreateFacet?: HexAddress;
   /** Pre-#67 deploys carried a single `offerFacet`; post-#67 deploys
    *  write `offerCreateFacet` + `offerAcceptFacet` instead. Kept so the

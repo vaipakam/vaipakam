@@ -24,7 +24,7 @@ import {RiskPreviewFacet} from "./RiskPreviewFacet.sol";
 import {RiskAccessFacet} from "./RiskAccessFacet.sol";
 import {RateLinkFacet} from "./RateLinkFacet.sol";
 import {IntegratorFacet} from "./IntegratorFacet.sol";
-import {OfferPreviewFacet} from "./OfferPreviewFacet.sol";
+import {CadenceAdmissionFacet} from "./CadenceAdmissionFacet.sol";
 import {LibCadenceAdmission} from "../libraries/LibCadenceAdmission.sol";
 import {LibPriceGuard} from "../libraries/LibPriceGuard.sol";
 
@@ -709,7 +709,7 @@ contract RateAuctionFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcc
         // one the cadence rule admits without one (a multi-year term is
         // refused while the annual floor binds); asked of the rule's one
         // host, with both legs liquid ERC-20 as every auction pair is.
-        OfferPreviewFacet(address(this)).requireCadenceAdmitted(
+        CadenceAdmissionFacet(address(this)).requireCadenceAdmitted(
             LibCadenceAdmission.Terms({
                 lendingAsset: r.lendingAsset,
                 amount: r.smallestBid,

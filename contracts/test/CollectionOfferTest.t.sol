@@ -258,6 +258,23 @@ contract CollectionOfferTest is SetupTest {
         assertEq(uint8(_take(id, 5, _noProof())), uint8(CollectionOfferFacet.TakeFailure.Closed));
     }
 
+    /// #4475 — a collection fill carries the borrower's signed bound to the
+    /// stamp like any accept. NFT collateral is not liquid, so it stamps no
+    /// liquidation line and no discount: even the tightest bound (the
+    /// highest line, no discount) is met, and the zero stamp is recorded.
+    function test_4475_fillCarriesTheBoundAndNftCollateralMeetsAnyBound() public {
+        uint256 id = _create(_set(LibVaipakam.CollateralSetKind.Collection), 1);
+        (LibAcceptTerms.AcceptTerms memory t,) = _terms(id, 4);
+        t.minLiquidationLtvBps = 10_000;
+        t.maxLiqDiscountBps = 0;
+        bytes memory sig = LibAcceptTestSigner.sign(address(diamond), t, borrowerPk);
+        vm.prank(borrower);
+        uint256 loanId = CollectionOfferFacet(address(diamond)).fillCollectionOffer(id, 4, _noProof(), t, sig);
+        LibVaipakam.Loan memory ln = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        assertEq(ln.liquidationLtvBpsAtInit, 0, "no line on NFT collateral");
+        assertEq(ln.liqDiscountBpsAtInit, 0, "no discount on NFT collateral");
+    }
+
     /// #3744 — the loans a collection offer opens belong to whoever holds
     /// the collection offer's token: each slice's token, and so each loan's
     /// lender side, goes to that holder; the creator's vault still funds it.

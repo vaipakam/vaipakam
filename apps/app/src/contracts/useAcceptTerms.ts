@@ -105,6 +105,9 @@ export const ACCEPT_TERMS_TYPES = {
     // `LibAcceptTerms.ACCEPT_TERMS_TYPEHASH`.
     { name: 'integrator', type: 'address' },
     { name: 'rateFarFromAverageAcknowledged', type: 'bool' },
+    // #4475 — a borrower acceptor's bound on the opening stamp, last in the typehash.
+    { name: 'minLiquidationLtvBps', type: 'uint16' },
+    { name: 'maxLiqDiscountBps', type: 'uint16' },
   ],
 } as const;
 
@@ -149,6 +152,10 @@ export interface AcceptTerms {
   // #3713 — the acceptor confirmed taking a rate outside the warning band
   // around the term average (needed only when the loan's rate is outside it).
   rateFarFromAverageAcknowledged: boolean;
+  // #4475 — a borrower acceptor's bound on the loan's opening stamp (no
+  // bound = 0 and 10000); a lender acceptor's is not read.
+  minLiquidationLtvBps: number;
+  maxLiqDiscountBps: number;
 }
 
 export interface AcceptTermsPayload {
@@ -539,6 +546,8 @@ export function useAcceptTermsSigning() {
         // #3713 — not asked on this screen yet: a rate outside the band is
         // refused by name and the review shows why.
         rateFarFromAverageAcknowledged: false,
+        minLiquidationLtvBps: 0, // #4475 — no bound on the opening stamp
+        maxLiqDiscountBps: 10_000,
       };
 
       // #2728 — a leg that reads illiquid NOW but was not shown as illiquid
@@ -905,6 +914,8 @@ export function useSignedOfferAcceptTermsSigning() {
         // #3713 — not asked on this screen yet: a rate outside the band is
         // refused by name and the review shows why.
         rateFarFromAverageAcknowledged: false,
+        minLiquidationLtvBps: 0, // #4475 — no bound on the opening stamp
+        maxLiqDiscountBps: 10_000,
       };
 
       // #2725 — the confirm showed every term this signs.

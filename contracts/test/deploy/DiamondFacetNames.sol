@@ -192,9 +192,11 @@ abstract contract DiamondFacetNames {
     ///      payer's own vault balance).
     ///      161 → 162 with `LoanOpenRecordFacet` (the loan's opening record,
     ///      split off LoanFacet for EIP-170, #3851).
-    ///      162 → 164 with `RateAuctionFacet` and `RateAuctionSettleFacet`
+    ///      162 → 163 with `CadenceAdmissionFacet` (the cadence rule's
+    ///      hosts, split off OfferPreviewFacet for EIP-170, #4475).
+    ///      163 → 165 with `RateAuctionFacet` and `RateAuctionSettleFacet`
     ///      (#4132, the rate auction).
-    function cutFacetNames() internal pure returns (string[164] memory) {
+    function cutFacetNames() internal pure returns (string[165] memory) {
         return [
             "AccessControlFacet",
             "AddCollateralFacet",
@@ -218,6 +220,8 @@ abstract contract DiamondFacetNames {
             "LoanFacet",
             // #3851 — the loan's opening record, split off LoanFacet.
             "LoanOpenRecordFacet",
+            // #4475 — the cadence rule's hosts, split off OfferPreviewFacet.
+            "CadenceAdmissionFacet",
             "MetricsDashboardFacet",
             "MetricsFacet",
             "OfferAcceptFacet",

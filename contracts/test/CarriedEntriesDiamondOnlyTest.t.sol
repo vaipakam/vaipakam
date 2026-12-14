@@ -9,7 +9,7 @@ import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {OfferAcceptFeeFacet} from "../src/facets/OfferAcceptFeeFacet.sol";
 import {OfferBookFacet} from "../src/facets/OfferBookFacet.sol";
-import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
+import {CadenceAdmissionFacet} from "../src/facets/CadenceAdmissionFacet.sol";
 import {RateLinkFacet} from "../src/facets/RateLinkFacet.sol";
 import {FeeEntitlementFacet} from "../src/facets/FeeEntitlementFacet.sol";
 import {LoanOpenRecordFacet} from "../src/facets/LoanOpenRecordFacet.sol";
@@ -172,8 +172,8 @@ contract CarriedEntriesDiamondOnlyTest is SetupTest {
         });
         vm.prank(outsider);
         _expectRefused();
-        OfferPreviewFacet(address(diamond)).requireOriginationCadenceAdmitted(t);
+        CadenceAdmissionFacet(address(diamond)).requireOriginationCadenceAdmitted(t);
         _expectRefused();
-        OfferPreviewFacet(address(diamond)).requireOriginationCadenceAdmitted(t);
+        CadenceAdmissionFacet(address(diamond)).requireOriginationCadenceAdmitted(t);
     }
 }

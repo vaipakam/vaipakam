@@ -28,7 +28,7 @@ import {
   SIGNED_OFFER_FIELDS,
   SIGNED_OFFER_FIELD_NAMES as SIGNED_OFFER_WIRE_FIELD_NAMES,
   NO_COLLECTION,
-  NO_RATE_LINK,
+  NO_RATE_LINK, NO_STAMP_BOUND,
   placementProblem,
   type SignedOfferPlacement,
   type SignedOrderWire,
@@ -248,6 +248,7 @@ export function wireFromCreatePayload(
     // on-chain (#3328).
     ...NO_COLLECTION,
     ...NO_RATE_LINK,
+    ...NO_STAMP_BOUND,
   };
 }
 

@@ -5,6 +5,7 @@ pragma solidity ^0.8.29;
 import {LibRefinanceRequest} from "../libraries/LibRefinanceRequest.sol";
 import {LibOfferPriceGuard} from "../libraries/LibOfferPriceGuard.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
+import {LibCollateralStamp} from "../libraries/LibCollateralStamp.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLenderSide} from "../libraries/LibLenderSide.sol";
 import {LibPriceRead} from "../libraries/LibPriceRead.sol";
@@ -713,6 +714,14 @@ contract PrecloseFacet is
         // opens no loan, so loan creation's check never sees it; this is that
         // check, before any state change.
         LibOfferPriceGuard.requireClear(s, borrowerOfferId, 0);
+        // #4475 — the incoming borrower takes the loan's EXISTING stamp (the
+        // handover stamps nothing), so the bound their offer carries is
+        // checked against what the loan records, with the same error loan
+        // creation raises. Before any state change.
+        LibCollateralStamp.requireInsideBound(
+            loan,
+            LibCollateralStamp.Bound(offer.minLiquidationLtvBps, offer.maxLiqDiscountBps)
+        );
         // #576 — a refinance-tagged offer is SINGLE-PURPOSE: it may only be
         // consumed by the direct accept-and-refinance path. Consuming it for an
         // UNRELATED obligation transfer is invalid: on a carry-over offer the

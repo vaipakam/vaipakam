@@ -63,6 +63,9 @@ export const ACCEPT_ERRORS = [
   // #3844 — a request posted to take over a named loan's obligation; only
   // that loan's handover consumes it.
   'TakeoverOffer',
+  // #4475 — the collateral's opening stamp is outside the bound the
+  // borrower's request carries.
+  'OpeningStampOutsideBound',
 ] as const;
 export type AcceptErrorName = (typeof ACCEPT_ERRORS)[number] | 'Unrecognised';
 
