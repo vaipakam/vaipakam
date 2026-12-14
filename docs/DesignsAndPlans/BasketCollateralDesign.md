@@ -33,7 +33,7 @@ The borrow flow offers it as one of two shapes, shown as facts, the borrower cho
 **3.2 Value and limits**
 
 - Each leg's opening cap is the lower of its tier's cap in force (through `CollateralConcentrationFacet`, concentration included) and the lender's own cap for that asset.
-- Borrowing power is the sum, over the legs, of each leg's guarded value times its own opening cap, with one limit: the legs in the lowest tier present give at most a set share of it. Where the legs are not all in one tier, let S be the strong legs' part of the sum and T the weakest tier's part. Borrowing power is S + min(T, W / (1 − W) × S), where W is the weakest-leg share. Where every leg is in one tier, the limit does not bind.
+- Borrowing power is the sum, over the legs, of each leg's guarded value times its own opening cap, with one limit applied tier by tier, from the deepest tier present down: each tier's legs count at most W / (1 − W) times what the tiers above it count, where W is the weakest-leg share. With legs in two tiers, let S be the deeper tier's part and T the other's: borrowing power is S + min(T, W / (1 − W) × S). With legs in three tiers, the middle tier counts at most W / (1 − W) times the deepest tier's part, and the thinnest at most W / (1 − W) times the sum counted for the two above it. So a leg in a lower tier never lifts the limit on a deeper one, and a leg added below every other adds at most its own capped value. The other side of the rule: a small leg in the deepest tier holds the deeper-tier limit for the others, so it can lower the basket's borrowing power; the app shows that figure before the borrower signs. Where every leg is in one tier, the limit does not bind.
 - W: **50%**, a bounded setting (25% to 75%, ADMIN through the timelock). The owner approved it on 2026-12-14 at 16:15 UTC.
 - Borrowing power is read at opening and at every partial withdrawal.
 - The health factor is the sum, over the legs, of each leg's guarded value times its own tier's liquidation line, divided by the debt. The weakest-leg limit does not apply to it: the health factor measures what the collateral can cover now.
@@ -53,7 +53,7 @@ This covers liquidation, the time-based default, the periodic interest sale, swa
 - The chain sets the order of sale, never the caller: the deepest tier first, ties to the larger value.
 - Each leg is sold under its own sale floor (`SaleFloorFacet`, by that leg's tier and that leg's pair with the lending asset).
 - Each leg is sold to need: the sale stops once what the step needs is covered. The next leg is touched only for what is left.
-- After each leg is sold the health factor is read again. A leg sale that would lower it is refused.
+- Where the step leaves the loan open (a partial liquidation, the periodic interest sale, a partial swap-to-repay and the exit instruction's reduce), the health factor is read again after each leg is sold, and a leg sale that would lower it is refused, as a partial step on a single-asset loan is. A step that closes the loan (a full liquidation, the time-based default, a full swap-to-repay and the exit instruction's close) sells each leg to need under its own floor without that check: no loan is left whose health factor could fall, and on a loan worth less than its debt any sale at a fair price lowers it.
 - The caller's reward is reckoned on each leg's proceeds and capped over the whole close-out, as today: at most 3% of the smaller of the proceeds and the debt.
 - A leg whose every sale route fails is passed over and the next leg is tried. Only if the need is still not met after the last leg does the loan go to the in-kind close-out.
 
@@ -174,6 +174,7 @@ A1 goes first; the others branch from it. A2, A3, B and C run side by side. D, E
 ## 11. Alternatives considered
 
 - **Leg 0 in the single fields and the other legs beside them.** Fewer changed reads, but every route nobody updated would read the first leg as the whole collateral: a plausible wrong figure where the chosen design refuses. Refused.
+- **The limit on the lowest tier present only, against all the others** (the first draft of 3.2). With three tiers, a small leg in the thinnest tier made a middle-tier leg count in full, so adding one dust leg lifted the limit. Refused.
 - **One lien per leg.** Each leg's lien alone does not cover the principal, so each release would need the others' figures and every lien statement would need a basket clause. One lien naming several assets keeps the lien statements as they are and changes two of them.
 - **Basket fills from the owner's pair slots.** One loan would be funded from one slot but bound by several, whose exposure, term and rate rules would have to agree. Refused for its own slot.
 - **The caller picks the leg to sell.** Lets a caller sell the leg that pays it most. Refused for the chain's order.
