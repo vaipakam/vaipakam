@@ -53,6 +53,10 @@
           "reason": "Set at the figure after part 1 (#4485): the shared errors and events once, the whole Diamond ABI, and the shell's facets."
         },
         {
+          "budget": 196938,
+          "reason": "Raised to the figure measured on the W9 batch branch (2ca009e): the contract ABI grew with the W8 and W9 contract changes, including the opening-stamp bound fields (#4475). The Diamond ABI moves out of the first load with #4499 on main, so this budget drops again once W9 meets main."
+        },
+        {
           "budget": 65606,
           "reason": "Lowered after part 3 (#4443): the whole Diamond ABI left the first screen, and the measure now also counts the facet ABIs that travel inside other first-screen chunks, which it missed before."
         },
