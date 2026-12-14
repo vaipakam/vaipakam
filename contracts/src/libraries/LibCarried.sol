@@ -158,6 +158,16 @@ library LibCarried {
         /// value built in the call (`offerId == 0`), whose consent has no
         /// stored record; a stored offer's consent is its stored record.
         bool creatorFull;
+        /// Who takes the loan's lender position: the holder of the lender
+        /// offer's position token, which may differ from the wallet whose
+        /// vault funds the loan once that token has moved (#3744). The fee's
+        /// slices treat it as a party (Codex #4449 r1).
+        address lenderParty;
+        /// The creator of an accepted BORROWER offer, whose vault holds the
+        /// collateral even after the offer's token moved; zero for a lender
+        /// offer, whose borrower is the acceptor itself. A party to the fee's
+        /// slices beside the borrower position's holder.
+        address borrowerFunder;
     }
 
     /// @notice The accepted offer's figures the Full tariff reads

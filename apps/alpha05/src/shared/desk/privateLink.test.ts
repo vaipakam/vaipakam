@@ -15,7 +15,7 @@ const ME = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8' as Hex;
 const FRIEND = '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC' as Hex;
 const market = { lending: USDC, collateral: WETH, durationDays: 90 };
 const ctx: TicketContext = { connected: true, sameNetwork: true, market, config: { maxDurationDays: 365n }, decimals: { lending: 6, collateral: 18 }, terms: 'ready', viewer: ME };
-const TERMS = { treasuryFeeBps: 200n, lif: { baseBps: 20n, baseTermDays: 30n, yearlyBps: 80n, yearDays: 365n }, cancelFloor: 0n };
+const TERMS = { treasuryFeeBps: 200n, lif: { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 80n }, cancelFloor: 0n };
 const SIG = `0x${'ab'.repeat(65)}` as Hex;
 
 function offer(taker: Hex | null = FRIEND): PrivateLinkOffer {

@@ -21,7 +21,7 @@ const reads = vi.hoisted(() => ({
   caps: { enabled: false, maxRateBps: 0, maxNewExpiry: 0n },
   fees: {
     treasuryFeeBps: 200,
-    lifTerms: { baseBps: 20, baseTermDays: 30, yearlyBps: 50, yearDays: 365 },
+    lifTerms: { firstPeriodBps: 20, firstPeriodDays: 30, yearlyBps: 50 },
     maxOfferDurationDays: 365,
   },
   grace: 0n,
@@ -132,7 +132,7 @@ const LOAN = {
 const TERMS = { rateBps: 900, durationDays: 30 };
 const FEES = {
   treasuryFeeBps: 200,
-  lifTerms: { baseBps: 20, baseTermDays: 30, yearlyBps: 50, yearDays: 365 },
+  lifTerms: { firstPeriodBps: 20, firstPeriodDays: 30, yearlyBps: 50 },
   maxOfferDurationDays: 365,
 };
 

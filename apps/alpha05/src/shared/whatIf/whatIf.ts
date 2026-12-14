@@ -109,6 +109,9 @@ export interface WhatIfInput {
   /** The late-fee schedule, or null when unread (the line then names the
    *  fee without a figure). */
   lateFee: LateFeeSchedule | null;
+  /** The early-repayment line in place of the origination one, for a
+   *  review whose interest does not run from the loan's start (a sale). */
+  earlyLine?: string;
 }
 
 /** The section's lines, in order: price fall, late, early. */
@@ -135,6 +138,10 @@ export function whatIfLines(w: WhatIfInput, copy: Pick<CopyAccess, 'text' | 'for
         cap: formatBps(w.lateFee.capBps),
       }),
     );
+  if (w.earlyLine !== undefined) {
+    lines.push(w.earlyLine);
+    return lines;
+  }
   const full = w.interestText(w.interest);
   if (w.fullTermInterest) lines.push(format(w.side === 'borrower' ? 'whatIf.earlyFullBorrower' : 'whatIf.earlyFullLender', { full }));
   else {

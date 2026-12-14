@@ -16,11 +16,14 @@ pragma solidity ^0.8.29;
  *         repayment body compiled the body twice and put RepayFacet over
  *         EIP-170 (#3681).
  *
- *         Two sources:
+ *         Three sources:
  *         - {FROM_RESERVE}: the borrowing's payment reserve (#3681), bound by
  *           `StandingInstructionFacet`'s due repayment. Full repayment only.
  *         - {FROM_VAULT}: the payer's own free vault balance (#4211), bound
  *           by `VaultRepayFacet`. Full or part repayment.
+ *         - {FROM_SALE}: proceeds the Diamond holds from the holder's sale of
+ *           one of their own vault tokens in the same step (#4210), bound by
+ *           `VaultAssetRepayFacet`. Full or part repayment.
  *
  *         The binding names one loan; a repayment of any other loan in the
  *         same transaction reads nothing and pays from its caller's wallet.
@@ -32,6 +35,8 @@ library LibRepaymentPayer {
     uint8 internal constant FROM_RESERVE = 1;
     /// @notice The payer's own free vault balance pays.
     uint8 internal constant FROM_VAULT = 2;
+    /// @notice The proceeds of the holder's own vault-token sale pay.
+    uint8 internal constant FROM_SALE = 3;
 
     bytes32 private constant LOAN_SLOT = keccak256("vaipakam.repaymentPayer.loan");
     bytes32 private constant PAYER_SLOT = keccak256("vaipakam.repaymentPayer.payer");

@@ -367,21 +367,6 @@ contract FallbackDatedEndTest is CustodyInvariantBase {
         assertEq(end3, e3 + 60 days, "and its date follows it");
     }
 
-    /// @notice D9. The lender's backstop request lapses with the step.
-    function test_D9_backstopOptIn_isVoidAfterTheStep() public {
-        uint256 id = _forward(weth);
-        _liquidateToFallback(id);
-        vm.prank(deLender);
-        ClaimFacet(address(diamond)).setLenderBackstopOptIn(id, true);
-        (,, uint256 endAt,) = _end(id);
-        vm.warp(endAt);
-        vm.prank(stranger);
-        FallbackCustodyFacet(address(diamond)).finishFallbackInKind(id);
-        // No getter reads the request; the via-backstop claim is refused.
-        vm.expectRevert();
-        ClaimFacet(address(diamond)).claimAsLenderViaBackstop(id, _route(true));
-    }
-
     /// @notice D10. The step stays open on a closing network.
     function test_D10_openOnAClosingNetwork() public {
         uint256 id = _forward(weth);
@@ -566,12 +551,12 @@ contract FallbackDatedEndTest is CustodyInvariantBase {
         FallbackCustodyFacet(address(diamond)).finishFallbackInKind(id);
     }
 
-    /// @dev `parkedLenderLeg[loanId].payer`: the mapping sits at offset 725
+    /// @dev `parkedLenderLeg[loanId].payer`: the mapping sits at offset 720
     ///      of the Vaipakam namespace (storage-layout golden file).
     function _parkedLegSlot(uint256 loanId) internal pure returns (bytes32) {
         uint256 base = uint256(keccak256(abi.encode(uint256(keccak256("vaipakam.storage")) - 1)))
             & ~uint256(0xff);
-        return keccak256(abi.encode(loanId, base + 725));
+        return keccak256(abi.encode(loanId, base + 720));
     }
 
     // =====================================================================

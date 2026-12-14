@@ -22,7 +22,6 @@
     { "file": "lib/openzeppelin-contracts-upgradeable/lib/openzeppelin-contracts/contracts/utils/StorageSlot.sol", "reason": "OpenZeppelin's typed slot accessors (getAddressSlot and its siblings) take the slot as a parameter, so they define no namespace of their own. The slots they are called with here are the EIP-1967 implementation, admin and beacon slots, which the standard fixes; each holds a single value, not a struct layout." }
   ],
   "uups": [
-    "BackstopVaultImplementation",
     "AggregatorAdapterImplementation",
     "CollateralListingExecutor",
     "VPFIToken",

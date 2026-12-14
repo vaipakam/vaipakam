@@ -8,6 +8,7 @@
 import fs from 'node:fs';
 import type { Hex } from 'viem';
 import { anvilControl } from '@vaipakam/anvil-harness/rpc';
+import { stampFixtureConfidence } from '@vaipakam/anvil-harness/fixture';
 import { txValidUntil } from '@vaipakam/lib/txDeadline';
 import { ScenarioChain, type ChainFixture } from '@vaipakam/anvil-harness/scenarioChain';
 import { ANVIL_URL } from './anvil';
@@ -53,4 +54,22 @@ export async function txDeadline(sc: ScenarioChain): Promise<bigint> {
 export async function installPlatformToken(sc: ScenarioChain, token?: Hex): Promise<void> {
   const standIn = (sc.fixture.artifact.testnetMocks as Record<string, Hex>).illiquidToken!;
   await sc.diamondWrite('admin', 'setVPFIToken', [token ?? standIn]);
+}
+
+/**
+ * #4083 — hold `token` one confidence step below the top, for a spec about
+ * the risk access level a pair needs. Global setup proves the fixture's tokens
+ * at the top tier, under which tLIQ's deep pools read as blue-chip
+ * (`LibRiskAccess._isBlueChip`: effective tier 3) and every vault's level
+ * covers WETH/tLIQ. Held and proven at tier 2, tLIQ is a liquid asset that is
+ * not blue-chip, so the pair needs the broad-liquid level. Returns the
+ * effective tier read back (1 or 2). The chain is reverted after each test,
+ * so no other spec sees it; a clock move in the same test stamps the top
+ * tier again (`lib/anvil.ts`), so call it after any.
+ */
+export async function holdBelowBlueChip(sc: ScenarioChain, token: Hex): Promise<number> {
+  await stampFixtureConfidence(sc.node.url, sc.diamond, [token], 2);
+  const tier = Number(await sc.read('getEffectiveLiquidityTier', [token]));
+  if (tier < 1 || tier > 2) throw new Error(`[e2e] ${token} reads effective tier ${tier}, not a liquid asset below blue-chip`);
+  return tier;
 }

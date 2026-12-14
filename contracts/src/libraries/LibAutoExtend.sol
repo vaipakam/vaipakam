@@ -69,4 +69,61 @@ library LibAutoExtend {
         );
         lateFee = LibVaipakam.calculateLateFeeAt(loanId, at);
     }
+
+    // ─── The extension rule — #3934 (K3) ─────────────────────────────
+
+    /// @notice The base terms the instant market offers (InstantMarketDesign
+    ///         §6): the only values the due-date plan's "term after
+    ///         continuing" takes.
+    uint16 internal constant SHORT_TERM_DAYS = 7;
+    uint16 internal constant DEFAULT_TERM_DAYS = 30;
+
+    /// @notice Whether `termDays` is one of the base terms.
+    function isBaseTerm(uint256 termDays) internal pure returns (bool) {
+        return termDays == SHORT_TERM_DAYS || termDays == DEFAULT_TERM_DAYS;
+    }
+
+    /// @notice A borrowing's term after continuing, and whether it is the
+    ///         default (unset).
+    function termAfterContinuing(LibVaipakam.Borrowing storage br)
+        internal
+        view
+        returns (uint16 termDays, bool isDefault)
+    {
+        termDays = br.termAfterContinuingDays;
+        isDefault = termDays == 0;
+        if (isDefault) termDays = DEFAULT_TERM_DAYS;
+    }
+
+    /// @notice The extension's rate: the range both sides allow runs from the
+    ///         higher of the two minimums to the lower of the two maximums;
+    ///         the loan's own rate where it lies inside, otherwise the
+    ///         midpoint rounded down (toward the borrower), which always lies
+    ///         inside. `ok` is false when the sides have no rate in common.
+    function ruleRate(
+        uint256 loanRateBps,
+        uint16 lenderMin,
+        uint16 lenderMax,
+        uint16 borrowerMin,
+        uint16 borrowerMax
+    ) internal pure returns (bool ok, uint16 rateBps) {
+        uint16 lo = lenderMin > borrowerMin ? lenderMin : borrowerMin;
+        uint16 hi = lenderMax < borrowerMax ? lenderMax : borrowerMax;
+        if (lo > hi) return (false, 0);
+        if (loanRateBps >= lo && loanRateBps <= hi) return (true, uint16(loanRateBps));
+        return (true, uint16((uint256(lo) + uint256(hi)) / 2));
+    }
+
+    /// @notice The extension's term from `nowTs`: the borrower's base term,
+    ///         cut to the earlier of the latest date both sides allow
+    ///         (`latest`), in whole days. 0 when not even one day fits.
+    function ruleTermDays(uint256 nowTs, uint256 baseTermDays, uint256 latest)
+        internal
+        pure
+        returns (uint256 termDays)
+    {
+        if (latest <= nowTs) return 0;
+        uint256 fits = (latest - nowTs) / LibVaipakam.ONE_DAY;
+        return fits < baseTermDays ? fits : baseTermDays;
+    }
 }

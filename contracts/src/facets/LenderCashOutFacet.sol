@@ -643,10 +643,7 @@ contract LenderCashOutFacet is DiamondReentrancyGuard, DiamondPausable {
         LibVaipakam.assertMayOpenScreen(incoming);
         if (LibVaipakam.positionMovePartyBlocked(holder)) revert LibVaipakam.SanctionedAddress(holder);
         if (LibVaipakam.positionMovePartyBlocked(incoming)) revert LibVaipakam.SanctionedAddress(incoming);
-        LibCompliance.enforceCountryAndKyc(
-            address(this), incoming, borrowerNow, loan.principalAsset, loan.principal,
-            loan.collateralAsset, loan.collateralAmount
-        );
+        LibCompliance.enforceCountryAndKyc(address(this), incoming, borrowerNow, loan);
         if (LibVaipakam.cfgRiskAccessGateEnabled()) {
             LibRiskAccess.assertActorMayTransact(
                 s,

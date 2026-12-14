@@ -65,6 +65,39 @@
   },
   {
     "type": "function",
+    "name": "pledgeRecordStep",
+    "inputs": [
+      {
+        "name": "kind",
+        "type": "uint8",
+        "internalType": "uint8"
+      },
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "toId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "amount",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "recreateCollateralLien",
     "inputs": [
       {
@@ -114,50 +147,21 @@
     "stateMutability": "nonpayable"
   },
   {
-    "type": "error",
-    "name": "EncumbranceUnderflow",
+    "type": "function",
+    "name": "returnCollateralAndRelien",
     "inputs": [
       {
-        "name": "user",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "asset",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "tokenId",
+        "name": "loanId",
         "type": "uint256",
         "internalType": "uint256"
       },
       {
-        "name": "requested",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "available",
+        "name": "amount",
         "type": "uint256",
         "internalType": "uint256"
       }
-    ]
-  },
-  {
-    "type": "error",
-    "name": "LedgerVaultMissing",
-    "inputs": [
-      {
-        "name": "user",
-        "type": "address",
-        "internalType": "address"
-      }
-    ]
-  },
-  {
-    "type": "error",
-    "name": "OnlyDiamondInternal",
-    "inputs": []
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
   }
 ]

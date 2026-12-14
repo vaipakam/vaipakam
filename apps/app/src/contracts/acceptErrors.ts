@@ -100,6 +100,12 @@ export const ACCEPT_ERROR_NAMES = [
   // #3844 — an offer posted for one named loan's obligation handover; only
   // that handover consumes it.
   'TakeoverOffer',
+  // #4164 — the loan's collateral would take its asset's pledged total past
+  // the platform's exposure limit for that asset.
+  'ExposureLimitReached',
+  // #4399 — the collateral asset's pledged total is short, so new loans in it
+  // are stopped until the record is corrected.
+  'PledgeRecordShort',
   // #4475 — the collateral's opening stamp is outside the bound the
   // borrower's offer carries (words follow with the bound's display).
   'OpeningStampOutsideBound',
@@ -178,6 +184,8 @@ const ACCEPT_ERROR_COPY_KEY: Record<AcceptErrorName, AcceptBlockedKey | null> = 
   NetworkClosing: 'networkClosing',
   SanctionedOfferHolder: 'flaggedHolder',
   TakeoverOffer: 'takeoverOffer',
+  ExposureLimitReached: 'exposureLimitReached',
+  PledgeRecordShort: 'pledgeRecordShort',
   OpeningStampOutsideBound: 'openingStampOutsideBound',
 };
 

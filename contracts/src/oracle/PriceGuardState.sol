@@ -615,6 +615,11 @@ abstract contract PriceGuardState is IPriceGuard {
     }
 
     /// @inheritdoc IPriceGuard
+    function assetDirectFeed(address asset) external view returns (address) {
+        return _addr(_cfg[_id(Kind.AssetDirectFeed, _w(asset))]);
+    }
+
+    /// @inheritdoc IPriceGuard
     function ethNumeraireFeed() external view returns (address) {
         return _addr(_cfg[_id(Kind.EthNumeraireFeed, 0)]);
     }

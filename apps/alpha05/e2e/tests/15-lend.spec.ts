@@ -3,7 +3,7 @@
  * what collateral to accept, see the borrow requests open for the pair read
  * from the protocol, fund one whole through the shared signing flow, and
  * read the MEASURED outcome (the loan opened with this wallet as lender,
- * what left the wallet, the fee share that came back). Runs on the desktop
+ * what left the wallet; no part of the borrower's fee comes back, #4226). Runs on the desktop
  * and the phone project; each test posts its own request, so the second
  * project never depends on the first.
  */
@@ -67,7 +67,7 @@ test('a lender funds a borrow request whole: signed terms, an exact approval, an
   await expect(receipt).toContainText('You lend from your wallet');
   await expect(receipt).toContainText('The borrower receives');
   await expect(receipt).toContainText("The borrower's loan initiation fee, taken from the amount");
-  await expect(receipt).toContainText('Of that fee, paid to you as the sender');
+  await expect(receipt).not.toContainText('as the sender');
   await expect(receipt).toContainText("Collateral held for you in the borrower's vault");
   await expect(receipt).toContainText('Interest the borrower owes you on the due date, if the protocol never pauses');
   await expect(receipt).toContainText("The protocol's share of that interest");
@@ -97,16 +97,17 @@ test('a lender funds a borrow request whole: signed terms, an exact approval, an
   await expect(finish).toHaveAttribute('data-verdict', 'done', { timeout: 90_000 });
   await expect(finish).toContainText('with you as the lender');
   await expect(finish).toContainText('left your wallet for the loan');
-  await expect(finish).toContainText("of the borrower's fee arrived in your wallet");
+  await expect(finish).not.toContainText("of the borrower's fee arrived in your wallet");
   expect(flags.typedDataRequests.AcceptTerms ?? 0).toBe(signed + 1);
   expect(flags.sentTransactions).toBe(sent + 2);
 
-  // The chain agrees: the request is taken, the wallet paid the amount less
-  // the fee share it got back, and no approval is left standing.
+  // The chain agrees: the request is taken, the wallet paid the whole
+  // amount (no part of the fee is paid to a party of the loan, #4226), and
+  // no approval is left standing.
   const offer = await sc.read<{ accepted: boolean }>('getOffer', [offerId]);
   expect(offer.accepted).toBe(true);
   const spent = before - (await wethOf(sc, lender));
-  expect(spent > 0n && spent < parseEther('0.3')).toBe(true);
+  expect(spent).toBe(parseEther('0.3'));
   expect(await sc.pub.readContract({ address: WETH, abi: erc20Abi, functionName: 'allowance', args: [lender, sc.diamond] })).toBe(0n);
   await expect(finish.locator('a[href^="/positions/"]')).toContainText(/Open loan #\d+/);
   await finish.getByRole('button', { name: 'Close' }).click();

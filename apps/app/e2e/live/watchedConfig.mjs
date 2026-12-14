@@ -67,9 +67,9 @@ export const WATCHED_CONFIG = Object.freeze([
   { key: 'partialFill', fn: 'getPartialFillEnabled' },
   // The fees both reviews quote (and the borrower's reserve is sized with).
   { key: 'treasuryFeeBps', fn: 'getFeesConfig', pick: (r) => r[0] },
-  // The loan initiation fee's four term-rule settings (#3649), never the
-  // base rate alone: the fee on a loan longer than the base term is higher.
-  { key: 'lifTerms', fn: 'getLoanInitiationFeeTerms', pick: lifTermsOf },
+  // The opening fee's three settings (#4226), never one rate alone: the fee
+  // depends on the term.
+  { key: 'lifTerms', fn: 'getLoanInitiationFee', pick: lifTermsOf },
   // The grace window the reviews show and the payoff permit's deadline is
   // clamped to.
   { key: 'graceBuckets', fn: 'getGraceBuckets' },

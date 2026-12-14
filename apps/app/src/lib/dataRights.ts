@@ -43,6 +43,7 @@ import { announceErase } from './eraseBroadcast';
 // `instanceof` checks below still work because there is only one class.
 import { TimeoutError, withTimeout } from './withTimeout';
 import { LANGUAGE_STORAGE_KEY } from '@vaipakam/i18n/createI18n';
+import { SUPPORT_EMAIL } from '@vaipakam/lib/contacts';
 
 /**
  * Every prefix this app writes browser storage under.
@@ -281,7 +282,7 @@ export const EXPORT_NOTE =
   'only its local copies, never anything on the chain. It also does not ' +
   'contain anything held by the alerts service: unlinking in Settings ' +
   'removes the Telegram connection, while your alert preferences remain on ' +
-  'that service for a future relink — email support@vaipakam.com to have ' +
+  `that service for a future relink — email ${SUPPORT_EMAIL} to have ` +
   'those removed. A small amount of data belongs to each browser tab on its ' +
   'own, so this file covers the tab it was downloaded from — erasing reaches ' +
   'the others. Data stored by vaipakam.com is a separate store on a separate ' +

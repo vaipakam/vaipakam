@@ -13,7 +13,7 @@ const ME = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8' as Hex;
 const FRIEND = '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC' as Hex;
 const SIG = `0x${'cd'.repeat(65)}` as Hex;
 const market = { lending: USDC, collateral: WETH, durationDays: 30 };
-const TERMS = { treasuryFeeBps: 200n, lif: { baseBps: 20n, baseTermDays: 30n, yearlyBps: 80n, yearDays: 365n }, cancelFloor: 0n };
+const TERMS = { treasuryFeeBps: 200n, lif: { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 80n }, cancelFloor: 0n };
 
 function offer(nonce: bigint, taker: Hex | null = FRIEND) {
   const input = { ...DEFAULT_TICKET, amount: '100', collateral: '1', rate: '5', mode: 'private' as const, taker: taker ?? undefined };

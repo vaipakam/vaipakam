@@ -8,6 +8,13 @@ describe('tierStatement (#4077)', () => {
   it('states tier 0 as a depth reading', () => {
     expect(tierStatement({ onChain: 0, confidence: 1, effective: 0 })).toEqual({ kind: 'tierZero' });
   });
+  it('states a token with no proven tier as held by the cap, not as a depth reading (#4083)', () => {
+    expect(tierStatement({ onChain: 2, confidence: 0, effective: 0 })).toEqual({
+      kind: 'tier',
+      tier: 0,
+      heldBy: { measured: 2, confirmed: 0 },
+    });
+  });
   it('states the applied tier, and why when the confidence check holds it lower', () => {
     expect(tierStatement({ onChain: 3, confidence: 3, effective: 3 })).toEqual({ kind: 'tier', tier: 3, heldBy: null });
     expect(tierStatement({ onChain: 3, confidence: 1, effective: 1 })).toEqual({
@@ -20,13 +27,13 @@ describe('tierStatement (#4077)', () => {
 
 describe('readLiquidityTiers', () => {
   it('reads the three tiers', async () => {
-    const answers: Record<string, number> = { getLiquidityTier: 2, getKeeperTier: 1, getEffectiveLiquidityTier: 1 };
+    const answers: Record<string, number> = { getLiquidityTier: 2, confidenceCap: 1, getEffectiveLiquidityTier: 1 };
     expect(await readLiquidityTiers(async (fn) => answers[fn], A)).toEqual({ onChain: 2, confidence: 1, effective: 1 });
   });
   it('throws on a failed read, never reports a tier it does not have', async () => {
     await expect(
       readLiquidityTiers(async (fn) => {
-        if (fn === 'getKeeperTier') throw new Error('rpc');
+        if (fn === 'confidenceCap') throw new Error('rpc');
         return 2;
       }, A),
     ).rejects.toThrow();

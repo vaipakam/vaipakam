@@ -25,9 +25,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { encodeFunctionData, parseAbi } from 'viem';
-import { bundleWith, deployFromSource } from '@vaipakam/anvil-harness/fixture';
+import { bundleWith, deployFromSource, proveFixtureCollateral } from '@vaipakam/anvil-harness/fixture';
 import { ANVIL_URL } from './anvil';
-import { E2E_ADMIN_KEY, E2E_BUNDLE, E2E_BUNDLE_RUN_ID, e2eRunId } from './artifacts';
+import { E2E_ADMIN_KEY, E2E_BUNDLE, E2E_BUNDLE_RUN_ID, E2E_CONFIDENCE, e2eRunId } from './artifacts';
 
 export { E2E_CHAIN_ID } from '@vaipakam/anvil-harness/fixture';
 
@@ -39,7 +39,14 @@ export interface FixtureResult {
 export async function deployFixture(): Promise<FixtureResult> {
   const { diamond, admin, adminKey, artifact } = await deployFromSource(ANVIL_URL);
   await lowerOfferFloor(diamond);
+  // #4083 — a fresh Diamond's assets hold no confidence tier, so every loan
+  // would meet the exposure limit at none (ExposureLimitReached). The
+  // fixture's tokens are given the top tier as held and proven, as the
+  // contract suites do with `LibTestExposure.deepAsset`; `anvil.ts` stamps it
+  // again after each clock move.
+  const confident = await proveFixtureCollateral(ANVIL_URL, diamond, artifact);
   fs.mkdirSync(path.dirname(E2E_BUNDLE), { recursive: true });
+  fs.writeFileSync(E2E_CONFIDENCE, JSON.stringify({ runId: e2eRunId(), diamond, confident }));
   // The admin's ephemeral key, for the spec that broadcasts a forge script
   // as the admin (see `E2E_ADMIN_KEY`). Written before the stamp below, so a
   // completed setup always has it.

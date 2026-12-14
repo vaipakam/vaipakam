@@ -1272,9 +1272,8 @@ export interface ProtocolKnobValues {
   /** #3649 — the loan initiation fee's term rule beyond the base rate
    *  (the bundle's `loanInitiationFeeBps`): the base term and one-year
    *  point in days, the yearly rate in bps, effective values. */
-  lifBaseTermDays?: string;
+  lifFirstPeriodDays?: string;
   lifYearlyBps?: string;
-  lifYearDays?: string;
   /** #3606 — the full fee tariff. `feeEntitlementActive` is the switch as
    *  it acts: on only while the stored switch is on and this is the
    *  canonical VPFI chain. `tariffKPerLifYear` is 1e18-scaled. */

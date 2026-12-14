@@ -123,7 +123,7 @@ test('a sold position lists its interest from the index, offers nothing while th
   await expect(section.getByTestId('seller-empty')).toHaveCount(0);
 });
 
-test('when the index fails, a sold loan is looked up by its number and its interest withdrawn while the loan runs', async ({ launchWallet }) => {
+test('when the index fails, a sold loan is found from the chain and its interest withdrawn while the loan runs', async ({ launchWallet }) => {
   test.setTimeout(300_000);
   const sc = scenario();
   const { loanId, net } = await soldLoan(sc);
@@ -134,12 +134,17 @@ test('when the index fails, a sold loan is looked up by its number and its inter
   await page.goto('/claims');
   await connectWallet(page);
   const section = page.getByRole('region', { name: 'Interest from positions you sold' });
-  // Never an empty list: the failure is said, and the lookup offered.
+  // Never an empty list: the failure is said, and the chain is read instead
+  // (#4427): the sold position stays with the seller as a retired token,
+  // which names the loan without the index.
   await expect(section.getByTestId('seller-failed')).toContainText('could not be listed (the index refused the request)', { timeout: 60_000 });
   await expect(section.getByTestId('seller-empty')).toHaveCount(0);
-  await section.getByTestId('seller-lookup').fill(String(loanId));
+  await expect(section.getByTestId('seller-chain')).toContainText('Also read from the chain', { timeout: 60_000 });
   const row = section.locator(`[data-seller-row="${loanId}"]`);
   await expect(row).toContainText('Nothing has reached your vault yet.', { timeout: 60_000 });
+  // A lookup by number reads the same loan from the chain alone.
+  await section.getByTestId('seller-lookup').fill(String(loanId));
+  await expect(row).toHaveCount(1);
 
   // A part repayment pays the seller first, into their own vault.
   const half = parseEther('0.5');

@@ -29,6 +29,10 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import type { Page } from '@playwright/test';
 import { test, expect } from '../lib/wallet-fixture';
 import { ANVIL_URL } from '../lib/anvil';
+import { SUPPORT_EMAIL } from '@vaipakam/lib/contacts';
+
+/** The support card's mail button, named by the one contact setting (#4471). */
+const EMAIL_SUPPORT_LINK = new RegExp('email ' + SUPPORT_EMAIL.replace(/[.*+?^$()|[\]\\{}]/g, '\\$&'), 'i');
 
 const APP_PORT = 4176;
 const APP_BASE = `http://127.0.0.1:${APP_PORT}`;
@@ -180,7 +184,7 @@ test('a consented send carries redacted diagnostics and returns a ticket number'
     timeout: 15_000,
   });
   // The mailto escalation carries the ticket number.
-  const mail = page.getByRole('link', { name: /email support@vaipakam\.com/i });
+  const mail = page.getByRole('link', { name: EMAIL_SUPPORT_LINK });
   expect(await mail.getAttribute('href')).toContain('VPK-TEST');
 
   const sent = captured.at(-1)!;
@@ -226,7 +230,7 @@ test('inbox down → plain-words failure with the mailto fallback, no ticket cla
   ).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText(/your ticket number is/i)).toHaveCount(0);
   await expect(
-    page.getByRole('link', { name: /email support@vaipakam\.com/i }),
+    page.getByRole('link', { name: EMAIL_SUPPORT_LINK }),
   ).toBeVisible();
   // #3922 — the failure shows the request reference the write carried and
   // the service returned, and nothing is kept in browser storage.
@@ -254,6 +258,6 @@ test('control: the standard build (no agent origin) says so and offers mail only
   });
   await expect(page.locator('#support-message')).toHaveCount(0);
   await expect(
-    page.getByRole('link', { name: /email support@vaipakam\.com/i }),
+    page.getByRole('link', { name: EMAIL_SUPPORT_LINK }),
   ).toBeVisible();
 });

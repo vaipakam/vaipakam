@@ -213,18 +213,19 @@ export async function run() {
         // FULL term's interest on this full-term loan — with the treasury's
         // fee on that interest; no rate-shortfall top-up. The new lender funds
         // the replacement principal, paying the replacement's loan-initiation
-        // fee as any accept does (99% treasury, 1% to the matcher — the new
-        // lender, who called accept). The borrower covers the rest from their
+        // fee as any accept does: the whole fee to the treasury, since the new
+        // lender who called accept is a party and earns no matcher slice
+        // (#4226). The borrower covers the rest from their
         // wallet. This is a carry-over refinance, so no collateral moves.
         const oldInterest = (oldLoan.principal * BigInt(oldLoan.interestRateBps) * BigInt(oldLoan.durationDays)) / (365n * 10_000n);
         const oldCut = (oldInterest * BigInt(oldLoan.treasuryFeeBpsAtInit)) / 10_000n;
-        const { lif: newLif, toMatcher: newLifMatcher } = lifSplit(fresh.principal, fresh.loanInitiationFeeBpsAtInit, (await liveFees()).matcherBps);
+        const { lif: newLif } = lifSplit(fresh.principal, fresh.durationDays, await liveFees());
         const toBorrower = fresh.principal - newLif; // net disbursement, applied to the payoff
         expectLedger('A6.7b', 'the refinance moves exactly: the new lender funds the replacement, the old lender receives principal + full-term interest net of the treasury fee, the borrower covers the difference, and no collateral moves',
           beforeRefi, afterRefi, {
-            'lending.newLenderEOA': -fresh.principal + newLifMatcher,
+            'lending.newLenderEOA': -fresh.principal,
             'lending.lenderVault': oldLoan.principal + oldInterest - oldCut,
-            'lending.treasury': oldCut + newLif - newLifMatcher,
+            'lending.treasury': oldCut + newLif,
             'lending.borrowerEOA': -(oldLoan.principal + oldInterest - toBorrower),
           }, `oldInterest=${f18(oldInterest)} newLIF=${f18(newLif)}`);
 
@@ -247,7 +248,7 @@ export async function run() {
             // stamps are the live configuration; the asset-derived risk stamps are
             // those the ORIGINAL loan carries on the same collateral under the same
             // configuration; an ERC-20 loan carries no rental prepay or buffer.
-            ...termsFromOffer(tagged), ...(await liveStamps()),
+            ...termsFromOffer(tagged), ...(await liveStamps(tagged.durationDays)),
             ...(await creationFields(accepted.receipt, posted.offerId, tagged.durationDays, outsider.address)),
             liquidationLtvBpsAtInit: oldLoan.liquidationLtvBpsAtInit, initLtvCapBpsAtInit: oldLoan.initLtvCapBpsAtInit,
             principalLiquidity: 0, collateralLiquidity: 0, prepayAmount: 0n, bufferAmount: 0n,

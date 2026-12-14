@@ -342,7 +342,9 @@ contract VaultRecovery is VaultProtectionBase {
         VaultOutflowTypes.ClawbackAsset[] calldata assets
     ) private {
         address recovery = l.recovery;
-        if (recovery == address(0)) revert RecoveryRequired();
+        if (recovery == address(0)) {
+            revert NoRecoveryInForce(P.recoveryPending(l) != address(0) ? l.pendingRecoveryAt : 0);
+        }
         if (!l.recovered) {
             l.recovered = true;
             l.recoveredAt = uint64(block.timestamp);

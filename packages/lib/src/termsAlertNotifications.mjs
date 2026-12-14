@@ -34,9 +34,10 @@
  * one row per party.
  *
  * Every figure is the event's own. Where an event does not carry a fact (an
- * offer edit names neither the assets nor the term), the bag leaves the key
- * out and the reader says the fact is not stated; nothing is rebuilt from
- * other records, which would be wrong whenever the indexer is behind.
+ * offer edit from a build before the edit events named their assets and
+ * term), the bag leaves the key out and the reader says the fact is not
+ * stated; nothing is rebuilt from other records, which would be wrong
+ * whenever the indexer is behind.
  *
  * ONE RULE, TWO CONSUMERS, like `rewardOwnerNotifications.mjs`: the indexer
  * materializes these rows from its scan, and the connected app's e2e indexer
@@ -203,7 +204,9 @@ function planOne(log, ctx) {
         }),
       };
     }
-    case 'OfferModified':
+    case 'OfferModified': {
+      // #3719 row 8: the edit names its own assets and term in `subject`.
+      const sub = typeof a.subject === 'object' && a.subject !== null ? a.subject : {};
       return {
         kind: 'offer_terms',
         recipient: addr(a.creator),
@@ -216,9 +219,13 @@ function planOne(log, ctx) {
           rateBpsMax: num(a.interestRateBpsMax),
           collateralAmount: dec(a.collateralAmount),
           collateralAmountMax: dec(a.collateralAmountMax),
+          lendingAsset: addr(sub.lendingAsset),
+          collateralAsset: addr(sub.collateralAsset),
+          durationDays: num(sub.durationDays),
           ...termsMarks(a),
         }),
       };
+    }
     case 'LenderIntentRateTermsSet':
       return {
         kind: 'slot_terms',
@@ -227,6 +234,8 @@ function planOne(log, ctx) {
           slot: num(a.slot),
           lendingAsset: addr(a.lendingAsset),
           collateralAsset: addr(a.collateralAsset),
+          // The slot's longest term, the one its warnings are judged at.
+          maxDurationDays: num(a.maxDurationDays),
           ...termsMarks(a),
         }),
       };

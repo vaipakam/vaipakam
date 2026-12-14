@@ -1,14 +1,18 @@
 /**
  * #2760 item 3 — the value floor for an auto-roll the keeper pays gas for.
  *
- * Anyone may delegate AUTO_ROLL to this keeper, and a roll earns the keeper
- * nothing back (no matcher share), so the keeper wallet pays every roll's gas.
+ * Anyone may run the roll (and the held-payment re-commit) of a slot whose
+ * owner leaves "lend again what comes back" on (`getRelendReturns`, #3934 K3);
+ * there is no keeper approval to hold, the AUTO_ROLL keeper bit being
+ * retired. A roll earns the keeper nothing back (no matcher share), so the
+ * keeper wallet pays every roll's gas, and the slot's owner pays none of it.
  * Owner decision 2026-10-25 ("Gas ratio"): the keeper rolls a loan only when
  * the amount it re-lends is worth at least {@link ROLL_MIN_VALUE_TO_GAS} times
  * the roll's gas cost. Both sides are valued by the Diamond's own pricing rule
  * (`NumeraireValueFacet.getNumeraireValue`), the same figure every other value
- * comparison in the protocol uses. A loan the keeper declines is not stuck: its
- * owner can still roll it, or claim it, themselves.
+ * comparison in the protocol uses. The same floor applies to a re-commit, on the
+ * held amount it moves. A loan the keeper declines is not stuck: its owner can
+ * still roll it, or claim it, themselves.
  *
  * The roll's fee is measured and valued by the shared rule in txFee.ts: the
  * whole fee as the chain charges it, through the chain's wrapped native token.
