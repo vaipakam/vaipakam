@@ -5392,6 +5392,7 @@
     "RateAuctionNotYetClosable": "Esta subasta de tipo no puede cerrarse antes de su hora de cierre. Inténtalo de nuevo cuando haya pasado.",
     "AuctionNotBidder": "Solo la billetera que hizo esta puja puede mejorarla.",
     "AuctionStepAlreadyBid": "Ya tienes una puja a este tipo en esta subasta. Mejora esa puja en lugar de hacer una segunda.",
+    "OpeningStampBelowBound": "El préstamo se abriría con una línea de liquidación más baja, o un descuento de liquidación mayor, que el límite que fijaste. La profundidad de mercado de la garantía ha cambiado desde entonces. Revisa las nuevas cifras y vuelve a fijar el límite si las aceptas.",
     "RateAuctionLoanCapTooLow": "No puede abrirse ninguna subasta de tipo mientras un préstamo agrupado solo pueda contener un préstamo: la puja mínima tendría que ser el doble de la cantidad pedida. El límite de préstamos por agrupación de la plataforma debe ser al menos dos.",
     "RateAuctionClosed": "La hora de cierre de esta subasta de tipo ya pasó, así que no acepta más pujas ni mejoras.",
     "AuctionBidNotToSettle": "Esta puja no tiene préstamo que abrir: el cierre no la cubrió, pertenece a otra subasta o su préstamo ya se abrió.",

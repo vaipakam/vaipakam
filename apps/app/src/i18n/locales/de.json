@@ -5392,6 +5392,7 @@
     "RateAuctionNotYetClosable": "Diese Zinsauktion kann nicht vor ihrer Schlusszeit geschlossen werden. Versuchen Sie es erneut, sobald die Schlusszeit vorbei ist.",
     "AuctionNotBidder": "Nur die Wallet, die dieses Gebot abgegeben hat, kann es verbessern.",
     "AuctionStepAlreadyBid": "Sie haben in dieser Auktion bereits ein Gebot zu diesem Zins. Verbessern Sie dieses Gebot, statt ein zweites abzugeben.",
+    "OpeningStampBelowBound": "Der Kredit würde mit einer niedrigeren Liquidationsschwelle oder einem höheren Liquidationsabschlag eröffnet als die Grenze, die Sie festgelegt haben. Die Markttiefe der Sicherheit hat sich seitdem geändert. Prüfen Sie die neuen Werte und legen Sie die Grenze erneut fest, wenn Sie sie akzeptieren.",
     "RateAuctionLoanCapTooLow": "Keine Zinsauktion kann eröffnet werden, solange eine Kreditgruppe nur einen Kredit enthalten darf: Das kleinste Gebot müsste das Doppelte des gewünschten Betrags sein. Das Limit der Plattform für Kredite in einer Gruppe muss mindestens zwei betragen.",
     "RateAuctionClosed": "Die Schlusszeit dieser Zinsauktion ist vorbei, daher nimmt sie keine Gebote oder Verbesserungen mehr an.",
     "AuctionBidNotToSettle": "Für dieses Gebot ist kein Kredit zu eröffnen: Der Abschluss hat es nicht bedient, es gehört zu einer anderen Auktion, oder sein Kredit ist bereits eröffnet.",

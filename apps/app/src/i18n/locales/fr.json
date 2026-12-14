@@ -5392,6 +5392,7 @@
     "RateAuctionNotYetClosable": "Cette enchère de taux ne peut pas être clôturée avant son heure de clôture. Réessayez une fois celle-ci passée.",
     "AuctionNotBidder": "Seul le portefeuille qui a placé cette offre peut l'améliorer.",
     "AuctionStepAlreadyBid": "Vous avez déjà une offre à ce taux dans cette enchère. Améliorez cette offre au lieu d'en placer une seconde.",
+    "OpeningStampBelowBound": "Le prêt s'ouvrirait avec un seuil de liquidation plus bas, ou une décote de liquidation plus forte, que la limite que vous avez fixée. La profondeur de marché de la garantie a changé depuis. Vérifiez les nouveaux chiffres et fixez de nouveau la limite si vous les acceptez.",
     "RateAuctionLoanCapTooLow": "Aucune enchère de taux ne peut s'ouvrir tant qu'un regroupement d'emprunts ne peut contenir qu'un seul prêt : l'offre minimale devrait être le double du montant demandé. La limite de prêts par regroupement de la plateforme doit être d'au moins deux.",
     "RateAuctionClosed": "L'heure de clôture de cette enchère de taux est passée, elle n'accepte donc plus d'offres ni d'améliorations.",
     "AuctionBidNotToSettle": "Cette offre n'a aucun prêt à ouvrir : la clôture ne l'a pas servie, elle appartient à une autre enchère, ou son prêt est déjà ouvert.",

@@ -5392,6 +5392,7 @@
     "RateAuctionNotYetClosable": "此利率拍卖不能在截止时间之前截止。请在截止时间过后重试。",
     "AuctionNotBidder": "只有出价的钱包才能改进此出价。",
     "AuctionStepAlreadyBid": "你已在此拍卖中以该利率出价。请改进该出价，而不是再出第二个。",
+    "OpeningStampBelowBound": "这笔贷款开立时的清算线会低于、或清算折扣会高于您设定的界限。自您设定以来，抵押品的市场深度已发生变化。请查看新的数值，如接受，请重新设定界限。",
     "RateAuctionLoanCapTooLow": "当一个借款组合只能容纳一笔贷款时，无法开启利率拍卖：最低出价将必须是所需金额的两倍。平台对每个组合的贷款上限必须至少为两笔。",
     "RateAuctionClosed": "此利率拍卖的截止时间已过，因此不再接受出价或改进。",
     "AuctionBidNotToSettle": "此出价没有可开立的贷款：截止时未成交、属于另一场拍卖，或其贷款已开立。",
