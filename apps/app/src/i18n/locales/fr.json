@@ -5101,6 +5101,8 @@
     "NoDexPool": "Aucun pool de liquidité DEX trouvé pour cet actif.",
     "StalePriceData": "Les données de prix sont obsolètes — l'oracle n'a pas été mis à jour récemment.",
     "InsufficientLiquidity": "Liquidité on-chain insuffisante pour cet actif.",
+    "ReadingUndecided": "Une lecture de liquidité de ce jeton n’a pas pu trancher l’une des tailles auxquelles il est mesuré dans ses limites de lecture fixes, et cette taille décide de la lecture : elle n’est donc pas enregistrée. Dans ce cas, les lectures de toute personne autre que le keeper sont refusées ; rien n’est écrit. Réessayez dans un bloc ultérieur.",
+    "ReadReachPastCeiling": "Ce réglage obligerait le parcours d'un pool dans une lecture de liquidité à faire plus de lectures qu'un pool n'en a le droit, de sorte que le palier de frais le plus étroit ne pourrait plus être lu sur toute sa portée. Le réglage est refusé et rien ne change ; choisis un glissement de sonde ou une bande de prix plus petits.",
     "ReconciliationPacketTyped": "Ce transfert de récompenses a été entièrement classé à son arrivée : il ne contient donc aucun reste non classé à rapprocher. Rien n'a été modifié.",
     "NetworkClosing": "Ce réseau est en cours de fermeture : il n'accepte plus de nouvelles positions, offres ou ventes, tandis que chaque position ouverte va jusqu'à son terme. Rembourser, clôturer, réclamer et retirer restent possibles.",
     "NonLiquidAsset": "Un ou plusieurs actifs de ce prêt sont illiquides. Les deux parties doivent consentir aux conditions illiquides.",

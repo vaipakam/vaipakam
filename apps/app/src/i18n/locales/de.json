@@ -5101,6 +5101,8 @@
     "NoDexPool": "Kein DEX-Liquiditätspool für diesen Vermögenswert gefunden.",
     "StalePriceData": "Preisdaten sind veraltet — das Orakel wurde nicht kürzlich aktualisiert.",
     "InsufficientLiquidity": "Unzureichende On-chain-Liquidität für diesen Vermögenswert.",
+    "ReadingUndecided": "Eine Liquiditätsmessung dieses Tokens konnte eine der Größen, an denen er gemessen wird, innerhalb ihrer festen Messgrenzen nicht entscheiden, und diese Größe entscheidet die Messung, daher wird sie nicht aufgezeichnet. Messungen von anderen als dem Keeper werden in diesem Fall abgelehnt; nichts wird geschrieben. Versuchen Sie es in einem späteren Block erneut.",
+    "ReadReachPastCeiling": "Diese Einstellung würde für den Gang durch einen Pool in einer Liquiditätsmessung mehr Lesevorgänge verlangen, als ein Pool machen darf, sodass die engste Gebührenstufe nicht mehr über ihre ganze Reichweite gelesen werden könnte. Die Einstellung wird abgelehnt und nichts ändert sich; wähle eine kleinere Probe-Slippage oder ein kleineres Preisband.",
     "ReconciliationPacketTyped": "Diese Belohnungsüberweisung wurde bei ihrer Ankunft vollständig zugeordnet und enthält daher keinen unzugeordneten Rest zum Abgleichen. Es wurde nichts geändert.",
     "NetworkClosing": "Dieses Netzwerk wird geschlossen: Es nimmt keine neuen Positionen, Angebote oder Verkäufe an, während jede offene Position bis zu ihrem Ende läuft. Rückzahlen, Abschließen, Beanspruchen und Abheben bleiben möglich.",
     "NonLiquidAsset": "Ein oder mehrere Vermögenswerte in diesem Kredit sind illiquide. Beide Parteien müssen den illiquiden Bedingungen zustimmen.",
