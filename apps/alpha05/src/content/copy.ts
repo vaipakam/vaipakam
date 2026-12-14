@@ -58,6 +58,7 @@ export const copy = {
     guideOpen: B('Read the guide'),
     guideInEnglish: B('Shown in English: this part of the guide is not in your language yet.'),
     fullGuide: B('Open the whole guide'),
+    guideLiveValue: B('(the current figure is in the whole guide)'),
   },
   wallet: {
     connect: B('Connect wallet'),

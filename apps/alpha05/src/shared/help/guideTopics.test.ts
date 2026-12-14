@@ -71,6 +71,7 @@ describe('#4518 GuideMarkdown', () => {
       createElement(GuideMarkdown, {
         markdown: '### Head\n\nSome **bold** and [a link](#x.y) and [bad](javascript:alert(1)).\n\n<script>alert(1)</script>\n\n- one\n- two\n',
         anchorHref,
+        liveValueText: 'LIVE',
       }),
     );
     expect(html).toContain('<h5 class="guide-h">Head</h5>');
@@ -79,5 +80,14 @@ describe('#4518 GuideMarkdown', () => {
     expect(html).not.toContain('javascript:');
     expect(html).not.toContain('<script');
     expect(html).toContain('<li>');
+  });
+
+  it('never shows a governed-figure token: it says where the current figure is', () => {
+    const html = renderToStaticMarkup(
+      createElement(GuideMarkdown, { markdown: 'Hold `{liveValue:tier1Min}` for `{liveValue:tier1DiscountBps}` off; `code` stays.', anchorHref, liveValueText: 'LIVE' }),
+    );
+    expect(html).not.toContain('liveValue');
+    expect(html.match(/LIVE/g)).toHaveLength(2);
+    expect(html).toContain('<code>code</code>');
   });
 });

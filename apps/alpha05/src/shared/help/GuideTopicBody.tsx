@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useCopy } from '../copy/useCopy';
 import { guideUrl } from './guide';
@@ -18,7 +18,10 @@ type Loaded = { state: 'loading' } | { state: 'missing' } | { state: 'ready'; se
 export default function GuideTopicBody({ request, headingId, closeRef, onClose, mode }: BodyProps<TopicHelpRequest>) {
   const { text } = useCopy();
   const { i18n } = useTranslation();
-  const language = i18n.resolvedLanguage ?? i18n.language;
+  // The reader's chosen language, not the one the app's own strings resolved
+  // to: the guide is translated on its own, so a language the app has no
+  // strings for yet may still have its guide.
+  const language = i18n.language || i18n.resolvedLanguage || 'en';
   // The result is kept with the request it answers, so a new topic, mode
   // or language reads as loading until its own answer arrives (no reset
   // inside the effect).
@@ -27,6 +30,9 @@ export default function GuideTopicBody({ request, headingId, closeRef, onClose, 
   const [expandedFor, setExpandedFor] = useState<string | null>(null);
   const loaded: Loaded = result && result.key === want ? result.loaded : { state: 'loading' };
   const expanded = expandedFor === want;
+  // "Read the guide" is replaced by the section it opens, so focus moves
+  // into that section rather than falling out of the dialog.
+  const focusSection = useRef(false);
 
   useEffect(() => {
     let live = true;
@@ -60,11 +66,29 @@ export default function GuideTopicBody({ request, headingId, closeRef, onClose, 
           ) : null}
           {loaded.section.summary && <p className="tier-c guide-summary">{loaded.section.summary}</p>}
           {expanded ? (
-            <div className="guide-section" data-testid="guide-section">
-              <GuideMarkdown markdown={loaded.section.markdown} anchorHref={(a) => guideUrl(mode, a)} />
+            <div
+              className="guide-section"
+              data-testid="guide-section"
+              tabIndex={-1}
+              ref={(el) => {
+                if (el && focusSection.current) {
+                  focusSection.current = false;
+                  el.focus();
+                }
+              }}
+            >
+              <GuideMarkdown markdown={loaded.section.markdown} anchorHref={(a) => guideUrl(mode, a)} liveValueText={text('help.guideLiveValue')} />
             </div>
           ) : (
-            <button type="button" className="btn guide-open" aria-expanded={false} onClick={() => setExpandedFor(want)}>
+            <button
+              type="button"
+              className="btn guide-open"
+              aria-expanded={false}
+              onClick={() => {
+                focusSection.current = true;
+                setExpandedFor(want);
+              }}
+            >
               {text('help.guideOpen')}
             </button>
           )}
