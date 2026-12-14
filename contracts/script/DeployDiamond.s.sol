@@ -37,6 +37,8 @@ import {LoanOpenRecordFacet} from "../src/facets/LoanOpenRecordFacet.sol";
 import {CadenceAdmissionFacet} from "../src/facets/CadenceAdmissionFacet.sol";
 import {BasketFacet} from "../src/facets/BasketFacet.sol";
 import {BasketOfferFacet} from "../src/facets/BasketOfferFacet.sol";
+import {BasketLoanFacet} from "../src/facets/BasketLoanFacet.sol";
+import {BasketAcceptFacet} from "../src/facets/BasketAcceptFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
 import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
@@ -508,6 +510,9 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #4537 — basket loans: the switch and the collateral reads.
         BasketFacet basketFacet = BasketFacet(ArtifactDeploy.deploy(type(BasketFacet).name));
         BasketOfferFacet basketOfferFacet = BasketOfferFacet(ArtifactDeploy.deploy(type(BasketOfferFacet).name));
+        // #4537 A3b — opening a basket loan's collateral, and the basket accept.
+        BasketLoanFacet basketLoanFacet = BasketLoanFacet(ArtifactDeploy.deploy(type(BasketLoanFacet).name));
+        BasketAcceptFacet basketAcceptFacet = BasketAcceptFacet(ArtifactDeploy.deploy(type(BasketAcceptFacet).name));
         RepayFacet repayFacet = RepayFacet(ArtifactDeploy.deploy(type(RepayFacet).name));
         RepayPeriodicFacet repayPeriodicFacet = RepayPeriodicFacet(ArtifactDeploy.deploy(type(RepayPeriodicFacet).name));
         SwapToRepayFacet swapToRepayFacet = SwapToRepayFacet(ArtifactDeploy.deploy(type(SwapToRepayFacet).name));
@@ -824,7 +829,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
         // ── Step 3: Build facet cuts ────────────────────────────────────
         // 37 facets (DiamondCutFacet already added by constructor)
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](165);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](167);
 
         cuts[0] = _buildCut(address(loupeFacet), _getLoupeSelectors());
         cuts[1] = _buildCut(address(ownershipFacet), _getOwnershipSelectors());
@@ -1019,6 +1024,9 @@ contract DeployDiamond is Script, ArtifactRootBase {
         cuts[163] = _buildCut(address(basketFacet), _getBasketSelectors());
         // #4537 A3 — posting a basket offer.
         cuts[164] = _buildCut(address(basketOfferFacet), _getBasketOfferSelectors());
+        // #4537 A3b — opening a basket loan's collateral, and the basket accept.
+        cuts[165] = _buildCut(address(basketLoanFacet), _getBasketLoanSelectors());
+        cuts[166] = _buildCut(address(basketAcceptFacet), _getBasketAcceptSelectors());
         cuts[26] = _buildCut(address(rewardReporterFacet), _getRewardReporterSelectors());
         cuts[27] = _buildCut(address(rewardAggregatorFacet), _getRewardAggregatorSelectors());
         cuts[28] = _buildCut(address(configFacet), _getConfigSelectors());
@@ -1747,6 +1755,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writeFacet("cadenceAdmissionFacet",   address(cadenceAdmissionFacet));
         Deployments.writeFacet("basketFacet",             address(basketFacet));
         Deployments.writeFacet("basketOfferFacet",        address(basketOfferFacet));
+        Deployments.writeFacet("basketLoanFacet",         address(basketLoanFacet));
+        Deployments.writeFacet("basketAcceptFacet",       address(basketAcceptFacet));
         Deployments.writeFacet("repayFacet",              address(repayFacet));
         Deployments.writeFacet("repayPeriodicFacet",      address(repayPeriodicFacet));
         Deployments.writeFacet("swapToRepayFacet",        address(swapToRepayFacet));
@@ -2662,7 +2672,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         pure
         returns (bytes4[] memory s)
     {
-        s = new bytes4[](3);
+        s = new bytes4[](4);
         // #662 — anti-phishing accept-term binding surface. `verifyAndBindAccept`
         // is the diamond-internal gated cross-facet hop every accept that binds
         // signed terms uses (the direct accepts, SignedOfferFacet and
@@ -2681,6 +2691,9 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #3851 stage 2 — the match core's stored-offer refusals, a
         // Diamond-only view self-call, for OfferMatchFacet's EIP-170 room.
         s[2] = OfferAcceptTermsFacet.requireStoredMatchable.selector;
+        // #4537 A3b — the basket acceptance's check (typed legs, same domain
+        // and nonce space), self-called by BasketAcceptFacet.
+        s[3] = OfferAcceptTermsFacet.verifyAndBindBasketAccept.selector;
     }
 
     /// @dev #1835 — `OfferAcceptFeeFacet`, split out of OfferAcceptFacet for
@@ -2811,8 +2824,6 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[1] = CadenceAdmissionFacet.requireOriginationCadenceAdmitted.selector;
     }
 
-    /// @dev Selectors for `BasketFacet` (#4537) — the basket switch and the
-    ///      loan and offer collateral reads.
     /// @dev Selectors for `BasketOfferFacet` (#4537 A3) — posting a basket
     ///      offer.
     function _getBasketOfferSelectors() internal pure returns (bytes4[] memory s) {
@@ -2820,6 +2831,24 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[0] = BasketOfferFacet.createBasketOffer.selector;
     }
 
+    /// @dev Selectors for `BasketLoanFacet` (#4537 A3b) — the Diamond-only
+    ///      steps that bring a basket's legs in and open them on the loan.
+    function _getBasketLoanSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](3);
+        s[0] = BasketLoanFacet.takeBasketCollateralIn.selector;
+        s[1] = BasketLoanFacet.openBasketCollateral.selector;
+        s[2] = BasketLoanFacet.basketTransactionValue.selector;
+    }
+
+    /// @dev Selectors for `BasketAcceptFacet` (#4537 A3b) — accepting a
+    ///      basket offer.
+    function _getBasketAcceptSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](1);
+        s[0] = BasketAcceptFacet.acceptBasketOffer.selector;
+    }
+
+    /// @dev Selectors for `BasketFacet` (#4537) — the basket switch and the
+    ///      loan and offer collateral reads.
     function _getBasketSelectors() internal pure returns (bytes4[] memory s) {
         s = new bytes4[](5);
         s[0] = BasketFacet.setBasketsEnabled.selector;

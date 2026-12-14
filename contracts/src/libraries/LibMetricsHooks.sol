@@ -171,7 +171,7 @@ library LibMetricsHooks {
         ) {
             s.nftsInVaultByCollection[loan.principalAsset] += 1;
         }
-        if (LibLoanCollateral.assetType(loan) != LibVaipakam.AssetType.ERC20 && cAsset != address(0)) {
+        if (cAsset != address(0) && LibLoanCollateral.assetType(loan) != LibVaipakam.AssetType.ERC20) {
             s.nftsInVaultByCollection[cAsset] += 1;
         }
 

@@ -5,6 +5,8 @@ pragma solidity ^0.8.29;
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
+import {LibBasketAcceptTerms} from "../libraries/LibBasketAcceptTerms.sol";
+import {LibBasketStage} from "../libraries/LibBasketStage.sol";
 import {LibAcceptTerms} from "../libraries/LibAcceptTerms.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibSaleSolvency} from "../libraries/LibSaleSolvency.sol";
@@ -97,7 +99,61 @@ contract OfferAcceptTermsFacet is IVaipakamErrors {
         bytes calldata signature,
         address acceptor
     ) private {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        // A basket offer is accepted only through its own typed acceptance
+        // ({verifyAndBindBasketAccept}, #4537), refused here by name.
+        if (LibLoanCollateral.isBasket(LibVaipakam.storageSlot().offers[offerId])) {
+            revert BasketOfferNeedsBasketAccept(offerId);
+        }
+        // 1-3 — the signing window, the funds-mover and the nonce.
+        _openAccept(terms, acceptor);
+        // 4 — EIP-712 signature (ECDSA or ERC-1271 via OZ SignatureChecker).
+        if (!LibAcceptTerms.verify(terms, signature)) {
+            revert AcceptSignatureInvalid();
+        }
+        _bindAndInject(offerId, offerKey, terms, false);
+    }
+
+    /// @notice Diamond-internal: {verifyAndBindAccept} for a basket offer
+    ///         (#4537). Verifies the acceptor's EIP-712 `BasketAcceptTerms`
+    ///         signature (the single acceptance's terms plus the typed legs,
+    ///         {LibBasketAcceptTerms}), spends its nonce from the same nonce
+    ///         space, binds every term the single acceptance binds against
+    ///         the stored offer, with every single-collateral field zero, and
+    ///         injects the same acknowledgements. The legs themselves are
+    ///         checked against the offer's leg record when the loan opens
+    ///         ({BasketLoanFacet}); the basket entry stages exactly the legs
+    ///         signed here.
+    /// @param offerId   The stored basket offer.
+    /// @param basket    The acceptor's signed basket acceptance.
+    /// @param signature ECDSA / ERC-1271 signature over `basket`.
+    /// @param acceptor  The caller of the basket entry (the funds-mover).
+    function verifyAndBindBasketAccept(
+        uint256 offerId,
+        LibBasketAcceptTerms.BasketAcceptTerms calldata basket,
+        bytes calldata signature,
+        address acceptor
+    ) external {
+        if (msg.sender != address(this)) revert UnauthorizedCrossFacetCall();
+        if (!LibLoanCollateral.isBasket(LibVaipakam.storageSlot().offers[offerId])) {
+            revert LibLoanCollateral.BasketLegsInvalid();
+        }
+        LibAcceptTerms.AcceptTerms calldata t = basket.terms;
+        // A basket's collateral is its legs: every single-collateral field of
+        // the signed terms names none (field 5 of {OfferTermsMismatch}).
+        if (
+            t.collateralAsset != address(0) || t.collateralAmount != 0 || t.collateralTokenId != 0
+                || t.collateralQuantity != 0 || t.collateralAssetType != 0
+                || t.acknowledgedIlliquidCollateralAsset != address(0)
+        ) revert OfferTermsMismatch(5);
+        _openAccept(t, acceptor);
+        if (!LibBasketAcceptTerms.verify(basket, signature)) revert AcceptSignatureInvalid();
+        _bindAndInject(offerId, keccak256(abi.encode(offerId)), t, true);
+    }
+
+    /// @dev Steps 1-3 of every acceptance, single or basket: the signing
+    ///      window, the digest bound to the funds-mover, and the single-use
+    ///      nonce from the one nonce space ({LibAcceptTerms.consumeNonce}).
+    function _openAccept(LibAcceptTerms.AcceptTerms calldata terms, address acceptor) private {
         // 1 — signing window: the acceptance's own deadline (#3412, the one
         // timing rule; required).
         LibTiming.requireDeadline(terms.deadline);
@@ -106,17 +162,22 @@ contract OfferAcceptTermsFacet is IVaipakamErrors {
             revert AcceptorMismatch();
         }
         // 3 — single-use nonce (replay protection).
-        if (s.acceptNonceUsed[terms.acceptor][terms.nonce]) {
-            revert AcceptNonceUsed();
-        }
-        s.acceptNonceUsed[terms.acceptor][terms.nonce] = true;
-        // 4 — EIP-712 signature (ECDSA or ERC-1271 via OZ SignatureChecker).
-        if (!LibAcceptTerms.verify(terms, signature)) {
-            revert AcceptSignatureInvalid();
-        }
+        LibAcceptTerms.consumeNonce(terms.acceptor, terms.nonce);
+    }
+
+    /// @dev Steps 5-6 of every acceptance: bind the terms against the stored
+    ///      offer (a basket's collateral fields are bound by its own entry),
+    ///      then inject the acknowledgements the accept reads.
+    function _bindAndInject(
+        uint256 offerId,
+        bytes32 offerKey,
+        LibAcceptTerms.AcceptTerms calldata terms,
+        bool basket
+    ) private {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         // 5 — field-by-field equality against the stored offer (pure; no
         //     liquidity read, so no TOCTOU).
-        _bindTermsToOffer(offerId, offerKey, terms, s);
+        _bindTermsToOffer(offerId, offerKey, terms, s, basket);
         // 6 — forward the signed acknowledged-illiquid identities to the LTV/HF
         //     bypass site, which ENFORCES them against the same liquidity reads
         //     that authorise the bypass (Codex #724 P1 — a hostile ERC-20 could
@@ -164,7 +225,8 @@ contract OfferAcceptTermsFacet is IVaipakamErrors {
         uint256 offerId,
         bytes32 offerKey,
         LibAcceptTerms.AcceptTerms calldata t,
-        LibVaipakam.Storage storage s
+        LibVaipakam.Storage storage s,
+        bool basket
     ) private view {
         LibVaipakam.Offer storage o = s.offers[offerId];
         bool isERC20 = o.assetType == LibVaipakam.AssetType.ERC20;
@@ -194,7 +256,7 @@ contract OfferAcceptTermsFacet is IVaipakamErrors {
         if (t.offerCreator != o.creator) revert OfferTermsMismatch(2);
         if (t.offerType != uint8(o.offerType)) revert OfferTermsMismatch(3);
         if (t.lendingAsset != o.lendingAsset) revert OfferTermsMismatch(4);
-        if (t.collateralAsset != LibLoanCollateral.asset(o)) revert OfferTermsMismatch(5);
+        if (!basket && t.collateralAsset != LibLoanCollateral.asset(o)) revert OfferTermsMismatch(5);
         if (saleLoanId != 0) {
             LibVaipakam.Loan storage saleLoan = s.loans[saleLoanId];
             if (t.amount != saleLoan.principal) revert OfferTermsMismatch(6);
@@ -202,7 +264,7 @@ contract OfferAcceptTermsFacet is IVaipakamErrors {
             if (t.durationDays != saleLoan.durationDays) revert OfferTermsMismatch(9);
         } else {
             if (t.amount != roleAmount) revert OfferTermsMismatch(6);
-            if (t.collateralAmount != LibLoanCollateral.amount(o)) revert OfferTermsMismatch(7);
+            if (!basket && t.collateralAmount != LibLoanCollateral.amount(o)) revert OfferTermsMismatch(7);
             if (t.durationDays != o.durationDays) revert OfferTermsMismatch(9);
         }
         // #3635 A — on a rate-linked offer the signed rate is the acceptor's
@@ -211,11 +273,14 @@ contract OfferAcceptTermsFacet is IVaipakamErrors {
         // for the acceptor than this limit.
         if (o.linkKind == 0 && t.interestRateBps != roleRate) revert OfferTermsMismatch(8);
         if (t.tokenId != o.tokenId) revert OfferTermsMismatch(10);
-        if (t.collateralTokenId != LibLoanCollateral.tokenId(o)) revert OfferTermsMismatch(11);
         if (t.quantity != o.quantity) revert OfferTermsMismatch(12);
-        if (t.collateralQuantity != LibLoanCollateral.quantity(o)) revert OfferTermsMismatch(13);
         if (t.assetType != uint8(o.assetType)) revert OfferTermsMismatch(14);
-        if (t.collateralAssetType != uint8(LibLoanCollateral.assetType(o))) revert OfferTermsMismatch(15);
+        // A basket's collateral fields were bound to zero by its entry.
+        if (!basket) {
+            if (t.collateralTokenId != LibLoanCollateral.tokenId(o)) revert OfferTermsMismatch(11);
+            if (t.collateralQuantity != LibLoanCollateral.quantity(o)) revert OfferTermsMismatch(13);
+            if (t.collateralAssetType != uint8(LibLoanCollateral.assetType(o))) revert OfferTermsMismatch(15);
+        }
         if (t.prepayAsset != o.prepayAsset) revert OfferTermsMismatch(16);
         if (t.useFullTermInterest != o.useFullTermInterest) revert OfferTermsMismatch(17);
         if (t.allowsPartialRepay != o.allowsPartialRepay) revert OfferTermsMismatch(18);
@@ -270,6 +335,14 @@ contract OfferAcceptTermsFacet is IVaipakamErrors {
         // #3328 — a collection offer fills only through its own entry.
         if (offerId != 0 && s.collectionOffer[offerId].set.kind != LibVaipakam.CollateralSetKind.None) {
             revert CollectionParentNotFillable(offerId);
+        }
+        // #4537 — a basket offer opens only from a basket entry, which staged
+        // the acceptor's signed legs first; every other route that reaches
+        // the accept (the direct and permit accepts, the match core, a signed
+        // or collection slice, a slot or instant fill) is refused by name.
+        // The branch is read from the stored offer, never a flag.
+        if (offerId != 0 && LibLoanCollateral.isBasket(s.offers[offerId]) && !LibBasketStage.isStaged(offerId)) {
+            revert BasketOfferNeedsBasketAccept(offerId);
         }
         // #3844 — an offer posted to take over a loan's obligation is consumed
         // only by that loan's handover, never opened into a new loan.

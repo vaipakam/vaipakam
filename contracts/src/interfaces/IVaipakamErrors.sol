@@ -39,6 +39,14 @@ interface IVaipakamErrors {
     ///         events (`LoanOpenRecordFacet.recordLoanOpened`, #3851) failed
     ///         without a reason.
     error OpenedLoanRecordFailed();
+    /// @notice #4537 — the self-call that opens a basket loan's collateral
+    ///         (`BasketLoanFacet.openBasketCollateral`) failed without a reason.
+    error BasketOpenFailed();
+    /// @notice #4537 — offer `offerId` holds a basket of collateral legs, and
+    ///         this route opens a loan from a single collateral only. A
+    ///         basket offer is accepted through `BasketAcceptFacet`, with the
+    ///         acceptor's signed legs.
+    error BasketOfferNeedsBasketAccept(uint256 offerId);
     error NFTRenterUpdateFailed();
     error NFTTransferFailed();
     error VaultResolutionFailed();

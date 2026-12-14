@@ -272,6 +272,23 @@ library LibLoanCollateral {
         );
     }
 
+    /// @notice #4537 — `offer`'s single collateral fields as they stand, for
+    ///         the one step that copies them onto a new loan record
+    ///         ({LoanFacet.initiateLoan}). It does not refuse a basket: a
+    ///         basket offer's single fields are empty ({openOfferBasket}
+    ///         refuses one whose field is set), so the copy leaves the basket
+    ///         loan's single collateral empty, which {openBasket} requires.
+    ///         Every other read uses {singleCd} and its siblings.
+    function openingFieldsCd(LibVaipakam.Offer calldata offer) internal pure returns (Single memory c) {
+        c = Single(
+            offer.collateralAsset,
+            offer.collateralAmount,
+            offer.collateralAssetType,
+            offer.collateralTokenId,
+            offer.collateralQuantity
+        );
+    }
+
     /// @notice `offer`'s one collateral asset. Refuses a basket.
     function asset(LibVaipakam.Offer storage offer) internal view returns (address) {
         _requireSingleOffer(offer.id);

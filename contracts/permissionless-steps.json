@@ -1313,6 +1313,10 @@
     "BasketOfferFacet.createBasketOffer(struct:LibVaipakam.CreateOfferParams,struct:LibVaipakam.BasketLeg[],uint64)": {
       "class": "user",
       "why": "the offer creator's own basket offer"
+    },
+    "BasketAcceptFacet.acceptBasketOffer(uint256,struct:LibBasketAcceptTerms.BasketAcceptTerms,bytes)": {
+      "class": "user",
+      "why": "the acceptor's own signed acceptance of a basket offer"
     }
   }
 }

@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
+import {BasketLoanFacet} from "./BasketLoanFacet.sol";
 import {LibPriceCache} from "../libraries/LibPriceCache.sol";
 import {LibCarried} from "../libraries/LibCarried.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
@@ -812,7 +813,9 @@ contract OfferAcceptFacet is
         // since the offer was created. The offer creator can still cancel
         // and reclaim vaulted assets — cancelOffer is an exit path.
         LibFacet.requireAssetNotPaused(offer.lendingAsset);
-        LibFacet.requireAssetNotPaused(LibLoanCollateral.assetMem(offer));
+        // A basket's legs are each checked for pause where the loan opens
+        // them (BasketFacet.requireBasketLegsAdmitted, #4537).
+        if (!LibLoanCollateral.isBasketMem(offer)) LibFacet.requireAssetNotPaused(LibLoanCollateral.assetMem(offer));
 
         // Check countries compatible
         string memory creatorCountry = ProfileFacet(address(this))
@@ -1210,38 +1213,49 @@ contract OfferAcceptFacet is
             // here.
         }
 
-        // Lock collateral from borrower (already in vault for Borrower offers)
-        if (offer.offerType == LibVaipakam.OfferType.Lender) {
-            if (offer.assetType == LibVaipakam.AssetType.ERC20) {
-                // ERC-20 lending: lock collateral based on collateral asset type
-                if (LibLoanCollateral.assetTypeMem(offer) == LibVaipakam.AssetType.ERC20) {
-                    _pullFromBorrower(
-                        borrower, borrowerVault, LibLoanCollateral.assetMem(offer), LibLoanCollateral.amountMem(offer),
-                        usePermit, permit, signature
-                    );
-                } else {
-                    LibFacet.depositNftToVault(
-                        LibLoanCollateral.assetTypeMem(offer),
-                        LibLoanCollateral.assetMem(offer),
-                        borrower,
-                        LibLoanCollateral.tokenIdMem(offer),
-                        LibLoanCollateral.quantityMem(offer)
-                    );
+        if (LibLoanCollateral.isBasketMem(offer)) {
+            // #4537 — a basket's legs: the borrower's signed legs into its
+            // vault (a lender's offer), or the borrower offer's lien on its
+            // legs released for the loan's lien (a borrower's offer), by the
+            // basket host, which reads the legs the basket entry staged.
+            LibFacet.crossFacetCall(
+                abi.encodeWithSelector(BasketLoanFacet.takeBasketCollateralIn.selector, offer.id, borrower),
+                BasketOpenFailed.selector
+            );
+        } else {
+            // Lock collateral from borrower (already in vault for Borrower offers)
+            if (offer.offerType == LibVaipakam.OfferType.Lender) {
+                if (offer.assetType == LibVaipakam.AssetType.ERC20) {
+                    // ERC-20 lending: lock collateral based on collateral asset type
+                    if (LibLoanCollateral.assetTypeMem(offer) == LibVaipakam.AssetType.ERC20) {
+                        _pullFromBorrower(
+                            borrower, borrowerVault, LibLoanCollateral.assetMem(offer), LibLoanCollateral.amountMem(offer),
+                            usePermit, permit, signature
+                        );
+                    } else {
+                        LibFacet.depositNftToVault(
+                            LibLoanCollateral.assetTypeMem(offer),
+                            LibLoanCollateral.assetMem(offer),
+                            borrower,
+                            LibLoanCollateral.tokenIdMem(offer),
+                            LibLoanCollateral.quantityMem(offer)
+                        );
+                    }
                 }
+                // ERC721/ERC1155 lender offers: borrower prepay already transferred above
             }
-            // ERC721/ERC1155 lender offers: borrower prepay already transferred above
-        }
 
-        // #573 — borrower offer-collateral hand-off (extracted to a helper
-        // to keep this function's local count under viaIR's stack-too-deep
-        // budget, same as `_refundBorrowerCollateralResidualIfNeeded`).
-        // On a DIRECT accept it releases the offer-collateral lock in full
-        // BEFORE `initiateLoan` creates the loan-collateral lien on the
-        // SAME (borrower, collateralAsset, 0) key — otherwise the two
-        // double-count the aggregate and the residual-collateral refund
-        // below is blocked. The loan lien re-encumbers the backing
-        // portion; the unused tail is refunded.
-        _releaseBorrowerOfferCollateralLockOnDirectAccept(offer.id, offer, fill.isMatch);
+            // #573 — borrower offer-collateral hand-off (extracted to a helper
+            // to keep this function's local count under viaIR's stack-too-deep
+            // budget, same as `_refundBorrowerCollateralResidualIfNeeded`).
+            // On a DIRECT accept it releases the offer-collateral lock in full
+            // BEFORE `initiateLoan` creates the loan-collateral lien on the
+            // SAME (borrower, collateralAsset, 0) key — otherwise the two
+            // double-count the aggregate and the residual-collateral refund
+            // below is blocked. The loan lien re-encumbers the backing
+            // portion; the unused tail is refunded.
+            _releaseBorrowerOfferCollateralLockOnDirectAccept(offer.id, offer, fill.isMatch);
+        }
 
         // Initiate loan with the carried fill. Pass the resolved `acceptor` (resolved
         // at the top of this function) — under matchOffers msg.sender
@@ -1616,6 +1630,11 @@ contract OfferAcceptFacet is
         LibVaipakam.Offer memory offer,
         uint256 lendingAmount
     ) internal view returns (uint256) {
+        // #4537 — a basket fill: the principal plus every staged leg, valued
+        // by the basket host (only during a basket accept).
+        if (LibLoanCollateral.isBasketMem(offer)) {
+            return BasketLoanFacet(address(this)).basketTransactionValue(offer.id, lendingAmount);
+        }
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         uint256 effectiveCollateral = LibLoanCollateral.amountMem(offer);
         uint256 linkedLoanId = offer.id == 0 ? 0 : s.saleOfferToLoanId[offer.id];

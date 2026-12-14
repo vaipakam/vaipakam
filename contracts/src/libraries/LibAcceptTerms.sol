@@ -3,6 +3,8 @@ pragma solidity ^0.8.29;
 
 import {SignatureChecker} from
     "@openzeppelin/contracts/utils/cryptography/SignatureChecker.sol";
+import {LibVaipakam} from "./LibVaipakam.sol";
+import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 
 /**
  * @title LibAcceptTerms
@@ -81,11 +83,12 @@ library LibAcceptTerms {
         uint16 maxLiqDiscountBps; // #4475 — with the above: the largest liquidation discount accepted (none = 10000).
     }
 
-    /// @dev keccak256 of the canonical type string. The string MUST list the
-    ///      fields in EXACTLY the {AcceptTerms} struct order, with EIP-712
-    ///      primitive types (enums ⇒ uint8). Any drift silently breaks
-    ///      signature verification.
-    bytes32 internal constant ACCEPT_TERMS_TYPEHASH = keccak256(
+    /// @dev The canonical type string. It MUST list the fields in EXACTLY the
+    ///      {AcceptTerms} struct order, with EIP-712 primitive types (enums ⇒
+    ///      uint8). Any drift silently breaks signature verification. Also the
+    ///      referenced `AcceptTerms` type of the basket acceptance
+    ///      ({LibBasketAcceptTerms}, #4537).
+    string internal constant ACCEPT_TERMS_TYPE =
         "AcceptTerms("
         "address acceptor,"
         "address offerCreator,"
@@ -125,8 +128,10 @@ library LibAcceptTerms {
         "bool rateFarFromAverageAcknowledged,"
         "uint16 minLiquidationLtvBps,"
         "uint16 maxLiqDiscountBps"
-        ")"
-    );
+        ")";
+
+    /// @dev keccak256 of {ACCEPT_TERMS_TYPE}.
+    bytes32 internal constant ACCEPT_TERMS_TYPEHASH = keccak256(bytes(ACCEPT_TERMS_TYPE));
 
     bytes32 private constant EIP712_DOMAIN_TYPEHASH = keccak256(
         "EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)"
@@ -241,7 +246,14 @@ library LibAcceptTerms {
         view
         returns (bytes32)
     {
-        bytes32 ds = keccak256(
+        return keccak256(abi.encodePacked("\x19\x01", domainSeparatorFor(verifyingContract), hashStruct(a)));
+    }
+
+    /// @notice The acceptance domain's separator for an explicit
+    ///         `verifyingContract` (tests, tooling; the basket acceptance's
+    ///         {LibBasketAcceptTerms.digestFor}). Not called by any facet.
+    function domainSeparatorFor(address verifyingContract) internal view returns (bytes32) {
+        return keccak256(
             abi.encode(
                 EIP712_DOMAIN_TYPEHASH,
                 DOMAIN_NAME_HASH,
@@ -250,7 +262,6 @@ library LibAcceptTerms {
                 verifyingContract
             )
         );
-        return keccak256(abi.encodePacked("\x19\x01", ds, hashStruct(a)));
     }
 
     /// @notice Verify that `a.acceptor` produced `signature` over `a`'s digest.
@@ -268,5 +279,15 @@ library LibAcceptTerms {
         ok = SignatureChecker.isValidSignatureNow(
             a.acceptor, digest(a), signature
         );
+    }
+
+    /// @notice Spend `acceptor`'s acceptance nonce `nonce`, refusing one
+    ///         already spent. The one nonce space every acceptance shares,
+    ///         single or basket (#4537): a nonce spent by either can never be
+    ///         spent by the other.
+    function consumeNonce(address acceptor, uint256 nonce) internal {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        if (s.acceptNonceUsed[acceptor][nonce]) revert IVaipakamErrors.AcceptNonceUsed();
+        s.acceptNonceUsed[acceptor][nonce] = true;
     }
 }

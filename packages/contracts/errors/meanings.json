@@ -1707,6 +1707,28 @@
       "actor": "user",
       "message": "Loans with a basket of collateral assets are switched off on this network right now. Use a single collateral asset, or try again once they are switched on."
     },
+    "BasketOpenFailed": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "The basket loan's collateral could not be opened. This is a platform fault; please retry later."
+    },
+    "BasketOfferNeedsBasketAccept": {
+      "actor": "user",
+      "message": "This offer is backed by a basket of collateral assets, so it is accepted on the basket screen, where each asset is shown and signed. Use that screen to accept it."
+    },
+    "BasketLegNotOffered": {
+      "actor": "user",
+      "message": "One asset in your side of the basket does not match the offer: it is not one the offer names, or its amount differs from the offer's. Use the offer's assets and amounts and try again."
+    },
+    "BasketLegCapInvalid": {
+      "actor": "user",
+      "message": "A lending limit for one basket asset is not allowed: it is above 100%, or it is missing where the offer must state one. Change the limit and try again."
+    },
+    "BasketStageMismatch": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "The basket accept did not hand its assets to the loan as expected. This is a platform fault; please retry later."
+    },
     "BasketLegsInvalid": {
       "actor": "user",
       "message": "A basket names two or three different collateral assets, none of them the asset being lent, each a plain token. Change the assets and try again."
