@@ -109,6 +109,7 @@ import TreasuryParkFacetABI from './facet/TreasuryParkFacet';
 import CollateralSwapFacetABI from './facet/CollateralSwapFacet';
 import CollateralSwapCheckFacetABI from './facet/CollateralSwapCheckFacet';
 import ConfidenceTierFacetABI from './facet/ConfidenceTierFacet';
+import ConfidenceReadingFacetABI from './facet/ConfidenceReadingFacet';
 import LenderAdvanceFacetABI from './facet/LenderAdvanceFacet';
 import LenderSideFacetABI from './facet/LenderSideFacet';
 import RateLinkFacetABI from './facet/RateLinkFacet';
@@ -365,6 +366,7 @@ export {
   CollateralSwapFacetABI,
   CollateralSwapCheckFacetABI,
   ConfidenceTierFacetABI,
+  ConfidenceReadingFacetABI,
   LenderAdvanceFacetABI,
   LenderSideFacetABI,
   RateLinkFacetABI,

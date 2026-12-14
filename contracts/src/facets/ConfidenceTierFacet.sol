@@ -5,7 +5,6 @@ import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessControl.sol";
 import {LibAuth} from "../libraries/LibAuth.sol";
 import {LibConfidenceTier} from "../libraries/LibConfidenceTier.sol";
-import {LibPoolRange} from "../libraries/LibPoolRange.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {OracleFacet} from "./OracleFacet.sol";
 import {IConfidenceTierCap} from "../interfaces/IConfidenceTierCap.sol";
@@ -407,84 +406,6 @@ contract ConfidenceTierFacet is DiamondAccessControl, IConfidenceTierCap {
         ///      ended hour clears it (0 = none held, or no hour has cleared
         ///      it).
         uint256 heldClearedUntil;
-    }
-
-    /// @inheritdoc IConfidenceTierCap
-    /// @dev The E reading (#4083): the level at the average tick is rebuilt
-    ///      from the present one ({LibPoolRange.levelAtMean}) under the
-    ///      admission band; then each stretch toward the sale, out to twice
-    ///      the range a sale within the slippage bound can move the price
-    ///      ({LibPoolRange.saleRangeTicks}: no tested size that passes
-    ///      reaches further), is credited the lower of its level and the average.
-    ///      Hosted here, not in `OracleFacet`, for EIP-170 room; one entry
-    ///      for every caller of a reading (E-5).
-    function readPool(
-        address pool,
-        uint24 fee,
-        bool assetIsToken0,
-        int24[2] calldata ticks,
-        uint256[2] calldata liquidity,
-        uint256[4] calldata amountsIn
-    ) external view returns (uint256 mark, uint256[4] memory impacts) {
-        if (msg.sender != address(this)) revert IVaipakamErrors.UnauthorizedCrossFacetCall();
-        for (uint256 i; i < 4; ++i) impacts[i] = type(uint256).max;
-        uint160 sqrtMean = LibPoolRange.sqrtPriceX96AtTick(ticks[1]);
-        mark = LibPoolRange.assetDepth(liquidity[1], sqrtMean, assetIsToken0) << LibPoolRange.DEPTH_SHIFT;
-        int24 spacing = LibPoolRange.spacingOf(pool);
-        uint8 poolLayout = LibPoolRange.LAYOUT_UNISWAP_V3;
-        (bool ok, bool budget, uint256 level) = LibPoolRange.levelAtMean(
-            pool, poolLayout, spacing, ticks[0], liquidity[0], ticks[1], LibVaipakam.cfgTwapConsistencyBps()
-        );
-        // A spent budget is no answer, and anyone can spend one: every size
-        // is undecided here, in both figures, and the reading decides whether
-        // that matters (#4083 r5, PRC-553).
-        if (budget) {
-            return (
-                mark | LibPoolRange.NOTE_STOPPED | (uint256(0x0f) << LibPoolRange.UNDECIDED_SHIFT)
-                    | (uint256(0x0f) << LibPoolRange.LIVE_UNDECIDED_SHIFT),
-                impacts
-            );
-        }
-        if (!ok) return (mark | LibPoolRange.NOTE_UNREAD, impacts);
-        uint256 limit = LibVaipakam.cfgLiquiditySlippageBps();
-        LibPoolRange.Path memory p = LibPoolRange.salePath(
-            pool, poolLayout, spacing, ticks[1], level, liquidity[1], assetIsToken0, LibPoolRange.saleRangeTicks(limit)
-        );
-        uint256 undecided;
-        // The passing and live bits, at their places in the mark.
-        uint256 bits;
-        for (uint256 i; i < 4; ++i) {
-            if (amountsIn[i] == 0) continue;
-            // The figure credited no more than the average depth: it can
-            // clear a step (PRC-544).
-            (bool passed, uint256 imp) =
-                LibPoolRange.saleImpactBps(p, sqrtMean, amountsIn[i], fee, assetIsToken0, false);
-            if (passed) {
-                impacts[i] = imp;
-                if (imp <= limit) bits |= uint256(1) << (LibPoolRange.CAPPED_PASS_SHIFT + i);
-            } else if (p.budget && imp <= limit) {
-                // Not absorbed before a budget stop, and the least impact the
-                // whole sale can have is within the bound: undecided, never
-                // read as failing.
-                undecided |= uint256(1) << i;
-            }
-            // Otherwise the size is shown to fail here: its least impact is
-            // past the bound, the walk reached the furthest a passing sale
-            // can move the price, or the pool's own records ended the walk.
-            //
-            // The figure credited the liquidity as it stands can fail a step,
-            // and only the keeper's readings use it (PRC-545). No stretch is
-            // credited less here, so a size the capped figure passes passes
-            // here too.
-            (passed, imp) = LibPoolRange.saleImpactBps(p, sqrtMean, amountsIn[i], fee, assetIsToken0, true);
-            if (passed) {
-                if (imp <= limit) bits |= uint256(1) << (LibPoolRange.LIVE_PASS_SHIFT + i);
-            } else if (p.budget && imp <= limit) {
-                bits |= uint256(1) << (LibPoolRange.LIVE_UNDECIDED_SHIFT + i);
-            }
-        }
-        mark |= p.stopped ? LibPoolRange.NOTE_STOPPED : LibPoolRange.NOTE_COUNTED;
-        mark |= (undecided << LibPoolRange.UNDECIDED_SHIFT) | bits;
     }
 
     /// @inheritdoc IConfidenceTierCap

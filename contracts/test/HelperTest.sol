@@ -154,6 +154,7 @@ import {SwapToRepaySettleFacet} from "../src/facets/SwapToRepaySettleFacet.sol";
 import {CollateralSwapFacet} from "../src/facets/CollateralSwapFacet.sol";
 import {CollateralSwapCheckFacet} from "../src/facets/CollateralSwapCheckFacet.sol";
 import {ConfidenceTierFacet} from "../src/facets/ConfidenceTierFacet.sol";
+import {ConfidenceReadingFacet} from "../src/facets/ConfidenceReadingFacet.sol";
 import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
 import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
 import {ExitInstructionFacet} from "../src/facets/ExitInstructionFacet.sol";
@@ -1316,7 +1317,7 @@ contract HelperTest {
 
     /// @dev Mirrors `DeployDiamond._getFallbackMatchLegSelectors`.
     function getConfidenceTierFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](11);
+        selectors = new bytes4[](10);
         selectors[0] = ConfidenceTierFacet.recordReading.selector;
         selectors[1] = ConfidenceTierFacet.callStep.selector;
         selectors[2] = ConfidenceTierFacet.holdTier.selector;
@@ -1327,7 +1328,12 @@ contract HelperTest {
         selectors[7] = ConfidenceTierFacet.getConfidenceHour.selector;
         selectors[8] = ConfidenceTierFacet.getConfidenceTierConfig.selector;
         selectors[9] = ConfidenceTierFacet.confidenceCap.selector;
-        selectors[10] = ConfidenceTierFacet.readPool.selector;
+    }
+
+    /// @dev Mirrors `DeployDiamond._getConfidenceReadingSelectors`.
+    function getConfidenceReadingFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](1);
+        selectors[0] = ConfidenceReadingFacet.readPool.selector;
     }
 
     function getFallbackMatchLegFacetSelectors() public pure returns (bytes4[] memory selectors) {

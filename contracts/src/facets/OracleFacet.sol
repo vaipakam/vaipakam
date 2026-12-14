@@ -7,6 +7,7 @@ import {LibSlippage} from "../libraries/LibSlippage.sol";
 import {LibPoolRange} from "../libraries/LibPoolRange.sol";
 import {LibConfidenceTier} from "../libraries/LibConfidenceTier.sol";
 import {IConfidenceTierCap} from "../interfaces/IConfidenceTierCap.sol";
+import {IConfidencePoolReader} from "../interfaces/IConfidencePoolReader.sol";
 import {LibPeerLTV} from "../libraries/LibPeerLTV.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
@@ -814,10 +815,12 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
      *         uses a tier reads this: the cap on a new loan, the liquidation
      *         line, the graded response to concentration and the class of
      *         assets an account admits.
-     * @dev    The confidence tier only ever takes away: an asset that has
-     *         earned no step, or whose held step no ended hour has cleared
-     *         within the confidence age, reads 0 here however deep it measures, and is
-     *         then given the most careful figures (PRC-526).
+     * @dev    The confidence tier only ever takes away. An asset that has
+     *         earned no step reads 0 here however deep it measures, and is
+     *         then given the most careful figures (PRC-526). A held step that
+     *         no ended hour has cleared within the confidence age does not
+     *         read: the asset reads the highest lower step an hour has
+     *         cleared within that age, or 0 when none has (PRC-527).
      */
     function getEffectiveLiquidityTier(address asset) external view returns (uint8 tier) {
         if (asset == address(0)) return 0;
@@ -1378,7 +1381,7 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
 
     /// @dev #4083 — a READING's part for one pool (PRC-544, PRC-552): the
     ///      pool is read from its liquidity levels at its own average price
-    ///      by the one host, `ConfidenceTierFacet.readPool`, and written with
+    ///      by the one host, `ConfidenceReadingFacet.readPool`, and written with
     ///      its mark into the first free slot. The admission guards do not
     ///      run: the host reads the pool at its average, and a pool whose
     ///      present tick is off the band gives nothing.
@@ -1397,7 +1400,7 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
             if (best[si] != 0 && sizes[si] != 0) amounts[si] = Math.mulDiv(sizes[si], ctx.scaleA, ctx.pA * 1e6);
         }
         (uint256 mark, uint256[4] memory impacts) =
-            IConfidenceTierCap(address(this)).readPool(pool, fee, assetIsToken0, ticks, liquidity, amounts);
+            IConfidencePoolReader(address(this)).readPool(pool, fee, assetIsToken0, ticks, liquidity, amounts);
         for (uint256 i; i < ctx.pools.length; ++i) {
             if (ctx.pools[i] == address(0)) {
                 ctx.pools[i] = pool;

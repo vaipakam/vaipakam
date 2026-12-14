@@ -11,6 +11,7 @@ import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {OracleAdminFacet} from "../src/facets/OracleAdminFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {ConfidenceTierFacet} from "../src/facets/ConfidenceTierFacet.sol";
+import {ConfidenceReadingFacet} from "../src/facets/ConfidenceReadingFacet.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {AccessControlFacet} from "../src/facets/AccessControlFacet.sol";
 import {DiamondCutFacet} from "../src/facets/DiamondCutFacet.sol";
@@ -97,7 +98,7 @@ contract DepthTieredLtv is Test {
         // #3272 part 2 - the admin facet holds no price setting; the guard does.
         bytes4[] memory oracleAdminSelectors = helper.getOracleAdminFacetSelectors();
 
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](6);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](7);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(OracleFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
@@ -127,6 +128,11 @@ contract DepthTieredLtv is Test {
             facetAddress: ArtifactDeploy.deploy(type(ConfidenceTierFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helper.getConfidenceTierFacetSelectors()
+        });
+        cuts[6] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(ConfidenceReadingFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helper.getConfidenceReadingFacetSelectors()
         });
         IDiamondCut(address(diamond)).diamondCut(cuts, address(0), "");
         AccessControlFacet(address(diamond)).initializeAccessControl();
@@ -1023,6 +1029,22 @@ contract DepthTieredLtv is Test {
         }
     }
 
+    /// @dev Dust on every tick of a spacing-1 pool between its present tick,
+    ///      200 ticks from the average on the side away from the sale (so
+    ///      the sale walk meets none of it), and the average: more reads than
+    ///      the bound holds, so the walk to the average stops at it.
+    function _dustToMean(address pool, uint128 present) internal {
+        vm.mockCall(pool, abi.encodeWithSignature("tickSpacing()"), abi.encode(int24(1)));
+        int24 cur = _down() ? int24(200) : int24(-200);
+        _presentTick(pool, cur, present);
+        for (uint256 j; j < 200; ++j) {
+            // forge-lint: disable-next-line(unsafe-typecast)
+            int24 k = int24(int256(j));
+            // Down from the present crosses mean < k <= cur; up, cur < k <= mean.
+            _dustTick(pool, _down() ? k + 1 : -k);
+        }
+    }
+
     /// @dev The dust burned: a spacing-60 pool with nothing initialized.
     function _dustBurned(address pool) internal {
         vm.mockCall(pool, abi.encodeWithSignature("tickSpacing()"), abi.encode(int24(60)));
@@ -1054,63 +1076,69 @@ contract DepthTieredLtv is Test {
         assertFalse(has, "nothing written");
     }
 
-    /// @notice #4083 r5: dust edges that spend the sale walk's crossing
-    ///         budget leave the deciding size undecided, and the reading is
-    ///         refused with nothing written, never lowered. One edge fewer
-    ///         is read in full.
+    /// @notice Walk-bound ruling: on a spacing-1 pool (whose reach is wider
+    ///         than the ceiling) dust that fills the bound exactly is read in
+    ///         full; one edge more stops the walk at the bound, the pool is
+    ///         named, and nothing is lowered.
     /// @custom:spec PRC-544 functional
-    function test_reading_dustAtTheSaleCrossingBudgetRefuses() public {
+    /// @custom:spec PRC-553 functional
+    function test_reading_dustAtTheReadBound() public {
         _readingSees(L_TIER3);
         address pool = _uni();
-        // At the budget: 64 crossings, then the walk reaches the range's edge.
-        _dustOnSalePath(pool, LibPoolRange.MAX_CROSSINGS);
-        vm.prank(rando);
-        assertEq(_ct().recordReading(mockAsset), 3, "64 dust edges: read in full");
-        // One past it, left in place.
-        vm.roll(block.number + 1);
-        vm.warp((vm.getBlockTimestamp() / 1 hours + 1) * 1 hours + 60);
-        _refreshFeeds();
-        _readingSees(L_TIER3);
-        _dustOnSalePath(pool, LibPoolRange.MAX_CROSSINGS + 1);
-        _expectRefusedNothingWritten(pool);
-        // The same dust minted in the reader's own transaction: one wei more
-        // in range now.
-        _presentTick(pool, 0, L_TIER3 + 1);
-        _expectRefusedNothingWritten(pool);
+        // The reads besides the dust's own records: the word at the average
+        // tick, and the words the walk passes on to the range's edge (one
+        // more going down, where the average tick's word is left).
+        uint256 overhead = _down() ? 3 : 2;
+        _dustOnSalePath(pool, LibPoolRange.READ_CEILING - overhead);
+        (uint8 tier,, address[] memory stopped,) = _read();
+        assertEq(tier, 3, "the bound met exactly: read in full");
+        assertEq(stopped.length, 0);
+        _dustOnSalePath(pool, LibPoolRange.READ_CEILING - overhead + 1);
+        (,, stopped,) = _read();
+        assertEq(stopped.length, 1, "one past it: stopped and named");
+        assertEq(stopped[0], pool);
+        (, uint8 atMost,) = _tiers();
+        assertEq(atMost, 3, "never lowered");
         // Burned, the next reading records in full.
-        _presentTick(pool, 0, L_TIER3);
         _dustBurned(pool);
         vm.prank(rando);
         assertEq(_ct().recordReading(mockAsset), 3);
     }
 
-    /// @notice #4083 r5: dust edges between the present tick and the average
-    ///         that spend the walk to the average's budget refuse the reading.
+    /// @notice Walk-bound ruling: dust between the present tick and the
+    ///         average that spends the bound before the average is reached
+    ///         leaves a deep pool's every size undecided (each could be
+    ///         carried at the average depth), so the stranger's reading is
+    ///         refused with nothing written, also with the dust minted in the
+    ///         reader's own transaction.
     /// @custom:spec PRC-544 functional
-    function test_reading_dustAtTheMeanCrossingBudgetRefuses() public {
+    /// @custom:spec PRC-553 functional
+    function test_reading_dustToTheMeanRefusesWhereItDecides() public {
         _readingSees(L_TIER3);
         address pool = _uni();
-        vm.mockCall(pool, abi.encodeWithSignature("tickSpacing()"), abi.encode(int24(1)));
-        // The present price 200 ticks from the average (band 300), on the side
-        // away from the sale, so the sale walk meets none of the dust.
-        int24 cur = _down() ? int24(200) : int24(-200);
-        _presentTick(pool, cur, L_TIER3);
-        uint256 budget = LibPoolRange.MAX_MEAN_CROSSINGS;
-        for (uint256 j; j < budget; ++j) {
-            // forge-lint: disable-next-line(unsafe-typecast)
-            int24 k = int24(int256(j));
-            // Down from the present crosses mean < k <= cur; up, cur < k <= mean.
-            _dustTick(pool, _down() ? k + 1 : -k);
-        }
-        (uint8 tier,,,) = _read();
-        assertEq(tier, 3, "128 crossings: rebuilt");
-        // forge-lint: disable-next-line(unsafe-typecast)
-        int24 last = int24(int256(budget));
-        _dustTick(pool, _down() ? last + 1 : -last);
+        _dustToMean(pool, L_TIER3);
         _expectRefusedNothingWritten(pool);
-        // Minted in this transaction: one wei more in range.
-        _presentTick(pool, cur, L_TIER3 + 1);
+        _presentTick(pool, _down() ? int24(200) : int24(-200), L_TIER3 + 1);
         _expectRefusedNothingWritten(pool);
+    }
+
+    /// @notice Security's per-size gap (PRC-553): a walk stopped before the
+    ///         average still decides each size. A shallow pool's larger
+    ///         sizes, which its whole range could not carry at its average
+    ///         depth, read failing; only the sizes it could carry are
+    ///         undecided.
+    /// @custom:spec PRC-553 functional
+    function test_reading_stoppedBeforeTheMeanDecidesEachSize() public {
+        _readingSees(L_TIER1);
+        address pool = _uni();
+        _dustToMean(pool, L_TIER1);
+        (uint8 tier, uint8 atMost, uint8 live) = _tiers();
+        assertEq(tier, 0, "nothing credited");
+        assertEq(atMost, 1, "the larger sizes are shown to fail");
+        assertEq(live, 3, "the live figure fails nothing it did not read");
+        (,, address[] memory stopped,) = _read();
+        assertEq(stopped.length, 1);
+        assertEq(stopped[0], pool);
     }
 
     /// @notice #4083 r5: an undecided size counts only where it decides the
@@ -1123,7 +1151,7 @@ contract DepthTieredLtv is Test {
         _readingSees(L_TIER3);
         _mockPool(mockPancakeFactory, mockAsset, 3000, L_TIER1);
         MockV3PoolOracle.history(_pancake(), int24(0), L_TIER1, 1 hours);
-        _dustOnSalePath(_pancake(), LibPoolRange.MAX_CROSSINGS + 1);
+        _dustToMean(_pancake(), L_TIER1);
         (uint8 tier, address[] memory pools, address[] memory stopped,) = _read();
         assertEq(tier, 3, "the deep pool passes every size");
         assertEq(pools.length, 2);
@@ -1131,7 +1159,8 @@ contract DepthTieredLtv is Test {
         assertEq(stopped[0], _pancake());
         // The dust on the deep pool instead: its sizes decide the tier.
         _dustBurned(_pancake());
-        _dustOnSalePath(_uni(), LibPoolRange.MAX_CROSSINGS + 1);
+        _presentTick(_pancake(), 0, L_TIER1);
+        _dustToMean(_uni(), L_TIER3);
         _expectRefusedNothingWritten(_uni());
     }
 
@@ -1143,19 +1172,19 @@ contract DepthTieredLtv is Test {
     /// @custom:spec PRC-544 functional
     function test_reading_shallowDensePoolReadsFailingNotRefused() public {
         _readingSees(L_TIER1);
-        _dustOnSalePath(_uni(), LibPoolRange.MAX_CROSSINGS + 1);
-        // At 2%: $50k passes inside the walked 64 ticks; the rest of the
-        // range at Tier-1 depth cannot carry $500k.
+        _dustOnSalePath(_uni(), LibPoolRange.READ_CEILING);
+        // At 2%: $50k passes inside the walked ticks; the rest of the range
+        // at Tier-1 depth cannot carry $500k.
         (uint8 tier,, address[] memory stopped,) = _read();
         assertEq(tier, 1);
         assertEq(stopped.length, 1, "named");
         vm.prank(rando);
         assertEq(_ct().recordReading(mockAsset), 1, "recorded");
-        // At 0.5%: 64 ticks of price move with the 0.3% fee are past it.
+        // At 0.5% the range is short enough to be read whole through the
+        // dust, and the larger sizes still fail.
         ConfigFacet(address(diamond)).setLiquiditySlippageBps(50);
-        (tier,, stopped,) = _read();
+        (tier,,,) = _read();
         assertLt(tier, 3);
-        assertEq(stopped.length, 1);
     }
 
     /// @notice A tick record that cannot be read (the pool's own data) ends
@@ -1190,7 +1219,7 @@ contract DepthTieredLtv is Test {
         uint256[4] memory amts;
         vm.prank(keeperBot);
         vm.expectRevert(IVaipakamErrors.UnauthorizedCrossFacetCall.selector);
-        _ct().readPool(_uni(), 3000, true, ticks, liq, amts);
+        ConfidenceReadingFacet(address(diamond)).readPool(_uni(), 3000, true, ticks, liq, amts);
     }
 
     /// @notice A material pool whose present price is off the band refuses
@@ -1566,7 +1595,7 @@ contract DepthTieredLtv is Test {
     function test_hour_undecidedSizeKeeperRecordedStrangerRefused() public {
         _readingSees(L_TIER3);
         _nextHour();
-        _dustOnSalePath(_uni(), LibPoolRange.MAX_CROSSINGS + 1);
+        _dustToMean(_uni(), L_TIER3);
         (uint8 tier, uint8 atMost, uint8 live) = _tiers();
         assertGt(atMost, tier);
         assertGe(live, atMost, "the undecided size does not fail as it stands");
