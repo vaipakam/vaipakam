@@ -2863,10 +2863,12 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      disclosure: a loan's deadlines (#668 / #935, moved off LoanFacet)
     ///      and the sequencer outage that moves them.
     function _getLoanClockSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](3);
+        s = new bytes4[](4);
         s[0] = LoanClockFacet.getLoanDeadlines.selector;
         s[1] = LoanClockFacet.getSequencerOutageWindow.selector;
         s[2] = LoanClockFacet.getSequencerOutageBetween.selector;
+        // #4424 — the one due-window rule, reported.
+        s[3] = LoanClockFacet.getDueWindow.selector;
     }
 
     /// @dev Selectors for `FeeLevelsFacet` (#3649, #4226) — the opening fee's
