@@ -50,14 +50,50 @@ describe('legOpeningCapBps', () => {
 });
 
 describe('valueBasket: borrowing power', () => {
-  it('limits the weakest tier to W of the whole (three tiers, W 50%)', () => {
+  it('limits each tier to W / (1 - W) times the tiers above it, deepest first (three tiers, W 50%)', () => {
     const v = valueBasket([deep, middle, thin], E(1500));
-    // S = 650 + 300 = 950; T = 1000; room = 950 x 0.5 / 0.5 = 950.
-    expect(v.strong).toEqual({ known: true, value: E(950) });
-    expect(v.weakest).toEqual({ known: true, value: E(1000) });
+    // Deepest 650 counts whole; middle 300 under 650 counts whole; thinnest
+    // 1000 over 650 + 300 = 950 counts 950.
+    expect(v.tiers).toEqual({
+      known: true,
+      value: [
+        { tier: 2, part: E(650), counted: E(650), limited: false },
+        { tier: 1, part: E(300), counted: E(300), limited: false },
+        { tier: 0, part: E(1000), counted: E(950), limited: true },
+      ],
+    });
+    expect(v.uncapped).toEqual({ known: true, value: E(1950) });
     expect(v.borrowingPower).toEqual({ known: true, value: E(1900) });
     expect(v.weakestLimitBinds).toEqual({ known: true, value: true });
-    expect(v.legs.map((l) => l.weakest)).toEqual([false, false, true]);
+    expect(v.limitLowersBy).toEqual({ known: true, value: E(50) });
+    expect(v.legs.map((l) => l.tier)).toEqual([2, 1, 0]);
+  });
+
+  it('lets a small deepest-tier leg lower the borrowing power, and says by how much', () => {
+    const big = { ...middle, value: E(1000) }; // capped 600
+    // Without a deepest-tier leg: middle 600 counts whole, thinnest 1000
+    // counts at most 600.
+    const two = valueBasket([big, thin], E(1));
+    expect(two.borrowingPower).toEqual({ known: true, value: E(1200) });
+    // A deepest-tier leg worth 100 (capped 65) holds the limit for both:
+    // middle at most 65, thinnest at most 65 + 65 = 130.
+    const tiny = { ...deep, value: E(100) };
+    const three = valueBasket([tiny, big, thin], E(1));
+    expect(three.borrowingPower).toEqual({ known: true, value: E(260) });
+    expect(three.uncapped).toEqual({ known: true, value: E(1665) });
+    expect(three.limitLowersBy).toEqual({ known: true, value: E(1405) });
+    expect(three.tiers.known && three.tiers.value.map((t) => t.limited)).toEqual([false, true, true]);
+  });
+
+  it('never lets a lower tier lift the limit on a deeper one', () => {
+    const big = { ...middle, value: E(5000) }; // capped 3000
+    const withThin = valueBasket([deep, big, thin], E(1));
+    const without = valueBasket([deep, big], E(1));
+    // Middle counts at most 650 either way; the thinnest adds at most its
+    // own capped value, and here at most 650 + 650.
+    expect(without.borrowingPower).toEqual({ known: true, value: E(1300) });
+    expect(withThin.tiers.known && withThin.tiers.value[1].counted).toBe(E(650));
+    expect(withThin.borrowingPower).toEqual({ known: true, value: E(2300) });
   });
 
   it('takes the weakest tier whole when it is under the limit', () => {
@@ -66,6 +102,7 @@ describe('valueBasket: borrowing power', () => {
     // S = 650; T = 200; room = 650.
     expect(v.borrowingPower).toEqual({ known: true, value: E(850) });
     expect(v.weakestLimitBinds).toEqual({ known: true, value: false });
+    expect(v.limitLowersBy).toEqual({ known: true, value: 0n });
   });
 
   it('does not apply the limit when every leg is in one tier', () => {
@@ -73,15 +110,20 @@ describe('valueBasket: borrowing power', () => {
     const b = { ...middle, asset: '0x0000000000000000000000000000000000000004' };
     const v = valueBasket([a, b], E(1));
     expect(v.borrowingPower).toEqual({ known: true, value: E(900) });
-    expect(v.weakest).toEqual({ known: true, value: 0n });
+    expect(v.tiers).toEqual({ known: true, value: [{ tier: 1, part: E(900), counted: E(900), limited: false }] });
     expect(v.weakestLimitBinds).toEqual({ known: true, value: false });
-    expect(v.legs.every((l) => !l.weakest)).toBe(true);
   });
 
-  it('floors at the W bound (W 25%)', () => {
+  it('floors each tier\u2019s room in wei (W 25%)', () => {
     const v = valueBasket([deep, middle, thin], E(1500), 2_500);
-    // room = 950 x 2500 / 7500 = 316.666..., floored in wei.
-    expect(v.borrowingPower).toEqual({ known: true, value: 1_266_666_666_666_666_666_666n });
+    // Middle: 650 x 2500 / 7500 = 216.666... floored; the thinnest: a third
+    // of 650 + that, floored again.
+    expect(v.tiers.known && v.tiers.value.map((t) => t.counted)).toEqual([
+      E(650),
+      216_666_666_666_666_666_666n,
+      288_888_888_888_888_888_888n,
+    ]);
+    expect(v.borrowingPower).toEqual({ known: true, value: 1_155_555_555_555_555_555_554n });
   });
 
   it('floors each leg at the cap', () => {
