@@ -63,7 +63,7 @@ section 8 at commit `fd82367df8`.
 | VLT-043 | K | PD "4.6", the paragraph on a loan for one transaction. FL "2", "4.2", "4.3", "4.7" to "4.9": the own record, the measured return and the screens. | d11c2f2a6fd756b0 |
 | VLT-044 | K | OP "3.3" and "3.7.4", the seller's claim. | 9b90fcd1331b1197 |
 | VLT-045 | K | OP "3.3", Consolidation. OP "3.7.4", custody moved to a new holder. | 3c38d26d52608837 |
-| VLT-050 | N | New as a statement. Its parts are kept: VO "Pause escape and implementation pinning", VO "Optional account protection", and PLT-060. Approved by the owner on 2026-11-22, 09:17 UTC. Changed with section 6: it cites VLT-500 for protection's delay. Form only, entered with section 6, which the owner approved on 2026-11-23, 05:16 UTC. Changed with the withdrawal limit: its exceptions name the limit's delay. Approved by the owner on 2026-12-02, 16:21 UTC. | 2af48e9c23567a61 |
+| VLT-050 | C | New as a statement. Its parts are kept: VO "Pause escape and implementation pinning", VO "Optional account protection", and PLT-060. Approved by the owner on 2026-11-22, 09:17 UTC. Changed with section 6: it cites VLT-500 for protection's delay. Form only, entered with section 6, which the owner approved on 2026-11-23, 05:16 UTC. Changed with the withdrawal limit: its exceptions name the limit's delay. Approved by the owner on 2026-12-02, 16:21 UTC. Changed: the limit's exception says it never applies to the escape withdrawal, as VLT-093 states; no behaviour change. Approved by the owner on 2026-12-14, 17:25 UTC. | d7f6e945309eae23 |
 | VLT-051 | K | PD "4.4" | ac51a16884d12e07 |
 | VLT-052 | N | New. Raised by mistake VLT-M18. Approved by the owner on 2026-11-22, 09:17 UTC. | e3e8e51597f465c7 |
 | VLT-053 | C | VO "Optional account protection", the item on voluntary withdrawals. Changed with the withdrawal limit: a withdrawal the limit holds ends as queued. Approved by the owner on 2026-12-02, 16:21 UTC. | 332e8bd228e469cf |
@@ -481,6 +481,9 @@ owner's confirmation. Each was read for conflict before it was entered.
   price the guard does not vouch for, as VLT-164 states. The glossary names the term. The owner
   approved on 2026-12-14, 16:15 UTC (#4537). VLT-128, VLT-129, VLT-130 and VLT-142 are unchanged:
   a basket has one lien, so "its own lien" reads the same in each.
+- VLT-050's exception for the withdrawal limit says it never applies to the escape withdrawal,
+  as VLT-093 already states. No behaviour change: VLT-050 read alone could seem to let the limit
+  hold the escape. The owner approved on 2026-12-14, 17:25 UTC.
 
 ## Mistakes answered
 

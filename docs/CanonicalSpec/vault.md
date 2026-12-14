@@ -421,7 +421,7 @@ The owner can withdraw the free balance to their own wallet, without anyone else
 - **Except under:** a pause, for no longer than the escape period (VLT-091);
   protection, for the account's own delay (VLT-500), and a lock for as long as it lasts (section 5);
   a flag on the wallet, for as long as it lasts (PLT-060);
-  the withdrawal limit, for its delay (VLT-054, VLT-055);
+  the withdrawal limit, for its delay (VLT-054, VLT-055), never on the escape withdrawal (VLT-093);
   and an asset whose own code refuses the transfer.
   While a recovery address is in force, the escape withdrawal pays that address (VLT-091).
 - **Holds through:** running; paused; asset-paused; outage-window; price-not-vouched; no-price;
