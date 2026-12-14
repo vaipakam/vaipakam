@@ -654,3 +654,20 @@ A step that names an asset as a reference for reading others (PRC-512, PRC-613) 
 asset no tier and no standing.
 
 - **Tests owed:** the defaults for a rule, and one path for each step listed.
+
+### PLT-127 · rule
+
+**Who:** the parties to a loan, and anyone who runs a reset.
+**When:** a loan's rate is set or changed.
+
+A loan's rate is the one its parties agreed at opening. Only three steps change it later: an
+extension inside limits both parties set, an obligation handover at the new borrower's offered
+rate, and a floating loan's reset, once in each reset period the parties chose (PRM-128). A
+reset sets the rate reference's term average plus the parties' margin (PRM-129), inside the
+cap and floor agreed at opening. If the reference cannot be used, the old rate runs one more
+period. A reset changes only the rate: it is not a due date, adds no charge, fee or deadline,
+and moves no payment date. A reset due and not run after PRM-130 raises an operator alert.
+(LON owed: the reset step, the reading it uses, and how each route takes a floating loan.)
+
+- **Tests owed:** the defaults for a rule, a loan across several resets paying interest by time
+  at each rate, a reset with the reference unusable, and a reset that adds no charge.
