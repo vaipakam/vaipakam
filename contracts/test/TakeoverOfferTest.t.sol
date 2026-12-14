@@ -20,6 +20,9 @@ import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
+import {OfferPostCommit} from "../script/lib/OfferPostCommit.sol";
+import {LibVaultCommitmentTypes} from "../src/vault/LibVaultCommitmentTypes.sol";
+import {VaultCommitments} from "../src/vault/VaultCommitments.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title TakeoverOfferTest — #3844
@@ -288,5 +291,69 @@ contract TakeoverOfferTest is SetupTest {
         LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             999, _params(LibVaipakam.OfferType.Borrower, 30), type(uint64).max
         );
+    }
+
+    // ── The creator's commitment names the loan (#3379 B3 part 2c) ───────
+
+    /// @dev A signature proof of `who`'s `TakeoverPost` commitment to
+    ///      `loanId` and `p`, signed with `pk` in its vault's domain.
+    function _signedTakeover(address who, uint256 pk, uint256 loanId, LibVaipakam.CreateOfferParams memory p)
+        internal
+        returns (LibVaultCommitmentTypes.VaultProof memory proof)
+    {
+        address vault = OfferCreateFacet(address(diamond)).getUserVault(who);
+        proof.proof = LibVaultCommitmentTypes.PROOF_SIG;
+        proof.nonce = 7;
+        proof.deadline = block.timestamp + 1 days;
+        bytes32 h = OfferPostCommit.takeoverCommitment(address(diamond), loanId, p, proof.nonce, proof.deadline);
+        (uint8 v, bytes32 r, bytes32 sg) = vm.sign(pk, OfferPostCommit.digest(vault, h));
+        proof.sig = abi.encodePacked(r, sg, v);
+    }
+
+    function test_post_refusesAnOrdinaryRequestCommitmentAsATakeover() public {
+        uint256 loanId = _openLoan();
+        (address incoming, uint256 pk) = makeAddrAndKey("incoming");
+        _fund(incoming);
+        LibVaipakam.CreateOfferParams memory p = _params(LibVaipakam.OfferType.Borrower, 30);
+        // Signed as an ordinary borrow request: never a promise to take on a debt.
+        LibVaultCommitmentTypes.VaultProof memory proof =
+            LibTestOfferPost.signed(address(diamond), incoming, pk, p);
+        vm.prank(incoming);
+        vm.expectPartialRevert(VaultCommitments.CommitmentNotProven.selector);
+        OfferCreateFacet(address(diamond)).createTakeoverOffer(loanId, p, type(uint64).max, proof);
+    }
+
+    function test_post_refusesATakeoverCommitmentNamingAnotherLoan() public {
+        uint256 loanA = _openLoan();
+        uint256 loanB = _openLoan();
+        (address incoming, uint256 pk) = makeAddrAndKey("incoming");
+        _fund(incoming);
+        LibVaipakam.CreateOfferParams memory p = _params(LibVaipakam.OfferType.Borrower, 30);
+        LibVaultCommitmentTypes.VaultProof memory proof = _signedTakeover(incoming, pk, loanA, p);
+        vm.prank(incoming);
+        vm.expectPartialRevert(VaultCommitments.CommitmentNotProven.selector);
+        OfferCreateFacet(address(diamond)).createTakeoverOffer(loanB, p, type(uint64).max, proof);
+    }
+
+    function test_post_refusesATakeoverCommitmentAsAnOrdinaryRequest() public {
+        uint256 loanId = _openLoan();
+        (address incoming, uint256 pk) = makeAddrAndKey("incoming");
+        _fund(incoming);
+        LibVaipakam.CreateOfferParams memory p = _params(LibVaipakam.OfferType.Borrower, 30);
+        LibVaultCommitmentTypes.VaultProof memory proof = _signedTakeover(incoming, pk, loanId, p);
+        vm.prank(incoming);
+        vm.expectPartialRevert(VaultCommitments.CommitmentNotProven.selector);
+        OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max, proof);
+    }
+
+    function test_post_takesASignedTakeoverCommitment() public {
+        uint256 loanId = _openLoan();
+        (address incoming, uint256 pk) = makeAddrAndKey("incoming");
+        _fund(incoming);
+        LibVaipakam.CreateOfferParams memory p = _params(LibVaipakam.OfferType.Borrower, 30);
+        LibVaultCommitmentTypes.VaultProof memory proof = _signedTakeover(incoming, pk, loanId, p);
+        vm.prank(incoming);
+        uint256 offerId = OfferCreateFacet(address(diamond)).createTakeoverOffer(loanId, p, type(uint64).max, proof);
+        assertEq(OfferCreateFacet(address(diamond)).getTakeoverOfferLoan(offerId), loanId);
     }
 }
