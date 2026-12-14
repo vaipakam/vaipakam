@@ -1541,15 +1541,20 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         uint256 taggedOfferId = OfferCreateFacet(address(diamond))
             .createOffer(_refinanceTaggedOfferParams(oldLoanId, 400), type(uint64).max);
 
+        // A real lender offer: since #3851 the match loads each stored side
+        // once and refuses an id that names no offer (InvalidOfferType) before
+        // any tag check, so a made-up id no longer reaches the refusal tested.
+        uint256 lenderOfferId = _refiLenderOfferId(400, LOAN_COLLATERAL);
+
         // Kill-switch OFF ⇒ the matched-refinance completion path is gated.
         _admin().setAutoRefinanceEnabled(false);
-        LibTestTiming.waitOutTermsAge(address(diamond), 999); // #3443
+        LibTestTiming.waitOutTermsAge(address(diamond), lenderOfferId); // #3443
         LibTestTiming.waitOutTermsAge(address(diamond), taggedOfferId); // #3443
 
         vm.expectRevert(
             LibOfferMatchExecute.RefinanceTaggedOfferNotMatchable.selector
         );
-        OfferMatchFacet(address(diamond)).matchOffers(999, taggedOfferId);
+        OfferMatchFacet(address(diamond)).matchOffers(lenderOfferId, taggedOfferId);
     }
 
     /// @dev A fresh Partial lender offer that funds a refinance, matching the
