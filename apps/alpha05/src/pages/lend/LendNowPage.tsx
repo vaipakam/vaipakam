@@ -44,9 +44,13 @@ type Hex = `0x${string}`;
 
 const KEY = 'lend.now';
 
-/** The store key one pick's own flow keeps its review and tracker under. */
+/** The store key one pick's own flow keeps its review and tracker under. A
+ *  slot pick's key names the slot, so a later pick of the same request
+ *  through another slot never reuses a review read for the first. */
 export function lendNowFlowKey(p: LendPick): string {
-  return p.source.kind === 'wallet' ? `${KEY}.accept.${p.offerId.toString()}` : `${KEY}.slot.${p.offerId.toString()}`;
+  return p.source.kind === 'wallet'
+    ? `${KEY}.accept.${p.offerId.toString()}`
+    : `${KEY}.slot.${p.offerId.toString()}.${p.source.collateral.toLowerCase()}.${p.source.slot}`;
 }
 
 /** The picks being sent, one after another, and how far the sending got. */

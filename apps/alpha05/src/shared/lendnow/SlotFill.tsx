@@ -87,9 +87,12 @@ export function SlotFill({ flowKey, offerId, collateral, slot, chain, own, onClo
   };
 
   const same = (a: SlotFillReview, b: SlotFillReview) => a.offerId === b.offerId && a.slotNo === b.slotNo && a.collateral.toLowerCase() === b.collateral.toLowerCase();
+  // A stored review counts only for this exact pick: the request, the slot
+  // and the wallet it was read for.
+  const ours = (r: SlotFillReview) => r.offerId === offerId && r.slotNo === slot && r.collateral.toLowerCase() === collateral.toLowerCase();
   useReviewRefresh<SlotFillReview>({
     chainId: chain.chainId,
-    active: tx.phase.kind === 'review' && review !== null && review.offerId === offerId,
+    active: tx.phase.kind === 'review' && review !== null && ours(review),
     review,
     read: (before) => read(before.identity),
     sameSubject: same,
@@ -106,7 +109,7 @@ export function SlotFill({ flowKey, offerId, collateral, slot, chain, own, onClo
       reviewOpened.current = true;
       tx.review();
     }
-    if (review === null || review.offerId !== offerId || review.identity !== identity) {
+    if (review === null || !ours(review) || review.identity !== identity) {
       setReview(null);
       let live = true;
       read(identity).then(
