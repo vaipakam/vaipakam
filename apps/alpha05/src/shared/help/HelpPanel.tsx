@@ -1,8 +1,13 @@
-import { useEffect, useId, useRef } from 'react';
+import { lazy, Suspense, useEffect, useId, useRef } from 'react';
 import { useMode } from '../../app/ModeContext';
 import { useCopy } from '../copy/useCopy';
 import { guideUrl } from './guide';
-import { useHelp } from './HelpContext';
+import { useHelp, type CopyHelpRequest } from './HelpContext';
+import { PanelHead, type BodyProps } from './PanelParts';
+
+/** The guide sheet (#4518) and the guide parser it needs load with the
+ *  first topic request, so the app's first load carries neither. */
+const GuideTopicBody = lazy(() => import('./GuideTopicBody'));
 
 /**
  * The help panel (RB-HELP): a side panel from 720px up, a bottom sheet
@@ -15,7 +20,6 @@ import { useHelp } from './HelpContext';
  */
 export function HelpPanel() {
   const { request, close } = useHelp();
-  const { entry, text, format } = useCopy();
   const { mode } = useMode();
   const headingId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
@@ -52,8 +56,6 @@ export function HelpPanel() {
   }, [request, close]);
 
   if (!request) return null;
-  const detail = entry(request.detailKey);
-  if (detail.tier !== 'C') throw new Error(`HelpPanel: "${request.detailKey}" is tier ${detail.tier}, the panel renders tier C only`);
   return (
     <div className="help-scrim" onClick={close} data-testid="help-scrim">
       <div
@@ -64,17 +66,31 @@ export function HelpPanel() {
         aria-labelledby={headingId}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="help-head">
-          <h2 id={headingId}>{request.vars ? format(request.summaryKey, request.vars) : text(request.summaryKey)}</h2>
-          <button ref={closeRef} type="button" className="btn help-close" onClick={close} aria-label={text('help.close')}>
-            ×
-          </button>
-        </div>
-        <p className="tier-c">{detail.text}</p>
-        <a className="help-guide" href={guideUrl(mode, detail.guide)} target="_blank" rel="noreferrer">
-          {text('help.guideLink')}
-        </a>
+        {request.kind === 'copy' ? (
+          <CopyHelpBody request={request} headingId={headingId} closeRef={closeRef} onClose={close} mode={mode} />
+        ) : (
+          <Suspense fallback={<PanelHead headingId={headingId} heading={request.heading} closeRef={closeRef} onClose={close} />}>
+            <GuideTopicBody request={request} headingId={headingId} closeRef={closeRef} onClose={close} mode={mode} />
+          </Suspense>
+        )}
       </div>
     </div>
   );
 }
+
+/** A "Why?" request: the tier-C entry and its guide link. */
+function CopyHelpBody({ request, headingId, closeRef, onClose, mode }: BodyProps<CopyHelpRequest>) {
+  const { entry, text, format } = useCopy();
+  const detail = entry(request.detailKey);
+  if (detail.tier !== 'C') throw new Error(`HelpPanel: "${request.detailKey}" is tier ${detail.tier}, the panel renders tier C only`);
+  return (
+    <>
+      <PanelHead headingId={headingId} heading={request.vars ? format(request.summaryKey, request.vars) : text(request.summaryKey)} closeRef={closeRef} onClose={onClose} />
+      <p className="tier-c">{detail.text}</p>
+      <a className="help-guide" href={guideUrl(mode, detail.guide)} target="_blank" rel="noreferrer">
+        {text('help.guideLink')}
+      </a>
+    </>
+  );
+}
+

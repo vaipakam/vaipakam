@@ -104,6 +104,13 @@ export const MEANINGS = {
       ['path', { d: 'M12 8h.01' }],
     ],
   },
+  guide: {
+    says: "The user guide's section on the topic of the heading just before it opens one tap away (#4518; named About, with the topic, for screen readers).",
+    shape: [
+      ['path', { d: 'M12 7v14' }],
+      ['path', { d: 'M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z' }],
+    ],
+  },
 } as const satisfies Record<string, { says: string; shape: Shape }>;
 
 export type Meaning = keyof typeof MEANINGS;
