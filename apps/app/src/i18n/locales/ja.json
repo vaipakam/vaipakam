@@ -5125,6 +5125,7 @@
     "NotNFTRental": "この操作は NFT レンタルローンにのみ適用されます。",
     "PartialRepayWorsensHealthFactor": "この部分返済はヘルスファクターを改善せず悪化させます。部分返済で HF を悪化させてはいけません — 金額を調整して再試行してください。",
     "PartialSwapWorsensHealthFactor": "この担保スワップ返済はヘルスファクターを改善せず悪化させます。HF を悪化させないようスワップを調整してください。",
+    "BasketNotSupported": "このローンまたはオファーは複数の担保資産のバスケットを保有しており、この手順は単一の担保資産でのみ機能します。",
     "NotDefaultedYet": "ローンはまだデフォルトしていません — 猶予期間が終了していません。",
     "LiquidationFailed": "清算スワップに失敗しました — 再試行してください。",
     "InsufficientProceeds": "清算代金がローンをカバーするには不足していました。",
