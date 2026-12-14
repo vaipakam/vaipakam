@@ -92,8 +92,9 @@ export function borrowerReceipt(r: AcceptReview, meta: TokenMetaMap | null, copy
         ]
       : []),
     ...valueRows(r, meta, copy),
-    // #4475 — the two figures the loan fixes at opening, signed as a bound.
-    ...stampRows(r.lendingClass, r.collateralClass, r.stamp, copy),
+    // #4475 — the two figures the loan fixes at opening, signed as a bound
+    // (a borrower's review always carries the basis they rest on).
+    ...(r.stampBasis ? stampRows(r.stampBasis, copy) : []),
     {
       label: text('accept.rowRate'),
       value: {

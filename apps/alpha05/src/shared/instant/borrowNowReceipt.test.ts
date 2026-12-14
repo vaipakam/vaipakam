@@ -57,4 +57,7 @@ describe('borrow now, the opening stamp on collateral with no market price (Code
     expect(rows.map((r) => (r.value.kind === 'text' ? r.value.text : ''))).toEqual(['openingStamp.notLiquid']);
     expect(borrowNowKey(none)).not.toBe(borrowNowKey(review({})));
   });
+  it('asks again when the lent asset’s class moves, which changes what the stamp does (Codex #4490 r6)', () => {
+    expect(borrowNowKey(review({ lendingClass: 'distrusted' }))).not.toBe(borrowNowKey(review({})));
+  });
 });

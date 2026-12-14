@@ -41,7 +41,7 @@ function review(over: Partial<PostReview> = {}): PostReview {
     verdict: { kind: 'needs-approval' },
     lendingClass: 'liquid',
     collateralClass: 'liquid',
-    stamp: null,
+    stampBasis: null,
     risk: {
       direct: { kind: 'value', bps: 5_000n },
       largest: null,

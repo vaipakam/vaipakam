@@ -19,7 +19,7 @@
 import type { Abi, PublicClient } from 'viem';
 import { CollateralConcentrationFacetABI } from '@vaipakam/contracts/abis';
 import type { CopyAccess } from '../copy/useCopy';
-import type { AssetClass } from '../offers/assets';
+import { readOpeningClass, type AssetClass } from '../offers/assets';
 import type { ReceiptRow } from '../receipt/types';
 import { formatBps } from '../ui/format';
 import { settlementOf } from './keyRisks';
@@ -58,6 +58,43 @@ export async function readOpeningStamp(client: PublicClient, diamond: Hex, colla
   return { lineBps: Number(line), discountBps: Number(discount) };
 }
 
+/**
+ * Everything the stamp rows and the signed bound rest on, read by one rule
+ * for every route (Codex #4490 r3 to r6 each found a route reading part of
+ * it differently): both assets' classes as loan creation reads them
+ * ({@link readOpeningClass}, the admission probe the loan records) and the
+ * stamp, read only for collateral that records one.
+ */
+export interface StampBasis {
+  lendingClass: AssetClass;
+  collateralClass: AssetClass;
+  /** null for collateral with no market price, which records no stamp and
+   *  signs no bound. */
+  stamp: OpeningStamp | null;
+}
+
+/** Reads the basis for a loan lending `lending` against `collateral` opened
+ *  now. A failed read rejects: the borrow signs the stamp as its bound, so
+ *  a review never proceeds on a guess. */
+export async function readStampBasis(client: PublicClient, diamond: Hex, lending: Hex, collateral: Hex): Promise<StampBasis> {
+  const [lendingClass, collateralClass] = await Promise.all([readOpeningClass(client, diamond, lending), readOpeningClass(client, diamond, collateral)]);
+  const stamp = stampApplies(collateralClass) ? await readOpeningStamp(client, diamond, collateral) : null;
+  return { lendingClass, collateralClass, stamp };
+}
+
+/** Whether two bases differ in anything the rows or the bound state; a
+ *  change asks the borrower to confirm again (null is its own value). */
+export function sameStampBasis(a: StampBasis | null, b: StampBasis | null): boolean {
+  if (a === null || b === null) return a === b;
+  return a.lendingClass === b.lendingClass && a.collateralClass === b.collateralClass && sameStamp(a.stamp, b.stamp);
+}
+
+/** A key for the basis, for reviews that compare by key. */
+export function stampBasisKey(b: StampBasis | null): string {
+  if (b === null) return 'basis:none';
+  return `basis:${b.lendingClass}:${b.collateralClass}:${b.stamp ? `${b.stamp.lineBps}:${b.stamp.discountBps}` : 'none'}`;
+}
+
 /** The bound to sign for the stamp the borrower reviewed; null (no stamp
  *  read) signs no bound. */
 export function boundFromStamp(stamp: OpeningStamp | null): StampBound {
@@ -90,13 +127,8 @@ export function sameStamp(a: OpeningStamp | null, b: OpeningStamp | null): boole
  *  classes, and the stamp, at the fill (`LoanFacet` reads them again), so
  *  the classes read now do not settle what the figures will do: those rows
  *  state the bound and say that the rest is decided at the fill. */
-export function stampRows(
-  lendingClass: AssetClass,
-  collateralClass: AssetClass,
-  stamp: OpeningStamp | null,
-  copy: Pick<CopyAccess, 'text' | 'format'>,
-  opening: 'now' | 'later' = 'now',
-): ReceiptRow[] {
+export function stampRows(basis: StampBasis, copy: Pick<CopyAccess, 'text' | 'format'>, opening: 'now' | 'later' = 'now'): ReceiptRow[] {
+  const { lendingClass, collateralClass, stamp } = basis;
   const { text, format } = copy;
   if (!stampApplies(collateralClass) || stamp === null) {
     const key = opening === 'later' ? 'openingStamp.notLiquidLater' : 'openingStamp.notLiquid';

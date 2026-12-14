@@ -36,7 +36,7 @@ function review(over: Partial<AcceptReview> = {}): AcceptReview {
     riskTermsHash: `0x${'ab'.repeat(32)}` as Hex,
     lendingClass: 'liquid',
     collateralClass: 'liquid',
-    stamp: null,
+    stampBasis: { lendingClass: 'liquid', collateralClass: 'liquid', stamp: null },
     graceSeconds: 86_400n,
     lif: { baseBps: 20n, baseTermDays: 30n, yearlyBps: 50n, yearDays: 365n },
     matcher: { bps: 100n, floorBps: 10n },
@@ -158,25 +158,28 @@ describe('changedBetween', () => {
 
 describe('#4475 — the opening stamp, signed as the borrower’s bound', () => {
   const stamp = { lineBps: 8_000, discountBps: 350 };
+  const basis = (s: typeof stamp | null, lendingClass: 'liquid' | 'illiquid' = 'liquid') => ({ stampBasis: { lendingClass, collateralClass: 'liquid' as const, stamp: s } });
   it('signs the stamp the review read for a borrower, and none for a lender', () => {
-    expect(acceptStampBound(review({ stamp }))).toEqual({ minLiquidationLtvBps: 8_000, maxLiqDiscountBps: 350 });
-    expect(acceptStampBound(review({ role: 'lender', stamp }))).toEqual({ minLiquidationLtvBps: 0, maxLiqDiscountBps: 10_000 });
-    expect(acceptStampBound(review({ stamp: null }))).toEqual({ minLiquidationLtvBps: 0, maxLiqDiscountBps: 10_000 });
+    expect(acceptStampBound(review({ ...basis(stamp) }))).toEqual({ minLiquidationLtvBps: 8_000, maxLiqDiscountBps: 350 });
+    expect(acceptStampBound(review({ role: 'lender', ...basis(stamp) }))).toEqual({ minLiquidationLtvBps: 0, maxLiqDiscountBps: 10_000 });
+    expect(acceptStampBound(review({ ...basis(null) }))).toEqual({ minLiquidationLtvBps: 0, maxLiqDiscountBps: 10_000 });
   });
   it('shows both figures on the borrower’s receipt, as binding rows', () => {
-    const rows = acceptReceipt(review({ stamp }), null, copy).rows;
+    const rows = acceptReceipt(review({ ...basis(stamp) }), null, copy).rows;
     expect(rows.find((r) => r.label === 'openingStamp.rowLine')).toMatchObject({ binding: true });
     expect(rows.find((r) => r.label === 'openingStamp.rowDiscount')).toMatchObject({ binding: true });
   });
   it('says the recorded stamp is never liquidated on when the lent asset has no price (Codex #4490 r3)', () => {
-    const rows = acceptReceipt(review({ stamp, lendingClass: 'illiquid' }), null, copy).rows;
+    const rows = acceptReceipt(review({ ...basis(stamp, 'illiquid'), lendingClass: 'illiquid' }), null, copy).rows;
     const text = (label: string) => rows.find((r) => r.label === label)?.value;
     expect(JSON.stringify(text('openingStamp.rowLine'))).toContain('openingStamp.lineInKind');
     expect(JSON.stringify(text('openingStamp.rowDiscount'))).toContain('openingStamp.discountInKind');
   });
   it('names a moved stamp as a change, since the signature carries it', () => {
-    expect(changedBetween(review({ stamp }), review({ stamp: { ...stamp, discountBps: 400 } }), copy)).toBe('openingStamp.changed');
-    expect(changedBetween(review({ stamp }), review({ stamp }), copy)).toBeNull();
+    expect(changedBetween(review({ ...basis(stamp) }), review({ ...basis({ ...stamp, discountBps: 400 }) }), copy)).toBe('openingStamp.changed');
+    expect(changedBetween(review({ ...basis(stamp) }), review({ ...basis(stamp) }), copy)).toBeNull();
+    // A class the rows' wording rests on, read with the stamp, moving is a change too (Codex #4490 r6).
+    expect(changedBetween(review({ ...basis(stamp) }), review({ ...basis(stamp, 'illiquid') }), copy)).toBe('openingStamp.changed');
   });
 });
 

@@ -33,7 +33,7 @@ const ctx: TicketContext = {
 };
 const NOW = 1_000_000n;
 /** #3327 — the live fees and the signer's cancel floor a review signs against. */
-const TERMS = { treasuryFeeBps: 200n, lif: { baseBps: 20n, baseTermDays: 30n, yearlyBps: 50n, yearDays: 365n }, cancelFloor: 0n, stamp: null, collateralClass: null, lendingClass: null };
+const TERMS = { treasuryFeeBps: 200n, lif: { baseBps: 20n, baseTermDays: 30n, yearlyBps: 50n, yearDays: 365n }, cancelFloor: 0n, stampBasis: null };
 
 function draftOf(patch: Partial<TicketInput> = {}) {
   const input: TicketInput = { ...DEFAULT_TICKET, amount: '0.5', collateral: '250', rate: '6', mode: 'sign', ...patch };
@@ -116,9 +116,9 @@ describe('signedOrderFrom', () => {
 
   it('#4475 — a borrower’s order signs the stamp read with its terms; a lender’s signs none', () => {
     const stamp = { lineBps: 8_000, discountBps: 350 };
-    expect(signedOrderFrom(draftOf({ side: 'borrower' }), ME, 1n, { ...TERMS, stamp })).toMatchObject({ minLiquidationLtvBps: '8000', maxLiqDiscountBps: '350' });
+    expect(signedOrderFrom(draftOf({ side: 'borrower' }), ME, 1n, { ...TERMS, stampBasis: { lendingClass: 'liquid', collateralClass: 'liquid', stamp } })).toMatchObject({ minLiquidationLtvBps: '8000', maxLiqDiscountBps: '350' });
     expect(signedOrderFrom(draftOf({ side: 'borrower' }), ME, 1n, TERMS)).toMatchObject({ minLiquidationLtvBps: '0', maxLiqDiscountBps: '10000' });
-    expect(signedOrderFrom(draftOf({ side: 'lender' }), ME, 1n, { ...TERMS, stamp })).toMatchObject({ minLiquidationLtvBps: '0', maxLiqDiscountBps: '10000' });
+    expect(signedOrderFrom(draftOf({ side: 'lender' }), ME, 1n, { ...TERMS, stampBasis: { lendingClass: 'liquid', collateralClass: 'liquid', stamp } })).toMatchObject({ minLiquidationLtvBps: '0', maxLiqDiscountBps: '10000' });
   });
 
   it('refuses every shape a signed order cannot carry', () => {
@@ -201,7 +201,7 @@ describe('the review', () => {
 
   it('#4475 — a borrower’s order states its line and discount only for priced collateral', () => {
     const free = read({ kind: 'read', amount: 10n ** 18n });
-    const liquid = signDraftFrom(draftOf({ side: 'borrower' }), 84532, ME, { ...TERMS, stamp: { lineBps: 8_000, discountBps: 350 }, collateralClass: 'liquid', lendingClass: 'liquid' }, { nonce: 9n });
+    const liquid = signDraftFrom(draftOf({ side: 'borrower' }), 84532, ME, { ...TERMS, stampBasis: { lendingClass: 'liquid', collateralClass: 'liquid', stamp: { lineBps: 8_000, discountBps: 350 } } }, { nonce: 9n });
     const rows = signNewReceipt(liquid, free, amount, copy).rows;
     expect(rows.map((x) => x.label)).toEqual(expect.arrayContaining(['openingStamp.rowLine', 'openingStamp.rowDiscount']));
     // A lender fills it later, so the rows leave what the figures do to the fill (Codex #4490 r4).
@@ -210,7 +210,7 @@ describe('the review', () => {
       'openingStamp.discountLater(3.5)',
     ]);
     // No market price now: no stamp read, no bound signed, and one row saying so.
-    const illiquid = signDraftFrom(draftOf({ side: 'borrower' }), 84532, ME, { ...TERMS, stamp: null, collateralClass: 'illiquid', lendingClass: 'liquid' }, { nonce: 9n });
+    const illiquid = signDraftFrom(draftOf({ side: 'borrower' }), 84532, ME, { ...TERMS, stampBasis: { lendingClass: 'liquid', collateralClass: 'illiquid', stamp: null } }, { nonce: 9n });
     expect(illiquid.order).toMatchObject({ minLiquidationLtvBps: '0', maxLiqDiscountBps: '10000' });
     const lines = signNewReceipt(illiquid, free, amount, copy).rows.filter((x) => x.label.startsWith('openingStamp.'));
     expect(lines).toEqual([expect.objectContaining({ label: 'openingStamp.rowLine', value: { kind: 'text', text: 'openingStamp.notLiquidLater' } })]);

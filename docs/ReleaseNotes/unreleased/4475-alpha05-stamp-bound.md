@@ -13,9 +13,15 @@ A closed discounted sale is signed as "no discount", so the loan opens only
 if it is still closed. If either figure moves before signing, the review
 names it as a change.
 
+All four routes read the figures and both assets' classes by one rule. The
+classes come from the same liquidity check that loan creation records, which
+reads the pool's depth now, not the slower check a close-out uses. If either
+class changes, the review also names it as a change, because the wording of
+the rows depends on it.
+
 Collateral with no market price records neither figure, and the review says
-the line does not apply. This holds on Borrow now too, which reads the
-collateral's class and signs no bound for such collateral. When the borrowed asset has no market price, the
+the line does not apply. This holds on Borrow now too, which signs no
+bound for such collateral. When the borrowed asset has no market price, the
 figures are still recorded and signed, but the review says the loan is never
 liquidated on them: it settles in kind at default. When the borrowed asset's
 price is not trusted now, the review says liquidation waits on a trusted
