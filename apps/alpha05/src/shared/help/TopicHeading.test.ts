@@ -66,6 +66,8 @@ describe('#4518 TopicHeading', () => {
       expect(dialog.textContent).toContain('Your vault holds your own assets.');
     });
     expect(dialog.querySelector('[data-testid="guide-section"]')).toBeNull();
+    // The loaded body replaced the fallback head: focus stays in the dialog.
+    expect(dialog.contains(document.activeElement)).toBe(true);
     const read = [...dialog.querySelectorAll('button')].find((b) => b.textContent === 'Read the guide')!;
     await act(async () => read.click());
     expect(dialog.querySelector('[data-testid="guide-section"]')?.textContent).toContain('only you control');
