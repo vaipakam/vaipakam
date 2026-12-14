@@ -16,6 +16,7 @@ import { increaseTime, mine } from '../lib/anvil';
 import { holdBelowBlueChip, scenario } from '../lib/chain';
 import { accountFor } from '../lib/wallets';
 import { connectWallet, expect, test } from '../lib/wallet';
+import { chooseTerm, formField } from '../lib/wizard';
 
 async function fitsWidth(page: Page): Promise<void> {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -29,11 +30,13 @@ async function openRequest(page: Page, collateral: Hex, amount: string, lock: st
   await page.getByTestId('pick-lending').locator('select').selectOption(WETH);
   await page.getByTestId('pick-collateral').locator('select').selectOption(collateral);
   await page.getByTestId('request-open').click();
-  await expect(page.getByTestId('request-duration')).toContainText('30 days', { timeout: 60_000 });
-  await page.getByTestId('request-amount').fill(amount);
-  await page.getByTestId('request-collateral').fill(lock);
-  await page.getByTestId('request-rate').fill('6');
-  await page.getByTestId('request-review').click();
+  await expect(await formField(page, 'request-duration')).toContainText('30 days', { timeout: 60_000 });
+  // #4520: no term is chosen for the user; this spec posts for 30 days.
+  await chooseTerm(page, '30 days');
+  await (await formField(page, 'request-amount')).fill(amount);
+  await (await formField(page, 'request-collateral')).fill(lock);
+  await (await formField(page, 'request-rate')).fill('6');
+  await (await formField(page, 'request-review')).click();
 }
 
 test('taking an offer the risk level does not cover: the review raises it in place, then the offer can be taken', async ({ launchWallet }) => {

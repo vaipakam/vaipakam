@@ -13,6 +13,7 @@ import type { Page } from '@playwright/test';
 import { scenario } from '../lib/chain';
 import { accountFor } from '../lib/wallets';
 import { connectWallet, expect, onPhone, openMenu, test } from '../lib/wallet';
+import { chooseTerm, formField, openStep } from '../lib/wizard';
 
 const MINT_ABI = [{ type: 'function', name: 'mint', stateMutability: 'nonpayable', inputs: [{ type: 'address' }, { type: 'uint256' }], outputs: [] }] as const;
 
@@ -27,7 +28,9 @@ async function openForm(page: Page, collateral: Hex): Promise<void> {
   await page.getByTestId('pick-collateral').locator('select').selectOption(collateral);
   await page.getByTestId('request-open').click();
   await expect(page.getByRole('heading', { level: 2, name: 'Your borrow request' })).toBeVisible();
-  await expect(page.getByTestId('request-duration')).toContainText('30 days', { timeout: 60_000 });
+  await expect(await formField(page, 'request-duration')).toContainText('30 days', { timeout: 60_000 });
+  // #4520: no term is chosen for the user; this spec posts for 30 days.
+  await chooseTerm(page, '30 days');
 }
 
 interface StoredOffer {
@@ -52,44 +55,45 @@ test('a ranged request posts both ends, the floor and the fill mode, with the ri
 
   const { page, flags } = await launchWallet('borrower', { advanced: true });
   await openForm(page, tliq);
-  const advanced = page.getByTestId('request-advanced');
+  const advanced = await formField(page, 'request-advanced');
   await expect(advanced.getByRole('heading', { name: 'Advanced options' })).toBeVisible();
 
-  await page.getByTestId('request-amount').fill('0.25');
-  await page.getByTestId('request-collateral').fill('2000');
-  await page.getByTestId('request-rate').fill('6');
+  await (await formField(page, 'request-amount')).fill('0.25');
+  await (await formField(page, 'request-collateral')).fill('2000');
+  await (await formField(page, 'request-rate')).fill('6');
   // One size fills whole (#3520): all or none is the one mode, and the
   // modes that fill in parts wait for a range.
-  const fill = page.getByTestId('request-fill');
+  const fill = await formField(page, 'request-fill');
   await expect(fill.getByRole('radio', { name: /All or none/ })).toBeChecked();
   await expect(fill.getByRole('radio', { name: /Partial/ })).toBeDisabled();
   await expect(fill.getByRole('radio', { name: /Immediate or cancel/ })).toBeDisabled();
-  await expect(page.getByTestId('request-fill-shape')).toHaveText('One size fills whole, in one match. To fill it in parts, turn on the option above.');
+  await expect(await formField(page, 'request-fill-shape')).toHaveText('One size fills whole, in one match. To fill it in parts, turn on the option above.');
   // All or none takes one amount: a range turns it off and greys it out.
-  await page.getByTestId('request-range').check();
-  await expect(page.getByTestId('request-fill').getByRole('radio', { name: /All or none/ })).toBeDisabled();
-  await expect(page.getByTestId('request-fill').getByRole('radio', { name: /Partial/ })).toBeChecked();
+  await (await formField(page, 'request-range')).check();
+  await expect((await formField(page, 'request-fill')).getByRole('radio', { name: /All or none/ })).toBeDisabled();
+  await expect((await formField(page, 'request-fill')).getByRole('radio', { name: /Partial/ })).toBeChecked();
+  await openStep(page, 'amount');
   await expect(page.getByText('Smallest amount (WETH)')).toBeVisible();
   // A malformed range is named in place.
-  await page.getByTestId('request-amount-max').fill('0.1');
-  await page.getByTestId('request-amount-max').blur();
+  await (await formField(page, 'request-amount-max')).fill('0.1');
+  await (await formField(page, 'request-amount-max')).blur();
   await expect(page.getByText('The largest amount must be at least the smallest.')).toBeVisible();
-  await page.getByTestId('request-amount-max').fill('0.5');
-  await page.getByTestId('request-floor').fill('2500');
-  await page.getByTestId('request-floor').blur();
+  await (await formField(page, 'request-amount-max')).fill('0.5');
+  await (await formField(page, 'request-floor')).fill('2500');
+  await (await formField(page, 'request-floor')).blur();
   await expect(page.getByText('The collateral for the smallest amount cannot be more than you lock.')).toBeVisible();
-  await page.getByTestId('request-floor').fill('1000');
+  await (await formField(page, 'request-floor')).fill('1000');
   // Immediate or cancel needs an expiry.
-  await page.getByTestId('request-expiry').selectOption('never');
-  await expect(page.getByTestId('request-fill').getByRole('radio', { name: /Immediate or cancel/ })).toBeDisabled();
-  await page.getByTestId('request-expiry').selectOption('7d');
+  await (await formField(page, 'request-expiry')).selectOption('never');
+  await expect((await formField(page, 'request-fill')).getByRole('radio', { name: /Immediate or cancel/ })).toBeDisabled();
+  await (await formField(page, 'request-expiry')).selectOption('7d');
   await page
     .getByTestId('request-fill')
     .getByRole('radio', { name: /Immediate or cancel/ })
     .check();
   await expect(page.getByTestId('request-summary')).toContainText('Largest match: 0.5 WETH');
   await fitsWidth(page);
-  await page.getByTestId('request-review').click();
+  await (await formField(page, 'request-review')).click();
 
   const receipt = page.locator('.post-request .receipt');
   await expect(receipt).toContainText('Smallest amount a lender may lend', { timeout: 60_000 });
@@ -155,13 +159,13 @@ test('a range the collateral cannot carry is refused with its ceiling, the direc
   const { page, flags } = await launchWallet('borrower', { advanced: true });
   await openForm(page, tliq);
 
-  await page.getByTestId('request-amount').fill('0.25');
-  await page.getByTestId('request-collateral').fill('1');
-  await page.getByTestId('request-rate').fill('6');
-  await page.getByTestId('request-range').check();
-  await page.getByTestId('request-amount-max').fill('100000');
-  await page.getByTestId('request-floor').fill('0.0001');
-  await page.getByTestId('request-review').click();
+  await (await formField(page, 'request-amount')).fill('0.25');
+  await (await formField(page, 'request-collateral')).fill('1');
+  await (await formField(page, 'request-rate')).fill('6');
+  await (await formField(page, 'request-range')).check();
+  await (await formField(page, 'request-amount-max')).fill('100000');
+  await (await formField(page, 'request-floor')).fill('0.0001');
+  await (await formField(page, 'request-review')).click();
 
   const flow = page.locator('.post-request');
   // The protocol's own ceiling for the largest amount, as a blocker that the
@@ -179,11 +183,13 @@ test('a range the collateral cannot carry is refused with its ceiling, the direc
   await openMenu(page);
   await page.getByRole('group', { name: 'Mode' }).getByRole('button', { name: 'Basic' }).click();
   if (onPhone(testInfo.project.name)) await page.keyboard.press('Escape');
-  await expect(page.getByTestId('request-advanced')).toHaveCount(0);
-  await expect(page.getByTestId('request-advanced-set')).toContainText('an amount range');
+  await expect(await formField(page, 'request-advanced')).toHaveCount(0);
+  await expect(await formField(page, 'request-advanced-set')).toContainText('an amount range');
+  await openStep(page, 'amount');
   await expect(page.getByText('Smallest amount (WETH)')).toBeVisible();
-  await page.getByTestId('request-advanced-clear').click();
-  await expect(page.getByTestId('request-advanced-set')).toHaveCount(0);
+  await (await formField(page, 'request-advanced-clear')).click();
+  await expect(await formField(page, 'request-advanced-set')).toHaveCount(0);
+  await openStep(page, 'amount');
   await expect(page.getByText('Amount to borrow (WETH)')).toBeVisible();
   await fitsWidth(page);
   expect(flags.sentTransactions).toBe(0);

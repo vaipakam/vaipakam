@@ -36,9 +36,9 @@ type Hex = `0x${string}`;
 
 export const ZERO: Hex = '0x0000000000000000000000000000000000000000';
 
-/** OFF-04: the duration buckets the picker offers; 30 days is the default. */
+/** OFF-04: the duration buckets the picker offers. None is chosen for the
+ *  user: the term is a decision the wizard asks for (#4520). */
 export const DURATION_BUCKETS = [7, 14, 30, 60, 90, 180, 365] as const;
-export const DEFAULT_DURATION_DAYS = 30;
 
 /** OFF-12: how long the request stays open before it lapses unaccepted;
  *  `custom` takes a typed number of days. */
@@ -72,7 +72,8 @@ export interface PostInput {
   tokenId: string;
   /** The yearly rate in percent, as typed ("8.5"). */
   rate: string;
-  durationDays: number;
+  /** OFF-04: the bucket chosen, or null until the user picks one. */
+  durationDays: number | null;
   /** OFF-04: a term typed in days instead of a bucket, when `customTerm`. */
   customTerm: boolean;
   termDays: string;
@@ -126,7 +127,7 @@ export const DEFAULT_INPUT: PostInput = {
   collateral: '',
   tokenId: '',
   rate: '',
-  durationDays: DEFAULT_DURATION_DAYS,
+  durationDays: null,
   customTerm: false,
   termDays: '',
   expiry: '7d',
