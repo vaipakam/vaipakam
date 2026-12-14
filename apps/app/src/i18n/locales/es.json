@@ -4137,7 +4137,18 @@
       "refinanceLabel": "Refinanciación",
       "refinanceOf": "Aceptar también liquida y cierra el préstamo n.º {{id}}.",
       "linkedLabel": "Préstamo vinculado",
-      "linkedTo": "Aceptar también se liquida contra el préstamo n.º {{id}}, como se describe arriba."
+      "linkedTo": "Aceptar también se liquida contra el préstamo n.º {{id}}, como se describe arriba.",
+      "stampHeading": "Se registra al abrir el préstamo",
+      "stampChecking": "Leyendo el umbral de liquidación y el descuento que registraría este préstamo…",
+      "stampCheckFailed": "No se pudo leer el umbral de liquidación ni el descuento que registraría este préstamo, así que aún no hay nada que firmar.",
+      "stampLineLabel": "Umbral de liquidación",
+      "stampLine": "{{pct}} del valor de la garantía. Por encima, el préstamo puede ser liquidado.",
+      "stampDiscountLabel": "Descuento de liquidación",
+      "stampDiscount": "{{pct}}. Una liquidación con descuento puede comprar la garantía hasta esta distancia por debajo de su precio.",
+      "stampDiscountNone": "Ninguno. La liquidación con descuento está cerrada para esta garantía.",
+      "stampBoundNote": "Ambos quedan fijos durante toda la vida del préstamo. Su firma acepta este umbral o uno más alto, y este descuento o uno menor. Si alguno se mueve en sentido contrario antes de que se abra el préstamo, el préstamo no se abre.",
+      "stampSummary": "Se registran al abrir el nuevo préstamo y quedan fijos durante toda su vida: umbral de liquidación {{line}} del valor de la garantía, descuento de liquidación {{discount}}. Su solicitud acepta este umbral o uno más alto, y este descuento o uno menor; si alguno se mueve antes en sentido contrario, el préstamo no se abre.",
+      "stampSummaryNoDiscount": "Se registran al abrir el nuevo préstamo y quedan fijos durante toda su vida: umbral de liquidación {{line}} del valor de la garantía, y ningún descuento de liquidación (la liquidación con descuento está cerrada para esta garantía). Su solicitud acepta este umbral o uno más alto, sin descuento; si alguno se mueve antes en sentido contrario, el préstamo no se abre."
     },
     "batchSale": {
       "title": "Tus posiciones de prestamista de la oferta #{{offerId}}",
@@ -5051,6 +5062,7 @@
     "ERC721NonexistentToken": "Este NFT no existe.",
     "ERC721IncorrectOwner": "No posees este NFT.",
     "ERC721InvalidSender": "Remitente inválido para la transferencia del NFT.",
+    "OpeningStampBelowBound": "El préstamo se abriría con un umbral de liquidación más bajo, o un descuento de liquidación mayor, que el límite fijado. La profundidad de mercado de la garantía cambió desde entonces. Revise las nuevas cifras y fije el límite otra vez si las acepta.",
     "ERC721InvalidReceiver": "Destinatario inválido para la transferencia del NFT.",
     "ERC721InsufficientApproval": "Falta aprobación del NFT — aprueba primero el NFT.",
     "InvalidOfferType": "Tipo de oferta inválido — la duración debe ser de al menos 1 día.",

@@ -66,7 +66,10 @@ function signedTerms(): AcceptTerms {
 }
 
 function reviewedFrom(t: AcceptTerms): ReviewedAcceptTerms {
-  const out: Record<string, unknown> = { illiquidLegs: { lending: false, collateral: false } };
+  const out: Record<string, unknown> = {
+    illiquidLegs: { lending: false, collateral: false },
+    openingStamp: null,
+  };
   for (const [k, src] of Object.entries(ACCEPT_TERMS_FIELD_SOURCE)) {
     if (src === 'reviewed') out[k] = t[k as keyof AcceptTerms];
   }
@@ -264,13 +267,13 @@ describe('#2725 signed-order review', () => {
       periodicInterestCadence: '1',
       refinanceTargetLoanId: '0',
     } as unknown as SignedOrderWire;
-    const lender = reviewedTermsFromOrder(order);
+    const lender = reviewedTermsFromOrder(order, null);
     expect(lender.amount).toBe(500n);
     expect(lender.interestRateBps).toBe(300n);
     expect(lender.illiquidLegs).toEqual({ lending: false, collateral: false });
     expect(lender.linkedLoanId).toBe(0n);
     expect(lender.parallelSaleOrderHash).toBe(ZERO_HASH);
-    const borrower = reviewedTermsFromOrder({ ...order, offerType: '1' } as SignedOrderWire);
+    const borrower = reviewedTermsFromOrder({ ...order, offerType: '1' } as SignedOrderWire, null);
     expect(borrower.amount).toBe(100n);
     expect(borrower.interestRateBps).toBe(900n);
   });

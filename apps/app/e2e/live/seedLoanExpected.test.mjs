@@ -12,7 +12,12 @@ import { describe, expect, it } from 'vitest';
 import { encodeFunctionData, erc20Abi, parseUnits } from 'viem';
 
 import { parseExactUnits } from '../../src/lib/format';
-import { initialOfferForm, OFFER_DURATION_BUCKETS_DAYS, toCreateOfferPayload } from '../../src/lib/offerSchema';
+import {
+  initialOfferForm,
+  NO_STAMP_BOUND,
+  OFFER_DURATION_BUCKETS_DAYS,
+  toCreateOfferPayload,
+} from '../../src/lib/offerSchema';
 import { structMismatches } from './expectedPayload.mjs';
 import { acceptTermsTypes, decodeTxForComparison, ZERO_HASH } from './refinanceExpected.mjs';
 import {
@@ -104,6 +109,9 @@ describe('seedLoanExpected — the borrow request is the app’s own payload', (
         riskAndTermsConsent: true,
       },
       { lending: 18, collateral: 18 },
+      {},
+      // #4475 — tILQ is illiquid, so the app's request carries no bound.
+      NO_STAMP_BOUND,
     );
     // Same keys, same values — numbers on the app side are the enum and
     // uint fields the ABI encodes identically.

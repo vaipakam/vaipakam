@@ -4137,7 +4137,18 @@
       "refinanceLabel": "Refinanzierung",
       "refinanceOf": "Die Annahme tilgt und schließt auch Kredit Nr. {{id}}.",
       "linkedLabel": "Verknüpfter Kredit",
-      "linkedTo": "Die Annahme wird auch mit Kredit Nr. {{id}} abgerechnet, wie oben beschrieben."
+      "linkedTo": "Die Annahme wird auch mit Kredit Nr. {{id}} abgerechnet, wie oben beschrieben.",
+      "stampHeading": "Bei Eröffnung des Kredits festgehalten",
+      "stampChecking": "Liquidationsschwelle und Abschlag, die dieser Kredit festhalten würde, werden gelesen…",
+      "stampCheckFailed": "Liquidationsschwelle und Abschlag, die dieser Kredit festhalten würde, konnten nicht gelesen werden, daher gibt es noch nichts zu signieren.",
+      "stampLineLabel": "Liquidationsschwelle",
+      "stampLine": "{{pct}} des Werts der Sicherheit. Darüber kann der Kredit liquidiert werden.",
+      "stampDiscountLabel": "Liquidationsabschlag",
+      "stampDiscount": "{{pct}}. Eine Liquidation mit Abschlag darf die Sicherheit so weit unter ihrem Preis kaufen.",
+      "stampDiscountNone": "Keiner. Die Liquidation mit Abschlag ist für diese Sicherheit geschlossen.",
+      "stampBoundNote": "Beide bleiben für die gesamte Laufzeit des Kredits fest. Ihre Signatur akzeptiert diese Schwelle oder eine höhere und diesen Abschlag oder einen niedrigeren. Bewegt sich einer der beiden vor der Eröffnung in die andere Richtung, wird der Kredit nicht eröffnet.",
+      "stampSummary": "Bei Eröffnung des neuen Kredits festgehalten und für seine Laufzeit fest: Liquidationsschwelle {{line}} des Werts der Sicherheit, Liquidationsabschlag {{discount}}. Ihre Anfrage akzeptiert diese Schwelle oder eine höhere und diesen Abschlag oder einen niedrigeren; bewegt sich einer der beiden vorher in die andere Richtung, wird der Kredit nicht eröffnet.",
+      "stampSummaryNoDiscount": "Bei Eröffnung des neuen Kredits festgehalten und für seine Laufzeit fest: Liquidationsschwelle {{line}} des Werts der Sicherheit und kein Liquidationsabschlag (die Liquidation mit Abschlag ist für diese Sicherheit geschlossen). Ihre Anfrage akzeptiert diese Schwelle oder eine höhere und keinen Abschlag; bewegt sich einer der beiden vorher in die andere Richtung, wird der Kredit nicht eröffnet."
     },
     "batchSale": {
       "title": "Deine Kreditgeber-Positionen aus Angebot #{{offerId}}",
@@ -5051,6 +5062,7 @@
     "ERC721NonexistentToken": "Dieses NFT existiert nicht.",
     "ERC721IncorrectOwner": "Sie besitzen dieses NFT nicht.",
     "ERC721InvalidSender": "Ungültiger Absender für die NFT-Übertragung.",
+    "OpeningStampBelowBound": "Der Kredit würde mit einer niedrigeren Liquidationsschwelle oder einem höheren Liquidationsabschlag eröffnet als die gesetzte Grenze. Die Markttiefe der Sicherheit hat sich seitdem geändert. Prüfen Sie die neuen Zahlen und setzen Sie die Grenze erneut, wenn Sie sie akzeptieren.",
     "ERC721InvalidReceiver": "Ungültiger Empfänger für die NFT-Übertragung.",
     "ERC721InsufficientApproval": "NFT-Genehmigung fehlt — genehmigen Sie zuerst das NFT.",
     "InvalidOfferType": "Ungültiger Angebotstyp — die Laufzeit muss mindestens 1 Tag betragen.",

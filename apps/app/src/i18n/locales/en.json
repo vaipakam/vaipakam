@@ -826,7 +826,18 @@
       "refinanceLabel": "Refinance",
       "refinanceOf": "Accepting also pays off and closes loan #{{id}}.",
       "linkedLabel": "Linked loan",
-      "linkedTo": "Accepting also settles against loan #{{id}}, as described above."
+      "linkedTo": "Accepting also settles against loan #{{id}}, as described above.",
+      "stampHeading": "Recorded when the loan opens",
+      "stampChecking": "Reading the liquidation line and discount this loan would record…",
+      "stampCheckFailed": "Couldn’t read the liquidation line and discount this loan would record, so there is nothing to sign yet.",
+      "stampLineLabel": "Liquidation line",
+      "stampLine": "{{pct}} of the collateral’s value. Above it, the loan may be liquidated.",
+      "stampDiscountLabel": "Liquidation discount",
+      "stampDiscount": "{{pct}}. A discounted liquidation may buy the collateral this far below its price.",
+      "stampDiscountNone": "None. The discounted liquidation is closed for this collateral.",
+      "stampBoundNote": "Both stay fixed for the life of the loan. Your signature accepts this line or higher and this discount or lower. If either moves the other way before the loan opens, the loan does not open.",
+      "stampSummary": "Recorded when the new loan opens and fixed for its life: liquidation line {{line}} of the collateral’s value, liquidation discount {{discount}}. Your request accepts this line or higher and this discount or lower; if either moves the other way first, the loan does not open.",
+      "stampSummaryNoDiscount": "Recorded when the new loan opens and fixed for its life: liquidation line {{line}} of the collateral’s value, and no liquidation discount (the discounted liquidation is closed for this collateral). Your request accepts this line or higher and no discount; if either moves the other way first, the loan does not open."
     },
     "match": {
       "borrowTitle": "Lenders ready to fund you now",

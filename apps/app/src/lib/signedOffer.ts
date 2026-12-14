@@ -28,7 +28,7 @@ import {
   SIGNED_OFFER_FIELDS,
   SIGNED_OFFER_FIELD_NAMES as SIGNED_OFFER_WIRE_FIELD_NAMES,
   NO_COLLECTION,
-  NO_RATE_LINK, NO_STAMP_BOUND,
+  NO_RATE_LINK,
   placementProblem,
   type SignedOfferPlacement,
   type SignedOrderWire,
@@ -248,7 +248,10 @@ export function wireFromCreatePayload(
     // on-chain (#3328).
     ...NO_COLLECTION,
     ...NO_RATE_LINK,
-    ...NO_STAMP_BOUND,
+    // #4475 — the bound the payload carries: a borrower order's reviewed
+    // opening stamp, "no bound" (0 / 10000) for a lender order.
+    minLiquidationLtvBps: String(payload.minLiquidationLtvBps),
+    maxLiqDiscountBps: String(payload.maxLiqDiscountBps),
   };
 }
 
