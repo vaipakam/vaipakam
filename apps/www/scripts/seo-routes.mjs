@@ -22,9 +22,14 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readViteEnv } from './viteEnv.mjs';
+import { GUIDE_CONTENT_ROOT } from '@vaipakam/user-guide/paths';
 import BODY_SOURCES from '../src/content/bodySources.json' with { type: 'json' };
 
 const CONTENT_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'content');
+
+/** The folder a body pattern resolves against: the user guides live in the
+ *  shared guide package (#4518), every other body under `src/content/`. */
+const contentRootFor = (pattern) => (pattern.startsWith('userguide/') ? GUIDE_CONTENT_ROOT : CONTENT_DIR);
 
 export const LOCALES = [
   'en',
@@ -121,7 +126,7 @@ export function indexedLocales(route) {
   const pattern = BODY_SOURCES[route];
   if (pattern === null) return ['en'];
   return LOCALES.filter((locale) =>
-    existsSync(resolve(CONTENT_DIR, pattern.replace('{locale}', locale))),
+    existsSync(resolve(contentRootFor(pattern), pattern.replace('{locale}', locale))),
   );
 }
 

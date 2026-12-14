@@ -46,6 +46,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fromMarkdown } from 'mdast-util-from-markdown';
 import { visit } from 'unist-util-visit';
+import { GUIDE_CONTENT_ROOT } from '@vaipakam/user-guide/paths';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const APP_ROOT = path.resolve(HERE, '..');
@@ -129,7 +130,8 @@ if (!fs.existsSync(CONTENT_ROOT)) {
   process.exit(1);
 }
 
-const files = [...collectMarkdown(CONTENT_ROOT), ...collectTermsMarkdown()].sort();
+// The user guides are published from the shared guide package (#4518).
+const files = [...collectMarkdown(CONTENT_ROOT), ...collectMarkdown(GUIDE_CONTENT_ROOT), ...collectTermsMarkdown()].sort();
 if (files.length === 0) {
   // A silent zero-file pass would let a moved content directory read as
   // "no relative links found" forever.
