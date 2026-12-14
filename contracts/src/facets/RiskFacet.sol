@@ -915,12 +915,7 @@ contract RiskFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCont
         // (all its collateral against its debt) before the slice leaves, so a
         // slice gets the floor its loan's full sale would.
         uint256 maxSlippageBps = SaleFloorFacet(address(this))
-            .saleFloorBps(
-                loan.collateralAsset,
-                loan.principalAsset,
-                loan.collateralAmount,
-                LibEntitlement.currentBorrowBalance(loan)
-            )
+            .saleFloorBps(loanId, loan.collateralAmount, LibEntitlement.currentBorrowBalance(loan))
             .bps;
 
         // #407 PR 4 round-1 Codex P1 #1 (2026-06-12) — decrement the
