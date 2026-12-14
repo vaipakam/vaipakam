@@ -120,6 +120,9 @@ export interface IntentVerdict {
    *  amount, at the preview's prices); the rest of what the request posted
    *  goes back to the borrower. 0 when the preview did not size it. */
   reqCollateral: bigint;
+  /** The fill would go through on one of the slot owner's priority credits
+   *  (the solver's capacity is used up), and spend it. */
+  spendsPriorityCredit: boolean;
 }
 
 /** One request as the chain reads it, with the protocol's verdict. */
@@ -182,7 +185,7 @@ export async function previewSlotFill(
       args: [solver, initiator, slot.owner, slot.lendingAsset, slot.collateralAsset, slot.slot, id, fill],
       ...(at ?? {}),
     }),
-  )) as { intentError?: number; matchError?: number; riskBlock?: number; matchRateBps?: bigint; matchAmount?: bigint; reqCollateral?: bigint } | null;
+  )) as { intentError?: number; matchError?: number; riskBlock?: number; matchRateBps?: bigint; matchAmount?: bigint; reqCollateral?: bigint; spendsPriorityCredit?: boolean } | null;
   if (r === null || r.intentError === undefined) return null;
   return {
     intentError: Number(r.intentError),
@@ -191,6 +194,7 @@ export async function previewSlotFill(
     matchRateBps: r.matchRateBps ?? 0n,
     matchAmount: r.matchAmount ?? 0n,
     reqCollateral: r.reqCollateral ?? 0n,
+    spendsPriorityCredit: r.spendsPriorityCredit === true,
   };
 }
 

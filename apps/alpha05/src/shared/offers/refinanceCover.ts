@@ -66,40 +66,55 @@ export async function readRefinanceCover(c: PublicClient, diamond: Hex, loanId: 
   }
 }
 
-/** The most the borrower's wallet pays toward the old loan if this fill
- *  lands now: the payoff less the least net principal the fill delivers;
- *  null when either figure is unknown. */
-export function walletPart(cover: RefinanceCover, netAtLeast: bigint | null): bigint | null {
-  if (cover.kind !== 'read' || netAtLeast === null) return null;
-  return cover.payoffNow > netAtLeast ? cover.payoffNow - netAtLeast : 0n;
+/** The net principal a fill delivers, known only within a range: the
+ *  opening fee shown is at most what is charged, since a discount or the
+ *  Full tariff the borrower holds lowers it as the loan opens. */
+export interface NetRange {
+  least: bigint;
+  most: bigint;
 }
 
-export type CoverStatus = 'unknown' | 'not-needed' | 'missing' | 'spent' | 'expired' | 'short' | 'covers';
+/** What the borrower's wallet pays toward the old loan if this fill lands
+ *  now, as a range: the payoff less the most and the least net principal,
+ *  each floored at zero; null when any figure is unknown. */
+export function walletPart(cover: RefinanceCover, net: NetRange | null): NetRange | null {
+  if (cover.kind !== 'read' || net === null) return null;
+  const less = (v: bigint) => (cover.payoffNow > v ? cover.payoffNow - v : 0n);
+  return { least: less(net.most), most: less(net.least) };
+}
 
-/** Whether the permission, as read, can pay the wallet part. */
-export function coverStatus(cover: RefinanceCover, part: bigint | null, nowSeconds: number): CoverStatus {
+export type CoverStatus = 'unknown' | 'not-needed' | 'missing' | 'spent' | 'expired' | 'short' | 'unsure' | 'covers';
+
+/** Whether the permission, as read, can pay the wallet part. A refusal is
+ *  stated only when it holds across the whole range; where the answer turns
+ *  on the fee charged at the opening, it is stated as unsure. */
+export function coverStatus(cover: RefinanceCover, part: NetRange | null, nowSeconds: number): CoverStatus {
   if (cover.kind !== 'read' || part === null) return 'unknown';
-  if (part === 0n) return 'not-needed';
-  if (cover.signer.toLowerCase() === ZERO) return 'missing';
-  if (cover.nonceSpent) return 'spent';
-  if (cover.deadline < BigInt(Math.floor(nowSeconds))) return 'expired';
-  if (cover.maxAmount < part) return 'short';
-  return 'covers';
+  if (part.most === 0n) return 'not-needed';
+  const unusable: CoverStatus | null =
+    cover.signer.toLowerCase() === ZERO ? 'missing' : cover.nonceSpent ? 'spent' : cover.deadline < BigInt(Math.floor(nowSeconds)) ? 'expired' : null;
+  if (unusable !== null) return part.least > 0n ? unusable : 'unsure';
+  if (cover.maxAmount >= part.most) return 'covers';
+  if (cover.maxAmount < part.least) return 'short';
+  return 'unsure';
 }
 
 /** The review rows for a refinance request: the wallet part and the
  *  permission's state, each stated or marked unread. */
-export function refinanceCoverRows(cover: RefinanceCover, loanId: bigint, lending: Hex, netAtLeast: bigint | null, nowSeconds: number, copy: Copy): ReceiptRow[] {
+export function refinanceCoverRows(cover: RefinanceCover, loanId: bigint, lending: Hex, net: NetRange | null, nowSeconds: number, copy: Copy): ReceiptRow[] {
   const { text, format } = copy;
-  const part = walletPart(cover, netAtLeast);
+  const part = walletPart(cover, net);
   const status = coverStatus(cover, part, nowSeconds);
   const rows: ReceiptRow[] = [
     {
       label: format('refinanceCover.rowWalletPart', { id: loanId.toString() }),
-      value: part === null ? { kind: 'unknown', why: text('refinanceCover.unread') } : { kind: 'amount', asset: lending, amount: part },
+      value: part === null ? { kind: 'unknown', why: text('refinanceCover.unread') } : { kind: 'amount', asset: lending, amount: part.most },
       binding: false,
     },
   ];
+  if (part !== null && part.least !== part.most) {
+    rows.push({ label: format('refinanceCover.rowWalletLeast', { id: loanId.toString() }), value: { kind: 'amount', asset: lending, amount: part.least }, binding: false });
+  }
   const when = cover.kind === 'read' ? formatUtc(cover.deadline) : '';
   const words: Record<CoverStatus, string> = {
     unknown: text('refinanceCover.unread'),
@@ -108,6 +123,7 @@ export function refinanceCoverRows(cover: RefinanceCover, loanId: bigint, lendin
     spent: text('refinanceCover.spent'),
     expired: format('refinanceCover.expired', { when }),
     short: text('refinanceCover.short'),
+    unsure: text('refinanceCover.unsure'),
     covers: format('refinanceCover.covers', { when }),
   };
   rows.push({ label: text('refinanceCover.rowPermit'), value: { kind: 'text', text: words[status] }, binding: false });

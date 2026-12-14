@@ -9368,6 +9368,7 @@ export const copy = {
     changedAmount: A('The amount this slot would lend changed since you reviewed it.'),
     changedRate: A('The rate changed since you reviewed it.'),
     changedCollateral: A('The collateral this fill would lock changed since you reviewed it.'),
+    changedCredit: A('Whether this fill spends one of your priority credits changed since you reviewed it.'),
     changedVerdict: A('The slot\'s answer changed since you reviewed it.'),
     changedFee: A('The protocol\'s share of the interest or the opening fee changed since you reviewed it.'),
     changedTerms: A('The request\'s terms changed since you reviewed it.'),
@@ -9395,6 +9396,9 @@ export const copy = {
     legNoLoan: A('Request #{{id}}: the transaction landed but no new loan was found in it.'),
     noLoan: B('No loan opened.'),
     legLoan: B('Loan #{{id}} opened: {{amount}} lent.'),
+    legCredit: B('One priority credit spent on loan #{{id}}; {{left}} left.'),
+    rowCredit: B('Priority credit'),
+    spendsCredit: A('Your fill capacity is used up, so this fill spends one of your priority credits.'),
     dryRunRefused: A('A check just before sending was refused, so nothing was sent: {{reason}}'),
     stepSend: B('Lend'),
   },
@@ -9403,6 +9407,7 @@ export const copy = {
   // (`RefinancePayoffFacet.getRefinancePayoff`, LenderKitDesign §18.2).
   refinanceCover: {
     rowWalletPart: B("From the borrower's wallet toward loan #{{id}}, at most"),
+    rowWalletLeast: B("From the borrower's wallet toward loan #{{id}}, at least"),
     rowPermit: B("The borrower's payoff permission"),
     rowPermitMax: B('The permission allows at most'),
     unread: B('The payoff and the permission could not be read.'),
@@ -9411,6 +9416,7 @@ export const copy = {
     spent: A('It has already been used, so this fill is refused until the borrower attaches a new one.'),
     expired: A('It expired at {{when}}, so this fill is refused until the borrower attaches a new one.'),
     short: A('It allows less than the wallet part above, so this fill is refused as it stands.'),
+    unsure: A("Whether it covers the wallet part depends on the opening fee the borrower is charged, confirmed only as the loan opens. The dry run before sending checks it."),
     covers: A("Attached until {{when}}. The fill also needs the borrower's wallet to hold the wallet part when it lands."),
   },
   action: {

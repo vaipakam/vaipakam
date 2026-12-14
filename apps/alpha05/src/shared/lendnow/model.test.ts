@@ -63,7 +63,7 @@ function slot(over: Partial<IntentSummary> = {}): IntentSummary {
   };
 }
 
-const OK: IntentVerdict = { intentError: 0, matchError: 0, riskBlock: 0, matchRateBps: 900n, matchAmount: E18, reqCollateral: E18 };
+const OK: IntentVerdict = { intentError: 0, matchError: 0, riskBlock: 0, matchRateBps: 900n, matchAmount: E18, reqCollateral: E18, spendsPriorityCredit: false };
 const RATIO = { kind: 'ratio', ltvBps: 5_000n, liqLtvBps: 8_000n } as const;
 const REFUSED: IntentVerdict = { ...OK, intentError: 3 };
 

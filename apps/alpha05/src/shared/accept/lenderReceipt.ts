@@ -44,8 +44,10 @@ export function lenderReceipt(r: AcceptReview, meta: TokenMetaMap | null, copy: 
     },
     { label: text('lendAccept.rowFee'), value: amount(lending, f.fee), binding: true },
     // A refinance fill goes through only while the borrower's payoff
-    // permission covers the rest of the old loan's payoff (#4436).
-    ...(payoff === null ? [] : refinanceCoverRows(r.refinanceCover ?? { kind: 'unread' }, payoff, lending, f.principal - f.fee, r.readAt / 1000, copy)),
+    // permission covers the rest of the old loan's payoff (#4436). The fee
+    // above is at most what is charged (a borrower's discount or Full tariff
+    // lowers it), so the net principal lies between the two figures.
+    ...(payoff === null ? [] : refinanceCoverRows(r.refinanceCover ?? { kind: 'unread' }, payoff, lending, { least: f.principal - f.fee, most: f.principal }, r.readAt / 1000, copy)),
     // The borrower's own Full tariff is confirmed only as the loan opens,
     // and it lowers the fee, never raises it.
     ...(o.creatorFull ? [textRow('lendAccept.rowFeeTariff', text('lendAccept.feeTariff'), false)] : []),

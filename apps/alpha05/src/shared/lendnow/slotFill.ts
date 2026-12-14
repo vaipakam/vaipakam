@@ -140,6 +140,9 @@ export function slotFillChanged(a: SlotFillReview, b: SlotFillReview, copy: Copy
   const oa = a.verdict !== null && verdictOk(a.verdict);
   const ob = b.verdict !== null && verdictOk(b.verdict);
   if (oa !== ob) return copy.text('lendNow.changedVerdict');
+  // Whether the fill spends one of the slot owner's priority credits: the
+  // review states it, so a change is never signed over unseen.
+  if ((a.verdict?.spendsPriorityCredit ?? false) !== (b.verdict?.spendsPriorityCredit ?? false)) return copy.text('lendNow.changedCredit');
   // The collateral the fill locks, including a move to or from unread: the
   // protocol works it out from live prices and the slot's current limit
   // (`LibIntentFill.admitFill`), so the figure the review showed can move
@@ -215,13 +218,22 @@ export function slotFillReceipt(r: SlotFillReview, w: SlotFillWords, copy: Copy)
   // permission covers the rest of the old loan's payoff (§18.2 item 6).
   if (payoff !== null) {
     const cover: RefinanceCover = r.refinanceCover ?? { kind: 'unread' };
-    rows.push(...refinanceCoverRows(cover, payoff, lending, openFee === null ? null : r.fill - openFee, r.readAt / 1000, copy));
+    // The fee may be lowered by a discount the borrower holds, so the net
+    // principal is known only between the fill less the full fee and the
+    // whole fill.
+    const net = openFee === null ? null : { least: r.fill - openFee, most: r.fill };
+    rows.push(...refinanceCoverRows(cover, payoff, lending, net, r.readAt / 1000, copy));
   }
   rows.push({
     label: text('lendNow.rowRate'),
     value: rate === null ? { kind: 'unknown', why: text('lendNow.slotUnanswered') } : { kind: 'text', text: format('lendNow.ratePct', { rate: formatBps(rate) }) },
     binding: true,
   });
+  // A fill past the slot owner's fill capacity goes through only on one of
+  // their priority credits, which it spends (`LibPriorityRouting.chargeFill`).
+  if (r.verdict?.spendsPriorityCredit === true) {
+    rows.push({ label: text('lendNow.rowCredit'), value: { kind: 'text', text: text('lendNow.spendsCredit') }, binding: true });
+  }
   rows.push({ label: text('lendNow.rowTerm'), value: { kind: 'text', text: format('lendNow.termDays', { days: o.durationDays.toString() }) }, binding: true });
   // The request's lifecycle terms bind the loan the fill opens, as on a
   // wallet-funded accept: how interest is owed, its schedule, part
@@ -268,10 +280,25 @@ export function filledLoan(logs: readonly Log[], diamond: Hex, borrower: Hex): {
   return hit ? { loanId: hit.args.loanId!, principal: hit.args.principal ?? 0n } : null;
 }
 
+/** The priority credit the fill spent on `loanId`, from the transaction's
+ *  own logs (`IntentPriorityFill`, the authoritative record): the credits
+ *  left after it, or null when none was spent. */
+export function spentCredit(logs: readonly Log[], diamond: Hex, loanId: bigint): { left: bigint } | null {
+  const own = logs.filter((l) => l.address.toLowerCase() === diamond.toLowerCase());
+  const events = parseEventLogs({ abi: MATCH_INTENT, logs: [...own], eventName: 'IntentPriorityFill', strict: false }) as unknown as {
+    args: { loanId?: bigint; creditsLeft?: bigint };
+  }[];
+  const hit = events.find((e) => e.args.loanId === loanId);
+  return hit ? { left: hit.args.creditsLeft ?? 0n } : null;
+}
+
 export function measureSlotFill(r: SlotFillReview, logs: readonly Log[], diamond: Hex, w: SlotFillWords, copy: Copy): LegOutcome[] {
   const { format, text } = copy;
   const loan = filledLoan(logs, diamond, r.offer.creator);
   if (loan === null) return [{ status: 'not-done', label: format('lendNow.legNoLoan', { id: r.offerId.toString() }), reason: text('lendNow.noLoan') }];
   const label = format('lendNow.legLoan', { id: loan.loanId.toString(), amount: w.amount(r.offer.lendingAsset, loan.principal) });
-  return [{ status: 'done', label }];
+  const legs: LegOutcome[] = [{ status: 'done', label }];
+  const credit = spentCredit(logs, diamond, loan.loanId);
+  if (credit !== null) legs.push({ status: 'done', label: format('lendNow.legCredit', { id: loan.loanId.toString(), left: credit.left.toString() }) });
+  return legs;
 }

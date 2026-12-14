@@ -5,7 +5,7 @@ import type { StoredOffer } from '../offers/acceptTerms';
 import type { IntentSummary } from '../offers/intents';
 import type { IntentVerdict } from '../autolend/whyIntent';
 import { lifFeeOf } from '../offers/initiationFee';
-import { filledLoan, measureSlotFill, slotFillBlockers, slotFillChanged, slotFillReceipt, type SlotFillReview } from './slotFill';
+import { filledLoan, measureSlotFill, spentCredit, slotFillBlockers, slotFillChanged, slotFillReceipt, type SlotFillReview } from './slotFill';
 
 const copy = { text: (k: string) => k, format: (k: string, v?: Record<string, string>) => (v ? `${k}:${Object.values(v).join('|')}` : k) } as never;
 const words = { amount: (_a: `0x${string}`, v: bigint) => v.toString(), symbol: () => 'TOK' };
@@ -17,7 +17,7 @@ const BORROWER = '0x00000000000000000000000000000000000000b1' as const;
 
 const offer = (p: Partial<StoredOffer> = {}): StoredOffer =>
   ({ id: 9n, offerType: 1, creator: BORROWER, lendingAsset: LEND, collateralAsset: COLL, amount: 1000n, durationDays: 365n, refinanceTargetLoanId: 0n, useFullTermInterest: false, allowsPartialRepay: false, periodicInterestCadence: 0, allowsPrepayListing: false, allowsParallelSale: false, collateralAssetType: 0, parallelSaleOrderHash: `0x${'0'.repeat(64)}`, ...p }) as unknown as StoredOffer;
-const ok = (p: Partial<IntentVerdict> = {}): IntentVerdict => ({ intentError: 0, matchError: 0, riskBlock: 0, matchRateBps: 500n, matchAmount: 1000n, reqCollateral: 0n, ...p });
+const ok = (p: Partial<IntentVerdict> = {}): IntentVerdict => ({ intentError: 0, matchError: 0, riskBlock: 0, matchRateBps: 500n, matchAmount: 1000n, reqCollateral: 0n, spendsPriorityCredit: false, ...p });
 const review = (p: Partial<SlotFillReview> = {}): SlotFillReview => ({
   identity: 'x',
   offerId: 9n,
@@ -52,6 +52,9 @@ describe('slotFillChanged', () => {
     expect(slotFillChanged(review(), review({ verdict: ok({ riskBlock: 2 }) }), copy)).toBe('lendNow.changedVerdict');
     expect(slotFillChanged(review(), review({ lif: { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 80n } }), copy)).toBe('lendNow.changedFee');
     expect(slotFillChanged(review(), review({ block: 6n }), copy)).toBeNull();
+  });
+  it('reports a move to or from spending a priority credit (Codex #4505 r9)', () => {
+    expect(slotFillChanged(review(), review({ verdict: ok({ spendsPriorityCredit: true }) }), copy)).toBe('lendNow.changedCredit');
   });
   it('reports the collateral the fill locks moving, to or from none named (Codex #4505 r5)', () => {
     const at = (c: bigint) => review({ verdict: ok({ reqCollateral: c }) });
@@ -113,6 +116,11 @@ describe('slotFillReceipt', () => {
     expect(r.rows.some((x) => x.label === 'lendNow.rowPaysOff:4')).toBe(true);
     expect(r.rows.some((x) => x.label === 'lendNow.rowBorrowerGets')).toBe(false);
   });
+  it('states a fill that spends a priority credit (Codex #4505 r9)', () => {
+    const rows = slotFillReceipt(review({ verdict: ok({ spendsPriorityCredit: true }) }), words, copy).rows;
+    expect(rows.find((r) => r.label === 'lendNow.rowCredit')?.value).toEqual({ kind: 'text', text: 'lendNow.spendsCredit' });
+    expect(slotFillReceipt(review(), words, copy).rows.some((r) => r.label === 'lendNow.rowCredit')).toBe(false);
+  });
   it('says when the request repays a loan', () => {
     const r = slotFillReceipt(review({ offer: offer({ refinanceTargetLoanId: 4n }) }), words, copy);
     expect(r.consequences[0]).toBe('lendNow.refinance:4');
@@ -144,5 +152,29 @@ describe('filledLoan', () => {
   it('measures the fill as a loan opened, or as not done', () => {
     expect(measureSlotFill(review(), [loanLog(BORROWER, 3n, 1000n)], DIAMOND, words, copy)).toEqual([{ status: 'done', label: 'lendNow.legLoan:3|1000' }]);
     expect(measureSlotFill(review(), [], DIAMOND, words, copy)[0].status).toBe('not-done');
+  });
+});
+
+const creditLog = (loanId: bigint, creditsLeft: bigint): Log =>
+  ({
+    address: DIAMOND,
+    topics: encodeEventTopics({ abi: LoanFacetABI as Abi, eventName: 'IntentPriorityFill', args: { owner: LEND, lendingAsset: LEND, collateralAsset: COLL } } as never),
+    data: encodeAbiParameters([{ type: 'uint8' }, { type: 'uint256' }, { type: 'address' }, { type: 'uint256' }], [0, loanId, LEND, creditsLeft]),
+    blockNumber: 1n,
+    transactionHash: '0x01',
+    logIndex: 1,
+    blockHash: '0x02',
+    transactionIndex: 0,
+    removed: false,
+  }) as unknown as Log;
+
+describe('spentCredit (Codex #4505 r9)', () => {
+  it('reads the credit a fill spent from its own logs and reports it with the loan', () => {
+    expect(spentCredit([creditLog(3n, 4n)], DIAMOND, 3n)).toEqual({ left: 4n });
+    expect(spentCredit([creditLog(5n, 4n)], DIAMOND, 3n)).toBeNull();
+    expect(measureSlotFill(review(), [loanLog(BORROWER, 3n, 1000n), creditLog(3n, 4n)], DIAMOND, words, copy)).toEqual([
+      { status: 'done', label: 'lendNow.legLoan:3|1000' },
+      { status: 'done', label: 'lendNow.legCredit:3|4' },
+    ]);
   });
 });
