@@ -7528,6 +7528,7 @@ const copySource = {
       NFTMinted: 'Position NFT minted',
       OfferCreatedDetails: 'Offer created',
       BasketLegsOffered: 'Offer collateral basket set',
+      BasketLegsOpened: 'Loan collateral basket set',
       OfferCanceledDetails: 'Offer cancelled',
       OfferPriceGuardSet: 'Offer price guard updated',
       UserVaultCreated: 'Vault created',
