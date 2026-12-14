@@ -131,8 +131,17 @@ contract ConfidenceReadingGasHarness {
 ///
 ///         The worst reading at the bound is counted as: the pool lookups and
 ///         each found pool's state and quote balance read once, the record
-///         write, and {LibPoolRange.TOTAL_READ_CEILING} walk reads, each at
-///         the highest gas per read measured on any of the asset's pools.
+///         write, each found pool's walk set-up, and
+///         {LibPoolRange.TOTAL_READ_CEILING} walk reads, each at the highest
+///         per-read slope measured on any of the asset's pools. A walk costs
+///         a set-up plus a cost per read (gas = fixed + slope x reads), so
+///         each pool is walked twice, at the reading's own bound and at the
+///         ceiling, and the slope is fitted from the two walks. A pool whose
+///         two walks spent the same reads gives no fit; its gas per read
+///         stands for the slope only from a walk of at least
+///         {SLOPE_MIN_READS} reads, since a walk that spent one read would
+///         count its whole set-up as that one read. Each pool's set-up is
+///         what its walk cost above the slope times its reads.
 ///         Every pool found must also read its `slot0` through the price
 ///         guard's word-position reader, whatever its venue's layout.
 contract ConfidenceReadingGasFork is Test {
@@ -155,7 +164,11 @@ contract ConfidenceReadingGasFork is Test {
     /// @dev Each pool's quote balance read, and the feeds, record write and
     ///      event, which this harness does not run (set high on purpose).
     uint256 constant BALANCE_READ_GAS = 15_000;
-    uint256 constant FIXED_GAS = 300_000; // default twapConsistency band in ticks-ish (readBound input)
+    uint256 constant FIXED_GAS = 300_000;
+    /// @dev The fewest reads a walk with no two-walk fit must spend for its
+    ///      gas per read to stand for the slope; shorter walks are mostly
+    ///      set-up.
+    uint256 constant SLOPE_MIN_READS = 64;
 
     // Per-asset totals, kept in storage to stay clear of the stack ceiling.
     uint256 internal tPools;
@@ -166,6 +179,9 @@ contract ConfidenceReadingGasFork is Test {
     uint256 internal tWalkBound;
     uint256 internal tReadsBound;
     uint256 internal tMaxPerRead;
+    uint256 internal tMaxPerReadAny;
+    uint256[] internal walkGasOf;
+    uint256[] internal readsOf;
     ConfidenceReadingGasHarness internal h;
 
     function _run(Net memory n) internal {
@@ -193,6 +209,9 @@ contract ConfidenceReadingGasFork is Test {
         tWalkBound = 0;
         tReadsBound = 0;
         tMaxPerRead = 0;
+        tMaxPerReadAny = 0;
+        delete walkGasOf;
+        delete readsOf;
         for (uint256 qi; qi < n.quotes.length; ++qi) {
             if (n.quotes[qi] == n.assets[ai]) continue;
             (address[12] memory ps, uint256 lg) = h.getPools(n.factories, n.assets[ai], n.quotes[qi]);
@@ -207,9 +226,18 @@ contract ConfidenceReadingGasFork is Test {
         console.log("  state gas (one pass)", tState);
         console.log("  walk gas at ceiling (sum)", tWalkCeil, "reads", tReadsCeil);
         console.log("  walk gas at real bound (sum)", tWalkBound, "reads", tReadsBound);
-        uint256 worst =
-            tLookup + tState + tPools * BALANCE_READ_GAS + FIXED_GAS + tMaxPerRead * LibPoolRange.TOTAL_READ_CEILING;
-        console.log("  highest gas per read", tMaxPerRead);
+        // No fit and no long walk on this asset: fall back to the highest
+        // gas per read of any walk, which counts set-up as reads (over,
+        // never under).
+        uint256 slope = tMaxPerRead != 0 ? tMaxPerRead : tMaxPerReadAny;
+        uint256 setUp;
+        for (uint256 k; k < walkGasOf.length; ++k) {
+            uint256 perReads = slope * readsOf[k];
+            if (walkGasOf[k] > perReads) setUp += walkGasOf[k] - perReads;
+        }
+        uint256 worst = tLookup + tState + tPools * BALANCE_READ_GAS + FIXED_GAS + setUp
+            + slope * LibPoolRange.TOTAL_READ_CEILING;
+        console.log("  gas per read (slope)", slope, "walk set-up (sum)", setUp);
         console.log("  worst reading at the total bound", worst, "line", FIT_LINE);
         assertLt(worst, FIT_LINE, string.concat(n.name, " ", n.assetNames[ai], ": worst reading over the line"));
     }
@@ -229,7 +257,17 @@ contract ConfidenceReadingGasFork is Test {
         tReadsCeil += c.readsUsed;
         tWalkBound += b.walkGas;
         tReadsBound += b.readsUsed;
-        if (c.readsUsed != 0 && c.walkGas / c.readsUsed > tMaxPerRead) tMaxPerRead = c.walkGas / c.readsUsed;
+        walkGasOf.push(c.walkGas);
+        readsOf.push(c.readsUsed);
+        if (c.readsUsed > b.readsUsed && c.walkGas > b.walkGas) {
+            // Two walks, two read counts: fit the slope.
+            uint256 fitted = (c.walkGas - b.walkGas) / (c.readsUsed - b.readsUsed);
+            if (fitted > tMaxPerRead) tMaxPerRead = fitted;
+        } else if (c.readsUsed != 0) {
+            uint256 per = c.walkGas / c.readsUsed;
+            if (per > tMaxPerReadAny) tMaxPerReadAny = per;
+            if (c.readsUsed >= SLOPE_MIN_READS && per > tMaxPerRead) tMaxPerRead = per;
+        }
         assertTrue(!c.live || c.slot0Ok, "slot0 reads by word position on every venue");
         console.log(
             string.concat(

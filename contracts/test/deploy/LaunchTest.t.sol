@@ -2909,7 +2909,7 @@ contract LaunchTest is Test {
     function test_UrgentRoute_MetBeforeHandover() public {
         _configure();
         LibLaunchReadiness.Check[] memory c = _gate().checks(diamond, _d(address(0)));
-        assertEq(c.length, 15);
+        assertEq(c.length, 17);
         assertEq(c[14].label, "the Timelock's urgent route is off");
         assertTrue(c[14].checkable && c[14].met);
         assertEq(c[14].detail, "owner has no code: no urgent route");
