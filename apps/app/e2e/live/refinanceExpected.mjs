@@ -23,7 +23,7 @@ import { decodeFunctionData, encodeAbiParameters, keccak256, toFunctionSelector 
 
 import { is, optional } from './expectedPayload.mjs';
 import { lifFeeOf } from './initiationFeeRule.mjs';
-import { expectedOfferPostTypedData, expectedVaultCreateCall, proofFromSigned } from './offerPostExpected.mjs';
+import { expectedOfferPostTypedData, proofFromSigned } from './offerPostExpected.mjs';
 
 export const ZERO_HASH = `0x${'0'.repeat(64)}`;
 const ZERO_ADDR = '0x0000000000000000000000000000000000000000';
@@ -692,16 +692,17 @@ export function expectedAcceptOfferCall({ requestId, terms, signature }) {
  *     signed nonce and the signature.
  *   - `requestId()` / `signedAcceptTerms()`: as before, for the lender.
  *   - `borrowerVault()` → the borrower's vault address, read by the drive
- *     (refreshed before each borrower request, so a vault the optional
- *     `b-vault` step just created is seen): the OfferPost domain names it.
+ *     (the recorded vault, or the address the post creates it at): the
+ *     OfferPost domain names it.
  *   - `signedOfferPost()` → the consumed `b-post-sign` step's record
  *     `{ params, signature }`: the createOffer is pinned to exactly the
  *     signed nonce, deadline and signature (#3379 B3 part 2c).
  *
- * Between the Permit2 approvals and the createOffer the app now takes two
- * more borrower steps (RefinanceFlow, #3379 B3 part 2c): the OPTIONAL
- * `getOrCreateUserVault` (sent only when the borrower has no vault) and the
- * REQUIRED OfferPost signature in the vault's domain.
+ * Between the Permit2 approvals and the createOffer the app now takes one
+ * more borrower step (RefinanceFlow, #3379 B3 part 2c): the REQUIRED
+ * OfferPost signature in the vault's domain. A borrower without a vault
+ * signs against the address the post creates it at, so no vault-creation
+ * transaction comes first.
  */
 export function refinancePlanSteps({
   abi,
@@ -840,14 +841,6 @@ export function refinancePlanSteps({
       expected: tx(borrower, diamond, expectedCapsCall({ loanId, rateBps, days, anchor: borrowerAnchor })),
     },
     ...borrowerPermitSteps,
-    {
-      id: 'b-vault',
-      role: 'borrower',
-      kind: 'tx',
-      optional: true,
-      purpose: 'getOrCreateUserVault(the borrower) — only when the borrower has no vault yet',
-      expected: tx(borrower, diamond, expectedVaultCreateCall(borrower)),
-    },
     {
       id: 'b-post-sign',
       role: 'borrower',

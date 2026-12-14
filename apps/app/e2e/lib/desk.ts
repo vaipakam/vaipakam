@@ -29,6 +29,7 @@ import {
   PROOF_SIG,
   offerPostCommitment,
   offerStake,
+  predictVaultAddress,
   randomCommitmentNonce,
   signatureProofTypedData,
   vaultProof,
@@ -36,6 +37,7 @@ import {
   type VaultProof,
 } from '@vaipakam/lib/offerPostCommitment';
 import { gasLimitFromEstimate } from '@vaipakam/lib/gasLimit';
+import { loadContractAbi } from './artifacts';
 import { chooseMenuValue, newestOfferIdFor, newestLoanIdFor } from './flows';
 import {
   CHAIN_ID,
@@ -160,18 +162,22 @@ export async function signSeedOfferProof(
       functionName: 'getUserVaultAddress',
       args: [account.address],
     }) as Promise<Address>;
+  // A wallet without a vault signs against the address the post creates it
+  // at (CREATE2 by the Diamond, salted by the owner), as the app does: no
+  // separate vault-creation transaction.
   let vault = await read();
   if (/^0x0{40}$/i.test(vault)) {
-    const h = await wallet.writeContract({
+    const beacon = (await pub.readContract({
       address: DIAMOND,
       abi: DIAMOND_ABI_VIEM,
-      functionName: 'getOrCreateUserVault',
-      args: [account.address],
-      account,
-      chain: forkChain,
-    });
-    await confirm(h, 'getOrCreateUserVault (seed)');
-    vault = await read();
+      functionName: 'getVaultBeacon',
+    })) as Address;
+    const initCodeHash = (await pub.readContract({
+      address: beacon,
+      abi: loadContractAbi('VaultBeacon'),
+      functionName: 'PROXY_INIT_CODE_HASH',
+    })) as Hex;
+    vault = predictVaultAddress(DIAMOND, account.address, initCodeHash);
   }
   const commitment = offerPostCommitment(
     params,

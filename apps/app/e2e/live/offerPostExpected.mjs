@@ -7,9 +7,6 @@
  * verifyingContract = the vault). The app takes it as a separate wallet
  * step right before the send, so a live drive's write plan gains:
  *
- *   - an OPTIONAL `getOrCreateUserVault(creator)` transaction, which the
- *     app sends only when the creator has no vault yet (it cannot predict
- *     the vault address, and the domain names it);
  *   - a typed-data step: the OfferPost (or TakeoverPost) commitment, every
  *     field closed (`expectedPayload.mjs`), its deadline the transaction
  *     deadline and its nonce a fresh random word;
@@ -21,9 +18,15 @@
  * never typed by hand: `offerPostExpected.test.mjs` checks that list
  * against the contract's type string, so the two cannot drift.
  *
- * Pure and dependency-free (viem only through the caller's ABI), like the
- * rest of the live expectation modules.
+ * The domain names the creator's vault, which need not exist yet: its
+ * address is the Diamond's CREATE2 of the beacon proxy salted by the owner
+ * ({@link creatorVaultAddress}), and `createOffer` creates it in the same
+ * transaction. So there is no separate vault-creation step to expect.
+ *
+ * Pure apart from viem's address helpers and the one read
+ * {@link creatorVaultAddress} makes through the caller's client.
  */
+import { getContractAddress, pad } from 'viem';
 import { is, optional } from './expectedPayload.mjs';
 
 /** VaultProof kind for a signature (LibVaultCommitment PROOF_SIG). */
@@ -119,7 +122,36 @@ export function proofFromSigned(signed) {
   };
 }
 
-/** `getOrCreateUserVault(owner)` — the app's one-time vault creation. */
-export function expectedVaultCreateCall(owner) {
-  return { functionName: 'getOrCreateUserVault', args: { user: owner } };
+/**
+ * `owner`'s vault address whether or not it exists yet (#3393): the
+ * Diamond's CREATE2, salted by the owner, of the beacon proxy whose
+ * init-code hash the beacon states (`PROXY_INIT_CODE_HASH`). The same rule
+ * as the app's `predictVaultAddress` and the vault's `vaultAddressOf`.
+ */
+export function predictedVaultAddress(diamond, owner, proxyInitCodeHash) {
+  return getContractAddress({
+    opcode: 'CREATE2',
+    from: diamond,
+    salt: pad(owner, { size: 32 }),
+    bytecodeHash: proxyInitCodeHash,
+  });
+}
+
+/**
+ * The vault a creator's post is signed against, read as the app reads it:
+ * the vault the Diamond records, or, for a wallet without one, the address
+ * the post will create it at. Throws when a read fails.
+ */
+export async function creatorVaultAddress({ pub, diamond, diamondAbi, beaconAbi, owner }) {
+  const recorded = await pub.readContract({
+    address: diamond,
+    abi: diamondAbi,
+    functionName: 'getUserVaultAddress',
+    args: [owner],
+  });
+  if (recorded && !/^0x0{40}$/i.test(recorded)) return recorded;
+  const beacon = await pub.readContract({ address: diamond, abi: diamondAbi, functionName: 'getVaultBeacon' });
+  if (!beacon || /^0x0{40}$/i.test(beacon)) throw new Error('the Diamond names no vault beacon');
+  const hash = await pub.readContract({ address: beacon, abi: beaconAbi, functionName: 'PROXY_INIT_CODE_HASH' });
+  return predictedVaultAddress(diamond, owner, hash);
 }

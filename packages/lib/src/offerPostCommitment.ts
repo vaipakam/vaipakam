@@ -25,7 +25,7 @@
  * post, never accepted on different terms. The type strings are pinned to the
  * contract's own by this module's test.
  */
-import type { Address, Hex } from 'viem';
+import { getContractAddress, pad, type Address, type Hex } from 'viem';
 
 /** The vault proof kinds the protocol knows (`LibVaultCommitmentTypes`). */
 export const PROOF_CALL = 0;
@@ -267,6 +267,28 @@ export function offerPostCommitment(
     message: { ...header, loanId: takeoverLoanId, ...offerFields(params) },
     stake,
   };
+}
+
+/**
+ * The address of `owner`'s vault, whether or not it exists yet (#3393): the
+ * Diamond creates every vault by CREATE2, salted by the owner's address, of
+ * a proxy for the vault beacon, so the address is fixed before the vault is.
+ * `proxyInitCodeHash` is the beacon's `PROXY_INIT_CODE_HASH()` (the beacon
+ * is the Diamond's `getVaultBeacon()`); the vault's own `vaultAddressOf`
+ * states the same derivation on chain.
+ *
+ * This is what lets a first-time creator sign a post in its vault's domain
+ * before the vault exists: `createOffer` creates the vault in the same
+ * transaction, before the vault checks the signature against its own
+ * address.
+ */
+export function predictVaultAddress(diamond: Address, owner: Address, proxyInitCodeHash: Hex): Address {
+  return getContractAddress({
+    opcode: 'CREATE2',
+    from: diamond,
+    salt: pad(owner, { size: 32 }),
+    bytecodeHash: proxyInitCodeHash,
+  });
 }
 
 /** The vault's EIP-712 domain. */

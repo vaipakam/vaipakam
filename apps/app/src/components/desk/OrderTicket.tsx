@@ -34,7 +34,7 @@ import {
 import { useTxSimulation, type TxSimInput } from '../../contracts/useTxSimulation';
 import {
   PREVIEW_PROOF,
-  ensureCreatorVault,
+  creatorVaultAddress,
   offerStake,
   permitCanCarry,
   signOfferPostPermitProof,
@@ -800,15 +800,10 @@ export function OrderTicket({
       // further down stay: the deadline can also lapse while the
       // approval itself sits in the wallet/mempool.
       await assertExpiryStillValidLive(publicClient, payload.expiresAt);
-      // The creator's vault first: the post's commitment is signed in its
-      // domain (#3379 B3 part 2c). A wallet without one creates it here,
-      // one transaction that opens nothing.
-      const vault = await ensureCreatorVault({
-        publicClient,
-        diamond: walletChain.diamondAddress,
-        owner: address,
-        create: () => write('getOrCreateUserVault', [address]),
-      });
+      // The post's commitment is signed in the creator's vault domain
+      // (#3379 B3 part 2c). A wallet without a vault signs against the
+      // address the post itself creates it at, in the same transaction.
+      const vault = await creatorVaultAddress(publicClient, walletChain.diamondAddress, address);
       // Permit2 first (#1038): one gasless signature — a witness transfer
       // with the VAULT as spender and the post's commitment as witness —
       // both proves the commitment and replaces the approval transaction.

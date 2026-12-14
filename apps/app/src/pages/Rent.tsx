@@ -37,11 +37,9 @@ import { getSupportedChain } from '../chain/chains';
 import { DIAMOND_ABI_VIEM, useDiamondWrite } from '../contracts/diamond';
 import {
   PREVIEW_PROOF,
-  ensureCreatorVault,
+  creatorVaultAddress,
   offerStake,
-  readCreatorVault,
   signOfferPostProof,
-  useCreatorVault,
 } from '../contracts/offerPostProof';
 import { acceptLoanStep, NetworkFeeCancelledError } from '../data/networkFeeConfirm';
 import { SimulationPreview } from '../components/SimulationPreview';
@@ -154,13 +152,6 @@ function ListNftFlow() {
     owner: address as `0x${string}` | undefined,
     operator: walletChain?.diamondAddress,
   });
-  // #3379 B3 part 2c roadmap input: a wallet without a vault creates one
-  // before the listing is signed (undefined while the read is in flight).
-  const listVault = useCreatorVault(
-    walletChain?.chainId,
-    walletChain?.diamondAddress,
-    address as `0x${string}` | undefined,
-  );
   const standardEnum =
     standard === 'erc721' ? AssetType.ERC721 : AssetType.ERC1155;
   const ownership = useNftOwnership(contract, standardEnum, tokenId, quantity);
@@ -392,17 +383,8 @@ function ListNftFlow() {
       owner: address,
       operator: walletChain.diamondAddress,
     });
-    // The listing is signed (the owner's commitment, #3379 B3 part 2c), and
-    // a wallet without a vault creates one first.
-    const vaultNow = await readCreatorVault(
-      publicClient,
-      walletChain.diamondAddress,
-      address,
-    ).catch(() => undefined);
-    const stepper = makeStepper(
-      (alreadyApproved === true ? 2 : 3) + (vaultNow ? 0 : 1),
-      setProgress,
-    );
+    // The listing is signed too (the owner's commitment, #3379 B3 part 2c).
+    const stepper = makeStepper(alreadyApproved === true ? 2 : 3, setProgress);
     try {
       // The checklist's sanctions item is a CACHED read — re-screen
       // the wallet live before setApprovalForAll can mine.
@@ -460,16 +442,10 @@ function ListNftFlow() {
       if (!stillOwns) {
         throw new Error(copy.rent.checkNotOwner);
       }
-      // The owner's vault first: the listing's commitment is signed in its
-      // domain (#3379 B3 part 2c). One transaction, opening nothing, for a
-      // wallet without one.
-      const vault = await ensureCreatorVault({
-        publicClient,
-        diamond: walletChain.diamondAddress,
-        owner: address,
-        create: () => write('getOrCreateUserVault', [address]),
-        onPrompt: () => stepper.next('send'),
-      });
+      // The listing's commitment is signed in the owner's vault domain
+      // (#3379 B3 part 2c). A wallet without a vault signs against the
+      // address the listing itself creates it at, in the same transaction.
+      const vault = await creatorVaultAddress(publicClient, walletChain.diamondAddress, address);
       await ensureNftApproval({
         publicClient,
         walletClient,
@@ -680,11 +656,10 @@ function ListNftFlow() {
             {/* #1037 — every wallet prompt named before the first fires. */}
             <div className="banner banner-info" role="note" style={{ marginTop: 16 }}>
               <span className="banner-body">
-                {nftApproval.data === undefined || listVault === undefined
-                  ? copy.signing.introUpTo(2 + (nftApproval.data !== true ? 1 : 0) + (listVault ? 0 : 1))
-                  : copy.signing.intro(2 + (nftApproval.data ? 0 : 1) + (listVault ? 0 : 1))}
+                {nftApproval.data === undefined
+                  ? copy.signing.introUpTo(2 + (nftApproval.data !== true ? 1 : 0))
+                  : copy.signing.intro(2 + (nftApproval.data ? 0 : 1))}
                 <ol style={{ margin: '6px 0 0 18px', padding: 0 }}>
-                  {!listVault ? <li>{copy.signing.createVault}</li> : null}
                   {nftApproval.data !== true ? <li>{copy.signing.approveNft}</li> : null}
                   <li>{copy.signing.signPost}</li>
                   <li>{copy.signing.postListing}</li>

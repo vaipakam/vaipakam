@@ -34,13 +34,11 @@ import { useMode } from '../app/ModeContext';
 import { DIAMOND_ABI_VIEM, useDiamondWrite } from '../contracts/diamond';
 import {
   PREVIEW_PROOF,
-  ensureCreatorVault,
+  creatorVaultAddress,
   offerStake,
   permitCanCarry,
-  readCreatorVault,
   signOfferPostPermitProof,
   signOfferPostProof,
-  useCreatorVault,
   type VaultProof,
 } from '../contracts/offerPostProof';
 import { acceptLoanStep, NetworkFeeCancelledError } from '../data/networkFeeConfirm';
@@ -1842,20 +1840,9 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
   // Allowance still loading / failed → the count is a CEILING (the
   // approve leg planned at 2) and the roadmap must say "up to", not
   // state a number that a zero-first reset would exceed.
-  // A post needs the creator's vault first (the signature names it): a
-  // wallet without one creates it, one transaction more.
-  const creatorVault = useCreatorVault(
-    walletChain?.chainId,
-    mode === 'post' && step === 'review' ? walletChain?.diamondAddress : undefined,
-    address as `0x${string}` | undefined,
-  );
-  // Unknown (still reading) counts it too: the roadmap then says "up to".
-  const planVault = mode === 'post' && !creatorVault ? 1 : 0;
-  const planKnown =
-    (!planLeg?.token || planAllowance.data !== undefined) &&
-    (mode !== 'post' || creatorVault !== undefined);
+  const planKnown = !planLeg?.token || planAllowance.data !== undefined;
   const planTotal =
-    planLeg === null ? null : planVault + (planLeg.needsSign ? 1 : 0) + planApprove + 1;
+    planLeg === null ? null : (planLeg.needsSign ? 1 : 0) + planApprove + 1;
 
   // ---- Submission ----------------------------------------------------
   // Inner helpers THROW on missing prerequisites and return the tx
@@ -1985,16 +1972,10 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
       consent.clear();
       throw err;
     }
-    // The creator's vault comes first: the commitment is signed in its
-    // domain. A wallet without one creates it here (one transaction that
-    // opens nothing; the roadmap counted it).
-    const vault = await ensureCreatorVault({
-      publicClient,
-      diamond: walletChain.diamondAddress,
-      owner: address,
-      create: () => write('getOrCreateUserVault', [address]),
-      onPrompt: () => stepper.next('send'),
-    });
+    // The commitment is signed in the creator's vault domain. A wallet
+    // without a vault signs against the address the post itself creates it
+    // at (the same transaction), so there is no separate vault step.
+    const vault = await creatorVaultAddress(publicClient, walletChain.diamondAddress, address);
     // Permit2 first (#1038): one gasless signature replaces the
     // approval TRANSACTION (and leaves no standing Diamond allowance
     // behind). Two preconditions, read live in one round-trip:
@@ -2551,19 +2532,8 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     // numbers the user watches match the prompts that actually fire.
     let total = 1; // the final transaction
     if (mode === 'accept') total += 1; // the terms signature
-    // A post is signed too (the creator's commitment, #3379 B3 part 2c),
-    // and needs the creator's vault first.
-    if (mode === 'post') {
-      total += 1;
-      if (publicClient && address && walletChain) {
-        const vault = await readCreatorVault(
-          publicClient,
-          walletChain.diamondAddress,
-          address,
-        ).catch(() => undefined);
-        if (vault === null) total += 1;
-      }
-    }
+    // A post is signed too (the creator's commitment, #3379 B3 part 2c).
+    if (mode === 'post') total += 1;
     if (planLeg?.token && publicClient && address && walletChain) {
       const cur = await readAllowance({
         publicClient,
@@ -3263,9 +3233,6 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
                     ? copy.signing.intro(planTotal)
                     : copy.signing.introUpTo(planTotal)}
                   <ol style={{ margin: '6px 0 0 18px', padding: 0 }}>
-                    {mode === 'post' && planVault === 1 ? (
-                      <li>{copy.signing.createVault}</li>
-                    ) : null}
                     {mode === 'accept' && planLeg?.needsSign ? <li>{copy.signing.sign}</li> : null}
                     {!planKnown ? (
                       <li>{copy.signing.approveUnknown}</li>

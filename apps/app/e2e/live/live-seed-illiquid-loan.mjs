@@ -45,7 +45,7 @@
 //       expected object (seedLoanExpected.mjs, compared by
 //       expectedPayload.mjs — a field the expected object does not name is
 //       a mismatch), declared before the first write:
-//         b-mint? → b-vault? → b-approve-reset? → b-approve-set? →
+//         b-mint? → b-approve-reset? → b-approve-set? →
 //         b-post-sign → b-create →
 //         l-sign → l-approve-reset? → l-approve-set? → l-accept
 //       (`b-mint` is in the plan only when the borrower needs tILQ; the
@@ -131,6 +131,7 @@ import {
   seedPlanSteps,
 } from './seedLoanExpected.mjs';
 import { createWritePlan } from './writePlan.mjs';
+import { creatorVaultAddress } from './offerPostExpected.mjs';
 import { readWatchedConfig } from './watchedConfig.mjs';
 import { describeLifTerms, lifFeeOf, lifRatePercentText } from './initiationFeeRule.mjs';
 import { readOfferGate, readRiskGateParties } from './riskGateReadiness.mjs';
@@ -240,6 +241,17 @@ const DIAMOND_ABI = (() => {
     return abi;
   } catch (err) {
     blockedSync(`cannot read the combined Diamond ABI\n  path: ${file}\n  ${err.message}`);
+  }
+})();
+/** The vault beacon's ABI (its `PROXY_INIT_CODE_HASH`), from the export. */
+const BEACON_ABI = (() => {
+  const file = path.join(REPO, 'packages/contracts/src/abis/VaultBeacon.json');
+  try {
+    const abi = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (!Array.isArray(abi)) throw new Error('not an ABI array');
+    return abi;
+  } catch (err) {
+    blockedSync(`cannot read the vault beacon ABI\n  path: ${file}\n  ${err.message}`);
   }
 })();
 const EN = (() => {
@@ -574,20 +586,21 @@ let BORROWER_ANCHOR = null;
 let LENDER_ANCHOR = null;
 /**
  * The borrower's vault (#3379 B3 part 2c): the OfferPost commitment is
- * signed in its EIP-712 domain. Read before every borrower signing request
- * until one exists, so a vault the optional `b-vault` step created is seen
- * by the signature that follows it. Null refuses the signature step.
+ * signed in its EIP-712 domain. The recorded vault, or for a borrower
+ * without one the address the post creates it at (`creatorVaultAddress`),
+ * which is fixed either way, so it is read once. Null until read, which
+ * refuses the signature step.
  */
 let BORROWER_VAULT = null;
 async function refreshBorrowerVault() {
   if (BORROWER_VAULT) return;
-  const v = await pub.readContract({
-    address: DIAMOND,
-    abi: DIAMOND_ABI,
-    functionName: 'getUserVaultAddress',
-    args: [BORROWER],
+  BORROWER_VAULT = await creatorVaultAddress({
+    pub,
+    diamond: DIAMOND,
+    diamondAbi: DIAMOND_ABI,
+    beaconAbi: BEACON_ABI,
+    owner: BORROWER,
   });
-  if (v && !/^0x0{40}$/i.test(v)) BORROWER_VAULT = v;
 }
 PLAN = createWritePlan(
   seedPlanSteps({

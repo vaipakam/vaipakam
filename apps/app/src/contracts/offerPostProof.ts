@@ -14,12 +14,14 @@
  *   both proves the commitment and lets the vault pull the stake, so no
  *   allowance to the Diamond is needed. ERC-20 stakes above zero only.
  *
- * The vault must exist before anything is signed, because its address is
- * the signature's domain. A wallet without one creates it first
- * ({@link ensureCreatorVault}: one transaction, which opens nothing).
+ * The signature names the creator's vault, which need not exist yet: its
+ * address is fixed (CREATE2 by the Diamond, salted by the owner), and
+ * `createOffer` creates it in the same transaction before the vault checks
+ * the proof. So a first-time creator posts in one transaction, never a
+ * separate vault-creation step ({@link creatorVaultAddress}).
  */
-import type { Address, Hex, PublicClient, WalletClient } from 'viem';
-import { useReadContract } from 'wagmi';
+import type { Abi, Address, Hex, PublicClient, WalletClient } from 'viem';
+import { VaultBeaconABI } from '@vaipakam/contracts/abis';
 import {
   DRY_RUN_SIGNER_CODE,
   PROOF_PERMIT,
@@ -28,6 +30,7 @@ import {
   offerPostCommitment,
   offerStake,
   permitProofTypedData,
+  predictVaultAddress,
   randomCommitmentNonce,
   signatureProofTypedData,
   vaultProof,
@@ -43,42 +46,39 @@ export { offerStake };
 
 const ZERO = '0x0000000000000000000000000000000000000000';
 
-/** The creator's vault, or null when the wallet has none yet. */
-export async function readCreatorVault(
+/**
+ * The creator's vault address, which the post is signed against: the vault
+ * the Diamond records for the owner, or, for a wallet without one, the
+ * address `createOffer` will create it at (the beacon proxy's CREATE2
+ * address, salted by the owner; `predictVaultAddress`). Never sends
+ * anything.
+ */
+export async function creatorVaultAddress(
   publicClient: PublicClient,
   diamond: Address,
   owner: Address,
-): Promise<Address | null> {
-  const vault = (await publicClient.readContract({
+): Promise<Address> {
+  const recorded = (await publicClient.readContract({
     address: diamond,
     abi: DIAMOND_ABI_VIEM,
     functionName: 'getUserVaultAddress',
     args: [owner],
   })) as Address;
-  return vault.toLowerCase() === ZERO ? null : vault;
-}
-
-/**
- * The creator's vault, created first when the wallet has none: the signature
- * names the vault, so it has to exist before the post is signed. `create`
- * sends `getOrCreateUserVault(owner)` through the caller's own write (so the
- * caller's progress counter and Terms gate see it); `onPrompt` fires just
- * before that wallet prompt.
- */
-export async function ensureCreatorVault(opts: {
-  publicClient: PublicClient;
-  diamond: Address;
-  owner: Address;
-  create: () => Promise<unknown>;
-  onPrompt?: () => void;
-}): Promise<Address> {
-  const existing = await readCreatorVault(opts.publicClient, opts.diamond, opts.owner);
-  if (existing) return existing;
-  opts.onPrompt?.();
-  await opts.create();
-  const created = await readCreatorVault(opts.publicClient, opts.diamond, opts.owner);
-  if (!created) throw new Error('Your vault could not be read after it was created. Try again.');
-  return created;
+  if (recorded.toLowerCase() !== ZERO) return recorded;
+  const beacon = (await publicClient.readContract({
+    address: diamond,
+    abi: DIAMOND_ABI_VIEM,
+    functionName: 'getVaultBeacon',
+  })) as Address;
+  if (beacon.toLowerCase() === ZERO) {
+    throw new Error('This network has no vault code set, so a post cannot be signed yet.');
+  }
+  const initCodeHash = (await publicClient.readContract({
+    address: beacon,
+    abi: VaultBeaconABI as Abi,
+    functionName: 'PROXY_INIT_CODE_HASH',
+  })) as Hex;
+  return predictVaultAddress(diamond, owner, initCodeHash);
 }
 
 export interface SignPostInput {
@@ -149,27 +149,4 @@ export const PREVIEW_PROOF: VaultProof = dryRunProof({ nonce: 1n, deadline: PREV
  *  during a dry run (see {@link PREVIEW_PROOF}). */
 export function dryRunStateOverride(creator: Address) {
   return [{ address: creator, code: DRY_RUN_SIGNER_CODE }] as const;
-}
-
-/**
- * The connected wallet's vault for the prompt roadmap: `undefined` while
- * the read is in flight (or failed), `null` when the wallet has none, so
- * posting will create it first (one more transaction).
- */
-export function useCreatorVault(
-  chainId: number | undefined,
-  diamond: Address | undefined,
-  owner: Address | undefined,
-): Address | null | undefined {
-  const read = useReadContract({
-    chainId,
-    address: diamond,
-    abi: DIAMOND_ABI_VIEM,
-    functionName: 'getUserVaultAddress',
-    args: owner ? [owner] : undefined,
-    query: { enabled: Boolean(chainId && diamond && owner) },
-  });
-  if (read.data === undefined) return undefined;
-  const v = read.data as Address;
-  return v.toLowerCase() === ZERO ? null : v;
 }

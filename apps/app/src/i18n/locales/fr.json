@@ -262,7 +262,6 @@
       "phaseApprove": "Approbation… ({{c}} sur {{t}})",
       "phasePermit": "Signature de la permission… ({{c}} sur {{t}}) — gratuit, sans gas",
       "phaseSend": "Soumission… ({{c}} sur {{t}})",
-      "createVault": "Créez votre propre vault, si vous n’en avez pas encore — une transaction unique qui ne déplace rien.",
       "signPost": "Signez l’offre que vous venez de lire — une signature gratuite, sans gas. Votre vault ne met de côté que ce que nomme cette signature."
     },
     "dataRights": {
@@ -5409,6 +5408,7 @@
     "SourceRegisterUnreadable": "Le registre des flux de prix n’a pas pu être lu, on ne sait donc pas si la source de prix de ce jeton est toujours enregistrée. Son enregistrement de confiance reste tel quel ; réessayez quand le registre répond.",
     "CommitmentBatchSend": "Un transfert groupé de plusieurs NFT vers votre coffre ne peut pas nommer une action. Envoyez le jeton de l'action seul et réessayez. Rien n'a été modifié.",
     "CommitmentExpired": "L'engagement que vous avez signé a dépassé son échéance. Signez de nouveau l'action et réessayez. Rien n'a été modifié.",
+    "CommitmentNotFree": "Ce que cette action met de côté n'est pas libre dans votre coffre : il a été retiré ou est déjà réservé pour autre chose. Rien n'a été modifié.",
     "CommitmentNftMismatch": "Le NFT envoyé à votre coffre ne correspond pas à ce que cette action engage : autre collection, autre jeton ou autre quantité. Envoyez le bon jeton en nommant cette action et réessayez. Rien n'a été modifié.",
     "CommitmentNftNotFree": "Le NFT que cette action engage n'est plus libre dans votre coffre : il a été retiré ou est déjà utilisé. Rien n'a été modifié.",
     "CommitmentNotOwner": "Seul le propriétaire du coffre peut autoriser ou révoquer un engagement, depuis son propre portefeuille. Rien n'a été modifié.",

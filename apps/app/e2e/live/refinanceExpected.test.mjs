@@ -697,7 +697,6 @@ describe('refinanceExpected — the payoff-permit route (#3295)', () => {
       'b-caps?',
       'b-permit2-reset?',
       'b-permit2-set?',
-      'b-vault?',
       'b-post-sign',
       'b-create',
       'b-permit',
@@ -710,18 +709,17 @@ describe('refinanceExpected — the payoff-permit route (#3295)', () => {
     expect(offer(plan, 'tx', approve(PERMIT2_ADDRESS, 0n)).ok).toBe(true);
     expect(offer(plan, 'tx', approve(PERMIT2_ADDRESS, SHARE)).ok).toBe(true);
     const post = await postRequest();
-    expect(structMismatches(plan.steps()[4].expected(), post.actual)).toEqual([]);
+    expect(structMismatches(plan.steps()[3].expected(), post.actual)).toEqual([]);
     expect(offer(plan, 'typed', post).ok).toBe(true);
     expect(offer(plan, 'tx', createOffer()).ok).toBe(true);
     const permit = await permitRequest();
-    expect(structMismatches(plan.steps()[6].expected(), permit.actual)).toEqual([]);
+    expect(structMismatches(plan.steps()[5].expected(), permit.actual)).toEqual([]);
     expect(offer(plan, 'typed', permit).ok).toBe(true);
     expect(offer(plan, 'tx', attach()).ok).toBe(true);
     expect(plan.steps().filter((st) => st.role === 'borrower').map((st) => st.status)).toEqual([
       'skipped',
       'consumed',
       'consumed',
-      'skipped',
       'consumed',
       'consumed',
       'consumed',
@@ -761,14 +759,14 @@ describe('refinanceExpected — the payoff-permit route (#3295)', () => {
   });
 
   // #3379 B3 part 2c — the OfferPost commitment and the post that carries it.
-  it('creates the vault first only when the app asks, then signs in that vault\u2019s domain', async () => {
+  it('signs in the borrower\u2019s vault domain with no vault-creation step before it', async () => {
     const plan = borrowerPlan();
-    const create = tx(DIAMOND, ABI, 'getOrCreateUserVault', [BORROWER]);
-    expect(offer(plan, 'tx', create).ok).toBe(true);
-    expect(offer(plan, 'typed', await postRequest()).ok).toBe(true);
-    expect(offer(plan, 'tx', createOffer()).ok).toBe(true);
-    // A vault for anyone else is not the borrower's own.
-    expect(offer(borrowerPlan(), 'tx', tx(DIAMOND, ABI, 'getOrCreateUserVault', [LENDER])).ok).toBe(false);
+    // The post creates a missing vault itself, so a separate creation is
+    // not one of the app's steps.
+    expect(offer(plan, 'tx', tx(DIAMOND, ABI, 'getOrCreateUserVault', [BORROWER])).ok).toBe(false);
+    const plan2 = borrowerPlan();
+    expect(offer(plan2, 'typed', await postRequest()).ok).toBe(true);
+    expect(offer(plan2, 'tx', createOffer()).ok).toBe(true);
   });
 
   it('pins the OfferPost to the borrower\u2019s vault, the request, the carried-over stake and the window', async () => {
@@ -878,7 +876,7 @@ describe('refinanceExpected — the payoff-permit route (#3295)', () => {
 
   it('carries no Permit2 step when the wallet share is zero, and needs that stated', () => {
     const plan = borrowerPlan({ permitNeeded: false });
-    expect(plan.steps().map((st) => st.id)).toEqual(['b-caps', 'b-vault', 'b-post-sign', 'b-create', 'l-sign', 'l-approve-reset', 'l-approve-set', 'l-accept']);
+    expect(plan.steps().map((st) => st.id)).toEqual(['b-caps', 'b-post-sign', 'b-create', 'l-sign', 'l-approve-reset', 'l-approve-set', 'l-accept']);
     expect(offer(plan, 'tx', approve(PERMIT2_ADDRESS, 1n)).ok).toBe(false);
     const { permitNeeded: _omit, ...args } = { ...TERMS_ARGS, ...NO_PERMIT_YET };
     expect(() =>

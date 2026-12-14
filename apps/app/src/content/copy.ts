@@ -349,8 +349,6 @@ const copySource = {
     sign: 'Sign the terms you just read — a free signature, no gas.',
     // #3379 B3 part 2c — a post is signed for your own vault, which sets
     // aside only what the signature names.
-    createVault:
-      'Create your own vault, if you don’t have one yet — a one-time transaction that moves nothing.',
     signPost:
       'Sign the offer you just read — a free signature, no gas. Your vault sets aside only what this signature names.',
     approve:

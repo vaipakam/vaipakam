@@ -262,7 +262,6 @@
       "phaseApprove": "正在授权…（{{c}} / {{t}}）",
       "phasePermit": "正在签署许可…（{{c}} / {{t}}）— 免费，无 gas",
       "phaseSend": "正在提交…（{{c}} / {{t}}）",
-      "createVault": "如果您还没有，请创建您自己的 vault — 一次性交易，不转移任何资产。",
       "signPost": "签署您刚阅读的报价 — 免费签名，无 gas。您的 vault 只预留此签名列明的内容。"
     },
     "dataRights": {
@@ -5409,6 +5408,7 @@
     "SourceRegisterUnreadable": "无法读取价格源登记表，因此不知道此代币的价格来源是否仍在登记中。其信心记录保持不变；请在登记表恢复响应后重试。",
     "CommitmentBatchSend": "向您的金库批量转入多个 NFT 时无法指定操作。请单独发送该操作所需的代币后重试。未作任何更改。",
     "CommitmentExpired": "您签署的承诺已过截止时间。请重新签署该操作后重试。未作任何更改。",
+    "CommitmentNotFree": "此操作要预留的资产在您的金库中不可用：已被提取，或已为其他用途预留。未作任何更改。",
     "CommitmentNftMismatch": "您发送到金库的 NFT 与此操作承诺的内容不符：系列、代币或数量不同。请发送指定此操作的正确代币后重试。未作任何更改。",
     "CommitmentNftNotFree": "此操作承诺的 NFT 在您的金库中已不再空闲：它已被提取或已在使用中。未作任何更改。",
     "CommitmentNotOwner": "只有金库所有者才能从自己的钱包授权或撤销承诺。未作任何更改。",

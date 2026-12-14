@@ -337,7 +337,6 @@ describe('seedLoanExpected — the whole plan, in order', () => {
   it('leaves the faucet step out when the borrower already holds the collateral', () => {
     const { plan } = planFor({ needsMint: false });
     expect(plan.steps().map((s) => s.id)).toEqual([
-      'b-vault',
       'b-approve-reset',
       'b-approve-set',
       'b-post-sign',
@@ -386,10 +385,13 @@ describe('seedLoanExpected — the whole plan, in order', () => {
 
   // #3379 B3 part 2c — the commitment names the borrower's own vault and the
   // collateral set aside, and the post carries exactly what was signed.
-  it('creates the vault only first, signs in its domain, and binds the post to the signature', async () => {
+  it('signs in the vault domain with no creation step, and binds the post to the signature', async () => {
+    const { plan: noCreate } = planFor({ needsMint: false });
+    noCreate.arm('borrower');
+    // The post creates a missing vault itself: no separate creation step.
+    expect(noCreate.offer('borrower', 'tx', send(tx(BORROWER, DIAMOND, ABI, 'getOrCreateUserVault', [BORROWER]))).ok).toBe(false);
     const { plan } = planFor({ needsMint: false });
     plan.arm('borrower');
-    expect(plan.offer('borrower', 'tx', send(tx(BORROWER, DIAMOND, ABI, 'getOrCreateUserVault', [BORROWER]))).ok).toBe(true);
     expect((await signPost(plan)).ok).toBe(true);
     const bad = plan.offer(
       'borrower',

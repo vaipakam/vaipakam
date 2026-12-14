@@ -8,12 +8,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-import { OFFER_POST_TYPES, TAKEOVER_POST_TYPES } from '@vaipakam/lib/offerPostCommitment';
+import { OFFER_POST_TYPES, TAKEOVER_POST_TYPES, predictVaultAddress } from '@vaipakam/lib/offerPostCommitment';
 import { structMismatches } from './expectedPayload.mjs';
 import {
   expectedOfferPostTypedData,
-  expectedVaultCreateCall,
+  creatorVaultAddress,
   offerPostTypes,
+  predictedVaultAddress,
   proofFromSigned,
   PROOF_SIG,
 } from './offerPostExpected.mjs';
@@ -77,6 +78,24 @@ describe('offerPostExpected', () => {
       params: ['0x01', JSON.stringify({ message: { nonce: '7', deadline: '99' } })],
     };
     expect(proofFromSigned(signed)).toEqual({ proof: PROOF_SIG, nonce: 7n, deadline: 99n, sig: '0xabcd' });
-    expect(expectedVaultCreateCall('0x01')).toEqual({ functionName: 'getOrCreateUserVault', args: { user: '0x01' } });
+  });
+
+  it('signs against the recorded vault, or the address the post creates it at', async () => {
+    const diamond = '0x1111111111111111111111111111111111111111';
+    const owner = '0x2222222222222222222222222222222222222222';
+    const beacon = '0x3333333333333333333333333333333333333333';
+    const hash = `0x${'ab'.repeat(32)}`;
+    // The drive's prediction is the app's (one CREATE2 rule).
+    expect(predictedVaultAddress(diamond, owner, hash)).toBe(predictVaultAddress(diamond, owner, hash));
+    const reads = (recorded) => ({
+      readContract: async ({ functionName }) =>
+        ({ getUserVaultAddress: recorded, getVaultBeacon: beacon, PROXY_INIT_CODE_HASH: hash })[functionName],
+    });
+    const args = { diamond, diamondAbi: [], beaconAbi: [], owner };
+    const existing = '0x4444444444444444444444444444444444444444';
+    expect(await creatorVaultAddress({ ...args, pub: reads(existing) })).toBe(existing);
+    expect(await creatorVaultAddress({ ...args, pub: reads(`0x${'0'.repeat(40)}`) })).toBe(
+      predictVaultAddress(diamond, owner, hash),
+    );
   });
 });

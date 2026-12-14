@@ -28,14 +28,14 @@
  *     upgrade, never a gate.
  *
  *  Since #3379 B3 part 2c the classic path also asks for ONE OfferPost
- *  signature (the post's vault proof). Each test creates the lender's
- *  vault beforehand, outside the fixture, so the app never needs its
- *  one-time vault transaction here and the counts below are the post's.
+ *  signature (the post's vault proof). A lender without a vault signs
+ *  against the address the post creates it at, in the same transaction,
+ *  so no vault transaction is ever added to the counts below.
  */
 import { erc20Abi, maxUint256 } from 'viem';
 import { test, expect } from '../lib/wallet-fixture';
 import { postLenderOffer, newestOfferIdFor } from '../lib/flows';
-import { confirm, pub, DIAMOND, DIAMOND_ABI_VIEM, WETH, forkChain, walletFor } from '../lib/chain';
+import { confirm, pub, DIAMOND, WETH, forkChain, walletFor } from '../lib/chain';
 import { accountFor } from '../lib/wallets';
 
 const PERMIT2 = '0x000000000022D473030F116dDEE9F6B43aC78BA3' as const;
@@ -73,30 +73,6 @@ async function setLenderWethAllowance(
   await confirm(hash, `ERC-20 approve for ${account.address}`);
 }
 
-/** Make sure the lender has a vault, outside the fixture's counters. */
-async function ensureLenderVault(): Promise<void> {
-  const account = accountFor('lender');
-  const vault = await pub.readContract({
-    address: DIAMOND,
-    abi: DIAMOND_ABI_VIEM,
-    functionName: 'getUserVaultAddress',
-    args: [account.address],
-  });
-  if (!/^0x0{40}$/i.test(vault as string)) return;
-  const hash = await walletFor(account).writeContract({
-    address: DIAMOND,
-    abi: DIAMOND_ABI_VIEM,
-    functionName: 'getOrCreateUserVault',
-    args: [account.address],
-    chain: forkChain,
-    account,
-  });
-  await confirm(hash, `getOrCreateUserVault for ${account.address}`);
-}
-
-test.beforeEach(async () => {
-  await ensureLenderVault();
-});
 
 test('a wallet without a Permit2 approval keeps the classic path, silently', async ({
   launchWallet,

@@ -47,7 +47,7 @@ import {
 } from '../contracts/refinancePayoffPermit';
 import { assertErc20BalanceLive } from '../contracts/preflights';
 import { readTxValidUntil } from '../contracts/txDeadline';
-import { ensureCreatorVault, signOfferPostProof, type VaultProof } from '../contracts/offerPostProof';
+import { creatorVaultAddress, signOfferPostProof, type VaultProof } from '../contracts/offerPostProof';
 import { captureTxError, isPositiveDecimal } from '../lib/errors';
 import { flowDisabled } from '../lib/killSwitch';
 import { formatBpsAsPercent, formatTokenAmountExact } from '../lib/format';
@@ -430,12 +430,7 @@ export function BatchRefinancePanel({
         // (#3379 B3 part 2c): one free signature per request, since each
         // names its own loan and terms.
         setStage({ kind: 'sending', step: 'committing' });
-        const vault = await ensureCreatorVault({
-          publicClient: ctx.publicClient,
-          diamond: walletChain.diamondAddress,
-          owner: address,
-          create: () => write('getOrCreateUserVault', [address]),
-        });
+        const vault = await creatorVaultAddress(ctx.publicClient, walletChain.diamondAddress, address);
         const proofs = new Map<number, VaultProof>();
         for (const p of go) {
           proofs.set(

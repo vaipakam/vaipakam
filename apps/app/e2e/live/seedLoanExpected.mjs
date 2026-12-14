@@ -37,7 +37,7 @@
 import { encodeAbiParameters, keccak256 } from 'viem';
 
 import { is } from './expectedPayload.mjs';
-import { expectedOfferPostTypedData, expectedVaultCreateCall, proofFromSigned } from './offerPostExpected.mjs';
+import { expectedOfferPostTypedData, proofFromSigned } from './offerPostExpected.mjs';
 import {
   ACCEPT_DEADLINE_SEC,
   TX_DEADLINE_SEC,
@@ -409,16 +409,6 @@ export function seedPlanSteps({
           },
         ]
       : []),
-    // #3379 B3 part 2c: OfferFlow makes sure the borrower has a vault
-    // before anything else (it sends the creation only when there is none).
-    {
-      id: 'b-vault',
-      role: 'borrower',
-      kind: 'tx',
-      optional: true,
-      purpose: 'getOrCreateUserVault(the borrower) — only when the borrower has no vault yet',
-      expected: tx(borrower, diamond, expectedVaultCreateCall(borrower)),
-    },
     ...approvePair('b', 'borrower', borrower, intent.collateralAsset, intent.collateralAmount, 'the collateral'),
     // #3379 B3 part 2c: the OfferPost commitment, signed in the borrower
     // vault's domain, then the post carrying it.

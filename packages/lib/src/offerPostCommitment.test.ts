@@ -22,6 +22,7 @@ import {
   offerPostCommitment,
   offerStake,
   permitProofTypedData,
+  predictVaultAddress,
   signatureProofTypedData,
   vaultProof,
   type CreateOfferParamsLike,
@@ -236,5 +237,20 @@ describe('dry-run stand-in signer', () => {
   it('is the ERC-1271 magic-value responder', () => {
     // PUSH4 0x1626ba7e · PUSH1 0xe0 · SHL · PUSH1 0 · MSTORE · PUSH1 0x20 · PUSH1 0 · RETURN
     expect(DRY_RUN_SIGNER_CODE).toBe('0x631626ba7e60e01b60005260206000f3');
+  });
+});
+
+describe('predictVaultAddress', () => {
+  it('is the CREATE2 address the vault states (Diamond, owner as salt, beacon proxy init-code hash)', async () => {
+    const { getAddress } = await import('viem');
+    const diamond = '0x1111111111111111111111111111111111111111' as const;
+    const owner = '0x00000000000000000000000000000000000000aB' as const;
+    const hash = keccak256('0x1234');
+    // The contract's own formula, written out: keccak256(0xff ++ diamond ++ bytes32(owner) ++ hash)[12:].
+    const raw = keccak256(
+      concat(['0xff', diamond, `0x${'0'.repeat(24)}${owner.slice(2)}`, hash]),
+    );
+    const expected = getAddress(`0x${raw.slice(26)}`);
+    expect(predictVaultAddress(diamond, owner, hash)).toBe(expected);
   });
 });
