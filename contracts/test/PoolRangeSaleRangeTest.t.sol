@@ -117,6 +117,38 @@ contract PoolRangeSaleRangeTest is Test {
         assertFalse(oldPassed, "the first-order range cut this sale off");
     }
 
+    /// @custom:spec PRC-544 extra
+    /// @notice total-bound ruling: a sale that passes within the bound is paid at least
+    ///         {LibPoolRange.leastPayment}, so a pool holding less of the
+    ///         other token fails the size exactly, with no walk. Just under
+    ///         it fails; at it a payout can pass.
+    function testFuzz_passingSaleIsPaidAtLeastTheLeastPayment(uint256 level, uint256 amountIn, bool down)
+        public
+        pure
+    {
+        level = bound(level, 1e12, 1e30);
+        amountIn = bound(amountIn, 1, level / 5);
+        uint160 sqrtMean = LibPoolRange.sqrtPriceX96AtTick(0);
+        uint256 limit = 200;
+        LibPoolRange.Path memory p = _oneLevel(level, LibPoolRange.saleRangeTicks(limit));
+        if (!down) p.edges[0] = LibPoolRange.sqrtPriceX96AtTick(int24(int256(LibPoolRange.saleRangeTicks(limit))));
+        (bool passed, uint256 impact) = LibPoolRange.saleImpactBps(p, sqrtMean, amountIn, 3000, down, false);
+        if (!passed || impact > limit) return;
+        uint256 given = amountIn; // at tick 0 the average price is one
+        uint256 least = LibPoolRange.leastPayment(amountIn, sqrtMean, down, limit);
+        assertEq(least, (given * (10_000 - limit)) / 10_000);
+        // The payout the impact stands for is at least the least payment.
+        assertGe(given * (10_000 - impact), least * 10_000);
+    }
+
+    function test_leastPaymentEdges() public pure {
+        uint160 one = LibPoolRange.sqrtPriceX96AtTick(0);
+        assertEq(LibPoolRange.leastPayment(1e18, one, true, 200), 98e16);
+        assertEq(LibPoolRange.leastPayment(1e18, one, false, 200), 98e16);
+        assertEq(LibPoolRange.leastPayment(1e18, 0, true, 200), 0, "no average price: no skip");
+        assertEq(LibPoolRange.leastPayment(1e18, one, true, 10_000), 0, "no bound: no skip");
+    }
+
     function _oneLevel(uint256 level, uint256 ticks) private pure returns (LibPoolRange.Path memory p) {
         p.edges = new uint160[](1);
         p.levels = new uint256[](1);

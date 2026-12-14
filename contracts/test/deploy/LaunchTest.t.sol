@@ -602,6 +602,8 @@ contract LaunchTest is Test {
         // Unconfigured: the declaration a deployment with no reward stack
         // makes (#2920).
         d.rewardRole = LibLaunchReadiness.RewardRoleIntent.None;
+        // #4454: the operator declares the keeper's private, varied sends.
+        d.keeperSend = LibLaunchReadiness.KeeperSendIntent.PrivateVaried;
     }
 
     function _epoch() internal view returns (uint64) {
@@ -2775,6 +2777,55 @@ contract LaunchTest is Test {
         _gate().assertReady(diamond, d, _h());
     }
 
+    // ─── #4454: confidence read reach + keeper send route ────────────
+
+    /// @dev The default band and probe slippage keep a 0.05% pool's reach
+    ///      inside one pool's read bound, and the row says the figure.
+    function test_ReadReach_DefaultsAreMet() public {
+        _configure();
+        LibLaunchReadiness.Check[] memory c = _gate().checks(diamond, _d(address(0)));
+        assertEq(c[15].label, "confidence read reach");
+        assertTrue(c[15].checkable && c[15].met);
+        assertEq(c[15].detail, "0.05% tier reach 79 reads, ceiling 192");
+    }
+
+    /// @dev A Diamond whose settings put the reach past the ceiling (set
+    ///      by a mocked read here: the setters refuse it) is NOT MET.
+    function test_ReadReach_PastCeilingIsNotMet() public {
+        _configure();
+        vm.mockCall(
+            diamond,
+            abi.encodeWithSignature("getDepthTierConfigBundle()"),
+            abi.encode(true, uint256(1000), uint256(1800), uint256(1000), 0, 0, 0, 0, 0, 0, 0)
+        );
+        LibLaunchReadiness.Check[] memory c = _gate().checks(diamond, _d(address(0)));
+        assertTrue(c[15].checkable);
+        assertFalse(c[15].met);
+        assertEq(c[15].detail, "0.05% tier reach 331 reads, ceiling 192");
+    }
+
+    /// @dev The keeper send route: undeclared is NOT CHECKED, public is NOT
+    ///      MET on a mainnet and met on a testnet, private is met.
+    function test_KeeperSend_DeclarationDecides() public {
+        _configure();
+        LibLaunchReadiness.Declared memory d = _d(address(0));
+        LibLaunchReadiness.Check[] memory c = _gate().checks(diamond, d);
+        assertEq(c[16].label, "keeper readings sent privately");
+        assertTrue(c[16].checkable && c[16].met);
+        d.keeperSend = LibLaunchReadiness.KeeperSendIntent.Undeclared;
+        c = _gate().checks(diamond, d);
+        assertFalse(c[16].checkable);
+        assertEq(c[16].detail, "keeper send route not declared");
+        d.keeperSend = LibLaunchReadiness.KeeperSendIntent.Public;
+        vm.chainId(1);
+        c = _gate().checks(diamond, d);
+        assertTrue(c[16].checkable);
+        assertFalse(c[16].met);
+        vm.chainId(84532);
+        c = _gate().checks(diamond, d);
+        assertTrue(c[16].met);
+    }
+
     // ─── #3971: reward custody is active ─────────────────────────────
 
     /// @dev #3971 — a Diamond that keeps no reward custody (Unconfigured,
@@ -2782,7 +2833,7 @@ contract LaunchTest is Test {
     function test_RewardCustody_DoesNotApplyWithoutAReward() public {
         _configure();
         LibLaunchReadiness.Check[] memory c = _gate().checks(diamond, _d(address(0)));
-        assertEq(c.length, 15);
+        assertEq(c.length, 17);
         assertEq(c[13].label, "reward custody is active");
         assertTrue(c[13].checkable && c[13].met);
         assertEq(c[13].detail, "does not apply: the reward role is Unconfigured, which keeps no reward custody");

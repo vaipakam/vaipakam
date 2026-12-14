@@ -485,7 +485,7 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
     // Diamond-only hosts, moved off OfferPreviewFacet for EIP-170 room. Same
     // selectors (Replace onto the new address); refreshed with the creators,
     // the mutator, loan creation and OfferPreviewFacet.
-    // 163 -> 164: ConfidenceReadingFacet (#4083), one pool's part in a
+    // 163 -> 164: ConfidenceReadingFacet (#4083), the pools' part in a
     // reading, split off ConfidenceTierFacet (EIP-170). Refreshed with it and
     // with OracleFacet, which self-calls it.
     uint256 public constant EXPECTED_FACETS = 164;

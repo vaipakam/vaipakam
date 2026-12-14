@@ -467,7 +467,7 @@ function confidencePlaces(): {
       throw new Error(`the storage golden file has no first-word confidenceTier[].${f.name} line; update confidencePlaces`);
     }
   }
-  // HR-1: the last hour that cleared each step, a word of its own.
+  // lapse ruling: the last hour that cleared each step, a word of its own.
   const cleared = /"L\|vaipakam@\d+\[address\]\|(\d+)\|0\|uint32\[4\]\|confidenceTier\[\]\.clearedAtHour"/.exec(golden);
   if (!cleared) throw new Error('the storage golden file has no confidenceTier[].clearedAtHour line; update confidencePlaces');
   return { slot: slot!, field, clearedWord: Number(cleared[1]!) };
@@ -526,7 +526,7 @@ async function fixtureTokens(url: string, artifact: Record<string, unknown>): Pr
  * large enough for a spec would refuse `ExposureLimitReached`. The measured
  * tier stays the real pools' answer; this only lets the platform rely on it.
  * A held step reads as none once no ended hour has cleared it within the
- * confidence age (HR-1), so each step is stamped as cleared by the hour
+ * confidence age (lapse ruling), so each step is stamped as cleared by the hour
  * before the latest block's, and a tier that moves the chain's clock stamps
  * again after each move.
  *

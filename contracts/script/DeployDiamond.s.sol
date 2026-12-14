@@ -1011,7 +1011,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         cuts[161] = _buildCut(address(loanOpenRecordFacet), _getLoanOpenRecordSelectors());
         // #4475 — the cadence rule's host, split off OfferPreviewFacet (EIP-170).
         cuts[162] = _buildCut(address(cadenceAdmissionFacet), _getCadenceAdmissionSelectors());
-        // #4083 — one pool's part in a reading, split off ConfidenceTierFacet
+        // #4083 — the pools' part in a reading, split off ConfidenceTierFacet
         // (EIP-170). Deployed in place, with no local, to keep this frame's
         // stack where it is; its address is written from the cut below.
         cuts[163] = _buildCut(
@@ -3024,11 +3024,11 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[9] = ConfidenceTierFacet.confidenceCap.selector;
     }
 
-    /// @dev Selectors for `ConfidenceReadingFacet` (#4083) — one pool's part
+    /// @dev Selectors for `ConfidenceReadingFacet` (#4083) — the pools' part
     ///      in a reading, Diamond-only.
     function _getConfidenceReadingSelectors() internal pure returns (bytes4[] memory s) {
         s = new bytes4[](1);
-        s[0] = ConfidenceReadingFacet.readPool.selector;
+        s[0] = ConfidenceReadingFacet.readPools.selector;
     }
 
     /// @dev Selectors for `FallbackMatchLegFacet` (see above).

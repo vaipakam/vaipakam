@@ -61,6 +61,33 @@ library LibPoolRange {
     ///         finding, not a reason to lower it.
     uint256 internal constant READ_CEILING = 192;
 
+    /// @notice The most reads one READING may make over all its pools'
+    ///         walks together (total-bound ruling and reading gas
+    ///         ruling, 2026-12-14). One figure on every network, sized so the
+    ///         worst reading stays under 75% of the 2^24 gas a transaction may
+    ///         carry on Ethereum (about 12.6M): from the #4454 fork figures,
+    ///         the most pools found for one asset (27) with their lookups,
+    ///         state and quote balance read once (about 3M together, the
+    ///         record write included), plus 448 walk reads at the highest
+    ///         measured cost of a read (about 20k gas): about 12.1M.
+    ///         Provisional until the fork figures are taken again on this
+    ///         code. Reaching it never reverts and never refuses a reading:
+    ///         each size is decided on what was read (PRC-553), and the pools
+    ///         not reached are named.
+    uint256 internal constant TOTAL_READ_CEILING = 448;
+
+    /// @notice The tick spacing of the 0.05% fee tier, the finest tier a
+    ///         walk must cover whole within {READ_CEILING}.
+    int24 internal constant FIVE_BP_SPACING = 10;
+
+    /// @notice The reads a 0.05% pool's whole reach needs at `bandBps` and
+    ///         `slippageBps`. The settings must keep it within
+    ///         {READ_CEILING} (ConfigFacet refuses one that does not, and the
+    ///         launch check reports it).
+    function fiveBpReach(uint256 bandBps, uint256 slippageBps) internal pure returns (uint256) {
+        return readBound(FIVE_BP_SPACING, bandBps, saleRangeTicks(slippageBps));
+    }
+
     /// @notice A pool's read bound as its walks spend it, and the bitmap
     ///         word last read (a walk reads each word once).
     struct Reads {
@@ -71,7 +98,7 @@ library LibPoolRange {
     }
 
     /// @notice What one pool's part in a reading says: the mark
-    ///         {ConfidenceReadingFacet.readPool} returns. Its low sixteen bits
+    ///         {ConfidenceReadingFacet} gives each pool. Its low sixteen bits
     ///         carry the note and three masks of the four tested sizes (bit
     ///         i for size i), the next four a fourth; the pool's depth sits
     ///         above them, from {DEPTH_SHIFT}.
@@ -186,9 +213,10 @@ library LibPoolRange {
 
     /// @notice `pool`'s tick spacing; zero when it cannot be read.
     function spacingOf(address pool) internal view returns (int24) {
-        (bool ok, bytes memory ret) = LibPriceGuard.venueRead(pool, abi.encodeWithSignature("tickSpacing()"));
-        if (!ok || ret.length < 32) return 0;
-        int256 s = abi.decode(ret, (int256));
+        (bool ok, uint256 w) = LibPriceGuard.venueReadWord(pool, abi.encodeWithSignature("tickSpacing()"), 256);
+        if (!ok) return 0;
+        // forge-lint: disable-next-line(unsafe-typecast)
+        int256 s = int256(w);
         if (s <= 0 || s > 16384) return 0;
         // forge-lint: disable-next-line(unsafe-typecast)
         return int24(s);
@@ -439,6 +467,25 @@ library LibPoolRange {
         return (true, ratio >= BPS ? 0 : BPS - ratio);
     }
 
+    /// @notice The least a sale of `amountIn` must be paid, in the other
+    ///         token, to pass within `limitBps`: the value {saleImpactBps}
+    ///         compares the payout with (the amount, before the fee, at the
+    ///         pool's average price), less the bound, rounded down (total-bound ruling). A
+    ///         pool holding less of the other token can never pay it, so the
+    ///         size fails there in both figures with no walk: passing needs
+    ///         a payout of at least this.
+    function leastPayment(uint256 amountIn, uint160 sqrtMean, bool down, uint256 limitBps)
+        internal
+        pure
+        returns (uint256)
+    {
+        if (sqrtMean == 0 || limitBps >= BPS) return 0;
+        uint256 given = down
+            ? Math.mulDiv(Math.mulDiv(amountIn, sqrtMean, Q96), sqrtMean, Q96)
+            : Math.mulDiv(Math.mulDiv(amountIn, Q96, sqrtMean), Q96, sqrtMean);
+        return Math.mulDiv(given, BPS - limitBps, BPS);
+    }
+
     /// @notice An asset-side depth for PRC-552's materiality: the pool's
     ///         virtual reserve of the asset at `liquidity` and `sqrtPrice`.
     function assetDepth(uint256 liquidity, uint160 sqrtPrice, bool assetIsToken0) internal pure returns (uint256) {
@@ -546,13 +593,14 @@ library LibPoolRange {
         } else {
             if (r.left == 0) return (false, true, 0, false);
             --r.left;
-            (bool ok, bytes memory ret) = LibPriceGuard.venueRead(
+            bool ok;
+            (ok, word) = LibPriceGuard.venueReadWord(
                 pool,
                 // forge-lint: disable-next-line(unsafe-typecast)
-                abi.encodeWithSignature("tickBitmap(int16)", int16(wordPos))
+                abi.encodeWithSignature("tickBitmap(int16)", int16(wordPos)),
+                256
             );
-            if (!ok || ret.length < 32) return (false, false, 0, false);
-            word = abi.decode(ret, (uint256));
+            if (!ok) return (false, false, 0, false);
             r.wordPos = wordPos;
             r.word = word;
             r.cached = true;

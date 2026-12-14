@@ -15,6 +15,10 @@
     "SaleVehicleNotMatchable"
   ],
   "entries": {
+    "ReadReachPastCeiling": {
+      "actor": "operator",
+      "message": "This setting would make one pool's walk in a liquidity reading need more reads than one pool may make, so the narrowest fee tier could no longer be read across its whole reach. The setting is refused and nothing changes; choose a smaller probe slippage or price band."
+    },
     "ReadingRefused": {
       "actor": "user",
       "message": "One of this token's larger markets could not be read at its average price just now (its price has moved too far from that average), so no liquidity reading is taken and nothing is recorded. Try again in a later block."

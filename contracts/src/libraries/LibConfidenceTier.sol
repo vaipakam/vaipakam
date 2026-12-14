@@ -25,7 +25,7 @@ import {LibPriceRoute} from "../oracle/LibPriceRoute.sol";
  *         hours add up to the step's time at depth inside twice that time,
  *         after the step below was held (PRC-521). A held step is lapsed,
  *         and does not read, once no ended hour has cleared it within the
- *         confidence age (HR-1): hours with no verdict, and refused hours,
+ *         confidence age (lapse ruling): hours with no verdict, and refused hours,
  *         do not keep it. It comes back after as many clearing hours in a
  *         row as a loss needs, while the keeper's silence lasted no longer
  *         than the first steps' time at depth; a keeper silence (no reading
@@ -49,7 +49,7 @@ library LibConfidenceTier {
     uint16 internal constant DEFAULT_TOP_STEP_HOURS = 168;
     uint16 internal constant DEFAULT_PROVING_HOURS = 720;
     uint8 internal constant DEFAULT_LOSS_HOURS = 3;
-    uint32 internal constant DEFAULT_CONFIDENCE_AGE_SEC = 2 hours;
+    uint32 internal constant DEFAULT_CONFIDENCE_AGE_SEC = 6 hours;
     uint32 internal constant DEFAULT_READING_WINDOW_SEC = 1 hours;
 
     /// @dev Bounds of the settings. The upper bounds keep every count a
@@ -61,8 +61,10 @@ library LibConfidenceTier {
     uint16 internal constant MAX_PROVING_HOURS = 1440;
     uint8 internal constant MIN_LOSS_HOURS = 3;
     uint8 internal constant MAX_LOSS_HOURS = 24;
-    uint32 internal constant MIN_CONFIDENCE_AGE_SEC = 1 hours + 1;
-    uint32 internal constant MAX_CONFIDENCE_AGE_SEC = 24 hours;
+    /// @dev PRM-065: at least 6 hours, and never above the first steps'
+    ///      time at depth (PRM-064), which the setter also checks.
+    uint32 internal constant MIN_CONFIDENCE_AGE_SEC = 6 hours;
+    uint32 internal constant MAX_CONFIDENCE_AGE_SEC = 168 hours;
     uint32 internal constant MIN_READING_WINDOW_SEC = 1 hours;
     uint32 internal constant MAX_READING_WINDOW_SEC = 24 hours;
 
@@ -108,6 +110,11 @@ library LibConfidenceTier {
         uint8 lostTo;
         LossCause cause;
         bool restored;
+        /// @dev PRC-527: the held step fell from `waitFrom` to `waitTo`
+        ///      because it stayed lapsed past the first steps' time at
+        ///      depth; it waits again (0 = no change).
+        uint8 waitFrom;
+        uint8 waitTo;
         /// @dev The proven tier before the source left (PRC-542), when it
         ///      was not none.
         uint8 provenFrom;
@@ -222,6 +229,7 @@ library LibConfidenceTier {
             o.cause = LossCause.Silence;
             loseTo(c, 0, uint32(nowHour));
         }
+        _waitAgain(c, o, nowTs);
         if (c.held != 0 || c.proven != 0) {
             Source st = source(asset, c);
             if (st != Source.Stands) {
@@ -400,7 +408,7 @@ library LibConfidenceTier {
     /// @notice The held step as it reads: the highest step at or below it
     ///         that an ended hour has cleared within the confidence age, the
     ///         held step itself not while it is being restored (PRC-527,
-    ///         HR-1); one step below the held step while hours are failing
+    ///         lapse ruling); one step below the held step while hours are failing
     ///         (PRC-546); never above a lowering (PRC-543).
     function held(LibVaipakam.ConfidenceTier memory c, uint256 nowTs) internal view returns (uint8 t) {
         t = c.held;
@@ -436,6 +444,46 @@ library LibConfidenceTier {
         return h != 0 && nowTs <= (uint256(h) + 1) * 1 hours + age;
     }
 
+    /// @notice When the held step lapsed, or zero when it is not lapsed: the
+    ///         moment noted when its restoring began, else the end of the
+    ///         confidence age after the last ended hour that cleared it (as
+    ///         {lapsed} reads it; the hour it was held in if none has).
+    function lapseStart(LibVaipakam.ConfidenceTier memory c, uint256 nowTs) internal view returns (uint256) {
+        if (c.held == 0) return 0;
+        if (c.restoring) return c.lapseAt;
+        uint256 h = c.clearedAtHour[c.held];
+        if (h == 0) h = c.heldAtHour[c.held];
+        uint256 at = (h + 1) * 1 hours + confidenceAgeSec();
+        return nowTs > at ? at : 0;
+    }
+
+    /// @dev PRC-527 (lapse ruling, option C): a held step lapsed longer than the
+    ///      first steps' time at depth [PRM-064] while the keeper is still
+    ///      reading (silence past it loses every step first, in {settle})
+    ///      waits again: the asset holds the step below, and the step is
+    ///      held again only when its time at depth is counted afresh, from
+    ///      the hour after that time ran out. The steps below it and the
+    ///      proven tier stand; a step below lapsed as long waits again too.
+    function _waitAgain(LibVaipakam.ConfidenceTier memory c, Settled memory o, uint256 nowTs) private view {
+        uint256 first = firstStepHours() * 1 hours;
+        while (c.held != 0) {
+            uint256 at = lapseStart(c, nowTs);
+            if (at == 0 || nowTs - at <= first) return;
+            if (o.waitFrom == 0) o.waitFrom = c.held;
+            uint8 h = c.held - 1;
+            o.waitTo = h;
+            c.heldAtHour[c.held] = 0;
+            c.held = h;
+            c.failRun = 0;
+            c.failMax = 0;
+            c.restoring = false;
+            c.restoreRun = 0;
+            c.lapseAt = 0;
+            // forge-lint: disable-next-line(unsafe-typecast)
+            c.countFromHour = uint32((at + first) / 1 hours + 1);
+        }
+    }
+
     /// @dev Lose every step above `to`: the held step falls to `to`, the
     ///      loss and restore counts clear and every count starts again from
     ///      `fromHour` (PRC-546: "every count of that asset starts again").
@@ -446,6 +494,7 @@ library LibConfidenceTier {
         c.failMax = 0;
         c.restoring = false;
         c.restoreRun = 0;
+        c.lapseAt = 0;
         c.countFromHour = fromHour;
     }
 
@@ -514,7 +563,7 @@ library LibConfidenceTier {
     ///      step does nothing, as an hour with no reading does (PRC-545).
     function _finalize(LibVaipakam.ConfidenceTier memory c, Settled memory o, uint32 hour, uint256 b) private view {
         if (b & HOUR_HAS_VERDICT == 0) return;
-        // HR-1 (PRC-527): the hour cleared every step up to its level; that
+        // lapse ruling (PRC-527): the hour cleared every step up to its level; that
         // is what keeps a held step from lapsing.
         // forge-lint: disable-next-line(unsafe-typecast)
         uint8 clearedTo = uint8(b & HOUR_TIER_MASK);
@@ -533,9 +582,13 @@ library LibConfidenceTier {
             if (c.restoring) {
                 c.restoreRun = (c.restoreRun != 0 && hour == c.restoreLastHour + 1) ? c.restoreRun + 1 : 1;
                 c.restoreLastHour = hour;
-                if (c.restoreRun >= need) {
+                // A restoring ends by the hour the lapse reaches the first
+                // steps' time at depth; after that the step waits again
+                // ({_waitAgain}).
+                if (c.restoreRun >= need && (uint256(hour) + 1) * 1 hours <= c.lapseAt + firstStepHours() * 1 hours) {
                     c.restoring = false;
                     c.restoreRun = 0;
+                    c.lapseAt = 0;
                     o.restored = true;
                     // The proving time needs hours with no lapse (PRC-542).
                     if (h == 3) c.topProofFrom = hour + 1;

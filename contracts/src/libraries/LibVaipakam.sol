@@ -3926,12 +3926,22 @@ library LibVaipakam {
         uint8 failLevel;
         uint8 clearLevel;
         uint8 minLive;
-        /// @dev HR-1 (PRC-527): `clearedAtHour[s]` is the last ended hour
+        /// @dev lapse ruling (PRC-527): `clearedAtHour[s]` is the last ended hour
         ///      whose verdict cleared step `s` (1..3; zero = none). A clearing
         ///      hour clears every step up to its level. A held step that no
         ///      ended hour has cleared within the confidence age is lapsed;
         ///      the keeper's last reading no longer keeps it from lapsing.
         uint32[4] clearedAtHour;
+        /// @dev total-bound ruling: the pool that cleared the highest size in the asset's
+        ///      last RECORDED keeper reading (ties: the lower address; zero
+        ///      = none cleared). The next reading walks it first. Written
+        ///      only by `ConfidenceTierFacet` from a recorded keeper reading.
+        address leadPool;
+        /// @dev lapse ruling, option C (PRC-527): when the held step being restored
+        ///      lapsed (seconds). A step lapsed longer than the first steps'
+        ///      time at depth [PRM-064] can no longer be restored: it waits
+        ///      again.
+        uint40 lapseAt;
     }
 
     /// @notice #4399 — the state of an asset's pledged total beside the

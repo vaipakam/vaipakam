@@ -210,6 +210,67 @@ library LibPriceGuard {
         (ok, ret) = target.staticcall{gas: VENUE_READ_GAS}(data);
     }
 
+    // ─── Venue returns, read by word position ─────────────────────────────
+    //
+    // A venue's return is never passed to `abi.decode`. The ABI decoder
+    // reverts on any word outside its declared type (venues lay out the
+    // tail of `slot0` differently), and that revert is not a failed call the caller can read: it
+    // reverts the whole verdict. So each word a verdict needs is read by its
+    // position, range-checked, and an unreadable or out-of-range word reads
+    // as not-ok, the same as a call that failed.
+
+    /// @notice Word `i` of `ret`; `ok` is false when `ret` is shorter.
+    function venueWord(bytes memory ret, uint256 i) internal pure returns (bool ok, uint256 w) {
+        if (i >= ret.length / 32) return (false, 0);
+        assembly ("memory-safe") {
+            w := mload(add(add(ret, 0x20), mul(i, 0x20)))
+        }
+        return (true, w);
+    }
+
+    /// @notice Element `j` of the dynamic array whose head is word `head` of
+    ///         `ret`, with its offset and length bounded by the return.
+    function venueArrayWord(bytes memory ret, uint256 head, uint256 j) internal pure returns (bool ok, uint256 w) {
+        (bool hasHead, uint256 off) = venueWord(ret, head);
+        if (!hasHead || off % 32 != 0 || off >= ret.length) return (false, 0);
+        uint256 base = off / 32;
+        (bool hasLen, uint256 len) = venueWord(ret, base);
+        if (!hasLen || j >= len) return (false, 0);
+        return venueWord(ret, base + 1 + j);
+    }
+
+    /// @notice One word below `2^bits` returned by `target` for `data`
+    ///         ({venueRead}); not-ok when the call fails, returns nothing or
+    ///         the word is out of range.
+    function venueReadWord(address target, bytes memory data, uint256 bits)
+        internal
+        view
+        returns (bool ok, uint256 v)
+    {
+        (bool called, bytes memory ret) = venueRead(target, data);
+        if (!called) return (false, 0);
+        (ok, v) = venueWord(ret, 0);
+        if (!ok || (bits < 256 && v >> bits != 0)) return (false, 0);
+    }
+
+    /// @notice A v3-style pool's price and tick from `slot0()`: its first two
+    ///         words only, so every venue's layout of the rest reads the
+    ///         same.
+    ///         Not-ok unless the price is non-zero and below 2^160 and the
+    ///         tick is in int24 range.
+    function readSlot0(address pool) internal view returns (bool ok, uint160 sqrtPriceX96, int24 tick) {
+        (bool called, bytes memory ret) = venueRead(pool, abi.encodeWithSignature("slot0()"));
+        if (!called) return (false, 0, 0);
+        (bool hasPrice, uint256 p) = venueWord(ret, 0);
+        (bool hasTick, uint256 t) = venueWord(ret, 1);
+        if (!hasPrice || !hasTick || p == 0 || p >> 160 != 0) return (false, 0, 0);
+        // forge-lint: disable-next-line(unsafe-typecast)
+        int256 ti = int256(t);
+        if (ti < type(int24).min || ti > type(int24).max) return (false, 0, 0);
+        // forge-lint: disable-next-line(unsafe-typecast)
+        return (true, uint160(p), int24(ti));
+    }
+
     /// @notice {guard}, for a read the caller is about to make with
     ///         `{gas: GUARD_READ_GAS}`. Reverts {PriceReadOutOfGas} unless
     ///         that read is sure to receive its whole budget, checked before

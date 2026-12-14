@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {LibAccessControl} from "../libraries/LibAccessControl.sol";
+import {LibPoolRange} from "../libraries/LibPoolRange.sol";
 import {LibLaunchCrossChainReadiness} from "./LibLaunchCrossChainReadiness.sol";
 import {TestnetChains} from "../compliance/TestnetChains.sol";
 import {Strings} from "@openzeppelin/contracts/utils/Strings.sol";
@@ -44,6 +45,22 @@ interface ILaunchReadableDiamond {
         returns (uint256 armedFromDay, uint256 outstandingFresh, uint256 outstandingRecycled, uint256 paidOutRecycled);
     function getInteractionCurrentDay() external view returns (uint256 day, bool active);
     function rewardCustodyActivated() external view returns (bool);
+    function getDepthTierConfigBundle()
+        external
+        view
+        returns (
+            bool depthTieredLtvEnabled,
+            uint256 liquiditySlippageBps,
+            uint256 twapWindowSec,
+            uint256 twapConsistencyBps,
+            uint256 floorSizePad,
+            uint256 tier1SizePad,
+            uint256 tier2SizePad,
+            uint256 tier3SizePad,
+            uint256 tier1MaxInitLtvBps,
+            uint256 tier2MaxInitLtvBps,
+            uint256 tier3MaxInitLtvBps
+        );
 }
 
 /**
@@ -219,6 +236,25 @@ library LibLaunchReadiness {
         ///      urgent route off: any holder is then NOT MET on a production
         ///      chain. The proposal prints each declared account.
         address[] urgentApprovers;
+        /// @dev How the keeper sends its confidence readings (#4454, launch
+        ///      condition with PRC-546/553): privately, at varied times
+        ///      within each hour. No chain record can show how a transaction
+        ///      travelled, so this is the operator's declaration, carried in
+        ///      the proposal for the Governance Safe to review against the
+        ///      runbook. The zero value is {KeeperSendIntent.Undeclared}, so
+        ///      a launch that forgets to declare is NOT CHECKED, not met.
+        KeeperSendIntent keeperSend;
+    }
+
+    /// @notice How a launch declares the keeper sends its confidence
+    ///         readings (#4454). `PrivateVaried`: a private route, at varied
+    ///         times within each hour, and a skipped reading (with an alert)
+    ///         when that route is down, never a public send. `Public`:
+    ///         anything else.
+    enum KeeperSendIntent {
+        Undeclared,
+        PrivateVaried,
+        Public
     }
 
     /// @notice The reward role a launch declares for its chain (#2920).
@@ -287,7 +323,7 @@ library LibLaunchReadiness {
         view
         returns (Check[] memory checks)
     {
-        checks = new Check[](15);
+        checks = new Check[](17);
         checks[0] = _treasury(diamond);
         checks[1] = _sanctions(diamond);
         checks[2] = _priceFeed(diamond, declared.weth);
@@ -303,6 +339,8 @@ library LibLaunchReadiness {
         checks[12] = _riskAccessWait(diamond);
         checks[13] = _rewardCustodyActive(diamond);
         checks[14] = _urgentRouteOff(diamond, declared.urgentApprovers);
+        checks[15] = _readReach(diamond);
+        checks[16] = _keeperSend(declared.keeperSend);
     }
 
     /// @notice Whether every check was answered and met.
@@ -370,6 +408,47 @@ library LibLaunchReadiness {
         } catch {
             c.detail = "getRiskAccessUnlockCooldown() unreadable";
         }
+    }
+
+    /// @dev #4454 — the band and the probe slippage must keep a 0.05% pool's
+    ///      whole reach within one pool's read bound
+    ///      (`LibPoolRange.READ_CEILING`), or a confidence reading could stop
+    ///      short on the finest common fee tier. ConfigFacet refuses such a
+    ///      setting when it is made; this reads the settings as they stand.
+    function _readReach(address diamond) private view returns (Check memory c) {
+        c.label = "confidence read reach";
+        try ILaunchReadableDiamond(diamond).getDepthTierConfigBundle() returns (
+            bool, uint256 slip, uint256, uint256 band, uint256, uint256, uint256, uint256, uint256, uint256, uint256
+        ) {
+            uint256 reach = LibPoolRange.fiveBpReach(band, slip);
+            c.checkable = true;
+            c.met = reach <= LibPoolRange.READ_CEILING;
+            c.detail = string.concat(
+                "0.05% tier reach ",
+                Strings.toString(reach),
+                " reads, ceiling ",
+                Strings.toString(LibPoolRange.READ_CEILING)
+            );
+        } catch {
+            c.detail = "getDepthTierConfigBundle() unreadable";
+        }
+    }
+
+    /// @dev #4454 — keeper readings go by private send at varied times in
+    ///      each hour on a mainnet (a public send lets a watcher move
+    ///      liquidity around the reading). Declared, not read: see
+    ///      {Declared.keeperSend}. A testnet is met with any declaration.
+    function _keeperSend(KeeperSendIntent intent) private view returns (Check memory c) {
+        c.label = "keeper readings sent privately";
+        if (intent == KeeperSendIntent.Undeclared) {
+            c.detail = "keeper send route not declared";
+            return c;
+        }
+        c.checkable = true;
+        c.met = intent == KeeperSendIntent.PrivateVaried || TestnetChains.isTestnet(block.chainid);
+        c.detail = intent == KeeperSendIntent.PrivateVaried
+            ? "declared private, varied times"
+            : "declared public: a mainnet needs private sends";
     }
 
     /// @dev #3431 — every vault pays or approves only the endpoints fixed in

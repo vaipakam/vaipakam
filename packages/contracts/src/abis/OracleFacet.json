@@ -485,6 +485,11 @@
         "name": "unread",
         "type": "address[]",
         "internalType": "address[]"
+      },
+      {
+        "name": "lead",
+        "type": "address",
+        "internalType": "address"
       }
     ],
     "stateMutability": "view"

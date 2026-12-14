@@ -1333,7 +1333,7 @@ contract HelperTest {
     /// @dev Mirrors `DeployDiamond._getConfidenceReadingSelectors`.
     function getConfidenceReadingFacetSelectors() public pure returns (bytes4[] memory selectors) {
         selectors = new bytes4[](1);
-        selectors[0] = ConfidenceReadingFacet.readPool.selector;
+        selectors[0] = ConfidenceReadingFacet.readPools.selector;
     }
 
     function getFallbackMatchLegFacetSelectors() public pure returns (bytes4[] memory selectors) {
