@@ -494,6 +494,15 @@ export const copy = {
     actionsLater: B('Actions for this loan come in a later update.'),
     actionsTitle: B('Actions'),
     actionsMoreLater: B('The other actions come in a later update.'),
+    basketNotice: A(
+      'This loan holds a basket of {{count}} collateral assets, each valued on its own price and limits. This app does not offer steps on a basket loan yet; each step opens here once it is ready.',
+    ),
+    basketUnknown: A('How this loan holds its collateral could not be read, so no collateral figure or step is shown. Try again later.'),
+    rowLeg: B('Asset {{n}}'),
+    legCaps: B('{{amount}}; opening limit {{opening}}%, lender limit {{lender}}'),
+    legLenderNone: B('none'),
+    legLenderCap: B('{{rate}}%'),
+    basketHealth: B('Not shown yet: this app does not read basket values yet'),
   },
   schedule: {
     title: B('Interest schedule'),

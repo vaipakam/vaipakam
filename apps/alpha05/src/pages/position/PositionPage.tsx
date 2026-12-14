@@ -15,7 +15,7 @@ import { CADENCE_NAME, isCadence } from '../../shared/offers/cadence';
 import { ASSET_ERC20, LOAN_STATUS_ACTIVE, LOAN_STATUS_FALLBACK_PENDING, isLiveStatus, loanObligations, loanStatusName } from '../../shared/positions/model';
 import { assetAmount } from '../../shared/positions/assetAmount';
 import { InterestLine, ReadState, StageLine } from '../../shared/positions/PositionSections';
-import { ILLIQUID, readLoanView, holdsASide, recordedInitFeeBps, roleOf, treasuryShareBps, type DefaultRefusal, type LoanView, type Role } from '../../shared/positions/loanView';
+import { ILLIQUID, readLoanView, holdsASide, recordedInitFeeBps, roleOf, treasuryShareBps, type DefaultRefusal, type LoanView } from '../../shared/positions/loanView';
 import { useOwnRead } from '../../shared/reads/useOwnRead';
 import { tokenAmount, useTokenMeta, type TokenMetaMap } from '../../shared/reads/tokens';
 import { formatBps, formatScaled, formatSpan, formatUtc, shortAddress } from '../../shared/ui/format';
@@ -28,6 +28,8 @@ import { GetCash, cashLoanOf, useCashFlowHeld } from './GetCash';
 import { HeldRecommitCard, useHeldRecommitHeld } from './HeldRecommitCard';
 import { LendAgainCard } from './LendAgainCard';
 import { LoanActions } from './LoanActions';
+import { BasketLoanBody } from './BasketLoanBody';
+import { RoleLine, StatusLine } from './StatusLines';
 import { FallbackEndCard, useFallbackFinishHeld } from './FallbackEndCard';
 import { RunItYourselfCard, useRunHeld } from './RunItYourselfCard';
 import { StandingStepsCard, useStandingHeld } from './StandingStepsCard';
@@ -86,7 +88,11 @@ export function PositionPage() {
   const chain = getSupportedChain(own?.chainId ?? chainId);
   const diamond = (chain?.diamondAddress ?? '0x') as Hex;
   const view = useOwnRead(['position', diamond, loanId?.toString() ?? ''], (c) => readLoanView(c, diamond, loanId!), { enabled: chain !== null && loanId !== null });
-  const meta = useTokenMeta(view.data?.view ? [view.data.view.loan.principalAsset, view.data.view.loan.collateralAsset, view.data.view.loan.prepayAsset] : []).data;
+  const loaded = view.data?.view ?? null;
+  // A basket's legs are named in its own record, not in the loan's collateral
+  // field (#4537), so their token facts are read too.
+  const legAssets = loaded?.collateral.kind === 'basket' ? loaded.collateral.legs.map((g) => g.asset) : [];
+  const meta = useTokenMeta(loaded ? [loaded.loan.principalAsset, loaded.loan.collateralAsset, loaded.loan.prepayAsset, ...legAssets] : []).data;
 
   return (
     <main className="page position" aria-labelledby="position-title">
@@ -126,7 +132,11 @@ export function PositionPage() {
               v === null ? (
                 <p className="tier-a">{format('position.notFound', { id: loanId.toString(), chain: chain.name })}</p>
               ) : (
-                <LoanBody loanId={loanId} view={v} own={own} chain={chain} meta={meta} />
+                v.collateral.kind === 'single' ? (
+                  <LoanBody loanId={loanId} view={v} own={own} chain={chain} meta={meta} />
+                ) : (
+                  <BasketLoanBody view={v} meta={meta} />
+                )
               )
             }
           </ReadState>
@@ -450,46 +460,5 @@ function LoanBody({ loanId, view: v, own, chain, meta }: { loanId: bigint; view:
         </p>
       )}
     </>
-  );
-}
-
-function StatusLine({ status }: { status: number }) {
-  const { text, format } = useCopy();
-  const name = loanStatusName(status);
-  const KEYS: Record<string, CopyKey> = {
-    active: 'position.statusActive',
-    fallback: 'position.statusFallback',
-    repaid: 'positions.statusRepaid',
-    defaulted: 'positions.statusDefaulted',
-    settled: 'positions.statusSettled',
-    matched: 'position.statusMatchedOpen',
-  };
-  const adverse = status === LOAN_STATUS_FALLBACK_PENDING || name === 'defaulted';
-  const key = KEYS[name];
-  return (
-    <p className={adverse ? 'tier-a stage' : 'tier-b'} data-status={name} data-testid="position-status">
-      {key ? text(key) : format('positions.statusUnknown', { number: String(status) })}
-    </p>
-  );
-}
-
-function RoleLine({ role }: { role: Role | null }) {
-  const key: CopyKey =
-    role === null
-      ? 'position.roleConfirming'
-      : role.lender && role.borrower
-        ? 'position.roleBoth'
-        : role.lender
-          ? 'position.roleLender'
-          : role.borrower
-            ? 'position.roleBorrower'
-            : 'position.roleNone';
-  return (
-    <div
-      data-testid="position-role"
-      data-role={role === null ? 'confirming' : role.lender && role.borrower ? 'both' : role.lender ? 'lender' : role.borrower ? 'borrower' : 'none'}
-    >
-      <WhyLink summaryKey={key} detailKey="position.roleWhy" />
-    </div>
   );
 }
