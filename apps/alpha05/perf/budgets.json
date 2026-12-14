@@ -45,6 +45,328 @@
           "reason": "Set at the figure after part 1 (#4485): the shared errors and events once, the whole Diamond ABI, and the shell's facets."
         }
       ]
+    },
+    "firstLoad.timeMs": {
+      "source": "tasks",
+      "unit": "ms",
+      "what": "Time from navigation to the first screen accepting a click, cold cache, throttled network.",
+      "budget": 3300,
+      "tolerance": 0.5,
+      "toleranceReason": "The two runs differed by about 30%; half again covers runner noise while a doubling still fails.",
+      "history": [
+        {
+          "budget": 3300,
+          "reason": "Set from the larger of Two passing runs of the CI speed tier on the local chain (#4487), on commits 5d3db6e and 3a61c06."
+        }
+      ]
+    },
+    "borrow.signatures": {
+      "source": "tasks",
+      "unit": "count",
+      "what": "Take a lender offer whole: wallet signature requests.",
+      "budget": 1,
+      "tolerance": 0,
+      "toleranceReason": "A count: one more signature is a change the user feels, so it must be stated here.",
+      "history": [
+        {
+          "budget": 1,
+          "reason": "Set from the larger of Two passing runs of the CI speed tier on the local chain (#4487), on commits 5d3db6e and 3a61c06."
+        }
+      ]
+    },
+    "borrow.transactions": {
+      "source": "tasks",
+      "unit": "count",
+      "what": "Take a lender offer whole: transactions sent.",
+      "budget": 2,
+      "tolerance": 0,
+      "toleranceReason": "A count: one more transaction is a change the user pays for, so it must be stated here.",
+      "history": [
+        {
+          "budget": 2,
+          "reason": "Set from the larger of Two passing runs of the CI speed tier on the local chain (#4487), on commits 5d3db6e and 3a61c06."
+        }
+      ]
+    },
+    "borrow.reads": {
+      "source": "tasks",
+      "unit": "count",
+      "what": "Take a lender offer whole: chain reads from opening the task to the result on screen.",
+      "budget": 74,
+      "tolerance": 0.15,
+      "toleranceReason": "Reads vary with polling timing; the two runs differed by up to 8%. Fifteen percent leaves room for that and still catches a page reading twice.",
+      "history": [
+        {
+          "budget": 74,
+          "reason": "Set from the larger of Two passing runs of the CI speed tier on the local chain (#4487), on commits 5d3db6e and 3a61c06."
+        }
+      ]
+    },
+    "borrow.quoteMs": {
+      "source": "tasks",
+      "unit": "ms",
+      "what": "Take a lender offer whole: time from the last input to the figures shown.",
+      "budget": 1200,
+      "tolerance": 0.5,
+      "toleranceReason": "Shared runners vary by tens of percent; half again still catches a quote that doubles.",
+      "history": [
+        {
+          "budget": 1200,
+          "reason": "Set from the larger of Two passing runs of the CI speed tier on the local chain (#4487), on commits 5d3db6e and 3a61c06."
+        }
+      ]
+    },
+    "borrow.confirmToScreenMs": {
+      "source": "tasks",
+      "unit": "ms",
+      "what": "Take a lender offer whole: time from the confirmed transaction to the result on screen.",
+      "budget": 900,
+      "tolerance": 1.0,
+      "toleranceReason": "The two runs differed by up to four times on the shortest task, because block polling dominates; the tolerance is wide, and the read and transaction counts are the tight checks.",
+      "history": [
+        {
+          "budget": 900,
+          "reason": "Set from the larger of Two passing runs of the CI speed tier on the local chain (#4487), on commits 5d3db6e and 3a61c06."
+        }
+      ]
+    },
+    "lend.signatures": {
+      "source": "tasks",
+      "unit": "count",
+      "what": "Post a lender offer: wallet signature requests.",
+      "budget": 0,
+      "tolerance": 0,
+      "toleranceReason": "A count: one more signature is a change the user feels, so it must be stated here.",
+      "history": [
+        {
+          "budget": 0,
+          "reason": "Set from the larger of Two passing runs of the CI speed tier on the local chain (#4487), on commits 5d3db6e and 3a61c06."
+        }
+      ]
+    },
+    "lend.transactions": {
+      "source": "tasks",
+      "unit": "count",
+      "what": "Post a lender offer: transactions sent.",
+      "budget": 2,
+      "tolerance": 0,
+      "toleranceReason": "A count: one more transaction is a change the user pays for, so it must be stated here.",
+      "history": [
+        {
+          "budget": 2,
+          "reason": "Set from the larger of Two passing runs of the CI speed tier on the local chain (#4487), on commits 5d3db6e and 3a61c06."
+        }
+      ]
+    },
+    "lend.reads": {
+      "source": "tasks",
+      "unit": "count",
+      "what": "Post a lender offer: chain reads from opening the task to the result on screen.",
+      "budget": 72,
+      "tolerance": 0.15,
+      "toleranceReason": "Reads vary with polling timing; the two runs differed by up to 8%. Fifteen percent leaves room for that and still catches a page reading twice.",
+      "history": [
+        {
+          "budget": 72,
+          "reason": "Set from the larger of Two passing runs of the CI speed tier on the local chain (#4487), on commits 5d3db6e and 3a61c06."
+        }
+      ]
+    },
+    "lend.quoteMs": {
+      "source": "tasks",
+      "unit": "ms",
+      "what": "Post a lender offer: time from the last input to the figures shown.",
+      "budget": 1500,
+      "tolerance": 0.5,
+      "toleranceReason": "Shared runners vary by tens of percent; half again still catches a quote that doubles.",
+      "history": [
+        {
+          "budget": 1500,
+          "reason": "Set from the larger of Two passing runs of the CI speed tier on the local chain (#4487), on commits 5d3db6e and 3a61c06."
+        }
+      ]
+    },
+    "lend.confirmToScreenMs": {
+      "source": "tasks",
+      "unit": "ms",
+      "what": "Post a lender offer: time from the confirmed transaction to the result on screen.",
+      "budget": 1000,
+      "tolerance": 1.0,
+      "toleranceReason": "The two runs differed by up to four times on the shortest task, because block polling dominates; the tolerance is wide, and the read and transaction counts are the tight checks.",
+      "history": [
+        {
+          "budget": 1000,
+          "reason": "Set from the larger of Two passing runs of the CI speed tier on the local chain (#4487), on commits 5d3db6e and 3a61c06."
+        }
+      ]
+    },
+    "repay.signatures": {
+      "source": "tasks",
+      "unit": "count",
+      "what": "Repay a loan in full: wallet signature requests.",
+      "budget": 0,
+      "tolerance": 0,
+      "toleranceReason": "A count: one more signature is a change the user feels, so it must be stated here.",
+      "history": [
+        {
+          "budget": 0,
+          "reason": "Set from the larger of Two passing runs of the CI speed tier on the local chain (#4487), on commits 5d3db6e and 3a61c06."
+        }
+      ]
+    },
+    "repay.transactions": {
+      "source": "tasks",
+      "unit": "count",
+      "what": "Repay a loan in full: transactions sent.",
+      "budget": 3,
+      "tolerance": 0,
+      "toleranceReason": "A count: one more transaction is a change the user pays for, so it must be stated here.",
+      "history": [
+        {
+          "budget": 3,
+          "reason": "Set from the larger of Two passing runs of the CI speed tier on the local chain (#4487), on commits 5d3db6e and 3a61c06."
+        }
+      ]
+    },
+    "repay.reads": {
+      "source": "tasks",
+      "unit": "count",
+      "what": "Repay a loan in full: chain reads from opening the task to the result on screen.",
+      "budget": 68,
+      "tolerance": 0.15,
+      "toleranceReason": "Reads vary with polling timing; the two runs differed by up to 8%. Fifteen percent leaves room for that and still catches a page reading twice.",
+      "history": [
+        {
+          "budget": 68,
+          "reason": "Set from the larger of Two passing runs of the CI speed tier on the local chain (#4487), on commits 5d3db6e and 3a61c06."
+        }
+      ]
+    },
+    "repay.confirmToScreenMs": {
+      "source": "tasks",
+      "unit": "ms",
+      "what": "Repay a loan in full: time from the confirmed transaction to the result on screen.",
+      "budget": 400,
+      "tolerance": 1.0,
+      "toleranceReason": "The two runs differed by up to four times on the shortest task, because block polling dominates; the tolerance is wide, and the read and transaction counts are the tight checks.",
+      "history": [
+        {
+          "budget": 400,
+          "reason": "Set from the larger of Two passing runs of the CI speed tier on the local chain (#4487), on commits 5d3db6e and 3a61c06."
+        }
+      ]
+    },
+    "claim.signatures": {
+      "source": "tasks",
+      "unit": "count",
+      "what": "Claim what a closed loan owes: wallet signature requests.",
+      "budget": 0,
+      "tolerance": 0,
+      "toleranceReason": "A count: one more signature is a change the user feels, so it must be stated here.",
+      "history": [
+        {
+          "budget": 0,
+          "reason": "Set from the larger of Two passing runs of the CI speed tier on the local chain (#4487), on commits 5d3db6e and 3a61c06."
+        }
+      ]
+    },
+    "claim.transactions": {
+      "source": "tasks",
+      "unit": "count",
+      "what": "Claim what a closed loan owes: transactions sent.",
+      "budget": 1,
+      "tolerance": 0,
+      "toleranceReason": "A count: one more transaction is a change the user pays for, so it must be stated here.",
+      "history": [
+        {
+          "budget": 1,
+          "reason": "Set from the larger of Two passing runs of the CI speed tier on the local chain (#4487), on commits 5d3db6e and 3a61c06."
+        }
+      ]
+    },
+    "claim.reads": {
+      "source": "tasks",
+      "unit": "count",
+      "what": "Claim what a closed loan owes: chain reads from opening the task to the result on screen.",
+      "budget": 65,
+      "tolerance": 0.15,
+      "toleranceReason": "Reads vary with polling timing; the two runs differed by up to 8%. Fifteen percent leaves room for that and still catches a page reading twice.",
+      "history": [
+        {
+          "budget": 65,
+          "reason": "Set from the larger of Two passing runs of the CI speed tier on the local chain (#4487), on commits 5d3db6e and 3a61c06."
+        }
+      ]
+    },
+    "claim.confirmToScreenMs": {
+      "source": "tasks",
+      "unit": "ms",
+      "what": "Claim what a closed loan owes: time from the confirmed transaction to the result on screen.",
+      "budget": 1100,
+      "tolerance": 1.0,
+      "toleranceReason": "The two runs differed by up to four times on the shortest task, because block polling dominates; the tolerance is wide, and the read and transaction counts are the tight checks.",
+      "history": [
+        {
+          "budget": 1100,
+          "reason": "Set from the larger of Two passing runs of the CI speed tier on the local chain (#4487), on commits 5d3db6e and 3a61c06."
+        }
+      ]
+    },
+    "withdraw.signatures": {
+      "source": "tasks",
+      "unit": "count",
+      "what": "Withdraw from the vault to the wallet: wallet signature requests.",
+      "budget": 0,
+      "tolerance": 0,
+      "toleranceReason": "A count: one more signature is a change the user feels, so it must be stated here.",
+      "history": [
+        {
+          "budget": 0,
+          "reason": "Set from the larger of Two passing runs of the CI speed tier on the local chain (#4487), on commits 5d3db6e and 3a61c06."
+        }
+      ]
+    },
+    "withdraw.transactions": {
+      "source": "tasks",
+      "unit": "count",
+      "what": "Withdraw from the vault to the wallet: transactions sent.",
+      "budget": 1,
+      "tolerance": 0,
+      "toleranceReason": "A count: one more transaction is a change the user pays for, so it must be stated here.",
+      "history": [
+        {
+          "budget": 1,
+          "reason": "Set from the larger of Two passing runs of the CI speed tier on the local chain (#4487), on commits 5d3db6e and 3a61c06."
+        }
+      ]
+    },
+    "withdraw.reads": {
+      "source": "tasks",
+      "unit": "count",
+      "what": "Withdraw from the vault to the wallet: chain reads from opening the task to the result on screen.",
+      "budget": 60,
+      "tolerance": 0.15,
+      "toleranceReason": "Reads vary with polling timing; the two runs differed by up to 8%. Fifteen percent leaves room for that and still catches a page reading twice.",
+      "history": [
+        {
+          "budget": 60,
+          "reason": "Set from the larger of Two passing runs of the CI speed tier on the local chain (#4487), on commits 5d3db6e and 3a61c06."
+        }
+      ]
+    },
+    "withdraw.confirmToScreenMs": {
+      "source": "tasks",
+      "unit": "ms",
+      "what": "Withdraw from the vault to the wallet: time from the confirmed transaction to the result on screen.",
+      "budget": 1300,
+      "tolerance": 1.0,
+      "toleranceReason": "The two runs differed by up to four times on the shortest task, because block polling dominates; the tolerance is wide, and the read and transaction counts are the tight checks.",
+      "history": [
+        {
+          "budget": 1300,
+          "reason": "Set from the larger of Two passing runs of the CI speed tier on the local chain (#4487), on commits 5d3db6e and 3a61c06."
+        }
+      ]
     }
   }
 }

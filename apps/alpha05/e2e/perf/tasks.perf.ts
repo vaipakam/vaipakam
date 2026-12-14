@@ -39,6 +39,8 @@ test('first load: what a cold visit downloads before the first screen can act, a
   const { page } = await launchWallet('visitor', { preAuthorized: false });
   const cdp = await page.context().newCDPSession(page);
   await throttle(page);
+  // The response events below fire only once the Network domain is on.
+  await cdp.send('Network.enable');
   // Cold: no HTTP cache and no service worker copy from the fixture's first visit.
   await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
   await cdp.send('Network.setBypassServiceWorker', { bypass: true });
