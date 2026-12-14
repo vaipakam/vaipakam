@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { useAccount } from 'wagmi';
 import { getSupportedChain } from '../../chain/chains';
 import { WalletNeeded } from '../../shared/wallet/WalletNeeded';
@@ -10,9 +11,24 @@ import { RewardsWidget } from '../../shared/claims/RewardsWidget';
 import { useStatusStrip } from './StatusStrip';
 import { useHomeBook } from './useHomeBook';
 import { YourPositions } from './YourPositions';
-import { MoneyGlance } from './MoneyGlance';
 import { usePositionBook } from '../../shared/positions/usePositionBook';
 import { VaultCodeBanner } from '../../shared/vaultCode/VaultCodeSection';
+
+/**
+ * The money glance renders only for a connected wallet on a supported
+ * network, so it is loaded on demand and stays out of the first load (#4521:
+ * the alpha05 first-load budget). A failed load says so, never an empty gap.
+ */
+const MoneyGlance = lazy(() =>
+  import('./MoneyGlance')
+    .then((m) => ({ default: m.MoneyGlance }))
+    .catch(() => ({ default: GlanceUnavailable })),
+);
+
+function GlanceUnavailable() {
+  const { text } = useCopy();
+  return <p className="tier-a" data-testid="glance-load-failed">{text('glance.loadFailed')}</p>;
+}
 
 /**
  * Home (rulebook §4: positions with next action, deadlines, first-run
@@ -63,7 +79,9 @@ export function HomePage() {
         <>
           <VaultCodeBanner />
           <FirstRunCards />
-          <MoneyGlance book={positionBook} />
+          <Suspense fallback={<p className="tier-b">{text('glance.reading')}</p>}>
+            <MoneyGlance book={positionBook} />
+          </Suspense>
           <YourPositions book={book} />
           <Faucet />
           <IntentChooser />

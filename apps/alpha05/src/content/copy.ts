@@ -1656,6 +1656,7 @@ export const copy = {
     noPrice: B('No price'),
     notRead: B('Not read'),
     reading: B('Reading…'),
+    loadFailed: A('Your money at a glance could not be loaded. Reload the page to try again.'),
     asOf: B('Prices and amounts owed as of block {{block}}, {{when}}.'),
     sources: B('Balances come from the latest read of each page, so they can be a few blocks apart.'),
     rounding: B('Each total uses the protocol’s own price now: what you owe is rounded up, what you hold down.'),
