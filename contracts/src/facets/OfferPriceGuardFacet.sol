@@ -10,6 +10,7 @@ import {LibAuth} from "../libraries/LibAuth.sol";
 import {LibOfferRefund} from "../libraries/LibOfferRefund.sol";
 import {LegalFacet} from "./LegalFacet.sol";
 import {CadenceAdmissionFacet} from "./CadenceAdmissionFacet.sol";
+import {CollateralConcentrationFacet} from "./CollateralConcentrationFacet.sol";
 
 /**
  * @title  OfferPriceGuardFacet
@@ -202,7 +203,11 @@ contract OfferPriceGuardFacet is DiamondPausable, IVaipakamErrors {
         // token, who owns the loan side that offer creates, is flagged by
         // the sanctions oracle.
         // The accept refuses `SanctionedAddress(holder)`. Appended.
-        OfferHolderFlagged
+        OfferHolderFlagged,
+        // #4475 — the collateral's opening stamp is outside the bound a
+        // borrower's offer carries; loan creation refuses
+        // `OpeningStampBelowBound`. Appended.
+        OpeningStampOutsideBound
     }
 
     /**
@@ -211,8 +216,9 @@ contract OfferPriceGuardFacet is DiamondPausable, IVaipakamErrors {
      *         `partyA` and `partyB` (0 = skip), where `otherOfferId` (0 =
      *         none) is the other maker's offer in a match: the screens on the
      *         closing state, the holder of each offer's token where it is not
-     *         the creator (#3744), the parties' Terms acceptance, the cadence rule, then the
-     *         price-move guards, in loan creation's order.
+     *         the creator (#3744), the parties' Terms acceptance, the cadence rule, the
+     *         price-move guards, then the borrower's bound on the opening
+     *         stamp (#4475).
      * @dev The match and standing-intent previews ask it; each check asks
      *      the entry loan creation itself calls, so the refusal is the one it
      *      would raise. Not for a lender-sale vehicle, which the cadence rule
@@ -243,6 +249,12 @@ contract OfferPriceGuardFacet is DiamondPausable, IVaipakamErrors {
             try OfferPriceGuardFacet(address(this)).requireOfferPriceGuardsClear(offerId, otherOfferId) {} catch {
                 return OriginationRefusal.PriceGuardRefused;
             }
+        }
+        // #4475 — loan creation stamps the collateral inside the borrower's
+        // bound; the host answers false for an offer that carries none.
+        CollateralConcentrationFacet cc = CollateralConcentrationFacet(address(this));
+        if (cc.openingStampOutsideBound(offerId) || (otherOfferId != 0 && cc.openingStampOutsideBound(otherOfferId))) {
+            return OriginationRefusal.OpeningStampOutsideBound;
         }
         return OriginationRefusal.None;
     }

@@ -479,6 +479,8 @@ function signedOrder(over = {}) {
     signer: `0x${'c'.repeat(40)}`, nonce: '0', deadline: '0',
     ...NO_COLLECTION,
     ...NO_RATE_LINK,
+    // #4475 — the borrower's bound on the opening stamp; "no bound".
+    minLiquidationLtvBps: '0', maxLiqDiscountBps: '10000',
     ...over,
   };
 }
