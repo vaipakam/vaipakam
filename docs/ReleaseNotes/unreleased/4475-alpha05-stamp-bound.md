@@ -1,4 +1,4 @@
-## alpha05 — the borrower signs the liquidation line and discount they were shown (PR #<n>)
+## alpha05 — the borrower signs the liquidation line and discount they were shown (PR #4490)
 
 A loan on priced collateral fixes two figures at opening: its liquidation
 line and the discount a liquidator may buy the collateral at. The contracts
