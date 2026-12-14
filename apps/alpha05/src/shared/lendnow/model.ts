@@ -1,6 +1,6 @@
 /**
  * #4436 — "Lend now": lending at once to borrowers who are already waiting,
- * by hand, beside the Auto-lend setting that waits for them
+ * by hand, beside the Auto-lend slot that waits for them
  * (LenderKitDesign section 18). This module is the screen's rules, with no
  * reads: which source can fund a request, what the lender's typed filters
  * keep, the order the list is shown in, the running totals a pick is held
@@ -10,7 +10,7 @@
  * opens ordered by how long each request has waited, longest first, and the
  * screen says so. Every fill is its own loan through a route that exists
  * today: a direct accept paid from the wallet, or a fill from the lender's
- * own Auto-lend setting paid from the lending balance (`matchIntent`).
+ * own Auto-lend slot paid from the lending balance (`matchIntent`).
  */
 import type { StoredOffer } from '../offers/acceptTerms';
 import type { NotTakeable } from '../offers/model';
@@ -28,7 +28,7 @@ const BPS = 10_000n;
  *  accept by this wallet, or the reason none can be taken. */
 export type WalletVerdict = { kind: 'ok'; preview: AcceptPreview } | { kind: 'refused'; why: NotTakeable };
 
-/** One of the lender's own running Auto-lend settings on the request's pair,
+/** One of the lender's own running Auto-lend slots on the request's pair,
  *  with the protocol's preview of a fill from it, asked as the lender would
  *  send it. A null verdict: the preview gave no answer. */
 export interface SlotVerdict {

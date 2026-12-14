@@ -12,7 +12,7 @@
  *    time it was posted; the protocol's preview of a direct accept by this
  *    wallet; the loan-to-value at current prices with the ratio it would be
  *    liquidated at and the network's cap for new loans; and, for each of
- *    the lender's running Auto-lend settings on the request's pair, the
+ *    the lender's running Auto-lend slots on the request's pair, the
  *    protocol's preview of a fill from it.
  *
  * Every figure that could not be read is reported as unread with its
@@ -154,7 +154,7 @@ export interface UnreadRequest {
   reason: string;
 }
 
-/** The lender's Auto-lend settings on the asset, as listed at the block. */
+/** The lender's Auto-lend slots on the asset, as listed at the block. */
 export interface LenderSettings {
   /** Running settings on the asset (active, end date not passed). */
   running: IntentSummary[];

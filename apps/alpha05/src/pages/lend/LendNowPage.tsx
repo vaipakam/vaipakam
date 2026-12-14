@@ -1,0 +1,476 @@
+import { useMemo, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { getAddress, isAddress, parseUnits } from 'viem';
+import { useAccount } from 'wagmi';
+import { useOwnStateClient } from '../../chain/ownRail';
+import { getSupportedChain } from '../../chain/chains';
+import { useMode } from '../../app/ModeContext';
+import { AcceptOffer } from '../../shared/accept/AcceptOffer';
+import { storedSource } from '../../shared/accept/acceptSource';
+import { useCopy } from '../../shared/copy/useCopy';
+import { guideUrl } from '../../shared/help/guide';
+import { WhyLink } from '../../shared/help/WhyLink';
+import { saveLastPair, suggestedAssets } from '../../shared/offers/assets';
+import { useTokenMeta } from '../../shared/reads/tokens';
+import { tokenAmount } from '../../shared/reads/tokenMeta';
+import { useOwnRead } from '../../shared/reads/useOwnRead';
+import { useWorldRail } from '../../shared/reads/world/WorldRailContext';
+import { TermsPrompt } from '../../shared/terms/TermsPrompt';
+import { useTerms } from '../../shared/terms/useTerms';
+import { useTermsGate } from '../../shared/terms/useTermsGate';
+import { useStoredValue, useTxEntry } from '../../shared/tx/txStore';
+import { Notice } from '../../shared/ui/Notice';
+import { formatBps, shortAddress } from '../../shared/ui/format';
+import {
+  byTimeWaited,
+  confirmationsOf,
+  filtersFromSlot,
+  NO_FILTERS,
+  passes,
+  pickRefusals,
+  togglePick,
+  totalsOf,
+  type LendFilters,
+  type LendPick,
+  type PickRefusal,
+} from '../../shared/lendnow/model';
+import { LEND_NOW_BATCH, readLendNow, readRequestIds, readResetFirst } from '../../shared/lendnow/reads';
+import { SlotFill } from '../../shared/lendnow/SlotFill';
+import { WaitingRow } from '../../shared/lendnow/WaitingRow';
+import { LEND_PAIR_STORE } from './LendPage';
+
+type Hex = `0x${string}`;
+
+const KEY = 'lend.now';
+
+/** The store key one pick's own flow keeps its review and tracker under. */
+export function lendNowFlowKey(p: LendPick): string {
+  return p.source.kind === 'wallet' ? `${KEY}.accept.${p.offerId.toString()}` : `${KEY}.slot.${p.offerId.toString()}`;
+}
+
+/** The picks being sent, one after another, and how far the sending got. */
+interface Sending {
+  picks: LendPick[];
+  /** The pick whose own flow is open now; `picks.length` once every pick
+   *  was offered or the lender stopped. */
+  at: number;
+  stopped: boolean;
+}
+
+function parsePart(v: string, decimals: number): bigint | null {
+  const t = v.trim();
+  if (t === '' || !/^\d+(\.\d+)?$/.test(t)) return null;
+  try {
+    return parseUnits(t, decimals);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * #4436 — Lend now (LenderKitDesign section 18): lending at once, by hand, to
+ * borrowers who are already waiting, beside the Auto-lend slot that waits
+ * for them. Facts only: the list opens ordered by how long each request has
+ * waited and says so; the filters start empty; nothing is pre-selected,
+ * ranked or recommended. Each pick is its own loan through a route that
+ * exists today, a direct accept from the wallet or a fill from the lender's
+ * own Auto-lend slot paid from the lending balance, each with its own
+ * review and dry run, sent one after another; stopping part way leaves the
+ * fills already sent standing.
+ */
+export function LendNowPage() {
+  const copy = useCopy();
+  const { text, format } = copy;
+  const { mode } = useMode();
+  const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const { status, chainId } = useAccount();
+  const connected = status === 'connected';
+  const chain = getSupportedChain(chainId);
+  const own = useOwnStateClient();
+  const terms = useTerms();
+  const termsGate = useTermsGate(`${KEY}.terms`, chain, own);
+  const world = useWorldRail();
+  const diamond = (chain?.diamondAddress ?? '0x') as Hex;
+
+  const suggested = chain ? suggestedAssets(chain) : [];
+  const fromLink = params.get('asset');
+  const [asset, setAsset] = useState<Hex | null>(fromLink && isAddress(fromLink) ? getAddress(fromLink) : (suggested[0]?.address ?? null));
+  const [shown, setShown] = useState(LEND_NOW_BATCH);
+  const [filters, setFilters] = useState<LendFilters>(NO_FILTERS);
+  const [typed, setTyped] = useState({ maxLtv: '', maxTerm: '', minRate: '', amountMin: '', amountMax: '' });
+  const [picks, setPicks] = useStoredValue<LendPick[]>(`${KEY}:picks`);
+  const [sending, setSending] = useStoredValue<Sending>(`${KEY}:sending`);
+  const [pendingStart, setPendingStart] = useState(false);
+  const chosen = picks ?? [];
+
+  const ready = connected && chain !== null && own !== null && asset !== null;
+  const ids = useOwnRead(['lendNow', 'ids', asset?.toLowerCase()], (c) => readRequestIds(world.indexerFor(chain!.chainId), chain!.chainId, c, diamond, asset!), {
+    enabled: ready,
+  });
+  const batch = ids.data?.ids.slice(0, shown) ?? [];
+  const read = useOwnRead(['lendNow', 'rows', asset?.toLowerCase(), batch.map(String).join(',')], (c) => readLendNow(c, diamond, own!.account, asset!, batch), {
+    enabled: ready && ids.data !== null,
+  });
+  const data = read.data;
+  const allowance = data?.allowance ?? null;
+  const reset = useOwnRead(['lendNow', 'reset', asset?.toLowerCase(), String(allowance)], (c) => readResetFirst(c, asset!, own!.account, diamond, allowance!), {
+    enabled: ready && allowance !== null && allowance > 0n,
+  });
+  const resetFirst = allowance === 0n ? false : (reset.data ?? null);
+
+  const collaterals = useMemo(() => [...new Set((data?.rows ?? []).map((r) => r.offer.collateralAsset.toLowerCase()))].map((a) => getAddress(a)), [data]);
+  const meta = useTokenMeta([...suggested.map((s) => s.address), ...(asset ? [asset] : []), ...collaterals]).data;
+  const decimals = asset ? (meta?.[asset.toLowerCase()]?.decimals ?? null) : null;
+  const symbol = (a: Hex) => meta?.[a.toLowerCase()]?.symbol ?? shortAddress(a);
+  const amt = (v: bigint) => (asset ? tokenAmount(v, asset, meta, format) : v.toString());
+
+  const rowsById = useMemo(() => new Map((data?.rows ?? []).map((r) => [r.offer.id, r])), [data]);
+  const listed = byTimeWaited((data?.rows ?? []).filter((r) => passes(r, filters)));
+  const slots = data?.settings?.running ?? [];
+  const refusals = data ? pickRefusals(chosen, rowsById, data.funds, slots) : [];
+  const totals = totalsOf(chosen, rowsById);
+  const confirms = confirmationsOf(chosen, rowsById, allowance ?? 0n, allowance === null ? null : resetFirst);
+
+  const applyTyped = (next: typeof typed) => {
+    setTyped(next);
+    setFilters((f) => ({
+      ...f,
+      maxLtvBps: parsePart(next.maxLtv, 2),
+      maxTermDays: /^\d+$/.test(next.maxTerm.trim()) ? BigInt(next.maxTerm.trim()) : null,
+      minRateBps: parsePart(next.minRate, 2),
+      amountMin: decimals === null ? null : parsePart(next.amountMin, decimals),
+      amountMax: decimals === null ? null : parsePart(next.amountMax, decimals),
+    }));
+  };
+  const clearFilters = () => {
+    setFilters(NO_FILTERS);
+    setTyped({ maxLtv: '', maxTerm: '', minRate: '', amountMin: '', amountMax: '' });
+  };
+
+  const refusalText = (r: PickRefusal): string => {
+    if (r.kind === 'wallet') return r.have === null ? format('lendNow.overWalletUnread', { total: amt(r.total) }) : format('lendNow.overWallet', { total: amt(r.total), have: amt(r.have) });
+    if (r.kind === 'balance') return r.have === null ? format('lendNow.overBalanceUnread', { total: amt(r.total) }) : format('lendNow.overBalance', { total: amt(r.total), have: amt(r.have) });
+    return format('lendNow.overSlot', { slot: String(r.slot + 1), coll: symbol(r.collateral), total: amt(r.total), have: amt(r.have) });
+  };
+
+  const begin = () => setSending({ picks: chosen, at: 0, stopped: false });
+  const start = () => {
+    if (terms.data?.kind === 'needed') {
+      setPendingStart(true);
+      termsGate.start(terms.data);
+      return;
+    }
+    begin();
+  };
+  const next = () => setSending((s) => (s === null ? s : { ...s, at: s.at + 1 }));
+  const stop = () => setSending((s) => (s === null ? s : { ...s, at: s.picks.length, stopped: true }));
+  const finish = () => {
+    setSending(null);
+    setPicks(null);
+    read.refetch();
+  };
+
+  const termsOpen = termsGate.session !== null;
+  const current = sending !== null && sending.at < sending.picks.length ? sending.picks[sending.at]! : null;
+  const after = sending !== null && sending.at >= sending.picks.length;
+  const busy = sending !== null;
+
+  return (
+    <main className="page lend lend-now" aria-labelledby="lend-now-title">
+      <h1 id="lend-now-title">{text('lendNow.title')}</h1>
+      <p className="tier-a">{text('lendNow.intro')}</p>
+      <WhyLink summaryKey="lendNow.howSummary" detailKey="lendNow.howWhy" />
+      <p className="tier-b">
+        <Link to="/lend">{text('lendNow.backToLend')}</Link>
+      </p>
+      {!connected && <p className="tier-b">{text('lend.connect')}</p>}
+      {connected && chain === null && <p className="tier-b">{text('lend.unsupported')}</p>}
+      {ready && !busy && (
+        <section className="borrow-section" aria-labelledby="lend-now-asset">
+          <h2 id="lend-now-asset">{text('lendNow.assetTitle')}</h2>
+          <label className="field">
+            <span>{text('lendNow.assetLabel')}</span>
+            <select
+              value={asset ?? ''}
+              onChange={(e) => {
+                setAsset(getAddress(e.target.value));
+                setShown(LEND_NOW_BATCH);
+                setPicks(null);
+                clearFilters();
+              }}
+            >
+              {[...suggested.map((s) => s.address), ...(asset && !suggested.some((s) => s.address.toLowerCase() === asset.toLowerCase()) ? [asset] : [])].map((a) => (
+                <option key={a} value={a}>
+                  {symbol(a)}
+                </option>
+              ))}
+            </select>
+          </label>
+          {data && (
+            <ul className="tier-b" data-testid="lend-now-funds">
+              <li>{data.funds.wallet === null ? text('lendNow.walletBalanceUnread') : format('lendNow.walletBalance', { amount: amt(data.funds.wallet) })}</li>
+              <li>{data.funds.balance === null ? text('lendNow.lendingBalanceUnread') : format('lendNow.lendingBalance', { amount: amt(data.funds.balance) })}</li>
+              <li>
+                {data.settings === null
+                  ? format('lendNow.lentNowUnread', { reason: data.settingsError ?? '' })
+                  : format(data.settings.partial ? 'lendNow.lentNowPartial' : 'lendNow.lentNow', { amount: amt(data.settings.lentNow) })}
+              </li>
+              <li>{format('lendNow.readAt', { block: data.block.toString() })}</li>
+            </ul>
+          )}
+        </section>
+      )}
+
+      {ready && !busy && (
+        <section className="borrow-section" aria-labelledby="lend-now-filters">
+          <h2 id="lend-now-filters">{text('lendNow.filtersTitle')}</h2>
+          <p className="tier-b">{text('lendNow.filtersLead')}</p>
+          <label className="field">
+            <span>{text('lendNow.filterCollateral')}</span>
+            <select value={filters.collateral ?? ''} onChange={(e) => setFilters((f) => ({ ...f, collateral: e.target.value === '' ? null : getAddress(e.target.value) }))}>
+              <option value="">{text('lendNow.filterAny')}</option>
+              {collaterals.map((a) => (
+                <option key={a} value={a}>
+                  {symbol(a)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span>{text('lendNow.filterLtv')}</span>
+            <input inputMode="decimal" value={typed.maxLtv} onChange={(e) => applyTyped({ ...typed, maxLtv: e.target.value })} />
+          </label>
+          <label className="field">
+            <span>{text('lendNow.filterTerm')}</span>
+            <input inputMode="numeric" value={typed.maxTerm} onChange={(e) => applyTyped({ ...typed, maxTerm: e.target.value })} />
+          </label>
+          <label className="field">
+            <span>{text('lendNow.filterRate')}</span>
+            <input inputMode="decimal" value={typed.minRate} onChange={(e) => applyTyped({ ...typed, minRate: e.target.value })} />
+          </label>
+          <label className="field">
+            <span>{text('lendNow.filterAmountMin')}</span>
+            <input inputMode="decimal" value={typed.amountMin} onChange={(e) => applyTyped({ ...typed, amountMin: e.target.value })} />
+          </label>
+          <label className="field">
+            <span>{text('lendNow.filterAmountMax')}</span>
+            <input inputMode="decimal" value={typed.amountMax} onChange={(e) => applyTyped({ ...typed, amountMax: e.target.value })} />
+          </label>
+          {slots.map((s) => (
+            <button
+              key={`${s.collateralAsset}:${s.slot}`}
+              type="button"
+              className="btn"
+              onClick={() => {
+                const f = filtersFromSlot(s);
+                setFilters(f);
+                setTyped({
+                  maxLtv: f.maxLtvBps === null ? '' : formatBps(f.maxLtvBps),
+                  maxTerm: f.maxTermDays === null ? '' : f.maxTermDays.toString(),
+                  minRate: f.minRateBps === null ? '' : formatBps(f.minRateBps),
+                  amountMin: '',
+                  amountMax: '',
+                });
+              }}
+            >
+              {format('lendNow.fillFromSlot', { slot: String(s.slot + 1), coll: symbol(s.collateralAsset) })}
+            </button>
+          ))}
+          <button type="button" className="btn" onClick={clearFilters}>
+            {text('lendNow.filterClear')}
+          </button>
+        </section>
+      )}
+
+      {ready && !busy && (
+        <section className="borrow-section" aria-labelledby="lend-now-list">
+          <h2 id="lend-now-list">{text('lendNow.listTitle')}</h2>
+          <p className="tier-b">{text('lendNow.order')}</p>
+          {ids.state === 'reading' && <p className="tier-b">{text('lendNow.reading')}</p>}
+          {ids.state === 'failed' && (
+            <Notice tone="warn" tier="A">
+              {format('lendNow.listFailed', { reason: ids.error ?? '' })}
+            </Notice>
+          )}
+          {ids.data?.source === 'chain' && (
+            <Notice tone="warn" tier="A">
+              {format('lendNow.fromChain', { reason: ids.data.indexError ?? '' })}
+            </Notice>
+          )}
+          {ids.data?.source === 'index' && ids.data.partial && (
+            <Notice tone="warn" tier="A">
+              {text('lendNow.indexPartial')}
+            </Notice>
+          )}
+          {read.state === 'failed' && (
+            <Notice tone="warn" tier="A">
+              {format('lendNow.rowsFailed', { reason: read.error ?? '' })}
+            </Notice>
+          )}
+          {data && data.unread.length > 0 && (
+            <Notice tone="warn" tier="A">
+              {format('lendNow.unread', { count: String(data.unread.length), ids: data.unread.map((u) => `#${u.id.toString()}`).join(', ') })}
+            </Notice>
+          )}
+          {data && (
+            <p className="tier-b">
+              {format('lendNow.counts', {
+                shown: String(listed.length),
+                read: String(data.rows.length),
+                skipped: String(Object.values(data.skipped).reduce((a, b) => a + b, 0)),
+              })}
+            </p>
+          )}
+          {data && data.rows.length === 0 && <p className="tier-b">{text('lendNow.none')}</p>}
+          {data && (
+            <ul className="lend-now-list">
+              {listed.map((r) => (
+                <WaitingRow
+                  key={r.offer.id.toString()}
+                  row={r}
+                  time={data.time}
+                  block={data.block}
+                  walletBalance={data.funds.wallet}
+                  meta={meta}
+                  picks={chosen}
+                  disabled={termsOpen}
+                  onPick={(s) => setPicks((p) => togglePick(p ?? [], r.offer.id, s))}
+                />
+              ))}
+            </ul>
+          )}
+          {ids.data && ids.data.ids.length > shown && (
+            <button type="button" className="btn" onClick={() => setShown((n) => n + LEND_NOW_BATCH)}>
+              {format('lendNow.more', { count: String(ids.data.ids.length - shown) })}
+            </button>
+          )}
+        </section>
+      )}
+
+      {ready && !busy && chosen.length > 0 && (
+        <section className="borrow-section" aria-labelledby="lend-now-picks" data-testid="lend-now-picks">
+          <h2 id="lend-now-picks">{format('lendNow.picksTitle', { count: String(chosen.length) })}</h2>
+          {totals.wallet > 0n && <p className="tier-b">{format('lendNow.totalWallet', { total: amt(totals.wallet) })}</p>}
+          {totals.balance > 0n && <p className="tier-b">{format('lendNow.totalBalance', { total: amt(totals.balance) })}</p>}
+          {refusals.map((r) => (
+            <Notice key={`${r.kind}:${r.kind === 'slot' ? `${r.collateral}:${r.slot}` : ''}`} tone="danger" tier="A">
+              {refusalText(r)}
+            </Notice>
+          ))}
+          <p className="tier-b">
+            {format('lendNow.confirmations', {
+              approvals: String(confirms.approvals),
+              signatures: String(confirms.signatures),
+              transactions: String(confirms.transactions),
+            })}
+          </p>
+          {allowance !== null && resetFirst === null && confirms.approvals > 0 && <p className="tier-b">{text('lendNow.resetUnread')}</p>}
+          <p className="tier-a">
+            {text('lendNow.oneByOne')} <a href={guideUrl(mode, 'lend-risks')}>{text('lendNow.riskLink')}</a>
+          </p>
+          <button type="button" className="btn btn-primary" disabled={refusals.length > 0 || termsOpen || terms.state !== 'ready'} onClick={start}>
+            {text('lendNow.start')}
+          </button>
+          <button type="button" className="btn" onClick={() => setPicks(null)}>
+            {text('lendNow.clearPicks')}
+          </button>
+        </section>
+      )}
+
+      {termsOpen && termsGate.session && chain && own && (
+        <TermsPrompt
+          asker={text('lendNow.asker')}
+          gate={termsGate}
+          session={termsGate.session}
+          chain={chain}
+          own={own}
+          onAccepted={() => {
+            termsGate.end();
+            if (pendingStart) begin();
+            setPendingStart(false);
+          }}
+          onClose={() => {
+            setPendingStart(false);
+            termsGate.end();
+          }}
+        />
+      )}
+
+      {chain && own && sending !== null && current !== null && (
+        <section className="borrow-section" aria-labelledby="lend-now-sending" data-testid="lend-now-sending">
+          <h2 id="lend-now-sending">{format('lendNow.sendingTitle', { n: String(sending.at + 1), total: String(sending.picks.length) })}</h2>
+          <p className="tier-b">{text('lendNow.sendingLead')}</p>
+          {current.source.kind === 'wallet' ? (
+            <AcceptOffer key={lendNowFlowKey(current)} flowKey={lendNowFlowKey(current)} source={storedSource(current.offerId)} chain={chain} own={own} meta={meta} terms={terms.data} onClose={next} />
+          ) : (
+            <SlotFill
+              key={lendNowFlowKey(current)}
+              flowKey={lendNowFlowKey(current)}
+              offerId={current.offerId}
+              collateral={current.source.collateral}
+              slot={current.source.slot}
+              chain={chain}
+              own={own}
+              onClose={next}
+            />
+          )}
+          <button type="button" className="btn" onClick={stop}>
+            {text('lendNow.stop')}
+          </button>
+        </section>
+      )}
+
+      {sending !== null && after && (
+        <section className="borrow-section" aria-labelledby="lend-now-after" data-testid="lend-now-after">
+          <h2 id="lend-now-after">{text('lendNow.afterTitle')}</h2>
+          {sending.stopped && <p className="tier-a">{text('lendNow.stoppedNote')}</p>}
+          <ul>
+            {sending.picks.map((p) => (
+              <PickResult key={lendNowFlowKey(p)} pick={p} />
+            ))}
+          </ul>
+          {chain &&
+            asset &&
+            [...new Set(sending.picks.map((p) => rowsById.get(p.offerId)?.offer.collateralAsset.toLowerCase()).filter((a): a is string => a !== undefined))].map((c) => (
+              <button
+                key={c}
+                type="button"
+                className="btn"
+                onClick={() => {
+                  saveLastPair(LEND_PAIR_STORE, chain.chainId, { lending: asset, collateral: getAddress(c) });
+                  finish();
+                  navigate('/lend');
+                }}
+              >
+                {format('lendNow.setUp', { lend: symbol(asset), coll: symbol(getAddress(c)) })}
+              </button>
+            ))}
+          <button type="button" className="btn btn-primary" onClick={finish}>
+            {text('lendNow.done')}
+          </button>
+        </section>
+      )}
+    </main>
+  );
+}
+
+/** One pick's result, from its own flow's tracker: the outcome it measured,
+ *  or that it was not sent. */
+function PickResult({ pick }: { pick: LendPick }) {
+  const { text, format } = useCopy();
+  const entry = useTxEntry(lendNowFlowKey(pick));
+  const phase = entry.phase;
+  const id = pick.offerId.toString();
+  if (phase.kind === 'measured') {
+    return (
+      <li data-testid={`lend-now-result-${id}`}>
+        {format('lendNow.resultMeasured', { id, legs: phase.outcome.legs.map((l) => l.label).join('; ') })}
+      </li>
+    );
+  }
+  if (phase.kind === 'submitted' || phase.kind === 'mined') {
+    return <li data-testid={`lend-now-result-${id}`}>{format('lendNow.resultOut', { id })}</li>;
+  }
+  return <li data-testid={`lend-now-result-${id}`}>{format('lendNow.resultNotSent', { id, why: phase.kind === 'failed' ? text('lendNow.resultFailed') : text('lendNow.resultNone') })}</li>;
+}
