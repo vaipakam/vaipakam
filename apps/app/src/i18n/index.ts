@@ -17,9 +17,12 @@
 
 import { initVaipakamI18n } from '@vaipakam/i18n/createI18n';
 import { TRANSLATED_LOCALES } from './localeConfig';
+import { CONTACT_VARIABLES } from '@vaipakam/lib/contacts';
 
 const i18n = initVaipakamI18n({
   en: {},
+  // #4471: copy names the support address as {{supportEmail}}.
+  defaultVariables: CONTACT_VARIABLES,
   // English-only today: a navigator-detected non-English locale is
   // NOT persisted or stamped on <html lang> at init (the text would
   // be English fallback). An explicit picker choice IS honoured in

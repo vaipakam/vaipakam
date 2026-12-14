@@ -10,12 +10,10 @@ import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
 import {LibAdvancePayAuth} from "../libraries/LibAdvancePayAuth.sol";
 import {LibAdvance} from "../libraries/LibAdvance.sol";
-import {LibDelivery} from "../libraries/LibDelivery.sol";
 import {LibDepositoryLedger} from "../libraries/LibDepositoryLedger.sol";
 import {LibReadyBalance} from "../libraries/LibReadyBalance.sol";
 import {LibFallback} from "../libraries/LibFallback.sol";
 import {LibPriceGuard} from "../libraries/LibPriceGuard.sol";
-import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
@@ -38,8 +36,8 @@ import {SellerClaimFacet} from "./SellerClaimFacet.sol";
  *         While an advance is open on a loan, everything that arrives for the
  *         loan's lender side — interest, a part repayment, an early-close
  *         top-up, a matched liquidation's proceeds, the final repayment, a
- *         refinance payoff, a default or liquidation's proceeds, the
- *         backstop's buyout of the slice — pays, in this order:
+ *         refinance payoff, a default or liquidation's proceeds — pays, in
+ *         this order:
  *           1. the advance's interest, by time on what is still owed;
  *           2. the advance;
  *           3. the holder (what the store keeps).
@@ -366,34 +364,6 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
     function payOutAtTake(uint256 loanId) external {
         _onlySelf();
         _payOut(loanId, LibVaipakam.storageSlot().advances[loanId]);
-    }
-
-    /// @inheritdoc ILenderSideHost
-    /// @dev The backstop's cash buys the whole lender slice, so it is the
-    ///      slice's arrival: the advance's part moves from the backstop's
-    ///      vault into the stored lender's vault, where it is set aside like
-    ///      any arrival. Then the advance is closed (the absorb is the loan's
-    ///      end for its lender side).
-    function absorbArrival(uint256 loanId, address fromOwner, uint256 amount) external returns (uint256 part) {
-        _onlySelf();
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        LibVaipakam.Advance storage a = s.advances[loanId];
-        if (!a.open || amount == 0) return 0;
-        LibVaipakam.Loan storage loan = s.loans[loanId];
-        address asset = loan.principalAsset;
-        _accrue(a);
-        uint256 owed = a.interestOwed + a.principalOwed;
-        uint256 move = amount < owed ? amount : owed;
-        if (move != 0) {
-            // Into the stored lender's vault, the side's custody, under the
-            // advance's own booking below.
-            uint256 arrived = LibVaultOutflow.toClaimCustody(
-                fromOwner, LibVaultOutflow.ERC20, asset, 0, move, loanId, loan.lenderTokenId, OutflowReason.BACKSTOP
-            );
-            LibDelivery.requireFull(asset, move, arrived);
-            part = _book(s, loanId, loan, loan.lender, asset, move, true);
-        }
-        if (a.open) _close(s, loanId, a, true);
     }
 
     // ─── Anyone ───────────────────────────────────────────────────────────

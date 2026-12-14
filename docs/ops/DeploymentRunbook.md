@@ -414,11 +414,12 @@ window one large borrower can fill an asset cheaply. The warm-up closes that
 window before anyone is invited.
 
 1. **Arm the keeper's confidence-tier pass at deploy time, not at launch.**
-   The pass (`liquidityConfidence`) measures every run, but a step is held,
-   and so proven, only from `setKeeperTier` sends. Those need `KEEPER_ENABLED`,
-   `LIQUIDITY_TIER_ENABLED` and `depthTieredLtvEnabled` on for the chain. Arm
+   The chain proves a step only from hourly readings (#4083), which the pass
+   (`liquidityConfidence`) records with `recordReading` and then `callStep`.
+   Those sends need `KEEPER_ENABLED` and `CONFIDENCE_READING_ENABLED`. Arm
    them as soon as the `contracts` phase has written the Diamond, so readings
-   count from hour 0. `LIQUIDITY_TIER_ALERT_ENABLED` may be armed with it. See
+   count from hour 0; `LIQUIDITY_TIER_ENABLED` (the keeper's hold, which can
+   only lower a tier) may be armed with them. `LIQUIDITY_TIER_ALERT_ENABLED` may be armed with it. See
    [`KeeperMachine.md`](KeeperMachine.md) §5, where the flag is listed.
 2. **Wait for the first two steps.** For a deep asset (one that passes all
    three test sizes), the room grows as follows:

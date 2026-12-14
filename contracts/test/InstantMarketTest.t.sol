@@ -153,11 +153,10 @@ abstract contract InstantMarketBase is SetupTest {
     /// @dev A discount one step above the bound refuses the fill too (the
     ///      fixture's collateral has a discount at its tier).
     function test_4475_fillDiscountAboveTheBoundIsSkipped() public {
-        // A collateral whose close-out and keeper tier give a discount.
-        TestMutatorFacet(address(diamond)).setKeeperTierRaw(mockCollateralERC20, 3);
+        // A collateral whose effective close-out tier gives a discount.
         vm.mockCall(
             address(diamond),
-            abi.encodeWithSelector(OracleFacet.getCloseOutLiquidityTier.selector, mockCollateralERC20),
+            abi.encodeWithSelector(OracleFacet.getEffectiveCloseOutLiquidityTier.selector, mockCollateralERC20),
             abi.encode(uint8(3))
         );
         _slot(lender, 500, 1000 ether, true);

@@ -158,7 +158,7 @@ contract LendingBalanceTest is SetupTest {
     ///      date, is not.
     function test_fifthClosingDay_refused() public {
         vm.prank(owner);
-        LenderIntentFacet(address(diamond)).setLendingSlotLimits(0, 4);
+        LendingBalanceFacet(address(diamond)).setLendingSlotLimits(0, 4);
         uint64 t = uint64(vm.getBlockTimestamp());
         for (uint8 i; i < 4; ++i) _set(lender, mockCollateralERC20, i, 1000 ether, MIN_FILL, t + (i + 1) * 10 days);
         _set(lender, mockCollateralERC20, 4, 1000 ether, MIN_FILL, t + 10 days); // shares a day
@@ -179,20 +179,20 @@ contract LendingBalanceTest is SetupTest {
     /// @dev The limits are governed within their bounds; 0 restores a default.
     function test_slotLimits_governed() public {
         vm.startPrank(owner);
-        LenderIntentFacet(address(diamond)).setLendingSlotLimits(8, 2);
-        (uint256 maxSlots, uint256 maxDays) = LenderIntentFacet(address(diamond)).getLendingSlotLimits();
+        LendingBalanceFacet(address(diamond)).setLendingSlotLimits(8, 2);
+        (uint256 maxSlots, uint256 maxDays) = LendingBalanceFacet(address(diamond)).getLendingSlotLimits();
         assertEq(maxSlots, 8);
         assertEq(maxDays, 2);
         vm.expectRevert();
-        LenderIntentFacet(address(diamond)).setLendingSlotLimits(7, 0);
+        LendingBalanceFacet(address(diamond)).setLendingSlotLimits(7, 0);
         vm.expectRevert();
-        LenderIntentFacet(address(diamond)).setLendingSlotLimits(0, 9);
+        LendingBalanceFacet(address(diamond)).setLendingSlotLimits(0, 9);
         vm.expectRevert();
-        LenderIntentFacet(address(diamond)).setLendingSlotLimits(33, 0);
+        LendingBalanceFacet(address(diamond)).setLendingSlotLimits(33, 0);
         vm.expectRevert();
-        LenderIntentFacet(address(diamond)).setLendingSlotLimits(0, 1);
-        LenderIntentFacet(address(diamond)).setLendingSlotLimits(0, 0);
-        (maxSlots, maxDays) = LenderIntentFacet(address(diamond)).getLendingSlotLimits();
+        LendingBalanceFacet(address(diamond)).setLendingSlotLimits(0, 1);
+        LendingBalanceFacet(address(diamond)).setLendingSlotLimits(0, 0);
+        (maxSlots, maxDays) = LendingBalanceFacet(address(diamond)).getLendingSlotLimits();
         assertEq(maxSlots, 16, "default");
         assertEq(maxDays, 4, "default");
         vm.stopPrank();
@@ -202,13 +202,13 @@ contract LendingBalanceTest is SetupTest {
     ///      refused by name, with the range it must sit in.
     function test_closingDayLimit_refusedAboveFour() public {
         vm.startPrank(owner);
-        LenderIntentFacet(address(diamond)).setLendingSlotLimits(0, 4);
+        LendingBalanceFacet(address(diamond)).setLendingSlotLimits(0, 4);
         for (uint256 v = 5; v <= type(uint8).max; ++v) {
             vm.expectRevert(
                 abi.encodeWithSelector(IVaipakamErrors.ParameterOutOfRange.selector, bytes32("maxClosingDays"), v, 2, 4)
             );
             // forge-lint: disable-next-line(unsafe-typecast)
-            LenderIntentFacet(address(diamond)).setLendingSlotLimits(0, uint8(v));
+            LendingBalanceFacet(address(diamond)).setLendingSlotLimits(0, uint8(v));
         }
         vm.stopPrank();
     }
@@ -230,11 +230,11 @@ contract LendingBalanceTest is SetupTest {
     function test_slotLimits_setIsAnnouncedResolved() public {
         vm.startPrank(owner);
         vm.expectEmit(true, true, true, true, address(diamond));
-        emit LenderIntentFacet.LendingSlotLimitsSet(8, 2);
-        LenderIntentFacet(address(diamond)).setLendingSlotLimits(8, 2);
+        emit LendingBalanceFacet.LendingSlotLimitsSet(8, 2);
+        LendingBalanceFacet(address(diamond)).setLendingSlotLimits(8, 2);
         vm.expectEmit(true, true, true, true, address(diamond));
-        emit LenderIntentFacet.LendingSlotLimitsSet(16, 4);
-        LenderIntentFacet(address(diamond)).setLendingSlotLimits(0, 0);
+        emit LendingBalanceFacet.LendingSlotLimitsSet(16, 4);
+        LendingBalanceFacet(address(diamond)).setLendingSlotLimits(0, 0);
         vm.stopPrank();
     }
 

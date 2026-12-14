@@ -436,7 +436,7 @@ jobs:
           # already matched), the error-raisers derivation (#3916), and for the
           # restore converter, which the indexer's table-classification guard
           # imports (#1481).
-          WORKSPACES_RE='^(apps/|packages/|ops/chain-checker/|docs/CanonicalSpec/|contracts/script/storage-layout-guard\.mjs$|contracts/script/check-measured-delivery\.mjs$|contracts/script/check-loan-terms-writer\.mjs$|contracts/script/check-loan-collateral-writer\.mjs$|contracts/script/check-loan-start-term-writer\.mjs$|contracts/script/check-carried-entries\.mjs$|contracts/script/check-loan-accrual-writer\.mjs$|contracts/script/check-holder-step-reasons\.mjs$|contracts/script/check-lender-side-writer\.mjs$|contracts/script/check-raw-payouts\.mjs$|contracts/script/check-wallet-payouts\.mjs$|contracts/script/check-permissionless-steps\.mjs$|contracts/script/check-gas-budgets\.mjs$|contracts/gas-suite/|contracts/script/error-raisers\.mjs$|contracts/script/check-function-comments\.mjs$|contracts/script/check-signer-seam\.mjs$|contracts/script/check-test-proxy-deploy\.mjs$|contracts/script/check-oracle-outside-reads\.mjs$|contracts/src/oracle/|contracts/script/baseline-(record|check)\.mjs$|contracts/script/lib/baseline(-git)?\.mjs$|contracts/script/(rehearsal-tree|rehearsal-inputs|rehearsal-gate|predeploy-verdict|deploy-plan|readback|refactor-reports|review-coverage|check-entry-gates)\.mjs$|contracts/src/libraries/LibAccessControl\.sol$|contracts/script/lint-event-categories\.js$|.*\.(jsonc|json)$|.*wrangler[^/]*\.toml$|ops/offchain-data-warm/src/|ops/offchain-data-warm/scripts/restore-from-archive\.mjs$|docs/Terms/|docs/ops/OffChainRestore\.md$|docs/ops/AdminConfigurableKnobsAndSwitches\.md$|contracts/script/sync-admin-knobs-doc\.sh$|contracts/src/libraries/LibVaipakam\.sol$|contracts/script/check-sanctions-screens\.mjs$|pnpm-lock\.yaml|pnpm-workspace\.yaml|package\.json|\.github/workflows/ci\.yml$)'
+          WORKSPACES_RE='^(apps/|packages/|ops/chain-checker/|docs/CanonicalSpec/|contracts/script/storage-layout-guard\.mjs$|contracts/script/check-measured-delivery\.mjs$|contracts/script/check-loan-terms-writer\.mjs$|contracts/script/check-loan-collateral-writer\.mjs$|contracts/script/check-loan-start-term-writer\.mjs$|contracts/script/check-carried-entries\.mjs$|contracts/script/check-loan-accrual-writer\.mjs$|contracts/script/check-holder-step-reasons\.mjs$|contracts/script/check-lender-side-writer\.mjs$|contracts/script/check-vault-arrival\.mjs$|contracts/script/check-raw-payouts\.mjs$|contracts/script/check-wallet-payouts\.mjs$|contracts/script/check-permissionless-steps\.mjs$|contracts/script/check-gas-budgets\.mjs$|contracts/gas-suite/|contracts/script/error-raisers\.mjs$|contracts/script/check-function-comments\.mjs$|contracts/script/check-signer-seam\.mjs$|contracts/script/check-test-proxy-deploy\.mjs$|contracts/script/check-oracle-outside-reads\.mjs$|contracts/src/oracle/|contracts/script/baseline-(record|check)\.mjs$|contracts/script/lib/baseline(-git)?\.mjs$|contracts/script/(rehearsal-tree|rehearsal-inputs|rehearsal-gate|predeploy-verdict|deploy-plan|readback|refactor-reports|review-coverage|check-entry-gates)\.mjs$|contracts/src/libraries/LibAccessControl\.sol$|contracts/script/lint-event-categories\.js$|.*\.(jsonc|json)$|.*wrangler[^/]*\.toml$|ops/offchain-data-warm/src/|ops/offchain-data-warm/scripts/restore-from-archive\.mjs$|docs/Terms/|docs/ops/OffChainRestore\.md$|docs/ops/AdminConfigurableKnobsAndSwitches\.md$|contracts/script/sync-admin-knobs-doc\.sh$|contracts/src/libraries/LibVaipakam\.sol$|contracts/script/check-sanctions-screens\.mjs$|pnpm-lock\.yaml|pnpm-workspace\.yaml|package\.json|\.github/workflows/ci\.yml$)'
           if echo "$CHANGED" | grep -Eq "$WORKSPACES_RE"; then
             echo "workspaces=true" >> "$GITHUB_OUTPUT"
           else
@@ -1354,6 +1354,27 @@ jobs:
       - name: Unit tests — apps/alpha05
         run: pnpm --filter @vaipakam/alpha05 test
 
+      # #4443 part 2: what a first visit downloads stays within the
+      # budgets in apps/alpha05/perf/budgets.json, and a budget rises only
+      # with a reason written in the same change (compared with the base's
+      # copy; on main, or a base without the file, there is nothing to
+      # compare and the file's own history is checked).
+      - name: Speed budgets — apps/alpha05 (first load)
+        env:
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || needs.detect-changes.outputs.branch_base }}
+        run: |
+          set -euo pipefail
+          cd apps/alpha05
+          npx --no-install vite build --logLevel warn
+          node scripts/measure-first-load.mjs --json > "$RUNNER_TEMP/first-load.json"
+          : > "$RUNNER_TEMP/budgets-base.json"
+          if [[ -n "${BASE_SHA:-}" ]] && git fetch --depth=1 origin "$BASE_SHA" 2>/dev/null; then
+            git show "$BASE_SHA:apps/alpha05/perf/budgets.json" > "$RUNNER_TEMP/budgets-base.json" 2>/dev/null || :
+          fi
+          node scripts/perf-budget.mjs --source build \
+            --figures "$RUNNER_TEMP/first-load.json" \
+            --base "$RUNNER_TEMP/budgets-base.json"
+
       # `packages/ui` USED to be linted here. It was RETIRED in #1963:
       # #1854 deleted `apps/defi`, its last real consumer, after which
       # nothing imported the package and nothing compiled its source —
@@ -1824,6 +1845,25 @@ jobs:
       # too large for reserved space") is split and run again. Stub forge.
       - name: The wave suite runner
         run: bash contracts/script/run-wave-suites.test.sh
+
+  # The certificate watch (#4460 part 3, ops/cert-watch): the look-alike
+  # rule, the search patterns and the daily run, against fakes of the search,
+  # the chat and the site's certificate. No dependencies and seconds to run,
+  # so not path-gated.
+  cert-watch:
+    name: certificate watch (unconditional)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Certificate watch tests
+        run: node --test ops/cert-watch/test/*.test.mjs
 
   # The specification's tags and gap report (#3948, CanonicalSpecDesign
   # §10.4). Un-path-gated like the jobs above: a tag lives in a contract

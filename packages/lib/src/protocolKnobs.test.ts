@@ -249,8 +249,8 @@ describe('readProtocolKnobGetters — multi-part settings (#2680)', () => {
     getPartialLiquidationSizing: [12_000n, 9_500n, 0n],
     getTierLiqDiscountBps: [770, 600, 500],
     getNotificationFeeConfig: [5n * 10n ** 17n, 123n],
-    // #3649 — baseBps, baseTermDays, yearlyBps, yearDays.
-    getLoanInitiationFeeTerms: [20n, 30n, 50n, 365n],
+    // #4226 — firstPeriodBps, firstPeriodDays, yearlyBps, then the four bounds.
+    getLoanInitiationFee: [20n, 30n, 50n, 50n, 7n, 90n, 200n],
     // #3606 — the remaining switches and bundles.
     getFeeEntitlementConfig: [false, 5n * 10n ** 18n, 200n],
     getInternalMatchConfigBundle: [true, 500n, 150n, false],
@@ -298,9 +298,8 @@ describe('readProtocolKnobGetters — multi-part settings (#2680)', () => {
       tier2LiqDiscountBps: '600',
       tier3LiqDiscountBps: '500',
       notificationFeeVpfi: '500000000000000000',
-      lifBaseTermDays: '30',
+      lifFirstPeriodDays: '30',
       lifYearlyBps: '50',
-      lifYearDays: '365',
       feeEntitlementActive: false,
       tariffKPerLifYear: '5000000000000000000',
       rewardHaircutBps: '200',

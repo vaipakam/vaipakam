@@ -27,7 +27,7 @@ import { TOKEN_ABI } from '@vaipakam/anvil-harness/scenarioChain';
 import type { Page } from '@playwright/test';
 import { NO_COLLECTION, NO_RATE_LINK, NO_STAMP_BOUND } from '@vaipakam/lib/signedOfferWire';
 import { orderHashOf, SIGNED_OFFER_TYPES, typedMessage, type SignedOrderWire } from '../../src/shared/desk/signedOrder';
-import { scenario } from '../lib/chain';
+import { holdBelowBlueChip, scenario } from '../lib/chain';
 import { postSignedOrder } from '../lib/stub';
 import { accountFor, type Role } from '../lib/wallets';
 import { connectWallet, expect, test } from '../lib/wallet';
@@ -204,6 +204,9 @@ test('a fill the risk level does not cover: the protocol’s preview names whose
   const tliq = (sc.fixture.artifact.testnetMocks as Record<string, Hex>).liquidToken;
   const head = await sc.pub.getBlock({ blockTag: 'latest' });
   const until = String(Math.max(Number(head.timestamp), Math.floor(Date.now() / 1000)) + 7 * 86_400);
+
+  // #4083 — tLIQ held below blue-chip, so the pair needs the broad-liquid level.
+  await holdBelowBlueChip(sc, tliq);
 
   // Neither the maker's level nor the taker's covers the pair at first.
   const free = parseEther('0.05');

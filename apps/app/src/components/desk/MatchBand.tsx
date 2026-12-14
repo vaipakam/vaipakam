@@ -19,10 +19,12 @@
  *    alone could still render a band the contract would refuse.
  *
  * Execution is PERMISSIONLESS — `matchOffers(lenderOfferId,
- * borrowerOfferId)`; `msg.sender` earns the matcher share of the
- * initiation fee: the matcher rate (`getLifMatcherFeeBps`) on the fee's part
- * above the treasury floor, sized on the fee before any referral cut
- * (#3649). The write goes through the desk's shared `useDiamondWrite` +
+ * borrowerOfferId)`; `msg.sender` earns the matcher slice of the
+ * opening fee: the matcher rate (`getLifMatcherFeeBps`, default 20%) of the
+ * fee the borrower is CHARGED, after the borrower's discount and any
+ * invitation reduction (#4226). It is paid only to a sender who is neither
+ * the loan's lender nor its borrower and is not flagged, and the
+ * `MatcherSliceSettled` event states what was paid. The write goes through the desk's shared `useDiamondWrite` +
  * `captureTxError` pattern (same as the Open orders panel's cancel).
  */
 import { useState } from 'react';

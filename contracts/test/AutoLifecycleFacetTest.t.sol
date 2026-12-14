@@ -162,6 +162,5 @@ contract AutoLifecycleFacetTest is SetupTest {
         assertTrue(AutoLifecycleFacet.AutoExtendDurationOutOfRange.selector != bytes4(0));
         assertTrue(AutoLifecycleFacet.AutoExtendWindowNotOpen.selector != bytes4(0));
         assertTrue(AutoLifecycleFacet.ExtensionShortensGrace.selector != bytes4(0));
-        assertTrue(AutoLifecycleFacet.AutoExtendEndTimeOverflow.selector != bytes4(0));
     }
 }

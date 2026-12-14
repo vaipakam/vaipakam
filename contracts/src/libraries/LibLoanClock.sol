@@ -39,10 +39,12 @@ import {LoanClockFacet} from "../facets/LoanClockFacet.sol";
  *         same post-recovery grace liquidations wait out, so a borrower who
  *         could not send a repayment during the outage can repay in the
  *         recovery window and is not defaulted the moment it ends. The late
- *         fee does not run for time inside the window. Only the LATEST
- *         outage is known (the feed keeps no history the Diamond reads), so
- *         an earlier outage's time is not excluded from a late fee charged
- *         after a later one. The due date ({maturity}) does not move: an
+ *         fee does not run for time inside ANY outage window after the due
+ *         date (#4404): the guard totals every outage the uptime feed's
+ *         rounds show since then, with the unreadable-sequencer episode
+ *         ({IPriceGuard.sequencerOutageBetween}). A deadline still moves by
+ *         the latest window only: an earlier window has ended, so a
+ *         deadline inside it is past either way. The due date ({maturity}) does not move: an
  *         outage changes when a deadline may be ENFORCED, not the loan's
  *         term or its interest.
  */
@@ -148,21 +150,18 @@ library LibLoanClock {
         );
     }
 
-    /// @notice #3410 — the time the late fee starts counting from, for a fee
-    ///         priced at `asOf`: the effective {maturity}, moved later by the
-    ///         part of the latest sequencer outage window that falls between
-    ///         the maturity and `asOf`. No late fee runs for time a borrower
-    ///         could not act in.
+    /// @notice #3410 / #4404 — the time the late fee starts counting from,
+    ///         for a fee priced at `asOf`: the effective {maturity}, moved
+    ///         later by the total time between the maturity and `asOf` (never
+    ///         past now) that falls inside any sequencer outage window. No
+    ///         late fee runs for time a borrower could not act in.
     function lateFeeStart(LibVaipakam.Loan storage loan, uint256 asOf)
         internal
         view
         returns (uint256 start)
     {
         start = maturity(loan);
-        (uint256 downAt, uint256 windowEnd) = outageWindow();
-        uint256 lo = downAt > start ? downAt : start;
-        uint256 hi = windowEnd < asOf ? windowEnd : asOf;
-        if (hi > lo) start += hi - lo;
+        if (asOf > start) start += outageBetween(start, asOf);
     }
 
     /// @notice #3410 — `deadline`, moved to the end of the latest sequencer
@@ -216,6 +215,32 @@ library LibLoanClock {
         }
     }
 
+    /// @notice #4404 — the total time from `from` to `to` (never past now)
+    ///         inside any sequencer outage window, as
+    ///         {LoanClockFacet.getSequencerOutageBetween} reports it; zero
+    ///         where it cannot be read.
+    /// @dev    The same self-call and the same best-effort rule as
+    ///         {outageWindow}: a failed or short answer moves nothing, and a
+    ///         caller that cannot hand the guard its whole budget reverts by
+    ///         name rather than read "no outage".
+    function outageBetween(uint256 from, uint256 to) internal view returns (uint256 total) {
+        LibPriceGuard.requireSelfReadGas();
+        bytes4 sel = LoanClockFacet.getSequencerOutageBetween.selector;
+        // Memory-safe: the 68-byte input is written at the free memory
+        // pointer without moving it (temporary use past the pointer), and
+        // the one-word answer lands in scratch space (0x00-0x1f). A failed
+        // call or a short answer leaves the total at zero. The call is bound
+        // first, as in {outageWindow}.
+        assembly ("memory-safe") {
+            let p := mload(0x40)
+            mstore(p, sel)
+            mstore(add(p, 0x04), from)
+            mstore(add(p, 0x24), to)
+            let ok := staticcall(gas(), address(), p, 0x44, 0x00, 0x20)
+            if and(ok, iszero(lt(returndatasize(), 0x20))) { total := mload(0x00) }
+        }
+    }
+
     /// @notice #3410 — the latest sequencer outage and its recovery window
     ///         read from the price guard; `(0, 0)` where the Diamond reaches
     ///         no guard or the guard has no sequencer feed (an L1). Only
@@ -232,6 +257,23 @@ library LibLoanClock {
             return (d, e);
         } catch {
             return (0, 0);
+        }
+    }
+
+    /// @notice #4404 — the total time from `from` to `to` inside any
+    ///         sequencer outage window, read from the price guard; zero where
+    ///         the Diamond reaches no guard or the guard has no sequencer
+    ///         feed. Only {LoanClockFacet} calls this; every other reader
+    ///         goes through {outageBetween}.
+    /// @dev    Best-effort, given exactly {LibPriceGuard.GUARD_READ_GAS}, as
+    ///         {guardOutageWindow}.
+    function guardOutageBetween(uint256 from, uint256 to) internal view returns (uint256) {
+        (bool ok, IPriceGuard g) = LibPriceGuard.tryGuardForRead();
+        if (!ok) return 0;
+        try g.sequencerOutageBetween{gas: LibPriceGuard.GUARD_READ_GAS}(from, to) returns (uint256 t) {
+            return t;
+        } catch {
+            return 0;
         }
     }
 }

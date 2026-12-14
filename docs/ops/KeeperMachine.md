@@ -584,7 +584,8 @@ journalctl -u vaipakam-keeper -f
 3. **Per-pass flags** are each the owner's decision: `GRACE_DEFAULT_ENABLED`
    (`graceDefault`), `PERIODIC_SETTLE_ENABLED` (`periodicSettle`, every 15
    minutes from :05), `HELD_RECOMMIT_ENABLED` (the matcher's held-payment
-   re-commit step, #3629), `REWARD_REMIT_ENABLED` (`rewardBudgetRemit`),
+   re-commit step, #3629), `AUTO_EXTEND_ENABLED` (`autoLifecycle`, the open
+   loan extension, #3934 K3), `REWARD_REMIT_ENABLED` (`rewardBudgetRemit`),
    `REWARD_REMIT_ACK_ENABLED` (`remitAck`; its own flag since #3100, so
    disarming remits for the pre-deploy drain leaves the acks running), `REWARD_COMMIT_ENABLED` (`commitmentReport`),
    `REWARD_SANCTIONS_KEEPER_ENABLED` (`rewardSanctionsHold`, hourly) and
@@ -602,9 +603,10 @@ journalctl -u vaipakam-keeper -f
    `PREPAY_SALE_SANCTIONS_SYNC_ENABLED`, its tier-push retry step
    `TIER_PUSH_RETRY_ENABLED`, its tier-exclusion refresh step
    `TIER_EXCLUSION_REFRESH_ENABLED`, its reward-entry index compaction step
-   `REWARD_INDEX_COMPACT_ENABLED`, and its sanctions-flag refresh step
-   `SANCTIONS_FLAG_REFRESH_ENABLED`; none of the four has a cadence of its
-   own),
+   `REWARD_INDEX_COMPACT_ENABLED`, its sanctions-flag refresh step
+   `SANCTIONS_FLAG_REFRESH_ENABLED`, and its pledge record step's alert and
+   count `PLEDGE_SHORT_ALERT_ENABLED` and `PLEDGE_COUNT_ENABLED` (#4399); none
+   of them has a cadence of its own),
    `MATCH_AVAILABILITY_ENABLED` (the liquidator's read-only internal match
    availability record and its weekly report, #4142, no cadence of its own),
    `PREPAY_AUTO_LIST_ENABLED` (`prepayAutoList`, every minute),
@@ -621,9 +623,7 @@ journalctl -u vaipakam-keeper -f
    `STANDIN_REFRESH_ENABLED` (`sanctionsStandInRefresh`, hourly at :21; the
    keeper must also be named the stand-in's refresher),
    `POSITION_UPKEEP_ENABLED` (`positionUpkeep`, hourly at :36: the daily
-   NFT-rental deduction; its backstop fill step also needs
-   `BACKSTOP_FILL_ENABLED`, which lends treasury capital from the backstop
-   vault and is an owner decision of its own),
+   NFT-rental deduction),
    `EXPIRED_TEARDOWN_ENABLED` (`expiredTeardown`, hourly at :06),
    `VAULT_BEACON_UPKEEP_ENABLED` (`vaultBeaconUpkeep`, hourly at :26:
    applies VaultBeacon proposals, pins and pin-delay lowerings once due),
@@ -667,11 +667,13 @@ journalctl -u vaipakam-keeper -f
    the app's asset trust tiers read; off-chain only, it sends no
    transaction, and while it is unarmed the app shows no tier newer than the
    last list written),
-   `LIQUIDITY_TIER_ENABLED` (the `setKeeperTier` sends of
-   `liquidityConfidence`, the confidence-tier pass; it measures either way,
-   but a step is proven only by sends). **Arm it at every fresh deploy as
-   soon as the Diamond exists, not at launch**, so readings count from hour
-   0. Lending is announced only once each launch asset holds its first two
+   `CONFIDENCE_READING_ENABLED` (the `recordReading` and `callStep` sends of
+   `liquidityConfidence`, the confidence-tier pass, #4083: the chain proves a
+   step only from readings anyone may record, so without them no asset earns
+   a step) and `LIQUIDITY_TIER_ENABLED` (its `holdTier` sends, which can only
+   lower a proven tier). **Arm `CONFIDENCE_READING_ENABLED` at every fresh
+   deploy as soon as the Diamond exists, not at launch**, so readings count
+   from hour 0. Lending is announced only once each launch asset holds its first two
    steps, about 48 clearing hours later (see "Warm-up before announcing
    lending" in [`DeploymentRunbook.md`](DeploymentRunbook.md)). Its read-only
    ops alert is `LIQUIDITY_TIER_ALERT_ENABLED`,

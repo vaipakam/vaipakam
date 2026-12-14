@@ -317,8 +317,7 @@ contract LegalFacet is DiamondPausable, DiamondAccessControl {
     // ─── The rule ──────────────────────────────────────────────────────────
 
     /// @notice Revert unless `wallet` may take on a new position now: first
-    ///         {LibTerms.NetworkClosing} while the network is closing (the
-    ///         backstop vault included), then {LibTerms.TermsNotAccepted}
+    ///         {LibTerms.NetworkClosing} while the network is closing, then {LibTerms.TermsNotAccepted}
     ///         unless `wallet` is current on the Terms. The one runtime host
     ///         of the opening rule; every opening step self-calls it.
     function requireMayOpen(address wallet) external view {

@@ -2022,52 +2022,5 @@
       }
     ],
     "stateMutability": "view"
-  },
-  {
-    "type": "error",
-    "name": "InvalidWindow",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "LedgerReadFailed",
-    "inputs": [
-      {
-        "name": "user",
-        "type": "address",
-        "internalType": "address"
-      }
-    ]
-  },
-  {
-    "type": "error",
-    "name": "PositionNFTNotSet",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "PriceReadEmptyRevert",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "PriceReadOutOfGas",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "WindowTooLong",
-    "inputs": [
-      {
-        "name": "requested",
-        "type": "uint16",
-        "internalType": "uint16"
-      },
-      {
-        "name": "max",
-        "type": "uint16",
-        "internalType": "uint16"
-      }
-    ]
   }
 ]

@@ -133,9 +133,6 @@ library LibPriorityRouting {
     ///         reverts with the ordinary `ServiceCapacityExhausted`. The credit spend
     ///         and the fill are one transaction, so a credit is never spent on a fill
     ///         that reverts.
-    /// @dev   The capacity pre-check uses the NON-consuming outer read: the real
-    ///         charge consumes the backstop's transient initiator, so peeking first
-    ///         must not.
     function chargeFill(
         LibVaipakam.Storage storage s,
         address lender,
@@ -146,7 +143,7 @@ library LibPriorityRouting {
     ) internal {
         if (
             !covers(s, lender, lendingAsset, collateralAsset, slot)
-                || LibServiceCapacity.fillCovered(s, msg.sender, LibServiceCapacity.peekChargedOuter(s, msg.sender))
+                || LibServiceCapacity.fillCovered(s, msg.sender, tx.origin)
         ) {
             LibServiceCapacity.chargeSolver();
             return;

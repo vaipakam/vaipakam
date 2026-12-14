@@ -302,7 +302,7 @@ contract SaleFloorFacet is DiamondAccessControl {
         f.bps = cap;
         LibVaipakam.SaleFloorConfig memory c = LibVaipakam.cfgSaleFloor();
 
-        f.tier = OracleFacet(address(this)).getCloseOutLiquidityTier(assetIn);
+        f.tier = OracleFacet(address(this)).getEffectiveCloseOutLiquidityTier(assetIn);
         uint256 tierBps = f.tier == 3 ? c.tier3Bps : f.tier == 2 ? c.tier2Bps : f.tier == 1 ? c.tier1Bps : 0;
         if (tierBps == 0) {
             f.reason = FloorReason.Shallow;

@@ -43,6 +43,7 @@ import { POSITION_ERC721_ABI } from '@vaipakam/lib/positionNft';
 import type { SpawnedAnvil } from './process';
 import { explainMinedRevert } from './minedRevert';
 import { ANVIL_DEV_KEYS } from './devKeys';
+import { stampFixtureConfidence } from './fixture';
 
 /** The combined Diamond ABI (`DIAMOND_ABI_VIEM` of `@vaipakam/contracts/abis`),
  *  read from the generated union file rather than imported: the barrel
@@ -79,6 +80,10 @@ export interface ChainFixture {
   /** Every address the chain's artifact records (mocks under `testnetMocks`). */
   artifact: Record<string, unknown>;
   rewards: { interactionLaunchTimestamp: number };
+  /** #4083 — the tokens the fixture gave the top confidence tier
+   *  (`proveFixtureCollateral`), stamped again after every clock move
+   *  ({@link ScenarioChain.keepConfident}). Absent: nothing is stamped. */
+  confident?: Address[];
 }
 
 /**
@@ -262,6 +267,7 @@ export class ScenarioChain<F extends ChainFixture = ChainFixture> {
    */
   async warp(seconds: number): Promise<number> {
     if (seconds > 0) await this.node.control.increaseTime(seconds);
+    await this.keepConfident();
     return this.syncClock();
   }
 
@@ -269,7 +275,20 @@ export class ScenarioChain<F extends ChainFixture = ChainFixture> {
   async mineAt(unixSeconds: number): Promise<void> {
     await this.node.control.rpc('evm_setNextBlockTimestamp', [`0x${unixSeconds.toString(16)}`]);
     await this.mineBlocks(1);
+    await this.keepConfident();
     this.clock?.pin(unixSeconds);
+  }
+
+  /**
+   * #4083 — stamp the fixture's confident tokens (if it names any) as holding
+   * the top tier with a reading at the head's time. A held step reads as none
+   * once its last reading is older than the confidence age, so the tier the
+   * fixture gave is kept across every clock move, and a scenario started from
+   * a dump taken earlier calls this once before it opens a loan.
+   */
+  async keepConfident(): Promise<void> {
+    if (!this.fixture.confident?.length) return;
+    await stampFixtureConfidence(this.node.url, this.diamond, this.fixture.confident);
   }
 
   /**

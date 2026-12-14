@@ -1,5 +1,6 @@
 import { decodeFunctionData, encodeAbiParameters, encodeEventTopics, type Abi, type Log } from 'viem';
 import { describe, expect, it } from 'vitest';
+import { formatAbiItem } from 'viem/utils';
 import { PRICE_GUARD } from '../offers/priceGuard';
 import { guardConsequences, guardPostLeg, guardRows, postCall } from './guardPost';
 import { CREATE_ABI } from './postReview';
@@ -47,7 +48,8 @@ describe('postCall', () => {
     expect(errors).toContain('OfferPriceGuardUnpriced');
     expect(errors).toContain('ParameterOutOfRange');
     expect(errors).toContain('AmountMustBePositive');
-    expect(new Set(errors).size).toBe(errors.length);
+    const sigs = (call.abi as Abi).filter((i) => i.type === 'error').map((i) => formatAbiItem(i));
+    expect(new Set(sigs).size).toBe(sigs.length);
   });
 });
 

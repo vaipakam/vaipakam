@@ -1044,20 +1044,5 @@
       }
     ],
     "stateMutability": "view"
-  },
-  {
-    "type": "error",
-    "name": "RecycleBackingTokenUnset",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "RecycleDayMetricsCanonicalChainOnly",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "RewardCustodyCallFailed",
-    "inputs": []
   }
 ]

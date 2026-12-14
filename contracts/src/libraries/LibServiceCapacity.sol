@@ -131,7 +131,7 @@ library LibServiceCapacity {
     /// @notice `actor` spent `cost` of `role` capacity for one executed item; the bucket now holds `balanceAfter` (units x 1e18).
     /// @custom:event-category state-change/service-capacity
     event CapacitySpent(uint8 indexed role, address indexed actor, uint256 cost, uint256 balanceAfter);
-    /// @notice `initiator` spent `cost` of its FREE-TIER `role` bucket (the backstop route, or an unbound route) for one executed item; that bucket now holds `balanceAfter`.
+    /// @notice `initiator` spent `cost` of its FREE-TIER `role` bucket (an unbound route) for one executed item; that bucket now holds `balanceAfter`.
     /// @custom:event-category state-change/service-capacity
     event CapacityFreeTierSpent(uint8 indexed role, address indexed initiator, uint256 cost, uint256 balanceAfter);
     /// @notice `actor`'s `role` bucket forfeited the credit it earned under curve epoch `fromEpoch` (the curve was retuned to `toEpoch`); it accrues under the new curve from the moment that curve was set.
@@ -252,7 +252,7 @@ library LibServiceCapacity {
     }
 
     /// @dev The bucket a charge reads: the bonded `(role, actor)` bucket, or the
-    ///      free-tier one for the backstop and unbound routes.
+    ///      free-tier one for an unbound route.
     function _bucket(LibVaipakam.Storage storage s, uint8 role, address actor, bool freeOnly)
         private
         view
@@ -381,65 +381,18 @@ library LibServiceCapacity {
         );
     }
 
-    /// @dev The OUTER initiator of the current transaction's route for `caller`
-    ///      (the account that called the gated entry): the initiator `backstopFill`
-    ///      recorded — consumed here — when `caller` is the backstop vault, else the
-    ///      transaction's originator, the account a route the Diamond cannot see past
-    ///      is metered to (free tier only, never authorization). The transient slot
-    ///      is the Diamond's, so the capacity facet reads it inside the self-call.
-    function chargedOuter(LibVaipakam.Storage storage s, address caller) internal returns (address outer) {
-        if (caller == s.backstopVault) outer = takeBackstopInitiator();
-        if (outer == address(0)) outer = tx.origin;
-    }
-
-    /// @dev #2550 — {chargedOuter} without consuming the backstop's transient
-    ///      initiator, for a pre-check that runs BEFORE the real charge in the same
-    ///      transaction (the charge must still find the initiator to consume).
-    function peekChargedOuter(LibVaipakam.Storage storage s, address caller) internal view returns (address outer) {
-        if (caller == s.backstopVault) {
-            bytes32 slot = BACKSTOP_INITIATOR_TSLOT;
-            assembly ("memory-safe") {
-                outer := tload(slot)
-            }
-        }
-        if (outer == address(0)) outer = tx.origin;
-    }
-
-    bytes32 internal constant BACKSTOP_INITIATOR_TSLOT = keccak256("vaipakam.service-capacity.backstop-initiator");
-
-    /// @dev Actor rule 3 — `backstopFill` records its caller in TRANSIENT storage
-    ///      before the vault's fill, so the inner `matchIntent` can charge the OUTER
-    ///      initiator's free tier instead of the shared vault (EIP-1153: per-tx,
-    ///      free at tx end, no vault ABI change).
-    function setBackstopInitiator(address who) internal {
-        bytes32 slot = BACKSTOP_INITIATOR_TSLOT;
-        assembly ("memory-safe") {
-            tstore(slot, who)
-        }
-    }
-
-    function takeBackstopInitiator() internal returns (address who) {
-        bytes32 slot = BACKSTOP_INITIATOR_TSLOT;
-        assembly ("memory-safe") {
-            who := tload(slot)
-            tstore(slot, 0)
-        }
-    }
-
     /// @notice The ACTOR a fill or action by `caller` is charged to, by route — the
-    ///         design's four rules, resolved in ONE place for the charge and the
+    ///         design's rules, resolved in ONE place for the charge and the
     ///         preview: (1) a direct caller pays at its own capacity; (2) a registered
     ///         adapter is charged to the operator bound to it at creation, never the
-    ///         adapter contract; (3) the backstop vault's fill is charged to the OUTER
-    ///         initiator's FREE tier, deposit ignored, so no user can exhaust a shared
-    ///         quota and rotation buys only the permissionless baseline; (4) a route
-    ///         with no binding — an unbound adapter, or a backstop fill with no
-    ///         recorded initiator — falls to the outer initiator's free tier, never to
-    ///         an intermediate contract. Free-tier metering only, never authorization.
+    ///         adapter contract; (3) a route with no binding — an unbound adapter —
+    ///         falls to the outer initiator's free tier, deposit ignored, never to an
+    ///         intermediate contract. Free-tier metering only, never authorization.
+    ///         (A fourth rule, for the platform's own lending vault, was retired with
+    ///         it in #4137.)
     /// @param  outer The OUTER initiator, NAMED by whoever applies the rule and never
-    ///         read inside it (#2459 r4): the caller of `backstopFill` when `caller`
-    ///         is the backstop vault, else the transaction's originator. A charge
-    ///         names its transaction's ({chargedOuter}); a preview names the
+    ///         read inside it (#2459 r4): the transaction's originator. A charge
+    ///         names its transaction's (`tx.origin`); a preview names the
     ///         prospective one — a view has no transaction to read, and an
     ///         `eth_call`'s originator is whatever its sender set, often zero.
     function routeActor(LibVaipakam.Storage storage s, address caller, address outer)
@@ -447,7 +400,6 @@ library LibServiceCapacity {
         view
         returns (address actor, bool freeOnly)
     {
-        if (caller == s.backstopVault) return (outer, true);
         if (s.isAggregatorAdapter[caller]) {
             address op = s.adapterOperator[caller];
             return op == address(0) ? (outer, true) : (op, false);
