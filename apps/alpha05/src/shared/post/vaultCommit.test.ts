@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { concat, encodeAbiParameters, hashStruct, keccak256, toBytes, type AbiParameter } from 'viem';
+import { concat, decodeFunctionResult, encodeAbiParameters, encodeFunctionData, hashStruct, keccak256, parseAbi, toBytes, toHex, type AbiParameter } from 'viem';
 import { describe, expect, it } from 'vitest';
 import type { CreateOfferParams } from '../abi/contractStructs';
 import { assumedProof, assumeSignedOverride, OFFER_POST_TYPES, offerPostMessage, offerPostTypedData, offerSetAside, proveOfferPost, PROOF_SIG } from './vaultCommit';
@@ -82,13 +82,56 @@ describe('offerSetAside', () => {
   });
 });
 
+/**
+ * Runs the override's runtime code on one call's data, with only the six
+ * opcodes it is allowed to use; any other opcode fails the test, so the
+ * stub cannot grow behaviour this check does not model.
+ */
+function runStub(code: Hex, calldata: Hex): Hex {
+  const c = toBytes(code);
+  const data = toBytes(calldata);
+  const stack: bigint[] = [];
+  const memory = new Uint8Array(64);
+  const word = (at: number) => {
+    let v = 0n;
+    for (let i = 0; i < 32; i++) v = (v << 8n) | BigInt(data[at + i] ?? 0);
+    return v;
+  };
+  for (let pc = 0; pc < c.length; ) {
+    const op = c[pc]!;
+    if (op === 0x60) { stack.push(BigInt(c[pc + 1]!)); pc += 2; continue; }
+    const a = stack.pop()!;
+    if (op === 0x35) stack.push(word(Number(a)));
+    else if (op === 0x1c) stack.push(stack.pop()! >> a);
+    else if (op === 0x1b) stack.push((stack.pop()! << a) & ((1n << 256n) - 1n));
+    else if (op === 0x52) { const v = stack.pop()!; for (let i = 0; i < 32; i++) memory[Number(a) + i] = Number((v >> BigInt(8 * (31 - i))) & 0xffn); }
+    else if (op === 0xf3) { const len = Number(stack.pop()!); return toHex(memory.slice(Number(a), Number(a) + len)); }
+    else throw new Error(`unexpected opcode 0x${op.toString(16)}`);
+    pc += 1;
+  }
+  throw new Error('the stub did not return');
+}
+
 describe('the review’s assumed signature', () => {
   it('assumes the signer’s answer only for this wallet, with an empty proof', () => {
     expect(assumedProof(1_900n)).toEqual({ proof: PROOF_SIG, nonce: 0n, deadline: 1_900n, sig: '0x' });
     const [o] = assumeSignedOverride(ME);
     expect(o?.address).toBe(ME);
-    // ERC-1271's magic value, 0x1626ba7e, returned for every call.
-    expect(o?.code).toBe('0x631626ba7e60e01b60005260206000f3');
+  });
+
+  // The post reaches the creator's address for the signature and again when
+  // it mints the creator's position token with `_safeMint`; each hook passes
+  // only when its own selector comes back (Codex #4558 r1).
+  it.each([
+    ['isValidSignature', 'function isValidSignature(bytes32,bytes) returns (bytes4)', [`0x${'11'.repeat(32)}`, '0x'], '0x1626ba7e'],
+    ['onERC721Received', 'function onERC721Received(address,address,uint256,bytes) returns (bytes4)', [ME, ME, 7n, '0x'], '0x150b7a02'],
+    ['onERC1155Received', 'function onERC1155Received(address,address,uint256,uint256,bytes) returns (bytes4)', [ME, ME, 7n, 1n, '0x'], '0xf23a6e61'],
+  ] as const)('answers %s with its own selector', (name, signature, args, selector) => {
+    const [o] = assumeSignedOverride(ME);
+    const abi = parseAbi([signature]);
+    const out = runStub(o!.code as Hex, encodeFunctionData({ abi, functionName: name, args } as never));
+    expect(out.length).toBe(2 + 64);
+    expect(decodeFunctionResult({ abi, functionName: name, data: out } as never)).toBe(selector);
   });
 });
 

@@ -170,11 +170,17 @@ export function signedProof(nonce: bigint, deadline: bigint, sig: Hex): VaultPro
 }
 
 /**
- * Runtime code that answers every call with ERC-1271's "valid" value
- * (`0x1626ba7e`, left-aligned in a 32-byte word): `PUSH4 1626ba7e
- * PUSH1 e0 SHL PUSH1 0 MSTORE PUSH1 20 PUSH1 0 RETURN`.
+ * Runtime code that answers every call with its own selector, left-aligned
+ * in a 32-byte word: `PUSH1 0 CALLDATALOAD PUSH1 e0 SHR PUSH1 e0 SHL
+ * PUSH1 0 MSTORE PUSH1 20 PUSH1 0 RETURN`. Each hook the post reaches on
+ * the creator's address is answered by returning its own selector:
+ * ERC-1271 `isValidSignature` (`0x1626ba7e`, the signature is taken as
+ * valid), and the token receipt hooks `onERC721Received` (`0x150b7a02`,
+ * the creator's position token is minted with `_safeMint`) and
+ * `onERC1155Received` (`0xf23a6e61`). Answering only the ERC-1271 value
+ * made the position token's mint refuse, so every review dry run failed.
  */
-const ASSUME_VALID_SIGNER = '0x631626ba7e60e01b60005260206000f3' as const;
+const ASSUME_VALID_SIGNER = '0x60003560e01c60e01b60005260206000f3' as const;
 
 /** The proof a review's dry run carries: a signature proof whose
  *  signature the override below answers as valid. */
