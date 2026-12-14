@@ -415,8 +415,13 @@ export interface RunDeps {
   adopted: (chainId: number) => Promise<string | null>;
   /** Renew the lease; false stops the run before any send. */
   holdLease: () => Promise<boolean>;
-  /** Post to the operator chat under a key, re-sent at most every interval. */
-  alert: (chainId: number | null, key: string, text: string, minIntervalSec: number) => Promise<void>;
+  /**
+   * Post to the operator chat under a key, re-sent at most every interval.
+   * Resolves false when the post neither went out now nor had gone out under
+   * that key before (no channel, a failed post, a fenced chain); a caller
+   * whose notice exists only in the post keeps it for a later run.
+   */
+  alert: (chainId: number | null, key: string, text: string, minIntervalSec: number) => Promise<boolean | void>;
   nowSec: () => number;
   log: (line: string) => void;
 }
@@ -595,13 +600,22 @@ async function ownershipReading(chain: AutoPauseChain, deps: RunDeps, block: big
     await deps.alert(chain.chainId, `auto-pause:owner-unreadable:${chain.chainId}`, `Auto-pause watcher on ${chain.name}: ownership changes from block ${from} could not be read: ${shortError(err)}. It reads them again next run.`, REALERT_SEC);
     return;
   }
+  // The ownership notice exists only in the post, so the cursor moves past a
+  // range only once every notice in it went out (an earlier one, already
+  // posted under its key, is not posted twice within the interval).
+  let undelivered = 0;
   for (const m of moves) {
-    await deps.alert(
+    const delivered = await deps.alert(
       chain.chainId,
       `auto-pause:owner:${chain.chainId}:${m.hash}:${m.emitter.toLowerCase()}:${m.event}:${fnv1a(m.detail)}`,
       `OWNERSHIP on ${chain.name}: ${m.event} on ${m.emitter} at block ${m.block}: ${m.detail} (tx ${m.hash}). Confirm it was meant; a change the record does not name means the watcher's explained rule no longer holds.`,
       REALERT_SEC,
     );
+    if (delivered === false) undelivered += 1;
+  }
+  if (undelivered > 0) {
+    deps.log(`[auto-pause] ${chain.name}: ${undelivered} ownership notice(s) from blocks ${from}-${to} not delivered; read again next run`);
+    return;
   }
   await deps.marks.set(chain.chainId, 'owner-scan', to.toString());
 }
@@ -700,8 +714,9 @@ async function sendPause(chain: AutoPauseChain, deps: RunDeps, tripped: { obs: O
   const others = tripped.length > 1 ? ` Also tripped: ${tripped.slice(1).map((t) => `${t.obs.signal} ${t.obs.subject}`).join(', ')}.` : '';
   const key = storeKey(first.obs.signal, first.obs.subject);
   const detail = first.obs.detail ? ` ${first.obs.detail}` : '';
-  const hold = (why: string) =>
-    deps.alert(chain.chainId, `auto-pause:trip:${chain.chainId}:${key}:${why.slice(0, 24)}`, `Auto-pause watcher on ${chain.name}: TRIPPED ${reason}.${detail}${others} Not sent: ${why}.`, REALERT_SEC);
+  const hold = async (why: string): Promise<void> => {
+    await deps.alert(chain.chainId, `auto-pause:trip:${chain.chainId}:${key}:${why.slice(0, 24)}`, `Auto-pause watcher on ${chain.name}: TRIPPED ${reason}.${detail}${others} Not sent: ${why}.`, REALERT_SEC);
+  };
 
   if (status.paused) return hold('the platform is already paused');
   if (status.pausedUntil > status.chainTime) return hold(`an automatic window is already open until ${isoTime(status.pausedUntil)}`);

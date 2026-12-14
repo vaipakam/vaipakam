@@ -97,6 +97,8 @@ const eventsNamed = (abi: readonly unknown[], names: string[]) =>
 export const DIAMOND_CHANGE_EVENTS = eventsNamed(DIAMOND_ABI_VIEM, ['DiamondCut', 'AdapterImplementationUpgraded', 'AggregatorAdapterUpgraded', 'VaultBeaconSet']);
 /** The vault beacon's events that change the vault template. */
 export const BEACON_CHANGE_EVENTS = eventsNamed(VaultBeaconABI as readonly unknown[], ['CurrentVaultVersionSet', 'VaultVersionRevoked']);
+/** The Diamond's record of one adapter's migration onto its current template. */
+const ADAPTER_MIGRATED = eventsNamed(DIAMOND_ABI_VIEM, ['AggregatorAdapterUpgraded']);
 const CALL_EXECUTED = eventsNamed(VaipakamTimelockABI as readonly unknown[], ['CallExecuted']);
 const CHANGE_EVENTS: AbiEvent[] = [...DIAMOND_CHANGE_EVENTS, ...BEACON_CHANGE_EVENTS, UPGRADED];
 /** The beacon's owner-only proposals an execution takes. */
@@ -209,6 +211,29 @@ export function autoPauseChain(opts: AutoPauseChainOptions): AutoPauseChain {
    * recorded admin's own transaction while it still holds the Diamond's admin
    * role. The owner is always the bundle's record, never a live owner read.
    */
+  /**
+   * The explanation of an adapter migration, or null when `tx` is not one. The
+   * Diamond's `AggregatorAdapterUpgraded` is explained outright; a watched
+   * adapter proxy's `Upgraded` only when the same transaction carries that
+   * event for this adapter and the new implementation is the template the
+   * Diamond named at that block.
+   */
+  async function adapterMigration(tx: ChangeTx): Promise<string | null> {
+    if (tx.event === 'AggregatorAdapterUpgraded') {
+      return lc(tx.emitter) === lc(diamond) ? "an adapter's migration onto the Diamond's current adapter template (the template's own publication is judged on its own)" : null;
+    }
+    if (tx.event !== 'Upgraded' || !tx.implementation || lc(tx.emitter) === lc(diamond)) return null;
+    const receipt = await client.getTransactionReceipt({ hash: tx.hash });
+    const pulls = parseEventLogs({ abi: ADAPTER_MIGRATED, logs: receipt.logs, strict: false }) as unknown as {
+      address: Address;
+      args: { adapter?: Address };
+    }[];
+    if (!pulls.some((e) => lc(e.address) === lc(diamond) && lc(e.args.adapter ?? '') === lc(tx.emitter))) return null;
+    const template = await orZero(() => readDiamond<Address>('aggregatorAdapterTemplate', [], tx.block));
+    if (template === ZERO || lc(template) !== lc(tx.implementation)) return null;
+    return `the adapter's migration onto the Diamond's adapter template ${template}`;
+  }
+
   async function ownerStep(hash: Hex, target: Address, before: bigint, implementation?: Address): Promise<string | null> {
     // The owner's call must be the change itself: a call to the changed
     // contract, or, for a proxy upgrade, a call to the Diamond whose data
@@ -379,6 +404,13 @@ export function autoPauseChain(opts: AutoPauseChainOptions): AutoPauseChain {
 
     async explainChange(tx: ChangeTx): Promise<Explanation> {
       const before = tx.block - 1n;
+      // An adapter's own migration (the aggregator's call, or anyone's once a
+      // version floor mandates it) can only move that adapter onto the
+      // template the Diamond already names: the Diamond's code chooses the
+      // target. So it is explained by the template, whose publication
+      // (`AdapterImplementationUpgraded`) is judged as its own change.
+      const pulled = await adapterMigration(tx);
+      if (pulled !== null) return { kind: 'explained', how: pulled };
       // The change's own transaction carries the recorded owner's execution.
       const own = await ownerStep(tx.hash, tx.emitter, before, tx.implementation);
       if (own !== null) return { kind: 'explained', how: own };

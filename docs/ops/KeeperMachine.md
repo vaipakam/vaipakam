@@ -589,7 +589,11 @@ writes nothing to the shared database.
    the vault beacon, whose executions anyone may send after the wait, the
    step judged is the proposal the execution took, with the owner read at the
    proposal's block; a guardian revoke onto a
-   registered security successor is explained too. A change without such a
+   registered security successor is explained too. An adapter's migration
+   (the aggregator's own call, or anyone's once a version floor mandates it)
+   is explained by the template: the Diamond moves the adapter only onto the
+   adapter template it names, and that template's publication is judged as
+   its own change. A change without such a
    step pauses once a later block confirms it, and, where
    `AUTO_PAUSE_SECOND_RPC_<chainId>` is set, once the second endpoint reads
    the same code. When the code matches its record again, the clearance is
@@ -616,7 +620,9 @@ writes nothing to the shared database.
 transfer, or one started, on a watched contract (the Diamond, the vault
 beacon, the anchor's proxies and the Timelock), including a grant or revoke
 of an owner role; and any gap longer than ten minutes in the watcher's own
-runs on a network.
+runs on a network. An ownership notice that could not be posted (no
+operator channel, a failed post) is read again on the next run; the watcher
+does not move past it until it has gone out.
 
 **Signals 1 and 2 alert only** until the per-asset pause entry (#4498) is on
 chain: pausing the whole platform for one asset is more than either signal

@@ -326,7 +326,8 @@ export function createAutoPauseTick(deps: { vars: () => Vars; log: (line: string
         return renewed.held;
       },
       alert: async (chainId, alertKey, text, minIntervalSec) => {
-        await sendOpsAlert(alertEnv, alertKey, text, minIntervalSec, now(), chainId);
+        const outcome = await sendOpsAlert(alertEnv, alertKey, text, minIntervalSec, now(), chainId);
+        return outcome === 'sent' || outcome === 'suppressed';
       },
       nowSec: now,
       log: deps.log,

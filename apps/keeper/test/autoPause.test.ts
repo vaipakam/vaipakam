@@ -500,6 +500,20 @@ describe('the run (#4190)', () => {
     expect(chain.sent).toEqual([]);
   });
 
+  it('keeps an ownership notice that was not delivered and posts it on a later run', async () => {
+    const move: OwnershipChange = { hash: '0xfeed' as Hex, block: 101n, emitter: DIAMOND, event: 'RoleGranted', detail: 'ADMIN_ROLE granted to c' };
+    const chain = fakeChain({ owners: [move] });
+    chain.next();
+    const marks = memMarks({ 'code-match': '50', 'owner-scan': '100' });
+    const base = { chains: [chain], store: memStore(), marks, vaults: vaultSource(), settings: settings(), armed: false, adopted: adoptedHere, holdLease: async () => true, nowSec: () => 0, log: () => {} };
+    await runAutoPause({ ...base, alert: async (_c, _k, t) => !t.startsWith('OWNERSHIP') });
+    expect(marks.m.get('1|owner-scan')).toBe('100');
+    const said: string[] = [];
+    await runAutoPause({ ...base, alert: async (_c, _k, t) => void said.push(t) });
+    expect(said.filter((a) => a.startsWith('OWNERSHIP'))).toHaveLength(1);
+    expect(marks.m.get('1|owner-scan')).toBe('101');
+  });
+
   it('says when it read nothing for longer than the gap limit', async () => {
     const marks = memMarks({ 'code-match': '50', 'last-run': String(-MAX_SEEN_GAP_SEC - 1) });
     const { alerts } = await twoRuns(fakeChain(), false, marks);
