@@ -196,7 +196,13 @@ async function toJsonRows(
       env.DB,
       chainId,
       'offer',
-      rows.map((r) => ({ id: r.offer_id, collateralAsset: r.collateral_asset, lastEventBlock: r.last_event_block ?? null })),
+      rows.map((r) => ({
+        id: r.offer_id,
+        collateralAsset: r.collateral_asset,
+        assetType: r.asset_type,
+        collateralAssetType: r.collateral_asset_type,
+        lastEventBlock: r.last_event_block ?? null,
+      })),
     ),
   ]);
   return rows.map((r) =>

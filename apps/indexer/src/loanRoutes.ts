@@ -227,7 +227,13 @@ async function loanJsonContext(env: Env, chainId: number, rows: readonly LoanRow
       env.DB,
       chainId,
       'loan',
-      rows.map((r) => ({ id: r.loan_id, collateralAsset: r.collateral_asset, lastEventBlock: r.last_event_block ?? null })),
+      rows.map((r) => ({
+        id: r.loan_id,
+        collateralAsset: r.collateral_asset,
+        assetType: r.asset_type,
+        collateralAssetType: r.collateral_asset_type,
+        lastEventBlock: r.last_event_block ?? null,
+      })),
     ),
   ]);
   return { clock, legs };

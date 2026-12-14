@@ -182,6 +182,7 @@ export async function selectLegHolders(
               LEFT JOIN collateral_leg_reads r
                 ON r.chain_id = h.chain_id AND r.holder_kind = 'loan' AND r.holder_id = h.loan_id
               WHERE h.chain_id = ? AND h.is_stub = 0 AND h.collateral_asset = ?
+                AND h.asset_type = 0 AND h.collateral_asset_type = 0
                 AND COALESCE(h.last_event_block, 0) <= ?
                 AND (r.read_block IS NULL OR r.read_block < COALESCE(h.last_event_block, 0))
               ORDER BY COALESCE(r.read_block, -1) ASC, h.loan_id ASC
@@ -195,6 +196,7 @@ export async function selectLegHolders(
               LEFT JOIN collateral_leg_reads r
                 ON r.chain_id = h.chain_id AND r.holder_kind = 'offer' AND r.holder_id = h.offer_id
               WHERE h.chain_id = ? AND h.is_stub = 0 AND h.collateral_asset = ?
+                AND h.asset_type = 0 AND h.collateral_asset_type = 0
                 AND COALESCE(h.last_event_block, 0) <= ?
                 AND (r.read_block IS NULL OR r.read_block < COALESCE(h.last_event_block, 0))
               ORDER BY COALESCE(r.read_block, -1) ASC, h.offer_id ASC
@@ -207,7 +209,8 @@ export async function selectLegHolders(
 
 /**
  * The lane: read the legs of every basket loan and offer an event has touched
- * since its last read, at the settled block. Returns how many holders it read.
+ * since its last read, at the settled block. Returns how many holders of each
+ * kind it read, which the pass counts as detail refreshes (push invalidation).
  * A transport failure stops the lane; the rest wait for the next tick.
  */
 export async function refreshCollateralLegs(
@@ -218,8 +221,8 @@ export async function refreshCollateralLegs(
   budget: TickBudget,
   atBlock: bigint,
   now: number = Math.floor(Date.now() / 1000),
-): Promise<number> {
-  let read = 0;
+): Promise<{ loans: number; offers: number }> {
+  const read = { loans: 0, offers: 0 };
   for (const holder of ['loan', 'offer'] as const) {
     if (!affords(budget, LEG_SELECTION_COST)) return read;
     const ids = await selectLegHolders(env.DB, chainId, holder, atBlock);
@@ -236,7 +239,8 @@ export async function refreshCollateralLegs(
         console.warn(`[collateralLegs] ${holder} ${id} on chain ${chainId} has no single collateral recorded but the Diamond reports single collateral`);
       }
       await recordLegRead(env.DB, chainId, holder, id, atBlock, result, now);
-      read += 1;
+      if (holder === 'loan') read.loans += 1;
+      else read.offers += 1;
     }
   }
   return read;
@@ -270,15 +274,33 @@ export type CollateralLegsJson =
   | { state: 'not-read' }
   | { state: 'read'; found: 'basket' | 'single' | 'refused'; readBlock: number; legs: StoredLeg[] };
 
+/** What the legs answer needs from a loan or offer row. */
+export interface LegHolderRow {
+  id: number;
+  collateralAsset: string | null;
+  assetType: number;
+  collateralAssetType: number;
+  lastEventBlock: number | null;
+}
+
 /** The legs answer for each holder row, in one read of each table. */
 export async function collateralLegsJson(
   db: D1Database,
   chainId: number,
   holder: LegHolderKind,
-  rows: readonly { id: number; collateralAsset: string | null; lastEventBlock: number | null }[],
+  rows: readonly LegHolderRow[],
 ): Promise<Map<number, CollateralLegsJson>> {
   const out = new Map<number, CollateralLegsJson>();
-  const empty = rows.filter((r) => (r.collateralAsset ?? '').toLowerCase() === ZERO_ADDRESS);
+  // A basket is an ERC-20 lending asset over ERC-20 legs with no single
+  // collateral recorded. A rental (an NFT lending asset) also carries zero
+  // collateral, so the asset types are part of the test: a rental is never
+  // read as a basket.
+  const empty = rows.filter(
+    (r) =>
+      r.assetType === 0 &&
+      r.collateralAssetType === 0 &&
+      (r.collateralAsset ?? '').toLowerCase() === ZERO_ADDRESS,
+  );
   for (const r of rows) if (!empty.includes(r)) out.set(r.id, null);
   if (empty.length === 0) return out;
   const ids = empty.map((r) => r.id);

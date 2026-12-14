@@ -145,6 +145,7 @@ describe('the collateral legs lane', () => {
     seedLoan(h, 2, { collateral_asset: WETH, collateral_amount: '5' }); // single
     seedLoan(h, 3, { is_stub: 1 }); // stub placeholder
     seedLoan(h, 4, { last_event_block: 500 }); // event beyond the settled block
+    seedLoan(h, 5, { asset_type: 1 }); // rental: zero collateral, not a basket
     const ids = await selectLegHolders(h.d1 as D1Database, CHAIN, 'loan', 200n);
     expect(ids).toEqual([1]);
   });
@@ -156,20 +157,20 @@ describe('the collateral legs lane', () => {
     const calls: string[] = [];
     const client = stubClient({ 'getLoanCollateral:1': legsAnswer(3), 'getOfferCollateral:9': legsAnswer(2) }, calls);
     const n = await refreshCollateralLegs(client, DIAMOND, CHAIN, { DB: h.d1 as D1Database }, createBudget(), 200n, 1_000);
-    expect(n).toBe(2);
+    expect(n).toEqual({ loans: 1, offers: 1 });
     expect(legRows(h)).toHaveLength(5);
     expect(legRows(h)[0]).toMatchObject({ holder_kind: 'loan', holder_id: 1, leg_index: 0, asset: WETH, amount: '5000000000000000000', opening_cap_bps: 6500, lender_cap_bps: 0, read_block: 200 });
 
     // Nothing touched since: no read.
     calls.length = 0;
-    expect(await refreshCollateralLegs(client, DIAMOND, CHAIN, { DB: h.d1 as D1Database }, createBudget(), 250n, 1_001)).toBe(0);
+    expect(await refreshCollateralLegs(client, DIAMOND, CHAIN, { DB: h.d1 as D1Database }, createBudget(), 250n, 1_001)).toEqual({ loans: 0, offers: 0 });
     expect(calls).toEqual([]);
 
     // An event touches the loan (a leg withdrawn): the set is replaced, the
     // dropped leg removed.
     h.db.prepare('UPDATE loans SET last_event_block = 240 WHERE loan_id = 1').run();
     const client2 = stubClient({ 'getLoanCollateral:1': legsAnswer(2) });
-    expect(await refreshCollateralLegs(client2, DIAMOND, CHAIN, { DB: h.d1 as D1Database }, createBudget(), 250n, 1_002)).toBe(1);
+    expect(await refreshCollateralLegs(client2, DIAMOND, CHAIN, { DB: h.d1 as D1Database }, createBudget(), 250n, 1_002)).toEqual({ loans: 1, offers: 0 });
     const loanLegs = legRows(h).filter((r) => (r as { holder_kind: string }).holder_kind === 'loan');
     expect(loanLegs).toHaveLength(2);
     expect(loanLegs.every((r) => (r as { read_block: number }).read_block === 250)).toBe(true);
@@ -180,7 +181,7 @@ describe('the collateral legs lane', () => {
     seedOffer(h, 9);
     seedOffer(h, 10);
     const client = stubClient({ 'getOfferCollateral:9': () => { throw revert(); }, 'getOfferCollateral:10': () => { throw new Error('fetch failed'); } });
-    expect(await refreshCollateralLegs(client, DIAMOND, CHAIN, { DB: h.d1 as D1Database }, createBudget(), 200n)).toBe(1);
+    expect(await refreshCollateralLegs(client, DIAMOND, CHAIN, { DB: h.d1 as D1Database }, createBudget(), 200n)).toEqual({ loans: 0, offers: 1 });
     expect(await selectLegHolders(h.d1 as D1Database, CHAIN, 'offer', 200n)).toEqual([10]);
     const read = h.db.prepare('SELECT found, read_block FROM collateral_leg_reads WHERE holder_id = 9').get();
     expect(read).toEqual({ found: 'refused', read_block: 200 });
@@ -193,8 +194,8 @@ describe('what the routes serve', () => {
     seedLoan(h, 1);
     const db = h.d1 as D1Database;
     const rows = [
-      { id: 1, collateralAsset: ZERO, lastEventBlock: 100 },
-      { id: 2, collateralAsset: WETH, lastEventBlock: 100 },
+      { id: 1, collateralAsset: ZERO, assetType: 0, collateralAssetType: 0, lastEventBlock: 100 },
+      { id: 2, collateralAsset: WETH, assetType: 0, collateralAssetType: 0, lastEventBlock: 100 },
     ];
     let out = await collateralLegsJson(db, CHAIN, 'loan', rows);
     expect(out.get(1)).toEqual({ state: 'not-read' });
@@ -212,8 +213,16 @@ describe('what the routes serve', () => {
       ],
     });
 
-    out = await collateralLegsJson(db, CHAIN, 'loan', [{ id: 1, collateralAsset: ZERO, lastEventBlock: 300 }]);
+    out = await collateralLegsJson(db, CHAIN, 'loan', [{ id: 1, collateralAsset: ZERO, assetType: 0, collateralAssetType: 0, lastEventBlock: 300 }]);
     expect(out.get(1)).toEqual({ state: 'not-read' });
+  });
+
+  it('serves null for a rental, which also carries zero collateral', async () => {
+    const h = createSqliteD1(migrations());
+    const out = await collateralLegsJson(h.d1 as D1Database, CHAIN, 'loan', [
+      { id: 5, collateralAsset: ZERO, assetType: 1, collateralAssetType: 0, lastEventBlock: 1 },
+    ]);
+    expect(out.get(5)).toBeNull();
   });
 
   it('never pairs a read record with legs from another read', async () => {
@@ -224,13 +233,13 @@ describe('what the routes serve', () => {
     // under the block-100 record.
     h.db.prepare(`INSERT INTO collateral_leg_reads VALUES (?, 'loan', 1, 100, 'basket', 1)`).run(CHAIN);
     h.db.prepare(`INSERT INTO collateral_legs VALUES (?, 'loan', 1, 0, ?, '5', 6500, 0, 200, 1)`).run(CHAIN, WETH);
-    const out = await collateralLegsJson(db, CHAIN, 'loan', [{ id: 1, collateralAsset: ZERO, lastEventBlock: 50 }]);
+    const out = await collateralLegsJson(db, CHAIN, 'loan', [{ id: 1, collateralAsset: ZERO, assetType: 0, collateralAssetType: 0, lastEventBlock: 50 }]);
     expect(out.get(1)).toEqual({ state: 'read', found: 'basket', readBlock: 100, legs: [] });
   });
 
   it('serves not-read on a database before 0152, never an error', async () => {
     const h = createSqliteD1(migrations('0152'));
-    const out = await collateralLegsJson(h.d1 as D1Database, CHAIN, 'offer', [{ id: 9, collateralAsset: ZERO, lastEventBlock: 1 }]);
+    const out = await collateralLegsJson(h.d1 as D1Database, CHAIN, 'offer', [{ id: 9, collateralAsset: ZERO, assetType: 0, collateralAssetType: 0, lastEventBlock: 1 }]);
     expect(out.get(9)).toEqual({ state: 'not-read' });
   });
 

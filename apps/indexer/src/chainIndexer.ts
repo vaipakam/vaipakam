@@ -4693,7 +4693,13 @@ export async function runHealLanes(
       // touched since their last read, at the same settled block. After the
       // stub heals, because a stub's empty collateral is a placeholder, not a
       // basket. See collateralLegs.ts.
-      await refreshCollateralLegs(client, diamond, chainId, env, budget, atBlock);
+      // A leg read changes what the loan and offer routes serve, so it counts
+      // as a detail refresh: the push frame then carries the coarse
+      // `offer.changed` / `loan.changed` keys, truncated like a stub heal
+      // (the holders are not enumerated), and clients refetch.
+      const legReads = await refreshCollateralLegs(client, diamond, chainId, env, budget, atBlock);
+      detailRefreshes += legReads.offers;
+      loanDetailRefreshes += legReads.loans;
     } else {
       console.warn(`[chainIndexer] stub heals NOT RUNNING on chain ${chainId}: the head is a guess, not a settled block`);
     }
