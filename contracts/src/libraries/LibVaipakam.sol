@@ -992,8 +992,9 @@ library LibVaipakam {
      * @dev    `Single`: the single collateral fields name it. `Basket`: two
      *         or three ERC-20 legs in {Storage.loanBasketLegs} /
      *         {Storage.offerBasketLegs}, and the single fields stay empty.
-     *         Read only through `LibLoanCollateral`, which refuses a basket
-     *         to a route that reads one collateral.
+     *         Not stored: a record holds a basket exactly when its leg record
+     *         is not empty (`LibLoanCollateral.isBasket`). The collateral
+     *         views report it (`BasketFacet.getLoanCollateral`).
      */
     enum CollateralKind {
         Single,

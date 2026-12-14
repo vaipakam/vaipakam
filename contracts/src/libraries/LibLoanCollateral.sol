@@ -204,12 +204,17 @@ library LibLoanCollateral {
         return loan.collateralQuantity;
     }
 
-    /// @notice Every leg of `loan`'s collateral: a basket's legs, or one leg
-    ///         for a single loan (its asset and amount; for an NFT the amount
-    ///         field as the loan stores it — read {single} for the token id).
+    /// @notice Every leg of `loan`'s collateral: a basket's legs, one leg for
+    ///         a single ERC-20 collateral (its asset and amount, no caps), and
+    ///         none for an NFT collateral (read {single} for the token) or for
+    ///         an id no loan has.
     function legs(LibVaipakam.Loan storage loan) internal view returns (LibVaipakam.BasketLeg[] memory out) {
         LibVaipakam.BasketLeg[] storage rec = LibVaipakam.storageSlot().loanBasketLegs[loan.id];
         if (rec.length != 0) return rec;
+        // A single ERC-20 collateral is one leg; an NFT collateral is a token,
+        // not an amount of an asset, so it is no leg (read {single}).
+        // No record (an id nothing holds) has no collateral asset: no leg.
+        if (loan.collateralAssetType != LibVaipakam.AssetType.ERC20 || loan.collateralAsset == address(0)) return out;
         out = new LibVaipakam.BasketLeg[](1);
         out[0] = LibVaipakam.BasketLeg(loan.collateralAsset, loan.collateralAmount, 0, 0);
     }
@@ -358,11 +363,16 @@ library LibLoanCollateral {
     }
 
     /// @notice Every leg of `offer`'s collateral: a basket's legs (a
-    ///         borrower's legs or a lender's accepted assets), or one leg for a
-    ///         single offer.
+    ///         borrower's legs or a lender's accepted assets), one leg for a
+    ///         single ERC-20 collateral, and none for an NFT collateral or for
+    ///         an id no offer has.
     function legs(LibVaipakam.Offer storage offer) internal view returns (LibVaipakam.BasketLeg[] memory out) {
         LibVaipakam.BasketLeg[] storage rec = LibVaipakam.storageSlot().offerBasketLegs[offer.id];
         if (rec.length != 0) return rec;
+        // A single ERC-20 collateral is one leg; an NFT collateral is a token,
+        // not an amount of an asset, so it is no leg (read {single}).
+        // No record (an id nothing holds) has no collateral asset: no leg.
+        if (offer.collateralAssetType != LibVaipakam.AssetType.ERC20 || offer.collateralAsset == address(0)) return out;
         out = new LibVaipakam.BasketLeg[](1);
         out[0] = LibVaipakam.BasketLeg(offer.collateralAsset, offer.collateralAmount, 0, 0);
     }

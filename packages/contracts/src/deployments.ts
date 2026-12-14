@@ -78,6 +78,8 @@ export interface DeploymentFacets {
   /** #4475 — the cadence rule's hosts, split off `offerPreviewFacet` for
    *  EIP-170 headroom. */
   cadenceAdmissionFacet?: HexAddress;
+  /** #4537 — basket loans: the switch and the collateral reads. */
+  basketFacet?: HexAddress;
   offerCreateFacet?: HexAddress;
   /** Pre-#67 deploys carried a single `offerFacet`; post-#67 deploys
    *  write `offerCreateFacet` + `offerAcceptFacet` instead. Kept so the

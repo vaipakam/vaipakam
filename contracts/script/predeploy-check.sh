@@ -266,6 +266,24 @@ else
   FAIL=1
 fi
 
+# ── 1d2b. Collateral read guard ───────────────────────────────────────
+# A loan or offer may carry a basket of collateral legs (#4537), for which the
+# single-collateral fields describe nothing. Every read of those fields goes
+# through LibLoanCollateral, which answers for one collateral and refuses a
+# basket. Same AST artifacts as 1d.
+echo
+echo "[predeploy 1d2b/4] collateral read guard (#4537)"
+if [ "$BUILD_OK" -ne 1 ] || [ ! -d "$SCRIPT_DIR/../out-measured-delivery" ]; then
+  echo "  ✗ skipped — no AST artifacts to read (step 1 or 1c failed)" >&2
+  FAIL=1
+elif node "$SCRIPT_DIR/check-collateral-reads.mjs"; then
+  : # the script prints its own lines
+else
+  echo "  ✗ collateral read guard failed — read a loan's or offer's collateral" >&2
+  echo "    through LibLoanCollateral (see above)" >&2
+  FAIL=1
+fi
+
 # ── 1d4. Loan start/term writer guard ─────────────────────────────────
 # A new loan term is a new position, so a loan's start and term are written
 # only by the steps that ask the Terms rule for every wallet taking the term

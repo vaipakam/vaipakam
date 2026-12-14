@@ -202,7 +202,9 @@ abstract contract DiamondFacetNames {
     ///      split off LoanFacet for EIP-170, #3851).
     ///      162 → 163 with `CadenceAdmissionFacet` (the cadence rule's
     ///      hosts, split off OfferPreviewFacet for EIP-170, #4475).
-    function cutFacetNames() internal pure returns (string[163] memory) {
+    ///      163 → 164 with `BasketFacet` (the basket switch and the
+    ///      collateral views, #4537).
+    function cutFacetNames() internal pure returns (string[164] memory) {
         return [
             "AccessControlFacet",
             "AddCollateralFacet",
@@ -228,6 +230,8 @@ abstract contract DiamondFacetNames {
             "LoanOpenRecordFacet",
             // #4475 — the cadence rule's hosts, split off OfferPreviewFacet.
             "CadenceAdmissionFacet",
+            // #4537 — basket loans: the switch and the collateral reads.
+            "BasketFacet",
             "MetricsDashboardFacet",
             "MetricsFacet",
             "OfferAcceptFacet",

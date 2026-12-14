@@ -9,6 +9,7 @@ import {OfferAcceptFeeFacet} from "../src/facets/OfferAcceptFeeFacet.sol";
 import {LibTestAcceptTermsCut} from "./helpers/LibTestAcceptTermsCut.sol";
 import {LibTestLoanOpenRecordCut} from "./helpers/LibTestLoanOpenRecordCut.sol";
 import {CadenceAdmissionFacet} from "../src/facets/CadenceAdmissionFacet.sol";
+import {BasketFacet} from "../src/facets/BasketFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
 import {SignedOfferMatchFacet} from "../src/facets/SignedOfferMatchFacet.sol";
@@ -809,6 +810,16 @@ contract HelperTest {
         selectors[0] = CadenceAdmissionFacet.requireCadenceAdmitted.selector;
         selectors[1] = CadenceAdmissionFacet.requireOriginationCadenceAdmitted.selector;
         return selectors;
+    }
+
+    /// @dev #4537 — `BasketFacet`, the basket switch and the collateral reads.
+    ///      Mirrors `DeployDiamond._getBasketSelectors`.
+    function getBasketFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](4);
+        selectors[0] = BasketFacet.setBasketsEnabled.selector;
+        selectors[1] = BasketFacet.basketsEnabled.selector;
+        selectors[2] = BasketFacet.getLoanCollateral.selector;
+        selectors[3] = BasketFacet.getOfferCollateral.selector;
     }
 
     /// @dev OfferCancelFacet — cancellation + read views carved out
