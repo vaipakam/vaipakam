@@ -18,7 +18,8 @@ import { useWorldRail } from '../../shared/reads/world/WorldRailContext';
 import { TermsPrompt } from '../../shared/terms/TermsPrompt';
 import { useTerms } from '../../shared/terms/useTerms';
 import { useTermsGate } from '../../shared/terms/useTermsGate';
-import { useStoredValue, useTxEntries, useTxEntry } from '../../shared/tx/txStore';
+import { inFlight, useStoredValue, useTxEntries, useTxEntry, useTxStore } from '../../shared/tx/txStore';
+import { transition } from '../../shared/tx/track';
 import type { TxPhase } from '../../shared/tx/outcome';
 import { Notice } from '../../shared/ui/Notice';
 import { reviewIdentity } from '../../shared/ui/ActionFlow';
@@ -32,6 +33,7 @@ import {
   pickRefusals,
   togglePick,
   totalsOf,
+  unaccountedPicks,
   type LendFilters,
   type LendPick,
   type PickRefusal,
@@ -55,10 +57,14 @@ export function lendNowFlowKey(p: LendPick): string {
 }
 
 /** The lender's picks, with the wallet and network they were made under
- *  (`reviewIdentity`): an offer id names a request on one network only, so
- *  picks never carry over to another wallet or network. */
+ *  (`reviewIdentity`) and the lending asset whose list they were made from:
+ *  an offer id names a request on one network only, and the totals, checks
+ *  and confirmations are read for one asset's list, so picks never carry
+ *  over to another wallet, network or asset. */
 interface Picked {
   identity: string;
+  /** The lending asset, lower case. */
+  asset: string;
   picks: LendPick[];
 }
 
@@ -141,8 +147,23 @@ export function LendNowPage() {
   const [sending, setSending] = useStoredValue<Sending>(`${KEY}:batch`);
   const [pendingStart, setPendingStart] = useState(false);
   const identity = own !== null ? reviewIdentity(own) : null;
-  // Picks made under another wallet or network are not shown or sent here.
-  const chosen = picks !== null && picks.identity === identity ? picks.picks : [];
+  const assetKey = asset?.toLowerCase() ?? null;
+  // Picks made under another wallet or network, or from another asset's
+  // list, are not shown or sent here.
+  const chosen = picks !== null && picks.identity === identity && picks.asset === assetKey ? picks.picks : [];
+  const txStore = useTxStore();
+  /** Clears the finished trackers of a batch's picks, so a later pick of the
+   *  same request through the same source opens a new review instead of
+   *  showing the earlier outcome. A tracker still in flight is never
+   *  touched (the reset is refused for it). */
+  const clearFinished = (ps: readonly LendPick[]) => {
+    for (const p of ps) {
+      const key = lendNowFlowKey(p);
+      const phase = txStore.get(key).phase;
+      if (phase.kind === 'idle' || inFlight(phase) || phase.kind === 'receipt-unknown') continue;
+      txStore.update(key, (e) => ({ ...e, phase: transition(e.phase, { type: 'reset' }), frozen: null, submission: null, note: null }));
+    }
+  };
   // A batch started under another wallet or network is held, not opened.
   const foreign = sending !== null && sending.identity !== identity;
 
@@ -172,6 +193,7 @@ export function LendNowPage() {
   const listed = byTimeWaited((data?.rows ?? []).filter((r) => passes(r, filters)));
   const slots = data?.settings?.running ?? [];
   const refusals = data ? pickRefusals(chosen, rowsById, data.funds, slots) : [];
+  const unaccounted = unaccountedPicks(chosen, rowsById);
   const totals = totalsOf(chosen, rowsById);
   const confirms = confirmationsOf(chosen, rowsById, allowance ?? 0n, allowance === null ? null : resetFirst);
 
@@ -198,7 +220,9 @@ export function LendNowPage() {
   };
 
   const begin = () => {
-    if (identity !== null) setSending({ identity, picks: chosen, at: 0, stopped: false });
+    if (identity === null || unaccounted.length > 0) return;
+    clearFinished(chosen);
+    setSending({ identity, picks: chosen, at: 0, stopped: false });
   };
   const start = () => {
     if (terms.data?.kind === 'needed') {
@@ -224,6 +248,7 @@ export function LendNowPage() {
       return { ...s, open: undefined, results };
     });
   const finish = () => {
+    if (sending !== null) clearFinished(sending.picks);
     setSending(null);
     setPicks(null);
     read.refetch();
@@ -418,7 +443,8 @@ export function LendNowPage() {
                   picks={chosen}
                   disabled={termsOpen}
                   onPick={(s) => {
-                    if (identity !== null) setPicks((p) => ({ identity, picks: togglePick(p !== null && p.identity === identity ? p.picks : [], r.offer.id, s) }));
+                    if (identity !== null && assetKey !== null)
+                      setPicks((p) => ({ identity, asset: assetKey, picks: togglePick(p !== null && p.identity === identity && p.asset === assetKey ? p.picks : [], r.offer.id, s) }));
                   }}
                   limits={filters}
                 />
@@ -454,7 +480,12 @@ export function LendNowPage() {
           <p className="tier-a">
             {text('lendNow.oneByOne')} <a href={guideUrl(mode, 'lend-risks')}>{text('lendNow.riskLink')}</a>
           </p>
-          <button type="button" className="btn btn-primary" disabled={refusals.length > 0 || termsOpen || terms.state !== 'ready'} onClick={start}>
+          {unaccounted.length > 0 && (
+            <Notice tone="danger" tier="A">
+              {format('lendNow.picksUnread', { count: String(unaccounted.length) })}
+            </Notice>
+          )}
+          <button type="button" className="btn btn-primary" disabled={!data || unaccounted.length > 0 || refusals.length > 0 || termsOpen || terms.state !== 'ready'} onClick={start}>
             {text('lendNow.start')}
           </button>
           <button type="button" className="btn" onClick={() => setPicks(null)}>

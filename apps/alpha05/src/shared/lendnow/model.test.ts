@@ -18,6 +18,7 @@ import {
   pickRefusals,
   slotKey,
   togglePick,
+  unaccountedPicks,
   totalsOf,
   waitedSeconds,
   type LendPick,
@@ -286,6 +287,15 @@ describe('picks', () => {
   it('a setting no longer listed has nothing to lend', () => {
     const out = pickRefusals([{ offerId: 1n, source: { kind: 'slot', collateral: TLIQ, slot: 0 } }], rows, { wallet: null, balance: 10n * E18 }, []);
     expect(out).toEqual([{ kind: 'slot', collateral: TLIQ, slot: 0, total: 2n * E18, have: 0n }]);
+  });
+
+  it('names the picks the current read does not cover', () => {
+    const picks: LendPick[] = [
+      { offerId: 1n, source: { kind: 'wallet' } },
+      { offerId: 9n, source: { kind: 'wallet' } },
+    ];
+    expect(unaccountedPicks(picks, rows)).toEqual([{ offerId: 9n, source: { kind: 'wallet' } }]);
+    expect(unaccountedPicks(picks.slice(0, 1), rows)).toEqual([]);
   });
 
   it('nothing refused within every figure', () => {

@@ -9310,6 +9310,7 @@ export const copy = {
     riskLink: B('What can go wrong when you lend'),
     start: B('Start lending'),
     clearPicks: B('Clear picks'),
+    picksUnread: A('{{count}} of your picks are not in the list read now, so they are in no total or check. Show more requests, or clear your picks.'),
     asker: B('Requested by'),
     sendingTitle: B('Sending pick {{n}} of {{total}}'),
     sendingLead: B('Check each receipt before you sign. Closing a step moves to the next pick.'),

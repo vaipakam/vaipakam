@@ -301,6 +301,13 @@ export interface Totals {
   bySlot: ReadonlyMap<string, bigint>;
 }
 
+/** The picks the current read does not cover (the list was read for fewer
+ *  requests than when they were picked). Their amounts are in no total,
+ *  check or confirmation count, so a batch holding one is not started. */
+export function unaccountedPicks(picks: readonly LendPick[], rows: ReadonlyMap<bigint, WaitingRequest>): LendPick[] {
+  return picks.filter((p) => !rows.has(p.offerId));
+}
+
 export function totalsOf(picks: readonly LendPick[], rows: ReadonlyMap<bigint, WaitingRequest>): Totals {
   let wallet = 0n;
   let balance = 0n;
