@@ -216,6 +216,18 @@ describe('what the routes serve', () => {
     expect(out.get(1)).toEqual({ state: 'not-read' });
   });
 
+  it('never pairs a read record with legs from another read', async () => {
+    const h = createSqliteD1(migrations());
+    const db = h.d1 as D1Database;
+    // A read record at block 100 beside leg rows written by a read at 200
+    // (the state two separate queries could straddle): no leg is served
+    // under the block-100 record.
+    h.db.prepare(`INSERT INTO collateral_leg_reads VALUES (?, 'loan', 1, 100, 'basket', 1)`).run(CHAIN);
+    h.db.prepare(`INSERT INTO collateral_legs VALUES (?, 'loan', 1, 0, ?, '5', 6500, 0, 200, 1)`).run(CHAIN, WETH);
+    const out = await collateralLegsJson(db, CHAIN, 'loan', [{ id: 1, collateralAsset: ZERO, lastEventBlock: 50 }]);
+    expect(out.get(1)).toEqual({ state: 'read', found: 'basket', readBlock: 100, legs: [] });
+  });
+
   it('serves not-read on a database before 0152, never an error', async () => {
     const h = createSqliteD1(migrations('0152'));
     const out = await collateralLegsJson(h.d1 as D1Database, CHAIN, 'offer', [{ id: 9, collateralAsset: ZERO, lastEventBlock: 1 }]);

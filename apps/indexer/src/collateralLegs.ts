@@ -59,8 +59,14 @@ const COLLATERAL_KIND_BASKET = 1;
 /** How many holders of each kind one pass reads at most. */
 export const LEG_READ_BATCH = 10;
 
-/** One holder: the view read on the chain, then the writes in one batch. */
-const LEG_READ_COST: Cost = { external: 1, d1Queries: 1 };
+/** The most legs a basket holds (design rule: 2 to 3 legs). */
+const MAX_LEGS = 3;
+
+/** One holder: the view read on the chain, then the write batch, which D1
+ *  meters per statement (`meterD1`): the DELETE, one INSERT per leg and the
+ *  read record's INSERT. Sized for the largest basket so a holder is only
+ *  started when its whole batch fits. */
+const LEG_READ_COST: Cost = { external: 1, d1Queries: 2 + MAX_LEGS };
 /** The selection: one D1 read per holder kind. */
 const LEG_SELECTION_COST: Cost = { external: 0, d1Queries: 1 };
 
@@ -236,38 +242,6 @@ export async function refreshCollateralLegs(
   return read;
 }
 
-/** A holder's legs as stored, in leg order, for the routes. */
-export async function legsFor(
-  db: D1Database,
-  chainId: number,
-  holder: LegHolderKind,
-  ids: readonly number[],
-): Promise<Map<number, StoredLeg[]>> {
-  const out = new Map<number, StoredLeg[]>();
-  if (ids.length === 0) return out;
-  const rows = await db
-    .prepare(
-      `SELECT holder_id, leg_index, asset, amount, opening_cap_bps, lender_cap_bps, read_block
-         FROM collateral_legs
-        WHERE chain_id = ? AND holder_kind = ? AND holder_id IN (SELECT value FROM json_each(?))
-        ORDER BY holder_id, leg_index`,
-    )
-    .bind(chainId, holder, JSON.stringify(ids))
-    .all<{ holder_id: number; leg_index: number; asset: string; amount: string; opening_cap_bps: number; lender_cap_bps: number; read_block: number }>();
-  for (const r of rows.results ?? []) {
-    const list = out.get(Number(r.holder_id)) ?? [];
-    list.push({
-      asset: r.asset,
-      amount: r.amount,
-      openingCapBps: Number(r.opening_cap_bps),
-      lenderCapBps: Number(r.lender_cap_bps),
-      readBlock: Number(r.read_block),
-    });
-    out.set(Number(r.holder_id), list);
-  }
-  return out;
-}
-
 /** A leg as the routes serve it. `amount` is a decimal string. */
 export interface StoredLeg {
   asset: string;
@@ -308,18 +282,39 @@ export async function collateralLegsJson(
   for (const r of rows) if (!empty.includes(r)) out.set(r.id, null);
   if (empty.length === 0) return out;
   const ids = empty.map((r) => r.id);
-  let readBy: Map<number, { read_block: number; found: 'basket' | 'single' | 'refused' }>;
-  let legs: Map<number, StoredLeg[]>;
+  // ONE statement, so the read record and its legs come from one snapshot:
+  // a read committed between two separate queries could pair one read's
+  // block and finding with another read's legs. Legs are joined on the read's
+  // own block, so a leg row from any other read is never served under it.
+  let joined: {
+    holder_id: number;
+    read_block: number;
+    found: 'basket' | 'single' | 'refused';
+    leg_index: number | null;
+    asset: string | null;
+    amount: string | null;
+    opening_cap_bps: number | null;
+    lender_cap_bps: number | null;
+  }[];
   try {
-    const reads = await db
-      .prepare(
-        `SELECT holder_id, read_block, found FROM collateral_leg_reads
-          WHERE chain_id = ? AND holder_kind = ? AND holder_id IN (SELECT value FROM json_each(?))`,
-      )
-      .bind(chainId, holder, JSON.stringify(ids))
-      .all<{ holder_id: number; read_block: number; found: 'basket' | 'single' | 'refused' }>();
-    readBy = new Map((reads.results ?? []).map((r) => [Number(r.holder_id), r]));
-    legs = await legsFor(db, chainId, holder, ids);
+    joined =
+      (
+        await db
+          .prepare(
+            `SELECT r.holder_id, r.read_block, r.found,
+                    l.leg_index, l.asset, l.amount, l.opening_cap_bps, l.lender_cap_bps
+               FROM collateral_leg_reads r
+               LEFT JOIN collateral_legs l
+                 ON l.chain_id = r.chain_id AND l.holder_kind = r.holder_kind
+                AND l.holder_id = r.holder_id AND l.read_block = r.read_block
+                AND r.found = 'basket'
+              WHERE r.chain_id = ? AND r.holder_kind = ?
+                AND r.holder_id IN (SELECT value FROM json_each(?))
+              ORDER BY r.holder_id, l.leg_index`,
+          )
+          .bind(chainId, holder, JSON.stringify(ids))
+          .all<(typeof joined)[number]>()
+      ).results ?? [];
   } catch (err) {
     // A route must tolerate the previous schema (migrations land while the
     // old build serves, and a new build can serve before they land): before
@@ -327,6 +322,22 @@ export async function collateralLegsJson(
     if (!isMissingTable(err)) throw err;
     for (const r of empty) out.set(r.id, { state: 'not-read' });
     return out;
+  }
+  const readBy = new Map<number, { read_block: number; found: 'basket' | 'single' | 'refused' }>();
+  const legs = new Map<number, StoredLeg[]>();
+  for (const row of joined) {
+    const id = Number(row.holder_id);
+    readBy.set(id, { read_block: Number(row.read_block), found: row.found });
+    if (row.leg_index === null || row.asset === null || row.amount === null) continue;
+    const list = legs.get(id) ?? [];
+    list.push({
+      asset: row.asset,
+      amount: row.amount,
+      openingCapBps: Number(row.opening_cap_bps),
+      lenderCapBps: Number(row.lender_cap_bps),
+      readBlock: Number(row.read_block),
+    });
+    legs.set(id, list);
   }
   for (const r of empty) {
     const read = readBy.get(r.id);
