@@ -1,4 +1,4 @@
-# alpha05: buy a listed loan from its offer page
+## alpha05 — buy a listed loan from its offer page (PR #4440)
 
 A lender who lists a running loan for sale creates an offer that another
 lender takes. alpha05 used to send a buyer elsewhere for that kind of offer.

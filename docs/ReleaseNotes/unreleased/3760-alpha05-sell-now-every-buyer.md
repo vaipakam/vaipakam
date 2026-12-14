@@ -1,4 +1,4 @@
-# alpha05: Sell now lists every buyer and sells through the lender's one door
+## alpha05 — Sell now lists every buyer and sells through the lender's one door (PR #4419)
 
 The "Get cash from this loan" door used to offer one buyer for "Sell now": the
 first Auto-lend that would take the loan over at face value, or else the first

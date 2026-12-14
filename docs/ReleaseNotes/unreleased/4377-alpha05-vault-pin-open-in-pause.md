@@ -1,4 +1,4 @@
-# alpha05: keeping or changing your vault's code version stays open in a pause
+## alpha05 — keeping or changing your vault's code version stays open in a pause (PR #4415)
 
 Closes #4377
 

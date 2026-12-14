@@ -1,4 +1,4 @@
-# alpha05: claims and signed orders keep working when the index is down (#4427, part 1)
+## alpha05 — claims and signed orders keep working when the index is down (#4427, part 1) (PR #4442)
 
 When the index cannot list the loans a wallet sold, or the borrowings it set a reserve aside for, the Claims page now reads the chain as well. A position token the wallet holds names its loan, and a lender position the wallet sold stays with it as a retired token, so the loans it sold are found without the index. The page also reads the loans and borrowings this browser has shown the wallet before. It says what it read, how many tokens it read, and what this way cannot find (a token moved to another wallet, or a loan seen only in another browser), and the lookup by number stays.
 

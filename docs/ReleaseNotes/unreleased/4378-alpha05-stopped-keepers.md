@@ -1,4 +1,4 @@
-# alpha05: keepers the platform stopped are shown, and a replacement can be added
+## alpha05 — keepers the platform stopped are shown, and a replacement can be added (PR #4416)
 
 Closes #4378
 

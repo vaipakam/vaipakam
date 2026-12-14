@@ -1,4 +1,4 @@
-# alpha05 reads a second index when the first cannot be trusted (#4427 A5)
+## alpha05 reads a second index when the first cannot be trusted (#4427 A5) (PR #4465)
 
 A build can now name more than one index origin: the first in `VITE_INDEXER_ORIGIN`, the rest in `VITE_INDEXER_FALLBACK_ORIGINS`. The app asks every origin for its health and reads the one that proves it describes this build's protocol contract and is furthest ahead. When two are level, the earlier one in the list is read.
 
