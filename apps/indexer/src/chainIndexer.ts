@@ -201,6 +201,7 @@ import {
 } from './userVaults';
 import { fillSettingsHistory, historyAddresses, historyStatements, type RawLog } from './stateHistory';
 import { fillStatementPrices, readPricesAt, recordBlockPrices } from './statement/prices';
+import { refreshCollateralLegs } from './collateralLegs';
 import { LAST_EVENT_SET, UNKNOWN_POSITION, eventPosition, lastEventBinds, readPosition, type RowPosition } from './lastEvent';
 
 /** Resolve a chain's deployBlock from the consolidated deployments
@@ -4688,6 +4689,11 @@ export async function runHealLanes(
       // the values are immutable for the loan's lifetime; the next tick
       // skips them via the `lender_token_id = '0'` predicate.
       loanDetailRefreshes = await refreshStubLoans(client, diamond, chainId, env, budget, atBlock);
+      // #4537 part E — the legs of basket loans and offers an event has
+      // touched since their last read, at the same settled block. After the
+      // stub heals, because a stub's empty collateral is a placeholder, not a
+      // basket. See collateralLegs.ts.
+      await refreshCollateralLegs(client, diamond, chainId, env, budget, atBlock);
     } else {
       console.warn(`[chainIndexer] stub heals NOT RUNNING on chain ${chainId}: the head is a guess, not a settled block`);
     }

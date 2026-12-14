@@ -13,6 +13,7 @@
  *                                        offerId / kind.
  */
 
+import { collateralLegsJson, type CollateralLegsJson } from './collateralLegs';
 import { type Env } from './env';
 import {
   graceSecondsFromBuckets,
@@ -99,6 +100,9 @@ function jsonResponse(
 }
 
 interface LoanRow {
+  /** #3921 B2 — the block of the event that last changed the row; #4537
+   *  reads it to tell a current legs read from an older one. */
+  last_event_block?: number | null;
   chain_id: number;
   loan_id: number;
   offer_id: number;
@@ -208,7 +212,29 @@ function deadlinesJson(row: LoanRow, clock: LoanClockView): Record<string, unkno
   };
 }
 
-function loanToJson(row: LoanRow, clock: LoanClockView): Record<string, unknown> {
+/** What every loan in a response is rendered with: the loan clock (#2808)
+ *  and, for a basket loan, its collateral legs (#4537), each read once per
+ *  response. */
+interface LoanJsonContext {
+  clock: LoanClockView;
+  legs: Map<number, CollateralLegsJson>;
+}
+
+async function loanJsonContext(env: Env, chainId: number, rows: readonly LoanRow[]): Promise<LoanJsonContext> {
+  const [clock, legs] = await Promise.all([
+    loanClockView(env, chainId),
+    collateralLegsJson(
+      env.DB,
+      chainId,
+      'loan',
+      rows.map((r) => ({ id: r.loan_id, collateralAsset: r.collateral_asset, lastEventBlock: r.last_event_block ?? null })),
+    ),
+  ]);
+  return { clock, legs };
+}
+
+function loanToJson(row: LoanRow, ctx: LoanJsonContext): Record<string, unknown> {
+  const { clock } = ctx;
   const deadlines = deadlinesJson(row, clock);
   return {
     chainId: row.chain_id,
@@ -246,6 +272,12 @@ function loanToJson(row: LoanRow, clock: LoanClockView): Record<string, unknown>
     collateralAssetType: row.collateral_asset_type,
     lendingAsset: row.lending_asset,
     collateralAsset: row.collateral_asset,
+    // #4537 — a basket loan's collateral legs (2-3 ERC-20s). `null` = single
+    // collateral, stated by the columns around it. For a basket those columns
+    // are empty (zero address, zero amount) and this is the whole collateral:
+    // `state: 'not-read'` = the legs are UNKNOWN until the indexer reads them,
+    // never "no collateral". See collateralLegs.ts.
+    collateralLegs: ctx.legs.get(row.loan_id) ?? null,
     durationDays: row.duration_days,
     tokenId: row.token_id,
     collateralTokenId: row.collateral_token_id,
@@ -346,8 +378,8 @@ export async function handleLoansActive(req: Request, env: Env): Promise<Respons
            ORDER BY loan_id DESC LIMIT ?`,
         ).bind(chainId, limit);
     const rows = await stmt.all<LoanRow>();
-    const clock = await loanClockView(env, chainId);
-    const loans = (rows.results ?? []).map((r) => loanToJson(r, clock));
+    const ctx = await loanJsonContext(env, chainId, rows.results ?? []);
+    const loans = (rows.results ?? []).map((r) => loanToJson(r, ctx));
     const next =
       loans.length === limit && loans.length > 0
         ? (loans[loans.length - 1] as { loanId: number }).loanId
@@ -411,7 +443,7 @@ export async function handleLoanById(
         block_number: number;
         log_index: number;
       }>();
-    const payload: Record<string, unknown> = loanToJson(row, await loanClockView(env, chainId));
+    const payload: Record<string, unknown> = loanToJson(row, await loanJsonContext(env, chainId, [row]));
     // #3205 — each side's last position-NFT move, for the listing's and the
     // intent's moved verdicts below (one rule: `movedSinceOpened`).
     const moves = await readLastMoves(env, chainId, [loanId]);
@@ -586,8 +618,8 @@ export async function handleLoansByParticipant(
            LIMIT ?`,
         ).bind(chainId, addr, limit);
     const rows = (await stmt.all<LoanRow>()).results ?? [];
-    const clock = await loanClockView(env, chainId);
-    const loans = rows.map((r) => loanToJson(r, clock));
+    const ctx = await loanJsonContext(env, chainId, rows);
+    const loans = rows.map((r) => loanToJson(r, ctx));
     const next =
       rows.length === limit && rows.length > 0
         ? (loans[loans.length - 1] as { loanId: number }).loanId
@@ -649,8 +681,8 @@ export async function handleLoansByCurrentHolder(
            LIMIT ?`,
         ).bind(chainId, addr, addr, limit);
     const rows = (await stmt.all<LoanRow>()).results ?? [];
-    const clock = await loanClockView(env, chainId);
-    const loans = rows.map((r) => loanToJson(r, clock));
+    const ctx = await loanJsonContext(env, chainId, rows);
+    const loans = rows.map((r) => loanToJson(r, ctx));
     const next =
       rows.length === limit && rows.length > 0
         ? (loans[loans.length - 1] as { loanId: number }).loanId
@@ -1111,12 +1143,12 @@ export async function handleClaimables(
         asBorrower.push(row);
       }
     }
-    const clock = await loanClockView(env, chainId);
+    const ctx = await loanJsonContext(env, chainId, [...asLender, ...asBorrower]);
     return jsonResponse({
       chainId,
       address: addr,
-      asLender: asLender.map((r) => loanToJson(r, clock)),
-      asBorrower: asBorrower.map((r) => loanToJson(r, clock)),
+      asLender: asLender.map((r) => loanToJson(r, ctx)),
+      asBorrower: asBorrower.map((r) => loanToJson(r, ctx)),
       truncated,
     });
   } catch (err) {
@@ -1623,8 +1655,8 @@ export async function handleLoansRecent(req: Request, env: Env): Promise<Respons
     } else {
       rows = await stmt.all<LoanRow>();
     }
-    const clock = await loanClockView(env, chainId);
-    const loans = (rows.results ?? []).map((r) => loanToJson(r, clock));
+    const ctx = await loanJsonContext(env, chainId, rows.results ?? []);
+    const loans = (rows.results ?? []).map((r) => loanToJson(r, ctx));
     const next =
       loans.length === limit && loans.length > 0
         ? (loans[loans.length - 1] as { loanId: number }).loanId
@@ -2174,9 +2206,9 @@ export async function handleLoansByHistoricalParticipant(
       .bind(...binds, limit)
       .all<LoanRow & { participant_roles: string; participated_at: number }>();
     const results = rows.results ?? [];
-    const clock = await loanClockView(env, chainId);
+    const ctx = await loanJsonContext(env, chainId, results);
     const loans = results.map((row) => ({
-      ...loanToJson(row, clock),
+      ...loanToJson(row, ctx),
       // When the wallet's newest participation on the loan was observed
       // (unix seconds) — the value the ordering + cursor run on.
       participatedAt: row.participated_at,

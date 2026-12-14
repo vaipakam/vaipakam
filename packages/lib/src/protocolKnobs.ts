@@ -146,6 +146,11 @@ export const PROTOCOL_KNOB_GETTERS = [
   { key: 'keeperRewardEnabled', getter: 'getKeeperRewardEnabled', setterEvents: ['KeeperRewardEnabledSet'] },
   { key: 'prepayListingEnabled', getter: 'getPrepayListingEnabled', setterEvents: ['PrepayListingEnabledSet'] },
   { key: 'prepayListingBufferBps', getter: 'getPrepayListingBufferBps', setterEvents: ['PrepayListingBufferBpsSet'] },
+  // #4537 — the basket-collateral switch (loans with 2-3 collateral
+  // legs). Ships off; turned on by the admin through the timelock, off at
+  // once by the pauser. Published so a reader can say whether a basket
+  // offer may be posted now.
+  { key: 'basketsEnabled', getter: 'basketsEnabled', setterEvents: ['BasketsEnabledSet'] },
   // #3606 — rewards and recycling. `getRecycleConfig` answers the margin
   // alone (#1956 removed the older ETH-day schedule).
   { key: 'recycleMarginBps', getter: 'getRecycleConfig', setterEvents: ['RecycleMarginBpsSet'] },
