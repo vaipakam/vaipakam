@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useAccount } from 'wagmi';
 import { useOwnStateClient } from '../../chain/ownRail';
 import { getSupportedChain } from '../../chain/chains';
@@ -43,12 +44,12 @@ import { LEND_TERMS_KEY, startAgainPair, useStartAgain } from '../../shared/auto
 
 type Hex = `0x${string}`;
 
-const PAIR_STORE = 'alpha05.lend.pair';
+export const LEND_PAIR_STORE = 'alpha05.lend.pair';
 
 /** The pair the page opens on: the one last used on this network, else the
  *  first two suggested tokens (RB-CLICKS: prefilled from the last pair). */
 function initialPair(chainId: number, suggested: readonly { address: Hex }[]): { lending: Hex | null; collateral: Hex | null } {
-  const last = loadLastPair(PAIR_STORE, chainId);
+  const last = loadLastPair(LEND_PAIR_STORE, chainId);
   if (last) return last;
   return {
     lending: suggested[0]?.address ?? null,
@@ -138,7 +139,7 @@ export function LendPage() {
     if (startAgain.want !== null) startAgain.clear();
     setPairByChain((p) => ({ ...p, [chain.chainId]: next }));
     if (next.lending && next.collateral && next.lending.toLowerCase() !== next.collateral.toLowerCase())
-      saveLastPair(PAIR_STORE, chain.chainId, { lending: next.lending, collateral: next.collateral });
+      saveLastPair(LEND_PAIR_STORE, chain.chainId, { lending: next.lending, collateral: next.collateral });
   };
   const ready = pair.lending !== null && pair.collateral !== null && pair.lending.toLowerCase() !== pair.collateral.toLowerCase();
 
@@ -242,6 +243,9 @@ export function LendPage() {
       <h1 id="lend-title">{text('lend.title')}</h1>
       <p className="tier-a">{text('lend.intro')}</p>
       <WhyLink summaryKey="lend.howSummary" detailKey="lend.howWhy" />
+      <p className="tier-b">
+        <Link to="/lend/now" data-testid="lend-now-link">{text('lend.lendNowLink')}</Link>
+      </p>
       <StepNav label={text('lend.stepsLabel')} steps={[text('lend.stepPair'), text('lend.stepOffer'), text('lend.stepSign')]} current={step} />
       {!connected && <p className="tier-b">{text('lend.connect')}</p>}
       {connected && walletChain === null && <p className="tier-b">{text('lend.unsupported')}</p>}

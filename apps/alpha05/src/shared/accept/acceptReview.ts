@@ -18,7 +18,8 @@ import { readSignedPreview, readSignedRiskBlocks, storedOfferFromSigned, type Si
 import type { RiskPair } from '../risk/riskAccess';
 import { sourceKey, type AcceptSource } from './acceptSource';
 import { readSaleFacts, saleFactsKey, type SaleFacts } from './saleFacts';
-import { acceptorRole, gateBlock, payLeg, shortfall, type AcceptRole, type GateBlock } from '../offers/model';
+import { acceptorRole, gateBlock, payLeg, refinancePayoff, shortfall, type AcceptRole, type GateBlock } from '../offers/model';
+import { readRefinanceCover, type RefinanceCover } from '../offers/refinanceCover';
 import { readLifTerms, sameLifTerms, type LifTerms } from '../offers/initiationFee';
 import {
   readAcceptGate,
@@ -138,6 +139,10 @@ export interface AcceptReview {
   /** The protocol's late-fee schedule, for the same section; null when
    *  unread. */
   lateFee: LateFeeSchedule | null;
+  /** #4436 — for a lender taking a stored refinance request, the old loan's
+   *  payoff and the borrower's payoff permission (`refinanceCover.ts`);
+   *  null for any other offer. Shown, never compared in a re-check. */
+  refinanceCover: RefinanceCover | null;
   readAt: number;
 }
 
@@ -216,6 +221,8 @@ export async function readAcceptReview(
   // states that loan, read from the protocol, or refuses.
   const sale =
     role === 'lender' && linkedLoanId !== 0n ? await r<SaleFacts>((c) => readSaleFacts(c, diamond, linkedLoanId)).catch((): SaleFacts | null => null) : null;
+  const oldLoan = role === 'lender' && stored ? refinancePayoff(offer) : null;
+  const refinanceCover = oldLoan === null ? null : await r<RefinanceCover>((c) => readRefinanceCover(c, diamond, oldLoan, id)).catch((): RefinanceCover => ({ kind: 'unread' }));
   const termsAge = preview.error === 'TermsTooFresh' && stored ? await r<TermsAge>((c) => readTermsAge(c, diamond, id)).catch(() => null) : null;
   const pay = payLeg(role, offer, preview).amount;
   const approvalSteps =
@@ -250,6 +257,7 @@ export async function readAcceptReview(
     termsAge,
     priceRisk,
     lateFee,
+    refinanceCover,
     readAt: Date.now(),
   };
 }
