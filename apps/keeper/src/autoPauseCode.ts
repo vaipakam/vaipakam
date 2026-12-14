@@ -181,6 +181,9 @@ export interface PlacementMarks {
   remove(chainId: number, name: string): Promise<void>;
 }
 
+/** The marks a placement keeps between runs; all cleared together. */
+export const PLACEMENT_MARKS = ['code-scan', 'code-scan-hash', 'code-found', 'code-unexplained'] as const;
+
 /** The most blocks one run scans for change events; a longer gap reads on. */
 export const MAX_SCAN_BLOCKS = 20_000n;
 
@@ -203,6 +206,7 @@ export type Placement =
  *   code-scan         the last block scanned
  *   code-found        how many change transactions were found
  *   code-unexplained  the first change without the owner's execution
+ *   code-scan-hash    the hash of the last block scanned (a reorg drops the rest)
  *
  * The run clears all three when the code matches again. Marks move only
  * after a whole scan step has read cleanly; a failed read throws and the
@@ -214,8 +218,8 @@ export async function placeCodeChange(deps: {
   marks: PlacementMarks;
   changes: (from: bigint, to: bigint) => Promise<ChangeTx[]>;
   explain: (tx: ChangeTx) => Promise<Explanation>;
-  /** Whether a transaction is still in the canonical chain (false once reorged out). */
-  canonical: (hash: string) => Promise<boolean>;
+  /** The canonical block hash at a height. */
+  blockHash: (block: bigint) => Promise<string>;
 }): Promise<Placement> {
   const { chainId, block, marks } = deps;
   const matchMark = await marks.get(chainId, 'code-match');
@@ -228,17 +232,22 @@ export async function placeCodeChange(deps: {
   let scanned = BigInt((await marks.get(chainId, 'code-scan')) ?? matchMark);
   let found = Number((await marks.get(chainId, 'code-found')) ?? '0');
   let unexplained = await marks.get(chainId, 'code-unexplained');
-  // A remembered unexplained change holds only while its transaction is still
-  // canonical: one a reorg dropped is forgotten with the scan behind it, and
-  // the range is placed again from the last match.
-  if (unexplained !== null && !(await deps.canonical(unexplained.slice(0, 66)))) {
-    for (const m of ['code-scan', 'code-found', 'code-unexplained']) await marks.remove(chainId, m);
-    scanned = matchBlock;
-    found = 0;
-    unexplained = null;
+  // What the scan found holds only for the chain it read. The last block it
+  // scanned is bound by its hash: a reorg at or below it changes that hash,
+  // so every explanation and every unexplained change the scan holds is
+  // dropped together and the range is placed again from the last match.
+  if (scanned > matchBlock) {
+    const kept = await marks.get(chainId, 'code-scan-hash');
+    if (kept === null || (await deps.blockHash(scanned)).toLowerCase() !== kept.toLowerCase()) {
+      for (const m of PLACEMENT_MARKS) await marks.remove(chainId, m);
+      scanned = matchBlock;
+      found = 0;
+      unexplained = null;
+    }
   }
   if (unexplained === null && scanned < block) {
     const to = scanned + MAX_SCAN_BLOCKS < block ? scanned + MAX_SCAN_BLOCKS : block;
+    const before = await deps.blockHash(to);
     const txs = await deps.changes(scanned + 1n, to);
     // Every distinct change is judged on its own, even when one transaction
     // carries several (a cut on the Diamond and a beacon step together): the
@@ -258,6 +267,10 @@ export async function placeCodeChange(deps: {
       const e = await deps.explain(t);
       if (e.kind === 'unexplained' && firstUnexplained === null) firstUnexplained = `${t.hash} (${t.event} on ${t.emitter}, block ${t.block}): ${e.why}`;
     }
+    // A reorg while the step read moves nothing: the next run reads it again.
+    if ((await deps.blockHash(to)).toLowerCase() !== before.toLowerCase()) {
+      return { kind: 'placing', why: `placing the code change: block ${to} was replaced while it was read` };
+    }
     found += hashes.size;
     scanned = to;
     await marks.set(chainId, 'code-found', String(found));
@@ -266,6 +279,7 @@ export async function placeCodeChange(deps: {
       await marks.set(chainId, 'code-unexplained', firstUnexplained);
     }
     await marks.set(chainId, 'code-scan', scanned.toString());
+    await marks.set(chainId, 'code-scan-hash', before);
   }
   if (unexplained !== null) {
     const tx = unexplained.slice(0, 66);

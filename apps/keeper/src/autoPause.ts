@@ -53,7 +53,7 @@
  */
 import type { Address, Hex } from 'viem';
 import { summarizeFailure } from '@vaipakam/lib/errorDescription';
-import { MAX_SCAN_BLOCKS, placeCodeChange, type ChangeTx, type CodeCheck, type Explanation, type OwnershipChange } from './autoPauseCode';
+import { MAX_SCAN_BLOCKS, PLACEMENT_MARKS, placeCodeChange, type ChangeTx, type CodeCheck, type Explanation, type OwnershipChange } from './autoPauseCode';
 import { planLedgerReads, type VaultSource } from './autoPauseLedger';
 
 export type SignalId = 'price' | 'room' | 'code' | 'vault-ledger' | 'treasury-ledger';
@@ -286,8 +286,8 @@ export interface AutoPauseChain {
   codeChanges(from: bigint, to: bigint): Promise<ChangeTx[]>;
   /** Whether a change transaction carries the recorded owner's execution. */
   explainChange(tx: ChangeTx): Promise<Explanation>;
-  /** Whether a transaction is still in the canonical chain (false once reorged out). */
-  txCanonical(hash: string): Promise<boolean>;
+  /** The canonical block hash at a height. */
+  blockHash(block: bigint): Promise<string>;
   /** Every move of who owns a watched contract in `[from, to]`. */
   ownershipChanges(from: bigint, to: bigint): Promise<OwnershipChange[]>;
   /** The ERC-20 assets a vault record can hold a lien or a held amount in. */
@@ -687,7 +687,7 @@ async function codeReading(chain: AutoPauseChain, deps: RunDeps, open: Map<strin
   if (c.state === 'match') {
     await deps.marks.set(chain.chainId, 'code-match', block.toString());
     await deps.marks.set(chain.chainId, 'code-match-fp', c.fingerprint);
-    for (const m of ['code-scan', 'code-found', 'code-unexplained']) await deps.marks.remove(chain.chainId, m);
+    for (const m of PLACEMENT_MARKS) await deps.marks.remove(chain.chainId, m);
     // One cleared reading per open code row (and per placement), so whichever
     // row is open is closed with its notice.
     const subjects = new Set<string>(CODE_PLACEMENTS.map((kind) => `${subject}:${kind}`));
@@ -705,7 +705,7 @@ async function codeReading(chain: AutoPauseChain, deps: RunDeps, open: Map<strin
     marks: deps.marks,
     changes: (f, t) => chain.codeChanges(f, t),
     explain: (tx) => chain.explainChange(tx),
-    canonical: (hash) => chain.txCanonical(hash),
+    blockHash: (b) => chain.blockHash(b),
   });
   if (placed.kind === 'placing') return [{ signal: 'code', subject, why: placed.why }];
   // The row is keyed by how the change is placed, so a change first read as

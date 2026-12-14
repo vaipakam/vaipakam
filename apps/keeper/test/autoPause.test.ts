@@ -187,7 +187,7 @@ const tx = (hash: string, block: bigint): ChangeTx => ({ hash: hash as Hex, bloc
 
 describe('placing a code change (#4190)', () => {
   const run = (marks: MarkStore, block: bigint, txs: ChangeTx[], explain: (t: ChangeTx) => Explanation) =>
-    placeCodeChange({ chainId: 1, block, marks, changes: async (f, t) => txs.filter((x) => x.block >= f && x.block <= t), explain: async (t) => explain(t), canonical: async () => true });
+    placeCodeChange({ chainId: 1, block, marks, changes: async (f, t) => txs.filter((x) => x.block >= f && x.block <= t), explain: async (t) => explain(t), blockHash: async (b) => `0x${b.toString(16)}` });
 
   it('cannot place a change with no block where the code last matched: alert only', async () => {
     expect((await run(memMarks(), 100n, [], () => ({ kind: 'explained', how: '' }))).kind).toBe('unplaceable');
@@ -222,19 +222,31 @@ describe('placing a code change (#4190)', () => {
 });
 
 describe('placing a code change: every change in a transaction (#4190 Codex r1)', () => {
-  it('forgets an unexplained change a reorg dropped, and places the range again', async () => {
+  it('drops what the scan found when a reorg replaces a scanned block, explained or not', async () => {
     const A = `0x${'a1'.repeat(32)}`;
     const B = `0x${'b2'.repeat(32)}`;
     const marks = memMarks({ 'code-match': '10' });
-    const orphaned = new Set<string>();
-    const run = (block: bigint, txs: ChangeTx[], e: Explanation) =>
-      placeCodeChange({ chainId: 1, block, marks, changes: async () => txs, explain: async () => e, canonical: async (h) => !orphaned.has(h) });
-    const first = await run(100n, [tx(A, 50n)], { kind: 'unexplained', why: 'no owner step' });
-    expect(first).toMatchObject({ kind: 'unexplained', tx: A });
-    orphaned.add(A);
-    const again = await run(101n, [tx(B, 50n)], { kind: 'explained', how: 'timelock' });
-    expect(again.kind).toBe('explained');
+    let fork = 'x';
+    const run = (block: bigint, txs: ChangeTx[], e: (t: ChangeTx) => Explanation) =>
+      placeCodeChange({ chainId: 1, block, marks, changes: async (f, t) => txs.filter((x) => x.block >= f && x.block <= t), explain: async (t) => e(t), blockHash: async (b) => `0x${fork}${b}` });
+    // An explained change, scanned through block 100.
+    expect((await run(100n, [tx(A, 99n)], () => ({ kind: 'explained', how: 'timelock' }))).kind).toBe('explained');
+    // A reorg replaces block 99 with an unexplained change: the range is placed again.
+    fork = 'y';
+    const again = await run(101n, [tx(B, 99n)], () => ({ kind: 'unexplained', why: 'no owner step' }));
+    expect(again).toMatchObject({ kind: 'unexplained', tx: B });
+    // And back: the unexplained change a reorg dropped is forgotten.
+    fork = 'z';
+    expect((await run(102n, [tx(A, 99n)], () => ({ kind: 'explained', how: 'timelock' }))).kind).toBe('explained');
     expect(await marks.get(1, 'code-unexplained')).toBeNull();
+  });
+
+  it('moves nothing when the last block is replaced while it is read', async () => {
+    const marks = memMarks({ 'code-match': '10' });
+    let n = 0;
+    const p = await placeCodeChange({ chainId: 1, block: 100n, marks, changes: async () => [tx('0xaa', 50n)], explain: async () => ({ kind: 'explained', how: 't' }), blockHash: async () => `0x${n++}` });
+    expect(p.kind).toBe('placing');
+    expect(await marks.get(1, 'code-scan')).toBeNull();
   });
 
   it('judges each emitter in one transaction on its own, and counts the transaction once', async () => {
@@ -247,7 +259,7 @@ describe('placing a code change: every change in a transaction (#4190 Codex r1)'
       marks,
       changes: async () => both,
       explain: async (t) => (t.emitter === BEACON ? { kind: 'unexplained', why: 'no owner step' } : { kind: 'explained', how: 'timelock' }),
-      canonical: async () => true,
+      blockHash: async (b) => `0x${b.toString(16)}`,
     });
     expect(p.kind).toBe('unexplained');
     expect(p.kind === 'unexplained' && p.detail).toMatch(/CurrentVaultVersionSet/);
@@ -401,7 +413,7 @@ function fakeChain(over: { readings?: Reading[]; code?: CodeCheck; roles?: { wat
     checkCodeSecond: async () => null,
     codeChanges: async () => [],
     explainChange: async () => ({ kind: 'unexplained', why: 'x' }),
-    txCanonical: async () => true,
+    blockHash: async (b) => `0x${b.toString(16)}`,
     ownershipChanges: async (from, to) => (over.owners ?? []).filter((o) => o.block >= from && o.block <= to),
     ledgerAssets: async () => [],
     vaultLedgers: async () => [],

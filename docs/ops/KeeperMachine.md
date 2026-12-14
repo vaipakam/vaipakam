@@ -626,10 +626,11 @@ at the start of later runs until it goes out.
 
 The pause itself is a send like any other keeper send: just before signing,
 the watcher checks the epoch fence (the indexer's settled Diamond is still the
-configured one) and sends nothing when it refuses. A remembered unexplained
-change holds only while its transaction is still in the canonical chain; one
-a reorg dropped is forgotten and the range is placed again, and a new
-unexplained change needs its own later-block confirmation.
+configured one) and sends nothing when it refuses. What the change scan
+found holds only for the chain it read: the last block scanned is kept with
+its hash, and when a reorg replaces it every explanation and unexplained
+change the scan held is dropped and the range is placed again from the last
+match. A new unexplained change needs its own later-block confirmation.
 
 **Signals 1 and 2 alert only** until the per-asset pause entry (#4498) is on
 chain: pausing the whole platform for one asset is more than either signal

@@ -21,7 +21,6 @@ import {
   parseAbi,
   parseAbiItem,
   parseEventLogs,
-  TransactionReceiptNotFoundError,
   toHex,
   type AbiEvent,
   type Address,
@@ -404,16 +403,10 @@ export function autoPauseChain(opts: AutoPauseChainOptions): AutoPauseChain {
       return out;
     },
 
-    async txCanonical(hash: string): Promise<boolean> {
-      try {
-        const r = await client.getTransactionReceipt({ hash: hash as Hex });
-        // The receipt's block must still be the block at that height.
-        const b = await client.getBlock({ blockNumber: r.blockNumber });
-        return lc(b.hash ?? '') === lc(r.blockHash);
-      } catch (err) {
-        if (err instanceof TransactionReceiptNotFoundError) return false;
-        throw err;
-      }
+    async blockHash(block: bigint): Promise<string> {
+      const b = await client.getBlock({ blockNumber: block });
+      if (!b.hash) throw new Error(`block ${block} has no hash`);
+      return b.hash;
     },
 
     async explainChange(tx: ChangeTx): Promise<Explanation> {
