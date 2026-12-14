@@ -1746,7 +1746,7 @@ shared top-up is on and how far its cover can fall.
 | Replace the other side | Without the leaving side's own record, VLT-132 |
 | Take fresh terms in place | Without the lender's side's consent in the same call, or above the plan's highest rate, VLT-145 |
 | Take a date from a notice | From anyone but the genuine vault of the lender's side's holder, or to a later date, VLT-146 |
-| Release in part | Beyond what still covers the principal owed, or with no price the guard vouches for, VLT-128. Under a shared top-up: while the owner does not hold both borrower tokens, with no loan of the group below the trigger while its reserve is short, or below the keep level, VLT-159 |
+| Release in part | Beyond what still covers the principal owed, or with no price the guard vouches for, VLT-128. Under a shared top-up: while the owner does not hold both borrower tokens, while the receiving loan is not below the owner's trigger, while the group's reserve is not short, or below the keep level, VLT-159 |
 | Carry to a new loan | While the earlier loan's principal still owed is above nil, or to another holder, VLT-138 |
 | Split for a close-out in kind | With no failed sale, VLT-143 |
 | Add to the rest | On a lien that is not split, VLT-149 |
