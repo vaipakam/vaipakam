@@ -19,6 +19,9 @@ import {
   slotKey,
   togglePick,
   unaccountedPicks,
+  picksOutside,
+  dropPicks,
+  bestLtvBps,
   totalsOf,
   waitedSeconds,
   type LendPick,
@@ -206,6 +209,20 @@ describe('filters', () => {
     expect(passes(request(1n, { price: { kind: 'illiquid' } }), f)).toBe(false);
   });
 
+  it('keeps a request while a slot route opens under the loan-to-value filter (Codex #4505 r10)', () => {
+    // The wallet accept opens at 60%; a slot locks more collateral and opens at 40%.
+    const low = { kind: 'ratio', ltvBps: 4_000n, liqLtvBps: 8_000n } as const;
+    const r = request(1n, { price: { kind: 'ratio', ltvBps: 6_000n, liqLtvBps: 8_000n }, slots: [{ slot: slot(), fill: E18, verdict: OK, price: low }] });
+    expect(bestLtvBps(r)).toBe(4_000n);
+    const f = { ...NO_FILTERS, maxLtvBps: 5_000n };
+    expect(passes(r, f)).toBe(true);
+    // Each route is still held to the limit on its own ratio.
+    expect(fundingOf(r, 2n * E18, f).usable).toEqual([{ kind: 'slot', collateral: TLIQ, slot: 0 }]);
+    // A refused slot is not a route.
+    const refused = request(2n, { price: { kind: 'ratio', ltvBps: 6_000n, liqLtvBps: 8_000n }, slots: [{ slot: slot(), fill: E18, verdict: REFUSED, price: low }] });
+    expect(passes(refused, f)).toBe(false);
+  });
+
   it('applies collateral, term, rate and amount', () => {
     const r = request(1n);
     expect(passes(r, { ...NO_FILTERS, collateral: OTHER })).toBe(false);
@@ -340,5 +357,28 @@ describe('index rows', () => {
 
   it('orders oldest first', () => {
     expect(oldestFirst([{ id: 5n, createdAt: 20n }, { id: 9n, createdAt: 10n }, { id: 4n, createdAt: 20n }])).toEqual([9n, 4n, 5n]);
+  });
+});
+
+describe('picksOutside', () => {
+  it('flags a pick the current filters or funding no longer allow, and drops only those (Codex #4505 r10)', () => {
+    const a = request(1n, { price: { kind: 'ratio', ltvBps: 6_000n, liqLtvBps: 8_000n } });
+    const b = request(2n);
+    const rows = rowsOf(a, b);
+    const picks = [
+      { offerId: 1n, source: { kind: 'wallet' } as const },
+      { offerId: 2n, source: { kind: 'wallet' } as const },
+    ];
+    expect(picksOutside(picks, rows, NO_FILTERS, 5n * E18)).toEqual([]);
+    // Tightening the limit to 50% puts the 60% pick outside.
+    const out = picksOutside(picks, rows, { ...NO_FILTERS, maxLtvBps: 5_000n }, 5n * E18);
+    expect(out).toEqual([picks[0]]);
+    expect(dropPicks(picks, out)).toEqual([picks[1]]);
+    // A slot pick whose preview now refuses is outside too.
+    const c = request(3n, { slots: [{ slot: slot(), fill: E18, verdict: REFUSED, price: RATIO }] });
+    const slotPick = { offerId: 3n, source: { kind: 'slot', collateral: TLIQ, slot: 0 } as const };
+    expect(picksOutside([slotPick], rowsOf(c), NO_FILTERS, 5n * E18)).toEqual([slotPick]);
+    // A pick the read does not cover is not judged here.
+    expect(picksOutside([{ offerId: 9n, source: { kind: 'wallet' } }], rows, NO_FILTERS, 5n * E18)).toEqual([]);
   });
 });

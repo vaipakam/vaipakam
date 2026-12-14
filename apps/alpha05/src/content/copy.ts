@@ -9310,6 +9310,8 @@ export const copy = {
     riskLink: B('What can go wrong when you lend'),
     start: B('Start lending'),
     clearPicks: B('Clear picks'),
+    picksOutside: A('{{count}} of your picks can no longer be sent from the source you chose: the request or that source is now outside your filters, or the source cannot fund it now. Nothing is sent until you drop them or change your filters.'),
+    dropOutside: B('Drop these picks'),
     picksUnread: A('{{count}} of your picks are not in the list read now, so they are in no total or check. Show more requests, or clear your picks.'),
     asker: B('Requested by'),
     sendingTitle: B('Sending pick {{n}} of {{total}}'),

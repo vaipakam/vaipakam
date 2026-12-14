@@ -34,6 +34,8 @@ import {
   togglePick,
   totalsOf,
   unaccountedPicks,
+  picksOutside,
+  dropPicks,
   type LendFilters,
   type LendPick,
   type PickRefusal,
@@ -194,6 +196,7 @@ export function LendNowPage() {
   const slots = data?.settings?.running ?? [];
   const refusals = data ? pickRefusals(chosen, rowsById, data.funds, slots) : [];
   const unaccounted = unaccountedPicks(chosen, rowsById);
+  const outside = data ? picksOutside(chosen, rowsById, filters, data.funds.wallet) : [];
   const totals = totalsOf(chosen, rowsById);
   const confirms = confirmationsOf(chosen, rowsById, allowance ?? 0n, allowance === null ? null : resetFirst);
 
@@ -220,7 +223,7 @@ export function LendNowPage() {
   };
 
   const begin = () => {
-    if (identity === null || unaccounted.length > 0) return;
+    if (identity === null || unaccounted.length > 0 || outside.length > 0) return;
     clearFinished(chosen);
     setSending({ identity, picks: chosen, at: 0, stopped: false });
   };
@@ -485,7 +488,21 @@ export function LendNowPage() {
               {format('lendNow.picksUnread', { count: String(unaccounted.length) })}
             </Notice>
           )}
-          <button type="button" className="btn btn-primary" disabled={!data || unaccounted.length > 0 || refusals.length > 0 || termsOpen || terms.state !== 'ready'} onClick={start}>
+          {outside.length > 0 && (
+            <Notice tone="danger" tier="A">
+              {format('lendNow.picksOutside', { count: String(outside.length) })}{' '}
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  if (identity !== null && assetKey !== null) setPicks({ identity, asset: assetKey, picks: dropPicks(chosen, outside) });
+                }}
+              >
+                {text('lendNow.dropOutside')}
+              </button>
+            </Notice>
+          )}
+          <button type="button" className="btn btn-primary" disabled={!data || unaccounted.length > 0 || outside.length > 0 || refusals.length > 0 || termsOpen || terms.state !== 'ready'} onClick={start}>
             {text('lendNow.start')}
           </button>
           <button type="button" className="btn" onClick={() => setPicks(null)}>

@@ -235,12 +235,31 @@ export function filtersFromSlot(s: Pick<IntentSummary, 'collateralAsset' | 'maxI
   };
 }
 
+/** The lowest loan-to-value any route could open this request at now: the
+ *  wallet's accept at the request's own ratio and each slot's previewed fill
+ *  at its own collateral (a slot may lock more than the request's floor).
+ *  With no previewed route, the request's own ratio. Null when no route's
+ *  ratio was read. The loan-to-value filter keeps a request while this meets
+ *  it; each route is then held to it on its own ratio ({@link routeOutside}). */
+export function bestLtvBps(r: WaitingRequest): bigint | null {
+  const prices: PriceRisk[] = [];
+  if (r.wallet.kind !== 'refused') prices.push(r.price);
+  for (const s of r.slots) if (s.verdict !== null && verdictOk(s.verdict)) prices.push(s.price);
+  if (prices.length === 0) prices.push(r.price);
+  let best: bigint | null = null;
+  for (const p of prices) if (p.kind === 'ratio' && (best === null || p.ltvBps < best)) best = p.ltvBps;
+  return best;
+}
+
 /** Whether a request passes the filters. A loan-to-value filter keeps only
- *  requests whose ratio was read: one with no price, or an unread one,
- *  cannot be shown to be under it. */
+ *  requests with a route whose ratio was read and meets it: one with no
+ *  price, or an unread one, cannot be shown to be under it. */
 export function passes(r: WaitingRequest, f: LendFilters): boolean {
   if (f.collateral !== null && r.offer.collateralAsset.toLowerCase() !== f.collateral.toLowerCase()) return false;
-  if (f.maxLtvBps !== null && (r.price.kind !== 'ratio' || r.price.ltvBps > f.maxLtvBps)) return false;
+  if (f.maxLtvBps !== null) {
+    const ltv = bestLtvBps(r);
+    if (ltv === null || ltv > f.maxLtvBps) return false;
+  }
   if (f.maxTermDays !== null && r.offer.durationDays > f.maxTermDays) return false;
   if (f.minRateBps !== null && bestRateBps(r) < f.minRateBps) return false;
   // A ranged request can be filled anywhere from its lower amount to its
@@ -306,6 +325,28 @@ export interface Totals {
  *  check or confirmation count, so a batch holding one is not started. */
 export function unaccountedPicks(picks: readonly LendPick[], rows: ReadonlyMap<bigint, WaitingRequest>): LendPick[] {
   return picks.filter((p) => !rows.has(p.offerId));
+}
+
+/** The picks the current read no longer lets be sent as chosen: the request
+ *  is outside the lender's filters now, or its chosen source is not among
+ *  the sources that can fund it under them (the limits were tightened, the
+ *  source's preview now refuses, or the wallet no longer holds the amount).
+ *  Each is checked by the same rules the list and its buttons use
+ *  ({@link passes}, {@link fundingOf}), so a batch never sends a pick the
+ *  list would not offer. Picks the read does not cover are
+ *  {@link unaccountedPicks}, not these. */
+export function picksOutside(picks: readonly LendPick[], rows: ReadonlyMap<bigint, WaitingRequest>, filters: LendFilters, walletBalance: bigint | null): LendPick[] {
+  return picks.filter((p) => {
+    const r = rows.get(p.offerId);
+    if (!r) return false;
+    if (!passes(r, filters)) return true;
+    return !fundingOf(r, walletBalance, filters).usable.some((s) => sameSource(s, p.source));
+  });
+}
+
+/** Drops the given picks, keeping the rest in their order. */
+export function dropPicks(picks: readonly LendPick[], drop: readonly LendPick[]): LendPick[] {
+  return picks.filter((p) => !drop.some((d) => d.offerId === p.offerId && sameSource(d.source, p.source)));
 }
 
 export function totalsOf(picks: readonly LendPick[], rows: ReadonlyMap<bigint, WaitingRequest>): Totals {
