@@ -136,23 +136,38 @@ library LibBasketSale {
             lp.floorBps = SaleFloorFacet(address(this))
                 .saleFloorBps(leg.asset, loan.principalAsset, leg.amount, cushionDebt).bps;
             if (left == 0 || leg.amount == 0) continue;
-            LibFallback.Rate memory rate = LibFallback.oracleRate(address(this), leg.asset, loan.principalAsset);
-            (bool covers, uint256 sell, uint256 floor) =
-                LibSaleSizing.sizeSaleAtRate(rate, left, leg.amount, lp.floorBps);
-            if (covers) {
-                lp.sell = sell;
-                lp.floor = floor;
-                lp.maxSell = sell + (sell * LibForcedSalePlan.QUOTE_MARGIN_BPS) / LibVaipakam.BASIS_POINTS;
-                if (lp.maxSell > leg.amount) lp.maxSell = leg.amount;
-                left = 0;
-            } else {
-                lp.sell = leg.amount;
-                lp.maxSell = leg.amount;
-                lp.floor = LibSaleSizing.floorAtRate(rate, leg.amount, lp.floorBps);
-                left = lp.floor >= left ? 0 : left - lp.floor;
-            }
+            left = (sizeLeg(loan, lp, left) || lp.floor >= left) ? 0 : left - lp.floor;
         }
         p.covered = left == 0;
+    }
+
+    /// @notice Size one leg's sale against `left`, the part of the need still
+    ///         unraised: the least amount whose floor covers `left` (with the
+    ///         quote margin above it, capped at the leg), or the whole leg when
+    ///         even all of it does not. Writes `sell`, `maxSell` and `floor`,
+    ///         and returns whether the leg covers `left`.
+    /// @dev The plan calls it with what is left after the earlier legs' floors;
+    ///      the sale calls it again with what is left after the earlier legs'
+    ///      actual proceeds, so a later leg sells only for what remains.
+    function sizeLeg(LibVaipakam.Loan storage loan, LegPlan memory lp, uint256 left)
+        internal
+        view
+        returns (bool covers)
+    {
+        LibFallback.Rate memory rate = LibFallback.oracleRate(address(this), lp.asset, loan.principalAsset);
+        uint256 sell;
+        uint256 floor;
+        (covers, sell, floor) = LibSaleSizing.sizeSaleAtRate(rate, left, lp.pledged, lp.floorBps);
+        if (covers) {
+            lp.sell = sell;
+            lp.floor = floor;
+            lp.maxSell = sell + (sell * LibForcedSalePlan.QUOTE_MARGIN_BPS) / LibVaipakam.BASIS_POINTS;
+            if (lp.maxSell > lp.pledged) lp.maxSell = lp.pledged;
+        } else {
+            lp.sell = lp.pledged;
+            lp.maxSell = lp.pledged;
+            lp.floor = LibSaleSizing.floorAtRate(rate, lp.pledged, lp.floorBps);
+        }
     }
 
     /// @notice The reward's rate cap for a basket: the protocol's cap stamped

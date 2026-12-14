@@ -147,7 +147,12 @@ contract BasketSaleFacet is IVaipakamErrors {
      *                     `TimeBasedDefault`.
      * @param quotes       One amount per leg, in the plan's order
      *                     ({previewBasketSale}): what the caller's swap data
-     *                     for that leg was built for, inside the plan's range.
+     *                     for that leg was built for. The first leg's range
+     *                     is the preview's; each later leg's is sized when
+     *                     it is reached, against the need less what the
+     *                     earlier legs actually raised, so a caller sizes it by
+     *                     simulating the earlier sales. A quote for a leg the
+     *                     sale never reaches is ignored.
      * @param adapterCalls One failover try-list per leg, in the same order.
      * @param keeper       Who is paid the reward (none if sanctions-flagged).
      */
@@ -171,12 +176,18 @@ contract BasketSaleFacet is IVaipakamErrors {
         if (quotes.length != p.legs.length || adapterCalls.length != p.legs.length) {
             revert BasketQuoteCount(loanId, quotes.length, p.legs.length);
         }
-        _checkQuotes(loanId, p, quotes);
 
         Job memory j = Job({loanId: loanId, kind: kind, keeper: keeper, expected: 0});
         for (uint256 k; k < p.legs.length && out.proceeds < p.need; ++k) {
-            if (quotes[k] == 0) continue;
-            out.proceeds += _sellLeg(j, loan, p.legs[k], quotes[k], adapterCalls[k]);
+            LibBasketSale.LegPlan memory lp = p.legs[k];
+            if (lp.pledged == 0) continue;
+            // Re-size against what is still unraised after the earlier legs'
+            // ACTUAL proceeds, so a later leg sells only for what remains.
+            LibBasketSale.sizeLeg(loan, lp, p.need - out.proceeds);
+            if (quotes[k] < lp.sell || quotes[k] > lp.maxSell) {
+                revert BasketLegQuoteOutOfRange(loanId, lp.asset, quotes[k], lp.sell, lp.maxSell);
+            }
+            out.proceeds += _sellLeg(j, loan, lp, quotes[k], adapterCalls[k]);
         }
         _settle(j, loan, p, out);
     }
@@ -187,7 +198,10 @@ contract BasketSaleFacet is IVaipakamErrors {
      * @notice The plan a basket close-out of `kind` would enforce now: the
      *         debt, the need, the reward cap, whether the legs' floors cover
      *         the need, and per leg in sale order its tier, floor, the least
-     *         amount the sale sells and the largest quote accepted.
+     *         amount the sale sells and the largest quote accepted. The
+     *         first leg's range binds as shown; a later leg's assumes the
+     *         earlier legs raise only their floors, and the sale re-sizes it
+     *         against what they actually raised.
      * @dev Reverts {NotABasketLoan} for a loan that is not a basket and
      *      {BasketSaleNotDue} when nothing is owed. A price the guard does not
      *      vouch for reverts with the price reader's own error.
@@ -205,17 +219,6 @@ contract BasketSaleFacet is IVaipakamErrors {
     }
 
     // ─── Internals ───────────────────────────────────────────────────────
-
-    /// @dev Every quote inside its leg's range: `sell` to `maxSell`, or zero
-    ///      for a leg the plan does not sell.
-    function _checkQuotes(uint256 loanId, LibBasketSale.Plan memory p, uint256[] calldata quotes) private pure {
-        for (uint256 k; k < p.legs.length; ++k) {
-            LibBasketSale.LegPlan memory lp = p.legs[k];
-            if (quotes[k] < lp.sell || quotes[k] > lp.maxSell) {
-                revert BasketLegQuoteOutOfRange(loanId, lp.asset, quotes[k], lp.sell, lp.maxSell);
-            }
-        }
-    }
 
     /// @dev One leg: lower its lien, pull `amount` from the stored borrower's
     ///      vault, sell what arrived demanding the leg's floor, and record the

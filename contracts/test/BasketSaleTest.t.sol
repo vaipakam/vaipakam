@@ -201,10 +201,38 @@ contract BasketSaleTest is SetupTest {
 
     /// @dev The sale as its caller (the liquidation entry) makes it: a
     ///      self-call from the Diamond under its guard.
-    function _sell(uint256[] memory q) internal returns (BasketSaleFacet.BasketSaleOutcome memory) {
+    function _sellExact(uint256[] memory q) public returns (BasketSaleFacet.BasketSaleOutcome memory) {
         return BasketSaleTestHost(address(diamond)).sellUnderGuard(
             LOAN, ForcedSaleFacet.ForcedSaleKind.HealthFactorLiquidation, q, _calls(q.length), keeper
         );
+    }
+
+    /// @dev The sale as a keeper sends it: start from the preview's quotes,
+    ///      simulate, and where a later leg's range moved with the earlier
+    ///      legs' actual proceeds, take the least amount the refusal names.
+    function _sell(uint256[] memory q) internal returns (BasketSaleFacet.BasketSaleOutcome memory) {
+        for (uint256 attempt; attempt <= q.length; ++attempt) {
+            try this._sellExact(q) returns (BasketSaleFacet.BasketSaleOutcome memory out) {
+                return out;
+            } catch (bytes memory err) {
+                if (bytes4(err) != BasketSaleFacet.BasketLegQuoteOutOfRange.selector) _bubble(err);
+                (, address asset,, uint256 least,) = abi.decode(_args(err), (uint256, address, uint256, uint256, uint256));
+                LibBasketSale.Plan memory p = _plan();
+                for (uint256 k; k < p.legs.length; ++k) if (p.legs[k].asset == asset) q[k] = least;
+            }
+        }
+        revert("keeper could not size the sale");
+    }
+
+    function _args(bytes memory err) internal pure returns (bytes memory a) {
+        a = new bytes(err.length - 4);
+        for (uint256 i; i < a.length; ++i) a[i] = err[i + 4];
+    }
+
+    function _bubble(bytes memory err) internal pure {
+        assembly ("memory-safe") {
+            revert(add(err, 0x20), mload(err))
+        }
     }
 
     function _vaultOf(address who) internal view returns (address) {
@@ -288,8 +316,31 @@ contract BasketSaleTest is SetupTest {
         address v = _vaultOf(borrower);
         uint256 b0 = IERC20(tokB).balanceOf(v);
         BasketSaleFacet.BasketSaleOutcome memory out = _sell(_quotes(p));
-        assertEq(b0 - IERC20(tokB).balanceOf(v), p.legs[1].sell, "leg B's slice left");
+        uint256 soldB = b0 - IERC20(tokB).balanceOf(v);
+        assertGt(soldB, 0, "leg B sold for the rest");
+        // The route paid the oracle, above leg A's floor, so leg B sold less
+        // than the preview's figure (which assumes leg A raised its floor).
+        assertLt(soldB, p.legs[1].sell, "leg B sized on leg A's actual proceeds");
+        assertGe(out.proceeds, p.need, "need covered");
         assertEq(out.lenderPaid + out.keeperBonus + out.handlingFee + out.borrowerExtra, out.proceeds);
+    }
+
+    /// @dev A later leg's quote sized on the earlier legs' floors is refused
+    ///      once they raised more: it would sell more than what remains.
+    function test_laterLeg_planQuoteAboveRemainingNeed_refused() public {
+        _price(mockCollateralERC20, 200 * 1e8);
+        LibBasketSale.Plan memory p = _plan();
+        try this._sellExact(_quotes(p)) {
+            fail("the preview's later-leg quote must not stand");
+        } catch (bytes memory err) {
+            assertEq(bytes4(err), BasketSaleFacet.BasketLegQuoteOutOfRange.selector);
+            (, address asset, uint256 quoted, uint256 least, uint256 most) =
+                abi.decode(_args(err), (uint256, address, uint256, uint256, uint256));
+            assertEq(asset, tokB, "the later leg");
+            assertEq(quoted, p.legs[1].sell);
+            assertLt(most, quoted, "re-sized below the preview's figure");
+            assertGt(least, 0);
+        }
     }
 
     /// @dev Selling stops once the need is covered, even where the plan
@@ -337,10 +388,14 @@ contract BasketSaleTest is SetupTest {
     function test_quoteOutOfRange_refused() public {
         LibBasketSale.Plan memory p = _plan();
         uint256[] memory q = _quotes(p);
-        q[1] = 1 ether; // the plan sells none of leg B
+        // Above the first leg's range: it would sell more than the need.
+        q[0] = p.legs[0].maxSell + 1;
         vm.prank(address(diamond));
         vm.expectRevert(
-            abi.encodeWithSelector(BasketSaleFacet.BasketLegQuoteOutOfRange.selector, LOAN, tokB, 1 ether, 0, 0)
+            abi.encodeWithSelector(
+                BasketSaleFacet.BasketLegQuoteOutOfRange.selector,
+                LOAN, p.legs[0].asset, q[0], p.legs[0].sell, p.legs[0].maxSell
+            )
         );
         BasketSaleFacet(address(diamond)).sellBasketToNeed(
             LOAN, ForcedSaleFacet.ForcedSaleKind.HealthFactorLiquidation, q, _calls(2), keeper
