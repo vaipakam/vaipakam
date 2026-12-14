@@ -772,6 +772,42 @@ describe('sweepCalendarNotifications (over the migrated schema)', () => {
     expect(straggler.map((r) => r.kind)).toEqual(['grace_entered', 'grace_entered']); // tick 2: served
   });
 
+  it('judges the SQL stage on the outage-moved grace end, so announced loans do not fill the LIMIT (#3525, Codex #4514 r1)', async () => {
+    const h = createSqliteD1(ALL_MIGRATIONS);
+    // An outage window holds every one of these loans' grace ends and runs a
+    // day past now: on chain they are all still in grace.
+    seedGraceConfig(
+      h,
+      '[]',
+      '[]',
+      JSON.stringify({ downAt: String(NOW - 2_000), windowEnd: String(NOW + DAY) }),
+    );
+    const stmt = h.db.prepare(
+      `INSERT INTO loans (chain_id, loan_id, offer_id, status, lender, borrower,
+         principal, collateral_amount, asset_type, collateral_asset_type,
+         lending_asset, collateral_asset, duration_days, token_id,
+         collateral_token_id, lender_token_id, borrower_token_id,
+         lender_current_owner, borrower_current_owner, interest_rate_bps,
+         start_time, start_block, start_at, updated_at, is_stub, is_sale_vehicle)
+       VALUES (?, ?, 1, 'active', ?, ?, '100', '200', 0, 0, '0xa', '0xc', 30, '0', '0',
+         '1', '2', ?, ?, 500, ?, 0, 0, 0, 0, 0)`,
+    );
+    // SWEEP_LIMIT loans 1–1000 s past their UNMOVED grace end.
+    for (let i = 1; i <= 2000; i++) {
+      stmt.run(CHAIN, i, LENDER, BORROWER, LENDER, BORROWER, NOW - 3 * DAY - 1 - (i % 1000) - 30 * DAY);
+    }
+    seedLoan(h, 3000, NOW - 12 * 3_600 - 30 * DAY, 30); // in grace, latest maturity
+    await sweepCalendarNotifications(h.d1 as never, CHAIN, NOW, HEAD, new Set(), NOW);
+    // Tick 1 announces grace_entered for the 2000 (they are in grace on chain).
+    expect(rowsInDb(h).filter((r) => r.kind === 'grace_ended')).toHaveLength(0);
+    expect(rowsInDb(h).filter((r) => r.loan_id === 3000)).toHaveLength(0);
+    // Tick 2: their current stage is grace_entered, already held, so they
+    // leave the window and the straggler is served.
+    await sweepCalendarNotifications(h.d1 as never, CHAIN, NOW + 60, HEAD + 5, new Set(), NOW + 60);
+    const straggler = rowsInDb(h).filter((r) => r.loan_id === 3000);
+    expect(straggler.map((r) => r.kind)).toEqual(['grace_entered', 'grace_entered']);
+  });
+
   it('keeps a lagging chain`s loan selectable until its CHAIN-clock grace_ended week opens (#2479 r2)', async () => {
     const h = createSqliteD1(ALL_MIGRATIONS);
     seedGraceConfig(h);

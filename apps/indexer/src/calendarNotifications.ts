@@ -431,6 +431,9 @@ export function calendarWindowSql(
   withQuarantine = true,
   /** {@link pauseCreditSql}; null when the chain was never paused. */
   creditSql: string | null = null,
+  /** The chain's latest sequencer outage window (#3525), as the planner
+   *  receives it; `null` = not known. */
+  outage: OutageWindow | null = { downAt: 0n, windowEnd: 0n },
 ): string {
   // The already-notified suppression legs (Codex #1298 r5, reworked r6)
   // drop loans whose CURRENT-stage rows all exist, so a saturated window
@@ -481,7 +484,22 @@ export function calendarWindowSql(
   // difference of their credits, which only reorders the LIMIT's tail.
   const maturity = `(loans.start_time + loans.duration_days * 86400)`;
   const effective = creditSql === null ? maturity : `(${maturity} + ${creditSql})`;
-  const stageKind = `(CASE WHEN ${effective} + ${graceCase} < ? THEN 'grace_ended'
+  // THE GRACE END THE PLANNER USES (#3525, Codex #4514 r1): moved to the end
+  // of the outage window when it falls inside it. Judging the stage on the
+  // unmoved end while the planner emits on the moved one would keep every
+  // loan between the two selected (SQL asks for a grace_ended row the planner
+  // will not yet write) and could fill the LIMIT. With the window unknown the
+  // planner withholds grace_ended, so the stage never reaches it here either:
+  // such a loan's current stage stays grace_entered, which it already holds.
+  // The window's bounds are bigints from the chain read, inlined as integers.
+  const unmovedGraceEnd = `(${effective} + ${graceCase})`;
+  const graceEnd =
+    outage === null || outage.windowEnd <= outage.downAt
+      ? unmovedGraceEnd
+      : `(CASE WHEN ${unmovedGraceEnd} >= ${outage.downAt} AND ${unmovedGraceEnd} < ${outage.windowEnd}
+           THEN ${outage.windowEnd} ELSE ${unmovedGraceEnd} END)`;
+  const endedArm = outage === null ? `0 AND ${graceEnd} < ?` : `${graceEnd} < ?`;
+  const stageKind = `(CASE WHEN ${endedArm} THEN 'grace_ended'
                       WHEN ${effective} <= ? THEN 'grace_entered'
                       WHEN ${effective} - ? <= 86400 THEN 'maturity_1d'
                       ELSE 'maturity_7d' END)`;
@@ -510,7 +528,7 @@ export function calendarWindowSql(
             AND start_time > 0
             AND ${maturity} BETWEEN ? AND ?
             AND ${effective} <= ?
-            AND (${effective} + ${graceCase} + ${GRACE_ENDED_WINDOW_SECONDS}) > ?
+            AND (${graceEnd} + ${GRACE_ENDED_WINDOW_SECONDS}) > ?
             AND (
               NOT EXISTS (
                 SELECT 1 FROM notifications n
@@ -709,9 +727,22 @@ export async function sweepCalendarNotifications(
       );
     }
     const windowClock = chainNowSec === null ? nowSec : Math.min(nowSec, chainNowSec);
+    // #3525 — the outage window the chain pass stored this pass (null =
+    // unknown), read once: the window select and the planner both use it.
+    const outage = (await readOutageWindowSnapshot(db, chainId))?.window ?? null;
+    // The most an outage can move a grace end later: the floor reaches back by it.
+    const outageShift =
+      outage !== null && outage.windowEnd > outage.downAt
+        ? Number(outage.windowEnd - outage.downAt)
+        : 0;
     const res = await db
       .prepare(
-        calendarWindowSql(graceCaseSql(graceBuckets), withQuarantine, pauseCreditSql(pauseLog)),
+        calendarWindowSql(
+          graceCaseSql(graceBuckets),
+          withQuarantine,
+          pauseCreditSql(pauseLog),
+          outage,
+        ),
       )
       .bind(
         chainId,
@@ -722,7 +753,11 @@ export async function sweepCalendarNotifications(
         // window opened — and no later tick would select it again.
         // The floor is on the ORIGINAL due date, so it reaches back by the
         // most any loan can have been credited (#2808).
-        windowClock - maxGraceSeconds(graceBuckets) - GRACE_ENDED_WINDOW_SECONDS - totalPaused,
+        windowClock -
+          maxGraceSeconds(graceBuckets) -
+          GRACE_ENDED_WINDOW_SECONDS -
+          totalPaused -
+          outageShift,
         nowSec + 7 * DAY,
         // The exact upper bound, on the effective due date.
         nowSec + 7 * DAY,
@@ -775,7 +810,7 @@ export async function sweepCalendarNotifications(
       chainNowSec,
       pauseLog,
       // #3525 — the window the chain pass stored this pass (null = unknown).
-      (await readOutageWindowSnapshot(db, chainId))?.window ?? null,
+      outage,
     );
     if (rows.length === 0) return EMPTY_SWEEP;
     const inserted = await insertNotificationRows(db, rows);
