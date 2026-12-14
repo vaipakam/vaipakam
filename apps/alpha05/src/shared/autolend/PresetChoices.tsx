@@ -6,6 +6,9 @@ interface PresetChoicesProps {
   /** null while read. */
   facts: PresetFacts | null;
   failed: boolean;
+  /** #4100 — the stopped record a start again restores keeps fills to the
+   *  services the lender allowed, which the instant market refuses. */
+  solverOnly?: boolean;
   onPreset: (next: LendPreset) => void;
 }
 
@@ -17,12 +20,12 @@ interface PresetChoicesProps {
  * set until the lender reviews and signs the one batch. Below them, the ways
  * to lend that stay off unless chosen on purpose.
  */
-export function PresetChoices({ preset, facts, failed, onPreset }: PresetChoicesProps) {
+export function PresetChoices({ preset, facts, failed, solverOnly = false, onPreset }: PresetChoicesProps) {
   const copy = useCopy();
   const { text } = copy;
   const set = (patch: Partial<LendPreset>) => onPreset({ ...preset, ...patch });
   const relend = facts?.relend ?? null;
-  const off: InstantOff | 'reading' | null = facts === null ? (failed ? 'unknown' : 'reading') : instantOff(preset.proRata, facts.instant);
+  const off: InstantOff | 'reading' | null = facts === null ? (failed ? 'unknown' : 'reading') : instantOff(preset.proRata, facts.instant, solverOnly);
   const offText = (o: InstantOff | 'reading'): string => {
     switch (o) {
       case 'reading':
@@ -33,6 +36,8 @@ export function PresetChoices({ preset, facts, failed, onPreset }: PresetChoices
         return text('autoLend.instantPairOff');
       case 'needs-pro-rata':
         return text('autoLend.instantNeedsProRata');
+      case 'solver-only':
+        return text('autoLend.instantSolverOnly');
       default:
         return text('autoLend.instantUnknown');
     }
