@@ -14,7 +14,8 @@ if it is still closed. If either figure moves before signing, the review
 names it as a change.
 
 Collateral with no market price records neither figure, and the review says
-the line does not apply. When the borrowed asset has no market price, the
+the line does not apply. This holds on Borrow now too, which reads the
+collateral's class and signs no bound for such collateral. When the borrowed asset has no market price, the
 figures are still recorded and signed, but the review says the loan is never
 liquidated on them: it settles in kind at default. When the borrowed asset's
 price is not trusted now, the review says liquidation waits on a trusted

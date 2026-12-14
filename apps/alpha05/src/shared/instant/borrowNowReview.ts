@@ -39,7 +39,7 @@ import {
   type InstantSource,
 } from './borrowNow';
 
-import { boundFromStamp, readOpeningStamp, type OpeningStamp } from '../risk/openingStamp';
+import { boundFromStamp, readOpeningStamp, stampApplies, type OpeningStamp } from '../risk/openingStamp';
 import { readAssetClass, type AssetClass } from '../offers/assets';
 import type { StampBound } from '../risk/stampBound';
 
@@ -128,7 +128,7 @@ export async function askPlan(
 export async function readBorrowNowReview(own: OwnStateClient, diamond: Hex, given: BorrowNowTerms, identity: string): Promise<BorrowNowReview> {
   const t = withOrder(given);
   const account = own.account;
-  const [config, found, free, allowance, walletHas, risk, lif, stamp, lendingClass] = await Promise.all([
+  const [config, found, free, allowance, walletHas, risk, lif, lendingClass, collateralClass] = await Promise.all([
     own.read((c) => readInstantConfig(c, diamond)).then((x) => x.value),
     own.read((c) => readSources(c, diamond, t, account)).then((x) => x.value),
     own.read((c) => readFreeCollateral(c, diamond, account, t.collateral)).then((x) => x.value),
@@ -139,13 +139,21 @@ export async function readBorrowNowReview(own: OwnStateClient, diamond: Hex, giv
       (x) => x.value,
       () => null,
     ),
-    // #4475 — what each loan would fix at opening; a failed read fails the
-    // review, as the borrow signs it as its bound.
-    own.read((c) => readOpeningStamp(c, diamond, t.collateral)).then((x) => x.value as OpeningStamp),
     // #4475 — whether the stamp is ever liquidated on depends on the lent
     // asset being priced too; a failed read fails the review.
     own.read((c) => readAssetClass(c, diamond, t.lending)).then((x) => x.value as AssetClass),
+    // #4475 — the instant market admits a pair on its blue-chip rule, which
+    // does not require a liquid collateral, and a loan on collateral with no
+    // market price records no stamp (Codex #4490 r5). A failed read fails
+    // the review.
+    own.read((c) => readAssetClass(c, diamond, t.collateral)).then((x) => x.value as AssetClass),
   ]);
+  // #4475 — what each loan would fix at opening, read only for collateral
+  // that carries one; the borrow signs it as its bound, and signs no bound
+  // where there is none. A failed read fails the review.
+  const stamp = stampApplies(collateralClass)
+    ? await own.read((c) => readOpeningStamp(c, diamond, t.collateral)).then((x) => x.value as OpeningStamp)
+    : null;
   const bound = boundFromStamp(stamp);
   const { complete: searchComplete } = found;
   // The list names no more sources than this network lets one borrow name
@@ -162,7 +170,7 @@ export async function readBorrowNowReview(own: OwnStateClient, diamond: Hex, giv
     ? (await allowanceSteps({ accepts: (amount) => own.read((c) => tokenAcceptsApproval(c, t.collateral, account, diamond, amount)).then((x) => x.value) }, allowance, walletPart))
         .length
     : 0;
-  const base = { terms: t, sources, searchComplete, choice, maxFills: config.maxFills, walletPart, allowance, approvalNeeded, approvalSteps, identity, risk, lif, stamp, lendingClass, readAt: Date.now() };
+  const base = { terms: t, sources, searchComplete, choice, maxFills: config.maxFills, walletPart, allowance, approvalNeeded, approvalSteps, identity, risk, lif, stamp, lendingClass, collateralClass, readAt: Date.now() };
   if (!config.enabled) return { ...base, state: { kind: 'market-off' } };
   if (sources.length === 0) return { ...base, state: { kind: searchComplete ? 'no-source' : 'none-found' } };
   // A wallet short of the whole collateral may still cover a part fill: each
@@ -218,5 +226,5 @@ export function borrowNowKey(r: BorrowNowReview): string {
     `${p.total}:${p.collateralLocked}:${p.fills.map((f) => `${f.amount}@${f.rateBps}`).join(',')}`;
   const state = s.kind === 'plan' ? `plan:${fills(s.plan)}` : s.kind === 'needs-approval' && s.preview !== null ? `needs-approval:${fills(s.preview.plan)}` : s.kind;
   const lif = r.lif === null ? 'lif?' : `lif:${r.lif.baseBps}:${r.lif.baseTermDays}:${r.lif.yearlyBps}:${r.lif.yearDays}`;
-  return [state, r.walletPart, walletDrawCeiling(r), r.approvalSteps, r.sources.length, r.searchComplete ? 'all' : 'some', r.risk ?? '', lif, `stamp:${r.stamp.lineBps}:${r.stamp.discountBps}`].join('|');
+  return [state, r.walletPart, walletDrawCeiling(r), r.approvalSteps, r.sources.length, r.searchComplete ? 'all' : 'some', r.risk ?? '', lif, r.stamp ? `stamp:${r.stamp.lineBps}:${r.stamp.discountBps}` : 'stamp:none'].join('|');
 }

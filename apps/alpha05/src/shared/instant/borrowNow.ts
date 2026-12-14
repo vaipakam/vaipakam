@@ -589,11 +589,15 @@ export interface BorrowNowReview {
    *  (the fee is then stated as unknown, never as zero). */
   lif: LifTerms | null;
   /** #4475 — the liquidation line and discount each loan would fix at
-   *  opening, read before the plan, which the borrow signs as its bound. */
-  stamp: OpeningStamp;
+   *  opening, read before the plan, which the borrow signs as its bound;
+   *  null for collateral with no market price, which records none (the
+   *  borrow then signs no bound). */
+  stamp: OpeningStamp | null;
   /** #4475 — the lent asset's class: the stamp is liquidated on only while
    *  the lent asset is priced. */
   lendingClass: AssetClass;
+  /** #4475 — the collateral's class: only priced collateral records a stamp. */
+  collateralClass: AssetClass;
   readAt: number;
 }
 

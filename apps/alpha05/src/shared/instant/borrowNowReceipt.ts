@@ -122,7 +122,7 @@ export function borrowNowReceipt(r: BorrowNowReview, diamond: Hex, meta: TokenMe
     // #4475 — each loan the borrow opens records the stamp read for its
     // collateral; the rows say whether it is ever liquidated on, which
     // depends on the lent asset being priced too.
-    ...stampRows(r.lendingClass, 'liquid', r.stamp, copy),
+    ...stampRows(r.lendingClass, r.collateralClass, r.stamp, copy),
   );
 
   const consequences: ReceiptText[] = [
