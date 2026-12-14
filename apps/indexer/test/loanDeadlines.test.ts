@@ -29,6 +29,7 @@ type Deadlines = {
   pauseCredit?: number;
   maturity?: number;
   graceEnd?: number;
+  graceEndMayMove?: boolean;
   pauseInForce?: boolean;
   asOf?: number;
 };
@@ -94,6 +95,8 @@ describe('loan routes on the loan clock (#2808)', () => {
       pauseCredit: 2 * DAY,
       maturity: START + 32 * DAY,
       graceEnd: START + 32 * DAY + 3 * DAY, // 30-day loan: 3 days' default grace
+      // No outage window read: the grace end is the unmoved one (#3525).
+      graceEndMayMove: true,
       pauseInForce: false,
       asOf: NOW,
     });

@@ -179,6 +179,7 @@ export async function withChainDeadlines<T extends IndexedLoan>(
         pauseCredit: Number(d.pauseCredit),
         maturity: Number(d.maturity),
         graceEnd: Number(d.graceEnd),
+        graceEndMayMove: d.graceEndMayMove,
         pauseInForce,
         asOf: Number(at),
       };
