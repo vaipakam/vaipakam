@@ -66,10 +66,13 @@ import {
   defaultGraceSeconds as defaultGraceSecondsRule,
   graceSecondsFromBuckets,
   loanMaturity,
+  outageMoved,
   pausedSecondsAt,
   pauseLogFromJson,
+  type OutageWindow,
   type PauseLog,
 } from '@vaipakam/lib/loanClock';
+import { readOutageWindowSnapshot } from '@vaipakam/lib/loanClockSnapshot';
 import {
   insertNotificationRows,
   recipientFor,
@@ -277,6 +280,13 @@ export function planCalendarRows(
    *  both clocks — the sweep does not plan while one has not — so each
    *  loan's credit is the same at either clock. Empty = never paused. */
   pauseLog: PauseLog = [],
+  /** The chain's latest sequencer outage window (#3525), read once per
+   *  pass. A grace end inside it moves to its end, on chain
+   *  (`LibLoanClock.graceEnd`), so the grace stages follow the moved end.
+   *  `null` = not known: `grace_entered` keeps the unmoved end (it may stop
+   *  a little early), and `grace_ended`, which states the contract's own
+   *  "can be defaulted" predicate, is withheld until the window is known. */
+  outage: OutageWindow | null = { downAt: 0n, windowEnd: 0n },
 ): NotifRow[] {
   const rows: NotifRow[] = [];
   for (const loan of loans) {
@@ -300,8 +310,17 @@ export function planCalendarRows(
     for (const m of MILESTONES) {
       const clockNow = m.clock === 'chain' ? chainNowSec : nowSec;
       if (clockNow === null) continue;
-      const from = maturity + m.fromOffset(loan.duration_days, graceBuckets);
-      const to = maturity + m.toOffset(loan.duration_days, graceBuckets);
+      let from = maturity + m.fromOffset(loan.duration_days, graceBuckets);
+      let to = maturity + m.toOffset(loan.duration_days, graceBuckets);
+      // #3525 — the grace stages run to and from the OUTAGE-MOVED grace end.
+      if (m.kind === 'grace_entered' || m.kind === 'grace_ended') {
+        if (m.kind === 'grace_ended' && outage === null) continue;
+        const unmoved = maturity + effectiveGraceSeconds(loan.duration_days, graceBuckets);
+        const shift =
+          outage === null ? 0 : Number(outageMoved(BigInt(unmoved), outage)) - unmoved;
+        to += shift;
+        if (m.kind === 'grace_ended') from += shift;
+      }
       if (clockNow < from || clockNow >= to) continue;
       const sides: ('lender' | 'borrower')[] =
         m.recipients === 'both' ? ['lender', 'borrower'] : ['borrower'];
@@ -755,6 +774,8 @@ export async function sweepCalendarNotifications(
       graceBuckets,
       chainNowSec,
       pauseLog,
+      // #3525 — the window the chain pass stored this pass (null = unknown).
+      (await readOutageWindowSnapshot(db, chainId))?.window ?? null,
     );
     if (rows.length === 0) return EMPTY_SWEEP;
     const inserted = await insertNotificationRows(db, rows);

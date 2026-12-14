@@ -185,6 +185,27 @@ describe('planCalendarRows (pure window + dedup logic)', () => {
     expect(justPast.map((r) => r.kind)).toEqual(['grace_ended', 'grace_ended']);
   });
 
+  it('runs the grace stages to and from the outage-moved grace end (#3525)', () => {
+    // 30d loan, 3d grace; 60s past the UNMOVED grace end by both clocks.
+    const loan = maturingIn(13, -3 * DAY - 60);
+    const unmoved = NOW - 60;
+    // An outage window that holds the grace end moves it 2h later: the loan is
+    // still in grace on chain, so grace_entered runs and grace_ended waits.
+    const w = { downAt: BigInt(unmoved - 3_600), windowEnd: BigInt(unmoved + 7_200) };
+    const moved = planCalendarRows(CHAIN, [loan], NOW, HEAD, null, NOW, [], w);
+    expect(moved.map((r) => r.kind)).toEqual(['grace_entered', 'grace_entered']);
+    // Past the moved end, grace_ended fires.
+    const later = unmoved + 7_200 + 1;
+    const ended = planCalendarRows(CHAIN, [loan], later, HEAD, null, later, [], w);
+    expect(ended.map((r) => r.kind)).toEqual(['grace_ended', 'grace_ended']);
+    // An unknown window withholds grace_ended (the contract's own predicate)
+    // and keeps grace_entered to the unmoved end.
+    const unknown = planCalendarRows(CHAIN, [loan], NOW, HEAD, null, NOW, [], null);
+    expect(unknown).toHaveLength(0);
+    const inGrace = planCalendarRows(CHAIN, [maturingIn(14, -1 * DAY)], NOW, HEAD, null, NOW, [], null);
+    expect(inGrace.map((r) => r.kind)).toEqual(['grace_entered', 'grace_entered']);
+  });
+
   it('judges grace_ended on the CHAIN clock, and withholds it without one (#2479 r1)', () => {
     // triggerDefault compares block.timestamp, not the indexer's wall clock.
     // A chain whose settled head lags wall time must not be told a loan is
@@ -277,15 +298,22 @@ function seedLoan(
  *  '[]' = the definitive no-buckets state (default schedule); a JSON
  *  array = governance buckets; without a populated row the sweep
  *  defers rather than guess. */
-function seedGraceConfig(h: SqliteD1, bucketsJson = '[]', pauseLogJson: string | null = '[]') {
+function seedGraceConfig(
+  h: SqliteD1,
+  bucketsJson = '[]',
+  pauseLogJson: string | null = '[]',
+  /** #3525 — the outage window the chain pass stores before the sweep runs;
+   *  the default is the definitive "no outage". NULL = not known. */
+  outageJson: string | null = '{"downAt":"0","windowEnd":"0"}',
+) {
   h.db
     .prepare(
       `INSERT INTO protocol_config
          (chain_id, bundle_json, grace_buckets_json, pause_intervals_json,
-          source_block, updated_at)
-       VALUES (?, '[]', ?, ?, 1, ?)`,
+          outage_window_json, outage_window_block, source_block, updated_at)
+       VALUES (?, '[]', ?, ?, ?, ?, 1, ?)`,
     )
-    .run(CHAIN, bucketsJson, pauseLogJson, NOW);
+    .run(CHAIN, bucketsJson, pauseLogJson, outageJson, outageJson === null ? null : 1, NOW);
 }
 
 describe('sweepCalendarNotifications (over the migrated schema)', () => {
@@ -690,6 +718,31 @@ describe('sweepCalendarNotifications (over the migrated schema)', () => {
     // Re-tick: one-shot.
     await sweepCalendarNotifications(h.d1 as never, CHAIN, NOW + 3 * DAY + 60, HEAD + 10, new Set(), NOW + 3 * DAY + 60);
     expect(rowsInDb(h)).toHaveLength(4);
+  });
+
+  it('withholds grace_ended while the outage window is unknown, and follows a moved grace end (#3525)', async () => {
+    // 30d loan, 3d grace, 60s past the unmoved grace end.
+    const start = NOW - 3 * DAY - 60 - 30 * DAY;
+    const unknown = createSqliteD1(ALL_MIGRATIONS);
+    seedGraceConfig(unknown, '[]', '[]', null);
+    seedLoan(unknown, 31, start, 30);
+    await sweepCalendarNotifications(unknown.d1 as never, CHAIN, NOW, HEAD, new Set(), NOW);
+    expect(rowsInDb(unknown)).toHaveLength(0);
+
+    const moved = createSqliteD1(ALL_MIGRATIONS);
+    const unmoved = NOW - 60;
+    seedGraceConfig(
+      moved,
+      '[]',
+      '[]',
+      JSON.stringify({ downAt: String(unmoved - 3_600), windowEnd: String(unmoved + 7_200) }),
+    );
+    seedLoan(moved, 32, start, 30);
+    await sweepCalendarNotifications(moved.d1 as never, CHAIN, NOW, HEAD, new Set(), NOW);
+    expect(rowsInDb(moved).map((r) => r.kind)).toEqual(['grace_entered', 'grace_entered']);
+    const later = unmoved + 7_200 + 1;
+    await sweepCalendarNotifications(moved.d1 as never, CHAIN, later, HEAD + 5, new Set(), later);
+    expect(rowsInDb(moved).filter((r) => r.kind === 'grace_ended')).toHaveLength(2);
   });
 
   it('never lets an announced past-grace loan occupy the LIMIT (grace_ended suppression)', async () => {

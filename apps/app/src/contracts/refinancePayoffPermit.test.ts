@@ -29,6 +29,8 @@ vi.mock('./erc20', () => erc20);
 vi.mock('./loanLive', async (orig) => ({
   ...(await orig<typeof import('./loanLive')>()),
   loanEndTimeOf: () => 10_000n,
+  // #3525 — no outage window in these fixtures: the grace end is unmoved.
+  graceEndOf: (_live: unknown, grace: bigint) => 10_000n + grace,
 }));
 
 import {

@@ -1,0 +1,57 @@
+/**
+ * #3525 — keep the network's latest sequencer outage window beside the loan
+ * clock snapshot (`protocol_config.outage_window_json`, migration 0151).
+ *
+ * A grace end inside `[downAt, windowEnd)` moves to `windowEnd`
+ * (`LibLoanClock.outageMoved`). The window comes from the price guard's
+ * sequencer feed, and no event announces it, so the config refresh's event
+ * gate cannot keep it: it is read ONCE per chain pass, at the chain head the
+ * pass was bounded by, and every loan the routes date reads that one value
+ * (`readLoanClockSnapshot`). A failed read stores NULL: the routes then serve
+ * the unmoved grace end and say it can still move, never a stale window as
+ * if current.
+ */
+import type { Address, PublicClient } from 'viem';
+import { outageWindowToJson, readOutageWindow } from '@vaipakam/lib/loanClock';
+import type { Env } from './env';
+
+export async function refreshOutageWindow(opts: {
+  env: Env;
+  chainId: number;
+  client: PublicClient;
+  diamond: Address;
+  /** The chain head this pass was bounded by. */
+  headBlock: bigint;
+}): Promise<void> {
+  let json: string | null = null;
+  let block: number | null = null;
+  try {
+    const w = await readOutageWindow({
+      client: opts.client,
+      diamond: opts.diamond,
+      blockNumber: opts.headBlock,
+    });
+    json = JSON.stringify(outageWindowToJson(w));
+    block = Number(opts.headBlock);
+  } catch (err) {
+    console.warn(
+      `[outage-window] chain ${opts.chainId}: the sequencer outage window did not read; ` +
+        `grace ends are served unmoved and marked as able to move: ${String(err)}`,
+    );
+  }
+  try {
+    // UPDATE only: a chain with no snapshot row yet has no grace schedule to
+    // date a loan with either, and the config refresh creates the row.
+    await opts.env.DB.prepare(
+      `UPDATE protocol_config SET outage_window_json = ?, outage_window_block = ?
+       WHERE chain_id = ?`,
+    )
+      .bind(json, block, opts.chainId)
+      .run();
+  } catch (err) {
+    // A database the 0151 migration has not reached: the routes read the
+    // window as unknown there, which is what not writing it leaves.
+    if (/no such column/i.test(String(err))) return;
+    throw err;
+  }
+}

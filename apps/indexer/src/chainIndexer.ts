@@ -112,6 +112,7 @@ import { ceilingOf } from './signedOfferEip712';
 import { indexerPublishPrepayListing } from './openseaPublish';
 import { recordPositionMove } from './positionFlowMoves';
 import { isSettingsHistoryEvent, maybeRefreshProtocolConfig, readSettingsAt } from './configSnapshot';
+import { refreshOutageWindow } from './outageWindowSnapshot';
 import {
   collectPushHints,
   pushHintStats,
@@ -2596,6 +2597,9 @@ async function runChainPass(
       blockNumber: lastBlock,
       headBlock: head,
     });
+    // #3525 — the sequencer outage window, once per pass: no event announces
+    // it, so it cannot ride the event-gated refresh above.
+    await refreshOutageWindow({ env, chainId, client, diamond, headBlock: head });
     // #1213 PR 2 (Codex #1298 r1) — the calendar sweep is TIME-driven
     // for the same reason: a loan enters its T-7d/T-1d/grace window by
     // clock alone, with no new block or log. This caught-up path is
@@ -3351,6 +3355,8 @@ async function runChainPass(
     blockNumber: scanTo,
     headBlock: head,
   });
+  // #3525 — the sequencer outage window, once per pass (see the quiet path).
+  await refreshOutageWindow({ env, chainId, client, diamond, headBlock: head });
 
   // #1213 PR 2 — the TIME-derived calendar rows (maturity T-7d / T-1d,
   // grace entered): no event fires when a due date approaches, so a
