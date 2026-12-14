@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { ConnectKitProvider, getDefaultConfig, useModal } from 'connectkit';
 import { APP_ICON, APP_NAME } from '../chain/wagmi';
 import { useTheme } from './ThemeContext';
@@ -34,8 +34,15 @@ export default function WalletPicker({ request }: { request: number }) {
 
 function OpenOnRequest({ request }: { request: number }) {
   const { setOpen } = useModal();
+  // ConnectKit hands back a new `setOpen` on every provider render, so the
+  // effect runs again when the list closes or changes view. Open it only for
+  // a request not yet handled, or closing the list would open it again.
+  const handled = useRef(0);
   useEffect(() => {
-    if (request > 0) setOpen(true);
+    if (request > handled.current) {
+      handled.current = request;
+      setOpen(true);
+    }
   }, [request, setOpen]);
   return null;
 }
