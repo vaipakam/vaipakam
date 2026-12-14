@@ -59,6 +59,7 @@ import { fileURLToPath } from 'node:url';
 import { createPublicClient, getAddress, http, isAddress } from 'viem';
 import { CHAINS } from './chainlink-feed-bindings.mjs';
 import { isEntryPoint } from './entry-point.mjs';
+import { readComposedAbi } from './build-diamond-abi.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 
@@ -398,7 +399,8 @@ export function tokensToRead(entries, wanted) {
 
 /** The ABIs the reads use, from this release's exports. */
 export function loadAbis() {
-  const read = (name) => JSON.parse(readFileSync(new URL(`../src/abis/${name}.json`, import.meta.url), 'utf8'));
+  // A facet's whole ABI is its file plus the shared errors and events (#4443).
+  const read = (name) => readComposedAbi(name);
   return {
     registry: read('VaipakamFeedRegistry'),
     concentration: read('CollateralConcentrationFacet'),

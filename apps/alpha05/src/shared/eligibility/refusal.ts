@@ -6,10 +6,14 @@
  * swallowed one and never an invented reason (RB-FUNDS).
  */
 import { KNOWN_ERROR_SELECTORS, contractErrorRow, extractRevertName, extractRevertSelector, friendlyContractError, humanizeErrorName } from '@vaipakam/lib/decodeContractError';
-import { decodeErrorResult, type Hex } from 'viem';
-import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
+import { decodeErrorResult, type Abi, type Hex } from 'viem';
+import { SHARED_ABI } from '@vaipakam/contracts/abis';
 import { copy } from '../../content/copy';
 import type { Refusal } from './types';
+
+/** Every error the Diamond's facets and the Diamond itself declare, once
+ *  (#4443): a revert needs the errors only, not the whole Diamond ABI. */
+const ERRORS = SHARED_ABI as Abi;
 
 export const USER_REJECTED = 'UserRejected';
 export const UNRECOGNISED = 'Unrecognised';
@@ -88,10 +92,10 @@ export function revertArgs(err: unknown): readonly unknown[] | null {
   }
   // A revert the calling ABI does not declare (an error another facet raises
   // through a self-call) reaches viem undecoded: read its raw bytes with the
-  // combined Diamond ABI, which names every error a facet declares.
+  // shared list, which names every error a facet or the Diamond declares.
   if (raw === null) return null;
   try {
-    const args = decodeErrorResult({ abi: DIAMOND_ABI_VIEM, data: raw }).args;
+    const args = decodeErrorResult({ abi: ERRORS, data: raw }).args;
     return Array.isArray(args) ? (args as readonly unknown[]) : null;
   } catch {
     return null;
@@ -106,13 +110,13 @@ function rawRevert(v: unknown): Hex | null {
  * A refusal the protocol returned as data rather than as a revert: the
  * ABI-encoded custom error a verdict view lists (`saleExitVerdict`), with
  * the earliest time it can lift (0 = it needs a decision, or never). Read
- * with the combined Diamond ABI, so every error a facet declares is named.
+ * with the shared list, so every error a facet declares is named.
  */
 export function refusalFromData(data: Hex, reopensAt: bigint): Refusal {
   const lifts = reopensAt === 0n ? null : Number(reopensAt);
   let name: string | null = null;
   try {
-    name = decodeErrorResult({ abi: DIAMOND_ABI_VIEM, data }).errorName;
+    name = decodeErrorResult({ abi: ERRORS, data }).errorName;
   } catch {
     name = null;
   }

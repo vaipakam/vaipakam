@@ -8,7 +8,12 @@ import type { Abi, PublicClient } from 'viem';
 // the barrel imports its JSON without an import attribute, which the e2e
 // chain checks' native-ESM loader refuses. Same files, same entries.
 import VaipakamVaultImplementationABI from '@vaipakam/contracts/abis/VaipakamVaultImplementation.json' with { type: 'json' };
-import VaultFactoryFacetABI from '@vaipakam/contracts/abis/VaultFactoryFacet.json' with { type: 'json' };
+import VaultFactoryFacetOwn from '@vaipakam/contracts/abis/VaultFactoryFacet.json' with { type: 'json' };
+// A facet's file holds its functions; the shared errors and events are one
+// file beside it (#4443), so a revert here still decodes by name.
+import SharedErrorsAndEvents from '@vaipakam/contracts/abis/_shared.json' with { type: 'json' };
+
+const VaultFactoryFacetABI = [...VaultFactoryFacetOwn, ...SharedErrorsAndEvents];
 
 type Hex = `0x${string}`;
 

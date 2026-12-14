@@ -34,10 +34,26 @@
  * itself, not only the package test. `build-diamond-abi.test.mjs` fails CI
  * when the committed union is stale.
  *
+ * Each facet's file holds its OWN entries only, and the shared list once
+ * (#4443). Every facet inherits the platform's errors and events, so 86% of
+ * the per-facet bytes were that one list written out 160 times. `--split`
+ * (run by the export on its staged files, before anything else reads them)
+ * moves every error and event out of the facet files into `_shared.json`,
+ * deduplicated as the union is, with the proxy's errors and events after the
+ * facets'. A facet file then carries its functions (and a constructor,
+ * receive or fallback where it has one); `readComposedAbi` gives a facet's
+ * whole ABI back as its own entries followed by the shared list, which is
+ * what the package's `XFacetABI` exports are. Each is composed in its own
+ * module, `src/abis/facet/<Facet>.ts`, which `--facet-modules` writes, so a
+ * bundler can put each facet's ABI with the page that reads it. Standalone
+ * contracts and the proxy keep their whole ABI in their own file.
+ *
  * Usage: node packages/contracts/scripts/build-diamond-abi.mjs
  *          [--check] [--abi-dir <dir>] [--out <file>]
+ *        node packages/contracts/scripts/build-diamond-abi.mjs --split --abi-dir <dir>
+ *        node packages/contracts/scripts/build-diamond-abi.mjs --facet-modules [--check]
  */
-import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -46,6 +62,8 @@ export const PKG_DIR = join(HERE, '..');
 export const ABI_DIR = join(PKG_DIR, 'src', 'abis');
 export const UNION_PATH = join(PKG_DIR, 'src', 'diamondAbi.json');
 export const MANIFEST_PATH = join(HERE, 'diamond-facets.json');
+/** The shared error and event list's file name inside an ABI directory. */
+export const SHARED_FILE = '_shared.json';
 
 /** JSON with object keys sorted at every depth — the identity two ABI
  *  entries share exactly when they are the same entry. */
@@ -71,6 +89,73 @@ export function readFacetAbi(name, dir = ABI_DIR) {
   return abi;
 }
 
+/** The kinds of entry the shared list holds, and no facet file may (#4443). */
+export const SHARED_ENTRY_TYPES = new Set(['error', 'event']);
+
+/** A facet's own entries: everything but errors and events. */
+export const ownEntries = (abi) => abi.filter((e) => !SHARED_ENTRY_TYPES.has(e.type));
+
+/** The shared error and event list of an ABI directory. */
+export function readSharedAbi(dir = ABI_DIR) {
+  const path = join(dir, SHARED_FILE);
+  if (!existsSync(path)) throw new Error(`${path} is missing: run the ABI export (contracts/script/exportFrontendAbis.sh)`);
+  const abi = JSON.parse(readFileSync(path, 'utf8'));
+  if (!Array.isArray(abi)) throw new Error(`${SHARED_FILE} is not an ABI array`);
+  return abi;
+}
+
+/** A contract's whole ABI: a facet's own entries followed by the shared
+ *  list, or a standalone or proxy file as it is. What the package's
+ *  `XFacetABI` exports hold, for scripts that read the files directly. */
+export function readComposedAbi(name, dir = ABI_DIR, manifest = readManifest()) {
+  const abi = readFacetAbi(name, dir);
+  return manifest.facets.includes(name) ? [...abi, ...readSharedAbi(dir)] : abi;
+}
+
+/** Every exact entry once, first occurrence kept. */
+export function dedupe(entries) {
+  const seen = new Set();
+  const out = [];
+  for (const entry of entries) {
+    const key = canonical(entry);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(entry);
+  }
+  return out;
+}
+
+/** The split of whole facet ABIs into each facet's own entries and the one
+ *  shared list: every facet's errors and events in manifest order, then the
+ *  proxies', exact duplicates removed. */
+export function splitFacetAbis(manifest, readWhole = readFacetAbi) {
+  const own = new Map();
+  const shared = [];
+  for (const name of manifest.facets) {
+    const abi = readWhole(name);
+    own.set(name, ownEntries(abi));
+    shared.push(...abi.filter((e) => SHARED_ENTRY_TYPES.has(e.type)));
+  }
+  for (const name of manifest.proxy ?? []) shared.push(...proxyEntries(readWhole(name)));
+  return { own, shared: dedupe(shared) };
+}
+
+/** Facet files that still carry an error or event: each one is a shared
+ *  entry written twice, the repeat #4443 removed. */
+export function facetFileProblems(manifest, read = readFacetAbi) {
+  const problems = [];
+  for (const name of manifest.facets) {
+    const carried = read(name).filter((e) => SHARED_ENTRY_TYPES.has(e.type));
+    if (carried.length) {
+      problems.push(`${name}.json carries ${carried.length} shared entr${carried.length === 1 ? 'y' : 'ies'} (${carried[0].type} ${carried[0].name}); errors and events belong in ${SHARED_FILE} only`);
+    }
+  }
+  return problems;
+}
+
+/** A facet file as the export writes it: forge's own layout. */
+export const serializeFacet = (abi) => `${JSON.stringify(abi, null, 2)}\n`;
+
 /** The kinds of proxy entry the union takes (#2399). */
 export const PROXY_ENTRY_TYPES = new Set(['error', 'event']);
 
@@ -80,24 +165,14 @@ export const proxyEntries = (abi) => abi.filter((e) => PROXY_ENTRY_TYPES.has(e.t
 /** The union of the listed facets' ABIs plus the proxies' errors and events,
  *  exact duplicates removed, first occurrence kept. */
 export function buildDiamondAbi(facets, read = readFacetAbi, proxies = []) {
-  const seen = new Set();
-  const out = [];
-  const add = (entries) => {
-    for (const entry of entries) {
-      const key = canonical(entry);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      out.push(entry);
-    }
-  };
-  for (const name of facets) add(read(name));
-  for (const name of proxies) add(proxyEntries(read(name)));
-  return out;
+  return dedupe([...facets.flatMap((name) => read(name)), ...proxies.flatMap((name) => proxyEntries(read(name)))]);
 }
 
-/** The union `diamond-facets.json` describes. */
-export const buildFromManifest = (manifest, read = readFacetAbi) =>
-  buildDiamondAbi(manifest.facets, read, manifest.proxy ?? []);
+/** The union `diamond-facets.json` describes: every facet's own entries in
+ *  manifest order, then the shared list (which already holds the proxies'
+ *  errors and events). */
+export const buildFromManifest = (manifest, read = readFacetAbi, shared = readSharedAbi()) =>
+  dedupe([...manifest.facets.flatMap((name) => ownEntries(read(name))), ...shared]);
 
 /** One entry per line: small enough to ship, still reviewable as a diff. */
 export function serialize(abi) {
@@ -128,6 +203,57 @@ export function classificationProblems(manifest, files) {
   return problems;
 }
 
+/** Where each facet's composed module lives, beside the ABI files (#4443). */
+export const FACET_MODULE_DIR = join(ABI_DIR, 'facet');
+
+/**
+ * The text of a facet's composed module: its own entries followed by the
+ * shared errors and events. One module per facet, so a bundler puts each
+ * facet's ABI in the chunk of the page that reads it; composing them all in
+ * the barrel made the barrel one module that every page pulled whole.
+ */
+export function facetModuleText(name) {
+  return (
+    `// GENERATED by packages/contracts/scripts/build-diamond-abi.mjs (#4443): the\n` +
+    `// facet's own entries followed by the errors and events every facet shares.\n` +
+    `// Do not edit; re-run the script with --facet-modules.\n` +
+    `import own from '../${name}.json';\n` +
+    `import { withShared } from '../withShared';\n\n` +
+    `export default /*#__PURE__*/ withShared(own);\n`
+  );
+}
+
+/** What is out of step between the manifest's facets and the composed
+ *  modules in `dir`: a module missing or stale, or one for no facet. With
+ *  `write`, puts them right instead and returns nothing. */
+export function facetModuleProblems(manifest, dir = FACET_MODULE_DIR, write = false) {
+  const want = new Map(manifest.facets.map((n) => [`${n}.ts`, facetModuleText(n)]));
+  const have = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.ts')) : [];
+  const problems = [];
+  for (const [file, text] of want) {
+    const path = join(dir, file);
+    // One read, no separate existence check, so nothing can change between a
+    // check and the use of its answer.
+    let current = null;
+    try {
+      current = readFileSync(path, 'utf8');
+    } catch (e) {
+      if (e?.code !== 'ENOENT') throw e;
+    }
+    if (current === text) continue;
+    if (write) {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(path, text);
+    } else problems.push(`src/abis/facet/${file} is ${current === null ? 'missing' : 'stale'}`);
+  }
+  for (const file of have) {
+    if (want.has(file)) continue;
+    if (write) rmSync(join(dir, file));
+    else problems.push(`src/abis/facet/${file} names no facet in diamond-facets.json`);
+  }
+  return problems;
+}
+
 function argValue(flag) {
   const i = process.argv.indexOf(flag);
   return i === -1 ? undefined : process.argv[i + 1];
@@ -142,7 +268,37 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     for (const p of problems) console.error(p);
     process.exit(1);
   }
-  const text = serialize(buildFromManifest(manifest, (n) => readFacetAbi(n, abiDir)));
+  const read = (n) => readFacetAbi(n, abiDir);
+  if (process.argv.includes('--facet-modules')) {
+    const problems = facetModuleProblems(manifest, FACET_MODULE_DIR, !process.argv.includes('--check'));
+    if (problems.length) {
+      for (const p of problems) console.error(p);
+      console.error('run node packages/contracts/scripts/build-diamond-abi.mjs --facet-modules');
+      process.exit(1);
+    }
+    console.log(`facet modules current: ${manifest.facets.length}`);
+    process.exit(0);
+  }
+  if (process.argv.includes('--split')) {
+    // The export's staged files are whole `forge inspect` ABIs; a directory
+    // that already has a shared list was split before, and splitting it
+    // again would lose the errors and events already moved out.
+    if (existsSync(join(abiDir, SHARED_FILE))) {
+      console.error(`${abiDir} already holds ${SHARED_FILE}; --split takes freshly exported ABIs`);
+      process.exit(1);
+    }
+    const { own, shared } = splitFacetAbis(manifest, read);
+    for (const [name, entries] of own) writeFileSync(join(abiDir, `${name}.json`), serializeFacet(entries));
+    writeFileSync(join(abiDir, SHARED_FILE), serialize(shared));
+    console.log(`split ${own.size} facets: ${shared.length} shared errors and events in ${SHARED_FILE}`);
+    process.exit(0);
+  }
+  const carried = facetFileProblems(manifest, read);
+  if (carried.length) {
+    for (const p of carried) console.error(p);
+    process.exit(1);
+  }
+  const text = serialize(buildFromManifest(manifest, read, readSharedAbi(abiDir)));
   if (process.argv.includes('--check')) {
     const current = readFileSync(outPath, 'utf8');
     if (current !== text) {

@@ -24,7 +24,6 @@
  */
 import { parseEventLogs, type Abi, type Log, type PublicClient } from 'viem';
 import {
-  DIAMOND_ABI_VIEM,
   EarlyWithdrawalDirectFacetABI,
   EarlyWithdrawalFacetABI,
   LenderCashOutFacetABI,
@@ -32,6 +31,7 @@ import {
   MarketLedgerFacetABI,
   SaleAdmissionFacetABI,
   SaleExitVerdictFacetABI,
+  SHARED_ABI,
 } from '@vaipakam/contracts/abis';
 import type { OwnStateClient } from '../../chain/ownRail';
 import { readInstantSlot } from '../autolend/preset';
@@ -395,7 +395,7 @@ export function cashLogs(logs: readonly Log[], diamond: Hex, loanId: bigint): Ca
   const out: CashLogs = { takenOverPaid: null, sold: false, listed: false, soldNow: null };
   const kinds: SellSource['kind'][] = ['takeover', 'buyOffer', 'buyingSlot'];
   const mine = logs.filter((l) => l.address.toLowerCase() === diamond.toLowerCase());
-  const parsed = parseEventLogs({ abi: DIAMOND_ABI_VIEM, logs: mine as Log[], strict: false }) as unknown as readonly { eventName: string; args: Record<string, unknown> }[];
+  const parsed = parseEventLogs({ abi: SHARED_ABI as Abi, logs: mine as Log[], strict: false }) as unknown as readonly { eventName: string; args: Record<string, unknown> }[];
   for (const e of parsed) {
     if (e.args.loanId !== loanId) continue;
     if (e.eventName === 'InstantTakenOver' && typeof e.args.principalPaid === 'bigint') out.takenOverPaid = e.args.principalPaid;
