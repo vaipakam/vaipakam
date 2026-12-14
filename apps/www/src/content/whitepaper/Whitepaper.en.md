@@ -292,7 +292,7 @@ Every probe size is governance-configurable within bounded ranges (no probe belo
 - **Risk-premium pricing input.** When the optional rate model is registered, its collateral-risk premium is keyed on the collateral's liquidity tier — thinner liquidity prices higher.
 - **Progressive risk access.** Where the (default-off) progressive risk-access gate is enabled, an asset's band is derived entirely from the protocol's own on-chain liquidity-depth assessment — an asset counts as blue-chip when it is part of the numeraire basket or independently reaches the deepest tier, a merely-Liquid asset is mid-band, and an unpriced or Illiquid asset is the riskiest band — never from an administrator-curated list of permitted assets.
 
-Tier measurements also feed monitoring: the tier a loan's liquidation gate uses is snapshotted at initiation, so live tier reads inform new admissions and keeper confidence while open loans keep the terms they were admitted under.
+Tier measurements also feed monitoring: the tier a loan's liquidation gate uses is snapshotted at initiation, so live tier reads inform new admissions and the confidence readings while open loans keep the terms they were admitted under.
 
 ### 4.3 Illiquid Treatment
 
@@ -575,7 +575,7 @@ Peer coverage at launch is Aave V3 and Compound V3; Morpho Blue is a planned fol
 - ceilings that do not decrease from Tier 1 to Tier 3;
 - all-or-nothing application (a single invalid tier rejects the whole update).
 
-Post-handover this setter is timelock-controlled. More broadly, every governance knob of the regime — baseline floor size, slippage budget, tier test sizes, tier ceilings, haircuts, price-history window and agreement band, quote-asset list, keeper confidence tier, peer-protocol addresses, reference-asset lists, cache TTL, and the master switch — is bounded and auditable through the shared typed range-error pattern.
+Post-handover this setter is timelock-controlled. More broadly, every governance knob of the regime — baseline floor size, slippage budget, tier test sizes, tier ceilings, haircuts, price-history window and agreement band, quote-asset list, the confidence tier's times (time at depth, confidence age, proving time, and the hours a loss needs; none can be set below its floor), peer-protocol addresses, reference-asset lists, cache TTL, and the master switch — is bounded and auditable through the shared typed range-error pattern.
 
 **Emergency levers** are remove-only or global: `pauseAsset`, `setDepthTieredLtvEnabled(false)`, and `autoPause`. The peer-protocol reads themselves are independently pausable; while paused, the platform falls back to its own governance-set per-tier defaults. None of these levers can be used to *raise* an asset's tier or loosen a cap — the escalation direction is structurally unavailable to administrators.
 
