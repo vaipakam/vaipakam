@@ -35,7 +35,7 @@
       "source": "build",
       "unit": "bytes",
       "what": "The contract ABI chunks among the first-screen files, summed after gzip.",
-      "budget": 195335,
+      "budget": 199926,
       "tolerance": 0.005,
       "toleranceReason": "The ABIs change only when the contracts do, and such a change should state its cost here. Half a percent (about 1 kB) covers compression differences between Node versions.",
       "before": 378880,
@@ -43,6 +43,10 @@
         {
           "budget": 195335,
           "reason": "Set at the figure after part 1 (#4485): the shared errors and events once, the whole Diamond ABI, and the shell's facets."
+        },
+        {
+          "budget": 199926,
+          "reason": "The rate auction (#4132) adds RateAuctionFacet and RateAuctionSettleFacet to the Diamond, so their functions, events and errors join the whole Diamond ABI on the first screen: about 4.6 kB gzip. Measured by the CI speed check on 31fd41c."
         }
       ]
     },
