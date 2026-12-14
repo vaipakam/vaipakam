@@ -171,6 +171,7 @@ export async function withChainDeadlines<T extends IndexedLoan>(
         graceSecondsFromBuckets(buckets, durationDays),
         pauseLog,
         at,
+        null, // #3525: the outage window is wired in the follow-up; unmoved until then
       );
       return {
         available: true,

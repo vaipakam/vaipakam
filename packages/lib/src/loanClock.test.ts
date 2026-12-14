@@ -8,6 +8,12 @@ import {
   lateFeeBpsAt,
   lateFeeStartAt,
   loanDeadlines,
+  NO_OUTAGE,
+  outageMoved,
+  outageWindowFromJson,
+  outageWindowToJson,
+  periodicGraceEnd,
+  readOutageWindow,
   minimumInterestSeconds,
   proRataInterestSeconds,
   settlementInterestAt,
@@ -66,25 +72,112 @@ describe('pauseInForceAt', () => {
 describe('loanDeadlines', () => {
   const loan = { startTime: 500_000n, durationDays: 30n };
   it('moves the due date and grace end by the pauses since the start', () => {
-    const d = loanDeadlines(loan, 3n * DAY, LOG, 2_500_000n);
+    const d = loanDeadlines(loan, 3n * DAY, LOG, 2_500_000n, NO_OUTAGE);
     expect(d.originalMaturity).toBe(500_000n + 30n * DAY);
     expect(d.pauseCredit).toBe(DAY + 7_200n);
     expect(d.maturity).toBe(d.originalMaturity + DAY + 7_200n);
     expect(d.graceEnd).toBe(d.maturity + 3n * DAY);
   });
   it('credits only the pauses after a reset start', () => {
-    const d = loanDeadlines({ startTime: 1_500_000n, durationDays: 30n }, 0n, LOG, 2_500_000n);
+    const d = loanDeadlines({ startTime: 1_500_000n, durationDays: 30n }, 0n, LOG, 2_500_000n, NO_OUTAGE);
     expect(d.pauseCredit).toBe(7_200n);
   });
   it('is the original schedule when the protocol was never paused', () => {
-    const d = loanDeadlines(loan, DAY, [], 9_000_000n);
+    const d = loanDeadlines(loan, DAY, [], 9_000_000n, NO_OUTAGE);
     expect(d.maturity).toBe(d.originalMaturity);
     expect(d.pauseCredit).toBe(0n);
   });
   it('gives the same due date through loanMaturity', () => {
     expect(loanMaturity(loan, LOG, 2_500_000n)).toBe(
-      loanDeadlines(loan, 3n * DAY, LOG, 2_500_000n).maturity,
+      loanDeadlines(loan, 3n * DAY, LOG, 2_500_000n, NO_OUTAGE).maturity,
     );
+  });
+});
+
+describe('outage move — #3410 / #3525, the contract mirror', () => {
+  const W = { downAt: 5_000_000n, windowEnd: 5_010_000n };
+  it('moves a deadline inside the window to its end, and only then', () => {
+    expect(outageMoved(5_000_000n, W)).toBe(5_010_000n);
+    expect(outageMoved(5_009_999n, W)).toBe(5_010_000n);
+    expect(outageMoved(5_010_000n, W)).toBe(5_010_000n);
+    expect(outageMoved(4_999_999n, W)).toBe(4_999_999n);
+    expect(outageMoved(6_000_000n, W)).toBe(6_000_000n);
+  });
+  it('moves nothing where the network has no sequencer feed', () => {
+    expect(outageMoved(0n, NO_OUTAGE)).toBe(0n);
+    expect(outageMoved(5_000_000n, NO_OUTAGE)).toBe(5_000_000n);
+  });
+  it('moves the grace end and never the due date', () => {
+    const loan = { startTime: 500_000n, durationDays: 30n };
+    const base = loanDeadlines(loan, 3n * DAY, [], 0n, NO_OUTAGE);
+    const win = { downAt: base.graceEnd - 100n, windowEnd: base.graceEnd + 7_200n };
+    const d = loanDeadlines(loan, 3n * DAY, [], 0n, win);
+    expect(d.maturity).toBe(base.maturity);
+    expect(d.graceEnd).toBe(win.windowEnd);
+    expect(d.graceEndMayMove).toBe(false);
+  });
+  it('says the grace end can move when no window was read', () => {
+    const d = loanDeadlines({ startTime: 500_000n, durationDays: 30n }, DAY, [], 0n, null);
+    expect(d.graceEnd).toBe(d.maturity + DAY);
+    expect(d.graceEndMayMove).toBe(true);
+  });
+});
+
+describe('periodicGraceEnd — #3525, settleAllowedFromAt', () => {
+  const period = periodicPeriod(
+    { startTime: 500_000n, lastPeriodicInterestSettledAt: 600_000n },
+    30n,
+    LOG,
+    2_500_000n,
+  )!;
+  it('is the payment deadline plus the grace for interval - 1', () => {
+    // The default schedule: 29 days is under 30, so one day of grace.
+    const g = periodicGraceEnd(period, 30n, [], NO_OUTAGE);
+    expect(g.graceEnd).toBe(period.deadline + DAY);
+    expect(g.mayMove).toBe(false);
+    // A 90-day cadence reads 89 days: three days.
+    expect(periodicGraceEnd(period, 90n, [], NO_OUTAGE).graceEnd).toBe(period.deadline + 3n * DAY);
+  });
+  it('moves to the end of an outage window it falls inside', () => {
+    const at = period.deadline + DAY;
+    const g = periodicGraceEnd(period, 30n, [], { downAt: at - 1n, windowEnd: at + 3_600n });
+    expect(g.graceEnd).toBe(at + 3_600n);
+  });
+  it('is unmoved, and says it can move, without a window', () => {
+    const g = periodicGraceEnd(period, 30n, [], null);
+    expect(g.graceEnd).toBe(period.deadline + DAY);
+    expect(g.mayMove).toBe(true);
+  });
+});
+
+describe('readOutageWindow', () => {
+  const diamond = '0x0000000000000000000000000000000000000001' as const;
+  it('reads the window once, at the given block', async () => {
+    let block: bigint | undefined;
+    const client = {
+      readContract: async (req: { functionName: string; blockNumber?: bigint }) => {
+        expect(req.functionName).toBe('getSequencerOutageWindow');
+        block = req.blockNumber;
+        return [10n, 20n];
+      },
+    } as unknown as PublicClient;
+    expect(await readOutageWindow({ client, diamond, blockNumber: 7n })).toEqual({ downAt: 10n, windowEnd: 20n });
+    expect(block).toBe(7n);
+  });
+  it('throws any failure that is not a missing route', async () => {
+    const client = {
+      readContract: async () => {
+        throw new Error('rpc down');
+      },
+    } as unknown as PublicClient;
+    await expect(readOutageWindow({ client, diamond })).rejects.toThrow('rpc down');
+  });
+  it('round-trips through JSON and refuses a malformed window', () => {
+    const w = { downAt: 10n, windowEnd: 20n };
+    expect(outageWindowFromJson(outageWindowToJson(w))).toEqual(w);
+    expect(outageWindowFromJson({ downAt: '20', windowEnd: '10' })).toBeNull();
+    expect(outageWindowFromJson({ downAt: 1, windowEnd: '10' })).toBeNull();
+    expect(outageWindowFromJson(null)).toBeNull();
   });
 });
 

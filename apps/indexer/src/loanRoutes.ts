@@ -196,6 +196,7 @@ function deadlinesJson(row: LoanRow, clock: LoanClockView): Record<string, unkno
     graceSecondsFromBuckets(graceBuckets, durationDays),
     pauseLog,
     clock.nowSec,
+    null, // #3525: the outage window is wired in the follow-up; unmoved until then
   );
   return {
     available: true,

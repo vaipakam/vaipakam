@@ -65,7 +65,7 @@
 import {
   defaultGraceSeconds as defaultGraceSecondsRule,
   graceSecondsFromBuckets,
-  loanDeadlines,
+  loanMaturity,
   pausedSecondsAt,
   pauseLogFromJson,
   type PauseLog,
@@ -283,12 +283,11 @@ export function planCalendarRows(
     if (loan.start_time <= 0) continue; // unhealed stub — no real clock yet
     // The EFFECTIVE due date — the loan clock's, never start + duration.
     const maturity = Number(
-      loanDeadlines(
+      loanMaturity(
         { startTime: BigInt(loan.start_time), durationDays: BigInt(loan.duration_days) },
-        0n,
         pauseLog,
         BigInt(nowSec),
-      ).maturity,
+      ),
     );
     const parties: LoanParties = {
       lender: loan.lender,
