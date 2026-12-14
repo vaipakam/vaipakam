@@ -3189,13 +3189,13 @@ No step is held before ended hours with a clearing verdict add up to its time at
 only after the step below was held. The hour still running never counts.
 No reading, no recorder and no figure that a caller sends raises a tier except through that
 count.
-No confidence tier reads above none once its last reading is older than the confidence age, and
-none reads above the measured tier at any moment (PRC-527).
+No step reads once no hour has cleared it within the confidence age, and no tier reads above
+the measured tier at any moment (PRC-527).
 
 - **Against:** PRC-T22, PRC-T28, PRC-T29, PRC-T43.
 - **Watch:** every step up followed ended hours with a clearing verdict that add up to its time
-  at depth, inside twice that time, and no loan recorded a tier above the measured tier or one
-  whose last reading was older than the confidence age.
+  at depth, inside twice that time, and no loan recorded a tier above the measured tier or a
+  step that no hour had cleared within the confidence age.
 - **Tests owed:** the defaults for a never, with clearing hours one hour short of the time, depth
   that left and came back, depth present for one hour in each day, a new asset's first loan, a
   step called in the hour that completes the count, and a tier read one second after its age.
@@ -3238,23 +3238,23 @@ never adds any.
 ### PRC-527 · rule
 
 **Who:** any step that reads a confidence tier.
-**When:** the keeper's last reading of the asset, recorded or refused, is older than the confidence
-age.
+**When:** no ended hour has cleared a held step within the confidence age.
 
-A held step whose last reading by the keeper (PRC-528), recorded or refused (PRC-552), is older
-than the confidence age [PRM-065] is lapsed, and reads as none: a tier nobody has read is not
-relied on. A lapse is not a loss. Clearing verdicts in as many ended hours in a
-row as a loss needs [PRM-104], with no empty hour among them, restore the step with no new wait,
-while the silence has lasted no longer than the time at depth of the first steps [PRM-064].
-After that every held step is lost, and the asset starts again from none (PRC-521).
+A held step that no ended hour has cleared (PRC-545) within the confidence age [PRM-065] is
+lapsed, and does not read: a step nobody has confirmed lately is not relied on. A lapse is not a
+loss. As many ended hours in a row as a loss needs [PRM-104] that clear it, with no other hour
+among them, restore it with no new wait while it has been lapsed no longer than the time at depth
+of the first steps [PRM-064]. After that it waits again, held only when its time at depth is
+counted again (PRC-521); but where the keeper's last reading (PRC-528), recorded or refused
+(PRC-552), is older than that time, every held step is lost and the asset starts again from none.
 No hour counts toward a step up or the proving time (PRC-542) while the step below is lapsed.
-A refused hour keeps a held step from lapsing and from being lost by silence (PRC-554).
 
-- **Tests owed:** the defaults for a rule, with a tier read one second before and after the
-  confidence age, the keeper's last reading recorded and refused, a stranger's reading after the
-  keeper's last, a restoring tried with one hour fewer than needed and with an empty hour among
-  the hours, a silence one second shorter and longer than the time at depth, and an hour counted
-  while lapsed.
+- **Tests owed:** the defaults for a rule, with a step read one second before and after the
+  confidence age from its last clearing hour, hours with no verdict and refused hours after it, a
+  stranger's reading after it, a restoring tried with one hour fewer than needed and with an empty
+  hour, an hour with no verdict or a refused hour among the hours, a lapse one second shorter and
+  longer than the time at depth with the keeper reading and with the keeper silent, and an hour
+  counted while lapsed.
 
 ### PRC-528 · rule
 
@@ -3454,9 +3454,9 @@ window, measured against the deepest of the asset's pools.
 **Who:** the platform.
 **When:** an hour ends with a refused reading by the keeper in it and no recorded one.
 
-That hour is a refused hour. A refused hour keeps every held step from lapsing and from being
-lost by silence (PRC-527), and does nothing else: it clears no step, restores none, and adds
-nothing to any count. A refused reading by anyone else makes no hour refused.
+That hour is a refused hour. A refused hour keeps every held step from being lost by silence
+(PRC-527), and does nothing else: it clears no step, restores none, keeps none from lapsing, and
+adds nothing to any count. A refused reading by anyone else makes no hour refused.
 As many hours in a row as a loss needs [PRM-104] in which the keeper's readings gave no verdict
 on a held step, because they were refused or because a size that decides the step was undecided
 (PRC-553), raise an alert (KOP owed: the alert for hours with no verdict).
@@ -3472,8 +3472,8 @@ on a held step, because they were refused or because a size that decides the ste
 
 - Not recorded (start): the asset does not hold this step, and no hour is counted toward it.
 - Waiting: clearing hours are counted toward the step. A step held below it still reads.
-- Held: the step reads; the keeper's last reading, recorded or refused, is in the confidence age.
-- Lapsed: the keeper's last reading, recorded or refused, is past the confidence age. Reads as none.
+- Held: the step reads; an ended hour cleared it within the confidence age.
+- Lapsed: no ended hour cleared it within the confidence age. It does not read.
 - Lost (end): the step was lost. Earning it again is a new life.
 
 **Steps:**
@@ -3484,9 +3484,12 @@ on a held step, because they were refused or because a size that decides the ste
 | Waiting | A clearing verdict ends | The keeper, by its readings | PRC-545 | Waiting |
 | Waiting | Call the step | Anyone | PRC-521, PRC-524 | Held |
 | Held | Record a reading | Anyone | PRC-544 | Held |
+| Held | A clearing verdict ends | The keeper, by its readings | PRC-527, PRC-545 | Held |
 | Held | A refused hour ends | The keeper, by a refused reading | PRC-552, PRC-554 | Held |
-| Held | The confidence age passes with no reading by the keeper | Nobody: the clock | PRC-527 | Lapsed |
+| Held | The confidence age passes with no clearing hour | Nobody: the clock | PRC-527 | Lapsed |
+| Lapsed | A refused hour ends | The keeper, by a refused reading | PRC-552, PRC-554 | Lapsed |
 | Lapsed | Clearing verdicts restore the step | The keeper, by its readings | PRC-527 | Held |
+| Lapsed | The time at depth passes with a reading by the keeper | Nobody: the clock | PRC-527 | Waiting |
 | Lapsed | The time at depth passes with no reading by the keeper | Nobody: the clock | PRC-527 | Lost |
 | Held | The last failing verdict a loss needs ends | The keeper, by its readings | PRC-545, PRC-546 | Lost |
 | Waiting | Lower | Governance | PRC-543 | Lost |
@@ -3500,9 +3503,10 @@ on a held step, because they were refused or because a size that decides the ste
 | A clearing verdict ends | It counts for nothing while the step below is not held, or is lapsed, PRC-521, PRC-527 |
 | Call the step | Before the hours add up, or with hours outside twice the time at depth, PRC-524 |
 | Record a reading | Around the moment's price or depth, PRC-544 |
-| The confidence age passes with no reading by the keeper | Nothing keeps a tier from lapsing but the keeper's readings, recorded or refused, PRC-527, PRC-554 |
-| Clearing verdicts restore the step | With fewer hours than needed, or after the time at depth: the step is lost, PRC-527 |
-| The time at depth passes with no reading by the keeper | Nothing but the keeper's readings, recorded or refused, keeps a lapsed tier past it, PRC-524, PRC-527, PRC-554 |
+| The confidence age passes with no clearing hour | Nothing keeps a step from lapsing but an hour that clears it, PRC-527, PRC-554 |
+| Clearing verdicts restore the step | With fewer hours than needed, or after the time at depth: the step waits again or is lost, PRC-527 |
+| The time at depth passes with a reading by the keeper | Only clearing verdicts in the hours a restoring needs, before it, keep the step held, PRC-527 |
+| The time at depth passes with no reading by the keeper | Nothing but the keeper's readings, recorded or refused, keeps a lapsed step past it, PRC-524, PRC-527, PRC-554 |
 | The last failing verdict a loss needs ends | With an hour that clears the step among them, PRC-546 |
 | A refused hour ends | Where a reading by the keeper is recorded in the hour, or the refused reading is a stranger's, PRC-554 |
 | Lower | By anyone but governance, PRC-543 |

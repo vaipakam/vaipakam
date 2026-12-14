@@ -55,7 +55,7 @@ The ids are permanent.
 | PRM-062 | The averaging window of a pool's depth and price | 30 | minutes | To be stated | Governance | The delay of the setting | PRC-513, PRC-519 |
 | PRM-063 | The consistency band of a pool's price | 3 | percent | To be stated | Governance | The delay of the setting | PRC-515 |
 | PRM-064 | The time at depth of the first two steps of a confidence tier | 24 | hours | At least 24 | Governance | The delay of the setting | PRC-521, PRC-524, PRC-527 |
-| PRM-065 | The confidence age: how long a confidence tier, or a hold, stands with no reading | 2 (proposed) | hours | To be stated. Longer than one hour | Governance | The delay of the setting | PRC-524, PRC-527, PRC-529, PRC-547 |
+| PRM-065 | The confidence age: how long a held step stands with no hour that clears it, and a hold with no renewal | 6 | hours | At least 6, and never above the time at depth of the first steps (PRM-064) | Governance | The delay of the setting | PRC-524, PRC-527, PRC-529, PRC-547 |
 | PRM-066 | The exposure limit: the most pledged in one asset, as a multiple of its measured depth | 20 (proposed) | times | Above the high threshold of concentration | Governance | The delay of the setting | PRC-540 |
 | PRM-067 | The stop time: how long the guardian's stop of one asset's price holds | 24 (proposed) | hours | To be stated. Short enough that a stop is no freeze | Nobody. Fixed in code (proposed) | None | PRC-214, PRC-216 |
 | PRM-068 | The most assets whose price is stopped at one time | 3 (proposed) | assets | To be stated | Nobody. Fixed in code (proposed) | None | PRC-214 |
