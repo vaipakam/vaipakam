@@ -112,14 +112,17 @@ function LoanList({ data, meta, unit, limit }: { data: LiveLoans; meta: TokenMet
   const deadlinesOf = (r: LiveLoanRow) => data.deadlines[positionKey(r)] ?? null;
   const obligationsOf = (r: LiveLoanRow) => loanObligations(r, deadlinesOf(r), nowSec);
   const ordered = [...data.rows].sort((a, b) => compareStages(mostUrgent(obligationsOf(a)), mostUrgent(obligationsOf(b))));
-  const entries = groupByOffer(ordered);
+  // Home's limit counts loans, not offer groups: one offer's loans would
+  // otherwise all show as one entry and the dashboard could list them all.
+  const shown = limit === undefined ? ordered : ordered.slice(0, limit);
+  const entries = groupByOffer(shown);
   const exp = exposure(data.rows, (r) => data.values[positionKey(r)] ?? null, data.complete);
   return (
     <>
       <ExposureLine e={exp} unit={unit} />
       {!data.complete && <p className="tier-a">{text('positions.incomplete')}</p>}
       <ul className="rows">
-        {(limit === undefined ? entries : entries.slice(0, limit)).map((e) => (
+        {entries.map((e) => (
           <EntryCard
             key={e.kind === 'single' ? positionKey(e.row) : `g${e.group.offerId}:${e.group.borrowerSide}`}
             entry={e}
@@ -129,9 +132,9 @@ function LoanList({ data, meta, unit, limit }: { data: LiveLoans; meta: TokenMet
           />
         ))}
       </ul>
-      {limit !== undefined && entries.length > limit && (
+      {limit !== undefined && ordered.length > limit && (
         <Link className="btn" to="/positions" data-testid="home-loans-all">
-          {format('home.loansAll', { count: String(entries.length) })}
+          {format('home.loansAll', { count: String(ordered.length) })}
         </Link>
       )}
     </>

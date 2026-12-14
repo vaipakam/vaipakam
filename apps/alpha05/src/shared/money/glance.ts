@@ -91,10 +91,10 @@ export type GlanceResult =
   /** A read behind the figure failed or a list was cut short. */
   | { kind: 'notRead' }
   /** Nothing in the figure has a price. `assets` lists what it holds. */
-  | { kind: 'noPrice'; assets: ValuedAsset[] }
+  | { kind: 'noPrice'; assets: ValuedAsset[]; notCounted?: number }
   /** The total of every priced asset (1e18 in the unit of account), and the
    *  assets left out because they have no price now. */
-  | { kind: 'value'; value: bigint; unpriced: ValuedAsset[]; assets: ValuedAsset[] };
+  | { kind: 'value'; value: bigint; unpriced: ValuedAsset[]; assets: ValuedAsset[]; notCounted?: number };
 
 /**
  * One figure from its assets and their valuations. `values` is keyed by the

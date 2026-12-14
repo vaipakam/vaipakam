@@ -1651,6 +1651,8 @@ export const copy = {
     tiny: B('Less than 0.01 {{unit}}'),
     plusUnpriced: B('plus {{count}} assets with no price'),
     plusUnpricedOne: B('plus 1 asset with no price'),
+    notCounted: B('plus {{count}} payouts whose amount is not known yet, not counted'),
+    notCountedOne: B('plus 1 payout whose amount is not known yet, not counted'),
     noPrice: B('No price'),
     notRead: B('Not read'),
     reading: B('Reading…'),

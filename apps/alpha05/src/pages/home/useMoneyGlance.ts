@@ -26,7 +26,15 @@ export interface MoneyGlance {
 interface Pending {
   assets: GlanceAsset[];
   complete: boolean;
+  /** Amounts the figure knows exist but cannot state yet (a payout on a
+   *  loan in fallback, whose claim runs a match first). */
+  notCounted?: number;
 }
+
+/** A read the figure may state: answered, and its last refresh did not
+ *  fail. A cached answer whose refresh failed is withheld ("not read")
+ *  rather than shown beside fresher figures as if it were current. */
+const current = (r: { data: unknown; error: string | null }) => r.data !== null && r.error === null;
 
 /**
  * #4521 — Home's four money figures for the connected wallet, from the
@@ -48,7 +56,7 @@ export function useMoneyGlance(book: PositionBookRead): MoneyGlance {
             ...holdings.data.rows.map((r): GlanceLine => ({ asset: r.asset, amount: holdingFigures(r).withdrawable, priceable: r.standard === 'erc20' })),
             ...holdings.data.collections.map((c): GlanceLine => ({ asset: c.asset, amount: 0n, priceable: false, uncounted: true })),
           ]),
-          complete: holdings.data.listComplete && holdings.data.positionsComplete,
+          complete: holdings.data.listComplete && holdings.data.positionsComplete && current(holdings),
         }
       : holdings.state === 'failed'
         ? { assets: [], complete: false }
@@ -61,7 +69,7 @@ export function useMoneyGlance(book: PositionBookRead): MoneyGlance {
   const lent: Pending | null = loans
     ? {
         assets: groupByAsset(lentRows.map((r) => ({ asset: r.loan.principalAsset, amount: r.loan.principal, priceable: Number(r.loan.assetType) === ASSET_ERC20 }))),
-        complete: loans.complete,
+        complete: loans.complete && current(book.loans),
       }
     : loansFailed
       ? { assets: [], complete: false }
@@ -77,7 +85,8 @@ export function useMoneyGlance(book: PositionBookRead): MoneyGlance {
   const claim: Pending | null = claimData
     ? {
         assets: groupByAsset(ready.totals.map((t) => ({ asset: t.asset, amount: t.amount, priceable: t.assetType === ASSET_ERC20 }))),
-        complete: claimData.complete && ready.unread === 0,
+        complete: claimData.complete && ready.unread === 0 && current(claims) && current(book.payouts),
+        notCounted: ready.contingent,
       }
     : claims.state === 'failed' || book.payouts.state === 'failed'
       ? { assets: [], complete: false }
@@ -101,7 +110,9 @@ export function useMoneyGlance(book: PositionBookRead): MoneyGlance {
     if (pending === null) return { kind: 'reading' };
     if (!pending.complete) return { kind: 'notRead' };
     if (v === null) return valuation.state === 'failed' ? { kind: 'notRead' } : { kind: 'reading' };
-    return sumFigure(pending, v.values[name]);
+    if (valuation.error !== null) return { kind: 'notRead' };
+    const result = sumFigure(pending, v.values[name]);
+    return pending.notCounted && result.kind !== 'notRead' ? { ...result, notCounted: pending.notCounted } : result;
   };
   const borrowedPending: Pending | null =
     lent === null ? null : { assets: v ? [...borrowedAssets(borrowings, v.owed), ...rentals] : [], complete: lent.complete };
@@ -111,8 +122,8 @@ export function useMoneyGlance(book: PositionBookRead): MoneyGlance {
   }
   return {
     figures,
-    asOf: v ? { block: v.block, at: v.at } : null,
-    failed: valuation.state === 'failed' ? (valuation.error ?? '') : null,
+    asOf: v && valuation.error === null ? { block: v.block, at: v.at } : null,
+    failed: valuation.error !== null ? valuation.error : null,
   };
 }
 

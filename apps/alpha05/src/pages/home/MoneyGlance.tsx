@@ -78,10 +78,22 @@ export function MoneyGlance({ book }: { book: PositionBookRead }) {
   function figureText(state: GlanceState) {
     if (state.kind === 'reading') return <span className="tier-b">{text('glance.reading')}</span>;
     if (state.kind === 'notRead') return <span className="glance-value tier-a">{text('glance.notRead')}</span>;
-    if (state.kind === 'noPrice') return <span className="glance-value">{text('glance.noPrice')}</span>;
+    const notCounted = state.notCounted ? (
+      <span className="glance-not-counted tier-a" data-testid="glance-not-counted">
+        {state.notCounted === 1 ? text('glance.notCountedOne') : format('glance.notCounted', { count: String(state.notCounted) })}
+      </span>
+    ) : null;
+    if (state.kind === 'noPrice')
+      return (
+        <>
+          <span className="glance-value">{text('glance.noPrice')}</span>
+          {notCounted}
+        </>
+      );
     return (
       <>
         <span className="glance-value">{valueText(state.value)}</span>
+        {notCounted}
         {state.unpriced.length > 0 && (
           <details className="glance-unpriced">
             <summary>{state.unpriced.length === 1 ? text('glance.plusUnpricedOne') : format('glance.plusUnpriced', { count: String(state.unpriced.length) })}</summary>

@@ -2602,6 +2602,10 @@ a.btn {
   font-size: 1.25rem;
   font-variant-numeric: tabular-nums;
 }
+.glance-not-counted {
+  display: block;
+  margin-top: 6px;
+}
 .glance-unpriced summary,
 .glance-assets {
   margin-top: 6px;
