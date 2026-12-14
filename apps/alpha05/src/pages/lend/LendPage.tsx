@@ -132,7 +132,7 @@ export function LendPage() {
   const kitPair = (base: { lending: Hex | null; collateral: Hex | null }) => (kitSeeded?.action === 'lend' ? kitSeeded.pair(base) : base);
   // #4100 — "Start again" from a balance card opens on its asset.
   const startAgain = useStartAgain();
-  const startPair = chain ? startAgainPair(startAgain.want, chain.chainId, loadLastPair(PAIR_STORE, chain.chainId)) : null;
+  const startPair = chain ? startAgainPair(startAgain.want, chain.chainId, loadLastPair(LEND_PAIR_STORE, chain.chainId)) : null;
   const pair = chain ? (pairByChain[chain.chainId] ?? startPair ?? kitPair(initialPair(chain.chainId, suggested))) : { lending: null, collateral: null };
   const setPair = (next: { lending: Hex | null; collateral: Hex | null }) => {
     if (!chain) return;
