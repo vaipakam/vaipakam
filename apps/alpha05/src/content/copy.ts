@@ -7185,6 +7185,7 @@ export const copy = {
     startAgainNote: B('opens the Auto-lend setup for this asset, on the limits the protocol still records where it can.'),
     startAgainPick: B('Choose the collateral to start Auto-lend again; this money no longer names its pair.'),
     prefillLead: B('The form opens on the limits your stopped Auto-lend on this pair still records. Change any of them.'),
+    prefillReading: B('Reading what a stopped Auto-lend on this pair still records before the form opens…'),
     changeReading: A('Reading this token’s details before the form opens…'),
     changeDecimalsUnread: A('This token’s decimals could not be read, so the form cannot open on exact figures. Close this and try again later; adding money, taking it back and stopping stay open.'),
     rateAny: B('Any rate: 0% lowest'),

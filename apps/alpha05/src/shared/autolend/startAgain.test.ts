@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { startAgainPair } from './startAgain';
+import { dropUnsentLendForms, LEND_TERMS_KEY, startAgainPair } from './startAgain';
+import { TxStore } from '../tx/txStore';
+import { LEND_ACCEPT_KEY } from '../accept/AcceptOffer';
+import { LEND_OFFER_KEY } from '../post/OfferForm';
+import { AUTOLEND_KEY } from './AutoLendForm';
 
 const WETH = '0x4200000000000000000000000000000000000006';
 const USDC = '0x036CbD53842c5426634e7929541eC2318f3dCF7e';
@@ -16,5 +20,29 @@ describe('#4100 Start again', () => {
   it('does nothing on another network, or with nothing asked', () => {
     expect(startAgainPair({ chainId: 1, lending: WETH }, 2, null)).toBeNull();
     expect(startAgainPair(null, 1, null)).toBeNull();
+  });
+});
+
+describe('#4100 Start again drops what was not sent', () => {
+  const fill = (store: TxStore) => {
+    store.setValue(`${LEND_TERMS_KEY}:session`, { open: true });
+    for (const k of [LEND_ACCEPT_KEY, LEND_OFFER_KEY, AUTOLEND_KEY]) store.setValue(`${k}:pending`, { held: k });
+    store.setValue(`${AUTOLEND_KEY}:input`, { amount: '1' });
+  };
+  it('drops the Terms prompt and the actions it holds', () => {
+    const store = new TxStore();
+    fill(store);
+    dropUnsentLendForms(store);
+    expect(store.value(`${LEND_TERMS_KEY}:session`)).toBeNull();
+    for (const k of [LEND_ACCEPT_KEY, LEND_OFFER_KEY, AUTOLEND_KEY]) expect(store.value(`${k}:pending`)).toBeNull();
+    expect(store.value(`${AUTOLEND_KEY}:input`)).toBeNull();
+  });
+  it('keeps the prompt and what it holds while the Terms acceptance is with the wallet', () => {
+    const store = new TxStore();
+    fill(store);
+    store.update(LEND_TERMS_KEY, (e) => ({ ...e, phase: { kind: 'signing' } }));
+    dropUnsentLendForms(store);
+    expect(store.value(`${LEND_TERMS_KEY}:session`)).not.toBeNull();
+    expect(store.value(`${AUTOLEND_KEY}:pending`)).not.toBeNull();
   });
 });

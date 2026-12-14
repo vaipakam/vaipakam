@@ -22,4 +22,4 @@ reach it. The review still names a record found stopped at review time.
 
 Closes #4100
 
-Starting again over a stopped Auto-lend replaces that record in place, as a change does: the fill restriction and market link it recorded are kept, the money already waiting counts, and adding more is optional. Following the link also closes any form on the Lend page that was opened and not sent, so the page opens on the Auto-lend setup; a step already with the wallet or sent is kept.
+Starting again over a stopped Auto-lend replaces that record in place, as a change does: the fill restriction and market link it recorded are kept, the money already waiting counts, and adding more is optional. Following the link also closes any form on the Lend page that was opened and not sent, so the page opens on the Auto-lend setup; a step already with the wallet or sent is kept. An action held behind the Terms prompt is dropped with the prompt, unless the Terms acceptance is already with the wallet. While the stopped record is still being read, the page says so instead of opening the form, so nothing typed is lost when the recorded limits arrive.

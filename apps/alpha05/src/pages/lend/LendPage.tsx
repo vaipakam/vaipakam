@@ -39,7 +39,7 @@ import { loadRemembered, rememberRuns, type LendPreset } from '../../shared/auto
 import { AutoLendSetup } from '../../shared/autolend/AutoLendSetup';
 import { readLendChoice, type LendChoiceFacts } from '../../shared/autolend/lendChoice';
 import { inputFromIntent, type AutoLendDraft, type AutoLendInput } from '../../shared/autolend/autoLend';
-import { startAgainPair, useStartAgain } from '../../shared/autolend/startAgain';
+import { LEND_TERMS_KEY, startAgainPair, useStartAgain } from '../../shared/autolend/startAgain';
 
 type Hex = `0x${string}`;
 
@@ -82,7 +82,7 @@ export function LendPage() {
   const chain = connected ? walletChain : screenChain;
   const own = useOwnStateClient();
   const terms = useTerms();
-  const termsGate = useTermsGate(`${LEND_ACCEPT_KEY}.terms`, walletChain, own);
+  const termsGate = useTermsGate(LEND_TERMS_KEY, walletChain, own);
   /** The request under review, kept in the app's store with the review and
    *  its tracker, so a navigation away and back reopens the same flow. */
   const [taking, setTaking] = useStoredValue<bigint>(`${LEND_ACCEPT_KEY}:offer`);
@@ -205,6 +205,10 @@ export function LendPage() {
   // the protocol still records for it (never the money).
   const lendingDecimals = meta?.[lending.toLowerCase()]?.decimals ?? null;
   const stoppedPrefill = lendChoice.data?.stopped && lendingDecimals !== null ? inputFromIntent(lendChoice.data.stopped, lendingDecimals) : null;
+  // The form waits for that read: a field typed on the defaults would be
+  // kept over the recorded limits once they arrive. A failed read opens on
+  // the defaults (the review still reads the record it replaces).
+  const prefillPending = lendChoice.state === 'reading' || (lendChoice.data?.stopped != null && lendingDecimals === null);
 
   const termsUnknown = connected && walletChain !== null && terms.state === 'failed';
   const takeDisabled = !connected || walletChain === null || terms.state !== 'ready' || termsOpen;
@@ -280,21 +284,27 @@ export function LendPage() {
       )}
       {autoComposing === true && autoDraft === null && !termsOpen && walletChain && own && offerPair && (
         <section className="borrow-section" aria-labelledby="autolend-form-title">
-          <AutoLendForm
-            chain={walletChain}
-            own={own}
-            lending={offerPair.lending}
-            collateral={offerPair.collateral}
-            meta={meta}
-            prefill={stoppedPrefill ?? undefined}
-            onReview={reviewAuto}
-            onCancel={() => setAutoComposing(null)}
-            onOneTime={() => {
-              setAutoComposing(null);
-              chooseRuns('once');
-              setComposing(true);
-            }}
-          />
+          {prefillPending ? (
+            <p className="tier-b" data-testid="autolend-prefill-reading">
+              {text('autoLend.prefillReading')}
+            </p>
+          ) : (
+            <AutoLendForm
+              chain={walletChain}
+              own={own}
+              lending={offerPair.lending}
+              collateral={offerPair.collateral}
+              meta={meta}
+              prefill={stoppedPrefill ?? undefined}
+              onReview={reviewAuto}
+              onCancel={() => setAutoComposing(null)}
+              onOneTime={() => {
+                setAutoComposing(null);
+                chooseRuns('once');
+                setComposing(true);
+              }}
+            />
+          )}
         </section>
       )}
       {autoDraft !== null && walletChain && own && (

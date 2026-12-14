@@ -10,7 +10,7 @@
  */
 import { LEND_ACCEPT_KEY } from '../accept/AcceptOffer';
 import { LEND_OFFER_KEY } from '../post/OfferForm';
-import { holdsFlow, useStoredValue, useTxStore } from '../tx/txStore';
+import { holdsFlow, inFlight, useStoredValue, useTxStore, type TxStore } from '../tx/txStore';
 import { AUTOLEND_KEY } from './AutoLendForm';
 
 type Hex = `0x${string}`;
@@ -22,6 +22,8 @@ export interface StartAgain {
 }
 
 const KEY = `${AUTOLEND_KEY}:startAgain`;
+/** The Lend page's Terms gate (`LendPage`, `useTermsGate`). */
+export const LEND_TERMS_KEY = `${LEND_ACCEPT_KEY}.terms`;
 
 /** The pair the Lend page opens on for a start again: the asset, with the
  *  collateral of the last pair used on this network only when that pair
@@ -32,12 +34,33 @@ export function startAgainPair(want: StartAgain | null, chainId: number, last: {
   return { lending: want.lending, collateral: same ? last.collateral : null };
 }
 
+/** Drops every form on the Lend page that was opened and not sent, and the
+ *  Terms prompt with the actions it holds unless that acceptance is out with
+ *  the wallet or the chain. A step already sent is kept. */
+export function dropUnsentLendForms(store: Pick<TxStore, 'get' | 'setValue'>): void {
+  // A flow past its review (with the wallet, sent, or ended and not yet
+  // read) keeps its inputs: the page shows it whenever it is mounted.
+  const open = (flow: string) => !holdsFlow(store.get(flow).phase);
+  if (open(AUTOLEND_KEY)) for (const k of ['input', 'composing', 'draft', 'preset']) store.setValue(`${AUTOLEND_KEY}:${k}`, null);
+  if (open(LEND_OFFER_KEY)) for (const k of ['input', 'composing', 'draft', 'choice']) store.setValue(`${LEND_OFFER_KEY}:${k}`, null);
+  if (open(LEND_ACCEPT_KEY)) store.setValue(`${LEND_ACCEPT_KEY}:offer`, null);
+  // The Lend page's Terms prompt and the actions it holds (a request to
+  // take, a one-time offer, an Auto-lend setup), none of them sent.
+  if (!inFlight(store.get(LEND_TERMS_KEY).phase)) {
+    store.setValue(`${LEND_TERMS_KEY}:session`, null);
+    for (const k of [LEND_ACCEPT_KEY, LEND_OFFER_KEY, AUTOLEND_KEY]) store.setValue(`${k}:pending`, null);
+  }
+}
+
 /** The stored request, with the two steps that set and clear it. Starting
  *  chooses Auto-lend and drops every form on the Lend page that was opened
  *  and not sent (a one-time offer, an offer being taken, an Auto-lend setup
  *  or its review), so the page opens on the Auto-lend setup and the form on
- *  the protocol's figures. A step already sent is kept: its own record
- *  (the `:pending` keys) is never touched here. */
+ *  the protocol's figures. An action held behind the Terms prompt (the
+ *  `:pending` keys) is dropped with the prompt, unless the Terms
+ *  acceptance is out with the wallet or the chain: then the prompt and
+ *  what it holds stay, and the lender finishes or closes it. A step
+ *  already sent is kept. */
 export function useStartAgain(): { want: StartAgain | null; start: (chainId: number | null, lending: Hex) => void; clear: () => void } {
   const store = useTxStore();
   const [want, setWant] = useStoredValue<StartAgain>(KEY);
@@ -45,12 +68,7 @@ export function useStartAgain(): { want: StartAgain | null; start: (chainId: num
     want,
     start: (chainId, lending) => {
       if (chainId === null) return;
-      // A flow past its review (with the wallet, sent, or ended and not yet
-      // read) keeps its inputs: the page shows it whenever it is mounted.
-      const open = (flow: string) => !holdsFlow(store.get(flow).phase);
-      if (open(AUTOLEND_KEY)) for (const k of ['input', 'composing', 'draft', 'preset']) store.setValue(`${AUTOLEND_KEY}:${k}`, null);
-      if (open(LEND_OFFER_KEY)) for (const k of ['input', 'composing', 'draft', 'choice']) store.setValue(`${LEND_OFFER_KEY}:${k}`, null);
-      if (open(LEND_ACCEPT_KEY)) store.setValue(`${LEND_ACCEPT_KEY}:offer`, null);
+      dropUnsentLendForms(store);
       store.setValue(`${AUTOLEND_KEY}:runs`, 'keep');
       setWant({ chainId, lending });
     },
