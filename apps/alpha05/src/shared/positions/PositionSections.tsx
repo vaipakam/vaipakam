@@ -93,19 +93,21 @@ export function PayoutsSection({ read }: { read: OwnRead<Payouts> }) {
   );
 }
 
-export function LoansSection({ read, meta, unit }: { read: OwnRead<LiveLoans>; meta: TokenMetaMap | null; unit: string }) {
+/** `limit` (Home, #4521): show the most urgent entries only, with a link to
+ *  the full list on Positions when there are more. */
+export function LoansSection({ read, meta, unit, limit }: { read: OwnRead<LiveLoans>; meta: TokenMetaMap | null; unit: string; limit?: number }) {
   const { text } = useCopy();
   if (settledEmpty(read, (d) => d.complete && d.rows.length === 0)) return null;
   return (
     <section className="home-section" aria-labelledby="home-loans">
       <h2 id="home-loans">{text('positions.loansTitle')}</h2>
-      <ReadState read={read}>{(data) => <LoanList data={data} meta={meta} unit={unit} />}</ReadState>
+      <ReadState read={read}>{(data) => <LoanList data={data} meta={meta} unit={unit} limit={limit} />}</ReadState>
     </section>
   );
 }
 
-function LoanList({ data, meta, unit }: { data: LiveLoans; meta: TokenMetaMap | null; unit: string }) {
-  const { text } = useCopy();
+function LoanList({ data, meta, unit, limit }: { data: LiveLoans; meta: TokenMetaMap | null; unit: string; limit?: number }) {
+  const { text, format } = useCopy();
   const nowSec = Math.floor(useNow() / 1000);
   const deadlinesOf = (r: LiveLoanRow) => data.deadlines[positionKey(r)] ?? null;
   const obligationsOf = (r: LiveLoanRow) => loanObligations(r, deadlinesOf(r), nowSec);
@@ -117,7 +119,7 @@ function LoanList({ data, meta, unit }: { data: LiveLoans; meta: TokenMetaMap | 
       <ExposureLine e={exp} unit={unit} />
       {!data.complete && <p className="tier-a">{text('positions.incomplete')}</p>}
       <ul className="rows">
-        {entries.map((e) => (
+        {(limit === undefined ? entries : entries.slice(0, limit)).map((e) => (
           <EntryCard
             key={e.kind === 'single' ? positionKey(e.row) : `g${e.group.offerId}:${e.group.borrowerSide}`}
             entry={e}
@@ -127,6 +129,11 @@ function LoanList({ data, meta, unit }: { data: LiveLoans; meta: TokenMetaMap | 
           />
         ))}
       </ul>
+      {limit !== undefined && entries.length > limit && (
+        <Link className="btn" to="/positions" data-testid="home-loans-all">
+          {format('home.loansAll', { count: String(entries.length) })}
+        </Link>
+      )}
     </>
   );
 }

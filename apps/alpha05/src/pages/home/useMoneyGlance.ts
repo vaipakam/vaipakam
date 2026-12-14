@@ -1,0 +1,114 @@
+import { useFrozenState } from '../../shared/sanctions/FrozenNotice';
+import { useReadySum } from '../../shared/claims/ReadyToClaim';
+import { useLoanClaims } from '../../shared/claims/useLoanClaims';
+import { groupByAsset, sumFigure, GLANCE_FIGURES, type GlanceAsset, type GlanceFigure, type GlanceLine, type GlanceResult } from '../../shared/money/glance';
+import { readGlanceValuation, borrowedAssets } from '../../shared/money/glanceRead';
+import { ASSET_ERC20 } from '../../shared/positions/model';
+import type { PositionBookRead } from '../../shared/positions/usePositionBook';
+import { useOwnRead } from '../../shared/reads/useOwnRead';
+import { holdingFigures } from '../../shared/vault/holdings';
+import { useVaultHoldings } from '../../shared/vault/useVaultHoldings';
+
+/** One figure as Home states it: still reading, or its result. */
+export type GlanceState = { kind: 'reading' } | GlanceResult;
+
+export interface MoneyGlance {
+  figures: Record<GlanceFigure, GlanceState>;
+  /** The block the totals are as of and its time; null before an answer. */
+  asOf: { block: bigint; at: number } | null;
+  /** Why the valuation read failed, when it did. */
+  failed: string | null;
+}
+
+/** A figure's lines, or null while a read behind it is still out; a failed
+ *  read is a complete-false input, so the figure says "not read". */
+interface Pending {
+  assets: GlanceAsset[];
+  complete: boolean;
+}
+
+/**
+ * #4521 — Home's four money figures for the connected wallet, from the
+ * reads the Vault, Positions and Claims pages already state (one vault
+ * holdings read, one position book, one claims sum), valued at one block.
+ */
+export function useMoneyGlance(book: PositionBookRead): MoneyGlance {
+  const { holdings } = useVaultHoldings(book);
+  const { claims } = useLoanClaims();
+  const frozen = useFrozenState(book.diamond, book.chain ? book.account : null);
+  const ready = useReadySum(claims, frozen, book.account);
+
+  const free: Pending | null =
+    holdings.data !== null
+      ? {
+          assets: groupByAsset(
+            holdings.data.rows.map((r): GlanceLine => ({ asset: r.asset, amount: holdingFigures(r).withdrawable, priceable: r.standard === 'erc20' })),
+          ),
+          complete: holdings.data.listComplete && holdings.data.positionsComplete,
+        }
+      : holdings.state === 'failed'
+        ? { assets: [], complete: false }
+        : null;
+
+  const loans = book.loans.data;
+  const loansFailed = loans === null && book.loans.state === 'failed';
+  const lentRows = (loans?.rows ?? []).filter((r) => !r.borrowerSide);
+  const borrowedRows = (loans?.rows ?? []).filter((r) => r.borrowerSide);
+  const lent: Pending | null = loans
+    ? {
+        assets: groupByAsset(lentRows.map((r) => ({ asset: r.loan.principalAsset, amount: r.loan.principal, priceable: Number(r.loan.assetType) === ASSET_ERC20 }))),
+        complete: loans.complete,
+      }
+    : loansFailed
+      ? { assets: [], complete: false }
+      : null;
+  // An ERC-20 borrowing owes its settlement figure, read at the valuation
+  // block; an NFT rental's is not a figure the protocol values.
+  const borrowings = borrowedRows.filter((r) => Number(r.loan.assetType) === ASSET_ERC20).map((r) => ({ loanId: r.loan.id, asset: r.loan.principalAsset }));
+  const rentals = groupByAsset(
+    borrowedRows.filter((r) => Number(r.loan.assetType) !== ASSET_ERC20).map((r) => ({ asset: r.loan.principalAsset, amount: 1n, priceable: false })),
+  );
+
+  const claimData = claims.data;
+  const claim: Pending | null = claimData
+    ? {
+        assets: groupByAsset(ready.totals.map((t) => ({ asset: t.asset, amount: t.amount, priceable: t.assetType === ASSET_ERC20 }))),
+        complete: claimData.complete && ready.unread === 0,
+      }
+    : claims.state === 'failed' || book.payouts.state === 'failed'
+      ? { assets: [], complete: false }
+      : null;
+
+  const settled = free !== null && lent !== null && claim !== null;
+  const sig = [
+    ...(free?.assets ?? []).map((a) => `f:${a.asset}:${String(a.amount)}`),
+    ...(lent?.assets ?? []).map((a) => `l:${a.asset}:${String(a.amount)}`),
+    ...(claim?.assets ?? []).map((a) => `c:${a.asset}:${String(a.amount)}`),
+    ...borrowings.map((b) => `b:${b.loanId}`),
+  ].join(',');
+  const valuation = useOwnRead(
+    ['home', 'glance', book.diamond, sig],
+    (c) => readGlanceValuation(c, book.diamond, { free: free!.assets, lent: lent!.assets, claim: claim!.assets, borrowings }),
+    { enabled: book.chain !== null && settled },
+  );
+
+  const v = valuation.data;
+  const figure = (name: GlanceFigure, pending: Pending | null): GlanceState => {
+    if (pending === null) return { kind: 'reading' };
+    if (!pending.complete) return { kind: 'notRead' };
+    if (v === null) return valuation.state === 'failed' ? { kind: 'notRead' } : { kind: 'reading' };
+    return sumFigure(pending, v.values[name]);
+  };
+  const borrowedPending: Pending | null =
+    lent === null ? null : { assets: v ? [...borrowedAssets(borrowings, v.owed), ...rentals] : [], complete: lent.complete };
+  const figures = {} as Record<GlanceFigure, GlanceState>;
+  for (const name of GLANCE_FIGURES) {
+    figures[name] = name === 'free' ? figure(name, free) : name === 'lent' ? figure(name, lent) : name === 'claim' ? figure(name, claim) : figure(name, borrowedPending);
+  }
+  return {
+    figures,
+    asOf: v ? { block: v.block, at: v.at } : null,
+    failed: valuation.state === 'failed' ? (valuation.error ?? '') : null,
+  };
+}
+

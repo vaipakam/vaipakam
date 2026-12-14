@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useAccount } from 'wagmi';
 import { getSupportedChain } from '../../chain/chains';
 import { useCopy } from '../../shared/copy/useCopy';
@@ -35,7 +35,10 @@ export function PositionsPage() {
   const connected = status === 'connected';
   const served = connected && getSupportedChain(chainId) !== null;
   const book = usePositionBook();
-  const [side, setSide] = useState<Side>('all');
+  // #4521: Home's money glance links here already narrowed to one side.
+  const [params] = useSearchParams();
+  const asked = params.get('side');
+  const [side, setSide] = useState<Side>(asked === 'lent' || asked === 'borrowed' ? asked : 'all');
   const keep = (borrowerSide: boolean) => side === 'all' || (side === 'borrowed') === borrowerSide;
 
   const loans = part(book.loans, (d) => ({ ...d, rows: d.rows.filter((r) => keep(r.borrowerSide)) }));

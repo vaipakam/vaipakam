@@ -10,7 +10,6 @@ import { useCopy } from '../../shared/copy/useCopy';
 import type { CopyKey } from '../../shared/copy/useCopy';
 import { WhyLink } from '../../shared/help/WhyLink';
 import { usePositionBook } from '../../shared/positions/usePositionBook';
-import { readOpenOffers } from '../../shared/positions/reads';
 import { assetName, tokenAmount, useTokenMeta, type TokenMetaMap } from '../../shared/reads/tokens';
 import { useOwnRead } from '../../shared/reads/useOwnRead';
 import { FrozenNotice, useFrozenState } from '../../shared/sanctions/FrozenNotice';
@@ -23,7 +22,8 @@ import { VaultCodeSection } from '../../shared/vaultCode/VaultCodeSection';
 import { UnrecognisedItems } from '../../shared/vault/UnrecognisedItems';
 import type { UnrecognisedItem } from '../../shared/vault/unrecognised';
 import { balanceLines, readSlotCapital } from '../../shared/vault/balances';
-import { holdingFigures, positionAssets, readVaultHoldings, shownRows, type HoldingRow, type HoldingSource } from '../../shared/vault/holdings';
+import { holdingFigures, shownRows, type HoldingRow, type HoldingSource } from '../../shared/vault/holdings';
+import { useVaultHoldings } from '../../shared/vault/useVaultHoldings';
 import { CreateVault, useCreateVaultHeld } from '../../shared/vault/CreateVault';
 import { DepositVault, useDepositHeld } from '../../shared/vault/DepositVault';
 import { useWithdrawHeld, WithdrawVault } from '../../shared/vault/WithdrawVault';
@@ -56,25 +56,7 @@ export function VaultPage() {
   const chain = book.chain;
   const diamond = book.diamond;
   const account = book.account;
-  const offers = useOwnRead(['home', 'offers'], (c) => readOpenOffers(c, diamond, account), { enabled: chain !== null });
-  // The holdings read waits for the position sources to settle (an answer or
-  // a failure), so a slow position read is never mistaken for none.
-  const bookSettled = book.read.data !== null || book.read.state === 'failed';
-  const offersSettled = offers.data !== null || offers.state === 'failed';
-  const loans = [...(book.loans.data?.rows ?? []).map((r) => r.loan), ...(book.ended.data?.rows ?? []).map((r) => r.loan)];
-  const offerRows = offers.data?.rows ?? [];
-  const positionsComplete =
-    book.loans.data !== null && book.ended.data !== null && offers.data !== null && book.loans.data.complete && book.ended.data.complete && offers.data.complete;
-  const sources = positionAssets(loans, offerRows, positionsComplete);
-  const sig = [
-    ...sources.erc20.map((e) => `${e.asset}:${e.source}`),
-    ...sources.nfts.map((n) => `${n.asset}:${n.tokenId}:${n.source}`),
-    ...sources.loanIds.map((id) => `loan:${id}`),
-    String(positionsComplete),
-  ].join(',');
-  const holdings = useOwnRead(['vault', 'holdings', diamond, sig], (c) => readVaultHoldings(c, diamond, account, sources), {
-    enabled: chain !== null && bookSettled && offersSettled,
-  });
+  const { holdings, offers } = useVaultHoldings(book);
   const slots = useOwnRead(['vault', 'slotCapital', diamond], (c) => readSlotCapital(c, diamond, account), { enabled: chain !== null });
   const lent = (book.loans.data?.rows ?? []).filter((r) => !r.borrowerSide).map((r) => r.loan);
   const vpfi = usePlatformToken(chain).read;

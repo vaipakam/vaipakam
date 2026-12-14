@@ -10,6 +10,8 @@ import { RewardsWidget } from '../../shared/claims/RewardsWidget';
 import { useStatusStrip } from './StatusStrip';
 import { useHomeBook } from './useHomeBook';
 import { YourPositions } from './YourPositions';
+import { MoneyGlance } from './MoneyGlance';
+import { usePositionBook } from '../../shared/positions/usePositionBook';
 import { VaultCodeBanner } from '../../shared/vaultCode/VaultCodeSection';
 
 /**
@@ -22,8 +24,10 @@ import { VaultCodeBanner } from '../../shared/vaultCode/VaultCodeSection';
  * Order, by what the reader needs first:
  * - an urgent protocol status (paused, keeper service paused, unreadable);
  * - with no wallet, the job chooser (ACC-05) and a connect prompt;
- * - with a wallet on a served network, the first-run cards, then the
- *   wallet's book (payouts ready, live loans, open offers), then on a
+ * - with a wallet on a served network, the first-run cards (what needs the
+ *   reader now), then the money glance (#4521: free in the vault, lent out,
+ *   borrowed, ready to claim), then the wallet's book (payouts ready, the
+ *   most urgent live loans with "See all", open offers), then on a
  *   testnet the faucet, then the job chooser, then rewards and VPFI,
  *   then the fee-discount setting; a wallet with nothing yet sees the faucet and the chooser
  *   right after the "nothing yet" line;
@@ -36,6 +40,7 @@ export function HomePage() {
   const served = connected && getSupportedChain(chainId) !== null;
   const strip = useStatusStrip();
   const book = useHomeBook();
+  const positionBook = usePositionBook();
 
   return (
     <main className="page home" aria-labelledby="home-title">
@@ -58,6 +63,7 @@ export function HomePage() {
         <>
           <VaultCodeBanner />
           <FirstRunCards />
+          <MoneyGlance book={positionBook} />
           <YourPositions book={book} />
           <Faucet />
           <IntentChooser />

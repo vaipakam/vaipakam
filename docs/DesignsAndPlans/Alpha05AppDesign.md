@@ -3011,7 +3011,7 @@ switches.
 
 | Page | Basic capabilities | Advanced capabilities |
 | --- | --- | --- |
-| Home | positions with next action, deadlines, first-run cards | — |
+| Home | what needs you now, your money at a glance (four totals), a short positions list with See all, first-run cards | per-asset totals behind each figure (RB-GLANCE) |
 | Borrow, Lend, Rent | guided flows, review, finish | ranges, fill modes, cadence, keeper flags, tariff |
 | Positions, Position | list with quick actions; one loan, action-first; add or take back collateral; consequences of holds and races; every exit named with its cost, whether it is open and why not (the protocol's verdict), a lender's leave-it-alone statement first, an unavailable exit explained rather than hidden | the exit and settlement tools themselves (sale, listing, preclose, refinance, offset, handover, swap-to-repay), automation, liquidation routes, accounting detail |
 | Claims | the canonical claim list, Claim everything, seller claims (settled funds owed to the wallet, collected one by one), an extension reserve once nothing can draw it | reserve funding and detail, payout queue detail |
@@ -3020,6 +3020,30 @@ switches.
 | Rewards | VPFI deposit and withdraw, discount consent, expiry warnings, held-reward recovery, claim | tier mechanics, day cycle, recycling detail |
 | Alerts, Settings, Help, Verifier, Activity | all | — |
 | Protection, Desk, Console, Recover, Analytics (public, Advanced navigation) | — | all |
+
+### RB-GLANCE — Home is the dashboard (#4521)
+
+Home is the user's dashboard, in this order: "What needs you now" first,
+then "Your money at a glance", then a short list of positions (five loans,
+with a link to see all on Positions), then the rest as before. The glance
+holds four figures, each one total in the numeraire as of a stated block
+and time: Free in your vault (what may be withdrawn now, per asset, VLT-011
+and VLT-013), Lent out (principal outstanding on the lender positions the
+wallet holds), Borrowed (owed now: principal plus interest to date, the
+protocol's own repayment amount) and Ready to claim (the RB-CLAIM-WITHDRAW
+total). Assets are valued by the protocol's own rule, debt rounded up and
+assets rounded down, all at one block. An asset with no price is never
+counted as zero: the figure reads "plus N assets with no price" and lists
+them; a figure whose every asset is unpriced reads "no price"; a figure
+any part of which could not be read reads "not read", never zero. Each
+figure links to where it is acted on: Vault, Positions filtered to lending
+or borrowing, or Claims. Vault, Claims and Home read through the same shared
+hooks, so the three cannot disagree.
+
+Advanced adds the per-asset amounts behind each figure. The amount out per
+lending setting and the export link (#4103) are planned and not yet built.
+Charts, percentages, rankings and nudges stay off Home: it states facts and
+the user decides.
 
 Two presentation departures from the current-app specification, each with its
 reason (RB-PRECEDENCE): Activity is Basic, where the current app lists

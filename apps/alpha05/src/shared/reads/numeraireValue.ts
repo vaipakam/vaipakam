@@ -39,6 +39,7 @@ export async function readEquivalentFor(
   amount: bigint,
   leg: ValueLeg,
   cls: AssetClass,
+  at?: { blockNumber: bigint },
 ): Promise<NumeraireEquivalent> {
   if (cls === 'illiquid') return { kind: 'unpriced' };
   if (cls === 'distrusted') return { kind: 'distrusted' };
@@ -47,6 +48,7 @@ export async function readEquivalentFor(
     abi: VALUE,
     functionName: 'getNumeraireValue',
     args: [asset, amount, leg === 'debt'],
+    ...(at ?? {}),
   })) as bigint;
   return { kind: 'value', value };
 }
