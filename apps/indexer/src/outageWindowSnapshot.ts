@@ -13,6 +13,7 @@
  */
 import type { Address, PublicClient } from 'viem';
 import { outageWindowToJson, readOutageWindow } from '@vaipakam/lib/loanClock';
+import { redactedError } from '@vaipakam/lib/errorDescription';
 import type { Env } from './env';
 
 export async function refreshOutageWindow(opts: {
@@ -36,7 +37,7 @@ export async function refreshOutageWindow(opts: {
   } catch (err) {
     console.warn(
       `[outage-window] chain ${opts.chainId}: the sequencer outage window did not read; ` +
-        `grace ends are served unmoved and marked as able to move: ${String(err)}`,
+        `grace ends are served unmoved and marked as able to move: ${redactedError(err)}`,
     );
   }
   try {
@@ -66,7 +67,7 @@ export async function refreshOutageWindow(opts: {
   } catch (err) {
     // A database the 0151 migration has not reached: the routes read the
     // window as unknown there, which is what not writing it leaves.
-    if (/no such column/i.test(String(err))) return;
+    if (err instanceof Error && /no such column/i.test(err.message)) return;
     throw err;
   }
 }
