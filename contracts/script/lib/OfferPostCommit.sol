@@ -5,6 +5,8 @@ import {Vm} from "forge-std/Vm.sol";
 import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
 import {LibVaultCommitmentTypes as T} from "../../src/vault/LibVaultCommitmentTypes.sol";
 import {OfferCreateFacet} from "../../src/facets/OfferCreateFacet.sol";
+import {LoanFacet} from "../../src/facets/LoanFacet.sol";
+import {MetricsFacet} from "../../src/facets/MetricsFacet.sol";
 
 /// @dev The one config read the header of a rental post needs.
 interface IOfferPostRiskConfig {
@@ -56,6 +58,29 @@ library OfferPostCommit {
         return (p.collateralAsset, 0, p.collateralAmountMax == 0 ? p.collateralAmount : p.collateralAmountMax);
     }
 
+    /// @notice Whether the Diamond will read `creator`'s post of `p` as a
+    ///         carry-over refinance request, which sets aside nothing new:
+    ///         the rule `LibAutoRefinanceCheck.isCarryOver` states, read from
+    ///         the Diamond's public views as an app reads it. The header the
+    ///         creator signs depends on it.
+    function carryOver(address diamond, address creator, LibVaipakam.CreateOfferParams memory p)
+        internal
+        view
+        returns (bool)
+    {
+        if (p.refinanceTargetLoanId == 0) return false;
+        LibVaipakam.Loan memory loan = LoanFacet(diamond).getLoanDetails(p.refinanceTargetLoanId);
+        if (creator != loan.borrower) return false;
+        if (p.collateralAmountMax != 0 && p.collateralAmountMax != p.collateralAmount) return false;
+        if (
+            p.collateralAmount != loan.collateralAmount
+                || p.collateralTokenId != loan.collateralTokenId
+                || p.collateralQuantity != loan.collateralQuantity
+        ) return false;
+        LibVaipakam.Encumbrance memory lien = MetricsFacet(diamond).getLoanCollateralLien(p.refinanceTargetLoanId);
+        return lien.user != address(0) && !lien.released;
+    }
+
     /// @notice The commitment's EIP-712 struct hash.
     function commitment(
         address diamond,
@@ -104,7 +129,7 @@ library OfferPostCommit {
         // The account nonce after the vault step: unique per post.
         uint256 nonce = uint256(keccak256(abi.encode(creator, vm.getNonce(creator))));
         uint256 deadline = block.timestamp + 1 days;
-        bytes32 h = commitment(diamond, p, false, nonce, deadline);
+        bytes32 h = commitment(diamond, p, carryOver(diamond, creator, p), nonce, deadline);
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(key, digest(vault, h));
         offerId = OfferCreateFacet(diamond).createOffer(
             p, validUntil, T.VaultProof({proof: T.PROOF_SIG, nonce: nonce, deadline: deadline, sig: abi.encodePacked(r, s, v)})

@@ -374,7 +374,9 @@ contract OfferCreateFacet is
      *        the wallet with itself as the spender and the commitment as the
      *        witness (an ERC-20 stake only: the lending asset of a lender
      *        offer, the collateral of a borrower offer, or a rental's prepay).
-     *        Any other proof takes the stake through the vault deposit.
+     *        An NFT-send proof brought the NFT stake with it, so nothing
+     *        more is taken. Any other proof takes the stake through the
+     *        vault deposit.
      * @return offerId The ID of the created offer.
      */
     function createOffer(
@@ -383,10 +385,9 @@ contract OfferCreateFacet is
         LibVaultCommitmentTypes.VaultProof calldata proof
     ) external nonReentrant whenNotPaused returns (uint256 offerId) {
         LibTiming.requireDeadline(validUntil);
-        bool permitPull = proof.proof == LibVaultCommitmentTypes.PROOF_PERMIT;
-        if (permitPull) _requireErc20Stake(params);
+        if (proof.proof == LibVaultCommitmentTypes.PROOF_PERMIT) _requireErc20Stake(params);
         (offerId, ) = LibOfferCreate.setup(msg.sender, params);
-        if (!permitPull) _pullCreatorAssetsClassic(offerId, msg.sender, params);
+        if (_diamondTakesStake(proof.proof)) _pullCreatorAssetsClassic(offerId, msg.sender, params);
         LibOfferCommitment.open(msg.sender, offerId, 0, params, proof);
         LibOfferCreate.lienCreatorStake(msg.sender, offerId, params, true);
         LibOfferCreate.finish(msg.sender, offerId, params, LibOfferAdmission.Route.UserPosted);
@@ -440,11 +441,10 @@ contract OfferCreateFacet is
             params.refinanceTargetLoanId != 0 ||
             params.allowsParallelSale
         ) revert InvalidTakeoverOffer(loanId);
-        bool permitPull = proof.proof == LibVaultCommitmentTypes.PROOF_PERMIT;
-        if (permitPull) _requireErc20Stake(params);
+        if (proof.proof == LibVaultCommitmentTypes.PROOF_PERMIT) _requireErc20Stake(params);
         (offerId, ) = LibOfferCreate.setup(msg.sender, params);
         s.takeoverOfferLoan[offerId] = loanId;
-        if (!permitPull) _pullCreatorAssetsClassic(offerId, msg.sender, params);
+        if (_diamondTakesStake(proof.proof)) _pullCreatorAssetsClassic(offerId, msg.sender, params);
         LibOfferCommitment.open(msg.sender, offerId, loanId, params, proof);
         LibOfferCreate.lienCreatorStake(msg.sender, offerId, params, true);
         LibOfferCreate.finish(msg.sender, offerId, params, LibOfferAdmission.Route.UserPosted);
@@ -515,6 +515,16 @@ contract OfferCreateFacet is
         // a later slice; until then the Diamond opens the lien's row itself.
         LibOfferCreate.lienCreatorStake(creator, offerId, params, false);
         LibOfferCreate.finish(creator, offerId, params, LibOfferAdmission.Route.UserPosted);
+    }
+
+    /// @dev Whether the Diamond moves the creator's stake into its vault
+    ///      (the vault deposit), or the stake arrived with the proof itself:
+    ///      a Permit2 proof, where the vault pulls it, or the owner's own NFT
+    ///      send naming the commitment, which the vault booked on arrival
+    ///      (#3379 B3 part 2). Pulling again on those would take the stake
+    ///      twice, or fail on an ERC-721 the vault already holds.
+    function _diamondTakesStake(uint8 proof) private pure returns (bool) {
+        return proof != LibVaultCommitmentTypes.PROOF_PERMIT && proof != LibVaultCommitmentTypes.PROOF_NFT;
     }
 
     /// @dev A Permit2 post moves only an ERC-20 stake; NFTs are sent by their
