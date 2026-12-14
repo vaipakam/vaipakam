@@ -5,6 +5,9 @@ import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibAccessControl} from "../libraries/LibAccessControl.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
+import {LibFacet} from "../libraries/LibFacet.sol";
+import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
+import {OracleFacet} from "./OracleFacet.sol";
 
 /**
  * @title BasketFacet
@@ -32,6 +35,22 @@ contract BasketFacet is IVaipakamErrors {
     /// @custom:event-category informational/config
     event BasketsEnabledSet(bool enabled, address indexed by);
 
+    /// @notice New basket offers and loans are switched off.
+    error BasketsDisabled();
+
+    /// @notice Leg `asset` has no price the price guard vouches for now
+    ///         (`status` is the guard's reading: 1 no price, 2 a price the
+    ///         quorum distrusts), so it cannot back a basket.
+    error BasketLegNotPriced(address asset, uint8 status);
+
+    /// @notice Leg `asset` is not liquid (no price feed with a deep enough
+    ///         market), so it cannot back a basket.
+    error BasketLegNotLiquid(address asset);
+
+    /// @notice A lender's leg must state its own cap above zero and no
+    ///         amount; a borrower's leg must state an amount and no caps.
+    error BasketLegTermsInvalid(address asset);
+
     /**
      * @notice Turn new basket offers and loans on or off.
      * @dev On: ADMIN_ROLE only. Off: ADMIN_ROLE or PAUSER_ROLE, so the fast
@@ -53,6 +72,48 @@ contract BasketFacet is IVaipakamErrors {
     }
 
     /// @notice Whether new basket offers and loans are admitted now.
+    /**
+     * @notice The one admission rule for a basket's legs, asked at offer
+     *         creation and again at every fill: the switch is on, the legs
+     *         have the basket shape (two or three, distinct, none the lending
+     *         asset), each leg is an ERC-20 that is not paused, not a platform
+     *         position token, liquid and priced by the guard now, and each leg's terms
+     *         fit its side.
+     * @dev Diamond-only self-call (`address(this)`), so the offer and fill
+     *      hosts near EIP-170 carry one call instead of the rule. A leg is an
+     *      ERC-20 by construction: `BasketLeg` carries no token id or type.
+     *      Reverts with the first refusal.
+     * @param legs The legs (a lender's accepted assets, or a borrower's legs).
+     * @param lendingAsset The asset lent.
+     * @param lenderSide True for a lender's offer or slot (each leg names its
+     *        own cap above zero and no amount); false for a borrower's legs
+     *        (an amount above zero and no caps; the caps are stamped at
+     *        opening).
+     */
+    function requireBasketLegsAdmitted(LibVaipakam.BasketLeg[] calldata legs, address lendingAsset, bool lenderSide)
+        external
+        view
+    {
+        if (msg.sender != address(this)) revert IVaipakamErrors.UnauthorizedCrossFacetCall();
+        if (!LibVaipakam.storageSlot().basketsEnabled) revert BasketsDisabled();
+        LibLoanCollateral.requireBasketShape(legs, lendingAsset);
+        for (uint256 i; i < legs.length; ++i) {
+            address a = legs[i].asset;
+            if (
+                lenderSide
+                    ? (legs[i].lenderCapBps == 0 || legs[i].amount != 0 || legs[i].openingCapBps != 0)
+                    : (legs[i].amount == 0 || legs[i].lenderCapBps != 0 || legs[i].openingCapBps != 0)
+            ) revert BasketLegTermsInvalid(a);
+            LibFacet.requireAssetNotPaused(a);
+            LibPositionNFT.requireNotPositionToken(a);
+            (OracleFacet.PriceStatus status,,) = OracleFacet(address(this)).getAssetPriceStatus(a);
+            if (status != OracleFacet.PriceStatus.Priced) revert BasketLegNotPriced(a, uint8(status));
+            if (OracleFacet(address(this)).checkLiquidity(a) != LibVaipakam.LiquidityStatus.Liquid) {
+                revert BasketLegNotLiquid(a);
+            }
+        }
+    }
+
     function basketsEnabled() external view returns (bool) {
         return LibVaipakam.storageSlot().basketsEnabled;
     }

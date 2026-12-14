@@ -377,6 +377,24 @@ library LibLoanCollateral {
         out[0] = LibVaipakam.BasketLeg(offer.collateralAsset, offer.collateralAmount, 0, 0);
     }
 
+    // ─── Reads: the pair index key ───────────────────────────────────────
+
+    /// @notice #4537 — the collateral asset a loan is listed under in the
+    ///         per-pair indexes: its one collateral asset, or the zero
+    ///         address for a basket, so every basket loan of a lending asset
+    ///         is listed together. Only the pair indexes read this; a value
+    ///         read refuses a basket ({asset}). The field is the key as it
+    ///         stands: {openBasket} and {openOfferBasket} refuse a record
+    ///         whose single collateral field is set, so a basket's is empty.
+    function pairKeyAsset(LibVaipakam.Loan storage loan) internal view returns (address) {
+        return loan.collateralAsset;
+    }
+
+    /// @notice As {pairKeyAsset}, for an offer.
+    function pairKeyAsset(LibVaipakam.Offer storage offer) internal view returns (address) {
+        return offer.collateralAsset;
+    }
+
     // ─── Writes: a single loan ───────────────────────────────────────────
 
     /// @notice Lower `loan`'s collateral by `amount_` and mark the loan.
@@ -434,6 +452,9 @@ library LibLoanCollateral {
         address lendingAsset
     ) internal {
         requireBasketShape(legs_, lendingAsset);
+        // The single collateral field stays empty on a basket, so
+        // {pairKeyAsset} reads it with no leg-record lookup.
+        if (loan.collateralAsset != address(0)) revert BasketLegsInvalid();
         LibVaipakam.BasketLeg[] storage rec = LibVaipakam.storageSlot().loanBasketLegs[loan.id];
         if (rec.length != 0) revert BasketLegsInvalid();
         for (uint256 i; i < legs_.length; ++i) rec.push(legs_[i]);
@@ -447,6 +468,7 @@ library LibLoanCollateral {
         address lendingAsset
     ) internal {
         requireBasketShape(legs_, lendingAsset);
+        if (offer.collateralAsset != address(0)) revert BasketLegsInvalid();
         LibVaipakam.BasketLeg[] storage rec = LibVaipakam.storageSlot().offerBasketLegs[offer.id];
         if (rec.length != 0) revert BasketLegsInvalid();
         for (uint256 i; i < legs_.length; ++i) rec.push(legs_[i]);

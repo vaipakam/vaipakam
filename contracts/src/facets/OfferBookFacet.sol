@@ -197,12 +197,19 @@ contract OfferBookFacet is IVaipakamErrors {
         OfferCreateFacet.OfferCreatedFields memory f;
         f.offerType = offer.offerType;
         f.assetType = offer.assetType;
-        f.collateralAssetType = LibLoanCollateral.assetType(offer);
+        // #4537 — a basket offer names no single collateral here (its legs
+        // are in `BasketLegsOffered`, emitted in the same step), and always
+        // states its own `amountMax`.
+        bool basket = LibLoanCollateral.isBasket(offer);
         f.amount = offer.amount;
         f.tokenId = offer.tokenId;
-        // #4537 — the offer's one collateral asset and amount, read once.
-        address cAsset = LibLoanCollateral.asset(offer);
-        uint256 cAmount = LibLoanCollateral.amount(offer);
+        address cAsset;
+        uint256 cAmount;
+        if (!basket) {
+            f.collateralAssetType = LibLoanCollateral.assetType(offer);
+            cAsset = LibLoanCollateral.asset(offer);
+            cAmount = LibLoanCollateral.amount(offer);
+        }
         f.collateralAsset = cAsset;
         f.collateralAmount = cAmount;
         f.interestRateBps = offer.interestRateBps;
@@ -214,7 +221,7 @@ contract OfferBookFacet is IVaipakamErrors {
         // init-LTV cap`. Apply the same collapse here so the event payload
         // mirrors what `previewMatch` sees. Lender offers always have
         // `amountMax > 0`, so the conditional is a no-op for them.
-        if (offer.amountMax == 0 && offer.offerType == LibVaipakam.OfferType.Borrower) {
+        if (!basket && offer.amountMax == 0 && offer.offerType == LibVaipakam.OfferType.Borrower) {
             uint8 effTier = OracleFacet(address(this)).getEffectiveLiquidityTier(cAsset);
             // #3685 — the new-loan cap from its one host (asset ceiling,
             // tier cap in the tiered regime, concentration step), then the

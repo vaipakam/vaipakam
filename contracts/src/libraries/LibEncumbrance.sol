@@ -1357,4 +1357,47 @@ library LibEncumbrance {
         );
         LibRevert.bubbleOnFailureTyped(ok, ret, bytes4(0));
     }
+
+    // ─── #4537 basket liens (part B owns the bodies) ─────────────────────
+    //
+    // The seam the basket offer and opening routes (part A3) call, agreed with
+    // the design thread. Until part B writes the bodies each one FAILS CLOSED
+    // with `BasketNotSupported`, so no basket's legs are taken or pledged
+    // without a lien that names them.
+
+    /// @dev The route each stub names in its refusal until B fills it in.
+    bytes4 internal constant LIEN_OFFER_BASKET =
+        bytes4(keccak256("lienOfferBasket(uint256,address,(address,uint256,uint16,uint16)[])"));
+    bytes4 internal constant RELEASE_OFFER_BASKET = bytes4(keccak256("releaseOfferBasket(uint256)"));
+    bytes4 internal constant CREATE_BASKET_COLLATERAL_LIEN = bytes4(keccak256("createBasketCollateralLien(uint256)"));
+
+    /// @notice Lock a borrower's basket offer's legs in `creator`'s vault, one
+    ///         lien naming each leg with its amount, until the offer fills or
+    ///         ends.
+    /// @param offerId The basket offer.
+    /// @param creator The offer's creator, whose vault holds the legs.
+    /// @param legs The offer's legs, as recorded.
+    function lienOfferBasket(uint256 offerId, address creator, LibVaipakam.BasketLeg[] memory legs) internal pure {
+        offerId;
+        creator;
+        legs;
+        revert LibLoanCollateral.BasketNotSupported(LIEN_OFFER_BASKET);
+    }
+
+    /// @notice Release a basket offer's lien in full (cancel, fill, expiry).
+    /// @param offerId The basket offer.
+    function releaseOfferBasket(uint256 offerId) internal pure {
+        offerId;
+        revert LibLoanCollateral.BasketNotSupported(RELEASE_OFFER_BASKET);
+    }
+
+    /// @notice Create the collateral lien of a newly opened basket loan: one
+    ///         lien naming every leg, each leg counted in its own asset's
+    ///         pledged total. Reads the loan's leg record, which the opening
+    ///         writes first, in the same step.
+    /// @param loanId The basket loan.
+    function createBasketCollateralLien(uint256 loanId) internal pure {
+        loanId;
+        revert LibLoanCollateral.BasketNotSupported(CREATE_BASKET_COLLATERAL_LIEN);
+    }
 }

@@ -320,6 +320,17 @@ contract OfferCancelFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         return st != LibVaipakam.LoanStatus.Active && st != LibVaipakam.LoanStatus.FallbackPending;
     }
 
+    /// @dev #4537 — cancel a borrower's basket offer: release the one lien
+    ///      naming its legs, then return each leg to its holder as a single
+    ///      offer's collateral is returned.
+    function _refundBasketLegs(uint256 offerId, LibVaipakam.Offer storage offer, bool byHolder) private {
+        LibEncumbrance.releaseOfferBasket(offerId);
+        LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.legs(offer);
+        for (uint256 i; i < legs.length; ++i) {
+            LibOfferRefund.refund(offerId, LibVaultOutflow.ERC20, legs[i].asset, 0, legs[i].amount, byHolder);
+        }
+    }
+
     /// @notice #3336 — whether anyone may cancel `offerId` because the route it
     ///         is bound to is dead: an offset or lender-sale vehicle whose
     ///         position moved (or whose route was closed), a refinance
@@ -541,7 +552,12 @@ contract OfferCancelFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
             // the creator's vault. The stored flag is immune to that drift.
             bool carryOver = offer.refinanceCarryOver;
             if (offer.assetType == LibVaipakam.AssetType.ERC20) {
-                if (LibLoanCollateral.assetType(offer) == LibVaipakam.AssetType.ERC20) {
+                if (LibLoanCollateral.isBasket(offer)) {
+                    // #4537 — a borrower's basket offer: release its one lien
+                    // and return every leg (a basket offer fills whole, so
+                    // nothing of a leg was used).
+                    _refundBasketLegs(offerId, offer, byHolder);
+                } else if (LibLoanCollateral.assetType(offer) == LibVaipakam.AssetType.ERC20) {
                     // #573 — release the offer-collateral lock BEFORE the
                     // refund withdraw (symmetric to the lender-principal
                     // release above). The remaining lock covers exactly
@@ -646,8 +662,9 @@ contract OfferCancelFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
             offer.lendingAsset,
             offer.amount,
             offer.tokenId,
-            LibLoanCollateral.asset(offer),
-            LibLoanCollateral.amount(offer),
+            // #4537 — a basket offer names no single collateral here.
+            LibLoanCollateral.pairKeyAsset(offer),
+            LibLoanCollateral.isBasket(offer) ? 0 : LibLoanCollateral.amount(offer),
             offer.interestRateBps,
             offer.durationDays,
             offer.amountMax,

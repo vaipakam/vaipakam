@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: BUSL-1.1
+pragma solidity ^0.8.29;
+
+import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibTiming} from "../libraries/LibTiming.sol";
+import {LibFacet} from "../libraries/LibFacet.sol";
+import {LibOfferCreate} from "../libraries/LibOfferCreate.sol";
+import {LibBasketOfferCreate} from "../libraries/LibBasketOfferCreate.sol";
+import {LibUserVault} from "../libraries/LibUserVault.sol";
+import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
+import {DiamondPausable} from "../libraries/LibPausable.sol";
+import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
+import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
+
+/**
+ * @title BasketOfferFacet
+ * @author Vaipakam Developer Team
+ * @notice #4537 A3 — posting a basket offer: an ERC-20 loan offer whose
+ *         collateral is two or three ERC-20 legs.
+ *
+ *         A lender's basket offer names the assets it accepts, two or three,
+ *         each with the lender's own cap; it fills a basket of any two of
+ *         them or of all three. A borrower's basket offer names its legs and
+ *         their amounts, which go into the borrower's own vault and stay
+ *         there under one lien until the offer fills or ends.
+ *
+ *         Every other offer term is the single offer's, in the same
+ *         `CreateOfferParams`, with every collateral field zero. Posting is
+ *         refused while the basket switch is off ({BasketFacet}).
+ * @dev Its own facet so the single-offer hosts, which sit at EIP-170, carry
+ *      none of the basket steps. The steps are {LibBasketOfferCreate}'s.
+ */
+contract BasketOfferFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErrors {
+    /// @notice Offer `offerId` is a basket with these legs: each asset, and
+    ///         for a borrower's offer its amount, for a lender's offer its
+    ///         own cap (basis points). `OfferCreated` is emitted in the same
+    ///         step and names no collateral.
+    /// @custom:event-category state-change/offer-mutation
+    event BasketLegsOffered(uint256 indexed offerId, address[] assets, uint256[] amounts, uint16[] lenderCapsBps);
+
+    /**
+     * @notice Post a basket offer.
+     * @dev The steps: check and build the offer, record it, record its legs,
+     *      bring the creator's assets into their vault (a lender's principal
+     *      up to `amountMax`, or each of a borrower's legs), then the position
+     *      token, the lock and the book entry. Any refusal reverts the whole
+     *      post. The legs' value against the principal is the fill's check,
+     *      not this one.
+     * @param params     The offer's terms. Every collateral field must be zero;
+     *                   the loan is an ERC-20 loan.
+     * @param legs       The legs. A lender's: each asset with its own cap
+     *                   above zero and no amount. A borrower's: each asset
+     *                   with its amount and no caps.
+     * @param validUntil The last second the caller will accept this post
+     *                   landing (zero: no deadline).
+     * @return offerId The new offer's id.
+     */
+    function createBasketOffer(
+        LibVaipakam.CreateOfferParams calldata params,
+        LibVaipakam.BasketLeg[] calldata legs,
+        uint64 validUntil
+    ) external nonReentrant whenNotPaused returns (uint256 offerId) {
+        LibTiming.requireDeadline(validUntil);
+        LibVaipakam.Offer memory offer = LibBasketOfferCreate.build(msg.sender, params, legs);
+        offerId = LibOfferCreate.rest(msg.sender, offer);
+        LibBasketOfferCreate.recordLegs(offerId, legs, params.lendingAsset);
+        LibUserVault.getOrCreate(msg.sender);
+        if (params.offerType == LibVaipakam.OfferType.Lender) {
+            _deposit(msg.sender, params.lendingAsset, params.amountMax == 0 ? params.amount : params.amountMax);
+        } else {
+            for (uint256 i; i < legs.length; ++i) {
+                _deposit(msg.sender, legs[i].asset, legs[i].amount);
+            }
+        }
+        LibBasketOfferCreate.finish(msg.sender, offerId, params, legs);
+        _emitLegs(offerId, legs);
+    }
+
+    /// @dev Bring `amount` of `asset` from `creator`'s wallet into their
+    ///      vault through the vault's own measured deposit.
+    function _deposit(address creator, address asset, uint256 amount) private {
+        LibFacet.crossFacetCall(
+            abi.encodeWithSelector(VaultFactoryFacet.vaultDepositERC20.selector, creator, asset, amount),
+            VaultDepositFailed.selector
+        );
+    }
+
+    function _emitLegs(uint256 offerId, LibVaipakam.BasketLeg[] calldata legs) private {
+        uint256 n = legs.length;
+        address[] memory assets = new address[](n);
+        uint256[] memory amounts = new uint256[](n);
+        uint16[] memory caps = new uint16[](n);
+        for (uint256 i; i < n; ++i) {
+            assets[i] = legs[i].asset;
+            amounts[i] = legs[i].amount;
+            caps[i] = legs[i].lenderCapBps;
+        }
+        emit BasketLegsOffered(offerId, assets, amounts, caps);
+    }
+}

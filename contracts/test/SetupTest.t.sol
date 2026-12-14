@@ -20,6 +20,7 @@ import {OfferAcceptTermsFacet} from "../src/facets/OfferAcceptTermsFacet.sol";
 import {LoanOpenRecordFacet} from "../src/facets/LoanOpenRecordFacet.sol";
 import {CadenceAdmissionFacet} from "../src/facets/CadenceAdmissionFacet.sol";
 import {BasketFacet} from "../src/facets/BasketFacet.sol";
+import {BasketOfferFacet} from "../src/facets/BasketOfferFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
@@ -567,7 +568,11 @@ contract SetupTest is Test {
 
         // Deploy facets
         cutFacet = DiamondCutFacet(ArtifactDeploy.deploy(type(DiamondCutFacet).name));
-        diamond = new VaipakamDiamond(owner, address(cutFacet));
+        // From the artifact, so the Diamond's creation code is not embedded in
+        // every suite that inherits this one (solc "Tag too large", #4537 A3a).
+        diamond = VaipakamDiamond(
+            payable(ArtifactDeploy.deploy(type(VaipakamDiamond).name, abi.encode(owner, address(cutFacet))))
+        );
 
         offerCreateFacet = OfferCreateFacet(ArtifactDeploy.deploy(type(OfferCreateFacet).name));
         offerParallelSaleFacet = OfferParallelSaleFacet(ArtifactDeploy.deploy(type(OfferParallelSaleFacet).name));
@@ -735,7 +740,7 @@ contract SetupTest is Test {
         // Preclose / Refinance / EarlyWithdrawal / PartialWithdrawal
         // quartet at slots 24-27 to unblock the PauseGating fold —
         // those slots stay where they are.
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](165);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](166);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(offerCreateFacet),
             action: IDiamondCut.FacetCutAction.Add,
@@ -1524,6 +1529,11 @@ contract SetupTest is Test {
             facetAddress: ArtifactDeploy.deploy(type(BasketFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getBasketFacetSelectors()
+        });
+        cuts[165] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(BasketOfferFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getBasketOfferFacetSelectors()
         });
         // #1306 follow-up — read-only lens facet (view/getter surface split
         // off InteractionRewardsFacet for EIP-170 headroom; shared storage).

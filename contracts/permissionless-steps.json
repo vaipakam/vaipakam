@@ -1309,6 +1309,10 @@
       "pass": "crossCheckReading",
       "flag": "CROSS_CHECK_READING_ENABLED",
       "evidence": "apps/keeper/src/crossCheckReading.ts"
+    },
+    "BasketOfferFacet.createBasketOffer(struct:LibVaipakam.CreateOfferParams,struct:LibVaipakam.BasketLeg[],uint64)": {
+      "class": "user",
+      "why": "the offer creator's own basket offer"
     }
   }
 }
