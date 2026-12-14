@@ -239,7 +239,7 @@ function BalanceCard({ b, chain, own, meta, onDone }: { b: BalanceOnly; chain: S
   const { text, format } = useCopy();
   const lend = assetName(b.lendingAsset, meta);
   const idle = b.activeSlots === 0n;
-  const { start: startAgain } = useStartAgain();
+  const { start: startAgain, waits } = useStartAgain();
   return (
     <li className="card autolend-card" data-testid="autolend-balance-card" data-asset={b.lendingAsset.toLowerCase()} data-state={idle ? 'idle' : 'unlisted'}>
       <h3>{format('autoLend.balanceTitle', { lend })}</h3>
@@ -248,10 +248,16 @@ function BalanceCard({ b, chain, own, meta, onDone }: { b: BalanceOnly; chain: S
       {idle && <p className="tier-a">{format('autoLend.balanceNote', { lend })}</p>}
       {idle && (
         <p className="tier-b">
-          <Link to="/lend" onClick={() => startAgain(own?.chainId ?? null, b.lendingAsset)} data-testid="autolend-start-again">
-            {text('autoLend.cStartLabel')}
-          </Link>{' '}
-          {text('autoLend.startAgainNote')}
+          {waits ? (
+            <span data-testid="autolend-start-again-waits">{text('autoLend.startAgainWaits')}</span>
+          ) : (
+            <>
+              <Link to="/lend" onClick={() => startAgain(own?.chainId ?? null, b.lendingAsset)} data-testid="autolend-start-again">
+                {text('autoLend.cStartLabel')}
+              </Link>{' '}
+              {text('autoLend.startAgainNote')}
+            </>
+          )}
         </p>
       )}
       {chain !== null && own !== null && <BalanceManage b={b} chain={chain} own={own} meta={meta} onDone={onDone} />}

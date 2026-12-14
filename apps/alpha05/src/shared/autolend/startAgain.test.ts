@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { dropUnsentLendForms, LEND_TERMS_KEY, startAgainPair } from './startAgain';
+import { dropUnsentLendForms, LEND_TERMS_KEY, startAgainPair, startAgainWaits } from './startAgain';
+import type { TxPhase } from '../tx/outcome';
 import { TxStore } from '../tx/txStore';
 import { LEND_ACCEPT_KEY } from '../accept/AcceptOffer';
 import { LEND_OFFER_KEY } from '../post/OfferForm';
@@ -37,24 +38,8 @@ describe('#4100 Start again drops what was not sent', () => {
     for (const k of [LEND_ACCEPT_KEY, LEND_OFFER_KEY, AUTOLEND_KEY]) expect(store.value(`${k}:pending`)).toBeNull();
     expect(store.value(`${AUTOLEND_KEY}:input`)).toBeNull();
   });
-  it('keeps the prompt and what it holds while the Terms acceptance is with the wallet', () => {
-    const store = new TxStore();
-    fill(store);
-    store.update(LEND_TERMS_KEY, (e) => ({ ...e, phase: { kind: 'signing' } }));
-    dropUnsentLendForms(store);
-    expect(store.value(`${LEND_TERMS_KEY}:session`)).not.toBeNull();
-    expect(store.value(`${AUTOLEND_KEY}:pending`)).not.toBeNull();
-    // The held action's form stays too, so Edit after the acceptance
-    // reopens what was typed.
-    expect(store.value(`${AUTOLEND_KEY}:input`)).toEqual({ amount: '1' });
-  });
-  it('still drops a form with no action held behind the Terms acceptance', () => {
-    const store = new TxStore();
-    fill(store);
-    store.setValue(`${AUTOLEND_KEY}:pending`, null);
-    store.update(LEND_TERMS_KEY, (e) => ({ ...e, phase: { kind: 'signing' } }));
-    dropUnsentLendForms(store);
-    expect(store.value(`${AUTOLEND_KEY}:input`)).toBeNull();
-    expect(store.value(`${LEND_OFFER_KEY}:pending`)).not.toBeNull();
+  it('waits while the Terms acceptance is with the wallet or the chain, and not otherwise', () => {
+    expect(startAgainWaits({ kind: 'signing' } satisfies TxPhase)).toBe(true);
+    expect(startAgainWaits({ kind: 'idle' } satisfies TxPhase)).toBe(false);
   });
 });

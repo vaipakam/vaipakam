@@ -7185,6 +7185,7 @@ export const copy = {
     // #4100 — the balance card's link to a new setup on the asset.
     cStartLabel: B('Start again'),
     startAgainNote: B('opens the Auto-lend setup for this asset, on the limits the protocol still records where it can.'),
+    startAgainWaits: B('Start again waits until the Terms acceptance on the Lend page finishes or is closed.'),
     startAgainPick: B('Choose the collateral to start Auto-lend again; this money no longer names its pair.'),
     prefillLead: B('The form opens on the limits your stopped Auto-lend on this pair still records. Change any of them.'),
     prefillReading: B('Reading what a stopped Auto-lend on this pair still records before the form opens…'),
