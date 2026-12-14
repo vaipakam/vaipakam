@@ -7236,6 +7236,33 @@ export const copy = {
     mLoseBalanceOnly: A('This takes back only money set aside and not lent. It changes no Auto-lend setting, and loans already made run on: each is on its own loan page under Positions, and is repaid to you as usual.'),
     mLoseLent: A('{{amount}} is counted against your most at once, and this step does not reach it. Each loan counts in full until its repayment is claimed or lent again, even after part is repaid.'),
   },
+  // #4444 — the borrowing's cost in all, as one yearly figure.
+  allIn: {
+    row: B('All in, a year'),
+    rowLoan: B('Loan {{n}}, all in a year'),
+    line: A(
+      'About {{pct}}% a year, simple, if repaid on the due date: {{rate}}% interest a year plus the loan initiation fee of {{fee}}, over {{days}} days, on the {{received}} you receive.',
+    ),
+    lineList: A(
+      'About {{pct}}% a year, simple, if repaid on the due date: {{rate}}% interest a year plus the loan initiation fee of {{fee}} at the list rate, over {{days}} days, on the {{received}} you receive. A fee discount can only lower it.',
+    ),
+    leaves: A('Not counted: the late fee if repaid late, the paid notification fee if you turned it on, network fees, and any change in the collateral\'s value.'),
+    early: A('Repaid before the due date, interest by time charges less interest, so the cost is lower.'),
+    earlyFullTerm: A('The whole term\'s interest is owed even if repaid early.'),
+    earlyFullTermPartial: A(
+      'The whole term\'s interest is owed if the loan is closed early; a partial repayment lowers the future interest on what it repays, which lowers the cost.',
+    ),
+    sumTitle: B('How this figure is worked out'),
+    sumInterest: A('Interest to the due date: {{interest}}, which is {{rate}}% a year on {{amount}} for {{days}} days.'),
+    sumFee: A('Loan initiation fee: {{fee}}, after any fee discount that applies to you now.'),
+    sumFeeList: A('Loan initiation fee at the list rate: {{fee}}. A fee discount can only lower it.'),
+    sumReceived: A('You receive {{received}}: the {{amount}} borrowed less the fee.'),
+    sumTotal: A('Interest and fee together: {{total}}, which is {{termPct}}% of what you receive, over {{days}} days.'),
+    sumYear: A('Scaled from {{days}} days to a 365-day year: {{pct}}% a year, not compounded, rounded up to one decimal place.'),
+    whyFee: A('not known now, because the loan initiation fee could not be read.'),
+    whyNothing: A('not known now, because the fee takes the whole amount, so nothing is received.'),
+    whyTerm: A('not known now, because the term is not set.'),
+  },
   accept: {
     title: B('Take offer #{{id}}'),
     // #3205 — an offer tied to a loan position that moved since it opened.
