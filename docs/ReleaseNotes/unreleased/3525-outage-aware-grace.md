@@ -1,4 +1,4 @@
-## alpha05 — grace ends an outage can move (PR #TBD)
+## alpha05 — grace ends an outage can move (PR #4512)
 
 Since #3410 the loan clock moves a loan's grace end past an L2 sequencer outage and its recovery hour, and alpha05 already reads every loan's due date and grace end from that clock. This change closes the places that still stated a grace period without saying so, or worked one out from the clock's dates.
 
