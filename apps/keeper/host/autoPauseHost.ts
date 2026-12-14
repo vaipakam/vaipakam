@@ -132,6 +132,9 @@ export function d1SignalStore(db: D1Database): SignalStore {
         .bind(r.chainId, r.diamond.toLowerCase(), r.at, r.signal, r.subject, r.reason, r.hash, r.outcome)
         .run();
     },
+    async clearChain(chainId) {
+      await db.prepare('DELETE FROM keeper_auto_pause_signal WHERE chain_id = ?1').bind(chainId).run();
+    },
   };
 }
 
@@ -154,6 +157,22 @@ export function d1MarkStore(db: D1Database, nowSec: () => number): MarkStore {
     async remove(chainId, name) {
       await db.prepare('DELETE FROM keeper_auto_pause_mark WHERE chain_id = ?1 AND name = ?2').bind(chainId, name).run();
     },
+    async clearChain(chainId) {
+      await db.prepare('DELETE FROM keeper_auto_pause_mark WHERE chain_id = ?1').bind(chainId).run();
+    },
+  };
+}
+
+/**
+ * The Diamond the keeper has adopted for a network, lower-case, or null when
+ * it has recorded none (keeperEpoch.ts writes keeper_deployment). A failed
+ * read throws, and the run fails for that network: an unread record is not
+ * a match.
+ */
+export function d1KeeperAdoption(db: D1Database): (chainId: number) => Promise<string | null> {
+  return async (chainId) => {
+    const row = await db.prepare('SELECT diamond FROM keeper_deployment WHERE chain_id = ?1').bind(chainId).first<{ diamond: string }>();
+    return row?.diamond ? row.diamond.toLowerCase() : null;
   };
 }
 
@@ -196,17 +215,34 @@ export function d1VaultSource(db: D1Database): VaultSource {
  * The ERC-20 assets any loan or open offer on the network has named: the
  * only assets a vault record can carry a lien or a held amount in.
  */
-export async function ledgerAssets(db: D1Database, chainId: number): Promise<Address[]> {
+export async function ledgerAssets(db: D1Database, chainId: number, extra: readonly string[] = []): Promise<Address[]> {
+  // A lien or a held amount is only ever opened in an asset a loan, an offer
+  // (on the book or signed off it), an Auto-lend slot or a lending balance
+  // names: a plain deposit opens neither, so an asset only deposited cannot
+  // read short. The treasury record also takes fees in VPFI and conversion
+  // outputs; the caller adds VPFI from the bundle and the operator's
+  // AUTO_PAUSE_LEDGER_EXTRA_ASSETS for the rest.
   const rows = await db
     .prepare(
       `SELECT lending_asset AS asset FROM loans WHERE chain_id = ?1 AND asset_type = 0
        UNION SELECT collateral_asset FROM loans WHERE chain_id = ?1 AND collateral_asset_type = 0
        UNION SELECT lending_asset FROM offers WHERE chain_id = ?1 AND asset_type = 0 AND is_stub = 0
-       UNION SELECT collateral_asset FROM offers WHERE chain_id = ?1 AND collateral_asset_type = 0 AND is_stub = 0`,
+       UNION SELECT collateral_asset FROM offers WHERE chain_id = ?1 AND collateral_asset_type = 0 AND is_stub = 0
+       UNION SELECT lending_asset FROM signed_offers WHERE chain_id = ?1 AND asset_type = 0
+       UNION SELECT collateral_asset FROM signed_offers WHERE chain_id = ?1 AND collateral_asset_type = 0
+       UNION SELECT lending_asset FROM auto_lend_slot WHERE chain_id = ?1
+       UNION SELECT collateral_asset FROM auto_lend_slot WHERE chain_id = ?1
+       UNION SELECT lending_asset FROM lending_balance WHERE chain_id = ?1`,
     )
     .bind(chainId)
     .all<{ asset: string }>();
-  return snapshotAssets((rows.results ?? []).map((r) => r.asset), chainId, 'autoPause');
+  return snapshotAssets([...(rows.results ?? []).map((r) => r.asset), ...extra], chainId, 'autoPause');
+}
+
+/** The assets a chain's treasury record may hold that no book names: VPFI, and the operator's list. */
+export function extraLedgerAssets(chainId: number, settings: { ledgerExtraAssets: readonly string[] }, vpfi: readonly (string | undefined)[]): string[] {
+  const listed = settings.ledgerExtraAssets.filter((e) => e.startsWith(`${chainId}:`)).map((e) => e.slice(e.indexOf(':') + 1));
+  return [...vpfi.filter((a): a is string => typeof a === 'string'), ...listed];
 }
 
 /** One minute of the watcher. Rebuilt from the environment each time. */
@@ -271,7 +307,7 @@ export function createAutoPauseTick(deps: { vars: () => Vars; log: (line: string
           admin: dep.admin as Address,
           timelock: dep.timelock as Address | undefined,
           pairAssets: () => trackedPairAssets({ DB: db } as unknown as Env, c.id),
-          ledgerAssets: () => ledgerAssets(db, c.id),
+          ledgerAssets: () => ledgerAssets(db, c.id, extraLedgerAssets(c.id, settings, [dep.vpfiToken, dep.vpfiMirror])),
           anchorJson: ANCHOR_FILES[c.id]?.json,
         }),
       ];
@@ -283,6 +319,7 @@ export function createAutoPauseTick(deps: { vars: () => Vars; log: (line: string
       vaults: d1VaultSource(db),
       settings,
       armed: autoPauseArmed(vars),
+      adopted: d1KeeperAdoption(keeperDb),
       holdLease: async () => {
         const renewed = await claimLease(keeperDb, vars, deps.hostname);
         if (!renewed.held) deps.log(`[auto-pause] lease lost mid-run: ${renewed.reason}`);

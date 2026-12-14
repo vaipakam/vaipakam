@@ -210,14 +210,25 @@ export async function placeCodeChange(deps: {
   if (unexplained === null && scanned < block) {
     const to = scanned + MAX_SCAN_BLOCKS < block ? scanned + MAX_SCAN_BLOCKS : block;
     const txs = await deps.changes(scanned + 1n, to);
-    const byHash = new Map<string, ChangeTx>();
-    for (const t of txs) if (!byHash.has(t.hash.toLowerCase())) byHash.set(t.hash.toLowerCase(), t);
+    // Every distinct change is judged on its own, even when one transaction
+    // carries several (a cut on the Diamond and a beacon step together): the
+    // explanation depends on the emitter and the event, so one explained
+    // change never covers another in the same transaction. The count is of
+    // transactions.
+    const byChange = new Map<string, ChangeTx>();
+    const hashes = new Set<string>();
+    for (const t of txs) {
+      const hash = t.hash.toLowerCase();
+      hashes.add(hash);
+      const id = `${hash}|${t.emitter.toLowerCase()}|${t.event}`;
+      if (!byChange.has(id)) byChange.set(id, t);
+    }
     let firstUnexplained: string | null = null;
-    for (const t of byHash.values()) {
+    for (const t of byChange.values()) {
       const e = await deps.explain(t);
       if (e.kind === 'unexplained' && firstUnexplained === null) firstUnexplained = `${t.hash} (${t.event} on ${t.emitter}, block ${t.block}): ${e.why}`;
     }
-    found += byHash.size;
+    found += hashes.size;
     scanned = to;
     await marks.set(chainId, 'code-found', String(found));
     if (firstUnexplained !== null) {

@@ -86,6 +86,12 @@ export interface AutoPauseSettings {
   ledgerConfirmSec: number;
   /** `chainId:asset` (lowercase) of assets whose ledger signal alerts only. */
   alertOnlyAssets: string[];
+  /**
+   * `chainId:asset` (lowercase) of assets the ledger signal reads beside the
+   * ones the indexer's books name: a treasury conversion output, or any asset
+   * a record can carry that no loan, offer or Auto-lend slot names.
+   */
+  ledgerExtraAssets: string[];
 }
 
 export const AUTO_PAUSE_DEFAULTS: AutoPauseSettings = {
@@ -95,9 +101,11 @@ export const AUTO_PAUSE_DEFAULTS: AutoPauseSettings = {
   roomFloorBps: 500,
   ledgerConfirmSec: 5 * 60,
   alertOnlyAssets: [],
+  ledgerExtraAssets: [],
 };
 
-type NumericSetting = Exclude<keyof AutoPauseSettings, 'alertOnlyAssets'>;
+type ListSetting = 'alertOnlyAssets' | 'ledgerExtraAssets';
+type NumericSetting = Exclude<keyof AutoPauseSettings, ListSetting>;
 
 /** The bounds each number is held inside; a value outside is refused, not clamped. */
 export const SETTING_BOUNDS: Record<NumericSetting, [number, number]> = {
@@ -115,6 +123,7 @@ export const SETTING_ENV: Record<keyof AutoPauseSettings, string> = {
   roomFloorBps: 'AUTO_PAUSE_ROOM_FLOOR_BPS',
   ledgerConfirmSec: 'AUTO_PAUSE_LEDGER_CONFIRM_SEC',
   alertOnlyAssets: 'AUTO_PAUSE_ALERT_ONLY_ASSETS',
+  ledgerExtraAssets: 'AUTO_PAUSE_LEDGER_EXTRA_ASSETS',
 };
 
 /**
@@ -124,7 +133,7 @@ export const SETTING_ENV: Record<keyof AutoPauseSettings, string> = {
  * a setting nobody meant is worse than none.
  */
 export function readAutoPauseSettings(vars: Record<string, string | undefined>): { settings: AutoPauseSettings; refused: string[] } {
-  const settings: AutoPauseSettings = { ...AUTO_PAUSE_DEFAULTS, alertOnlyAssets: [] };
+  const settings: AutoPauseSettings = { ...AUTO_PAUSE_DEFAULTS, alertOnlyAssets: [], ledgerExtraAssets: [] };
   const refused: string[] = [];
   for (const key of Object.keys(SETTING_BOUNDS) as NumericSetting[]) {
     const raw = vars[SETTING_ENV[key]]?.trim();
@@ -141,16 +150,17 @@ export function readAutoPauseSettings(vars: Record<string, string | undefined>):
     }
     settings[key] = n;
   }
-  const list = vars[SETTING_ENV.alertOnlyAssets]?.trim();
-  if (list) {
+  for (const name of ['alertOnlyAssets', 'ledgerExtraAssets'] as const) {
+    const list = vars[SETTING_ENV[name]]?.trim();
+    if (!list) continue;
     for (const entry of list.split(',').map((e) => e.trim()).filter(Boolean)) {
       if (!/^\d+:0x[0-9a-fA-F]{40}$/.test(entry)) {
-        refused.push(`${SETTING_ENV.alertOnlyAssets} entry "${entry}" is not chainId:0xaddress`);
+        refused.push(`${SETTING_ENV[name]} entry "${entry}" is not chainId:0xaddress`);
         continue;
       }
-      settings.alertOnlyAssets.push(entry.toLowerCase());
+      settings[name].push(entry.toLowerCase());
     }
-    settings.alertOnlyAssets = [...new Set(settings.alertOnlyAssets)].sort();
+    settings[name] = [...new Set(settings[name])].sort();
   }
   return { settings, refused };
 }
@@ -163,6 +173,7 @@ export function settingsLine(s: AutoPauseSettings): string {
     'code: an unexplained change pauses once a later block confirms it',
     `ledger: pauses once confirmed ${s.ledgerConfirmSec}s later in a later block`,
     `ledger alert-only assets: ${s.alertOnlyAssets.length ? s.alertOnlyAssets.join(', ') : 'none'}`,
+    `ledger extra assets: ${s.ledgerExtraAssets.length ? s.ledgerExtraAssets.join(', ') : 'none'}`,
   ].join('; ');
 }
 
@@ -303,7 +314,21 @@ export interface SignalStore {
   open(chainId: number): Promise<Map<string, SignalRow>>;
   upsert(chainId: number, signal: SignalId, subject: string, row: SignalRow): Promise<void>;
   clear(chainId: number, signal: SignalId, subject: string): Promise<void>;
-  recordSend(row: { chainId: number; diamond: Address; at: number; signal: SignalId; subject: string; reason: string; hash: string | null; outcome: string }): Promise<void>;
+  recordSend(row: SendRecord): Promise<void>;
+  /** Delete every signal row of a network (its Diamond changed under this run). */
+  clearChain(chainId: number): Promise<void>;
+}
+
+/** One pause the watcher sent or the chain refused, as the audit table keeps it. */
+export interface SendRecord {
+  chainId: number;
+  diamond: Address;
+  at: number;
+  signal: SignalId;
+  subject: string;
+  reason: string;
+  hash: string | null;
+  outcome: string;
 }
 
 /** Named marks per network (chain 0 for the service's own). */
@@ -311,6 +336,8 @@ export interface MarkStore {
   get(chainId: number, name: string): Promise<string | null>;
   set(chainId: number, name: string, value: string): Promise<void>;
   remove(chainId: number, name: string): Promise<void>;
+  /** Delete every mark of a network. */
+  clearChain(chainId: number): Promise<void>;
 }
 
 export const storeKey = (signal: SignalId, subject: string) => `${signal}|${subject.toLowerCase()}`;
@@ -378,6 +405,14 @@ export interface RunDeps {
   vaults: VaultSource;
   settings: AutoPauseSettings;
   armed: boolean;
+  /**
+   * The Diamond the keeper has adopted for a network (keeper_deployment), or
+   * null when it has recorded none. The watcher writes a network's private
+   * rows only once this equals its own configured Diamond: the keeper's
+   * adoption refuses private rows written before its record, and owns the
+   * reset when the Diamond changes.
+   */
+  adopted: (chainId: number) => Promise<string | null>;
   /** Renew the lease; false stops the run before any send. */
   holdLease: () => Promise<boolean>;
   /** Post to the operator chat under a key, re-sent at most every interval. */
@@ -418,6 +453,28 @@ async function noteSettings(deps: RunDeps): Promise<void> {
 async function runChain(chain: AutoPauseChain, deps: RunDeps): Promise<void> {
   const now = deps.nowSec();
   const tag = `[auto-pause] ${chain.name}`;
+  const diamond = chain.diamond.toLowerCase();
+  const adopted = await deps.adopted(chain.chainId);
+  if (adopted !== diamond) {
+    const why = `the keeper has ${adopted === null ? 'not yet adopted any Diamond' : `adopted ${adopted}, not ${diamond}`} for this network`;
+    deps.log(`${tag}: not read this run: ${why}`);
+    // Keyed to no chain: a chain-scoped alert row is itself a private row
+    // the keeper's adoption would refuse.
+    await deps.alert(null, `auto-pause:adoption:${chain.chainId}:${adopted ?? 'none'}:${diamond}`, `Auto-pause watcher on ${chain.name} is NOT watching: ${why}. It starts once the keeper has adopted the configured Diamond ${diamond}; until then nothing on this network can pause automatically.`, REALERT_SEC);
+    return;
+  }
+  await retryPendingSend(chain, deps);
+  // The watcher's own epoch: rows written for another Diamond (a run that
+  // overlapped the keeper's reset) are dropped before anything reads them.
+  const mine = await deps.marks.get(chain.chainId, 'diamond');
+  if (mine !== diamond) {
+    if (mine !== null) {
+      await deps.store.clearChain(chain.chainId);
+      await deps.marks.clearChain(chain.chainId);
+      deps.log(`${tag}: cleared the rows written for ${mine}; watching ${diamond}`);
+    }
+    await deps.marks.set(chain.chainId, 'diamond', diamond);
+  }
   const roles = await chain.roles();
   const keyRefused = roleRefusal(roles);
   if (keyRefused !== null) {
@@ -451,7 +508,10 @@ async function runChain(chain: AutoPauseChain, deps: RunDeps): Promise<void> {
     const key = storeKey(r.signal, r.subject);
     seen.add(key);
     if (!isObservation(r)) {
-      // Unreadable: the row stays as it was, neither counted nor cleared.
+      // Unreadable: the row stays as it was, neither counted nor cleared. A
+      // signal unread as a whole (the code comparison, or a step's '*') keeps
+      // every row of that signal, whatever its subject.
+      if (r.signal === 'code' || r.subject === '*') failed.add(r.signal);
       deps.log(`${tag}: ${r.signal} ${r.subject} unreadable: ${r.why}`);
       await deps.alert(chain.chainId, `auto-pause:unreadable:${chain.chainId}:${key}`, `Auto-pause watcher on ${chain.name}: signal ${SIGNAL_NUMBER[r.signal]} (${r.signal}) for ${r.subject} could not be read: ${r.why}. It is not counted while it cannot be read.`, REALERT_SEC);
       continue;
@@ -569,9 +629,12 @@ async function codeReading(chain: AutoPauseChain, deps: RunDeps, block: bigint):
     explain: (tx) => chain.explainChange(tx),
   });
   if (placed.kind === 'placing') return { signal: 'code', subject, why: placed.why };
+  // The row is keyed by how the change is placed, so a change first read as
+  // explained (or unplaceable) and later found unexplained starts its own
+  // count: the later-block confirmation is of the unexplained reading.
   const obs: Observation = {
     signal: 'code',
-    subject,
+    subject: `${subject}:${placed.kind}`,
     asset: null,
     holding: true,
     figures: placed.figures,
@@ -613,8 +676,14 @@ async function ledgerReadings(chain: AutoPauseChain, deps: RunDeps, open: Map<st
     for (const f of await chain.vaultLedgers(plan.vaults, assets, block)) out.push(toReading('vault-ledger', f));
   }
   await plan.commit();
-  const t = await chain.treasuryLedgers(assets, block);
-  if (Array.isArray(t)) for (const f of t) out.push(toReading('treasury-ledger', f));
+  // The treasury read is its own failure: the vault readings above are kept
+  // (their cursors have moved) whatever happens here.
+  try {
+    const t = await chain.treasuryLedgers(assets, block);
+    if (Array.isArray(t)) for (const f of t) out.push(toReading('treasury-ledger', f));
+  } catch (err) {
+    out.push({ signal: 'treasury-ledger', subject: '*', why: shortError(err) });
+  }
   return out;
 }
 
@@ -636,7 +705,7 @@ async function sendPause(chain: AutoPauseChain, deps: RunDeps, tripped: { obs: O
   if (!(await deps.holdLease())) return hold('this copy does not hold the auto-pause lease');
 
   const out = await chain.autoPause(reason);
-  await deps.store.recordSend({
+  const record: SendRecord = {
     chainId: chain.chainId,
     diamond: chain.diamond,
     at: now,
@@ -645,7 +714,20 @@ async function sendPause(chain: AutoPauseChain, deps: RunDeps, tripped: { obs: O
     reason,
     hash: out.kind === 'sent' ? out.hash : null,
     outcome: out.kind === 'sent' ? out.status : `refused: ${out.reason}`,
-  });
+  };
+  // The send has happened: the operators hear of it whatever the audit write
+  // does. A failed write is kept as a mark and written by a later run.
+  let audit = '';
+  try {
+    await deps.store.recordSend(record);
+  } catch (err) {
+    audit = ` The audit record could not be written (${shortError(err)}); a later run writes it.`;
+    try {
+      await deps.marks.set(chain.chainId, 'send-pending', JSON.stringify(record));
+    } catch (err2) {
+      audit = ` The audit record could not be written, nor kept for a later run (${shortError(err2)}): this alert is the only record.`;
+    }
+  }
   let said: string;
   if (out.kind === 'sent') {
     let windowEnd = 'unknown (the window could not be read after the send)';
@@ -655,12 +737,24 @@ async function sendPause(chain: AutoPauseChain, deps: RunDeps, tripped: { obs: O
     } catch {
       // stated as unknown above
     }
-    said = `AUTO-PAUSE SENT on ${chain.name} (${out.status}), tx ${out.hash}. Reason on chain: ${reason}.${detail}${others} The window ends by itself at ${windowEnd}. If this is a real fault, the Pauser Safe must put a standing pause in place before then.`;
+    said = `AUTO-PAUSE SENT on ${chain.name} (${out.status}), tx ${out.hash}. Reason on chain: ${reason}.${detail}${others} The window ends by itself at ${windowEnd}. If this is a real fault, the Pauser Safe must put a standing pause in place before then.${audit}`;
   } else {
-    said = `Auto-pause on ${chain.name} NOT sent: the chain refused it in simulation (${out.reason}). Reason it would have carried: ${reason}.${others} The Pauser Safe can pause by hand.`;
+    said = `Auto-pause on ${chain.name} NOT sent: the chain refused it in simulation (${out.reason}). Reason it would have carried: ${reason}.${others} The Pauser Safe can pause by hand.${audit}`;
   }
   deps.log(`[auto-pause] ${chain.name}: ${said}`);
   await deps.alert(chain.chainId, `auto-pause:send:${chain.chainId}:${now}`, said, 0);
+}
+
+/** Write a send's audit record that an earlier run could not write. */
+async function retryPendingSend(chain: AutoPauseChain, deps: RunDeps): Promise<void> {
+  const pending = await deps.marks.get(chain.chainId, 'send-pending');
+  if (pending === null) return;
+  try {
+    await deps.store.recordSend(JSON.parse(pending) as SendRecord);
+    await deps.marks.remove(chain.chainId, 'send-pending');
+  } catch (err) {
+    deps.log(`[auto-pause] ${chain.name}: the pending audit record is still not written: ${shortError(err)}`);
+  }
 }
 
 /** A short stable tag for an alert key (FNV-1a, 32 bits). */

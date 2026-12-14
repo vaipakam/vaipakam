@@ -597,8 +597,13 @@ writes nothing to the shared database.
    at least 5 minutes apart in different blocks. Each run reads the vaults
    with open signals, the vaults that moved since the last run, and a slice
    of every vault; the whole sweep completes within a day, and the operators
-   hear when it does not. An asset on `AUTO_PAUSE_ALERT_ONLY_ASSETS` (one
-   that rebases or takes a fee in transfer) alerts only.
+   hear when it does not. The assets read are every ERC-20 a loan, an offer
+   (on the book or signed), an Auto-lend slot or a lending balance names, the
+   network's VPFI, and those listed in `AUTO_PAUSE_LEDGER_EXTRA_ASSETS` (a
+   treasury conversion output, for one). A plain deposit opens no lien and no
+   held amount, so an asset only deposited cannot read short. An asset on
+   `AUTO_PAUSE_ALERT_ONLY_ASSETS` (one that rebases or takes a fee in
+   transfer) alerts only.
 
 **Two alerts beside the signals**, neither of which pauses: any ownership
 transfer, or one started, on a watched contract (the Diamond, the vault
@@ -610,7 +615,16 @@ runs on a network.
 chain: pausing the whole platform for one asset is more than either signal
 justifies. They still count and post as the others do.
 
-**Settings.** The holds, the reads, the floor and the alert-only list are
+**Waiting on the keeper.** The watcher writes a network's rows only once the
+keeper has adopted the Diamond the watcher is configured for
+(`keeper_deployment`): the keeper refuses private rows written before its
+record, and it owns the reset when the Diamond changes. Until then the
+watcher reads nothing on that network and posts that it is not watching. It
+also records the Diamond its own rows were written for, and drops them if
+that differs. If the audit record of a send cannot be written, the send's
+alert says so and a later run writes it.
+
+**Settings.** The holds, the reads, the floor and the asset lists are
 settings in the env file, each bounded; a value out of bounds stops the
 service at start-up. The values in force are printed at start-up and posted
 to the ops chat, and so is every change.
