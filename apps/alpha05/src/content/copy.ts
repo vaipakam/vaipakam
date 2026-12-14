@@ -7784,9 +7784,10 @@ export const copy = {
     rowPeriodGrace: B('Grace for a missed period'),
     periodGraceUnread: B('Could not be read now, so its length is not known'),
     // The period's grace end moves with a pause (`LibPeriodicInterest.periodEndAt`
-    // carries the pause credit) but not with a sequencer outage, unlike a
-    // loan's grace end (#3525), so this line names only the pause.
-    periodGrace: A("{{span}} under today's settings, which governance can change. A pause can move its end later."),
+    // carries the pause credit) and, by the #3525 design ruling, past a network
+    // outage's recovery time, like a loan's grace end. An open loan's dates are
+    // the chain's own (`previewPeriodicSettle`), never worked out here.
+    periodGrace: A("{{span}} under today's settings, which governance can change. A pause or a network outage can move its end later."),
     rowPeriodSettle: B('Who settles a missed period'),
     settleUnknown: B('Anyone may, after its grace; whether the keeper service does it here is not known'),
     settleArmed: B('Anyone may, after its grace; the keeper service does it here'),

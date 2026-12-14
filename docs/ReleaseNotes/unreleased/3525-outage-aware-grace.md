@@ -10,4 +10,4 @@ The grace for a missed interest period is moved by a pause but not by an outage 
 
 Advances #3525. The connected app, the shared loan clock helpers, the keeper and the indexer parts of the issue belong to their own areas.
 
-> Caveat: a missed period's grace end does not move for a sequencer outage on chain; whether it should is raised as a design question.
+> Caveat: by design ruling, a missed period's grace end also moves past a network outage's recovery time. The contract change that does this is built separately; until it reaches a network, that end moves only for a pause there.
