@@ -16,10 +16,13 @@ import {RefinanceFacet} from "../facets/RefinanceFacet.sol";
 import {LibMetricsHooks} from "./LibMetricsHooks.sol";
 import {LibPositionNFT} from "./LibPositionNFT.sol";
 import {OfferAcceptFacet} from "../facets/OfferAcceptFacet.sol";
+import {OfferAcceptTermsFacet} from "../facets/OfferAcceptTermsFacet.sol";
 import {VaultFactoryFacet} from "../facets/VaultFactoryFacet.sol";
 import {EncumbranceMutateFacet} from "../facets/EncumbranceMutateFacet.sol";
 import {OfferCreateFacet} from "../facets/OfferCreateFacet.sol";
-import {RiskPreviewFacet} from "../facets/RiskPreviewFacet.sol";
+import {RiskAccessFacet} from "../facets/RiskAccessFacet.sol";
+import {LibRiskAccess} from "./LibRiskAccess.sol";
+import {LibEncumbrance} from "./LibEncumbrance.sol";
 import {LibRefinanceNetting} from "./LibRefinanceNetting.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 
@@ -113,31 +116,40 @@ library LibOfferMatchExecute {
     /// @notice Burning the consumed transient lender-slice position NFT failed.
     error NFTBurnFailed();
 
+    /// @notice A value built in the call named a lender side the match core
+    ///         cannot fund: in stage 2 only an Auto-lend slot builds a lender
+    ///         value, and its principal is the owner's lending balance.
+    error ValueLenderSourceUnsupported(LibVaipakam.LoanSource kind);
+
     /// @dev #671 phase 2 (#728 PR-2b) — re-assert the progressive-risk gate for
-    ///      BOTH paired offers' creators at the matcher, against the LIVE
-    ///      tier/consent state, mirroring the create-time chokepoint
-    ///      (`OfferCreateFacet`). The classification + PairId resolution
-    ///      (including the borrower-offer-pair surface and the sale-vehicle
-    ///      seller-exempt / buyer-gated split) lives in
-    ///      `RiskPreviewFacet.assertMatchAllowed` — delegated via a cross-facet
-    ///      call so the heavy classifier doesn't inline into this facet (which is
-    ///      near the EIP-170 ceiling). The inner `RiskTierTooLow` /
-    ///      `IlliquidPairNotConsented` revert bubbles. No-op unless
-    ///      `riskAccessGateEnabled` (guarded so a gate-off match pays no
-    ///      cross-call).
+    ///      BOTH paired sides at the matcher, against the LIVE tier/consent
+    ///      state, mirroring the create-time chokepoint (`OfferCreateFacet`).
+    ///      Both actors are gated against the BORROWER side's pair (the loan
+    ///      copies its token ids / prepay from that side, so the lender must
+    ///      consent to the pair it actually joins). A sale vehicle never
+    ///      reaches a match (refused in {executeMatchFor}), so the
+    ///      seller-exempt split `RiskPreviewFacet.assertMatchAllowed` keeps for
+    ///      previews does not arise here. #3851 — read from the two values,
+    ///      so a side built in the call is gated the same way: its party is
+    ///      its creator (it has no token). The rule itself stays on
+    ///      `RiskAccessFacet.requireActorMayTransact`, one self-call per
+    ///      actor. No-op unless `riskAccessGateEnabled`.
     function _assertMatchCreatorsRiskAccess(
-        uint256 lenderOfferId,
-        uint256 borrowerOfferId
-    ) private {
+        LibVaipakam.Offer memory L,
+        LibVaipakam.Offer memory B
+    ) private view {
         if (!LibVaipakam.cfgRiskAccessGateEnabled()) return;
-        LibFacet.crossFacetCall(
-            abi.encodeWithSelector(
-                RiskPreviewFacet.assertMatchAllowed.selector,
-                lenderOfferId,
-                borrowerOfferId
-            ),
-            bytes4(0)
-        );
+        LibRiskAccess.PairId memory pair = LibRiskAccess.PairId({
+            lendAsset: B.lendingAsset,
+            lendType: B.assetType,
+            lendTokenId: B.tokenId,
+            collAsset: B.collateralAsset,
+            collType: B.collateralAssetType,
+            collTokenId: B.collateralTokenId,
+            prepayAsset: B.prepayAsset
+        });
+        RiskAccessFacet(address(this)).requireActorMayTransact(LibOfferRefund.holderOfMemory(L), pair);
+        RiskAccessFacet(address(this)).requireActorMayTransact(LibOfferRefund.holderOfMemory(B), pair);
     }
 
     /// @notice Shared match-execution core for `matchOffers`, the v0.6
@@ -175,6 +187,11 @@ library LibOfferMatchExecute {
     ///         borrow names no matcher (`address(0)`), so no match share is
     ///         paid and the whole initiation fee goes to the treasury, as the
     ///         design requires ("the borrower is never paid a share").
+    /// @dev    #3851 — loads both stored offers ONCE, runs the checks only a
+    ///         stored id can fail (the vehicles, the collection parent, the
+    ///         refinance request), and hands the two values to
+    ///         {executeMatchValues}, whose source is the lender offer on the
+    ///         book.
     /// @param matcher The match-share recipient, or `address(0)` for none.
     function executeMatchFor(
         uint256 lenderOfferId,
@@ -185,8 +202,63 @@ library LibOfferMatchExecute {
         internal
         returns (uint256 loanId)
     {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        // Both sides are stored offers named by id. Id zero is the mark of a
+        // value built in the call, so it is refused by name here; the loaded
+        // core then reads each record once and refuses an id with no record,
+        // so an unknown id never passes as a value.
+        if (lenderOfferId == 0 || borrowerOfferId == 0) revert InvalidOfferType();
+        LibVaipakam.Offer memory L;
+        L.id = lenderOfferId;
+        LibVaipakam.Offer memory B;
+        B.id = borrowerOfferId;
+        return executeMatchLoaded(
+            L, B, borrowerCollFloor, matcher, LibVaipakam.LoanSource.BookMatch, bytes32(lenderOfferId)
+        );
+    }
 
+    /// @notice The match core for a fill that builds one side in the call
+    ///         (#3851): a side named by a non-zero id is loaded from storage
+    ///         here, once, whatever else the caller put in it, and is held to
+    ///         the refusals keyed by a stored offer; a side with id zero is
+    ///         the value its builder (the slot rule or the instant borrow)
+    ///         checked and built in this call.
+    function executeMatchLoaded(
+        LibVaipakam.Offer memory L,
+        LibVaipakam.Offer memory B,
+        uint256 borrowerCollFloor,
+        address matcher,
+        LibVaipakam.LoanSource kind,
+        bytes32 ref
+    ) internal returns (uint256 loanId) {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        if (L.id != 0) L = _loadStored(s, L.id);
+        if (B.id != 0) B = _loadStored(s, B.id);
+        // The refusals keyed by a stored offer's id are written once in this
+        // library ({requireStoredMatchable}) and run on the accept-terms host,
+        // a Diamond-only view self-call, for the match facet's EIP-170 room.
+        OfferAcceptTermsFacet(address(this)).requireStoredMatchable(L.id, B.id);
+        return executeMatchValues(L, B, borrowerCollFloor, matcher, kind, ref);
+    }
+
+    /// @dev A stored offer as a value; an id with no stored offer is refused.
+    function _loadStored(LibVaipakam.Storage storage s, uint256 offerId)
+        private
+        view
+        returns (LibVaipakam.Offer memory o)
+    {
+        o = s.offers[offerId];
+        if (o.id != offerId) revert InvalidOfferType();
+    }
+
+    /// @notice The refusals keyed by a stored offer's id, which a value built
+    ///         in the call can never meet. Run only by
+    ///         `OfferAcceptTermsFacet.requireStoredMatchable`, which the match
+    ///         core self-calls, so the rule is compiled into one facet.
+    function requireStoredMatchable(
+        LibVaipakam.Storage storage s,
+        uint256 lenderOfferId,
+        uint256 borrowerOfferId
+    ) internal view {
         // #595 — carry-over-aware matched refinance. A refinance-tagged BORROWER
         // offer is matchable ONLY as an AON carry-over match that passes the
         // exhaustive admission mirror of `RefinanceFacet._refinanceLoanLogic`
@@ -198,9 +270,40 @@ library LibOfferMatchExecute {
         // (no identity-gate divergence), and the old lien is retagged atomically.
         // A LENDER offer is never refinance-tagged. Anything tagged that fails
         // admission reverts here, exactly as the atomic path would.
+        // A side built in the call (id 0) has none of these rows: skipped
+        // by name, so no id-keyed row is ever read for it.
+        if (lenderOfferId != 0) _requireStoredLenderMatchable(s, lenderOfferId);
+        if (borrowerOfferId != 0) _requireStoredBorrowerMatchable(s, borrowerOfferId);
+    }
+
+    /// @dev The lender-side refusals keyed by a stored offer's id.
+    function _requireStoredLenderMatchable(LibVaipakam.Storage storage s, uint256 lenderOfferId) private view {
         if (s.offers[lenderOfferId].refinanceTargetLoanId != 0) {
             revert RefinanceTaggedOfferNotMatchable();
         }
+        // #1001 (S3, Codex #1070 r4) — a linked Preclose Option-3 offset offer is
+        // a LENDER offer that MUST settle through `completeOffsetInternal`, which
+        // only fires on the direct `acceptOffer` path (the auto-complete hop keys
+        // on the accepted offer's `offsetOfferToLoanId`). On the match path the
+        // accepted-flip defers to the dust-close block and the offset auto-
+        // complete never runs, so a matched offset would consume the vehicle
+        // WITHOUT settling the old lender. Reject up front (bots skip it at
+        // preview), exactly as a sale vehicle is rejected on the borrower side.
+        if (s.offsetOfferToLoanId[lenderOfferId] != 0) {
+            revert OffsetVehicleNotMatchable();
+        }
+        // #3328 — a collection offer fills only through its own entry, which
+        // matches a one-token slice of it, never the offer itself.
+        if (s.collectionOffer[lenderOfferId].set.kind != LibVaipakam.CollateralSetKind.None) {
+            revert IVaipakamErrors.CollectionParentNotFillable(lenderOfferId);
+        }
+    }
+
+    /// @dev The borrower-side refusals keyed by a stored offer's id.
+    function _requireStoredBorrowerMatchable(LibVaipakam.Storage storage s, uint256 borrowerOfferId)
+        private
+        view
+    {
         // #951 (redesign D3) — a lender position-sale vehicle is a full-principal,
         // all-or-nothing transfer accepted ONLY through the direct `acceptOffer`
         // path, where `offer.accepted` is set before the auto-complete hop. On the
@@ -213,538 +316,360 @@ library LibOfferMatchExecute {
         if (s.saleOfferToLoanId[borrowerOfferId] != 0) {
             revert SaleVehicleNotMatchable();
         }
-        // #1001 (S3, Codex #1070 r4) — a linked Preclose Option-3 offset offer is
-        // a LENDER offer that MUST settle through `completeOffsetInternal`, which
-        // only fires on the direct `acceptOffer` path (the auto-complete hop keys
-        // on the accepted offer's `offsetOfferToLoanId`). On the match path the
-        // accepted-flip defers to the dust-close block and the offset auto-
-        // complete never runs, so a matched offset would consume the vehicle
-        // WITHOUT settling the old lender — leaving the original loan Active with a
-        // live link + NFT lock and, once time drifts past the maturity guard, no
-        // recovery even by manual `completeOffset`. Reject up front (bots skip it
-        // at preview), exactly as the sale vehicle is rejected above. An offset is
-        // a full-principal transfer, not a range/partial order.
-        if (s.offsetOfferToLoanId[lenderOfferId] != 0) {
-            revert OffsetVehicleNotMatchable();
-        }
-        // #3328 — a collection offer fills only through its own entry, which
-        // matches a one-token slice of it, never the offer itself.
-        if (s.collectionOffer[lenderOfferId].set.kind != LibVaipakam.CollateralSetKind.None) {
-            revert IVaipakamErrors.CollectionParentNotFillable(lenderOfferId);
-        }
         // #3844 — a borrower offer posted to take over a loan's obligation is
         // consumed only by that loan's handover, never matched into a new loan.
         if (s.takeoverOfferLoan[borrowerOfferId] != 0) {
             revert IVaipakamErrors.TakeoverOfferNotFillable(borrowerOfferId);
         }
-        {
-            uint256 bRefiTarget =
-                s.offers[borrowerOfferId].refinanceTargetLoanId;
-            if (
-                bRefiTarget != 0 &&
-                !LibAutoRefinanceCheck.matchAdmissible(
-                    s, bRefiTarget, s.offers[borrowerOfferId]
-                )
-            ) {
-                revert RefinanceTaggedOfferNotMatchable();
-            }
+        uint256 bRefiTarget = s.offers[borrowerOfferId].refinanceTargetLoanId;
+        if (
+            bRefiTarget != 0 &&
+            !LibAutoRefinanceCheck.matchAdmissible(s, bRefiTarget, s.offers[borrowerOfferId])
+        ) {
+            revert RefinanceTaggedOfferNotMatchable();
         }
+    }
+
+    /// @notice The match core on two offer values (#3851). Each side is a
+    ///         stored offer its entry loaded once (`id != 0`), or a side built
+    ///         in the call by one of the closed list of builders (`id == 0`):
+    ///         a lender side from an Auto-lend slot or a rate auction's filled
+    ///         bid, a borrower side from the instant borrower's request or a
+    ///         rate auction's borrower. Every match check runs on both. The
+    ///         steps that apply a fill to a resting offer (its lien, its
+    ///         remaining amount, its close, its token, its events) run only
+    ///         for a side that rests on the book.
+    /// @dev    Funds are never free of a lien in between: a slot side's
+    ///         principal leaves the owner's lending balance (a rate auction
+    ///         bid's principal, the fill lien) in the step just
+    ///         before the accept delivers it, exactly where a stored lender
+    ///         offer's lien is reduced; a built borrower side's collateral is
+    ///         under the fill lien its builder placed when it funded it, and
+    ///         that lien is released only after the loan's own collateral lien
+    ///         exists, so no fee the accept draws can spend it.
+    /// @param kind The loan's source kind; `ref` its reference
+    ///        ({LibVaipakam.LoanSource}).
+    function executeMatchValues(
+        LibVaipakam.Offer memory L,
+        LibVaipakam.Offer memory B,
+        uint256 borrowerCollFloor,
+        address matcher,
+        LibVaipakam.LoanSource kind,
+        bytes32 ref
+    ) internal returns (uint256 loanId) {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
 
         // Pre-flight via the shared core; map structured errors into
         // typed reverts declared on this library.
-        LibOfferMatch.MatchResult memory mr =
-            LibOfferMatch.previewMatch(
-                lenderOfferId, borrowerOfferId, borrowerCollFloor
-            );
-        if (mr.errorCode != LibOfferMatch.MatchError.Ok) {
-            if (mr.errorCode == LibOfferMatch.MatchError.AssetMismatch
-                || mr.errorCode == LibOfferMatch.MatchError.AssetTypeMismatch) {
-                revert AssetMismatch();
-            }
-            if (mr.errorCode == LibOfferMatch.MatchError.AmountNoOverlap) {
-                revert AmountNoOverlap();
-            }
-            if (mr.errorCode == LibOfferMatch.MatchError.RateNoOverlap) {
-                revert RateNoOverlap();
-            }
-            // #3635 A — a maker's linked rate limit cannot be read now
-            // (`RateLinkFacet.RateLinkUnavailable`, refusal 1 or 2).
-            if (mr.errorCode == LibOfferMatch.MatchError.ReferenceUnavailable) {
-                revert RateLinkFacet.RateLinkUnavailable(1);
-            }
-            if (mr.errorCode == LibOfferMatch.MatchError.ReferenceUnusual) {
-                revert RateLinkFacet.RateLinkUnavailable(2);
-            }
-            if (mr.errorCode == LibOfferMatch.MatchError.CollateralBelowRequired) {
-                revert CollateralBelowRequired();
-            }
-            if (mr.errorCode == LibOfferMatch.MatchError.OfferAccepted) {
-                revert OfferAlreadyAccepted();
-            }
-            if (mr.errorCode == LibOfferMatch.MatchError.DurationMismatch) {
-                revert DurationMismatch();
-            }
-            if (mr.errorCode == LibOfferMatch.MatchError.LifecycleTermsMismatch) {
-                revert LifecycleTermsMismatch();
-            }
-            if (mr.errorCode == LibOfferMatch.MatchError.HFTooLow) {
-                revert MatchHFTooLow();
-            }
-            // #194 — same-creator on both sides surfaces through the
-            // `previewMatch` classifier here BEFORE the cross-facet
-            // call reaches `_acceptOffer`'s load-bearing
-            // `SelfTradeForbidden` revert. Re-raise the same typed
-            // error from this facet so a matcher submitting via
-            // `matchOffers` sees the SAME revert ABI the direct-accept
-            // path returns. Argument is the colliding creator address
-            // (lender offer creator == borrower offer creator).
-            if (mr.errorCode == LibOfferMatch.MatchError.SelfTrade) {
-                revert OfferAcceptFacet.SelfTradeForbidden(
-                    s.offers[lenderOfferId].creator
-                );
-            }
-            // #195 — surface the GTT terminal classifier with the
-            // expired offer's id so the matcher (bot or otherwise) gets
-            // a non-ambiguous revert. Either side can be the expired
-            // offer; pick whichever lapsed (lender first so the report
-            // is deterministic when both expired in the same second).
-            // Re-raises the same typed error the direct-accept path
-            // returns so the ABI is uniform across both entry points.
-            // #3443 — name the offer whose terms are too fresh, lender first.
-            if (mr.errorCode == LibOfferMatch.MatchError.TermsTooFresh) {
-                LibTiming.requireOfferAged(lenderOfferId, s.offers[lenderOfferId]);
-                LibTiming.requireOfferAged(borrowerOfferId, s.offers[borrowerOfferId]);
-            }
-            if (mr.errorCode == LibOfferMatch.MatchError.OfferExpired) {
-                LibVaipakam.Offer storage l_ = s.offers[lenderOfferId];
-                if (LibVaipakam.isOfferExpired(l_)) {
-                    revert OfferAcceptFacet.OfferExpired(
-                        lenderOfferId,
-                        l_.expiresAt
-                    );
-                }
-                LibVaipakam.Offer storage b_ = s.offers[borrowerOfferId];
-                revert OfferAcceptFacet.OfferExpired(
-                    borrowerOfferId,
-                    b_.expiresAt
-                );
-            }
-            // #125 — AON terminal: the match would land a partial-fill
-            // against an AON offer, which violates its "single full
-            // fill" contract. Surface the offending offerId so the
-            // matcher's revert decoder can render "offer X is AON;
-            // your match would have only filled Y of Z." Pick the
-            // AON side (lender first deterministically when both
-            // carry AON).
-            if (mr.errorCode == LibOfferMatch.MatchError.AonRequiresFullFill) {
-                LibVaipakam.Offer storage lAon = s.offers[lenderOfferId];
-                if (lAon.fillMode == LibVaipakam.FillMode.Aon) {
-                    revert OfferAcceptFacet.AonRequiresFullFill(
-                        lenderOfferId,
-                        lAon.amount,
-                        mr.matchAmount
-                    );
-                }
-                LibVaipakam.Offer storage bAon = s.offers[borrowerOfferId];
-                revert OfferAcceptFacet.AonRequiresFullFill(
-                    borrowerOfferId,
-                    bAon.amount,
-                    mr.matchAmount
-                );
-            }
-            // #595 — an admitted carry-over match where the lender's pro-rated
-            // collateral requirement exceeds the carried (pinned) amount.
-            // Surface a dedicated revert (not the generic InvalidOfferType) so
-            // callers can distinguish it from a malformed offer.
-            if (
-                mr.errorCode ==
-                LibOfferMatch.MatchError.RefinanceCarryOverCollateralShortfall
-            ) {
-                revert RefinanceCarryOverCollateralShortfall();
-            }
-            revert InvalidOfferType();
-        }
+        LibOfferMatch.MatchResult memory mr = LibOfferMatch.previewMatchValues(L, B, borrowerCollFloor);
+        if (mr.errorCode != LibOfferMatch.MatchError.Ok) _revertMatchError(mr, L, B);
 
-        // #671 phase 2 (#728 PR-2b) — keeper-match risk re-assertion. The
-        // acceptor-side gate in `LoanFacet._maybeRunInitialRiskGates` is scoped
-        // to the direct-accept path (`acceptAckActive == true`) and is SKIPPED on
-        // the keeper-match path (a match sets no accept-ack — both sides are
-        // self-authored offers, design §5), so neither party is re-validated
-        // downstream. Re-assert HERE — before any state mutation. The gated
-        // parties + the pair they are gated against are resolved in
-        // `RiskPreviewFacet.assertMatchAllowed`: a normal match gates BOTH
-        // creators against the BORROWER offer's pair (the resulting loan copies
-        // its token ids / prepay from that offer, so the lender must consent to
-        // the pair it actually joins, not its own offer's possibly-different
-        // pair); a lender-sale-vehicle borrower offer instead exempts the exiting
-        // seller and gates only the buyer (the lender-offer creator acquiring the
-        // sold position) against the LINKED loan's pair — mirroring the
-        // sale-vehicle accept semantics (PR-2a). Standing consent only (no #662
-        // ack on this path). No-op unless the kill-switch is on.
-        _assertMatchCreatorsRiskAccess(lenderOfferId, borrowerOfferId);
+        _assertMatchCreatorsRiskAccess(L, B);
 
-        // ── The fill's agreed figures (#3851 stage 1): carried as a value
-        // into the accept and loan creation, never stored. `mr.reqCollateral`
-        // already reflects the signed-borrower floor (threaded into
-        // previewMatch above), so the loan, the offer-lien decrement and the
-        // dust-close refund all key off the SAME value and stay consistent.
-        // The lender offer's id travels with them: its creator's Full-tariff
+        // ── The fill's agreed figures (#3851): carried as a value into the
+        // accept and loan creation, never stored. `mr.reqCollateral` already
+        // reflects the signed-borrower floor, so the loan, the lien decrement
+        // and the refund all key off the SAME value. The lender offer's id
+        // travels with them (zero for a slot side): its creator's Full-tariff
         // authorization (#1369) and its token's holder (#3744) belong to the
-        // loan's lender side, and the accept is handed the borrower offer.
+        // loan's lender side.
         LibCarried.Fill memory fill = LibCarried.Fill({
             isMatch: true,
             amount: mr.matchAmount,
             rateBps: mr.matchRateBps,
             rateFromLink: mr.rateFromLink, // #3635 A
             collateralAmount: mr.reqCollateral,
-            counterparty: s.offers[lenderOfferId].creator,
+            counterparty: L.creator,
             matcher: matcher,
-            lenderOfferId: lenderOfferId,
+            lenderOfferId: L.id,
             taker: address(0),
             chargeLoanId: 0,
-            integrator: address(0)
+            integrator: address(0),
+            sourceKind: kind,
+            sourceRef: ref
         });
 
-        // T-407-C (#566) — decrement the lender's offer-principal lock
-        // by this fill BEFORE `acceptOfferInternal` withdraws the same
-        // `mr.matchAmount` of principal from the lender's vault below.
-        // The lock was created at offer-create over the full `amountMax`;
-        // each fill draws a slice out, so the lien must shrink in lock-
-        // step or the vault-withdraw chokepoint would treat the slice as
-        // still encumbered and revert the disbursement. The remaining
-        // lock (covering the still-unfilled capacity) is released at the
-        // dust-close block below. No-op on a lender offer that never
-        // carried a lock (defensive — match-eligible lender offers are
-        // always ERC20).
-        LibFacet.crossFacetCall(
-            abi.encodeWithSelector(
-                EncumbranceMutateFacet.decrementOfferPrincipalLien.selector,
-                lenderOfferId,
-                mr.matchAmount
-            ),
-            bytes4(0)
-        );
-
-        // Cross-facet call into OfferFacet's internal acceptor entry
-        // — same body as `OfferFacet.acceptOffer`, but without
-        // re-acquiring the (already-held) nonReentrant lock. The
-        // `address(this)`-only guard inside acceptOfferInternal
-        // prevents EOAs from calling it directly.
-        bytes memory ret = LibFacet.crossFacetCallReturn(
-            abi.encodeWithSelector(
-                OfferAcceptFacet.acceptOfferInternal.selector,
-                borrowerOfferId,
-                /* acceptorRiskAndTermsConsent */ true,
-                fill
-            ),
-            // Surface a clear typed revert on cross-facet failure;
-            // the inner revert reason still bubbles via the helper.
-            VaultWithdrawFailed.selector
-        );
-        loanId = abi.decode(ret, (uint256));
-
-        // #573 — decrement the BORROWER offer's collateral lock by the
-        // collateral this fill consumed. Done AFTER `acceptOfferInternal`
-        // (Codex P1): the inner `_acceptOffer` pays the VPFI Loan-Initiation
-        // Fee out of the borrower's vault BEFORE `initiateLoan` creates the
-        // child loan's collateral lien. If the collateral asset is VPFI and
-        // we decremented the offer lock BEFORE that, `reqCollateral` would
-        // momentarily look free to the VPFI withdraw guard and the LIF
-        // could be paid out of collateral meant to back the loan. Deferring
-        // to here keeps the offer lock covering this fill's collateral
-        // throughout the LIF; by now `createCollateralLien` has already
-        // re-encumbered `reqCollateral` under the loan, so the net
-        // aggregate is unchanged (offer-lock −reqCollateral, loan-lien
-        // +reqCollateral). The unfilled remainder is released at the
-        // borrower dust-close / single-fill refund below. No-op on a
-        // borrower offer with no collateral lock (NFT collateral, or none).
-        LibFacet.crossFacetCall(
-            abi.encodeWithSelector(
-                EncumbranceMutateFacet.decrementOfferPrincipalLien.selector,
-                borrowerOfferId,
-                mr.reqCollateral
-            ),
-            bytes4(0)
-        );
-
-        // ── Borrower-side excess-collateral refund (Range Orders
-        // Phase 1, symmetric with the lender-side dust-close below).
-        //
-        // OfferCreateFacet pre-vaults the borrower's collateral
-        // UPPER bound at create-time (`offer.collateralAmountMax`,
-        // post auto-collapse). The match locked `mr.reqCollateral`
-        // — which is `clamp(reqFromLender, [B.collateralAmount,
-        // B.collateralAmountMax])` per #164's clamp-up semantics.
-        // The unused tail `B.collateralAmountMax - mr.reqCollateral`
-        // is refunded to the borrower's wallet immediately so the
-        // invariant "vault only holds collateral committed to an
-        // active offer or live loan" stays clean. Since borrower
-        // offers are single-fill in Phase 1, the tail can never be
-        // reused by another match — leaving it in vault would trap
-        // the funds. On a legacy single-value borrower offer
-        // (auto-collapsed `collateralAmountMax == collateralAmount`)
-        // this code path lands at the same numbers as the pre-#164
-        // implementation, byte-for-byte.
-        //
-        // ERC-20 collateral only: NFT collateral (ERC-721 / ERC-1155)
-        // is whole-or-nothing — the borrower posts exactly the token
-        // ids and quantity the offer references, so reqCollateral
-        // always equals borrowerOffer.collateralAmount and there's
-        // never overage to refund.
-        // Issue #102 — borrower-side per-match refund is now CONDITIONAL
-        // on partial-fill mode. Under Phase 1 single-fill (the fallback
-        // when `partialFillEnabled` is off), the entire excess
-        // `collateralAmountMax - mr.reqCollateral` is refunded on the
-        // first (and only) match — that's the existing #164 behaviour.
-        // Under partial-fill (#102), the borrower's pre-vaulted
-        // collateral STAYS in custody across matches; only the residual
-        // is refunded on dust-close at the bottom of this function.
-        // Distinguish via the same flag `OfferAcceptFacet._acceptOffer`
-        // uses for the symmetric `accepted = true` deferral.
-        if (!s.protocolCfg.partialFillEnabled) {
-            LibVaipakam.Offer storage B = s.offers[borrowerOfferId];
-            if (B.collateralAssetType == LibVaipakam.AssetType.ERC20) {
-                // #573 — single-fill fully consumes the borrower offer;
-                // release the remaining offer-collateral lock BEFORE the
-                // excess refund. After the per-fill decrement above the
-                // lock equals exactly the excess about to be returned, so
-                // leaving it active would block the creator's own refund.
-                LibFacet.crossFacetCall(
-                    abi.encodeWithSelector(
-                        EncumbranceMutateFacet.releaseOfferPrincipalLien.selector,
-                        borrowerOfferId
-                    ),
-                    bytes4(0)
-                );
-                // Legacy fallback: a borrower offer created before
-                // #164 carries `collateralAmountMax == 0` in storage.
-                // Read-side then collapses to `collateralAmount` so
-                // the pulled / refunded amounts agree with the pre-
-                // #164 deposit.
-                uint256 borrowerPulled = B.collateralAmountMax == 0
-                    ? B.collateralAmount
-                    : B.collateralAmountMax;
-                if (borrowerPulled > mr.reqCollateral) {
-                    uint256 excess = borrowerPulled - mr.reqCollateral;
-                    // The unused collateral, to the vault of the holder of
-                    // the borrower offer's position token (#3744), as free
-                    // balance; held for that token if its holder cannot be
-                    // paid, so the match never stalls on it.
-                    LibOfferRefund.refund(borrowerOfferId, LibVaultOutflow.ERC20, B.collateralAsset, 0, excess, false);
-                }
-            }
-        }
-
-        // ── Lender-side post-match accounting. Under Phase 1 single-
-        // fill, the borrower offer was already marked `accepted = true`
-        // by `_acceptOffer`; under #102 partial-fill, the borrower-side
-        // accounting block BELOW handles the dust-close + accept-flip
-        // for borrower offers (symmetric to this lender-side block).
-        LibVaipakam.Offer storage L = s.offers[lenderOfferId];
-        L.amountFilled += mr.matchAmount;
-        // #3413 — a match draws on both offers' deposits, partial or whole,
-        // so both offers' own tokens cool down. (A direct accept instead turns
-        // the offer's own token into a loan token, and the facet stamps that
-        // loan as it does.)
-        LibPositionNFT.markOffersValueOut(lenderOfferId, borrowerOfferId);
-        uint256 lenderRemaining = L.amountMax - L.amountFilled;
-
-        // Auto-close on dust: if the leftover can't satisfy the
-        // lender's per-match minimum (`L.amount`), refund the dust to
-        // the lender's wallet and flip `accepted = true`. The same
-        // condition fires when the lender is fully filled
-        // (`lenderRemaining == 0`).
-        if (lenderRemaining < L.amount) {
-            // T-407-C (#566) — the lender offer is now terminal (dust-
-            // close or full-fill). Release whatever offer-principal lock
-            // remains BEFORE the dust refund below. After this match's
-            // decrement the residual lock equals `lenderRemaining`
-            // exactly, so the release frees precisely the dust about to
-            // be withdrawn; on a clean full-fill (`lenderRemaining == 0`)
-            // the lock is already drained and the release just tombstones
-            // the row. Pairs with the OfferAcceptFacet single-fill
-            // release + the OfferCancelFacet release — every terminal a
-            // lender offer can reach drops its lock exactly once.
+        // T-407-C (#566) — release this fill's principal from its hold BEFORE
+        // `acceptOfferInternal` withdraws the same `mr.matchAmount` from the
+        // lender's vault. A stored lender offer's lien shrinks by the slice
+        // (the rest is released at the dust-close below). A slot side (#3851)
+        // draws it from the owner's lending balance here, in the step that
+        // delivers it, never earlier.
+        if (L.id != 0) {
             LibFacet.crossFacetCall(
                 abi.encodeWithSelector(
-                    EncumbranceMutateFacet.releaseOfferPrincipalLien.selector,
-                    lenderOfferId
+                    EncumbranceMutateFacet.decrementOfferPrincipalLien.selector, L.id, mr.matchAmount
                 ),
                 bytes4(0)
             );
+        } else if (kind == LibVaipakam.LoanSource.Slot) {
+            LibEncumbrance.unlienLendingBalance(L.creator, L.lendingAsset, mr.matchAmount);
+        } else if (kind == LibVaipakam.LoanSource.RateAuction) {
+            // #4132 — a rate auction's filled bid: its builder moved exactly
+            // the fill from the bid's lien to the fill lien; it leaves that
+            // lien here, in the step that delivers it.
+            LibEncumbrance.releaseFillPrincipal(L.creator, L.lendingAsset, mr.matchAmount);
+        } else {
+            revert ValueLenderSourceUnsupported(kind);
+        }
+
+        // Cross-facet call into the accept's internal entry — same body as
+        // `acceptOffer`, without re-acquiring the (already-held) nonReentrant
+        // lock. The borrower side goes as the value loaded or built above.
+        loanId = abi.decode(
+            LibFacet.crossFacetCallReturn(
+                abi.encodeWithSelector(
+                    OfferAcceptFacet.acceptOfferInternal.selector,
+                    B,
+                    /* acceptorRiskAndTermsConsent */ true,
+                    fill
+                ),
+                VaultWithdrawFailed.selector
+            ),
+            (uint256)
+        );
+
+        // #573 — the borrower side's collateral hold comes down only AFTER the
+        // accept (Codex P1): the accept pays its fees before loan creation
+        // creates the loan's collateral lien, so a hold released earlier would
+        // let a fee drawn in the collateral asset spend the loan's collateral.
+        // By now the loan's lien covers `reqCollateral`. A stored borrower
+        // offer's lien shrinks by the fill (the rest is released at its
+        // close); a built borrower side's whole fill lien is released, which
+        // frees exactly what the loan did not take.
+        if (B.id != 0) {
+            LibFacet.crossFacetCall(
+                abi.encodeWithSelector(
+                    EncumbranceMutateFacet.decrementOfferPrincipalLien.selector, B.id, mr.reqCollateral
+                ),
+                bytes4(0)
+            );
+            if (!s.protocolCfg.partialFillEnabled) _closeSingleFillBorrower(s, B.id, mr.reqCollateral);
+        } else {
+            LibEncumbrance.releaseFillCollateral(B.creator, B.collateralAsset, _collateralPosted(B));
+        }
+
+        uint256 lenderRemaining = L.id != 0 ? _applyLenderFill(s, L.id, mr.matchAmount) : 0;
+        // #3413 — a match draws on both offers' deposits, partial or whole,
+        // so a resting offer's own token cools down. A side built in the call
+        // has none (the mark skips id 0).
+        LibPositionNFT.markOffersValueOut(L.id, B.id);
+        if (B.id != 0 && s.protocolCfg.partialFillEnabled) _applyBorrowerFill(s, B.id, mr);
+        // #3205 — the slice's loan took fresh position tokens on both sides,
+        // so each offer's own token belongs to the offer alone: retire it for
+        // whichever of the two offers this match made terminal (id 0 skipped).
+        LibFacet.crossFacetCall(
+            abi.encodeWithSelector(VaipakamNFTFacet.retireTerminalOfferTokens.selector, L.id, B.id),
+            NFTBurnFailed.selector
+        );
+        // A side built in the call emits no offer event (#3851); the match
+        // event stays while either side rests on the book, naming the built
+        // side's id as zero, and the loan's own event names its source.
+        if (L.id != 0 || B.id != 0) _emitMatched(s, L, B, loanId, matcher, mr, lenderRemaining);
+    }
+
+    /// @dev Map a refusing match verdict to the typed revert the entry has
+    ///      always raised. Reads only the two values.
+    function _revertMatchError(
+        LibOfferMatch.MatchResult memory mr,
+        LibVaipakam.Offer memory L,
+        LibVaipakam.Offer memory B
+    ) private view {
+        LibOfferMatch.MatchError e = mr.errorCode;
+        if (e == LibOfferMatch.MatchError.AssetMismatch || e == LibOfferMatch.MatchError.AssetTypeMismatch) {
+            revert AssetMismatch();
+        }
+        if (e == LibOfferMatch.MatchError.AmountNoOverlap) revert AmountNoOverlap();
+        if (e == LibOfferMatch.MatchError.RateNoOverlap) revert RateNoOverlap();
+        // #3635 A — a maker's linked rate limit cannot be read now
+        // (`RateLinkFacet.RateLinkUnavailable`, refusal 1 or 2).
+        if (e == LibOfferMatch.MatchError.ReferenceUnavailable) revert RateLinkFacet.RateLinkUnavailable(1);
+        if (e == LibOfferMatch.MatchError.ReferenceUnusual) revert RateLinkFacet.RateLinkUnavailable(2);
+        if (e == LibOfferMatch.MatchError.CollateralBelowRequired) revert CollateralBelowRequired();
+        if (e == LibOfferMatch.MatchError.OfferAccepted) revert OfferAlreadyAccepted();
+        if (e == LibOfferMatch.MatchError.DurationMismatch) revert DurationMismatch();
+        if (e == LibOfferMatch.MatchError.LifecycleTermsMismatch) revert LifecycleTermsMismatch();
+        if (e == LibOfferMatch.MatchError.HFTooLow) revert MatchHFTooLow();
+        // #194 — same party on both sides: the SAME typed error the
+        // direct-accept path returns, with the colliding creator.
+        if (e == LibOfferMatch.MatchError.SelfTrade) revert OfferAcceptFacet.SelfTradeForbidden(L.creator);
+        // #3443 — name the offer whose terms are too fresh, lender first.
+        if (e == LibOfferMatch.MatchError.TermsTooFresh) {
+            LibTiming.requireTermsAged(L.id, L.termsSetAt);
+            LibTiming.requireTermsAged(B.id, B.termsSetAt);
+        }
+        // #195 — the expired side (lender first when both lapsed).
+        if (e == LibOfferMatch.MatchError.OfferExpired) {
+            if (LibVaipakam.offerExpiryPassed(L.expiresAt)) revert OfferAcceptFacet.OfferExpired(L.id, L.expiresAt);
+            revert OfferAcceptFacet.OfferExpired(B.id, B.expiresAt);
+        }
+        // #125 — an all-or-nothing side the match would only part fill
+        // (lender first when both are all-or-nothing).
+        if (e == LibOfferMatch.MatchError.AonRequiresFullFill) {
+            if (L.fillMode == LibVaipakam.FillMode.Aon) {
+                revert OfferAcceptFacet.AonRequiresFullFill(L.id, L.amount, mr.matchAmount);
+            }
+            revert OfferAcceptFacet.AonRequiresFullFill(B.id, B.amount, mr.matchAmount);
+        }
+        // #595 — an admitted carry-over match whose pro-rated collateral
+        // requirement exceeds the carried (pinned) amount.
+        if (e == LibOfferMatch.MatchError.RefinanceCarryOverCollateralShortfall) {
+            revert RefinanceCarryOverCollateralShortfall();
+        }
+        revert InvalidOfferType();
+    }
+
+    /// @dev The collateral a borrower side posted: its ceiling for a ranged
+    ///      request, else its amount.
+    function _collateralPosted(LibVaipakam.Offer memory B) private pure returns (uint256) {
+        return B.collateralAmountMax == 0 ? B.collateralAmount : B.collateralAmountMax;
+    }
+
+    /// @dev Borrower-side excess-collateral refund for a stored borrower
+    ///      offer when partial fill is off (Range Orders Phase 1, #164,
+    ///      Issue #102): the single fill consumes the offer, so its remaining
+    ///      lien is released and the unused tail `posted - reqCollateral` is
+    ///      refunded to the vault of the holder of its position token (#3744),
+    ///      as free balance (held for that token if its holder cannot be
+    ///      paid). ERC-20 collateral only: NFT collateral is whole-or-nothing.
+    function _closeSingleFillBorrower(LibVaipakam.Storage storage s, uint256 borrowerOfferId, uint256 reqCollateral)
+        private
+    {
+        LibVaipakam.Offer storage B = s.offers[borrowerOfferId];
+        if (B.collateralAssetType != LibVaipakam.AssetType.ERC20) return;
+        // #573 — after the per-fill decrement the lock equals exactly the
+        // excess about to be returned, so it is released first.
+        LibFacet.crossFacetCall(
+            abi.encodeWithSelector(EncumbranceMutateFacet.releaseOfferPrincipalLien.selector, borrowerOfferId),
+            bytes4(0)
+        );
+        uint256 posted = B.collateralAmountMax == 0 ? B.collateralAmount : B.collateralAmountMax;
+        if (posted > reqCollateral) {
+            LibOfferRefund.refund(
+                borrowerOfferId, LibVaultOutflow.ERC20, B.collateralAsset, 0, posted - reqCollateral, false
+            );
+        }
+    }
+
+    /// @dev Lender-side post-match accounting for a stored lender offer: the
+    ///      filled amount grows, and when the leftover cannot meet its
+    ///      per-match minimum (or it is fully filled) its remaining lien is
+    ///      released (T-407-C #566), the dust refunded to the vault of the
+    ///      holder of its position token (#3744), and it closes and leaves
+    ///      the active index (#3242).
+    /// @return lenderRemaining The offer's unfilled amount after the match.
+    function _applyLenderFill(LibVaipakam.Storage storage s, uint256 lenderOfferId, uint256 matchAmount)
+        private
+        returns (uint256 lenderRemaining)
+    {
+        LibVaipakam.Offer storage L = s.offers[lenderOfferId];
+        L.amountFilled += matchAmount;
+        lenderRemaining = L.amountMax - L.amountFilled;
+        if (lenderRemaining < L.amount) {
+            LibFacet.crossFacetCall(
+                abi.encodeWithSelector(EncumbranceMutateFacet.releaseOfferPrincipalLien.selector, lenderOfferId),
+                bytes4(0)
+            );
             if (lenderRemaining > 0) {
-                // Dust refund: the unfilled remainder to the vault of the
-                // holder of the lender offer's position token (#3744), as
-                // free balance. createOffer pre-vaulted amountMax;
-                // _acceptOffer already pulled `mr.matchAmount` for the
-                // borrower's principal, leaving `lenderRemaining` still
-                // in custody. Lender ERC-20 only — NFT / ERC1155 lender
-                // offers are single-fill (amount == amountMax) so this
-                // branch is unreachable for them in practice.
                 LibOfferRefund.refund(lenderOfferId, LibVaultOutflow.ERC20, L.lendingAsset, 0, lenderRemaining, false);
             }
             L.accepted = true;
-            // #3242 (Codex #3283 r1 P1) — the lender offer is terminal, so it
-            // leaves the active-offer index here, paired with the flip (the
-            // borrower side's dust-close does the same below). Without it a
-            // matched lender offer stayed listed as open, and its creator's
-            // open-offer count never came down. Idempotent: a signed lender
-            // slice's own cleanup calls the same hook again as a no-op.
             LibMetricsHooks.onOfferAccepted(lenderOfferId);
             emit OfferClosed(
                 lenderOfferId,
-                lenderRemaining == 0
-                    ? OfferCloseReason.FullyFilled
-                    : OfferCloseReason.Dust
+                lenderRemaining == 0 ? OfferCloseReason.FullyFilled : OfferCloseReason.Dust
             );
         }
+    }
 
-        // ── Borrower-side post-match accounting (Issue #102; symmetric
-        // with the lender block above). Only fires when
-        // `partialFillEnabled` is ON — otherwise the inner `_acceptOffer`
-        // already flipped `accepted = true` on the borrower offer (Phase
-        // 1 single-fill fallback). When ON, this block:
-        //   - Increments `B.amountFilled` + `B.collateralAmountFilled`
-        //     by the matched amounts.
-        //   - Auto-closes on dust: if the leftover can't satisfy the
-        //     borrower's per-match minimum (`B.amount`), refund the
-        //     residual collateral to the borrower's wallet and flip
-        //     `accepted = true`. Mirrors the lender-side dust-close
-        //     condition exactly.
+    /// @dev Borrower-side post-match accounting for a stored borrower offer
+    ///      under partial fill (Issue #102; symmetric with the lender side):
+    ///      the filled amount and collateral grow, and on dust-close its
+    ///      remaining collateral lien is released (#573) and the residual
+    ///      refunded (skipped for a carry-over refinance request, #595 §3.4,
+    ///      which pledged no fresh collateral), it closes, leaves the active
+    ///      index, and a refinance request chains into
+    ///      `RefinanceFacet.refinanceLoanFromMatch` (T-092-H #549, #2349,
+    ///      #3042).
+    function _applyBorrowerFill(
+        LibVaipakam.Storage storage s,
+        uint256 borrowerOfferId,
+        LibOfferMatch.MatchResult memory mr
+    ) private {
         LibVaipakam.Offer storage bm = s.offers[borrowerOfferId];
-        if (s.protocolCfg.partialFillEnabled && !bm.accepted) {
-            bm.amountFilled += mr.matchAmount;
-            bm.collateralAmountFilled += mr.reqCollateral;
-            // #183 (Canonical Limit-Order Phase 2): direct storage read
-            // for the borrower's effective ceiling. The GTC derivation
-            // (`amountMax == 0 → derive from collateralAmountMax ×
-            // init-LTV cap`) is deleted — under the new invariant
-            // `amountMax > 0`, storage never holds the zero sentinel.
-            // Frontend computes the value at create-time and ships
-            // explicit non-zero; see
-            // `docs/DesignsAndPlans/CanonicalLimitOrderPhase2Design.md` §5.
-            uint256 effBorrowerAmountMax = bm.amountMax;
-            uint256 borrowerRemaining = effBorrowerAmountMax - bm.amountFilled;
-            if (borrowerRemaining < bm.amount) {
-                // Dust-close: refund residual collateral and flip accepted.
-                // #595 §3.4 — SKIP the offer-lock release + collateral refund for
-                // a carry-over refinance offer: it pledged NO fresh collateral
-                // (OfferCreateFacet's carry-over deposit/escrow-lock skips) and
-                // its backing is the old loan's lien, untouched until the retag
-                // hook below. Running the refund here would either revert at the
-                // vault-withdraw guard (no free balance) or drain unrelated free
-                // collateral. Only the accepted-flip, metrics hook, and retag run.
-                if (
-                    bm.collateralAssetType == LibVaipakam.AssetType.ERC20 &&
-                    !bm.refinanceCarryOver
-                ) {
-                    // #573 — borrower offer is now terminal; release the
-                    // remaining offer-collateral lock BEFORE the residual
-                    // refund. After the per-fill decrements the lock equals
-                    // `collateralAmountMax - collateralAmountFilled` — exactly
-                    // the residual about to be returned — so leaving it
-                    // active would block the refund. Pairs with the
-                    // single-fill release above + the OfferAcceptFacet
-                    // direct-accept hand-off: every terminal a borrower
-                    // offer reaches drops its collateral lock exactly once.
-                    LibFacet.crossFacetCall(
-                        abi.encodeWithSelector(
-                            EncumbranceMutateFacet.releaseOfferPrincipalLien.selector,
-                            borrowerOfferId
-                        ),
-                        bytes4(0)
-                    );
-                    uint256 borrowerCollPulled = bm.collateralAmountMax == 0
-                        ? bm.collateralAmount
-                        : bm.collateralAmountMax;
-                    if (borrowerCollPulled > bm.collateralAmountFilled) {
-                        uint256 collRefund = borrowerCollPulled - bm.collateralAmountFilled;
-                        // The unused collateral, to the vault of the holder of
-                        // the borrower offer's position token (#3744).
-                        LibOfferRefund.refund(borrowerOfferId, LibVaultOutflow.ERC20, bm.collateralAsset, 0, collRefund, false);
-                    }
-                }
-                bm.accepted = true;
-                // Codex round-1 P1 — pair the metrics-hook fire with
-                // the accept-flip. The hook was deferred by
-                // `OfferAcceptFacet._acceptOffer` on every partial-fill
-                // match against this borrower offer; we fire it ONCE
-                // here at dust-close so the offer leaves the active-
-                // discovery indexes at the moment it actually becomes
-                // terminal. Two state changes (`accepted = true` +
-                // active-list removal) stay tightly coupled and can't
-                // drift.
-                LibMetricsHooks.onOfferAccepted(borrowerOfferId);
-                emit OfferClosed(
-                    borrowerOfferId,
-                    borrowerRemaining == 0
-                        ? OfferCloseReason.FullyFilled
-                        : OfferCloseReason.Dust
+        if (bm.accepted) return;
+        bm.amountFilled += mr.matchAmount;
+        bm.collateralAmountFilled += mr.reqCollateral;
+        uint256 borrowerRemaining = bm.amountMax - bm.amountFilled;
+        if (borrowerRemaining >= bm.amount) return;
+        if (bm.collateralAssetType == LibVaipakam.AssetType.ERC20 && !bm.refinanceCarryOver) {
+            LibFacet.crossFacetCall(
+                abi.encodeWithSelector(EncumbranceMutateFacet.releaseOfferPrincipalLien.selector, borrowerOfferId),
+                bytes4(0)
+            );
+            uint256 pulled = bm.collateralAmountMax == 0 ? bm.collateralAmount : bm.collateralAmountMax;
+            if (pulled > bm.collateralAmountFilled) {
+                LibOfferRefund.refund(
+                    borrowerOfferId, LibVaultOutflow.ERC20, bm.collateralAsset, 0, pulled - bm.collateralAmountFilled, false
                 );
-
-                // T-092-H (#549) — atomic accept-and-refinance,
-                // MATCHED path. Pairs the chain hook with the
-                // deferred `accepted = true` flip just set above.
-                // Without this hook the matched path would NOT
-                // atomic-chain (Codex round-1 P2 on closed PR
-                // #542). Mirrors the direct-path hook in
-                // OfferAcceptFacet._acceptOffer. #2349 — a matcher fill
-                // chains into the MATCH entry, which the auto-refinance
-                // kill switch gates (the lender-accept entry is not).
-                // #3042 — the predicate the net-principal delivery parked on.
-                if (LibRefinanceNetting.isRefinanceAccept(bm)) {
-                    LibFacet.crossFacetCall(
-                        abi.encodeWithSelector(
-                            RefinanceFacet.refinanceLoanFromMatch.selector,
-                            bm.refinanceTargetLoanId,
-                            borrowerOfferId
-                        ),
-                        bytes4(0)
-                    );
-                }
             }
         }
-        // #3205 — the slice's loan took fresh position tokens on both sides,
-        // so each offer's own token belongs to the offer alone: retire it for
-        // whichever of the two offers this match made terminal.
-        LibFacet.crossFacetCall(
-            abi.encodeWithSelector(
-                VaipakamNFTFacet.retireTerminalOfferTokens.selector, lenderOfferId, borrowerOfferId
-            ),
-            NFTBurnFailed.selector
-        );
-        // §3.4 — borrower-side post-match snapshot.
-        // Pre-#102 (single-fill): `amountFilled` storage stays 0 even
-        //   when `accepted == true`; the event reports the EFFECTIVE
-        //   post-match fill (= the offer's `amount` once accepted).
-        // Post-#102 (partial-fill ON): `amountFilled` accumulates per
-        //   match; the event reports it directly.
-        uint256 borrowerEffFilled = (s.protocolCfg.partialFillEnabled || bm.amountFilled > 0)
-            ? bm.amountFilled
-            : (bm.accepted ? bm.amount : 0);
-        emit OfferMatched(
-            lenderOfferId,
+        bm.accepted = true;
+        LibMetricsHooks.onOfferAccepted(borrowerOfferId);
+        emit OfferClosed(
             borrowerOfferId,
+            borrowerRemaining == 0 ? OfferCloseReason.FullyFilled : OfferCloseReason.Dust
+        );
+        if (LibRefinanceNetting.isRefinanceAccept(bm)) {
+            LibFacet.crossFacetCall(
+                abi.encodeWithSelector(
+                    RefinanceFacet.refinanceLoanFromMatch.selector, bm.refinanceTargetLoanId, borrowerOfferId
+                ),
+                bytes4(0)
+            );
+        }
+    }
+
+    /// @dev The match event (§3.4 borrower-side post-match snapshot). A side
+    ///      built in the call is named by id zero; its post-match state is the
+    ///      whole fill, taken (#3851).
+    function _emitMatched(
+        LibVaipakam.Storage storage s,
+        LibVaipakam.Offer memory L,
+        LibVaipakam.Offer memory B,
+        uint256 loanId,
+        address matcher,
+        LibOfferMatch.MatchResult memory mr,
+        uint256 lenderRemaining
+    ) private {
+        uint256 borrowerEffFilled = mr.matchAmount;
+        bool borrowerAccepted = true;
+        if (B.id != 0) {
+            LibVaipakam.Offer storage bm = s.offers[B.id];
+            // Pre-#102 (single-fill): `amountFilled` stays 0 when accepted;
+            // the event reports the effective fill (the offer's `amount`).
+            borrowerEffFilled = (s.protocolCfg.partialFillEnabled || bm.amountFilled > 0)
+                ? bm.amountFilled
+                : (bm.accepted ? bm.amount : 0);
+            borrowerAccepted = bm.accepted;
+        }
+        emit OfferMatched(
+            L.id,
+            B.id,
             loanId,
             matcher,
             mr.matchAmount,
             mr.matchRateBps,
             lenderRemaining,
             // lifMatcherFee (event display, gross): the matcher share of the
-            // LIST-rate LIF. #1352 — the actual matcher payment inside
-            // `_acceptOffer` is on the borrower's HoldOnly-DISCOUNTED LIF, so a
-            // consenting tier-holder's real matcher fee is lower than this
-            // figure; the exact paid amount is the on-chain transfer. Computed
-            // at the list rate here on purpose: threading the borrower's
-            // hold-tier discount into this facet inlines the discount resolver
-            // and pushes OfferMatchFacet past the EIP-170 runtime-size limit,
-            // and this is a convenience estimate, not the authoritative amount.
-            // #3649 — the fee for the borrower offer's term (the loan's); no
+            // LIST-rate LIF (#1352: the paid share is on the borrower's
+            // discounted LIF; the exact amount is the on-chain transfer).
+            // #3649 — the fee for the borrower side's term (the loan's); no
             // matcher (an instant fill) takes no share.
-            matcher == address(0) ? 0 : (LibInitiationFee.feeOf(mr.matchAmount, bm.durationDays)
+            matcher == address(0) ? 0 : (LibInitiationFee.feeOf(mr.matchAmount, B.durationDays)
                 * LibVaipakam.cfgLifMatcherFeeBps()) / LibVaipakam.BASIS_POINTS,
             borrowerEffFilled,
-            bm.accepted
+            borrowerAccepted
         );
     }
 }

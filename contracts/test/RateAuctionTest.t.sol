@@ -807,9 +807,23 @@ contract RateAuctionTest is SetupTest {
         _settle().closeRateAuction(id);
         assertEq(_view(id).auction.loansToFill, 2, "two loans to fill");
         uint256 before = _vaultBal(taker, mockERC20);
+        vm.recordLogs();
         (uint256 opened, bool done,) = _settle().settleRateAuction(id, 2);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
         assertEq(opened, 2, "both open");
         assertTrue(done, "every filled bid had its turn");
+        // #3851: each loan names its source, a rate auction's bid (the bid's
+        // id as the reference); neither side rested on the book.
+        uint256 named;
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].topics[0] != LoanFacet.LoanInitiatedDetails.selector) continue;
+            LoanFacet.LoanInitDetails memory d = abi.decode(logs[i].data, (LoanFacet.LoanInitDetails));
+            assertEq(uint8(d.sourceKind), uint8(LibVaipakam.LoanSource.RateAuction), "source kind");
+            uint256 ref = uint256(d.sourceRef);
+            assertTrue(ref == cheap || ref == dear, "the reference is the bid");
+            ++named;
+        }
+        assertEq(named, 2, "both loans name their source");
 
         LibVaipakam.AuctionBid memory bc = RateAuctionFacet(address(diamond)).getAuctionBid(cheap);
         LibVaipakam.AuctionBid memory bd = RateAuctionFacet(address(diamond)).getAuctionBid(dear);

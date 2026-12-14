@@ -222,6 +222,35 @@ contract OfferMatchFacet is DiamondReentrancyGuard, DiamondPausable {
         loanId = LibOfferMatchExecute.executeMatchFor(lenderOfferId, borrowerOfferId, borrowerCollFloor, matcher);
     }
 
+    /// @notice The match core for a fill that builds one side in the call
+    ///         (#3851): the instant borrow (its request as the borrower side,
+    ///         against a slot built as the lender side or a stored lender
+    ///         offer) and the keeper's slot match (a slot built as the lender
+    ///         side, against a stored borrower offer). A side with a non-zero
+    ///         id is loaded from storage at this entry and nothing else the
+    ///         caller put in it is read; a side with id zero is the value its
+    ///         builder checked and built in this call. Callable only by the
+    ///         Diamond itself, like {matchCoreInternal}, and with the same
+    ///         gates left to the calling entry.
+    /// @param L       The lender side.
+    /// @param B       The borrower side.
+    /// @param borrowerCollFloor The least collateral the match may lock.
+    /// @param matcher The match-share recipient, or zero for none.
+    /// @param kind    The loan's source kind ({LibVaipakam.LoanSource}).
+    /// @param ref     The source's reference, as the kind defines it.
+    /// @return loanId The newly initiated loan.
+    function matchCoreValues(
+        LibVaipakam.Offer calldata L,
+        LibVaipakam.Offer calldata B,
+        uint256 borrowerCollFloor,
+        address matcher,
+        LibVaipakam.LoanSource kind,
+        bytes32 ref
+    ) external returns (uint256 loanId) {
+        if (msg.sender != address(this)) revert MatchCoreOnlyDiamondInternal(msg.sender);
+        loanId = LibOfferMatchExecute.executeMatchLoaded(L, B, borrowerCollFloor, matcher, kind, ref);
+    }
+
     /// @notice {matchCoreInternal} was called by anyone but the Diamond itself.
     error MatchCoreOnlyDiamondInternal(address caller);
 }

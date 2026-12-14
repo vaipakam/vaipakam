@@ -493,8 +493,8 @@ contract SignedOfferFacet is DiamondReentrancyGuard, DiamondPausable {
         // The caller is the taker: carried to the accept in its fill (#3851).
         bytes memory res = _selfCall(
             abi.encodeWithSelector(
-                OfferAcceptFacet.acceptOfferInternal.selector,
-                offerId,
+                OfferAcceptFacet.acceptStoredInternal.selector,
+                offerId, // #3851 — the slice, read once by the accept
                 acceptorConsent,
                 LibCarried.taken(msg.sender)
             )

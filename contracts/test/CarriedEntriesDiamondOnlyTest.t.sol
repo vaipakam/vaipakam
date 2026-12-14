@@ -11,6 +11,8 @@ import {OfferAcceptFeeFacet} from "../src/facets/OfferAcceptFeeFacet.sol";
 import {OfferBookFacet} from "../src/facets/OfferBookFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {RateLinkFacet} from "../src/facets/RateLinkFacet.sol";
+import {FeeEntitlementFacet} from "../src/facets/FeeEntitlementFacet.sol";
+import {LoanOpenRecordFacet} from "../src/facets/LoanOpenRecordFacet.sol";
 
 /**
  * @title  CarriedEntriesDiamondOnlyTest
@@ -71,12 +73,40 @@ contract CarriedEntriesDiamondOnlyTest is SetupTest {
     }
 
     function test_acceptOfferInternal_refusesAnyCallerButTheDiamond() public {
+        LibVaipakam.Offer memory o = _offer();
         LibCarried.Fill memory f = _matchFill();
         vm.prank(outsider);
         _expectRefused();
-        OfferAcceptFacet(address(diamond)).acceptOfferInternal(1, true, f);
+        OfferAcceptFacet(address(diamond)).acceptOfferInternal(o, true, f);
         _expectRefused();
-        OfferAcceptFacet(address(diamond)).acceptOfferInternal(1, true, f);
+        OfferAcceptFacet(address(diamond)).acceptOfferInternal(o, true, f);
+    }
+
+    function test_acceptStoredInternal_refusesAnyCallerButTheDiamond() public {
+        LibCarried.Fill memory f = _matchFill();
+        vm.prank(outsider);
+        _expectRefused();
+        OfferAcceptFacet(address(diamond)).acceptStoredInternal(1, true, f);
+        _expectRefused();
+        OfferAcceptFacet(address(diamond)).acceptStoredInternal(1, true, f);
+    }
+
+    function test_chargeFullTariff_refusesAnyCallerButTheDiamond() public {
+        LibCarried.TariffTerms memory t;
+        vm.prank(outsider);
+        _expectRefused();
+        FeeEntitlementFacet(address(diamond)).chargeFullTariff(t, 1, borrower, lender, 1);
+        _expectRefused();
+        FeeEntitlementFacet(address(diamond)).chargeFullTariff(t, 1, borrower, lender, 1);
+    }
+
+    function test_recordLoanOpened_refusesAnyCallerButTheDiamond() public {
+        LibCarried.OpenRecord memory r;
+        vm.prank(outsider);
+        _expectRefused();
+        LoanOpenRecordFacet(address(diamond)).recordLoanOpened(1, r);
+        _expectRefused();
+        LoanOpenRecordFacet(address(diamond)).recordLoanOpened(1, r);
     }
 
     function test_recordOffer_refusesAnyCallerButTheDiamond() public {
@@ -95,7 +125,8 @@ contract CarriedEntriesDiamondOnlyTest is SetupTest {
             creatorMaxCStar: 0,
             durationDays: 30,
             integrator: address(0),
-            isRefinanceAccept: false
+            isRefinanceAccept: false,
+            creatorFull: false
         });
         vm.prank(outsider);
         _expectRefused();

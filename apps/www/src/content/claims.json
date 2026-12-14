@@ -2,6 +2,22 @@
   "$comment": "The site's claim ledger (#3886, ProjectKitDesign section 13). One row per claim a page may make, for every language: id, feature (what the claim rests on), cards (the issues that deliver it), switch (a setting that must be on, or null), state ('true' when the feature works today, 'waiting' otherwise) and note. A page marks a claim with <!-- claim:ID --> in a content page or data-claim=\"ID\" in a component. scripts/check-claim-ledger.mjs fails the build on a marked claim whose row is not 'true' and on a marker with no row, and reports rows no page marks yet. Change a row to 'true' only in the change that shows the feature working.",
   "claims": [
     {
+      "id": "fixed-terms",
+      "feature": "Every loan's rate and term are fixed, agreed by the lender and the borrower before either signs, and stay as agreed for the loan's life",
+      "cards": [],
+      "switch": null,
+      "state": "true",
+      "note": "Live on the platform today (every loan is fixed rate and fixed term). The owner-approved lead line, #4437."
+    },
+    {
+      "id": "own-vault",
+      "feature": "Each user's assets wait in their own vault, a contract that belongs to their wallet; a lender's money backs only that lender's own loans and is never put together with other users' money",
+      "cards": [],
+      "switch": null,
+      "state": "true",
+      "note": "Live on the platform today (one vault per user). The owner-approved lead line, #4437. Never write that another loan 'can't touch' it."
+    },
+    {
       "id": "rentals",
       "feature": "Renting an item through the platform: the owner offers it, a renter rents it for a term, and the item stays in the owner's vault with the renter recorded as its user until the term ends",
       "cards": [],

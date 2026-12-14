@@ -174,6 +174,15 @@ describe('graceSecondsFromBuckets', () => {
     expect(graceSecondsFromBuckets(buckets, 5n)).toBe(100n);
     expect(graceSecondsFromBuckets(buckets, 10n)).toBe(900n);
   });
+  it('gives 6 hours under 7 days once the launch rows are set (#4423)', () => {
+    const rows = [
+      [7n, 21_600n], [30n, DAY], [90n, 3n * DAY], [180n, 7n * DAY], [365n, 14n * DAY], [0n, 30n * DAY],
+    ].map(([maxDurationDays, graceSeconds]) => ({ maxDurationDays, graceSeconds }));
+    expect(graceSecondsFromBuckets(rows, 1n)).toBe(21_600n);
+    expect(graceSecondsFromBuckets(rows, 6n)).toBe(21_600n);
+    expect(graceSecondsFromBuckets(rows, 7n)).toBe(DAY);
+    expect(graceSecondsFromBuckets(rows, 400n)).toBe(30n * DAY);
+  });
 });
 
 describe('describePauseCredit', () => {

@@ -92,6 +92,8 @@ and the borrowing.
 The keeper passes for close, settle and release are recorded as gaps on the
 same card and will ship disarmed.
 
+At the settle, each loan's two sides are built in the call and never rest on the book. The filled part of a bid moves from the bid's hold to a hold for that one loan, the rest of the bid is released to the lender, and the loan names its source as a rate auction bid. The money never leaves the lender's vault unheld.
+
 Advances #4132.
 
 > Caveat: a release returns money to the owner's free vault balance, not to a protected Ready balance it may have been drawn from.

@@ -721,6 +721,27 @@ contract Launch is Script {
         d.mirrorToken = !Deployments.isCanonicalVpfiChainId(block.chainid);
         d.feedRegistry = Deployments.readFeedRegistryOptional();
         d.rewardRole = _rewardRoleIntent();
+        d.urgentApprovers = urgentApproverException();
+    }
+
+    /// @notice #4273 — the accounts the owner's reviewed exception allows to
+    ///         hold the Timelock's urgent approver role at launch: the
+    ///         `approvers` list of `deployments/<chain>/urgent-approver-exception.json`.
+    ///         No file declares none, which is the owner's decision of
+    ///         2026-12-01 (the urgent route stays off until the Safes have
+    ///         separate signers). The file is a reviewed commit, never an
+    ///         environment flag, and must also state who decided and why.
+    function urgentApproverException() public view returns (address[] memory approvers) {
+        string memory path = Deployments.namedPath("urgent-approver-exception.json");
+        // forge-lint: disable-next-line(unsafe-cheatcode)
+        if (!vm.exists(path)) return approvers;
+        // forge-lint: disable-next-line(unsafe-cheatcode)
+        string memory json = vm.readFile(path);
+        require(
+            bytes(vm.parseJsonString(json, ".decidedBy")).length != 0 && bytes(vm.parseJsonString(json, ".reason")).length != 0,
+            "Launch: urgent-approver-exception.json must state decidedBy and reason - the exception is the owner's recorded decision"
+        );
+        approvers = vm.parseJsonAddressArray(json, ".approvers");
     }
 
     /// @dev #3824 — the reward role follows the chain's "not installed"
@@ -851,6 +872,14 @@ contract Launch is Script {
                         ? "      reward role: none (the artifact records no reward messenger; the Diamond must stay Unconfigured)"
                         : "      reward role: NOT DECLARED (the gate reports it NOT CHECKED)"
         );
+        if (declared.urgentApprovers.length == 0) {
+            console.log("      urgent approvers allowed: none - the Timelock must grant the urgent approver role to no one");
+        } else {
+            console.log("      urgent approvers allowed by the owner's exception (urgent-approver-exception.json):");
+            for (uint256 i; i < declared.urgentApprovers.length; ++i) {
+                console.log("        ", declared.urgentApprovers[i]);
+            }
+        }
         console.log("    handover - the governance state the launch is bound to:");
         console.log("      admin key, which must hold no role:", d.handover.deployKey);
         console.log("      Diamond owner:", d.handover.owner);

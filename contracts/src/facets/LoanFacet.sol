@@ -33,7 +33,7 @@ import {OracleFacet} from "./OracleFacet.sol";
 import {CollateralConcentrationFacet} from "./CollateralConcentrationFacet.sol";
 import {OfferPreviewFacet} from "./OfferPreviewFacet.sol";
 import {RateLinkFacet} from "./RateLinkFacet.sol";
-import {OfferAcceptFeeFacet} from "./OfferAcceptFeeFacet.sol";
+import {LoanOpenRecordFacet} from "./LoanOpenRecordFacet.sol";
 import {LibOfferPriceGuard} from "../libraries/LibOfferPriceGuard.sol";
 
 
@@ -144,6 +144,11 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         // current NFT holder is then tracked via ERC-721 Transfer.
         uint256 lenderTokenId;
         uint256 borrowerTokenId;
+        // #3851 — where the loan came from and its reference
+        // ({LibVaipakam.LoanSource}): a loan opened from an offer that was
+        // never stored carries offer id 0, so this names its origin.
+        LibVaipakam.LoanSource sourceKind;
+        bytes32 sourceRef;
         // #957 (#921 item 6) — the fee bps this loan was ORIGINATED under,
         // snapshotted at init. Carried on the companion event so event-sourced
         // consumers (frontend IndexedDB, watcher D1, subgraph) reconstruct the
@@ -255,7 +260,15 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         // #951 v2 (Codex #959) — reject a cancelled offer (defense-in-depth; the
         // accept path already screens `offerCancelled`, but initiateLoan is the
         // load-bearing loan-creation chokepoint).
-        if (offer.id == 0 || offer.accepted || s.offerCancelled[offerId]) revert InvalidOffer();
+        // #3851 — id 0 is a side built in the call (the accept refuses it
+        // outside a match): it has no record, so no row keyed by its id is
+        // read for it here or below. A value with no creator is no offer at
+        // all (an id that was never written reads back empty), so it is
+        // refused as one before anything else reads it.
+        if (
+            offer.creator == address(0) || offer.accepted
+                || (offerId != 0 && s.offerCancelled[offerId])
+        ) revert InvalidOffer();
         // Protected account mode — a locked or retired account takes no new
         // position on either side, whichever route opens the loan.
         LibProtectedAccount.requireCanOpen(offer.creator);
@@ -280,7 +293,7 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         // borrower position — it has zero collateral and exists only to
         // transfer the lender relationship.  Skip liquidity, mixed-collateral,
         // and LTV/HF checks for these.
-        bool isLenderSaleVehicle = s.saleOfferToLoanId[offerId] != 0;
+        bool isLenderSaleVehicle = offerId != 0 && s.saleOfferToLoanId[offerId] != 0;
         // #3683 — whatever route opened it, a new loan never lends a token
         // priced by an exchange rate. A sale vehicle carries an existing
         // loan's principal, which this rule already admitted.
@@ -375,12 +388,14 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         unchecked {
             loanId = ++s.nextLoanId;
         }
-        s.offerIdToLoanId[offerId] = loanId;
+        // #3851 — a never-stored offer has id 0: no id-keyed row is written
+        // for it (the 0 row stays empty for every reader).
+        if (offerId != 0) s.offerIdToLoanId[offerId] = loanId;
 
         // Pack call-site parameters into a struct so the downstream helper
         // takes one arg instead of six — keeps stack pressure manageable
         // under `forge coverage --ir-minimum` (optimizer off).
-        _finalizeLoanCreation(InitCtx({
+        uint256 healthFactorAtInit = _finalizeLoanCreation(InitCtx({
             loanId: loanId,
             offerId: offerId,
             acceptor: acceptor,
@@ -425,22 +440,30 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         // the offer-side events plus `LoanSaleOfferLinked` (listing) and
         // `LoanSaleCompleted` (settlement), which carry the REAL loan id.
         if (!isLenderSaleVehicle) {
-            emit LoanInitiated(
-                loanId,
-                offerId,
-                s.loans[loanId].lender,
-                s.loans[loanId].borrower,
-                s.loans[loanId].principal,
-                s.loans[loanId].collateralAmount,
-                LibPositionNFT.ownerOf(s.loans[loanId].lenderTokenId),
-                LibPositionNFT.ownerOf(s.loans[loanId].borrowerTokenId)
+            // The opening record (the `LoanInitiated` event and its
+            // `LoanInitiatedDetails` companion, the rate warnings, the
+            // integrator's record) is stated by its own host (#3851), from
+            // the fill's charge and the health factor the opening gate
+            // computed.
+            LibFacet.crossFacetCall(
+                abi.encodeCall(
+                    LoanOpenRecordFacet.recordLoanOpened,
+                    (
+                        loanId,
+                        LibCarried.OpenRecord({
+                            chargeLoanId: fill.chargeLoanId,
+                            integrator: fill.integrator,
+                            healthFactorAtInit: healthFactorAtInit,
+                            sourceKind: fill.sourceKind,
+                            // A direct accept names the offer it accepted.
+                            sourceRef: fill.sourceKind == LibVaipakam.LoanSource.Accept
+                                ? bytes32(offerId)
+                                : fill.sourceRef
+                        })
+                    )
+                ),
+                OpenedLoanRecordFailed.selector
             );
-
-            // §3.6 — companion event with the full loan row. Best-effort HF
-            // computation via staticcall (mirrors AddCollateralFacet's
-            // pattern); reverts cleanly to 0 for illiquid loans without
-            // failing the init.
-            _emitLoanInitiatedDetails(loanId, fill.chargeLoanId, fill.integrator);
         }
 
         // #407 (2026-06-12) — Vault encumbrance sub-ledger. Create
@@ -523,22 +546,6 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         }
     }
 
-    /// @dev Emits the {LoanInitiatedDetails} companion through
-    ///      {OfferAcceptFeeFacet.recordOpenedLoan}, which also settles the
-    ///      acceptance charge's hand-over (the charged loan id and the
-    ///      integrator named on the accept, carried here as values, #3851).
-    ///      Moved there whole for EIP-170 room (W6b); the event and its
-    ///      payload struct stay declared here, so the topic and this facet's
-    ///      ABI are unchanged.
-    function _emitLoanInitiatedDetails(uint256 loanId, uint256 chargedFor, address integrator) internal {
-        LibFacet.crossFacetCall(
-            abi.encodeWithSelector(
-                OfferAcceptFeeFacet.recordOpenedLoan.selector, loanId, chargedFor, integrator
-            ),
-            OpenedLoanRecordFailed.selector
-        );
-    }
-
     struct InitCtx {
         uint256 loanId;
         uint256 offerId;
@@ -559,7 +566,10 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
      *      Extracted from `initiateLoan` to split local-variable stack usage
      *      across two frames — required for `forge coverage --ir-minimum`.
      */
-    function _finalizeLoanCreation(InitCtx memory ctx, LibVaipakam.Offer calldata offer) private {
+    function _finalizeLoanCreation(InitCtx memory ctx, LibVaipakam.Offer calldata offer)
+        private
+        returns (uint256 healthFactorAtInit)
+    {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         _copyOfferIntoLoan(s.loans[ctx.loanId], offer, ctx);
 
@@ -632,7 +642,7 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         }
 
         _applyRentalPrepayIfNft(ctx.loanId, offer);
-        _maybeRunInitialRiskGates(ctx, offer);
+        healthFactorAtInit = _maybeRunInitialRiskGates(ctx, offer);
         _mintCounterpartyPosition(ctx, offer.positionTokenId, offer.offerType == LibVaipakam.OfferType.Lender);
 
         // Register the fully-populated loan in the MetricsFacet O(1)
@@ -700,7 +710,11 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
      *      instead, #2956). Split out so the caller's stack frame doesn't
      *      carry these locals.
      */
-    function _maybeRunInitialRiskGates(InitCtx memory ctx, LibVaipakam.Offer calldata offer) private view {
+    function _maybeRunInitialRiskGates(InitCtx memory ctx, LibVaipakam.Offer calldata offer)
+        private
+        view
+        returns (uint256 healthFactorAtInit)
+    {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         // #662 (Codex #724 r1 P1 + r2 P2) — enforce the acceptor's signed
         // acknowledged-illiquid identities for EVERY acceptor-path loan, against
@@ -751,7 +765,7 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
                     })
                 );
             }
-            return;
+            return 0;
         }
         // #671 phase 2 (#728) — ACCEPTOR-side progressive-risk gate. The create
         // chokepoint (OfferCreateFacet) already gated the offer CREATOR; here we
@@ -803,12 +817,15 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         // #2956 — the one rule every admitting path and preview reads. The
         // illiquid consent is not a term of it: `initiateLoan` has already
         // refused a loan without both parties' consent.
-        if (!LibInitRiskGate.applies(ctx.lendingAssetLiquidity, ctx.collateralLiquidity)) return;
+        if (!LibInitRiskGate.applies(ctx.lendingAssetLiquidity, ctx.collateralLiquidity)) return 0;
         address collateralAsset = LibVaipakam
             .storageSlot()
             .loans[ctx.loanId]
             .collateralAsset;
-        LibNewLoanRisk.requireAdmissible(ctx.loanId, collateralAsset);
+        // The figure the floor was checked against is the loan's opening
+        // health factor (#3851): the opening record states it, never priced
+        // again.
+        healthFactorAtInit = LibNewLoanRisk.requireAdmissible(ctx.loanId, collateralAsset);
     }
 
     /**
@@ -831,10 +848,16 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
 
         uint256 creatorTokenId;
-        if (ctx.fill.isMatch) {
+        // #3851 — a side built in the call has no offer token: its loan token
+        // is minted fresh to its creator, as a match's is to the offer
+        // token's holder.
+        if (ctx.fill.isMatch || offerTokenId == 0) {
             creatorTokenId = LibPositionTokenId.next(s);
             _mintPosition(
-                LibPositionNFT.ownerOf(offerTokenId), creatorTokenId, ctx, creatorIsLender
+                offerTokenId == 0 ? ctx.offerHolder : LibPositionNFT.ownerOf(offerTokenId),
+                creatorTokenId,
+                ctx,
+                creatorIsLender
             );
         } else {
             creatorTokenId = offerTokenId;
@@ -929,7 +952,7 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         }
         // #3744 — the offer's keepers were chosen by its token's holder, from
         // that holder's own approved list.
-        _latchOfferKeepersToLoan(loan.id, offerId, ctx.offerHolder);
+        if (offerId != 0) _latchOfferKeepersToLoan(loan.id, offerId, ctx.offerHolder);
     }
 
     /// @dev #957 (#921 item 6) — freeze the treasury-fee + LIF BPS the loan is
@@ -1036,7 +1059,7 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         // The rate agreed before the link is applied; written once, below.
         uint256 agreedRateBps;
         // The sale link this offer opens a lender-sale vehicle for (0 = none).
-        uint256 saleLoanId = LibVaipakam.storageSlot().saleOfferToLoanId[offerId];
+        uint256 saleLoanId = offerId == 0 ? 0 : LibVaipakam.storageSlot().saleOfferToLoanId[offerId];
         if (fill.isMatch) {
             loan.principal = fill.amount;
             agreedRateBps = fill.rateBps;

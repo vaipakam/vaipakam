@@ -1793,7 +1793,12 @@ contract MetricsFacet {
 
         LibVaipakam.Storage storage vs = LibVaipakam.storageSlot();
         LibVaipakam.Offer storage offer = vs.offers[s.offerId];
-        s.createdAt = offer.createdAt;
+        // #3851 — a loan opened from an offer that was never stored has offer
+        // id 0, whose row is empty: its position was created when the loan
+        // started, never at time 0.
+        s.createdAt = s.offerId == 0 && s.loanId != 0
+            ? vs.loans[s.loanId].startTime
+            : offer.createdAt;
         // #3205 — a retired token is a receipt of a closed position: it names
         // its offer, loan, side, the loan's REAL lifecycle state and what was
         // lent and pledged (assets and their kinds, which the identity traits

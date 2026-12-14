@@ -435,12 +435,12 @@ contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable, Diam
 
     /// @notice One filled bid's loan. The Diamond's own step, called by
     ///         {settleRateAuction} under its guard.
-    /// @dev    The bid's whole hold leaves its lien: the fill is lent through
-    ///         a single-fill lender part made from it, and the rest of a bid
-    ///         filled in part is free balance again (AUC-063). The fill's
-    ///         share of the collateral leaves the auction's lien for the
-    ///         borrower part (AUC-061). Both parts are matched through the
-    ///         one loan-opening step with no matcher, so every check of an
+    /// @dev    The rest of a bid filled in part is free balance again
+    ///         (AUC-063); the fill moves from the bid's lien to the fill lien
+    ///         and the match core draws it in the step that delivers it. The fill's share of the
+    ///         collateral moves from the auction's lien to the fill lien
+    ///         (AUC-061). Both sides are built in the call (#3851) and matched
+    ///         through the one loan-opening step with no matcher, so every check of an
     ///         ordinary loan runs, the Terms and the risk access read at each
     ///         party's commitment (AUC-064, AUC-065) through the binding
     ///         held around the match alone.
@@ -453,29 +453,40 @@ contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable, Diam
         if (b.auctionId != auctionId || b.state != LibRateAuction.BID_STANDING || amount == 0) {
             revert AuctionBidNotToSettle(bidId);
         }
+        // The fill moves from the bid's lien to the fill lien in one step, so
+        // it is never free; the match core releases it in the step that
+        // delivers it (#3851). The rest of a bid filled in part is free
+        // balance again now (AUC-063).
         uint256 held = b.held;
         LibEncumbrance.unlienAuctionBid(bidId, held);
+        LibEncumbrance.lienFillPrincipal(b.bidder, a.lendingAsset, amount);
         if (held > amount) {
             LibDepositoryLedger.credit(b.bidder, a.lendingAsset, 0, held - amount);
             emit AuctionFundsReleased(
                 auctionId, bidId, b.bidder, a.lendingAsset, held - amount, LibRateAuction.RELEASE_REMAINDER
             );
         }
-        // The collateral for each unit borrowed, rounded down (AUC-013).
+        // The collateral for each unit borrowed, rounded down (AUC-013). It
+        // moves from the auction's lien to the fill lien in one step, so it is
+        // never free; the match core releases the fill lien only once the
+        // loan's own collateral lien exists (AUC-061).
         uint256 collateral = amount * a.collateralPosted / a.amountWanted;
         LibEncumbrance.unlienAuctionCollateral(auctionId, collateral);
+        LibEncumbrance.lienFillCollateral(a.borrower, a.collateralAsset, collateral);
         uint256 rateBps = LibRateAuction.rateOf(a, a.clearingStep);
         LibVaipakam.CreateOfferParams memory p = _part(a, amount, rateBps, collateral);
-        // Bound before the parts are made: the book's opening check on each
-        // part and the match's checks read the committed standing (AUC-064).
+        // Bound before the sides are built: each side's opening check and the
+        // match's checks read the committed standing (AUC-064).
         LibRateAuction.bindSettle(auctionId, bidId);
-        uint256 lenderPart = LibIntentFill.materialize(p, b.bidder);
+        // Both sides are built in the call and never rest on the book (#3851).
+        LibVaipakam.Offer memory lenderSide = LibIntentFill.buildValue(p, b.bidder);
         p.offerType = LibVaipakam.OfferType.Borrower;
         p.integrator = a.integrator; // the borrower's, carried on every loan (AUC-062)
-        uint256 borrowerPart = LibIntentFill.materialize(p, a.borrower);
-        loanId = OfferMatchFacet(address(this)).matchCoreInternal(lenderPart, borrowerPart, collateral, address(0));
+        LibVaipakam.Offer memory borrowerSide = LibIntentFill.buildValue(p, a.borrower);
+        loanId = OfferMatchFacet(address(this)).matchCoreValues(
+            lenderSide, borrowerSide, collateral, address(0), LibVaipakam.LoanSource.RateAuction, bytes32(bidId)
+        );
         LibRateAuction.clearSettle();
-        LibIntentFill.retireLenderSlice(s, lenderPart);
         b.state = LibRateAuction.BID_LOAN_OPENED;
         b.loanId = loanId;
         uint256 borrowingId = a.borrowingId;

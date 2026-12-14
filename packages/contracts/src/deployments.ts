@@ -72,6 +72,9 @@ export interface DeploymentFacets {
    *  behaviour across a cross-facet call, so they refresh together. */
   offerAcceptFeeFacet?: HexAddress;
   offerAcceptTermsFacet?: HexAddress;
+  /** #3851 — the loan's opening record, split off `loanFacet` for
+   *  EIP-170 headroom; refreshed together with it. */
+  loanOpenRecordFacet?: HexAddress;
   offerCreateFacet?: HexAddress;
   /** Pre-#67 deploys carried a single `offerFacet`; post-#67 deploys
    *  write `offerCreateFacet` + `offerAcceptFacet` instead. Kept so the

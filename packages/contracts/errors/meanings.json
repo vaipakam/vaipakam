@@ -1574,6 +1574,16 @@
       "internal": true,
       "message": "The new loan could not copy its offer's keeper settings. This is a platform fault; please retry later."
     },
+    "StoredOfferIdZero": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "A step looked up a stored offer with no id. This is a platform fault; please retry later."
+    },
+    "ValueLenderSourceUnsupported": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "This loan's lending side came from a source the platform cannot fund this way. This is a platform fault; please retry later."
+    },
     "OpenedLoanRecordFailed": {
       "actor": "nobody",
       "internal": true,

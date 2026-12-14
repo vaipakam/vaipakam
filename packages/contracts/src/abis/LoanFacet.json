@@ -624,6 +624,16 @@
             "name": "integrator",
             "type": "address",
             "internalType": "address"
+          },
+          {
+            "name": "sourceKind",
+            "type": "uint8",
+            "internalType": "enum LibVaipakam.LoanSource"
+          },
+          {
+            "name": "sourceRef",
+            "type": "bytes32",
+            "internalType": "bytes32"
           }
         ]
       }
@@ -834,6 +844,16 @@
             "name": "borrowerTokenId",
             "type": "uint256",
             "internalType": "uint256"
+          },
+          {
+            "name": "sourceKind",
+            "type": "uint8",
+            "internalType": "enum LibVaipakam.LoanSource"
+          },
+          {
+            "name": "sourceRef",
+            "type": "bytes32",
+            "internalType": "bytes32"
           },
           {
             "name": "treasuryFeeBpsAtInit",

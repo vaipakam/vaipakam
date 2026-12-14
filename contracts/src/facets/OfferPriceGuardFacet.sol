@@ -180,7 +180,9 @@ contract OfferPriceGuardFacet is DiamondPausable, IVaipakamErrors {
      */
     function requireOfferPriceGuardsClear(uint256 offerId, uint256 otherOfferId) external view {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        _requireClear(s, offerId);
+        // #3851 — id 0 is a side built in the call, which carries no maker
+        // guard; it is skipped by name, never read.
+        if (offerId != 0) _requireClear(s, offerId);
         if (otherOfferId != 0) _requireClear(s, otherOfferId);
     }
 

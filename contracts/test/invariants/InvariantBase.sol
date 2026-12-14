@@ -7,6 +7,7 @@ import {LibTestAutoExtendChargeCut} from "../helpers/LibTestAutoExtendChargeCut.
 import {LibTestProtectedCut} from "../helpers/LibTestProtectedCut.sol";
 import {LibTestTermsCut} from "../helpers/LibTestTermsCut.sol";
 import {LibTestAcceptTermsCut} from "../helpers/LibTestAcceptTermsCut.sol";
+import {LibTestLoanOpenRecordCut} from "../helpers/LibTestLoanOpenRecordCut.sol"; // #3851
 import {LibTestRateLinkCut} from "../helpers/LibTestRateLinkCut.sol";
 import {LibTestClaimViewCut} from "../helpers/LibTestClaimViewCut.sol";
 import {LibTestPositionNFT} from "../helpers/LibTestPositionNFT.sol";
@@ -513,9 +514,9 @@ contract InvariantBase is Test {
         cuts = LibTestSplit3902Cut.withEarlyWithdrawalSettle(cuts); // #3902 split
         cuts = LibTestAutoExtendChargeCut.withAutoExtendCharge(cuts); // extension charge split
         IDiamondCut(address(diamond)).diamondCut(
-            LibTestAcceptTermsCut.withAcceptTermsHost(
+            LibTestLoanOpenRecordCut.withLoanOpenRecordHost(LibTestAcceptTermsCut.withAcceptTermsHost(
                 LibTestClaimViewCut.withClaimView(LibTestRateLinkCut.withRateLinkHost(LibTestTermsCut.withTermsHost(LibTestProtectedCut.withProtected(cuts))))
-            ), address(0), ""
+            )), address(0), ""
         ); // #3734
         LibTestSettlementLeg.install(address(diamond)); // #3669
         LibTestForcedSalePreview.install(address(diamond));

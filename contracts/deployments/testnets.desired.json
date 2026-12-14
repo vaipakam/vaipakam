@@ -223,6 +223,65 @@
         "2"
       ],
       "source": "design ruling 2026-11-22, instant borrow source cap (designs/notes/2026-11-22-instant-borrow-source-cap.md): 2 on every network until the gas suite shows room; Ethereum's per-transaction cap is the tightest"
+    },
+    {
+      "chains": "all",
+      "setter": "setGraceBuckets((uint256,uint256)[])",
+      "args": [
+        [
+          [
+            "7",
+            "21600"
+          ],
+          [
+            "30",
+            "86400"
+          ],
+          [
+            "90",
+            "259200"
+          ],
+          [
+            "180",
+            "604800"
+          ],
+          [
+            "365",
+            "1209600"
+          ],
+          [
+            "0",
+            "2592000"
+          ]
+        ]
+      ],
+      "getter": "getEffectiveGraceSeconds(uint256)(uint256)",
+      "getterArgs": [
+        "1"
+      ],
+      "expect": [
+        "21600"
+      ],
+      "reads": [
+        {
+          "getterArgs": [
+            "6"
+          ],
+          "expect": [
+            "21600"
+          ]
+        },
+        {
+          "getterArgs": [
+            "7"
+          ],
+          "expect": [
+            "86400"
+          ]
+        }
+      ],
+      "source": "owner decision 2026-12-13 (Raaj, #4423): a loan shorter than 7 days gets 6 hours of grace in place of 1 hour; the longer bands are unchanged",
+      "_what": "The grace schedule, six rows of (loans up to N days, grace seconds), the last the catch-all: under 7 days 6 hours, under 30 days 1 day, under 90 days 3 days, under 180 days 1 week, under 365 days 2 weeks, longer 30 days. Read back at 1, 6 and 7 days. The same schedule is the launch check's expected value (script/launch/launch-settings.json, grace-schedule)."
     }
   ],
   "sanctionsClearance": {

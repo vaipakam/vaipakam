@@ -834,6 +834,50 @@ library LibEncumbrance {
         _decrementAggregate(b.bidder, asset, 0, amount);
     }
 
+    // ─── Fill collateral lien — #3851 ───────────────────────────────────
+
+    /// @notice Lien `amount` of `borrower`'s ERC-20 `asset`, just funded into
+    ///         its vault as the collateral of a borrower side built in the call
+    ///         (#3851: the instant borrower's request, which no longer rests
+    ///         as an offer whose lien would hold it). Placed by the builder in
+    ///         the step that funds it, before any fee is drawn, and released by
+    ///         the match core ({releaseFillCollateral}) only after the loan's
+    ///         own collateral lien exists, so a fee drawn in the same asset can
+    ///         never spend it. Held in the shared `encumbered` aggregate
+    ///         (tokenId 0), so it is not free balance; it lives only inside the
+    ///         one call that funds and fills it.
+    function lienFillCollateral(address borrower, address asset, uint256 amount) internal {
+        if (amount == 0) return;
+        _lien(borrower, asset, 0, amount);
+    }
+
+    /// @notice Release a fill collateral lien ({lienFillCollateral}) once the
+    ///         loan's collateral lien covers what the loan took; the rest is
+    ///         free balance again.
+    function releaseFillCollateral(address borrower, address asset, uint256 amount) internal {
+        if (amount == 0) return;
+        _decrementAggregate(borrower, asset, 0, amount);
+    }
+
+    /// @notice Lien `amount` of `lender`'s ERC-20 `asset` as the principal
+    ///         of a lender side built in the call (#4132: a rate auction's
+    ///         filled bid, moved here from the bid's lien in the same step).
+    ///         Released by the match core ({releaseFillPrincipal}) in the step
+    ///         that delivers it, so the money is never free in between. Held
+    ///         in the shared `encumbered` aggregate (tokenId 0); it lives only
+    ///         inside the one call that places and draws it.
+    function lienFillPrincipal(address lender, address asset, uint256 amount) internal {
+        if (amount == 0) return;
+        _lien(lender, asset, 0, amount);
+    }
+
+    /// @notice Release a fill principal lien ({lienFillPrincipal}) as the
+    ///         match core delivers the principal.
+    function releaseFillPrincipal(address lender, address asset, uint256 amount) internal {
+        if (amount == 0) return;
+        _decrementAggregate(lender, asset, 0, amount);
+    }
+
     // ─── Lending balance lien — #3811 ─────────────────────────────────────
 
     /// @notice Lien `amount` of `owner`'s just-deposited (or already free)

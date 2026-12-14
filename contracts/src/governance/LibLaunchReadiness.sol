@@ -6,6 +6,11 @@ import {LibLaunchCrossChainReadiness} from "./LibLaunchCrossChainReadiness.sol";
 import {TestnetChains} from "../compliance/TestnetChains.sol";
 import {Strings} from "@openzeppelin/contracts/utils/Strings.sol";
 
+/// @dev The Timelock read the urgent-route check makes (#4273).
+interface ILaunchUrgentApprovers {
+    function getUrgentApprovers() external view returns (address[] memory);
+}
+
 /// @dev The Diamond reads the launch requirements need. Declared here rather
 ///      than imported from the facets so the readiness rule depends on the
 ///      Diamond's public surface only, never on a facet's implementation.
@@ -208,6 +213,14 @@ library LibLaunchReadiness {
         ///      zero value is {RewardRoleIntent.Undeclared}, never a role, so
         ///      a launch that forgets to declare is NOT CHECKED, not met.
         RewardRoleIntent rewardRole;
+        /// @dev #4273 — the accounts the owner has decided may hold the
+        ///      Timelock's urgent approver role at a production launch, from
+        ///      the chain's reviewed exception file
+        ///      (`deployments/<chain>/urgent-approver-exception.json`). Empty
+        ///      (the default, and the owner's 2026-12-01 decision) declares the
+        ///      urgent route off: any holder is then NOT MET on a production
+        ///      chain. The proposal prints each declared account.
+        address[] urgentApprovers;
     }
 
     /// @notice The reward role a launch declares for its chain (#2920).
@@ -276,7 +289,7 @@ library LibLaunchReadiness {
         view
         returns (Check[] memory checks)
     {
-        checks = new Check[](14);
+        checks = new Check[](15);
         checks[0] = _treasury(diamond);
         checks[1] = _sanctions(diamond);
         checks[2] = _priceFeed(diamond, declared.weth);
@@ -291,6 +304,7 @@ library LibLaunchReadiness {
         checks[11] = _rewardCapArmed(diamond);
         checks[12] = _riskAccessWait(diamond);
         checks[13] = _rewardCustodyActive(diamond);
+        checks[14] = _urgentRouteOff(diamond, declared.urgentApprovers);
     }
 
     /// @notice Whether every check was answered and met.
@@ -720,6 +734,64 @@ library LibLaunchReadiness {
                 _roleName(role),
                 " chain's reward custody is not active: reward reads and debits would run on the Diamond's own balance; run the configure step's activation (ActivateRewardCustody fresh) while the Diamond is paused"
             );
+    }
+
+    /// @dev #4273 — the Timelock's urgent route stays off at a production
+    ///      launch (owner decision 2026-12-01: off until the Safes have
+    ///      separate signers). Reads the holders of the urgent approver role
+    ///      from the Timelock that owns the Diamond, never from the
+    ///      environment, so a Timelock deployed with the route on is caught
+    ///      however it was made. A holder passes only when the launch's
+    ///      reviewed exception names it (the printed proposal names the
+    ///      allowed accounts). An owner with no code is no Timelock, so it
+    ///      has no urgent route at all; who owns the Diamond is the handover
+    ///      checks' question, and a production launch refuses before the
+    ///      handover anyway. An owner contract that cannot report its holders
+    ///      is NOT CHECKED, never read as none. A testnet may run the route.
+    function _urgentRouteOff(address diamond, address[] memory allowed) private view returns (Check memory c) {
+        c.label = "the Timelock's urgent route is off";
+        address timelock;
+        try ILaunchReadableDiamond(diamond).owner() returns (address o) {
+            timelock = o;
+        } catch {
+            c.detail = "owner() unreadable";
+            return c;
+        }
+        if (timelock.code.length == 0) {
+            c.checkable = true;
+            c.met = true;
+            c.detail = "owner has no code: no urgent route";
+            return c;
+        }
+        address[] memory holders;
+        try ILaunchUrgentApprovers(timelock).getUrgentApprovers{gas: PROBE_GAS}() returns (address[] memory h) {
+            holders = h;
+        } catch {
+            c.detail = "getUrgentApprovers() unreadable";
+            return c;
+        }
+        c.checkable = true;
+        c.met = true;
+        c.detail = string.concat(Strings.toString(holders.length), " urgent approver(s)");
+        if (holders.length == 0 || TestnetChains.isTestnet(block.chainid)) return c;
+        for (uint256 i; i < holders.length; ++i) {
+            if (!_contains(allowed, holders[i])) {
+                c.met = false;
+                c.detail = string.concat(
+                    Strings.toHexString(holders[i]),
+                    " is an urgent approver not in urgent-approver-exception.json: revoke it"
+                );
+                return c;
+            }
+        }
+        c.detail = string.concat(c.detail, ", all in the exception");
+    }
+
+    function _contains(address[] memory list, address a) private pure returns (bool) {
+        for (uint256 i; i < list.length; ++i) {
+            if (list[i] == a) return true;
+        }
+        return false;
     }
 
     /// @dev The reward clock, read in its own frame. `read` is false when the

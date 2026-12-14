@@ -20,11 +20,6 @@ import {ITreasuryFeeHost} from "../interfaces/ITreasuryFeeHost.sol";
 import {LibRefinanceNetting} from "../libraries/LibRefinanceNetting.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
-import {LoanFacet} from "./LoanFacet.sol";
-import {RateLinkFacet} from "./RateLinkFacet.sol";
-import {RiskFacet} from "./RiskFacet.sol";
-import {LibLoanClock} from "../libraries/LibLoanClock.sol";
-import {LibPriceRead} from "../libraries/LibPriceRead.sol";
 
 /**
  * @title OfferAcceptFeeFacet
@@ -74,105 +69,6 @@ import {LibPriceRead} from "../libraries/LibPriceRead.sol";
  *      Diamond.
  */
 contract OfferAcceptFeeFacet is IVaipakamErrors {
-    /// @notice Diamond-internal: emits {LoanFacet.LoanInitiatedDetails} for a
-    ///         loan `LoanFacet.initiateLoan` has just opened, and settles the
-    ///         acceptance charge's hand-over to it (the charged loan id must be
-    ///         this loan; the integrator named on the accept is recorded). Moved
-    ///         here whole from LoanFacet for EIP-170 room (W6b), beside the
-    ///         charge that returns those two values (#3851); LoanFacet keeps the
-    ///         event and payload declarations, so the topic is unchanged.
-    ///         Moves no token.
-    /// @dev    Kept out of `initiateLoan`'s frame for stack depth too. The 22-field payload travels as a single
-    ///      memory-allocated struct, populated field-by-field — the
-    ///      `LoanInitDetails({...})` constructor form pushes every
-    ///      field onto the stack simultaneously and trips viaIR's
-    ///      stack-too-deep at this depth.
-    /// @param loanId     The loan just opened.
-    /// @param chargedFor The loan id the acceptance charge's settlement events
-    ///        named (0 when no charge ran); it must be this loan (#3722).
-    /// @param integrator The integrator named on the accept, as the charge
-    ///        returned it (0 when none). Both travel as values (#3851).
-    function recordOpenedLoan(uint256 loanId, uint256 chargedFor, address integrator) external {
-        if (msg.sender != address(this)) revert UnauthorizedCrossFacetCall();
-        LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
-
-        LoanFacet.LoanInitDetails memory d;
-        d.principalAsset = loan.principalAsset;
-        d.interestRateBps = loan.interestRateBps;
-        d.durationDays = loan.durationDays;
-        // At origination there is no pause credit yet, so this is also the
-        // effective due date. A later pause moves the effective one only;
-        // read it from {getLoanDeadlines} (#668 / #935).
-        d.dueTimestamp = uint64(LibLoanClock.originalMaturity(loan));
-        d.assetType = loan.assetType;
-        d.collateralAssetType = loan.collateralAssetType;
-        d.tokenId = loan.tokenId;
-        d.quantity = loan.quantity;
-        d.collateralAsset = loan.collateralAsset;
-        d.collateralAmount = loan.collateralAmount;
-        d.collateralTokenId = loan.collateralTokenId;
-        d.collateralQuantity = loan.collateralQuantity;
-        d.prepayAsset = loan.prepayAsset;
-        d.prepayAmount = loan.prepayAmount;
-        d.bufferAmount = loan.bufferAmount;
-        d.riskAndTermsConsentFromBoth = loan.riskAndTermsConsentFromBoth;
-        d.allowsPartialRepay = loan.allowsPartialRepay;
-        // T-086 step 4 — surface the lender's prepay-listing consent
-        // (snapshotted from Offer) on the companion event so cache-merge
-        // consumers don't need a follow-up `getLoanDetails` view-call.
-        d.allowsPrepayListing = loan.allowsPrepayListing;
-        d.periodicInterestCadence = loan.periodicInterestCadence;
-        d.matcher = loan.matcher;
-        // Position-NFT ids — set by `_finalizeLoanCreation` (which runs
-        // before this emit): the creator's NFT was flipped to
-        // LoanInitiated, the acceptor's NFT freshly minted, both ids
-        // written onto the loan struct.
-        d.lenderTokenId = loan.lenderTokenId;
-        d.borrowerTokenId = loan.borrowerTokenId;
-        // #957 (#921 item 6) — the frozen fee bps, so log-only consumers get
-        // the loan's real economics without a `getLoanDetails` read-back.
-        d.treasuryFeeBpsAtInit = loan.treasuryFeeBpsAtInit;
-        d.loanInitiationFeeBpsAtInit = loan.loanInitiationFeeBpsAtInit;
-        // #3682 / #3719 — the integrator named on this accept, handed over by
-        // the acceptance charge as a value: recorded on the loan (a
-        // registered entry's public count rises once).
-        {
-            // #3722 — the charge's settlement events (the integrator's and
-            // the referral's) named the next loan id; it must be this loan,
-            // whatever the route.
-            if (chargedFor != 0 && chargedFor != loanId) {
-                revert LoanFacet.AcceptChargeLoanMismatch(chargedFor, loanId);
-            }
-            // #3719 / #3713 — the warnings the loan opened with, from the
-            // rate-link host, before the integrator record so a warned loan
-            // counts on the integrator's public record.
-            d.warnings = RateLinkFacet(address(this)).loanRateWarnings(loanId);
-            d.rateFromLink = loan.rateFromLink;
-            if (integrator != address(0)) {
-                LibIntegrator.recordLoan(loanId, integrator, d.warnings != 0);
-                d.integrator = integrator;
-            }
-        }
-
-        // Best-effort HF, read only for a loan with both legs liquid (the
-        // health factor refuses any other, so 0 stays the illiquid answer
-        // without asking). A read that ran short of gas reverts by name
-        // instead of reporting 0 (#3504).
-        if (
-            loan.collateralLiquidity == LibVaipakam.LiquidityStatus.Liquid &&
-            loan.principalLiquidity == LibVaipakam.LiquidityStatus.Liquid
-        ) {
-            (bool ok, bytes memory ret) = LibPriceRead.trySelfRead(
-                abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId)
-            );
-            if (ok && ret.length > 0) {
-                d.healthFactorAtInit = abi.decode(ret, (uint256));
-            }
-        }
-
-        emit LoanFacet.LoanInitiatedDetails(loanId, loan.lender, loan.borrower, d);
-    }
-
     /// @notice Diamond-internal: the full borrower LIF charge + net delivery
     ///         for a NEW (non-sale) ERC-20 loan (#1352).
     /// @dev    Deliberately an EXTERNAL, `msg.sender == address(this)`-gated
@@ -240,7 +136,7 @@ contract OfferAcceptFeeFacet is IVaipakamErrors {
             borrower,
             isLenderOffer
                 ? (s.acceptAckActive && s.acceptAckAcceptorFull)
-                : LibFeeEntitlement.offerFullConsented(offerId, borrower),
+                : (offerId != 0 ? LibFeeEntitlement.offerFullConsented(offerId, borrower) : t.creatorFull),
             isLenderOffer
                 ? s.acceptAckAcceptorMaxCStar
                 : t.creatorMaxCStar,
@@ -319,7 +215,7 @@ contract OfferAcceptFeeFacet is IVaipakamErrors {
         LibDelivery.requireFull(
             lendingAsset,
             effectivePrincipal - initiationFee,
-            LibVaultOutflow.toBorrowerAtAccept(lender, lendingAsset, effectivePrincipal - initiationFee, offerId)
+            LibVaultOutflow.toBorrowerAtAccept(lender, lendingAsset, effectivePrincipal - initiationFee, offerId, borrower)
         );
     }
 

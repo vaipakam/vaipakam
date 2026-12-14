@@ -18,6 +18,9 @@ library LaunchSettings {
     string internal constant PATH = "script/launch/launch-settings.json";
     string internal constant FLASH_FEE_BOUNDS = "flash-fee-bounds";
     string internal constant FLASH_PLATFORM_FEE = "flash-platform-fee";
+    string internal constant GRACE_SCHEDULE = "grace-schedule";
+    /// @dev The grace schedule's fixed row count (`GRACE_BUCKETS_FIXED_COUNT`).
+    uint256 internal constant GRACE_ROWS = 6;
     uint256 internal constant MAX_SETTINGS = 64;
 
     /// @notice The committed settings file.
@@ -44,6 +47,27 @@ library LaunchSettings {
     function flashPlatformFee(string memory json, bool production) internal view returns (uint16 bps) {
         string memory cls = _class(json, FLASH_PLATFORM_FEE, production);
         bps = _u16(CHEATS.parseJsonUint(json, string.concat(cls, ".bps")));
+    }
+
+    /// @notice The expected grace schedule for the class (#4423): the six
+    ///         rows `setGraceBuckets` takes, as the loan length bound in days
+    ///         (0 on the last row, every longer loan) and the grace in seconds.
+    function graceSchedule(string memory json, bool production)
+        internal
+        view
+        returns (uint256[] memory maxDays, uint256[] memory graceSeconds)
+    {
+        string memory cls = _class(json, GRACE_SCHEDULE, production);
+        maxDays = CHEATS.parseJsonUintArray(json, string.concat(cls, ".maxDurationDays"));
+        graceSeconds = CHEATS.parseJsonUintArray(json, string.concat(cls, ".graceSeconds"));
+        require(
+            maxDays.length == GRACE_ROWS && graceSeconds.length == GRACE_ROWS,
+            "LaunchSettings: grace-schedule does not have six rows"
+        );
+        require(maxDays[GRACE_ROWS - 1] == 0, "LaunchSettings: grace-schedule's last row is not the catch-all");
+        for (uint256 i = 1; i < GRACE_ROWS - 1; ++i) {
+            require(maxDays[i] > maxDays[i - 1], "LaunchSettings: grace-schedule's lengths do not rise");
+        }
     }
 
     /// @dev The JSON path of setting `id`'s expected value for the class.
