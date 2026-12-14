@@ -1120,21 +1120,49 @@ else
   # call drift that actually breaks the keeper bot.
   # shellcheck source=lib/abi-drift.sh
   source "$SCRIPT_DIR/lib/abi-drift.sh"
+  # A 5th argument names the facet manifest of a SPLIT directory (#4443):
+  # there a facet's file holds its functions only, and the errors and events
+  # every facet shares are written once in _shared.json. For a facet the
+  # comparison is then its functions against the compiled functions, and its
+  # compiled errors and events must each be in the committed shared list.
+  # After the loop the shared list must hold nothing that no compiled facet
+  # (or the Diamond proxy) declares, so the list is held exactly both ways.
   check_abi_dir() {
-    local label="$1" dir="$2" hard="$3" export_script="$4" drift=0 decode_drift=0 checked=0
+    local label="$1" dir="$2" hard="$3" export_script="$4" manifest="${5:-}" \
+      drift=0 decode_drift=0 checked=0
     if [ ! -d "$dir" ]; then
       echo "  · $label — $dir not present, skipping"
       return 0
     fi
-    local tmp_committed tmp_fresh
+    local tmp_committed tmp_fresh tmp_shared="" tmp_seen="" split_facets=""
     tmp_committed="$(mktemp)"
     tmp_fresh="$(mktemp)"
+    if [ -n "$manifest" ]; then
+      tmp_shared="$(mktemp)"
+      tmp_seen="$(mktemp)"
+      split_facets=" $(jq -r '.facets[]' "$manifest" | tr '\n' ' ') "
+      local rel_s
+      rel_s="$(git -C "$dir" ls-files --full-name -- _shared.json 2>/dev/null)"
+      if [ -z "$rel_s" ] || ! git -C "$dir" show "HEAD:$rel_s" >"$tmp_shared" 2>/dev/null; then
+        echo "  ✗ $label — the shared error and event list _shared.json is not committed" >&2
+        echo '[]' >"$tmp_shared"
+        drift=$((drift + 1))
+      fi
+      local proxy_name proxy_abi
+      for proxy_name in $(jq -r '.proxy[]?' "$manifest"); do
+        if proxy_abi="$(forge inspect "$proxy_name" abi --json 2>/dev/null)"; then
+          printf '%s' "$proxy_abi" \
+            | jq -c '.[] | select(.type == "error" or .type == "event")' >>"$tmp_seen"
+        fi
+      done
+    fi
     local f name fresh
     for f in "$dir"/*.json; do
       [ -e "$f" ] || continue
       name="$(basename "$f" .json)"
       # Allowlisted non-contract metadata files — intentionally not ABIs.
-      case "$name" in _source|deployments) continue ;; esac
+      # _shared is the split directory's shared list, checked below.
+      case "$name" in _source|deployments|_shared) continue ;; esac
       # The keeper bot's Diamond error set (exportAbis.sh) is the errors of
       # the combined Diamond ABI, which the frontend check above holds to
       # the compiled facets; compare it with those, as decode drift only.
@@ -1185,7 +1213,25 @@ else
       fi
       checked=$((checked + 1))
       git -C "$dir" show "HEAD:$rel" >"$tmp_committed" 2>/dev/null || : >"$tmp_committed"
-      printf '%s' "$fresh" >"$tmp_fresh"
+      if [ -n "$split_facets" ] && [ "${split_facets#* "$name" }" != "$split_facets" ]; then
+        # A facet of a split directory: its own entries against the file,
+        # its errors and events against the shared list.
+        printf '%s' "$fresh" \
+          | jq '[.[] | select(.type != "error" and .type != "event")]' >"$tmp_fresh"
+        printf '%s' "$fresh" \
+          | jq -c '.[] | select(.type == "error" or .type == "event")' >>"$tmp_seen"
+        local missing
+        missing="$(printf '%s' "$fresh" | jq -r --slurpfile sh "$tmp_shared" '
+          .[] | select(.type == "error" or .type == "event") | . as $e
+          | select(any($sh[0][]; $e == .) | not) | "\(.type) \(.name)"')"
+        if [ -n "$missing" ]; then
+          echo "  ✗ $label — the shared list lacks $name's compiled entries:" >&2
+          printf '%s\n' "$missing" | sed 's/^/      /' >&2
+          drift=$((drift + 1))
+        fi
+      else
+        printf '%s' "$fresh" >"$tmp_fresh"
+      fi
       case "$(abi_drift_kind "$tmp_committed" "$tmp_fresh")" in
         none) ;;
         decode)
@@ -1209,6 +1255,20 @@ else
           ;;
       esac
     done
+    if [ -n "$manifest" ]; then
+      # Every shared entry must be declared by some compiled facet or the
+      # proxy: a stale one would decode a revert no contract can raise.
+      local extra
+      extra="$(jq -r --slurpfile seen <(jq -s '.' "$tmp_seen") '
+        .[] | . as $e | select(any($seen[0][]; $e == .) | not)
+        | "\(.type) \(.name)"' "$tmp_shared")"
+      if [ -n "$extra" ]; then
+        echo "  ✗ $label — _shared.json carries entries no compiled contract declares:" >&2
+        printf '%s\n' "$extra" | sed 's/^/      /' >&2
+        drift=$((drift + 1))
+      fi
+      rm -f "$tmp_shared" "$tmp_seen"
+    fi
     rm -f "$tmp_committed" "$tmp_fresh"
     # Cross-check the directory against the export script's `FACETS=(...)`
     # list — catch a required ABI that is missing OR present-but-untracked.
@@ -1253,7 +1313,8 @@ else
   }
   check_abi_dir "frontend ABIs" \
     "$REPO_ROOT/packages/contracts/src/abis" 1 \
-    "$SCRIPT_DIR/exportFrontendAbis.sh"
+    "$SCRIPT_DIR/exportFrontendAbis.sh" \
+    "$REPO_ROOT/packages/contracts/scripts/diamond-facets.json"
   check_abi_dir "keeper-bot ABIs" \
     "$REPO_ROOT/../vaipakam-keeper-bot/src/abis" 0 \
     "$SCRIPT_DIR/exportAbis.sh"

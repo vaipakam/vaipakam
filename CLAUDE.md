@@ -1277,6 +1277,16 @@ script does NOT touch the barrel) AND name it in
 it is cut into the Diamond, `standalone` otherwise. (`proxy` is a third
 class with one member, `VaipakamDiamond` itself — see below.)
 
+**A facet's file holds its own functions only** (#4443). The export splits
+every facet's errors and events out into `src/abis/_shared.json`, written
+once, and the package composes `XFacetABI` as the facet's own entries
+followed by that list, one generated module per facet in
+`src/abis/facet/<Facet>.ts` (`build-diamond-abi.mjs --facet-modules`, which
+the export runs). So a script reading a facet's JSON directly sees no errors
+or events: read it with `readComposedAbi`, or import `XFacetABI`. A new facet
+still needs its line in the barrel. Standalone contracts and the proxy keep
+their whole ABI. Predeploy step 4 checks the split both ways.
+
 **The combined Diamond ABI is a generated file** (UX3-008).
 `DIAMOND_ABI` / `DIAMOND_ABI_VIEM` read `packages/contracts/src/diamondAbi.json`,
 which `exportFrontendAbis.sh` rebuilds after every export from the

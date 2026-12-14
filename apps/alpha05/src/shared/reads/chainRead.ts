@@ -36,7 +36,9 @@ export function useScreenChain(): SupportedChain {
 }
 
 const clients = new Map<number, PublicClient>();
-function clientFor(chain: SupportedChain): PublicClient {
+/** The chain's read client over its configured endpoints (the read-only
+ *  proxy, then the public endpoint); never the wallet's provider. */
+export function clientFor(chain: SupportedChain): PublicClient {
   let c = clients.get(chain.chainId);
   if (!c) {
     c = createPublicClient({ transport: httpTransports(chain.rpcEndpoints) }) as PublicClient;
