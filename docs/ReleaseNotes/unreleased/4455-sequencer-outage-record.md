@@ -8,4 +8,6 @@ The outage clock now reads the record up to the time it was last brought up to d
 
 The record is bound once, by its deployer, to the guard whose reader's clock pins it. The keeper's sequencer record pass will bring it up to date when the feed has a newer round, shipped disarmed; until then the step is listed as owed.
 
+A missed interest period's grace end now moves the same way as a loan's grace end: when it falls inside the latest sequencer outage or its recovery window, it moves to the window's end. Nobody can settle a period against a borrower who could not pay during the outage. The settlement preview and the check that sends a refinance request to settle first both read the moved date.
+
 Advances #4455
