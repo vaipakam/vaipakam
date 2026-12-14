@@ -43,7 +43,7 @@ import { DIAMOND_ABI_VIEM } from './diamond';
 import { ensureAllowance, restoreAllowance } from './erc20';
 import { settleFailedSend } from './ownReceipt';
 import {
-  loanEndTimeOf,
+  graceEndOf,
   refinanceApprovalOf,
   refinancePayoffOf,
   refinanceWalletPullOf,
@@ -203,7 +203,7 @@ export async function readPayoffQuote(a: {
   termDays?: number;
 }): Promise<PayoffQuote> {
   const route = a.route ?? (await readPayoffRoute(a.publicClient, a.diamond));
-  const graceEnd = loanEndTimeOf(a.live, a.chainNow) + a.graceSeconds;
+  const graceEnd = graceEndOf(a.live, a.graceSeconds, a.chainNow);
   const lastFillable = lastFillableMoment(a.expiresAt, graceEnd);
   if (route === 'approval') {
     if (a.requestAmount === undefined || a.lifTerms === undefined || a.termDays === undefined) {

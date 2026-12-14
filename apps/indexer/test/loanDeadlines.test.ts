@@ -59,6 +59,13 @@ function harness(files = FILES) {
          VALUES (?, '[]', ?, ?, 1, ?)`,
       )
       .run(CHAIN, grace, pauseLog, NOW);
+  const seedOutage = (json: string | null, block: number | null) =>
+    h.db
+      .prepare(
+        `UPDATE protocol_config SET outage_window_json = ?, outage_window_block = ?
+         WHERE chain_id = ?`,
+      )
+      .run(json, block, CHAIN);
   const byId = async (loanId: number) =>
     (await (
       await handleLoanById(new Request(`https://idx/loans/${loanId}?chainId=${CHAIN}`), env, String(loanId))
@@ -67,7 +74,7 @@ function harness(files = FILES) {
     (await (
       await handleLoansActive(new Request(`https://idx/loans/active?chainId=${CHAIN}`), env)
     ).json()) as { loans: { loanId: number; deadlines?: Deadlines }[] };
-  return { ...h, seedLoan, seedClock, byId, active };
+  return { ...h, seedLoan, seedClock, seedOutage, byId, active };
 }
 
 /** A 2-day pause during the loan, long over. */
@@ -95,7 +102,7 @@ describe('loan routes on the loan clock (#2808)', () => {
       pauseCredit: 2 * DAY,
       maturity: START + 32 * DAY,
       graceEnd: START + 32 * DAY + 3 * DAY, // 30-day loan: 3 days' default grace
-      // No outage window read: the grace end is the unmoved one (#3525).
+      // No outage window stored yet: the grace end is the unmoved one (#3525).
       graceEndMayMove: true,
       pauseInForce: false,
       asOf: NOW,
@@ -152,6 +159,39 @@ describe('loan routes on the loan clock (#2808)', () => {
       )
       .run(CHAIN, NOW);
     expect((await h.byId(1)).deadlines).toEqual({ available: false, reason: 'pre-migration' });
+  });
+
+  it('moves the grace end past the stored sequencer outage window (#3525)', async () => {
+    const h = harness();
+    h.seedClock('[]', '[]');
+    h.seedLoan(1);
+    const unmoved = START + 33 * DAY;
+    // A window that holds the grace end: it moves to the window's end.
+    h.seedOutage(JSON.stringify({ downAt: String(unmoved - 3600), windowEnd: String(unmoved + 7200) }), 9);
+    let d = (await h.byId(1)).deadlines!;
+    expect(d.graceEnd).toBe(unmoved + 7200);
+    expect(d.graceEndMayMove).toBe(false);
+    expect(d.maturity).toBe(START + 30 * DAY); // the due date never moves for an outage
+    // The definitive "no outage": unmoved, and known.
+    h.seedOutage(JSON.stringify({ downAt: '0', windowEnd: '0' }), 10);
+    d = (await h.byId(1)).deadlines!;
+    expect(d.graceEnd).toBe(unmoved);
+    expect(d.graceEndMayMove).toBe(false);
+    // A failed read (NULL) or a damaged value: unmoved, and said to be able to move.
+    h.seedOutage(null, null);
+    expect((await h.byId(1)).deadlines!.graceEndMayMove).toBe(true);
+    h.seedOutage('{"downAt":"x"}', 11);
+    expect((await h.byId(1)).deadlines!.graceEndMayMove).toBe(true);
+  });
+
+  it('serves the dates on a database the outage migration has not reached', async () => {
+    const h = harness(FILES.filter((f) => f !== '0151_protocol_config_outage_window.sql'));
+    h.seedClock('[]', '[]');
+    h.seedLoan(1);
+    const d = (await h.byId(1)).deadlines!;
+    expect(d.available).toBe(true);
+    expect(d.graceEnd).toBe(START + 33 * DAY);
+    expect(d.graceEndMayMove).toBe(true);
   });
 
   it('omits deadlines for a loan that is no longer Active', async () => {

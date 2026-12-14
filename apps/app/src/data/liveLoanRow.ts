@@ -15,6 +15,7 @@ import {
   graceSecondsFromBuckets,
   loanDeadlines,
   pauseInForceAt,
+  readOutageWindow,
   readPauseLog,
   type GraceBucket,
 } from "@vaipakam/lib/loanClock";
@@ -149,7 +150,7 @@ export async function withChainDeadlines<T extends IndexedLoan>(
   let dateRow: (r: T) => IndexedLoanDeadlines;
   try {
     const block = await publicClient.getBlock();
-    const [pauseLog, buckets] = await Promise.all([
+    const [pauseLog, buckets, outage] = await Promise.all([
       readPauseLog({
         client: publicClient,
         diamond,
@@ -161,6 +162,10 @@ export async function withChainDeadlines<T extends IndexedLoan>(
         functionName: "getGraceBuckets",
         blockNumber: block.number,
       }) as Promise<readonly GraceBucket[]>,
+      // #3525 — the sequencer outage window at the same block: a grace end
+      // inside it moves to its end on chain. A failed read dates no row,
+      // like the other two.
+      readOutageWindow({ client: publicClient, diamond, blockNumber: block.number }),
     ]);
     const at = block.timestamp;
     const pauseInForce = pauseInForceAt(pauseLog, at);
@@ -171,7 +176,7 @@ export async function withChainDeadlines<T extends IndexedLoan>(
         graceSecondsFromBuckets(buckets, durationDays),
         pauseLog,
         at,
-        null, // #3525: the outage window is wired in the follow-up; unmoved until then
+        outage,
       );
       return {
         available: true,
