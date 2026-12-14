@@ -42,7 +42,7 @@ import {
   type RoleCheck,
   type SendOutcome,
 } from '../src/autoPause';
-import { checkCode, parseAnchor, type ChangeTx, type CodeAnchor, type CodeCheck, type CodeReader, type Explanation } from '../src/autoPauseCode';
+import { checkCode, parseAnchor, type ChangeTx, type OwnershipChange, type CodeAnchor, type CodeCheck, type CodeReader, type Explanation } from '../src/autoPauseCode';
 
 /**
  * Every Diamond role (`LibAccessControl`, the one list). The watcher's key
@@ -63,6 +63,16 @@ export const DIAMOND_ROLES: readonly { name: string; id: Hex }[] = [
     'KEEPER_ROLE',
     'EMERGENCY_REVOKER_ROLE',
   ].map((name) => ({ name, id: keccak256(toHex(name)) })),
+];
+
+/**
+ * The roles that make their holder an owner of a watched contract: the
+ * Diamond's admin roles, and the Timelock's (OpenZeppelin's) proposer,
+ * executor and canceller. A grant or revoke of one alerts at once.
+ */
+export const OWNER_ROLES: readonly { name: string; id: Hex }[] = [
+  DIAMOND_ROLES[0],
+  ...['ADMIN_ROLE', 'PROPOSER_ROLE', 'EXECUTOR_ROLE', 'CANCELLER_ROLE'].map((name) => ({ name, id: keccak256(toHex(name)) })),
 ];
 
 const ZERO = '0x0000000000000000000000000000000000000000' as Address;
@@ -89,6 +99,18 @@ export const DIAMOND_CHANGE_EVENTS = eventsNamed(DIAMOND_ABI_VIEM, ['DiamondCut'
 export const BEACON_CHANGE_EVENTS = eventsNamed(VaultBeaconABI as readonly unknown[], ['CurrentVaultVersionSet', 'VaultVersionRevoked']);
 const CALL_EXECUTED = eventsNamed(VaipakamTimelockABI as readonly unknown[], ['CallExecuted']);
 const CHANGE_EVENTS: AbiEvent[] = [...DIAMOND_CHANGE_EVENTS, ...BEACON_CHANGE_EVENTS, UPGRADED];
+/** The beacon's owner-only proposals an execution takes. */
+const PROPOSAL_EVENTS = eventsNamed(VaultBeaconABI as readonly unknown[], ['CurrentVaultVersionProposed', 'VaultRevokeProposed']);
+/** Blocks after a proposal's opening second searched for its event (L2s put many blocks in one second). */
+const PROPOSAL_WINDOW_BLOCKS = 50n;
+/**
+ * The events that move who owns a watched contract: an ownership transfer or
+ * one started (Ownable2Step), and the Diamond's or Timelock's admin roles.
+ */
+const OWNERSHIP_EVENTS: AbiEvent[] = [
+  ...eventsNamed(VaultBeaconABI as readonly unknown[], ['OwnershipTransferred', 'OwnershipTransferStarted']),
+  ...eventsNamed(DIAMOND_ABI_VIEM, ['RoleGranted', 'RoleRevoked', 'RoleAdminChanged']),
+];
 
 const msg = (err: unknown) => (err instanceof Error ? err.message.split('\n')[0] : String(err));
 const lc = (a: string) => a.toLowerCase();
@@ -178,6 +200,69 @@ export function autoPauseChain(opts: AutoPauseChainOptions): AutoPauseChain {
 
   const balanceAt = (token: Address, holder: Address, blockNumber: bigint) =>
     readOn<bigint>(client, token, erc20Abi, 'balanceOf', [holder], blockNumber);
+
+  /**
+   * Whether transaction `hash` carries the recorded owner's own step on
+   * `target`: the recorded Timelock executing a call to it (or to the
+   * Diamond, which drives the contracts it governs), or, before handover, the
+   * recorded admin's own transaction while it still holds the Diamond's admin
+   * role. The owner is always the bundle's record, never a live owner read.
+   */
+  async function ownerStep(hash: Hex, target: Address, before: bigint): Promise<string | null> {
+    if (opts.timelock) {
+      const receipt = await client.getTransactionReceipt({ hash });
+      const executed = parseEventLogs({ abi: CALL_EXECUTED, logs: receipt.logs, strict: false }) as unknown as { address: Address; args: { target?: Address } }[];
+      for (const e of executed) {
+        if (lc(e.address) !== lc(opts.timelock)) continue;
+        const t = e.args.target ? lc(e.args.target) : '';
+        if (t === lc(target) || t === lc(diamond)) return `the recorded Timelock executed a call to ${e.args.target} (tx ${hash})`;
+      }
+    }
+    const sent = await client.getTransaction({ hash });
+    if (lc(sent.from) === lc(opts.admin) && (await readDiamond<boolean>('hasRole', [DIAMOND_ROLES[0].id, opts.admin], before))) {
+      return `the recorded admin sent it before handover (tx ${hash})`;
+    }
+    return null;
+  }
+
+  /**
+   * A beacon execution (current version or revoke) is explained by the
+   * proposal it took: the one pending at `before`, found by its event at the
+   * time it was opened (its executable time less the code delay), and judged
+   * by `ownerStep`.
+   */
+  async function explainBeaconProposal(beacon: Address, before: bigint): Promise<Explanation> {
+    const [kind, id, successorId, executableAt] = await readOn<readonly [number, bigint, bigint, bigint]>(client, beacon, VaultBeaconABI as readonly unknown[], 'pendingProposal', [], before);
+    if (Number(kind) === 0) return { kind: 'unexplained', why: 'the beacon had no pending proposal before this execution' };
+    const delay = await readOn<bigint>(client, beacon, VaultBeaconABI as readonly unknown[], 'MIN_CODE_DELAY', [], before);
+    const openedAt = executableAt - delay;
+    const first = await firstBlockAtOrAfter(openedAt, before);
+    const last = first + PROPOSAL_WINDOW_BLOCKS < before ? first + PROPOSAL_WINDOW_BLOCKS : before;
+    const logs = (await client.getLogs({ address: beacon, events: PROPOSAL_EVENTS, fromBlock: first, toBlock: last, strict: false } as never)) as unknown as {
+      transactionHash: Hex;
+      eventName: string;
+      args: { id?: bigint; successorId?: bigint };
+    }[];
+    const wanted = Number(kind) === 1 ? 'CurrentVaultVersionProposed' : 'VaultRevokeProposed';
+    const match = logs.filter((l) => l.eventName === wanted && l.args.id === id && (wanted === 'CurrentVaultVersionProposed' || l.args.successorId === successorId)).at(-1);
+    if (!match) return { kind: 'unexplained', why: `the beacon's ${wanted} for version ${id} was not found where its timing puts it` };
+    const how = await ownerStep(match.transactionHash, beacon, before);
+    if (how === null) return { kind: 'unexplained', why: `the beacon's proposal (tx ${match.transactionHash}) was not the recorded owner's step` };
+    return { kind: 'explained', how: `executed after a proposal: ${how}` };
+  }
+
+  /** The first block at or after `ts` (unix seconds), at most `ceiling`. */
+  async function firstBlockAtOrAfter(ts: bigint, ceiling: bigint): Promise<bigint> {
+    let lo = 0n;
+    let hi = ceiling;
+    while (lo < hi) {
+      const mid = (lo + hi) / 2n;
+      const b = await client.getBlock({ blockNumber: mid });
+      if (b.timestamp < ts) lo = mid + 1n;
+      else hi = mid;
+    }
+    return lo;
+  }
 
   return {
     chainId: opts.chainId,
@@ -278,35 +363,57 @@ export function autoPauseChain(opts: AutoPauseChainOptions): AutoPauseChain {
     },
 
     async explainChange(tx: ChangeTx): Promise<Explanation> {
-      // The Timelock's own execution of a call to the changed contract (or to
-      // the Diamond, which drives the contracts it governs) in this transaction.
-      if (opts.timelock) {
-        const receipt = await client.getTransactionReceipt({ hash: tx.hash });
-        const executed = parseEventLogs({ abi: CALL_EXECUTED, logs: receipt.logs, strict: false }) as unknown as { address: Address; args: { target?: Address } }[];
-        for (const e of executed) {
-          if (lc(e.address) !== lc(opts.timelock)) continue;
-          const target = e.args.target ? lc(e.args.target) : '';
-          if (target === lc(tx.emitter) || target === lc(diamond)) return { kind: 'explained', how: `the Timelock executed a call to ${e.args.target}` };
-        }
-      }
-      const sent = await client.getTransaction({ hash: tx.hash });
       const before = tx.block - 1n;
-      // Before handover, the recorded admin's own transaction, while it still
-      // holds the Diamond's admin role.
-      if (lc(sent.from) === lc(opts.admin) && (await readDiamond<boolean>('hasRole', [DIAMOND_ROLES[0].id, opts.admin], before))) {
-        return { kind: 'explained', how: 'the recorded admin sent it before handover' };
+      // The change's own transaction carries the recorded owner's execution.
+      const own = await ownerStep(tx.hash, tx.emitter, before);
+      if (own !== null) return { kind: 'explained', how: own };
+      if (!BEACON_CHANGE_EVENTS.some((e) => e.name === tx.event)) {
+        const sent = await client.getTransaction({ hash: tx.hash });
+        return { kind: 'unexplained', why: `sent by ${sent.from}; no execution by the recorded Timelock, and not the recorded admin before handover` };
       }
-      // The vault beacon moves its template only by a proposal its owner
-      // opened and a wait (or the guardian's emergency revoke while the
-      // platform is paused); the execution itself may be sent by anyone.
-      if (BEACON_CHANGE_EVENTS.some((e) => e.name === tx.event)) {
-        const owner = await readOn<Address>(client, tx.emitter, VaultBeaconABI as readonly unknown[], 'owner', [], before);
-        if (lc(owner) === lc(opts.admin) || (opts.timelock !== undefined && lc(owner) === lc(opts.timelock))) {
-          return { kind: 'explained', how: `the beacon's own proposal, which only its owner (${owner}) opens` };
+      // The vault beacon moves its template only by an owner-only proposal and
+      // a wait, after which anyone may execute; or by the guardian's emergency
+      // revoke while the platform is paused, which may only name a registered
+      // security successor. So the owner is judged at the proposal.
+      const receipt = await client.getTransactionReceipt({ hash: tx.hash });
+      const revokes = parseEventLogs({ abi: BEACON_CHANGE_EVENTS, logs: receipt.logs, strict: false }) as unknown as {
+        address: Address;
+        eventName: string;
+        args: { successorId?: bigint; byGuardian?: boolean };
+      }[];
+      const guardianRevoke = revokes.find((e) => lc(e.address) === lc(tx.emitter) && e.eventName === 'VaultVersionRevoked' && e.args.byGuardian === true);
+      if (guardianRevoke) {
+        if ((guardianRevoke.args.successorId ?? 0n) !== 0n) {
+          return { kind: 'explained', how: `the guardian's emergency revoke onto registered security version ${guardianRevoke.args.successorId}` };
         }
-        return { kind: 'unexplained', why: `the beacon's owner is ${owner}, not the recorded admin or Timelock` };
+        return { kind: 'unexplained', why: 'a guardian revoke that names no successor' };
       }
-      return { kind: 'unexplained', why: `sent by ${sent.from}; no execution by the recorded Timelock, and not the recorded admin before handover` };
+      return explainBeaconProposal(tx.emitter, before);
+    },
+
+    async ownershipChanges(from: bigint, to: bigint): Promise<OwnershipChange[]> {
+      const beacon = await orZero(() => readDiamond<Address>('getVaultBeacon', [], to));
+      const addresses = [diamond, ...(beacon === ZERO ? [] : [beacon]), ...(anchor?.proxies ?? []), ...(opts.timelock ? [opts.timelock] : [])];
+      const out: OwnershipChange[] = [];
+      for (let start = from; start <= to; start += LOG_CHUNK) {
+        const end = start + LOG_CHUNK - 1n < to ? start + LOG_CHUNK - 1n : to;
+        const logs = await client.getLogs({ address: addresses, events: OWNERSHIP_EVENTS, fromBlock: start, toBlock: end, strict: false } as never);
+        for (const l of logs as unknown as { transactionHash: Hex; blockNumber: bigint; address: Address; eventName: string; args: Record<string, unknown> }[]) {
+          let detail: string;
+          if (l.eventName === 'RoleGranted' || l.eventName === 'RoleRevoked') {
+            const role = String(l.args.role ?? '');
+            const named = OWNER_ROLES.find((r) => lc(r.id) === lc(role));
+            if (!named) continue;
+            detail = `${named.name} ${l.eventName === 'RoleGranted' ? 'granted to' : 'revoked from'} ${String(l.args.account)} by ${String(l.args.sender)}`;
+          } else if (l.eventName === 'RoleAdminChanged') {
+            detail = `admin of role ${String(l.args.role)} changed to ${String(l.args.newAdminRole)}`;
+          } else {
+            detail = `${l.eventName === 'OwnershipTransferStarted' ? 'transfer started' : 'owner changed'} from ${String(l.args.previousOwner)} to ${String(l.args.newOwner)}`;
+          }
+          out.push({ hash: l.transactionHash, block: l.blockNumber, emitter: l.address, event: l.eventName, detail });
+        }
+      }
+      return out;
     },
 
     ledgerAssets: () => opts.ledgerAssets(),

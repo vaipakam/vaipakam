@@ -54,7 +54,7 @@ const DIAMOND_CUT_SELECTOR = '0x1f931c1c' as Hex;
 const ZERO = '0x0000000000000000000000000000000000000000' as Address;
 
 export type CodeCheck =
-  | { state: 'match' }
+  | { state: 'match'; fingerprint: Hex }
   | { state: 'mismatch'; moved: string[] }
   | { state: 'no-record'; why: string };
 
@@ -118,7 +118,7 @@ export async function checkCode(diamond: Address, anchor: CodeAnchor | null, rea
       [diamond, cutFacet, facets, vaultTemplate, adapterTemplate, proxies, implementations, codeHashes],
     ),
   );
-  if (lc(fingerprint) === lc(anchor.codeFingerprint)) return { state: 'match' };
+  if (lc(fingerprint) === lc(anchor.codeFingerprint)) return { state: 'match', fingerprint };
 
   const moved: string[] = [];
   if (lc(cutFacet) !== lc(anchor.cutFacet)) moved.push(`diamondCut facet ${anchor.cutFacet} -> ${cutFacet}`);
@@ -141,6 +141,16 @@ export interface ChangeTx {
   emitter: Address;
   /** The event that says so. */
   event: string;
+}
+
+/** A move of who owns a watched contract, from its event. */
+export interface OwnershipChange {
+  hash: Hex;
+  block: bigint;
+  emitter: Address;
+  event: string;
+  /** What moved, from the event's own fields. */
+  detail: string;
 }
 
 /** Whether a change carries the recorded owner's execution, and how. */
@@ -190,7 +200,7 @@ export async function placeCodeChange(deps: {
   const matchMark = await marks.get(chainId, 'code-match');
   if (matchMark === null) {
     const detail =
-      'The change cannot be placed: no block where the code last matched the anchor is recorded (the code differed when this service first read it), so it alerts only. Update the record, or confirm the change by hand.';
+      'The change cannot be placed: no block where the code last matched the anchor is recorded (the code differed when this service first read it), so it alerts only, and the launch check refuses arming in this state. Update the record, or confirm the change by hand.';
     return { kind: 'unplaceable', figures: 'code differs; change not placeable', detail };
   }
   const matchBlock = BigInt(matchMark);

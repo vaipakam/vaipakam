@@ -30,7 +30,7 @@ import {
   type SignalRow,
   type SignalStore,
 } from '../src/autoPause';
-import { MAX_SCAN_BLOCKS, checkCode, parseAnchor, placeCodeChange, type ChangeTx, type CodeCheck, type Explanation } from '../src/autoPauseCode';
+import { MAX_SCAN_BLOCKS, checkCode, parseAnchor, placeCodeChange, type ChangeTx, type CodeCheck, type Explanation, type OwnershipChange } from '../src/autoPauseCode';
 import { planLedgerReads, sweepBudget, type VaultSource } from '../src/autoPauseLedger';
 import { autoPauseArmed, autoPauseEnvRefusal } from '../host/autoPauseHost';
 import { relayerEnvRefusal } from '../host/safetyRelayerHost';
@@ -316,7 +316,7 @@ function memStore() {
   return store;
 }
 
-function fakeChain(over: { readings?: Reading[]; code?: CodeCheck; roles?: { watcher: boolean; others: string[] }; st?: PauseStatus; ledgers?: never[] } = {}) {
+function fakeChain(over: { readings?: Reading[]; code?: CodeCheck; roles?: { watcher: boolean; others: string[] }; st?: PauseStatus; owners?: OwnershipChange[] } = {}) {
   const sent: string[] = [];
   let block = 100n;
   const chain: AutoPauseChain & { sent: string[]; next(): void } = {
@@ -331,10 +331,11 @@ function fakeChain(over: { readings?: Reading[]; code?: CodeCheck; roles?: { wat
     roles: async () => over.roles ?? { watcher: true, others: [] },
     status: async () => ({ ...(over.st ?? status()), block }),
     observeAssets: async () => over.readings ?? [],
-    checkCode: async () => over.code ?? { state: 'match' },
+    checkCode: async () => over.code ?? { state: 'match', fingerprint: `0x${'ab'.repeat(32)}` as Hex },
     checkCodeSecond: async () => null,
     codeChanges: async () => [],
     explainChange: async () => ({ kind: 'unexplained', why: 'x' }),
+    ownershipChanges: async (from, to) => (over.owners ?? []).filter((o) => o.block >= from && o.block <= to),
     ledgerAssets: async () => [],
     vaultLedgers: async () => [],
     treasuryLedgers: async () => ({ notApplicable: 'not the treasury' }),
@@ -429,6 +430,29 @@ describe('the run (#4190)', () => {
     });
     expect(chain.sent).toEqual([]);
     expect(alerts.join('\n')).toMatch(/No pause: one asset only; the per-asset pause entry is not on chain yet \(#4498\)/);
+  });
+
+  it('keeps the block and fingerprint it last verified', async () => {
+    const marks = memMarks();
+    await twoRuns(fakeChain(), false, marks);
+    expect(marks.m.get('1|code-match')).toBe('101');
+    expect(marks.m.get('1|code-match-fp')).toBe(`0x${'ab'.repeat(32)}`);
+  });
+
+  it('alerts at once on any ownership move after its first run, and never pauses for it', async () => {
+    const move: OwnershipChange = { hash: '0xfeed' as Hex, block: 101n, emitter: DIAMOND, event: 'OwnershipTransferStarted', detail: 'transfer started from a to b' };
+    const chain = fakeChain({ owners: [move, { ...move, block: 100n, detail: 'before the first run' }] });
+    const { alerts } = await twoRuns(chain);
+    const said = alerts.filter((a) => a.startsWith('OWNERSHIP'));
+    expect(said).toHaveLength(1);
+    expect(said[0]).toMatch(/OwnershipTransferStarted .*transfer started from a to b/);
+    expect(chain.sent).toEqual([]);
+  });
+
+  it('says when it read nothing for longer than the gap limit', async () => {
+    const marks = memMarks({ 'code-match': '50', 'last-run': String(-MAX_SEEN_GAP_SEC - 1) });
+    const { alerts } = await twoRuns(fakeChain(), false, marks);
+    expect(alerts.filter((a) => /read nothing from/.test(a))).toHaveLength(1);
   });
 
   it('posts the settings once, and again only when they change', async () => {

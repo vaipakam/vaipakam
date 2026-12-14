@@ -578,14 +578,19 @@ writes nothing to the shared database.
 2. **Withdraw room nearly gone.** An asset's outflow room is below 5% of its
    capacity on every read for 30 minutes.
 3. **Code changed.** The live code no longer matches the network's
-   storage-layout anchor, the record the bundle carries. A change whose every
-   transaction carries the recorded owner's execution (the Timelock's
+   storage-layout anchor, the record the bundle carries. A change whose
+   owner-only step was taken by the owner the bundle records (the Timelock's
    `CallExecuted` on the changed contract, or before handover the recorded
-   admin's own transaction) alerts "record update owed" and never pauses. A
-   change without it pauses once a later block confirms it, and, where
+   admin's own transaction) alerts "record update owed" and never pauses. For
+   the vault beacon, whose executions anyone may send after the wait, the
+   step judged is the proposal the execution took; a guardian revoke onto a
+   registered security successor is explained too. A change without such a
+   step pauses once a later block confirms it, and, where
    `AUTO_PAUSE_SECOND_RPC_<chainId>` is set, once the second endpoint agrees.
-   A network with no anchor reports "no record" and never pauses on this
-   signal.
+   The watcher keeps the last block and fingerprint it verified, and after a
+   restart scans for change transactions only from that block. A network with
+   no anchor, or a change it cannot place (no verified block stored), reports
+   and never pauses on this signal; the launch check refuses arming then.
 4. **A record says more is spoken for than is held.** A vault's liened plus
    held amount of an asset is above its balance, or, where the Diamond is the
    treasury, the treasury record is above the Diamond's balance, at two reads
@@ -594,6 +599,12 @@ writes nothing to the shared database.
    of every vault; the whole sweep completes within a day, and the operators
    hear when it does not. An asset on `AUTO_PAUSE_ALERT_ONLY_ASSETS` (one
    that rebases or takes a fee in transfer) alerts only.
+
+**Two alerts beside the signals**, neither of which pauses: any ownership
+transfer, or one started, on a watched contract (the Diamond, the vault
+beacon, the anchor's proxies and the Timelock), including a grant or revoke
+of an owner role; and any gap longer than ten minutes in the watcher's own
+runs on a network.
 
 **Signals 1 and 2 alert only** until the per-asset pause entry (#4498) is on
 chain: pausing the whole platform for one asset is more than either signal

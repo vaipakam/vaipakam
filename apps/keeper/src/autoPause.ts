@@ -21,10 +21,12 @@
  *   every asset, so they ALERT ONLY until the per-asset pause entry (#4498)
  *   is on chain. That is this module's rule (`ALERT_ONLY`), not a setting.
  *   3. code: the code the Diamond runs differs from the network's recorded
- *      anchor (`autoPauseCode.ts`). A change whose transaction carries the
- *      recorded owner's execution (the Timelock's `CallExecuted` targeting the
+ *      anchor (`autoPauseCode.ts`). A change whose owner-only step was taken
+ *      by the RECORDED owner (the bundle's Timelock executing a call to the
  *      changed contract, or before handover the recorded admin's own
- *      transaction) is EXPLAINED: it alerts "record update owed" until the
+ *      transaction; for the vault beacon, whose executions are open after a
+ *      wait, the proposal it took, and a guardian revoke onto a registered
+ *      successor) is EXPLAINED: it alerts "record update owed" until the
  *      bundle's anchor matches, and never pauses. An UNEXPLAINED change
  *      pauses once a read in a later block confirms it, read again from the
  *      second endpoint when one is set. With no anchor the signal reports "no
@@ -37,6 +39,10 @@
  *      blocks, both show it. An asset named in AUTO_PAUSE_ALERT_ONLY_ASSETS
  *      (one that rebases or takes a fee in transfer) alerts only.
  *
+ * Two alerts stand beside the signals and never pause: any move of who owns
+ * a watched contract (an ownership transfer or one started, or a grant or
+ * revoke of an owner role), and a gap in the watcher's own runs.
+ *
  * Every signal that starts, trips or clears is posted to the operator chat,
  * armed or not. Disarmed (AUTO_PAUSE_ENABLED unset) it reads, keeps its
  * timers and alerts, and never sends. The on-chain reason has one short form
@@ -46,7 +52,7 @@
  * chain adapter's (`host/autoPauseChain.ts`), the stores the host's.
  */
 import type { Address, Hex } from 'viem';
-import { placeCodeChange, type ChangeTx, type CodeCheck, type Explanation } from './autoPauseCode';
+import { MAX_SCAN_BLOCKS, placeCodeChange, type ChangeTx, type CodeCheck, type Explanation, type OwnershipChange } from './autoPauseCode';
 import { planLedgerReads, type VaultSource } from './autoPauseLedger';
 
 export type SignalId = 'price' | 'room' | 'code' | 'vault-ledger' | 'treasury-ledger';
@@ -268,6 +274,8 @@ export interface AutoPauseChain {
   codeChanges(from: bigint, to: bigint): Promise<ChangeTx[]>;
   /** Whether a change transaction carries the recorded owner's execution. */
   explainChange(tx: ChangeTx): Promise<Explanation>;
+  /** Every move of who owns a watched contract in `[from, to]`. */
+  ownershipChanges(from: bigint, to: bigint): Promise<OwnershipChange[]>;
   /** The ERC-20 assets a vault record can hold a lien or a held amount in. */
   ledgerAssets(): Promise<Address[]>;
   /** Each vault's record and balance for each asset, at `block`. */
@@ -416,6 +424,8 @@ async function runChain(chain: AutoPauseChain, deps: RunDeps): Promise<void> {
   }
   const at = await chain.status();
   const open = await deps.store.open(chain.chainId);
+  await noteDowntime(chain, deps, now);
+  await ownershipReading(chain, deps, at.block);
 
   // Each step reads its own signals; a step that fails as a whole reports
   // one unreadable line and keeps every row of its signals as it was.
@@ -482,8 +492,56 @@ async function runChain(chain: AutoPauseChain, deps: RunDeps): Promise<void> {
     await deps.store.clear(chain.chainId, signal, key.slice(i + 1));
   }
 
-  if (tripped.length === 0) return;
-  await sendPause(chain, deps, tripped, keyRefused, now);
+  if (tripped.length > 0) await sendPause(chain, deps, tripped, keyRefused, now);
+  await deps.marks.set(chain.chainId, 'last-run', String(now));
+}
+
+/**
+ * A gap since the last completed run longer than a signal's gap limit is
+ * downtime: nothing was read on this network, and every count restarts.
+ */
+async function noteDowntime(chain: AutoPauseChain, deps: RunDeps, now: number): Promise<void> {
+  const last = await deps.marks.get(chain.chainId, 'last-run');
+  if (last === null) return;
+  const since = Number(last);
+  if (now - since <= MAX_SEEN_GAP_SEC) return;
+  await deps.alert(
+    chain.chainId,
+    `auto-pause:down:${chain.chainId}:${since}`,
+    `Auto-pause watcher on ${chain.name} read nothing from ${isoTime(since)} to ${isoTime(now)} (${Math.floor((now - since) / 60)} min). Every signal's count starts again; ownership and code changes in that time are still scanned.`,
+    REALERT_SEC,
+  );
+}
+
+/**
+ * Any move of who owns a watched contract alerts at once, never pauses. The
+ * scan starts at the first run's block and moves only after a clean read.
+ */
+async function ownershipReading(chain: AutoPauseChain, deps: RunDeps, block: bigint): Promise<void> {
+  const mark = await deps.marks.get(chain.chainId, 'owner-scan');
+  if (mark === null) {
+    await deps.marks.set(chain.chainId, 'owner-scan', block.toString());
+    return;
+  }
+  const from = BigInt(mark) + 1n;
+  if (from > block) return;
+  const to = from + MAX_SCAN_BLOCKS - 1n < block ? from + MAX_SCAN_BLOCKS - 1n : block;
+  let moves: OwnershipChange[];
+  try {
+    moves = await chain.ownershipChanges(from, to);
+  } catch (err) {
+    await deps.alert(chain.chainId, `auto-pause:owner-unreadable:${chain.chainId}`, `Auto-pause watcher on ${chain.name}: ownership changes from block ${from} could not be read: ${shortError(err)}. It reads them again next run.`, REALERT_SEC);
+    return;
+  }
+  for (const m of moves) {
+    await deps.alert(
+      chain.chainId,
+      `auto-pause:owner:${chain.chainId}:${m.hash}:${m.emitter.toLowerCase()}:${m.event}:${fnv1a(m.detail)}`,
+      `OWNERSHIP on ${chain.name}: ${m.event} on ${m.emitter} at block ${m.block}: ${m.detail} (tx ${m.hash}). Confirm it was meant; a change the record does not name means the watcher's explained rule no longer holds.`,
+      REALERT_SEC,
+    );
+  }
+  await deps.marks.set(chain.chainId, 'owner-scan', to.toString());
 }
 
 /** Signal 3: the comparison, confirmed from the second endpoint, and placed. */
@@ -493,6 +551,7 @@ async function codeReading(chain: AutoPauseChain, deps: RunDeps, block: bigint):
   if (c.state === 'no-record') return { signal: 'code', subject, why: `no record: ${c.why}; this signal never pauses without one` };
   if (c.state === 'match') {
     await deps.marks.set(chain.chainId, 'code-match', block.toString());
+    await deps.marks.set(chain.chainId, 'code-match-fp', c.fingerprint);
     for (const m of ['code-scan', 'code-found', 'code-unexplained']) await deps.marks.remove(chain.chainId, m);
     return { signal: 'code', subject, asset: null, holding: false, figures: 'matches the recorded anchor', block };
   }
