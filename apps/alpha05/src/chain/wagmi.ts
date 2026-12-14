@@ -1,5 +1,6 @@
 /**
- * wagmi v2 + ConnectKit configuration. The transports here are the WORLD
+ * wagmi v2 configuration. ConnectKit's wallet picker is loaded only when
+ * the reader asks to connect (`app/WalletPicker.tsx`, #4443). The transports here are the WORLD
  * and PRE-SIGN rails' fallback (the proxy, then the public endpoint); a
  * connected user's own state is read through the wallet's provider first
  * (`ownRail.ts`, RB-RAILS).
@@ -24,7 +25,6 @@ import {
   optimism,
   type Chain,
 } from 'wagmi/chains';
-import { getDefaultConfig } from 'connectkit';
 import { SUPPORTED_CHAINS } from './chains';
 import { httpTransports } from './readTransport';
 import { safeOriginPatterns } from './safeOrigins';
@@ -32,11 +32,11 @@ import { passkeyConnector } from './passkey/connector';
 
 const WC_PROJECT_ID = import.meta.env.VITE_WALLETCONNECT_PROJECT_ID?.trim() || '';
 
-const APP_NAME = 'Vaipakam';
+export const APP_NAME = 'Vaipakam';
 const APP_DESCRIPTION =
   'Lend, borrow, and rent NFTs directly with other people. Your assets stay in your own on-chain vault.';
 const APP_URL = typeof window !== 'undefined' ? window.location.origin : 'https://app.vaipakam.com';
-const APP_ICON = `${APP_URL}/logo.svg`;
+export const APP_ICON = `${APP_URL}/logo.svg`;
 
 const CHAIN_BY_ID: Record<number, Chain> = {
   [mainnet.id]: mainnet,
@@ -65,20 +65,16 @@ for (const c of SUPPORTED_CHAINS) transports[c.chainId] = httpTransports(c.rpcEn
 
 type NonEmptyChains = readonly [Chain, ...Chain[]];
 
-const defaultConfig = getDefaultConfig({
+// The config is built here, without ConnectKit's `getDefaultConfig`, so the
+// wallet libraries the first screen needs do not include the picker's: the
+// picker loads when someone opens it (#4443 part 3, ../app/WalletPicker.tsx).
+// Every field `getDefaultConfig` set is set here: the chains, the transports,
+// no server rendering, and the connectors below (it never added its own when
+// they were given).
+export const wagmiConfig = createConfig({
   chains: chains as unknown as NonEmptyChains,
   transports,
-  walletConnectProjectId: WC_PROJECT_ID,
-  appName: APP_NAME,
-  appDescription: APP_DESCRIPTION,
-  appUrl: APP_URL,
-  appIcon: APP_ICON,
-  enableAaveAccount: false,
   ssr: false,
-});
-
-export const wagmiConfig = createConfig({
-  ...defaultConfig,
   connectors: [
     injected({ target: 'metaMask' }),
     coinbaseWallet({
