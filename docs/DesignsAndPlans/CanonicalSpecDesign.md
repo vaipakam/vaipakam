@@ -1553,6 +1553,7 @@ mainnet deploy.
 | B8 | Never statements watched live, and the response drills | Section 21.6, the watcher list, the drill records | #3961 | Watchers armed on every chain; each drill's record names the present design, holders and host | Mainnet |
 | B9 | First-time user tests | Section 21.7, the mistake lists | #3962 | Every finding answered | Mainnet |
 | B10 | The feature ledger: every function, design, screen, pass and decision ends in a statement, and the human pass | Section 23, the ledger file in the folder | #3965 | Every item of every list has an outcome; the check green on the tagged commit; every finding of the human pass answered | Tag |
+| B11 | The guides and the helpdesk checked against the final code: every live guide sentence (apps/www) and every helpdesk test question (#4466) read against the code that will ship, after the audit fixes (owner decision 2026-12-14) | The guides, the helpdesk test questions | #4516, #4466 | Every sentence and every test answer true of the final code, or fixed or removed | Mainnet |
 | C1 | The phase manifest: every contract in one phase, and nothing in the phase 1 build that calls a later phase | `AuditReadinessDesign.md` section 4 | #4111 | The leave-out check green; the phase 1 catalogue passes on the phase 1 build alone | Tag |
 | C2 | The change table: every route by which code, a pointer, a limit or a setting can change has a row and a class | `AuditReadinessDesign.md` section 5 | #4112 | The check green on the tagged commit; the security read of the route list recorded | Tag, and the chain reading at each deploy |
 | C3 | The lock steps, built and tested | `AuditReadinessDesign.md` section 5.4 | #4113 | Each step's tests pass; the published conditions are in the table | Tag |
@@ -1586,7 +1587,7 @@ mainnet deploy.
 **Order.** B1, B2 and B6 start now, with the vault pilot: they are cheap
 and protect funds directly. B5 and the two reviews of B7 are done before
 the audit, so the auditors read them. B3, B4, B8 and B9 are done before a
-mainnet. B10 is filled domain by domain as each closes, and its human pass
+mainnet, and B11 last, after the audit fixes. B10 is filled domain by domain as each closes, and its human pass
 is made once, before the audit tag.
 
 ## 23. The feature ledger: nothing the platform does is left out
