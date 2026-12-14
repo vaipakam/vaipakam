@@ -30,6 +30,14 @@ const DAY = 86_400;
 const E14 = 10n ** 14n;
 const bps = (n: number) => BigInt(n) * E14;
 
+/** Now, or an hour into today when the day is younger than that: a test
+ *  that records a reading an hour earlier must keep it on the same day, or
+ *  it fails between 00:00 and 01:00 UTC. */
+function nowAtLeastAnHourIntoTheDay(): number {
+  const now = Math.floor(Date.now() / 1000);
+  return Math.max(now, Math.floor(now / DAY) * DAY + 3600);
+}
+
 describe('reference reading: decoding', () => {
   it('rounds a 1e18 rate down to whole basis points', () => {
     expect(bpsOf(bps(512) + E14 - 1n)).toBe(512);
@@ -396,7 +404,7 @@ describe('reference reading: stored on the day', () => {
   });
 
   it('advances the answer time when a later reading lands on a reference-only row', async () => {
-    const now = Math.floor(Date.now() / 1000);
+    const now = nowAtLeastAnHourIntoTheDay();
     const h = seeded();
     await recordReferenceReading(h.d1 as D1Database, CHAIN, readingAt(now - 3600), now - 3600);
     await recordReferenceReading(h.d1 as D1Database, CHAIN, readingAt(now), now);
@@ -423,7 +431,7 @@ describe('reference reading: stored on the day', () => {
   });
 
   it('keeps an earlier reading of the day when a later one is unread, and marks a day with none', async () => {
-    const now = Math.floor(Date.now() / 1000);
+    const now = nowAtLeastAnHourIntoTheDay();
     const h = seeded();
     const day = Math.floor(now / DAY);
     await recordReferenceReading(h.d1 as D1Database, CHAIN, readingAt(now - 3600), now - 3600);
