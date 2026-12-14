@@ -1,5 +1,5 @@
 {
-  "about": "alpha05 speed budgets (#4443 part 2). Each measure has a budget, the most a change may reach, and a tolerance: the share above the budget still accepted, stated so that ordinary noise does not fail a change while a real regression does. A change that goes past budget x (1 + tolerance) fails the check unless the same change raises the budget here, adding a history entry with its reason. Raising a budget without a new history entry also fails. 'before' is the figure before part 1 (#4485), kept as a record; it is never checked. The 'before' figures come from the kB figures in #4485's description, so they are rounded to the kB.",
+  "about": "alpha05 speed budgets (#4443 part 2). Each measure has a budget, the most a change may reach, and a tolerance: the share above the budget still accepted, stated so that ordinary noise does not fail a change while a real regression does. A change that goes past budget x (1 + tolerance) fails the check unless the same change raises the budget here, adding a history entry with its reason. Raising a budget without a new history entry also fails. 'before' is the figure before part 1 (#4485), kept as a record; it is never checked. The 'before' figures come from the kB figures in #4485's description, so they are rounded to the kB. The task measures (source 'tasks') carry no 'before': the speed tier did not exist before part 1, and running it on the pre-part-1 app was not done, so those figures were not measured.",
   "measures": {
     "firstLoad.gzip": {
       "source": "build",
@@ -52,7 +52,7 @@
       "what": "Time from navigation to the first screen accepting a click, cold cache, throttled network.",
       "budget": 11700,
       "tolerance": 0.5,
-      "toleranceReason": "Set from one run of the true cold load; half again covers runner noise while a doubling still fails. Revisit after a few more runs.",
+      "toleranceReason": "Two runs of the true cold load (f5720b4 and ee779ea) gave 11666 and 11744 ms; half again covers runner noise while a doubling still fails.",
       "history": [
         {
           "budget": 3300,
