@@ -779,3 +779,16 @@ describe('the far-rate acknowledgement (#3715)', () => {
     expect(changedBetween(review(), review({ rateBand: outside }), copy)).toBe('termAverage.changedBand');
   });
 });
+
+describe('the request all in (#4444)', () => {
+  it("a borrower's request states its cost all in, at the list fee", () => {
+    const row = postReceipt(review(), null, copy).rows.find((x) => x.label === 'allIn.row');
+    expect(row?.value).toEqual({ kind: 'text', text: 'allIn.lineList' });
+    expect(row?.note).toBe('allIn.leaves allIn.earlyFullTerm');
+  });
+  it("a lender's offer does not", () => {
+    const r = review();
+    const lender = postReceipt({ ...r, draft: { ...r.draft, side: 'lender' } }, null, copy);
+    expect(lender.rows.some((x) => x.label.startsWith('allIn.'))).toBe(false);
+  });
+});

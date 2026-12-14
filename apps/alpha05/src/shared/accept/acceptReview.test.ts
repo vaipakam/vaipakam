@@ -353,3 +353,18 @@ describe('a lender funding a borrow request', () => {
     expect(changedBetween(lenderReview(), lenderReview({ protocolShareBps: 300n }), copy)).toBe('accept.changedClass');
   });
 });
+
+describe("the borrower's cost all in (#4444)", () => {
+  it("the borrower's review states it; the lender's does not", () => {
+    const borrower = acceptReceipt(review(), null, copy).rows.find((r) => r.label === 'allIn.row');
+    expect(borrower?.value.kind).toBe('text');
+    expect(borrower?.sum).toBeDefined();
+    const lender = acceptReceipt(review({ role: 'lender', offer: offer({ offerType: OFFER_BORROWER, creator: BORROWER }), protocolShareBps: 200n }), null, copy).rows;
+    expect(lender.some((r) => r.label.startsWith('allIn.'))).toBe(false);
+  });
+  it('a fee changed between reading and signing is refused as changed', () => {
+    const before = review();
+    const after = review({ preview: { ...before.preview, lifEstimate: before.preview.lifEstimate + 1n } });
+    expect(changedBetween(before, after, copy)).not.toBeNull();
+  });
+});
