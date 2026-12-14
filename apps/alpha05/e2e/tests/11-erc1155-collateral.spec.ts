@@ -4,9 +4,9 @@
  * the contract's own answer; the form says live how many of the typed token
  * the wallet holds; the review names the quantity, the collection-wide
  * approval and that it is taken back; the wallet grants it, posts, and takes
- * it back (three prompts), and the outcome is measured from the
+ * it back (four prompts), and the outcome is measured from the
  * transaction's own logs. An approval the wallet had already granted is
- * left exactly as it was (one prompt). Runs on the desktop and the phone
+ * left exactly as it was (two prompts). Runs on the desktop and the phone
  * project.
  */
 import { parseAbi, parseEther, type Hex } from 'viem';
@@ -91,13 +91,13 @@ test('a borrower locks 3 of one multi-token: approval granted for the request, t
   await page.getByTestId('request-review').click();
 
   // The review names the quantity, the collection-wide approval taken back
-  // after, and the in-kind default, and counts three prompts.
+  // after, and the in-kind default, and counts four prompts.
   const receipt = page.locator('.post-request .receipt');
   await expect(receipt).toContainText('You lock in your vault now', { timeout: 60_000 });
   await expect(receipt).toContainText(`3 of token #${id} of vMULTI`);
   await expect(receipt).toContainText('for this request only; one more wallet step takes it back after posting');
   await expect(receipt).toContainText('on default the lender receives all of it');
-  await expect(receipt).toContainText('Wallet prompts: 3.');
+  await expect(receipt).toContainText('Wallet prompts: 4.');
   await fitsWidth(page);
 
   const flow = page.locator('.post-request');
@@ -153,14 +153,14 @@ test('an approval the wallet already granted is left as it was, and too few held
   expect(flags.sentTransactions).toBe(0);
   await fitsWidth(page);
 
-  // Lowered to what it holds: one prompt, and the approval stays as set.
+  // Lowered to what it holds: two prompts (sign the vault commitment, post), and the approval stays as set.
   await flow.getByTestId('request-edit').click();
   await expect(page.getByTestId('request-token-id')).toHaveValue(id.toString());
   await page.getByTestId('request-quantity').fill('2');
   await page.getByTestId('request-review').click();
   const receipt = page.locator('.post-request .receipt');
   await expect(receipt).toContainText('Your wallet already lets the protocol move your vMULTI tokens; left as you set it', { timeout: 60_000 });
-  await expect(receipt).toContainText('Wallet prompts: 1.');
+  await expect(receipt).toContainText('Wallet prompts: 2.');
   await flow.getByTestId('request-consent').check();
   await flow.getByRole('button', { name: 'Confirm in wallet' }).click();
   const finish = flow.locator('[data-phase="measured"]');

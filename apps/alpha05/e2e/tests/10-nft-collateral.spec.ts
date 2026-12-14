@@ -85,14 +85,14 @@ test('a borrower posts a request locking one NFT: the token named, approved alon
   await page.getByTestId('request-review').click();
 
   // The review names the token, the one-token approval and the in-kind
-  // default, and counts two prompts (approve the token, post).
+  // default, and counts three prompts (approve the token, sign the vault commitment, post).
   const receipt = page.locator('.post-request .receipt');
   await expect(receipt).toContainText('You lock in your vault now', { timeout: 60_000 });
   await expect(receipt).toContainText(`NFT #${mine} of vRENT`);
   await expect(receipt).toContainText('only, never the rest of the collection');
   await expect(receipt).toContainText('None: an illiquid leg is valued at zero');
   await expect(receipt).toContainText('on default the lender receives all of it');
-  await expect(receipt).toContainText('Wallet prompts: 2.');
+  await expect(receipt).toContainText('Wallet prompts: 3.');
   await fitsWidth(page);
 
   const flow = page.locator('.post-request');
