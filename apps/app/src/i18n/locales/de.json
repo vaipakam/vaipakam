@@ -5406,6 +5406,7 @@
     "SourceRegisterUnreadable": "Das Register der Preisfeeds konnte nicht gelesen werden, daher ist unbekannt, ob die Preisquelle dieses Tokens noch registriert ist. Sein Vertrauensdatensatz bleibt unverändert; versuchen Sie es erneut, sobald das Register antwortet.",
     "CommitmentBatchSend": "Eine Sammelübertragung mehrerer NFTs an Ihren Vault kann keine Aktion benennen. Senden Sie den Token für die Aktion einzeln und versuchen Sie es erneut. Es wurde nichts geändert.",
     "CommitmentExpired": "Die von Ihnen unterschriebene Zusage hat ihre Frist überschritten. Unterschreiben Sie die Aktion erneut und versuchen Sie es noch einmal. Es wurde nichts geändert.",
+    "CommitmentNotFree": "Was diese Aktion zurücklegt, ist in Ihrem Vault nicht frei: Es wurde abgehoben oder ist bereits für etwas anderes gebunden. Es wurde nichts geändert.",
     "CommitmentNftMismatch": "Das an Ihren Vault gesendete NFT passt nicht zu dem, was diese Aktion zusagt: eine andere Sammlung, ein anderer Token oder eine andere Menge. Senden Sie den richtigen Token mit dieser Aktion und versuchen Sie es erneut. Es wurde nichts geändert.",
     "CommitmentNftNotFree": "Das NFT, das diese Aktion zusagt, ist in Ihrem Vault nicht mehr frei: Es wurde abgehoben oder wird bereits verwendet. Es wurde nichts geändert.",
     "CommitmentNotOwner": "Nur der Eigentümer des Vaults kann eine Zusage erteilen oder widerrufen, und zwar aus seiner eigenen Wallet. Es wurde nichts geändert.",

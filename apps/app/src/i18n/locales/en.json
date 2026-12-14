@@ -5112,6 +5112,7 @@
     "OutflowExceedsFree": "This asks for more than is free in your vault. Part of the balance is held for open loans, offers or queued payouts. Lower the amount to what is free and try again. Nothing was changed.",
     "CommitmentBatchSend": "A batch transfer of several NFTs to your vault cannot name an action. Send the token for the action on its own and retry. Nothing was changed.",
     "StalePriceData": "Price data is stale — the oracle has not updated recently.",
+    "CommitmentNotFree": "What this action sets aside is not free in your vault: it was withdrawn or is already held for something else. Nothing was changed.",
     "SlotSaleLoanNotEligible": "A slot can buy only a loan between ERC-20 assets whose interest runs by time, with no periodic interest. This loan is not one.",
     "NotVaultOwner": "Only the vault's owner can void its unused signatures. Nothing changed.",
     "SlotSaleBelowLeast": "What the slot would pay is less than the least you said you would accept. Nothing was sold.",

@@ -5406,6 +5406,7 @@
     "SourceRegisterUnreadable": "No se pudo leer el registro de fuentes de precio, así que no se sabe si la fuente de precio de este token sigue registrada. Su registro de confianza queda como estaba; inténtalo de nuevo cuando el registro responda.",
     "CommitmentBatchSend": "Una transferencia por lotes de varios NFT a tu bóveda no puede nombrar una acción. Envía el token de la acción por separado y vuelve a intentarlo. No se cambió nada.",
     "CommitmentExpired": "El compromiso que firmaste ha superado su plazo. Firma la acción de nuevo y vuelve a intentarlo. No se cambió nada.",
+    "CommitmentNotFree": "Lo que esta acción aparta no está libre en tu bóveda: se retiró o ya está reservado para otra cosa. No se cambió nada.",
     "CommitmentNftMismatch": "El NFT que enviaste a tu bóveda no coincide con lo que compromete esta acción: otra colección, otro token u otra cantidad. Envía el token correcto nombrando esta acción y vuelve a intentarlo. No se cambió nada.",
     "CommitmentNftNotFree": "El NFT que compromete esta acción ya no está libre en tu bóveda: se retiró o ya está en uso. No se cambió nada.",
     "CommitmentNotOwner": "Solo el propietario de la bóveda puede autorizar o revocar un compromiso, desde su propia billetera. No se cambió nada.",
