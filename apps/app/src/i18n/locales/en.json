@@ -5250,7 +5250,6 @@
     "RiskTierTooLow": "Your VPFI risk tier is below what this offer requires.",
     "SaleInstructionInvalid": "The sale instruction is not valid: check the kind, the price (never above face value), the earliest time and the end time (at most 90 days out).",
     "CollateralMutationUnsupportedForShape": "Collateral cannot be modified on this offer shape (borrower NFT-rental offers vault prepay, not collateral). Use modifyOffer for amount or rate only.",
-    "CommitmentNftNotFree": "The NFT this action commits is no longer free in your vault: it was withdrawn or is already in use. Nothing was changed.",
     "SaleOfferAlreadyExists": "Sale offer already exists",
     "NotCreatorOrNotExpired": "Cancel is reserved to the creator while the offer is still live. After expiry anyone can clean it up — the refund goes to the creator regardless of who calls.",
     "ExitHealthAtOrAboveLevel": "The loan's health is still at or above the level the exit instruction waits for, so there is nothing to run yet. Nothing was sold.",

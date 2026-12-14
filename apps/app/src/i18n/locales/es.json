@@ -5408,7 +5408,6 @@
     "CommitmentExpired": "El compromiso que firmaste ha superado su plazo. Firma la acción de nuevo y vuelve a intentarlo. No se cambió nada.",
     "CommitmentNotFree": "Lo que esta acción aparta no está libre en tu bóveda: se retiró o ya está reservado para otra cosa. No se cambió nada.",
     "CommitmentNftMismatch": "El NFT que enviaste a tu bóveda no coincide con lo que compromete esta acción: otra colección, otro token u otra cantidad. Envía el token correcto nombrando esta acción y vuelve a intentarlo. No se cambió nada.",
-    "CommitmentNftNotFree": "El NFT que compromete esta acción ya no está libre en tu bóveda: se retiró o ya está en uso. No se cambió nada.",
     "CommitmentNotOwner": "Solo el propietario de la bóveda puede autorizar o revocar un compromiso, desde su propia billetera. No se cambió nada.",
     "CommitmentNotProven": "Tu bóveda no encontró tu aprobación para esta acción: ni una firma de tu billetera, ni una autorización en esta transacción, ni un NFT enviado que la nombre. Firma o envía de nuevo y vuelve a intentarlo. No se cambió nada.",
     "CommitmentPullShort": "Tu billetera envió menos del token que la cantidad que firmaste; puede que el token cobre una comisión por transferencia, algo que la plataforma no acepta. No se cambió nada.",

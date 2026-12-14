@@ -5408,7 +5408,6 @@
     "CommitmentExpired": "L'engagement que vous avez signé a dépassé son échéance. Signez de nouveau l'action et réessayez. Rien n'a été modifié.",
     "CommitmentNotFree": "Ce que cette action met de côté n'est pas libre dans votre coffre : il a été retiré ou est déjà réservé pour autre chose. Rien n'a été modifié.",
     "CommitmentNftMismatch": "Le NFT envoyé à votre coffre ne correspond pas à ce que cette action engage : autre collection, autre jeton ou autre quantité. Envoyez le bon jeton en nommant cette action et réessayez. Rien n'a été modifié.",
-    "CommitmentNftNotFree": "Le NFT que cette action engage n'est plus libre dans votre coffre : il a été retiré ou est déjà utilisé. Rien n'a été modifié.",
     "CommitmentNotOwner": "Seul le propriétaire du coffre peut autoriser ou révoquer un engagement, depuis son propre portefeuille. Rien n'a été modifié.",
     "CommitmentNotProven": "Votre coffre n'a pas trouvé votre accord pour cette action : aucune signature de votre portefeuille, aucune autorisation dans cette transaction, ni aucun NFT envoyé la nommant. Signez ou envoyez de nouveau et réessayez. Rien n'a été modifié.",
     "CommitmentPullShort": "Votre portefeuille a envoyé moins de jetons que le montant signé ; le jeton prélève peut-être des frais sur les transferts, ce que la plateforme n'accepte pas. Rien n'a été modifié.",
