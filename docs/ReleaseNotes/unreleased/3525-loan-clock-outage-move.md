@@ -1,4 +1,4 @@
-# Off-chain loan clock: grace ends move for a sequencer outage
+## Off-chain loan clock: grace ends move for a sequencer outage (PR #4513)
 
 The shared loan clock that the indexer, the agent, the keeper and the app use now applies the same outage rule as the contracts. When a grace end falls inside the latest sequencer outage window, it moves to the end of that window, which includes the outage's recovery time. The due date and a periodic payment date never move for an outage. Only the grace end after them does.
 

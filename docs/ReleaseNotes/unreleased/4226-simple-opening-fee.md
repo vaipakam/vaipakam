@@ -1,4 +1,4 @@
-## Keeper thread — the simpler loan opening fee (PR #<n>)
+## Keeper thread — the simpler loan opening fee (PR #4409)
 
 The loan opening fee now follows one plain rule, counted per day. A loan up
 to the first period pays the first-period rate by the day; a longer loan

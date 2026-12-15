@@ -1,4 +1,4 @@
-# Opening-fee slices: a party is whoever holds a side now
+## Opening-fee slices: a party is whoever holds a side now (PR #4409)
 
 Advances #4226.
 

@@ -1,4 +1,4 @@
-# Grace ends follow the sequencer outage window everywhere they are shown (#3525)
+## Grace ends follow the sequencer outage window everywhere they are shown (#3525, PR #4514)
 
 On a network with a sequencer, a loan's grace end that falls inside the latest sequencer outage window moves to the end of that window. The contracts already do this. The indexer, the reminders and the app now do the same, so none of them shows or acts on a grace end earlier than the chain's.
 

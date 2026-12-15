@@ -1,4 +1,4 @@
-# alpha05 speed budgets (#4443 part 2)
+## alpha05 speed budgets (#4443 part 2, PR #4487)
 
 The alpha05 app now has written speed budgets, and CI checks them on every
 change. The budgets and their history live in one committed file,
