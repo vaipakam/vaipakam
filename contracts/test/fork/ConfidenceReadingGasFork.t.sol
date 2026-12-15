@@ -23,12 +23,13 @@ contract ConfidenceReadingGasHarness {
 
     struct PoolCost {
         uint256 stateGas;
-        /// @dev The walks and the eight size traversals the reading runs
-        ///      on the path, together: what the slope is fitted from.
+        /// @dev The walks, with the four sizes decided along the way as
+        ///      the reading decides them: what the slope is fitted from.
         uint256 walkGas;
-        /// @dev The eight traversals' part of `walkGas`, reported.
+        /// @dev The deciding walk past the average tick, part of `walkGas`.
         uint256 traverseGas;
-        uint256 stretches;
+        /// @dev Whether the deciding walk ran to its read bound.
+        bool ranToBound;
         uint256 readsUsed;
         int24 spacing;
         bool stateOk;
@@ -89,30 +90,28 @@ contract ConfidenceReadingGasHarness {
             pool, LibPoolRange.LAYOUT_UNISWAP_V3, c.spacing, tick, liq, meanTick, forceCeiling ? 887272 : band, r
         );
         if (ok && !budget) {
-            LibPoolRange.Path memory p = LibPoolRange.salePath(
-                pool,
-                LibPoolRange.LAYOUT_UNISWAP_V3,
-                c.spacing,
-                meanTick,
-                level,
-                meanLiq,
-                down,
-                forceCeiling ? 2 * 887272 : range,
-                r
+            // The reading walks once and decides its four sizes as it goes
+            // (ConfidenceReadingFacet._readPool, #4510), ending once every
+            // size is decided. The costliest walk is one no size ends early
+            // and every stretch runs the deciding arithmetic: sizes no
+            // stretch absorbs, at a bound of 9,999 bps, so none is shown to
+            // fail on the price ranges these pools reach. At that bound the
+            // early-fail check would start only ~92,000 ticks out, so the
+            // check is switched on from the first stretch here (checkFrom
+            // set past the average): every stretch then checks each figure's
+            // largest open size and finds it not failing, the most a stretch
+            // that does not end the walk can spend on it. Each walk logs
+            // whether it ran to its read bound.
+            uint256 ext = forceCeiling ? 2 * 887272 : range;
+            uint256[4] memory sizes = [TRAVERSE_ALL, TRAVERSE_ALL, TRAVERSE_ALL, TRAVERSE_ALL];
+            LibPoolRange.Sale memory w = LibPoolRange.openSale(
+                LibPoolRange.sqrtPriceX96AtTick(meanTick), sizes, 0x0f, 3000, meanLiq, 9_999, down, meanTick, ext
             );
-            // The reading then runs each of its four sizes over the path
-            // twice, at the capped and at the live figure
-            // (ConfidenceReadingFacet._readPool): eight traversals. A size
-            // no stretch absorbs crosses every stretch, the most a
-            // traversal can cost, so each is run at such a size.
+            w.checkFrom = down ? type(uint256).max : 0;
             uint256 t = gasleft();
-            uint160 sqrtMean = LibPoolRange.sqrtPriceX96AtTick(meanTick);
-            for (uint256 i; i < 4; ++i) {
-                LibPoolRange.saleImpactBps(p, sqrtMean, TRAVERSE_ALL, 3000, down, false);
-                LibPoolRange.saleImpactBps(p, sqrtMean, TRAVERSE_ALL, 3000, down, true);
-            }
+            LibPoolRange.walkSale(pool, LibPoolRange.LAYOUT_UNISWAP_V3, c.spacing, meanTick, level, ext, r, w);
             c.traverseGas = t - gasleft();
-            c.stretches = p.n;
+            c.ranToBound = w.budget;
         }
         c.walkGas = g - gasleft();
         c.readsUsed = start - r.left;
@@ -155,9 +154,9 @@ contract ConfidenceReadingGasHarness {
 ///         write, each found pool's walk set-up, and
 ///         {LibPoolRange.TOTAL_READ_CEILING} walk reads, each at the highest
 ///         per-read slope measured on any of the asset's pools. A pool's walk
-///         is timed with the eight traversals of its path the reading then
-///         runs (four sizes, capped and live, each at a size that crosses
-///         every stretch), so the slope carries them. A walk costs
+///         is timed as the reading walks it, deciding four sizes in both
+///         figures as it goes (#4510), with sizes no stretch decides so the
+///         walk runs to its bound and the slope carries the deciding. A walk costs
 ///         a set-up plus a cost per read (gas = fixed + slope x reads), so
 ///         each pool is walked twice, at the reading's own bound and at the
 ///         ceiling, and the slope is fitted from the two walks. A pool whose
@@ -208,6 +207,8 @@ contract ConfidenceReadingGasFork is Test {
     ///      the line, so every asset is measured and reported before the
     ///      network fails.
     string internal overLine;
+    /// @dev Walks on this network that the read bound ended.
+    uint256 internal netRanToBound;
     uint256[] internal walkGasOf;
     uint256[] internal readsOf;
     ConfidenceReadingGasHarness internal h;
@@ -215,7 +216,9 @@ contract ConfidenceReadingGasFork is Test {
     function _run(Net memory n) internal {
         string memory url = vm.envOr(n.urlVar, string(""));
         if (bytes(url).length == 0) {
+            // Reported as skipped, never as a pass with nothing measured.
             console.log("skip", n.name);
+            vm.skip(true);
             return;
         }
         vm.createSelectFork(url);
@@ -223,11 +226,16 @@ contract ConfidenceReadingGasFork is Test {
         console.log("=== network", n.name, "block", block.number);
         for (uint256 f; f < 3; ++f) console.log("factory", f, n.factories[f], n.factories[f].code.length);
         overLine = "";
+        netRanToBound = 0;
         for (uint256 ai; ai < n.assets.length; ++ai) _asset(n, ai);
         if (n.nativePool != address(0)) {
             console.log("native price x1e18 (quote units)", h.priceOf(n.nativePool, n.wNative, n.dNative, n.dQuote));
         }
         assertEq(overLine, "", string.concat(n.name, ": worst reading over the line for"));
+        // The slope is an upper bound only if it was measured on walks the
+        // read bound ended: a network none of whose walks reached it has
+        // not been measured at the bound.
+        assertGt(netRanToBound, 0, string.concat(n.name, ": no walk reached its read bound"));
     }
 
     function _asset(Net memory n, uint256 ai) internal {
@@ -257,9 +265,15 @@ contract ConfidenceReadingGasFork is Test {
         console.log("  walk gas at ceiling (sum)", tWalkCeil, "reads", tReadsCeil);
         console.log("  walk gas at real bound (sum)", tWalkBound, "reads", tReadsBound);
         // No fit and no long walk on this asset: fall back to the highest
-        // gas per read of any walk, which counts set-up as reads (over,
-        // never under).
+        // gas per read of any walk the bound ended, which counts set-up as
+        // reads (over, never under).
         uint256 slope = tMaxPerRead != 0 ? tMaxPerRead : tMaxPerReadAny;
+        if (slope == 0) {
+            // No walk of this asset's reached its bound: nothing to bound
+            // the reading with.
+            console.log("  NO WALK AT ITS READ BOUND");
+            overLine = string.concat(overLine, " ", n.assetNames[ai], "(no walk at its bound)");
+        }
         uint256 setUp;
         for (uint256 k; k < walkGasOf.length; ++k) {
             uint256 perReads = slope * readsOf[k];
@@ -292,7 +306,13 @@ contract ConfidenceReadingGasFork is Test {
         tReadsBound += b.readsUsed;
         walkGasOf.push(c.walkGas);
         readsOf.push(c.readsUsed);
-        if (c.readsUsed > b.readsUsed && c.walkGas > b.walkGas) {
+        if (c.ranToBound) ++netRanToBound;
+        // Only a walk the bound ended stands for the slope: one the range
+        // or a decided size ended has not shown what a read at the bound
+        // costs.
+        if (!c.ranToBound) {
+            // Counted in the set-up below at the slope of the others.
+        } else if (c.readsUsed > b.readsUsed && c.walkGas > b.walkGas) {
             // Two walks, two read counts: fit the slope.
             uint256 fitted = (c.walkGas - b.walkGas) / (c.readsUsed - b.readsUsed);
             if (fitted > tMaxPerRead) tMaxPerRead = fitted;
@@ -309,7 +329,7 @@ contract ConfidenceReadingGasFork is Test {
         );
         console.log("    state gas", c.stateGas, "observe ok", c.stateOk ? 1 : 0);
         console.log("    walk@ceiling gas", c.walkGas, "reads", c.readsUsed);
-        console.log("    of which 8 size traversals", c.traverseGas, "stretches", c.stretches);
+        console.log("    of which the deciding walk past the average", c.traverseGas, "ran to bound", c.ranToBound ? 1 : 0);
         console.log("    walk@bound gas", b.walkGas, "reads", b.readsUsed);
     }
 
