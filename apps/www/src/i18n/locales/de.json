@@ -344,7 +344,7 @@
         "tableLoanTerm": "Kreditlaufzeit",
         "tableGracePeriod": "Karenzzeit",
         "row1Term": "Unter 1 Woche",
-        "row1Grace": "1 Stunde",
+        "row1Grace": "6 Stunden",
         "row2Term": "1 Woche – 1 Monat",
         "row2Grace": "1 Tag",
         "row3Term": "1 – 3 Monate",

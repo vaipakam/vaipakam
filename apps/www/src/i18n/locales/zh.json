@@ -344,7 +344,7 @@
         "tableLoanTerm": "贷款期限",
         "tableGracePeriod": "宽限期",
         "row1Term": "不足 1 周",
-        "row1Grace": "1 小时",
+        "row1Grace": "6 小时",
         "row2Term": "1 周 – 1 个月",
         "row2Grace": "1 天",
         "row3Term": "1 – 3 个月",
