@@ -28,7 +28,8 @@ The borrow flow offers it as one of two shapes, shown as facts, the borrower cho
 
 - Two or three legs, each a liquid ERC-20 the price guard vouches for at opening. No NFT, no asset without a price, no asset whose own pause is on.
 - No two legs of the same asset. No leg may be the lending asset.
-- The legs are fixed at opening. A leg's amount may grow (add collateral) or shrink (a partial withdrawal, a sale). No leg is added or dropped while the loan is open. A leg sold to nothing stays a leg with nothing in it.
+- The legs are set at opening. A leg's amount may grow (add collateral) or shrink (a partial withdrawal, a sale). No leg is dropped while the loan is open. A leg sold to nothing stays a leg with nothing in it.
+- One more leg may be added later, up to three, only by the borrower's side's holder and only of an asset the lender's side accepts for adding. A loan opened with one collateral asset becomes a basket that way. Section 14 (amended 2026-12-15).
 
 **3.2 Value and limits**
 
@@ -95,6 +96,7 @@ Carried:
 - Opening by offer accept, match, signed offer and basket slot fill.
 - Full and partial repayment.
 - Adding collateral to a leg. Partial withdrawal from a named leg, the whole loan read again.
+- Adding a new leg, by the borrower's side's holder, of an asset the lender's side accepts for adding (section 14). A later part of the branch.
 - The standing top-up: a basket loan is a borrowing of its own, and its collateral reserve names one of its legs' assets.
 - The exit instruction and swap-to-repay, in the chain's order.
 - The periodic interest sale, liquidation and the time-based default.
@@ -121,7 +123,7 @@ Moving about 460 reads is a large but mechanical change in facets that sit near 
 - A basket's collateral lien is one lien that names each leg's asset with its own amount and its own loan-to-value limit. Each asset's amount sits in that asset's `liened` row, as now.
 - A part release of any leg is judged on the whole lien: what stays must still cover the principal owed at each asset's own limit, summed, by the vault's own read of the price guard. While any leg has no price or a price the guard does not vouch for, no part release is made.
 - A full release, once nothing is owed, releases every leg.
-- The lien's assets are fixed at opening; an attempt to add a new asset to it is refused.
+- The lien's assets are set at opening. An asset is added to it only as section 14 and VLT-165 allow, by the holder's own call the vault verifies; any other attempt to add a new asset is refused.
 - This is a change to the vault code, and so to the vault template. It reaches a network by fresh deploy.
 
 ## 6. Fund movement
@@ -249,3 +251,56 @@ The lien model gains two refusals: "Add to it" is refused for a new asset on a b
 VLT-128, VLT-129, VLT-130 and VLT-142 stay as they are: a basket has one lien, so "its own lien" in each reads the same.
 
 **Not yet canonical (offers, close-out, loans).** Sections 3.1 to 3.9 are the intended behaviour for those domains. They go on the owner's list of specification lines and enter the canonical folder when those domains are drafted.
+
+## 14. Amended 2026-12-15: adding an asset to a live loan
+
+The owner approved on 2026-12-15 (01:51 UTC) that a borrower may back a loan with collateral released from another of their own loans, in an asset that loan's lender accepts, without selling it, and may split it over several loans. The security review answered at 01:58 UTC, and the owner approved the statement text at 02:00 UTC. It is a later part of the basket branch, built after the core basket passes the security review.
+
+**14.1 The lender's acceptance**
+
+- A list of assets, each with the lender's own limit (1 to 10,000 basis points, never zero), named "accept these added assets later". Off by default and never preset.
+- Kept in its own records, one per offer, one per slot (pair and basket) and one per loan, never in the offer or slot structs. Set by the offer's creator while it is open, by the slot's owner, and by the loan's lender-side holder. At opening the loan's record is copied from the offer or slot; a change to a slot's list reaches only later fills.
+- It is the lender's standing permission, not a term the borrower relies on: it is not bound into the borrower's accept terms. Signed offers do not carry it in the first version; the lender-side holder may set it on the loan.
+- It may be withdrawn at any time, and it lapses on any change of the lender-side holder and on any lock of that holder's account. A leg already added stays. Every change emits an event naming who.
+
+**14.2 Adding a leg**
+
+- One entry, the borrower-side holder's own call, by hand. No keeper pass, standing instruction or shared top-up ever reaches it. A flagged holder is refused.
+- The source is the holder's own free vault balance (the Ready rule; a lock refuses), or the holder's wallet by one exact single-use signed pull, never a standing allowance. In practice it is collateral released from another of the holder's loans within that loan's own limits (VLT-128), so one released amount may be split over several loans, each part under one loan's lien. One unit never backs two loans (VLT-129, VLT-130).
+- The add reads the loan's list again at its own call. It is refused unless: the switch is on; the asset is on the list; the loan holds fewer than three legs; the asset is not already a leg and not the lending asset; it is an ERC-20 the price guard vouches for, with its own pause off, and not a position token; every existing leg's price is vouched for; and the new asset's pair with the lending asset is calm (PRC-641).
+- Its limit is the lower of its tier's limit in force, concentration included, and the lender's listed limit. Its tier is recorded at the add and may only tighten later (#4422). It counts in its asset's pledged total.
+- The vault adds the asset to the loan's one collateral lien, on the holder's own call that the vault verifies, never on a figure the platform asserts. The most the loan can owe (VLT-016) does not rise. Per asset, what is under liens never exceeds the vault's balance.
+- After an add, no partial withdrawal of any leg is made until the next two hourly checkpoints are calm against the price at the add, and releases are sized at the lower of the guarded price and the last checkpoint. So a leg added at a moved price cannot release a sound one.
+- The health factor can only rise. Borrowing power can fall, where a small leg in a deeper tier holds the weakest-leg limit (3.2).
+- One event at the transfer: the loan, the asset, the amount, where it came from, its limit, its tier and who added it.
+
+**14.3 A loan with one collateral asset becomes a basket**
+
+- The add moves the loan's single collateral into its leg record and sets its kind to basket, through `LibLoanCollateral`, the one writer. The first leg keeps its opening limit and tier. The loan's legs are stated once, as `BasketLegsOpened` does at opening.
+- From then every route the first version refuses for a basket (3.9) is refused for this loan too, for both sides.
+- The add is refused while anything is open on the loan that a basket refuses or that reads the single shape. The rule is one positive list in `LibLoanCollateral` of the open items a basket carries (the payment reserve, a collateral reserve naming a leg, the exit instruction), and a predeploy check that every per-loan record is declared basket-safe or blocking. An undeclared record blocks the add, and the list is checked again at execution, so an earlier step in the same multicall that opens a blocking item stops the add. A floating, class, NFT, rental or no-price loan never converts.
+
+**14.4 The switch, and what each side sees**
+
+- Its own switch, shaped like the basket switch: on only through the timelock, off at once by ADMIN or the pause guardian, off stopping new adds only. Off at the mainnet fresh deploy; on after a testnet rehearsal.
+- The borrower's preview lists every route the conversion closes, with the health factor and the borrowing power before and after.
+- The lender's loan view shows the acceptance and each asset added; the lender's sale screen says the acceptance lapses on a sale; the position's worth shows each leg with its tier and limit.
+
+**14.5 Downstream and size**
+
+- Keeper: no new pass; a loan's kind can now change while it is open, so every pass reads the kind each run. Indexer: the acceptance's events, the leg added, the loan become a basket, `collateral_legs` updated while the loan is open, one migration. App: the offer and slot toggle (off, facts only), the lender's views, and "add as a new leg" with its preview on the move screen (#4533).
+- About 900 to 1,350 contract lines, 2,800 to 3,800 test lines, 750 to 1,300 lines in the keeper, indexer, lib and app; about three weeks on the basket branch across four builders.
+
+**14.6 Alternatives considered**
+
+- Adding a third leg only to a loan that opened as a basket: smaller, with no conversion, but it misses the case the owner asked about, since most loans open with one asset.
+- The lender signing each add: refused, as a slot's lender is not present; the standing acceptance can be withdrawn at any time instead.
+- Binding the list into the borrower's accept terms: refused, as the lender may withdraw it anyway, so it would give the borrower nothing lasting and change the accept terms' typed data.
+- Selling the spare into the other loan's asset: stays a later step after launch.
+- Judging health across a borrower's loans together: refused (VLT-129, VLT-130).
+
+**14.7 Recommendation and statements**
+
+Build it as one later part of the basket branch after the core passes the security review, with the conversion of a single-asset loan, its own switch off at mainnet, and the acceptance off by default and never preset.
+
+Statements: VLT-164 (lines 2 and 3) and VLT-120 (one line) changed, VLT-165 new, approved by the owner on 2026-12-15 at 02:00 UTC; `docs/CanonicalSpec/vault.md` carries them, with their record rows. The lien model's "Add to it" and "Release in part" cite VLT-165. VLT-121, VLT-129, VLT-130 and VLT-142 are unchanged. Section 13 above is the text as first approved on 2026-12-14.

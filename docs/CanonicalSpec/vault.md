@@ -1146,7 +1146,7 @@ It names the position, the asset, its token id and the amount (for a basket, eac
 with its amount, VLT-164); this side's position token and, once there is one, the other side's;
 and the budgets of VLT-019.
 A collateral lien also records, from the terms its owner committed: the principal still owed,
-the loan-to-value limit it opened under (for a basket, one for each asset), what VLT-016 needs,
+its loan-to-value limit (for a basket, one for each asset, as opened or added), what VLT-016 needs,
 and the earliest time the collateral may be taken for a missed due date.
 
 - **Tests owed:** the defaults for a rule, for each kind of position lien.
@@ -1700,8 +1700,8 @@ shared top-up is on and how far its cover can fall.
 **When:** the loan's collateral is a basket of two or three assets.
 
 A basket's collateral lien names each asset with its own amount and loan-to-value limit.
-Its assets are fixed when the loan opens: an amount may rise or fall, and no asset is added
-or dropped while the loan is open.
+An amount may rise or fall. No asset is dropped while the loan is open, and one is added only
+as VLT-165 allows, up to three; a loan with one collateral asset becomes a basket that way.
 What it covers is the sum, over its assets, of each one's value by the price guard times that
 asset's own limit. It is never valued at one price for the whole.
 A part release (VLT-128) of any asset is judged on that sum, and none is made while any of its
@@ -1709,7 +1709,25 @@ assets has no price or a price the guard does not vouch for.
 A close-out in kind (VLT-143) records its split for each asset (FCL owed: the share of each).
 
 - **Tests owed:** the defaults for a rule, with a part release at the edge of the sum, with each
-  asset in turn unpriced and not vouched for, and with a fourth asset refused.
+  asset in turn unpriced and not vouched for, a fourth asset refused, and a single loan's second.
+
+### VLT-165 · rule
+
+**Who:** the borrower's side's holder, and the vault that holds the loan's collateral.
+**When:** an asset the loan's collateral lien does not name is added to it.
+
+Only that holder adds one, by its own call the vault verifies (VLT-181), from its free balance or
+one exact pull, and only an asset the lender's side accepts for adding, at the limit it named.
+That acceptance is never preset, may be withdrawn at any time, and lapses when the lender's side's
+holder changes. The asset needs a price the guard vouches for and a calm pair (PRC-641) with the
+lending asset. It comes under that loan's lien alone (VLT-130), so one balance may be split over
+several loans, a part to each, and it never raises the most the loan can owe (VLT-016).
+After an add, no part release is made until the next two hourly checkpoints are calm against the
+add's price. The lender's side is shown the acceptance and each asset added.
+
+- **Tests owed:** the defaults for a rule, with an asset the lender's side did not accept, an
+  acceptance withdrawn and one lapsed by a sale, a pair not calm, a part release asked inside the
+  wait, and one balance split over two loans.
 
 ### Model: a lien
 
@@ -1731,7 +1749,7 @@ A close-out in kind (VLT-143) records its split for each asset (FCL owed: the sh
 | Recorded | Release | The one it answers to | VLT-125, VLT-131 | Released |
 | Recorded | Move custody to the new holder's vault | The platform, for the new holder | VLT-045 | Recorded |
 | Bound | Move custody to the new holder's vault | The platform, for the new holder | VLT-045 | Bound |
-| Bound | Add to it | The borrower's side's authorization, a draw on a loan reserve, a move under a shared top-up, or a draw on a standing commitment | VLT-121, VLT-159 | Bound |
+| Bound | Add to it | The borrower's side's authorization, a draw on a loan reserve, a move under a shared top-up, or a draw on a standing commitment | VLT-121, VLT-159, VLT-165 | Bound |
 | Bound | Pay the other side | A repayment, or a close-out | VLT-015, VLT-017, VLT-127, VLT-130 | Bound |
 | Bound | Pay the other side, leaving nothing | A close-out | VLT-015, VLT-017, VLT-127, VLT-130, VLT-142 | Released |
 | Bound | Replace the other side | The leaving side's record | VLT-132, VLT-133, VLT-134, VLT-135, VLT-136 | Bound |
@@ -1758,13 +1776,13 @@ A close-out in kind (VLT-143) records its split for each asset (FCL owed: the sh
 | Bind | A second binding, or one with no receipt for the opening payment, VLT-125, VLT-126 |
 | Release | By anyone but the one the lien answers to, VLT-131 |
 | Move custody to the new holder's vault | To any vault but that of the side's present holder, VLT-045 |
-| Add to it | With none of the borrower's side's authorization, a draw on a loan reserve, a move under a shared top-up and a draw on a standing commitment, VLT-121. An asset a basket's lien does not already name, VLT-164 |
+| Add to it | With none of the borrower's side's authorization, a draw on a loan reserve, a move under a shared top-up and a draw on a standing commitment, VLT-121. An asset the lien does not already name, unless VLT-165 allows it, or a fourth, VLT-164, VLT-165 |
 | Pay the other side | From a lien that is not bound or split, VLT-125. Beyond the lien, VLT-015. From another loan's lien, VLT-130. By a repayment that leaves principal owed, while the lien is split, VLT-155. A slice above its ceiling, VLT-147 |
 | Pay the other side, leaving nothing | As for any payment for the other side, and beyond the most the loan can owe, VLT-017 |
 | Replace the other side | Without the leaving side's own record, VLT-132 |
 | Take fresh terms in place | Without the lender's side's consent in the same call, or above the plan's highest rate, VLT-145 |
 | Take a date from a notice | From anyone but the genuine vault of the lender's side's holder, or to a later date, VLT-146 |
-| Release in part | Beyond what still covers the principal owed, or with no price the guard vouches for, VLT-128. Under a shared top-up: while the owner does not hold both borrower tokens, while the receiving loan is not below the owner's trigger, while the group's reserve is not short, or below the keep level, VLT-159. On a basket, while any of its assets has no price or a price the guard does not vouch for, VLT-164 |
+| Release in part | Beyond what still covers the principal owed, or with no price the guard vouches for, VLT-128. Under a shared top-up: while the owner does not hold both borrower tokens, while the receiving loan is not below the owner's trigger, while the group's reserve is not short, or below the keep level, VLT-159. On a basket, while any of its assets has no price or a price the guard does not vouch for, VLT-164. After an asset is added, until the next two hourly checkpoints are calm against the add's price, VLT-165 |
 | Carry to a new loan | While the earlier loan's principal still owed is above nil, or to another holder, VLT-138 |
 | Split for a close-out in kind | With no failed sale, VLT-143 |
 | Add to the rest | On a lien that is not split, VLT-149 |
