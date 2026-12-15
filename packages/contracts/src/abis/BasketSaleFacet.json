@@ -1,7 +1,7 @@
 [
   {
     "type": "function",
-    "name": "previewBasketSale",
+    "name": "reduceBasketOrClose",
     "inputs": [
       {
         "name": "loanId",
@@ -9,88 +9,161 @@
         "internalType": "uint256"
       },
       {
-        "name": "kind",
-        "type": "uint8",
-        "internalType": "enum ForcedSaleFacet.ForcedSaleKind"
-      }
-    ],
-    "outputs": [
+        "name": "hfBefore",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
       {
-        "name": "p",
+        "name": "reduce",
         "type": "tuple",
-        "internalType": "struct LibBasketSale.Plan",
+        "internalType": "struct BasketSaleFacet.LegQuotes",
         "components": [
           {
-            "name": "debt",
-            "type": "uint256",
-            "internalType": "uint256"
+            "name": "quotes",
+            "type": "uint256[]",
+            "internalType": "uint256[]"
           },
           {
-            "name": "need",
-            "type": "uint256",
-            "internalType": "uint256"
-          },
-          {
-            "name": "bonusCapBps",
-            "type": "uint256",
-            "internalType": "uint256"
-          },
-          {
-            "name": "covered",
-            "type": "bool",
-            "internalType": "bool"
-          },
-          {
-            "name": "legs",
-            "type": "tuple[]",
-            "internalType": "struct LibBasketSale.LegPlan[]",
+            "name": "calls",
+            "type": "tuple[][]",
+            "internalType": "struct LibSwap.AdapterCall[][]",
             "components": [
               {
-                "name": "index",
-                "type": "uint8",
-                "internalType": "uint8"
-              },
-              {
-                "name": "asset",
-                "type": "address",
-                "internalType": "address"
-              },
-              {
-                "name": "pledged",
+                "name": "adapterIdx",
                 "type": "uint256",
                 "internalType": "uint256"
               },
               {
-                "name": "tier",
-                "type": "uint8",
-                "internalType": "uint8"
-              },
-              {
-                "name": "floorBps",
-                "type": "uint256",
-                "internalType": "uint256"
-              },
-              {
-                "name": "sell",
-                "type": "uint256",
-                "internalType": "uint256"
-              },
-              {
-                "name": "maxSell",
-                "type": "uint256",
-                "internalType": "uint256"
-              },
-              {
-                "name": "floor",
-                "type": "uint256",
-                "internalType": "uint256"
+                "name": "data",
+                "type": "bytes",
+                "internalType": "bytes"
               }
             ]
           }
         ]
+      },
+      {
+        "name": "close",
+        "type": "tuple",
+        "internalType": "struct BasketSaleFacet.LegQuotes",
+        "components": [
+          {
+            "name": "quotes",
+            "type": "uint256[]",
+            "internalType": "uint256[]"
+          },
+          {
+            "name": "calls",
+            "type": "tuple[][]",
+            "internalType": "struct LibSwap.AdapterCall[][]",
+            "components": [
+              {
+                "name": "adapterIdx",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "data",
+                "type": "bytes",
+                "internalType": "bytes"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "keeper",
+        "type": "address",
+        "internalType": "address"
       }
     ],
-    "stateMutability": "view"
+    "outputs": [
+      {
+        "name": "r",
+        "type": "tuple",
+        "internalType": "struct BasketSaleFacet.ReduceOutcome",
+        "components": [
+          {
+            "name": "escalated",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "hfAfter",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "proceeds",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "principalRepaid",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "interestPaid",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "lateFee",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "lenderPaid",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "handlingFee",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "keeperBonus",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ]
+      },
+      {
+        "name": "out",
+        "type": "tuple",
+        "internalType": "struct BasketSaleFacet.BasketSaleOutcome",
+        "components": [
+          {
+            "name": "proceeds",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "lenderPaid",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "handlingFee",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "keeperBonus",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "borrowerExtra",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "nonpayable"
   },
   {
     "type": "function",

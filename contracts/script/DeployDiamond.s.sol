@@ -39,6 +39,7 @@ import {BasketFacet} from "../src/facets/BasketFacet.sol";
 import {BasketOfferFacet} from "../src/facets/BasketOfferFacet.sol";
 import {BasketSaleFacet} from "../src/facets/BasketSaleFacet.sol";
 import {BasketLiquidationFacet} from "../src/facets/BasketLiquidationFacet.sol";
+import {BasketReduceFacet} from "../src/facets/BasketReduceFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
 import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
@@ -513,6 +514,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         BasketSaleFacet basketSaleFacet = BasketSaleFacet(ArtifactDeploy.deploy(type(BasketSaleFacet).name));
         BasketLiquidationFacet basketLiquidationFacet =
             BasketLiquidationFacet(ArtifactDeploy.deploy(type(BasketLiquidationFacet).name));
+        BasketReduceFacet basketReduceFacet = BasketReduceFacet(ArtifactDeploy.deploy(type(BasketReduceFacet).name));
         RepayFacet repayFacet = RepayFacet(ArtifactDeploy.deploy(type(RepayFacet).name));
         RepayPeriodicFacet repayPeriodicFacet = RepayPeriodicFacet(ArtifactDeploy.deploy(type(RepayPeriodicFacet).name));
         SwapToRepayFacet swapToRepayFacet = SwapToRepayFacet(ArtifactDeploy.deploy(type(SwapToRepayFacet).name));
@@ -829,7 +831,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
         // ── Step 3: Build facet cuts ────────────────────────────────────
         // 37 facets (DiamondCutFacet already added by constructor)
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](167);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](168);
 
         cuts[0] = _buildCut(address(loupeFacet), _getLoupeSelectors());
         cuts[1] = _buildCut(address(ownershipFacet), _getOwnershipSelectors());
@@ -1028,6 +1030,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         cuts[165] = _buildCut(address(basketSaleFacet), _getBasketSaleSelectors());
         // #4537 part C2 — the one basket liquidation entry and the default.
         cuts[166] = _buildCut(address(basketLiquidationFacet), _getBasketLiquidationSelectors());
+        // #4537 part C2b — the reducing form's booking and preview.
+        cuts[167] = _buildCut(address(basketReduceFacet), _getBasketReduceSelectors());
         cuts[26] = _buildCut(address(rewardReporterFacet), _getRewardReporterSelectors());
         cuts[27] = _buildCut(address(rewardAggregatorFacet), _getRewardAggregatorSelectors());
         cuts[28] = _buildCut(address(configFacet), _getConfigSelectors());
@@ -1758,6 +1762,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writeFacet("basketOfferFacet",        address(basketOfferFacet));
         Deployments.writeFacet("basketSaleFacet",         address(basketSaleFacet));
         Deployments.writeFacet("basketLiquidationFacet",  address(basketLiquidationFacet));
+        Deployments.writeFacet("basketReduceFacet",       address(basketReduceFacet));
         Deployments.writeFacet("repayFacet",              address(repayFacet));
         Deployments.writeFacet("repayPeriodicFacet",      address(repayPeriodicFacet));
         Deployments.writeFacet("swapToRepayFacet",        address(swapToRepayFacet));
@@ -2834,7 +2839,16 @@ contract DeployDiamond is Script, ArtifactRootBase {
     function _getBasketSaleSelectors() internal pure returns (bytes4[] memory s) {
         s = new bytes4[](2);
         s[0] = BasketSaleFacet.sellBasketToNeed.selector;
-        s[1] = BasketSaleFacet.previewBasketSale.selector;
+        s[1] = BasketSaleFacet.reduceBasketOrClose.selector;
+    }
+
+    /// @dev Selectors for `BasketReduceFacet` (#4537 part C2b) — the basket
+    ///      sale's two previews and the reducing form's booking.
+    function _getBasketReduceSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](3);
+        s[0] = BasketReduceFacet.bookBasketReduce.selector;
+        s[1] = BasketReduceFacet.previewBasketReduce.selector;
+        s[2] = BasketReduceFacet.previewBasketSale.selector;
     }
 
     /// @dev Selectors for `BasketLiquidationFacet` (#4537 part C2) — the

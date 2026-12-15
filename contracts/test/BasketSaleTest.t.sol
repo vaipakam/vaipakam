@@ -13,6 +13,7 @@ import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {ForcedSaleFacet} from "../src/facets/ForcedSaleFacet.sol";
 import {BasketSaleFacet} from "../src/facets/BasketSaleFacet.sol";
+import {BasketReduceFacet} from "../src/facets/BasketReduceFacet.sol";
 import {BasketFacet} from "../src/facets/BasketFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {ClaimViewFacet} from "../src/facets/ClaimViewFacet.sol";
@@ -182,7 +183,7 @@ contract BasketSaleTest is SetupTest {
     }
 
     function _plan() internal view returns (LibBasketSale.Plan memory) {
-        return BasketSaleFacet(address(diamond))
+        return BasketReduceFacet(address(diamond))
             .previewBasketSale(LOAN, ForcedSaleFacet.ForcedSaleKind.HealthFactorLiquidation);
     }
 
