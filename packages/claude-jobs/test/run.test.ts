@@ -126,7 +126,7 @@ describe('runJobs', () => {
     const out = await runJobs([{ id: 'a', prompt: 'p', maxTokens: 100 }], {
       model: 'claude-sonnet-5-5', ledger, client, log: () => {},
     });
-    expect(out.get('a')).toMatchObject({ ok: false, error: 'network' });
+    expect(out.get('a')).toMatchObject({ ok: false, error: expect.stringContaining('network') });
     expect(ledger.spentUsd()).toBe(0);
     expect(ledger.remainingUsd()).toBe(5);
   });

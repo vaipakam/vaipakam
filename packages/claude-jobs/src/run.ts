@@ -9,6 +9,7 @@
  * what a failure means for its files.
  */
 import Anthropic from '@anthropic-ai/sdk';
+import { redactedError } from '@vaipakam/lib/errorDescription';
 import { estimateInputTokens, profileFor, worstCaseCost } from './pricing.ts';
 import type { Reservation, SpendLedger } from './ledger.ts';
 
@@ -252,7 +253,8 @@ async function runBatch(
   }
 }
 
+/** A failed request as text, through the repository's redacting formatter (#2759). */
 function errorText(err: unknown): string {
-  if (err instanceof Anthropic.APIError) return `API ${err.status ?? ''} ${err.message}`.trim();
-  return err instanceof Error ? err.message : String(err);
+  const text = redactedError(err, { stack: false });
+  return err instanceof Anthropic.APIError ? `API ${err.status ?? ''} ${text}` : text;
 }
