@@ -37,6 +37,7 @@
     "AutoExtendChargeFacet",
     "RateAuctionFacet",
     "RateAuctionSettleFacet",
+    "GraceSaleFacet",
     "EncumbranceMutateFacet",
     "IntentConfigFacet",
     "DefaultedFacet",

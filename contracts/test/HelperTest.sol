@@ -43,6 +43,7 @@ import {RepayPeriodicFacet} from "../src/facets/RepayPeriodicFacet.sol";
 import {SwapToRepayFacet} from "../src/facets/SwapToRepayFacet.sol";
 import {SwapToRepayPartialFacet} from "../src/facets/SwapToRepayPartialFacet.sol";
 import {SwapToRepayIntentFacet} from "../src/facets/SwapToRepayIntentFacet.sol";
+import {GraceSaleFacet} from "../src/facets/GraceSaleFacet.sol";
 import {IntentDispatchFacet} from "../src/facets/IntentDispatchFacet.sol";
 import {AutoLifecycleFacet} from "../src/facets/AutoLifecycleFacet.sol";
 import {AutoLifecycleSettingsFacet} from "../src/facets/AutoLifecycleSettingsFacet.sol";
@@ -3470,6 +3471,23 @@ contract HelperTest {
 
     /// #4132 — the rate auction's steps anyone may call. Mirrors
     /// `DeployDiamond._getRateAuctionSettleSelectors`.
+    /// #3334 — the grace-period sale. Mirrors `DeployDiamond._getGraceSaleSelectors`.
+    function getGraceSaleFacetSelectors() public pure returns (bytes4[] memory s) {
+        s = new bytes4[](12);
+        s[0] = GraceSaleFacet.postGraceSale.selector;
+        s[1] = GraceSaleFacet.postGraceSaleAtFloor.selector;
+        s[2] = GraceSaleFacet.cancelGraceSale.selector;
+        s[3] = GraceSaleFacet.clearGraceSaleAtFloor.selector;
+        s[4] = GraceSaleFacet.requireIntentFillAllowed.selector;
+        s[5] = GraceSaleFacet.getTakingAmount.selector;
+        s[6] = GraceSaleFacet.getMakingAmount.selector;
+        s[7] = GraceSaleFacet.getGraceSale.selector;
+        s[8] = GraceSaleFacet.graceSaleWindow.selector;
+        s[9] = GraceSaleFacet.graceSaleExtension.selector;
+        s[10] = GraceSaleFacet.setGraceSaleEnabled.selector;
+        s[11] = GraceSaleFacet.graceSaleEnabled.selector;
+    }
+
     function getRateAuctionSettleFacetSelectors() public pure returns (bytes4[] memory s) {
         s = new bytes4[](7);
         s[0] = RateAuctionSettleFacet.closeRateAuction.selector;

@@ -387,6 +387,7 @@ FACETS=(
   # #4132 — the rate auction.
   "RateAuctionFacet"
   "RateAuctionSettleFacet"
+  "GraceSaleFacet"
   "EncumbranceMutateFacet"
   "IntentConfigFacet"
   "TreasuryFacet"

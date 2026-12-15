@@ -26,6 +26,7 @@ import {VaipakamVaultImplementation} from "../VaipakamVaultImplementation.sol";
 import {VPFIDiscountFacet} from "../facets/VPFIDiscountFacet.sol";
 import {LibPositionNFT} from "./LibPositionNFT.sol";
 import {LibProtectedAccount} from "./LibProtectedAccount.sol";
+import {GraceSaleFacet} from "../facets/GraceSaleFacet.sol";
 
 /**
  * @title LibSwapToRepayIntentSettlement — T-087 Sub 3.B extraction
@@ -111,6 +112,12 @@ library LibSwapToRepayIntentSettlement {
     ///         vault, the order's maker). The fill reverts; the commit stays
     ///         cancellable. Same selector as the facet's.
     error IntentCollateralFeeOnTransferUnsupported(uint256 received, uint256 requested);
+    /// @notice #3334 — the filled order does not name the Diamond as the receiver of the
+    ///         price. Every fill must pay the Diamond, which settles the loan; the fill reverts.
+    error IntentFillReceiverNotDiamond(address receiver);
+    /// @notice #3334 — the filled order's maker is not the loan's borrower vault, where the
+    ///         lot rests under its lien. The fill reverts.
+    error IntentFillMakerNotVault(address maker, address vault);
 
     // ─── preInteraction body ─────────────────────────────────────────
 
@@ -139,7 +146,14 @@ library LibSwapToRepayIntentSettlement {
     ///           principal differ (self-collateralized offers are refused at
     ///           creation), so the lot cannot move this baseline.
     ///      Any failure reverts the whole fill, so nothing is half-recorded.
-    function preInteractionImpl(bytes32 orderHash, uint256 makingAmount, address taker) internal {
+    function preInteractionImpl(
+        bytes32 orderHash,
+        address maker,
+        address receiver,
+        uint256 makingAmount,
+        uint256 takingAmount,
+        address taker
+    ) internal {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
 
         uint256 loanId = s.orderHashToLoanId[orderHash];
@@ -166,6 +180,15 @@ library LibSwapToRepayIntentSettlement {
         LibVaipakam.Loan storage loan = s.loans[loanId];
         address collateral = loan.collateralAsset;
         address vault = s.userVaipakamVaults[loan.borrower];
+        // #3334 — re-checked at EVERY fill, whatever the commit recorded: the
+        // price is paid to the Diamond and the lot comes from the loan's vault.
+        if (receiver != address(this)) revert IntentFillReceiverNotDiamond(receiver);
+        if (maker != vault) revert IntentFillMakerNotVault(maker, vault);
+        // #3334 — the one fill rule for every intent route, behind a self-call
+        // (this facet has no EIP-170 room): the taker is screened against the
+        // list in force now, failing closed, and a grace-period sale's window,
+        // named taker and falling price hold.
+        GraceSaleFacet(address(this)).requireIntentFillAllowed(loanId, taker, takingAmount);
         LibEncumbrance.decrementCollateralLien(loanId, lot);
         // #3205 part 2 — the just-in-time allowance: exactly the lot, to the
         // pinned order protocol (a registry order taker), for this fill only.
@@ -302,6 +325,7 @@ library LibSwapToRepayIntentSettlement {
             delete s.intentExtensionBytes[extensionHash];
         }
         delete s.intentCommits[loanId];
+        delete s.graceSaleOrders[loanId];
         // #2322 — release the borrower-position lock the commit took. The
         // holder was fixed for the whole auction, so the claim recorded above
         // and the remainder in the vault belong to the same holder. Reason-

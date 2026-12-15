@@ -3619,6 +3619,32 @@ library LibVaipakam {
      *      Fusion order for the dapp to post to 1inch's resolver-pickup
      *      endpoint.
      */
+    /// @notice #3334 — the price terms of a grace-period sale order: an
+    ///         ERC-20 collateral sale order on the intent route, posted under
+    ///         {GraceSaleFacet}. The order itself (hash, lot, deadline, the
+    ///         vault's signature) is the loan's ordinary `intentCommits` row;
+    ///         this row adds only what the Diamond's price answer reads. Present
+    ///         (`endTime != 0`) exactly while that commit is a grace-sale order.
+    struct GraceSaleOrder {
+        /// @dev When the falling price starts (the posting time).
+        uint64 startTime;
+        /// @dev When the order ends: the commit's deadline, always strictly
+        ///      before the loan's grace end.
+        uint64 endTime;
+        /// @dev True for the order anyone may post inside grace: the whole
+        ///      lot at the floor, never above it.
+        bool atFloor;
+        /// @dev The holder's start price (principal units for the whole lot);
+        ///      0 for an at-floor order.
+        uint256 startPrice;
+        /// @dev The holder's minimum (principal units for the whole lot); 0
+        ///      for an at-floor order. The live floor applies whatever it is.
+        uint256 minPrice;
+        /// @dev The one taker that may fill, when the holder named one; zero
+        ///      lets any taker fill.
+        address namedTaker;
+    }
+
     struct SwapToRepayIntentCommit {
         // ── Fusion-order projection (Codex round-7 P1 #4 + round-11
         //    P1 #5 — every field the canonical hash + the
@@ -9676,6 +9702,14 @@ library LibVaipakam {
         ///      the step it is then on. The close walks the clearing step's
         ///      list from the front (AUC-053).
         mapping(uint256 => mapping(uint16 => RateAuctionStepQueue)) rateAuctionStepQueue;
+        /// @dev #3334 — per loan, the price terms of a live grace-period sale
+        ///      order ({GraceSaleOrder}); written by `LibGraceSale` and deleted
+        ///      with the loan's intent commit at every teardown and the fill.
+        mapping(uint256 => GraceSaleOrder) graceSaleOrders;
+        /// @dev #3334 — the grace-period sale switch, beside the intents
+        ///      switch (`cfgIntentSwapToRepayEnabled`). Off by default; gates
+        ///      posting only, never a teardown or a fill already posted.
+        bool cfgGraceSaleEnabled;
     }
 
     /// @notice #4132 — the ends of one auction step's list of bids, in

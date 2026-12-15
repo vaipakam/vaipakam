@@ -131,6 +131,11 @@
       "flag": "EXIT_RUNNER_ENABLED",
       "evidence": "apps/keeper/src/exitRunner.ts"
     },
+    "GraceSaleFacet.postGraceSaleAtFloor(uint256,uint256,uint256,bytes)": {
+      "class": "gap",
+      "issue": "#3334",
+      "why": "posts the at-floor grace-period sale on an eligible loan in grace whose holder did not opt out; the keeper pass that posts it ships with this card, disarmed"
+    },
     "InteractionRewardsFacet.compactRewardEntryIndex(address,uint256)": {
       "class": "keeper",
       "pass": "protocolUpkeep",

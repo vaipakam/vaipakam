@@ -45,6 +45,7 @@ import AutoLifecycleSettingsFacetABI from './facet/AutoLifecycleSettingsFacet';
 import AutoExtendChargeFacetABI from './facet/AutoExtendChargeFacet';
 import RateAuctionFacetABI from './facet/RateAuctionFacet';
 import RateAuctionSettleFacetABI from './facet/RateAuctionSettleFacet';
+import GraceSaleFacetABI from './facet/GraceSaleFacet';
 import EncumbranceMutateFacetABI from './facet/EncumbranceMutateFacet';
 import IntentConfigFacetABI from './facet/IntentConfigFacet';
 import DefaultedFacetABI from './facet/DefaultedFacet';
@@ -320,6 +321,7 @@ export {
   AutoExtendChargeFacetABI,
   RateAuctionFacetABI,
   RateAuctionSettleFacetABI,
+  GraceSaleFacetABI,
   EncumbranceMutateFacetABI,
   IntentConfigFacetABI,
   DefaultedFacetABI,
