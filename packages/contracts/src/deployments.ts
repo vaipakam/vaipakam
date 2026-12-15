@@ -84,6 +84,8 @@ export interface DeploymentFacets {
   /** #4537 A3b — opening a basket loan's collateral, and the basket accept. */
   basketLoanFacet?: HexAddress;
   basketAcceptFacet?: HexAddress;
+  basketSaleFacet?: HexAddress;
+  basketLiquidationFacet?: HexAddress;
   offerCreateFacet?: HexAddress;
   /** Pre-#67 deploys carried a single `offerFacet`; post-#67 deploys
    *  write `offerCreateFacet` + `offerAcceptFacet` instead. Kept so the

@@ -39,6 +39,8 @@ import {BasketFacet} from "../src/facets/BasketFacet.sol";
 import {BasketOfferFacet} from "../src/facets/BasketOfferFacet.sol";
 import {BasketLoanFacet} from "../src/facets/BasketLoanFacet.sol";
 import {BasketAcceptFacet} from "../src/facets/BasketAcceptFacet.sol";
+import {BasketSaleFacet} from "../src/facets/BasketSaleFacet.sol";
+import {BasketLiquidationFacet} from "../src/facets/BasketLiquidationFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
 import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
@@ -513,6 +515,9 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #4537 A3b — opening a basket loan's collateral, and the basket accept.
         BasketLoanFacet basketLoanFacet = BasketLoanFacet(ArtifactDeploy.deploy(type(BasketLoanFacet).name));
         BasketAcceptFacet basketAcceptFacet = BasketAcceptFacet(ArtifactDeploy.deploy(type(BasketAcceptFacet).name));
+        BasketSaleFacet basketSaleFacet = BasketSaleFacet(ArtifactDeploy.deploy(type(BasketSaleFacet).name));
+        BasketLiquidationFacet basketLiquidationFacet =
+            BasketLiquidationFacet(ArtifactDeploy.deploy(type(BasketLiquidationFacet).name));
         RepayFacet repayFacet = RepayFacet(ArtifactDeploy.deploy(type(RepayFacet).name));
         RepayPeriodicFacet repayPeriodicFacet = RepayPeriodicFacet(ArtifactDeploy.deploy(type(RepayPeriodicFacet).name));
         SwapToRepayFacet swapToRepayFacet = SwapToRepayFacet(ArtifactDeploy.deploy(type(SwapToRepayFacet).name));
@@ -829,7 +834,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
         // ── Step 3: Build facet cuts ────────────────────────────────────
         // 37 facets (DiamondCutFacet already added by constructor)
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](167);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](169);
 
         cuts[0] = _buildCut(address(loupeFacet), _getLoupeSelectors());
         cuts[1] = _buildCut(address(ownershipFacet), _getOwnershipSelectors());
@@ -1027,6 +1032,10 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #4537 A3b — opening a basket loan's collateral, and the basket accept.
         cuts[165] = _buildCut(address(basketLoanFacet), _getBasketLoanSelectors());
         cuts[166] = _buildCut(address(basketAcceptFacet), _getBasketAcceptSelectors());
+        // #4537 part C — the basket close-out sale.
+        cuts[167] = _buildCut(address(basketSaleFacet), _getBasketSaleSelectors());
+        // #4537 part C2 — the one basket liquidation entry and the default.
+        cuts[168] = _buildCut(address(basketLiquidationFacet), _getBasketLiquidationSelectors());
         cuts[26] = _buildCut(address(rewardReporterFacet), _getRewardReporterSelectors());
         cuts[27] = _buildCut(address(rewardAggregatorFacet), _getRewardAggregatorSelectors());
         cuts[28] = _buildCut(address(configFacet), _getConfigSelectors());
@@ -1757,6 +1766,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writeFacet("basketOfferFacet",        address(basketOfferFacet));
         Deployments.writeFacet("basketLoanFacet",         address(basketLoanFacet));
         Deployments.writeFacet("basketAcceptFacet",       address(basketAcceptFacet));
+        Deployments.writeFacet("basketSaleFacet",         address(basketSaleFacet));
+        Deployments.writeFacet("basketLiquidationFacet",  address(basketLiquidationFacet));
         Deployments.writeFacet("repayFacet",              address(repayFacet));
         Deployments.writeFacet("repayPeriodicFacet",      address(repayPeriodicFacet));
         Deployments.writeFacet("swapToRepayFacet",        address(swapToRepayFacet));
@@ -2847,15 +2858,35 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[0] = BasketAcceptFacet.acceptBasketOffer.selector;
     }
 
+    /// @dev Selectors for `BasketSaleFacet` (#4537 part C) — the basket
+    ///      close-out sale and its plan.
+    function _getBasketSaleSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](2);
+        s[0] = BasketSaleFacet.sellBasketToNeed.selector;
+        s[1] = BasketSaleFacet.previewBasketSale.selector;
+    }
+
+    /// @dev Selectors for `BasketLiquidationFacet` (#4537 part C2) — the
+    ///      one basket liquidation entry, the basket default and the
+    ///      closing-line setting.
+    function _getBasketLiquidationSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](4);
+        s[0] = BasketLiquidationFacet.triggerBasketLiquidation.selector;
+        s[1] = BasketLiquidationFacet.triggerBasketDefault.selector;
+        s[2] = BasketLiquidationFacet.setBasketClosingLine.selector;
+        s[3] = BasketLiquidationFacet.basketClosingLine.selector;
+    }
+
     /// @dev Selectors for `BasketFacet` (#4537) — the basket switch and the
     ///      loan and offer collateral reads.
     function _getBasketSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](5);
+        s = new bytes4[](6);
         s[0] = BasketFacet.setBasketsEnabled.selector;
         s[1] = BasketFacet.basketsEnabled.selector;
         s[2] = BasketFacet.getLoanCollateral.selector;
         s[3] = BasketFacet.getOfferCollateral.selector;
         s[4] = BasketFacet.requireBasketLegsAdmitted.selector;
+        s[5] = BasketFacet.basketHealthFactor.selector;
     }
 
     /// @dev Selectors for `CollateralConcentrationFacet` (#3685) — the

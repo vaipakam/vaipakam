@@ -202,6 +202,8 @@ contract SelectorCoverageTest is Test, DeployDiamond, DiamondFacetNames {
         _addAll(_getBasketOfferSelectors()); // #4537 A3
         _addAll(_getBasketLoanSelectors()); // #4537 A3b
         _addAll(_getBasketAcceptSelectors()); // #4537 A3b
+        _addAll(_getBasketSaleSelectors()); // #4537 part C
+        _addAll(_getBasketLiquidationSelectors()); // #4537 part C2
         _addAll(_getRepaySelectors());
         // Issue #66 — periodic-interest + NFT-rental daily-deduction
         // cluster split out of RepayFacet.
