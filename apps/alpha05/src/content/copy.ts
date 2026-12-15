@@ -3939,6 +3939,7 @@ export const copy = {
       AutoListOptedOut: B('The loan was opted out of automatic sale listing.'),
       AutoOptInOnNewLoanChanged: B('The automation default for new loans changed.'),
       AutoRefinanceCapsChanged: B('Automatic refinance limits changed.'),
+      BasketLegsOffered: B('An offer’s collateral basket was recorded.'),
       BorrowerFundsClaimed: B('The borrower claimed funds from a closed loan.'),
       BorrowerHeldExtraPaid: B('An amount held for the borrower after a sale was paid out.'),
       BorrowerSurplusClaimed: B('The borrower claimed what was left after a sale.'),
@@ -8697,6 +8698,7 @@ export const copy = {
       partialFill: { name: B('Partial-fill matching'), effect: B('Off: the order matcher is closed and an accepted offer fills once. Open loans are unaffected.') },
       lenderIntent: { name: B('Auto-lend (lender intents)'), effect: B('Off: no Auto-lend is filled. Open loans are unaffected.') },
       periodicInterest: { name: B('Periodic interest'), effect: B('Off: new loans cannot carry a periodic interest schedule.') },
+      baskets: { name: B('Collateral baskets'), effect: B('Off: no new basket offer is posted or filled. Open basket loans are unaffected.') },
       fullTariff: {
         name: B('Full fee tariff'),
         effect: B('Off: no new loan can opt into the full tariff. Open loans are unaffected.'),
@@ -8787,6 +8789,7 @@ export const copy = {
       priceGuard: B('Price guard'),
       rewardGraceSeconds: B('Reward day-close grace'),
       notificationFeeVpfi: B('Notification fee per loan side'),
+      basketsEnabled: B('Collateral baskets'),
       periodicInterestEnabled: B('Periodic interest'),
       numeraireSymbol: B('Numeraire'),
       minPrincipalForFinerCadence: B('Smallest principal for a finer payment schedule'),

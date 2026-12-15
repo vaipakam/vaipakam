@@ -318,6 +318,8 @@ export const CONSOLE_SECTIONS: readonly ConsoleSection[] = [
         format: 'bps',
         zeroMeans: 'prepayListingBufferUnset',
       },
+      // #4537 — the basket-collateral switch.
+      { key: 'basketsEnabled', label: 'baskets', hint: 'basketsHint', format: 'flag' },
     ],
   },
   {
