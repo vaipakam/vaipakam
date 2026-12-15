@@ -7,6 +7,8 @@ import {VaultLedger} from "../src/vault/VaultLedger.sol";
 import {VaultCommitments} from "../src/vault/VaultCommitments.sol";
 import {LibVaultLienTypes as LT} from "../src/vault/LibVaultLienTypes.sol";
 import {LibVaultCommitmentTypes as T} from "../src/vault/LibVaultCommitmentTypes.sol";
+import {LibVaultLienRows as R} from "../src/vault/LibVaultLienRows.sol";
+import {Vm} from "forge-std/Vm.sol";
 import {LendingBalanceFacet} from "../src/facets/LendingBalanceFacet.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
@@ -71,6 +73,38 @@ contract VaultBalanceCommitmentTest is SetupTest {
         LT.Standing memory st2 = _standing(lender, LT.LENDING_MANDATE, ref);
         assertEq(st2.renewCeiling, 0, "the latest commitment's renewal terms replace the earlier ones");
         assertEq(LendingBalanceFacet(address(diamond)).getLendingBalance(lender, mockERC20), 300 ether);
+    }
+
+    /// The vault states each widening's standing: the row, the commitment it
+    /// now stands under and that commitment's renewal terms.
+    function test_add_emitsLienStandingWithTheSignedRenewalTerms() public {
+        uint256 ref = uint256(uint160(mockERC20));
+        bytes32 k = LT.key(LT.LENDING_MANDATE, ref);
+        _fundWallet(lender, 100 ether);
+        address vault = address(_vault(lender));
+
+        vm.recordLogs();
+        // Row key and every data field; the commitment topic is checked below
+        // against the row, since its hash is made inside the call.
+        vm.expectEmit(true, false, false, true, vault);
+        emit R.LienStanding(k, bytes32(0), 500 ether, true, 2_000_000_000);
+        vm.prank(lender);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, 100 ether, 500 ether, true, 2_000_000_000);
+
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        bytes32 committed = _row(lender, LT.LENDING_MANDATE, ref).commitment;
+        uint256 seen;
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].emitter != vault || logs[i].topics[0] != R.LienStanding.selector) continue;
+            ++seen;
+            assertEq(logs[i].topics[1], k, "the lending balance row");
+            assertEq(logs[i].topics[2], committed, "the commitment the row stands under");
+            (uint256 ceiling, bool interest, uint64 until) = abi.decode(logs[i].data, (uint256, bool, uint64));
+            assertEq(ceiling, 500 ether, "renewal ceiling");
+            assertTrue(interest, "interest renews too");
+            assertEq(until, 2_000_000_000, "renewals end");
+        }
+        assertEq(seen, 1, "one standing per widening");
     }
 
     function test_add_refusedWithoutTheOwnersProof() public {
