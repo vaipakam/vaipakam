@@ -160,6 +160,16 @@ test('a lender sets up Auto-lend: one choice, an exact approval, terms and fundi
   await expect(share).toContainText('0.5 WETH waiting in your vault');
   await expect(page.getByTestId('autolend-share-idle')).toHaveCount(0);
   await expect(page.getByTestId('autolend-share-scope')).toContainText('its loans run on');
+  // #4547 — what the waiting money is doing: the balance and its average
+  // waiting time, single-transaction lending as the protocol states it here,
+  // fees received from the index, and the outside venue not available.
+  const waiting = page.getByTestId('autolend-waiting-row');
+  await expect(waiting).toHaveAttribute('data-asset', WETH.toLowerCase());
+  await expect(waiting.getByTestId('autolend-waiting-now')).toContainText('Waiting now: 0.5 WETH. On average it has waited since');
+  await expect(waiting).toHaveAttribute('data-flash', /^(network-off|auto-lend-off|paused|asset-not-eligible|off|on)$/);
+  await expect(waiting.getByTestId('autolend-waiting-fees')).toContainText('to date. No 30-day figure is stated');
+  await expect(waiting.getByTestId('autolend-waiting-venue')).toContainText('Not available on this network.');
+  await fitsWidth(page);
 
   // Back on Lend, the pair already carries an Auto-lend, so the option is closed and says where it is.
   await openPair(page, tliq);
