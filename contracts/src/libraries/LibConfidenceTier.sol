@@ -128,6 +128,8 @@ library LibConfidenceTier {
         ///      cleared it ended (0 = no hour had cleared it).
         uint8 lapsedStep;
         uint256 lapsedSince;
+        /// @dev When that step lapsed.
+        uint256 lapsedAt;
     }
 
     // ─── Settings ────────────────────────────────────────────────────────
@@ -185,6 +187,16 @@ library LibConfidenceTier {
         words[hour >> 5] = (w & ~(uint256(0xff) << shift)) | ((b & 0xff) << shift);
     }
 
+    /// @notice PRC-527: the hour held step lapsed in at `lapsedAt` does not
+    ///         count toward a step up, though a keeper reading before the
+    ///         lapse marked it as counting. Every writer that notes a held
+    ///         step's lapse ({noteLapses}) calls this.
+    function uncountLapseHour(address asset, uint256 lapsedAt) internal {
+        uint256 hour = lapsedAt / 1 hours;
+        uint256 b = hourByte(asset, hour);
+        if (b & HOUR_COUNTS != 0) setHourByte(asset, hour, b & ~HOUR_COUNTS);
+    }
+
     /// @notice The hours in `[from, to)` whose verdict counts and cleared
     ///         `minTier`.
     function countClearing(address asset, uint256 from, uint256 to, uint256 minTier)
@@ -227,7 +239,8 @@ library LibConfidenceTier {
             // PRC-527: a step that lapsed before the hour ended stays
             // lapsed, though the hour cleared it: note the lapses before the
             // hour moves any last clearing hour on.
-            (o.lapsedStep, o.lapsedSince) = noteLapses(c, nowTs, (uint256(c.lastReadingHour) + 1) * 1 hours);
+            (o.lapsedStep, o.lapsedSince, o.lapsedAt) =
+                noteLapses(c, nowTs, (uint256(c.lastReadingHour) + 1) * 1 hours);
             _finalize(c, o, c.lastReadingHour, hourByte(asset, c.lastReadingHour));
             c.finalizedHour = c.lastReadingHour;
         }
@@ -488,12 +501,14 @@ library LibConfidenceTier {
     ///         the end of the hour it is about to finalize, before that hour
     ///         moves any step's last clearing hour on; a keeper reading with
     ///         its own time. Returns the held step when its lapse was noted
-    ///         here, and the seconds from the end of the last hour that
-    ///         cleared it to `nowTs` (0 = none had).
+    ///         here, the seconds from the end of the last hour that cleared
+    ///         it to `nowTs` (0 = none had), and when it lapsed. The caller
+    ///         that writes takes the hour it lapsed in out of the count
+    ///         toward a step up ({HOUR_COUNTS}): a lapsed hour never counts.
     function noteLapses(LibVaipakam.ConfidenceTier memory c, uint256 nowTs, uint256 at)
         internal
         view
-        returns (uint8 heldLapsed, uint256 since)
+        returns (uint8 heldLapsed, uint256 since, uint256 lapsedAt)
     {
         for (uint8 s = 1; s <= c.held; ++s) {
             if (c.stepLapsedAt[s] != 0) continue;
@@ -503,6 +518,7 @@ library LibConfidenceTier {
             c.stepLapsedAt[s] = uint40(l);
             if (s == c.held) {
                 heldLapsed = s;
+                lapsedAt = l;
                 since = c.clearedAtHour[s] == 0 ? 0 : nowTs - (l - confidenceAgeSec());
             }
         }
@@ -587,7 +603,7 @@ library LibConfidenceTier {
         uint256 nowTs,
         uint8 tier,
         uint8 live
-    ) internal pure returns (uint256) {
+    ) internal view returns (uint256) {
         uint256 hour = nowTs / 1 hours;
         if (c.keeperHour != hour || b & HOUR_HAS_VERDICT == 0) {
             // forge-lint: disable-next-line(unsafe-typecast)
@@ -597,9 +613,10 @@ library LibConfidenceTier {
             c.failLevel = 3;
             c.clearLevel = 0;
             c.minLive = 3;
-            // The first reading recorded in the hour decides whether it may
-            // count toward a step up (PRC-527).
-            b = HOUR_HAS_VERDICT | (c.held != 0 && c.stepLapsedAt[c.held] != 0 ? 0 : HOUR_COUNTS);
+            // An hour the held step is lapsed in ({lapseOf}) never counts
+            // toward a step up (PRC-527); one it lapses in after this reading
+            // is taken out when the lapse is noted ({uncountLapseHour}).
+            b = HOUR_HAS_VERDICT | (lapseOf(c, c.held, nowTs) != 0 ? 0 : HOUR_COUNTS);
         }
         // forge-lint: disable-next-line(unsafe-typecast)
         uint16 t = uint16(nowTs % 1 hours) + 1;

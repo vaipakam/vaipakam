@@ -1671,6 +1671,60 @@ contract DepthTieredLtv is Test {
         assertEq(v.held, 1, "a lapse is not a loss");
     }
 
+    /// @notice Codex #4509 r5: an hour the held step lapses in, after that
+    ///         hour's first keeper reading, does not count toward a step up.
+    /// @custom:spec PRC-527 functional
+    function test_lapse_hourItLapsesInDoesNotCountTowardAStepUp() public {
+        LibVaipakam.ConfidenceTierConfig memory cfg;
+        cfg.confidenceAgeSec = 6 hours + 30 minutes;
+        _ct().setConfidenceTierConfig(cfg);
+        _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
+        _earn(1);
+        uint256 lastCleared = vm.getBlockTimestamp() / 1 hours - 1;
+        uint256 until = (lastCleared + 1) * 1 hours + 6 hours + 30 minutes;
+        uint256 lapseHour = until / 1 hours;
+        assertEq(_hourCounts(lapseHour), false, "no reading yet");
+        // A reading before the lapse marks the hour as counting...
+        vm.warp(until - 5 minutes);
+        vm.roll(block.number + 1);
+        _refreshFeeds();
+        _keeperRead();
+        assertTrue(_hourCounts(lapseHour), "before the lapse");
+        // ...and one after it takes the hour out.
+        _after(10 minutes);
+        _keeperRead();
+        assertFalse(_hourCounts(lapseHour), "the hour it lapsed in");
+    }
+
+    function _hourCounts(uint256 hour) internal view returns (bool) {
+        (, bool counts,,,) = _ct().getConfidenceHour(mockAsset, hour);
+        return counts;
+    }
+
+    /// @notice The same with no reading after the lapse in its hour: the
+    ///         next write, settling that hour, takes it out.
+    /// @custom:spec PRC-527 functional
+    function test_lapse_hourItLapsesInUncountedWhenSettled() public {
+        LibVaipakam.ConfidenceTierConfig memory cfg;
+        cfg.confidenceAgeSec = 6 hours + 30 minutes;
+        _ct().setConfidenceTierConfig(cfg);
+        _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
+        _earn(1);
+        uint256 lastCleared = vm.getBlockTimestamp() / 1 hours - 1;
+        uint256 until = (lastCleared + 1) * 1 hours + 6 hours + 30 minutes;
+        uint256 lapseHour = until / 1 hours;
+        vm.warp(until - 10 minutes);
+        vm.roll(block.number + 1);
+        _refreshFeeds();
+        _keeperRead();
+        _after(LibConfidenceTier.CONFIRMATION_GAP_SEC);
+        _keeperRead();
+        assertTrue(_hourCounts(lapseHour), "both readings before the lapse");
+        _nextHour();
+        _keeperRead();
+        assertFalse(_hourCounts(lapseHour), "taken out when the hour was settled");
+    }
+
     /// @notice Codex #4509 r4, the one lapse rule walked through every held
     ///         step: with step 2 held, both steps last cleared at T; the
     ///         keeper keeps reading with no verdict; step 1 alone then clears
