@@ -27,6 +27,8 @@ on:
     - cron: '23 */6 * * *' # every six hours, off the hour
   workflow_dispatch:
   pull_request:
+    # Into main only: wave and basket part-PRs run no CI (owner decision 2026-12-15).
+    branches: [main]
     paths:
       - '.github/scripts/check-served-build.mjs'
       - '.github/scripts/lib/workerDeployments.mjs'
