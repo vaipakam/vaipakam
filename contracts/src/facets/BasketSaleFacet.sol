@@ -14,17 +14,11 @@ import {LibForcedSalePlan} from "../libraries/LibForcedSalePlan.sol";
 import {LibForcedSaleSplit} from "../libraries/LibForcedSaleSplit.sol";
 import {LibForcedSaleBook} from "../libraries/LibForcedSaleBook.sol";
 import {LibBasketSale} from "../libraries/LibBasketSale.sol";
-import {LibEntitlement} from "../libraries/LibEntitlement.sol";
-import {LibInterestLedger} from "../libraries/LibInterestLedger.sol";
-import {LibPeriodicInterest} from "../libraries/LibPeriodicInterest.sol";
-import {LibLenderYieldFeeHost} from "../libraries/LibLenderYieldFeeHost.sol";
-import {LibFeeFloor} from "../libraries/LibFeeFloor.sol";
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {IBasketLienHost} from "../interfaces/IBasketLienHost.sol";
-import {IBasketHealth} from "../interfaces/IBasketHealth.sol";
 import {ForcedSaleFacet} from "./ForcedSaleFacet.sol";
-import {SettlementLegFacet} from "./SettlementLegFacet.sol";
+import {BasketReduceFacet} from "./BasketReduceFacet.sol";
 
 /**
  * @title BasketSaleFacet
@@ -32,7 +26,7 @@ import {SettlementLegFacet} from "./SettlementLegFacet.sol";
  * @notice #4537 part C — the ONE place a basket loan's legs are sold to close
  *         it: the chain's leg order, each leg under its own floor, sold to
  *         need, one capped reward, one event per leg sold or returned. The
- *         plan is `LibBasketSale`'s, which the preview here reads too.
+ *         plan is `LibBasketSale`'s, which `BasketReduceFacet.previewBasketSale` reads too.
  *         Design: designs/notes/2026-12-14-basket-collateral-design.md §3.4,
  *         with the closing-step ruling and Security's five conditions.
  * @dev Part of the Diamond Standard (EIP-2535). Its own facet because
@@ -100,40 +94,6 @@ contract BasketSaleFacet is IVaipakamErrors {
         uint256 keeperBonus;
     }
 
-    /// @notice How the reduce's proceeds `raised` divide, by the single-asset
-    ///         partial's rule, and the health they would leave.
-    /// @param covers    Whether `raised` pays the segment's interest with its
-    ///                  charges (otherwise the reduce cannot be booked).
-    /// @param repaid    Interest plus principal retired (`I + x`).
-    /// @param lateFee   The late fee on `x`.
-    /// @param bonus     The caller's reward on `repaid`.
-    /// @param fee       The handling fee (the rest of `raised`).
-    /// @param debtAfter The debt the loan would carry after.
-    /// @param hf        The basket health factor at the legs given and
-    ///                  `debtAfter` (part A2's one valuation).
-    struct ReduceSplit {
-        bool covers;
-        uint256 repaid;
-        uint256 lateFee;
-        uint256 bonus;
-        uint256 fee;
-        uint256 debtAfter;
-        uint256 hf;
-    }
-
-    /// @notice What the reducing-form preview finds: the reduce plan, whether
-    ///         the call would go on to close (assuming each reduce leg raises
-    ///         only its floor), the leg amounts and the proceeds at that
-    ///         point, and the close plan the close quotes answer there.
-    struct ReducePreview {
-        LibBasketSale.Plan reduce;
-        bool escalates;
-        uint256[] legAmounts;
-        uint256 raised;
-        uint256 hfAfter;
-        LibBasketSale.Plan close;
-    }
-
     /// @dev The sale's working figures.
     struct Job {
         uint256 loanId;
@@ -167,12 +127,8 @@ contract BasketSaleFacet is IVaipakamErrors {
     /// @notice The reducing form had to go on to close the loan (a leg sale
     ///         would lower its health, or health stays below 1), and the call
     ///         carried no close quotes. Nothing moved; quote both sets
-    ///         ({previewBasketReduce}).
+    ///         (`BasketReduceFacet.previewBasketReduce`).
     error BasketCloseQuotesMissing(uint256 loanId);
-
-    /// @notice The reduce left the stored health at `stored`, below 1, where
-    ///         the one valuation said `predicted`. Should be impossible.
-    error BasketReduceHealthMismatch(uint256 loanId, uint256 predicted, uint256 stored);
 
     /// @notice One leg of a basket was sold: `amountSold` of `asset` left the
     ///         stored borrower's vault and raised `proceeds` of the lending
@@ -211,26 +167,6 @@ contract BasketSaleFacet is IVaipakamErrors {
         address indexed keeper
     );
 
-    /// @notice #4537 C2b — the reducing form settled and left the loan open:
-    ///         of `proceeds`, `principalRepaid` and `interestPaid` (and the late
-    ///         fee) went to the debt, `lenderPaid` was held for the lender
-    ///         side, `handlingFee` to the treasury and `keeperBonus` to the
-    ///         caller. `slice` and `need` are the plan's.
-    /// @custom:event-category informational/settlement
-    event BasketReduceSettled(
-        uint256 indexed loanId,
-        uint256 slice,
-        uint256 need,
-        uint256 proceeds,
-        uint256 principalRepaid,
-        uint256 interestPaid,
-        uint256 lateFee,
-        uint256 lenderPaid,
-        uint256 handlingFee,
-        uint256 keeperBonus,
-        address indexed keeper
-    );
-
     modifier onlySelf() {
         if (msg.sender != address(this)) revert UnauthorizedCrossFacetCall();
         _;
@@ -251,7 +187,7 @@ contract BasketSaleFacet is IVaipakamErrors {
      * @param kind         `HealthFactorLiquidation` (the closing form) or
      *                     `TimeBasedDefault`.
      * @param quotes       One amount per leg, in the plan's order
-     *                     ({previewBasketSale}): what the caller's swap data
+     *                     (`BasketReduceFacet.previewBasketSale`): what the caller's swap data
      *                     for that leg was built for. The first leg's range
      *                     is the preview's; each later leg's is sized when
      *                     it is reached, against the need less what the
@@ -343,136 +279,13 @@ contract BasketSaleFacet is IVaipakamErrors {
             keeper: keeper,
             expected: 0
         });
-        (bool escalate, ReduceSplit memory sp, uint256 interestDue) = _sellReduce(j, loan, p, hfBefore, reduce, r);
+        (bool escalate, LibBasketSale.ReduceSplit memory sp, uint256 interestDue) = _sellReduce(j, loan, p, hfBefore, reduce, r);
         if (escalate) {
             r.escalated = true;
             out = _closeAfter(j, loan, r.proceeds, close);
             return (r, out);
         }
-        _bookReduce(j, loan, p, interestDue, sp, r);
-    }
-
-    // ─── View ────────────────────────────────────────────────────────────
-
-    /**
-     * @notice The plan a basket close-out of `kind` would enforce now: the
-     *         debt, the need, the reward cap, whether the legs' floors cover
-     *         the need, and per leg in sale order its tier, floor, the least
-     *         amount the sale sells and the largest quote accepted. The
-     *         first leg's range binds as shown; a later leg's assumes the
-     *         earlier legs raise only their floors, and the sale re-sizes it
-     *         against what they actually raised.
-     * @dev Reverts {NotABasketLoan} for a loan that is not a basket and
-     *      {BasketSaleNotDue} when nothing is owed. A price the guard does not
-     *      vouch for reverts with the price reader's own error.
-     */
-    function previewBasketSale(uint256 loanId, ForcedSaleFacet.ForcedSaleKind kind)
-        external
-        view
-        returns (LibBasketSale.Plan memory p)
-    {
-        LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
-        if (!LibLoanCollateral.isBasket(loan)) revert NotABasketLoan(loanId);
-        uint256 debt = LibForcedSalePlan.debtFor(loan, kind);
-        if (debt == 0) revert BasketSaleNotDue(loanId);
-        p = LibBasketSale.planFor(loan, debt);
-    }
-
-    /**
-     * @notice #4537 C2b — what {reduceBasketOrClose} would do now: the reduce
-     *         plan (debt slice, need, legs in order with each leg's range),
-     *         whether the call would go on to close, and at that point the
-     *         leg amounts (stored leg order), the proceeds raised and the
-     *         close plan the close quotes must answer. It assumes each reduce
-     *         leg raises only its floor; the sale reads what the legs
-     *         actually raise, by the same rule ({reduceSplit}). When it does
-     *         not escalate, `hfAfter` is the health the reduce would leave.
-     * @dev Reverts {NotABasketLoan} and {BasketSaleNotDue} as the sale does.
-     */
-    function previewBasketReduce(uint256 loanId) external view returns (ReducePreview memory v) {
-        LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
-        if (!LibLoanCollateral.isBasket(loan)) revert NotABasketLoan(loanId);
-        if (LibVaipakam.cfgMaxPartialLiquidationCloseFactorBps() >= LibVaipakam.BASIS_POINTS) {
-            // A whole-debt slice is the close itself: the trigger runs the
-            // close directly, with the close quote set alone.
-            v.escalates = true;
-            v.close = LibBasketSale.planFor(
-                loan, LibForcedSalePlan.debtFor(loan, ForcedSaleFacet.ForcedSaleKind.HealthFactorLiquidation)
-            );
-            return v;
-        }
-        v.reduce = LibBasketSale.planReduce(loan);
-        if (v.reduce.debt == 0) revert BasketSaleNotDue(loanId);
-        (uint256 hfPrev,,) = IBasketHealth(address(this)).basketHealthFactor(loanId);
-        uint256 interestDue = _interestDue(loan);
-        LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.legs(loan);
-        v.legAmounts = new uint256[](legs.length);
-        for (uint256 i; i < legs.length; ++i) v.legAmounts[i] = legs[i].amount;
-        ReduceSplit memory sp;
-        for (uint256 k; k < v.reduce.legs.length && v.raised < v.reduce.need; ++k) {
-            LibBasketSale.LegPlan memory lp = v.reduce.legs[k];
-            if (lp.sell == 0) continue;
-            v.legAmounts[lp.index] -= lp.sell;
-            v.raised += lp.floor;
-            sp = reduceSplit(loan, v.legAmounts, interestDue, v.raised, v.reduce.bonusCapBps);
-            if (sp.hf < hfPrev) {
-                v.escalates = true;
-                break;
-            }
-            if (sp.covers && sp.hf >= _targetHf()) break;
-            hfPrev = sp.hf;
-        }
-        if (!v.escalates) {
-            v.escalates = !sp.covers || sp.repaid - interestDue >= loan.principal || sp.hf < LibVaipakam.HF_SCALE;
-        }
-        if (!v.escalates) {
-            v.hfAfter = sp.hf;
-            return v;
-        }
-        for (uint256 i; i < legs.length; ++i) legs[i].amount = v.legAmounts[i];
-        v.close = LibBasketSale.planAt(
-            loan,
-            legs,
-            LibForcedSalePlan.debtFor(loan, ForcedSaleFacet.ForcedSaleKind.HealthFactorLiquidation),
-            v.raised
-        );
-    }
-
-    /**
-     * @notice How the reduce's proceeds `raised` would divide at reward rate
-     *         `bonusBps`, and the basket health they would leave at leg
-     *         amounts `legAmounts` (stored leg order). The one rule the sale's
-     *         per-leg check, its booking and {previewBasketReduce} read.
-     * @dev The split is the single-asset partial's (`RiskFacet`): with `I`
-     *      the segment's interest due, `b` the reward rate, `f` the handling
-     *      fee and `l` the late-fee rate now, `k = BPS + b + f`, the principal
-     *      retired is `x = (raised * BPS - I * k) / (k + l)`; the reward and
-     *      the handling fee are on `I + x` only. When `raised` does not pay
-     *      `I` with its charges, `covers` is false and the debt after is the
-     *      interest left unpaid on top of the principal.
-     */
-    function reduceSplit(
-        LibVaipakam.Loan storage loan,
-        uint256[] memory legAmounts,
-        uint256 interestDue,
-        uint256 raised,
-        uint256 bonusBps
-    ) internal view returns (ReduceSplit memory sp) {
-        uint256 k = LibVaipakam.BASIS_POINTS + bonusBps + LibVaipakam.effectiveLiquidationHandlingFeeBps(loan);
-        if (raised * LibVaipakam.BASIS_POINTS < interestDue * k) {
-            uint256 paid = (raised * LibVaipakam.BASIS_POINTS) / k;
-            sp.debtAfter = loan.principal + interestDue - paid;
-        } else {
-            sp.covers = true;
-            uint256 x = (raised * LibVaipakam.BASIS_POINTS - interestDue * k)
-                / (k + LibVaipakam.loanLateFeeBpsAt(loan, block.timestamp));
-            sp.lateFee = LibVaipakam.lateFeeOnPrincipal(loan, x, block.timestamp);
-            sp.repaid = interestDue + x;
-            sp.bonus = (sp.repaid * bonusBps) / LibVaipakam.BASIS_POINTS;
-            sp.fee = raised - sp.repaid - sp.lateFee - sp.bonus;
-            sp.debtAfter = x >= loan.principal ? 0 : loan.principal - x;
-        }
-        (sp.hf,,) = IBasketHealth(address(this)).basketHealthFactorOf(loan.id, legAmounts, sp.debtAfter);
+        _bookReduce(j, p, interestDue, sp, r);
     }
 
     // ─── Internals ───────────────────────────────────────────────────────
@@ -480,18 +293,6 @@ contract BasketSaleFacet is IVaipakamErrors {
     /// @dev The quote sets must hold one quote and one try-list per leg.
     function _requireCount(uint256 loanId, LegQuotes calldata q, uint256 n) private pure {
         if (q.quotes.length != n || q.calls.length != n) revert BasketQuoteCount(loanId, q.quotes.length, n);
-    }
-
-    /// @dev The segment's interest due now: the gross accrual less the
-    ///      periodic credit already forwarded (`LibEntitlement`).
-    function _interestDue(LibVaipakam.Loan storage loan) private view returns (uint256 due) {
-        (due,) = LibEntitlement.splitSettledInterest(loan, LibEntitlement.grossBorrowInterest(loan));
-    }
-
-    /// @dev The target health a reduce stops selling at (1e18 scale): the
-    ///      single-asset partial liquidation's ceiling, read once per leg.
-    function _targetHf() private view returns (uint256) {
-        return LibVaipakam.cfgPartialLiqTargetHfCeilingBps() * (LibVaipakam.HF_SCALE / LibVaipakam.BASIS_POINTS);
     }
 
     /// @dev The legs' stored amounts, in leg order.
@@ -513,22 +314,22 @@ contract BasketSaleFacet is IVaipakamErrors {
         uint256 hfPrev,
         LegQuotes calldata reduce,
         ReduceOutcome memory r
-    ) private returns (bool escalate, ReduceSplit memory sp, uint256 interestDue) {
-        interestDue = _interestDue(loan);
+    ) private returns (bool escalate, LibBasketSale.ReduceSplit memory sp, uint256 interestDue) {
+        interestDue = LibBasketSale.interestDue(loan);
         for (uint256 k; k < p.legs.length && r.proceeds < p.need; ++k) {
             if (p.legs[k].pledged == 0) continue;
             r.proceeds += _sellPlanned(j, loan, p.legs[k], p.need - r.proceeds, reduce.quotes[k], reduce.calls[k]);
-            sp = reduceSplit(loan, _storedAmounts(loan), interestDue, r.proceeds, p.bonusCapBps);
+            sp = LibBasketSale.reduceSplit(loan, _storedAmounts(loan), interestDue, r.proceeds, p.bonusCapBps);
             if (sp.hf < hfPrev) return (true, sp, interestDue);
             // The single-asset partial's over-sale guard: no further leg once
             // the loan is back to the target health.
-            if (sp.covers && sp.hf >= _targetHf()) break;
+            if (sp.covers && sp.hf >= LibBasketSale.targetHf()) break;
             hfPrev = sp.hf;
         }
         uint256 rewardBps = LibVaipakam.isSanctionedAddress(j.keeper)
             ? 0
             : LibBasketSale.rewardBps(p.bonusCapBps, r.proceeds, j.expected);
-        sp = reduceSplit(loan, _storedAmounts(loan), interestDue, r.proceeds, rewardBps);
+        sp = LibBasketSale.reduceSplit(loan, _storedAmounts(loan), interestDue, r.proceeds, rewardBps);
         escalate = !sp.covers || sp.repaid - interestDue >= loan.principal || sp.hf < LibVaipakam.HF_SCALE;
     }
 
@@ -571,88 +372,34 @@ contract BasketSaleFacet is IVaipakamErrors {
         _settle(j, loan, cp, out);
     }
 
-    /// @dev Book the reduce once, as the single-asset partial books its
-    ///      slice: the reward to the caller, the handling fee and the
-    ///      interest's treasury share to the treasury, the lender side's part
-    ///      held for the lender position, the principal retired and the
-    ///      accrual restarted on what is left. Then the stored health must be
-    ///      the one the valuation predicted (at least 1).
+    /// @dev Book the reduce's slice through the booking host
+    ///      ({BasketReduceFacet.bookBasketReduce}, split off for EIP-170 room):
+    ///      the single-asset partial's division, the principal retired and the
+    ///      accrual restarted, then the stored health checked.
     function _bookReduce(
         Job memory j,
-        LibVaipakam.Loan storage loan,
         LibBasketSale.Plan memory p,
         uint256 interestDue,
-        ReduceSplit memory sp,
+        LibBasketSale.ReduceSplit memory sp,
         ReduceOutcome memory r
     ) private {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        uint256 segmentGross = LibEntitlement.grossBorrowInterest(loan);
         r.principalRepaid = sp.repaid - interestDue;
         r.interestPaid = interestDue;
         r.lateFee = sp.lateFee;
         r.keeperBonus = sp.bonus;
         r.handlingFee = sp.fee;
-        // A reward books nobody by what arrives (LibDelivery outcome 3).
-        if (sp.bonus > 0) LibDelivery.pushOut(loan.principalAsset, j.keeper, sp.bonus);
-
-        uint256 interestPortion = interestDue + sp.lateFee;
-        (uint256 treasuryInterestFee,) = LibEntitlement.splitTreasury(loan, interestPortion);
-        (, treasuryInterestFee) = LibLenderYieldFeeHost.resolve(
-            j.loanId, LibPositionNFT.ownerOf(loan.lenderTokenId), interestPortion, treasuryInterestFee
-        );
-        LibFacet.treasuryShareOrPark(2, loan.borrower, loan.principalAsset, sp.fee);
-        LibFacet.treasuryShareOrPark(
-            2,
-            loan.borrower,
-            loan.principalAsset,
-            treasuryInterestFee,
-            LibFeeFloor.interest(interestPortion, LibVaipakam.effectiveTreasuryFeeBps(loan))
-        );
-        r.lenderPaid = sp.repaid + sp.lateFee - treasuryInterestFee;
-        if (r.lenderPaid > 0) {
-            LibDelivery.requireFull(
-                loan.principalAsset,
-                r.lenderPaid,
-                abi.decode(
-                    LibFacet.crossFacetCallReturn(
-                        abi.encodeWithSelector(
-                            SettlementLegFacet.holdLenderResidentOrPark.selector,
-                            LibVaipakam.LegTerms(
-                                j.loanId,
-                                loan.lenderTokenId,
-                                LibVaipakam.LegPurpose.Repayment,
-                                loan.principalAsset,
-                                r.lenderPaid,
-                                r.principalRepaid
-                            ),
-                            loan.borrower,
-                            interestPortion,
-                            interestPortion - treasuryInterestFee
-                        ),
-                        bytes4(0)
-                    ),
-                    (uint256)
-                )
-            );
-        }
-        LibInterestLedger.reducePrincipal(s, loan, r.principalRepaid, r.principalRepaid);
-        LibInterestLedger.restartAccrual(loan, segmentGross);
-        LibPeriodicInterest.closeCoveredPeriods(loan, j.loanId, true);
-
-        (r.hfAfter,,) = IBasketHealth(address(this)).basketHealthFactor(j.loanId);
-        if (r.hfAfter < LibVaipakam.HF_SCALE) revert BasketReduceHealthMismatch(j.loanId, sp.hf, r.hfAfter);
-        emit BasketReduceSettled(
-            j.loanId,
-            p.debt,
-            p.need,
-            r.proceeds,
-            r.principalRepaid,
-            r.interestPaid,
-            r.lateFee,
-            r.lenderPaid,
-            r.handlingFee,
-            r.keeperBonus,
-            j.keeper
+        (r.lenderPaid, r.hfAfter) = abi.decode(
+            LibFacet.crossFacetCallReturn(
+                abi.encodeCall(
+                    BasketReduceFacet.bookBasketReduce,
+                    (
+                        BasketReduceFacet.BookArgs(j.loanId, p.debt, p.need, r.proceeds, interestDue, j.keeper),
+                        sp
+                    )
+                ),
+                bytes4(0)
+            ),
+            (uint256, uint256)
         );
     }
 

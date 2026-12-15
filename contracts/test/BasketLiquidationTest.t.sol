@@ -11,6 +11,7 @@ import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {ForcedSaleFacet} from "../src/facets/ForcedSaleFacet.sol";
 import {BasketSaleFacet} from "../src/facets/BasketSaleFacet.sol";
+import {BasketReduceFacet} from "../src/facets/BasketReduceFacet.sol";
 import {BasketFacet} from "../src/facets/BasketFacet.sol";
 import {BasketLiquidationFacet} from "../src/facets/BasketLiquidationFacet.sol";
 import {RiskFacet} from "../src/facets/RiskFacet.sol";
@@ -152,7 +153,7 @@ contract BasketLiquidationTest is SetupTest {
     }
 
     function _plan(ForcedSaleFacet.ForcedSaleKind kind) internal view returns (LibBasketSale.Plan memory) {
-        return BasketSaleFacet(address(diamond)).previewBasketSale(LOAN, kind);
+        return BasketReduceFacet(address(diamond)).previewBasketSale(LOAN, kind);
     }
 
     function _quotes(LibBasketSale.Plan memory p) internal pure returns (uint256[] memory q) {
@@ -409,7 +410,7 @@ contract BasketLiquidationTest is SetupTest {
         uint256 hf = _realHealth(0.95e18);
         assertLt(hf, 1e18);
         assertGe(hf, 0.9e18);
-        BasketSaleFacet.ReducePreview memory v = BasketSaleFacet(address(diamond)).previewBasketReduce(LOAN);
+        BasketReduceFacet.ReducePreview memory v = BasketReduceFacet(address(diamond)).previewBasketReduce(LOAN);
         assertFalse(v.escalates, "the preview says the reduce restores the loan");
         assertGe(v.hfAfter, 1e18);
         uint256 principalBefore = LoanFacet(address(diamond)).getLoanDetails(LOAN).principal;
@@ -433,7 +434,7 @@ contract BasketLiquidationTest is SetupTest {
     function test_reduce_escalatesToClose_whenHealthStaysBelowOne() public {
         ConfigFacet(address(diamond)).setMaxPartialLiquidationCloseFactorBps(100);
         uint256 hf = _realHealth(0.95e18);
-        BasketSaleFacet.ReducePreview memory v = BasketSaleFacet(address(diamond)).previewBasketReduce(LOAN);
+        BasketReduceFacet.ReducePreview memory v = BasketReduceFacet(address(diamond)).previewBasketReduce(LOAN);
         assertTrue(v.escalates, "a 1% slice cannot restore the loan");
         // Each sale raises (just above) its floor, so the close plan the
         // preview read is the one the sale meets.
@@ -459,7 +460,7 @@ contract BasketLiquidationTest is SetupTest {
     function test_reduce_escalation_withoutCloseQuotes_reverts() public {
         ConfigFacet(address(diamond)).setMaxPartialLiquidationCloseFactorBps(100);
         _realHealth(0.95e18);
-        BasketSaleFacet.ReducePreview memory v = BasketSaleFacet(address(diamond)).previewBasketReduce(LOAN);
+        BasketReduceFacet.ReducePreview memory v = BasketReduceFacet(address(diamond)).previewBasketReduce(LOAN);
         BasketSaleFacet.LegQuotes memory rq = _reduceQuotes(v.reduce);
         vm.prank(keeper);
         vm.expectRevert(abi.encodeWithSelector(BasketSaleFacet.BasketCloseQuotesMissing.selector, LOAN));
@@ -471,7 +472,7 @@ contract BasketLiquidationTest is SetupTest {
     ///      debt, which no partial can book, so the reduce goes on to close.
     function test_reduce_defaultCloseFactor_closes() public {
         uint256 hf = _realHealth(0.95e18);
-        BasketSaleFacet.ReducePreview memory v = BasketSaleFacet(address(diamond)).previewBasketReduce(LOAN);
+        BasketReduceFacet.ReducePreview memory v = BasketReduceFacet(address(diamond)).previewBasketReduce(LOAN);
         assertTrue(v.escalates, "a whole-debt slice is the close");
         assertEq(v.reduce.legs.length, 0, "no reduce plan at 100%");
         // One quote set, the close's; the reduce set stays empty. Each sale
@@ -500,7 +501,7 @@ contract BasketLiquidationTest is SetupTest {
         // and only the guard stops the second.
         _price(mockCollateralERC20, 100 * 1e8);
         _realHealth(0.95e18);
-        BasketSaleFacet.ReducePreview memory v = BasketSaleFacet(address(diamond)).previewBasketReduce(LOAN);
+        BasketReduceFacet.ReducePreview memory v = BasketReduceFacet(address(diamond)).previewBasketReduce(LOAN);
         assertFalse(v.escalates);
         assertGe(v.hfAfter, 1.2e18, "stopped at the target");
         assertLt(v.raised, v.reduce.need, "stopped before the whole slice");
@@ -517,7 +518,7 @@ contract BasketLiquidationTest is SetupTest {
     function test_reduce_quoteOutOfRange_revertsByName() public {
         ConfigFacet(address(diamond)).setMaxPartialLiquidationCloseFactorBps(5_000);
         _realHealth(0.95e18);
-        BasketSaleFacet.ReducePreview memory v = BasketSaleFacet(address(diamond)).previewBasketReduce(LOAN);
+        BasketReduceFacet.ReducePreview memory v = BasketReduceFacet(address(diamond)).previewBasketReduce(LOAN);
         BasketSaleFacet.LegQuotes memory rq = _reduceQuotes(v.reduce);
         LibBasketSale.LegPlan memory lp = v.reduce.legs[0];
         rq.quotes[0] = lp.sell - 1;

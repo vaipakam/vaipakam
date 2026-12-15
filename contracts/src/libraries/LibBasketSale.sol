@@ -10,6 +10,7 @@ import {LibEntitlement} from "./LibEntitlement.sol";
 import {LibForcedSalePlan} from "./LibForcedSalePlan.sol";
 import {OracleFacet} from "../facets/OracleFacet.sol";
 import {SaleFloorFacet} from "../facets/SaleFloorFacet.sol";
+import {IBasketHealth} from "../interfaces/IBasketHealth.sol";
 
 /**
  * @title  LibBasketSale
@@ -263,5 +264,77 @@ library LibBasketSale {
         if (tiers[a] != tiers[b]) return tiers[a] > tiers[b];
         if (value[a] != value[b]) return value[a] > value[b];
         return a < b;
+    }
+
+    // ─── The reducing form (#4537 C2b) ───────────────────────────────────
+
+    /// @notice How the reduce's proceeds `raised` divide, by the single-asset
+    ///         partial's rule, and the health they would leave.
+    /// @param covers    Whether `raised` pays the segment's interest with its
+    ///                  charges (otherwise the reduce cannot be booked).
+    /// @param repaid    Interest plus principal retired (`I + x`).
+    /// @param lateFee   The late fee on `x`.
+    /// @param bonus     The caller's reward on `repaid`.
+    /// @param fee       The handling fee (the rest of `raised`).
+    /// @param debtAfter The debt the loan would carry after.
+    /// @param hf        The basket health factor at the legs given and
+    ///                  `debtAfter` (part A2's one valuation).
+    struct ReduceSplit {
+        bool covers;
+        uint256 repaid;
+        uint256 lateFee;
+        uint256 bonus;
+        uint256 fee;
+        uint256 debtAfter;
+        uint256 hf;
+    }
+
+    /**
+     * @notice How the reduce's proceeds `raised` would divide at reward rate
+     *         `bonusBps`, and the basket health they would leave at leg
+     *         amounts `legAmounts` (stored leg order). The one rule the sale's
+     *         per-leg check, its booking and `BasketReduceFacet.previewBasketReduce` read.
+     * @dev The split is the single-asset partial's (`RiskFacet`): with `I`
+     *      the segment's interest due, `b` the reward rate, `f` the handling
+     *      fee and `l` the late-fee rate now, `k = BPS + b + f`, the principal
+     *      retired is `x = (raised * BPS - I * k) / (k + l)`; the reward and
+     *      the handling fee are on `I + x` only. When `raised` does not pay
+     *      `I` with its charges, `covers` is false and the debt after is the
+     *      interest left unpaid on top of the principal.
+     */
+    function reduceSplit(
+        LibVaipakam.Loan storage loan,
+        uint256[] memory legAmounts,
+        uint256 interestDue,
+        uint256 raised,
+        uint256 bonusBps
+    ) internal view returns (ReduceSplit memory sp) {
+        uint256 k = LibVaipakam.BASIS_POINTS + bonusBps + LibVaipakam.effectiveLiquidationHandlingFeeBps(loan);
+        if (raised * LibVaipakam.BASIS_POINTS < interestDue * k) {
+            uint256 paid = (raised * LibVaipakam.BASIS_POINTS) / k;
+            sp.debtAfter = loan.principal + interestDue - paid;
+        } else {
+            sp.covers = true;
+            uint256 x = (raised * LibVaipakam.BASIS_POINTS - interestDue * k)
+                / (k + LibVaipakam.loanLateFeeBpsAt(loan, block.timestamp));
+            sp.lateFee = LibVaipakam.lateFeeOnPrincipal(loan, x, block.timestamp);
+            sp.repaid = interestDue + x;
+            sp.bonus = (sp.repaid * bonusBps) / LibVaipakam.BASIS_POINTS;
+            sp.fee = raised - sp.repaid - sp.lateFee - sp.bonus;
+            sp.debtAfter = x >= loan.principal ? 0 : loan.principal - x;
+        }
+        (sp.hf,,) = IBasketHealth(address(this)).basketHealthFactorOf(loan.id, legAmounts, sp.debtAfter);
+    }
+
+    /// @dev The segment's interest due now: the gross accrual less the
+    ///      periodic credit already forwarded (`LibEntitlement`).
+    function interestDue(LibVaipakam.Loan storage loan) internal view returns (uint256 due) {
+        (due,) = LibEntitlement.splitSettledInterest(loan, LibEntitlement.grossBorrowInterest(loan));
+    }
+
+    /// @dev The target health a reduce stops selling at (1e18 scale): the
+    ///      single-asset partial liquidation's ceiling, read once per leg.
+    function targetHf() internal view returns (uint256) {
+        return LibVaipakam.cfgPartialLiqTargetHfCeilingBps() * (LibVaipakam.HF_SCALE / LibVaipakam.BASIS_POINTS);
     }
 }

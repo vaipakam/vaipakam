@@ -38,3 +38,9 @@ sold. An escalation without close quotes also stops by name. A reduce that
 leaves the loan open is stated by one event naming the health before and
 after, the proceeds and the principal retired, and the sale's own event
 states how the proceeds divided.
+
+The reducing form took the basket sale's contract over the size limit for one
+contract, so the booking of a reduce and the two sale previews (the close-out
+plan and the reduce plan) moved to a new part of the platform contract, the
+basket reduce part. The previews read the same plan the sale enforces. The
+two parts are deployed together.

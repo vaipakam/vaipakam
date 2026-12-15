@@ -124,10 +124,10 @@ contract BasketLiquidationFacet is DiamondReentrancyGuard, DiamondPausable, Diam
      *         with the close quotes alone. One reward over the whole call.
      * @param loanId The basket loan.
      * @param reduce The reduce quotes, one per leg in the reduce plan's order
-     *               (`BasketSaleFacet.previewBasketReduce`); ignored, and may
+     *               (`BasketReduceFacet.previewBasketReduce`); ignored, and may
      *               be empty, when the entry closes.
      * @param close  The close quotes, one per leg in the order of the close
-     *               plan: `previewBasketSale` when the entry closes, the
+     *               plan: `BasketReduceFacet.previewBasketSale` when the entry closes, the
      *               preview's close plan when the reduce goes on to close.
      *               May be empty when the reduce does not go on to close.
      */
