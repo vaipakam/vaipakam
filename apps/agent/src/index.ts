@@ -91,6 +91,9 @@
  *   POST /keeper/lock/poll|pending|handled  — keeper → LOCK requests (#1722;
  *                                             KEEPER_AGENT_TOKEN, keeperRoutes.ts)
  *   POST /keeper/alerts                     — keeper → owner alerts as data
+ *   POST /keeper/intent/posted              — keeper → a grace-period sale order
+ *                                             it posted, for the order relay
+ *                                             (#3334, graceSaleRelay.ts)
  *   POST /view-links                        — owner → create a read-only
  *                                             link (signed, #4207)
  *   POST /view-links/list|withdraw          — owner → list or withdraw links
@@ -180,6 +183,7 @@ import { stateStub } from './telegramState/object';
 import type { LinkStatus } from './telegramState/store';
 import { verifyOnChain, type ChainSigChecker } from './walletSigVerify';
 import { deliver, handleKeeperRoute, isKeeperPath, type KeeperRouteDeps } from './keeperRoutes';
+import { relayDeps, relayGraceOrder, runGraceSaleRelay } from './graceSaleRelay';
 import { assetLabeler, runVaultOutflowPass } from './vaultOutflowAlerts';
 import { runDelegationPass } from './delegationWatch';
 import { runVaultCodePass, type VaultCodeState } from './vaultCodeAlerts';
@@ -433,6 +437,18 @@ const worker = {
         console.error('[agent] warnUnansweredLocks pass failed:', redactedError(err));
       }),
     );
+    // #3334 — the grace-period sale relay pass: every open grace order,
+    // whoever posted it, is handed to the order relay until acknowledged or
+    // ended (`graceSaleRelay.ts`). Ships dark: armed only by
+    // GRACE_SALE_RELAY_ENABLED = "true".
+    if (isArmed(resolved.GRACE_SALE_RELAY_ENABLED)) {
+      ctx.waitUntil(
+        runGraceSaleRelay(relayDeps(resolved)).catch((err) => {
+          // eslint-disable-next-line no-console
+          console.error('[agent] runGraceSaleRelay pass failed:', redactedError(err));
+        }),
+      );
+    }
     // #3434 — the owner alert passes (vault outflows, the EIP-7702
     // delegation watch) do not run here: they have minutes of their own,
     // above. Both ship dark (`env.ts`).
@@ -1363,6 +1379,7 @@ function keeperRouteDeps(env: Env): KeeperRouteDeps {
     chainName: (chainId) => names.get(chainId) ?? String(chainId),
     appOrigin: env.FRONTEND_ORIGIN.split(',')[0]!.trim(),
     now: () => Math.floor(Date.now() / 1000),
+    graceRelay: (r) => relayGraceOrder(relayDeps(env), r),
   };
 }
 
