@@ -86,6 +86,55 @@ contract TickPriceTableTest is Test {
         _close(tick);
     }
 
+    /// @dev The least a sale within `limitBps` must be paid, as
+    ///      {LibPoolRange.leastPayment} works it out, at a given price.
+    function _least(uint256 amountIn, uint256 sqrtP, bool down, uint256 limitBps) internal pure returns (uint256) {
+        uint256 q96 = 1 << 96;
+        uint256 given = down
+            ? Math.mulDiv(Math.mulDiv(amountIn, sqrtP, q96), sqrtP, q96)
+            : Math.mulDiv(Math.mulDiv(amountIn, q96, sqrtP), q96, sqrtP);
+        return Math.mulDiv(given, 10_000 - limitBps, 10_000);
+    }
+
+    /// @notice The quote-balance cutoff (a pool that holds less than the
+    ///         least payment fails the size exactly) moves with the tick
+    ///         price, by the same few parts in 10^30, and toward the exact
+    ///         value. At tick 800,000 the earlier computation is about 2 parts
+    ///         in 10^33 below the exact square root of 1.0001^tick (in Q96)
+    ///         and the table about 1 part in 10^38, so a pool's balance
+    ///         between the two least payments passed the earlier gate and
+    ///         fails this one: the earlier figure was low.
+    function test_leastPayment_cutoffMovesTowardTheExactPrice() public pure {
+        int24 tick = 800_000;
+        // floor(sqrt(1.0001^800000) * 2^96), worked out to 80 digits.
+        uint256 exact = 18611883644907511909590716264544095187055148385;
+        uint256 table = LibPoolRange.sqrtPriceX96AtTick(tick);
+        uint256 earlier = LegacyTickPrice.sqrtPriceX96AtTick(tick);
+        assertLt(exact - table, exact / 1e38, "the table is within 1 part in 10^38");
+        assertGt(exact - earlier, exact / 1e33, "the earlier figure is over 1 part in 10^33 low");
+        uint256 lt = LibPoolRange.leastPayment(1e12, uint160(table), true, 200);
+        uint256 le = _least(1e12, earlier, true, 200);
+        assertEq(lt, 54081355196393355335110007637785717379572252842);
+        assertEq(le, 54081355196393355335110007637785598363150869186);
+        assertEq(lt, _least(1e12, table, true, 200), "the reference formula is leastPayment's");
+    }
+
+    /// @notice Everywhere a pool can sit, the cutoff moves by no more than
+    ///         the tick price's own rounding, squared: a few parts in 10^30.
+    function testFuzz_leastPaymentMovesOnlyByTheRounding(int24 tick, uint256 amountIn, bool down, uint256 limitBps)
+        public
+        pure
+    {
+        tick = int24(bound(tick, -400_000, 400_000));
+        amountIn = bound(amountIn, 1, 1e30);
+        limitBps = bound(limitBps, 1, 9_999);
+        uint160 t = LibPoolRange.sqrtPriceX96AtTick(tick);
+        uint256 lt = LibPoolRange.leastPayment(amountIn, t, down, limitBps);
+        uint256 le = _least(amountIn, LegacyTickPrice.sqrtPriceX96AtTick(tick), down, limitBps);
+        uint256 d = lt > le ? lt - le : le - lt;
+        assertLe(d, le / 1e29 + 2, "the cutoff moves only by the rounding");
+    }
+
     function testFuzz_risesWithTheTick(int24 tick) public pure {
         tick = int24(bound(tick, LibPoolRange.MIN_TICK, LibPoolRange.MAX_TICK - 1));
         assertLt(LibPoolRange.sqrtPriceX96AtTick(tick), LibPoolRange.sqrtPriceX96AtTick(tick + 1));

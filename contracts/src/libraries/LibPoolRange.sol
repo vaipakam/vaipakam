@@ -797,7 +797,11 @@ library LibPoolRange {
     ///         pool's average price), less the bound, rounded down (total-bound ruling). A
     ///         pool holding less of the other token can never pay it, so the
     ///         size fails there in both figures with no walk: passing needs
-    ///         a payout of at least this.
+    ///         a payout of at least this. The cutoff follows the tick
+    ///         price: since #4510 that comes from the factor table, which is
+    ///         nearer the exact price than the earlier repeated squaring (at
+    ///         most a few parts in 10^30 apart), so a balance within that
+    ///         distance of the cutoff can read the other way than before.
     function leastPayment(uint256 amountIn, uint160 sqrtMean, bool down, uint256 limitBps)
         internal
         pure

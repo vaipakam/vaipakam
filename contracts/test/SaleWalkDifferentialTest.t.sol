@@ -104,7 +104,7 @@ contract SaleWalkHarness {
 ///         earlier walk for every size the earlier walk decides, the same
 ///         impact for every size it passes, and for a size the earlier walk
 ///         leaves undecided at its read bound either undecided again or the
-///         verdict an unbounded walk gives. Run on synthetic pools with
+///         verdict the earlier walk gives once it completes. Run on synthetic pools with
 ///         random ticks, levels, sizes, fees, bounds and directions.
 contract SaleWalkDifferentialTest is Test {
     SaleWalkHarness private h;
@@ -169,17 +169,33 @@ contract SaleWalkDifferentialTest is Test {
             if (v0[bit] == 3) {
                 if (v1[bit] == 3) continue;
                 if (!freeRun) {
+                    // The reference: the earlier walk with a whole per-pool
+                    // bound, which this fixture never reaches (at most 39
+                    // crossings plus the bitmap words over the range and 200
+                    // ticks past it; see test_referenceBoundCoversTheFixture).
                     SaleWalkHarness.Case memory u = c;
-                    u.bound = type(uint256).max >> 1;
-                    (vFree,,) = h.earlier(u);
+                    u.bound = LibPoolRange.READ_CEILING;
+                    uint256 leftFree;
+                    (vFree,, leftFree) = h.earlier(u);
+                    assertGt(leftFree, 0, "the reference walk completed");
                     freeRun = true;
                 }
-                assertEq(v1[bit], vFree[bit], "an undecided size decided as an unbounded walk decides it");
+                assertTrue(vFree[bit] != 3, "the reference walk decides the size");
+                assertEq(v1[bit], vFree[bit], "an undecided size decided as a walk that completes decides it");
                 continue;
             }
             assertEq(v1[bit], v0[bit], "a decided size decided the same way");
             if (v0[bit] == 1) assertEq(i1[bit], i0[bit], "a passing size's impact unchanged");
         }
+    }
+
+    /// @notice The reference walk's bound covers every fixture: the most
+    ///         crossings a pool is given, plus one bitmap word per 256
+    ///         spacings over the widest range and 200 ticks past it at the
+    ///         finest spacing, and a word at each end.
+    function test_referenceBoundCoversTheFixture() public pure {
+        uint256 widest = LibPoolRange.saleRangeTicks(1000) + 200;
+        assertLt(39 + widest / 256 + 2, LibPoolRange.READ_CEILING);
     }
 
     function testFuzz_sameVerdicts(uint256 seed) public {
