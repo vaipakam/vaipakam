@@ -39,6 +39,13 @@ library LibVaultLienRows {
 
     /// @notice A commitment used this transaction holds what it set aside
     ///         for the next new lien of `class_` (see {hold}).
+    /// @notice The balance under `key` now stands under `commitment`, whose
+    ///         renewal terms are `renewCeiling` (0 = none), whether interest
+    ///         may be renewed too, and the end of renewals `renewUntil`.
+    event LienStanding(
+        bytes32 indexed key, bytes32 indexed commitment, uint256 renewCeiling, bool renewInterest, uint64 renewUntil
+    );
+
     event LienHeld(bytes32 indexed commitment, uint8 class_, address asset, uint256 tokenId, uint256 amount);
 
     /// @notice A hold placed while another from this transaction is still
@@ -50,6 +57,7 @@ library LibVaultLienRows {
     /// @notice The vault's free balance does not cover what the commitment
     ///         sets aside (the same error as `VaultCommitments`').
     error CommitmentNotFree(bytes32 commitment, uint256 free, uint256 amount);
+
 
     uint8 private constant LIENED = 1;
 
@@ -194,5 +202,30 @@ library LibVaultLienRows {
         if (amount == 0) return;
         l.liens[k].commitment = commitment;
         emit LienCommitted(k, commitment);
+    }
+
+    /// @notice Open the row of `class_` for `ref`, or widen the one that
+    ///         stands (same asset and id), by `amount` under the owner's
+    ///         `commitment`, which the row then stands under with
+    ///         the renewal terms `st` names (a lending balance's; zeros for a
+    ///         reserve). For a balance the owner keeps and adds to.
+    function widen(
+        L.Layout storage l,
+        uint8 class_,
+        uint256 ref,
+        address asset,
+        uint256 tokenId,
+        uint256 amount,
+        bytes32 commitment,
+        LT.Standing memory st
+    ) internal {
+        bytes32 k = adjust(l, class_, ref, asset, tokenId, amount, true);
+        if (l.liens[k].class_ != LT.NONE) {
+            l.liens[k].commitment = commitment;
+            emit LienCommitted(k, commitment);
+        }
+        st.commitment = commitment;
+        l.standing[k] = st;
+        emit LienStanding(k, commitment, st.renewCeiling, st.renewInterest, st.renewUntil);
     }
 }

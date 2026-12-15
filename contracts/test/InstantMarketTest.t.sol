@@ -89,7 +89,7 @@ abstract contract InstantMarketBase is SetupTest {
         vm.prank(who);
         ERC20(mockERC20).approve(address(diamond), maxExposure);
         vm.prank(who);
-        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, maxExposure);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, maxExposure);
         if (consent) {
             vm.prank(who);
             InstantMarketFacet(address(diamond)).setInstantSlot(
@@ -285,7 +285,7 @@ contract InstantMarketTest is InstantMarketBase {
         vm.prank(lender);
         ERC20(mockERC20).approve(address(diamond), 1200 ether);
         vm.prank(lender);
-        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, 1200 ether);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, 1200 ether);
         _age();
 
         InstantFillFacet.InstantSource[] memory srcs = new InstantFillFacet.InstantSource[](2);

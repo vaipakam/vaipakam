@@ -501,7 +501,7 @@ contract TermsGateTest is SetupTest {
         );
         _expectTerms(lender, 1);
         vm.prank(lender);
-        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, 1 ether);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, 1 ether);
     }
 
     /// @custom:spec PLT-070 functional not-current-borrower
@@ -528,7 +528,7 @@ contract TermsGateTest is SetupTest {
         ERC20Mock(mockERC20).mint(borrower, 10 ether);
         vm.startPrank(borrower);
         ERC20(mockERC20).approve(address(diamond), 10 ether);
-        StandingInstructionFacet(address(diamond)).fundBorrowingReserve(0, loanId, 0, 10 ether);
+        LibTestOfferPost.fundBorrowingReserve(address(diamond), 0, loanId, 0, 10 ether);
         vm.stopPrank();
         // A new version comes into force inside the extension window: the
         // lender accepts it, the borrower does not.
@@ -570,7 +570,7 @@ contract TermsGateTest is SetupTest {
         ERC20Mock(mockERC20).mint(borrower, 10 ether);
         vm.startPrank(borrower);
         ERC20(mockERC20).approve(address(diamond), 10 ether);
-        StandingInstructionFacet(address(diamond)).fundBorrowingReserve(0, loanId, 0, 10 ether);
+        LibTestOfferPost.fundBorrowingReserve(address(diamond), 0, loanId, 0, 10 ether);
         vm.stopPrank();
         (uint64 opensAt, uint64 closesAt, ) = AutoLifecycleFacet(address(diamond)).getAutoExtendWindow(loanId);
         uint64 at = uint64(vm.getBlockTimestamp() + 7 days);

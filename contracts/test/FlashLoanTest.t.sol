@@ -27,6 +27,7 @@ import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {ITreasuryFeeHost} from "../src/interfaces/ITreasuryFeeHost.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {LaunchFlash} from "../script/lib/LaunchFlash.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title  FlashLoanTest
@@ -101,7 +102,7 @@ contract FlashLoanTest is InstantMarketBase {
         vm.prank(who);
         ERC20(mockERC20).approve(address(diamond), capital);
         vm.prank(who);
-        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, capital);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, capital);
     }
 
     function _one(address who) internal pure returns (address[] memory s) {

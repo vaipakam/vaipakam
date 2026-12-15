@@ -70,7 +70,7 @@ abstract contract MarketLedgerBase is SetupTest {
         vm.prank(who);
         ERC20(mockERC20).approve(address(diamond), amount);
         vm.prank(who);
-        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, amount);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, amount);
     }
 
     function _newBorrower(string memory name) internal returns (address b) {

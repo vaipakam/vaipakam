@@ -267,7 +267,9 @@ contract PositiveFlowsLenderIntent is PositiveFlowsStaged {
         uint256 capitalBefore = _intentCapital();
         vm.startBroadcast(lenderKey);
         usdc.approve(diamond, amount);
-        LendingBalanceFacet(diamond).addLendingBalance(address(usdc), amount);
+        LendingBalanceFacet(diamond).addLendingBalance(
+            address(usdc), amount, 0, false, 0, OfferPostCommit.lendingBalanceProof(lenderKey, diamond, address(usdc), amount)
+        );
         vm.stopBroadcast();
         uint256 fromWallet = walletBefore - usdc.balanceOf(lender);
         require(fromWallet <= amount && _vaultBalance(usdc, lender) - vaultBefore == fromWallet,

@@ -1874,6 +1874,11 @@
       "internal": true,
       "message": "Something went wrong inside the platform: the collateral it asked your vault to lock is not the collateral you agreed to. Your vault refused, and nothing was changed."
     },
+    "CommitmentRefMismatch": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "The platform asked your vault to hold an amount for a different balance than the one you signed for. Your vault refused, and nothing was changed."
+    },
     "CommitmentClassRefused": {
       "actor": "nobody",
       "internal": true,

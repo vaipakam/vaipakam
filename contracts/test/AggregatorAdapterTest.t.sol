@@ -130,7 +130,7 @@ contract AggregatorAdapterTest is SetupTest {
         ConfigFacet(address(diamond)).setPartialFillEnabled(true);
         LenderIntentFacet(address(diamond)).setLenderIntentEnabled(true);
         AggregatorAdapterFactoryFacet(address(diamond))
-            .initializeAdapterImplementation();
+            .initializeAdapterImplementation(ArtifactDeploy.deploy(type(AggregatorAdapterImplementation).name));
         address a = AggregatorAdapterFactoryFacet(address(diamond))
             .createAggregatorAdapter(
                 aggregator,

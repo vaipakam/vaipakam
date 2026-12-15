@@ -104,7 +104,7 @@ contract BorrowingFacetTest is SetupTest {
         ERC20Mock(mockERC20).mint(borrower, amount);
         vm.startPrank(borrower);
         IERC20(mockERC20).approve(address(diamond), amount);
-        _si().fundBorrowingReserve(b, 0, PAYMENT, amount);
+        LibTestOfferPost.fundBorrowingReserve(address(diamond), b, 0, PAYMENT, amount);
         vm.stopPrank();
     }
 
@@ -327,7 +327,7 @@ contract BorrowingFacetTest is SetupTest {
         IERC20(mockERC20).approve(address(diamond), 7 ether);
         vm.expectEmit(true, true, false, true, address(diamond));
         emit StandingInstructionFacet.BorrowingReserveFunded(b, borrower, PAYMENT, mockERC20, 7 ether, 7 ether);
-        _si().fundBorrowingReserve(b, 0, PAYMENT, 7 ether);
+        LibTestOfferPost.fundBorrowingReserve(address(diamond), b, 0, PAYMENT, 7 ether);
         vm.stopPrank();
     }
 }

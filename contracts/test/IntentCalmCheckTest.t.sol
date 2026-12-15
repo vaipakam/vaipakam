@@ -63,7 +63,7 @@ contract IntentCalmCheckTest is SetupTest {
         vm.prank(lender);
         ERC20(mockERC20).approve(address(diamond), PRINCIPAL);
         vm.prank(lender);
-        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, PRINCIPAL);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, PRINCIPAL);
     }
 
     // ── helpers ─────────────────────────────────────────────────────────

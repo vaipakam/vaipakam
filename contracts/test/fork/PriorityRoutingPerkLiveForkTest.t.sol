@@ -252,7 +252,7 @@ contract PriorityRoutingPerkLiveForkTest is Test {
         vm.prank(lender);
         IERC20(weth).approve(diamond, fund);
         vm.prank(lender);
-        LendingBalanceFacet(diamond).addLendingBalance(weth, fund);
+        LibTestOfferPost.addLendingBalance(address(diamond), weth, fund);
     }
 
     function _postBorrowerOffer() internal returns (uint256 offerId) {

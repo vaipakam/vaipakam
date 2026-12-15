@@ -288,7 +288,7 @@ contract VaultAssetRepayTest is SetupTest {
         vm.startPrank(borrower);
         ERC20Mock(coll).mint(borrower, 500 ether);
         IERC20(coll).approve(address(diamond), 500 ether);
-        StandingInstructionFacet(address(diamond)).fundBorrowingReserve(0, loanId, 1, 500 ether);
+        LibTestOfferPost.fundBorrowingReserve(address(diamond), 0, loanId, 1, 500 ether);
         vm.stopPrank();
         uint256 own0 = _own(borrower, coll);
         uint256 inVault = IERC20(coll).balanceOf(_vault(borrower));

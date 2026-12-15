@@ -444,18 +444,17 @@ library LibEncumbrance {
     ///         it counts in no lien and no pledged total until a top-up moves
     ///         it. One reserve per borrowing (BorrowingDesign §5).
     /// @return reserved What the holder has in that reserve after it.
-    function lienBorrowingReserve(
-        uint256 borrowingId,
-        address holder,
-        uint8 kind,
-        address asset,
-        uint256 amount
-    ) internal returns (uint256 reserved) {
+    function lienBorrowingReserve(uint256 borrowingId, address holder, uint8 kind, uint256 amount)
+        internal
+        returns (uint256 reserved)
+    {
         mapping(address => uint256) storage row = _reserveRow(borrowingId, kind);
         reserved = row[holder] + amount;
         if (amount == 0) return reserved;
         row[holder] = reserved;
-        _row(holder, LibVaultLienTypes.RESERVE, LibVaultLienTypes.reserveRef(borrowingId, kind), asset, 0, amount, true);
+        // #3379 B3 part 2c-3a — the vault row is not written here: the
+        // holder's `Reserve` commitment widened it in the vault, in the same
+        // call, before this booking (`VaultCommitments.openCommitted`).
     }
 
     /// @notice Release `amount` of `holder`'s reserve of `kind` for
@@ -893,7 +892,13 @@ library LibEncumbrance {
     ///         balance; nothing else writes it. The caller MUST already
     ///         hold `amount` free in `owner`'s vault, and then reconciles the
     ///         ledger (`MarketLedgerFacet.syncBalance`).
-    function lienLendingBalance(address owner, address lendingAsset, uint256 amount) internal {
+    ///         `renewal` = a keeper's roll or recommit of a repaid loan's
+    ///         proceeds, which still widens the vault row here (#3379 B3 part
+    ///         2c-3b binds it to the row's own record of what its loans
+    ///         returned and the renewal terms its owner signed). Otherwise the
+    ///         owner's own `LendingBalance` commitment already widened the row
+    ///         in the vault, in the same call (2c-3a).
+    function lienLendingBalance(address owner, address lendingAsset, uint256 amount, bool renewal) internal {
         if (amount == 0) return;
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         uint256 before = s.lendingBalance[owner][lendingAsset];
@@ -901,7 +906,9 @@ library LibEncumbrance {
         // #4163 — the balance's waiting-since time moves with the arrival.
         LibLendingBalance.noteArrival(owner, lendingAsset, before, amount);
         s.setAsideByAsset[lendingAsset] += amount;
-        _row(owner, LibVaultLienTypes.LENDING_MANDATE, uint256(uint160(lendingAsset)), lendingAsset, 0, amount, true);
+        if (renewal) {
+            _row(owner, LibVaultLienTypes.LENDING_MANDATE, uint256(uint160(lendingAsset)), lendingAsset, 0, amount, true);
+        }
         LibLendingBalance.syncFeed(owner, lendingAsset);
     }
 

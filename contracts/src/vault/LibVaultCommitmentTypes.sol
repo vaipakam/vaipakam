@@ -97,10 +97,32 @@ library LibVaultCommitmentTypes {
     ///         id (see `heldClass`).
     uint8 internal constant KIND_ACCEPT = 4;
 
+    /// @notice Adding to the lending balance in one lending asset: the
+    ///         header (the asset and the amount added; token id 0), then the
+    ///         renewal terms (`LibVaultLienTypes.Standing`): `renewCeiling`,
+    ///         the most the amount set aside plus what its loans still owe may
+    ///         reach by keeper renewals of what those loans return, the owner
+    ///         away (0 = no renewal); whether returned interest may be renewed
+    ///         as well as principal; and the end of renewals. Opens or widens
+    ///         the `LENDING_MANDATE` row of that asset, and replaces the
+    ///         renewal terms it stands under.
+    uint8 internal constant KIND_LENDING_BALANCE = 5;
+
+    /// @notice Funding a borrowing's reserve: the header (the asset and the
+    ///         amount added; token id 0), then the borrowing as the owner
+    ///         names it in the entry (its id, or 0 and a loan whose borrowing
+    ///         it is, or which the entry opens one for) and the reserve's kind
+    ///         (0 payment, 1 collateral). Opens or widens that `RESERVE` row.
+    uint8 internal constant KIND_RESERVE = 6;
+
     /// @notice The fields of `CreateOfferParams`, in its order.
     uint256 internal constant OFFER_FIELDS = 33;
     /// @notice The fields of an `Accept` after the header.
     uint256 internal constant ACCEPT_FIELDS = 35;
+    /// @notice The fields of a `LendingBalance` after the header.
+    uint256 internal constant LENDING_BALANCE_FIELDS = 3;
+    /// @notice The fields of a `Reserve` after the header.
+    uint256 internal constant RESERVE_FIELDS = 3;
 
     /// @notice The EIP-712 type of each kind. Every kind's fields start with
     ///         the five header fields.
@@ -148,10 +170,19 @@ library LibVaultCommitmentTypes {
         ",bool rateFarFromAverageAcknowledged,uint16 minLiquidationLtvBps"
         ",uint16 maxLiqDiscountBps)";
 
+    string internal constant LENDING_BALANCE_TYPE =
+        "LendingBalance(uint256 nonce,uint256 deadline,address setAsideAsset,uint256 setAsideTokenId"
+        ",uint256 setAsideAmount,uint256 renewCeiling,bool renewInterest,uint64 renewUntil)";
+    string internal constant RESERVE_TYPE =
+        "Reserve(uint256 nonce,uint256 deadline,address setAsideAsset,uint256 setAsideTokenId"
+        ",uint256 setAsideAmount,uint256 borrowingId,uint256 loanId,uint8 reserveKind)";
+
     bytes32 internal constant SET_ASIDE_TYPEHASH = keccak256(bytes(SET_ASIDE_TYPE));
     bytes32 internal constant OFFER_POST_TYPEHASH = keccak256(bytes(OFFER_POST_TYPE));
     bytes32 internal constant TAKEOVER_POST_TYPEHASH = keccak256(bytes(TAKEOVER_POST_TYPE));
     bytes32 internal constant ACCEPT_TYPEHASH = keccak256(bytes(ACCEPT_TYPE));
+    bytes32 internal constant LENDING_BALANCE_TYPEHASH = keccak256(bytes(LENDING_BALANCE_TYPE));
+    bytes32 internal constant RESERVE_TYPEHASH = keccak256(bytes(RESERVE_TYPE));
 
     /// @notice The Permit2 witness type string for each kind: the kind's own
     ///         type, named in the witness slot, then Permit2's
@@ -204,6 +235,16 @@ library LibVaultCommitmentTypes {
         ",uint16 minLiquidationLtvBps,uint16 maxLiqDiscountBps)"
         "TokenPermissions(address token,uint256 amount)";
 
+    string internal constant LENDING_BALANCE_WITNESS =
+        "LendingBalance witness)LendingBalance(uint256 nonce,uint256 deadline,address setAsideAsset"
+        ",uint256 setAsideTokenId,uint256 setAsideAmount,uint256 renewCeiling,bool renewInterest"
+        ",uint64 renewUntil)"
+        "TokenPermissions(address token,uint256 amount)";
+    string internal constant RESERVE_WITNESS =
+        "Reserve witness)Reserve(uint256 nonce,uint256 deadline,address setAsideAsset"
+        ",uint256 setAsideTokenId,uint256 setAsideAmount,uint256 borrowingId,uint256 loanId,uint8 reserveKind)"
+        "TokenPermissions(address token,uint256 amount)";
+
     /// @notice An unknown kind.
     error CommitmentKindUnknown(uint8 kind);
     /// @notice Terms that are not the header plus the kind's own words.
@@ -216,6 +257,8 @@ library LibVaultCommitmentTypes {
         if (kind == KIND_OFFER_POST) return (OFFER_POST_TYPEHASH, HEADER_WORDS + OFFER_FIELDS);
         if (kind == KIND_TAKEOVER_POST) return (TAKEOVER_POST_TYPEHASH, HEADER_WORDS + 1 + OFFER_FIELDS);
         if (kind == KIND_ACCEPT) return (ACCEPT_TYPEHASH, HEADER_WORDS + ACCEPT_FIELDS);
+        if (kind == KIND_LENDING_BALANCE) return (LENDING_BALANCE_TYPEHASH, HEADER_WORDS + LENDING_BALANCE_FIELDS);
+        if (kind == KIND_RESERVE) return (RESERVE_TYPEHASH, HEADER_WORDS + RESERVE_FIELDS);
         revert CommitmentKindUnknown(kind);
     }
 
@@ -224,7 +267,50 @@ library LibVaultCommitmentTypes {
     function allowsClass(uint8 kind, uint8 class_) internal pure returns (bool) {
         if (class_ == LT.NONE) return true;
         if (kind == KIND_OFFER_POST || kind == KIND_TAKEOVER_POST) return class_ == LT.OFFER_PRINCIPAL;
+        if (kind == KIND_LENDING_BALANCE) return class_ == LT.LENDING_MANDATE;
+        if (kind == KIND_RESERVE) return class_ == LT.RESERVE;
         return false;
+    }
+
+    /// @notice Whether a commitment of `kind` may widen a row that already
+    ///         stands (an addition to a balance the owner keeps). For every
+    ///         other kind an opening is never a top-up.
+    function widens(uint8 kind) internal pure returns (bool) {
+        return kind == KIND_LENDING_BALANCE || kind == KIND_RESERVE;
+    }
+
+    /// @notice The `ref` of the row a commitment of `kind` names in its own
+    ///         `terms` (already length-checked), so the Diamond cannot point
+    ///         it at another row: the lending asset for a `LendingBalance`,
+    ///         the borrowing and kind for a `Reserve` that names its
+    ///         borrowing. `named` is false for a kind whose row the Diamond
+    ///         numbers (an offer's id); for a `Reserve` named by a loan, `ref`
+    ///         is then the reserve's kind, which the row's low byte must
+    ///         match.
+    function refOf(uint8 kind, bytes memory terms) internal pure returns (bool named, uint256 ref) {
+        if (kind == KIND_LENDING_BALANCE) {
+            (,, address asset,,) = header(terms);
+            return (true, uint256(uint160(asset)));
+        }
+        if (kind == KIND_RESERVE) {
+            (,,,,, uint256 borrowingId,, uint8 reserveKind) =
+                abi.decode(terms, (uint256, uint256, address, uint256, uint256, uint256, uint256, uint8));
+            // Named by a loan, the borrowing is the Diamond's to resolve
+            // (it may open one in the same call); the kind is still the
+            // owner's.
+            if (borrowingId != 0) return (true, LT.reserveRef(borrowingId, reserveKind));
+            return (false, reserveKind);
+        }
+        return (false, 0);
+    }
+
+    /// @notice The renewal terms a `LendingBalance` commitment names (zeros
+    ///         for every other kind); the commitment itself is set by the
+    ///         caller.
+    function standingOf(uint8 kind, bytes memory terms) internal pure returns (LT.Standing memory st) {
+        if (kind != KIND_LENDING_BALANCE) return st;
+        (,,,,, st.renewCeiling, st.renewInterest, st.renewUntil) =
+            abi.decode(terms, (uint256, uint256, address, uint256, uint256, uint256, bool, uint64));
     }
 
     /// @notice The lien class a commitment of `kind` holds what it sets aside
@@ -243,6 +329,8 @@ library LibVaultCommitmentTypes {
         if (kind == KIND_OFFER_POST) return OFFER_POST_WITNESS;
         if (kind == KIND_TAKEOVER_POST) return TAKEOVER_POST_WITNESS;
         if (kind == KIND_ACCEPT) return ACCEPT_WITNESS;
+        if (kind == KIND_LENDING_BALANCE) return LENDING_BALANCE_WITNESS;
+        if (kind == KIND_RESERVE) return RESERVE_WITNESS;
         revert CommitmentKindUnknown(kind);
     }
 

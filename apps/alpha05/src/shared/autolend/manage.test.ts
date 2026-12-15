@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { decodeFunctionData, encodeAbiParameters, encodeEventTopics, encodeFunctionData, type Abi, type Log } from 'viem';
 import { BALANCE, INTENT, type IntentRecord } from './autoLend';
 import { hasEnded, manageBlocks, manageCall, manageLogs, manageOffers, type ManageDraft, type ManageFacts } from './manage';
+import { NO_RENEWAL } from './renewal';
 import { manageKey, manageReceipt, type ManageReview } from './manageReview';
 
 type Hex = `0x${string}`;
@@ -43,7 +44,10 @@ const facts = (over: Partial<ManageFacts> = {}): ManageFacts => ({
   ...over,
 });
 const PAIR = { collateral: WETH, slot: 0 };
-const draft = (kind: ManageDraft['kind'], amount: bigint): ManageDraft => ({ kind, lending: USDC, pair: PAIR, amount });
+const draft = (kind: ManageDraft['kind'], amount: bigint): ManageDraft =>
+  kind === 'add' ? { kind, lending: USDC, pair: PAIR, amount, renewal: NO_RENEWAL } : { kind, lending: USDC, pair: PAIR, amount };
+/** A signed LendingBalance commitment, as the send carries it. */
+const PROOF = { proof: 1, nonce: 7n, deadline: 99n, sig: '0x12' as Hex };
 /** #4096 — a take-back from a balance no setting lends. */
 const loose = (amount: bigint): ManageDraft => ({ kind: 'takeBack', lending: USDC, pair: null, amount });
 const looseFacts = (over: Partial<ManageFacts> = {}) => facts({ intent: null, lent: null, collateralPaused: null, ...over });
@@ -89,8 +93,11 @@ describe('manageBlocks', () => {
 
 describe('manageCall', () => {
   it('adds and takes back with one call each', () => {
-    const add = manageCall(draft('add', 100n), ME);
-    expect(decodeFunctionData({ abi: BALANCE, data: encode(add) })).toMatchObject({ functionName: 'addLendingBalance', args: [USDC, 100n] });
+    // #3379 B3 part 2c-3a: adding carries the renewal terms and the owner's
+    // signed commitment, and is never built without it.
+    expect(() => manageCall(draft('add', 100n), ME)).toThrow(/LendingBalance/);
+    const add = manageCall(draft('add', 100n), ME, PROOF);
+    expect(decodeFunctionData({ abi: BALANCE, data: encode(add) })).toMatchObject({ functionName: 'addLendingBalance', args: [USDC, 100n, 0n, false, 0n, PROOF] });
     const back = manageCall(draft('takeBack', 50n), ME);
     expect(decodeFunctionData({ abi: BALANCE, data: encode(back) })).toMatchObject({ functionName: 'withdrawLendingBalance', args: [ME, USDC, 50n] });
   });
