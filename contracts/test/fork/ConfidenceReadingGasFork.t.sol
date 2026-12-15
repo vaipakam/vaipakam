@@ -204,6 +204,10 @@ contract ConfidenceReadingGasFork is Test {
     uint256 internal tReadsBound;
     uint256 internal tMaxPerRead;
     uint256 internal tMaxPerReadAny;
+    /// @dev The assets of the current network whose worst reading is over
+    ///      the line, so every asset is measured and reported before the
+    ///      network fails.
+    string internal overLine;
     uint256[] internal walkGasOf;
     uint256[] internal readsOf;
     ConfidenceReadingGasHarness internal h;
@@ -218,10 +222,12 @@ contract ConfidenceReadingGasFork is Test {
         h = new ConfidenceReadingGasHarness();
         console.log("=== network", n.name, "block", block.number);
         for (uint256 f; f < 3; ++f) console.log("factory", f, n.factories[f], n.factories[f].code.length);
+        overLine = "";
         for (uint256 ai; ai < n.assets.length; ++ai) _asset(n, ai);
         if (n.nativePool != address(0)) {
             console.log("native price x1e18 (quote units)", h.priceOf(n.nativePool, n.wNative, n.dNative, n.dQuote));
         }
+        assertEq(overLine, "", string.concat(n.name, ": worst reading over the line for"));
     }
 
     function _asset(Net memory n, uint256 ai) internal {
@@ -263,7 +269,10 @@ contract ConfidenceReadingGasFork is Test {
             + slope * LibPoolRange.TOTAL_READ_CEILING;
         console.log("  gas per read (slope)", slope, "walk set-up (sum)", setUp);
         console.log("  worst reading at the total bound", worst, "line", FIT_LINE);
-        assertLt(worst, FIT_LINE, string.concat(n.name, " ", n.assetNames[ai], ": worst reading over the line"));
+        if (worst >= FIT_LINE) {
+            console.log("  OVER THE LINE");
+            overLine = string.concat(overLine, " ", n.assetNames[ai]);
+        }
     }
 
     function _pool(address pool, uint256 i, bool down) internal {
