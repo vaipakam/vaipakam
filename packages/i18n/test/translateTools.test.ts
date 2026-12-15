@@ -93,6 +93,11 @@ test('a faithful translation passes; a broken skeleton is refused', () => {
   const detached = good.replace('<a id="one.first"></a>\n\n', '<a id="one.first"></a>\n\nIntro.\n\n');
   assert.notEqual(detached, good);
   assert.ok(segmentProblems(first, detached).some((p) => p.includes('sections found')));
+
+  // A Setext heading is a heading too, though no line starts with '#'.
+  const setext = good.replace('\n\n<!-- summary -->', '\n\nExtra\n---\n\n<!-- summary -->');
+  assert.notEqual(setext, good);
+  assert.ok(segmentProblems(first, setext).some((p) => p.includes('heading levels')));
 });
 
 test('unwrap strips a fence around the whole reply only', () => {

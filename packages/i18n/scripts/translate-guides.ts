@@ -47,7 +47,7 @@ import {
   type JobRequest,
   type WordingHit,
 } from '@vaipakam/claude-jobs';
-import { guideFileName, parseGuide } from '@vaipakam/user-guide/sections';
+import { guideFileName, headingDepths, parseGuide } from '@vaipakam/user-guide/sections';
 import { GUIDE_DIR, PACKAGE_ROOT } from '@vaipakam/user-guide/paths';
 import {
   GLOSSARY_KEEP_VERBATIM,
@@ -119,10 +119,9 @@ export function skeleton(text: string) {
     }),
     comments: [...text.matchAll(/<!--[\s\S]*?-->/g)].map((m) => m[0].replace(/\s+/g, ' ').trim()),
     links: sorted([...text.matchAll(/\]\(([^)\s]+)[^)]*\)/g)].map((m) => m[1])),
-    headings: lines.flatMap((l) => {
-      const m = /^(#{1,6})\s/.exec(l);
-      return m ? [m[1].length] : [];
-    }),
+    // From the guide's own parser, so a Setext heading or a heading inside
+    // a list or quote counts as it will when the guide is checked.
+    headings: headingDepths(text),
   };
 }
 
