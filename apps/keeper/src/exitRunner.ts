@@ -75,7 +75,7 @@ import { orchestrateServerQuotes, type ServerOrchestrationResult } from './serve
 import type { PassTick } from './passSchedule';
 import { readActiveWindow, scanCutoffs, type ScanCutoffs, type ScanWindow } from './activeLoanWindow';
 import { readLoan, readsBy, type GraceLoan, type Skipped } from './closeOut';
-import { basketVerdict, noteBasketSkip } from './basketGuard';
+import { BasketSkips, basketRefusedReason, basketVerdict, isBasketRefusal } from './basketGuard';
 import { attemptErrorReason, keeperTxPending, sendInSubmissionSlot } from './keeperSend';
 import { rotate } from './rotate';
 
@@ -299,12 +299,20 @@ async function processChain(env: Env, chain: ChainConfig, visit: number, deadlin
     console.log(`[keeper] exitRunner chain=${chain.id} scan stopped: ${BUDGET_SPENT} ${spent()}`);
     return;
   }
-  const { due, dueHealth, set, skips, unread, window } = scan;
+  const { due, dueHealth, set, skips, unread, basket, window } = scan;
+  // #4537 D1: basket skips are kept through the run and alerted once at its end.
+  const basketSkips = new BasketSkips('exitRunner', chain.id);
+  for (const id of basket) basketSkips.note(id, basketRefusedReason('exit instruction run'));
+  const flushBasket = async (): Promise<string> => {
+    if (basketSkips.size === 0) return '';
+    const alerted = await basketSkips.flush(env, ctx.notAfterMs);
+    return ` basket-skips=${basketSkips.size}(${alerted})`;
+  };
   const where = `chain=${chain.id} window=${window.index + 1}/${window.count} active=${window.total}`;
   const skipNote = [...skips].map(([k, ids]) => `${k}:${ids.join(',')}`).join(' ');
-  const head = `[keeper] exitRunner ${where} with-exit=${set} due=${due.length}${skipNote ? ` contract-skips ${skipNote}` : ''}${unread.length > 0 ? ` preview-unread=${unread.join(',')}` : ''}`;
+  const head = `[keeper] exitRunner ${where} with-exit=${set} due=${due.length}${skipNote ? ` contract-skips ${skipNote}` : ''}${unread.length > 0 ? ` preview-unread=${unread.join(',')}` : ''}${basket.length > 0 ? ` basket-refused=${basket.join(',')}` : ''}`;
   if (due.length === 0) {
-    console.log(`${head} ${spent()}`);
+    console.log(`${head}${await flushBasket()} ${spent()}`);
     return;
   }
 
@@ -345,12 +353,12 @@ async function processChain(env: Env, chain: ChainConfig, visit: number, deadlin
     if (budget.exhausted() && outcome.kind === 'skipped') outcome = { kind: 'skipped', reason: BUDGET_SPENT };
     lines.push(describeOutcome(loanId, outcome));
     if (outcome.kind === 'skipped') {
-      // eslint-disable-next-line no-await-in-loop
-      await noteBasketSkip(env, chain.id, 'exitRunner', loanId, outcome.reason);
+      basketSkips.note(loanId, outcome.reason);
     }
   }
+  const basketNote = await flushBasket();
   console.log(
-    `${head}${deferred.length > 0 ? ` deferred-by-cap=${deferred.join(',')}` : ''} ${lines.join('; ')} ${spent()}`,
+    `${head}${deferred.length > 0 ? ` deferred-by-cap=${deferred.join(',')}` : ''} ${lines.join('; ')}${basketNote} ${spent()}`,
   );
 }
 
@@ -374,7 +382,7 @@ export async function findDue(
   chainId: number,
   visit: number,
   cutoffs: ScanCutoffs,
-): Promise<ReturnType<typeof sortPreviews> & { window: ScanWindow }> {
+): Promise<ReturnType<typeof sortPreviews> & { basket: bigint[]; window: ScanWindow }> {
   const { ids, blockNumber, window } = await readActiveWindow(client, diamond, visit, cutoffs.window);
   const results = await settledChunkedRead(
     client,
@@ -386,11 +394,22 @@ export async function findDue(
     window.round,
     blockNumber,
   );
-  const sorted = sortPreviews(ids, (id) => {
+  // #4537 D1: the preview refuses a basket loan whose holder has an exit
+  // instruction set (`BasketNotSupported`; it answers "none set" first). That
+  // is not a gap in the read: it says what the loan is, so it is kept apart
+  // from the unread ones and reported as a basket skip.
+  const basket = ids.filter((id) => {
     const r = results.get(id);
-    return r?.status === 'success' ? toPreview(r.result) : undefined;
+    return r?.status === 'failure' && isBasketRefusal(r.error);
   });
-  return { ...sorted, window };
+  const sorted = sortPreviews(
+    ids.filter((id) => !basket.includes(id)),
+    (id) => {
+      const r = results.get(id);
+      return r?.status === 'success' ? toPreview(r.result) : undefined;
+    },
+  );
+  return { ...sorted, basket, window };
 }
 
 /** One loan: the gate at one fresh block (pending send, preview, form, route,
@@ -434,19 +453,20 @@ async function judgeExit(deps: ExitDeps, client: PublicClient, loanId: bigint): 
   // simulation all read there.
   const gate = await client.getBlock({ blockTag: 'latest' });
   const blockNumber = gate.number ?? undefined;
-  const [rawPreview, borrowingId, loan] = await Promise.all([
+  // #4537 D1: the loan's kind first. The preview refuses a basket loan
+  // (`BasketNotSupported`), so a basket is passed over, stated and alerted
+  // before it, until the basket exit route exists (Codex #4597 r1).
+  const loan = await readLoan(client, diamond, loanId, blockNumber);
+  const basket = await basketVerdict(client, diamond, loanId, loan, 'exit instruction run', blockNumber);
+  if (basket !== null) return { kind: 'skipped', reason: basket };
+  const [rawPreview, borrowingId] = await Promise.all([
     client.readContract({ address: diamond, abi: ABI, functionName: 'previewExit', args: [loanId], blockNumber }),
     client.readContract({ address: diamond, abi: ABI, functionName: 'borrowingOf', args: [loanId], blockNumber }) as Promise<bigint>,
-    readLoan(client, diamond, loanId, blockNumber),
   ]);
   const v = toPreview(rawPreview);
   if (!v.set) return { kind: 'skipped', reason: 'gate:no-instruction (cleared since the scan)' };
   if (!v.due) return { kind: 'skipped', reason: `gate:not-due${v.skip !== 0 ? ` (${skipName(v.skip)})` : ''}` };
   if (v.collateralToSell === 0n) return { kind: 'skipped', reason: 'gate:sells-nothing' };
-  // #4537 D1: the run is due. A basket loan is passed over, stated and
-  // alerted, until the basket exit route exists.
-  const basket = await basketVerdict(client, diamond, loanId, loan, 'exit instruction run', blockNumber);
-  if (basket !== null) return { kind: 'skipped', reason: basket };
   if (loan.collateralAssetType !== ASSET_TYPE_ERC20 || loan.assetType !== ASSET_TYPE_ERC20) {
     // The run sells through a swap, which exists only between two ERC-20s.
     return { kind: 'skipped', reason: 'not-swappable (the exit needs an ERC-20 to ERC-20 sale)' };

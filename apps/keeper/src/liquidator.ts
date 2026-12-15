@@ -38,6 +38,7 @@
  */
 
 import { createPublicClient, http, type Abi, type Address } from 'viem';
+import { BasketSkips, basketRefusedReason, isBasketRefusal } from './basketGuard';
 import { classifyHfReadFailure, hasNoHealthFactorByDesign } from './hfRevert';
 import { MetricsFacetABI, RiskFacetABI } from '@vaipakam/contracts/abis';
 import type { ChainConfig, Env } from './env';
@@ -314,6 +315,8 @@ async function liquidatePassForChain(
   // loan went unevaluated, and the completion marker must not claim the chain
   // was scanned (Codex #1924 r19).
   let unevaluated = 0;
+  // #4537 D1: basket skips are kept through the run and alerted once at its end.
+  const basketSkips = new BasketSkips('liquidator', chain.id);
   // Read illiquid at the scan's block but not yet known to be so at finality.
   const seenIlliquid: bigint[] = [];
   for (let i = 0; i < candidates.length; i += HF_MULTICALL_CHUNK) {
@@ -350,6 +353,14 @@ async function liquidatePassForChain(
         readings.push({ id: chunk[j], hf: r.result });
         continue;
       }
+      // #4537 D1: the contract gives no health factor for a basket loan
+      // (`BasketNotSupported`). Its health is then unwatched by this keeper,
+      // which is a gap like any other unread loan, and is alerted as one.
+      if (isBasketRefusal(r?.error)) {
+        basketSkips.note(chunk[j], basketRefusedReason('health-factor watch'));
+        unevaluated += 1;
+        continue;
+      }
       const kind = classifyHfReadFailure(r?.error);
       if (kind === 'illiquid') seenIlliquid.push(chunk[j]);
       // Illiquid, or a zero-collateral rental: no health factor by design,
@@ -361,9 +372,15 @@ async function liquidatePassForChain(
   }
   if (unevaluated > 0) {
     console.error(
-      `[keeper] liquidator chain=${chain.name} ${unevaluated}/${ids.length} loan(s) unevaluated (HF read failed) — scan incomplete`,
+      `[keeper] liquidator chain=${chain.name} ${unevaluated}/${ids.length} loan(s) unevaluated (HF read failed${basketSkips.size > 0 ? `; ${basketSkips.size} of them basket loans the contract gives no health factor for` : ''}) — scan incomplete`,
     );
   }
+  // Sent after the liquidations, like the rest of the bookkeeping below.
+  const flushBasket = async () => {
+    if (basketSkips.size === 0) return;
+    const alerted = await basketSkips.flush(env, deadlineMs);
+    console.log(`[keeper] liquidator chain=${chain.name} basket-skips=${basketSkips.size} alert=${alerted}`);
+  };
   // Remembering what this run saw is bookkeeping, so it runs AFTER the
   // liquidations, never between the scan and them (#2579 r2): a slow
   // finality read must not spend the time reserved for sending. Past the run's
@@ -374,6 +391,7 @@ async function liquidatePassForChain(
   const atRisk = readings.filter((r) => r.hf < HF_LIQUIDATION_THRESHOLD);
   if (atRisk.length === 0) {
     if (pagesComplete && unevaluated === 0) logScanComplete(chain, readings.length, 0, 0, noHealthFactor);
+    await flushBasket();
     await remember();
     return { readings, block: pinnedBlock };
   }
@@ -398,12 +416,13 @@ async function liquidatePassForChain(
       );
       break;
     }
-    const submitted = await maybeAutonomousLiquidate(env, chain, r.id, r.hf, client, deadlineMs);
+    const submitted = await maybeAutonomousLiquidate(env, chain, r.id, r.hf, client, deadlineMs, basketSkips);
     if (submitted) submits += 1;
   }
   if (pagesComplete && unevaluated === 0) {
     logScanComplete(chain, readings.length, atRisk.length, submits, noHealthFactor);
   }
+  await flushBasket();
   await remember();
   return { readings, block: pinnedBlock };
 }

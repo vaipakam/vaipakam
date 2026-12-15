@@ -47,7 +47,7 @@ import {
 import { attemptCloseOut } from './closeOut';
 import { readCutoffMs } from './runWindow';
 import { parseLiquidationLoan } from './liquidationLoan';
-import { basketVerdict, noteBasketSkip } from './basketGuard';
+import { type BasketSkips, basketVerdict } from './basketGuard';
 import { tryMatchLiquidation } from './matchLiquidation';
 import { describeFailure, redactedError } from '@vaipakam/lib/errorDescription';
 import { partialWindowOnLoanClock } from './loanClockReads';
@@ -431,6 +431,8 @@ export async function maybeAutonomousLiquidate(
    *  comes after it is refused before broadcast, and the loan is retried by the
    *  next run, from fresh health-factor reads and fresh quotes. */
   notAfterMs: number,
+  /** The run's basket skips (#4537 D1), alerted once after its liquidations. */
+  basketSkips?: BasketSkips,
 ): Promise<boolean> {
   // Eligibility: keeper enabled, HF actually below 1, dedupe miss.
   if (!isKeeperEnabled(env)) return false;
@@ -477,7 +479,7 @@ export async function maybeAutonomousLiquidate(
     const basket = await basketVerdict(publicClient, ctx.diamond, loanIdBig, loan, 'health-factor liquidation');
     if (basket !== null) {
       console.log(`[keeper] loan=${loanId} chain=${chain.name} skipped: ${basket}`);
-      await noteBasketSkip(env, chain.id, 'liquidator', loanIdBig, basket);
+      basketSkips?.note(loanIdBig, basket);
       return false;
     }
 

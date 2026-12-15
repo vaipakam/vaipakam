@@ -9,11 +9,13 @@ import { BasketFacetABI } from '@vaipakam/contracts/abis';
 import {
   BASKET_ALERT_INTERVAL_SEC,
   basketSkipCounts,
+  basketRefusedReason,
   basketSkipReason,
+  BasketSkips,
   basketVerdict,
   classifyCollateral,
+  isBasketRefusal,
   needsKindRead,
-  noteBasketSkip,
   readCollateralKind,
   type CollateralKindRead,
 } from '../src/basketGuard';
@@ -124,41 +126,58 @@ describe('basketVerdict', () => {
   });
 });
 
-describe('noteBasketSkip', () => {
+describe('isBasketRefusal', () => {
+  it('reads the contract refusing a basket on a single-collateral path', () => {
+    expect(isBasketRefusal(new Error('execution reverted: BasketNotSupported(0x12345678)'))).toBe(true);
+    expect(isBasketRefusal(new Error('rpc down'))).toBe(false);
+    expect(isBasketRefusal(undefined)).toBe(false);
+  });
+  it('names the step in its reason, as a basket skip', () => {
+    expect(basketRefusedReason('health-factor watch')).toMatch(/^basket-no-route \(health-factor watch: the contract refuses/);
+  });
+});
+
+describe('BasketSkips', () => {
   const env = {} as Env;
 
-  it('ignores an ordinary skip reason', async () => {
+  it('ignores an ordinary skip reason and sends nothing', async () => {
+    const skips = new BasketSkips('periodicSettle', 84532);
+    expect(skips.note(1n, 'not-due')).toBe(false);
     const send = vi.fn();
-    expect(await noteBasketSkip(env, 84532, 'periodicSettle', 1n, 'not-due', send)).toBeNull();
+    expect(await skips.flush(env, Date.now() + 1000, send)).toBe('suppressed');
     expect(send).not.toHaveBeenCalled();
   });
 
-  it('counts and alerts a basket skip once per loan, step and state', async () => {
-    const send = vi.fn(async () => 'sent' as const);
+  it('counts each skip and sends them once, as one digest bounded by the deadline', async () => {
+    const skips = new BasketSkips('graceDefault', 84532);
     const before = basketSkipCounts().get('graceDefault:basket') ?? 0;
-    const out = await noteBasketSkip(env, 84532, 'graceDefault', 9n, 'basket-no-route (x)', send);
-    expect(out).toBe('sent');
-    expect(basketSkipCounts().get('graceDefault:basket')).toBe(before + 1);
-    expect(send).toHaveBeenCalledWith(
-      env,
-      'basket-skip:84532:graceDefault:9:basket',
-      expect.stringContaining('this keeper has no basket route'),
-      BASKET_ALERT_INTERVAL_SEC,
-      undefined,
-      84532,
-    );
-  });
-
-  it('alerts an unread skip under its own key', async () => {
-    const send = vi.fn(async () => 'suppressed' as const);
-    await noteBasketSkip(env, 1, 'exitRunner', 3n, 'basket-check-unread (x)', send);
-    expect(send.mock.calls[0]?.[1]).toBe('basket-skip:1:exitRunner:3:unread');
+    expect(skips.note(9n, 'basket-no-route (x)')).toBe(true);
+    expect(skips.note(10n, 'basket-check-unread (y)')).toBe(true);
+    // A loan noted twice in one run is one entry.
+    skips.note(9n, 'basket-no-route (x)');
+    expect(skips.size).toBe(2);
+    expect(basketSkipCounts().get('graceDefault:basket')).toBe(before + 2);
+    const send = vi.fn(async () => 'sent' as const);
+    const deadline = Date.now() + 5000;
+    expect(await skips.flush(env, deadline, send)).toBe('sent');
+    expect(send).toHaveBeenCalledTimes(1);
+    const call = send.mock.calls[0] as unknown as [Env, (n: number) => string, { key: string; group: string }[], string, number, undefined, number, number];
+    expect(call[1](2)).toContain('2 basket loans not acted on');
+    expect(call[2].map((e) => [e.key, e.group])).toEqual([
+      ['basket-skip:84532:graceDefault:9:basket', 'basket'],
+      ['basket-skip:84532:graceDefault:10:unread', 'unread'],
+    ]);
+    expect(call[4]).toBe(BASKET_ALERT_INTERVAL_SEC);
+    expect(call[6]).toBe(84532);
+    expect(call[7]).toBe(deadline);
   });
 
   it('never throws when the alert does', async () => {
+    const skips = new BasketSkips('liquidator', 1);
+    skips.note(3n, 'basket-no-route (x)');
     const send = vi.fn(async () => {
       throw new Error('boom');
     });
-    expect(await noteBasketSkip(env, 1, 'liquidator', 3n, 'basket-no-route (x)', send)).toBe('failed');
+    expect(await skips.flush(env, Date.now() + 1000, send)).toBe('failed');
   });
 });

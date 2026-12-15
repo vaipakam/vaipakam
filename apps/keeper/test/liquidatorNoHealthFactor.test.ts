@@ -73,6 +73,8 @@ const PAGE_SELECTOR = fn('function getActiveLoansPaginated(uint256,uint256) view
 const ILLIQUID_REVERT = '0x1fb202b3';
 /** `InvalidLoan()`: what the finalized block answers for a loan opened after it. */
 const INVALID_LOAN_REVERT = '0x045f33d1';
+/** `BasketNotSupported(bytes4 route)`, naming `calculateHealthFactor`. */
+const BASKET_REVERT = '0x4ca3ee87' + '23a4deb5'.padEnd(64, '0');
 const LATEST_BLOCK = '0x1312d00';
 const FINALIZED_BLOCK = '0x1312c00';
 
@@ -97,6 +99,8 @@ type Book = {
   underwater?: Set<bigint>;
   /** The RPC cannot serve the finalized block. */
   noFinalizedBlock?: boolean;
+  /** Basket loans: the contract gives them no health factor (#4537). */
+  basket?: Set<bigint>;
 };
 type Traffic = {
   /** Health-factor batches read at the scan's (latest) block. */
@@ -132,7 +136,9 @@ function rpc(book: Book): { traffic: Traffic; restore: () => void } {
       const atFinalized = req.params?.[1] === FINALIZED_BLOCK;
       const final = book.final ?? book.illiquid;
       const revertOf = (id: bigint) =>
-        !book.illiquid.has(id) ? undefined : !atFinalized || final.has(id) ? ILLIQUID_REVERT : INVALID_LOAN_REVERT;
+        book.basket?.has(id)
+          ? BASKET_REVERT
+          : !book.illiquid.has(id) ? undefined : !atFinalized || final.has(id) ? ILLIQUID_REVERT : INVALID_LOAN_REVERT;
 
       if (selector === COUNT_SELECTOR) return ok(uint('getActiveLoansCount', BigInt(book.loans.length)));
       if (selector === PAGE_SELECTOR) {
@@ -346,5 +352,16 @@ describe('isAggregateRejection (#2579)', () => {
   it('no entries, or no error, is never a rejection', () => {
     expect(isAggregateRejection([])).toBe(false);
     expect(isAggregateRejection([{ status: 'failure' }])).toBe(false);
+  });
+
+  // #4537 D1: a basket loan has no health factor on this contract, so its
+  // health is unwatched. It is a gap, named as a basket loan, and alerted.
+  it('a basket loan is a named gap in the scan, never a completed scan', async () => {
+    const t = await tick({ loans: [61n, 62n], illiquid: new Set(), basket: new Set([62n]) });
+
+    expect(t.directHf).toEqual([]);
+    expect(t.errors.join('\n')).toMatch(/1\/2 loan\(s\) unevaluated \(HF read failed; 1 of them basket loans/);
+    expect(t.logs.join('\n')).not.toMatch(/scan complete/);
+    expect(t.logs.join('\n')).toMatch(/basket-skips=1 alert=unconfigured/);
   });
 });

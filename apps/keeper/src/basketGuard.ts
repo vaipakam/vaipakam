@@ -29,12 +29,20 @@
  * the loan's step is due), so it is counted and alerted to the operators once
  * per loan, step and state: "this keeper has no basket route". A routine skip
  * (a loan not due) never reaches this module and alerts nothing.
+ *
+ * Two passes cannot reach that point on a basket loan, because a contract
+ * read they make first refuses a basket (`BasketNotSupported`): the
+ * health-factor scan and the exit preview. They note the refusal itself
+ * ({@link isBasketRefusal}, {@link basketRefusedReason}): the liquidator
+ * because a basket loan's health is then unwatched, the exit runner because
+ * the preview refuses only a loan whose holder has an exit instruction set.
  */
 import { type Abi, type Address, type PublicClient, zeroAddress } from 'viem';
 import { BasketFacetABI } from '@vaipakam/contracts/abis';
 import { summarizeFailure } from '@vaipakam/lib/errorDescription';
 import type { Env } from './env';
-import { sendOpsAlert, type OpsAlertOutcome } from './opsAlert';
+import { sendOpsAlertDigest, type OpsAlertEntry, type OpsAlertOutcome } from './opsAlert';
+import { extractRevertName, extractRevertSelector } from '@vaipakam/lib/revertData';
 import { isUnroutedRead } from './remitDayStatus';
 
 const BASKET_ABI = BasketFacetABI as Abi;
@@ -124,7 +132,7 @@ export async function readCollateralKind(
 }
 
 /** Prefixes of the skip reasons this module gives, so a pass's runner can
- *  pick them out of its ordinary skips ({@link noteBasketSkip}). */
+ *  pick them out of its ordinary skips ({@link BasketSkips.note}). */
 export const BASKET_SKIP_PREFIX = 'basket-no-route';
 export const BASKET_UNREAD_PREFIX = 'basket-check-unread';
 
@@ -156,7 +164,7 @@ export async function basketVerdict(
 /** Basket skips counted since the process started, per pass and kind. */
 const COUNTS = new Map<string, number>();
 
-/** The counts {@link noteBasketSkip} has taken, as `pass:kind` → count. */
+/** The counts {@link BasketSkips.note} has taken, as `pass:kind` → count. */
 export function basketSkipCounts(): ReadonlyMap<string, number> {
   return COUNTS;
 }
@@ -164,34 +172,85 @@ export function basketSkipCounts(): ReadonlyMap<string, number> {
 /** One alert per loan, step and state: it re-sends only after this long. */
 export const BASKET_ALERT_INTERVAL_SEC = 30 * 24 * 3600;
 
+/** Whether a failed read is the contract refusing a basket loan on a
+ *  single-collateral path (`BasketNotSupported`, from `LibLoanCollateral`). */
+export function isBasketRefusal(err: unknown): boolean {
+  if (err === undefined || err === null) return false;
+  return (
+    extractRevertName(err) === 'BasketNotSupported' ||
+    extractRevertSelector(err) === BASKET_NOT_SUPPORTED_SELECTOR ||
+    /BasketNotSupported|0x4ca3ee87/.test(String(err))
+  );
+}
+
+/** `BasketNotSupported(bytes4)`, named by selector where a read's ABI does not
+ *  carry the error. */
+const BASKET_NOT_SUPPORTED_SELECTOR = '0x4ca3ee87';
+
+/** The skip reason for a loan whose single-collateral read the contract
+ *  refused as a basket, so its kind is known but its step is not readable. */
+export function basketRefusedReason(step: string): string {
+  return `${BASKET_SKIP_PREFIX} (${step}: the contract refuses this read for a basket loan; this keeper has no basket route yet)`;
+}
+
 /**
- * After a pass logs a skip: when the reason is one of this module's, count it
- * and alert the operators (once per loan, step and state). Any other reason
- * is left alone. Never throws.
+ * One pass's basket skips on one chain in one run. A skip is noted inside the
+ * pass's loan loop, which only counts it and keeps it (no I/O, so an alert
+ * can never spend the loop's read window); the alerts go out once, after the
+ * loop, as one digest bounded by the pass's own deadline ({@link flush}).
+ * Each loan keeps its own key, so each re-sends only after
+ * {@link BASKET_ALERT_INTERVAL_SEC} (Codex #4597 r1).
  */
-export async function noteBasketSkip(
-  env: Env,
-  chainId: number,
-  pass: string,
-  loanId: bigint,
-  reason: string,
-  send: typeof sendOpsAlert = sendOpsAlert,
-): Promise<OpsAlertOutcome | null> {
-  const kind = reason.startsWith(BASKET_SKIP_PREFIX)
-    ? 'basket'
-    : reason.startsWith(BASKET_UNREAD_PREFIX)
-      ? 'unread'
-      : null;
-  if (kind === null) return null;
-  const counter = `${pass}:${kind}`;
-  COUNTS.set(counter, (COUNTS.get(counter) ?? 0) + 1);
-  const text =
-    kind === 'basket'
-      ? `Keeper ${pass} chain=${chainId} loan=${loanId}: a basket loan needs its step now, and this keeper has no basket route. ${reason}`
-      : `Keeper ${pass} chain=${chainId} loan=${loanId}: the basket check could not be settled, so the loan was not acted on. ${reason}`;
-  try {
-    return await send(env, `basket-skip:${chainId}:${pass}:${loanId}:${kind}`, text, BASKET_ALERT_INTERVAL_SEC, undefined, chainId);
-  } catch {
-    return 'failed';
+export class BasketSkips {
+  private readonly entries = new Map<string, OpsAlertEntry>();
+
+  constructor(
+    readonly pass: string,
+    readonly chainId: number,
+  ) {}
+
+  /** After the pass logs a skip: when the reason is one of this module's,
+   *  count and keep it, and say so. Any other reason is left alone. */
+  note(loanId: bigint, reason: string): boolean {
+    const kind = reason.startsWith(BASKET_SKIP_PREFIX)
+      ? 'basket'
+      : reason.startsWith(BASKET_UNREAD_PREFIX)
+        ? 'unread'
+        : null;
+    if (kind === null) return false;
+    const counter = `${this.pass}:${kind}`;
+    COUNTS.set(counter, (COUNTS.get(counter) ?? 0) + 1);
+    const key = `basket-skip:${this.chainId}:${this.pass}:${loanId}:${kind}`;
+    this.entries.set(key, { key, id: `loan=${loanId}`, detail: reason, group: kind });
+    return true;
+  }
+
+  /** The skips noted so far. */
+  get size(): number {
+    return this.entries.size;
+  }
+
+  /** Send the noted skips as one digest, its work bounded by `deadline`
+   *  (absolute ms). Nothing noted sends nothing. Never throws. */
+  async flush(
+    env: Env,
+    deadline: number,
+    send: typeof sendOpsAlertDigest = sendOpsAlertDigest,
+  ): Promise<OpsAlertOutcome> {
+    if (this.entries.size === 0) return 'suppressed';
+    try {
+      return await send(
+        env,
+        (n) => `Keeper ${this.pass} chain=${this.chainId}: ${n} basket loan${n === 1 ? '' : 's'} not acted on:`,
+        [...this.entries.values()],
+        'A basket loan holds its collateral in two or three legs, and this keeper has no basket route yet, so the step was not taken. A loan whose collateral kind could not be settled is never treated as single collateral. Each is in the keeper journal.',
+        BASKET_ALERT_INTERVAL_SEC,
+        undefined,
+        this.chainId,
+        deadline,
+      );
+    } catch {
+      return 'failed';
+    }
   }
 }

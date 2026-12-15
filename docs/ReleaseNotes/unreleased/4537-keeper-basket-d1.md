@@ -17,11 +17,20 @@ treated as single collateral. The one exception is the contract's own answer:
 a contract with no collateral-kind view predates baskets, so a loan there that
 names its collateral is single.
 
+Two reads come before that point and are refused by the contract for a basket
+loan: the health factor the liquidator scans, and the exit preview, which
+refuses a basket loan whose holder has set an exit instruction. The keeper
+reads both refusals as what they are. In the liquidator a basket loan is a
+named gap: its health is unwatched, so the scan is not reported complete. In
+the exit runner it is a basket skip, kept apart from the unread loans.
+
 Because a pass only asks once the loan's step is due, every such skip is one
-the operators need to know about. Each is counted and sent to the operators'
-alert channel once per loan, pass and state, saying that the loan needs its
-step now and this keeper has no basket route. Price checkpoints no longer
-list an empty collateral address as an asset to record.
+the operators need to know about. Each is counted and kept during the pass,
+and after the pass's loans the run sends one alert listing them, bounded by
+the pass's own deadline so a slow alert channel never takes time from the
+loans. Each loan re-alerts only after thirty days per pass and state. Price
+checkpoints no longer list an empty collateral address as an asset to
+record.
 
 The collateral top-up and the dated fallback end are not changed here: both
 simulate before sending, so on a basket loan they send nothing, and their

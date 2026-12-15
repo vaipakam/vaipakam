@@ -97,7 +97,7 @@ import { orchestrateServerQuotes, type ServerOrchestrationResult } from './serve
 import type { PassTick } from './passSchedule';
 import { readActiveWindow, scanCutoffs, type ScanCutoffs, type ScanWindow } from './activeLoanWindow';
 import { hfStanding, LEFT_TO_LIQUIDATOR, readLoan, readsBy, type GraceLoan, type Skipped } from './closeOut';
-import { basketVerdict, noteBasketSkip } from './basketGuard';
+import { basketVerdict, BasketSkips } from './basketGuard';
 import { attemptErrorReason, keeperTxPending, sendInSubmissionSlot } from './keeperSend';
 import { pickBatch } from './rotate';
 
@@ -247,6 +247,8 @@ async function processChain(env: Env, chain: ChainConfig, visit: number, deadlin
   let attempted = 0;
   let submitted = 0;
   let unconfirmed = 0;
+  // #4537 D1: basket skips are kept in the loop and alerted once after it.
+  const basketSkips = new BasketSkips('periodicSettle', chain.id);
   for (const loanId of picked) {
     if (Date.now() >= readCutoff) {
       console.log(
@@ -277,12 +279,12 @@ async function processChain(env: Env, chain: ChainConfig, visit: number, deadlin
       );
     } else {
       console.log(`[keeper] periodicSettle chain=${chain.id} loan=${loanId} skipped: ${outcome.reason}`);
-      // eslint-disable-next-line no-await-in-loop
-      await noteBasketSkip(env, chain.id, 'periodicSettle', loanId, outcome.reason);
+      basketSkips.note(loanId, outcome.reason);
     }
   }
+  const alerted = await basketSkips.flush(env, ctx.notAfterMs);
   console.log(
-    `[keeper] periodicSettle ${where} due=${due.length} picked=${picked.length} attempted=${attempted} submitted=${submitted} unconfirmed=${unconfirmed} ${spent()}`,
+    `[keeper] periodicSettle ${where} basket-skips=${basketSkips.size}${basketSkips.size > 0 ? `(${alerted})` : ''} due=${due.length} picked=${picked.length} attempted=${attempted} submitted=${submitted} unconfirmed=${unconfirmed} ${spent()}`,
   );
 }
 

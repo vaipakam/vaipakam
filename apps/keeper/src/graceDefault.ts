@@ -83,7 +83,7 @@ import { createSubrequestBudget } from './subrequestBudget';
 import { orchestrateServerQuotes } from './serverQuotes';
 import type { PassTick } from './passSchedule';
 import { attemptGraceDefault, type GraceDefaultDeps, type GraceDefaultOutcome } from './closeOut';
-import { noteBasketSkip } from './basketGuard';
+import { BasketSkips } from './basketGuard';
 
 // The per-loan attempt lives in ./closeOut, shared with the liquidator's
 // in-kind fallback (#2487). Re-exported so existing importers keep working.
@@ -244,6 +244,8 @@ async function processChain(env: Env, chain: ChainConfig, visit: number, deadlin
   let attempted = 0;
   let submitted = 0;
   let unconfirmed = 0;
+  // #4537 D1: basket skips are kept in the loop and alerted once after it.
+  const basketSkips = new BasketSkips('graceDefault', chain.id);
   for (const loanId of picked) {
     // #2572 — past the read cutoff an attempt can read nothing, so it is not
     // started; the remaining loans keep their place for the next run.
@@ -280,12 +282,12 @@ async function processChain(env: Env, chain: ChainConfig, visit: number, deadlin
       console.log(
         `[keeper] graceDefault chain=${chain.id} loan=${loanId} skipped: ${outcome.reason}`,
       );
-      // eslint-disable-next-line no-await-in-loop
-      await noteBasketSkip(env, chain.id, 'graceDefault', loanId, outcome.reason);
+      basketSkips.note(loanId, outcome.reason);
     }
   }
+  const alerted = await basketSkips.flush(env, ctx.notAfterMs);
   console.log(
-    `[keeper] graceDefault ${where} defaultable=${candidates.length} picked=${picked.length} attempted=${attempted} submitted=${submitted} unconfirmed=${unconfirmed} ${spent()}`,
+    `[keeper] graceDefault ${where} basket-skips=${basketSkips.size}${basketSkips.size > 0 ? `(${alerted})` : ''} defaultable=${candidates.length} picked=${picked.length} attempted=${attempted} submitted=${submitted} unconfirmed=${unconfirmed} ${spent()}`,
   );
 }
 
