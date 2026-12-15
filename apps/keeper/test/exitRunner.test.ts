@@ -78,6 +78,8 @@ function revertWith(errorName: string): Error {
 }
 
 interface Scene {
+  /** #4537: what getLoanCollateral answers (default: single). */
+  collateralKind?: 'single' | 'basket' | 'unrouted' | 'unread';
   preview?: ExitPreview;
   form?: number;
   loan?: GraceLoan;
@@ -106,6 +108,10 @@ function harness(scene: Scene) {
           return BORROWING_ID;
         case 'getLoanDetails':
           return scene.loan ?? LIQUID;
+        case 'getLoanCollateral':
+          // #4537: a single loan unless the scene says otherwise.
+          if (scene.collateralKind === 'unread') throw new Error('rpc down');
+          return [scene.collateralKind === 'basket' ? 1 : 0, [{ asset: (scene.loan ?? LIQUID).collateralAsset }]];
         case 'getExitInstruction':
           expect(args.args).toEqual([BORROWING_ID]);
           return { inForce: { form: scene.form ?? EXIT_FORM.Close } };
@@ -224,6 +230,22 @@ describe('executorFor', () => {
 });
 
 describe('attemptExit', () => {
+  // #4537 D1: a basket loan has no single collateral to sell.
+  it('skips a basket loan before any quote or send', async () => {
+    const h = harness({ loan: { ...LIQUID, collateralAsset: '0x0000000000000000000000000000000000000000' }, collateralKind: 'basket' });
+    const out = await attemptExit(h.deps, LOAN_ID);
+    expect(out.kind === 'skipped' && out.reason).toMatch(/^basket-no-route \(exit instruction run:/);
+    expect(h.quoted).toEqual([]);
+    expect(h.writes).toEqual([]);
+  });
+
+  it('skips as unread when the collateral kind cannot be read', async () => {
+    const h = harness({ collateralKind: 'unread' });
+    const out = await attemptExit(h.deps, LOAN_ID);
+    expect(out.kind === 'skipped' && out.reason).toMatch(/^basket-check-unread/);
+    expect(h.writes).toEqual([]);
+  });
+
   it('sends runExit for a due close, sized by the preview, after a simulation at the gate block', async () => {
     const h = harness({});
     const out = await attemptExit(h.deps, LOAN_ID);

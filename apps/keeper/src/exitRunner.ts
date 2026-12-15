@@ -75,6 +75,7 @@ import { orchestrateServerQuotes, type ServerOrchestrationResult } from './serve
 import type { PassTick } from './passSchedule';
 import { readActiveWindow, scanCutoffs, type ScanCutoffs, type ScanWindow } from './activeLoanWindow';
 import { readLoan, readsBy, type GraceLoan, type Skipped } from './closeOut';
+import { basketVerdict, noteBasketSkip } from './basketGuard';
 import { attemptErrorReason, keeperTxPending, sendInSubmissionSlot } from './keeperSend';
 import { rotate } from './rotate';
 
@@ -343,6 +344,10 @@ async function processChain(env: Env, chain: ChainConfig, visit: number, deadlin
     }
     if (budget.exhausted() && outcome.kind === 'skipped') outcome = { kind: 'skipped', reason: BUDGET_SPENT };
     lines.push(describeOutcome(loanId, outcome));
+    if (outcome.kind === 'skipped') {
+      // eslint-disable-next-line no-await-in-loop
+      await noteBasketSkip(env, chain.id, 'exitRunner', loanId, outcome.reason);
+    }
   }
   console.log(
     `${head}${deferred.length > 0 ? ` deferred-by-cap=${deferred.join(',')}` : ''} ${lines.join('; ')} ${spent()}`,
@@ -438,6 +443,10 @@ async function judgeExit(deps: ExitDeps, client: PublicClient, loanId: bigint): 
   if (!v.set) return { kind: 'skipped', reason: 'gate:no-instruction (cleared since the scan)' };
   if (!v.due) return { kind: 'skipped', reason: `gate:not-due${v.skip !== 0 ? ` (${skipName(v.skip)})` : ''}` };
   if (v.collateralToSell === 0n) return { kind: 'skipped', reason: 'gate:sells-nothing' };
+  // #4537 D1: the run is due. A basket loan is passed over, stated and
+  // alerted, until the basket exit route exists.
+  const basket = await basketVerdict(client, diamond, loanId, loan, 'exit instruction run', blockNumber);
+  if (basket !== null) return { kind: 'skipped', reason: basket };
   if (loan.collateralAssetType !== ASSET_TYPE_ERC20 || loan.assetType !== ASSET_TYPE_ERC20) {
     // The run sells through a swap, which exists only between two ERC-20s.
     return { kind: 'skipped', reason: 'not-swappable (the exit needs an ERC-20 to ERC-20 sale)' };

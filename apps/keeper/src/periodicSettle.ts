@@ -97,6 +97,7 @@ import { orchestrateServerQuotes, type ServerOrchestrationResult } from './serve
 import type { PassTick } from './passSchedule';
 import { readActiveWindow, scanCutoffs, type ScanCutoffs, type ScanWindow } from './activeLoanWindow';
 import { hfStanding, LEFT_TO_LIQUIDATOR, readLoan, readsBy, type GraceLoan, type Skipped } from './closeOut';
+import { basketVerdict, noteBasketSkip } from './basketGuard';
 import { attemptErrorReason, keeperTxPending, sendInSubmissionSlot } from './keeperSend';
 import { pickBatch } from './rotate';
 
@@ -276,6 +277,8 @@ async function processChain(env: Env, chain: ChainConfig, visit: number, deadlin
       );
     } else {
       console.log(`[keeper] periodicSettle chain=${chain.id} loan=${loanId} skipped: ${outcome.reason}`);
+      // eslint-disable-next-line no-await-in-loop
+      await noteBasketSkip(env, chain.id, 'periodicSettle', loanId, outcome.reason);
     }
   }
   console.log(
@@ -390,6 +393,10 @@ async function judgePeriodicSettle(
   if (early !== null) return { kind: 'skipped', reason: early };
 
   const loan = await readLoan(client, diamond, loanId);
+  // #4537 D1: the period is due and the sale is this pass's. A basket loan is
+  // passed over, stated and alerted, until the basket sale route exists.
+  const basket = await basketVerdict(client, diamond, loanId, loan, 'periodic interest sale');
+  if (basket !== null) return { kind: 'skipped', reason: basket };
   const plan = await readPlan(client, diamond, loanId);
 
   let calls: readonly AdapterCall[] = [];

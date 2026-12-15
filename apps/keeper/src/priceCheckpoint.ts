@@ -519,7 +519,10 @@ async function readGuardAssets(
     if (g === undefined) unread += 1;
     else if (g) {
       guarded += 1;
-      out.push(o.lendingAsset, o.collateralAsset);
+      out.push(o.lendingAsset);
+      // #4537: a basket offer's single collateral field is empty (its legs
+      // live in their own record), so there is no single asset to checkpoint.
+      if (!/^0x0{40}$/i.test(o.collateralAsset)) out.push(o.collateralAsset);
     }
   }
   report.guardedOffers = guarded;

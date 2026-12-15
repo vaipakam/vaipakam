@@ -76,6 +76,8 @@ function revertWith(errorName: string): Error {
 }
 
 interface Scene {
+  /** #4537: what getLoanCollateral answers (default: single). */
+  collateralKind?: 'single' | 'basket' | 'unrouted' | 'unread';
   /** Loan as read on each call, in order (the last one repeats). */
   loans?: GraceLoan[];
   lock?: number;
@@ -157,6 +159,10 @@ function harness(scene: Scene) {
           loanReads += 1;
           return l;
         }
+        case 'getLoanCollateral':
+          // #4537: a single loan unless the scene says otherwise.
+          if (scene.collateralKind === 'unread') throw new Error('rpc down');
+          return [scene.collateralKind === 'basket' ? 1 : 0, [{ asset: loans[0].collateralAsset }]];
         case 'positionRoute':
           return BigInt(scene.lock ?? 0);
         case 'calculateHealthFactor':
@@ -241,6 +247,22 @@ function harness(scene: Scene) {
 }
 
 describe('attemptGraceDefault', () => {
+  // #4537 D1: a basket loan's past-grace default waits for the basket route.
+  it('skips a basket loan before any quote or send', async () => {
+    const h = harness({ ending: 'sale', calls: 2, loans: [{ ...LIQUID, collateralAsset: '0x0000000000000000000000000000000000000000' }], collateralKind: 'basket' });
+    const out = await attemptGraceDefault(h.deps, LOAN_ID);
+    expect(out.kind === 'skipped' && out.reason).toMatch(/^basket-no-route \(past-grace default:/);
+    expect(h.routes).toEqual([]);
+    expect(h.writes).toEqual([]);
+  });
+
+  it('skips as unread when the collateral kind cannot be read', async () => {
+    const h = harness({ ending: 'sale', calls: 2, collateralKind: 'unread' });
+    const out = await attemptGraceDefault(h.deps, LOAN_ID);
+    expect(out.kind === 'skipped' && out.reason).toMatch(/^basket-check-unread/);
+    expect(h.writes).toEqual([]);
+  });
+
   it('reports a lost broadcast as unconfirmed, naming the locally computed hash', async () => {
     const h = harness({ ending: 'sale', calls: 1, broadcast: 'lost' });
     const out = await attemptGraceDefault(h.deps, LOAN_ID);

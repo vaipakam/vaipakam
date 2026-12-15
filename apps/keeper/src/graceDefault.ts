@@ -83,6 +83,7 @@ import { createSubrequestBudget } from './subrequestBudget';
 import { orchestrateServerQuotes } from './serverQuotes';
 import type { PassTick } from './passSchedule';
 import { attemptGraceDefault, type GraceDefaultDeps, type GraceDefaultOutcome } from './closeOut';
+import { noteBasketSkip } from './basketGuard';
 
 // The per-loan attempt lives in ./closeOut, shared with the liquidator's
 // in-kind fallback (#2487). Re-exported so existing importers keep working.
@@ -279,6 +280,8 @@ async function processChain(env: Env, chain: ChainConfig, visit: number, deadlin
       console.log(
         `[keeper] graceDefault chain=${chain.id} loan=${loanId} skipped: ${outcome.reason}`,
       );
+      // eslint-disable-next-line no-await-in-loop
+      await noteBasketSkip(env, chain.id, 'graceDefault', loanId, outcome.reason);
     }
   }
   console.log(

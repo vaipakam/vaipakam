@@ -89,6 +89,7 @@ import { keeperTxPending, sendInSubmissionSlot } from './keeperSend';
 import { PastRunDeadline, readPhaseClient } from './batchRead';
 import { boundedCall } from './passReader';
 import { positionNftForDiamond } from './positionNft';
+import { basketVerdict } from './basketGuard';
 
 const DEFAULTED_ABI: Abi = DefaultedFacetABI as Abi;
 const LOUPE_ABI: Abi = DiamondLoupeFacetABI as Abi;
@@ -245,6 +246,12 @@ async function judgeCloseOut(
 
   const sale = await saleVerdict(client, diamond, loanId, loan.lenderTokenId, keeper);
   if (sale !== null) return { kind: 'skipped', reason: sale };
+
+  // #4537 D1: the loan is this role's and its close-out is due. A basket loan
+  // names no single collateral to quote or close in kind, so it is passed
+  // over, stated and alerted, until the basket close-out route exists.
+  const basket = await basketVerdict(client, diamond, loanId, loan, role === 'grace' ? 'past-grace default' : 'in-kind close');
+  if (basket !== null) return { kind: 'skipped', reason: basket };
 
   // A swap is possible only between two ERC-20s; every other shape sends
   // the empty list, and the contract takes its in-kind or rental branch or

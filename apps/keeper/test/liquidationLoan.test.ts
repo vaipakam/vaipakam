@@ -63,6 +63,7 @@ describe('#2733 liquidation loan fields', () => {
       startTime: 1n,
       durationDays: 30n,
       liquidationLtvBpsAtInit: 8_000,
+      collateralAssetType: 0,
     };
     expect(parseLiquidationLoan(good)).not.toBeNull();
     const { liquidationLtvBpsAtInit: _dropped, ...missing } = good;
