@@ -1671,6 +1671,33 @@ contract DepthTieredLtv is Test {
         assertEq(v.held, 1, "a lapse is not a loss");
     }
 
+    /// @notice Codex #4509 r3: with step 2 held, both steps lapse. One hour
+    ///         clearing step 1 does not make it read again: a lapsed step
+    ///         below the held one needs the same three clearing hours in a
+    ///         row as the held step, and step 2 its own three after that.
+    /// @custom:spec PRC-527 functional
+    function test_lapse_lowerStepLapsedWithTheHeldOneNeedsThreeHours() public {
+        _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
+        _earn(2);
+        vm.warp(vm.getBlockTimestamp() + 7 hours); // both steps lapse
+        _nextHour();
+        _readingSees(L_TIER1); // the hours clear step 1 only
+        _presentTick(_uni(), 0, L_TIER3);
+        _readHours(1);
+        ConfidenceTierFacet.ConfidenceView memory v = _ct().getConfidenceTier(mockAsset);
+        assertEq(v.held, 2);
+        assertEq(v.readsAs, 0, "one clearing hour: step 1 still lapsed");
+        _readHours(1);
+        assertEq(_ct().getConfidenceTier(mockAsset).readsAs, 0, "two hours");
+        _readHours(1);
+        assertEq(_ct().getConfidenceTier(mockAsset).readsAs, 1, "three hours in a row: step 1 reads");
+        _readingSees(L_TIER3);
+        _readHours(2);
+        assertEq(_ct().getConfidenceTier(mockAsset).readsAs, 1, "step 2 restoring");
+        _readHours(1);
+        assertEq(_ct().getConfidenceTier(mockAsset).readsAs, 2, "step 2 restored");
+    }
+
     /// @notice Codex #4509 r2: with a confidence age that is not a whole
     ///         number of hours the lapse falls inside an hour. An hour whose
     ///         clearing readings all came before the lapse does not undo it

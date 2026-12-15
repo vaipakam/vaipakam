@@ -250,6 +250,7 @@ contract ConfidenceTierFacet is DiamondAccessControl, IConfidenceTierCap {
             c.held = step;
             // forge-lint: disable-next-line(unsafe-typecast)
             c.heldAtHour[step] = uint32(hour);
+            c.stepLapsedAt[step] = 0;
             if (step < 3) {
                 // PRC-542: the first two steps are proven when held.
                 if (c.proven < step) {

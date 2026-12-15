@@ -3942,6 +3942,15 @@ library LibVaipakam {
         ///      time at depth [PRM-064] can no longer be restored: it waits
         ///      again.
         uint40 lapseAt;
+        /// @dev PRC-527 for every held step, the steps below the held one
+        ///      included: `stepLapsedAt[s]` is when step `s` lapsed, noted
+        ///      when an hour clears it again (zero = not lapsed, or restored),
+        ///      and `stepRunFrom[s]` the first hour of the run of clearing
+        ///      hours in a row that ends at `clearedAtHour[s]`. A lapsed step
+        ///      reads again only after that many hours, all begun at or after
+        ///      the lapse, as the held step's restore needs.
+        uint40[4] stepLapsedAt;
+        uint32[4] stepRunFrom;
     }
 
     /// @notice #4399 — the state of an asset's pledged total beside the

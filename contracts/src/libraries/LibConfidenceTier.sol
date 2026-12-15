@@ -425,7 +425,7 @@ library LibConfidenceTier {
         if (t == 0) return 0;
         if (c.restoring || c.failRun != 0) t -= 1;
         uint256 age = confidenceAgeSec();
-        while (t != 0 && !_clearedWithin(c, t, nowTs, age)) --t;
+        while (t != 0 && (!_clearedWithin(c, t, nowTs, age) || c.stepLapsedAt[t] != 0)) --t;
         if (c.lowered != 0 && c.lowered - 1 < t) t = c.lowered - 1;
     }
 
@@ -441,6 +441,33 @@ library LibConfidenceTier {
     function clearedUntil(LibVaipakam.ConfidenceTier memory c, uint8 step) internal view returns (uint256) {
         uint32 h = c.clearedAtHour[step];
         return h == 0 ? 0 : (uint256(h) + 1) * 1 hours + confidenceAgeSec();
+    }
+
+    /// @dev PRC-527: hour `hour` cleared step `s`. If the step had lapsed
+    ///      since the hour that last cleared it (its confidence age ran out
+    ///      before this hour ended), the lapse is noted; the run of clearing
+    ///      hours in a row is carried on or begun; and a noted lapse ends
+    ///      once {lossHours} hours in a row, all begun at or after it, have
+    ///      cleared the step. The same rule as the held step's restore, for
+    ///      every step, so a lower step that lapsed with the held one does
+    ///      not read again on one clearing hour.
+    function _clearStep(LibVaipakam.ConfidenceTier memory c, uint8 s, uint32 hour) private view {
+        uint32 prev = c.clearedAtHour[s];
+        // Only a held step can lapse; a step above it is still being earned.
+        if (prev != 0 && s <= c.held) {
+            uint256 lapse = (uint256(prev) + 1) * 1 hours + confidenceAgeSec();
+            // forge-lint: disable-next-line(unsafe-typecast)
+            if (lapse < (uint256(hour) + 1) * 1 hours && c.stepLapsedAt[s] == 0) c.stepLapsedAt[s] = uint40(lapse);
+        }
+        if (prev == 0 || hour != prev + 1) c.stepRunFrom[s] = hour;
+        c.clearedAtHour[s] = hour;
+        uint256 at = c.stepLapsedAt[s];
+        if (at != 0) {
+            // The first hour begun at or after the lapse.
+            uint256 from = (at + 1 hours - 1) / 1 hours;
+            if (c.stepRunFrom[s] > from) from = c.stepRunFrom[s];
+            if (hour >= from && hour - from + 1 >= lossHours()) c.stepLapsedAt[s] = 0;
+        }
     }
 
     /// @dev Whether an ended hour cleared `step` within `age` of `nowTs`
@@ -504,6 +531,7 @@ library LibConfidenceTier {
             uint8 h = c.held - 1;
             o.waitTo = h;
             c.heldAtHour[c.held] = 0;
+            c.stepLapsedAt[c.held] = 0;
             c.held = h;
             c.failRun = 0;
             c.failMax = 0;
@@ -520,7 +548,10 @@ library LibConfidenceTier {
     ///      `fromHour` (PRC-546: "every count of that asset starts again").
     function loseTo(LibVaipakam.ConfidenceTier memory c, uint8 to, uint32 fromHour) internal pure {
         c.held = to;
-        for (uint256 s = uint256(to) + 1; s < 4; ++s) c.heldAtHour[s] = 0;
+        for (uint256 s = uint256(to) + 1; s < 4; ++s) {
+            c.heldAtHour[s] = 0;
+            c.stepLapsedAt[s] = 0;
+        }
         c.failRun = 0;
         c.failMax = 0;
         c.restoring = false;
@@ -598,7 +629,7 @@ library LibConfidenceTier {
         // is what keeps a held step from lapsing.
         // forge-lint: disable-next-line(unsafe-typecast)
         uint8 clearedTo = uint8(b & HOUR_TIER_MASK);
-        for (uint8 s = 1; s <= clearedTo; ++s) c.clearedAtHour[s] = hour;
+        for (uint8 s = 1; s <= clearedTo; ++s) _clearStep(c, s, hour);
         uint8 h = c.held;
         if (h == 0) return;
         // forge-lint: disable-next-line(unsafe-typecast)
