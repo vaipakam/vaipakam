@@ -122,6 +122,12 @@ library LibConfidenceTier {
         ///      is not known: a read takes the record as none, a write
         ///      refuses.
         bool sourceUnreadable;
+        /// @dev PRC-527: settling found the held step `lapsedStep` lapsed
+        ///      inside the hour it finalized, before any keeper reading
+        ///      noted it, `lapsedSince` seconds after the last hour that
+        ///      cleared it ended (0 = no hour had cleared it).
+        uint8 lapsedStep;
+        uint256 lapsedSince;
     }
 
     // ─── Settings ────────────────────────────────────────────────────────
@@ -218,6 +224,10 @@ library LibConfidenceTier {
         if (c.lastReadingAt == 0) return (c, o);
         uint256 nowHour = nowTs / 1 hours;
         if (c.lastReadingHour != c.finalizedHour && c.lastReadingHour < nowHour) {
+            // PRC-527: a held step that lapsed before the hour ended stays
+            // lapsed, though the hour cleared it: note the lapse before the
+            // hour moves the last clearing hour on.
+            _lapseWithin(c, o, nowTs, (uint256(c.lastReadingHour) + 1) * 1 hours);
             _finalize(c, o, c.lastReadingHour, hourByte(asset, c.lastReadingHour));
             c.finalizedHour = c.lastReadingHour;
         }
@@ -457,6 +467,27 @@ library LibConfidenceTier {
         return nowTs > at ? at : 0;
     }
 
+    /// @dev PRC-527: note the held step's lapse when it fell before `end`
+    ///      (the end of the hour about to be finalized) and no keeper
+    ///      reading noted it. With a confidence age that is not a whole
+    ///      number of hours the lapse can fall inside an hour whose readings
+    ///      came before it; finalizing that hour would otherwise move the
+    ///      last clearing hour past the lapse and lose it.
+    function _lapseWithin(LibVaipakam.ConfidenceTier memory c, Settled memory o, uint256 nowTs, uint256 end)
+        private
+        view
+    {
+        if (c.held == 0 || c.restoring) return;
+        uint256 at = lapseStart(c, end);
+        if (at == 0) return;
+        c.restoring = true;
+        c.restoreRun = 0;
+        // forge-lint: disable-next-line(unsafe-typecast)
+        c.lapseAt = uint40(at);
+        o.lapsedStep = c.held;
+        o.lapsedSince = c.clearedAtHour[c.held] == 0 ? 0 : nowTs - (at - confidenceAgeSec());
+    }
+
     /// @dev PRC-527 (lapse ruling, option C): a held step lapsed longer than the
     ///      first steps' time at depth [PRM-064] while the keeper is still
     ///      reading (silence past it loses every step first, in {settle})
@@ -579,7 +610,10 @@ library LibConfidenceTier {
             // A clearing verdict ends a failing run and resets nothing.
             c.failRun = 0;
             c.failMax = 0;
-            if (c.restoring) {
+            // PRC-527: only an hour that began at or after the lapse counts
+            // toward restoring it; an hour the lapse fell inside cleared the
+            // step, if at all, before it lapsed.
+            if (c.restoring && uint256(hour) * 1 hours >= c.lapseAt) {
                 c.restoreRun = (c.restoreRun != 0 && hour == c.restoreLastHour + 1) ? c.restoreRun + 1 : 1;
                 c.restoreLastHour = hour;
                 // A restoring ends by the hour the lapse reaches the first

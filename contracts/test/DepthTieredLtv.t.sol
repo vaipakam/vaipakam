@@ -1671,6 +1671,40 @@ contract DepthTieredLtv is Test {
         assertEq(v.held, 1, "a lapse is not a loss");
     }
 
+    /// @notice Codex #4509 r2: with a confidence age that is not a whole
+    ///         number of hours the lapse falls inside an hour. An hour whose
+    ///         clearing readings all came before the lapse does not undo it
+    ///         when it is finalized, and does not count toward restoring:
+    ///         three clearing hours that begin after the lapse are needed.
+    /// @custom:spec PRC-527 functional
+    function test_lapse_insideAnHour_keptWhenTheHourClears() public {
+        LibVaipakam.ConfidenceTierConfig memory cfg;
+        cfg.confidenceAgeSec = 6 hours + 30 minutes;
+        _ct().setConfidenceTierConfig(cfg);
+        _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
+        _earn(1);
+        uint256 lastCleared = vm.getBlockTimestamp() / 1 hours - 1;
+        uint256 until = (lastCleared + 1) * 1 hours + 6 hours + 30 minutes;
+        // Both readings of the hour come before the lapse at its middle.
+        vm.warp(until - 30 minutes + 60);
+        vm.roll(block.number + 1);
+        _refreshFeeds();
+        _keeperRead();
+        _after(LibConfidenceTier.CONFIRMATION_GAP_SEC);
+        _keeperRead();
+        assertLt(vm.getBlockTimestamp(), until, "before the lapse");
+        _nextHour();
+        ConfidenceTierFacet.ConfidenceView memory v = _ct().getConfidenceTier(mockAsset);
+        assertTrue(v.lapsed, "the hour cleared before the lapse: still lapsed");
+        assertEq(v.readsAs, 0);
+        vm.recordLogs();
+        _readHours(2);
+        assertTrue(_emitted(vm.getRecordedLogs(), ConfidenceTierFacet.ConfidenceLapsed.selector), "announced");
+        assertEq(_ct().getConfidenceTier(mockAsset).readsAs, 0, "two hours after the lapse: restoring");
+        _readHours(1);
+        assertEq(_ct().getConfidenceTier(mockAsset).readsAs, 1, "three hours after the lapse: restored");
+    }
+
     /// @notice Keeper hours with no verdict (one reading an hour, or two
     ///         that clear nothing) and strangers' readings do not keep a
     ///         held step from lapsing, and do not lose it by silence; three

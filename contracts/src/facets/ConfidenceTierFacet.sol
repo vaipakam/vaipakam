@@ -600,6 +600,7 @@ contract ConfidenceTierFacet is DiamondAccessControl, IConfidenceTierCap {
         // PRC-542: a write never loses the record on a register it could
         // not read.
         if (o.sourceUnreadable) revert LibConfidenceTier.SourceRegisterUnreadable(asset);
+        if (o.lapsedStep != 0) emit ConfidenceLapsed(asset, o.lapsedStep, o.lapsedSince);
         if (o.restored) emit ConfidenceRestored(asset, c.held);
         if (o.waitFrom != 0) emit ConfidenceStepWaiting(asset, o.waitFrom, o.waitTo);
         if (o.cause != LibConfidenceTier.LossCause.None) emit ConfidenceStepLost(asset, o.lostFrom, o.lostTo, o.cause);
