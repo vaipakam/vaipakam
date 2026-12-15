@@ -111,21 +111,72 @@ library LibBasketSale {
         }
     }
 
-    /// @notice The plan for selling `loan`'s legs to cover `debt`.
+    /// @notice The plan for selling `loan`'s legs to cover `debt`, with the
+    ///         terminal need (the debt plus the handling fee and the largest
+    ///         reward, each on the debt).
     /// @param loan The basket loan.
     /// @param debt What the sale settles (`LibForcedSalePlan.debtFor`).
     function planFor(LibVaipakam.Loan storage loan, uint256 debt) internal view returns (Plan memory p) {
-        LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.legs(loan);
-        (uint8[] memory ord, uint8[] memory tiers) = order(legs, loan.principalAsset);
+        return planAt(loan, LibLoanCollateral.legs(loan), debt, 0);
+    }
+
+    /// @notice The terminal plan over `legs` (the loan's legs, at the amounts
+    ///         given), with `raised` of the need already raised by earlier
+    ///         sales in the same call. The reducing form's escalation plans
+    ///         its close through this, on the legs as the reduce left them.
+    function planAt(
+        LibVaipakam.Loan storage loan,
+        LibVaipakam.BasketLeg[] memory legs,
+        uint256 debt,
+        uint256 raised
+    ) internal view returns (Plan memory p) {
         p.debt = debt;
         p.bonusCapBps = bonusCapBps(loan, legs);
-        p.need = debt
-            + Math.mulDiv(debt, LibVaipakam.effectiveLiquidationHandlingFeeBps(loan), LibVaipakam.BASIS_POINTS, Math.Rounding.Ceil)
-            + Math.mulDiv(debt, p.bonusCapBps, LibVaipakam.BASIS_POINTS, Math.Rounding.Ceil);
+        p.need = debt + _charges(loan, debt, p.bonusCapBps);
+        _walk(loan, legs, p, raised);
+    }
+
+    /// @notice #4537 C2b — the plan of the reducing form: the debt slice is
+    ///         the loan's debt now times the close factor in force
+    ///         (`cfgMaxPartialLiquidationCloseFactorBps`, the one setting the
+    ///         single-asset partial reads), and the need is that slice plus
+    ///         the handling fee and the largest reward on it, plus the late
+    ///         fee on it past the due date. The chain sizes it; the caller
+    ///         gives no size.
+    /// @param loan The basket loan.
+    function planReduce(LibVaipakam.Loan storage loan) internal view returns (Plan memory p) {
+        LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.legs(loan);
+        p.debt = Math.mulDiv(
+            LibEntitlement.currentBorrowBalance(loan),
+            LibVaipakam.cfgMaxPartialLiquidationCloseFactorBps(),
+            LibVaipakam.BASIS_POINTS,
+            Math.Rounding.Ceil
+        );
+        p.bonusCapBps = bonusCapBps(loan, legs);
+        p.need = p.debt + _charges(loan, p.debt, p.bonusCapBps)
+            + LibVaipakam.lateFeeOnPrincipal(loan, p.debt, block.timestamp);
+        _walk(loan, legs, p, 0);
+    }
+
+    /// @dev The handling fee and the largest reward on `debt`, rounded up.
+    function _charges(LibVaipakam.Loan storage loan, uint256 debt, uint256 capBps) private view returns (uint256) {
+        return Math.mulDiv(debt, LibVaipakam.effectiveLiquidationHandlingFeeBps(loan), LibVaipakam.BASIS_POINTS, Math.Rounding.Ceil)
+            + Math.mulDiv(debt, capBps, LibVaipakam.BASIS_POINTS, Math.Rounding.Ceil);
+    }
+
+    /// @dev Order `legs`, read each leg's floor, and size the legs in order
+    ///      against the need less `raised`, each at its floor.
+    function _walk(
+        LibVaipakam.Loan storage loan,
+        LibVaipakam.BasketLeg[] memory legs,
+        Plan memory p,
+        uint256 raised
+    ) private view {
+        (uint8[] memory ord, uint8[] memory tiers) = order(legs, loan.principalAsset);
         // The floor's cushion is the whole loan's, as on a single-asset loan.
-        uint256 cushionDebt = Math.max(debt, LibEntitlement.currentBorrowBalance(loan));
+        uint256 cushionDebt = Math.max(p.debt, LibEntitlement.currentBorrowBalance(loan));
         p.legs = new LegPlan[](legs.length);
-        uint256 left = p.need;
+        uint256 left = p.need > raised ? p.need - raised : 0;
         for (uint256 k; k < ord.length; ++k) {
             LibVaipakam.BasketLeg memory leg = legs[ord[k]];
             LegPlan memory lp = p.legs[k];
@@ -133,9 +184,10 @@ library LibBasketSale {
             lp.asset = leg.asset;
             lp.pledged = leg.amount;
             lp.tier = tiers[ord[k]];
+            if (leg.amount == 0) continue;
             lp.floorBps = SaleFloorFacet(address(this))
                 .saleFloorBps(leg.asset, loan.principalAsset, leg.amount, cushionDebt).bps;
-            if (left == 0 || leg.amount == 0) continue;
+            if (left == 0) continue;
             left = (sizeLeg(loan, lp, left) || lp.floor >= left) ? 0 : left - lp.floor;
         }
         p.covered = left == 0;

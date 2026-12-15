@@ -3104,6 +3104,8 @@
         "BasketLegReturned": "篮子抵押资产已退回 Vault",
         "BasketLiquidated": "篮子贷款已清算",
         "BasketDefaulted": "篮子贷款已违约",
+        "BasketReduced": "篮子贷款已通过清算减少",
+        "BasketReduceSettled": "篮子贷款减少已结算",
         "LoanSaleListingTornDown": "贷款出售挂单已移除",
         "LoanStatusChanged": "贷款状态已更新",
         "NotificationFeeBilled": "已收取通知费",

@@ -16,6 +16,7 @@ import {BasketLiquidationFacet} from "../src/facets/BasketLiquidationFacet.sol";
 import {RiskFacet} from "../src/facets/RiskFacet.sol";
 import {DefaultedFacet} from "../src/facets/DefaultedFacet.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
+import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
@@ -167,10 +168,22 @@ contract BasketLiquidationTest is SetupTest {
         }
     }
 
+    function _set(uint256[] memory q, LibSwap.AdapterCall[][] memory c)
+        internal
+        pure
+        returns (BasketSaleFacet.LegQuotes memory)
+    {
+        return BasketSaleFacet.LegQuotes({quotes: q, calls: c});
+    }
+
+    function _none() internal pure returns (BasketSaleFacet.LegQuotes memory) {
+        return _set(new uint256[](0), new LibSwap.AdapterCall[][](0));
+    }
+
     function _liquidate() internal {
         LibBasketSale.Plan memory p = _plan(ForcedSaleFacet.ForcedSaleKind.HealthFactorLiquidation);
         vm.prank(keeper);
-        BasketLiquidationFacet(address(diamond)).triggerBasketLiquidation(LOAN, _quotes(p), _calls(p.legs.length));
+        BasketLiquidationFacet(address(diamond)).triggerBasketLiquidation(LOAN, _none(), _set(_quotes(p), _calls(p.legs.length)));
     }
 
     function _status() internal view returns (LibVaipakam.LoanStatus) {
@@ -188,7 +201,7 @@ contract BasketLiquidationTest is SetupTest {
         uint256[] memory q = new uint256[](2);
         vm.prank(keeper);
         vm.expectRevert(abi.encodeWithSelector(BasketFacet.BasketLegsNotStamped.selector, LOAN));
-        BasketLiquidationFacet(address(diamond)).triggerBasketLiquidation(LOAN, q, _calls(2));
+        BasketLiquidationFacet(address(diamond)).triggerBasketLiquidation(LOAN, _none(), _set(q, _calls(2)));
     }
 
     // ─── The form the chain picks ─────────────────────────────────────────
@@ -198,21 +211,7 @@ contract BasketLiquidationTest is SetupTest {
         uint256[] memory q = new uint256[](2);
         vm.prank(keeper);
         vm.expectRevert(BasketLiquidationFacet.HealthFactorNotLow.selector);
-        BasketLiquidationFacet(address(diamond)).triggerBasketLiquidation(LOAN, q, _calls(2));
-    }
-
-    /// @dev Between the closing line (0.90) and 1 the reducing form applies;
-    ///      until C2b builds it nothing sells.
-    function test_betweenLineAndOne_reduceFormNotCarried() public {
-        _health(0.95e18);
-        uint256[] memory q = new uint256[](2);
-        vm.prank(keeper);
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                BasketLiquidationFacet.BasketReduceFormNotCarried.selector, LOAN, uint256(0.95e18), uint256(0.9e18)
-            )
-        );
-        BasketLiquidationFacet(address(diamond)).triggerBasketLiquidation(LOAN, q, _calls(2));
+        BasketLiquidationFacet(address(diamond)).triggerBasketLiquidation(LOAN, _none(), _set(q, _calls(2)));
     }
 
     /// @dev Below the closing line the loan closes by sale: Defaulted, the
@@ -220,7 +219,7 @@ contract BasketLiquidationTest is SetupTest {
     function test_belowLine_closes() public {
         _health(0.85e18);
         vm.expectEmit(true, true, false, false, address(diamond));
-        emit BasketLiquidationFacet.BasketLiquidated(LOAN, keeper, 0.85e18, 0.9e18, 0);
+        emit BasketLiquidationFacet.BasketLiquidated(LOAN, keeper, 0.85e18, 0.9e18, 0, false);
         _liquidate();
 
         assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Defaulted));
@@ -229,18 +228,15 @@ contract BasketLiquidationTest is SetupTest {
         assertEq(legs[1].amount, 0);
     }
 
-    /// @dev The closing line is the setting in force, not a constant.
+    /// @dev The closing line is the setting in force, not a constant: with
+    ///      the line at 0.80, a health of 0.85 takes the reducing form, which
+    ///      asks for one reduce quote per leg.
     function test_belowLine_followsTheSetting() public {
         BasketLiquidationFacet(address(diamond)).setBasketClosingLine(8_000);
         _health(0.85e18); // below 1, above the new 0.80 line
-        uint256[] memory q = new uint256[](2);
         vm.prank(keeper);
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                BasketLiquidationFacet.BasketReduceFormNotCarried.selector, LOAN, uint256(0.85e18), uint256(0.8e18)
-            )
-        );
-        BasketLiquidationFacet(address(diamond)).triggerBasketLiquidation(LOAN, q, _calls(2));
+        vm.expectRevert(abi.encodeWithSelector(BasketSaleFacet.BasketQuoteCount.selector, LOAN, uint256(0), uint256(2)));
+        BasketLiquidationFacet(address(diamond)).triggerBasketLiquidation(LOAN, _none(), _none());
     }
 
     // ─── Refusals ─────────────────────────────────────────────────────────
@@ -249,7 +245,7 @@ contract BasketLiquidationTest is SetupTest {
         uint256[] memory q = new uint256[](2);
         vm.prank(keeper);
         vm.expectRevert(BasketLiquidationFacet.InvalidLoan.selector);
-        BasketLiquidationFacet(address(diamond)).triggerBasketLiquidation(99, q, _calls(2));
+        BasketLiquidationFacet(address(diamond)).triggerBasketLiquidation(99, _none(), _set(q, _calls(2)));
     }
 
     function test_singleAssetLoan_refusedByBasketEntries() public {
@@ -257,7 +253,7 @@ contract BasketLiquidationTest is SetupTest {
         uint256[] memory q = new uint256[](1);
         vm.prank(keeper);
         vm.expectRevert(abi.encodeWithSelector(BasketLiquidationFacet.NotABasketLoan.selector, uint256(2)));
-        BasketLiquidationFacet(address(diamond)).triggerBasketLiquidation(2, q, _calls(1));
+        BasketLiquidationFacet(address(diamond)).triggerBasketLiquidation(2, _none(), _set(q, _calls(1)));
         vm.warp(vm.getBlockTimestamp() + 200 days);
         vm.prank(keeper);
         vm.expectRevert(abi.encodeWithSelector(BasketLiquidationFacet.NotABasketLoan.selector, uint256(2)));
@@ -344,7 +340,7 @@ contract BasketLiquidationTest is SetupTest {
         LibSwap.AdapterCall[][] memory c = _calls(p.legs.length);
         vm.prank(keeper);
         vm.expectRevert(IVaipakamErrors.KYCRequired.selector);
-        BasketLiquidationFacet(address(diamond)).triggerBasketLiquidation(LOAN, q, c);
+        BasketLiquidationFacet(address(diamond)).triggerBasketLiquidation(LOAN, _none(), _set(q, c));
         assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Active), "nothing closed");
     }
 
@@ -378,5 +374,180 @@ contract BasketLiquidationTest is SetupTest {
         vm.prank(keeper);
         vm.expectRevert();
         BasketLiquidationFacet(address(diamond)).setBasketClosingLine(8_500);
+    }
+    // ─── The reducing form (C2b) ──────────────────────────────────────────
+
+    /// @dev Stamp the legs (the basket opening's step) so part A2's one
+    ///      valuation reads real figures, then price the lending asset so the
+    ///      basket's health is `targetHf`.
+    function _realHealth(uint256 targetHf) internal returns (uint256 hf) {
+        vm.prank(address(diamond));
+        BasketFacet(address(diamond)).stampBasketLegs(LOAN);
+        (uint256 now_,,) = IBasketHealth(address(diamond)).basketHealthFactor(LOAN);
+        _price(mockERC20, (1_000 * 1e8 * now_) / targetHf);
+        (hf,,) = IBasketHealth(address(diamond)).basketHealthFactor(LOAN);
+    }
+
+    function _reduceQuotes(LibBasketSale.Plan memory p) internal pure returns (BasketSaleFacet.LegQuotes memory) {
+        return _set(_quotes(p), _calls(p.legs.length));
+    }
+
+    function _legsTotal() internal view returns (uint256 a, uint256 b) {
+        (, LibVaipakam.BasketLeg[] memory legs) = BasketFacet(address(diamond)).getLoanCollateral(LOAN);
+        return (legs[0].amount, legs[1].amount);
+    }
+
+    /// @dev Between the closing line and 1, the reduce sells to the close
+    ///      factor's slice, books it once and leaves the loan open with its
+    ///      health at or above 1, as the preview said.
+    function test_reduce_restoresHealth_loanStaysOpen() public {
+        // Lines well under the sale's cost ratio, so selling a leg raises
+        // health (at a 90% line a sale at its floor, with its charges, lowers
+        // it, and the reduce goes on to close: see the escalation tests).
+        ConfigFacet(address(diamond)).setTierLiquidationLtvBps(6_000, 6_500, 7_000);
+        ConfigFacet(address(diamond)).setMaxPartialLiquidationCloseFactorBps(5_000);
+        uint256 hf = _realHealth(0.95e18);
+        assertLt(hf, 1e18);
+        assertGe(hf, 0.9e18);
+        BasketSaleFacet.ReducePreview memory v = BasketSaleFacet(address(diamond)).previewBasketReduce(LOAN);
+        assertFalse(v.escalates, "the preview says the reduce restores the loan");
+        assertGe(v.hfAfter, 1e18);
+        uint256 principalBefore = LoanFacet(address(diamond)).getLoanDetails(LOAN).principal;
+        (uint256 a0, uint256 b0) = _legsTotal();
+
+        vm.expectEmit(true, true, false, false, address(diamond));
+        emit BasketLiquidationFacet.BasketReduced(LOAN, keeper, hf, 0, 0, 0);
+        vm.prank(keeper);
+        BasketLiquidationFacet(address(diamond)).triggerBasketLiquidation(LOAN, _reduceQuotes(v.reduce), _none());
+
+        assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Active), "the loan stays open");
+        assertLt(LoanFacet(address(diamond)).getLoanDetails(LOAN).principal, principalBefore, "principal retired");
+        (uint256 a1, uint256 b1) = _legsTotal();
+        assertLt(a1 + b1, a0 + b0, "collateral sold");
+        (uint256 hfAfter,,) = IBasketHealth(address(diamond)).basketHealthFactor(LOAN);
+        assertGe(hfAfter, 1e18, "health restored");
+    }
+
+    /// @dev A reduce too small to restore health goes on to close in the same
+    ///      call, counting what the reduce raised, with one reward.
+    function test_reduce_escalatesToClose_whenHealthStaysBelowOne() public {
+        ConfigFacet(address(diamond)).setMaxPartialLiquidationCloseFactorBps(100);
+        uint256 hf = _realHealth(0.95e18);
+        BasketSaleFacet.ReducePreview memory v = BasketSaleFacet(address(diamond)).previewBasketReduce(LOAN);
+        assertTrue(v.escalates, "a 1% slice cannot restore the loan");
+        // Each sale raises (just above) its floor, so the close plan the
+        // preview read is the one the sale meets.
+        adapter.setOutputMultiplierBps(10_000 - v.reduce.legs[0].floorBps + 1);
+        uint256[] memory cq = _quotes(v.close);
+        for (uint256 k; k < cq.length; ++k) {
+            uint256 up = cq[k] + cq[k] / 200;
+            cq[k] = up > v.close.legs[k].maxSell ? v.close.legs[k].maxSell : up;
+        }
+
+        vm.expectEmit(true, true, false, false, address(diamond));
+        emit BasketLiquidationFacet.BasketLiquidated(LOAN, keeper, hf, 0.9e18, 0, true);
+        vm.prank(keeper);
+        BasketLiquidationFacet(address(diamond)).triggerBasketLiquidation(
+            LOAN, _reduceQuotes(v.reduce), _set(cq, _calls(cq.length))
+        );
+        assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Defaulted), "closed in the same call");
+        (uint256 a1, uint256 b1) = _legsTotal();
+        assertEq(a1 + b1, 0, "what was left went back in kind");
+    }
+
+    /// @dev An escalation with no close quotes reverts by name; nothing moved.
+    function test_reduce_escalation_withoutCloseQuotes_reverts() public {
+        ConfigFacet(address(diamond)).setMaxPartialLiquidationCloseFactorBps(100);
+        _realHealth(0.95e18);
+        BasketSaleFacet.ReducePreview memory v = BasketSaleFacet(address(diamond)).previewBasketReduce(LOAN);
+        BasketSaleFacet.LegQuotes memory rq = _reduceQuotes(v.reduce);
+        vm.prank(keeper);
+        vm.expectRevert(abi.encodeWithSelector(BasketSaleFacet.BasketCloseQuotesMissing.selector, LOAN));
+        BasketLiquidationFacet(address(diamond)).triggerBasketLiquidation(LOAN, rq, _none());
+        assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Active));
+    }
+
+    /// @dev With the default close factor (no cap) the slice is the whole
+    ///      debt, which no partial can book, so the reduce goes on to close.
+    function test_reduce_defaultCloseFactor_closes() public {
+        uint256 hf = _realHealth(0.95e18);
+        BasketSaleFacet.ReducePreview memory v = BasketSaleFacet(address(diamond)).previewBasketReduce(LOAN);
+        assertTrue(v.escalates, "a whole-debt slice is the close");
+        assertEq(v.reduce.legs.length, 0, "no reduce plan at 100%");
+        // One quote set, the close's; the reduce set stays empty. Each sale
+        // raises just above its floor, so later legs are sized as planned.
+        adapter.setOutputMultiplierBps(10_000 - v.close.legs[0].floorBps + 1);
+        uint256[] memory cq = _quotes(v.close);
+        for (uint256 k; k < cq.length; ++k) {
+            uint256 up = cq[k] + cq[k] / 200;
+            cq[k] = up > v.close.legs[k].maxSell ? v.close.legs[k].maxSell : up;
+        }
+        vm.expectEmit(true, true, false, false, address(diamond));
+        emit BasketLiquidationFacet.BasketLiquidated(LOAN, keeper, hf, 0.9e18, 0, false);
+        vm.prank(keeper);
+        BasketLiquidationFacet(address(diamond)).triggerBasketLiquidation(
+            LOAN, _none(), _set(cq, _calls(cq.length))
+        );
+        assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Defaulted), "closed, no open loan owing nothing");
+    }
+
+    /// @dev The over-sale guard: once a sold leg brings health to the target
+    ///      (1.20 by default), the reduce sells no further leg.
+    function test_reduce_stopsAtTargetHealth() public {
+        ConfigFacet(address(diamond)).setTierLiquidationLtvBps(6_000, 6_500, 7_000);
+        ConfigFacet(address(diamond)).setMaxPartialLiquidationCloseFactorBps(9_999);
+        // Two legs of equal value, so the first sold cannot cover the slice
+        // and only the guard stops the second.
+        _price(mockCollateralERC20, 100 * 1e8);
+        _realHealth(0.95e18);
+        BasketSaleFacet.ReducePreview memory v = BasketSaleFacet(address(diamond)).previewBasketReduce(LOAN);
+        assertFalse(v.escalates);
+        assertGe(v.hfAfter, 1.2e18, "stopped at the target");
+        assertLt(v.raised, v.reduce.need, "stopped before the whole slice");
+        (uint256 a0, uint256 b0) = _legsTotal();
+        vm.prank(keeper);
+        BasketLiquidationFacet(address(diamond)).triggerBasketLiquidation(LOAN, _reduceQuotes(v.reduce), _none());
+        (uint256 a1, uint256 b1) = _legsTotal();
+        assertTrue(a1 == a0 || b1 == b0, "one leg left unsold");
+        assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Active));
+    }
+
+    /// @dev A reduce quote outside the plan's range reverts the whole call by
+    ///      name; it never counts as a failed leg.
+    function test_reduce_quoteOutOfRange_revertsByName() public {
+        ConfigFacet(address(diamond)).setMaxPartialLiquidationCloseFactorBps(5_000);
+        _realHealth(0.95e18);
+        BasketSaleFacet.ReducePreview memory v = BasketSaleFacet(address(diamond)).previewBasketReduce(LOAN);
+        BasketSaleFacet.LegQuotes memory rq = _reduceQuotes(v.reduce);
+        LibBasketSale.LegPlan memory lp = v.reduce.legs[0];
+        rq.quotes[0] = lp.sell - 1;
+        (uint256 a0, uint256 b0) = _legsTotal();
+        vm.prank(keeper);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                BasketSaleFacet.BasketLegQuoteOutOfRange.selector, LOAN, lp.asset, lp.sell - 1, lp.sell, lp.maxSell
+            )
+        );
+        BasketLiquidationFacet(address(diamond)).triggerBasketLiquidation(LOAN, rq, _none());
+        (uint256 a1, uint256 b1) = _legsTotal();
+        assertEq(a1, a0);
+        assertEq(b1, b0);
+    }
+
+    /// @dev Past the grace period the loan is defaultable, so the entry
+    ///      closes even between the closing line and 1.
+    function test_reduceRange_pastGrace_closes() public {
+        ConfigFacet(address(diamond)).setMaxPartialLiquidationCloseFactorBps(5_000);
+        vm.warp(vm.getBlockTimestamp() + 200 days);
+        _prices();
+        uint256 hf = _realHealth(0.95e18);
+        LibBasketSale.Plan memory p = _plan(ForcedSaleFacet.ForcedSaleKind.HealthFactorLiquidation);
+        vm.expectEmit(true, true, false, false, address(diamond));
+        emit BasketLiquidationFacet.BasketLiquidated(LOAN, keeper, hf, 0.9e18, 0, false);
+        vm.prank(keeper);
+        BasketLiquidationFacet(address(diamond)).triggerBasketLiquidation(
+            LOAN, _none(), _set(_quotes(p), _calls(p.legs.length))
+        );
+        assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Defaulted));
     }
 }

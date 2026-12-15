@@ -3104,6 +3104,8 @@
         "BasketLegReturned": "Actif de la garantie panier rendu au Vault",
         "BasketLiquidated": "Prêt panier liquidé",
         "BasketDefaulted": "Prêt panier en défaut",
+        "BasketReduced": "Prêt panier réduit par une liquidation",
+        "BasketReduceSettled": "Réduction du prêt panier réglée",
         "LoanSaleListingTornDown": "Annonce de vente du prêt retirée",
         "LoanStatusChanged": "Statut du prêt mis à jour",
         "NotificationFeeBilled": "Frais de notification prélevés",

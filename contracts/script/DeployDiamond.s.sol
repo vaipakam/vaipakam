@@ -2832,9 +2832,11 @@ contract DeployDiamond is Script, ArtifactRootBase {
     /// @dev Selectors for `BasketSaleFacet` (#4537 part C) — the basket
     ///      close-out sale and its plan.
     function _getBasketSaleSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](2);
+        s = new bytes4[](4);
         s[0] = BasketSaleFacet.sellBasketToNeed.selector;
         s[1] = BasketSaleFacet.previewBasketSale.selector;
+        s[2] = BasketSaleFacet.reduceBasketOrClose.selector;
+        s[3] = BasketSaleFacet.previewBasketReduce.selector;
     }
 
     /// @dev Selectors for `BasketLiquidationFacet` (#4537 part C2) — the

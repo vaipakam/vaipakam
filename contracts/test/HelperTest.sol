@@ -825,9 +825,11 @@ contract HelperTest {
     /// @dev #4537 part C — `BasketSaleFacet`. Mirrors
     ///      `DeployDiamond._getBasketSaleSelectors`.
     function getBasketSaleFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](2);
+        selectors = new bytes4[](4);
         selectors[0] = BasketSaleFacet.sellBasketToNeed.selector;
         selectors[1] = BasketSaleFacet.previewBasketSale.selector;
+        selectors[2] = BasketSaleFacet.reduceBasketOrClose.selector;
+        selectors[3] = BasketSaleFacet.previewBasketReduce.selector;
     }
 
     /// @dev #4537 part C2 — `BasketLiquidationFacet`. Mirrors

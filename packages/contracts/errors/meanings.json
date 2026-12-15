@@ -1757,9 +1757,14 @@
       "message": "A step named a collateral leg this basket does not have.",
       "internal": true
     },
-    "BasketReduceFormNotCarried": {
+    "BasketCloseQuotesMissing": {
       "actor": "user",
-      "message": "This basket loan's health is between the closing line and 1, where the loan is reduced rather than closed. That form is not built yet, so nothing moved."
+      "message": "This basket liquidation could not restore the loan by reducing it, so it has to close the loan in the same step, and no quotes for the close were sent. Nothing moved. Read the preview again and send both sets of quotes."
+    },
+    "BasketReduceHealthMismatch": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "A basket loan's health after a reduce did not match what the valuation said it would be. This should not happen; it is a fault of the platform."
     },
     "BasketClosingLineOutOfRange": {
       "actor": "operator",

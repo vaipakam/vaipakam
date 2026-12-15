@@ -3104,6 +3104,8 @@
         "BasketLegReturned": "Korb-Sicherheit in den Vault zurückgegeben",
         "BasketLiquidated": "Korb-Kredit liquidiert",
         "BasketDefaulted": "Korb-Kredit ausgefallen",
+        "BasketReduced": "Korb-Kredit durch Liquidation verringert",
+        "BasketReduceSettled": "Verringerung des Korb-Kredits abgerechnet",
         "LoanSaleListingTornDown": "Verkaufsangebot des Kredits entfernt",
         "LoanStatusChanged": "Kreditstatus aktualisiert",
         "NotificationFeeBilled": "Benachrichtigungsgebühr berechnet",
