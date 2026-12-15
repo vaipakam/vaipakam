@@ -14,6 +14,7 @@ import type { Page } from '@playwright/test';
 import { scenario } from '../lib/chain';
 import { accountFor } from '../lib/wallets';
 import { connectWallet, expect, test } from '../lib/wallet';
+import { formField } from '../lib/wizard';
 
 const VALUE_ABI = parseAbi(['function getNumeraireValue(address asset, uint256 amount, bool roundUp) view returns (uint256)']);
 const MINT_ABI = parseAbi(['function mint(address to, uint256 amount)']);
@@ -49,21 +50,21 @@ test('the request form states each typed amount’s value as the protocol values
   const { page } = await launchWallet('borrower');
   await openRequest(page, mocks.liquidToken!);
   // Nothing is shown until an amount is typed.
-  await expect(page.getByTestId('request-amount-value')).toHaveCount(0);
+  await expect(await formField(page, 'request-amount-value')).toHaveCount(0);
 
-  await page.getByTestId('request-amount').fill('0.25');
-  const principal = page.getByTestId('request-amount-value');
+  await (await formField(page, 'request-amount')).fill('0.25');
+  const principal = await formField(page, 'request-amount-value');
   await expect(principal).toHaveAttribute('data-equivalent', 'value', { timeout: 60_000 });
   await expect(principal).toContainText(`About ${await valueOf(WETH, parseEther('0.25'), true)}`);
   await expect(principal).toContainText('at the protocol’s price now');
 
-  await page.getByTestId('request-collateral').fill('2000');
-  const collateral = page.getByTestId('request-collateral-value');
+  await (await formField(page, 'request-collateral')).fill('2000');
+  const collateral = await formField(page, 'request-collateral-value');
   await expect(collateral).toHaveAttribute('data-equivalent', 'value', { timeout: 60_000 });
   await expect(collateral).toContainText(`About ${await valueOf(mocks.liquidToken!, parseEther('2000'), false)}`);
 
   // A changed amount is valued again once typing pauses.
-  await page.getByTestId('request-amount').fill('0.5');
+  await (await formField(page, 'request-amount')).fill('0.5');
   await expect(principal).toContainText(`About ${await valueOf(WETH, parseEther('0.5'), true)}`, { timeout: 60_000 });
   await fitsWidth(page);
 
@@ -71,8 +72,8 @@ test('the request form states each typed amount’s value as the protocol values
   // line says so instead of a figure.
   await page.goto('/');
   await openRequest(page, mocks.illiquidToken!);
-  await page.getByTestId('request-collateral').fill('100');
-  const unpriced = page.getByTestId('request-collateral-value');
+  await (await formField(page, 'request-collateral')).fill('100');
+  const unpriced = await formField(page, 'request-collateral-value');
   await expect(unpriced).toHaveAttribute('data-equivalent', 'unpriced', { timeout: 60_000 });
   await expect(unpriced).toContainText('No price: the protocol values');
   await expect(unpriced).toContainText('at nothing');

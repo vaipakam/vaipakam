@@ -18,6 +18,7 @@ import { WETH, postLenderOffer } from '@vaipakam/anvil-harness/lending';
 import type { Page } from '@playwright/test';
 import { scenario, txDeadline } from '../lib/chain';
 import { connectWallet, expect, test } from '../lib/wallet';
+import { formField } from '../lib/wizard';
 
 /** Nothing on the page is wider than the window (a phone never scrolls sideways). */
 async function fitsWidth(page: Page): Promise<void> {
@@ -130,21 +131,21 @@ test('Advanced adds a loan-to-value limit, and the standing lenders are stated w
   await expect(page.getByRole('heading', { level: 2, name: 'Your borrow request' })).toBeVisible();
   await expect(page.getByTestId('standing-ready')).toContainText(/ready for this pair/, { timeout: 60_000 });
   // Pro-rata interest no lender here opted into (#3619) says so instead of a likely fill.
-  await page.getByTestId('request-prorata').check();
+  await (await formField(page, 'request-prorata')).check();
   await expect(page.getByTestId('standing-blocked')).toContainText('none of the lenders here has opted in to that');
   await expect(page.locator('form')).not.toContainText('a fill is likely');
   // A longer pro-rata lender offer may match; the loan keeps the borrower's term (#3615).
-  await expect(page.getByTestId('request-prorata-term')).toContainText('a lender’s pro-rata offer for a longer term');
-  await expect(page.getByTestId('request-prorata-term')).toContainText('Your loan always runs for exactly the term you ask for.');
+  await expect(await formField(page, 'request-prorata-term')).toContainText('a lender’s pro-rata offer for a longer term');
+  await expect(await formField(page, 'request-prorata-term')).toContainText('Your loan always runs for exactly the term you ask for.');
   // Back to the full term's interest, the likely fill returns…
   await page.locator('input[name="request-interest"]').first().check();
   await expect(page.getByTestId('standing-blocked')).toHaveCount(0);
-  await expect(page.getByTestId('request-prorata-term')).toHaveCount(0);
+  await expect(await formField(page, 'request-prorata-term')).toHaveCount(0);
   await expect(page.locator('form')).toContainText('a fill is likely');
   // …and an interest schedule rules every standing lender out again.
-  await page.getByTestId('request-amount').fill(String(wholeWeth));
-  await page.getByTestId('request-duration').getByRole('radio', { name: '60 days' }).check();
-  const monthly = page.getByTestId('request-cadence').getByRole('radio', { name: /Every month/ });
+  await (await formField(page, 'request-amount')).fill(String(wholeWeth));
+  await (await formField(page, 'request-duration')).getByRole('radio', { name: '60 days' }).check();
+  const monthly = (await formField(page, 'request-cadence')).getByRole('radio', { name: /Every month/ });
   await expect(monthly).toBeEnabled({ timeout: 60_000 });
   await monthly.check();
   await expect(page.getByTestId('standing-blocked')).toContainText('This request pays interest on a schedule, so no standing lender can fill it');

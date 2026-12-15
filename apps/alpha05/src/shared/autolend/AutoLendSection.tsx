@@ -15,6 +15,7 @@ import { InstantSlotCard } from './InstantSlotCard';
 import { CalmCheckCard } from './CalmCheckCard';
 import { SlotHistoryCard } from './SlotHistoryCard';
 import { WhyIntentPanel } from './WhyIntentPanel';
+import { WaitingFactsPanel } from './WaitingFactsPanel';
 import { useStartAgain } from './startAgain';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { SupportedChain } from '../../chain/chains';
@@ -88,6 +89,7 @@ export function AutoLendSection() {
         </p>
       )}
       <ShareLentBlock rows={rows} at={at} total={total} balances={balances} amt={amt} meta={meta ?? null} />
+      {chain !== null && own !== null && <WaitingFactsPanel assets={balanceAssets} chain={chain} own={own} meta={meta ?? null} />}
       <ul className="card-list">
         {sortMyAutoLend(rows, at).map((r) => {
           const i = r.intent;

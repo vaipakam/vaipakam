@@ -149,6 +149,19 @@ Its figures are in the parameters table.
 
 - **Tests owed:** one functional test for each way a loan opens, showing the same fee.
 
+### PLT-031 · rule
+
+**Who:** the platform.
+**When:** a fee is set, charged or stated.
+
+Every fee has a ceiling fixed in the platform's code. No setting can set a fee above its
+ceiling. A higher ceiling needs new platform code, under the delay of a code change.
+Every surface that states a fee states its ceiling.
+The ceilings are in the parameters table: PRM-117, PRM-118, PRM-119, PRM-120, PRM-121, PRM-122,
+PRM-123, PRM-124, PRM-125, PRM-126 and PRM-127.
+
+- **Tests owed:** the defaults for a rule, with each fee's setting at its ceiling and one above it.
+
 ## 5. The conditions of the platform
 
 Seven conditions apply to every step that moves funds.

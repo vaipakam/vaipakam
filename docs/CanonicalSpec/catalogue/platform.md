@@ -6,8 +6,8 @@ Every test the PLT statements and models owe, one row per obligation. A test nam
 obligation it satisfies by its id: `@custom:spec <id>` on a contract test, or `[<id>]` at the
 start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 
-43 statements and 0 models owe 212 obligations:
-15 abuse, 29 extra, 78 functional, 10 invariant, 27 path, 26 process, 25 unit, 2 walk.
+44 statements and 0 models owe 216 obligations:
+15 abuse, 30 extra, 79 functional, 10 invariant, 27 path, 27 process, 26 unit, 2 walk.
 
 ## Statements
 
@@ -43,6 +43,10 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PLT-020 process` | on at least one path |
 | `PLT-020 extra` | (APP owed: the tests of each surface) |
 | `PLT-030 extra` | one functional test for each way a loan opens, showing the same fee |
+| `PLT-031 unit` |  |
+| `PLT-031 functional` |  |
+| `PLT-031 process` | on at least one path |
+| `PLT-031 extra` | with each fee's setting at its ceiling and one above it |
 | `PLT-040 functional` | refused, and nothing changed |
 | `PLT-040 extra` | on every step |
 | `PLT-041 path paused` | from every state it names, through paused, to the outcome it promises; states not split |

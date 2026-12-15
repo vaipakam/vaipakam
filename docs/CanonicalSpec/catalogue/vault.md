@@ -6,8 +6,8 @@ Every test the VLT statements and models owe, one row per obligation. A test nam
 obligation it satisfies by its id: `@custom:spec <id>` on a contract test, or `[<id>]` at the
 start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 
-273 statements and 16 models owe 8418 obligations:
-50 abuse, 14 cannot, 3 deploy, 5801 dimension-pair, 236 extra, 471 functional, 43 invariant, 568 pair, 23 path, 288 process, 429 refused, 114 route, 171 step, 205 unit, 2 walk.
+275 statements and 16 models owe 8427 obligations:
+50 abuse, 14 cannot, 3 deploy, 5801 dimension-pair, 238 extra, 473 functional, 43 invariant, 568 pair, 23 path, 291 process, 429 refused, 114 route, 171 step, 207 unit, 2 walk.
 
 ## Statements
 
@@ -467,6 +467,15 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-158 functional` |  |
 | `VLT-158 process` | on at least one path |
 | `VLT-158 extra` | with a top-up from the Ready balance, one asked while the collateral is in another vault, and one larger than the free balance |
+| `VLT-159 unit` |  |
+| `VLT-159 functional` |  |
+| `VLT-159 process lien.add-to-it` |  |
+| `VLT-159 process lien.release-in-part` |  |
+| `VLT-159 extra` | with a move at the keep level and at the VLT-128 limit |
+| `VLT-164 unit` |  |
+| `VLT-164 functional` |  |
+| `VLT-164 process` | on at least one path |
+| `VLT-164 extra` | with a part release at the edge of the sum, with each asset in turn unpriced and not vouched for, and with a fourth asset refused |
 | `VLT-150 unit` |  |
 | `VLT-150 functional` |  |
 | `VLT-150 process` | on at least one path |

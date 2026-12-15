@@ -231,6 +231,12 @@ stops the action, the approval is put back to what it was (best effort, and
 only if nothing else changed it), and a failure to put it back is said
 beside the reason, never left silent; approval resets are named honestly.
 
+In a flow built as a step wizard (RB-WIZARD), the decisions this rule counts
+are the wizard's steps; the review and the signature are confirmations, not
+decisions. "Prefilled" there means the asset pair only: an amount, a rate, a
+term or a collateral is never filled in for the user, and a switch that
+starts at a stated setting is listed at the review (#4520).
+
 The numeraire equivalent (#3225) is one shared line under a typed amount,
 and the same words in a review's rows. It is the protocol's own valuation
 now, by the rule it uses for loan-to-value (a principal rounded up, a
@@ -265,6 +271,40 @@ that switches the interface to Advanced in place, always the user's own
 choice, never a side effect. The ways out of a lender position are not an
 advanced topic: that each exit exists, what it costs and whether it is open
 is Basic in every view; only the tool behind an exit may be Advanced.
+Advanced is the same steps with more fields per step: a flow built as a step
+wizard has the same steps in both modes, and Advanced shows its extra
+choices inside them (RB-WIZARD).
+
+### RB-WIZARD — one decision per step, in both modes
+
+Every flow with more than one decision is a step wizard, in Basic and in
+Advanced alike (#4520, owner decision 2026-12-14). Each step asks one
+decision and carries its own info icon. The flow's page shows four stages:
+what you want, amount and terms, review, sign. Rules:
+
+- One form state, one set of checks and one review. The steps are a way of
+  showing the form, not separate forms, so Back never loses a value, and the
+  review can open any step and return to the review.
+- Next shows the errors of the step being left and moves on only when it is
+  complete. The review opens on a complete form only; otherwise the wizard
+  returns to the first step that is not.
+- Nothing is filled in for the user: amount, rate, term and collateral start
+  empty. Switches that start at a stated setting (the expiry, how interest is
+  charged) are listed at the review. Only the asset pair may come from the
+  user's last use.
+- The review lists every money fact and how many signatures follow; signing
+  happens only after it.
+- A change of network, wallet or deployment while a flow is open clears it,
+  and the app says so; nothing is sent.
+- Advanced offers "Show on one page", the user's own choice, off until
+  turned on and remembered on their device. It is a layout of the same
+  state, with the same checks and the same review.
+- In Basic, a choice only Advanced shows that is still set is named by the
+  notice that can clear it, on the last step, and its checks run there.
+
+The request and offer form is the first flow built this way. The instant
+borrow, Auto-lend set-up, the rental flows and the position actions follow
+in later changes.
 
 ### RB-CLAIM — one claim flow, many entry points
 
