@@ -308,17 +308,17 @@ export interface ReserveFacts {
   paymentsNow: bigint;
   /** What the top-up walk would move now, on every loan of the borrowing. */
   topUpsNow: bigint;
-  /** Every payment the plan skips now for a short or empty reserve, with the
-   *  shortfall the protocol states (null when it states none). */
-  paymentShort: readonly { loanId: bigint; kind: number; missing: bigint | null }[];
-  /** Every top-up the plan skips now because the collateral reserve is
-   *  empty (the protocol states no figure for it). */
-  topUpEmpty: readonly bigint[];
+  /** Every payment the plan skips now, with its reason, and the shortfall
+   *  where the protocol states one (a repayment short of the reserve). A
+   *  skipped payment is still owed: it is not "nothing due". */
+  paymentSkips: readonly { loanId: bigint; kind: number; reason: number; missing: bigint | null }[];
+  /** Every top-up the plan skips now, with its reason (the protocol states
+   *  no figure for these). */
+  topUpSkips: readonly { loanId: bigint; reason: number }[];
 }
 
 export function reserveFacts(p: StandingPlan): ReserveFacts {
   const sum = (xs: readonly { amount: bigint }[]) => xs.reduce((t, x) => t + x.amount, 0n);
-  const reserveSkip = (s: WalkSkip) => s.reason === SKIP_RESERVE_SHORT || s.reason === SKIP_RESERVE_EMPTY;
   return {
     paymentAsset: p.paymentAsset,
     collateralAsset: p.collateralAsset,
@@ -326,10 +326,13 @@ export function reserveFacts(p: StandingPlan): ReserveFacts {
     collateralReserve: p.collateralReserve,
     paymentsNow: sum(p.payments),
     topUpsNow: sum(p.topUps),
-    paymentShort: p.paymentSkips
-      .filter(reserveSkip)
-      .map((s) => ({ loanId: s.loanId, kind: s.instruction, missing: s.reason === SKIP_RESERVE_SHORT && s.missing > 0n ? s.missing : null })),
-    topUpEmpty: p.topUpSkips.filter(reserveSkip).map((s) => s.loanId),
+    paymentSkips: p.paymentSkips.map((s) => ({
+      loanId: s.loanId,
+      kind: s.instruction,
+      reason: s.reason,
+      missing: s.reason === SKIP_RESERVE_SHORT && s.missing > 0n ? s.missing : null,
+    })),
+    topUpSkips: p.topUpSkips.map((s) => ({ loanId: s.loanId, reason: s.reason })),
   };
 }
 

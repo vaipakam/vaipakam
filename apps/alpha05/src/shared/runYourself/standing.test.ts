@@ -211,7 +211,7 @@ describe('#4582: what a reserve is short of', () => {
     expect((legs[0] as { reason: string }).reason).toBe('runYourself.skipReserveShortBy{"amount":"12"}');
   });
 
-  it('sums what the walks move now and lists every reserve skip, with a figure only where the protocol gives one', () => {
+  it('sums what the walks move now and lists every skip with its reason, with a figure only where the protocol gives one', () => {
     const f = reserveFacts(
       plan({
         payments: [
@@ -229,11 +229,12 @@ describe('#4582: what a reserve is short of', () => {
     );
     expect(f.paymentsNow).toBe(11n);
     expect(f.topUpsNow).toBe(4n);
-    expect(f.paymentShort).toEqual([
-      { loanId: 9n, kind: 3, missing: 40n },
-      { loanId: 10n, kind: 2, missing: null },
+    expect(f.paymentSkips).toEqual([
+      { loanId: 9n, kind: 3, reason: 3, missing: 40n },
+      { loanId: 10n, kind: 2, reason: 2, missing: null },
+      { loanId: 11n, kind: 2, reason: 6, missing: null },
     ]);
-    expect(f.topUpEmpty).toEqual([12n]);
+    expect(f.topUpSkips).toEqual([{ loanId: 12n, reason: 2 }]);
     expect(f.paymentReserve).toBe(30n);
   });
 });
