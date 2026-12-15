@@ -1724,6 +1724,10 @@
       "actor": "user",
       "message": "A lending limit for one basket asset is not allowed: it is above 100%, or it is missing where the offer must state one. Change the limit and try again."
     },
+    "BasketLegBoundMisplaced": {
+      "actor": "user",
+      "message": "The lender's side of a basket carries a lowest-liquidation-line setting. That setting is the borrower's alone: leave it at 0 for every asset and try again."
+    },
     "BasketStageMismatch": {
       "actor": "nobody",
       "internal": true,
