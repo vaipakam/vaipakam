@@ -72,6 +72,7 @@ import {LibTestForcedSalePreview} from "./helpers/LibTestForcedSalePreview.sol";
 import {LibHolderClaim} from "../src/libraries/LibHolderClaim.sol";
 import {LibSwap} from "../src/libraries/LibSwap.sol";
 import {LibTestPriceGuard} from "./helpers/LibTestPriceGuard.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title ClaimFacetTest
@@ -191,7 +192,7 @@ contract ClaimFacetTest is Test {
         accessControlFacet = AccessControlFacet(ArtifactDeploy.deploy(type(AccessControlFacet).name));
         testMutatorFacet = new TestMutatorFacet();
         helperTest = new HelperTest();
-        vaultImpl = new VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.none());
+        vaultImpl = new VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.none(), LibTestVaultEndpoints.codeSet());
 
         // Cut all facets
         IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](30);
@@ -426,7 +427,7 @@ contract ClaimFacetTest is Test {
         uint256 durationDays
     ) internal returns (uint256 loanId) {
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,

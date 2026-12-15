@@ -17,6 +17,7 @@ import type { Page } from '@playwright/test';
 import { scenario, txDeadline } from '../lib/chain';
 import { accountFor } from '../lib/wallets';
 import { connectWallet, expect, test } from '../lib/wallet';
+import { createOfferSigned } from '@vaipakam/anvil-harness/offerPost';
 import { ageOffer } from '@vaipakam/anvil-harness/lending';
 
 const NFT_ABI = parseAbi(['function mint(address to, uint256 tokenId)', 'function ownerOf(uint256 tokenId) view returns (address)']);
@@ -50,7 +51,7 @@ test('an owner takes a renter’s request: a token not held is refused in the re
   const total = rent + (rent * bufferBps) / 10_000n;
   await sc.write('borrower', pay, TOKEN_ABI, 'mint', [renter, total]);
   await sc.write('borrower', pay, TOKEN_ABI, 'approve', [sc.diamond, total]);
-  const created = await sc.diamondWrite('borrower', 'createOffer', [
+  const created = await createOfferSigned(sc, 'borrower',
     {
       offerType: 1,
       lendingAsset: nft,
@@ -85,9 +86,7 @@ test('an owner takes a renter’s request: a token not held is refused in the re
       rateFarFromAverageAcknowledged: false, // #3713
       minLiquidationLtvBps: 0, // #4475 — no bound on the opening stamp
       maxLiqDiscountBps: 10_000,
-    },
-    await txDeadline(sc),
-  ]);
+    }, await txDeadline(sc));
   const offerId = BigInt(sc.decodeDiamondLogs(created.logs).find((e) => e.eventName === 'OfferCreated')!.args.offerId as bigint);
   await ageOffer(sc, offerId);
   const id = offerId.toString();

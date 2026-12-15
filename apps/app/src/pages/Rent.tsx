@@ -35,6 +35,12 @@ import { SelectMenu } from '../components/SelectMenu';
 import { useActiveChain } from '../chain/useActiveChain';
 import { getSupportedChain } from '../chain/chains';
 import { DIAMOND_ABI_VIEM, useDiamondWrite } from '../contracts/diamond';
+import {
+  PREVIEW_PROOF,
+  creatorVaultAddress,
+  offerStake,
+  signOfferPostProof,
+} from '../contracts/offerPostProof';
 import { acceptLoanStep, NetworkFeeCancelledError } from '../data/networkFeeConfirm';
 import { SimulationPreview } from '../components/SimulationPreview';
 import type { TxSimInput } from '../contracts/useTxSimulation';
@@ -292,11 +298,19 @@ function ListNftFlow() {
           abi: DIAMOND_ABI_VIEM,
           functionName: 'createOffer',
           // Advisory dry run, never sent: the send carries the deadline
-          // read from chain time at submit (#3412).
-          args: [toCreateOfferPayload(form, {}, {}, NO_STAMP_BOUND), PREVIEW_VALID_UNTIL],
+          // read from chain time at submit (#3412), and the owner's real
+          // vault proof, signed at submit (#3379 B3 part 2c).
+          args: [
+            toCreateOfferPayload(form, {}, {}, NO_STAMP_BOUND),
+            PREVIEW_VALID_UNTIL,
+            PREVIEW_PROOF,
+          ],
         }),
         value: 0n,
         allowNftApprovalRevert: true,
+        // A stand-in signer at the owner's address answers the placeholder
+        // proof, so the dry run reaches every later check.
+        standInCreatorSignature: true,
       };
     } catch {
       return null;
@@ -369,7 +383,8 @@ function ListNftFlow() {
       owner: address,
       operator: walletChain.diamondAddress,
     });
-    const stepper = makeStepper(alreadyApproved === true ? 1 : 2, setProgress);
+    // The listing is signed too (the owner's commitment, #3379 B3 part 2c).
+    const stepper = makeStepper(alreadyApproved === true ? 2 : 3, setProgress);
     try {
       // The checklist's sanctions item is a CACHED read — re-screen
       // the wallet live before setApprovalForAll can mine.
@@ -427,6 +442,10 @@ function ListNftFlow() {
       if (!stillOwns) {
         throw new Error(copy.rent.checkNotOwner);
       }
+      // The listing's commitment is signed in the owner's vault domain
+      // (#3379 B3 part 2c). A wallet without a vault signs against the
+      // address the listing itself creates it at, in the same transaction.
+      const vault = await creatorVaultAddress(publicClient, walletChain.diamondAddress, address);
       await ensureNftApproval({
         publicClient,
         walletClient,
@@ -436,13 +455,26 @@ function ListNftFlow() {
         onPrompt: () => stepper.next('approve'),
       });
       // The transaction deadline (#3412), read from chain time after the
-      // approval mined, immediately before the send.
+      // approval mined, immediately before the signature: it is also the
+      // commitment's deadline.
       const validUntil = await readTxValidUntil(publicClient);
-      stepper.next('send');
       // #4475 — a rental listing is a lender's offer with no collateral, so
       // it carries no stamp bound.
       const payload = toCreateOfferPayload(form, {}, {}, NO_STAMP_BOUND);
-      const { hash } = await write('createOffer', [payload, validUntil]);
+      // The owner's commitment to exactly this listing: the vault sets
+      // aside the NFT it names, and refuses a listing that differs.
+      stepper.next('sign');
+      const proof = await signOfferPostProof({
+        walletClient,
+        owner: address,
+        chainId: walletChain.chainId,
+        vault,
+        params: payload,
+        stake: offerStake(payload),
+        deadline: validUntil,
+      });
+      stepper.next('send');
+      const { hash } = await write('createOffer', [payload, validUntil, proof]);
       setTxHash(hash);
       setStep('done');
       void queryClient.invalidateQueries({ queryKey: ['myOffers'] });
@@ -624,13 +656,12 @@ function ListNftFlow() {
             {/* #1037 — every wallet prompt named before the first fires. */}
             <div className="banner banner-info" role="note" style={{ marginTop: 16 }}>
               <span className="banner-body">
-                {nftApproval.data === true
-                  ? copy.signing.intro(1)
-                  : nftApproval.data === false
-                    ? copy.signing.intro(2)
-                    : copy.signing.introUpTo(2)}
+                {nftApproval.data === undefined
+                  ? copy.signing.introUpTo(2 + (nftApproval.data !== true ? 1 : 0))
+                  : copy.signing.intro(2 + (nftApproval.data ? 0 : 1))}
                 <ol style={{ margin: '6px 0 0 18px', padding: 0 }}>
                   {nftApproval.data !== true ? <li>{copy.signing.approveNft}</li> : null}
+                  <li>{copy.signing.signPost}</li>
                   <li>{copy.signing.postListing}</li>
                 </ol>
               </span>

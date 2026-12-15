@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 
 import {LibVaultLedger} from "./LibVaultLedger.sol";
 import {LibPledgeRecord} from "./LibPledgeRecord.sol";
+import {LibVaultLienTypes} from "../vault/LibVaultLienTypes.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {LibRevert} from "./LibRevert.sol";
@@ -142,7 +143,7 @@ library LibEncumbrance {
             assetType: loan.collateralAssetType,
             released: false
         });
-        _lien(loan.borrower, asset, tokenId, amount);
+        _row(loan.borrower, LibVaultLienTypes.COLLATERAL, loanId, asset, tokenId, amount, true);
         _pledge(loanId, asset, loan.collateralAssetType, amount);
     }
 
@@ -159,7 +160,7 @@ library LibEncumbrance {
         // release lifts it, and that release deletes the parked row first.
         // Every other release, the borrower claim's included, leaves it.
         if (s.parkedLenderLeg[loanId].collateralLien) return;
-        _decrementAggregate(lien.user, lien.asset, lien.tokenId, lien.amount);
+        _row(lien.user, LibVaultLienTypes.COLLATERAL, loanId, lien.asset, lien.tokenId, lien.amount, false);
         _unpledge(loanId, lien.asset, lien.assetType, lien.amount);
         lien.released = true;
         // #569 round-7 P1 — zero the per-loan amount on release so a
@@ -200,7 +201,7 @@ library LibEncumbrance {
                 lien.amount
             );
         }
-        _decrementAggregate(lien.user, lien.asset, lien.tokenId, consumed);
+        _row(lien.user, LibVaultLienTypes.COLLATERAL, loanId, lien.asset, lien.tokenId, consumed, false);
         _unpledge(loanId, lien.asset, lien.assetType, consumed);
         unchecked {
             lien.amount -= consumed;
@@ -248,10 +249,10 @@ library LibEncumbrance {
                 assetType: loan.collateralAssetType,
                 released: false
             });
-            _lien(loan.borrower, asset, tokenId, added);
+            _row(loan.borrower, LibVaultLienTypes.COLLATERAL, loanId, asset, tokenId, added, true);
             _pledge(loanId, asset, loan.collateralAssetType, added);
         } else {
-            _lien(lien.user, lien.asset, lien.tokenId, added);
+            _row(lien.user, LibVaultLienTypes.COLLATERAL, loanId, lien.asset, lien.tokenId, added, true);
             lien.amount += added;
             _pledge(loanId, lien.asset, lien.assetType, added);
         }
@@ -409,7 +410,7 @@ library LibEncumbrance {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         s.offerTokenHeld[positionToken][asset][tokenId] += amount;
         s.offerTokenHeldFrom[positionToken] = creator;
-        _lien(creator, asset, tokenId, amount);
+        _row(creator, LibVaultLienTypes.OFFER_HOLD, LibVaultLienTypes.holdRef(positionToken, asset, tokenId), asset, tokenId, amount, true);
     }
 
     /// @notice Release the whole of what is held for `positionToken` in
@@ -424,7 +425,7 @@ library LibEncumbrance {
         creator = s.offerTokenHeldFrom[positionToken];
         if (amount == 0) return (creator, 0);
         s.offerTokenHeld[positionToken][asset][tokenId] = 0;
-        _decrementAggregate(creator, asset, tokenId, amount);
+        _row(creator, LibVaultLienTypes.OFFER_HOLD, LibVaultLienTypes.holdRef(positionToken, asset, tokenId), asset, tokenId, amount, false);
     }
 
     // ─── #2814 / #3681 / Borrowing A — the borrowing reserve ───────────
@@ -454,7 +455,7 @@ library LibEncumbrance {
         reserved = row[holder] + amount;
         if (amount == 0) return reserved;
         row[holder] = reserved;
-        _lien(holder, asset, 0, amount);
+        _row(holder, LibVaultLienTypes.RESERVE, LibVaultLienTypes.reserveRef(borrowingId, kind), asset, 0, amount, true);
     }
 
     /// @notice Release `amount` of `holder`'s reserve of `kind` for
@@ -480,7 +481,7 @@ library LibEncumbrance {
             left = reserved - amount;
         }
         row[holder] = left;
-        _decrementAggregate(holder, asset, 0, amount);
+        _row(holder, LibVaultLienTypes.RESERVE, LibVaultLienTypes.reserveRef(borrowingId, kind), asset, 0, amount, false);
     }
 
     function _reserveRow(uint256 borrowingId, uint8 kind)
@@ -763,6 +764,77 @@ library LibEncumbrance {
         _decrementAggregate(payer, asset, 0, amount);
     }
 
+    // ─── Rate auction liens — #4132 ──────────────────────────────────────
+
+    /// @notice An auction or bid lien was asked to release more than it holds.
+    error AuctionHoldInsufficient(uint256 id, uint256 requested, uint256 held);
+
+    /// @notice Hold `amount` more of an auction's collateral, already in the
+    ///         borrower's vault as free balance, under the auction's lien.
+    ///         The one writer, with {unlienAuctionCollateral}, of
+    ///         `RateAuction.collateralHeld`; both also move the owner's
+    ///         `auctionHeld` total and the shared `encumbered` aggregate
+    ///         (tokenId 0), so the held amount is never free balance and the
+    ///         two figures cannot drift apart (AUC-074). The collateral is
+    ///         NOT counted as pledged: an auction pays no fee and must not
+    ///         move the concentration cap for every borrower of the asset
+    ///         (design section 13, item 5).
+    function lienAuctionCollateral(uint256 auctionId, uint256 amount) internal {
+        if (amount == 0) return;
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.RateAuction storage a = s.rateAuctions[auctionId];
+        a.collateralHeld += amount;
+        s.auctionHeld[a.borrower][a.collateralAsset] += amount;
+        _lien(a.borrower, a.collateralAsset, 0, amount);
+    }
+
+    /// @notice Release `amount` of an auction's collateral lien: to free
+    ///         balance (a release) or to a loan's own collateral lien (a
+    ///         settle). Reverts past what the auction holds, so nothing can
+    ///         release collateral already moved to a loan.
+    function unlienAuctionCollateral(uint256 auctionId, uint256 amount) internal {
+        if (amount == 0) return;
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.RateAuction storage a = s.rateAuctions[auctionId];
+        uint256 held = a.collateralHeld;
+        if (amount > held) revert AuctionHoldInsufficient(auctionId, amount, held);
+        unchecked {
+            a.collateralHeld = held - amount;
+            s.auctionHeld[a.borrower][a.collateralAsset] -= amount;
+        }
+        _decrementAggregate(a.borrower, a.collateralAsset, 0, amount);
+    }
+
+    /// @notice Hold `amount` more of a bidder's money, already in the
+    ///         bidder's vault as free balance, under the bid's lien. The one
+    ///         writer, with {unlienAuctionBid}, of `AuctionBid.held`.
+    function lienAuctionBid(uint256 bidId, uint256 amount) internal {
+        if (amount == 0) return;
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.AuctionBid storage b = s.auctionBids[bidId];
+        address asset = s.rateAuctions[b.auctionId].lendingAsset;
+        b.held += amount;
+        s.auctionHeld[b.bidder][asset] += amount;
+        _lien(b.bidder, asset, 0, amount);
+    }
+
+    /// @notice Release `amount` of a bid's lien: to free balance (a release)
+    ///         or to the loan's principal (a settle). Reverts past what the
+    ///         bid holds, so nothing can release money already lent.
+    function unlienAuctionBid(uint256 bidId, uint256 amount) internal {
+        if (amount == 0) return;
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.AuctionBid storage b = s.auctionBids[bidId];
+        address asset = s.rateAuctions[b.auctionId].lendingAsset;
+        uint256 held = b.held;
+        if (amount > held) revert AuctionHoldInsufficient(bidId, amount, held);
+        unchecked {
+            b.held = held - amount;
+            s.auctionHeld[b.bidder][asset] -= amount;
+        }
+        _decrementAggregate(b.bidder, asset, 0, amount);
+    }
+
     // ─── Fill collateral lien — #3851 ───────────────────────────────────
 
     /// @notice Lien `amount` of `borrower`'s ERC-20 `asset`, just funded into
@@ -788,6 +860,25 @@ library LibEncumbrance {
         _decrementAggregate(borrower, asset, 0, amount);
     }
 
+    /// @notice Lien `amount` of `lender`'s ERC-20 `asset` as the principal
+    ///         of a lender side built in the call (#4132: a rate auction's
+    ///         filled bid, moved here from the bid's lien in the same step).
+    ///         Released by the match core ({releaseFillPrincipal}) in the step
+    ///         that delivers it, so the money is never free in between. Held
+    ///         in the shared `encumbered` aggregate (tokenId 0); it lives only
+    ///         inside the one call that places and draws it.
+    function lienFillPrincipal(address lender, address asset, uint256 amount) internal {
+        if (amount == 0) return;
+        _lien(lender, asset, 0, amount);
+    }
+
+    /// @notice Release a fill principal lien ({lienFillPrincipal}) as the
+    ///         match core delivers the principal.
+    function releaseFillPrincipal(address lender, address asset, uint256 amount) internal {
+        if (amount == 0) return;
+        _decrementAggregate(lender, asset, 0, amount);
+    }
+
     // ─── Lending balance lien — #3811 ─────────────────────────────────────
 
     /// @notice Lien `amount` of `owner`'s just-deposited (or already free)
@@ -810,7 +901,7 @@ library LibEncumbrance {
         // #4163 — the balance's waiting-since time moves with the arrival.
         LibLendingBalance.noteArrival(owner, lendingAsset, before, amount);
         s.setAsideByAsset[lendingAsset] += amount;
-        _lien(owner, lendingAsset, 0, amount);
+        _row(owner, LibVaultLienTypes.LENDING_MANDATE, uint256(uint160(lendingAsset)), lendingAsset, 0, amount, true);
         LibLendingBalance.syncFeed(owner, lendingAsset);
     }
 
@@ -829,7 +920,7 @@ library LibEncumbrance {
         }
         uint256 setAside = s.setAsideByAsset[lendingAsset];
         s.setAsideByAsset[lendingAsset] = setAside > amount ? setAside - amount : 0;
-        _decrementAggregate(owner, lendingAsset, 0, amount);
+        _row(owner, LibVaultLienTypes.LENDING_MANDATE, uint256(uint160(lendingAsset)), lendingAsset, 0, amount, false);
         LibLendingBalance.syncFeed(owner, lendingAsset);
     }
 
@@ -867,7 +958,7 @@ library LibEncumbrance {
             assetType: loan.collateralAssetType,
             released: false
         });
-        _lien(loan.borrower, asset, tokenId, amount);
+        _row(loan.borrower, LibVaultLienTypes.COLLATERAL, loanId, asset, tokenId, amount, true);
         _pledge(loanId, asset, loan.collateralAssetType, amount);
         notifyTierExclusion(loanId, false);
     }
@@ -925,6 +1016,8 @@ library LibEncumbrance {
             oldLien.assetType == newLoan.collateralAssetType;
 
         if (sameKey) {
+            // #3379 B3 part 2 — the vault row moves to the new loan, same vault.
+            LibVaultLedger.lienRekey(oldLien.user, LibVaultLienTypes.COLLATERAL, oldLoanId, newLoanId);
             // Same (user, asset, tokenId, amount, kind) → just move
             // the record key.
             s.loanCollateralLien[newLoanId] = LibVaipakam.Encumbrance({
@@ -978,11 +1071,15 @@ library LibEncumbrance {
     ///         Only ERC20 Lender offers reach this path — call sites
     ///         (in `OfferCreateFacet._pullCreatorAssetsClassic`)
     ///         already gate on `offerType == Lender && assetType == ERC20`.
+    ///         With `rowOpened` the creator's vault already opened the lien's
+    ///         row under the creator's commitment (#3379 B3 part 2c), so only
+    ///         the Diamond's own record is written here.
     function createOfferPrincipalLien(
         uint256 offerId,
         address creator,
         address lendingAsset,
-        uint256 amount
+        uint256 amount,
+        bool rowOpened
     ) internal {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Encumbrance storage lien = s.offerPrincipalLien[offerId];
@@ -998,7 +1095,7 @@ library LibEncumbrance {
             assetType: LibVaipakam.AssetType.ERC20,
             released: false
         });
-        _lien(creator, lendingAsset, 0, amount);
+        if (!rowOpened) _row(creator, LibVaultLienTypes.OFFER_PRINCIPAL, offerId, lendingAsset, 0, amount, true);
     }
 
     /// @notice Decrement the offer-principal lock by `consumed` — used
@@ -1024,7 +1121,7 @@ library LibEncumbrance {
                 lien.amount
             );
         }
-        _decrementAggregate(lien.user, lien.asset, lien.tokenId, consumed);
+        _row(lien.user, LibVaultLienTypes.OFFER_PRINCIPAL, offerId, lien.asset, lien.tokenId, consumed, false);
         unchecked {
             lien.amount -= consumed;
         }
@@ -1047,7 +1144,7 @@ library LibEncumbrance {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Encumbrance storage lien = s.offerPrincipalLien[offerId];
         if (lien.released || lien.user == address(0)) return;
-        _lien(lien.user, lien.asset, lien.tokenId, added);
+        _row(lien.user, LibVaultLienTypes.OFFER_PRINCIPAL, offerId, lien.asset, lien.tokenId, added, true);
         lien.amount += added;
     }
 
@@ -1059,7 +1156,7 @@ library LibEncumbrance {
         LibVaipakam.Encumbrance storage lien = s.offerPrincipalLien[offerId];
         if (lien.released || lien.user == address(0)) return;
         if (lien.amount > 0) {
-            _decrementAggregate(lien.user, lien.asset, lien.tokenId, lien.amount);
+            _row(lien.user, LibVaultLienTypes.OFFER_PRINCIPAL, offerId, lien.asset, lien.tokenId, lien.amount, false);
         }
         lien.released = true;
     }
@@ -1121,6 +1218,21 @@ library LibEncumbrance {
     ///      compiled once per facet, not once per lien family.
     function _lien(address user, address asset, uint256 tokenId, uint256 amount) private {
         LibVaultLedger.adjust(user, LibVaultLedger.LIENED, asset, tokenId, amount, true);
+    }
+
+    /// @dev #3379 B3 part 2 — raise or lower one lien row of `user`'s vault
+    ///      (class and `ref`, `LibVaultLienTypes`), and its liened figure with
+    ///      it. One call site per facet for every row-keyed lien family.
+    function _row(
+        address user,
+        uint8 class_,
+        uint256 ref,
+        address asset,
+        uint256 tokenId,
+        uint256 amount,
+        bool up
+    ) private {
+        LibVaultLedger.lienAdjust(user, class_, ref, asset, tokenId, amount, up);
     }
 
     /// @dev #3379 B3 — lower the liened figure (see {_lien}).
@@ -1267,8 +1379,8 @@ library LibEncumbrance {
         if (lien.released || lien.user == address(0)) return; // nothing to move
         address from = lien.user;
         if (from == newUser) return;
-        _decrementAggregate(from, lien.asset, lien.tokenId, lien.amount);
-        _lien(newUser, lien.asset, lien.tokenId, lien.amount);
+        _row(from, LibVaultLienTypes.COLLATERAL, loanId, lien.asset, lien.tokenId, lien.amount, false);
+        _row(newUser, LibVaultLienTypes.COLLATERAL, loanId, lien.asset, lien.tokenId, lien.amount, true);
         lien.user = newUser;
         notifyTierExclusion(loanId, false);
     }

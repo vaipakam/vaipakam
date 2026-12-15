@@ -50,6 +50,7 @@ import {RefinancePayoffPermitHelper} from "./helpers/RefinancePayoffPermitHelper
 import {LibTestPayout} from "./helpers/LibTestPayout.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
 import {LibBorrowing} from "../src/libraries/LibBorrowing.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title  T092AutoLifecycleIntegrationTest
@@ -502,7 +503,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         ERC20(mockCollateralERC20).approve(borrowerVault, type(uint256).max);
 
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -596,7 +597,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
             LibAutoRefinanceCheck.RefinanceCapsRequired.selector
         );
         vm.prank(borrower);
-        OfferCreateFacet(address(diamond)).createOffer(
+        LibTestOfferPost.poster().createOffer(address(diamond), 
             _refinanceTaggedOfferParams(loanId, 400),
             type(uint64).max
         );
@@ -617,7 +618,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
             LibAutoRefinanceCheck.RefinanceRateExceedsCap.selector
         );
         vm.prank(borrower);
-        OfferCreateFacet(address(diamond)).createOffer(
+        LibTestOfferPost.poster().createOffer(address(diamond), 
             _refinanceTaggedOfferParams(loanId, 400),
             type(uint64).max
         );
@@ -648,7 +649,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
             LibAutoRefinanceCheck.RefinanceTargetPastGrace.selector
         );
         vm.prank(borrower);
-        OfferCreateFacet(address(diamond)).createOffer(
+        LibTestOfferPost.poster().createOffer(address(diamond), 
             _refinanceTaggedOfferParams(loanId, 400),
             type(uint64).max
         );
@@ -676,7 +677,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
             LibVaipakam.gracePeriod(l.durationDays);
 
         vm.prank(borrower);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             _refinanceTaggedOfferParams(loanId, 400),
             type(uint64).max
         );
@@ -705,8 +706,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
             uint64(block.timestamp + 365 days)
         );
         vm.prank(borrower);
-        uint256 refinanceOfferId = OfferCreateFacet(address(diamond))
-            .createOffer(_refinanceTaggedOfferParams(loanId, 400), type(uint64).max);
+        uint256 refinanceOfferId = LibTestOfferPost.poster().createOffer(address(diamond), _refinanceTaggedOfferParams(loanId, 400), type(uint64).max);
         // Offer has the tag persisted.
         LibVaipakam.Offer memory o =
             OfferCancelFacet(address(diamond)).getOfferDetails(refinanceOfferId);
@@ -918,8 +918,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         vm.prank(borrower);
         _s().setAutoRefinanceCaps(loanId, true, 600, uint64(block.timestamp + 365 days));
         vm.prank(borrower);
-        uint256 taggedOfferId = OfferCreateFacet(address(diamond))
-            .createOffer(_refinanceTaggedOfferParams(loanId, 400), type(uint64).max);
+        uint256 taggedOfferId = LibTestOfferPost.poster().createOffer(address(diamond), _refinanceTaggedOfferParams(loanId, 400), type(uint64).max);
 
         vm.prank(borrower);
         vm.expectRevert(
@@ -1177,7 +1176,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         ERC20(mockCollateralERC20).approve(borrowerVault, type(uint256).max);
 
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -1246,7 +1245,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
             OfferCreateFacet.InvalidRefinanceTarget.selector
         );
         vm.prank(borrower);
-        OfferCreateFacet(address(diamond)).createOffer(params, type(uint64).max);
+        LibTestOfferPost.poster().createOffer(address(diamond), params, type(uint64).max);
     }
 
     // ─── T-092 #548 — fixture helpers smoke test ────────────────────────
@@ -1327,8 +1326,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
 
         // Step 3: borrower creates the refinance-tagged offer.
         vm.prank(borrower);
-        uint256 refinanceOfferId = OfferCreateFacet(address(diamond))
-            .createOffer(_refinanceTaggedOfferParams(oldLoanId, 400), type(uint64).max);
+        uint256 refinanceOfferId = LibTestOfferPost.poster().createOffer(address(diamond), _refinanceTaggedOfferParams(oldLoanId, 400), type(uint64).max);
 
         // Step 4: provision a new lender with wallet + vault funded
         // via the #548 fixture helpers.
@@ -1378,8 +1376,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         vm.prank(borrower);
         _s().setAutoRefinanceCaps(oldLoanId, true, 600, uint64(block.timestamp + 365 days));
         vm.prank(borrower);
-        uint256 refinanceOfferId = OfferCreateFacet(address(diamond))
-            .createOffer(_refinanceTaggedOfferParams(oldLoanId, 400), type(uint64).max);
+        uint256 refinanceOfferId = LibTestOfferPost.poster().createOffer(address(diamond), _refinanceTaggedOfferParams(oldLoanId, 400), type(uint64).max);
         // #576 — the persisted carry-over decision is stamped true at create
         // for this clean original-borrower / single-value / live-lien /
         // matching-identity offer.
@@ -1467,7 +1464,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
 
         vm.prank(borrower);
         uint256 offerId =
-            OfferCreateFacet(address(diamond)).createOffer(params, type(uint64).max);
+            LibTestOfferPost.poster().createOffer(address(diamond), params, type(uint64).max);
 
         LibVaipakam.Offer memory o =
             OfferCancelFacet(address(diamond)).getOfferDetails(offerId);
@@ -1489,8 +1486,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
             oldLoanId, true, 600, uint64(block.timestamp + 365 days)
         );
         vm.prank(borrower);
-        uint256 taggedOfferId = OfferCreateFacet(address(diamond))
-            .createOffer(_refinanceTaggedOfferParams(oldLoanId, 400), type(uint64).max);
+        uint256 taggedOfferId = LibTestOfferPost.poster().createOffer(address(diamond), _refinanceTaggedOfferParams(oldLoanId, 400), type(uint64).max);
 
         // setOfferCollateral on a tagged offer reverts.
         vm.prank(borrower);
@@ -1538,8 +1534,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
             oldLoanId, true, 600, uint64(block.timestamp + 365 days)
         );
         vm.prank(borrower);
-        uint256 taggedOfferId = OfferCreateFacet(address(diamond))
-            .createOffer(_refinanceTaggedOfferParams(oldLoanId, 400), type(uint64).max);
+        uint256 taggedOfferId = LibTestOfferPost.poster().createOffer(address(diamond), _refinanceTaggedOfferParams(oldLoanId, 400), type(uint64).max);
 
         // A real lender offer: since #3851 the match loads each stored side
         // once and refuses an id that names no offer (InvalidOfferType) before
@@ -1570,7 +1565,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         vm.prank(lender);
         ERC20(mockERC20).approve(lenderVault, type(uint256).max);
         vm.prank(lender);
-        return OfferCreateFacet(address(diamond)).createOffer(
+        return LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -1621,8 +1616,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
             oldLoanId, true, 600, uint64(block.timestamp + 365 days)
         );
         vm.prank(borrower);
-        taggedOfferId = OfferCreateFacet(address(diamond))
-            .createOffer(_refinanceTaggedOfferParams(oldLoanId, 400), type(uint64).max);
+        taggedOfferId = LibTestOfferPost.poster().createOffer(address(diamond), _refinanceTaggedOfferParams(oldLoanId, 400), type(uint64).max);
         RefinancePayoffPermitHelper.attach(address(diamond), borrower, mockERC20, taggedOfferId);
     }
 
@@ -1750,7 +1744,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
 
         vm.prank(borrower);
         vm.expectRevert(OfferCreateFacet.InvalidRefinanceTarget.selector);
-        OfferCreateFacet(address(diamond)).createOffer(params, type(uint64).max);
+        LibTestOfferPost.poster().createOffer(address(diamond), params, type(uint64).max);
     }
 
     function test_576_refinanceTaggedOffer_notTransferableViaObligation()
@@ -1773,8 +1767,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
             oldLoanId, true, 600, uint64(block.timestamp + 365 days)
         );
         vm.prank(borrower);
-        uint256 taggedOfferId = OfferCreateFacet(address(diamond))
-            .createOffer(_refinanceTaggedOfferParams(oldLoanId, 400), type(uint64).max);
+        uint256 taggedOfferId = LibTestOfferPost.poster().createOffer(address(diamond), _refinanceTaggedOfferParams(oldLoanId, 400), type(uint64).max);
         LibTestTiming.waitOutTermsAge(address(diamond), taggedOfferId); // #3443
 
         // #3844 — a refinance request does not name the loan as one to take
@@ -1837,8 +1830,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
             oldLoanId, true, 600, uint64(block.timestamp + 365 days)
         );
         vm.prank(borrower);
-        taggedOfferId = OfferCreateFacet(address(diamond))
-            .createOffer(_refinanceTaggedOfferParams(oldLoanId, 400), type(uint64).max);
+        taggedOfferId = LibTestOfferPost.poster().createOffer(address(diamond), _refinanceTaggedOfferParams(oldLoanId, 400), type(uint64).max);
         newLender = _provisionFundedActorWithVault(
             lenderLabel, mockERC20, LOAN_PRINCIPAL * 4
         );

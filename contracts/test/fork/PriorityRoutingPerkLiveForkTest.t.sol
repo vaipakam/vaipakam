@@ -20,6 +20,7 @@ import {OfferCreateFacet} from "../../src/facets/OfferCreateFacet.sol";
 import {ServiceCapacityFacet} from "../../src/facets/ServiceCapacityFacet.sol";
 import {OracleFacet} from "../../src/facets/OracleFacet.sol";
 import {LoanFacet} from "../../src/facets/LoanFacet.sol";
+import {LibTestOfferPost} from "../helpers/TestOfferPoster.sol";
 
 /**
  * @title  PriorityRoutingPerkLiveForkTest
@@ -260,7 +261,7 @@ contract PriorityRoutingPerkLiveForkTest is Test {
         vm.prank(borrower);
         IERC20(collateral).approve(diamond, collateralAmount);
         vm.prank(borrower);
-        offerId = OfferCreateFacet(diamond).createOffer(
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,

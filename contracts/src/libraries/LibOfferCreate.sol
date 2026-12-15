@@ -24,6 +24,7 @@ import {CadenceAdmissionFacet} from "../facets/CadenceAdmissionFacet.sol";
 import {VaipakamNFTFacet} from "../facets/VaipakamNFTFacet.sol";
 import {EncumbranceMutateFacet} from "../facets/EncumbranceMutateFacet.sol";
 import {ProfileFacet} from "../facets/ProfileFacet.sol";
+import {RiskAccessFacet} from "../facets/RiskAccessFacet.sol";
 import {OfferCreateFacet} from "../facets/OfferCreateFacet.sol";
 
 /**
@@ -267,8 +268,7 @@ library LibOfferCreate {
         // original loan). The riskier of the two legs governs and NFT rentals
         // tier off the value-bearing prepay token — see `LibRiskAccess`.
         if (LibVaipakam.cfgRiskAccessGateEnabled() && !s.saleVehicleCreate) {
-            LibRiskAccess.assertActorMayTransact(
-                s,
+            RiskAccessFacet(address(this)).requireActorMayTransact(
                 creator,
                 LibRiskAccess.PairId({
                     lendAsset: params.lendingAsset,
@@ -402,8 +402,8 @@ library LibOfferCreate {
         offer.periodicInterestCadence = cadence;
     }
 
-    /// @dev Computes the ERC-20 amount the Permit2 path needs to pull
-    ///      for an offer created via {createOfferWithPermit}. Mirrors
+    /// @dev Computes the ERC-20 amount a post sets aside (what a Permit2
+    ///      post's vault pulls, and the lien's amount). Mirrors
     ///      the classic path's asset selection: lender-side ERC-20
     ///      loan = principal, borrower-side ERC-20 loan = collateral,
     ///      borrower-side NFT rental = prepay+buffer.
@@ -498,69 +498,6 @@ library LibOfferCreate {
         );
         if (!success) revert IVaipakamErrors.NFTMintFailed();
 
-        // Offer-creator escrow lock. An offer pre-vaults the creator's
-        // ERC20 stake into their own vault at create-time (the pull ran
-        // before this finish step). Mark it encumbered in the same
-        // `encumbered[user][asset][0]` aggregate the vault-withdraw
-        // chokepoint reads, so the creator cannot withdraw the locked
-        // stake out from under a still-open offer. An offer has exactly
-        // ONE creator-side escrow, so the single `offerPrincipalLien`
-        // primitive serves both legs (asset-agnostic):
-        //   - T-407-C (#566): ERC20 Lender offer → its `amountMax`
-        //     principal in `lendingAsset`.
-        //   - #573 (security): ERC20-borrow Borrower offer with ERC20
-        //     collateral → its `collateralAmountMax` in `collateralAsset`.
-        //     Closes the pre-acceptance drain (e.g. `withdrawVPFIFromVault`
-        //     unstaking VPFI pledged as collateral before a lender accepts,
-        //     which would mint an under-collateralized loan).
-        // Released on cancel / single-fill accept / dust-close /
-        // lazy-expiry, decremented per partial fill, and (borrower leg)
-        // handed off to the loan-collateral lien at acceptance. NFT
-        // legs hold the token itself in custody (no fungible aggregate,
-        // no ERC20 drain door) so they're out of scope. `creatorPullAmount`
-        // returns the exact pre-vaulted amount for each shape — reused so
-        // the lien can never drift from what was actually pulled.
-        if (
-            params.offerType == LibVaipakam.OfferType.Lender &&
-            params.assetType == LibVaipakam.AssetType.ERC20
-        ) {
-            LibFacet.crossFacetCall(
-                abi.encodeWithSelector(
-                    EncumbranceMutateFacet.createOfferPrincipalLien.selector,
-                    offerId,
-                    creator,
-                    params.lendingAsset,
-                    creatorPullAmount(offerId, params)
-                ),
-                bytes4(0)
-            );
-        } else if (
-            params.offerType == LibVaipakam.OfferType.Borrower &&
-            params.assetType == LibVaipakam.AssetType.ERC20 &&
-            params.collateralAssetType == LibVaipakam.AssetType.ERC20 &&
-            !LibVaipakam.storageSlot().offers[offerId].refinanceCarryOver
-        ) {
-            // #576 — a CARRY-OVER refinance offer pledged NO fresh collateral
-            // (the carry-over skip in `_pullCreatorAssetsClassic`), so there is
-            // nothing to escrow-lock here. Locking would encumber
-            // `collateralAmountMax` of collateral that was never deposited — a
-            // phantom lien double-counting the carried collateral (already
-            // liened under the OLD loan, retagged at refinance). The
-            // `!isCarryOver` guard keeps the #573 escrow lock for every ordinary
-            // Borrower offer (incl. transferred / ranged / untagged refinances,
-            // which DO pledge fresh collateral).
-            LibFacet.crossFacetCall(
-                abi.encodeWithSelector(
-                    EncumbranceMutateFacet.createOfferPrincipalLien.selector,
-                    offerId,
-                    creator,
-                    params.collateralAsset,
-                    creatorPullAmount(offerId, params)
-                ),
-                bytes4(0)
-            );
-        }
-
         // #3242 — the offer enters the book through one host,
         // {OfferBookFacet.openOfferOnBook}: it applies the two book bounds
         // (the value floor and the per-wallet open-offer cap, both read from
@@ -570,6 +507,80 @@ library LibOfferCreate {
         // warning band on the checked rate with the creator's acknowledgement.
         // A refusal reverts this whole create.
         OfferBookFacet(address(this)).openOfferOnBook(offerId, route, params.rateFarFromAverageAcknowledged);
+    }
+
+    /**
+     * @notice What the creator of offer `offerId` sets aside in its vault by
+     *         posting it, and whether that is held under the offer's own lien.
+     *         The one rule both the lien step ({lienCreatorStake}) and the
+     *         creator's commitment (`LibOfferCommitment`) read, so the lien
+     *         the vault opens and the one the Diamond records cannot differ.
+     *
+     *         Under a lien (the offer's one creator-side lock, released on
+     *         cancel, a whole fill, a dust close or a lapse, lowered on each
+     *         part fill, and on the borrower leg handed to the loan's
+     *         collateral lien at acceptance):
+     *           - an ERC-20 lender offer: `amountMax` (or `amount`) of the
+     *             lending asset (T-407-C, #566);
+     *           - an ERC-20 borrower offer with ERC-20 collateral:
+     *             `collateralAmountMax` (or `collateralAmount`) of the
+     *             collateral (#573), except a carry-over refinance request,
+     *             which sets aside nothing new: its collateral stays under the
+     *             old loan's lien (#576).
+     *         Set aside without a lien of this kind: an NFT lent or pledged
+     *         (one for an ERC-721, else the quantity), and a rental's prepay.
+     */
+    function creatorStake(uint256 offerId, LibVaipakam.CreateOfferParams calldata params)
+        internal
+        view
+        returns (address asset, uint256 tokenId, uint256 amount, bool liened)
+    {
+        bool erc20Loan = params.assetType == LibVaipakam.AssetType.ERC20;
+        if (params.offerType == LibVaipakam.OfferType.Lender) {
+            if (erc20Loan) return (params.lendingAsset, 0, creatorPullAmount(offerId, params), true);
+            return (params.lendingAsset, params.tokenId, _nftUnits(params.assetType, params.quantity), false);
+        }
+        if (!erc20Loan) return (params.prepayAsset, 0, creatorPullAmount(offerId, params), false);
+        if (params.collateralAssetType != LibVaipakam.AssetType.ERC20) {
+            return (
+                params.collateralAsset,
+                params.collateralTokenId,
+                _nftUnits(params.collateralAssetType, params.collateralQuantity),
+                false
+            );
+        }
+        if (LibVaipakam.storageSlot().offers[offerId].refinanceCarryOver) return (params.collateralAsset, 0, 0, false);
+        return (params.collateralAsset, 0, creatorPullAmount(offerId, params), true);
+    }
+
+    function _nftUnits(LibVaipakam.AssetType kind, uint256 quantity) private pure returns (uint256) {
+        return kind == LibVaipakam.AssetType.ERC721 ? 1 : quantity;
+    }
+
+    /**
+     * @notice Record the lien on what the creator set aside for offer
+     *         `offerId` ({creatorStake}; the pull ran before this step).
+     *         Every creation route runs it before {finish}.
+     * @param  rowOpened True when the creator's vault already opened the
+     *         lien's row under the creator's commitment
+     *         (`LibOfferCommitment.open`, #3379 B3 part 2c): the Diamond then
+     *         records only its own side. False on the routes that do not yet
+     *         present a commitment, where the Diamond opens the row as before.
+     */
+    function lienCreatorStake(
+        address creator,
+        uint256 offerId,
+        LibVaipakam.CreateOfferParams calldata params,
+        bool rowOpened
+    ) internal {
+        (address asset,, uint256 amount, bool liened) = creatorStake(offerId, params);
+        if (!liened) return;
+        LibFacet.crossFacetCall(
+            abi.encodeWithSelector(
+                EncumbranceMutateFacet.createOfferPrincipalLien.selector, offerId, creator, asset, amount, rowOpened
+            ),
+            bytes4(0)
+        );
     }
 
     /**

@@ -406,6 +406,11 @@ interface BaseEnv {
    *  cap change on chain, or a hold or release that has not landed for longer
    *  than the pass needs. Read-only; ships off. */
   LIQUIDITY_TIER_ALERT_ENABLED?: string;
+  /** 'true' arms the confidence-tier pass's ops alert for hours with no
+   *  verdict on a held step (#4450, PRC-554): as many hours in a row as a
+   *  loss needs in which the keeper's readings neither cleared nor failed the
+   *  held step. Read-only; ships off. */
+  CONFIDENCE_NO_VERDICT_ALERT_ENABLED?: string;
 
   // Protocol upkeep pass (#2984). `secret_text` like the flags above.
   /** 'true' arms the protocol upkeep pass (in addition to KEEPER_ENABLED):
@@ -754,6 +759,7 @@ export const PLAIN_VAR_KEYS = [
   'CONFIDENCE_READING_ENABLED',
   'CONFIDENCE_EXTRA_ASSETS',
   'LIQUIDITY_TIER_ALERT_ENABLED',
+  'CONFIDENCE_NO_VERDICT_ALERT_ENABLED',
   'TIER_LTV_REFRESH_AFTER_SEC',
   'REWARD_ZEROED_DAY_ENABLED',
   'REWARD_ZEROED_DAY_WINDOW_DAYS',
@@ -992,6 +998,7 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     CONFIDENCE_READING_ENABLED: raw.CONFIDENCE_READING_ENABLED,
     CONFIDENCE_EXTRA_ASSETS: raw.CONFIDENCE_EXTRA_ASSETS,
     LIQUIDITY_TIER_ALERT_ENABLED: raw.LIQUIDITY_TIER_ALERT_ENABLED,
+    CONFIDENCE_NO_VERDICT_ALERT_ENABLED: raw.CONFIDENCE_NO_VERDICT_ALERT_ENABLED,
     TIER_LTV_REFRESH_AFTER_SEC: raw.TIER_LTV_REFRESH_AFTER_SEC,
     REWARD_ZEROED_DAY_ENABLED: raw.REWARD_ZEROED_DAY_ENABLED,
     REWARD_ZEROED_DAY_WINDOW_DAYS: raw.REWARD_ZEROED_DAY_WINDOW_DAYS,

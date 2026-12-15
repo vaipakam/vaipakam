@@ -50,8 +50,8 @@ contract GasSuiteTest is GasSuiteBase {
     /// forge-config: default.isolate = true
     function test_isolation_repeatReadsTheSame() public {
         LibVaipakam.CreateOfferParams memory p = _params(LibVaipakam.OfferType.Lender);
-        Measured memory a = _measure("_probe_isolated_1", lender, abi.encodeCall(OfferCreateFacet.createOffer, (p, type(uint64).max)));
-        Measured memory b = _measure("_probe_isolated_2", lender, abi.encodeCall(OfferCreateFacet.createOffer, (p, type(uint64).max)));
+        Measured memory a = _measure("_probe_isolated_1", lender, _postCall(p));
+        Measured memory b = _measure("_probe_isolated_2", lender, _postCall(p));
         // The second offer finds the lender's vault and counters already
         // written (non-zero to non-zero), so it may read a little lower; it
         // must not read the warm figure the next test shows.
@@ -64,8 +64,8 @@ contract GasSuiteTest is GasSuiteBase {
     /// forge-config: default.isolate = false
     function test_isolation_offRepeatReadsLower() public {
         LibVaipakam.CreateOfferParams memory p = _params(LibVaipakam.OfferType.Lender);
-        Measured memory iso = _measure("_probe_warm_1", lender, abi.encodeCall(OfferCreateFacet.createOffer, (p, type(uint64).max)));
-        Measured memory warm = _measure("_probe_warm_2", lender, abi.encodeCall(OfferCreateFacet.createOffer, (p, type(uint64).max)));
+        Measured memory iso = _measure("_probe_warm_1", lender, _postCall(p));
+        Measured memory warm = _measure("_probe_warm_2", lender, _postCall(p));
         assertLt(warm.gas * 10, iso.gas * 8, "without isolation the repeat reads warm and lower");
     }
 
@@ -75,7 +75,7 @@ contract GasSuiteTest is GasSuiteBase {
         _measure(
             "offer_post",
             lender,
-            abi.encodeCall(OfferCreateFacet.createOffer, (_params(LibVaipakam.OfferType.Lender), type(uint64).max))
+            _postCall(_params(LibVaipakam.OfferType.Lender))
         );
     }
 

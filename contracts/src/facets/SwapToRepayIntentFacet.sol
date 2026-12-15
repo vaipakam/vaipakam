@@ -223,9 +223,6 @@ contract SwapToRepayIntentFacet is
 
     /// @dev §5.6 master switch is OFF on this chain.
     error IntentSurfaceDisabled();
-    /// @dev Codex round-8 P1 #6 — neither leg can enter the surface
-    ///      until its token is admin-allowlisted.
-    error IntentTokenNotAllowed(address token);
     /// @dev §5.5 — no-double-commit guard.
     error IntentAlreadyCommitted(uint256 loanId);
     /// @dev Codex round-2 P1 #6 — reverse-index uniqueness; the same
@@ -408,10 +405,6 @@ contract SwapToRepayIntentFacet is
             loan.collateralLiquidity != LibVaipakam.LiquidityStatus.Liquid ||
             loan.principalLiquidity != LibVaipakam.LiquidityStatus.Liquid
         ) revert UnsupportedLoanShape();
-        if (!s.cfgIntentAllowedPrincipalTokens[loan.principalAsset])
-            revert IntentTokenNotAllowed(loan.principalAsset);
-        if (!s.cfgIntentAllowedCollateralTokens[loan.collateralAsset])
-            revert IntentTokenNotAllowed(loan.collateralAsset);
         LibAuth.requireBorrowerNftOwner(loan);
         LibAuth.requireNotLenderSide(loan);
         // #3887 — no priced collateral close while the holder is Held.

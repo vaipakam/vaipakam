@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaultLedger} from "../../src/libraries/LibVaultLedger.sol";
+import {LibVaultLienTypes} from "../../src/vault/LibVaultLienTypes.sol";
 import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
 import {LibTierRecord} from "../../src/libraries/LibTierRecord.sol";
 import {LibReentrancyGuard} from "../../src/libraries/LibReentrancyGuard.sol";
@@ -1850,6 +1851,13 @@ contract TestMutatorFacet {
         if (!prev.released && prev.assetType == LibVaipakam.AssetType.ERC20 && prev.amount != 0) {
             s.collateralPledged[prev.asset] -= prev.amount;
         }
+        // An overwritten live lien's vault row goes with it, so the new one
+        // opens under the same key.
+        if (!prev.released && prev.amount != 0) {
+            LibVaultLedger.lienAdjust(
+                prev.user, LibVaultLienTypes.COLLATERAL, loanId, prev.asset, prev.tokenId, prev.amount, false
+            );
+        }
         s.loanCollateralLien[loanId] = LibVaipakam.Encumbrance({
             user: user,
             asset: asset,
@@ -1858,7 +1866,9 @@ contract TestMutatorFacet {
             assetType: assetType,
             released: false
         });
-        LibVaultLedger.adjust(user, LibVaultLedger.LIENED, asset, tokenId, amount, true);
+        // The vault's own row for the loan, as the real writer opens it, so a
+        // later release through LibEncumbrance finds it.
+        LibVaultLedger.lienAdjust(user, LibVaultLienTypes.COLLATERAL, loanId, asset, tokenId, amount, true);
         if (assetType == LibVaipakam.AssetType.ERC20) s.collateralPledged[asset] += amount;
     }
 

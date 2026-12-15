@@ -187,6 +187,10 @@ export interface DeploymentFacets {
   /** #3410 — split out of `autoLifecycleFacet`. */
   autoLifecycleSettingsFacet?: HexAddress;
   autoExtendChargeFacet?: HexAddress;
+  /** #4132 — the rate auction: borrower and bidder entries. */
+  rateAuctionFacet?: HexAddress;
+  /** #4132 — the rate auction: close, settle and release. */
+  rateAuctionSettleFacet?: HexAddress;
   /** Retired (#4137): present only in records from before its removal. */
   backstopFacet?: HexAddress;
   consolidationFacet?: HexAddress;

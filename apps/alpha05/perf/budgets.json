@@ -43,7 +43,7 @@
       "source": "build",
       "unit": "bytes",
       "what": "The contract ABIs the first screen loads, summed after gzip: the named ABI chunks among the first-screen files, plus the ABI literals inside the other first-screen files (each facet’s own ABI travels with the code that reads it).",
-      "budget": 66233,
+      "budget": 67212,
       "tolerance": 0.005,
       "toleranceReason": "The ABIs change only when the contracts do, and such a change should state its cost here. Half a percent (about 1 kB) covers compression differences between Node versions.",
       "before": 378880,
@@ -63,6 +63,10 @@
         {
           "budget": 66233,
           "reason": "Wave 9's contract changes (same-call loan creation stage 2, the opening-stamp bound, the due-window rule) added errors and events to the shared list every facet carries, about 0.6 kB gzip on the first screen; the first screen loads no more facets than after part 3."
+        },
+        {
+          "budget": 67212,
+          "reason": "The rate auction (#4132) adds its errors and events to the shared list every facet carries, about 1 kB gzip on the first screen (66,233 to 67,212, measured locally on the PR's merge with W9 at 4982801); the first screen loads no more facets."
         }
       ]
     },
