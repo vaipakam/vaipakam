@@ -43,6 +43,8 @@ import {RepayPeriodicFacet} from "../src/facets/RepayPeriodicFacet.sol";
 import {SwapToRepayFacet} from "../src/facets/SwapToRepayFacet.sol";
 import {SwapToRepayPartialFacet} from "../src/facets/SwapToRepayPartialFacet.sol";
 import {SwapToRepayIntentFacet} from "../src/facets/SwapToRepayIntentFacet.sol";
+import {GraceSaleFacet} from "../src/facets/GraceSaleFacet.sol";
+import {GraceSaleQuoteFacet} from "../src/facets/GraceSaleQuoteFacet.sol";
 import {IntentDispatchFacet} from "../src/facets/IntentDispatchFacet.sol";
 import {AutoLifecycleFacet} from "../src/facets/AutoLifecycleFacet.sol";
 import {AutoLifecycleSettingsFacet} from "../src/facets/AutoLifecycleSettingsFacet.sol";
@@ -179,7 +181,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](254); // #3851 +getOfferIdToLoanIdRaw (was 253); #4137 -setBackstopAbsorbCashRaw (was 254); #3396 PK-1 +encumberParkedLegRaw (was 253); #4184 +setCanonicalVpfiChainRaw (was 252); #3844 +setTakeoverOfferLoanRaw (was 251); #3649 +setFeeFloorsRaw (was 250); #3538 +setFallbackGate (was 249); #3569 -setTreasuryAddress (was 250); #910 +setKeeperTierRaw +setTierLiqDiscountBpsRaw (was 248); #3272 p2 -setEthUsdFeedRaw -setWethContractRaw (was 250); #3205 -getLockedTokenCount -getOperatorApprovalEpoch -getOperatorApprovalGrantEpoch -forceSetLockWithoutCounter (was 254); #3204 -setVaultVersionRaw -setMandatoryVaultVersionRaw (was 256); #2828 -clearTransportBatchDaysRaw (was 257); protected vault +setTrackedHoldingRaw (was 256); #1209 r2 +pushSellerClaimRaw (was 255); #1209 -setLenderPaidThroughRaw -setLenderPaidThroughWithPrincipalRaw -setLenderMarkVoidedRaw -setLenderTenureStartRaw (was 259); #2961 +setPacketDisposedRaw (was 258); #2876 +setOfferPrepayListingExecutorRaw (was 257); #1980 -setBorrowerLifVpfiHeldRaw (was 258); #918 setDayDeliveryProvedByRaw -> setDayDeliveryLandedRaw (net 0); #2910 PR 2 -setRemitReservationFinalizedRaw -setReleasedRemitHistoryRaw -setRemitReservationReleasedRaw (was 261); #2910 -setRecoveryAttributionRaw (was 262); #2875 item 3 +setRecycleBucketAbsorbedRaw -setRecycleCustodyRelocatedRaw -setReleasedRemitStrandedRaw -setRemitReleasedCountRaw (was 264, net 262); #2875 -clearDayLapseClockRaw -setReceivedRemitRaw (was 266); #1944 +setDayDeliveryProvedByRaw -setMirrorCommitReservedRaw (net 0); #2740 -getPrincipalPlusAccruedInterest -getTreasuryAndPrecloseFee +getSaleLegs (was 267); #2736 +setTierLtvCacheRaw (was 266); #1820 +guardedVpfiOutAndBackRaw (was 265); pre-d6 retirement -setRemitSplitOnWireRaw -unadmitTransportBatchRaw -setPacketDayListRaw +clearPacketAttestedRaw +relocateFreshIngressRaw (was 266); #2621 +setExpectedSourceChainIdsRaw (was 265); #2559 r5 +setPerkCreditsRaw (was 264); #2559 r2 +setPerkStateRaw (was 263); #1219 Codex #2556 r1 +setArmingFeeRateRaw (was 262); #1566 S3 +1-0 (swap-to-repay lot raw) (was 261); #1566 S2b +setFallbackVaultCustodyRaw (was 260); #2459 r6 +setChainConsumedRecycledRaw; #2459 r5 -uncreditFreshInHolderRaw -uncreditFreshForPacketRaw (the demotion no longer unwinds custody); #2459 r4 +setAggregatorAdapterRaw; PR 1 re-review +2 raw (expiry begun, re-credit tally); A2-iii +3 raw (attested caps, ledger reservation, day needs); 3b-ii-A2 r22 +loanSideRewardPaidRaw; #2342 +setLegacyFrozenVpfiRaw; 3b-ii-A2 +13 raw reads +5 raw writes; #1566 closure 2 — +creditInflowRawWithBefore (was 200); slice 4 PR B +5; cutover PR 2 +5; transport epochs 3b-i r3 +3; #2258 raw release +3; 3b-ii-A +1, then -1 with the pre-list scene (Codex #2296 items 2 and 4); r26 +1 flexible caps; 3b-ii-A2 r21 +1 ledger reservation
+        selectors = new bytes4[](255); // #3334 +checkGrantRaw (was 254); #3851 +getOfferIdToLoanIdRaw (was 253); #4137 -setBackstopAbsorbCashRaw (was 254); #3396 PK-1 +encumberParkedLegRaw (was 253); #4184 +setCanonicalVpfiChainRaw (was 252); #3844 +setTakeoverOfferLoanRaw (was 251); #3649 +setFeeFloorsRaw (was 250); #3538 +setFallbackGate (was 249); #3569 -setTreasuryAddress (was 250); #910 +setKeeperTierRaw +setTierLiqDiscountBpsRaw (was 248); #3272 p2 -setEthUsdFeedRaw -setWethContractRaw (was 250); #3205 -getLockedTokenCount -getOperatorApprovalEpoch -getOperatorApprovalGrantEpoch -forceSetLockWithoutCounter (was 254); #3204 -setVaultVersionRaw -setMandatoryVaultVersionRaw (was 256); #2828 -clearTransportBatchDaysRaw (was 257); protected vault +setTrackedHoldingRaw (was 256); #1209 r2 +pushSellerClaimRaw (was 255); #1209 -setLenderPaidThroughRaw -setLenderPaidThroughWithPrincipalRaw -setLenderMarkVoidedRaw -setLenderTenureStartRaw (was 259); #2961 +setPacketDisposedRaw (was 258); #2876 +setOfferPrepayListingExecutorRaw (was 257); #1980 -setBorrowerLifVpfiHeldRaw (was 258); #918 setDayDeliveryProvedByRaw -> setDayDeliveryLandedRaw (net 0); #2910 PR 2 -setRemitReservationFinalizedRaw -setReleasedRemitHistoryRaw -setRemitReservationReleasedRaw (was 261); #2910 -setRecoveryAttributionRaw (was 262); #2875 item 3 +setRecycleBucketAbsorbedRaw -setRecycleCustodyRelocatedRaw -setReleasedRemitStrandedRaw -setRemitReleasedCountRaw (was 264, net 262); #2875 -clearDayLapseClockRaw -setReceivedRemitRaw (was 266); #1944 +setDayDeliveryProvedByRaw -setMirrorCommitReservedRaw (net 0); #2740 -getPrincipalPlusAccruedInterest -getTreasuryAndPrecloseFee +getSaleLegs (was 267); #2736 +setTierLtvCacheRaw (was 266); #1820 +guardedVpfiOutAndBackRaw (was 265); pre-d6 retirement -setRemitSplitOnWireRaw -unadmitTransportBatchRaw -setPacketDayListRaw +clearPacketAttestedRaw +relocateFreshIngressRaw (was 266); #2621 +setExpectedSourceChainIdsRaw (was 265); #2559 r5 +setPerkCreditsRaw (was 264); #2559 r2 +setPerkStateRaw (was 263); #1219 Codex #2556 r1 +setArmingFeeRateRaw (was 262); #1566 S3 +1-0 (swap-to-repay lot raw) (was 261); #1566 S2b +setFallbackVaultCustodyRaw (was 260); #2459 r6 +setChainConsumedRecycledRaw; #2459 r5 -uncreditFreshInHolderRaw -uncreditFreshForPacketRaw (the demotion no longer unwinds custody); #2459 r4 +setAggregatorAdapterRaw; PR 1 re-review +2 raw (expiry begun, re-credit tally); A2-iii +3 raw (attested caps, ledger reservation, day needs); 3b-ii-A2 r22 +loanSideRewardPaidRaw; #2342 +setLegacyFrozenVpfiRaw; 3b-ii-A2 +13 raw reads +5 raw writes; #1566 closure 2 — +creditInflowRawWithBefore (was 200); slice 4 PR B +5; cutover PR 2 +5; transport epochs 3b-i r3 +3; #2258 raw release +3; 3b-ii-A +1, then -1 with the pre-list scene (Codex #2296 items 2 and 4); r26 +1 flexible caps; 3b-ii-A2 r21 +1 ledger reservation
         // APPEND VIA A CURSOR, never a hand-written index (#1457 r11).
         //
         // Hand-numbered slots made a specific merge outcome silent: two
@@ -611,6 +613,7 @@ contract HelperTest {
         selectors[n++] = TestMutatorFacet.setExpectedSourceChainIdsRaw.selector; // #2621
         selectors[n++] = TestMutatorFacet.pushSellerClaimRaw.selector; // #1209 r2
         selectors[n++] = TestMutatorFacet.setTrackedHoldingRaw.selector; // protected vault: per-token ledger
+        selectors[n++] = TestMutatorFacet.checkGrantRaw.selector; // #3334 grant-check probe
         // #951 v2 (Codex #959 bind-to-live) — setSaleListingCollateralRaw removed
         // with the snapshot mapping; the accept binds `>=` live collateral.
         // #687-B: the former tail entries ([83]-[87]: setBackstopAbsorbCashRaw,
@@ -3471,6 +3474,31 @@ contract HelperTest {
 
     /// #4132 — the rate auction's steps anyone may call. Mirrors
     /// `DeployDiamond._getRateAuctionSettleSelectors`.
+    /// #3334 — the grace-period sale. Mirrors `DeployDiamond._getGraceSaleSelectors`.
+    function getGraceSaleFacetSelectors() public pure returns (bytes4[] memory s) {
+        s = new bytes4[](9);
+        s[0] = GraceSaleFacet.postGraceSale.selector;
+        s[1] = GraceSaleFacet.postGraceSaleByAnyone.selector;
+        s[2] = GraceSaleFacet.cancelGraceSale.selector;
+        s[3] = GraceSaleFacet.clearGraceSaleByAnyone.selector;
+        s[4] = GraceSaleFacet.requireIntentFillAllowed.selector;
+        s[5] = GraceSaleFacet.graceSaleWindow.selector;
+        s[6] = GraceSaleFacet.graceSaleExtension.selector;
+        s[7] = GraceSaleFacet.setGraceSaleEnabled.selector;
+        s[8] = GraceSaleFacet.graceSaleEnabled.selector;
+    }
+
+    /// #3334 — the grace-period sale's reads. Mirrors `DeployDiamond._getGraceSaleQuoteSelectors`.
+    function getGraceSaleQuoteFacetSelectors() public pure returns (bytes4[] memory s) {
+        s = new bytes4[](6);
+        s[0] = GraceSaleQuoteFacet.getTakingAmount.selector;
+        s[1] = GraceSaleQuoteFacet.getMakingAmount.selector;
+        s[2] = GraceSaleQuoteFacet.getGraceSale.selector;
+        s[3] = GraceSaleQuoteFacet.graceSalePriceNow.selector;
+        s[4] = GraceSaleQuoteFacet.graceSaleRouteNow.selector;
+        s[5] = GraceSaleQuoteFacet.planGraceSaleByAnyone.selector;
+    }
+
     function getRateAuctionSettleFacetSelectors() public pure returns (bytes4[] memory s) {
         s = new bytes4[](7);
         s[0] = RateAuctionSettleFacet.closeRateAuction.selector;

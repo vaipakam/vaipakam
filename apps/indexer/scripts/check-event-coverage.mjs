@@ -92,6 +92,10 @@ const DELIBERATELY_NOT_HANDLED = {
     "#3752 — the run record of a close on the holder's instruction; the loan closes through SwapToRepayExecuted in the same transaction, which the indexer handles. Showing the closing as 'repaid by your instruction' is the indexer follow-up of #3752",
   ExitReductionRun:
     "#3752 — the run record of a reduction on the holder's instruction; the loan's principal and collateral change through SwapToRepayPartialExecuted in the same transaction, which the indexer handles",
+  GraceSaleOrderPosted:
+    "#3334 — a grace-period sale order posted on a loan (by its holder, or at the floor by anyone); the loan does not change until a fill, which closes it through SwapToRepayIntentFilled. Showing the open sale is the indexer follow-up of #3334",
+  GraceSaleOrderEnded:
+    "#3334 — a grace-period sale order taken down (the holder cancelled it, or a repayment or cure did); the loan does not change. The indexer follow-up of #3334 shows it",
   RepaidWithVaultAsset:
     "#4210 — the record of a repayment paid by selling a token from the holder's vault; the loan closes or its principal falls through LoanRepaid / PartialRepaid in the same transaction, which the indexer handles. Showing the sale (token sold, proceeds, leftover) is the indexer follow-up of #4210",
   ExtensionFeeCharged:

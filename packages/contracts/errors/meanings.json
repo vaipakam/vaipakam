@@ -1942,6 +1942,80 @@
     "NotBound": {
       "actor": "operator",
       "message": "The sequencer outage record is not bound to its price guard yet, so it has no feed to read. Nothing was recorded; bind it first."
+    },
+    "GraceSaleDisabled": {
+      "actor": "operator",
+      "message": "Selling collateral during the grace period is switched off on this network. Repay the loan or add collateral instead."
+    },
+    "GraceSaleNotAllowed": {
+      "actor": "user",
+      "message": "This loan's terms do not allow its collateral to be sold before default. Repay the loan or add collateral instead."
+    },
+    "GraceSaleUnsupportedLoan": {
+      "actor": "user",
+      "message": "Only an open loan that lends and takes tokens can have its collateral sold during the grace period."
+    },
+    "GraceSaleWindow": {
+      "actor": "user",
+      "message": "The sale must end after now and before the grace period ends. Pick an end time inside that window."
+    },
+    "GraceSaleNotInGrace": {
+      "actor": "user",
+      "message": "The sale at the floor price can only be posted after the due date and before the grace period ends."
+    },
+    "GraceSaleOptedOut": {
+      "actor": "user",
+      "message": "The borrower turned off the sale anyone may start in the grace period for this loan."
+    },
+    "GraceSaleLot": {
+      "actor": "user",
+      "message": "The amount to sell must be more than zero and no more than the loan's collateral."
+    },
+    "GraceSalePrices": {
+      "actor": "user",
+      "message": "The starting price must be above zero and at least the lowest price."
+    },
+    "GraceSaleNamedTakerMismatch": {
+      "actor": "user",
+      "message": "The order's allowed buyer does not match the buyer named for the sale. Name the same buyer in both."
+    },
+    "GraceSaleNotLive": {
+      "actor": "user",
+      "message": "This loan has no live grace-period sale."
+    },
+    "GraceSaleFillRefused": {
+      "actor": "user",
+      "message": "This sale cannot be filled now: it has ended, it is for another buyer, the price offered is below the current price, the loan's default would now sell only what is needed, or the network is still recovering from an outage."
+    },
+    "GraceSaleWholeLotOnly": {
+      "actor": "user",
+      "message": "A grace-period sale is filled whole. Fill the full amount on sale."
+    },
+    "GraceSaleDefaultRefused": {
+      "actor": "user",
+      "message": "This loan's default could not go ahead now, so no sale may be started for it. The borrower can still start their own."
+    },
+    "GraceSalePriceDistrusted": {
+      "actor": "user",
+      "message": "The price check does not trust a price for this loan right now, so no sale may be started for it. Try again later."
+    },
+    "GraceSaleSequencerRecovering": {
+      "actor": "user",
+      "message": "The network is still recovering from an outage, and the borrower keeps that time. Try again once it ends."
+    },
+    "GraceSalePairNotCalm": {
+      "actor": "user",
+      "message": "The price of this loan's assets has moved too much in the last hours, or not enough hourly price records exist yet. Try again later."
+    },
+    "IntentFillReceiverNotDiamond": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "This order does not pay the platform, which must settle the loan, so it cannot be filled."
+    },
+    "IntentFillMakerNotVault": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "This order does not sell from the loan's own vault, so it cannot be filled."
     }
   }
 }

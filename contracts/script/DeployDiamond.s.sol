@@ -46,6 +46,8 @@ import {RepayPeriodicFacet} from "../src/facets/RepayPeriodicFacet.sol";
 import {SwapToRepayFacet} from "../src/facets/SwapToRepayFacet.sol";
 import {SwapToRepayPartialFacet} from "../src/facets/SwapToRepayPartialFacet.sol";
 import {SwapToRepayIntentFacet} from "../src/facets/SwapToRepayIntentFacet.sol";
+import {GraceSaleFacet} from "../src/facets/GraceSaleFacet.sol";
+import {GraceSaleQuoteFacet} from "../src/facets/GraceSaleQuoteFacet.sol";
 import {IntentDispatchFacet} from "../src/facets/IntentDispatchFacet.sol";
 import {AutoLifecycleFacet} from "../src/facets/AutoLifecycleFacet.sol";
 import {AutoExtendChargeFacet} from "../src/facets/AutoExtendChargeFacet.sol";
@@ -771,6 +773,9 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #4132 - the rate auction: the borrower's and bidder's entries, and
         // the close, settle and release anyone may call.
         RateAuctionFacet rateAuctionFacet = RateAuctionFacet(ArtifactDeploy.deploy(type(RateAuctionFacet).name));
+        GraceSaleFacet graceSaleFacet = GraceSaleFacet(ArtifactDeploy.deploy(type(GraceSaleFacet).name));
+        GraceSaleQuoteFacet graceSaleQuoteFacet =
+            GraceSaleQuoteFacet(ArtifactDeploy.deploy(type(GraceSaleQuoteFacet).name));
         RateAuctionSettleFacet rateAuctionSettleFacet =
             RateAuctionSettleFacet(ArtifactDeploy.deploy(type(RateAuctionSettleFacet).name));
         VaultAssetRepayFacet vaultAssetRepayFacet =
@@ -829,7 +834,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
         // ── Step 3: Build facet cuts ────────────────────────────────────
         // 37 facets (DiamondCutFacet already added by constructor)
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](166);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](168);
 
         cuts[0] = _buildCut(address(loupeFacet), _getLoupeSelectors());
         cuts[1] = _buildCut(address(ownershipFacet), _getOwnershipSelectors());
@@ -1030,6 +1035,9 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #4132 - the rate auction.
         cuts[164] = _buildCut(address(rateAuctionFacet), _getRateAuctionSelectors());
         cuts[165] = _buildCut(address(rateAuctionSettleFacet), _getRateAuctionSettleSelectors());
+        // #3334 - the grace-period sale on the limit-order route.
+        cuts[166] = _buildCut(address(graceSaleFacet), _getGraceSaleSelectors());
+        cuts[167] = _buildCut(address(graceSaleQuoteFacet), _getGraceSaleQuoteSelectors());
         cuts[26] = _buildCut(address(rewardReporterFacet), _getRewardReporterSelectors());
         cuts[27] = _buildCut(address(rewardAggregatorFacet), _getRewardAggregatorSelectors());
         cuts[28] = _buildCut(address(configFacet), _getConfigSelectors());
@@ -1896,6 +1904,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writeFacet("autoExtendChargeFacet", address(autoExtendChargeFacet));
         Deployments.writeFacet("rateAuctionFacet", address(rateAuctionFacet));
         Deployments.writeFacet("rateAuctionSettleFacet", address(rateAuctionSettleFacet));
+        Deployments.writeFacet("graceSaleFacet", address(graceSaleFacet));
+        Deployments.writeFacet("graceSaleQuoteFacet", address(graceSaleQuoteFacet));
         Deployments.writeFacet("encumbranceMutateFacet",  address(encumbranceMutateFacet));
         // #393 v1 — LenderIntentVault standing-terms surface.
         Deployments.writeFacet("lenderIntentFacet",       address(lenderIntentFacet));
@@ -4070,6 +4080,34 @@ contract DeployDiamond is Script, ArtifactRootBase {
     }
 
     /// @dev #4132 - the rate auction's steps anyone may call.
+    /// @dev Selectors for `GraceSaleFacet` (#3334) - the grace-period sale of
+    ///      collateral on the limit-order route, its fill rule and amount answers.
+    function _getGraceSaleSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](9);
+        s[0] = GraceSaleFacet.postGraceSale.selector;
+        s[1] = GraceSaleFacet.postGraceSaleByAnyone.selector;
+        s[2] = GraceSaleFacet.cancelGraceSale.selector;
+        s[3] = GraceSaleFacet.clearGraceSaleByAnyone.selector;
+        s[4] = GraceSaleFacet.requireIntentFillAllowed.selector;
+        s[5] = GraceSaleFacet.graceSaleWindow.selector;
+        s[6] = GraceSaleFacet.graceSaleExtension.selector;
+        s[7] = GraceSaleFacet.setGraceSaleEnabled.selector;
+        s[8] = GraceSaleFacet.graceSaleEnabled.selector;
+    }
+
+    /// @dev Selectors for `GraceSaleQuoteFacet` (#3334) - the grace-period
+    ///      sale's reads: the order's amounts, the price now, the default
+    ///      route and the sizing of an order by anyone.
+    function _getGraceSaleQuoteSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](6);
+        s[0] = GraceSaleQuoteFacet.getTakingAmount.selector;
+        s[1] = GraceSaleQuoteFacet.getMakingAmount.selector;
+        s[2] = GraceSaleQuoteFacet.getGraceSale.selector;
+        s[3] = GraceSaleQuoteFacet.graceSalePriceNow.selector;
+        s[4] = GraceSaleQuoteFacet.graceSaleRouteNow.selector;
+        s[5] = GraceSaleQuoteFacet.planGraceSaleByAnyone.selector;
+    }
+
     function _getRateAuctionSettleSelectors() internal pure returns (bytes4[] memory s) {
         s = new bytes4[](7);
         s[0] = RateAuctionSettleFacet.closeRateAuction.selector;

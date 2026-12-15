@@ -191,6 +191,10 @@ export interface DeploymentFacets {
   rateAuctionFacet?: HexAddress;
   /** #4132 — the rate auction: close, settle and release. */
   rateAuctionSettleFacet?: HexAddress;
+  /** #3334 — the grace-period sale on the limit-order route. */
+  graceSaleFacet?: HexAddress;
+  /** #3334 — the grace-period sale's reads (order amounts, price, route). */
+  graceSaleQuoteFacet?: HexAddress;
   /** Retired (#4137): present only in records from before its removal. */
   backstopFacet?: HexAddress;
   consolidationFacet?: HexAddress;

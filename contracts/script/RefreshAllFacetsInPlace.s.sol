@@ -74,6 +74,8 @@ import {OfferParallelSaleFacet} from "../src/facets/OfferParallelSaleFacet.sol";
 import {SwapToRepayFacet} from "../src/facets/SwapToRepayFacet.sol";
 import {SwapToRepayPartialFacet} from "../src/facets/SwapToRepayPartialFacet.sol";
 import {SwapToRepayIntentFacet} from "../src/facets/SwapToRepayIntentFacet.sol";
+import {GraceSaleFacet} from "../src/facets/GraceSaleFacet.sol";
+import {GraceSaleQuoteFacet} from "../src/facets/GraceSaleQuoteFacet.sol";
 import {IntentConfigFacet} from "../src/facets/IntentConfigFacet.sol";
 import {VPFIDiscountAccumulatorFacet} from "../src/facets/VPFIDiscountAccumulatorFacet.sol";
 import {MirrorTierReceiverFacet} from "../src/facets/MirrorTierReceiverFacet.sol";
@@ -494,7 +496,12 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
     // and bidder's entries) and RateAuctionSettleFacet (close, settle,
     // release). All their selectors are new (Adds); the two are refreshed
     // together.
-    uint256 public constant EXPECTED_FACETS = 166;
+    // 166 -> 168: GraceSaleFacet and GraceSaleQuoteFacet (#3334), the
+    // grace-period sale on the limit-order route and its reads. All their
+    // selectors are new (Adds); refreshed together and with
+    // IntentDispatchFacet, SwapToRepayIntentFacet and the repay and cure
+    // facets, which self-call them.
+    uint256 public constant EXPECTED_FACETS = 168;
 
     /// @notice #1566 slice 3 - the target Diamond predates the fill lock; see
     ///         {_requireSlice3Diamond}.
@@ -1834,6 +1841,12 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
             "rateAuctionSettleFacet",
             ArtifactDeploy.deploy(type(RateAuctionSettleFacet).name),
             _getRateAuctionSettleSelectors()
+        );
+        items[166] = Item("graceSaleFacet", ArtifactDeploy.deploy(type(GraceSaleFacet).name), _getGraceSaleSelectors());
+        items[167] = Item(
+            "graceSaleQuoteFacet",
+            ArtifactDeploy.deploy(type(GraceSaleQuoteFacet).name),
+            _getGraceSaleQuoteSelectors()
         );
         items[26] = Item("rewardReporterFacet", ArtifactDeploy.deploy(type(RewardReporterFacet).name), _getRewardReporterSelectors());
         // #1222 M3 B3 — `getChainRecycledLedger` /
