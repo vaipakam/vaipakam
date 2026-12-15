@@ -486,6 +486,11 @@
       "flag": "SEQUENCER_RECORD_ENABLED",
       "evidence": "apps/keeper/src/sequencerRecord.ts"
     },
+    "SequencerOutageRecord.record()": {
+      "class": "gap",
+      "issue": "#4455",
+      "why": "brings the platform's own sequencer outage record up to now from the guard's own feed; no one chooses a value. Unrecorded, the outage clock reads the feed's rounds live after the last record, and any history they no longer hold counts as outage for at most the unreadable-state cap. The keeper's sequencer record pass is to call it when the feed has a round newer than the record, shipped disarmed"
+    },
     "PriceGuard.recordRate(address,bytes32)": {
       "class": "gap",
       "issue": "#3683",

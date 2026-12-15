@@ -178,7 +178,9 @@ library LibPeriodicInterest {
     ///      Annual→slot 4) — since `gracePeriod(d)` returns the grace
     ///      for the first bucket whose `maxDurationDays > d`, we shift
     ///      by one so that e.g. a 30-day Monthly cadence lands in
-    ///      slot 1 (maxDays=30, default 1 day) and not slot 2.
+    ///      slot 1 (maxDays=30, default 1 day) and not slot 2. A grace end
+    ///      inside the latest sequencer outage window moves to the window's
+    ///      end, as {LibLoanClock.graceEnd} does.
     function settleAllowedFromAt(
         LibVaipakam.Loan storage loan
     ) internal view returns (uint256) {
@@ -191,7 +193,11 @@ library LibPeriodicInterest {
         // than slot 2 (< 90d → 3 days). Slot 4 (≥ 365d → 30 days,
         // governs post-maturity) is reserved for post-maturity grace
         // and does NOT govern any cadence checkpoint.
-        return boundary + LibVaipakam.gracePeriod(days_ - 1);
+        // #4455 / #3525 — like the loan's own grace end, a period's grace
+        // end inside the latest sequencer outage window moves to the
+        // window's end (PLT-091): nobody settles against a borrower for a
+        // period they could not pay in.
+        return LibLoanClock.outageMoved(boundary + LibVaipakam.gracePeriod(days_ - 1));
     }
 
     /// @dev The current period's shortfall: {periodShortfall} at the next
