@@ -347,6 +347,10 @@ const copySource = {
     approveUnknown:
       'Approve the token — one confirmation, or two if your wallet needs an older approval reset to zero first (still checking).',
     sign: 'Sign the terms you just read — a free signature, no gas.',
+    // #3379 B3 part 2c — a post is signed for your own vault, which sets
+    // aside only what the signature names.
+    signPost:
+      'Sign the offer you just read — a free signature, no gas. Your vault sets aside only what this signature names.',
     approve:
       'Approve the token — you allow the protocol to take the amount shown above. This is a transaction.',
     approveReset:
@@ -2073,6 +2077,7 @@ const copySource = {
     phase: {
       approving: 'Approve the total in your wallet…',
       checking: 'Checking each loan again…',
+      committing: 'Sign each request in your wallet — a free signature that names exactly that request…',
       submitting: 'Confirm the transaction in your wallet…',
       signing: 'Sign each request’s payoff permit in your wallet…',
       attaching: 'Confirm the transaction that attaches the permits…',

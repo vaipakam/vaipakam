@@ -17,12 +17,20 @@
  *     zero degradation for the common wallet.
  *  2. SINGLE-TRANSACTION posting: with the Permit2 approval standing
  *     and no Diamond allowance, the permit path sends exactly ONE
- *     transaction (createOfferWithPermit) and leaves no Diamond
- *     allowance behind — the whole point of #1038.
+ *     transaction (createOffer carrying a Permit2 proof, #3379 B3 part
+ *     2c: the Permit2 signature names the lender's VAULT as spender and
+ *     the OfferPost commitment as its witness, so it is also the post's
+ *     proof and no separate OfferPost signature is asked for) and leaves
+ *     no Diamond allowance behind — the whole point of #1038.
  *  3. CLASSIC FALLBACK: a wallet that refuses the Permit2 typed-data
  *     request (fixture flag → EIP-1193 4001) degrades to the
  *     approve+create sequence and still succeeds — Permit2 is an
  *     upgrade, never a gate.
+ *
+ *  Since #3379 B3 part 2c the classic path also asks for ONE OfferPost
+ *  signature (the post's vault proof). A lender without a vault signs
+ *  against the address the post creates it at, in the same transaction,
+ *  so no vault transaction is ever added to the counts below.
  */
 import { erc20Abi, maxUint256 } from 'viem';
 import { test, expect } from '../lib/wallet-fixture';
@@ -65,6 +73,7 @@ async function setLenderWethAllowance(
   await confirm(hash, `ERC-20 approve for ${account.address}`);
 }
 
+
 test('a wallet without a Permit2 approval keeps the classic path, silently', async ({
   launchWallet,
 }) => {
@@ -82,8 +91,10 @@ test('a wallet without a Permit2 approval keeps the classic path, silently', asy
   // The permit path never engaged — not attempted-and-failed, SKIPPED:
   // no Permit2 typed-data request ever reached the wallet…
   expect(flags.permit2SignatureRequests).toBe(0);
-  // …and the classic sequence ran: approve + createOffer.
+  // …and the classic sequence ran: approve + createOffer, the post proven
+  // by one OfferPost signature in the vault's domain (#3379 B3 part 2c).
   expect(flags.sentTransactions).toBeGreaterThanOrEqual(2);
+  expect(flags.typedDataRequests.OfferPost).toBe(1);
 });
 
 test('permit path posts an offer in a single transaction, leaving no Diamond allowance', async ({
@@ -112,6 +123,9 @@ test('permit path posts an offer in a single transaction, leaving no Diamond all
   expect(flags.permit2SignatureRequests).toBe(1);
   expect(flags.permit2Rejections).toBe(0);
   expect(flags.sentTransactions).toBe(1);
+  // The Permit2 signature IS the post's proof (its witness is the OfferPost
+  // commitment), so no separate OfferPost signature was asked for.
+  expect(flags.typedDataRequests.OfferPost ?? 0).toBe(0);
   // …and no standing DIAMOND allowance was left behind (permit
   // hygiene: the pull was one-shot, via Permit2).
   expect(await wethAllowance(account.address, DIAMOND)).toBe(before);
@@ -135,6 +149,8 @@ test('a wallet refusing Permit2 typed data degrades to the classic approve path'
 
   // The permit path was attempted and refused…
   expect(flags.permit2Rejections).toBeGreaterThanOrEqual(1);
-  // …and the classic sequence completed: approve + createOffer.
+  // …and the classic sequence completed: approve + createOffer, proven by
+  // one OfferPost signature.
   expect(flags.sentTransactions).toBeGreaterThanOrEqual(2);
+  expect(flags.typedDataRequests.OfferPost).toBe(1);
 });
