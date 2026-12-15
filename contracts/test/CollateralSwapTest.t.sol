@@ -352,7 +352,7 @@ contract CollateralSwapTest is InstantMarketBase {
         uint64 until = uint64(vm.getBlockTimestamp() + 1 hours);
         vm.prank(taker);
         vm.expectPartialRevert(IVaipakamErrors.ExposureLimitReached.selector);
-        CollateralSwapFacet(address(diamond)).swapCollateral(loanId, newColl, 0, 0, calls, until);
+        CollateralSwapFacet(address(diamond)).swapCollateral(loanId, newColl, 0, 0, _none(), calls, until);
         assertEq(_vaultBal(taker, mockCollateralERC20), vaultBefore, "nothing sold");
         assertEq(_loan(loanId).collateralAsset, mockCollateralERC20, "loan unchanged");
     }
@@ -381,7 +381,7 @@ contract CollateralSwapTest is InstantMarketBase {
         uint64 until = uint64(vm.getBlockTimestamp() + 1 hours);
         vm.prank(taker);
         vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.PledgeRecordShort.selector, newColl));
-        CollateralSwapFacet(address(diamond)).swapCollateral(loanId, newColl, 0, 0, calls, until);
+        CollateralSwapFacet(address(diamond)).swapCollateral(loanId, newColl, 0, 0, _none(), calls, until);
         assertEq(_vaultBal(taker, mockCollateralERC20), vaultBefore, "nothing sold");
         assertEq(_loan(loanId).collateralAsset, mockCollateralERC20, "loan unchanged");
     }

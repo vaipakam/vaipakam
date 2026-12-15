@@ -40,6 +40,7 @@ import {BasketOfferFacet} from "../src/facets/BasketOfferFacet.sol";
 import {BasketLoanFacet} from "../src/facets/BasketLoanFacet.sol";
 import {BasketAcceptFacet} from "../src/facets/BasketAcceptFacet.sol";
 import {BasketSignedOfferFacet} from "../src/facets/BasketSignedOfferFacet.sol";
+import {BasketSlotFacet} from "../src/facets/BasketSlotFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
 import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
@@ -516,6 +517,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         BasketAcceptFacet basketAcceptFacet = BasketAcceptFacet(ArtifactDeploy.deploy(type(BasketAcceptFacet).name));
         // #4537 A3c — accepting a lender's signed basket offer.
         BasketSignedOfferFacet basketSignedOfferFacet = BasketSignedOfferFacet(ArtifactDeploy.deploy(type(BasketSignedOfferFacet).name));
+        // #4537 A3d — a lender's basket Auto-lend slot.
+        BasketSlotFacet basketSlotFacet = BasketSlotFacet(ArtifactDeploy.deploy(type(BasketSlotFacet).name));
         RepayFacet repayFacet = RepayFacet(ArtifactDeploy.deploy(type(RepayFacet).name));
         RepayPeriodicFacet repayPeriodicFacet = RepayPeriodicFacet(ArtifactDeploy.deploy(type(RepayPeriodicFacet).name));
         SwapToRepayFacet swapToRepayFacet = SwapToRepayFacet(ArtifactDeploy.deploy(type(SwapToRepayFacet).name));
@@ -832,7 +835,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
         // ── Step 3: Build facet cuts ────────────────────────────────────
         // 37 facets (DiamondCutFacet already added by constructor)
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](168);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](169);
 
         cuts[0] = _buildCut(address(loupeFacet), _getLoupeSelectors());
         cuts[1] = _buildCut(address(ownershipFacet), _getOwnershipSelectors());
@@ -1032,6 +1035,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         cuts[166] = _buildCut(address(basketAcceptFacet), _getBasketAcceptSelectors());
         // #4537 A3c — accepting a lender's signed basket offer.
         cuts[167] = _buildCut(address(basketSignedOfferFacet), _getBasketSignedOfferSelectors());
+        // #4537 A3d — a lender's basket Auto-lend slot.
+        cuts[168] = _buildCut(address(basketSlotFacet), _getBasketSlotSelectors());
         cuts[26] = _buildCut(address(rewardReporterFacet), _getRewardReporterSelectors());
         cuts[27] = _buildCut(address(rewardAggregatorFacet), _getRewardAggregatorSelectors());
         cuts[28] = _buildCut(address(configFacet), _getConfigSelectors());
@@ -1763,6 +1768,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writeFacet("basketLoanFacet",         address(basketLoanFacet));
         Deployments.writeFacet("basketAcceptFacet",       address(basketAcceptFacet));
         Deployments.writeFacet("basketSignedOfferFacet",  address(basketSignedOfferFacet));
+        Deployments.writeFacet("basketSlotFacet",         address(basketSlotFacet));
         Deployments.writeFacet("repayFacet",              address(repayFacet));
         Deployments.writeFacet("repayPeriodicFacet",      address(repayPeriodicFacet));
         Deployments.writeFacet("swapToRepayFacet",        address(swapToRepayFacet));
@@ -2862,6 +2868,15 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s = new bytes4[](2);
         s[0] = BasketSignedOfferFacet.acceptSignedBasketOffer.selector;
         s[1] = BasketSignedOfferFacet.cancelSignedBasketOffer.selector;
+    }
+
+    /// @dev Selectors for `BasketSlotFacet` (#4537 A3d) — setting,
+    ///      cancelling and reading a lender's basket Auto-lend slot.
+    function _getBasketSlotSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](3);
+        s[0] = BasketSlotFacet.setBasketSlot.selector;
+        s[1] = BasketSlotFacet.cancelBasketSlot.selector;
+        s[2] = BasketSlotFacet.getBasketSlot.selector;
     }
 
     /// @dev Selectors for `BasketFacet` (#4537) — the basket switch and the

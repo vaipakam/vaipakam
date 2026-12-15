@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
+import {LibBasketSlot} from "../libraries/LibBasketSlot.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
@@ -201,6 +202,7 @@ contract LenderAdvanceFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
         bool consent,
         uint16 maxShareBps
     ) external nonReentrant whenNotPaused {
+        LibBasketSlot.requirePairKey(collateralAsset);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         if (consent) {
             LibVaipakam.assertMayOpenScreen(msg.sender);
@@ -342,6 +344,7 @@ contract LenderAdvanceFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
         external
         view
     {
+        LibBasketSlot.requirePairKey(collateralAsset);
         LibVaipakam.LenderIntent memory intent =
             LibVaipakam.storageSlot().lenderIntent[owner][lendingAsset][collateralAsset][slot];
         LibIntentFill.requireSlotLive(intent, owner);

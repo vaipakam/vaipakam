@@ -1321,6 +1321,14 @@
     "BasketSignedOfferFacet.acceptSignedBasketOffer(struct:LibSignedOffer.SignedOffer,struct:LibBasketAcceptTerms.CollateralLeg[],bytes,struct:LibBasketAcceptTerms.BasketAcceptTerms,bytes,struct:LibSignedOffer.FillAuth)": {
       "class": "user",
       "why": "the acceptor takes a signed basket offer for itself"
+    },
+    "BasketSlotFacet.setBasketSlot(address,uint8,struct:BasketSlotFacet.BasketSlotTerms,struct:LibVaipakam.BasketLeg[],bool,struct:LibVaipakam.IntentRateTerms,uint64)": {
+      "class": "user",
+      "why": "the lender's own basket Auto-lend slot"
+    },
+    "BasketSlotFacet.cancelBasketSlot(address,uint8)": {
+      "class": "user",
+      "why": "the lender's own basket Auto-lend slot"
     }
   }
 }

@@ -425,6 +425,7 @@ FACETS=(
   "BasketLoanFacet"
   "BasketAcceptFacet"
   "BasketSignedOfferFacet"
+  "BasketSlotFacet"
   "RewardClaimWalkFacet"
   "RewardForfeitWalkFacet"
   "RewardSweepWalkFacet"

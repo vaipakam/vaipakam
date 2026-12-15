@@ -47,8 +47,9 @@ contract BasketFacet is IVaipakamErrors {
     ///         market), so it cannot back a basket.
     error BasketLegNotLiquid(address asset);
 
-    /// @notice A lender's leg must state its own cap above zero and no
-    ///         amount; a borrower's leg must state an amount and no caps.
+    /// @notice A lender's leg must state its own cap, above zero and at most
+    ///         100% (10,000 basis points), and no amount; a borrower's leg
+    ///         must state an amount and no caps.
     error BasketLegTermsInvalid(address asset);
 
     /**
@@ -86,7 +87,7 @@ contract BasketFacet is IVaipakamErrors {
      * @param legs The legs (a lender's accepted assets, or a borrower's legs).
      * @param lendingAsset The asset lent.
      * @param lenderSide True for a lender's offer or slot (each leg names its
-     *        own cap above zero and no amount); false for a borrower's legs
+     *        own cap, 1 to 10,000 basis points, and no amount); false for a borrower's legs
      *        (an amount above zero and no caps; the caps are stamped at
      *        opening).
      */
@@ -101,7 +102,10 @@ contract BasketFacet is IVaipakamErrors {
             address a = legs[i].asset;
             if (
                 lenderSide
-                    ? (legs[i].lenderCapBps == 0 || legs[i].amount != 0 || legs[i].openingCapBps != 0)
+                    ? (
+                        legs[i].lenderCapBps == 0 || legs[i].lenderCapBps > LibVaipakam.BASIS_POINTS
+                            || legs[i].amount != 0 || legs[i].openingCapBps != 0
+                    )
                     : (legs[i].amount == 0 || legs[i].lenderCapBps != 0 || legs[i].openingCapBps != 0)
             ) revert BasketLegTermsInvalid(a);
             LibFacet.requireAssetNotPaused(a);

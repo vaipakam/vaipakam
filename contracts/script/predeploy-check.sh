@@ -284,6 +284,22 @@ else
   FAIL=1
 fi
 
+# The slot lists hold pair slots and basket slots (#4537 A3d); a walk reads a
+# slot's terms only through LibVaipakam.intentAt, and a pair entry refuses the
+# basket key by name before it reads a pair slot. Same AST artifacts as 1d.
+echo
+echo "[predeploy 1d2c/4] slot terms read guard (#4537)"
+if [ "$BUILD_OK" -ne 1 ] || [ ! -d "$SCRIPT_DIR/../out-measured-delivery" ]; then
+  echo "  ✗ skipped — no AST artifacts to read (step 1 or 1c failed)" >&2
+  FAIL=1
+elif node "$SCRIPT_DIR/check-intent-reads.mjs"; then
+  : # the script prints its own lines
+else
+  echo "  ✗ slot terms read guard failed — read a slot's terms through" >&2
+  echo "    LibVaipakam.intentAt, or refuse the basket key first (see above)" >&2
+  FAIL=1
+fi
+
 # ── 1d4. Loan start/term writer guard ─────────────────────────────────
 # A new loan term is a new position, so a loan's start and term are written
 # only by the steps that ask the Terms rule for every wallet taking the term

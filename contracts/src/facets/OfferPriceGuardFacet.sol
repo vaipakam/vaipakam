@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibBasketSlot} from "../libraries/LibBasketSlot.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibCarried} from "../libraries/LibCarried.sol";
@@ -437,6 +438,7 @@ contract OfferPriceGuardFacet is DiamondPausable, IVaipakamErrors {
      *         a new intent in the slot starts with the check on.
      */
     function setIntentCalmCheck(address lendingAsset, address collateralAsset, uint8 slot, bool on) external {
+        LibBasketSlot.requirePairKey(collateralAsset);
         if (slot >= LibVaipakam.MAX_INTENT_SLOTS) revert IntentSlotOutOfRange(slot);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         if (!on && (s.isAggregatorAdapter[msg.sender])) {

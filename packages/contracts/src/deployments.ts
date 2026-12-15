@@ -86,6 +86,8 @@ export interface DeploymentFacets {
   basketAcceptFacet?: HexAddress;
   /** #4537 A3c — accepting a lender's signed basket offer. */
   basketSignedOfferFacet?: HexAddress;
+  /** #4537 A3d — a lender's basket Auto-lend slot. */
+  basketSlotFacet?: HexAddress;
   offerCreateFacet?: HexAddress;
   /** Pre-#67 deploys carried a single `offerFacet`; post-#67 deploys
    *  write `offerCreateFacet` + `offerAcceptFacet` instead. Kept so the

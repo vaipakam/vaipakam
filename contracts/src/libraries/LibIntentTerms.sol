@@ -104,7 +104,7 @@ library LibIntentTerms {
         uint8 slot
     ) internal view returns (bool) {
         uint8 setting = s.relendReturns[owner][lendingAsset][collateralAsset][slot];
-        if (setting == RELEND_UNSET) return s.lenderIntent[owner][lendingAsset][collateralAsset][slot].lendUntil == 0;
+        if (setting == RELEND_UNSET) return LibVaipakam.intentAt(s, owner, lendingAsset, collateralAsset, slot).lendUntil == 0;
         return setting == RELEND_ON;
     }
 
@@ -136,7 +136,7 @@ library LibIntentTerms {
         address owner = io.owner;
         if (owner == address(0) || loan.lender != owner) return 0;
         if (LibPositionNFT.ownerOf(loan.lenderTokenId) != owner) return 0;
-        return s.lenderIntent[owner][io.lendingAsset][io.collateralAsset][io.slot].lendUntil;
+        return LibVaipakam.intentAt(s, owner, io.lendingAsset, io.collateralAsset, io.slot).lendUntil;
     }
 
     /// @notice Whether the intent admits the borrower request's interest mode
