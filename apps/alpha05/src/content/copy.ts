@@ -4044,6 +4044,8 @@ export const copy = {
       BasketSaleSettled: B('A basket-backed loan was closed by selling collateral, and the sale paid the debt.'),
       BasketLegSold: B('One asset of a loan’s collateral basket was sold to pay the loan.'),
       BasketLegReturned: B('What was left of one asset of a loan’s collateral basket went back to the borrower’s vault.'),
+      BasketLiquidated: B('A basket-backed loan fell below its closing line and was closed by selling collateral.'),
+      BasketDefaulted: B('A basket-backed loan passed its grace period and was closed by selling collateral.'),
       LoanPreclosedDirect: B('The borrower closed a loan early.'),
       LoanRefinanced: B('A loan was refinanced onto new terms.'),
       LoanRepaid: B('A loan was repaid.'),

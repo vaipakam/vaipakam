@@ -3102,6 +3102,8 @@
         "BasketSaleSettled": "أُغلق قرض السلة بالبيع",
         "BasketLegSold": "بيع أصل من ضمان السلة",
         "BasketLegReturned": "أُعيد أصل من ضمان السلة إلى Vault",
+        "BasketLiquidated": "قرض سلة تمت تصفيته",
+        "BasketDefaulted": "تعثر قرض سلة",
         "LoanSaleListingTornDown": "أُزيل إدراج بيع القرض",
         "LoanStatusChanged": "تم تحديث حالة القرض",
         "NotificationFeeBilled": "تم تحصيل رسوم الإشعار",
