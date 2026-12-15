@@ -1,4 +1,4 @@
-## Thread — Adding to a lending balance and funding a reserve sign the vault commitment (PR pending)
+## Thread — Adding to a lending balance and funding a reserve sign the vault commitment (PR #4612)
 
 Since the vault commitments of #3379 (part 2c-3a), money is added to a lending balance, and a borrowing's reserve is funded, only with the owner's own proof: a signature made in the owner's own vault over exactly the asset and the amount, and for a lending balance also the renewal terms the balance will stand under. The two apps now ask for it wherever they make those steps.
 
