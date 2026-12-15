@@ -56,7 +56,7 @@ function review(over: Partial<PostReview> = {}): PostReview {
     periodGraceSeconds: null,
     tariff: null,
     guardPriced: null,
-    lif: { baseBps: 20n, baseTermDays: 30n, yearlyBps: 50n, yearDays: 365n },
+    lif: { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 50n },
     protocolShareBps: null,
     vault: ZERO,
     holding: { kind: 'erc20', funds: { balance: 10_000n, allowance: 0n }, approvalSteps: 1 },
@@ -127,7 +127,7 @@ describe('changedBetween', () => {
   it('names what moved, and nothing when nothing did', () => {
     expect(changedBetween(review(), review({ readAt: 2 }), copy)).toBeNull();
     expect(changedBetween(review(), review({ verdict: { kind: 'ok' } }), copy)).toBe('request.changedVerdict');
-    expect(changedBetween(review(), review({ lif: { baseBps: 20n, baseTermDays: 30n, yearlyBps: 60n, yearDays: 365n } }), copy)).toBe('request.changedConfig');
+    expect(changedBetween(review(), review({ lif: { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 60n } }), copy)).toBe('request.changedConfig');
     expect(changedBetween(review(), review({ holding: { kind: 'erc20', funds: { balance: 10_000n, allowance: 0n }, approvalSteps: 2 } }), copy)).toBe('accept.changedFunds');
   });
 });
@@ -778,5 +778,18 @@ describe('the far-rate acknowledgement (#3715)', () => {
     expect(changedBetween(review({ rateBand: outside }), review({ rateBand: { ...outside, distanceBps: 10n } }), copy)).toBeNull();
     expect(changedBetween(review({ rateBand: outside }), review({ rateBand: { ...outside, above: false } }), copy)).toBe('termAverage.changedBand');
     expect(changedBetween(review(), review({ rateBand: outside }), copy)).toBe('termAverage.changedBand');
+  });
+});
+
+describe('the request all in (#4444)', () => {
+  it("a borrower's request states its cost all in, at the list fee", () => {
+    const row = postReceipt(review(), null, copy).rows.find((x) => x.label === 'allIn.row');
+    expect(row?.value).toEqual({ kind: 'text', text: 'allIn.lineList' });
+    expect(row?.note).toBe('allIn.leaves allIn.earlyFullTerm');
+  });
+  it("a lender's offer does not", () => {
+    const r = review();
+    const lender = postReceipt({ ...r, draft: { ...r.draft, side: 'lender' } }, null, copy);
+    expect(lender.rows.some((x) => x.label.startsWith('allIn.'))).toBe(false);
   });
 });

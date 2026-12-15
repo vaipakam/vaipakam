@@ -40,7 +40,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createPublicClient, createWalletClient, getAddress, http, keccak256, toBytes, type Abi, type Hex } from 'viem';
+import { createPublicClient, createWalletClient, encodeAbiParameters, getAddress, http, keccak256, toBytes, type Abi, type Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { explainMinedRevert } from './minedRevert';
 import { anvilControl, assertLoopbackUrl, type AnvilControl } from './rpc';
@@ -439,6 +439,160 @@ export async function deployFromSource(
   await anvil.rpc('anvil_setChainId', [presentAs]);
 
   return { diamond, admin: artifact.admin as `0x${string}`, adminKey, deployerKey, artifact };
+}
+
+/** The Diamond's storage base (ERC-7201, "vaipakam.storage"), as
+ *  `LibVaipakam` and `contracts/test/helpers/LibTestExposure.sol` have it. */
+const DIAMOND_STORAGE_BASE = 0x76f6f3ffb4e1cbadb2d289330bfeb7bd9d50e6e2407a61733161f6e3e1d10e00n;
+
+/** Where each field of `confidenceTier[asset]` the fixture writes sits:
+ *  the Storage slot of the mapping, and each field's word and byte in the
+ *  record, read from the storage golden file so a layout change moves this
+ *  with it. */
+function confidencePlaces(): {
+  slot: bigint;
+  field: Record<string, { word: number; byte: number }>;
+  clearedWord: number;
+  lapsedWord: number;
+} {
+  const golden = fs.readFileSync(path.join(CONTRACTS_DIR, 'storage-layout', 'layout.golden.json'), 'utf8');
+  const re = /"L\|vaipakam@(\d+)\[address\]\|(\d+)\|(\d+)\|[a-z0-9]+\|confidenceTier\[\]\.(\w+)"/g;
+  let slot: bigint | null = null;
+  const field: Record<string, { word: number; byte: number }> = {};
+  for (const m of golden.matchAll(re)) {
+    slot = BigInt(m[1]!);
+    field[m[4]!] = { word: Number(m[2]!), byte: Number(m[3]!) };
+  }
+  for (const f of CONFIDENCE_FIELDS) {
+    if (slot === null || !field[f.name] || field[f.name]!.word !== 0) {
+      throw new Error(`the storage golden file has no first-word confidenceTier[].${f.name} line; update confidencePlaces`);
+    }
+  }
+  // lapse ruling: the last hour that cleared each step, a word of its own.
+  const cleared = /"L\|vaipakam@\d+\[address\]\|(\d+)\|0\|uint32\[4\]\|confidenceTier\[\]\.clearedAtHour"/.exec(golden);
+  if (!cleared) throw new Error('the storage golden file has no confidenceTier[].clearedAtHour line; update confidencePlaces');
+  // Each held step's noted lapse (#4509), a word of its own: the fixture
+  // writes it clear, so no lapse noted before a restamp outlives it.
+  const lapsedAt = /"L\|vaipakam@\d+\[address\]\|(\d+)\|0\|uint40\[4\]\|confidenceTier\[\]\.stepLapsedAt"/.exec(golden);
+  if (!lapsedAt) throw new Error('the storage golden file has no confidenceTier[].stepLapsedAt line; update confidencePlaces');
+  return { slot: slot!, field, clearedWord: Number(cleared[1]!), lapsedWord: Number(lapsedAt[1]!) };
+}
+
+/** The first-word fields of the confidence record the fixture writes, and
+ *  their widths in bytes. */
+const CONFIDENCE_FIELDS = [
+  { name: 'held', size: 1 },
+  { name: 'proven', size: 1 },
+  { name: 'lowered', size: 1 },
+  { name: 'failRun', size: 1 },
+  { name: 'failMax', size: 1 },
+  { name: 'restoreRun', size: 1 },
+  { name: 'restoring', size: 1 },
+  { name: 'lastReadingAt', size: 5 },
+  { name: 'lastReadingHour', size: 4 },
+  { name: 'finalizedHour', size: 4 },
+  { name: 'countFromHour', size: 4 },
+] as const;
+
+/** The tokens of the fixture's mock rig: every address the artifact names
+ *  under `testnetMocks` (and its WETH) that answers `totalSupply()`. */
+async function fixtureTokens(url: string, artifact: Record<string, unknown>): Promise<`0x${string}`[]> {
+  const pub = createPublicClient({ transport: http(url) });
+  const mocks = (artifact.testnetMocks ?? {}) as Record<string, unknown>;
+  const candidates = new Set<string>();
+  for (const v of Object.values(mocks)) if (typeof v === 'string' && /^0x[0-9a-fA-F]{40}$/.test(v)) candidates.add(getAddress(v));
+  if (typeof artifact.weth === 'string') candidates.add(getAddress(artifact.weth));
+  const tokens: `0x${string}`[] = [];
+  for (const a of candidates) {
+    const token = a as `0x${string}`;
+    // A token answers totalSupply(); a feed, a pool or a router does not.
+    try {
+      await pub.readContract({
+        address: token,
+        abi: [{ type: 'function', name: 'totalSupply', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] }],
+        functionName: 'totalSupply',
+      });
+    } catch {
+      continue;
+    }
+    tokens.push(token);
+  }
+  return tokens;
+}
+
+/**
+ * #4083 / #4164 — stamp `tokens` as holding and having proven the top
+ * confidence tier, with a reading at the latest block's time and no failing,
+ * lapsed or lowered state. Every other byte of each record is kept.
+ *
+ * A chain earns this from an hour-by-hour reading record that no e2e run can
+ * wait for: a fresh Diamond reads every asset at no confidence tier (by
+ * design, PRC-521), so every pair would read as "any asset" and every loan
+ * large enough for a spec would refuse `ExposureLimitReached`. The measured
+ * tier stays the real pools' answer; this only lets the platform rely on it.
+ * A held step reads as none once no ended hour has cleared it within the
+ * confidence age (lapse ruling), so each step is stamped as cleared by the hour
+ * before the latest block's, and a tier that moves the chain's clock stamps
+ * again after each move.
+ *
+ * `tier` (default 3, the top) is the step stamped as held and proven. A spec
+ * about what a lower confidence tier changes (the risk access level a pair
+ * needs: tier 3 reads as blue-chip) stamps a lower one on its own chain.
+ */
+export async function stampFixtureConfidence(
+  url: string,
+  diamond: `0x${string}`,
+  tokens: readonly `0x${string}`[],
+  tier: 0 | 1 | 2 | 3 = 3,
+): Promise<void> {
+  const anvil = anvilControl(url);
+  const pub = createPublicClient({ transport: http(url) });
+  const { slot, field, clearedWord, lapsedWord } = confidencePlaces();
+  const now = (await pub.getBlock({ blockTag: 'latest' })).timestamp;
+  const hour = now / 3600n;
+  const values: Record<string, bigint> = {
+    held: BigInt(tier), proven: BigInt(tier), lowered: 0n, failRun: 0n, failMax: 0n, restoreRun: 0n, restoring: 0n,
+    lastReadingAt: now, lastReadingHour: hour, finalizedHour: hour, countFromHour: hour,
+  };
+  for (const token of tokens) {
+    const key = keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'uint256' }], [token, DIAMOND_STORAGE_BASE + slot]));
+    let word = BigInt(await anvil.rpc<string>('eth_getStorageAt', [diamond, key, 'latest']));
+    for (const f of CONFIDENCE_FIELDS) {
+      const shift = BigInt(field[f.name]!.byte * 8);
+      const mask = ((1n << BigInt(f.size * 8)) - 1n) << shift;
+      word = (word & ~mask) | ((values[f.name]! << shift) & mask);
+    }
+    await anvil.rpc('anvil_setStorageAt', [diamond, key, `0x${word.toString(16).padStart(64, '0')}`]);
+    // clearedAtHour[1..tier] = the hour before this one (element 0 unused).
+    let cleared = 0n;
+    for (let s = 1; s <= tier; s++) cleared |= (hour - 1n) << BigInt(32 * s);
+    const clearedKey = `0x${(BigInt(key) + BigInt(clearedWord)).toString(16).padStart(64, '0')}`;
+    await anvil.rpc('anvil_setStorageAt', [diamond, clearedKey, `0x${cleared.toString(16).padStart(64, '0')}`]);
+    const lapsedKey = `0x${(BigInt(key) + BigInt(lapsedWord)).toString(16).padStart(64, '0')}`;
+    await anvil.rpc('anvil_setStorageAt', [diamond, lapsedKey, `0x${'0'.repeat(64)}`]);
+  }
+}
+
+/**
+ * #4164 — give every token of the fixture's mock rig the top confidence tier,
+ * held and proven ({@link stampFixtureConfidence}), so its loans' caps and its
+ * exposure limit size from the tier its pools measure (PRC-522, PRC-540).
+ * The local-chain counterpart of the contract suites' `LibTestExposure.deepAsset`.
+ *
+ * For a tier that opens loans and is not about the confidence record or the
+ * limit. A tier testing either must not call it.
+ *
+ * @returns the tokens given the tier.
+ */
+export async function proveFixtureCollateral(
+  url: string,
+  diamond: `0x${string}`,
+  artifact: Record<string, unknown>,
+): Promise<`0x${string}`[]> {
+  const tokens = await fixtureTokens(url, artifact);
+  if (tokens.length === 0) throw new Error('the fixture artifact names no mock token to give a proven tier');
+  await stampFixtureConfidence(url, diamond, tokens);
+  return tokens;
 }
 
 /**

@@ -518,29 +518,17 @@ contract SwapToRepayFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
             // (Codex #986 r3). This returns the borrower's residual (no locked-
             // share semantics), so the move-out exemption — which emits no
             // `SanctionedProceedsLocked` — is the right one.
-            LibSanctionedLock.beginMoveOut(s, loan.borrower);
             // #2440 — refused unless the vault got all of it back, so the
             // re-lien and the borrower's claim match what the vault holds.
-            LibDelivery.pushExact(
-                loan.collateralAsset,
-                LibFacet.getOrCreateVault(loan.borrower),
-                partialFillRefund
-            );
-            LibSanctionedLock.endMoveOut(s);
-            LibVaipakam.recordVaultDeposit(
-                loan.borrower,
-                loan.collateralAsset,
-                partialFillRefund
-            );
-            // #569 Codex #572 round-4 P2 — RE-LIEN the refunded leftover.
-            // It was decremented out of the lien before the swap-withdraw
-            // above; now that it's back in the borrower's vault as part
-            // of `unconsumedCollateral`, it must be re-encumbered so the
-            // whole residual stays protected until the claim. Net lien
-            // after this = `(collateralAmount - sellAmount) +
-            // partialFillRefund` = `unconsumedCollateral`.
+            // #569 Codex #572 round-4 P2 — RE-LIEN the refunded leftover:
+            // it was decremented out of the lien before the swap-withdraw
+            // above, and now that it's back in the borrower's vault as part
+            // of `unconsumedCollateral` the whole residual stays protected
+            // until the claim. Net lien after this = `(collateralAmount -
+            // sellAmount) + partialFillRefund` = `unconsumedCollateral`.
+            // Both steps run on CollateralLienFacet (#2624, EIP-170 room).
             _callEncumb2(
-                CollateralLienFacet.incrementCollateralLien.selector,
+                CollateralLienFacet.returnCollateralAndRelien.selector,
                 loanId,
                 partialFillRefund
             );

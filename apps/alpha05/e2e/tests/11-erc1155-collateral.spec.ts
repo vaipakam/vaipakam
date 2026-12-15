@@ -15,6 +15,7 @@ import type { Page } from '@playwright/test';
 import { scenario } from '../lib/chain';
 import { accountFor } from '../lib/wallets';
 import { connectWallet, expect, test } from '../lib/wallet';
+import { chooseTerm, formField } from '../lib/wizard';
 
 const MULTI_ABI = parseAbi([
   'function mint(address to, uint256 id, uint256 amount)',
@@ -42,10 +43,12 @@ async function openForm(page: Page, multi: Hex): Promise<void> {
   await expect(pick.locator('[data-asset-standard="erc1155"]')).toContainText('you lock a quantity of one token', { timeout: 30_000 });
   await expect(page.getByText('Post a request locking your NFT')).toBeVisible();
   await page.getByTestId('request-open').click();
-  await expect(page.getByTestId('request-token-id')).toBeVisible();
-  await expect(page.getByTestId('request-quantity')).toBeVisible();
-  await expect(page.getByTestId('request-collateral')).toHaveCount(0);
-  await expect(page.getByTestId('request-duration')).toContainText('30 days', { timeout: 60_000 });
+  await expect(await formField(page, 'request-token-id')).toBeVisible();
+  await expect(await formField(page, 'request-quantity')).toBeVisible();
+  await expect(await formField(page, 'request-collateral')).toHaveCount(0);
+  await expect(await formField(page, 'request-duration')).toContainText('30 days', { timeout: 60_000 });
+  // #4520: no term is chosen for the user; this spec posts for 30 days.
+  await chooseTerm(page, '30 days');
 }
 
 interface StoredOffer {
@@ -69,26 +72,26 @@ test('a borrower locks 3 of one multi-token: approval granted for the request, t
   await openForm(page, multi);
 
   // The form says live how many of the typed token the wallet holds.
-  const tokenId = page.getByTestId('request-token-id');
-  const standing = page.getByTestId('request-token-standing');
+  const tokenId = await formField(page, 'request-token-id');
+  const standing = await formField(page, 'request-token-standing');
   await tokenId.fill((id + 1000n).toString());
   await expect(standing).toContainText(`Your wallet holds none of token #${id + 1000n}`, { timeout: 30_000 });
   await tokenId.fill(id.toString());
   await expect(standing).toContainText('Your wallet holds 5 of this token');
   await expect(standing).toHaveAttribute('data-tone', 'ok');
 
-  const quantity = page.getByTestId('request-quantity');
+  const quantity = await formField(page, 'request-quantity');
   await quantity.fill('0');
   await quantity.blur();
   await expect(page.getByText('Use a whole number of at least 1.')).toBeVisible();
-  await page.getByTestId('request-quantity-max').click();
+  await (await formField(page, 'request-quantity-max')).click();
   await expect(quantity).toHaveValue('5');
   await quantity.fill('3');
 
-  await page.getByTestId('request-amount').fill('0.1');
-  await page.getByTestId('request-rate').fill('9');
+  await (await formField(page, 'request-amount')).fill('0.1');
+  await (await formField(page, 'request-rate')).fill('9');
   await fitsWidth(page);
-  await page.getByTestId('request-review').click();
+  await (await formField(page, 'request-review')).click();
 
   // The review names the quantity, the collection-wide approval taken back
   // after, and the in-kind default, and counts three prompts.
@@ -139,12 +142,12 @@ test('an approval the wallet already granted is left as it was, and too few held
 
   const { page, flags } = await launchWallet('borrower');
   await openForm(page, multi);
-  await page.getByTestId('request-token-id').fill(id.toString());
-  await expect(page.getByTestId('request-token-standing')).toContainText('Your wallet holds 2 of this token', { timeout: 30_000 });
-  await page.getByTestId('request-quantity').fill('4');
-  await page.getByTestId('request-amount').fill('0.05');
-  await page.getByTestId('request-rate').fill('4');
-  await page.getByTestId('request-review').click();
+  await (await formField(page, 'request-token-id')).fill(id.toString());
+  await expect(await formField(page, 'request-token-standing')).toContainText('Your wallet holds 2 of this token', { timeout: 30_000 });
+  await (await formField(page, 'request-quantity')).fill('4');
+  await (await formField(page, 'request-amount')).fill('0.05');
+  await (await formField(page, 'request-rate')).fill('4');
+  await (await formField(page, 'request-review')).click();
 
   // Too few held: named, and nothing is offered to sign.
   const flow = page.locator('.post-request');
@@ -155,9 +158,9 @@ test('an approval the wallet already granted is left as it was, and too few held
 
   // Lowered to what it holds: one prompt, and the approval stays as set.
   await flow.getByTestId('request-edit').click();
-  await expect(page.getByTestId('request-token-id')).toHaveValue(id.toString());
-  await page.getByTestId('request-quantity').fill('2');
-  await page.getByTestId('request-review').click();
+  await expect(await formField(page, 'request-token-id')).toHaveValue(id.toString());
+  await (await formField(page, 'request-quantity')).fill('2');
+  await (await formField(page, 'request-review')).click();
   const receipt = page.locator('.post-request .receipt');
   await expect(receipt).toContainText('Your wallet already lets the protocol move your vMULTI tokens; left as you set it', { timeout: 60_000 });
   await expect(receipt).toContainText('Wallet prompts: 1.');

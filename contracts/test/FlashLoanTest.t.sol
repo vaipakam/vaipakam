@@ -667,7 +667,7 @@ contract FlashLoanTest is InstantMarketBase {
         assertEq(inForce, rate);
         assertGt(rate, 400, "the cut below needs room");
         vm.prank(owner);
-        ConfigFacet(address(diamond)).setFeesConfig(400, 0);
+        ConfigFacet(address(diamond)).setTreasuryFeeBps(400);
         (setBps, inForce) = FlashLoanFacet(address(diamond)).getFlashPlatformShare();
         assertEq(setBps, rate, "the setting is kept");
         assertEq(inForce, 400, "a draw takes at most the rate in force");

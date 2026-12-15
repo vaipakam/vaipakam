@@ -110,10 +110,5 @@
       }
     ],
     "stateMutability": "nonpayable"
-  },
-  {
-    "type": "error",
-    "name": "UnexpectedNFTReceipt",
-    "inputs": []
   }
 ]

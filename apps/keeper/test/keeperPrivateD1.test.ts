@@ -38,6 +38,10 @@ import {
 /** The keeper-private tables — the one place the set is written down. */
 const EXPECTED_PRIVATE = [
   'hf_band_state',
+  // The auto-pause watcher's state (#4190).
+  'keeper_auto_pause_mark',
+  'keeper_auto_pause_send',
+  'keeper_auto_pause_signal',
   'keeper_commitment_day',
   'keeper_commitment_scan',
   'keeper_cutover',
@@ -45,6 +49,7 @@ const EXPECTED_PRIVATE = [
   'keeper_decision',
   'keeper_decision_history',
   'keeper_deployment',
+  'keeper_due_notice',
   'keeper_fallback_alert',
   'keeper_horizon_cursor',
   'keeper_horizon_entry',

@@ -15,6 +15,9 @@ name: alpha05 e2e
 
 on:
   pull_request:
+    # Into main only: a part-PR into a wave or basket branch runs no CI
+    # (owner decision 2026-12-15); run it by hand with workflow_dispatch.
+    branches: [main]
     paths:
       - 'apps/alpha05/**'
       - 'packages/contracts/**'
@@ -187,6 +190,103 @@ jobs:
             echo "===== $f ====="
             cat "$f"
           done
+
+  # The speed tier (#4443 part 2): the common tasks (borrow, set up
+  # Auto-lend, repay, claim, withdraw) and a cold first load, timed and
+  # counted on a phone-sized device under a slow processor and network
+  # profile, against a PRODUCTION build served compressed. The figures are
+  # checked against apps/alpha05/perf/budgets.json (measures with source
+  # "tasks"); a budget may rise only with a reason in the same change, which
+  # the check compares against the base commit's file. Its own job and its
+  # own check, so a slow run is never read as a broken scenario.
+  speed:
+    name: speed tier (phone, slow network)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout (with submodules — the fixture compiles the contracts)
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Install Foundry (forge + anvil)
+        uses: ./.github/actions/setup-foundry
+        with:
+          version: v1.8.6
+
+      - name: Snapshot submodule SHAs (for content-based cache key)
+        working-directory: contracts
+        run: git submodule status --recursive > .submodule-state
+
+      - name: Cache forge artifacts
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            contracts/out
+            contracts/cache
+          key: forge-e2e-${{ runner.os }}-${{ hashFiles('contracts/foundry.toml', 'contracts/remappings.txt', 'contracts/.submodule-state') }}-${{ hashFiles('contracts/src/**/*.sol', 'contracts/script/**/*.sol', 'contracts/test/mocks/**/*.sol') }}
+          restore-keys: |
+            forge-e2e-${{ runner.os }}-${{ hashFiles('contracts/foundry.toml', 'contracts/remappings.txt', 'contracts/.submodule-state') }}-
+
+      - name: Compile the e2e fixture (current contracts)
+        working-directory: contracts
+        env:
+          FOUNDRY_PROFILE: default
+        run: forge build script/e2e/DeployE2EFixture.s.sol
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install workspace deps
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright Chromium
+        run: |
+          pnpm --filter @vaipakam/alpha05 exec playwright install --with-deps chromium || {
+            echo "::warning::apt could not install Playwright's system packages; installing the browser alone"
+            pnpm --filter @vaipakam/alpha05 exec playwright install chromium
+          }
+
+      - name: Run the speed tier
+        run: pnpm --filter @vaipakam/alpha05 exec playwright test -c playwright.perf.config.ts
+
+      # The base commit's budgets, so a raise without a reason fails. On a
+      # push to main there is no base to compare with, and the figures alone
+      # are checked.
+      - name: Check the figures against the budgets
+        working-directory: apps/alpha05
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          : > "$RUNNER_TEMP/budgets-base.json"
+          if [ -n "$BASE_SHA" ] && git fetch --depth=1 origin "$BASE_SHA" 2>/dev/null; then
+            git show "$BASE_SHA:apps/alpha05/perf/budgets.json" > "$RUNNER_TEMP/budgets-base.json" 2>/dev/null || : > "$RUNNER_TEMP/budgets-base.json"
+          fi
+          node scripts/perf-budget.mjs --source tasks --figures e2e/.state/perf-figures.json --base "$RUNNER_TEMP/budgets-base.json"
+
+      - name: Upload the figures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: alpha05-speed-figures
+          path: apps/alpha05/e2e/.state/perf-figures.json
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Upload traces on failure
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: alpha05-speed-traces
+          path: apps/alpha05/test-results/
+          retention-days: 7
 
   # The one result under the suite's long-standing name, so a merge gate or a
   # watcher keyed on "anvil-tier scenarios" reads every shard's outcome.

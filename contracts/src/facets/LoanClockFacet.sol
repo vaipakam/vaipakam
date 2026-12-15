@@ -3,6 +3,8 @@ pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
+import {LibDueWindow} from "../libraries/LibDueWindow.sol";
+import {LibBorrowing} from "../libraries/LibBorrowing.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 
 /**
@@ -63,6 +65,54 @@ contract LoanClockFacet is IVaipakamErrors {
     }
 
     /**
+     * @notice #4424 — when the automatic steps around an ACTIVE loan's due
+     *         date may run now: the one due-window rule ({LibDueWindow}),
+     *         reported so the keeper and the app never compute it.
+     * @dev    The lead is the shorter of three days and half the loan's
+     *         current term. A continuation step (the in-place extension)
+     *         may run from `continuationOpensAt`; the repayment at the due
+     *         date may run from `repaymentOpensAt`, which uses the lead the
+     *         borrower set on the borrowing the loan counts in, cut to a third
+     *         of the term-scaled lead. Every window closes at `closesAt`, the
+     *         effective grace end. Pauses and the latest sequencer outage are
+     *         applied, as in {getLoanDeadlines}.
+     * @param  loanId The loan.
+     * @return continuationOpensAt When a continuation step may first run.
+     * @return repaymentOpensAt When the repayment at the due date may first
+     *         run. It equals `maturity` when the loan counts in no borrowing
+     *         or its borrowing has no repay-at-due instruction (no lead).
+     * @return maturity The effective due date.
+     * @return closesAt The effective grace end, where every window closes.
+     * @return lead The term-scaled lead in seconds.
+     */
+    function getDueWindow(uint256 loanId)
+        external
+        view
+        returns (
+            uint256 continuationOpensAt,
+            uint256 repaymentOpensAt,
+            uint256 maturity,
+            uint256 closesAt,
+            uint256 lead
+        )
+    {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        if (loan.startTime == 0 || loan.status != LibVaipakam.LoanStatus.Active) {
+            revert InvalidLoanStatus();
+        }
+        maturity = LibLoanClock.maturity(loan);
+        lead = LibDueWindow.lead(loan);
+        (continuationOpensAt, closesAt) = LibDueWindow.continuation(loan);
+        uint256 b = LibBorrowing.current(s, loanId);
+        uint256 ownLead;
+        if (b != 0 && s.borrowings[b].instructions.repayAtDue) {
+            ownLead = s.borrowings[b].instructions.repayLeadSeconds;
+        }
+        (repaymentOpensAt,) = LibDueWindow.repayment(loan, ownLead);
+    }
+
+    /**
      * @notice #3410 — the latest L2 sequencer outage the loan clock takes
      *         into account, so a reader can say why a grace end moved.
      * @dev    Read from the sequencer uptime feed the price guard holds,
@@ -80,5 +130,25 @@ contract LoanClockFacet is IVaipakamErrors {
      */
     function getSequencerOutageWindow() external view returns (uint256 downAt, uint256 windowEnd) {
         return LibLoanClock.guardOutageWindow();
+    }
+
+    /**
+     * @notice #4404 — the total time from `from` to `to` (never past now)
+     *         inside any sequencer outage window: every outage the uptime
+     *         feed's rounds show in that span and the unreadable-sequencer
+     *         episode, each with its recovery window. A loan's late fee
+     *         starts at its due date moved later by this figure from the due
+     *         date to the moment the fee is priced. Zero where the network
+     *         has no sequencer feed (an L1) or the guard cannot be read. The
+     *         feed's rounds are read back a bounded number; history in the
+     *         span left unread counts as outage, so the figure is never less
+     *         than the true one. The one host of the guard read: the late fee
+     *         reaches it by self-call ({LibLoanClock.outageBetween}).
+     * @param from The start of the span.
+     * @param to The end of the span; time after now is not counted.
+     * @return total The time inside an outage window, in seconds.
+     */
+    function getSequencerOutageBetween(uint256 from, uint256 to) external view returns (uint256 total) {
+        return LibLoanClock.guardOutageBetween(from, to);
     }
 }

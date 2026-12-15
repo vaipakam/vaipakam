@@ -32,12 +32,13 @@ const ANVIL_URL = process.env.APP_E2E_ANVIL_URL ?? 'http://127.0.0.1:8545';
 const PORT = Number(process.env.APP_E2E_STUB_PORT ?? 8788);
 
 // fs-load the app's own contract artifacts (Node ESM refuses the
-// workspace barrel's attribute-less JSON imports; vite doesn't mind).
+// workspace barrel's attribute-less JSON imports; vite doesn't mind). The
+// facets' shared errors and events are in `_shared.json` (#4443), read too.
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CONTRACTS_SRC = path.resolve(HERE, '..', '..', '..', '..', 'packages', 'contracts', 'src');
 const DIAMOND_ABI_VIEM = fs
   .readdirSync(path.join(CONTRACTS_SRC, 'abis'))
-  .filter((f) => f.endsWith('.json') && !f.startsWith('_'))
+  .filter((f) => f.endsWith('.json') && (!f.startsWith('_') || f === '_shared.json'))
   .flatMap((f) => {
     const parsed = JSON.parse(fs.readFileSync(path.join(CONTRACTS_SRC, 'abis', f), 'utf8'));
     return Array.isArray(parsed) ? parsed : [];

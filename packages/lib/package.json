@@ -22,6 +22,10 @@
       "types": "./src/address.ts",
       "default": "./src/address.ts"
     },
+    "./contacts": {
+      "types": "./src/contacts.d.mts",
+      "default": "./src/contacts.mjs"
+    },
     "./buildTime": {
       "types": "./src/buildTime.d.mts",
       "default": "./src/buildTime.mjs"
@@ -41,6 +45,10 @@
     "./gasLimit": {
       "types": "./src/gasLimit.ts",
       "default": "./src/gasLimit.ts"
+    },
+    "./flashFeesAnswer": {
+      "types": "./src/flashFeesAnswer.ts",
+      "default": "./src/flashFeesAnswer.ts"
     },
     "./txDeadline": {
       "types": "./src/txDeadline.ts",

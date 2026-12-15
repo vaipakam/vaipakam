@@ -61,3 +61,31 @@ describe('borrow now, the opening stamp on collateral with no market price (Code
     expect(borrowNowKey(review({ lendingClass: 'distrusted' }))).not.toBe(borrowNowKey(review({})));
   });
 });
+
+describe('borrow now, each loan all in (#4444)', () => {
+  const LIF = { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 50n };
+  const plan = {
+    fills: [
+      { source: { kind: 0, offerId: 1n }, amount: 600_000_000n, rateBps: 400n, collateral: 1n },
+      { source: { kind: 1, offerId: 2n }, amount: 400_000_000n, rateBps: 500n, collateral: 1n },
+    ],
+    total: 1_000_000_000n,
+    collateralLocked: 2n,
+  };
+  const planned = (lif: typeof LIF | null) => review({ state: { kind: 'plan', plan } as never, lif });
+  it('states one line per fill, each at its own rate', () => {
+    const rows = borrowNowReceipt(planned(LIF), A, null, copy).rows.filter((r) => r.label === 'allIn.rowLoan');
+    expect(rows).toHaveLength(2);
+    expect(rows.every((r) => r.value.kind === 'text' && r.sum !== undefined && r.note !== undefined)).toBe(true);
+  });
+  it('an unread fee rule: each line is "not known now"', () => {
+    const rows = borrowNowReceipt(planned(null), A, null, copy).rows.filter((r) => r.label === 'allIn.rowLoan');
+    expect(rows.map((r) => r.value)).toEqual([
+      { kind: 'unknown', why: 'allIn.whyFee' },
+      { kind: 'unknown', why: 'allIn.whyFee' },
+    ]);
+  });
+  it('a fee rule changed between reading and signing asks for a new confirmation', () => {
+    expect(borrowNowKey(planned(LIF))).not.toBe(borrowNowKey(planned({ ...LIF, firstPeriodBps: 30n })));
+  });
+});

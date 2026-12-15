@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibNumeraireValue} from "./LibNumeraireValue.sol";
 import {LibEncumbrance} from "./LibEncumbrance.sol";
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {LibVaultOutflow} from "./LibVaultOutflow.sol";
@@ -9,7 +10,6 @@ import {LibInitiationFee} from "./LibInitiationFee.sol";
 import {LibFacet} from "./LibFacet.sol";
 import {LibInterestLedger} from "./LibInterestLedger.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
-import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
 import {LibPriceRead} from "./LibPriceRead.sol";
 import {VaultFactoryFacet} from "../facets/VaultFactoryFacet.sol";
 import {VPFIDiscountAccumulatorFacet} from "../facets/VPFIDiscountAccumulatorFacet.sol";
@@ -97,23 +97,33 @@ library LibVPFIDiscount {
     }
 
     /**
-     * @notice Read `user`'s vault VPFI balance through the diamond's
-     *         storage + VPFI token. Returns 0 when vault doesn't exist or
-     *         VPFI isn't registered on this chain.
-     * @param user Address whose vault balance to read.
-     * @return bal Vault VPFI balance (18 decimals), or 0 if unavailable.
+     * @notice The VPFI figure shown for `user`'s vault (VLT-114, #4271): the
+     *         smaller of the vault's own record of VPFI the platform put in
+     *         and the VPFI the vault actually holds. VPFI sent to the vault
+     *         outside a platform step is untracked: it counts for nothing,
+     *         so it is never shown as the user's either. Returns 0 when the
+     *         vault does not exist or VPFI is not registered on this chain.
+     * @dev    Every surface that reports a user's vault VPFI reads this one
+     *         rule: the tier read, the dashboard figure and the deposit and
+     *         withdrawal events. It replaces the raw `balanceOf` read, which
+     *         counted untracked VPFI.
+     * @param user Address whose vault figure to read.
+     * @return The shown VPFI figure (18 decimals), or 0 if unavailable.
      */
-    function vaultVpfiBalance(address user) internal view returns (uint256 bal) {
+    function shownVpfiBalance(address user) internal view returns (uint256) {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        if (s.vpfiToken == address(0)) return 0;
+        address vpfi = s.vpfiToken;
+        if (vpfi == address(0)) return 0;
         address vault = s.userVaipakamVaults[user];
         if (vault == address(0)) return 0;
-        return IERC20(s.vpfiToken).balanceOf(vault);
+        uint256 held = IERC20(vpfi).balanceOf(vault);
+        uint256 recorded = LibVaipakam.trackedHolding(user, vpfi, 0);
+        return held < recorded ? held : recorded;
     }
 
     /// @notice Returns the protocol-tracked VPFI balance for `user`,
     ///         used to clamp the yield-bearing balance against
-    ///         unsolicited dust. Mirrors {vaultVpfiBalance}'s
+    ///         unsolicited dust. Mirrors {shownVpfiBalance}'s
     ///         defensive zero-returns when VPFI / vault are
     ///         unset.
     function trackedVpfiBalance(address user) internal view returns (uint256) {
@@ -1035,15 +1045,14 @@ library LibVPFIDiscount {
         canQuote = vpfiRequired > 0;
     }
 
-    /// @dev `decimals()` on a malformed ERC-20 can revert or return 0 —
-    ///      treat either as "can't quote" by returning 0.
+    /// @dev `decimals()` on a malformed ERC-20 can revert, return 0 or
+    ///      answer a word no decimals can be (#4497): treat each as "can't
+    ///      quote" by returning 0. Read through the one rule
+    ///      ({LibNumeraireValue.tryTokenDecimals}), never a typed decode.
     /// @param token ERC-20 to inspect.
-    /// @return dec  Token decimals, or 0 when the call reverts / returns 0.
+    /// @return dec  Token decimals, or 0 when they cannot be read.
     function _safeTokenDecimals(address token) private view returns (uint8 dec) {
-        try IERC20Metadata(token).decimals() returns (uint8 d) {
-            return d;
-        } catch {
-            return 0;
-        }
+        (bool ok, uint8 d) = LibNumeraireValue.tryTokenDecimals(token);
+        return ok ? d : 0;
     }
 }

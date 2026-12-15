@@ -44,13 +44,16 @@ export async function readPriceRisk(
   collateral: Hex,
   collateralAmount: bigint,
   classes: readonly [AssetClass, AssetClass],
+  /** Reads every figure at this block when given (#4436). */
+  at?: { blockNumber: bigint },
 ): Promise<PriceRisk> {
   if (classes.includes('illiquid')) return { kind: 'illiquid' };
+  const b = at ?? {};
   try {
     const [ltvBps, tier, tiers] = await Promise.all([
-      c.readContract({ address: diamond, abi: ORACLE, functionName: 'calculateLTV', args: [lending, principal, collateral, collateralAmount] }) as Promise<bigint>,
-      c.readContract({ address: diamond, abi: ORACLE, functionName: 'getEffectiveLiquidityTier', args: [collateral] }) as Promise<number | bigint>,
-      c.readContract({ address: diamond, abi: CONFIG, functionName: 'getTierLiquidationLtvBps' }) as Promise<readonly [bigint, bigint, bigint]>,
+      c.readContract({ address: diamond, abi: ORACLE, functionName: 'calculateLTV', args: [lending, principal, collateral, collateralAmount], ...b }) as Promise<bigint>,
+      c.readContract({ address: diamond, abi: ORACLE, functionName: 'getEffectiveLiquidityTier', args: [collateral], ...b }) as Promise<number | bigint>,
+      c.readContract({ address: diamond, abi: CONFIG, functionName: 'getTierLiquidationLtvBps', ...b }) as Promise<readonly [bigint, bigint, bigint]>,
     ]);
     return { kind: 'ratio', ltvBps, liqLtvBps: liquidationRatio(Number(tier), tiers) };
   } catch {
@@ -109,6 +112,9 @@ export interface WhatIfInput {
   /** The late-fee schedule, or null when unread (the line then names the
    *  fee without a figure). */
   lateFee: LateFeeSchedule | null;
+  /** The early-repayment line in place of the origination one, for a
+   *  review whose interest does not run from the loan's start (a sale). */
+  earlyLine?: string;
 }
 
 /** The section's lines, in order: price fall, late, early. */
@@ -135,6 +141,10 @@ export function whatIfLines(w: WhatIfInput, copy: Pick<CopyAccess, 'text' | 'for
         cap: formatBps(w.lateFee.capBps),
       }),
     );
+  if (w.earlyLine !== undefined) {
+    lines.push(w.earlyLine);
+    return lines;
+  }
   const full = w.interestText(w.interest);
   if (w.fullTermInterest) lines.push(format(w.side === 'borrower' ? 'whatIf.earlyFullBorrower' : 'whatIf.earlyFullLender', { full }));
   else {

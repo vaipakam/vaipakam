@@ -95,7 +95,7 @@ import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessCont
  *         {disposeFallbackCustody}) are Diamond-internal (`msg.sender ==
  *         address(this)`, reached through {LibFacet.crossFacetCall}) and are
  *         deliberately NOT `nonReentrant`: every caller (`triggerLiquidation`,
- *         `triggerDefault`, the lender-claim and backstop paths) already holds
+ *         `triggerDefault`, the lender-claim paths) already holds
  *         the Diamond-wide reentrancy guard, so a guard here would revert every
  *         legitimate call. There is no pause check for the same reason: the
  *         caller's public entry point owns that policy.
@@ -251,15 +251,6 @@ contract FallbackCustodyFacet is
     /// @param held          The custody row.
     error FallbackSnapshotMismatch(uint256 loanId, uint256 snapshotTotal, uint256 held);
 
-    /// @notice {disposeFallbackCustody} was asked to label the lender slice
-    ///         with a move that is not a lender-slice move.
-    /// @dev    The lender slice goes vault to vault, labelled `ToLender` (the
-    ///         claim) or `ToBackstop` (the backstop absorb). Any other label
-    ///         would route the slice through a different transfer (the
-    ///         treasury accrual or the retry pull) and misstate it in the
-    ///         custody event, so the label is checked rather than trusted.
-    /// @param move The rejected label.
-    error FallbackLenderMoveInvalid(LibFallbackCustody.Move move);
 
     // --- Access -----------------------------------------------------------
 
@@ -488,14 +479,14 @@ contract FallbackCustodyFacet is
     ///         dip), and the lien is raised back by what the vault received.
     ///         When that is less than the row the pull debited, the snapshot
     ///         gives up the difference lender last ({_absorbCustodyShortfall}).
-    ///         The restore is required, not cosmetic: the backstop path may
-    ///         return without disposing after a failed retry (zero lender
-    ///         slice), and the custody must then be exactly where it was.
+    ///         The restore is required, not cosmetic: after a failed retry the
+    ///         lender claim disposes the split from the row in kind, so the
+    ///         custody must then be exactly where it was.
     ///         Observability caveat (RL-2): the pull emits `VaultVpfiDebited`
     ///         for VPFI and the restore has no credit counterpart there, so a
     ///         failed VPFI retry understates the borrower's reward-retention
     ///         figure by the row; no funds are affected.
-    ///         The callers (the ClaimFacet lender claim and keeper backstop)
+    ///         The caller (the ClaimFacet lender claim)
     ///         keep `snap.retryAttempted`, `ClaimRetryExecuted` and the
     ///         proceeds distribution. `retryCalls` is `memory` (ABI-decoded
     ///         here) for the failover loop; the selector is the same as for a
@@ -555,10 +546,9 @@ contract FallbackCustodyFacet is
     ///         vault: the treasury slice to the treasury, the lender slice
     ///         vault to vault into `lenderSliceOwner`'s vault, and the
     ///         borrower residual stays in place, still under the lien.
-    /// @dev    Used when the claim-time retry failed or was not run, by the
-    ///         lender claim (`lenderSliceOwner = loan.lender`, `ToLender`) and
-    ///         by the backstop absorb (`lenderSliceOwner = backstop vault`,
-    ///         `ToBackstop`). Each departing slice is a {_moveOut}: row debit,
+    /// @dev    Used by the lender claim when the claim-time retry failed or
+    ///         was not run. The lender slice goes into the stored lender's
+    ///         vault, labelled `ToLender`. Each departing slice is a {_moveOut}: row debit,
     ///         lien decrement by the slice, then the move under the from-side
     ///         exemption (a borrower flagged after entry must not strand the
     ///         lender's or the treasury's slice). The borrower residual is a
@@ -570,40 +560,28 @@ contract FallbackCustodyFacet is
     ///         fold records as the borrower's owed collateral.
     ///         Reads the live snapshot and NEVER mutates it; the caller clears
     ///         `snap.active` afterwards. The return values are what actually
-    ///         moved, so a caller (the backstop warehouse counter) never
-    ///         re-reads a snapshot field for them.
+    ///         moved, so a caller never re-reads a snapshot field for them.
     ///         Fail closed on a legacy row. A zero row returns `(0, 0, 0)`
     ///         with nothing moved: a snapshot a partial internal match scaled
     ///         to nothing, whose proceeds already sit in `heldForLender`. The
     ///         row also bounds a repeat: a second call finds it at 0.
-    /// @param loanId           The FallbackPending loan whose snapshot is distributed.
-    /// @param lenderSliceOwner Vault owner that receives the lender slice.
-    /// @param lenderMove       `ToLender` or `ToBackstop`, the label of that move.
+    /// @param loanId The FallbackPending loan whose snapshot is distributed.
     /// @return toTreasury          Collateral that reached the treasury now (0 when the
     ///                             token refused it and the slice parked in the
     ///                             borrower's vault for the treasury).
-    /// @return toLenderSlice       Collateral moved into `lenderSliceOwner`'s vault.
+    /// @return toLenderSlice       Collateral moved into the stored lender's vault.
     /// @return retainedForBorrower Collateral left in the borrower's vault under the lien.
-    function disposeFallbackCustody(
-        uint256 loanId,
-        address lenderSliceOwner,
-        LibFallbackCustody.Move lenderMove
-    )
+    function disposeFallbackCustody(uint256 loanId)
         external
         onlyDiamondInternal
         returns (uint256 toTreasury, uint256 toLenderSlice, uint256 retainedForBorrower)
     {
-        if (
-            lenderMove != LibFallbackCustody.Move.ToLender &&
-            lenderMove != LibFallbackCustody.Move.ToBackstop
-        ) revert FallbackLenderMoveInvalid(lenderMove);
-        (toTreasury, toLenderSlice, retainedForBorrower) =
-            _dispose(loanId, lenderSliceOwner, lenderMove, false);
+        (toTreasury, toLenderSlice, retainedForBorrower) = _dispose(loanId, false);
     }
 
     /// @dev The in-kind split, written once for {disposeFallbackCustody} and
     ///      {finishFallbackInKind}. `parkLender` selects how the lender slice
-    ///      leaves: false = the claim's and the absorb's {_moveOut}
+    ///      leaves: false = the claim's {_moveOut}
     ///      vault-to-vault deposit (a refusing token reverts, and the claim
     ///      can be retried); true = the dated finish, which no one may be
     ///      held up on, so a slice the token refuses parks in the borrower's
@@ -615,12 +593,7 @@ contract FallbackCustodyFacet is
     ///      refusal, the row check, the retained borrower slice) is the same
     ///      code on both routes. `toTreasury` is what reached the treasury
     ///      now: 0 when the slice parked (`TreasuryShareParked` names it).
-    function _dispose(
-        uint256 loanId,
-        address lenderSliceOwner,
-        LibFallbackCustody.Move lenderMove,
-        bool parkLender
-    ) private returns (uint256 toTreasury, uint256 toLenderSlice, uint256 retainedForBorrower) {
+    function _dispose(uint256 loanId, bool parkLender) private returns (uint256 toTreasury, uint256 toLenderSlice, uint256 retainedForBorrower) {
         LibFallbackCustody.requireVaultHeld(loanId);
         uint256 held = LibFallbackCustody.held(loanId);
         if (held == 0) return (0, 0, 0);
@@ -647,7 +620,7 @@ contract FallbackCustodyFacet is
         toTreasury = _treasurySliceOrPark(s, loanId, borrower, c, toTreasury);
         toLenderSlice = parkLender
             ? _lenderSliceOrPark(loanId, toLenderSlice)
-            : _moveOut(s, loanId, borrower, c, toLenderSlice, lenderMove, lenderSliceOwner);
+            : _moveOut(s, loanId, borrower, c, toLenderSlice, LibFallbackCustody.Move.ToLender, loan.lender);
         if (retainedForBorrower > 0) {
             LibFallbackCustody.debit(
                 loanId, retainedForBorrower, LibFallbackCustody.Move.RetainedForBorrower, borrower
@@ -679,8 +652,7 @@ contract FallbackCustodyFacet is
     ///            row is refused (`FallbackCustodyNotVaultHeld`). The lender
     ///            claim row names the slice, as the claim's disposal leaves it
     ///            (its asset and kind were written at entry).
-    ///         3. Clears the snapshot and the lender's backstop request (it
-    ///            lapses, as on a cure).
+    ///         3. Clears the snapshot.
     ///         4. FallbackPending -> Defaulted through
     ///            `EncumbranceMutateFacet.terminalizeFromAny`, then the reward
     ///            close (`InteractionRewardsFacet.liquidationRewardClose`), as
@@ -718,15 +690,14 @@ contract FallbackCustodyFacet is
 
         // 2. The recorded split as it stands, the lender slice parkable.
         (uint256 toTreasury, uint256 toLender, uint256 retained) =
-            _dispose(loanId, loan.lender, LibFallbackCustody.Move.ToLender, true);
+            _dispose(loanId, true);
         // #3760 — booked as the claim's in-kind settlement does: an open
         // advance takes its part of the slice at the fallback's own rate (a
         // parked slice is split when it is released), the row keeps the rest.
         LibLenderSide.settleFinalInKind(s, loanId, toLender);
 
-        // 3. The episode is over; the lender's backstop request lapses.
+        // 3. The episode is over.
         s.fallbackSnapshot[loanId].active = false;
-        delete s.lenderBackstopOptIn[loanId];
 
         // 4. Terminal, then the reward close the claim's forced terminal runs.
         LibFacet.crossFacetCall(
@@ -775,8 +746,8 @@ contract FallbackCustodyFacet is
     ///      snapshot's current values. Rewrites the lender and borrower claim records to the
     ///      principal asset so the normal withdrawal flow below works.
     /// @dev   `address(this)`-gated: ClaimFacet self-calls it after a retry
-    ///        swap ({retryFallbackSwap}) committed, on the claim and the
-    ///        backstop paths alike. Moved here from ClaimFacet (#3760, EIP-170
+    ///        swap ({retryFallbackSwap}) committed on the lender claim.
+    ///        Moved here from ClaimFacet (#3760, EIP-170
     ///        room), beside the retry it follows; no state of its own.
     function distributeRetryProceeds(uint256 loanId, uint256 proceeds) external onlyDiamondInternal {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
@@ -1046,7 +1017,7 @@ contract FallbackCustodyFacet is
     ///      transfer. The transfer depends on the move:
     ///      - `RetryPulled`: vault -> the Diamond under the from-side
     ///        exemption.
-    ///      - `ToLender` / `ToBackstop`: vault -> `to`'s vault through the
+    ///      - `ToLender`: vault -> `to`'s vault through the
     ///        pinned vault-to-vault deposit, which ticks `to`'s tracked balance.
     ///      #2440 — returns what arrived at `to`, never more than `amount`
     ///      (the row and the lien fall by `amount`: that is what left the
@@ -1182,7 +1153,7 @@ contract FallbackCustodyFacet is
             }
             address adapter = s.swapAdapters[idx];
             // #633 — skip a governance-paused venue (mirrors LibSwap.swapWithFailover),
-            // so the per-venue kill-switch also covers claim/backstop retry swaps.
+            // so the per-venue kill-switch also covers claim retry swaps.
             if (s.swapAdapterDisabled[adapter]) continue;
             (bool ok, uint256 out_, ) = LibSwap.attempt(sale, idx, adapter, calls[i].data);
             if (ok) return (true, out_);

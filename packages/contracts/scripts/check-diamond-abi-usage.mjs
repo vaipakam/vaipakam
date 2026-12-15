@@ -75,10 +75,18 @@ export function generatedAbis(repo = REPO) {
 export function generatedAbiNonFunctions(repo = REPO) {
   const dir = path.join(repo, 'packages/contracts/src/abis');
   const out = new Map();
+  // A facet's exported ABI is its own file followed by the shared error and
+  // event list (#4443), so every facet ABI carries every shared name.
+  const manifest = JSON.parse(fs.readFileSync(path.join(repo, 'packages/contracts/scripts/diamond-facets.json'), 'utf8'));
+  const sharedPath = path.join(dir, '_shared.json');
+  const shared = fs.existsSync(sharedPath) ? nonFnNames(JSON.parse(fs.readFileSync(sharedPath, 'utf8'))) : new Set();
   for (const f of fs.readdirSync(dir)) {
     if (!f.endsWith('.json') || f.startsWith('_')) continue;
     const abi = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
-    if (Array.isArray(abi)) out.set(`${f.slice(0, -5)}ABI`, nonFnNames(abi));
+    if (!Array.isArray(abi)) continue;
+    const names = nonFnNames(abi);
+    if (manifest.facets.includes(f.slice(0, -5))) for (const n of shared) names.add(n);
+    out.set(`${f.slice(0, -5)}ABI`, names);
   }
   const diamond = nonFnNames(JSON.parse(fs.readFileSync(path.join(repo, 'packages/contracts/src/diamondAbi.json'), 'utf8')));
   out.set('DIAMOND_ABI', diamond);

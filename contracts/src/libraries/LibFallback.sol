@@ -171,25 +171,6 @@ library LibFallback {
         if (priced) collateralAmount = toCollateral(r, principalAmount, rounding);
     }
 
-    /// @notice The principal-asset VALUE of `collateralAmount` at the current
-    ///         oracle (the inverse of {collateralEquivalent}), rounded down.
-    /// @dev `priced` is false if either leg's oracle is unavailable, so a
-    ///      caller refuses on `!priced` rather than on a zero value; a
-    ///      distrusted price reverts with its read's own divergence error
-    ///      (#666). Used by
-    ///      the #399 backstop Role-B par-guard to check the lender slice's
-    ///      value directly (`value >= lenderPrincipalDue`).
-    function principalEquivalent(
-        address diamond,
-        uint256 collateralAmount,
-        address collateralAsset,
-        address principalAsset
-    ) internal view returns (bool priced, uint256 principalValue) {
-        Rate memory r;
-        (priced, r) = tryOracleRate(diamond, collateralAsset, principalAsset);
-        if (priced) principalValue = toPrincipal(r, collateralAmount);
-    }
-
     /// @dev The fraction from two positive prices and both tokens' decimals:
     ///      `prinPrice·10^(colTokenDec+colFeedDec) / colPrice·10^(prinTokenDec+prinFeedDec)`,
     ///      with the power of ten the two sides share cancelled, so each side

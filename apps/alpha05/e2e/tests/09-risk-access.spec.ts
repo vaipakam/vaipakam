@@ -13,9 +13,10 @@ import { erc20Abi, parseEther, type Hex } from 'viem';
 import { WETH, postLenderOffer } from '@vaipakam/anvil-harness/lending';
 import type { Page } from '@playwright/test';
 import { increaseTime, mine } from '../lib/anvil';
-import { scenario } from '../lib/chain';
+import { holdBelowBlueChip, scenario } from '../lib/chain';
 import { accountFor } from '../lib/wallets';
 import { connectWallet, expect, test } from '../lib/wallet';
+import { chooseTerm, formField } from '../lib/wizard';
 
 async function fitsWidth(page: Page): Promise<void> {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -29,11 +30,13 @@ async function openRequest(page: Page, collateral: Hex, amount: string, lock: st
   await page.getByTestId('pick-lending').locator('select').selectOption(WETH);
   await page.getByTestId('pick-collateral').locator('select').selectOption(collateral);
   await page.getByTestId('request-open').click();
-  await expect(page.getByTestId('request-duration')).toContainText('30 days', { timeout: 60_000 });
-  await page.getByTestId('request-amount').fill(amount);
-  await page.getByTestId('request-collateral').fill(lock);
-  await page.getByTestId('request-rate').fill('6');
-  await page.getByTestId('request-review').click();
+  await expect(await formField(page, 'request-duration')).toContainText('30 days', { timeout: 60_000 });
+  // #4520: no term is chosen for the user; this spec posts for 30 days.
+  await chooseTerm(page, '30 days');
+  await (await formField(page, 'request-amount')).fill(amount);
+  await (await formField(page, 'request-collateral')).fill(lock);
+  await (await formField(page, 'request-rate')).fill('6');
+  await (await formField(page, 'request-review')).click();
 }
 
 test('taking an offer the risk level does not cover: the review raises it in place, then the offer can be taken', async ({ launchWallet }) => {
@@ -45,6 +48,8 @@ test('taking an offer the risk level does not cover: the review raises it in pla
   const offerId = await postLenderOffer(sc, { lender: 'lender', principalWeth: '0.3', collateralTliq: '1500', rateBps: 500, days: 30 });
   await sc.diamondWrite('lender', 'setVaultRiskTier', [1]);
   await sc.diamondWrite('admin', 'setRiskAccessGateEnabled', [true]);
+  // #4083 — tLIQ held below blue-chip, so the pair needs the broad-liquid level.
+  await holdBelowBlueChip(sc, tliq);
   expect(
     Number(
       await sc.read('pairRequiredRiskLevel', [
@@ -108,6 +113,7 @@ test("posting a request while a raise waits out the protocol's waiting period: t
   const borrower = accountFor('borrower').address;
   await sc.diamondWrite('admin', 'setRiskAccessGateEnabled', [true]);
   await sc.diamondWrite('admin', 'setRiskAccessUnlockCooldown', [3600n]);
+  await holdBelowBlueChip(sc, tliq);
   await sc.write('borrower', tliq, MINT_ABI, 'mint', [borrower, parseEther('1000')]);
   await sc.write('borrower', tliq, erc20Abi, 'approve', [sc.diamond, 0n]);
 
@@ -141,6 +147,10 @@ test("posting a request while a raise waits out the protocol's waiting period: t
   // Once the period has passed on chain, the review clears by itself.
   await increaseTime(3601);
   await mine(2);
+  // The clock move stamped the fixture's top tier again (lib/anvil.ts); hold
+  // tLIQ below blue-chip once more, so the review clears because the level
+  // took effect and not because the pair stopped needing it.
+  await holdBelowBlueChip(sc, tliq);
   await expect(flow.getByTestId('risk-gate')).toHaveCount(0, { timeout: 60_000 });
   await expect(flow.getByTestId('request-consent')).toBeVisible();
 });

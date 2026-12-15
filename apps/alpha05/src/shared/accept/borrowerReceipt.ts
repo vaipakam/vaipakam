@@ -8,6 +8,7 @@ import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import { ASSET_ERC20 } from '../offers/acceptTerms';
 import { lifRateText } from '../offers/initiationFee';
 import { acceptFigures, listFee } from '../offers/model';
+import { allInRow } from '../offers/allInRow';
 import type { Receipt } from '../receipt/types';
 import { exactTokenAmount, tokenAmount, type TokenMetaMap } from '../reads/tokens';
 import { formatBps, formatSpan } from '../ui/format';
@@ -24,7 +25,7 @@ type Hex = `0x${string}`;
 export function borrowerReceipt(r: AcceptReview, meta: TokenMetaMap | null, copy: Pick<CopyAccess, 'text' | 'format'>): Receipt {
   const { text, format } = copy;
   const o = r.offer;
-  const f = acceptFigures(r.preview, o.durationDays, r.matcher);
+  const f = acceptFigures(r.preview, o.durationDays);
   const lending = o.lendingAsset;
   const collateral = o.collateralAsset;
   const amount = (asset: Hex, value: bigint) => ({
@@ -52,15 +53,6 @@ export function borrowerReceipt(r: AcceptReview, meta: TokenMetaMap | null, copy
       value: amount(lending, f.fee),
       binding: true,
     },
-    ...(f.feeBack > 0n
-      ? [
-          {
-            label: text('accept.rowFeeBack'),
-            value: amount(lending, f.feeBack),
-            binding: true,
-          },
-        ]
-      : []),
     {
       label: text('accept.rowFeeRule'),
       value: {
@@ -110,6 +102,21 @@ export function borrowerReceipt(r: AcceptReview, meta: TokenMetaMap | null, copy
       value: amount(lending, f.owedAtDue),
       binding: true,
     },
+    // #4444 — interest and fee together, as one yearly figure on what arrives.
+    allInRow(
+      {
+        amount: f.principal,
+        interest: f.interest,
+        fee: f.fee,
+        termDays: o.durationDays,
+        rateBps: f.rateBps,
+        feeBasis: 'own',
+        proRata: !o.useFullTermInterest,
+        partialRepay: o.allowsPartialRepay,
+      },
+      (v, exact) => (exact ? exactTokenAmount(v, lending, meta, format) : tokenAmount(v, lending, meta, format)),
+      copy,
+    ),
     {
       label: text('accept.rowDue'),
       value: {

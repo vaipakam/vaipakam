@@ -33,7 +33,7 @@ export function ConsolePage() {
       snapshot: () =>
         world.indexer.origin === null
           ? Promise.reject(new IndexerUnavailable('not-configured', 'This build has no index.'))
-          : readConfigSnapshot(world.indexer, c.chainId),
+          : readConfigSnapshot(world.indexerFor(c.chainId), c.chainId),
       direct: () => readDirect(client, c.diamondAddress, getDeployment(c.chainId)?.facets),
       nowSec: () => Math.floor(Date.now() / 1000),
     }),

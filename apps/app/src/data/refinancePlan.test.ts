@@ -21,7 +21,7 @@ const reads = vi.hoisted(() => ({
   caps: { enabled: false, maxRateBps: 0, maxNewExpiry: 0n },
   fees: {
     treasuryFeeBps: 200,
-    lifTerms: { baseBps: 20, baseTermDays: 30, yearlyBps: 50, yearDays: 365 },
+    lifTerms: { firstPeriodBps: 20, firstPeriodDays: 30, yearlyBps: 50 },
     maxOfferDurationDays: 365,
   },
   grace: 0n,
@@ -47,6 +47,16 @@ vi.mock('../contracts/loanLive', () => ({
   LOAN_STATUS_ACTIVE: 0,
   readLoanLive: vi.fn(async () => reads.live),
   loanEndTimeOf: (live: { endTime: bigint }) => live.endTime,
+  // #3525 — the grace end, moved past a sequencer outage window like the
+  // contract's (`LibLoanClock.graceEnd`); fixtures without one never move.
+  graceEndOf: (
+    live: { endTime: bigint; outageWindow?: { downAt: bigint; windowEnd: bigint } },
+    grace: bigint,
+  ) => {
+    const end = live.endTime + grace;
+    const w = live.outageWindow;
+    return w && end >= w.downAt && end < w.windowEnd ? w.windowEnd : end;
+  },
 }));
 // #1558 — the payoff figures and the route come from the contract; the
 // quote reader is stubbed so the plan's use of them is what is pinned.
@@ -139,7 +149,7 @@ const LOAN = {
 const TERMS = { rateBps: 900, durationDays: 30 };
 const FEES = {
   treasuryFeeBps: 200,
-  lifTerms: { baseBps: 20, baseTermDays: 30, yearlyBps: 50, yearDays: 365 },
+  lifTerms: { firstPeriodBps: 20, firstPeriodDays: 30, yearlyBps: 50 },
   maxOfferDurationDays: 365,
 };
 

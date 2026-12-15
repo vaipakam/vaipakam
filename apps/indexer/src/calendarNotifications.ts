@@ -65,11 +65,14 @@
 import {
   defaultGraceSeconds as defaultGraceSecondsRule,
   graceSecondsFromBuckets,
-  loanDeadlines,
+  loanMaturity,
+  outageMoved,
   pausedSecondsAt,
   pauseLogFromJson,
+  type OutageWindow,
   type PauseLog,
 } from '@vaipakam/lib/loanClock';
+import { readOutageWindowSnapshot } from '@vaipakam/lib/loanClockSnapshot';
 import {
   insertNotificationRows,
   recipientFor,
@@ -277,18 +280,24 @@ export function planCalendarRows(
    *  both clocks — the sweep does not plan while one has not — so each
    *  loan's credit is the same at either clock. Empty = never paused. */
   pauseLog: PauseLog = [],
+  /** The chain's latest sequencer outage window (#3525), read once per
+   *  pass. A grace end inside it moves to its end, on chain
+   *  (`LibLoanClock.graceEnd`), so the grace stages follow the moved end.
+   *  `null` = not known: `grace_entered` keeps the unmoved end (it may stop
+   *  a little early), and `grace_ended`, which states the contract's own
+   *  "can be defaulted" predicate, is withheld until the window is known. */
+  outage: OutageWindow | null = { downAt: 0n, windowEnd: 0n },
 ): NotifRow[] {
   const rows: NotifRow[] = [];
   for (const loan of loans) {
     if (loan.start_time <= 0) continue; // unhealed stub — no real clock yet
     // The EFFECTIVE due date — the loan clock's, never start + duration.
     const maturity = Number(
-      loanDeadlines(
+      loanMaturity(
         { startTime: BigInt(loan.start_time), durationDays: BigInt(loan.duration_days) },
-        0n,
         pauseLog,
         BigInt(nowSec),
-      ).maturity,
+      ),
     );
     const parties: LoanParties = {
       lender: loan.lender,
@@ -301,8 +310,17 @@ export function planCalendarRows(
     for (const m of MILESTONES) {
       const clockNow = m.clock === 'chain' ? chainNowSec : nowSec;
       if (clockNow === null) continue;
-      const from = maturity + m.fromOffset(loan.duration_days, graceBuckets);
-      const to = maturity + m.toOffset(loan.duration_days, graceBuckets);
+      let from = maturity + m.fromOffset(loan.duration_days, graceBuckets);
+      let to = maturity + m.toOffset(loan.duration_days, graceBuckets);
+      // #3525 — the grace stages run to and from the OUTAGE-MOVED grace end.
+      if (m.kind === 'grace_entered' || m.kind === 'grace_ended') {
+        if (m.kind === 'grace_ended' && outage === null) continue;
+        const unmoved = maturity + effectiveGraceSeconds(loan.duration_days, graceBuckets);
+        const shift =
+          outage === null ? 0 : Number(outageMoved(BigInt(unmoved), outage)) - unmoved;
+        to += shift;
+        if (m.kind === 'grace_ended') from += shift;
+      }
       if (clockNow < from || clockNow >= to) continue;
       const sides: ('lender' | 'borrower')[] =
         m.recipients === 'both' ? ['lender', 'borrower'] : ['borrower'];
@@ -413,6 +431,9 @@ export function calendarWindowSql(
   withQuarantine = true,
   /** {@link pauseCreditSql}; null when the chain was never paused. */
   creditSql: string | null = null,
+  /** The chain's latest sequencer outage window (#3525), as the planner
+   *  receives it; `null` = not known. */
+  outage: OutageWindow | null = { downAt: 0n, windowEnd: 0n },
 ): string {
   // The already-notified suppression legs (Codex #1298 r5, reworked r6)
   // drop loans whose CURRENT-stage rows all exist, so a saturated window
@@ -463,7 +484,30 @@ export function calendarWindowSql(
   // difference of their credits, which only reorders the LIMIT's tail.
   const maturity = `(loans.start_time + loans.duration_days * 86400)`;
   const effective = creditSql === null ? maturity : `(${maturity} + ${creditSql})`;
-  const stageKind = `(CASE WHEN ${effective} + ${graceCase} < ? THEN 'grace_ended'
+  // THE GRACE END THE PLANNER USES (#3525, Codex #4514 r1): moved to the end
+  // of the outage window when it falls inside it. Judging the stage on the
+  // unmoved end while the planner emits on the moved one would keep every
+  // loan between the two selected (SQL asks for a grace_ended row the planner
+  // will not yet write) and could fill the LIMIT. With the window unknown the
+  // planner withholds grace_ended, so the stage never reaches it here either:
+  // such a loan's current stage stays grace_entered, which it already holds.
+  // The window's bounds are bigints from the chain read, inlined as integers.
+  const unmovedGraceEnd = `(${effective} + ${graceCase})`;
+  const graceEnd =
+    outage === null || outage.windowEnd <= outage.downAt
+      ? unmovedGraceEnd
+      : `(CASE WHEN ${unmovedGraceEnd} >= ${outage.downAt} AND ${unmovedGraceEnd} < ${outage.windowEnd}
+           THEN ${outage.windowEnd} ELSE ${unmovedGraceEnd} END)`;
+  const endedArm = outage === null ? `0 AND ${graceEnd} < ?` : `${graceEnd} < ?`;
+  // The loan's LAST emittable moment, so a loan that can emit nothing more
+  // never takes a LIMIT slot (Codex #4514 r2): the end of the grace_ended week
+  // past the moved grace end, or, with the window unknown, the unmoved grace
+  // end itself, past which the planner emits neither grace stage.
+  const lastEmittableLeg =
+    outage === null
+      ? `${unmovedGraceEnd} > ?`
+      : `(${graceEnd} + ${GRACE_ENDED_WINDOW_SECONDS}) > ?`;
+  const stageKind = `(CASE WHEN ${endedArm} THEN 'grace_ended'
                       WHEN ${effective} <= ? THEN 'grace_entered'
                       WHEN ${effective} - ? <= 86400 THEN 'maturity_1d'
                       ELSE 'maturity_7d' END)`;
@@ -492,7 +536,7 @@ export function calendarWindowSql(
             AND start_time > 0
             AND ${maturity} BETWEEN ? AND ?
             AND ${effective} <= ?
-            AND (${effective} + ${graceCase} + ${GRACE_ENDED_WINDOW_SECONDS}) > ?
+            AND ${lastEmittableLeg}
             AND (
               NOT EXISTS (
                 SELECT 1 FROM notifications n
@@ -691,9 +735,22 @@ export async function sweepCalendarNotifications(
       );
     }
     const windowClock = chainNowSec === null ? nowSec : Math.min(nowSec, chainNowSec);
+    // #3525 — the outage window the chain pass stored this pass (null =
+    // unknown), read once: the window select and the planner both use it.
+    const outage = (await readOutageWindowSnapshot(db, chainId))?.window ?? null;
+    // The most an outage can move a grace end later: the floor reaches back by it.
+    const outageShift =
+      outage !== null && outage.windowEnd > outage.downAt
+        ? Number(outage.windowEnd - outage.downAt)
+        : 0;
     const res = await db
       .prepare(
-        calendarWindowSql(graceCaseSql(graceBuckets), withQuarantine, pauseCreditSql(pauseLog)),
+        calendarWindowSql(
+          graceCaseSql(graceBuckets),
+          withQuarantine,
+          pauseCreditSql(pauseLog),
+          outage,
+        ),
       )
       .bind(
         chainId,
@@ -704,7 +761,11 @@ export async function sweepCalendarNotifications(
         // window opened — and no later tick would select it again.
         // The floor is on the ORIGINAL due date, so it reaches back by the
         // most any loan can have been credited (#2808).
-        windowClock - maxGraceSeconds(graceBuckets) - GRACE_ENDED_WINDOW_SECONDS - totalPaused,
+        windowClock -
+          maxGraceSeconds(graceBuckets) -
+          GRACE_ENDED_WINDOW_SECONDS -
+          totalPaused -
+          outageShift,
         nowSec + 7 * DAY,
         // The exact upper bound, on the effective due date.
         nowSec + 7 * DAY,
@@ -756,6 +817,8 @@ export async function sweepCalendarNotifications(
       graceBuckets,
       chainNowSec,
       pauseLog,
+      // #3525 — the window the chain pass stored this pass (null = unknown).
+      outage,
     );
     if (rows.length === 0) return EMPTY_SWEEP;
     const inserted = await insertNotificationRows(db, rows);

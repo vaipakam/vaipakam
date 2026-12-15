@@ -112,7 +112,7 @@ The emergency route does not wait. While the Diamond is paused, the guardian's `
 Consequences to plan for:
 - Fees the Diamond moves itself (a payer's wallet pull, a share the Diamond already holds) go to the new treasury from the execution on.
 - A fee drawn from a vault goes to the treasury named by **that vault's own code**. A vault pinned to an older version keeps paying the older treasury until its owner unpins, or until that version is revoked. To end that, revoke the old version with successor 0 (`proposeRevoke(id, 0)` then `executeRevoke()`); its pinned vaults then run the current code.
-- `treasuryBalances` counts only fees that actually reached the Diamond, and the Diamond-as-treasury operations (treasury convert, payroll funding, backstop seed and withdraw) work only while the current vault code names the Diamond. Moving the treasury off the Diamond turns them off; drain what the Diamond holds first.
+- `treasuryBalances` counts only fees that actually reached the Diamond, and the Diamond-as-treasury operations (treasury convert, payroll funding) work only while the current vault code names the Diamond. Moving the treasury off the Diamond turns them off; drain what the Diamond holds first.
 
 ---
 

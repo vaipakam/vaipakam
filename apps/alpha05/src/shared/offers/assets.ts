@@ -67,8 +67,8 @@ const PRICE = ['priced', 'unavailable', 'distrusted'] as const;
  */
 export type AssetClass = 'liquid' | 'illiquid' | 'distrusted';
 
-export async function readAssetClass(client: PublicClient, diamond: Hex, asset: Hex): Promise<AssetClass> {
-  return classBy(client, diamond, asset, 'checkLiquidityOnActiveNetwork');
+export async function readAssetClass(client: PublicClient, diamond: Hex, asset: Hex, at?: { blockNumber: bigint }): Promise<AssetClass> {
+  return classBy(client, diamond, asset, 'checkLiquidityOnActiveNetwork', at);
 }
 
 /**
@@ -79,16 +79,23 @@ export async function readAssetClass(client: PublicClient, diamond: Hex, asset: 
  * pool that has just lost depth is still liquid to close out a loan but is
  * not to open one. Use this one for what a loan opened now would record.
  */
-export async function readOpeningClass(client: PublicClient, diamond: Hex, asset: Hex): Promise<AssetClass> {
-  return classBy(client, diamond, asset, 'checkLiquidity');
+export async function readOpeningClass(client: PublicClient, diamond: Hex, asset: Hex, at?: { blockNumber: bigint }): Promise<AssetClass> {
+  return classBy(client, diamond, asset, 'checkLiquidity', at);
 }
 
-async function classBy(client: PublicClient, diamond: Hex, asset: Hex, probe: 'checkLiquidity' | 'checkLiquidityOnActiveNetwork'): Promise<AssetClass> {
+async function classBy(
+  client: PublicClient,
+  diamond: Hex,
+  asset: Hex,
+  probe: 'checkLiquidity' | 'checkLiquidityOnActiveNetwork',
+  at?: { blockNumber: bigint },
+): Promise<AssetClass> {
   const [status] = (await client.readContract({
     address: diamond,
     abi: ORACLE as Abi,
     functionName: 'getAssetPriceStatus',
     args: [asset],
+    ...(at ?? {}),
   })) as readonly [number, bigint, number];
   if (PRICE[Number(status)] === 'distrusted') return 'distrusted';
   try {
@@ -98,6 +105,7 @@ async function classBy(client: PublicClient, diamond: Hex, asset: Hex, probe: 'c
         abi: ORACLE as Abi,
         functionName: probe,
         args: [asset],
+        ...(at ?? {}),
       }),
     );
     return s === 0 ? 'liquid' : 'illiquid';

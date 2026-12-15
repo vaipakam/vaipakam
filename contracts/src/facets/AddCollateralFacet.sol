@@ -187,12 +187,21 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
         // debt, {LibFacet.requireLoanAssetsNotPaused}). Like the global
         // pause (D2, above), it never stops a borrower from curing.
 
-        // Only liquid collateral can be topped up (illiquid assets have $0 platform value)
-        // Check the collateral asset's liquidity directly via oracle
-        LibVaipakam.LiquidityStatus collateralLiquidity = OracleFacet(address(this))
-            .checkLiquidity(loan.collateralAsset);
-        if (collateralLiquidity != LibVaipakam.LiquidityStatus.Liquid)
+        // Only liquid collateral can be topped up (illiquid assets have $0
+        // platform value). #4474: a loan whose collateral was liquid at
+        // opening reads its price alone, never live depth: its liquidation
+        // no longer reads depth, so a depth read that blocked only the
+        // borrower's cure would let anyone who can drag depth stop the cure
+        // while the liquidation goes ahead. A distrusted or missing price
+        // still refuses, with the price read's own error (#666). A loan
+        // illiquid at opening keeps the live check.
+        if (loan.collateralLiquidity == LibVaipakam.LiquidityStatus.Liquid) {
+            OracleFacet(address(this)).getAssetPrice(loan.collateralAsset);
+        } else if (
+            OracleFacet(address(this)).checkLiquidity(loan.collateralAsset) != LibVaipakam.LiquidityStatus.Liquid
+        ) {
             revert IlliquidAsset();
+        }
 
         // #594 Codex #657 round-3 — consolidate the borrower side FIRST (when
         // the loan is Active and the position has transferred). This re-anchors
@@ -366,8 +375,8 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
     ///           O1 = A: every chain running this code is a fresh deploy, so
     ///           there is no migration branch.
     ///        2. Clear the snapshot and both claim records, so neither side
-    ///           can pull against a stale split, plus the backstop opt-in and
-    ///           the entry freeze markers.
+    ///           can pull against a stale split, plus the entry freeze
+    ///           markers.
     ///        3. Take the FallbackPending -> Active edge.
     ///        4. Only THEN `returnToPledge`: the row goes to 0 with a
     ///           `ReturnedToPledge` row move, and its tier notify re-derives the
@@ -383,10 +392,6 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
         delete s.fallbackSnapshot[loanId];
         LibLenderSide.clearFinal(s, loanId);
         delete s.borrowerClaims[loanId];
-        // #630 — drop any Role-B cash-exit opt-in: this fallback episode is over,
-        // so a later, distinct fallback must be re-authorized by the then-owner.
-        delete s.lenderBackstopOptIn[loanId];
-
         // #998 S10 (#1006) — this fallback episode is abandoned; clear the
         // frozen-claimant markers recorded at fallback ENTRY so a stale flagged
         // marker can't fail-close a later, unrelated terminal's claim during an

@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 
 import {LibRefinanceRequest} from "../libraries/LibRefinanceRequest.sol";
 import {LibOfferPriceGuard} from "../libraries/LibOfferPriceGuard.sol";
+import {CollateralConcentrationFacet} from "./CollateralConcentrationFacet.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibCollateralStamp} from "../libraries/LibCollateralStamp.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
@@ -714,14 +715,6 @@ contract PrecloseFacet is
         // opens no loan, so loan creation's check never sees it; this is that
         // check, before any state change.
         LibOfferPriceGuard.requireClear(s, borrowerOfferId, 0);
-        // #4475 — the incoming borrower takes the loan's EXISTING stamp (the
-        // handover stamps nothing), so the bound their offer carries is
-        // checked against what the loan records, with the same error loan
-        // creation raises. Before any state change.
-        LibCollateralStamp.requireInsideBound(
-            loan,
-            LibCollateralStamp.Bound(offer.minLiquidationLtvBps, offer.maxLiqDiscountBps)
-        );
         // #576 — a refinance-tagged offer is SINGLE-PURPOSE: it may only be
         // consumed by the direct accept-and-refinance path. Consuming it for an
         // UNRELATED obligation transfer is invalid: on a carry-over offer the
@@ -788,15 +781,7 @@ contract PrecloseFacet is
         LibVaipakam.assertMayOpenScreen(newBorrower);
 
         // ── Sanctions & KYC: new borrower must pass normal initiation checks ─
-        LibCompliance.enforceCountryAndKyc(
-            address(this),
-            newBorrower,
-            loan.lender,
-            loan.principalAsset,
-            loan.principal,
-            loan.collateralAsset,
-            loan.collateralAmount
-        );
+        LibCompliance.enforceCountryAndKyc(address(this), newBorrower, loan.lender, loan);
 
         // #671 phase 2 (#728 PR-2c) — progressive-risk gate on the INCOMING
         // borrower. This path makes `newBorrower` (ben) the borrower of an
@@ -1177,6 +1162,17 @@ contract PrecloseFacet is
         // holder-change comparison read new-vs-new and never reset the
         // paid-notification flag on an obligation transfer.
         address previousBorrower = loan.borrower;
+        // #4164 (PRC-540, PRC-541) / #4475 — the incoming borrower's
+        // admission against the loan's collateral, asked of its one host:
+        // their pledge is new exposure where it is larger than the one just
+        // released (the old lien is already released, so the whole new
+        // pledge is what is added now), and they take the loan's EXISTING
+        // stamp (the handover stamps nothing), so the bound their offer
+        // carries is checked against what the loan records, with the same
+        // error loan creation raises.
+        CollateralConcentrationFacet(address(this)).requireHandoverAdmitted(
+            loanId, offer.collateralAmount, offer.minLiquidationLtvBps, offer.maxLiqDiscountBps
+        );
         loan.borrower = newBorrower;
         LibLoanCollateral.set(loan, offer.collateralAmount);
         // #569 Codex #572 P1 #2 (2026-06-13) — copy the incoming offer's

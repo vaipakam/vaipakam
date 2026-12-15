@@ -14,6 +14,7 @@ import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {RiskFacet} from "../src/facets/RiskFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
+import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {MockSwapAdapter} from "./mocks/MockSwapAdapter.sol";
@@ -56,6 +57,9 @@ contract SaleFloorTest is SetupTest {
         AdminFacet(address(diamond)).addSwapAdapter(address(adapter));
         adapter.setTokenPrice(mockERC20, 1_000 * 1e8);
         _createLoan();
+        // #4422 — start from a loan that recorded no tier, so the tier of the
+        // moment alone decides unless a test records one.
+        _record(0);
     }
 
     // ─── Helpers ──────────────────────────────────────────────────────────
@@ -114,6 +118,31 @@ contract SaleFloorTest is SetupTest {
             abi.encodeWithSelector(OracleFacet.getCloseOutLiquidityTier.selector, mockCollateralERC20),
             abi.encode(t)
         );
+        // #4083 — the sale floor reads the tier under the confidence cap.
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getEffectiveCloseOutLiquidityTier.selector, mockCollateralERC20),
+            abi.encode(t)
+        );
+    }
+
+    /// @dev #4422 — write the effective tier the loan recorded at its
+    ///      opening (`liqDiscountTierAtInit`, PRC-620), as origination or a
+    ///      collateral swap would have.
+    function _record(uint8 t) internal {
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(LOAN);
+        l.liqDiscountTierAtInit = t;
+        TestMutatorFacet(address(diamond)).setLoan(LOAN, l);
+    }
+
+    /// @dev The effective tier of that moment alone (the close-out depth
+    ///      tier under the confidence tier and any hold).
+    function _live(uint8 t) internal {
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getEffectiveCloseOutLiquidityTier.selector, mockCollateralERC20),
+            abi.encode(t)
+        );
     }
 
     function _assets() internal view returns (address[] memory a) {
@@ -132,7 +161,7 @@ contract SaleFloorTest is SetupTest {
     }
 
     function _floor(uint256 collateral, uint256 debt) internal view returns (SaleFloorFacet.SaleFloor memory) {
-        return SaleFloorFacet(address(diamond)).saleFloorBps(mockCollateralERC20, mockERC20, collateral, debt);
+        return SaleFloorFacet(address(diamond)).saleFloorBps(LOAN, collateral, debt);
     }
 
     /// @dev The ordinary calm, deep, well-cushioned case: 5,000 units at
@@ -465,5 +494,175 @@ contract SaleFloorTest is SetupTest {
         _tier(3);
         _liquidateAtLoss(9_800);
         assertTrue(_status() != LibVaipakam.LoanStatus.FallbackPending, "sold inside the floor");
+    }
+
+    // ─── #4422: the recorded tier and the tier of that moment ─────────────
+
+    /// @dev PRC-650: the higher of the two. A recorded tier above the tier of
+    ///      the moment sets the floor, and the floor says so.
+    function test_recordedTierAboveTheMomentSetsTheFloor() public {
+        _twoCheckpoints();
+        _record(3);
+        _live(1);
+        SaleFloorFacet.SaleFloor memory f = _floorNow();
+        assertEq(f.bps, 250, "the recorded tier's figure");
+        assertEq(f.tier, 3);
+        assertEq(f.recordedTier, 3);
+        assertEq(f.liveTier, 1);
+        assertTrue(f.fromRecord, "the record set it");
+        assertEq(uint8(f.reason), uint8(SaleFloorFacet.FloorReason.Tight));
+    }
+
+    /// @dev A tier of the moment above the recorded one sets the floor.
+    function test_tierOfTheMomentAboveTheRecordSetsTheFloor() public {
+        _twoCheckpoints();
+        _record(1);
+        _live(3);
+        SaleFloorFacet.SaleFloor memory f = _floorNow();
+        assertEq(f.bps, 250);
+        assertEq(f.tier, 3);
+        assertFalse(f.fromRecord, "the moment set it");
+    }
+
+    /// @dev Equal tiers: the moment's figure, and the record is not named as
+    ///      what set it.
+    function test_equalTiersAreTheMoment() public {
+        _twoCheckpoints();
+        _record(2);
+        _live(2);
+        SaleFloorFacet.SaleFloor memory f = _floorNow();
+        assertEq(f.bps, 350);
+        assertFalse(f.fromRecord);
+    }
+
+    /// @dev Nothing after the opening widens the floor: a confidence tier
+    ///      lowered, a hold placed or the measured tier fallen all read as a
+    ///      lower effective tier, down to none, and the recorded tier holds
+    ///      the floor at its figure each time. Raised again, the floor
+    ///      tightens past the record.
+    function test_aLowerTierAfterTheOpeningNeverWidensTheFloor() public {
+        _twoCheckpoints();
+        _record(2);
+        for (uint8 t; t <= 2; ++t) {
+            _live(t);
+            SaleFloorFacet.SaleFloor memory f = _floorNow();
+            assertEq(f.bps, 350, "held at the recorded tier");
+            assertEq(f.liveTier, t);
+        }
+        _live(3);
+        assertEq(_floorNow().bps, 250, "a raised tier tightens it");
+    }
+
+    /// @dev A lowered tier of the moment under the real effective read: the
+    ///      close-out depth tier itself falls to none (the confidence tier
+    ///      and any hold can only lower it further), and the record holds.
+    function test_measuredTierFallenToNoneKeepsTheRecord() public {
+        _twoCheckpoints();
+        // No mock on the effective read here: it runs for real over the
+        // measured close-out tier.
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getCloseOutLiquidityTier.selector, mockCollateralERC20),
+            abi.encode(uint8(0))
+        );
+        _record(3);
+        SaleFloorFacet.SaleFloor memory f = _floorNow();
+        assertEq(f.liveTier, 0, "nothing measured now");
+        assertEq(f.bps, 250, "the record holds the floor");
+        assertTrue(f.fromRecord);
+    }
+
+    /// @dev PRC-621: a loan that opened with no tier, on an asset that later
+    ///      earned each tier, gets that tier's floor; with none, the full
+    ///      floor.
+    function test_aLoanThatRecordedNoTierTakesEachTierEarnedLater() public {
+        _twoCheckpoints();
+        _record(0);
+        _live(0);
+        SaleFloorFacet.SaleFloor memory f = _floorNow();
+        assertEq(f.bps, 600, "neither tier: the full floor");
+        assertEq(uint8(f.reason), uint8(SaleFloorFacet.FloorReason.Shallow));
+        _live(1);
+        assertEq(_floorNow().bps, 450);
+        _live(2);
+        assertEq(_floorNow().bps, 350);
+        _live(3);
+        f = _floorNow();
+        assertEq(f.bps, 250);
+        assertFalse(f.fromRecord);
+    }
+
+    /// @dev The record tightens only the tier half: the calm test and the
+    ///      cushion still widen to the full floor.
+    function test_theRecordDoesNotSkipCalmOrCushion() public {
+        _record(3);
+        _live(0);
+        SaleFloorFacet.SaleFloor memory f = _floorNow();
+        assertEq(f.bps, 600, "no checkpoints");
+        assertEq(uint8(f.reason), uint8(SaleFloorFacet.FloorReason.NoCheckpoint));
+
+        _twoCheckpoints();
+        _colPrice(979 * 1e8);
+        f = _floorNow();
+        assertEq(uint8(f.reason), uint8(SaleFloorFacet.FloorReason.Moving));
+        assertEq(f.bps, 600);
+
+        _colPrice(1_000 * 1e8);
+        f = _floor(1_090 ether, PRINCIPAL);
+        assertEq(uint8(f.reason), uint8(SaleFloorFacet.FloorReason.ThinCushion));
+        assertEq(f.bps, 600);
+    }
+
+    /// @dev A collateral swap re-stamps the record for the new asset; the
+    ///      floor reads the loan's collateral as it stands and that record,
+    ///      never the old asset's tier.
+    function test_aCollateralSwapReadsTheNewAssetAndItsRecord() public {
+        ERC20Mock fresh = new ERC20Mock("Fresh", "FRS", 18);
+        mockOraclePrice(address(fresh), 1_000 * 1e8, 8);
+        address[] memory a = new address[](2);
+        a[0] = address(fresh);
+        a[1] = mockERC20;
+        SaleFloorFacet(address(diamond)).checkpointHourlyPrices(a);
+        vm.warp(vm.getBlockTimestamp() + 1 hours);
+        SaleFloorFacet(address(diamond)).checkpointHourlyPrices(a);
+        vm.warp(vm.getBlockTimestamp() + 1 hours);
+
+        _live(3); // the old asset: deepest, and no longer the collateral
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getEffectiveCloseOutLiquidityTier.selector, address(fresh)),
+            abi.encode(uint8(0))
+        );
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(LOAN);
+        l.collateralAsset = address(fresh);
+        l.liqDiscountTierAtInit = 1;
+        TestMutatorFacet(address(diamond)).setLoan(LOAN, l);
+
+        SaleFloorFacet.SaleFloor memory f = _floorNow();
+        assertEq(f.liveTier, 0, "the new asset's tier now");
+        assertEq(f.recordedTier, 1, "the new asset's record");
+        assertEq(f.bps, 450);
+    }
+
+    /// @dev A swap that is no loan's sale carries no record.
+    function test_swapFloorCarriesNoRecord() public {
+        _twoCheckpoints();
+        _record(3);
+        _live(1);
+        SaleFloorFacet.SaleFloor memory s = SaleFloorFacet(address(diamond)).swapFloorBps(mockCollateralERC20, mockERC20);
+        assertEq(s.recordedTier, 0);
+        assertEq(s.bps, 450, "the tier of the moment alone");
+    }
+
+    /// @dev The forced sale's plan and preview read the same rule: the
+    ///      record sets the preview's floor when the moment reads none.
+    function test_previewReadsTheRecord() public {
+        _liquidatable();
+        _twoCheckpoints();
+        _record(3);
+        _live(0);
+        ForcedSaleFacet.ForcedSalePlan memory p =
+            ForcedSalePreviewFacet(address(diamond)).previewForcedSale(LOAN, ForcedSaleFacet.ForcedSaleKind.HealthFactorLiquidation);
+        assertEq(p.floorBps, 250);
     }
 }

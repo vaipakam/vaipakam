@@ -49,7 +49,7 @@ export function RateCheck({
   const enabled = erc20Collateral && durationDays !== null && world.indexer.origin !== null;
   const recent = useQuery({
     queryKey: worldKey(chain.chainId, 'recentRates', lending.toLowerCase(), collateral.toLowerCase(), String(durationDays), nowSec),
-    queryFn: () => readRecentRates(world.indexer, chain.chainId, lending, collateral, durationDays!, nowSec),
+    queryFn: () => readRecentRates(world.indexerFor(chain.chainId), chain.chainId, lending, collateral, durationDays!, nowSec),
     enabled,
     staleTime: 5 * 60_000,
     retry: 1,

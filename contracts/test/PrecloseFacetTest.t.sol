@@ -5,6 +5,7 @@ pragma solidity ^0.8.29;
 import {LibTestSplit3902Cut} from "./helpers/LibTestSplit3902Cut.sol";
 import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {LibTestCollateralCut} from "./helpers/LibTestCollateralCut.sol";
+import {CollateralConcentrationFacet} from "../src/facets/CollateralConcentrationFacet.sol";
 import {LibTestTermsCut} from "./helpers/LibTestTermsCut.sol";
 import {LibTestAcceptTermsCut} from "./helpers/LibTestAcceptTermsCut.sol";
 import {LibTestLoanOpenRecordCut} from "./helpers/LibTestLoanOpenRecordCut.sol"; // #3851
@@ -1280,6 +1281,82 @@ contract PrecloseFacetTest is Test {
 
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
         assertEq(loan.borrower, newBorrower);
+        vm.clearMockedCalls();
+    }
+
+    /// @dev #4164 — a takeover offer on the active loan pledging `coll`.
+    function _takeoverOffer(uint256 coll) private returns (uint256 oid) {
+        vm.prank(newBorrower);
+        oid = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+            activeLoanId,
+            LibVaipakam.CreateOfferParams({
+                integrator: address(0),
+                lifecycleFlex: 0,
+                offerType: LibVaipakam.OfferType.Borrower,
+                lendingAsset: mockERC20,
+                amount: PRINCIPAL,
+                interestRateBps: 500,
+                collateralAsset: mockCollateralERC20,
+                collateralAmount: coll,
+                durationDays: 30,
+                assetType: LibVaipakam.AssetType.ERC20,
+                tokenId: 0,
+                quantity: 0,
+                creatorRiskAndTermsConsent: true,
+                prepayAsset: mockERC20,
+                collateralAssetType: LibVaipakam.AssetType.ERC20,
+                collateralTokenId: 0,
+                collateralQuantity: 0,
+                allowsPartialRepay: false,
+                allowsPrepayListing: false,
+                allowsParallelSale: false,
+                amountMax: PRINCIPAL,
+                interestRateBpsMax: 500,
+                collateralAmountMax: coll,
+                periodicInterestCadence: LibVaipakam.PeriodicInterestCadence.None,
+                expiresAt: 0,
+                fillMode: LibVaipakam.FillMode.Partial,
+                refinanceTargetLoanId: 0,
+                useFullTermInterest: false,
+                linkKind: 0,
+                linkMarginBps: 0,
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
+            }),
+            type(uint64).max
+        );
+        LibTestTiming.backdateTerms(address(diamond), oid); // #3443
+        MockVaultWithdraw.deliversAll(address(diamond));
+        vm.mockCall(address(diamond), abi.encodeWithSelector(VaipakamNFTFacet.retirePosition.selector), "");
+        vm.mockCall(address(diamond), abi.encodeWithSelector(VaipakamNFTFacet.mintNFT.selector), "");
+        vm.mockCall(address(diamond), abi.encodeWithSelector(VaipakamNFTFacet.updateNFTStatus.selector), "");
+        vm.mockCall(address(diamond), abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector), abi.encode(2e18));
+    }
+
+    /// @dev #4164 (PRC-540, PRC-541) / #4475 — the handover asks the
+    ///      collateral's one admission host with the WHOLE new pledge and the
+    ///      incoming offer's bound, and a refusal there refuses the handover
+    ///      by name and moves nothing. (The host's rule, a larger pledge only
+    ///      and the bound on the loan's stamp, is CollateralConcentrationTest's.)
+    /// @custom:statement PRC-540
+    /// @custom:statement PRC-541
+    function testTransferObligation_PastTheLimit_PledgingMore_Refused() public {
+        uint256 old = LoanFacet(address(diamond)).getLoanDetails(activeLoanId).collateralAmount;
+        uint256 oid = _takeoverOffer(old + 1);
+        bytes memory refusal =
+            abi.encodeWithSelector(IVaipakamErrors.ExposureLimitReached.selector, mockCollateralERC20, 0, old + 1);
+        vm.mockCallRevert(
+            address(diamond),
+            abi.encodeWithSelector(
+                CollateralConcentrationFacet.requireHandoverAdmitted.selector, activeLoanId, old + 1, 0, 10_000
+            ),
+            refusal
+        );
+        vm.prank(borrower);
+        vm.expectRevert(refusal);
+        PrecloseFacet(address(diamond)).transferObligationViaOffer(activeLoanId, oid, type(uint64).max);
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(activeLoanId).borrower, borrower);
         vm.clearMockedCalls();
     }
 

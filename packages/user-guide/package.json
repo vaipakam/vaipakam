@@ -1,0 +1,38 @@
+{
+  "name": "@vaipakam/user-guide",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "description": "The Basic and Advanced user guides in every language (#4518): the guide text, each section's anchor, its short summary and the canonical statements it describes, read by the site, the app's info icons and the help desk. Checked by bin/check.mjs.",
+  "exports": {
+    "./files": {
+      "types": "./src/files.ts",
+      "default": "./src/files.ts"
+    },
+    "./lazy": {
+      "types": "./src/lazy.ts",
+      "default": "./src/lazy.ts"
+    },
+    "./sections": {
+      "types": "./src/sections.d.mts",
+      "default": "./src/sections.mjs"
+    },
+    "./paths": {
+      "types": "./src/paths.d.mts",
+      "default": "./src/paths.mjs"
+    },
+    "./content/*": "./content/*"
+  },
+  "bin": {
+    "user-guide-check": "./bin/check.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "check": "node bin/check.mjs"
+  },
+  "dependencies": {
+    "@vaipakam/canonical-spec": "workspace:*",
+    "mdast-util-from-markdown": "^2.0.3",
+    "mdast-util-to-string": "^4.0.0"
+  }
+}

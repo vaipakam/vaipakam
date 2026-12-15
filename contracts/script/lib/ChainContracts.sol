@@ -18,10 +18,10 @@ import {Vm} from "forge-std/Vm.sol";
  *         per-contract list, and each consumer only filters.
  *
  * @dev    The candidates, in this order (a repeat keeps its first source):
- *           1. the satellites the Diamond names (backstop vault, listing
- *              executor, reward reporter config, remittance and buyback
- *              receivers, cross-chain messenger, return sender and
- *              receiver), each read by its getter;
+ *           1. the satellites the Diamond names (listing executor,
+ *              reward reporter config, remittance and buyback receivers,
+ *              cross-chain messenger, return sender and receiver), each
+ *              read by its getter;
  *           2. the Diamond's registries of contracts it calls: every
  *              registered swap adapter and the active rate model;
  *           3. every address the chain's artifact names, outside `.facets`
@@ -59,7 +59,6 @@ library ChainContracts {
         // 1. Satellites. Word indexes follow each getter's return tuple
         //    (`getRepatriationPosition` returns the sender and the receiver
         //    second and third).
-        n = _push(cand, n, readWord(diamond, "getBackstopVault()", 0), "getBackstopVault()");
         n = _push(cand, n, readWord(diamond, "getCollateralListingExecutor()", 0), "getCollateralListingExecutor()");
         n = _push(cand, n, readWord(diamond, "getRewardReporterConfig()", 0), "getRewardReporterConfig()");
         n = _push(cand, n, readWord(diamond, "getRewardRemittanceReceiver()", 0), "getRewardRemittanceReceiver()");

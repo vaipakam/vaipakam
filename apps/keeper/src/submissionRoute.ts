@@ -51,6 +51,7 @@
 // Each tick names every chain's route (`describeSubmissionRoutes`), so the
 // run's own log states which route its sends took.
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { parseChainId, parseChainIdList } from './chainIdList';
 import type { SecretReadFailed } from './env';
 import type { NonceReservations } from './privateNonce';
@@ -225,7 +226,11 @@ export function describeRoute(route: SubmissionRoute | { unread: string }): stri
 export function describeSubmissionRoutes(routes: SubmissionRoutes, chains: readonly { id: number; name: string }[]): string {
   if ('unread' in routes) return `nothing is sent on any chain: ${routes.unread}`;
   const served = new Set(chains.map((c) => c.id));
-  const lines = chains.map((c) => `${c.name}(${c.id}) ${describeRoute(submissionRouteFor(routes, c.id))}`);
+  const lines = chains.map((c) => {
+    const route = submissionRouteFor(routes, c.id);
+    const open = !('unread' in route) && route.kind === 'public' && OPEN_TESTNET_CHAIN_IDS.has(c.id);
+    return `${c.name}(${c.id}) ${describeRoute(route)}${open ? ' (a test network: sends that must not be seen pending go in the open here, PRC-528)' : ''}`;
+  });
   const idle = [...routes.routes.keys()].filter((id) => !served.has(id)).sort((a, b) => a - b);
   if (idle.length > 0) lines.push(`a private route is set for chain${idle.length === 1 ? '' : 's'} ${idle.join(', ')}, which this tick does not serve`);
   return lines.join('; ') || 'no chain served';
@@ -304,4 +309,89 @@ export function resetSubmissionRoutes(): void {
   armed = { routes: new Map() };
   armedReservations = null;
   armedEvents = null;
+}
+
+// ---------------------------------------------------------------------------
+// Private-only sends (#4451, PRC-528).
+//
+// Some sends must never be seen pending: the confidence reading, whose time
+// must not be foretold, is sent by a private route on a network whose pending
+// transactions are public, and never by a public one. Such a send runs inside
+// {@link withPrivateOnly}. Inside that scope the broadcast refuses a chain
+// whose route is not private, and a private route's public fallback is off
+// for it: no public copy when every private endpoint fails, and no public
+// copy of an accepted send that stays unmined. Every other send on the chain
+// keeps the chain's own route and fallback.
+
+/**
+ * The networks whose pending transactions nobody else can see: a single
+ * sequencer orders them and shows no public pending list (Base, Arbitrum and OP
+ * Mainnet, with their Sepolia networks, and a local anvil). Every other
+ * network, a new one included, counts as public until it is added here with
+ * its reason, so an unknown network never reads as private.
+ */
+export const SEQUENCER_PRIVATE_CHAIN_IDS: ReadonlySet<number> = new Set([
+  8453, // Base
+  84532, // Base Sepolia
+  42161, // Arbitrum One
+  421614, // Arbitrum Sepolia
+  10, // OP Mainnet
+  11155420, // OP Sepolia
+  31337, // anvil
+]);
+
+/** Whether `chainId`'s pending transactions can be seen by others. */
+export function pendingTxsArePublic(chainId: number): boolean {
+  return !SEQUENCER_PRIVATE_CHAIN_IDS.has(chainId);
+}
+
+/** Whether a send that must not be seen pending needs a private route on
+ *  `chainId`: its pending transactions are public. */
+export function mustSendUnseen(chainId: number): boolean {
+  return pendingTxsArePublic(chainId);
+}
+
+/**
+ * The test networks on which a send that must not be seen pending may go in
+ * the open when no private route is armed (PRC-528, owner decision
+ * 2026-12-15): BNB Chain testnet only. A fixed list in code, never a
+ * setting, and never a main network: every main network with public pending
+ * transactions refuses an open send. Arbitrum Sepolia and Base Sepolia need
+ * no entry (their sequencers keep pending transactions private), and
+ * Ethereum Sepolia is deliberately left out. Where the keeper sends in the
+ * open it says so, in the tick's route line and in each send's log line.
+ */
+export const OPEN_TESTNET_CHAIN_IDS: ReadonlySet<number> = new Set([
+  97, // BNB Chain testnet
+]);
+
+const privateOnlyStore = new AsyncLocalStorage<{ what: string }>();
+
+/** Run `fn` with every send it makes allowed only by a private route, with no
+ *  public fallback. `what` names the send in a refusal. */
+export function withPrivateOnly<T>(what: string, fn: () => Promise<T>): Promise<T> {
+  return privateOnlyStore.run({ what }, fn);
+}
+
+/** What the current private-only scope names, or null outside one. */
+export function privateOnlyScope(): string | null {
+  return privateOnlyStore.getStore()?.what ?? null;
+}
+
+/**
+ * How a send that must not be seen pending can go on `chainId` now: `open`
+ * (a network with no public pending transactions: the chain's own route),
+ * `private` (the armed private route, with no public fallback),
+ * `open-testnet` (a listed test network with no private route armed: sent in
+ * the open, and said so), or why it cannot go at all.
+ */
+export function unseenSendRoute(
+  chainId: number,
+): { how: 'open' | 'private' | 'open-testnet' } | { refused: string } {
+  if (!mustSendUnseen(chainId)) return { how: 'open' };
+  const route = armedSubmissionRoute(chainId);
+  if ('unread' in route) return { refused: route.unread };
+  if (route.kind === 'private') return { how: 'private' };
+  if (OPEN_TESTNET_CHAIN_IDS.has(chainId)) return { how: 'open-testnet' };
+  return { refused: `chain ${chainId} shows pending transactions publicly and has no private route in ${PRIVATE_TX_RPCS_VAR}` };
 }

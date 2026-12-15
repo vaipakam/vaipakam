@@ -171,6 +171,13 @@ export interface AcceptContext {
    *  stamp the review showed (`boundFromStamp`). Absent signs no bound: a
    *  lender acceptor binds nobody's stamp. */
   stampBound?: StampBound;
+  /** A loan-sale listing's take (`linkedLoanId` names the loan it sells):
+   *  the protocol binds three fields to the running LOAN, not the listing
+   *  (`OfferAcceptTermsFacet._bindTermsToOffer`): the amount to the loan's
+   *  live principal, the duration to the loan's own term, and the collateral
+   *  as a floor the loan must still hold. Each comes from the loan as the
+   *  review read it. Absent for every other accept. */
+  sale?: { principal: bigint; collateralAmount: bigint; durationDays: bigint };
 }
 
 /** The message, from the offer as stored and the review's context. The Full
@@ -184,10 +191,10 @@ export function buildAcceptTerms(o: StoredOffer, ctx: AcceptContext): AcceptTerm
     offerType: o.offerType,
     lendingAsset: o.lendingAsset,
     collateralAsset: o.collateralAsset,
-    amount,
-    collateralAmount: o.collateralAmount,
+    amount: ctx.sale?.principal ?? amount,
+    collateralAmount: ctx.sale?.collateralAmount ?? o.collateralAmount,
     interestRateBps: rateBps,
-    durationDays: o.durationDays,
+    durationDays: ctx.sale?.durationDays ?? o.durationDays,
     tokenId: o.tokenId,
     collateralTokenId: o.collateralTokenId,
     quantity: o.quantity,

@@ -24,7 +24,7 @@ import { ConfigFacetABI, FeeLevelsFacetABI, VPFIDiscountAccumulatorFacetABI } fr
 import { VPFI_DISCOUNT_ABI } from '../consent/feeDiscount';
 import { answerOrNull } from '../reads/answer';
 import { readVpfiHome } from './vpfiFacts';
-import type { LifTerms } from '../offers/initiationFee';
+import { lifTermsOf, type LifTerms } from '../offers/initiationFee';
 
 type Hex = `0x${string}`;
 
@@ -215,12 +215,12 @@ export async function readTierTable(c: PublicClient, diamond: Hex): Promise<Tier
     read<readonly [bigint, bigint, bigint, bigint]>('getVpfiTierThresholds'),
     read<readonly [bigint, bigint, bigint, bigint]>('getVpfiTierDiscountBps'),
     read<readonly [bigint, bigint]>('getFeesConfig'),
-    c.readContract({ address: diamond, abi: FEE_LEVELS, functionName: 'getLoanInitiationFeeTerms', ...at }) as Promise<readonly [bigint, bigint, bigint, bigint]>,
+    c.readContract({ address: diamond, abi: FEE_LEVELS, functionName: 'getLoanInitiationFee', ...at }) as Promise<readonly bigint[]>,
   ]);
   return {
     tiers: [0, 1, 2, 3].map((i) => ({ threshold: t[i]!, bps: b[i]! })),
     yieldFeeBps: fees[0],
-    lif: { baseBps: lif[0], baseTermDays: lif[1], yearlyBps: lif[2], yearDays: lif[3] },
+    lif: lifTermsOf(lif),
     blockNumber,
   };
 }
@@ -294,7 +294,7 @@ export function tierRows(t: Pick<TierTable, 'tiers' | 'lif' | 'yieldFeeBps'>): T
       ...band,
       discount: discountPercent(cappedBps(bps)),
       capped: bps > MAX_DISCOUNT_BPS,
-      lif: discountedFee(t.lif.baseBps, bps),
+      lif: discountedFee(t.lif.firstPeriodBps, bps),
       lifYear: discountedFee(t.lif.yearlyBps, bps),
       yieldFee: discountedFee(t.yieldFeeBps, bps),
     };

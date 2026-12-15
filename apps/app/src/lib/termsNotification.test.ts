@@ -84,6 +84,16 @@ describe('#3719 — reading a terms bag', () => {
     expect(lendLegOf(edit)).toEqual({ kind: 'erc20', asset: undefined, amount: '1', amountMax: '2' });
   });
 
+  it('an edit that names its assets and term reads them; a slot keeps its longest term', () => {
+    const edit = termsBagOf(
+      row('offer_terms', { step: 'edited', amount: '1', amountMax: '1', lendingAsset: USDC, collateralAsset: USDC, durationDays: 30 }),
+    )!;
+    expect(lendLegOf(edit)).toEqual({ kind: 'erc20', asset: USDC.toLowerCase(), amount: '1', amountMax: '1' });
+    expect(edit.durationDays).toBe(30);
+    const slot = termsBagOf(row('slot_terms', { slot: 1, lendingAsset: USDC, collateralAsset: USDC, maxDurationDays: 90 }))!;
+    expect(slot.maxDurationDays).toBe(90);
+  });
+
   it('never states an amount whose token decimals are not known; a range is never half shown', () => {
     const shown = (text: string) => ({ kind: 'shown' as const, text });
     const unread = { kind: 'unread' as const, asset: '0x0000…0Ab1' };

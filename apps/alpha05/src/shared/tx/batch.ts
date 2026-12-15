@@ -14,12 +14,21 @@ import type { MulticallCall } from '../abi/contractStructs';
 
 const MULTICALL = MulticallFacetABI as Abi;
 
-/** The batch entry plus every error the steps' ABIs declare, each once. */
+/** A parameter's canonical type, names dropped (a tuple as its components). */
+function paramType(p: { type: string; components?: readonly unknown[] }): string {
+  if (!p.type.startsWith('tuple')) return p.type;
+  const inner = (p.components ?? []).map((c) => paramType(c as { type: string; components?: readonly unknown[] })).join(',');
+  return `(${inner})${p.type.slice('tuple'.length)}`;
+}
+
+/** The batch entry plus every error the steps' ABIs declare, each once. Two
+ *  declarations of one error that differ only in parameter names have one
+ *  selector, so they are one entry. */
 export function batchAbi(...steps: readonly Abi[]): Abi {
   const seen = new Set<string>();
   const out: Abi[number][] = [];
   for (const item of [...MULTICALL, ...steps.flatMap((a) => a.filter((i) => i.type === 'error'))]) {
-    const key = item.type === 'error' || item.type === 'function' || item.type === 'event' ? `${item.type}:${item.name}:${JSON.stringify(item.inputs)}` : item.type;
+    const key = item.type === 'error' || item.type === 'function' || item.type === 'event' ? `${item.type}:${item.name}(${item.inputs.map(paramType).join(',')})` : item.type;
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(item);

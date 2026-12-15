@@ -8,9 +8,9 @@ import {ProfileFacet} from "../facets/ProfileFacet.sol";
 import {NumeraireValueFacet} from "../facets/NumeraireValueFacet.sol";
 
 /// @title LibCompliance
-/// @notice Shared country-sanctions + KYC gating and numeraire-quoted
-///         valuation helpers, used by facets that change loan counterparties
-///         mid-life (PrecloseFacet, EarlyWithdrawalFacet).
+/// @notice Shared country-sanctions + KYC gating and the one KYC value rule
+///         (#3044): {offerValueNumeraire} for a loan opening from an offer,
+///         {loanValueNumeraire} for a live loan.
 /// @dev Calls execute against the diamond via `address diamond`, so cross-facet
 ///      routing goes through the EIP-2535 fallback just like direct facet code.
 ///      Values come from `NumeraireValueFacet` (#2419), which prices through
@@ -35,14 +35,15 @@ library LibCompliance {
             && (holder == creator || p.meetsKYCRequirement(holder, valueNumeraire));
     }
 
+    /// @notice Refuses a party stepping into a live loan when the two
+    ///         parties' countries may not trade, or when either falls short
+    ///         of the KYC tier for the loan's value ({loanValueNumeraire}).
+    ///         Both checks pass everyone on the retail deploy.
     function enforceCountryAndKyc(
         address diamond,
         address newParty,
         address existingParty,
-        address principalAsset,
-        uint256 principalAmount,
-        address collateralAsset,
-        uint256 collateralAmount
+        LibVaipakam.Loan storage loan
     ) internal view {
         string memory newCountry = ProfileFacet(diamond).getUserCountry(newParty);
         string memory existingCountry = ProfileFacet(diamond).getUserCountry(existingParty);
@@ -55,13 +56,7 @@ library LibCompliance {
             }
         }
 
-        uint256 valueNumeraire = calculateValueNumeraire(
-            diamond,
-            principalAsset,
-            principalAmount,
-            collateralAsset,
-            collateralAmount
-        );
+        uint256 valueNumeraire = loanValueNumeraire(diamond, loan);
         if (
             !ProfileFacet(diamond).meetsKYCRequirement(newParty, valueNumeraire) ||
             !ProfileFacet(diamond).meetsKYCRequirement(existingParty, valueNumeraire)
@@ -70,9 +65,52 @@ library LibCompliance {
         }
     }
 
+    /// @notice #3044 — the KYC value of a loan about to open from an offer,
+    ///         the one rule the accept, the match and every preview use. For
+    ///         an ERC-20 loan it is the liquid value of the principal; for an
+    ///         NFT rental it is the whole term's rent, the daily rate times
+    ///         the duration in the prepay asset (the specification's "total
+    ///         rental value"), since the rented NFT itself is worth 0. The
+    ///         liquid value of the collateral is added in both cases (a rental
+    ///         carries none since #2949).
+    /// @param lendingAmount The loan's principal, or a rental's daily rate.
+    function offerValueNumeraire(
+        address diamond,
+        LibVaipakam.AssetType assetType,
+        address lendingAsset,
+        address prepayAsset,
+        uint256 lendingAmount,
+        uint256 durationDays,
+        address collateralAsset,
+        uint256 collateralAmount
+    ) internal view returns (uint256) {
+        return assetType == LibVaipakam.AssetType.ERC20
+            ? calculateValueNumeraire(diamond, lendingAsset, lendingAmount, collateralAsset, collateralAmount)
+            : calculateValueNumeraire(diamond, prepayAsset, lendingAmount * durationDays, collateralAsset, collateralAmount);
+    }
+
+    /// @notice #3044 — the KYC value of a live loan, the same rule as
+    ///         {offerValueNumeraire} read from the loan: an ERC-20 loan's
+    ///         liquid principal plus its liquid collateral as they stand now,
+    ///         and an NFT rental's prepaid rent (the daily rate times the
+    ///         duration, recorded at the opening) plus its liquid collateral.
+    ///         Every check on a live loan uses it: a party stepping in by
+    ///         sale, takeover or handover, and the time-based default.
+    function loanValueNumeraire(address diamond, LibVaipakam.Loan storage loan) internal view returns (uint256) {
+        return loan.assetType == LibVaipakam.AssetType.ERC20
+            ? calculateValueNumeraire(
+                diamond, loan.principalAsset, loan.principal, loan.collateralAsset, loan.collateralAmount
+            )
+            : calculateValueNumeraire(
+                diamond, loan.prepayAsset, loan.prepayAmount, loan.collateralAsset, loan.collateralAmount
+            );
+    }
+
     /// @notice Numeraire value, 1e18-scaled, of a principal and a collateral
     ///         amount, counting liquid legs only — the figure the KYC tiers
-    ///         are compared against.
+    ///         are compared against. Reach it through {offerValueNumeraire}
+    ///         or {loanValueNumeraire}, which pick the leg a rental is valued
+    ///         by.
     /// @dev    #2419 — each leg goes through the one shared valuation rule
     ///         ({NumeraireValueFacet.getLiquidNumeraireValue}): an illiquid
     ///         leg is worth 0 (an asset with no price, a zero price or an
@@ -84,7 +122,7 @@ library LibCompliance {
         uint256 principalAmount,
         address collateralAsset,
         uint256 collateralAmount
-    ) internal view returns (uint256 valueNumeraire) {
+    ) private view returns (uint256 valueNumeraire) {
         valueNumeraire =
             NumeraireValueFacet(diamond).getLiquidNumeraireValue(principalAsset, principalAmount) +
             NumeraireValueFacet(diamond).getLiquidNumeraireValue(collateralAsset, collateralAmount);

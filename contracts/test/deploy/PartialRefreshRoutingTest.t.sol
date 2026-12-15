@@ -471,9 +471,9 @@ contract PartialRefreshRoutingTest is Test {
     ///         AddCollateralFacet nor RepayFacet, so on such a Diamond it would
     ///         leave both cures paying the fallback amount out of the Diamond's
     ///         shared balance beside a producer that no longer puts it there.
-    ///         The fixture removes the S2b marker
-    ///         (`disposeFallbackCustody(uint256,address,uint8)`), which is what
-    ///         an older Diamond presents to the loupe, and leaves
+    ///         The fixture removes the marker (`disposeFallbackCustody`, since
+    ///         #4137 the one-argument `disposeFallbackCustody(uint256)`), which
+    ///         is what an older Diamond presents to the loupe, and leaves
     ///         `getFallbackCustody` routed, as the S2a host split already had
     ///         it: that view is routed on both sides of the boundary, so it
     ///         cannot be the marker.

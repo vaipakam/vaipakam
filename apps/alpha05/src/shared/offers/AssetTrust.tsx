@@ -43,7 +43,7 @@ export function useAssetRankings(chain: SupportedChain) {
   const configured = world.indexer.origin !== null;
   const q = useQuery({
     queryKey: worldKey(chain.chainId, 'assetRankings'),
-    queryFn: () => readAssetRankings(world.indexer, chain.chainId),
+    queryFn: () => readAssetRankings(world.indexerFor(chain.chainId), chain.chainId),
     enabled: configured,
     staleTime: RANKINGS_STALE_MS,
     retry: 1,

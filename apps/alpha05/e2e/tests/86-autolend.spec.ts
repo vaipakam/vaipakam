@@ -79,6 +79,11 @@ test('a lender sets up Auto-lend: one choice, an exact approval, terms and fundi
   await page.getByTestId('autolend-ltv').fill('50');
   await page.getByTestId('autolend-days').fill('30');
   await page.getByTestId('autolend-prorata').check();
+  // Re-lending is the slot's own setting. Switched off here, the batch records
+  // that choice and repaid money stays in the lending balance.
+  const relend = page.getByTestId('autolend-relend');
+  await expect(relend).toBeEnabled({ timeout: 60_000 });
+  if (await relend.isChecked()) await relend.uncheck();
   // Basic carries no exposure or smallest-loan fields.
   await expect(page.getByTestId('autolend-advanced')).toHaveCount(0);
   await fitsWidth(page);
@@ -101,10 +106,9 @@ test('a lender sets up Auto-lend: one choice, an exact approval, terms and fundi
   await expect(receipt).toContainText('Lets the protocol take from your wallet');
   // What it does not promise, and what it does with repaid money.
   await expect(receipt).toContainText('nothing promises a fill');
-  // Relending repaid money needs the protocol's keeper allowed to roll it;
-  // this wallet has not allowed it, so the review says the money comes back
-  // as a claim instead.
-  await expect(receipt).toContainText('comes back to you as a claim instead of being lent again');
+  // Re-lending is switched off, so the review says repaid money stays put.
+  await expect(receipt).toContainText('Switched off: each repayment stays in your lending balance');
+  await expect(receipt).toContainText('Repaid money is not lent again for you');
   await expect(receipt).toContainText('take back money that is not lent at any time while it is not paused');
   // The pause for a moving price starts on; the test chain has no hourly price checks yet.
   await expect(receipt).toContainText('Lending pauses while the collateral price is moving fast');
@@ -136,6 +140,8 @@ test('a lender sets up Auto-lend: one choice, an exact approval, terms and fundi
   expect(intent.requiresKeeperAuth).toBe(false);
   expect(intent.lendUntil).toBe(0n);
   expect(intent.acceptsProRata).toBe(true);
+  // The re-lend choice is recorded on the slot: chosen, and off.
+  expect(await sc.read<readonly [boolean, boolean]>('getRelendReturns', [lender, WETH, tliq, 0])).toEqual([false, true]);
   expect(await sc.read<bigint>('getLendingBalance', [lender, WETH])).toBe(parseEther('0.5'));
   expect(await sc.pub.readContract({ address: WETH, abi: erc20Abi, functionName: 'allowance', args: [lender, sc.diamond] })).toBe(0n);
 
@@ -154,6 +160,16 @@ test('a lender sets up Auto-lend: one choice, an exact approval, terms and fundi
   await expect(share).toContainText('0.5 WETH waiting in your vault');
   await expect(page.getByTestId('autolend-share-idle')).toHaveCount(0);
   await expect(page.getByTestId('autolend-share-scope')).toContainText('its loans run on');
+  // #4547 — what the waiting money is doing: the balance and its average
+  // waiting time, single-transaction lending as the protocol states it here,
+  // fees received from the index, and the outside venue not available.
+  const waiting = page.getByTestId('autolend-waiting-row');
+  await expect(waiting).toHaveAttribute('data-asset', WETH.toLowerCase());
+  await expect(waiting.getByTestId('autolend-waiting-now')).toContainText('Waiting now: 0.5 WETH. On average it has waited since');
+  await expect(waiting).toHaveAttribute('data-flash', /^(network-off|auto-lend-off|paused|asset-not-eligible|off|on)$/);
+  await expect(waiting.getByTestId('autolend-waiting-fees')).toContainText('to date. No 30-day figure is stated');
+  await expect(waiting.getByTestId('autolend-waiting-venue')).toContainText('Not available on this network.');
+  await fitsWidth(page);
 
   // Back on Lend, the pair already carries an Auto-lend, so the option is closed and says where it is.
   await openPair(page, tliq);
@@ -178,6 +194,21 @@ test('a lender sets up Auto-lend: one choice, an exact approval, terms and fundi
   await expect(kept).toContainText('0.5 WETH');
   await expect(page.getByTestId('autolend-card')).toHaveCount(0);
   await expect(page.getByTestId('autolend-share-idle')).toContainText('0.5 WETH of the waiting money sits behind a stopped or ended Auto-lend');
+  await fitsWidth(page);
+
+  // #4100 — "Start again" opens Lend on Auto-lend for the asset, on the pair
+  // last used for it here, and the form opens on the limits the stopped
+  // Auto-lend still records (never the money).
+  await sc.diamondWrite('admin', 'setLenderIntentEnabled', [true]);
+  await kept.getByTestId('autolend-start-again').click();
+  await expect(page.getByTestId('lend-choice')).toHaveAttribute('data-autolend', 'open', { timeout: 60_000 });
+  await expect(page.getByTestId('lend-choice-keep')).toBeChecked();
+  await page.getByTestId('lend-offer-open').click();
+  await expect(page.getByTestId('autolend-prefilled')).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId('autolend-rate')).toHaveValue('5');
+  await expect(page.getByTestId('autolend-ltv')).toHaveValue('50');
+  await expect(page.getByTestId('autolend-days')).toHaveValue('30');
+  await expect(page.getByTestId('autolend-amount')).toHaveValue('');
   await fitsWidth(page);
 });
 

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { toFunctionSelector } from 'viem';
-import { readManifest } from './build-diamond-abi.mjs';
+import { readComposedAbi, readManifest } from './build-diamond-abi.mjs';
 import {
   CATALOGUE_PATH,
   RAISERS_PATH,
@@ -33,7 +33,7 @@ test('every error of every shipped interface has a row', () => {
   const catalogue = JSON.parse(readFileSync(CATALOGUE_PATH, 'utf8')).errors;
   const manifest = readManifest();
   for (const name of [...manifest.facets, ...manifest.proxy, ...manifest.standalone]) {
-    const abi = JSON.parse(readFileSync(new URL(`../src/abis/${name}.json`, import.meta.url), 'utf8'));
+    const abi = readComposedAbi(name, undefined, manifest);
     for (const e of abi) if (e.type === 'error') assert.ok(catalogue[sel(errorSignature(e))], `${name}: ${errorSignature(e)}`);
   }
 });
