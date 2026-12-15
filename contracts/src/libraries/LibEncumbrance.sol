@@ -955,6 +955,10 @@ library LibEncumbrance {
     ///         row. The aggregate is bumped only by the new amount
     ///         (any old residual was already drained at release).
     ///         #407 PR 4 round-1 Codex P1 #2 (2026-06-12).
+    ///         #3379 B3 part 2c-3c — it states no loan terms to the vault:
+    ///         the caller does, through `CollateralLienFacet.stateCollateralTerms`,
+    ///         once the row's position tokens are final (after the borrower
+    ///         position moves on a handover).
     function recreateCollateralLien(
         uint256 loanId,
         LibVaipakam.Loan storage loan
@@ -975,7 +979,6 @@ library LibEncumbrance {
             released: false
         });
         _row(loan.borrower, LibVaultLienTypes.COLLATERAL, loanId, asset, tokenId, amount, true);
-        _stateTerms(loanId);
         _pledge(loanId, asset, loan.collateralAssetType, amount);
         notifyTierExclusion(loanId, false);
     }
@@ -1268,8 +1271,14 @@ library LibEncumbrance {
     ///         as the earliest take for a missed due date, both position tokens
     ///         and no fees. A row the borrower's accepted commitment opened
     ///         refuses a statement that is not the loan it signed. Run only by
-    ///         `CollateralLienFacet.stateCollateralTerms`.
+    ///         `CollateralLienFacet.stateCollateralTerms`. States nothing where
+    ///         no collateral row opened: an NFT rental, or a loan with no
+    ///         collateral (a lender sale's vehicle), by the same rule as
+    ///         {createCollateralLien} and {recreateCollateralLien}.
     function stateTerms(uint256 loanId, LibVaipakam.Loan storage loan) internal {
+        if (loan.assetType != LibVaipakam.AssetType.ERC20) return;
+        (,, uint256 amount) = _encodeCollateralFields(loan);
+        if (amount == 0) return;
         uint256 principal = loan.principal;
         uint256 termSecs = loan.durationDays * 1 days;
         LibVaultLienTypes.Lien memory t;
