@@ -230,8 +230,19 @@ function offerFields(params: CreateOfferParamsLike): Record<string, unknown> {
   return out;
 }
 
+/** Any vault commitment as signed: its EIP-712 primary type and types, the
+ *  message (the header first), and what it sets aside. The offer post, the
+ *  lending balance and the borrowing reserve builders all return one, so
+ *  the proof builders below serve every kind. */
+export interface VaultCommitment {
+  primaryType: string;
+  types: Readonly<Record<string, readonly { name: string; type: string }[]>>;
+  message: Record<string, unknown>;
+  stake: OfferStake;
+}
+
 /** What is signed: `OfferPost` (no loan) or `TakeoverPost` (`loanId`). */
-export interface OfferPostCommitment {
+export interface OfferPostCommitment extends VaultCommitment {
   primaryType: 'OfferPost' | 'TakeoverPost';
   types: typeof OFFER_POST_TYPES | typeof TAKEOVER_POST_TYPES;
   message: Record<string, unknown>;
@@ -305,7 +316,7 @@ export function vaultCommitmentDomain(chainId: number, vault: Address) {
 
 /** Typed data for a signature proof: sign it with the creator's wallet
  *  (`signTypedData`) and send {@link vaultProof}(PROOF_SIG, …). */
-export function signatureProofTypedData(c: OfferPostCommitment, chainId: number, vault: Address) {
+export function signatureProofTypedData(c: VaultCommitment, chainId: number, vault: Address) {
   return {
     domain: vaultCommitmentDomain(chainId, vault),
     types: c.types,
@@ -325,7 +336,7 @@ const TOKEN_PERMISSIONS = [
  * deadline as the permit's, and the commitment as the witness. Refuses a
  * stake Permit2 cannot carry (an NFT, or nothing), as the vault would.
  */
-export function permitProofTypedData(c: OfferPostCommitment, chainId: number, vault: Address) {
+export function permitProofTypedData(c: VaultCommitment, chainId: number, vault: Address) {
   if (c.stake.tokenId !== 0n || c.stake.amount === 0n) {
     throw new Error('permitProofTypedData: a Permit2 proof carries an ERC-20 stake above zero only');
   }
@@ -363,7 +374,7 @@ export interface VaultProof {
 }
 
 /** The proof argument for commitment `c`, proven by `proof` with `sig`. */
-export function vaultProof(c: OfferPostCommitment, proof: number, sig: Hex): VaultProof {
+export function vaultProof(c: VaultCommitment, proof: number, sig: Hex): VaultProof {
   return {
     proof,
     nonce: c.message.nonce as bigint,

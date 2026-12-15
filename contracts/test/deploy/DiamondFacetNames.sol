@@ -206,7 +206,7 @@ abstract contract DiamondFacetNames {
     ///      in a reading, split off `ConfidenceTierFacet` for EIP-170).
     ///      164 → 166 with `RateAuctionFacet` and `RateAuctionSettleFacet`
     ///      (#4132, the rate auction).
-    function cutFacetNames() internal pure returns (string[166] memory) {
+    function cutFacetNames() internal pure returns (string[168] memory) {
         return [
             "AccessControlFacet",
             "AddCollateralFacet",
@@ -565,7 +565,10 @@ abstract contract DiamondFacetNames {
             // #3843 — the standing-intent fill preview, split off RiskPreviewFacet.
             "IntentPreviewFacet",
             // #3206 — the withdrawal limit's host.
-            "OutflowLimitFacet"
+            "OutflowLimitFacet",
+            // #3334 — the grace-period sale on the limit-order route.
+            "GraceSaleFacet",
+            "GraceSaleQuoteFacet"
         ];
     }
 }

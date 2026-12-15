@@ -222,6 +222,13 @@ interface BaseEnv {
    *  Permissionless; it pays only gas and moves no value to the keeper. */
   PREPAY_AUTO_LIST_ENABLED?: string;
 
+  // Grace-period sale pass (#3334). `secret_text` like the flags above.
+  /** 'true' arms the grace-period sale pass (in addition to KEEPER_ENABLED):
+   *  `postGraceSaleByAnyone` for ERC-20 loans on ERC-20 collateral in their
+   *  grace period. The contract sizes the lot and sets the price; the pass
+   *  pays only gas and moves no value to the keeper. */
+  GRACE_SALE_ENABLED?: string;
+
   // Protected account pass (#3088). `secret_text` like the flags above.
   /** 'true' arms the protected account pass (in addition to KEEPER_ENABLED):
    *  the permissionless releases of queued payouts and position transfers,
@@ -726,6 +733,7 @@ export const PLAIN_VAR_KEYS = [
   'PLEDGE_COUNT_ENABLED',
   'MATCH_AVAILABILITY_ENABLED',
   'PREPAY_AUTO_LIST_ENABLED',
+  'GRACE_SALE_ENABLED',
   'PROTECTED_ACCOUNT_ENABLED',
   'PROTECTED_LOCK_ENABLED',
   'PROTECTED_ALERTS_ENABLED',
@@ -965,6 +973,7 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     PLEDGE_COUNT_ENABLED: raw.PLEDGE_COUNT_ENABLED,
     MATCH_AVAILABILITY_ENABLED: raw.MATCH_AVAILABILITY_ENABLED,
     PREPAY_AUTO_LIST_ENABLED: raw.PREPAY_AUTO_LIST_ENABLED,
+    GRACE_SALE_ENABLED: raw.GRACE_SALE_ENABLED,
     PROTECTED_ACCOUNT_ENABLED: raw.PROTECTED_ACCOUNT_ENABLED,
     PROTECTED_LOCK_ENABLED: raw.PROTECTED_LOCK_ENABLED,
     PROTECTED_ALERTS_ENABLED: raw.PROTECTED_ALERTS_ENABLED,

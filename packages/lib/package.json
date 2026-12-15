@@ -58,6 +58,10 @@
       "types": "./src/acceptCommitment.ts",
       "default": "./src/acceptCommitment.ts"
     },
+    "./vaultFundingCommitment": {
+      "types": "./src/vaultFundingCommitment.ts",
+      "default": "./src/vaultFundingCommitment.ts"
+    },
     "./offerPostCommitment": {
       "types": "./src/offerPostCommitment.ts",
       "default": "./src/offerPostCommitment.ts"
@@ -205,6 +209,10 @@
     "./tokenLabel": {
       "types": "./src/tokenLabel.ts",
       "default": "./src/tokenLabel.ts"
+    },
+    "./graceSaleOrder": {
+      "types": "./src/graceSaleOrder.ts",
+      "default": "./src/graceSaleOrder.ts"
     },
     "./saleHold": {
       "types": "./src/saleHold.ts",

@@ -131,6 +131,12 @@
       "flag": "EXIT_RUNNER_ENABLED",
       "evidence": "apps/keeper/src/exitRunner.ts"
     },
+    "GraceSaleFacet.postGraceSaleByAnyone(uint256,uint256,uint256,bytes)": {
+      "class": "keeper",
+      "pass": "graceSale",
+      "flag": "GRACE_SALE_ENABLED",
+      "evidence": "apps/keeper/src/graceSale.ts"
+    },
     "InteractionRewardsFacet.compactRewardEntryIndex(address,uint256)": {
       "class": "keeper",
       "pass": "protocolUpkeep",

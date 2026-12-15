@@ -117,6 +117,7 @@ import { EarlyExitFlow } from '../components/EarlyExitFlow';
 import { loanSaleListingEnabled, LoanSaleFlow } from '../components/LoanSaleFlow';
 import { LoanSalePendingCard } from '../components/LoanSalePendingCard';
 import { AutoExtendCard } from '../components/AutoExtendCard';
+import { GraceSaleCard } from '../components/GraceSaleCard';
 import { RefinanceCarryCard } from '../components/RefinanceCarryCard';
 import { PeriodicInterestCard } from '../components/PeriodicInterestCard';
 import { LOCK_EARLY_WITHDRAWAL_SALE, useLoanSalePending } from '../data/loanSalePending';
@@ -4900,6 +4901,24 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           setBusy={setBusy}
         />
       ) : null}
+
+      {/* #3334 — the grace-period sale of ERC-20 collateral: the order now
+          open and whether buyers are shown it, the holder's opt-out and own
+          order, and the order anyone may post inside the grace period. Shown
+          to any viewer of an active ERC-20 loan; holder actions need a fresh
+          ownership read. */}
+      <GraceSaleCard
+        loanId={row.loanId}
+        active={row.status === 'active' && !closedThisSession}
+        erc20Pair={!isRental && !collateralIsNft}
+        holdsBorrower={isBorrowerHolder}
+        ownershipKnown={freshData(nftOwners) !== undefined}
+        collateralAmount={BigInt(row.collateralAmount ?? '0')}
+        principalMeta={principalMeta.data}
+        collateralMeta={collateralMeta.data}
+        busy={busy}
+        setBusy={setBusy}
+      />
 
       {/* #4068 — on a loan a refinance opened: the earlier loan's borrowing
           and its standing settings, and the one step that makes them act
