@@ -97,7 +97,6 @@
     "0x0c19e36d": {"signature":"RateRangeEmpty(uint256,uint256)","name":"RateRangeEmpty","inputs":[{"name":"floorBps","type":"uint256"},{"name":"ceilingBps","type":"uint256"}],"source":"platform"},
     "0x0c77e663": {"signature":"RefinanceTargetIncompatible()","name":"RefinanceTargetIncompatible","inputs":[],"source":"platform"},
     "0x0c995745": {"signature":"ReadyIdleOutOfRange(uint256)","name":"ReadyIdleOutOfRange","inputs":[{"name":"idle","type":"uint256"}],"source":"platform"},
-    "0x0d78650d": {"signature":"BasketHealthNotBuilt(uint256)","name":"BasketHealthNotBuilt","inputs":[{"name":"loanId","type":"uint256"}],"source":"platform","actor":"nobody","message":"The basket health reading is not built on this deployment yet, so no basket step that needs it can run.","internal":true},
     "0x0db4bb51": {"signature":"AdvanceRepayShort(uint256,uint256)","name":"AdvanceRepayShort","inputs":[{"name":"free","type":"uint256"},{"name":"amount","type":"uint256"}],"source":"platform","actor":"user","message":"Your vault's free balance is less than the repayment. Add funds, or repay less."},
     "0x0dc149f0": {"signature":"AlreadyInitialized()","name":"AlreadyInitialized","inputs":[],"source":"platform"},
     "0x0dc5fde9": {"signature":"NoProposal()","name":"NoProposal","inputs":[],"source":"platform"},

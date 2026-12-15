@@ -27,8 +27,9 @@ contract BasketMathHarness {
     }
 }
 
-/// @notice #4537 A2 — the arithmetic, figure for figure against the
-///         off-chain twin's vectors (`packages/lib/src/basketValue.ts`).
+/// @notice #4537 A2 — the arithmetic, figure for figure against the vector
+///         set the off-chain twin (`packages/lib/src/basketValue.ts`) is
+///         checked against too (`test/vectors/basket-value.json`).
 contract BasketMathTest is Test {
     BasketMathHarness internal h;
 
@@ -51,53 +52,44 @@ contract BasketMathTest is Test {
         (c[0], c[1], c[2]) = (6500, 6000, 5000);
     }
 
-    function test_twinVector_default() public view {
-        (uint256 p, uint256 u, LibBasketMath.TierFigure[] memory f) =
-            h.power(_three(1000e18, 500e18, 2000e18), _tiers(), _caps(), 5000);
-        assertEq(p, 1900e18);
-        assertEq(u, 1950e18);
-        assertEq(f.length, 3);
-        assertEq(f[0].tier, 2);
-        assertEq(f[0].counted, 650e18);
-        assertEq(f[1].counted, 300e18);
-        assertEq(f[2].part, 1000e18);
-        assertEq(f[2].counted, 950e18);
-        uint16[] memory lines = new uint16[](3);
-        (lines[0], lines[1], lines[2]) = (9000, 8500, 8000);
-        uint256 cov = h.cover(_three(1000e18, 500e18, 2000e18), lines);
-        assertEq(cov * 1e18 / 1500e18, 1.95e18);
-    }
-
-    function test_twinVector_smallDeepLeg() public view {
-        (uint256 p, uint256 u,) = h.power(_three(100e18, 1000e18, 2000e18), _tiers(), _caps(), 5000);
-        assertEq(p, 260e18);
-        assertEq(u - p, 1405e18);
-    }
-
-    function test_twinVector_share25() public view {
-        (uint256 p,, LibBasketMath.TierFigure[] memory f) =
-            h.power(_three(1000e18, 500e18, 2000e18), _tiers(), _caps(), 2500);
-        assertEq(f[1].counted, 216_666_666_666_666_666_666);
-        assertEq(f[2].counted, 288_888_888_888_888_888_888);
-        assertEq(p, 1_155_555_555_555_555_555_554);
-    }
-
-    function test_oneTierCountsWhole_andFloors() public view {
-        uint256[] memory v = new uint256[](2);
-        (v[0], v[1]) = (3, 3);
-        uint8[] memory t = new uint8[](2);
-        uint16[] memory c = new uint16[](2);
-        (c[0], c[1]) = (5000, 5000);
-        (uint256 p,, LibBasketMath.TierFigure[] memory f) = h.power(v, t, c, 5000);
-        assertEq(p, 2);
-        assertEq(f.length, 1);
-    }
-
-    /// @dev A one-dollar thin leg cannot lift the deep tier's limit, and a
-    ///      deeper leg is never held back by a thinner one.
-    function test_thinDustLegCountsOnlyItself() public view {
-        (uint256 p,,) = h.power(_three(10_000e18, 0, 1e18), _tiers(), _caps(), 5000);
-        assertEq(p, 6500e18 + 0.5e18);
+    /// @dev The shared vector set (`test/vectors/basket-value.json`), which
+    ///      the off-chain twin's test reads too, so both are held to the
+    ///      same figures. Each vector states the power, the uncapped sum,
+    ///      what each tier counts (deepest first) and the coverable value.
+    function test_sharedVectors() public view {
+        string memory json = vm.readFile(string.concat(vm.projectRoot(), "/test/vectors/basket-value.json"));
+        uint256 count = vm.parseJsonUint(json, ".count");
+        assertGt(count, 0);
+        for (uint256 i; i < count; ++i) {
+            string memory at = string.concat(".vectors[", vm.toString(i), "]");
+            uint256[] memory values = vm.parseJsonUintArray(json, string.concat(at, ".values"));
+            uint256[] memory rawTiers = vm.parseJsonUintArray(json, string.concat(at, ".tiers"));
+            uint256[] memory rawCaps = vm.parseJsonUintArray(json, string.concat(at, ".capsBps"));
+            uint256[] memory rawLines = vm.parseJsonUintArray(json, string.concat(at, ".linesBps"));
+            uint8[] memory tiers = new uint8[](values.length);
+            uint16[] memory caps = new uint16[](values.length);
+            uint16[] memory lines = new uint16[](values.length);
+            for (uint256 j; j < values.length; ++j) {
+                tiers[j] = uint8(rawTiers[j]);
+                caps[j] = uint16(rawCaps[j]);
+                lines[j] = uint16(rawLines[j]);
+            }
+            (uint256 p, uint256 u, LibBasketMath.TierFigure[] memory f) =
+                h.power(values, tiers, caps, vm.parseJsonUint(json, string.concat(at, ".shareBps")));
+            string memory name = vm.parseJsonString(json, string.concat(at, ".name"));
+            assertEq(p, vm.parseJsonUint(json, string.concat(at, ".power")), name);
+            assertEq(u, vm.parseJsonUint(json, string.concat(at, ".uncapped")), name);
+            uint256[] memory order = vm.parseJsonUintArray(json, string.concat(at, ".tierOrder"));
+            uint256[] memory parts = vm.parseJsonUintArray(json, string.concat(at, ".tierParts"));
+            uint256[] memory counted = vm.parseJsonUintArray(json, string.concat(at, ".tierCounted"));
+            assertEq(f.length, order.length, name);
+            for (uint256 j; j < order.length; ++j) {
+                assertEq(f[j].tier, order[j], name);
+                assertEq(f[j].part, parts[j], name);
+                assertEq(f[j].counted, counted[j], name);
+            }
+            assertEq(h.cover(values, lines), vm.parseJsonUint(json, string.concat(at, ".coverable")), name);
+        }
     }
 
     function testFuzz_powerNeverAboveUncapped(uint96 a, uint96 b, uint96 c, uint16 w) public view {
