@@ -5,6 +5,10 @@ pragma solidity ^0.8.29;
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibAcceptTerms} from "../libraries/LibAcceptTerms.sol";
+import {LibUserVault} from "../libraries/LibUserVault.sol";
+import {IVaultCommitmentsOpen} from "../libraries/LibOfferCommitment.sol";
+import {LibVaultCommitmentTypes} from "../vault/LibVaultCommitmentTypes.sol";
+import {LibVaultLienTypes} from "../vault/LibVaultLienTypes.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibSaleSolvency} from "../libraries/LibSaleSolvency.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
@@ -81,11 +85,11 @@ contract OfferAcceptTermsFacet is IVaipakamErrors {
     // `AcceptTerms.riskTermsVersion`, so it was removed in favour of the off-chain
     // helper. The signed-offer fill path likewise binds its order hash off-chain.
 
-    /// @dev #662 — the single anti-phishing chokepoint. Verifies the acceptor's
-    ///      EIP-712 `AcceptTerms` signature, consumes its replay nonce, then
-    ///      binds every loan-affecting field by EQUALITY against the stored
-    ///      offer (role-correct endpoints for ERC-20 lender/borrower; `amount`
-    ///      for NFT) and validates the acknowledged-illiquid asset identities
+    /// @dev #662 — the single anti-phishing chokepoint. Consumes the
+    ///      acceptor's replay nonce, binds every loan-affecting field by
+    ///      EQUALITY against the stored offer, then has the acceptor's vault
+    ///      check the acceptor's commitment to those terms (#3379 B3 part 2c-2) (role-correct endpoints for ERC-20 lender/borrower; `amount`
+    ///      for NFT), and validates the acknowledged-illiquid asset identities
     ///      against the on-chain liquidity classification. Reverts before any
     ///      value moves. Pure function of (stored offer, signed terms) — see
     ///      `docs/DesignsAndPlans/OfferAcceptTermBindingDesign.md` §8b.
@@ -109,13 +113,24 @@ contract OfferAcceptTermsFacet is IVaipakamErrors {
             revert AcceptNonceUsed();
         }
         s.acceptNonceUsed[terms.acceptor][terms.nonce] = true;
-        // 4 — EIP-712 signature (ECDSA or ERC-1271 via OZ SignatureChecker).
-        if (!LibAcceptTerms.verify(terms, signature)) {
-            revert AcceptSignatureInvalid();
-        }
-        // 5 — field-by-field equality against the stored offer (pure; no
+        // 4 — field-by-field equality against the stored offer (pure; no
         //     liquidity read, so no TOCTOU).
         _bindTermsToOffer(offerId, offerKey, terms, s);
+        // 5 — #3379 B3 part 2c-2: the acceptor's VAULT checks the acceptor's
+        //     `Accept` commitment to exactly these terms, uses it once, and
+        //     holds the collateral it pledges for the loan's collateral lien,
+        //     which opens under it later in this transaction. A signature is
+        //     checked in the vault's own domain (ECDSA or ERC-1271); with no
+        //     signature, the owner must have authorized the commitment in its
+        //     vault earlier in this transaction (a smart account's batch).
+        IVaultCommitmentsOpen(LibUserVault.getOrCreate(acceptor)).openCommitted(
+            LibVaultCommitmentTypes.KIND_ACCEPT,
+            LibAcceptTerms.commitmentTerms(terms),
+            LibVaultLienTypes.NONE,
+            0,
+            signature.length == 0 ? LibVaultCommitmentTypes.PROOF_CALL : LibVaultCommitmentTypes.PROOF_SIG,
+            signature
+        );
         // 6 — forward the signed acknowledged-illiquid identities to the LTV/HF
         //     bypass site, which ENFORCES them against the same liquidity reads
         //     that authorise the bypass (Codex #724 P1 — a hostile ERC-20 could

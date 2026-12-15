@@ -8,6 +8,9 @@ import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.so
 import {VaultLedger} from "../src/vault/VaultLedger.sol";
 import {LibVaultLienRows} from "../src/vault/LibVaultLienRows.sol";
 import {LibVaultLienTypes as LT} from "../src/vault/LibVaultLienTypes.sol";
+import {LibVaultCommitmentTypes as T} from "../src/vault/LibVaultCommitmentTypes.sol";
+import {VaultCommitments} from "../src/vault/VaultCommitments.sol";
+import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {RepayFacet} from "../src/facets/RepayFacet.sol";
 import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
@@ -102,6 +105,105 @@ contract VaultLienRowsTest is RepayFacetTest {
             }
         }
         assertTrue(seen, "the offer's principal row opened under the lender's commitment");
+    }
+
+    // ── #3379 B3 part 2c-2 — an accept's collateral row opens under the
+    //    acceptor's commitment ───────────────────────────────────────────
+
+    function test_acceptOpensTheCollateralRowUnderTheAcceptorsCommitment() public {
+        vm.recordLogs();
+        helperOfferLoan();
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        address borrowerVault = address(_vaultOf(borrower));
+        bytes32 k = LT.key(LT.COLLATERAL, 1);
+        bytes32 held;
+        bytes32 committed;
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].emitter != borrowerVault) continue;
+            if (logs[i].topics[0] == LibVaultLienRows.LienHeld.selector && held == bytes32(0)) {
+                held = logs[i].topics[1];
+                (uint8 cls, address asset,, uint256 amount) = abi.decode(logs[i].data, (uint8, address, uint256, uint256));
+                assertEq(cls, LT.COLLATERAL);
+                assertEq(asset, mockCollateralERC20);
+                assertEq(amount, 1500, "the accept holds exactly the collateral it names");
+            }
+            if (logs[i].topics[0] == LibVaultLienRows.LienCommitted.selector && logs[i].topics[1] == k) {
+                committed = logs[i].topics[2];
+            }
+        }
+        assertTrue(held != bytes32(0), "the accept held its collateral");
+        assertEq(committed, held, "the loan's collateral row opened under the acceptor's commitment");
+        assertEq(_row(borrower, LT.COLLATERAL, 1).commitment, held, "the row records it");
+    }
+
+    /// @dev One top-level call, so the hold (transient) lives through it:
+    ///      the owner authorizes an `Accept`, the Diamond uses it, then opens
+    ///      a collateral row with `amount`.
+    function heldThenOpen(uint256 amount, uint256 secondHoldNonce) external {
+        VaipakamVaultImplementation v = _vaultOf(borrower);
+        bytes memory t = abi.encodePacked(
+            abi.encode(uint256(7), block.timestamp + 1 days, mockCollateralERC20, uint256(0), uint256(1500)),
+            new bytes(T.ACCEPT_FIELDS * 32)
+        );
+        bytes32 h = T.structHash(T.KIND_ACCEPT, t);
+        vm.prank(borrower);
+        VaultCommitments(address(v)).authorize(h);
+        vm.prank(address(diamond));
+        VaultCommitments(address(v)).openCommitted(T.KIND_ACCEPT, t, LT.NONE, 0, T.PROOF_CALL, "");
+        if (secondHoldNonce != 0) {
+            bytes memory t2 = abi.encodePacked(
+                abi.encode(secondHoldNonce, block.timestamp + 1 days, mockCollateralERC20, uint256(0), uint256(1)),
+                new bytes(T.ACCEPT_FIELDS * 32)
+            );
+            vm.prank(borrower);
+            VaultCommitments(address(v)).authorize(T.structHash(T.KIND_ACCEPT, t2));
+            vm.prank(address(diamond));
+            VaultCommitments(address(v)).openCommitted(T.KIND_ACCEPT, t2, LT.NONE, 0, T.PROOF_CALL, "");
+        }
+        vm.prank(address(diamond));
+        v.ledger(abi.encodeCall(VaultLedger.lienAdjust, (LT.COLLATERAL, 42, mockCollateralERC20, 0, amount, true)));
+    }
+
+    function _seedFree() internal {
+        VaipakamVaultImplementation v = _vaultOf(borrower);
+        ERC20Mock(mockCollateralERC20).mint(address(v), 1500);
+        vm.prank(address(diamond));
+        v.ledger(
+            abi.encodeCall(VaultLedger.adjust, (uint8(0), mockCollateralERC20, uint256(0), uint256(1500), true))
+        );
+    }
+
+    function test_heldAccept_opensOnlyWhatItNames() public {
+        _seedFree();
+        bytes memory t = abi.encodePacked(
+            abi.encode(uint256(7), block.timestamp + 1 days, mockCollateralERC20, uint256(0), uint256(1500)),
+            new bytes(T.ACCEPT_FIELDS * 32)
+        );
+        bytes32 h = T.structHash(T.KIND_ACCEPT, t);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibVaultLienRows.CommitmentHeldMismatch.selector, h, mockCollateralERC20, uint256(0), uint256(1500)
+            )
+        );
+        this.heldThenOpen(1499, 0);
+        this.heldThenOpen(1500, 0);
+        LT.Lien memory r = _row(borrower, LT.COLLATERAL, 42);
+        assertEq(r.amount, 1500);
+        assertEq(r.commitment, h, "the row opened under the held commitment");
+    }
+
+    function test_heldAccept_refusesASecondHoldAndUnfreeCollateral() public {
+        bytes memory t = abi.encodePacked(
+            abi.encode(uint256(7), block.timestamp + 1 days, mockCollateralERC20, uint256(0), uint256(1500)),
+            new bytes(T.ACCEPT_FIELDS * 32)
+        );
+        bytes32 h = T.structHash(T.KIND_ACCEPT, t);
+        // Nothing free in the vault yet: the held row cannot open.
+        vm.expectRevert(abi.encodeWithSelector(LibVaultLienRows.CommitmentNotFree.selector, h, uint256(0), uint256(1500)));
+        this.heldThenOpen(1500, 0);
+        _seedFree();
+        vm.expectRevert(abi.encodeWithSelector(LibVaultLienRows.CommitmentHeldAlready.selector, h));
+        this.heldThenOpen(1500, 8);
     }
 
     function _signedTerms() internal pure returns (LT.Lien memory t) {

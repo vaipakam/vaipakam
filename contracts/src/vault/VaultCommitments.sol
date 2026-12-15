@@ -149,6 +149,12 @@ contract VaultCommitments {
      *         only the lien's class (which the kind must allow) and its
      *         reference. What the lien holds must be free in the vault.
      *
+     *         A kind that holds for a later lien (`heldClass`: an accept)
+     *         used with `NONE` holds what its header sets aside until the
+     *         next new lien of that class opens in this transaction, which
+     *         then opens under the commitment as exactly that, from the free
+     *         balance (`LibVaultLienRows.hold`).
+     *
      *         With `PROOF_PERMIT` the vault first pulls the header's amount
      *         of its asset from the owner's wallet through Permit2, with
      *         itself as the spender, the commitment as the witness and the
@@ -175,7 +181,13 @@ contract VaultCommitments {
         if (proof == T.PROOF_PERMIT) _pull(kind, terms, h, asset, tokenId, amount, sig);
         else _prove(c, h, asset, tokenId, amount, proof, sig);
         emit CommitmentUsed(h, kind, proof);
-        if (class_ != LT.NONE) {
+        if (class_ == LT.NONE) {
+            // An accept proves its commitment before the loan it opens has
+            // an id: what it sets aside waits for that lien, which opens
+            // under it later in this transaction (`LibVaultLienRows`).
+            uint8 held = T.heldClass(kind);
+            if (held != LT.NONE && amount != 0) R.hold(h, held, asset, tokenId, amount);
+        } else {
             L.Layout storage l = L.layout();
             uint256 free = L.freeOf(l, asset, tokenId);
             if (free < amount) revert CommitmentNotFree(h, free, amount);

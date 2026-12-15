@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {LibTiming} from "../src/libraries/LibTiming.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
+import {VaultCommitments} from "../src/vault/VaultCommitments.sol";
 import {LibAcceptTerms} from "../src/libraries/LibAcceptTerms.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
@@ -181,7 +182,12 @@ contract AcceptTermBindingTest is SetupTest {
         LibAcceptTerms.AcceptTerms memory t = _build(offerId);
         (, uint256 wrongPk) = makeAddrAndKey("notTheBorrower");
         bytes memory sig = LibAcceptTestSigner.sign(address(diamond), t, wrongPk);
-        vm.expectRevert(IVaipakamErrors.AcceptSignatureInvalid.selector);
+        // #3379 B3 part 2c-2 — the acceptor's vault checks the signature.
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                VaultCommitments.CommitmentNotProven.selector, LibAcceptTerms.commitmentHash(t), uint8(1)
+            )
+        );
         _accept(offerId, t, sig);
     }
 
@@ -225,7 +231,11 @@ contract AcceptTermBindingTest is SetupTest {
             LibAcceptTestSigner.buildTerms(address(diamond), wallet, offerId, true, 0);
 
         bytes memory wrong = LibAcceptTestSigner.sign(address(diamond), t, borrowerPk);
-        vm.expectRevert(IVaipakamErrors.AcceptSignatureInvalid.selector);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                VaultCommitments.CommitmentNotProven.selector, LibAcceptTerms.commitmentHash(t), uint8(1)
+            )
+        );
         vm.prank(wallet);
         OfferAcceptFacet(address(diamond)).acceptOffer(offerId, t, wrong);
 

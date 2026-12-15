@@ -34,8 +34,8 @@ import {LibVaultLienTypes as LT} from "./LibVaultLienTypes.sol";
  * @dev    Pure. The kinds are numbered; a number is never reused for another
  *         type. Each kind names the lien classes it may open; an opening of
  *         another class refuses. The opening kinds are added with the
- *         openings that use them: posting an offer (2c-1); accepting, the
- *         lending mandate, the reserves, the due-date plan and the refinance
+ *         openings that use them: posting an offer (2c-1), accepting (2c-2);
+ *         the lending mandate, the reserves, the due-date plan and the refinance
  *         request follow.
  */
 library LibVaultCommitmentTypes {
@@ -82,8 +82,22 @@ library LibVaultCommitmentTypes {
     ///         existing debt, which pays the creator no principal.
     uint8 internal constant KIND_TAKEOVER_POST = 3;
 
+    /// @notice Accepting an offer (#662 terms, sign then send): the header
+    ///         (what the accept sets aside in the acceptor's vault: the
+    ///         collateral a borrower pledges on an ERC-20 loan, nothing for
+    ///         a lender or a rental), then every field of the acceptor's
+    ///         `AcceptTerms` but the acceptor (the vault's owner), its nonce
+    ///         and its deadline (the header's), in that struct's order. Opens
+    ///         no lien when it is used: it HOLDS the collateral it names for
+    ///         the loan's collateral lien, which the vault opens under this
+    ///         commitment later in the same transaction, once the loan has an
+    ///         id (see `heldClass`).
+    uint8 internal constant KIND_ACCEPT = 4;
+
     /// @notice The fields of `CreateOfferParams`, in its order.
     uint256 internal constant OFFER_FIELDS = 33;
+    /// @notice The fields of an `Accept` after the header.
+    uint256 internal constant ACCEPT_FIELDS = 35;
 
     /// @notice The EIP-712 type of each kind. Every kind's fields start with
     ///         the five header fields.
@@ -116,9 +130,25 @@ library LibVaultCommitmentTypes {
         ",uint8 lifecycleFlex,address integrator,uint8 linkKind,int16 linkMarginBps"
         ",bool rateFarFromAverageAcknowledged,uint16 minLiquidationLtvBps,uint16 maxLiqDiscountBps)";
 
+    string internal constant ACCEPT_TYPE =
+        "Accept(uint256 nonce,uint256 deadline,address setAsideAsset,uint256 setAsideTokenId"
+        ",uint256 setAsideAmount,address offerCreator,bytes32 offerKey,uint8 offerType"
+        ",address lendingAsset,address collateralAsset,uint256 amount,uint256 collateralAmount"
+        ",uint256 interestRateBps,uint256 durationDays,uint256 tokenId,uint256 collateralTokenId"
+        ",uint256 quantity,uint256 collateralQuantity,uint8 assetType,uint8 collateralAssetType"
+        ",address prepayAsset,bool useFullTermInterest,bool allowsPartialRepay"
+        ",bool allowsPrepayListing,bool allowsParallelSale,uint256 refinanceTargetLoanId"
+        ",uint256 linkedLoanId,bytes32 parallelSaleOrderHash,uint8 periodicInterestCadence"
+        ",bool riskAndTermsConsent,address acknowledgedIlliquidLendingAsset"
+        ",address acknowledgedIlliquidCollateralAsset,bytes32 riskTermsHash,bool acceptorFull"
+        ",uint256 acceptorMaxCStar,bool acceptorAllowFullDowngrade,address integrator"
+        ",bool rateFarFromAverageAcknowledged,uint16 minLiquidationLtvBps"
+        ",uint16 maxLiqDiscountBps)";
+
     bytes32 internal constant SET_ASIDE_TYPEHASH = keccak256(bytes(SET_ASIDE_TYPE));
     bytes32 internal constant OFFER_POST_TYPEHASH = keccak256(bytes(OFFER_POST_TYPE));
     bytes32 internal constant TAKEOVER_POST_TYPEHASH = keccak256(bytes(TAKEOVER_POST_TYPE));
+    bytes32 internal constant ACCEPT_TYPEHASH = keccak256(bytes(ACCEPT_TYPE));
 
     /// @notice The Permit2 witness type string for each kind: the kind's own
     ///         type, named in the witness slot, then Permit2's
@@ -155,6 +185,22 @@ library LibVaultCommitmentTypes {
         ",bool rateFarFromAverageAcknowledged,uint16 minLiquidationLtvBps,uint16 maxLiqDiscountBps)"
         "TokenPermissions(address token,uint256 amount)";
 
+    string internal constant ACCEPT_WITNESS =
+        "Accept witness)Accept(uint256 nonce,uint256 deadline,address setAsideAsset"
+        ",uint256 setAsideTokenId,uint256 setAsideAmount,address offerCreator,bytes32 offerKey"
+        ",uint8 offerType,address lendingAsset,address collateralAsset,uint256 amount"
+        ",uint256 collateralAmount,uint256 interestRateBps,uint256 durationDays,uint256 tokenId"
+        ",uint256 collateralTokenId,uint256 quantity,uint256 collateralQuantity,uint8 assetType"
+        ",uint8 collateralAssetType,address prepayAsset,bool useFullTermInterest"
+        ",bool allowsPartialRepay,bool allowsPrepayListing,bool allowsParallelSale"
+        ",uint256 refinanceTargetLoanId,uint256 linkedLoanId,bytes32 parallelSaleOrderHash"
+        ",uint8 periodicInterestCadence,bool riskAndTermsConsent"
+        ",address acknowledgedIlliquidLendingAsset,address acknowledgedIlliquidCollateralAsset"
+        ",bytes32 riskTermsHash,bool acceptorFull,uint256 acceptorMaxCStar"
+        ",bool acceptorAllowFullDowngrade,address integrator,bool rateFarFromAverageAcknowledged"
+        ",uint16 minLiquidationLtvBps,uint16 maxLiqDiscountBps)"
+        "TokenPermissions(address token,uint256 amount)";
+
     /// @notice An unknown kind.
     error CommitmentKindUnknown(uint8 kind);
     /// @notice Terms that are not the header plus the kind's own words.
@@ -166,6 +212,7 @@ library LibVaultCommitmentTypes {
         if (kind == KIND_SET_ASIDE) return (SET_ASIDE_TYPEHASH, HEADER_WORDS);
         if (kind == KIND_OFFER_POST) return (OFFER_POST_TYPEHASH, HEADER_WORDS + OFFER_FIELDS);
         if (kind == KIND_TAKEOVER_POST) return (TAKEOVER_POST_TYPEHASH, HEADER_WORDS + 1 + OFFER_FIELDS);
+        if (kind == KIND_ACCEPT) return (ACCEPT_TYPEHASH, HEADER_WORDS + ACCEPT_FIELDS);
         revert CommitmentKindUnknown(kind);
     }
 
@@ -177,11 +224,22 @@ library LibVaultCommitmentTypes {
         return false;
     }
 
+    /// @notice The lien class a commitment of `kind` holds what it sets aside
+    ///         for, when it is used without opening one (`NONE` = holds
+    ///         nothing). The vault opens that class's next new row under the
+    ///         commitment, in the same transaction, and refuses one that
+    ///         differs from what it names.
+    function heldClass(uint8 kind) internal pure returns (uint8) {
+        if (kind == KIND_ACCEPT) return LT.COLLATERAL;
+        return LT.NONE;
+    }
+
     /// @notice The Permit2 witness type string of `kind`.
     function witnessOf(uint8 kind) internal pure returns (string memory) {
         if (kind == KIND_SET_ASIDE) return SET_ASIDE_WITNESS;
         if (kind == KIND_OFFER_POST) return OFFER_POST_WITNESS;
         if (kind == KIND_TAKEOVER_POST) return TAKEOVER_POST_WITNESS;
+        if (kind == KIND_ACCEPT) return ACCEPT_WITNESS;
         revert CommitmentKindUnknown(kind);
     }
 
