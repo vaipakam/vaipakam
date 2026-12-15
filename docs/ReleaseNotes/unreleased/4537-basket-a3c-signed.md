@@ -21,7 +21,10 @@ into the borrower's own vault.
 Only a lender's order, paid from the lender's vault, signed on its own and
 without the full-fee option is admitted; anything else is refused by name.
 The lender can cancel an order on-chain, also while the platform is paused.
-As with a posted basket offer, the basket's opening limit is a later part,
-so no basket loan can open yet.
+The borrower states the lowest liquidation line it accepts for each asset
+in its signed acceptance (#4475), and the opening holds it to that; the
+lender's listed assets carry no such bound, and the order's single bound
+fields stay at zero. As with a posted basket offer, the lock over the
+basket's assets is a later part, so no basket loan can open yet.
 
 Advances #4537.

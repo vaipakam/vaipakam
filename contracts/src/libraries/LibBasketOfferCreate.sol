@@ -72,6 +72,10 @@ library LibBasketOfferCreate {
                 || (params.collateralAmount | params.collateralAmountMax | params.collateralTokenId
                     | params.collateralQuantity | params.refinanceTargetLoanId) != 0
                 || params.allowsParallelSale
+                // #4475: a basket's bound is per leg (`minLineBps`), and no
+                // discounted route takes a basket, so the single bound
+                // fields do not apply and must be zero.
+                || (uint256(params.minLiquidationLtvBps) | params.maxLiqDiscountBps) != 0
                 // A borrower's basket offer fills whole (its legs back one
                 // loan) and states how much it would borrow at most: its
                 // ceiling cannot be derived from one collateral.

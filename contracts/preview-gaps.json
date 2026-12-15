@@ -74,7 +74,7 @@
     "BasketFacet.setBasketsEnabled(bool)": "no preview named",
     "BasketLiquidationFacet.setBasketClosingLine(uint16)": "no preview named",
     "BasketLiquidationFacet.triggerBasketDefault(uint256,uint256[],struct:LibSwap.AdapterCall[][])": "no preview named",
-    "BasketLiquidationFacet.triggerBasketLiquidation(uint256,uint256[],struct:LibSwap.AdapterCall[][])": "no preview named",
+    "BasketLiquidationFacet.triggerBasketLiquidation(uint256,struct:BasketSaleFacet.LegQuotes,struct:BasketSaleFacet.LegQuotes)": "no preview named",
     "BasketOfferFacet.createBasketOffer(struct:LibVaipakam.CreateOfferParams,struct:LibVaipakam.BasketLeg[],uint64)": "no preview named",
     "BasketSignedOfferFacet.acceptSignedBasketOffer(struct:LibSignedOffer.SignedOffer,struct:LibBasketAcceptTerms.CollateralLeg[],bytes,struct:LibBasketAcceptTerms.BasketAcceptTerms,bytes,struct:LibSignedOffer.FillAuth)": "no preview named",
     "BasketSignedOfferFacet.cancelSignedBasketOffer(struct:LibSignedOffer.SignedOffer,struct:LibBasketAcceptTerms.CollateralLeg[])": "no preview named",

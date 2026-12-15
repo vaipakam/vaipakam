@@ -373,6 +373,8 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   BasketLegReturned: { label: 'Basket collateral asset returned to the vault', category: 'loan-default', priority: 60 },
   BasketLiquidated: { label: 'Basket loan liquidated', category: 'loan-default', priority: 90 },
   BasketDefaulted: { label: 'Basket loan defaulted', category: 'loan-default', priority: 90 },
+  BasketReduced: { label: 'Basket loan reduced by a liquidation', category: 'loan-default', priority: 88 },
+  BasketReduceSettled: { label: 'Basket loan reduce settled', category: 'loan-default', priority: 87 },
   LoanSaleListingTornDown: { label: 'Loan sale listing removed', category: 'loan-modify', priority: 45 },
   LoanStatusChanged: { label: 'Loan status updated', category: 'other', priority: 20 },
   NotificationFeeBilled: { label: 'Notification fee charged', category: 'other', priority: 30 },

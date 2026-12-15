@@ -20,9 +20,10 @@ import {LibBasketAcceptTerms} from "./LibBasketAcceptTerms.sol";
  *         ({LibSignedOffer.domainSeparator}) and its cancel rules (nonce,
  *         cancel floor, the filled ledger keyed by this order's hash).
  *
- *         Each leg is `CollateralLeg(asset, 0, capBps)`: the asset the
+ *         Each leg is `CollateralLeg(asset, 0, capBps, 0)`: the asset the
  *         lender names and its cap in basis points (1 to 10000); the amount
- *         is the borrower's, chosen at the fill.
+ *         and the line bound (#4475) are the borrower's, chosen at the fill.
+ *         The order's single bound fields are zero, as on every basket.
  */
 library LibBasketSignedOffer {
     /// @dev keccak256 of the order's type: the primary type, then the
@@ -34,7 +35,7 @@ library LibBasketSignedOffer {
     ///      the composed string.
     bytes32 internal constant SIGNED_BASKET_OFFER_TYPEHASH = keccak256(
         "SignedBasketOffer(SignedOffer offer,CollateralLeg[] legs)"
-        "CollateralLeg(address asset,uint256 amount,uint16 capBps)"
+        "CollateralLeg(address asset,uint256 amount,uint16 capBps,uint16 minLineBps)"
         "SignedOffer("
         "uint8 offerType,"
         "address lendingAsset,"
@@ -101,7 +102,11 @@ library LibBasketSignedOffer {
         for (uint256 i; i < n; ++i) {
             legHashes[i] = keccak256(
                 abi.encode(
-                    LibBasketAcceptTerms.COLLATERAL_LEG_TYPEHASH, legs[i].asset, legs[i].amount, legs[i].capBps
+                    LibBasketAcceptTerms.COLLATERAL_LEG_TYPEHASH,
+                    legs[i].asset,
+                    legs[i].amount,
+                    legs[i].capBps,
+                    legs[i].minLineBps
                 )
             );
         }

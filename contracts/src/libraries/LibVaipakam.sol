@@ -1021,6 +1021,10 @@ library LibVaipakam {
      *         the asset. On a borrower's offer: `amount` offered, caps zero.
      *         On a lender's offer: an accepted asset with the lender's own cap
      *         (`lenderCapBps`, zero = the tier's cap alone), amount zero.
+     *         `minLineBps` (#4475, per leg) is the borrower's bound: the
+     *         lowest liquidation line it accepts for the leg's asset (0 =
+     *         any). On a borrower's offer and a loan it is the borrower's; on
+     *         a lender's offer it is zero, as a field that does not apply.
      *         Written only through `LibLoanCollateral`.
      */
     struct BasketLeg {
@@ -1028,7 +1032,31 @@ library LibVaipakam {
         uint256 amount;
         uint16 openingCapBps;
         uint16 lenderCapBps;
+        uint16 minLineBps;
     }
+
+    /**
+     * @notice #4537 A2 — what a basket loan's leg was stamped with at
+     *         opening, beside its opening cap: the leg's liquidity tier and
+     *         that tier's liquidation line. The health factor reads the line
+     *         and the borrowing power groups legs by the tier, so a later
+     *         change of either never moves an open loan's figures, as a
+     *         single-asset loan's stamps do not move.
+     * @dev    One per leg, in the leg record's order. Written once, only by
+     *         `BasketFacet.stampBasketLegs` in the opening transaction.
+     */
+    struct BasketLegStamp {
+        uint8 tier;
+        uint16 liquidationLineBps;
+    }
+
+    /// @notice #4537 A2 — the weakest-leg share W: each tier's legs count at
+    ///         most W / (1 - W) times what the tiers above it count. 50% by
+    ///         default (owner decision 2026-12-14), bounded 25% to 75%,
+    ///         changed by ADMIN_ROLE (behind the timelock).
+    uint16 constant BASKET_WEAKEST_LEG_SHARE_BPS_DEFAULT = 5000;
+    uint16 constant BASKET_WEAKEST_LEG_SHARE_BPS_MIN = 2500;
+    uint16 constant BASKET_WEAKEST_LEG_SHARE_BPS_MAX = 7500;
 
     /**
      * @notice Enum for asset liquidity status.
@@ -9648,6 +9676,13 @@ library LibVaipakam {
         ///      factor of 1; zero reads as {BASKET_CLOSING_LINE_BPS_DEFAULT}.
         ///      Written only by `BasketLiquidationFacet.setBasketClosingLine`.
         uint16 basketClosingLineBps;
+        /// @dev #4537 A2 — the weakest-leg share, basis points; zero reads
+        ///      as {BASKET_WEAKEST_LEG_SHARE_BPS_DEFAULT}. Written only by
+        ///      `BasketFacet.setBasketWeakestLegShare`.
+        uint16 basketWeakestLegShareBps;
+        /// @dev #4537 A2 — each basket loan's leg stamps, in leg order.
+        ///      Written only by `BasketFacet.stampBasketLegs`.
+        mapping(uint256 => BasketLegStamp[]) loanBasketLegStamps;
     }
 
     /// @notice #3865 — when a loan entered the fallback state and the wait,
@@ -11906,6 +11941,12 @@ library LibVaipakam {
     function cfgLifMatcherFeeBps() internal view returns (uint256) {
         FeeShareConfig storage c = storageSlot().feeShareCfg;
         return c.matcherSet ? uint256(c.matcherBps) : LIF_MATCHER_FEE_BPS;
+    }
+
+    /// @dev #4537 A2 — the weakest-leg share in force, basis points.
+    function cfgBasketWeakestLegShareBps() internal view returns (uint256) {
+        uint16 v = storageSlot().basketWeakestLegShareBps;
+        return v == 0 ? uint256(BASKET_WEAKEST_LEG_SHARE_BPS_DEFAULT) : uint256(v);
     }
 
     /// @dev Phase 2 liquidator hardening (item 2) — close-factor ceiling
