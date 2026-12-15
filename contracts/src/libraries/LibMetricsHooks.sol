@@ -306,11 +306,16 @@ library LibMetricsHooks {
             ) {
                 s.nftsInVaultByCollection[loan.principalAsset] -= 1;
             }
-            if (LibLoanCollateral.assetType(loan) != LibVaipakam.AssetType.ERC20) {
-                address cAsset = LibLoanCollateral.asset(loan);
-                if (cAsset != address(0) && s.nftsInVaultByCollection[cAsset] > 0) {
-                    s.nftsInVaultByCollection[cAsset] -= 1;
-                }
+            // A basket's pair key asset is empty (its legs are ERC-20 only),
+            // so the empty key is tested first and the single-asset read,
+            // which refuses a basket, is never reached for one (#4537).
+            address cAsset = LibLoanCollateral.pairKeyAsset(loan);
+            if (
+                cAsset != address(0) &&
+                LibLoanCollateral.assetType(loan) != LibVaipakam.AssetType.ERC20 &&
+                s.nftsInVaultByCollection[cAsset] > 0
+            ) {
+                s.nftsInVaultByCollection[cAsset] -= 1;
             }
             // #393 v1-b — the intent live-principal release does NOT live here:
             // this hook inlines into every loan-transition facet and RiskFacet
