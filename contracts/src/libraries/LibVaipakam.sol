@@ -9667,6 +9667,10 @@ library LibVaipakam {
         /// @dev #4537 — the basket switch. Off stops only new basket offers,
         ///      slots and loans. Written only by `AdminFacet.setBasketsEnabled`.
         bool basketsEnabled;
+        /// @dev #4537 — the basket closing line, basis points of a health
+        ///      factor of 1; zero reads as {BASKET_CLOSING_LINE_BPS_DEFAULT}.
+        ///      Written only by `BasketLiquidationFacet.setBasketClosingLine`.
+        uint16 basketClosingLineBps;
         /// @dev #4537 A2 — the weakest-leg share, basis points; zero reads
         ///      as {BASKET_WEAKEST_LEG_SHARE_BPS_DEFAULT}. Written only by
         ///      `BasketFacet.setBasketWeakestLegShare`.
@@ -9674,10 +9678,6 @@ library LibVaipakam {
         /// @dev #4537 A2 — each basket loan's leg stamps, in leg order.
         ///      Written only by `BasketFacet.stampBasketLegs`.
         mapping(uint256 => BasketLegStamp[]) loanBasketLegStamps;
-        /// @dev #4537 — the basket closing line, basis points of a health
-        ///      factor of 1; zero reads as {BASKET_CLOSING_LINE_BPS_DEFAULT}.
-        ///      Written only by `BasketLiquidationFacet.setBasketClosingLine`.
-        uint16 basketClosingLineBps;
     }
 
     /// @notice #3865 — when a loan entered the fallback state and the wait,
