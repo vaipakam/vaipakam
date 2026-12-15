@@ -1,17 +1,25 @@
 /**
  * OFF-50 / OFF-17 — the terms an acceptor signs before a direct accept. The
  * protocol binds EVERY loan-affecting field of the stored offer to the
- * acceptor's signature (EIP-712 `AcceptTerms`, `LibAcceptTerms`), so a page
- * that shows one figure and asks the wallet to sign another cannot get past
- * the contract. The signed message is built only from the offer as read from
- * the chain, never from anything the reader typed, and it records the
- * combined Risk and Terms consent the review asked for.
+ * acceptor's signature, so a page that shows one figure and asks the wallet
+ * to sign another cannot get past the contract. The terms are built only from
+ * the offer as read from the chain, never from anything the reader typed, and
+ * they record the combined Risk and Terms consent the review asked for.
  *
- * The type list below is the contract's typehash, field for field; the unit
- * test reads `LibAcceptTerms.sol` and refuses any drift.
+ * #3379 B3 part 2c-2: the accept is proven to the acceptor's OWN vault. The
+ * wallet signs an EIP-712 `Accept` in the vault's domain ("Vaipakam Vault",
+ * "1", the chain, the vault's address): what the accept sets aside in the
+ * vault, the terms' nonce and deadline, then every other `AcceptTerms` field
+ * but the acceptor (the vault's owner). The one builder of that message is
+ * `@vaipakam/lib/acceptCommitment` ({@link acceptSigningRequest}); the
+ * `acceptOffer` call still carries the whole `AcceptTerms` struct below.
+ *
+ * The struct's field list below is the call's argument, field for field; the
+ * unit test reads the compiled `acceptOffer` ABI and refuses any drift.
  */
 import type { AcceptTerms } from '../abi/contractStructs';
-import { encodeAbiParameters, keccak256 } from 'viem';
+import { encodeAbiParameters, keccak256, type TypedDataDefinition } from 'viem';
+import { ACCEPT_COMMITMENT_TYPES, acceptTypedData, type AcceptTermsLike } from '@vaipakam/lib/acceptCommitment';
 import { TX_DEADLINE_SECONDS } from '@vaipakam/lib/txDeadline';
 import { NO_STAMP_BOUND, type StampBound } from '../risk/stampBound';
 
@@ -24,9 +32,9 @@ export const OFFER_LENDER = 0;
 export const OFFER_BORROWER = 1;
 export const ASSET_ERC20 = 0;
 
-export const ACCEPT_TERMS_DOMAIN_NAME = 'Vaipakam AcceptOffer';
-export const ACCEPT_TERMS_DOMAIN_VERSION = '1';
-
+/** The `AcceptTerms` struct `acceptOffer` takes, as EIP-712-style fields
+ *  (enums as uint8). It is the call's argument, not the signed type: the
+ *  signature is over the vault `Accept` commitment ({@link acceptSigningRequest}). */
 export const ACCEPT_TERMS_TYPES = {
   AcceptTerms: [
     { name: 'acceptor', type: 'address' },
@@ -227,8 +235,21 @@ export function buildAcceptTerms(o: StoredOffer, ctx: AcceptContext): AcceptTerm
 }
 
 /** The EIP-712 type string the list above encodes, as the contract writes it. */
-export function acceptTermsTypeString(): string {
-  return `AcceptTerms(${ACCEPT_TERMS_TYPES.AcceptTerms.map((f) => `${f.type} ${f.name}`).join(',')})`;
+/**
+ * What the wallet signs to accept on `terms` (#3379 B3 part 2c-2): the
+ * `Accept` commitment in the domain of the acceptor's vault `vault`, the
+ * vault the factory records or the one the accept will create (the
+ * address is fixed, so a signature over it holds once the vault exists).
+ * The signature goes as `acceptOffer`'s last argument with `terms` itself.
+ */
+export function acceptSigningRequest(
+  terms: AcceptTerms,
+  chainId: number,
+  vault: Hex,
+): TypedDataDefinition<typeof ACCEPT_COMMITMENT_TYPES, 'Accept'> & { domain: { verifyingContract: Hex } } {
+  // The builder types its message loosely; it carries exactly the `Accept`
+  // fields (the lib's test pins them to the contract's type string).
+  return acceptTypedData(terms as unknown as AcceptTermsLike, chainId, vault) as never;
 }
 
 /** A fresh replay nonce: 128 random bits, so two reviews never collide. */
