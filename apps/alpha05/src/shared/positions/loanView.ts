@@ -31,6 +31,7 @@ import { readSideClaim } from '../claims/loanClaimReview';
 import { isLiveStatus, LOAN_STATUS_ACTIVE, type Deadlines, type LoanSummary } from './model';
 import { positionRouteCallFor, readLiveHolderOrNull, readTokenApprovalOrNull } from './positionNft';
 import { answerOrNull } from '../reads/answer';
+import { collateralShape, readLoanCollateral, type CollateralShape } from '../basket/collateral';
 
 type Hex = `0x${string}`;
 
@@ -219,6 +220,12 @@ export interface LoanView {
    *  flagged by the sanctions screen (LN-53, RB-FROZEN). Null when unread
    *  or the loan is not running. */
   heldForLender: bigint | null;
+  /** #4537 — how the loan's collateral is held (`getLoanCollateral`): one
+   *  asset in the loan's own fields, a basket of two or three legs (whose
+   *  single fields are empty), or unknown when the kind could not be read and
+   *  the single fields name nothing. Every collateral figure on the page asks
+   *  this first. */
+  collateral: CollateralShape;
 }
 
 /** One interest period, as the protocol previews its settlement. */
@@ -320,6 +327,7 @@ export async function readLoanView(client: PublicClient, diamond: Hex, loanId: b
     lenderClaim,
     borrowerClaim,
     runningLenderRow,
+    collateralRead,
   ] = await Promise.all([
     holder(loan.lenderTokenId),
     holder(loan.borrowerTokenId),
@@ -343,6 +351,7 @@ export async function readLoanView(client: PublicClient, diamond: Hex, loanId: b
     sideClaimableStatus('lender', Number(loan.status)) ? readSideClaim(client, diamond, loanId, 'lender', at) : null,
     sideClaimableStatus('borrower', Number(loan.status)) ? readSideClaim(client, diamond, loanId, 'borrower', at) : null,
     loan.status === LOAN_STATUS_ACTIVE ? readSideClaim(client, diamond, loanId, 'lender', at) : null,
+    readLoanCollateral(client, diamond, loanId, at),
   ]);
 
   // #3721 — a live token's approval, at the same block; a token with no live
@@ -401,6 +410,7 @@ export async function readLoanView(client: PublicClient, diamond: Hex, loanId: b
     maxWithdrawable,
     claims: { lender: lenderClaim, borrower: borrowerClaim },
     heldForLender: runningLenderRow ? runningLenderRow.heldForLender : null,
+    collateral: collateralShape(loan, collateralRead),
   };
   return { view };
 }
