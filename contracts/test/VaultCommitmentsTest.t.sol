@@ -13,6 +13,7 @@ import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibPermit2} from "../src/libraries/LibPermit2.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {MockPermit2} from "./mocks/MockPermit2.sol";
+import {FeeOnTransferERC20Mock} from "./mocks/FeeOnTransferERC20Mock.sol";
 import {ERC721} from "@openzeppelin/contracts/token/ERC721/ERC721.sol";
 import {ERC1155} from "@openzeppelin/contracts/token/ERC1155/ERC1155.sol";
 import {IERC721Receiver} from "@openzeppelin/contracts/token/ERC721/IERC721Receiver.sol";
@@ -580,5 +581,60 @@ contract VaultCommitmentsTest is SetupTest {
         (uint256 tracked,,) = _figures(address(token), 0);
         assertEq(tracked, 3e18, "the vault booked its own pull");
         assertTrue(vc.isUsed(h));
+    }
+
+    // ─── what the vault says: its events and its sender rule ────────────
+
+    function test_events_authorizeRevokeAndUse() public {
+        bytes32 a = bytes32(uint256(0xA11));
+        vm.expectEmit(true, false, false, true, address(vault));
+        emit VaultCommitments.CommitmentAuthorized(a);
+        vm.prank(acct);
+        vc.authorize(a);
+
+        bytes32 r = bytes32(uint256(0xB22));
+        vm.expectEmit(true, false, false, true, address(vault));
+        emit VaultCommitments.CommitmentRevoked(r);
+        vm.prank(acct);
+        vc.revoke(r);
+        assertTrue(vc.isUsed(r), "a revoked commitment can never be used");
+
+        bytes memory terms = _terms(31, address(token), 0, 1e18);
+        bytes32 h = T.structHash(T.KIND_SET_ASIDE, terms);
+        bytes memory sig = _rsv(OWNER_KEY, address(vault), h);
+        vm.expectEmit(true, false, false, true, address(vault));
+        emit VaultCommitments.CommitmentUsed(h, T.KIND_SET_ASIDE, T.PROOF_SIG);
+        _spend(terms, T.PROOF_SIG, sig);
+    }
+
+    function test_ownerNftSend_namesTheCommitmentItCarries() public {
+        nft.mint(acct, 44);
+        bytes32 h = T.structHash(T.KIND_SET_ASIDE, _terms(32, address(nft), 44, 1));
+        vm.expectEmit(true, true, false, true, address(vault));
+        emit VaultCommitments.OwnerNftSent(address(nft), 44, 1, h);
+        vm.prank(acct);
+        nft.safeTransferFrom(acct, address(vault), 44, abi.encode(h));
+    }
+
+    function test_permitPull_refusesAShortArrival() public {
+        if (LibPermit2.PERMIT2.code.length == 0) vm.etch(LibPermit2.PERMIT2, address(new MockPermit2()).code);
+        FeeOnTransferERC20Mock fot = new FeeOnTransferERC20Mock("F", "F", 18);
+        fot.setFeeBps(100);
+        fot.mint(acct, 3e18);
+        vm.prank(acct);
+        fot.approve(LibPermit2.PERMIT2, type(uint256).max);
+        bytes memory terms = _terms(33, address(fot), 0, 3e18);
+        vm.prank(address(diamond));
+        vm.expectRevert(
+            abi.encodeWithSelector(VaultCommitments.CommitmentPullShort.selector, address(fot), 3e18, 3e18 - 3e16)
+        );
+        vc.openCommitted(T.KIND_SET_ASIDE, terms, 0, 0, T.PROOF_PERMIT, hex"01");
+    }
+
+    function test_acceptsNftFrom_onlyThePlatformAndItself() public {
+        assertTrue(vault.acceptsNftFrom(address(diamond)), "the Diamond delivers");
+        assertTrue(vault.acceptsNftFrom(address(vault)), "the vault itself delivers");
+        assertFalse(vault.acceptsNftFrom(makeAddr("stranger")), "a stranger does not");
+        assertFalse(vault.acceptsNftFrom(acct), "the owner's own send is checked by the commitment hook, not here");
     }
 }
