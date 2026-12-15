@@ -22,7 +22,10 @@ over the last two hours. While the price feeds vouch for a price, the sale
 never accepts less than the collateral's value less the forced-sale
 allowance of its tier. A whole-collateral sale stops filling if the loan's
 default would come to sell instead. The posting states which default it read
-and how the amount was set.
+and how the amount was set. A sale anyone posted is neither posted nor filled while
+the network is recovering from a sequencer outage, since that time is the
+borrower's. It is a forced close, so the borrower locking their account does
+not stop it; the holder's own sale still waits for the lock to lift.
 
 A fill pays the platform, which settles the loan as repaid in the same
 transaction, exactly as the repay-with-collateral route does; the price

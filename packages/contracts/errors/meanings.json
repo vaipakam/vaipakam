@@ -1965,7 +1965,7 @@
     },
     "GraceSaleFillRefused": {
       "actor": "user",
-      "message": "This sale cannot be filled now: it has ended, it is for another buyer, the price offered is below the current price, or the loan's default would now sell only what is needed."
+      "message": "This sale cannot be filled now: it has ended, it is for another buyer, the price offered is below the current price, the loan's default would now sell only what is needed, or the network is still recovering from an outage."
     },
     "GraceSaleWholeLotOnly": {
       "actor": "user",
@@ -1978,6 +1978,10 @@
     "GraceSalePriceDistrusted": {
       "actor": "user",
       "message": "The price check does not trust a price for this loan right now, so no sale may be started for it. Try again later."
+    },
+    "GraceSaleSequencerRecovering": {
+      "actor": "user",
+      "message": "The network is still recovering from an outage, and the borrower keeps that time. Try again once it ends."
     },
     "GraceSalePairNotCalm": {
       "actor": "user",

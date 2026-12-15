@@ -157,7 +157,9 @@ contract GraceSaleFacet is DiamondReentrancyGuard, DiamondPausable {
     /// @dev The loan has no live grace-sale order.
     error GraceSaleNotLive(uint256 loanId);
     /// @dev A fill outside the order's window, by a taker other than the named
-    ///      one, or for less than the price now.
+    ///      one, for less than the price now, of a whole lot once the default
+    ///      would sell, or of an order by anyone during a sequencer outage's
+    ///      recovery window.
     error GraceSaleFillRefused(uint256 loanId, uint8 code);
     /// @dev {GraceSaleFillRefused} codes.
     uint8 private constant _FILL_WINDOW = 1;
@@ -165,6 +167,8 @@ contract GraceSaleFacet is DiamondReentrancyGuard, DiamondPausable {
     uint8 private constant _FILL_PRICE = 3;
     /// @dev A whole-lot order by anyone whose loan's default would now sell.
     uint8 private constant _FILL_ROUTE = 4;
+    /// @dev An order by anyone inside a sequencer outage's recovery window.
+    uint8 private constant _FILL_OUTAGE = 5;
     /// @dev makerTraits allowed-sender field: the low 80 bits.
     uint256 private constant _ALLOWED_SENDER_MASK = (1 << 80) - 1;
 
@@ -371,6 +375,10 @@ contract GraceSaleFacet is DiamondReentrancyGuard, DiamondPausable {
             revert GraceSaleFillRefused(loanId, _FILL_WINDOW);
         }
         if (o.namedTaker != address(0) && taker != o.namedTaker) revert GraceSaleFillRefused(loanId, _FILL_TAKER);
+        // The borrower's recovery time after a sequencer outage: an order by
+        // anyone waits it out (its price reads fall back to the debt floor
+        // while the guard distrusts prices, so it must not fill then).
+        if (o.byAnyone && LibLoanClock.inOutageWindow()) revert GraceSaleFillRefused(loanId, _FILL_OUTAGE);
         if (o.byAnyone && o.sizing != uint8(LibGraceSale.LotSizing.SizedToNeed)) {
             // A whole lot is for a default that would not sell; once it
             // would, the order stops (a lot sized to need stays fillable

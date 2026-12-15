@@ -172,8 +172,13 @@ library LibSwapToRepayIntentSettlement {
         // strict, never "if held".
         LibPositionNFT.requireUnmoved(s.loans[loanId].borrowerTokenId, LibPositionNFT.RouteReason.SwapToRepayIntent);
         // #3887 — an order committed before a lock does not fill while the
-        // holder is Held; the holder cancels it once the lock lifts.
-        LibProtectedAccount.requirePositionNotHeld(LibPositionNFT.ownerOf(s.loans[loanId].borrowerTokenId));
+        // holder is Held; the holder cancels it once the lock lifts. #3334 —
+        // a grace-period order by anyone is a forced close, not the holder's
+        // choice, so the lock never stops it (the holder's own order still
+        // waits).
+        if (!s.graceSaleOrders[loanId].byAnyone) {
+            LibProtectedAccount.requirePositionNotHeld(LibPositionNFT.ownerOf(s.loans[loanId].borrowerTokenId));
+        }
         uint256 lot = commit.makerAmount;
         if (makingAmount != lot) revert IntentFillAmountMismatch(makingAmount, lot);
 

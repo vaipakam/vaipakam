@@ -9,6 +9,7 @@ import {LibFallback} from "../libraries/LibFallback.sol";
 import {LibSaleSizing} from "../libraries/LibSaleSizing.sol";
 import {LibEntitlement} from "../libraries/LibEntitlement.sol";
 import {LibPairCalm} from "../libraries/LibPairCalm.sol";
+import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibNumeraireValue} from "../libraries/LibNumeraireValue.sol";
 import {SaleFloorFacet} from "./SaleFloorFacet.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
@@ -81,6 +82,9 @@ contract GraceSaleQuoteFacet is IAmountGetter {
      */
     function planGraceSaleByAnyone(uint256 loanId, uint64 endTime) external view returns (AnyonePlan memory plan) {
         LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
+        // The borrower's recovery time after a sequencer outage is theirs: no
+        // order by anyone is posted inside it (the fill refuses it too).
+        if (LibLoanClock.inOutageWindow()) revert GraceSaleSequencerRecovering(loanId);
         uint256 pledged = loan.collateralAmount;
         (bool readable, LibDefaultRoute.Route route) = LibGraceSale.routeNow(loan);
         if (!readable) revert GraceSalePriceDistrusted(loanId);
@@ -138,7 +142,9 @@ contract GraceSaleQuoteFacet is IAmountGetter {
     {
         uint8 dC = LibNumeraireValue.tokenDecimals(loan.collateralAsset);
         uint8 dP = LibNumeraireValue.tokenDecimals(loan.principalAsset);
-        return Math.mulDiv(Math.mulDiv(lot, cAt, pAt), 10 ** dP, 10 ** dC);
+        // One division, after the decimal scaling, so the rounding happens in
+        // principal base units (a low-decimal collateral loses nothing).
+        return Math.mulDiv(lot, cAt * 10 ** dP, pAt * 10 ** dC);
     }
 
     /// @dev The loan has no live grace-sale order.
@@ -155,6 +161,9 @@ contract GraceSaleQuoteFacet is IAmountGetter {
     ///      (`calm` is `LibPairCalm.Calm`: 1 no checkpoint, 2 moving), so no
     ///      priced order by anyone may be posted.
     error GraceSalePairNotCalm(uint256 loanId, uint8 calm);
+    /// @dev The network is inside a sequencer outage or its recovery window,
+    ///      so no order by anyone may be posted until it ends.
+    error GraceSaleSequencerRecovering(uint256 loanId);
 
 
     // ══════════════════════════════════════════════════════════════

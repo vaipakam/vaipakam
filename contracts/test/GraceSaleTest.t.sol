@@ -25,6 +25,8 @@ import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {NFTPrepayListingFacet} from "../src/facets/NFTPrepayListingFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibSwap} from "../src/libraries/LibSwap.sol";
+import {LoanClockFacet} from "../src/facets/LoanClockFacet.sol";
+import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {LibSwapToRepayIntentSettlement} from "../src/libraries/LibSwapToRepayIntentSettlement.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
@@ -469,6 +471,43 @@ contract GraceSaleTest is CustodyInvariantBase {
         (uint256 salt, uint256 traits, bytes memory ext) = _anyoneArgs(loanId);
         vm.expectRevert();
         GraceSaleFacet(address(diamond)).postGraceSaleByAnyone(loanId, salt, traits, ext);
+    }
+
+    /// @notice Inside a sequencer outage's recovery window an order by anyone
+    ///         is neither posted nor filled (code 5); once the window ends it
+    ///         fills. The holder keeps the recovery time.
+    function test_byAnyone_sequencerRecovery_noPostNoFill() public {
+        uint256 loanId = _inGraceByAnyone();
+        uint256 windowEnd = vm.getBlockTimestamp() + 30 minutes;
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(LoanClockFacet.getSequencerOutageWindow.selector),
+            abi.encode(vm.getBlockTimestamp() - 10 minutes, windowEnd)
+        );
+        (,, uint64 deadline,,,) = GraceSaleFacet(address(diamond)).graceSaleWindow(loanId);
+        vm.expectRevert(abi.encodeWithSelector(GraceSaleQuoteFacet.GraceSaleSequencerRecovering.selector, loanId));
+        GraceSaleQuoteFacet(address(diamond)).planGraceSaleByAnyone(loanId, deadline);
+
+        SwapToRepayIntentFacet.FusionOrderRead memory r = _read(loanId);
+        _fund(r.takerAmount);
+        vm.expectRevert(abi.encodeWithSelector(GraceSaleFacet.GraceSaleFillRefused.selector, loanId, uint8(5)));
+        _fillRead(r);
+
+        vm.clearMockedCalls();
+        _fillRead(r);
+        assertEq(uint8(_status(loanId)), uint8(LibVaipakam.LoanStatus.Repaid), "fills once the window ends");
+    }
+
+    /// @notice An order by anyone is a forced close: the borrower locking
+    ///         their positions does not stop it (the holder's own order waits).
+    function test_byAnyone_heldBorrower_stillFills() public {
+        uint256 loanId = _inGraceByAnyone();
+        address borrower = _borrower(loanId);
+        vm.prank(borrower);
+        LibTestPositionNFT.core(address(diamond)).lock();
+        assertTrue(LibTestPositionNFT.core(address(diamond)).isLocked(borrower), "fixture-live: the borrower is locked");
+        _fillGrace(loanId, GraceSaleQuoteFacet(address(diamond)).getGraceSale(loanId).priceNow);
+        assertEq(uint8(_status(loanId)), uint8(LibVaipakam.LoanStatus.Repaid), "the lock does not stop it");
     }
 
     // ═════════════════════════════════════════════════════════════════════
