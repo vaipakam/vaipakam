@@ -7505,6 +7505,8 @@ const copySource = {
       BasketLegReturned: 'Basket collateral asset returned to the vault',
       BasketLiquidated: 'Basket loan liquidated',
       BasketDefaulted: 'Basket loan defaulted',
+      BasketReduced: 'Basket loan reduced by a liquidation',
+      BasketReduceSettled: 'Basket loan reduce settled',
       LoanSaleListingTornDown: 'Loan sale listing removed',
       LoanStatusChanged: 'Loan status updated',
       NotificationFeeBilled: 'Notification fee charged',

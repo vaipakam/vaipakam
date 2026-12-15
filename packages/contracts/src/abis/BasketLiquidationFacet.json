@@ -70,24 +70,60 @@
         "internalType": "uint256"
       },
       {
-        "name": "quotes",
-        "type": "uint256[]",
-        "internalType": "uint256[]"
-      },
-      {
-        "name": "adapterCalls",
-        "type": "tuple[][]",
-        "internalType": "struct LibSwap.AdapterCall[][]",
+        "name": "reduce",
+        "type": "tuple",
+        "internalType": "struct BasketSaleFacet.LegQuotes",
         "components": [
           {
-            "name": "adapterIdx",
-            "type": "uint256",
-            "internalType": "uint256"
+            "name": "quotes",
+            "type": "uint256[]",
+            "internalType": "uint256[]"
           },
           {
-            "name": "data",
-            "type": "bytes",
-            "internalType": "bytes"
+            "name": "calls",
+            "type": "tuple[][]",
+            "internalType": "struct LibSwap.AdapterCall[][]",
+            "components": [
+              {
+                "name": "adapterIdx",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "data",
+                "type": "bytes",
+                "internalType": "bytes"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "close",
+        "type": "tuple",
+        "internalType": "struct BasketSaleFacet.LegQuotes",
+        "components": [
+          {
+            "name": "quotes",
+            "type": "uint256[]",
+            "internalType": "uint256[]"
+          },
+          {
+            "name": "calls",
+            "type": "tuple[][]",
+            "internalType": "struct LibSwap.AdapterCall[][]",
+            "components": [
+              {
+                "name": "adapterIdx",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "data",
+                "type": "bytes",
+                "internalType": "bytes"
+              }
+            ]
           }
         ]
       }

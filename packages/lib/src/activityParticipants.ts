@@ -136,6 +136,9 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   // #4537 part C2 — who ran the basket liquidation or default (paid the reward).
   ['BasketLiquidated', ['liquidator']],
   ['BasketDefaulted', ['caller']],
+  // #4537 C2b — who ran the basket reduce (paid the reward).
+  ['BasketReduced', ['liquidator']],
+  ['BasketReduceSettled', ['keeper']],
   // `recipient` receives the seized collateral, at the liquidator's choice.
   ['LiquidationDiscounted', ['liquidator', 'recipient']],
   ['NotificationFeeBilled', ['payer']],

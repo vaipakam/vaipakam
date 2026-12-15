@@ -67,7 +67,7 @@
       "issue": "#4537",
       "why": "the basket default after grace; the keeper's basket pass is part D of the basket work and ships disarmed"
     },
-    "BasketLiquidationFacet.triggerBasketLiquidation(uint256,uint256[],struct:LibSwap.AdapterCall[][])": {
+    "BasketLiquidationFacet.triggerBasketLiquidation(uint256,struct:BasketSaleFacet.LegQuotes,struct:BasketSaleFacet.LegQuotes)": {
       "class": "gap",
       "issue": "#4537",
       "why": "the one basket liquidation entry; the keeper's basket pass is part D of the basket work and ships disarmed"
