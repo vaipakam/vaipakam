@@ -5145,7 +5145,13 @@
       },
       "posted": "Ordre publié. Il est ensuite envoyé au relais d’ordres.",
       "cancelled": "Ordre annulé.",
-      "optChanged": "Réglage modifié."
+      "optChanged": "Réglage modifié.",
+      "relayNotServed": "Le relais d’ordres ne dessert pas ce réseau, donc cet ordre ne lui est pas envoyé.",
+      "relayNoKey": "Ce service ne détient aucune clé du relais d’ordres, donc il ne lui envoie aucun ordre.",
+      "relayRetryOff": "L’envoi automatique d’ordres de ce service est désactivé sur ce déploiement. Seul un ordre qui lui est remis juste après sa publication est envoyé.",
+      "relayPostureUnknown": "Impossible de lire si ce service envoie des ordres au relais d’ordres.",
+      "expiredTitle": "Ordre terminé",
+      "expiredLine": "Cet ordre a pris fin le {{end}} et ne peut plus être exécuté. Il reste enregistré jusqu’à son retrait : par le détenteur à tout moment, ou par quiconque après un délai d’attente."
     }
   },
   "contractError": {

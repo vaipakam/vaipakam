@@ -29,13 +29,17 @@ import { useNowSec } from '../hooks/useNowSec';
 import { useDiamondWrite } from '../contracts/diamond';
 import { captureTxError } from '../lib/errors';
 import { formatDateTime, formatTokenAmount, formatTokenAmountExact, parseExactUnits, shortAddress } from '../lib/format';
+import { freshData } from '../lib/freshData';
 import {
   ROUTE_NOT_READ,
+  graceRelayBlock,
   readGraceExtension,
   shownToBuyersFor,
   useAnyonePlan,
   useGraceRelay,
+  useGraceRelayPosture,
   useGraceSale,
+  type GraceRelayBlock,
   type GraceSaleOrder,
 } from '../data/graceSale';
 
@@ -133,7 +137,12 @@ export function GraceSaleCard({
 }) {
   const shown = active && erc20Pair;
   const state = useGraceSale(loanId, shown);
-  const relay = useGraceRelay(loanId, shown && Boolean(state.data?.order));
+  // A read whose latest fetch failed is unknown, never the last answer
+  // held in the cache (#2389 r8): the card shows the read failure instead.
+  const g = freshData(state);
+  const relay = useGraceRelay(loanId, shown && Boolean(g?.order));
+  const relayRow = freshData(relay);
+  const posture = useGraceRelayPosture(shown && Boolean(g?.order));
   const { readChain, address } = useActiveChain();
   const client = usePublicClient({ chainId: readChain.chainId });
   const queryClient = useQueryClient();
@@ -148,14 +157,13 @@ export function GraceSaleCard({
   const [buyer, setBuyer] = useState('');
 
   const now = useNowSec();
-  const g = state.data;
   const order = g?.order ?? null;
   const inGrace = g ? now >= g.dueAt && now < g.graceEnd : false;
   const anyoneOpen = Boolean(g && g.enabled && g.allowed && !g.optedOut && !order && inGrace);
   const plan = useAnyonePlan(loanId, g?.anyoneDeadline ?? 0, shown && anyoneOpen);
 
   if (!shown) return null;
-  if (state.isError && !g) {
+  if (state.isError) {
     return (
       <section className="card" data-testid="grace-sale-card">
         <div className="card-title">
@@ -262,9 +270,11 @@ export function GraceSaleCard({
         <LiveOrder
           order={order}
           mine={own}
-          poster={relay.data?.orderHash?.toLowerCase() === order.orderHash.toLowerCase() ? relay.data.poster : null}
+          poster={relayRow?.orderHash?.toLowerCase() === order.orderHash.toLowerCase() ? relayRow.poster : null}
           viewer={address ?? null}
-          relayShown={shownToBuyersFor(relay.data, order.orderHash)}
+          relayShown={shownToBuyersFor(relayRow, order.orderHash)}
+          relayBlock={graceRelayBlock(freshData(posture), readChain.chainId)}
+          now={now}
           principalMeta={principalMeta}
           collateralMeta={collateralMeta}
         />
@@ -399,6 +409,8 @@ function LiveOrder({
   poster,
   viewer,
   relayShown,
+  relayBlock,
+  now,
   principalMeta,
   collateralMeta,
 }: {
@@ -407,6 +419,10 @@ function LiveOrder({
   poster: string | null;
   viewer: string | null;
   relayShown: ReturnType<typeof shownToBuyersFor>;
+  /** Why this service may not send the order to the relay; null when nothing stops it. */
+  relayBlock: GraceRelayBlock;
+  /** Now, in seconds. */
+  now: number;
   principalMeta: Meta;
   collateralMeta: Meta;
 }) {
@@ -426,7 +442,29 @@ function LiveOrder({
         : relayShown.shown === 'failed'
           ? copy.graceSale.shownFailed(relayShown.lastError ?? '—')
           : copy.graceSale.shownUnknown;
+  const blockText =
+    relayBlock === 'notServed'
+      ? copy.graceSale.relayNotServed
+      : relayBlock === 'noKey'
+        ? copy.graceSale.relayNoKey
+        : relayBlock === 'retryOff'
+          ? copy.graceSale.relayRetryOff
+          : relayBlock === 'unknown'
+            ? copy.graceSale.relayPostureUnknown
+            : null;
   const atFloor = order.startPrice === 0n;
+  // The commit outlives its end time until someone takes it down, so the
+  // contract still reads it live; past the end no buyer can fill it.
+  if (order.endTime <= now) {
+    return (
+      <div data-testid="grace-sale-expired" style={{ marginBottom: 12 }}>
+        <h4 style={{ margin: '0 0 4px' }}>{copy.graceSale.expiredTitle}</h4>
+        <p className="muted">{who}</p>
+        <p className="muted">{copy.graceSale.lotLine(exact(order.lot, collateralMeta))}</p>
+        <p className="muted">{copy.graceSale.expiredLine(formatDateTime(order.endTime))}</p>
+      </div>
+    );
+  }
   return (
     <div data-testid="grace-sale-live" style={{ marginBottom: 12 }}>
       <h4 style={{ margin: '0 0 4px' }}>{copy.graceSale.liveTitle}</h4>
@@ -451,6 +489,9 @@ function LiveOrder({
       <p className="muted" data-testid="grace-sale-shown">
         {copy.graceSale.shownLabel} {shownText}
       </p>
+      {relayShown.shown !== 'yes' && blockText ? (
+        <p className="muted" data-testid="grace-sale-relay-block">{blockText}</p>
+      ) : null}
     </div>
   );
 }

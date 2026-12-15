@@ -5145,7 +5145,13 @@
       },
       "posted": "Order erstellt. Als Nächstes wird sie an das Order-Relay gesendet.",
       "cancelled": "Order storniert.",
-      "optChanged": "Einstellung geändert."
+      "optChanged": "Einstellung geändert.",
+      "relayNotServed": "Das Order-Relay bedient dieses Netzwerk nicht, daher wird diese Order nicht dorthin gesendet.",
+      "relayNoKey": "Dieser Dienst hat keinen Order-Relay-Schlüssel und sendet daher keine Orders an das Relay.",
+      "relayRetryOff": "Das automatische Senden von Orders ist bei diesem Dienst in dieser Bereitstellung ausgeschaltet. Gesendet wird nur eine Order, die ihm direkt nach dem Einstellen übergeben wird.",
+      "relayPostureUnknown": "Ob dieser Dienst Orders an das Order-Relay sendet, konnte nicht gelesen werden.",
+      "expiredTitle": "Order beendet",
+      "expiredLine": "Diese Order endete am {{end}} und kann nicht mehr ausgeführt werden. Sie bleibt erfasst, bis sie entfernt wird: vom Inhaber jederzeit oder von jedem nach einer Wartezeit."
     }
   },
   "contractError": {

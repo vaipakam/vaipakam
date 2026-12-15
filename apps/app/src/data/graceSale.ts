@@ -16,6 +16,7 @@ import { useActiveChain } from '../chain/useActiveChain';
 import { DIAMOND_ABI_VIEM } from '../contracts/diamond';
 import { isFunctionDoesNotExistRevert } from '../contracts/preflights';
 import { idleAware } from '../lib/idle';
+import { agentOrigin } from '../lib/endpoints';
 import { readLoanFlows } from './positionFlowMoved';
 import type { IndexedGraceSale } from './indexer';
 
@@ -179,4 +180,60 @@ export async function readGraceExtension(client: PublicClient, diamond: Address)
     abi: DIAMOND_ABI_VIEM,
     functionName: 'graceSaleExtension',
   } as never)) as `0x${string}`;
+}
+
+/** The agent's grace relay posture (`GET /intent/grace/relay-posture`):
+ *  `'absent'` when this build names no agent, `'unread'` when it could not
+ *  be read, else the switch, the key and the networks the relay serves. */
+export type GraceRelayPosture =
+  | 'absent'
+  | 'unread'
+  | { retryPassArmed: boolean; relayKey: boolean; servedChainIds: number[] };
+
+export async function readGraceRelayPosture(
+  origin: string | null,
+  fetchImpl: typeof fetch = fetch,
+): Promise<GraceRelayPosture> {
+  if (origin === null) return 'absent';
+  try {
+    const res = await fetchImpl(`${origin}/intent/grace/relay-posture`);
+    if (!res.ok) return 'unread';
+    const b = (await res.json().catch(() => null)) as {
+      retryPassArmed?: unknown; relayKey?: unknown; servedChainIds?: unknown;
+    } | null;
+    if (
+      typeof b?.retryPassArmed !== 'boolean' ||
+      typeof b.relayKey !== 'boolean' ||
+      !Array.isArray(b.servedChainIds) ||
+      !b.servedChainIds.every((n) => typeof n === 'number')
+    ) {
+      return 'unread';
+    }
+    return { retryPassArmed: b.retryPassArmed, relayKey: b.relayKey, servedChainIds: b.servedChainIds as number[] };
+  } catch {
+    return 'unread';
+  }
+}
+
+/** Why an order without the relay's acknowledgement may never be shown,
+ *  from the posture: the relay does not serve the network, the service has
+ *  no relay key, or its automatic sending is off; `unknown` when the
+ *  posture could not be read; null when nothing stops the sending. */
+export type GraceRelayBlock = 'notServed' | 'noKey' | 'retryOff' | 'unknown' | null;
+
+export function graceRelayBlock(posture: GraceRelayPosture | undefined, chainId: number): GraceRelayBlock {
+  if (posture === undefined || posture === 'absent' || posture === 'unread') return 'unknown';
+  if (!posture.servedChainIds.includes(chainId)) return 'notServed';
+  if (!posture.relayKey) return 'noKey';
+  if (!posture.retryPassArmed) return 'retryOff';
+  return null;
+}
+
+export function useGraceRelayPosture(enabled: boolean) {
+  return useQuery({
+    queryKey: ['graceRelayPosture'],
+    enabled,
+    staleTime: 5 * 60_000,
+    queryFn: () => readGraceRelayPosture(agentOrigin(import.meta.env)),
+  });
 }

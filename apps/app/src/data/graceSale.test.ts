@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { shownToBuyersFor } from './graceSale';
+import { graceRelayBlock, readGraceRelayPosture, shownToBuyersFor } from './graceSale';
 import { checkOwnOrder, localDateTimeToSeconds } from '../components/GraceSaleCard';
 
 const HASH = '0x' + 'ab'.repeat(32);
@@ -54,5 +54,28 @@ describe('checkOwnOrder', () => {
     expect(checkOwnOrder({ ...base, end: '2029-12-30T00:00' }).end).toBeNull();
     expect(checkOwnOrder({ ...base, buyer: '0x12' }).buyer).toBe('invalid');
     expect(checkOwnOrder({ ...base, buyer: '0x' + '11'.repeat(20) }).buyer).toBe('0x' + '11'.repeat(20));
+  });
+});
+
+describe('grace sale relay posture (#3334)', () => {
+  const ok = (body: unknown) => (async () => new Response(JSON.stringify(body), { status: 200 })) as unknown as typeof fetch;
+
+  it('reads a well-formed posture and refuses anything else', async () => {
+    const p = { retryPassArmed: true, relayKey: true, servedChainIds: [8453] };
+    expect(await readGraceRelayPosture('https://agent', ok(p))).toEqual(p);
+    expect(await readGraceRelayPosture('https://agent', ok({ relayKey: true }))).toBe('unread');
+    expect(await readGraceRelayPosture(null, ok(p))).toBe('absent');
+    const failing = (async () => new Response('x', { status: 500 })) as unknown as typeof fetch;
+    expect(await readGraceRelayPosture('https://agent', failing)).toBe('unread');
+  });
+
+  it('names what stops the sending, and unknown when the posture is unread', () => {
+    const base = { retryPassArmed: true, relayKey: true, servedChainIds: [8453] };
+    expect(graceRelayBlock(base, 8453)).toBeNull();
+    expect(graceRelayBlock(base, 84532)).toBe('notServed');
+    expect(graceRelayBlock({ ...base, relayKey: false }, 8453)).toBe('noKey');
+    expect(graceRelayBlock({ ...base, retryPassArmed: false }, 8453)).toBe('retryOff');
+    expect(graceRelayBlock('unread', 8453)).toBe('unknown');
+    expect(graceRelayBlock(undefined, 8453)).toBe('unknown');
   });
 });

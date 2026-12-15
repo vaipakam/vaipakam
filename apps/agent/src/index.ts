@@ -183,7 +183,7 @@ import { stateStub } from './telegramState/object';
 import type { LinkStatus } from './telegramState/store';
 import { verifyOnChain, type ChainSigChecker } from './walletSigVerify';
 import { deliver, handleKeeperRoute, isKeeperPath, type KeeperRouteDeps } from './keeperRoutes';
-import { relayDeps, relayGraceOrder, runGraceSaleRelay } from './graceSaleRelay';
+import { handleGraceRelayPosture, relayDeps, relayGraceOrder, runGraceSaleRelay } from './graceSaleRelay';
 import { assetLabeler, runVaultOutflowPass } from './vaultOutflowAlerts';
 import { runDelegationPass } from './delegationWatch';
 import { runVaultCodePass, type VaultCodeState } from './vaultCodeAlerts';
@@ -543,6 +543,12 @@ const worker = {
     // #2251 — whether Push can be sent, read by the app before it offers the
     // opt-in; both senders' rails when the keeper's is known (#2667). Same
     // shape and CORS handling as the readiness probe above.
+    // #3334 — whether this service sends grace-period sale orders to the
+    // order relay on its own, for the app's "shown to buyers" line. Same
+    // CORS handling as the reads above; spends nothing.
+    if (url.pathname === '/intent/grace/relay-posture' && req.method === 'GET') {
+      return handleGraceRelayPosture(resolved, resolveAllowedOrigin(req, resolved));
+    }
     if (url.pathname === '/push/status' && req.method === 'GET') {
       return await handlePushStatus(resolved, resolveAllowedOrigin(req, resolved));
     }

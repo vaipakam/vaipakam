@@ -4780,6 +4780,12 @@ const copySource = {
     shownNotYet: 'not yet. It has been sent to the order relay, which has not confirmed it.',
     shownFailed: tmpl('failed ({{reason}}). Sending is tried again until the order ends.', ['reason']),
     shownUnknown: 'unknown. There is no record of it being sent to the order relay.',
+    relayNotServed: 'The order relay does not serve this network, so this order is not sent to it.',
+    relayNoKey: 'This service holds no order relay key, so it sends no orders to the relay.',
+    relayRetryOff: 'This service’s automatic sending of orders is switched off on this deployment. Only an order handed to it right after posting is sent.',
+    relayPostureUnknown: 'Whether this service sends orders to the order relay could not be read.',
+    expiredTitle: 'Order ended',
+    expiredLine: tmpl('This order ended {{end}} and can no longer be filled. It stays recorded until it is taken down: by the holder at once, or by anyone after a waiting time.', ['end']),
     cancelAction: 'Cancel this order',
     confirmCancel: 'Confirm — cancel the order',
     cancelReceipt: {

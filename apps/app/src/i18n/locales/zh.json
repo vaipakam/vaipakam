@@ -5145,7 +5145,13 @@
       },
       "posted": "订单已发布。接下来会发送至订单中继。",
       "cancelled": "订单已取消。",
-      "optChanged": "设置已更改。"
+      "optChanged": "设置已更改。",
+      "relayNotServed": "订单中继不支持此网络，因此此订单不会发送给它。",
+      "relayNoKey": "此服务没有订单中继密钥，因此不会向中继发送订单。",
+      "relayRetryOff": "此部署中，此服务的订单自动发送已关闭。只有在发布后立即交给它的订单才会被发送。",
+      "relayPostureUnknown": "无法读取此服务是否向订单中继发送订单。",
+      "expiredTitle": "订单已结束",
+      "expiredLine": "此订单已于 {{end}} 结束，无法再成交。在被撤下之前它仍会保留记录：持有人可随时撤下，其他任何人需在等待期后撤下。"
     }
   },
   "contractError": {

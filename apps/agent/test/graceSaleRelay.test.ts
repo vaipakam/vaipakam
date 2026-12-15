@@ -181,3 +181,15 @@ describe('runGraceSaleRelay', () => {
     expect((await runGraceSaleRelay(t.deps, 3)).submitted).toBe(2);
   });
 });
+
+describe('graceRelayPosture (#3334)', () => {
+  it('states the arming switch and the key exactly as configured', async () => {
+    const { graceRelayPosture, handleGraceRelayPosture } = await import('../src/graceSaleRelay');
+    expect(graceRelayPosture({})).toEqual({ retryPassArmed: false, relayKey: false, servedChainIds: [1, 8453, 42161, 10, 56, 137] });
+    expect(graceRelayPosture({ GRACE_SALE_RELAY_ENABLED: 'yes', ONEINCH_API_KEY: 'k' }).retryPassArmed).toBe(false);
+    expect(graceRelayPosture({ GRACE_SALE_RELAY_ENABLED: 'true', ONEINCH_API_KEY: 'k' })).toMatchObject({ retryPassArmed: true, relayKey: true });
+    const res = handleGraceRelayPosture({ ONEINCH_API_KEY: 'secret' }, 'https://app.example');
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe('https://app.example');
+    expect(await res.text()).not.toContain('secret');
+  });
+});

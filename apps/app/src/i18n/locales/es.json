@@ -5145,7 +5145,13 @@
       },
       "posted": "Orden publicada. A continuación se envía al relé de órdenes.",
       "cancelled": "Orden cancelada.",
-      "optChanged": "Ajuste cambiado."
+      "optChanged": "Ajuste cambiado.",
+      "relayNotServed": "El relé de órdenes no atiende esta red, así que esta orden no se le envía.",
+      "relayNoKey": "Este servicio no tiene clave del relé de órdenes, así que no le envía órdenes.",
+      "relayRetryOff": "El envío automático de órdenes de este servicio está desactivado en este despliegue. Solo se envía una orden que se le entrega justo después de publicarla.",
+      "relayPostureUnknown": "No se pudo leer si este servicio envía órdenes al relé de órdenes.",
+      "expiredTitle": "Orden terminada",
+      "expiredLine": "Esta orden terminó el {{end}} y ya no se puede completar. Queda registrada hasta que se retire: por el titular en cualquier momento, o por cualquiera tras un tiempo de espera."
     }
   },
   "contractError": {

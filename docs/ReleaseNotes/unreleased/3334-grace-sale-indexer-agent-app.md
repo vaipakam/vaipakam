@@ -15,12 +15,18 @@ retry pass over every open order is the guaranteed one, and it backs off and
 stops when the order ends. The record says sent, acknowledged, failed (with
 the reason) or ended, and is never moved back from acknowledged. The pass
 ships disarmed behind `GRACE_SALE_RELAY_ENABLED`; networks the relay does not
-serve (the testnets) record "network not served" without calling it.
+serve (the testnets) record "network not served" without calling it. A
+public read (`/intent/grace/relay-posture`) states whether the retry pass is
+armed, whether the agent holds a relay key and which networks it serves.
 
 The loan page gains a card for the sale. Anyone viewing an active ERC-20
 loan sees the open order, who posted it, the collateral offered, its price
 now, its end and any named buyer, and whether buyers are shown it: "yes"
-only when the relay acknowledged it, "unknown" when there is no record. The
+only when the relay acknowledged it, "unknown" when there is no record or
+the record failed to refresh. When buyers are not shown it, the card says
+what stops the sending (the network is not served, no relay key, the
+automatic sending is off) or that this could not be read. An order past its
+end reads as ended and unfillable, not as live. The
 borrower position's holder can cancel their own order, opt the loan out of
 (or back into) the order anyone may post, and post their own order. Inside
 the grace period anyone can post the order anyone may post, with the route,

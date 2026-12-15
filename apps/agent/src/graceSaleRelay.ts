@@ -34,7 +34,7 @@ import { createPublicClient, http, type Address, type Hex } from 'viem';
 import { getDeployment } from '@vaipakam/contracts/deployments';
 import { GraceSaleQuoteFacetABI, SwapToRepayIntentFacetABI } from '@vaipakam/contracts/abis';
 import { redactedError } from '@vaipakam/lib/errorDescription';
-import type { Env } from './env';
+import { isArmed, type Env } from './env';
 import { takeCredentialSlot } from './rateLimit';
 
 /** The four recorded states (see the module header). */
@@ -400,4 +400,35 @@ export function relayDeps(env: Env): RelayDeps {
     read: (chainId, loanId, orderHash) => readGraceOrderFromChain(env, chainId, loanId, orderHash),
     post: (chainId, submission) => postToRelay(env, chainId, submission),
   };
+}
+
+/** What `GET /intent/grace/relay-posture` answers: whether this service
+ *  sends grace orders to the order relay on its own (the retry pass is
+ *  armed), whether it holds the relay key, and the networks the relay
+ *  serves. The app states it beside an order's relay status, so an order
+ *  nobody will send never reads as merely "not yet". Spends nothing. */
+export function graceRelayPosture(env: Pick<Env, 'GRACE_SALE_RELAY_ENABLED' | 'ONEINCH_API_KEY'>): {
+  retryPassArmed: boolean;
+  relayKey: boolean;
+  servedChainIds: number[];
+} {
+  return {
+    retryPassArmed: isArmed(env.GRACE_SALE_RELAY_ENABLED),
+    relayKey: Boolean(env.ONEINCH_API_KEY),
+    servedChainIds: [...RELAY_SERVED_CHAIN_IDS],
+  };
+}
+
+export function handleGraceRelayPosture(
+  env: Pick<Env, 'GRACE_SALE_RELAY_ENABLED' | 'ONEINCH_API_KEY'>,
+  corsOrigin: string,
+): Response {
+  return new Response(JSON.stringify(graceRelayPosture(env)), {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/json',
+      'Access-Control-Allow-Origin': corsOrigin,
+      'Cache-Control': 'no-store',
+    },
+  });
 }
