@@ -118,6 +118,9 @@ The ids are permanent.
 | PRM-125 | The ceiling of the fee for a paid notification | 5 | VPFI a notification | Fixed in the platform's code | Nobody. A new figure needs a code change | The delay of a code change | PLT-031 |
 | PRM-126 | The ceiling of the matcher's fee on each leg of an internal match | 3 | percent a leg | Fixed in the platform's code | Nobody. A new figure needs a code change | The delay of a code change | PLT-031 |
 | PRM-127 | The most a late fee reaches | 5 | percent of the principal it is based on | Fixed in the platform's code | Nobody. A new figure needs a code change | The delay of a code change | PLT-031 |
+| PRM-128 | The reset periods a floating loan may choose | 7, 30 or 90 | days | Fixed in the platform's code | Nobody. A new figure needs a code change | The delay of a code change | PLT-127 |
+| PRM-129 | The widest margin a floating loan may add to or take from the rate reference | 10 | percent a year, above or below the reference | Fixed in the platform's code | Nobody. A new figure needs a code change | The delay of a code change | PLT-127 |
+| PRM-130 | How long a due reset may stay not run before the keeper raises an operator alert | 1 | hour | A setting of the keeper. Range to be stated | The keeper's operator | None | PLT-127 |
 
 The sale slippage setting that lies inside PRM-003, and the liquidation discount of each tier
 that lies inside PRM-004, are other parameters. They are owed by the close-out rules.
