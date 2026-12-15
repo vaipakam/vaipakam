@@ -40,6 +40,9 @@ describe('release-notes intro', () => {
     expect(introProblems('Two changes landed.\n\n**Keeper.** A new pass.')).toEqual([]);
     expect(introProblems('## Heading\ntext').length).toBeGreaterThan(0);
     expect(introProblems('text <!-- x -->').length).toBeGreaterThan(0);
+    expect(introProblems('text --!> end').length).toBeGreaterThan(0);
+    expect(introProblems('a <script>x</script> b').length).toBeGreaterThan(0);
+    expect(introProblems('fees fell 2 < 3 and a -> b').length).toBe(0);
     expect(introProblems('It implements PLT-950.').length).toBeGreaterThan(0);
     expect(introProblems('Issue #950 is fixed.')).toEqual([]);
     expect(introProblems('')).toContain('the intro is empty');

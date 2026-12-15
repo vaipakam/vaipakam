@@ -33,7 +33,9 @@ export function introProblems(intro: string, wording: readonly WordingHit[] = []
   const text = intro.trim();
   if (text === '') problems.push('the intro is empty');
   if (/^#{1,6}\s/m.test(text)) problems.push('the intro carries a heading line; it must be paragraphs and bullets only');
-  if (/<!--|-->/.test(text)) problems.push('the intro carries an HTML comment');
+  // The intro is plain Markdown, so ANY raw HTML (a comment, a tag, a
+  // declaration) is refused, not just the comment shapes one regexp knows.
+  if (/<[!?/a-zA-Z]|--!?>/.test(text)) problems.push('the intro carries raw HTML (a tag or comment)');
   if (text.length > 4000) problems.push(`the intro is ${text.length} characters; keep it under 4000`);
   // Statement ids 900-999 are held and never appear in public text.
   if (/\b[A-Z]{3}-9\d\d\b/.test(text)) problems.push('the intro names a held statement id');
