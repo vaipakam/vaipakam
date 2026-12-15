@@ -156,19 +156,33 @@ export async function runJobs(
     const reply = readReply(message);
     results.set(id, reply.ok ? { id, ok: true, text: reply.text } : { id, ok: false, error: reply.error });
   };
-  const fail = (id: string, error: string) => {
-    opts.ledger.release(reservations.get(id)!);
-    results.set(id, { id, ok: false, error });
+  // A request is SENT once it may have reached the API. From then on, a
+  // failure releases its reservation only when the API said it was not
+  // billed; any other failure holds its worst case as spent (`unknown`).
+  const sent = new Set<string>();
+  const fail = (id: string, error: string, billing: Billing = 'unknown') => {
+    const r = reservations.get(id)!;
+    if (billing === 'unbilled' || !sent.has(id)) {
+      opts.ledger.release(r);
+      results.set(id, { id, ok: false, error });
+    } else {
+      opts.ledger.holdUnknown(r, { id, model: opts.model, batch });
+      results.set(id, {
+        id,
+        ok: false,
+        error: `${error} (cost unknown: its worst case, $${r.usd.toFixed(4)}, is counted as spent)`,
+      });
+    }
   };
 
   try {
     if (batch) {
-      await runBatch(client, requests, opts, effort, settle, fail, log);
+      await runBatch(client, requests, opts, effort, settle, fail, sent, log);
     } else {
-      await runDirect(client, requests, opts, effort, settle, fail);
+      await runDirect(client, requests, opts, effort, settle, fail, sent);
     }
   } finally {
-    // Anything not answered was not sent or not billed.
+    // Anything not answered: released if it was never sent, else held.
     for (const r of requests) {
       if (!results.has(r.id)) fail(r.id, 'no result');
     }
@@ -182,17 +196,22 @@ async function runDirect(
   opts: RunOptions,
   effort: Effort,
   settle: (id: string, m: Anthropic.Message) => void,
-  fail: (id: string, error: string) => void,
+  fail: (id: string, error: string, billing?: Billing) => void,
+  sent: Set<string>,
 ): Promise<void> {
   const queue = [...requests];
   const worker = async () => {
     for (let r = queue.shift(); r; r = queue.shift()) {
+      sent.add(r.id);
       try {
         // Streamed so a long reply cannot trip the client's request timeout.
         const message = await client.messages.stream(paramsFor(opts.model, r, effort)).finalMessage();
         settle(r.id, message);
       } catch (err) {
-        fail(r.id, errorText(err));
+        // An HTTP error answer (it carries a status) means the request was
+        // refused, not run. Anything else (a dropped connection, an error
+        // mid-stream) may have been billed.
+        fail(r.id, errorText(err), refusedByApi(err) ? 'unbilled' : 'unknown');
       }
     }
   };
@@ -206,12 +225,24 @@ async function runBatch(
   opts: RunOptions,
   effort: Effort,
   settle: (id: string, m: Anthropic.Message) => void,
-  fail: (id: string, error: string) => void,
+  fail: (id: string, error: string, billing?: Billing) => void,
+  sent: Set<string>,
   log: (line: string) => void,
 ): Promise<void> {
-  const created = await client.messages.batches.create({
-    requests: requests.map((r) => ({ custom_id: r.id, params: paramsFor(opts.model, r, effort) })),
-  });
+  // Counted as sent before the call: a create whose answer is lost may
+  // still have made the batch.
+  for (const r of requests) sent.add(r.id);
+  let created: Awaited<ReturnType<ClaudeClient['messages']['batches']['create']>>;
+  try {
+    created = await client.messages.batches.create({
+      requests: requests.map((r) => ({ custom_id: r.id, params: paramsFor(opts.model, r, effort) })),
+    });
+  } catch (err) {
+    // An HTTP error answer means no batch was made.
+    if (!refusedByApi(err)) throw err;
+    for (const r of requests) fail(r.id, errorText(err), 'unbilled');
+    return;
+  }
   log(`${opts.ledger.job}: batch ${created.id} created.`);
   const pollMs = opts.pollMs ?? 30_000;
   const deadline = Date.now() + (opts.batchTimeoutMs ?? 55 * 60_000);
@@ -244,14 +275,23 @@ async function runBatch(
       case 'succeeded':
         settle(id, line.result.message);
         break;
+      // Errored, expired and canceled batch requests are not billed.
       case 'errored':
-        fail(id, `errored: ${JSON.stringify(line.result.error).slice(0, 300)}`);
+        fail(id, `errored: ${JSON.stringify(line.result.error).slice(0, 300)}`, 'unbilled');
         break;
       default:
-        fail(id, line.result.type);
+        fail(id, line.result.type, 'unbilled');
     }
   }
 }
+
+/** Whether a request ended with an HTTP error answer, so it never ran. */
+function refusedByApi(err: unknown): boolean {
+  return err instanceof Anthropic.APIError && typeof err.status === 'number';
+}
+
+/** Whether a failed request is known to be unbilled. */
+type Billing = 'unbilled' | 'unknown';
 
 /** A failed request as text, through the repository's redacting formatter (#2759). */
 function errorText(err: unknown): string {

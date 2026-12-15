@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type Anthropic from '@anthropic-ai/sdk';
-import { SpendLedger, BudgetExceededError } from '../src/ledger.ts';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import Anthropic from '@anthropic-ai/sdk';
+import { SpendLedger, BudgetExceededError, spendSummaryMarkdown } from '../src/ledger.ts';
 import { paramsFor, runJobs, type BatchResultLine, type ClaudeClient } from '../src/run.ts';
 
 const message = (text: string, stop: string = 'end_turn'): Anthropic.Message =>
@@ -120,15 +123,54 @@ describe('runJobs', () => {
     expect(ledger.ownEntries()).toHaveLength(2);
   });
 
-  it('releases the reservation of a request that failed to send', async () => {
-    const { client } = fakeClient(() => new Error('network'));
+  it('releases the reservation of a request the API refused with an HTTP error', async () => {
+    const refused = new Anthropic.APIError(529, { type: 'overloaded_error' }, 'overloaded', new Headers());
+    const { client } = fakeClient(() => refused);
     const ledger = new SpendLedger({ capUsd: 5, job: 't' });
     const out = await runJobs([{ id: 'a', prompt: 'p', maxTokens: 100 }], {
       model: 'claude-sonnet-5-5', ledger, client, log: () => {},
     });
-    expect(out.get('a')).toMatchObject({ ok: false, error: expect.stringContaining('network') });
+    expect(out.get('a')).toMatchObject({ ok: false, error: expect.stringContaining('529') });
     expect(ledger.spentUsd()).toBe(0);
     expect(ledger.remainingUsd()).toBe(5);
+  });
+
+  it('holds the worst case of a sent request whose cost never came back', async () => {
+    const { client } = fakeClient(() => new Error('connection reset'));
+    const ledger = new SpendLedger({ capUsd: 5, job: 't' });
+    const out = await runJobs([{ id: 'a', prompt: 'p', maxTokens: 100 }], {
+      model: 'claude-sonnet-5-5', ledger, client, log: () => {},
+    });
+    expect(out.get('a')).toMatchObject({ ok: false, error: expect.stringMatching(/cost unknown/) });
+    const [entry] = ledger.ownEntries();
+    expect(entry).toMatchObject({ id: 'a', unknown: true, input_tokens: 0, output_tokens: 0 });
+    expect(entry.usd).toBeGreaterThan(0);
+    expect(ledger.spentUsd()).toBeCloseTo(entry.usd);
+    expect(spendSummaryMarkdown(ledger.ownEntries(), 5)).toMatch(/1 request\(s\) that were sent but whose cost never came back/);
+  });
+
+  it('holds a whole batch when its results cannot be read, across processes', async () => {
+    const { client } = fakeClient(() => message('x'));
+    client.messages.batches.results = async () => {
+      throw new Error('stream lost');
+    };
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-jobs-'));
+    const logFile = path.join(dir, 'spend.jsonl');
+    const ledger = new SpendLedger({ capUsd: 5, job: 't', logFile });
+    await expect(
+      runJobs(
+        [
+          { id: 'a', prompt: 'one', maxTokens: 100 },
+          { id: 'b', prompt: 'two', maxTokens: 100 },
+        ],
+        { model: 'claude-sonnet-5-5', ledger, client, batch: true, pollMs: 1, log: () => {} },
+      ),
+    ).rejects.toThrow(/stream lost/);
+    const held = ledger.spentUsd();
+    expect(held).toBeGreaterThan(0);
+    expect(ledger.ownEntries().every((e) => e.unknown)).toBe(true);
+    // The next job in the same run reads the held figure as spent.
+    expect(new SpendLedger({ capUsd: 5, job: 'next', logFile }).spentUsd()).toBeCloseTo(held);
   });
 
   it('runs a batch at half price and maps results by id', async () => {

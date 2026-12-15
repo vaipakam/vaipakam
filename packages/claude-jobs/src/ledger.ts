@@ -13,6 +13,12 @@
  * file: a ledger opened on a log that already holds lines counts them as
  * spent. The log carries token counts and dollars only, never a prompt, a
  * reply or a credential.
+ *
+ * A request that was SENT but whose cost never came back (a batch whose
+ * results could not be read, a reply cut off mid-stream) may still be
+ * billed. Its worst case is then written to the log as an UNKNOWN entry and
+ * counted as spent, so no later process in the run can spend that money
+ * again, and the summary states it as held rather than as known spend.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -29,8 +35,13 @@ export interface SpendEntry {
   readonly batch: boolean;
   readonly input_tokens: number;
   readonly output_tokens: number;
-  /** Dollars, from the API's token counts and the recorded prices. */
+  /**
+   * Dollars, from the API's token counts and the recorded prices; for an
+   * `unknown` entry, the request's worst case.
+   */
   readonly usd: number;
+  /** Sent, but its cost never came back: `usd` is its worst case, held. */
+  readonly unknown?: boolean;
 }
 
 export class BudgetExceededError extends Error {
@@ -137,7 +148,7 @@ export class SpendLedger {
     req: { id: string; model: string; batch: boolean; usage: TokenUsage },
   ): SpendEntry {
     this.release(r);
-    const entry: SpendEntry = {
+    return this.append({
       time: new Date().toISOString(),
       job: this.job,
       id: req.id,
@@ -149,7 +160,29 @@ export class SpendLedger {
         (req.usage.cache_read_input_tokens ?? 0),
       output_tokens: req.usage.output_tokens,
       usd: costOf(req.model, req.usage, req.batch),
-    };
+    });
+  }
+
+  /**
+   * A request that was sent but whose cost is unknown: its reservation turns
+   * into spend at the worst case and is logged as such (fail closed).
+   */
+  holdUnknown(r: Reservation, req: { id: string; model: string; batch: boolean }): SpendEntry {
+    this.release(r);
+    return this.append({
+      time: new Date().toISOString(),
+      job: this.job,
+      id: req.id,
+      model: req.model,
+      batch: req.batch,
+      input_tokens: 0,
+      output_tokens: 0,
+      usd: r.usd,
+      unknown: true,
+    });
+  }
+
+  private append(entry: SpendEntry): SpendEntry {
     this.entries.push(entry);
     if (this.logFile) {
       fs.mkdirSync(path.dirname(this.logFile), { recursive: true });
@@ -180,6 +213,8 @@ export function spendSummaryMarkdown(entries: readonly SpendEntry[], capUsd?: nu
     byJob.set(e.job, row);
   }
   const total = entries.reduce((sum, e) => sum + e.usd, 0);
+  const unknown = entries.filter((e) => e.unknown);
+  const unknownUsd = unknown.reduce((sum, e) => sum + e.usd, 0);
   const lines = [
     '| Job | Model | Requests | Input tokens | Output tokens | Cost |',
     '| --- | --- | ---: | ---: | ---: | ---: |',
@@ -191,6 +226,15 @@ export function spendSummaryMarkdown(entries: readonly SpendEntry[], capUsd?: nu
   }
   if (byJob.size === 0) lines.push('| (no requests sent) | | 0 | 0 | 0 | $0.0000 |');
   const cap = capUsd === undefined ? '' : ` of a $${capUsd.toFixed(2)} cap`;
-  lines.push('', `Total spent this run: $${total.toFixed(4)}${cap}.`);
+  if (unknown.length === 0) {
+    lines.push('', `Total spent this run: $${total.toFixed(4)}${cap}.`);
+  } else {
+    lines.push(
+      '',
+      `Total counted this run: $${total.toFixed(4)}${cap}, of which $${unknownUsd.toFixed(4)} is the worst case ` +
+        `of ${unknown.length} request(s) that were sent but whose cost never came back. ` +
+        'Their real cost is in the Console; it is at most that figure.',
+    );
+  }
   return lines.join('\n');
 }
