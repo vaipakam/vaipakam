@@ -188,6 +188,15 @@ library LibVaipakam {
     // of the lower of its measured and proven tiers. Always above the
     // platform High threshold, which is itself kept below it.
     uint16 constant EXPOSURE_LIMIT_X100_DEFAULT = 2000;
+
+    /// @notice #4537 — a basket loan's closing line, in basis points of a
+    ///         health factor of 1: below it the one basket liquidation entry
+    ///         closes the loan; at or above it (and below 1) it reduces it.
+    ///         Default 0.90 (owner decision 2026-12-15), bounded 0.80-0.95,
+    ///         changed by ADMIN_ROLE (behind the timelock).
+    uint16 constant BASKET_CLOSING_LINE_BPS_DEFAULT = 9000;
+    uint16 constant BASKET_CLOSING_LINE_BPS_MIN = 8000;
+    uint16 constant BASKET_CLOSING_LINE_BPS_MAX = 9500;
     uint16 constant EXPOSURE_LIMIT_X100_MAX = 10000;
     /// @dev Concentration levels, as `Storage.loanConcentrationAtInit` and
     ///      the views report them.
@@ -9635,6 +9644,10 @@ library LibVaipakam {
         /// @dev #4537 — the basket switch. Off stops only new basket offers,
         ///      slots and loans. Written only by `AdminFacet.setBasketsEnabled`.
         bool basketsEnabled;
+        /// @dev #4537 — the basket closing line, basis points of a health
+        ///      factor of 1; zero reads as {BASKET_CLOSING_LINE_BPS_DEFAULT}.
+        ///      Written only by `BasketLiquidationFacet.setBasketClosingLine`.
+        uint16 basketClosingLineBps;
     }
 
     /// @notice #3865 — when a loan entered the fallback state and the wait,
@@ -11904,6 +11917,13 @@ library LibVaipakam {
     ///      semantic meaning (would swap more than the loan's remaining
     ///      collateral). Read once at the partial-liquidation entry point
     ///      to enforce `fractionBps ≤ cap`.
+    /// @dev #4537 — the basket closing line as a 1e18 health factor
+    ///      (0.90 by default); zero in storage reads as the default.
+    function cfgBasketClosingLineHf() internal view returns (uint256) {
+        uint16 v = storageSlot().basketClosingLineBps;
+        return (v == 0 ? uint256(BASKET_CLOSING_LINE_BPS_DEFAULT) : uint256(v)) * HF_SCALE / BASIS_POINTS;
+    }
+
     function cfgMaxPartialLiquidationCloseFactorBps() internal view returns (uint256) {
         uint16 v = storageSlot().protocolCfg.maxPartialLiquidationCloseFactorBps;
         return v == 0 ? MAX_PARTIAL_LIQUIDATION_CLOSE_FACTOR_BPS_DEFAULT : uint256(v);
