@@ -16,6 +16,7 @@ import { WETH, postLenderOffer } from '@vaipakam/anvil-harness/lending';
 import type { Page } from '@playwright/test';
 import { scenario } from '../lib/chain';
 import { connectWallet, expect, test } from '../lib/wallet';
+import { formField } from '../lib/wizard';
 
 const MINT_ABI = parseAbi(['function mint(address to, uint256 amount)']);
 
@@ -55,7 +56,7 @@ test('with the instant market off, Borrow now says so and offers a request for a
   await fitsWidth(page);
   await flow.getByTestId('borrownow-request-all').click();
   await expect(page.getByRole('heading', { level: 2, name: 'Your borrow request' })).toBeVisible();
-  await expect(page.getByTestId('request-amount')).toHaveValue('0.3');
+  await expect(await formField(page, 'request-amount')).toHaveValue('0.3');
 });
 
 test('with lenders covering part, the review shows what this block gives, borrows it, and offers a request for exactly the rest', async ({ launchWallet }) => {
@@ -109,5 +110,5 @@ test('with lenders covering part, the review shows what this block gives, borrow
   await expect(rest).toContainText('0.1');
   await rest.getByTestId('borrownow-rest-go').click();
   await expect(page.getByRole('heading', { level: 2, name: 'Your borrow request' })).toBeVisible();
-  await expect(page.getByTestId('request-amount')).toHaveValue('0.1');
+  await expect(await formField(page, 'request-amount')).toHaveValue('0.1');
 });

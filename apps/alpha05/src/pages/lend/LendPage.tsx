@@ -17,7 +17,7 @@ import { useOwnRead } from '../../shared/reads/useOwnRead';
 import { TermsPrompt } from '../../shared/terms/TermsPrompt';
 import { useTerms } from '../../shared/terms/useTerms';
 import { useTermsGate } from '../../shared/terms/useTermsGate';
-import { useStoredValue } from '../../shared/tx/txStore';
+import { useStoredValue, useTxEntry } from '../../shared/tx/txStore';
 import { Notice } from '../../shared/ui/Notice';
 import { StepNav } from '../../shared/ui/StepNav';
 import { useAssetStandard } from '../../shared/nft/useStandard';
@@ -229,7 +229,12 @@ export function LendPage() {
     }
     setAutoDraft(next);
   };
-  const step = taking !== null || draft !== null || choice !== null || autoDraft !== null ? 2 : ready ? 1 : 0;
+  // #4520: four stages, the same in both modes: the pair, the amount and
+  // terms, the review, then the signature once a wallet step has begun.
+  const entries = [useTxEntry(LEND_OFFER_KEY), useTxEntry(LEND_ACCEPT_KEY), useTxEntry(AUTOLEND_KEY)];
+  const signing = entries.some((e) => e.phase.kind !== 'idle' && e.phase.kind !== 'review');
+  const reviewing = taking !== null || draft !== null || choice !== null || autoDraft !== null;
+  const step = reviewing ? (signing ? 3 : 2) : ready ? 1 : 0;
   // OFF-06: an offer lends an ERC-20 against ERC-20 collateral here; what
   // each leg's contract claims is read, and an unread standard offers no
   // offer rather than a guessed one.
@@ -246,7 +251,7 @@ export function LendPage() {
       <p className="tier-b">
         <Link to="/lend/now" data-testid="lend-now-link">{text('lend.lendNowLink')}</Link>
       </p>
-      <StepNav label={text('lend.stepsLabel')} steps={[text('lend.stepPair'), text('lend.stepOffer'), text('lend.stepSign')]} current={step} />
+      <StepNav label={text('lend.stepsLabel')} steps={[text('lend.stepPair'), text('lend.stepOffer'), text('lend.stepReview'), text('lend.stepSign')]} current={step} />
       {!connected && <p className="tier-b">{text('lend.connect')}</p>}
       {connected && walletChain === null && <p className="tier-b">{text('lend.unsupported')}</p>}
       {termsUnknown && (
@@ -329,7 +334,7 @@ export function LendPage() {
       {autoDraft !== null && walletChain && own && (
         <section className="borrow-section" aria-labelledby="lend-autolend-review">
           <h2 id="lend-autolend-review" className="sr-only">
-            {text('lend.stepSign')}
+            {text('lend.stepReview')}
           </h2>
           <AutoLendSetup
             draft={autoDraft}
@@ -404,7 +409,7 @@ export function LendPage() {
       {taking !== null && walletChain && own && (
         <section className="borrow-section" aria-labelledby="lend-review">
           <h2 id="lend-review" className="sr-only">
-            {text('lend.stepSign')}
+            {text('lend.stepReview')}
           </h2>
           <AcceptOffer flowKey={LEND_ACCEPT_KEY} source={storedSource(taking)} chain={walletChain} own={own} meta={meta} terms={terms.data} onClose={() => setTaking(null)} />
         </section>
@@ -412,7 +417,7 @@ export function LendPage() {
       {draft !== null && walletChain && own && (
         <section className="borrow-section" aria-labelledby="lend-offer-review">
           <h2 id="lend-offer-review" className="sr-only">
-            {text('lend.stepSign')}
+            {text('lend.stepReview')}
           </h2>
           <ReceiptAddendum lines={draftKitLines}>
             <PostOffer

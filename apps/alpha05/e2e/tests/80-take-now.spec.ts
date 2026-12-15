@@ -12,6 +12,7 @@ import { WETH, postBorrowRequest, postLenderOffer } from '@vaipakam/anvil-harnes
 import type { Page } from '@playwright/test';
 import { scenario } from '../lib/chain';
 import { connectWallet, expect, test } from '../lib/wallet';
+import { chooseTerm, formField } from '../lib/wizard';
 
 async function fitsWidth(page: Page): Promise<void> {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -20,11 +21,11 @@ async function fitsWidth(page: Page): Promise<void> {
 /** Fill the shared post form: pro-rata with partial repayment, as the
  *  fixture's offers are posted, so the two sides' options agree. */
 async function fill(page: Page, amount: string, collateral: string, rate: string): Promise<void> {
-  await page.getByTestId('request-amount').fill(amount);
-  await page.getByTestId('request-collateral').fill(collateral);
-  await page.getByTestId('request-rate').fill(rate);
-  await page.getByTestId('request-prorata').check();
-  await page.getByTestId('request-partial').check();
+  await (await formField(page, 'request-amount')).fill(amount);
+  await (await formField(page, 'request-collateral')).fill(collateral);
+  await (await formField(page, 'request-rate')).fill(rate);
+  await (await formField(page, 'request-prorata')).check();
+  await (await formField(page, 'request-partial')).check();
 }
 
 test('a borrower is offered a lender’s offer that fits, and chooses between taking it and posting', async ({ launchWallet }) => {
@@ -41,9 +42,11 @@ test('a borrower is offered a lender’s offer that fits, and chooses between ta
   await page.getByTestId('pick-collateral').locator('select').selectOption(tliq);
   await expect(page.locator(`[data-offer-id="${fitting}"]`)).toBeVisible({ timeout: 60_000 });
   await page.getByTestId('request-open').click();
-  await expect(page.getByTestId('request-duration')).toContainText('30 days', { timeout: 60_000 });
+  await expect(await formField(page, 'request-duration')).toContainText('30 days', { timeout: 60_000 });
+  // #4520: no term is chosen for the user; this spec posts for 30 days.
+  await chooseTerm(page, '30 days');
   await fill(page, '0.2', '1000', '5');
-  await page.getByTestId('request-review').click();
+  await (await formField(page, 'request-review')).click();
 
   const choice = page.getByTestId('take-now');
   await expect(choice).toContainText('A lender’s offer already fits your request', { timeout: 60_000 });
@@ -58,12 +61,12 @@ test('a borrower is offered a lender’s offer that fits, and chooses between ta
   await expect(page.locator('.post-request .receipt')).toContainText('You lock in your vault now', { timeout: 60_000 });
   // Back to the form, and the choice is offered again on the next review.
   await page.locator('.post-request').getByTestId('request-edit').click();
-  await page.getByTestId('request-review').click();
+  await (await formField(page, 'request-review')).click();
   await expect(page.getByTestId('take-now')).toBeVisible({ timeout: 60_000 });
   // Back to the form from the choice keeps what was typed.
   await page.getByTestId('take-now-back').click();
-  await expect(page.getByTestId('request-amount')).toHaveValue('0.2');
-  await page.getByTestId('request-review').click();
+  await expect(await formField(page, 'request-amount')).toHaveValue('0.2');
+  await (await formField(page, 'request-review')).click();
 
   // Take it now: the ordinary accept review, on the offer's own terms.
   await page.getByTestId('take-now').locator(`[data-offer-id="${fitting}"]`).getByRole('button', { name: 'Take this offer' }).click();
@@ -88,18 +91,20 @@ test('a lender is offered a borrow request that fits; a request outside its limi
   // #3761: the Lend form opens on Auto-lend; this flow posts a one-time offer.
   await page.getByTestId('lend-choice-once').check();
   await page.getByTestId('lend-offer-open').click();
-  await expect(page.getByTestId('request-duration')).toContainText('30 days', { timeout: 60_000 });
+  await expect(await formField(page, 'request-duration')).toContainText('30 days', { timeout: 60_000 });
+  // #4520: no term is chosen for the user; this spec posts for 30 days.
+  await chooseTerm(page, '30 days');
 
   // Asking more collateral than the request locks: no choice.
   await fill(page, '0.2', '1200', '5');
-  await page.getByTestId('request-review').click();
+  await (await formField(page, 'request-review')).click();
   await expect(page.locator('.post-request')).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId('take-now')).toHaveCount(0);
   await page.locator('.post-request').getByTestId('request-edit').click();
 
   // Inside its limits: the request is offered first.
-  await page.getByTestId('request-collateral').fill('1000');
-  await page.getByTestId('request-review').click();
+  await (await formField(page, 'request-collateral')).fill('1000');
+  await (await formField(page, 'request-review')).click();
   const choice = page.getByTestId('take-now');
   await expect(choice).toContainText('A borrower’s request already fits your offer', { timeout: 60_000 });
   await expect(choice.locator(`[data-offer-id="${fitting}"]`)).toContainText('6% a year');
