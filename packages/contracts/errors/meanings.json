@@ -1799,6 +1799,11 @@
     "BasketClosingLineOutOfRange": {
       "actor": "operator",
       "message": "The basket closing line must be between 0.80 and 0.95 of a health factor of 1."
+    },
+    "BasketLegLineBelowBound": {
+      "actor": "user",
+      "message": "One asset in the basket would open with a liquidation line below the lowest you accepted for it. Nothing was changed. Review the new figures and sign again if they suit you.",
+      "internal": false
     }
   }
 }

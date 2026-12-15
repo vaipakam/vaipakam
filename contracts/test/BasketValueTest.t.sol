@@ -127,7 +127,11 @@ contract BasketFacetHarness is BasketFacet {
     }
 
     function stampAsDiamond(uint256 id) external {
-        this.stampBasketLegs(id);
+        this.stampBasketLegs(id, new uint16[](LibVaipakam.storageSlot().loanBasketLegs[id].length));
+    }
+
+    function stampAsDiamondWith(uint256 id, uint16[] calldata bounds) external {
+        this.stampBasketLegs(id, bounds);
     }
 
     function line(uint8 tier) external view returns (uint256) {
@@ -170,6 +174,11 @@ contract BasketValueFacetTest is Test {
             abi.encodeWithSelector(CollateralConcentrationFacet.newLoanInitLtvCapBps.selector, a),
             abi.encode(capBps, tier, uint8(0), false)
         );
+        vm.mockCall(
+            address(f),
+            abi.encodeWithSelector(CollateralConcentrationFacet.requireExposureRoom.selector, a),
+            ""
+        );
         _price(a);
     }
 
@@ -204,12 +213,13 @@ contract BasketValueFacetTest is Test {
     }
 
     function test_openingCap_lenderCapLowers() public view {
-        (uint16 cap, uint8 tier) = f.basketLegOpeningCap(A, 0);
+        (uint16 cap, uint8 tier, uint16 line) = f.basketLegOpeningCap(A, 0);
         assertEq(cap, 6500);
         assertEq(tier, 2);
-        (cap,) = f.basketLegOpeningCap(A, 6000);
+        assertEq(line, f.line(2));
+        (cap,,) = f.basketLegOpeningCap(A, 6000);
         assertEq(cap, 6000);
-        (cap,) = f.basketLegOpeningCap(A, 7000);
+        (cap,,) = f.basketLegOpeningCap(A, 7000);
         assertEq(cap, 6500);
     }
 
@@ -255,7 +265,7 @@ contract BasketValueFacetTest is Test {
     function test_stamps_onceAndDiamondOnly() public {
         f.setBasketLoan(7, LEND, 1500e18, _legs(1000e18, 500e18, 2000e18, true));
         vm.expectRevert(IVaipakamErrors.UnauthorizedCrossFacetCall.selector);
-        f.stampBasketLegs(7);
+        f.stampBasketLegs(7, new uint16[](3));
         f.stampAsDiamond(7);
         LibVaipakam.BasketLegStamp[] memory s = f.getBasketLegStamps(7);
         assertEq(s.length, 3);
@@ -264,6 +274,35 @@ contract BasketValueFacetTest is Test {
         assertEq(s[1].liquidationLineBps, f.line(1));
         vm.expectRevert(abi.encodeWithSelector(BasketFacet.BasketLegsAlreadyStamped.selector, 7));
         f.stampAsDiamond(7);
+    }
+
+    /// @dev PRC-540 per leg: one leg over its asset's limit refuses the
+    ///      whole basket with the exposure host's own refusal.
+    function test_verdict_refusesLegOverExposure() public {
+        bytes memory over = abi.encodeWithSelector(IVaipakamErrors.ExposureLimitReached.selector, B, 100e18, 500e18);
+        vm.mockCallRevert(
+            address(f), abi.encodeWithSelector(CollateralConcentrationFacet.requireExposureRoom.selector, B), over
+        );
+        (uint256 p, uint256 hf, bytes memory refusal) =
+            f.basketOpeningVerdict(_legs(1000e18, 500e18, 2000e18, true), LEND, 100e18);
+        assertEq(refusal, over);
+        assertEq(p, 0);
+        assertEq(hf, 0);
+    }
+
+    /// @dev #4475 per leg: a line below the borrower's bound for that leg
+    ///      refuses the stamp by the leg's asset; a bound at the line passes.
+    function test_stamps_borrowerBoundPerLeg() public {
+        f.setBasketLoan(11, LEND, 1500e18, _legs(1000e18, 500e18, 2000e18, true));
+        uint16[] memory bounds = new uint16[](3);
+        bounds[2] = uint16(f.line(0)) + 1;
+        vm.expectRevert(abi.encodeWithSelector(BasketFacet.BasketLegLineBelowBound.selector, C, f.line(0), bounds[2]));
+        f.stampAsDiamondWith(11, bounds);
+        vm.expectRevert(abi.encodeWithSelector(BasketFacet.BasketLegCountMismatch.selector, 3, 2));
+        f.stampAsDiamondWith(11, new uint16[](2));
+        (bounds[0], bounds[1], bounds[2]) = (uint16(f.line(2)), uint16(f.line(1)), uint16(f.line(0)));
+        f.stampAsDiamondWith(11, bounds);
+        assertEq(f.getBasketLegStamps(11).length, 3);
     }
 
     function test_health_failsClosed() public {
