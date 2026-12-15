@@ -25,6 +25,8 @@ on:
     - cron: '41 * * * *' # hourly; the grace period is hours, not minutes
   workflow_dispatch:
   pull_request:
+    # Into main only: wave and basket part-PRs run no CI (owner decision 2026-12-15).
+    branches: [main]
     paths:
       - '.github/scripts/check-deploy-lag.mjs'
       - '.github/workflows/deploy-lag.yml'
