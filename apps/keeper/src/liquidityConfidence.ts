@@ -62,7 +62,7 @@ import {
   readKeeperRouteStanding,
   type RosterStanding,
 } from './serverQuotes';
-import { batchedRead } from './batchRead';
+import { batchedRead, settleBy } from './batchRead';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import { describePostures, MARKET_DATA_SETTINGS, sourcePostures } from './marketDataSources';
 import {
@@ -771,8 +771,7 @@ async function runRelayForChain(
 
   // PRC-528: on a network whose pending transactions are public, a reading
   // goes only by the chain's private route, never by a public one. `unseen`
-  // is null where pending transactions are not public, and on the testnets
-  // no provider offers a private route for (the chain's own route).
+  // is null where pending transactions are not public (the chain's own route).
   const unseen = mustSendUnseen(chain.id) ? unseenSendRoute(chain.id) : null;
   let unseenRefused = 0;
 
@@ -792,7 +791,7 @@ async function runRelayForChain(
         alertsLeft += 1;
         return;
       }
-      const loss = await lossHoursOnce();
+      const loss = await settleBy(lossHoursOnce(), alertStopMs(deadlineMs), () => null);
       if (loss === null) {
         console.log(`[keeper] liq-confidence chain=${chain.name} asset=${asset.toLowerCase()} no-verdict alert: the loss hours could not be read; next run`);
         return;
@@ -819,7 +818,7 @@ async function runRelayForChain(
         lossHours: loss,
         heldClearedUntil,
         nowSec,
-      });
+      }, alertStopMs(deadlineMs));
       if (r.settled) noVerdictSettled.set(settledKey, lastEnded);
       console.log(`[keeper] liq-confidence chain=${chain.name} asset=${asset.toLowerCase()} ${r.note}`);
     });

@@ -19,6 +19,7 @@
  * when an hour with a verdict on the held step (or no held step) ends it.
  */
 
+import { settleBy } from './batchRead';
 import { hourSaysNothing } from './tierEvidence';
 import type { OpsAlertOutcome } from './opsAlert';
 
@@ -115,14 +116,41 @@ export async function noVerdictRun(
  * Assess one asset: alert when the run of hours with no verdict on its held
  * step reaches `lossHours`, post a recovery once when an open alert's run has
  * ended, otherwise nothing. Returns what it did, for the pass's log, and
- * whether the hour is settled (false only when a post failed, so the next run
- * tries again). Never throws on a read: a read that fails is reported and
- * retried next run.
+ * whether the hour is settled (false when a read or post failed, a recovery
+ * was not delivered, or the deadline cut it, so the next run tries again).
+ * Never throws.
  */
 export async function runNoVerdictAlert(
-  deps: NoVerdictDeps,
+  rawDeps: NoVerdictDeps,
   ctx: NoVerdictContext,
+  /** Wall-clock ms by which every read, store call and post must have
+   *  settled; one still in flight then ends the assessment unsettled, so the
+   *  next run tries again and the pass's next tick is not held up. */
+  stopAtMs: number = Number.POSITIVE_INFINITY,
 ): Promise<{ note: string; settled: boolean }> {
+  const within = <T>(work: Promise<T>): Promise<T> =>
+    settleBy(work, stopAtMs, () => {
+      throw new NoVerdictDeadline();
+    });
+  const deps: NoVerdictDeps = {
+    readHour: (h) => within(rawDeps.readHour(h)),
+    isOpen: (k) => within(rawDeps.isOpen(k)),
+    send: (k, t, i) => within(rawDeps.send(k, t, i)),
+    resolve: (k) => within(rawDeps.resolve(k)),
+  };
+  try {
+    return await assessNoVerdict(deps, ctx);
+  } catch (err) {
+    if (err instanceof NoVerdictDeadline) return { note: 'no-verdict alert: stopped at its deadline; next run', settled: false };
+    return { note: `no-verdict alert: failed (${err instanceof Error ? err.name : 'error'}); next run`, settled: false };
+  }
+}
+
+class NoVerdictDeadline extends Error {
+  override name = 'NoVerdictDeadline';
+}
+
+async function assessNoVerdict(deps: NoVerdictDeps, ctx: NoVerdictContext): Promise<{ note: string; settled: boolean }> {
   const key = noVerdictKey(ctx.chainId, ctx.asset);
   const where = `${ctx.chainName}(${ctx.chainId}) asset ${ctx.asset.toLowerCase()}`;
   if (ctx.lossHours <= 0) return { note: 'no-verdict alert: the loss needs no hours on this chain; nothing to judge', settled: true };
@@ -131,7 +159,8 @@ export async function runNoVerdictAlert(
   try {
     open = await deps.isOpen(key);
     if (ctx.held > 0) run = await noVerdictRun(deps, ctx.held, ctx.lossHours, ctx.nowSec);
-  } catch {
+  } catch (err) {
+    if (err instanceof NoVerdictDeadline) throw err;
     return { note: 'no-verdict alert: the hours or the alert record could not be read; next run', settled: false };
   }
   if (run.length >= ctx.lossHours) {
@@ -149,7 +178,10 @@ export async function runNoVerdictAlert(
   }
   const why = ctx.held > 0 ? `the last ended hour gave a verdict on held step ${ctx.held}` : 'it holds no step now';
   const outcome = await deps.send(`${key}:ended`, `Confidence readings on ${where}: the hours with no verdict have ended (${why}).`, 0);
-  if (outcome === 'failed') return { note: 'no-verdict alert: the recovery post failed; next run', settled: false };
+  // Only a recovery that reached the ops chat closes the open alert: an
+  // unconfigured channel or a fenced post leaves it open, so the recovery is
+  // told once the post can go (as `runTierAlert` does).
+  if (outcome !== 'sent') return { note: `no-verdict alert: the recovery was not delivered (${outcome}); next run`, settled: false };
   await deps.resolve(key);
   await deps.resolve(`${key}:ended`);
   return { note: `no-verdict alert: ended (${why}); ${outcome}`, settled: true };

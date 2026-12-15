@@ -108,6 +108,26 @@ describe('runNoVerdictAlert', () => {
     expect((await runNoVerdictAlert(t.d, ctx)).settled).toBe(false);
   });
 
+  it.each(['unconfigured', 'refused', 'failed'] as const)(
+    'keeps an open alert open when its recovery post comes back %s',
+    async (outcome) => {
+      const t = deps({}, true, outcome);
+      const r = await runNoVerdictAlert(t.d, ctx);
+      expect(t.sent).toHaveLength(1);
+      expect(t.resolved).toEqual([]);
+      expect(r.settled).toBe(false);
+    },
+  );
+
+  it('stops at its deadline, unsettled and with nothing posted, when a read hangs', async () => {
+    const t = deps({});
+    t.d.readHour = () => new Promise<ConfidenceHour>(() => {});
+    const r = await runNoVerdictAlert(t.d, ctx, Date.now() + 20);
+    expect(r.settled).toBe(false);
+    expect(r.note).toContain('deadline');
+    expect(t.sent).toEqual([]);
+  });
+
   it('a read that fails is retried next run, with nothing posted', async () => {
     const t = deps({});
     t.d.readHour = async () => {
