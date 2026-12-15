@@ -45,10 +45,9 @@ on:
   pull_request:
     branches: [main]
   push:
-    # main, plus session branches (`claude/<topic>`), as in ci.yml: a push to
-    # a working branch is tested without a per-task PR (owner decision
-    # 2026-12-13). A branch with an open PR is left to that PR's run.
-    branches: [main, 'claude/**']
+    # main only, as in ci.yml (owner decision 2026-12-15): parts into a
+    # wave or basket branch run no CI; the wave PR into main runs it.
+    branches: [main]
 
 permissions:
   contents: read
