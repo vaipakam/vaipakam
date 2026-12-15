@@ -4,7 +4,13 @@ import { useAccount } from 'wagmi';
 import { DiamondLoupeFacetABI } from '@vaipakam/contracts/abis';
 import { DEFAULT_CHAIN, getSupportedChain } from '../../chain/chains';
 import { httpTransports } from '../../chain/readTransport';
+import { indexerOrigins } from '../../chain/endpoints';
+import { KEEPER_POLL_MS, readKeeperReport, type KeeperReport } from './keeperPosture';
 import type { ChainCapabilities } from './types';
+
+/** The indexer origins this build names, read once; the keeper posture is
+ *  served there (`/health/keeper`). An empty list leaves it unknown. */
+const INDEXER_ORIGINS = indexerOrigins(import.meta.env);
 
 /** The one `facets()` read the loupe offers, typed from the exported ABI. */
 const LOUPE_ABI = DiamondLoupeFacetABI as Abi;
@@ -51,6 +57,21 @@ function unknownServices(): Record<string, 'unknown'> {
   };
 }
 
+/**
+ * The snapshot with the keeper's own posture report folded in. A report for
+ * another network, or none, leaves every pass unknown (no rows) and the
+ * keeper health service unknown; a report read for this network lists its
+ * rows and marks the service present (it answered). Exported for tests.
+ */
+export function withKeeperReport(caps: ChainCapabilities, report: KeeperReport | null): ChainCapabilities {
+  const read = report !== null && report.chainId === caps.chainId;
+  return {
+    ...caps,
+    services: { ...caps.services, keeperHealth: read ? 'present' : 'unknown' },
+    keeper: read ? report.rows : [],
+  };
+}
+
 interface Snapshot {
   chainId: number;
   /** The read generation that produced this snapshot. */
@@ -72,6 +93,26 @@ export function CapabilityProvider({ children }: { children: ReactNode }) {
   const [generation, setGeneration] = useState(0);
   const current: Snapshot | null = snapshot?.chainId === chain.chainId ? snapshot : null;
   const stale = current !== null && current.generation < generation;
+  // The keeper's posture is read on its own, shorter cycle: a pass switched
+  // off should show within minutes, not at the loupe's ten-minute expiry. A
+  // failed read clears it (unknown), never keeps the last answer as current.
+  const [keeperReport, setKeeperReport] = useState<KeeperReport | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const read = async () => {
+      const report = await readKeeperReport(INDEXER_ORIGINS, chain.chainId);
+      if (cancelled) return;
+      setKeeperReport(report);
+      timer = setTimeout(() => void read(), KEEPER_POLL_MS);
+    };
+    void read();
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) clearTimeout(timer);
+    };
+  }, [chain.chainId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -134,8 +175,13 @@ export function CapabilityProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ caps: current?.caps ?? null, stale, chainId: chain.chainId, error: current?.error ?? null }),
-    [current, stale, chain.chainId],
+    () => ({
+      caps: current?.caps ? withKeeperReport(current.caps, keeperReport) : null,
+      stale,
+      chainId: chain.chainId,
+      error: current?.error ?? null,
+    }),
+    [current, stale, chain.chainId, keeperReport],
   );
   return <CapabilityContext.Provider value={value}>{children}</CapabilityContext.Provider>;
 }
