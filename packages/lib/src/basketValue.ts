@@ -16,8 +16,8 @@
  * @dev    Rounding follows the contracts' numeraire rule (`LibNumeraireValue`):
  *         collateral legs round DOWN, so every figure here is floored. The
  *         contract side of this rule is built in part A2; its tests and these
- *         must agree on the same figures, and `basketValue.test.ts` holds the
- *         worked figures both are checked against.
+ *         must agree on the same figures: both read the one vector set in
+ *         `contracts/test/vectors/basket-value.json`.
  */
 
 /** Basis-point denominator. */
@@ -27,10 +27,9 @@ export const BPS = 10_000n;
 export const WAD = 10n ** 18n;
 
 /**
- * @notice The weakest-leg share W: the most of a basket's borrowing power the
- *         legs in its lowest tier may give. A bounded setting.
- * @dev    Default 50% (proposed in the design, for the owner to confirm),
- *         bounded 25% to 75%.
+ * @notice The weakest-leg share W: each thinner tier counts at most
+ *         W / (1 - W) times what the deeper tiers count. A bounded setting.
+ * @dev    Default 50% (owner decision 2026-12-14), bounded 25% to 75%.
  */
 export const WEAKEST_LEG_SHARE_DEFAULT_BPS = 5_000;
 export const WEAKEST_LEG_SHARE_MIN_BPS = 2_500;
@@ -62,7 +61,7 @@ export interface BasketLegInput {
   price: LegPriceState;
   /**
    * The leg's liquidity tier, as a rank: a higher number is a deeper tier.
-   * Only the order matters (the lowest rank present is the weakest tier).
+   * Only the order matters.
    */
   tier: number;
   /** The leg's opening cap in basis points (see {@link legOpeningCapBps}). */
@@ -74,12 +73,22 @@ export interface BasketLegInput {
 /** A leg's part of the result. */
 export interface BasketLegFigure {
   asset: string;
+  /** The leg's tier rank, as given. */
+  tier: number;
   /** The leg's value times its opening cap, before the weakest-leg limit. */
   capped: bigint;
   /** The leg's value times its liquidation line. */
   coverable: bigint;
-  /** Whether this leg is in the weakest tier present. */
-  weakest: boolean;
+}
+
+/** One tier's part of the borrowing power. */
+export interface BasketTierFigure {
+  /** The tier rank. */
+  tier: number;
+  /** Its legs' capped values summed, before the limit. */
+  part: bigint;
+  /** What it counts: its part, or its room if lower. The deepest tier counts whole. */
+  counted: bigint;
 }
 
 /** Why a figure is not stated. */
@@ -97,11 +106,14 @@ export type Known<T> =
 export interface BasketValuation {
   /** One entry per leg, in the order given. Empty when a price is unknown. */
   legs: BasketLegFigure[];
-  /** The strong legs' part of the borrowing power (S). */
-  strong: Known<bigint>;
-  /** The weakest tier's part before the limit (T). */
-  weakest: Known<bigint>;
-  /** The borrowing power, S + min(T, W / (1 - W) x S); all legs if one tier. */
+  /** One entry per tier present, deepest first. */
+  tiers: Known<BasketTierFigure[]>;
+  /** Every leg's capped value summed, with no limit. */
+  uncapped: Known<bigint>;
+  /**
+   * The borrowing power: the deepest tier counts whole, and each thinner tier
+   * counts at most W / (1 - W) times what the tiers above it count.
+   */
   borrowingPower: Known<bigint>;
   /** Whether the weakest-leg limit lowered the borrowing power. */
   weakestLimitBinds: Known<boolean>;
@@ -126,7 +138,9 @@ export function legOpeningCapBps(tierCapBps: number, lenderCapBps: number): numb
 
 /**
  * @notice Value a basket: each leg on its own, the borrowing power with the
- *         weakest-leg limit, and the health factor.
+ *         weakest-leg limit applied tier by tier from the deepest down, and
+ *         the health factor. The same rule as `LibBasketMath` on the contract
+ *         side; both are checked against `contracts/test/vectors/basket-value.json`.
  * @param legs                  The basket's legs (two or three, distinct
  *                              assets).
  * @param debt                  What the loan owes, in the numeraire,
@@ -171,8 +185,8 @@ export function valueBasket(
     const unknown = { known: false as const, reason: 'price-not-vouched' as const, legs: unpriced };
     return {
       legs: [],
-      strong: unknown,
-      weakest: unknown,
+      tiers: unknown,
+      uncapped: unknown,
       borrowingPower: unknown,
       weakestLimitBinds: unknown,
       coverable: unknown,
@@ -180,42 +194,42 @@ export function valueBasket(
     };
   }
 
-  const weakestTier = Math.min(...legs.map((l) => l.tier));
-  const oneTier = legs.every((l) => l.tier === weakestTier);
   const figures: BasketLegFigure[] = legs.map((l) => ({
     asset: l.asset,
+    tier: l.tier,
     capped: (l.value * BigInt(l.openingCapBps)) / BPS,
     coverable: (l.value * BigInt(l.liquidationLineBps)) / BPS,
-    weakest: !oneTier && l.tier === weakestTier,
   }));
 
-  let strong = 0n;
-  let weakest = 0n;
-  let coverable = 0n;
-  for (const f of figures) {
-    if (f.weakest) weakest += f.capped;
-    else strong += f.capped;
-    coverable += f.coverable;
-  }
+  // The tiers present, deepest first, each with its legs' capped values.
+  const order = [...new Set(legs.map((l) => l.tier))].sort((a, b) => b - a);
+  const tiers: BasketTierFigure[] = order.map((tier) => ({
+    tier,
+    part: figures.filter((f) => f.tier === tier).reduce((sum, f) => sum + f.capped, 0n),
+    counted: 0n,
+  }));
 
-  let borrowingPower: bigint;
+  // Tier by tier from the deepest down (LibBasketMath.borrowingPower): the
+  // deepest tier counts whole; each thinner tier counts at most
+  // W / (1 - W) times what the tiers above it count, floored in wei.
+  const W = BigInt(weakestLegShareBps);
+  let power = 0n;
+  let uncapped = 0n;
   let binds = false;
-  if (oneTier) {
-    // Every leg in one tier: the limit does not bind. All the legs count as
-    // strong (T = 0), so S is the whole sum.
-    borrowingPower = strong;
-  } else {
-    const W = BigInt(weakestLegShareBps);
-    const room = (strong * W) / (BPS - W);
-    binds = weakest > room;
-    borrowingPower = strong + (binds ? room : weakest);
-  }
+  tiers.forEach((t, j) => {
+    const room = j === 0 ? t.part : (power * W) / (BPS - W);
+    t.counted = t.part < room ? t.part : room;
+    if (t.counted < t.part) binds = true;
+    power += t.counted;
+    uncapped += t.part;
+  });
+  const coverable = figures.reduce((sum, f) => sum + f.coverable, 0n);
 
   return {
     legs: figures,
-    strong: { known: true, value: strong },
-    weakest: { known: true, value: weakest },
-    borrowingPower: { known: true, value: borrowingPower },
+    tiers: { known: true, value: tiers },
+    uncapped: { known: true, value: uncapped },
+    borrowingPower: { known: true, value: power },
     weakestLimitBinds: { known: true, value: binds },
     coverable: { known: true, value: coverable },
     healthFactor:
