@@ -228,7 +228,10 @@ export async function relayGraceOrder(
  * One run over the indexer's open grace-period sale orders: first every
  * recorded order the indexer has seen end (or whose end time passed) is
  * marked ended, then the open orders with no acknowledgement are submitted,
- * oldest posting first, each no sooner than its wait since the last attempt
+ * the least recently tried first (never tried before any, then the oldest
+ * posting), so orders that keep failing on one network rotate behind the
+ * rest instead of holding the run's bound; each no sooner than its wait
+ * since the last attempt
  * (5, 10, 20, 40 minutes, then hourly; a network the relay does not serve,
  * daily).
  */
@@ -264,7 +267,7 @@ export async function runGraceSaleRelay(
                              WHEN r.last_error = 'network_not_served' THEN 86400
                              ELSE MIN(3600, 300 * (1 << MIN(r.attempts, 4)))
                            END <= ?)))
-        ORDER BY g.posted_block, g.posted_log_index
+        ORDER BY COALESCE(r.last_attempt_at, 0), g.posted_block, g.posted_log_index
         LIMIT ?`,
     )
     .bind(now, now, maxOrders)

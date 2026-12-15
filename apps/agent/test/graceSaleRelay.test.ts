@@ -181,6 +181,17 @@ describe('runGraceSaleRelay', () => {
     expect((await runGraceSaleRelay(t.deps, 3)).submitted).toBe(3);
     expect((await runGraceSaleRelay(t.deps, 3)).submitted).toBe(2);
   });
+
+  it('rotates orders that keep failing behind the rest, so they cannot starve newer ones (Codex r4)', async () => {
+    const t = setup({ read: { kind: 'unreadable' } });
+    for (let i = 0; i < 3; i++) t.order(`0x${String(i).repeat(64)}`, 10 + i, { block: i });
+    await runGraceSaleRelay(t.deps, 2); // the two oldest fail
+    t.advance(300);
+    t.reads.length = 0;
+    await runGraceSaleRelay(t.deps, 2);
+    // The never-tried newest order comes first, then the least recently tried.
+    expect(t.reads[0]).toBe(`0x${'2'.repeat(64)}`);
+  });
 });
 
 describe('graceRelayPosture (#3334)', () => {
