@@ -1,0 +1,100 @@
+/**
+ * #4584 — `GET /health/keeper`: the keeper's per-pass posture, with the
+ * staleness rule applied here (a row older than max(15 min, 3 x interval)
+ * reads `unknown`), an unrecognised value read as `unknown`, and a read
+ * failure (the table missing before migration 0154) answered 503 uncached.
+ */
+import { describe, expect, it } from 'vitest';
+import { handleKeeperHealth, readKeeperHealth, staleAfterSeconds } from '../src/keeperHealth';
+
+type Row = Record<string, unknown>;
+
+function fakeDb(rows: Row[] | Error) {
+  const seen: { sql: string; binds: unknown[] }[] = [];
+  return {
+    seen,
+    prepare(sql: string) {
+      return {
+        bind(...binds: unknown[]) {
+          return {
+            async all<T>() {
+              seen.push({ sql, binds });
+              if (rows instanceof Error) throw rows;
+              return { results: rows.filter((r) => r.chain_id === binds[0]) as T[] };
+            },
+          };
+        },
+      };
+    },
+  };
+}
+
+const NOW = 1_800_000_000;
+
+describe('keeper health', () => {
+  it('bounds staleness at max(15 minutes, 3 intervals)', () => {
+    expect(staleAfterSeconds(60)).toBe(900);
+    expect(staleAfterSeconds(600)).toBe(1800);
+    expect(staleAfterSeconds(null)).toBe(900);
+    expect(staleAfterSeconds(-5)).toBe(900);
+  });
+
+  it('states each row, and reads a stale or unrecognised row as unknown', async () => {
+    const db = fakeDb([
+      { chain_id: 84532, pass: 'standingInstructions', armed: 'present', interval_sec: 60, reported_at: NOW - 100, build: 'abc123' },
+      { chain_id: 84532, pass: 'exitRunner', armed: 'absent', interval_sec: 60, reported_at: NOW - 899, build: null },
+      { chain_id: 84532, pass: 'matcher', armed: 'present', interval_sec: 60, reported_at: NOW - 901, build: 'abc123' },
+      { chain_id: 84532, pass: 'periodicSettle', armed: 'present', interval_sec: 600, reported_at: NOW - 1700, build: '' },
+      { chain_id: 84532, pass: 'graceDefault', armed: 'maybe', interval_sec: 60, reported_at: NOW, build: 'abc123' },
+      { chain_id: 84532, pass: 'autoLifecycle', armed: 1, interval_sec: 60, reported_at: NOW + 30, build: 'abc123' },
+      { chain_id: 84532, pass: 'broken', armed: 'present', interval_sec: 60, reported_at: null, build: 'abc123' },
+      { chain_id: 421614, pass: 'matcher', armed: 'present', interval_sec: 60, reported_at: NOW, build: 'x' },
+    ]);
+    const h = await readKeeperHealth(db, 84532, NOW);
+    expect(h.chainId).toBe(84532);
+    expect(h.reportedAt).toBe(NOW + 30);
+    const by = Object.fromEntries(h.rows.map((r) => [r.pass, r]));
+    expect(by.standingInstructions).toEqual({ pass: 'standingInstructions', armed: 'present', reportedAt: NOW - 100, build: 'abc123' });
+    expect(by.exitRunner.armed).toBe('absent');
+    expect(by.exitRunner.build).toBeNull();
+    expect(by.matcher.armed).toBe('unknown');
+    expect(by.periodicSettle.armed).toBe('present');
+    expect(by.periodicSettle.build).toBeNull();
+    expect(by.graceDefault.armed).toBe('unknown');
+    expect(by.autoLifecycle.armed).toBe('present');
+    expect(by.broken).toBeUndefined();
+    expect(h.rows).toHaveLength(6);
+  });
+
+  it('answers no rows with a null time', async () => {
+    const h = await readKeeperHealth(fakeDb([]), 1, NOW);
+    expect(h).toEqual({ chainId: 1, reportedAt: null, rows: [] });
+  });
+
+  it('refuses a missing or malformed chainId', async () => {
+    for (const q of ['', '?chainId=', '?chainId=0', '?chainId=abc', '?chainId=-1']) {
+      const res = await handleKeeperHealth(new Request(`https://x/health/keeper${q}`), fakeDb([]), () => NOW);
+      expect(res.status).toBe(400);
+    }
+  });
+
+  it('serves the posture with a short public cache', async () => {
+    const db = fakeDb([{ chain_id: 8453, pass: 'exitRunner', armed: 'present', interval_sec: 60, reported_at: NOW, build: 'b' }]);
+    const res = await handleKeeperHealth(new Request('https://x/health/keeper?chainId=8453'), db, () => NOW);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Cache-Control')).toBe('public, max-age=60');
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe('*');
+    expect(await res.json()).toEqual({ chainId: 8453, reportedAt: NOW, rows: [{ pass: 'exitRunner', armed: 'present', reportedAt: NOW, build: 'b' }] });
+    expect(db.seen[0].binds).toEqual([8453]);
+  });
+
+  it('answers 503, uncached, when the table cannot be read', async () => {
+    const res = await handleKeeperHealth(
+      new Request('https://x/health/keeper?chainId=8453'),
+      fakeDb(new Error('no such table: keeper_pass_posture')),
+      () => NOW,
+    );
+    expect(res.status).toBe(503);
+    expect(res.headers.get('Cache-Control')).toBe('no-store');
+  });
+});
