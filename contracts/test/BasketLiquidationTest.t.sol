@@ -385,7 +385,7 @@ contract BasketLiquidationTest is SetupTest {
     ///      basket's health is `targetHf`.
     function _realHealth(uint256 targetHf) internal returns (uint256 hf) {
         vm.prank(address(diamond));
-        BasketFacet(address(diamond)).stampBasketLegs(LOAN);
+        BasketFacet(address(diamond)).stampBasketLegs(LOAN, new uint16[](2));
         (uint256 now_,,) = IBasketHealth(address(diamond)).basketHealthFactor(LOAN);
         _price(mockERC20, (1_000 * 1e8 * now_) / targetHf);
         (hf,,) = IBasketHealth(address(diamond)).basketHealthFactor(LOAN);
@@ -486,7 +486,7 @@ contract BasketLiquidationTest is SetupTest {
     function test_stamp_emitsBasketLegsStamped() public {
         vm.recordLogs();
         vm.prank(address(diamond));
-        BasketFacet(address(diamond)).stampBasketLegs(LOAN);
+        BasketFacet(address(diamond)).stampBasketLegs(LOAN, new uint16[](2));
         Vm.Log[] memory logs = vm.getRecordedLogs();
         bytes32 topic = keccak256("BasketLegsStamped(uint256,uint8[],uint16[])");
         uint256 seen;
