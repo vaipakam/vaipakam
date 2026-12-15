@@ -1,4 +1,4 @@
-## Keeper — the offer matcher can send several matches in one transaction (PR #<n>)
+## Keeper — the offer matcher can send several matches in one transaction (PR #4594)
 
 The keeper's offer matcher used to send each match it found as its own
 transaction. With the new `MATCH_BUNDLE_ENABLED` flag armed, it queues the
