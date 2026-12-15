@@ -25,6 +25,10 @@ import { useDiamondWrite, useTermsBlockNonExitWrites } from '../contracts/diamon
 import { ensureAllowance, trackApproval, useTokenMeta } from '../contracts/erc20';
 import { assertErc20BalanceLive, assertPositionNftHeldLive } from '../contracts/preflights';
 import { readLoanLive } from '../contracts/loanLive';
+import { creatorVaultAddress } from '../contracts/offerPostProof';
+import { readTxValidUntil } from '../contracts/txDeadline';
+import { signReserveProof } from '../contracts/vaultFundingProof';
+import { reserveArgs } from '@vaipakam/lib/vaultFundingCommitment';
 import { assertWalletNotSanctionedLive } from '../data/sanctions';
 import { accountHold, ownFundingVerdict, ownWithdrawalVerdict, useProtectedAccount } from '../data/protectedAccount';
 import { captureTxError } from '../lib/errors';
@@ -345,7 +349,18 @@ function ReservePanel({
       // #3808 — the extension draws the payment reserve (kind 0) of the
       // loan's borrowing. Naming the loan (borrowing 0) funds the borrowing
       // it counts in, or opens one for it in the same call.
-      await write('fundBorrowingReserve', [0n, BigInt(loanId), PAYMENT_RESERVE, amount]);
+      // #3379 B3 part 2c-3a — the reserve is set aside only under the
+      // holder's own `Reserve` commitment, signed in its vault's domain with
+      // the transaction's deadline: it names the asset, the amount, the loan
+      // (borrowing 0) and the reserve kind exactly as the call sends them.
+      const fundArgs = { asset: funding.asset, amount, borrowingId: 0n, loanId: BigInt(loanId), kind: PAYMENT_RESERVE };
+      const validUntil = await readTxValidUntil(publicClient);
+      const vault = await creatorVaultAddress(publicClient, diamond, owner);
+      const proof = await signReserveProof(
+        { walletClient, owner, chainId: walletChain.chainId, vault, deadline: validUntil },
+        fundArgs,
+      );
+      await write('fundBorrowingReserve', [...reserveArgs(fundArgs), proof]);
       approving = false;
       setInput('');
       // A deposit makes an earlier withdrawal's outcome stale.
