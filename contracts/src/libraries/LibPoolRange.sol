@@ -800,8 +800,10 @@ library LibPoolRange {
     ///         a payout of at least this. The cutoff follows the tick
     ///         price: since #4510 that comes from the factor table, which is
     ///         nearer the exact price than the earlier repeated squaring (at
-    ///         most a few parts in 10^30 apart), so a balance within that
-    ///         distance of the cutoff can read the other way than before.
+    ///         most a few parts in 10^30 apart). The cutoff moves by that
+    ///         much, plus at most one unit of its first rounding step carried
+    ///         through the price, so a balance within that distance of the
+    ///         cutoff can read the other way than before.
     function leastPayment(uint256 amountIn, uint160 sqrtMean, bool down, uint256 limitBps)
         internal
         pure

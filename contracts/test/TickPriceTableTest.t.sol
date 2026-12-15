@@ -120,7 +120,8 @@ contract TickPriceTableTest is Test {
     }
 
     /// @notice Everywhere a pool can sit, the cutoff moves by no more than
-    ///         the tick price's own rounding, squared: a few parts in 10^30.
+    ///         the tick price's own rounding: a few parts in 10^30, plus one
+    ///         unit of the first rounding step carried through the price.
     function testFuzz_leastPaymentMovesOnlyByTheRounding(int24 tick, uint256 amountIn, bool down, uint256 limitBps)
         public
         pure
@@ -132,7 +133,32 @@ contract TickPriceTableTest is Test {
         uint256 lt = LibPoolRange.leastPayment(amountIn, t, down, limitBps);
         uint256 le = _least(amountIn, LegacyTickPrice.sqrtPriceX96AtTick(tick), down, limitBps);
         uint256 d = lt > le ? lt - le : le - lt;
-        assertLe(d, le / 1e29 + 2, "the cutoff moves only by the rounding");
+        assertLe(d, _moveBound(le, t, down), "the cutoff moves only by the rounding");
+    }
+
+    /// @dev The most the cutoff can move: a few parts in 10^30 of it, plus
+    ///      one unit of the first rounding step, which the tiny price change
+    ///      can carry across an integer and the second step multiplies by the
+    ///      price (rounded up).
+    function _moveBound(uint256 least, uint256 sqrtP, bool down) internal pure returns (uint256) {
+        uint256 q96 = 1 << 96;
+        uint256 step = down ? Math.mulDiv(sqrtP, 1, q96, Math.Rounding.Ceil) : Math.mulDiv(q96, 1, sqrtP, Math.Rounding.Ceil);
+        return least / 1e29 + step + 2;
+    }
+
+    /// @notice A first rounding step carried across an integer: the reviewed
+    ///         case, where the cutoff moves by about one unit of that step
+    ///         times the price (474,986,699 raw units), within the bound.
+    function test_leastPayment_firstRoundingCarriedAcrossAnInteger() public pure {
+        int24 tick = 400_000;
+        uint256 amountIn = 1_194_452_994_646;
+        uint160 t = LibPoolRange.sqrtPriceX96AtTick(tick);
+        uint256 lt = LibPoolRange.leastPayment(amountIn, t, true, 200);
+        uint256 le = _least(amountIn, LegacyTickPrice.sqrtPriceX96AtTick(tick), true, 200);
+        assertEq(le, 274983024484847579906526924746);
+        assertEq(lt, 274983024484847579907001911445);
+        assertEq(lt - le, 474_986_699);
+        assertLe(lt - le, _moveBound(le, t, true));
     }
 
     function testFuzz_risesWithTheTick(int24 tick) public pure {

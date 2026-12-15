@@ -11,8 +11,10 @@ checked against the old method across the whole tick range. The two
 answers are at most a few parts in 10^30 apart, and the table is the nearer
 to the exact price. Every figure worked out from the tick price moves by that
 much. That includes the least payment a pool must be able to make, below which
-a size fails there with no walk. So a pool whose quote balance sits within
-that distance of the cutoff can read the other way than before.
+a size fails there with no walk. That figure is rounded in two steps, so it
+can also move by one unit of the first step carried through the price. A pool
+whose quote balance sits within that distance of the cutoff can read the other
+way than before.
 
 The reading also walked each pool once to build its path and then went over
 that path eight more times, once for each of the four tested sizes in both
