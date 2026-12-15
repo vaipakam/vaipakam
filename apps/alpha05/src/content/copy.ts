@@ -6974,19 +6974,19 @@ export const copy = {
     renewTitle: B('Lending repaid money again'),
     renewCeilingLabel: B('Most kept lending by putting repaid money back, in {{symbol}}'),
     renewCeilingHint: A(
-      'You sign this limit with the money you add. It caps the money set aside in this asset plus what its loans still owe, when repaid money is put back to lend again. Type 0 if repaid money should not be put back. It replaces the limit you signed before, and it is never filled in for you.',
+      'You sign this limit with the money you add, and your vault records it. It is meant to cap the money set aside in this asset plus what its loans still owe, when repaid money is put back to lend again; 0 signs no limit for that. Your vault does not apply it yet: for now the re-lend setting alone decides whether repaid money is lent again. It replaces the limit you signed before, and it is never filled in for you.',
     ),
     renewInterestLabel: B('Put repaid interest back too, not only the amount lent'),
     renewUntilLabel: B('Put repaid money back until'),
-    renewUntilHint: B('No repaid money is put back after the end of this day.'),
+    renewUntilHint: B('The last day this limit allows repaid money to be put back.'),
     rowRenewCeiling: B('Most kept lending by putting money back'),
-    renewNone: B('None: repaid money is not put back'),
+    renewNone: B('None signed (0)'),
     rowRenewInterest: B('Repaid interest put back'),
     renewInterestYes: B('Yes, with the amount lent'),
     renewInterestNo: B('No, only the amount lent'),
     rowRenewUntil: B('Money put back until'),
     loseRenewalTerms: A(
-      'You sign these limits for putting repaid money back with the money added. They replace the ones your lending balance in {{asset}} stood under, for every Auto-lend on it.',
+      'You sign these limits for putting repaid money back with the money added. They replace the ones your lending balance in {{asset}} stood under, for every Auto-lend on it. Your vault records them but does not apply them yet: until it does, the re-lend setting alone decides whether repaid money is lent again.',
     ),
     // #3763 — open-ended unless the lender states a period (DefaultPathsDesign.md §3.6).
     setPeriodLabel: B('Lend for a set period'),
