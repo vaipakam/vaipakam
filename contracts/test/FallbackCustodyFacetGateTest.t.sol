@@ -18,6 +18,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {defaultQuote} from "./helpers/ForcedSaleQuote.sol";
 import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
 import {LibTestGuard} from "./helpers/LibTestGuard.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title  FallbackCustodyFacetGateTest
@@ -92,7 +93,7 @@ contract FallbackCustodyFacetGateTest is SetupTest {
     ///      fallback branch. Not yet in fallback: G1 needs the Active loan.
     function _fcOpenLoanPastGrace() internal returns (uint256 id) {
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,

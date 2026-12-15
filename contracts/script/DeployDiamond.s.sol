@@ -2542,22 +2542,22 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      `_getOfferSelectors()` seven entries are partitioned across
     ///      the two getters below; selector VALUES are unchanged.
     function _getOfferCreateSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](7);
+        s = new bytes4[](6);
+        // #3379 B3 part 2c: one posting entry; a Permit2 post is a proof kind
+        // of it (the separate `createOfferWithPermit` is retired).
         s[0] = OfferCreateFacet.createOffer.selector;
         s[1] = OfferCreateFacet.getUserVault.selector;
-        // Phase 8b.1 Permit2 addition.
-        s[2] = OfferCreateFacet.createOfferWithPermit.selector;
         // Cross-facet entry used by `PrecloseOffsetFacet.offsetWithNewOffer`
         // (Option 3) to mint a new lender offer without colliding on
         // the shared diamond reentrancy guard the caller already holds.
         // `address(this)`-only gated inside the facet body.
-        s[3] = OfferCreateFacet.createOfferInternal.selector;
+        s[2] = OfferCreateFacet.createOfferInternal.selector;
         // #3328 — the collection offer's parent, posted for its lender.
-        s[4] = OfferCreateFacet.createCollectionParent.selector;
+        s[3] = OfferCreateFacet.createCollectionParent.selector;
         // #3844 — a borrower offer naming the loan whose obligation it takes
         // over, and the read of that record.
-        s[5] = OfferCreateFacet.createTakeoverOffer.selector;
-        s[6] = OfferCreateFacet.getTakeoverOfferLoan.selector;
+        s[4] = OfferCreateFacet.createTakeoverOffer.selector;
+        s[5] = OfferCreateFacet.getTakeoverOfferLoan.selector;
     }
 
     /// @dev Selectors for `OfferMaterializeFacet` (#3328, split off

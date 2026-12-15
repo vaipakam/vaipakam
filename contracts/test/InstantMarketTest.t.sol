@@ -25,6 +25,7 @@ import {BorrowingFacet} from "../src/facets/BorrowingFacet.sol";
 import {CollateralConcentrationFacet} from "../src/facets/CollateralConcentrationFacet.sol";
 import {LibCollateralStamp} from "../src/libraries/LibCollateralStamp.sol";
 import {LibBorrowing} from "../src/libraries/LibBorrowing.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title  InstantMarketBase
@@ -817,7 +818,7 @@ contract InstantMarketTest is InstantMarketBase {
 
     function _lenderOffer(address who, uint256 rateBps, bool fullTerm) internal returns (uint256 offerId) {
         vm.prank(who);
-        offerId = OfferCreateFacet(address(diamond)).createOffer(
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,

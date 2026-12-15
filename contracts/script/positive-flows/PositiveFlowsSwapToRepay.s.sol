@@ -12,6 +12,7 @@ import {ClaimViewFacet} from "../../src/facets/ClaimViewFacet.sol";
 import {SwapToRepayFacet} from "../../src/facets/SwapToRepayFacet.sol";
 import {SwapToRepayPartialFacet} from "../../src/facets/SwapToRepayPartialFacet.sol";
 import {FixedRateSwapAdapter} from "../mocks/FixedRateSwapAdapter.sol";
+import {OfferPostCommit} from "../lib/OfferPostCommit.sol";
 
 /**
  * @title PositiveFlowsSwapToRepay
@@ -83,7 +84,7 @@ contract PositiveFlowsSwapToRepay is PositiveFlowsStaged {
         else offer.allowsPartialRepay = true;
         vm.startBroadcast(lenderKey);
         usdc.approve(diamond, offer.amount);
-        uint256 offerId = OfferCreateFacet(diamond).createOffer(offer, type(uint64).max);
+        uint256 offerId = OfferPostCommit.post(lenderKey, diamond, offer, type(uint64).max);
         vm.stopBroadcast();
         console.log("Lender offer created:", offerId);
         return offerId;

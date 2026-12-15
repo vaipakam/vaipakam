@@ -26,6 +26,7 @@ import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 import {MockChainlinkFeed} from "./mocks/MockChainlinkRegistry.sol";
 import {MockUniswapV3Pool} from "./mocks/MockUniswapV3.sol";
 import {MockSwapAdapter} from "../test/mocks/MockSwapAdapter.sol";
+import {OfferPostCommit} from "./lib/OfferPostCommit.sol";
 
 /**
  * @title BaseSepoliaInternalMatch
@@ -644,7 +645,7 @@ contract BaseSepoliaInternalMatch is RepriceTestnetMock {
         vm.startBroadcast(lenderKey);
         ERC20Mock(lendAsset).mint(vm.addr(lenderKey), principal);
         ERC20Mock(lendAsset).approve(diamond, principal);
-        offerId = OfferCreateFacet(diamond).createOffer(
+        offerId = OfferPostCommit.post(lenderKey, diamond, 
             _offerParams(lendAsset, principal, collAsset, collateral, rateBps),
             type(uint64).max
         );

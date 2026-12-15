@@ -262,7 +262,8 @@
       "phaseSign": "Signature des conditions… ({{c}} sur {{t}})",
       "phaseApprove": "Approbation… ({{c}} sur {{t}})",
       "phasePermit": "Signature de la permission… ({{c}} sur {{t}}) — gratuit, sans gas",
-      "phaseSend": "Soumission… ({{c}} sur {{t}})"
+      "phaseSend": "Soumission… ({{c}} sur {{t}})",
+      "signPost": "Signez l’offre que vous venez de lire — une signature gratuite, sans gas. Votre vault ne met de côté que ce que nomme cette signature."
     },
     "dataRights": {
       "title": "Vos données",
@@ -4211,7 +4212,8 @@
         "checking": "Nouvelle vérification de chaque prêt…",
         "submitting": "Confirmez la transaction dans votre portefeuille…",
         "signing": "Signez dans votre portefeuille l’autorisation de remboursement de chaque demande…",
-        "attaching": "Confirmez la transaction qui joint les autorisations…"
+        "attaching": "Confirmez la transaction qui joint les autorisations…",
+        "committing": "Signez chaque demande dans votre wallet — une signature gratuite qui nomme exactement cette demande…"
       },
       "reviewTitle": "Publier ces demandes de refinancement",
       "loanPayoff": "Prêt #{{id}} : ~{{payoff}} pour le rembourser aujourd’hui, réglé automatiquement quand un prêteur accepte sa demande. L’argent du nouveau prêt, déduction faite de ses frais de mise en place, en couvre la majeure partie ; le reste provient de votre portefeuille.",
@@ -5423,6 +5425,14 @@
     "ConfidenceStepCapped": "La gouvernance a abaissé le niveau de confiance de ce jeton, il ne peut donc pas dépasser ce niveau tant que l’abaissement n’est pas levé.",
     "VaultAssetNotSellable": "Choisissez un jeton autre que l’actif prêté du prêt, et un montant supérieur à zéro. Pour payer dans l’actif prêté lui-même, remboursez directement depuis votre vault.",
     "ConfidenceStepPaused": "Les relevés récents de ce jeton échouent, donc le décompte vers sa prochaine étape de confiance est en pause jusqu’à ce qu’ils redeviennent sans incident.",
-    "SourceRegisterUnreadable": "Le registre des flux de prix n’a pas pu être lu, on ne sait donc pas si la source de prix de ce jeton est toujours enregistrée. Son enregistrement de confiance reste tel quel ; réessayez quand le registre répond."
+    "SourceRegisterUnreadable": "Le registre des flux de prix n’a pas pu être lu, on ne sait donc pas si la source de prix de ce jeton est toujours enregistrée. Son enregistrement de confiance reste tel quel ; réessayez quand le registre répond.",
+    "CommitmentBatchSend": "Un transfert groupé de plusieurs NFT vers votre coffre ne peut pas nommer une action. Envoyez le jeton de l'action seul et réessayez. Rien n'a été modifié.",
+    "CommitmentExpired": "L'engagement que vous avez signé a dépassé son échéance. Signez de nouveau l'action et réessayez. Rien n'a été modifié.",
+    "CommitmentNotFree": "Ce que cette action met de côté n'est pas libre dans votre coffre : il a été retiré ou est déjà réservé pour autre chose. Rien n'a été modifié.",
+    "CommitmentNftMismatch": "Le NFT envoyé à votre coffre ne correspond pas à ce que cette action engage : autre collection, autre jeton ou autre quantité. Envoyez le bon jeton en nommant cette action et réessayez. Rien n'a été modifié.",
+    "CommitmentNotOwner": "Seul le propriétaire du coffre peut autoriser ou révoquer un engagement, depuis son propre portefeuille. Rien n'a été modifié.",
+    "CommitmentNotProven": "Votre coffre n'a pas trouvé votre accord pour cette action : aucune signature de votre portefeuille, aucune autorisation dans cette transaction, ni aucun NFT envoyé la nommant. Signez ou envoyez de nouveau et réessayez. Rien n'a été modifié.",
+    "CommitmentPullShort": "Votre portefeuille a envoyé moins de jetons que le montant signé ; le jeton prélève peut-être des frais sur les transferts, ce que la plateforme n'accepte pas. Rien n'a été modifié.",
+    "CommitmentUsedAlready": "Cet engagement signé a déjà été utilisé ou révoqué ; il ne peut pas servir de nouveau. Signez de nouveau l'action et réessayez. Rien n'a été modifié."
   }
 }

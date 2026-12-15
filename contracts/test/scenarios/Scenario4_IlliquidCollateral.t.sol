@@ -59,6 +59,7 @@ import {defaultQuote} from "../helpers/ForcedSaleQuote.sol";
 import {LibTestForcedSalePreview} from "../helpers/LibTestForcedSalePreview.sol";
 import {LibTestPayout} from "../helpers/LibTestPayout.sol";
 import {LibTestPriceGuard} from "../helpers/LibTestPriceGuard.sol";
+import {LibTestOfferPost} from "../helpers/TestOfferPoster.sol";
 
 /**
  * @title Scenario4_IlliquidCollateral
@@ -336,7 +337,7 @@ contract Scenario4_IlliquidCollateral is Test {
         // Step 1: Lender creates offer with illiquid collateral consent
         // Both assets mocked as illiquid during setUp to avoid MixedCollateralNotAllowed
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,

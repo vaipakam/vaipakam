@@ -15,6 +15,7 @@ import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {LibAcceptTerms} from "../src/libraries/LibAcceptTerms.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title  OfferTermsAgeTest
 /// @notice #3443 — an offer can be filled only once its terms have stood the
@@ -133,7 +134,7 @@ contract OfferTermsAgeTest is SetupTest {
 
     function _createLender(uint64 expiresAt) internal returns (uint256) {
         vm.prank(lender);
-        return OfferCreateFacet(address(diamond)).createOffer(
+        return LibTestOfferPost.poster().createOffer(address(diamond), 
             _buildLenderParams(expiresAt),
             type(uint64).max
         );
@@ -141,7 +142,7 @@ contract OfferTermsAgeTest is SetupTest {
 
     function _createBorrower(uint64 expiresAt) internal returns (uint256) {
         vm.prank(borrower);
-        return OfferCreateFacet(address(diamond)).createOffer(
+        return LibTestOfferPost.poster().createOffer(address(diamond), 
             _buildBorrowerParams(expiresAt),
             type(uint64).max
         );

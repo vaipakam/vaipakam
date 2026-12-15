@@ -27,6 +27,7 @@ import {IOrderMixin} from "@1inch/limit-order-protocol/contracts/interfaces/IOrd
 import {AddressLib, Address as LopAddress} from "@1inch/solidity-utils/contracts/libraries/AddressLib.sol";
 import {VaultLedger} from "./vault/VaultLedger.sol";
 import {VaultOutsideCalls} from "./vault/VaultOutsideCalls.sol";
+import {VaultCommitments} from "./vault/VaultCommitments.sol";
 
 /// @dev The one PositionNFT read a vault makes: who holds a position now.
 interface IPositionHolderView {
@@ -74,11 +75,7 @@ interface IVaultBeaconInitHash {
  *      that, #905).
  *      Expand for Phase 2 (e.g., multi-asset batches).
  */
-contract VaipakamVaultImplementation is
-    ERC165Upgradeable,
-    IERC721Receiver,
-    IERC1155Receiver
-{
+contract VaipakamVaultImplementation is ERC165Upgradeable {
     using SafeERC20 for IERC20;
     address private diamond;
     /// @dev The vault's owner wallet, recorded once at creation (#3204). The
@@ -119,6 +116,10 @@ contract VaipakamVaultImplementation is
     ///         (`VaultOutsideCalls`, #3431 / #3748), created with the vault
     ///         code like `LEDGER`.
     address public immutable OUTSIDE_CALLS;
+    /// @notice #3379 B3 part 2 — the commitments code this vault delegatecalls
+    ///         (`VaultCommitments`), which also hosts the NFT receive hooks.
+    ///         Created with the vault code itself, like `LEDGER`.
+    address public immutable COMMITMENTS;
     address public immutable PRIOR_PRICE_GUARD_0;
     address public immutable PRIOR_PRICE_GUARD_1;
     address public immutable PRIOR_CONDUIT_0;
@@ -228,13 +229,6 @@ contract VaipakamVaultImplementation is
     ///      Raised only when a row is ADDED; updating or removing a rental's
     ///      own row never reverts with it.
     error TooManyConcurrentRentals(address nftContract, uint256 tokenId);
-    /// @dev An NFT (ERC-721 / ERC-1155) was pushed into this vault via a
-    ///      `safeTransferFrom` whose operator was neither the Diamond nor
-    ///      this vault itself. Direct user-initiated transfers are
-    ///      rejected because every protocol-tracked deposit is mediated by
-    ///      the Diamond — anything else would arrive without a matching
-    ///      ledger entry and could only be recovered by an admin sweep.
-    error UnauthorizedNFTSender();
 
     /// @dev The one check for "who may call the vault": the Diamond recorded
     ///      at creation, and nothing else (#3432). The vault is not exempt: an
@@ -281,6 +275,7 @@ contract VaipakamVaultImplementation is
         PROTECTION = e.protection;
         LEDGER = address(new VaultLedger());
         OUTSIDE_CALLS = address(new VaultOutsideCalls());
+        COMMITMENTS = address(new VaultCommitments());
         _requirePriorEndpoints(e);
         PRIOR_PRICE_GUARD_0 = e.priorPriceGuards[0];
         PRIOR_PRICE_GUARD_1 = e.priorPriceGuards[1];
@@ -1549,14 +1544,17 @@ contract VaipakamVaultImplementation is
     // vault is always a protocol move between two users' vaults (a default
     // to the lender, a payment credited to a protected account's vault);
     // the Diamond's vault registry says which addresses are vaults. Any
-    // other operator means the NFT was pushed in directly by a user /
-    // third-party; we revert so the transfer fails atomically (no orphan
-    // asset, no off-ledger balance). ERC-20 cannot be gated this way (no
+    // other operator means the NFT was pushed in directly by a third party;
+    // we revert so the transfer fails atomically (no orphan asset, no
+    // off-ledger balance). #3379 B3 part 2: the owner's own send is accepted
+    // too, by `VaultCommitments`, which hosts the receive hooks and asks this
+    // rule for every other sender. ERC-20 cannot be gated this way (no
     // callback) — frontend warning + operational sweep are the controls
     // there.
 
-    /// @dev Whether `operator` may deliver an NFT into this vault.
-    function _acceptsNftFrom(address operator) private view returns (bool) {
+    /// @notice Whether `operator` may deliver an NFT into this vault (other
+    ///         than the owner's own send, which `VaultCommitments` checks).
+    function acceptsNftFrom(address operator) external view returns (bool) {
         if (operator == diamond || operator == address(this)) return true;
         // #3205 part 2 — one of this vault's own listing escrows returning a lot.
         if (_escrowKey[operator] != bytes32(0)) return true;
@@ -1568,45 +1566,30 @@ contract VaipakamVaultImplementation is
             return false;
         }
     }
-    // forge-lint: disable-next-line(mixed-case-function)
-    function onERC721Received(
-        address operator,
-        address,
-        uint256,
-        bytes calldata
-    ) external view returns (bytes4) {
-        if (!_acceptsNftFrom(operator)) revert UnauthorizedNFTSender();
-        return IERC721Receiver.onERC721Received.selector;
-    }
-
-    // forge-lint: disable-next-line(mixed-case-function)
-    function onERC1155Received(
-        address operator,
-        address,
-        uint256,
-        uint256,
-        bytes calldata
-    ) external view returns (bytes4) {
-        if (!_acceptsNftFrom(operator)) revert UnauthorizedNFTSender();
-        return IERC1155Receiver.onERC1155Received.selector;
-    }
-
-    // forge-lint: disable-next-line(mixed-case-function)
-    function onERC1155BatchReceived(
-        address operator,
-        address,
-        uint256[] calldata,
-        uint256[] calldata,
-        bytes calldata
-    ) external view returns (bytes4) {
-        if (!_acceptsNftFrom(operator)) revert UnauthorizedNFTSender();
-        return IERC1155Receiver.onERC1155BatchReceived.selector;
+    /**
+     * @notice #3379 B3 part 2 — every selector this code does not carry runs
+     *         in `VaultCommitments` by delegatecall: the commitment steps and
+     *         the NFT receive hooks. That code authorizes each step itself, and
+     *         refuses anything it does not carry.
+     */
+    fallback() external {
+        address code = COMMITMENTS;
+        // Uses memory past the free pointer as scratch only and ends the call,
+        // which the memory-safety rule permits.
+        assembly ("memory-safe") {
+            let p := mload(0x40)
+            calldatacopy(p, 0, calldatasize())
+            let ok := delegatecall(gas(), code, p, calldatasize(), 0, 0)
+            returndatacopy(p, 0, returndatasize())
+            if iszero(ok) { revert(p, returndatasize()) }
+            return(p, returndatasize())
+        }
     }
 
     // Supports interface for ERC165
     function supportsInterface(
         bytes4 interfaceId
-    ) public view virtual override(ERC165Upgradeable, IERC165) returns (bool) {
+    ) public view virtual override returns (bool) {
         return
             interfaceId == type(IERC721Receiver).interfaceId ||
             interfaceId == type(IERC1155Receiver).interfaceId ||

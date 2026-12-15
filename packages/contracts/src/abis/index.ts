@@ -276,6 +276,7 @@ import RateReferenceReadsABI from './RateReferenceReads.json';
 // #3379 B2 — the vault code and its protected-mode rules (standalone).
 import VaipakamVaultImplementationABI from './VaipakamVaultImplementation.json';
 import VaultProtectionABI from './VaultProtection.json';
+import VaultCommitmentsABI from './VaultCommitments.json';
 import VaultRecoveryABI from './VaultRecovery.json';
 
 
@@ -481,6 +482,7 @@ export {
   RateReferenceReadsABI,
   VaipakamVaultImplementationABI,
   VaultProtectionABI,
+  VaultCommitmentsABI,
   VaultRecoveryABI,
 };
 

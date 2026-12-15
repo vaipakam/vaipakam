@@ -195,6 +195,7 @@
     "VaipakamVaultImplementation",
     "VaultProtection",
     "VaultRecovery",
+    "VaultCommitments",
     "RateReference",
     "RateReferenceReads"
   ]

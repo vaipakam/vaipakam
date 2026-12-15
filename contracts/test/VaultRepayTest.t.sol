@@ -32,6 +32,7 @@ import {LibTestGuard} from "./helpers/LibTestGuard.sol";
 import {ReadyBalanceFacet} from "../src/facets/ReadyBalanceFacet.sol";
 import {LibReadyBalance} from "../src/libraries/LibReadyBalance.sol";
 import {StandingInstructionFacet} from "../src/facets/StandingInstructionFacet.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title VaultRepayTest
 /// @notice #4211 — repaying a loan (in full or in part) and adding
@@ -63,7 +64,7 @@ contract VaultRepayTest is SetupTest {
     ///      the borrower; returns nothing (ids are counted by the caller).
     function _createLoanOf(address lending, address collateral) internal {
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -624,7 +625,7 @@ contract VaultRepayTest is SetupTest {
 
     function _createRental() internal returns (uint256) {
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,

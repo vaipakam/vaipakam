@@ -6,6 +6,7 @@ import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {MetricsFacet} from "../src/facets/MetricsFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @dev #769 — `getUserPositionLoansPaginated` / `getUserPositionOffersPaginated`
 ///      bound the per-wallet `balanceOf`-loop so a holder griefed with a huge
@@ -21,7 +22,7 @@ contract MetricsPositionPaginatedTest is SetupTest {
     function _lenderOffer(uint256 amount) internal returns (uint256 offerId) {
         _fundActorVault(lender, mockERC20, amount);
         vm.prank(lender);
-        offerId = OfferCreateFacet(address(diamond)).createOffer(
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,

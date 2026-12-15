@@ -58,6 +58,7 @@ import {VPFIDiscountAccumulatorFacet} from "../../src/facets/VPFIDiscountAccumul
 import {InteractionRewardsFacet} from "../../src/facets/InteractionRewardsFacet.sol";
 import {LibTestPriceGuard} from "../helpers/LibTestPriceGuard.sol";
 import {LibTestTiming} from "../helpers/LibTestTiming.sol";
+import {LibTestOfferPost} from "../helpers/TestOfferPoster.sol";
 
 /**
  * @title Scenario8_BorrowerPreclose
@@ -356,7 +357,7 @@ contract Scenario8_BorrowerPreclose is Test {
 
         // Create active loan: lender creates Lender offer, borrower accepts
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -408,7 +409,7 @@ contract Scenario8_BorrowerPreclose is Test {
 
         // newBorrower creates a Borrower offer (matching loan terms)
         vm.prank(newBorrower);
-        uint256 borrowerOfferId = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        uint256 borrowerOfferId = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             activeLoanId,
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
