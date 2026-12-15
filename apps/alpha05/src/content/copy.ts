@@ -6970,6 +6970,24 @@ export const copy = {
     daysHint: B('From 1 to {{max}} days.'),
     untilLabel: B('Lend until'),
     untilHint: B('No new loan will be agreed to run past the end of this day.'),
+    // #3379 B3 part 2c-3a — the renewal terms the money added is signed under.
+    renewTitle: B('Lending repaid money again'),
+    renewCeilingLabel: B('Most kept lending by putting repaid money back, in {{symbol}}'),
+    renewCeilingHint: A(
+      'You sign this limit with the money you add. It caps the money set aside in this asset plus what its loans still owe, when repaid money is put back to lend again. Type 0 if repaid money should not be put back. It replaces the limit you signed before, and it is never filled in for you.',
+    ),
+    renewInterestLabel: B('Put repaid interest back too, not only the amount lent'),
+    renewUntilLabel: B('Put repaid money back until'),
+    renewUntilHint: B('No repaid money is put back after the end of this day.'),
+    rowRenewCeiling: B('Most kept lending by putting money back'),
+    renewNone: B('None: repaid money is not put back'),
+    rowRenewInterest: B('Repaid interest put back'),
+    renewInterestYes: B('Yes, with the amount lent'),
+    renewInterestNo: B('No, only the amount lent'),
+    rowRenewUntil: B('Money put back until'),
+    loseRenewalTerms: A(
+      'You sign these limits for putting repaid money back with the money added. They replace the ones your lending balance in {{asset}} stood under, for every Auto-lend on it.',
+    ),
     // #3763 — open-ended unless the lender states a period (DefaultPathsDesign.md §3.6).
     setPeriodLabel: B('Lend for a set period'),
     setPeriodHint: A('Pick the last day. No new loan will be agreed to run past it; loans already out run to their own due dates.'),

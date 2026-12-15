@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { decodeFunctionData, encodeEventTopics, encodeAbiParameters, type Abi, type Log } from 'viem';
 import { LendingBalanceFacetABI } from '@vaipakam/contracts/abis';
 import { autoLendDraft, INTENT, setupCall, setupSteps, type ParsedAutoLend } from './autoLend';
+import { NO_RENEWAL } from './renewal';
 import { lendConsentForm } from './consentForm';
 import { openEndedSections } from './autoLendReview';
 import { copyEntry } from '../copy/useCopy';
@@ -141,16 +142,19 @@ const parsed: ParsedAutoLend = {
   minFill: null,
   lendUntilDate: null,
   acceptsProRata: true,
+  renewal: NO_RENEWAL,
 };
+/** A signed LendingBalance commitment, as the send carries it. */
+const PROOF = { proof: 1, nonce: 7n, deadline: 99n, sig: '0x12' as Hex };
 
 describe('the one batch (#3761 §3.4)', () => {
   const draft = autoLendDraft(USDC, WETH, parsed, false, 0, PRESELECTED);
   const e = effectivePreset(PRESELECTED, ready, 'available');
 
   it('sets the terms, adds the money, then the consents and the re-lend setting, every step required', () => {
-    const names = setupSteps(draft, 100n, true, 99n, null, e).map((s) => s.functionName);
+    const names = setupSteps(draft, 100n, true, 99n, null, e, PROOF).map((s) => s.functionName);
     expect(names).toEqual(['setLenderIntent', 'addLendingBalance', 'setInstantSlot', 'setRelendReturns']);
-    const call = setupCall(draft, 100n, 99n, null, false, e);
+    const call = setupCall(draft, 100n, 99n, null, false, e, PROOF);
     expect(call.functionName).toBe('multicall');
     const calls = (call.args as unknown as [{ callData: Hex; allowFailure: boolean }[]])[0];
     expect(calls.every((c) => c.allowFailure === false)).toBe(true);
