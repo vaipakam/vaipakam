@@ -145,7 +145,7 @@ section 8 at commit `fd82367df8`.
 | VLT-158 | N | New. #4211, the builder's design for repaying and adding collateral from the holder's own vault, and the design ruling on it with its amendment after the security review. Approved by the owner on 2026-12-08, 01:51 UTC. | 7c573c95e41cffc5 |
 | VLT-159 | N | New. The design note on a shared top-up from spare collateral (#4534): part of one loan's collateral moves into another loan's own lien, on need only and down to the owner's keep level, and the source loan's lender is shown it. The security review's conditions on it. The owner approved on 2026-12-14, 15:01 UTC. | dd11132a8622028b |
 | VLT-164 | N | New. The basket collateral design (#4537): a loan's collateral of two or three assets under one lien, each asset with its own amount and loan-to-value limit, its assets fixed while the loan is open, valued as the sum of each asset's value times its own limit, and no part release while any asset has no price or one the guard does not vouch for. The owner approved on 2026-12-14, 16:15 UTC. Changed: an asset may be added while the loan is open as VLT-165 allows, up to three, and a loan with one collateral asset becomes a basket that way. The owner approved on 2026-12-15, 02:00 UTC. | f3635cdd8f220f94 |
-| VLT-165 | N | New. The owner approved adding a collateral asset to a live loan on 2026-12-15 (01:51 UTC): only the borrower's side's holder adds one, of an asset the lender's side accepts for adding, under that loan's lien alone. The security review's conditions (01:58 UTC) are in its text: the vault verifies the holder's own call, one exact pull from a wallet, a calm pair at the add, and no part release until the next two hourly checkpoints are calm. The design note of 2026-12-15 is its source (#4537). The owner approved the text on 2026-12-15, 02:00 UTC. | 8e9c52fe2328dd25 |
+| VLT-165 | N | New. The owner approved adding a collateral asset to a live loan on 2026-12-15 (01:51 UTC): only the borrower's side's holder adds one, of an asset the lender's side accepts for adding, under that loan's lien alone. The security review's conditions (01:58 UTC) are in its text: the vault verifies the holder's own call, one exact pull from a wallet, a calm pair at the add, and no part release until the next two hourly checkpoints are calm. The design note of 2026-12-15 is its source (#4537). The owner approved the text on 2026-12-15, 02:00 UTC. Changed: the wait after an add ends once the pair is calm on two hourly checkpoints both written after it, where before it could last for good if a checkpoint was not calm; the security review confirmed the full calm test and that each add starts the count again. The owner approved on 2026-12-15, 02:08 UTC. | d1ca6ab5a085fd84 |
 | VLT-150 | K | OP "3.7.2", item 4, first paragraph. The backstop's vault as a payer: OI "The backstop's buyout" "The backstop's fixed address": as a lender the backstop acts through an ordinary vault it owns (VLT-210, the re-read's E1). | 60aa67d617db94ce |
 | VLT-151 | K | OP "3.7.2", item 4, "The purpose is set by the paying vault". | 20ddbb8a46e333f5 |
 | VLT-152 | K | OP "3.7.2", item 5, last sentence. | f647cca085b0b246 |
@@ -491,6 +491,10 @@ owner's confirmation. Each was read for conflict before it was entered.
   names the add in "Add to it" and the wait after it in "Release in part". The owner approved on
   2026-12-15, 02:00 UTC (#4537). VLT-121, VLT-129, VLT-130 and VLT-142 are unchanged: the add is
   the holder's own authorization in that transaction, and what is added is under one loan's lien.
+- VLT-165's wait after an add ends once the pair is calm on two hourly checkpoints both written
+  after the add; as first approved it waited for the next two checkpoints, so one not calm held
+  part releases for good. The model's "Release in part" row reads the same. The owner approved on
+  2026-12-15, 02:08 UTC.
 
 ## Mistakes answered
 

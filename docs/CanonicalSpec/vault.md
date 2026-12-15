@@ -1722,12 +1722,13 @@ That acceptance is never preset, may be withdrawn at any time, and lapses when t
 holder changes. The asset needs a price the guard vouches for and a calm pair (PRC-641) with the
 lending asset. It comes under that loan's lien alone (VLT-130), so one balance may be split over
 several loans, a part to each, and it never raises the most the loan can owe (VLT-016).
-After an add, no part release is made until the next two hourly checkpoints are calm against the
-add's price. The lender's side is shown the acceptance and each asset added.
+After an add, no part release is made until the pair is calm (PRC-641) on two hourly checkpoints
+both written after it. The lender's side is shown the acceptance and each asset added.
 
 - **Tests owed:** the defaults for a rule, with an asset the lender's side did not accept, an
-  acceptance withdrawn and one lapsed by a sale, a pair not calm, a part release asked inside the
-  wait, and one balance split over two loans.
+  acceptance withdrawn and one lapsed by a sale, a pair not calm, a checkpoint after an add not
+  calm and a release once two later ones are, a second add inside the wait, and one balance split
+  over two loans.
 
 ### Model: a lien
 
@@ -1782,7 +1783,7 @@ add's price. The lender's side is shown the acceptance and each asset added.
 | Replace the other side | Without the leaving side's own record, VLT-132 |
 | Take fresh terms in place | Without the lender's side's consent in the same call, or above the plan's highest rate, VLT-145 |
 | Take a date from a notice | From anyone but the genuine vault of the lender's side's holder, or to a later date, VLT-146 |
-| Release in part | Beyond what still covers the principal owed, or with no price the guard vouches for, VLT-128. Under a shared top-up: while the owner does not hold both borrower tokens, while the receiving loan is not below the owner's trigger, while the group's reserve is not short, or below the keep level, VLT-159. On a basket, while any of its assets has no price or a price the guard does not vouch for, VLT-164. After an asset is added, until the next two hourly checkpoints are calm against the add's price, VLT-165 |
+| Release in part | Beyond what still covers the principal owed, or with no price the guard vouches for, VLT-128. Under a shared top-up: while the owner does not hold both borrower tokens, while the receiving loan is not below the owner's trigger, while the group's reserve is not short, or below the keep level, VLT-159. On a basket, while any of its assets has no price or a price the guard does not vouch for, VLT-164. After an asset is added, until its pair is calm on two hourly checkpoints both written after the add, VLT-165 |
 | Carry to a new loan | While the earlier loan's principal still owed is above nil, or to another holder, VLT-138 |
 | Split for a close-out in kind | With no failed sale, VLT-143 |
 | Add to the rest | On a lien that is not split, VLT-149 |

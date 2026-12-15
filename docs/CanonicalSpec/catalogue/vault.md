@@ -479,7 +479,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-165 unit` |  |
 | `VLT-165 functional` |  |
 | `VLT-165 process lien.add-to-it` |  |
-| `VLT-165 extra` | with an asset the lender's side did not accept, an acceptance withdrawn and one lapsed by a sale, a pair not calm, a part release asked inside the wait, and one balance split over two loans |
+| `VLT-165 extra` | with an asset the lender's side did not accept, an acceptance withdrawn and one lapsed by a sale, a pair not calm, a checkpoint after an add not calm and a release once two later ones are, a second add inside the wait, and one balance split over two loans |
 | `VLT-150 unit` |  |
 | `VLT-150 functional` |  |
 | `VLT-150 process` | on at least one path |
