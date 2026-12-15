@@ -3,12 +3,19 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BudgetExceededError, SpendLedger, readSpendLog, spendSummaryMarkdown } from '../src/ledger.ts';
-import { costOf, profileFor, worstCaseCost } from '../src/pricing.ts';
+import { costOf, estimateInputTokens, profileFor, worstCaseCost } from '../src/pricing.ts';
 import { jobOptionsFromArgs } from '../src/cli.ts';
 
 const tmp = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cj-')), 'spend.jsonl');
 
 describe('pricing', () => {
+  it('bounds a prompt by its UTF-8 bytes, not its characters', () => {
+    // Tamil: one character is three UTF-8 bytes and can be more than one token.
+    const tamil = 'தமிழ்'.repeat(100);
+    expect(estimateInputTokens(tamil)).toBe(Buffer.byteLength(tamil, 'utf8') + 64);
+    expect(estimateInputTokens(tamil)).toBeGreaterThan(tamil.length);
+  });
+
   it('prices a request and halves it in a batch', () => {
     const u = { input_tokens: 1_000_000, output_tokens: 100_000 };
     expect(costOf('claude-sonnet-5-5', u, false)).toBeCloseTo(3);

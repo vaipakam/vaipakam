@@ -145,14 +145,19 @@ export function segmentProblems(english: Segment, reply: string, wording: readon
   const en = parseGuide(english.text);
   const tr = parseGuide(reply);
   for (const e of tr.errors) if (en.errors.length === 0) problems.push(`line ${e.line}: ${e.message}`);
-  // The guide parser finds a section only where its anchor sits directly on
-  // its heading, so the skeleton above can match while the reply has lost a
-  // section (a paragraph slipped between anchor and heading). Compare the
-  // sections the parser finds, so that is this edition's failure, not the
-  // whole run's at the workflow-wide guide check.
-  const shape = (x: typeof en) => x.sections.map((sec) => `${sec.anchor}@${sec.depth}`);
-  if (!same(shape(en), shape(tr))) {
-    problems.push(`sections found [${shape(tr)}] differ from [${shape(en)}] (an anchor must sit directly on its heading)`);
+  // The guide check compares each edition with the English one section by
+  // section: which sections the parser finds (an anchor sitting directly on
+  // its heading), their depth, the statements each names and whether it has
+  // a summary. Comparing that same projection here, from the same parser,
+  // makes any reply the guide check would refuse (a paragraph slipped
+  // between anchor and heading, a marker hidden in a code block) this
+  // edition's failure rather than the whole run's.
+  const shape = (x: typeof en) =>
+    x.sections.map((sec) => `#${sec.anchor}@${sec.depth} statements[${sec.statements}]${sec.summary === null ? '' : ' summary'}`);
+  const want = shape(en);
+  const got = shape(tr);
+  if (!same(want, got)) {
+    problems.push(`sections as the guide check reads them [${got.join('; ')}] differ from [${want.join('; ')}]`);
   }
   for (const hit of wording) problems.push(`refused wording (${hit.rule}) in "${hit.text.trim()}"`);
   return problems;

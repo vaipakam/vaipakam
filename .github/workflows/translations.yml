@@ -51,7 +51,10 @@ jobs:
     if: github.ref == 'refs/heads/main'
     environment: main-only
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    # Three batches run one after another (www, app, guides), each waiting at
+    # most 55 minutes plus up to 10 to cancel: 195 minutes, plus install,
+    # checks and the push.
+    timeout-minutes: 240
     permissions:
       contents: write
       pull-requests: write

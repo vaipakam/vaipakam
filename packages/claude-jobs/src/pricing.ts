@@ -119,11 +119,12 @@ export function worstCaseCost(
 }
 
 /**
- * An upper estimate of a prompt's tokens from its length, for the
- * pre-flight check only (the bill uses the API's own count). English and
- * JSON run near four characters a token; two is used so the estimate stays
- * above the real count, scripts included.
+ * An upper bound on a prompt's tokens, for the pre-flight check only (the
+ * bill uses the API's own count): its UTF-8 length in bytes, since every
+ * token stands for at least one byte, plus an allowance for the request's
+ * framing. Characters are not a bound: one non-Latin character can take
+ * more than one token.
  */
 export function estimateInputTokens(text: string): number {
-  return Math.ceil(text.length / 2) + 64;
+  return Buffer.byteLength(text, 'utf8') + 64;
 }

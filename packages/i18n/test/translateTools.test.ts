@@ -92,12 +92,18 @@ test('a faithful translation passes; a broken skeleton is refused', () => {
   // detaches the section; the parser no longer finds it.
   const detached = good.replace('<a id="one.first"></a>\n\n', '<a id="one.first"></a>\n\nIntro.\n\n');
   assert.notEqual(detached, good);
-  assert.ok(segmentProblems(first, detached).some((p) => p.includes('sections found')));
+  assert.ok(segmentProblems(first, detached).some((p) => p.includes('sections as the guide check reads them')));
 
   // A Setext heading is a heading too, though no line starts with '#'.
   const setext = good.replace('\n\n<!-- summary -->', '\n\nExtra\n---\n\n<!-- summary -->');
   assert.notEqual(setext, good);
   assert.ok(segmentProblems(first, setext).some((p) => p.includes('heading levels')));
+
+  // A marker hidden in a code block keeps the raw comment but loses the
+  // section's summary as the guide check reads it.
+  const fenced = good.replace('<!-- summary -->', '```\n<!-- summary -->\n```');
+  assert.notEqual(fenced, good);
+  assert.ok(segmentProblems(first, fenced).some((p) => p.includes('sections as the guide check reads them')));
 });
 
 test('unwrap strips a fence around the whole reply only', () => {
