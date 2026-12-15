@@ -168,7 +168,7 @@ contract PriorityRoutingPerkTest is SetupTest {
         vm.prank(lender);
         ERC20(mockERC20).approve(address(diamond), amount);
         vm.prank(lender);
-        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, amount);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, amount);
     }
 
     function _setPriority(bool enabled) internal {

@@ -468,7 +468,7 @@ contract DeployDiamondIntegrationTest is Test, DiamondFacetNames {
         assertGt(template.code.length, 0, "adapter template has no code");
         vm.prank(admin);
         vm.expectRevert(AggregatorAdapterFactoryFacet.AdapterAlreadyInitialized.selector);
-        AggregatorAdapterFactoryFacet(diamond).initializeAdapterImplementation();
+        AggregatorAdapterFactoryFacet(diamond).initializeAdapterImplementation(diamond);
     }
 
     /// @notice #3272 — Step 5c-ii builds the PriceGuard on the chain's feed

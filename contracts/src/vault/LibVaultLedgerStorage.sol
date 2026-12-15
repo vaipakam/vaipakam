@@ -40,6 +40,10 @@ library LibVaultLedgerStorage {
         ///         `liened` figure is the sum of these rows plus the liens of
         ///         the families part 3 turns into amounts held for a position.
         mapping(bytes32 key => LibVaultLienTypes.Lien) liens;
+        /// @notice #3379 B3 part 2c-3a — per row key of a balance the owner
+        ///         keeps, the commitment it stands under and its renewal
+        ///         ceiling (`LibVaultLienTypes.Standing`).
+        mapping(bytes32 key => LibVaultLienTypes.Standing) standing;
     }
 
     function layout() internal pure returns (Layout storage l) {

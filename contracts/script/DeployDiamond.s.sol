@@ -208,6 +208,7 @@ import {ArtifactRootBase} from "./lib/ArtifactRoot.sol";
 import {FacetSelectors} from "./lib/FacetSelectors.sol";
 import {StorageLayoutRecord} from "./lib/StorageLayoutRecord.sol";
 import {ArtifactDeploy} from "./lib/ArtifactDeploy.sol";
+import {AggregatorAdapterImplementation} from "../src/AggregatorAdapterImplementation.sol";
 import {FeedRegistryDeployment} from "./lib/FeedRegistryDeployment.sol";
 import {PriceGuardDeployment} from "./lib/PriceGuardDeployment.sol";
 import {PriceGuardReader} from "../src/oracle/PriceGuardReader.sol";
@@ -1477,7 +1478,9 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // not at configure, because the storage-layout anchor this run
         // writes at the end of the run binds the adapter template: set later, it would
         // leave the chain's record describing a different template.
-        AggregatorAdapterFactoryFacet(diamond).initializeAdapterImplementation();
+        AggregatorAdapterFactoryFacet(diamond).initializeAdapterImplementation(
+            ArtifactDeploy.deploy(type(AggregatorAdapterImplementation).name)
+        );
 
         // 5d. #3204 — the vault code and the VaultBeacon every vault resolves
         // it through. The implementation's initializers must be disabled at

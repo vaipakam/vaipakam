@@ -79,6 +79,22 @@ library LibVaultLienTypes {
         bool fullTermMin;
     }
 
+    /// @notice What a balance the owner keeps stands under, apart from its
+    ///         row (which is deleted when drawn to zero while its loans are
+    ///         out): the latest owner commitment that widened it and, for a
+    ///         lending balance, the renewal terms that commitment signed. A
+    ///         renewal (a keeper re-setting-aside what a loan this balance
+    ///         funded returned) is bounded by them: `renewCeiling` caps the
+    ///         set-aside amount plus what its loans still owe (0 = no
+    ///         renewal), `renewInterest` lets returned interest be renewed as
+    ///         well as principal, and none runs after `renewUntil`.
+    struct Standing {
+        bytes32 commitment;
+        uint256 renewCeiling;
+        bool renewInterest;
+        uint64 renewUntil;
+    }
+
     /// @notice The key of the lien of `class_` for `ref`.
     function key(uint8 class_, uint256 ref) internal pure returns (bytes32) {
         return keccak256(abi.encode(class_, ref));

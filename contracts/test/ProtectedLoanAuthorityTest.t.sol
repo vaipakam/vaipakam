@@ -133,7 +133,7 @@ contract ProtectedLoanAuthorityTest is SetupTest {
         ERC20Mock(mockERC20).mint(borrower, 10 ether);
         vm.startPrank(borrower);
         ERC20(mockERC20).approve(address(diamond), 10 ether);
-        StandingInstructionFacet(address(diamond)).fundBorrowingReserve(0, loanId, 0, 10 ether);
+        LibTestOfferPost.fundBorrowingReserve(address(diamond), 0, loanId, 0, 10 ether);
         vm.stopPrank();
 
         address nominee = makeAddr("borrowerController");
@@ -183,7 +183,7 @@ contract ProtectedLoanAuthorityTest is SetupTest {
         ERC20Mock(mockERC20).mint(borrower, 10 ether);
         vm.startPrank(borrower);
         ERC20(mockERC20).approve(address(diamond), 10 ether);
-        StandingInstructionFacet(address(diamond)).fundBorrowingReserve(0, loanId, 0, 10 ether);
+        LibTestOfferPost.fundBorrowingReserve(address(diamond), 0, loanId, 0, 10 ether);
         vm.stopPrank();
 
         address nominee = makeAddr("borrowerController");

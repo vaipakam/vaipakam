@@ -647,7 +647,8 @@ library Deployments {
     /// @notice #4455 — the platform's own sequencer outage record the clock reads.
     function writeSequencerOutageRecord(address a) internal { _writeAddr(".sequencerOutageRecord", a); }
     /// @notice #3893 — the aggregator adapter feature's shared implementation,
-    ///         deployed once by `initializeAdapterImplementation`.
+    ///         deployed from its artifact and published once by
+    ///         `initializeAdapterImplementation`.
     function writeAggregatorAdapterTemplate(address a) internal { _writeAddr(".aggregatorAdapterTemplate", a); }
     /// @notice #3337 part 1 — the rate reference the registry's
     ///         RATE_REFERENCE pointer names at deploy.

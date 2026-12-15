@@ -309,7 +309,7 @@ contract RecoveredReplacedAccountTest is SetupTest {
         deal(mockERC20, borrower, ERC20(mockERC20).balanceOf(borrower) + 3 ether);
         vm.startPrank(borrower);
         ERC20(mockERC20).approve(address(diamond), 3 ether);
-        uint256 b = StandingInstructionFacet(address(diamond)).fundBorrowingReserve(0, loanId, 0, 3 ether);
+        uint256 b = LibTestOfferPost.fundBorrowingReserve(address(diamond), 0, loanId, 0, 3 ether);
         vm.stopPrank();
         _protect(borrower);
 
@@ -336,7 +336,7 @@ contract RecoveredReplacedAccountTest is SetupTest {
         deal(mockERC20, lender, ERC20(mockERC20).balanceOf(lender) + 5 ether);
         vm.startPrank(lender);
         ERC20(mockERC20).approve(address(diamond), 5 ether);
-        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, 5 ether);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, 5 ether);
         vm.stopPrank();
         _protect(lender);
 

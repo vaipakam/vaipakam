@@ -179,7 +179,7 @@
       "evidence": "apps/keeper/src/matcher.ts",
       "note": "#3864: refused while the network is closing (NetworkClosing), by name, the closing part of the opening rule only; the held payments stay for the position holder's claim, and the keeper's matcher should disarm the step at the switch; #3934 (K3): anyone may run it while the origin slot lends again what comes back (the owner always), with no service-capacity charge, once per held payment (the held amount is taken); the keeper pass reads getRelendReturns per slot (the AUTO_ROLL keeper bit is retired, no approval is read) and does not read keepersPaused"
     },
-    "LendingBalanceFacet.addLendingBalance(address,uint256)": {
+    "LendingBalanceFacet.addLendingBalance(address,uint256,uint256,bool,uint64,struct:LibVaultCommitmentTypes.VaultProof)": {
       "class": "user",
       "why": "the caller adds to its own lending balance from its own vault and wallet; nothing is owed to anyone else"
     },

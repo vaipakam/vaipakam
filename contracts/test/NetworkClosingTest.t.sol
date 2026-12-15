@@ -374,7 +374,7 @@ contract NetworkClosingTest is SetupTest, NetworkClosingBase {
         );
         _expectClosing(since);
         vm.prank(lender);
-        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, 1 ether);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, 1 ether);
     }
 
     function test_Extension_Refused() public {
@@ -390,7 +390,7 @@ contract NetworkClosingTest is SetupTest, NetworkClosingBase {
         ERC20Mock(mockERC20).mint(borrower, 10 ether);
         vm.startPrank(borrower);
         ERC20(mockERC20).approve(address(diamond), 10 ether);
-        StandingInstructionFacet(address(diamond)).fundBorrowingReserve(b, 0, 0, 10 ether);
+        LibTestOfferPost.fundBorrowingReserve(address(diamond), b, 0, 0, 10 ether);
         vm.stopPrank();
         (uint64 opensAt,,) = AutoLifecycleFacet(address(diamond)).getAutoExtendWindow(loanId);
         if (vm.getBlockTimestamp() < opensAt) vm.warp(opensAt);
@@ -477,7 +477,7 @@ contract NetworkClosingTest is SetupTest, NetworkClosingBase {
 
         ERC20Mock(mockERC20).mint(borrower, PRINCIPAL * 2);
         vm.startPrank(borrower);
-        uint256 b = StandingInstructionFacet(address(diamond)).fundBorrowingReserve(0, loanId, 0, 10 ether);
+        uint256 b = LibTestOfferPost.fundBorrowingReserve(address(diamond), 0, loanId, 0, 10 ether);
         StandingInstructionFacet(address(diamond)).withdrawBorrowingReserve(borrower, b, 0, 4 ether);
         StandingInstructionFacet.InstructionInput memory cfg;
         cfg.repayAtDue = true;
@@ -620,7 +620,7 @@ contract NetworkClosingIntentTest is SetupTest, NetworkClosingBase {
         vm.prank(lender);
         ERC20(mockERC20).approve(address(diamond), amount);
         vm.prank(lender);
-        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, amount);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, amount);
     }
 
     function _newBorrower(string memory name) internal returns (address b) {

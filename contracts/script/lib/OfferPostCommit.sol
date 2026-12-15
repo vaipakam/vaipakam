@@ -156,6 +156,25 @@ library OfferPostCommit {
         );
     }
 
+    /// @notice #3379 B3 part 2c-3a — a signature proof, by the holder of
+    ///         `key`, of its `LendingBalance` commitment adding `amount` of
+    ///         `asset` with no renewal. Resolves (or creates) the vault, so run
+    ///         it inside `vm.startBroadcast(key)` before the add.
+    function lendingBalanceProof(uint256 key, address diamond, address asset, uint256 amount)
+        internal
+        returns (T.VaultProof memory)
+    {
+        address owner = vm.addr(key);
+        address vault = OfferCreateFacet(diamond).getUserVault(owner);
+        uint256 nonce = uint256(keccak256(abi.encode(owner, vm.getNonce(owner), asset, amount)));
+        uint256 deadline = block.timestamp + 1 days;
+        bytes32 h = T.structHash(
+            T.KIND_LENDING_BALANCE, abi.encode(nonce, deadline, asset, uint256(0), amount, uint256(0), false, uint64(0))
+        );
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(key, digest(vault, h));
+        return T.VaultProof({proof: T.PROOF_SIG, nonce: nonce, deadline: deadline, sig: abi.encodePacked(r, s, v)});
+    }
+
     /// @notice A call proof nobody authorized, for a refusal probe whose
     ///         expected refusal comes before the vault checks the commitment.
     function unproven() internal view returns (T.VaultProof memory) {

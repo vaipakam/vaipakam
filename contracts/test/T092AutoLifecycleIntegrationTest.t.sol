@@ -765,7 +765,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         ERC20Mock(mockERC20).mint(who, amount);
         vm.startPrank(who);
         ERC20(mockERC20).approve(address(diamond), amount);
-        b = _si().fundBorrowingReserve(0, loanId, 0, amount);
+        b = LibTestOfferPost.fundBorrowingReserve(address(diamond), 0, loanId, 0, amount);
         vm.stopPrank();
     }
 
@@ -2296,11 +2296,11 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         vm.startPrank(lender);
         ERC20(mockERC20).approve(address(diamond), 1 ether);
         vm.expectPartialRevert(LibBorrowing.BorrowingNotOwner.selector);
-        _si().fundBorrowingReserve(0, loanId, 0, 1 ether);
+        LibTestOfferPost.fundBorrowingReserve(address(diamond), 0, loanId, 0, 1 ether);
         vm.stopPrank();
         vm.prank(borrower);
         vm.expectRevert(StandingInstructionFacet.LoanReserveZeroAmount.selector);
-        _si().fundBorrowingReserve(0, loanId, 0, 0);
+        LibTestOfferPost.fundBorrowingReserve(address(diamond), 0, loanId, 0, 0);
         _admin().setAutoExtendEnabled(false);
         uint256 b = _fundReserve(loanId, borrower, 1 ether);
         assertEq(_rsv(b, borrower), 1 ether, "funded with the switch off");
@@ -2347,7 +2347,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         vm.expectRevert(
             abi.encodeWithSelector(LibBorrowing.BorrowingLoanNotEligible.selector, loanId)
         );
-        _si().fundBorrowingReserve(0, loanId, 0, 1 ether);
+        LibTestOfferPost.fundBorrowingReserve(address(diamond), 0, loanId, 0, 1 ether);
     }
 
     // ─── #3649 — an extension pays the initiation fee for the added term ──

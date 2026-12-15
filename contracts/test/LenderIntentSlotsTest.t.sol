@@ -92,7 +92,7 @@ contract LenderIntentSlotsTest is SetupTest {
         vm.prank(lender);
         ERC20(mockERC20).approve(address(diamond), amount);
         vm.prank(lender);
-        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, amount);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, amount);
     }
 
     function _waitOut(uint8 slot) internal {
@@ -369,6 +369,6 @@ contract LenderIntentSlotsTest is SetupTest {
         vm.expectEmit(true, true, true, true, address(diamond));
         emit LendingBalanceFacet.LendingBalanceAdded(lender, mockERC20, 1 ether, 1 ether, 3 * PRINCIPAL + 1 ether);
         vm.prank(lender);
-        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, 1 ether);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, 1 ether);
     }
 }

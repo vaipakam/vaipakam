@@ -58,6 +58,10 @@
       "types": "./src/acceptCommitment.ts",
       "default": "./src/acceptCommitment.ts"
     },
+    "./vaultFundingCommitment": {
+      "types": "./src/vaultFundingCommitment.ts",
+      "default": "./src/vaultFundingCommitment.ts"
+    },
     "./offerPostCommitment": {
       "types": "./src/offerPostCommitment.ts",
       "default": "./src/offerPostCommitment.ts"
