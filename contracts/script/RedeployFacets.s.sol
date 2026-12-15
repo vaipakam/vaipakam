@@ -1308,9 +1308,12 @@ contract RedeployFacets is Script {
     ///      `SaleFloorFacet.saleFloorBps`, which in turn reads OracleFacet's
     ///      close-out depth tier; this script carries neither of those hosts,
     ///      so against an older Diamond every forced sale and partial
-    ///      liquidation would revert `FunctionDoesNotExist`. The crossing is a
-    ///      fresh deploy or `RefreshAllFacetsInPlace`. Called before the
-    ///      broadcast starts.
+    ///      liquidation would revert `FunctionDoesNotExist`. #4422 changed
+    ///      the selector (the floor now takes the loan id), so a Diamond
+    ///      that routes only the older four-argument floor is refused here
+    ///      too. The crossing is a fresh deploy or `RefreshAllFacetsInPlace`
+    ///      (whose stale-route sweep removes the old selector). Called before
+    ///      the broadcast starts.
     function _requireSaleFloorRule(address diamond) internal view {
         if (IDiamondLoupe(diamond).facetAddress(SaleFloorFacet.saleFloorBps.selector) == address(0)) {
             revert PredatesSaleFloorRule(diamond);
