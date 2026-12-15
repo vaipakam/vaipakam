@@ -300,11 +300,16 @@ contract VaultCommitments {
                 held := tload(slot)
                 tstore(slot, 0)
             }
-            if (held == 0) revert CommitmentNotProven(h, proof);
+            // With no authorization in this transaction, a contract-wallet
+            // owner may still have approved the commitment in its own state:
+            // it is asked through ERC-1271 with an empty signature, by static
+            // call. An owner without code never passes this.
+            if (held == 0 && !SignatureChecker.isValidERC1271SignatureNow(_owner(), _digest(h), "")) {
+                revert CommitmentNotProven(h, proof);
+            }
         } else if (proof == T.PROOF_SIG) {
-            bytes32 digest = keccak256(abi.encodePacked("\x19\x01", _domainSeparator(), h));
             // An ERC-1271 owner is asked by static call, so it cannot re-enter.
-            if (!SignatureChecker.isValidSignatureNow(_owner(), digest, sig)) revert CommitmentNotProven(h, proof);
+            if (!SignatureChecker.isValidSignatureNow(_owner(), _digest(h), sig)) revert CommitmentNotProven(h, proof);
         } else if (proof == T.PROOF_NFT) {
             C.NftSend memory s = c.nftSend[h][asset];
             if (s.asset == address(0)) revert CommitmentNotProven(h, proof);
@@ -382,6 +387,11 @@ contract VaultCommitments {
 
     function _owner() private view returns (address) {
         return ICommitmentsVaultSelf(address(this)).vaultOwner();
+    }
+
+    /// @dev The typed-data digest of commitment `h` in this vault's domain.
+    function _digest(bytes32 h) private view returns (bytes32) {
+        return keccak256(abi.encodePacked("\x19\x01", _domainSeparator(), h));
     }
 
     function _domainSeparator() private view returns (bytes32) {

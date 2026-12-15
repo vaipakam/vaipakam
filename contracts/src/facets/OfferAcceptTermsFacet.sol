@@ -122,7 +122,9 @@ contract OfferAcceptTermsFacet is IVaipakamErrors {
         //     which opens under it later in this transaction. A signature is
         //     checked in the vault's own domain (ECDSA or ERC-1271); with no
         //     signature, the owner must have authorized the commitment in its
-        //     vault earlier in this transaction (a smart account's batch).
+        //     vault earlier in this transaction (a smart account's batch), or
+        //     be a contract wallet whose ERC-1271 answer approves the digest
+        //     with an empty signature.
         IVaultCommitmentsOpen(LibUserVault.getOrCreate(acceptor)).openCommitted(
             LibVaultCommitmentTypes.KIND_ACCEPT,
             LibAcceptTerms.commitmentTerms(terms),
