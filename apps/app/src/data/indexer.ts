@@ -213,6 +213,26 @@ export interface IndexedLoanFlows {
   swapToRepayIntent?: { positionMovedSinceOpened?: boolean | null };
   /** The open offers bound to the loan's positions. */
   positionFlows?: (IndexedPositionFlow & { offerId: number; status: string })[];
+  /** #3334 — the loan's live grace-period sale order and the agent's record
+   *  of handing it to the order relay. Absent on an older worker, null when
+   *  the indexer holds no live order; `relay` null when nothing was sent.
+   *  Both read as UNKNOWN, never as "shown to buyers". */
+  graceSale?: IndexedGraceSale | null;
+}
+
+/** #3334 — see {@link IndexedLoanFlows.graceSale}. */
+export interface IndexedGraceSale {
+  orderHash: string;
+  poster: string;
+  byAnyone: boolean;
+  endTime: number;
+  relay: {
+    status: string;
+    attempts: number;
+    lastAttemptAt: number | null;
+    acknowledgedAt: number | null;
+    lastError: string | null;
+  } | null;
 }
 
 export function fetchLoanFlows(chainId: number, loanId: number): Promise<IndexedLoanFlows | null> {
