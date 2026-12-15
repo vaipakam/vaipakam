@@ -1456,9 +1456,12 @@ of its own: an amount set aside to lend, or a loan reserve.
 It names the asset, the amount and what may draw on it.
 It has no position token and no other side, and it is never bound.
 It is drawn only as its commitment allows (VLT-121, VLT-124).
+An amount set aside to lend grows without its owner only by a renewal its commitment allows,
+from what its own loans returned, up to the most its owner named, before its end date.
 What is not drawn is released by the one it answers to (VLT-140).
 
-- **Tests owed:** the defaults for a rule, for each kind of reserved commitment.
+- **Tests owed:** the defaults for a rule, for each kind of reserved commitment, and a renewal
+  from money its own loans did not return, past the most its owner named, and after its end date.
 
 ### VLT-142 · rule
 

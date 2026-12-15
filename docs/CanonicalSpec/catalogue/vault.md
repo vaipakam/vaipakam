@@ -417,7 +417,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-141 unit` |  |
 | `VLT-141 functional` |  |
 | `VLT-141 process` | on at least one path |
-| `VLT-141 extra` | for each kind of reserved commitment |
+| `VLT-141 extra` | for each kind of reserved commitment, and a renewal from money its own loans did not return, past the most its owner named, and after its end date |
 | `VLT-142 unit` |  |
 | `VLT-142 functional` |  |
 | `VLT-142 process lien.pay-the-other-side-leaving-nothing` |  |

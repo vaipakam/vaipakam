@@ -130,7 +130,7 @@ section 8 at commit `fd82367df8`.
 | VLT-138 | K | Same three places. | ecb9d022946ab557 |
 | VLT-139 | K | OP "3.7.3", "An NFT rental". OI "The NFT rental", for the daily rent. | a653b9bc317fa40f |
 | VLT-140 | C | OP "3.7.2", item 2, last sentence, and OP "3.7.4", the row on a mandate or a reserve: "the owner's own call". A loan reserve: PR "Standing Instructions", "The reserve belongs to whoever deposited it .. whether or not they still hold the position .. an extension draws only the current holder's reserve". Drawn only while its owner holds the token: the same line, the due-date plan design ("live for the current holder") and the exit instruction's skip "the holder is no longer the wallet that set it". Changed: the statement lists the commitments it covers. Entered for the owner's confirmation with this folder, under his approval of the section on 2026-11-22, 09:56 UTC. Changed again with section 5, and after its approval: after a replacement the holding of the wallet whose own vault it is counts as the owner's. The owner confirmed the clause with section 5 on 2026-11-23, 01:42 UTC; its present words, raised by the review of this folder, are entered for his confirmation with this folder. Changed with section 7: on a recovered account anyone may also release an amount set aside to lend. Confirmed by the owner with section 7 on 2026-11-23, 06:03 UTC. | 63f720ff9f9d8098 |
-| VLT-141 | K | OP "3.7.2", item 2 (the lending mandate, a loan's two reserves) and "A borrowing holds no lien". | b40abafdeab3eb70 |
+| VLT-141 | C | OP "3.7.2", item 2 (the lending mandate, a loan's two reserves) and "A borrowing holds no lien". Changed: an amount set aside to lend grows without its owner only by a renewal its commitment allows, from what its own loans returned, up to the most its owner named, before its end date. Raised by the vault's build (#3379); the owner approved on 2026-12-15, 11:36 UTC. | 391f4f33b7306d8d |
 | VLT-142 | K | OP "3.7.4", the rows "A lien released into free balance", "A payment to the other side" and "What is left of a lien". OP "3.7.6". OI "The backstop's buyout". Changed with section 7: a recovery ends no collateral lien, so it is no longer named among the ways one ends. Confirmed by the owner with section 7 on 2026-11-23, 06:03 UTC. | 7ac02c727fc16d82 |
 | VLT-143 | K | OI "The held-amount families" (the custody after a failed sale stays under the collateral lien) and "The backstop's buyout" (the split, the slice, valued once when the split is recorded). Changed: the record keeps the price read and the amount owed that the slice was valued against. Entered for the owner's confirmation with this folder, under his approval of the section on 2026-11-22, 09:56 UTC. | 97a0d326e26f39af |
 | VLT-144 | K | OI "The backstop's buyout", all of it. | a9d74d00dc452037 |
@@ -495,6 +495,12 @@ owner's confirmation. Each was read for conflict before it was entered.
   after the add; as first approved it waited for the next two checkpoints, so one not calm held
   part releases for good. The model's "Release in part" row reads the same. The owner approved on
   2026-12-15, 02:08 UTC.
+- VLT-141 lets an amount set aside to lend grow without its owner by a renewal: when a loan it
+  funded returns money, an Auto-lend step run while the owner is away may set that money aside
+  again, up to the most the owner named in the commitment and only before its end date. Without
+  it the statement read as if only the owner could ever widen the amount, and a slot could not
+  roll its loans. Raised by the vault's build (#3379); the owner approved on 2026-12-15,
+  11:36 UTC.
 
 ## Mistakes answered
 
