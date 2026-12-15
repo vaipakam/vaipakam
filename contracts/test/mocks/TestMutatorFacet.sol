@@ -18,6 +18,8 @@ import {LibConsolidation} from "../../src/libraries/LibConsolidation.sol";
 import {LibPositionNFT} from "../../src/libraries/LibPositionNFT.sol";
 import {LibCollateralSettlement} from "../../src/libraries/LibCollateralSettlement.sol";
 import {LibPrepayCleanup} from "../../src/libraries/LibPrepayCleanup.sol";
+import {LibHolderStepGuard} from "../../src/libraries/LibHolderStepGuard.sol";
+import {VaultOutflowTypes} from "../../src/vault/VaultOutflowTypes.sol";
 
 /// @title TestMutatorFacet
 /// @notice Test-only facet that exposes full struct setters for Loan and
@@ -2802,5 +2804,12 @@ contract TestMutatorFacet {
         uint256 cur = figure == LibVaultLedger.TRACKED ? t : figure == LibVaultLedger.LIENED ? e : h;
         if (amount > cur) LibVaultLedger.adjust(user, figure, asset, tokenId, amount - cur, true);
         else if (cur > amount) LibVaultLedger.adjust(user, figure, asset, tokenId, cur - amount, false);
+    }
+
+    /// @dev #3334 — the vault guard's grant check alone, outside a movement,
+    ///      so a test can show what it refuses independently of the fill's
+    ///      pre-hook.
+    function checkGrantRaw(address user, VaultOutflowTypes.Grant calldata g) external view {
+        LibHolderStepGuard.checkGrant(user, g);
     }
 }

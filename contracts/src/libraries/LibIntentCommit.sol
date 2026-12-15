@@ -153,6 +153,9 @@ library LibIntentCommit {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
         if (s.intentCommits[loanId].orderHash != bytes32(0)) revert IntentAlreadyCommitted(loanId);
+        // #3334 — no grace record outlives its commit: a new commit starts
+        // with none (the grace facet writes its own after this returns).
+        delete s.graceSaleOrders[loanId];
         address vault = s.userVaipakamVaults[loan.borrower];
         // Two live orders of one maker sharing a nonce share one bit-slot, and
         // the first fill would invalidate both: refused, per maker.

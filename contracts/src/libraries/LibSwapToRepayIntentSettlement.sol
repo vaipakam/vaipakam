@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {VaultOutflowTypes} from "../vault/VaultOutflowTypes.sol";
 import {LibVaultOutflow} from "./LibVaultOutflow.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibGraceSale} from "./LibGraceSale.sol";
 import {LibMetricsHooks} from "./LibMetricsHooks.sol";
 import {LibFacet} from "./LibFacet.sol";
 import {ITreasuryFeeHost} from "../interfaces/ITreasuryFeeHost.sol";
@@ -176,7 +177,7 @@ library LibSwapToRepayIntentSettlement {
         // a grace-period order by anyone is a forced close, not the holder's
         // choice, so the lock never stops it (the holder's own order still
         // waits).
-        if (!s.graceSaleOrders[loanId].byAnyone) {
+        if (!LibGraceSale.isForcedOrder(loanId)) {
             LibProtectedAccount.requirePositionNotHeld(LibPositionNFT.ownerOf(s.loans[loanId].borrowerTokenId));
         }
         uint256 lot = commit.makerAmount;

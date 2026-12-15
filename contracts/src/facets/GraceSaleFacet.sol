@@ -108,6 +108,11 @@ contract GraceSaleFacet is DiamondReentrancyGuard, DiamondPausable {
     ///         guarded value it falls from (0 when it sits at the floor) and
     ///         `minPrice` is 0 (the floor). For the holder's own order `route`
     ///         is `LibGraceSale.ROUTE_NOT_READ` and `sizing` HolderChosen.
+    ///         The whole signed order and its extension, enough to submit it
+    ///         to a relay from chain alone, are read with
+    ///         `SwapToRepayIntentFacet.getIntentCommit(loanId)` while it is
+    ///         live (maker, receiver, both assets, both amounts, salt,
+    ///         makerTraits, extension).
     /// @custom:event-category state-change/loan-mutation
     event GraceSaleOrderPosted(
         uint256 indexed loanId,

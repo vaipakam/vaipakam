@@ -543,7 +543,8 @@ contract RepayPeriodicFacet is DiamondReentrancyGuard, DiamondPausable, IVaipaka
         returns (PartialRepayPreview memory p)
     {
         LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
-        if (LibVaipakam.storageSlot().intentCommits[loanId].orderHash != bytes32(0)) {
+        // #3334 — the entry takes an order by anyone down rather than refuse.
+        if (LibGraceSale.intentBlocksRepay(loanId)) {
             p.refusal = abi.encodeWithSelector(IntentPending.selector, loanId);
             return p;
         }

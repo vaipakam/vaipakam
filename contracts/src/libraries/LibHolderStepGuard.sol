@@ -8,6 +8,7 @@ import {LibProtectedAccount} from "./LibProtectedAccount.sol";
 import {LibWithdrawalDelay} from "./LibWithdrawalDelay.sol";
 import {LibLienDraw} from "./LibLienDraw.sol";
 import {LibListingEscrow} from "./LibListingEscrow.sol";
+import {LibGraceSale} from "./LibGraceSale.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {VaultOutflowTypes, OutflowReason} from "../vault/VaultOutflowTypes.sol";
 
@@ -144,8 +145,7 @@ library LibHolderStepGuard {
         // waits nor stops for a lock. Only GraceSaleFacet writes the order,
         // and only the intent fill's pre-hook opens this grant class for it.
         if (
-            g.class_ == VaultOutflowTypes.GrantClass.OrderTaker
-                && LibVaipakam.storageSlot().graceSaleOrders[g.ref].byAnyone
+            g.class_ == VaultOutflowTypes.GrantClass.OrderTaker && LibGraceSale.isForcedOrder(g.ref)
         ) return;
         enforce(loan, user);
     }

@@ -174,9 +174,34 @@ library LibGraceSale {
      *         the facets that inline this library carry no teardown code.
      */
     function clearAnyoneOrderOrRequireNoIntent(uint256 loanId) internal {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        if (s.intentCommits[loanId].orderHash == bytes32(0)) return;
-        if (!s.graceSaleOrders[loanId].byAnyone) revert IVaipakamErrors.IntentPending(loanId);
+        if (LibVaipakam.storageSlot().intentCommits[loanId].orderHash == bytes32(0)) return;
+        if (!isForcedOrder(loanId)) revert IVaipakamErrors.IntentPending(loanId);
         LibFacet.crossFacetCall(abi.encodeCall(IGraceSaleClear.clearGraceSaleByAnyone, (loanId)), bytes4(0));
+    }
+
+    /**
+     * @notice #3334 — whether loan `loanId`'s one live intent commit is a
+     *         grace-period order posted by ANYONE: a forced close, not a step
+     *         the holder chose. The ONE reading of that fact: the fill's
+     *         pre-hook (account-lock gate) and the vault guard's grant check
+     *         ask it, so they cannot drift. True only while a commit is live
+     *         AND its grace record says by anyone; every path that ends a
+     *         commit deletes the record with it ({LibIntentCommit.teardown},
+     *         the fill's post-hook) and registration clears any left over.
+     */
+    function isForcedOrder(uint256 loanId) internal view returns (bool) {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        return s.intentCommits[loanId].orderHash != bytes32(0) && s.graceSaleOrders[loanId].byAnyone;
+    }
+
+    /**
+     * @notice #3334 — whether a live intent commit stops a repayment or cure
+     *         of loan `loanId` (`IntentPending`): a commit the holder chose
+     *         does; an order by anyone does not, since the step takes it down
+     *         ({clearAnyoneOrderOrRequireNoIntent}). The previews read this so
+     *         they answer as the entries do.
+     */
+    function intentBlocksRepay(uint256 loanId) internal view returns (bool) {
+        return LibVaipakam.storageSlot().intentCommits[loanId].orderHash != bytes32(0) && !isForcedOrder(loanId);
     }
 }
