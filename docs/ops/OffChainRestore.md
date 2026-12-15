@@ -1617,6 +1617,8 @@ DELETE FROM rental_rights; \
 DELETE FROM user_vaults; \
 DELETE FROM notifications; \
 DELETE FROM swap_to_repay_intents; \
+DELETE FROM grace_sale_orders; \
+DELETE FROM grace_sale_relay; \
 DELETE FROM position_side_moves; \
 DELETE FROM loan_reconcile_quarantine; \
 DELETE FROM loans; \
