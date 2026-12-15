@@ -109,8 +109,9 @@ contract BasketFacet is IVaipakamErrors, IBasketHealth {
     ///         market), so it cannot back a basket.
     error BasketLegNotLiquid(address asset);
 
-    /// @notice A lender's leg must state its own cap above zero and no
-    ///         amount; a borrower's leg must state an amount and no caps.
+    /// @notice A lender's leg must state its own cap above zero, no amount
+    ///         and no line bound; a borrower's leg must state an amount and
+    ///         no caps (its line bound, #4475, is its own: 0 accepts any).
     error BasketLegTermsInvalid(address asset);
 
     /**
@@ -163,7 +164,8 @@ contract BasketFacet is IVaipakamErrors, IBasketHealth {
             address a = legs[i].asset;
             if (
                 lenderSide
-                    ? (legs[i].lenderCapBps == 0 || legs[i].amount != 0 || legs[i].openingCapBps != 0)
+                    ? (legs[i].lenderCapBps == 0 || legs[i].amount != 0 || legs[i].openingCapBps != 0
+                        || legs[i].minLineBps != 0)
                     : (legs[i].amount == 0 || legs[i].lenderCapBps != 0 || legs[i].openingCapBps != 0)
             ) revert BasketLegTermsInvalid(a);
             LibFacet.requireAssetNotPaused(a);

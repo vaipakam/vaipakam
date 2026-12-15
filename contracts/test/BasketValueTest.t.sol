@@ -199,9 +199,9 @@ contract BasketValueFacetTest is Test {
         returns (LibVaipakam.BasketLeg[] memory legs)
     {
         legs = new LibVaipakam.BasketLeg[](3);
-        legs[0] = LibVaipakam.BasketLeg(A, a, withCaps ? 6500 : 0, 0);
-        legs[1] = LibVaipakam.BasketLeg(B, b, withCaps ? 6000 : 0, 0);
-        legs[2] = LibVaipakam.BasketLeg(C, c, withCaps ? 5000 : 0, 0);
+        legs[0] = LibVaipakam.BasketLeg(A, a, withCaps ? 6500 : 0, 0, 0);
+        legs[1] = LibVaipakam.BasketLeg(B, b, withCaps ? 6000 : 0, 0, 0);
+        legs[2] = LibVaipakam.BasketLeg(C, c, withCaps ? 5000 : 0, 0, 0);
     }
 
     function test_openingCap_lenderCapLowers() public view {

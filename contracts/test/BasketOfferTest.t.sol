@@ -19,7 +19,9 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 /// @notice #4537 A3 — posting and cancelling a basket offer.
 contract BasketOfferTest is SetupTest {
-    event BasketLegsOffered(uint256 indexed offerId, address[] assets, uint256[] amounts, uint16[] lenderCapsBps);
+    event BasketLegsOffered(
+        uint256 indexed offerId, address[] assets, uint256[] amounts, uint16[] lenderCapsBps, uint16[] minLinesBps
+    );
 
     address internal legB;
 
@@ -55,19 +57,19 @@ contract BasketOfferTest is SetupTest {
         p.creatorRiskAndTermsConsent = true;
         p.prepayAsset = mockERC20;
         p.fillMode = side == LibVaipakam.OfferType.Borrower ? LibVaipakam.FillMode.Aon : LibVaipakam.FillMode.Partial;
-        p.maxLiqDiscountBps = 10_000;
+        p.maxLiqDiscountBps = 0; // #4475: a basket states its bound per leg
     }
 
     function _lenderLegs() internal view returns (LibVaipakam.BasketLeg[] memory legs) {
         legs = new LibVaipakam.BasketLeg[](2);
-        legs[0] = LibVaipakam.BasketLeg(mockCollateralERC20, 0, 0, 6000);
-        legs[1] = LibVaipakam.BasketLeg(legB, 0, 0, 5000);
+        legs[0] = LibVaipakam.BasketLeg(mockCollateralERC20, 0, 0, 6000, 0);
+        legs[1] = LibVaipakam.BasketLeg(legB, 0, 0, 5000, 0);
     }
 
     function _borrowerLegs() internal view returns (LibVaipakam.BasketLeg[] memory legs) {
         legs = new LibVaipakam.BasketLeg[](2);
-        legs[0] = LibVaipakam.BasketLeg(mockCollateralERC20, 900 ether, 0, 0);
-        legs[1] = LibVaipakam.BasketLeg(legB, 900 ether, 0, 0);
+        legs[0] = LibVaipakam.BasketLeg(mockCollateralERC20, 900 ether, 0, 0, 0);
+        legs[1] = LibVaipakam.BasketLeg(legB, 900 ether, 0, 0, 0);
     }
 
     function _postLender() internal returns (uint256 offerId) {
@@ -87,7 +89,7 @@ contract BasketOfferTest is SetupTest {
         caps[0] = 6000;
         caps[1] = 5000;
         vm.expectEmit(false, false, false, true, address(diamond));
-        emit BasketLegsOffered(0, assets, amounts, caps);
+        emit BasketLegsOffered(0, assets, amounts, caps, new uint16[](2));
         uint256 offerId = _postLender();
 
         assertEq(before - IERC20(mockERC20).balanceOf(lender), 1_000 ether, "principal into the vault");
@@ -160,6 +162,33 @@ contract BasketOfferTest is SetupTest {
         BasketOfferFacet(address(diamond)).createBasketOffer(
             _params(LibVaipakam.OfferType.Lender), legs, type(uint64).max
         );
+    }
+
+    /// @notice #4475: a lender's leg carries no line bound; the bound is
+    ///         the borrower's alone.
+    function test_lenderLegWithLineBoundRefused() public {
+        LibVaipakam.BasketLeg[] memory legs = _lenderLegs();
+        legs[0].minLineBps = 7000;
+        vm.prank(lender);
+        vm.expectRevert(abi.encodeWithSelector(BasketFacet.BasketLegTermsInvalid.selector, mockCollateralERC20));
+        BasketOfferFacet(address(diamond)).createBasketOffer(
+            _params(LibVaipakam.OfferType.Lender), legs, type(uint64).max
+        );
+    }
+
+    /// @notice #4475: a basket states its bound per leg, so the offer's
+    ///         single bound fields (line and discount) must be zero.
+    function test_singleBoundFieldsRefused() public {
+        LibVaipakam.CreateOfferParams memory p = _params(LibVaipakam.OfferType.Lender);
+        p.minLiquidationLtvBps = 7000;
+        vm.prank(lender);
+        vm.expectRevert(LibBasketOfferCreate.BasketOfferShapeInvalid.selector);
+        BasketOfferFacet(address(diamond)).createBasketOffer(p, _lenderLegs(), type(uint64).max);
+        p.minLiquidationLtvBps = 0;
+        p.maxLiqDiscountBps = 10_000;
+        vm.prank(lender);
+        vm.expectRevert(LibBasketOfferCreate.BasketOfferShapeInvalid.selector);
+        BasketOfferFacet(address(diamond)).createBasketOffer(p, _lenderLegs(), type(uint64).max);
     }
 
     function test_unpricedLegRefused() public {

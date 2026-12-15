@@ -15,17 +15,27 @@ creation), and only the collateral steps differ: each signed asset is
 moved from the borrower's wallet into the borrower's own vault, and the
 loan opens with the basket recorded as its collateral. Opening the basket
 checks every asset again (the switch, a trusted price, ready sale, pause),
-the room left for each asset's collateral total, the interest schedule for
-each asset, then the basket's health as a whole. The loan's opening events
-state no single collateral amount for a basket; a new event beside them
-states the basket: each asset, the amount pledged, the limit that governs
-it and the lender's own limit.
+then asks the one basket opening rule before anything is recorded or
+locked: the room left under each asset's exposure limit, the basket's
+borrowing power with the weakest-asset limit, and its opening health. It
+then records each asset's liquidity tier and liquidation line, locks the
+assets and checks the interest schedule for each asset. The loan's
+opening events state no single collateral amount for a basket; a new
+event beside them states the basket: each asset, the amount pledged, the
+limit that governs it and the lender's own limit.
+
+The borrower can protect itself per asset (#4475): with each asset it
+states the lowest liquidation line it accepts, and the opening refuses,
+naming the asset, if that asset's line is lower. A basket offer and a
+basket acceptance leave the single-collateral bound fields at zero, and a
+lender's side never carries a line bound; a borrower's basket offer
+carries one per asset, and its event states them.
 
 Every other accept route, including the ordinary accept, refuses a basket
 offer by name and points to the basket accept. A basket loan cannot be
-given an automatic refinance. The basket's opening limit and the lien over
-its assets are later parts; until they land, the accept stops at the first
-of them and refuses by name, so no basket loan can open yet. A lender
-accepting a borrower's basket offer comes with the lien part.
+given an automatic refinance. The lock over a basket's assets is a later
+part; until it lands, the opening stops there and refuses by name, so no
+basket loan can open yet. A lender accepting a borrower's basket offer
+comes with the lock part.
 
 Advances #4537.

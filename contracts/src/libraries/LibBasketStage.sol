@@ -19,7 +19,8 @@ import {LibLoanCollateral} from "./LibLoanCollateral.sol";
  *         second fill in the same transaction stages its own.
  *
  *         Layout from {SLOT}: the offer id, the leg count, then three words
- *         per leg (asset, amount, cap in basis points).
+ *         per leg (asset, amount, and the cap in basis points in the low 16
+ *         bits with the borrower's line bound, #4475, in the next 16).
  */
 library LibBasketStage {
     /// @notice No legs are staged for the offer being filled, or legs staged
@@ -31,8 +32,9 @@ library LibBasketStage {
 
     /// @notice Stage `legs` as the acceptor's side of a fill of `offerId`.
     ///         Each leg's `lenderCapBps` carries the acceptor's cap (a lender
-    ///         accepting a borrower's offer), zero otherwise; `openingCapBps`
-    ///         is ignored. Refuses while another stage is waiting.
+    ///         accepting a borrower's offer), zero otherwise; `minLineBps`
+    ///         carries the acceptor's line bound per leg (a borrower accepting
+    ///         a lender's offer); `openingCapBps` is ignored. Refuses while another stage is waiting.
     function stage(uint256 offerId, LibVaipakam.BasketLeg[] memory legs) internal {
         uint256 base = SLOT;
         uint256 n = legs.length;
@@ -49,7 +51,7 @@ library LibBasketStage {
         for (uint256 i; i < n; ++i) {
             address a = legs[i].asset;
             uint256 amt = legs[i].amount;
-            uint256 cap = legs[i].lenderCapBps;
+            uint256 cap = uint256(legs[i].lenderCapBps) | (uint256(legs[i].minLineBps) << 16);
             assembly ("memory-safe") {
                 let at := add(base, add(2, mul(i, 3)))
                 tstore(at, a)
@@ -90,7 +92,7 @@ library LibBasketStage {
                 amt := tload(add(at, 1))
                 cap := tload(add(at, 2))
             }
-            legs[i] = LibVaipakam.BasketLeg(a, amt, 0, uint16(cap));
+            legs[i] = LibVaipakam.BasketLeg(a, amt, 0, uint16(cap), uint16(cap >> 16));
         }
     }
 

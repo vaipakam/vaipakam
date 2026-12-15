@@ -36,6 +36,11 @@ library LibBasketAcceptTerms {
         address asset;
         uint256 amount;
         uint16 capBps;
+        /// @dev #4475 — the lowest liquidation line the borrower accepts for
+        ///      this leg (0 = any). A borrower accepting a lender's offer
+        ///      states it; a lender accepting a borrower's offer leaves it 0
+        ///      (the borrower's offer carries its own).
+        uint16 minLineBps;
     }
 
     /// @notice A basket acceptance: the single acceptance's terms and the legs.
@@ -45,7 +50,7 @@ library LibBasketAcceptTerms {
     }
 
     /// @dev The leg type string.
-    string internal constant COLLATERAL_LEG_TYPE = "CollateralLeg(address asset,uint256 amount,uint16 capBps)";
+    string internal constant COLLATERAL_LEG_TYPE = "CollateralLeg(address asset,uint256 amount,uint16 capBps,uint16 minLineBps)";
 
     /// @dev keccak256 of {COLLATERAL_LEG_TYPE}.
     bytes32 internal constant COLLATERAL_LEG_TYPEHASH = keccak256(bytes(COLLATERAL_LEG_TYPE));
@@ -66,7 +71,7 @@ library LibBasketAcceptTerms {
         bytes32[] memory legHashes = new bytes32[](n);
         for (uint256 i; i < n; ++i) {
             CollateralLeg memory l = b.legs[i];
-            legHashes[i] = keccak256(abi.encode(COLLATERAL_LEG_TYPEHASH, l.asset, l.amount, l.capBps));
+            legHashes[i] = keccak256(abi.encode(COLLATERAL_LEG_TYPEHASH, l.asset, l.amount, l.capBps, l.minLineBps));
         }
         return keccak256(
             abi.encode(
@@ -97,12 +102,13 @@ library LibBasketAcceptTerms {
     }
 
     /// @notice The legs as the opening host reads them: each leg's cap in
-    ///         `lenderCapBps`, no opening cap yet.
+    ///         `lenderCapBps`, the line bound in `minLineBps`, no opening cap
+    ///         yet.
     function toLegs(CollateralLeg[] memory legs) internal pure returns (LibVaipakam.BasketLeg[] memory out) {
         uint256 n = legs.length;
         out = new LibVaipakam.BasketLeg[](n);
         for (uint256 i; i < n; ++i) {
-            out[i] = LibVaipakam.BasketLeg(legs[i].asset, legs[i].amount, 0, legs[i].capBps);
+            out[i] = LibVaipakam.BasketLeg(legs[i].asset, legs[i].amount, 0, legs[i].capBps, legs[i].minLineBps);
         }
     }
 }

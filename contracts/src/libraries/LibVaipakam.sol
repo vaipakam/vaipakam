@@ -1021,6 +1021,10 @@ library LibVaipakam {
      *         the asset. On a borrower's offer: `amount` offered, caps zero.
      *         On a lender's offer: an accepted asset with the lender's own cap
      *         (`lenderCapBps`, zero = the tier's cap alone), amount zero.
+     *         `minLineBps` (#4475, per leg) is the borrower's bound: the
+     *         lowest liquidation line it accepts for the leg's asset (0 =
+     *         any). On a borrower's offer and a loan it is the borrower's; on
+     *         a lender's offer it is zero, as a field that does not apply.
      *         Written only through `LibLoanCollateral`.
      */
     struct BasketLeg {
@@ -1028,6 +1032,7 @@ library LibVaipakam {
         uint256 amount;
         uint16 openingCapBps;
         uint16 lenderCapBps;
+        uint16 minLineBps;
     }
 
     /**
