@@ -1,0 +1,7 @@
+{
+  "$comment": "Written by the translation scripts (--stale). Each entry is the git blob of an English source at the last run that translated every target language; the next run retranslates what changed since. Do not edit by hand.",
+  "sources": {
+    "content/userguide/Advanced.en.md": "c0f17f5ac86195912159b9bb03c167c6bff8aa07",
+    "content/userguide/Basic.en.md": "75cb4093fd9168caa6ea2e87643fa65379098559"
+  }
+}

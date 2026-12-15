@@ -1,0 +1,6 @@
+{
+  "$comment": "Written by the translation scripts (--stale). Each entry is the git blob of an English source at the last run that translated every target language; the next run retranslates what changed since. Do not edit by hand.",
+  "sources": {
+    "locales/en.json": "132fe49168be946786a2f55256370aa7bd01f9e1"
+  }
+}
