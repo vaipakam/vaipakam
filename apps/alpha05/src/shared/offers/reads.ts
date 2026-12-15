@@ -264,13 +264,14 @@ export async function readOfferRouteDead(client: PublicClient, diamond: Hex, off
  *  a strict-mode acknowledgement is missing; 4 = an illiquid pair the signed
  *  acceptance's acknowledgement once covered, which this app treats as 2:
  *  only a pair consent clears it, owner decision 2026-11-06). */
-export async function readAcceptGate(client: PublicClient, diamond: Hex, offerId: bigint, acceptor: Hex): Promise<number> {
+export async function readAcceptGate(client: PublicClient, diamond: Hex, offerId: bigint, acceptor: Hex, b?: AtBlock): Promise<number> {
   return Number(
     await client.readContract({
       address: diamond,
       abi: RISK_PREVIEW,
       functionName: 'previewOfferAcceptBlock',
       args: [offerId, acceptor],
+      ...at(b),
     }),
   );
 }
@@ -279,13 +280,14 @@ export async function readAcceptGate(client: PublicClient, diamond: Hex, offerId
  *  accept gate re-checks the creator first, and the combined preview returns
  *  the creator's code before the acceptor's), so a page can tell a lender-side
  *  block from one the connected wallet could act on. 0 = none. */
-export async function readCreatorGate(client: PublicClient, diamond: Hex, offerId: bigint): Promise<number> {
+export async function readCreatorGate(client: PublicClient, diamond: Hex, offerId: bigint, b?: AtBlock): Promise<number> {
   return Number(
     await client.readContract({
       address: diamond,
       abi: RISK_PREVIEW,
       functionName: 'previewCreatorBlock',
       args: [offerId],
+      ...at(b),
     }),
   );
 }

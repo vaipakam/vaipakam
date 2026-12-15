@@ -539,6 +539,41 @@ with no storage and no calls out, and not on a facet. The proofs run on
 the tagged code and after any change to a library they cover, not on
 every pull request. They are gated at a mainnet.
 
+**Widened to the vault and its liens (owner decision, 2026-12-14).** The
+owner approved machine-checked rules on the vault code and its liens, beside
+the library proofs (#4542). They need the third kind of tool, the separate
+prover, because the rules are about stored state, delegated calls and many
+steps in a row, which the symbolic runner does not reach. That prover is now
+open source, so it costs no licence, and the rules are written and run in
+house. The audit firm reads the rule files as part of its first pass.
+
+- **When:** after the vault checks the amount of every movement against the
+  owner's own commitment (#3379, the last part), and before the tag. The
+  vault code is small and changes little in the refactor.
+- **The rules, in order:** no vault balance falls except by the vault's own
+  outflow, swap, one-transaction loan or a closed allowance, with an allowed
+  class and a recorded commitment; the owner's own withdrawal never takes
+  more than the free balance; a commitment never pays more than it holds,
+  and what is held never exceeds what the vault tracks, nor that its
+  balance; a collateral lien pays the lender's side no more than its own
+  cap, and each budget holds; a commitment is created, widened or extended
+  only from an owner proof the vault checks itself, and afterwards only
+  shrinks; every payee comes from the vault's own record or its fixed code;
+  a position token moves only by the routes its holder authorized, or by a
+  mint bound to a commitment; the vault code changes only through the
+  delayed path; every allowance is zero at the end of its transaction, and a
+  one-transaction loan ends at or above the starting balance plus its fee;
+  the platform cannot write the recovery address, the allowlist or what
+  makes a vault genuine; and the owner's withdrawal of a free balance is
+  never blocked by the platform's state, outside the bounded exceptions of
+  VLT-050.
+- **The same three lists** as above: proved, bounded, not finished. A rule
+  not finished is never reported as proved.
+- **Later:** a rule over the whole platform (what is paid in for a loan ends
+  in a holder's vault, the treasury, a budgeted payee, or is still held),
+  fuzzed first and proved where the prover finishes, after the refactor
+  freezes and beside the audit.
+
 ## 4. The records
 
 | Record | Where | Holds |

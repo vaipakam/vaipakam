@@ -1839,6 +1839,8 @@
     "L|vaipakam@796[address]|0|7|uint8|confidenceTier[].holdTier",
     "L|vaipakam@796[address]|0|8|uint8|confidenceTier[].holdReason",
     "L|vaipakam@796[address]|0|9|uint40|confidenceTier[].lastReadingAt",
+    "L|vaipakam@796[address]|10|0|uint40[4]|confidenceTier[].stepLapsedAt",
+    "L|vaipakam@796[address]|11|0|uint32[4]|confidenceTier[].stepRunFrom",
     "L|vaipakam@796[address]|1|0|uint32|confidenceTier[].restoreLastHour",
     "L|vaipakam@796[address]|1|4|uint32|confidenceTier[].topProofFrom",
     "L|vaipakam@796[address]|2|0|uint32[4]|confidenceTier[].heldAtHour",

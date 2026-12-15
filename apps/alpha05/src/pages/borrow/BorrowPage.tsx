@@ -11,7 +11,7 @@ import { useOwnRead } from '../../shared/reads/useOwnRead';
 import { TermsPrompt } from '../../shared/terms/TermsPrompt';
 import { useTerms } from '../../shared/terms/useTerms';
 import { useTermsGate } from '../../shared/terms/useTermsGate';
-import { useStoredValue } from '../../shared/tx/txStore';
+import { useStoredValue, useTxEntry } from '../../shared/tx/txStore';
 import { Notice } from '../../shared/ui/Notice';
 import { StepNav } from '../../shared/ui/StepNav';
 import { AcceptOffer, ACCEPT_KEY } from '../../shared/accept/AcceptOffer';
@@ -194,7 +194,12 @@ export function BorrowPage() {
   const termsUnknown = connected && walletChain !== null && terms.state === 'failed';
   const takeDisabled = !connected || walletChain === null || terms.state !== 'ready' || termsOpen;
 
-  const step = taking !== null || draft !== null || choice !== null || nowTerms !== null ? 2 : ready ? 1 : 0;
+  // #4520: four stages, the same in both modes: the pair, the amount and
+  // terms, the review, then the signature once a wallet step has begun.
+  const entries = [useTxEntry(REQUEST_KEY), useTxEntry(ACCEPT_KEY), useTxEntry(BORROW_NOW_KEY)];
+  const signing = entries.some((e) => e.phase.kind !== 'idle' && e.phase.kind !== 'review');
+  const reviewing = taking !== null || draft !== null || choice !== null || nowTerms !== null;
+  const step = reviewing ? (signing ? 3 : 2) : ready ? 1 : 0;
   // NFT-13: what each leg's contract claims decides the request's shape. A
   // request borrows an ERC-20 (borrowing an NFT is a rental), and locks an
   // ERC-20, one ERC-721 token or a quantity of one ERC-1155 token; an
@@ -216,7 +221,7 @@ export function BorrowPage() {
       <h1 id="borrow-title">{text('borrow.title')}</h1>
       <p className="tier-a">{text('borrow.intro')}</p>
       <WhyLink summaryKey="borrow.howSummary" detailKey="borrow.howWhy" />
-      <StepNav label={text('borrow.stepsLabel')} steps={[text('borrow.stepPair'), text('borrow.stepOffer'), text('borrow.stepSign')]} current={step} />
+      <StepNav label={text('borrow.stepsLabel')} steps={[text('borrow.stepPair'), text('borrow.stepOffer'), text('borrow.stepReview'), text('borrow.stepSign')]} current={step} />
       {!connected && <p className="tier-b">{text('borrow.connect')}</p>}
       {connected && walletChain === null && <p className="tier-b">{text('borrow.unsupported')}</p>}
       {termsUnknown && (
@@ -352,7 +357,7 @@ export function BorrowPage() {
       {taking !== null && walletChain && own && (
         <section className="borrow-section" aria-labelledby="borrow-review">
           <h2 id="borrow-review" className="sr-only">
-            {text('borrow.stepSign')}
+            {text('borrow.stepReview')}
           </h2>
           <ReceiptAddendum lines={[...forLines, ...kit.lines]}>
             <AcceptOffer
@@ -371,7 +376,7 @@ export function BorrowPage() {
       {nowTerms !== null && walletChain && own && (
         <section className="borrow-section" aria-labelledby="borrow-now-review">
           <h2 id="borrow-now-review" className="sr-only">
-            {text('borrow.stepSign')}
+            {text('borrow.stepReview')}
           </h2>
           <ReceiptAddendum lines={forLines}>
             <BorrowNowFlow
@@ -393,7 +398,7 @@ export function BorrowPage() {
       {draft !== null && walletChain && own && (
         <section className="borrow-section" aria-labelledby="borrow-request-review">
           <h2 id="borrow-request-review" className="sr-only">
-            {text('borrow.stepSign')}
+            {text('borrow.stepReview')}
           </h2>
           <ReceiptAddendum lines={[...forLines, ...draftKitLines]}>
             <PostOffer

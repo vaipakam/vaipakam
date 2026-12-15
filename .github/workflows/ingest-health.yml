@@ -41,6 +41,8 @@ on:
     - cron: '7,22,37,52 * * * *' # every 15 min, off the hour marks
   workflow_dispatch:
   pull_request:
+    # Into main only: wave and basket part-PRs run no CI (owner decision 2026-12-15).
+    branches: [main]
     paths:
       - '.github/scripts/check-ingest-health.mjs'
       - '.github/workflows/ingest-health.yml'

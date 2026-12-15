@@ -644,6 +644,8 @@ library Deployments {
     /// @notice #3437 — the reader whose code answers that guard's price reads.
     function writePriceGuardReader(address a) internal { _writeAddr(".priceGuardReader", a); }
     function writeSequencerOutageClock(address a) internal { _writeAddr(".sequencerOutageClock", a); }
+    /// @notice #4455 — the platform's own sequencer outage record the clock reads.
+    function writeSequencerOutageRecord(address a) internal { _writeAddr(".sequencerOutageRecord", a); }
     /// @notice #3893 — the aggregator adapter feature's shared implementation,
     ///         deployed once by `initializeAdapterImplementation`.
     function writeAggregatorAdapterTemplate(address a) internal { _writeAddr(".aggregatorAdapterTemplate", a); }
