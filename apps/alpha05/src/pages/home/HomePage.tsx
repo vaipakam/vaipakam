@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { useAccount } from 'wagmi';
 import { getSupportedChain } from '../../chain/chains';
 import { WalletNeeded } from '../../shared/wallet/WalletNeeded';
@@ -10,7 +11,24 @@ import { RewardsWidget } from '../../shared/claims/RewardsWidget';
 import { useStatusStrip } from './StatusStrip';
 import { useHomeBook } from './useHomeBook';
 import { YourPositions } from './YourPositions';
+import { usePositionBook } from '../../shared/positions/usePositionBook';
 import { VaultCodeBanner } from '../../shared/vaultCode/VaultCodeSection';
+
+/**
+ * The money glance renders only for a connected wallet on a supported
+ * network, so it is loaded on demand and stays out of the first load (#4521:
+ * the alpha05 first-load budget). A failed load says so, never an empty gap.
+ */
+const MoneyGlance = lazy(() =>
+  import('./MoneyGlance')
+    .then((m) => ({ default: m.MoneyGlance }))
+    .catch(() => ({ default: GlanceUnavailable })),
+);
+
+function GlanceUnavailable() {
+  const { text } = useCopy();
+  return <p className="tier-a" data-testid="glance-load-failed">{text('glance.loadFailed')}</p>;
+}
 
 /**
  * Home (rulebook §4: positions with next action, deadlines, first-run
@@ -22,8 +40,10 @@ import { VaultCodeBanner } from '../../shared/vaultCode/VaultCodeSection';
  * Order, by what the reader needs first:
  * - an urgent protocol status (paused, keeper service paused, unreadable);
  * - with no wallet, the job chooser (ACC-05) and a connect prompt;
- * - with a wallet on a served network, the first-run cards, then the
- *   wallet's book (payouts ready, live loans, open offers), then on a
+ * - with a wallet on a served network, the first-run cards (what needs the
+ *   reader now), then the money glance (#4521: free in the vault, lent out,
+ *   borrowed, ready to claim), then the wallet's book (payouts ready, the
+ *   most urgent live loans with "See all", open offers), then on a
  *   testnet the faucet, then the job chooser, then rewards and VPFI,
  *   then the fee-discount setting; a wallet with nothing yet sees the faucet and the chooser
  *   right after the "nothing yet" line;
@@ -36,6 +56,7 @@ export function HomePage() {
   const served = connected && getSupportedChain(chainId) !== null;
   const strip = useStatusStrip();
   const book = useHomeBook();
+  const positionBook = usePositionBook();
 
   return (
     <main className="page home" aria-labelledby="home-title">
@@ -58,6 +79,9 @@ export function HomePage() {
         <>
           <VaultCodeBanner />
           <FirstRunCards />
+          <Suspense fallback={<p className="tier-b">{text('glance.reading')}</p>}>
+            <MoneyGlance book={positionBook} />
+          </Suspense>
           <YourPositions book={book} />
           <Faucet />
           <IntentChooser />

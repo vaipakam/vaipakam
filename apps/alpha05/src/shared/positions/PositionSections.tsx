@@ -93,24 +93,29 @@ export function PayoutsSection({ read }: { read: OwnRead<Payouts> }) {
   );
 }
 
-export function LoansSection({ read, meta, unit }: { read: OwnRead<LiveLoans>; meta: TokenMetaMap | null; unit: string }) {
+/** `limit` (Home, #4521): show the most urgent entries only, with a link to
+ *  the full list on Positions when there are more. */
+export function LoansSection({ read, meta, unit, limit }: { read: OwnRead<LiveLoans>; meta: TokenMetaMap | null; unit: string; limit?: number }) {
   const { text } = useCopy();
   if (settledEmpty(read, (d) => d.complete && d.rows.length === 0)) return null;
   return (
     <section className="home-section" aria-labelledby="home-loans">
       <h2 id="home-loans">{text('positions.loansTitle')}</h2>
-      <ReadState read={read}>{(data) => <LoanList data={data} meta={meta} unit={unit} />}</ReadState>
+      <ReadState read={read}>{(data) => <LoanList data={data} meta={meta} unit={unit} limit={limit} />}</ReadState>
     </section>
   );
 }
 
-function LoanList({ data, meta, unit }: { data: LiveLoans; meta: TokenMetaMap | null; unit: string }) {
-  const { text } = useCopy();
+function LoanList({ data, meta, unit, limit }: { data: LiveLoans; meta: TokenMetaMap | null; unit: string; limit?: number }) {
+  const { text, format } = useCopy();
   const nowSec = Math.floor(useNow() / 1000);
   const deadlinesOf = (r: LiveLoanRow) => data.deadlines[positionKey(r)] ?? null;
   const obligationsOf = (r: LiveLoanRow) => loanObligations(r, deadlinesOf(r), nowSec);
   const ordered = [...data.rows].sort((a, b) => compareStages(mostUrgent(obligationsOf(a)), mostUrgent(obligationsOf(b))));
-  const entries = groupByOffer(ordered);
+  // Home's limit counts loans, not offer groups: one offer's loans would
+  // otherwise all show as one entry and the dashboard could list them all.
+  const shown = limit === undefined ? ordered : ordered.slice(0, limit);
+  const entries = groupByOffer(shown);
   const exp = exposure(data.rows, (r) => data.values[positionKey(r)] ?? null, data.complete);
   return (
     <>
@@ -127,6 +132,11 @@ function LoanList({ data, meta, unit }: { data: LiveLoans; meta: TokenMetaMap | 
           />
         ))}
       </ul>
+      {limit !== undefined && ordered.length > limit && (
+        <Link className="btn" to="/positions" data-testid="home-loans-all">
+          {format('home.loansAll', { count: String(ordered.length) })}
+        </Link>
+      )}
     </>
   );
 }

@@ -2628,3 +2628,48 @@ a.btn {
 .page.private dd {
   overflow-wrap: anywhere;
 }
+
+/* #4521 — Home's money glance: four figure cards, two per row on a phone,
+   four across on a wide screen. Each label is the link to its page. */
+.glance-figures {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 16px 0 8px;
+}
+@media (min-width: 900px) {
+  .glance-figures {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+.glance-figure {
+  padding: 12px 16px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  min-width: 0;
+}
+.glance-figure dt a {
+  color: var(--text-muted);
+}
+.glance-figure dd {
+  margin: 6px 0 0;
+  color: var(--text-body);
+  overflow-wrap: anywhere;
+}
+.glance-value {
+  display: block;
+  font-size: 1.25rem;
+  font-variant-numeric: tabular-nums;
+}
+.glance-not-counted {
+  display: block;
+  margin-top: 6px;
+}
+.glance-unpriced summary,
+.glance-assets {
+  margin-top: 6px;
+}
+.glance-assets {
+  padding-inline-start: 16px;
+}
