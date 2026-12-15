@@ -11,6 +11,8 @@ import {LibTestLoanOpenRecordCut} from "./helpers/LibTestLoanOpenRecordCut.sol";
 import {CadenceAdmissionFacet} from "../src/facets/CadenceAdmissionFacet.sol";
 import {BasketFacet} from "../src/facets/BasketFacet.sol";
 import {BasketOfferFacet} from "../src/facets/BasketOfferFacet.sol";
+import {BasketSaleFacet} from "../src/facets/BasketSaleFacet.sol";
+import {BasketLiquidationFacet} from "../src/facets/BasketLiquidationFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
 import {SignedOfferMatchFacet} from "../src/facets/SignedOfferMatchFacet.sol";
@@ -818,6 +820,24 @@ contract HelperTest {
     function getBasketOfferFacetSelectors() public pure returns (bytes4[] memory selectors) {
         selectors = new bytes4[](1);
         selectors[0] = BasketOfferFacet.createBasketOffer.selector;
+    }
+
+    /// @dev #4537 part C — `BasketSaleFacet`. Mirrors
+    ///      `DeployDiamond._getBasketSaleSelectors`.
+    function getBasketSaleFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](2);
+        selectors[0] = BasketSaleFacet.sellBasketToNeed.selector;
+        selectors[1] = BasketSaleFacet.previewBasketSale.selector;
+    }
+
+    /// @dev #4537 part C2 — `BasketLiquidationFacet`. Mirrors
+    ///      `DeployDiamond._getBasketLiquidationSelectors`.
+    function getBasketLiquidationFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](4);
+        selectors[0] = BasketLiquidationFacet.triggerBasketLiquidation.selector;
+        selectors[1] = BasketLiquidationFacet.triggerBasketDefault.selector;
+        selectors[2] = BasketLiquidationFacet.setBasketClosingLine.selector;
+        selectors[3] = BasketLiquidationFacet.basketClosingLine.selector;
     }
 
     /// @dev #4537 — `BasketFacet`, the basket switch, the collateral reads

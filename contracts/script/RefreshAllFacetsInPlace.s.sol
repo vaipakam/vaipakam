@@ -66,6 +66,8 @@ import {LoanOpenRecordFacet} from "../src/facets/LoanOpenRecordFacet.sol";
 import {CadenceAdmissionFacet} from "../src/facets/CadenceAdmissionFacet.sol";
 import {BasketFacet} from "../src/facets/BasketFacet.sol";
 import {BasketOfferFacet} from "../src/facets/BasketOfferFacet.sol";
+import {BasketSaleFacet} from "../src/facets/BasketSaleFacet.sol";
+import {BasketLiquidationFacet} from "../src/facets/BasketLiquidationFacet.sol";
 import {OfferMutateFacet} from "../src/facets/OfferMutateFacet.sol";
 import {PrepayListingFacet} from "../src/facets/PrepayListingFacet.sol";
 import {NFTPrepayListingFacet} from "../src/facets/NFTPrepayListingFacet.sol";
@@ -486,7 +488,7 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
     // Diamond-only hosts, moved off OfferPreviewFacet for EIP-170 room. Same
     // selectors (Replace onto the new address); refreshed with the creators,
     // the mutator, loan creation and OfferPreviewFacet.
-    uint256 public constant EXPECTED_FACETS = 165;
+    uint256 public constant EXPECTED_FACETS = 167;
 
     /// @notice #1566 slice 3 - the target Diamond predates the fill lock; see
     ///         {_requireSlice3Diamond}.
@@ -1817,6 +1819,16 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
         items[163] = Item("basketFacet", ArtifactDeploy.deploy(type(BasketFacet).name), _getBasketSelectors());
         items[164] = Item(
             "basketOfferFacet", ArtifactDeploy.deploy(type(BasketOfferFacet).name), _getBasketOfferSelectors()
+        );
+        // #4537 part C — the basket close-out sale.
+        items[165] = Item(
+            "basketSaleFacet", ArtifactDeploy.deploy(type(BasketSaleFacet).name), _getBasketSaleSelectors()
+        );
+        // #4537 part C2 — the basket liquidation entry and the default.
+        items[166] = Item(
+            "basketLiquidationFacet",
+            ArtifactDeploy.deploy(type(BasketLiquidationFacet).name),
+            _getBasketLiquidationSelectors()
         );
         items[26] = Item("rewardReporterFacet", ArtifactDeploy.deploy(type(RewardReporterFacet).name), _getRewardReporterSelectors());
         // #1222 M3 B3 — `getChainRecycledLedger` /

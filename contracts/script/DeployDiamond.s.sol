@@ -37,6 +37,8 @@ import {LoanOpenRecordFacet} from "../src/facets/LoanOpenRecordFacet.sol";
 import {CadenceAdmissionFacet} from "../src/facets/CadenceAdmissionFacet.sol";
 import {BasketFacet} from "../src/facets/BasketFacet.sol";
 import {BasketOfferFacet} from "../src/facets/BasketOfferFacet.sol";
+import {BasketSaleFacet} from "../src/facets/BasketSaleFacet.sol";
+import {BasketLiquidationFacet} from "../src/facets/BasketLiquidationFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
 import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
@@ -508,6 +510,9 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #4537 — basket loans: the switch and the collateral reads.
         BasketFacet basketFacet = BasketFacet(ArtifactDeploy.deploy(type(BasketFacet).name));
         BasketOfferFacet basketOfferFacet = BasketOfferFacet(ArtifactDeploy.deploy(type(BasketOfferFacet).name));
+        BasketSaleFacet basketSaleFacet = BasketSaleFacet(ArtifactDeploy.deploy(type(BasketSaleFacet).name));
+        BasketLiquidationFacet basketLiquidationFacet =
+            BasketLiquidationFacet(ArtifactDeploy.deploy(type(BasketLiquidationFacet).name));
         RepayFacet repayFacet = RepayFacet(ArtifactDeploy.deploy(type(RepayFacet).name));
         RepayPeriodicFacet repayPeriodicFacet = RepayPeriodicFacet(ArtifactDeploy.deploy(type(RepayPeriodicFacet).name));
         SwapToRepayFacet swapToRepayFacet = SwapToRepayFacet(ArtifactDeploy.deploy(type(SwapToRepayFacet).name));
@@ -824,7 +829,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
         // ── Step 3: Build facet cuts ────────────────────────────────────
         // 37 facets (DiamondCutFacet already added by constructor)
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](165);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](167);
 
         cuts[0] = _buildCut(address(loupeFacet), _getLoupeSelectors());
         cuts[1] = _buildCut(address(ownershipFacet), _getOwnershipSelectors());
@@ -1019,6 +1024,10 @@ contract DeployDiamond is Script, ArtifactRootBase {
         cuts[163] = _buildCut(address(basketFacet), _getBasketSelectors());
         // #4537 A3 — posting a basket offer.
         cuts[164] = _buildCut(address(basketOfferFacet), _getBasketOfferSelectors());
+        // #4537 part C — the basket close-out sale.
+        cuts[165] = _buildCut(address(basketSaleFacet), _getBasketSaleSelectors());
+        // #4537 part C2 — the one basket liquidation entry and the default.
+        cuts[166] = _buildCut(address(basketLiquidationFacet), _getBasketLiquidationSelectors());
         cuts[26] = _buildCut(address(rewardReporterFacet), _getRewardReporterSelectors());
         cuts[27] = _buildCut(address(rewardAggregatorFacet), _getRewardAggregatorSelectors());
         cuts[28] = _buildCut(address(configFacet), _getConfigSelectors());
@@ -1747,6 +1756,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writeFacet("cadenceAdmissionFacet",   address(cadenceAdmissionFacet));
         Deployments.writeFacet("basketFacet",             address(basketFacet));
         Deployments.writeFacet("basketOfferFacet",        address(basketOfferFacet));
+        Deployments.writeFacet("basketSaleFacet",         address(basketSaleFacet));
+        Deployments.writeFacet("basketLiquidationFacet",  address(basketLiquidationFacet));
         Deployments.writeFacet("repayFacet",              address(repayFacet));
         Deployments.writeFacet("repayPeriodicFacet",      address(repayPeriodicFacet));
         Deployments.writeFacet("swapToRepayFacet",        address(swapToRepayFacet));
@@ -2816,6 +2827,25 @@ contract DeployDiamond is Script, ArtifactRootBase {
     function _getBasketOfferSelectors() internal pure returns (bytes4[] memory s) {
         s = new bytes4[](1);
         s[0] = BasketOfferFacet.createBasketOffer.selector;
+    }
+
+    /// @dev Selectors for `BasketSaleFacet` (#4537 part C) — the basket
+    ///      close-out sale and its plan.
+    function _getBasketSaleSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](2);
+        s[0] = BasketSaleFacet.sellBasketToNeed.selector;
+        s[1] = BasketSaleFacet.previewBasketSale.selector;
+    }
+
+    /// @dev Selectors for `BasketLiquidationFacet` (#4537 part C2) — the
+    ///      one basket liquidation entry, the basket default and the
+    ///      closing-line setting.
+    function _getBasketLiquidationSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](4);
+        s[0] = BasketLiquidationFacet.triggerBasketLiquidation.selector;
+        s[1] = BasketLiquidationFacet.triggerBasketDefault.selector;
+        s[2] = BasketLiquidationFacet.setBasketClosingLine.selector;
+        s[3] = BasketLiquidationFacet.basketClosingLine.selector;
     }
 
     /// @dev Selectors for `BasketFacet` (#4537) — the basket switch, the

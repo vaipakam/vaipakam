@@ -1,0 +1,444 @@
+// SPDX-License-Identifier: BUSL-1.1
+pragma solidity ^0.8.29;
+
+import {SetupTest} from "./SetupTest.t.sol";
+import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
+import {LibSwap} from "../src/libraries/LibSwap.sol";
+import {LibLoanCollateral} from "../src/libraries/LibLoanCollateral.sol";
+import {LibEncumbrance} from "../src/libraries/LibEncumbrance.sol";
+import {LibBasketSale} from "../src/libraries/LibBasketSale.sol";
+import {LibReentrancyGuard} from "../src/libraries/LibReentrancyGuard.sol";
+import {LibForcedSaleSplit} from "../src/libraries/LibForcedSaleSplit.sol";
+import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
+import {LoanFacet} from "../src/facets/LoanFacet.sol";
+import {ForcedSaleFacet} from "../src/facets/ForcedSaleFacet.sol";
+import {BasketSaleFacet} from "../src/facets/BasketSaleFacet.sol";
+import {BasketFacet} from "../src/facets/BasketFacet.sol";
+import {OracleFacet} from "../src/facets/OracleFacet.sol";
+import {ClaimViewFacet} from "../src/facets/ClaimViewFacet.sol";
+import {AdminFacet} from "../src/facets/AdminFacet.sol";
+import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
+import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
+import {IBasketLienHost} from "../src/interfaces/IBasketLienHost.sol";
+import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
+import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
+import {ERC20Mock} from "./mocks/ERC20Mock.sol";
+import {MockSwapAdapter} from "./mocks/MockSwapAdapter.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {Vm} from "forge-std/Vm.sol";
+
+/// @dev Test stand-in for part B's basket lien host and for the opening a
+///      basket loan does (A3b). It turns an opened single-asset loan into a
+///      basket whose first leg is the loan's own collateral and whose other
+///      legs sit in the borrower's vault. Part B's basket lien is not built
+///      yet, so the stand-in releases the single lien before the conversion
+///      and records each lien call as an event: the tests check that the
+///      sale asks for the right draw per leg and for the in-kind return,
+///      not the lien's own bookkeeping (part B's tests own that). It holds
+///      no state.
+contract BasketSaleTestHost is IBasketLienHost {
+    event LegLienDrawn(uint256 loanId, uint256 legIndex, uint256 amount);
+    event InKindReturnAsked(uint256 loanId, address to);
+
+    function convertToBasket(uint256 loanId, LibVaipakam.BasketLeg[] memory legs) external {
+        LibEncumbrance.releaseCollateralLien(loanId);
+        LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
+        loan.collateralAsset = address(0);
+        loan.collateralAmount = 0;
+        LibLoanCollateral.openBasket(loan, legs, loan.principalAsset);
+    }
+
+    /// @dev The sale as a basket entry makes it: under the Diamond guard,
+    ///      through the self-call.
+    function sellUnderGuard(
+        uint256 loanId,
+        ForcedSaleFacet.ForcedSaleKind kind,
+        uint256[] calldata quotes,
+        LibSwap.AdapterCall[][] calldata calls,
+        address keeper
+    ) external returns (BasketSaleFacet.BasketSaleOutcome memory out) {
+        LibReentrancyGuard._enter();
+        out = BasketSaleFacet(address(this)).sellBasketToNeed(loanId, kind, quotes, calls, keeper);
+        LibReentrancyGuard._exit();
+    }
+
+    function decrementBasketLegLien(uint256 loanId, uint256 legIndex, uint256 amount) external {
+        emit LegLienDrawn(loanId, legIndex, amount);
+    }
+
+    function returnBasketLegsInKind(uint256 loanId, address to) external {
+        emit InKindReturnAsked(loanId, to);
+    }
+}
+
+/// @title BasketSaleTest
+/// @notice #4537 part C1 — the basket close-out sale on a seeded basket loan:
+///         the chain's leg order (deepest tier first, then the larger value),
+///         each leg sold only for what is still uncovered under its own floor,
+///         selling stopping once the need is covered, what is left of every
+///         leg returned in kind, one reward over the whole sale, a failed leg
+///         never passed over, and every quote held to the plan.
+contract BasketSaleTest is SetupTest {
+    uint256 internal constant LOAN = 1;
+    uint256 internal constant ADAPTER_IDX = 1;
+    uint256 internal constant PLEDGED_A = 5000 ether;
+    uint256 internal constant PLEDGED_B = 5000 ether;
+
+    MockSwapAdapter internal adapter;
+    address internal keeper = makeAddr("basket-sale-keeper");
+    address internal tokB;
+    BasketSaleTestHost internal host;
+
+    function setUp() public {
+        setupHelper();
+        mockOraclePrice(mockERC20, 1_000 * 1e8, 8);
+        adapter = new MockSwapAdapter("basket");
+        ERC20Mock(mockERC20).mint(address(adapter), 1_000_000 ether);
+        AdminFacet(address(diamond)).addSwapAdapter(address(adapter));
+        adapter.setTokenPrice(mockERC20, 1_000 * 1e8);
+
+        tokB = address(new ERC20Mock("BasketLegB", "BLB", 18));
+        // Leg A worth 2,000 principal units, leg B 500 (both 5,000 units).
+        _price(mockCollateralERC20, 400 * 1e8);
+        _price(tokB, 100 * 1e8);
+
+        _createLoan();
+        _cutHost();
+        // Leg B into the borrower's own vault.
+        ERC20Mock(tokB).mint(borrower, PLEDGED_B);
+        vm.startPrank(borrower);
+        IERC20(tokB).approve(address(diamond), PLEDGED_B);
+        VaultDepositoryFacet(address(diamond)).depositToVault(uint8(LibVaipakam.AssetType.ERC20), tokB, 0, PLEDGED_B);
+        vm.stopPrank();
+
+        LibVaipakam.BasketLeg[] memory legs = new LibVaipakam.BasketLeg[](2);
+        legs[0] = LibVaipakam.BasketLeg(mockCollateralERC20, PLEDGED_A, 0, 0);
+        legs[1] = LibVaipakam.BasketLeg(tokB, PLEDGED_B, 0, 0);
+        BasketSaleTestHost(address(diamond)).convertToBasket(LOAN, legs);
+    }
+
+    // ─── Helpers ──────────────────────────────────────────────────────────
+
+    function _price(address token, uint256 price8) internal {
+        mockOraclePrice(token, price8, 8);
+        adapter.setTokenPrice(token, price8);
+    }
+
+    function _cutHost() internal {
+        host = new BasketSaleTestHost();
+        bytes4[] memory sel = new bytes4[](4);
+        sel[0] = BasketSaleTestHost.convertToBasket.selector;
+        sel[1] = IBasketLienHost.decrementBasketLegLien.selector;
+        sel[2] = IBasketLienHost.returnBasketLegsInKind.selector;
+        sel[3] = BasketSaleTestHost.sellUnderGuard.selector;
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](1);
+        cuts[0] = IDiamondCut.FacetCut({
+            facetAddress: address(host), action: IDiamondCut.FacetCutAction.Add, functionSelectors: sel
+        });
+        IDiamondCut(address(diamond)).diamondCut(cuts, address(0), "");
+    }
+
+    function _createLoan() internal {
+        vm.prank(lender);
+        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+            LibVaipakam.CreateOfferParams({
+                integrator: address(0),
+                lifecycleFlex: 0,
+                offerType: LibVaipakam.OfferType.Lender,
+                lendingAsset: mockERC20,
+                amount: 1000 ether,
+                interestRateBps: 500,
+                collateralAsset: mockCollateralERC20,
+                collateralAmount: PLEDGED_A,
+                durationDays: 90,
+                assetType: LibVaipakam.AssetType.ERC20,
+                tokenId: 0,
+                quantity: 0,
+                creatorRiskAndTermsConsent: true,
+                prepayAsset: mockERC20,
+                collateralAssetType: LibVaipakam.AssetType.ERC20,
+                collateralTokenId: 0,
+                collateralQuantity: 0,
+                allowsPartialRepay: true,
+                allowsPrepayListing: false,
+                allowsParallelSale: false,
+                amountMax: 1000 ether,
+                interestRateBpsMax: 500,
+                collateralAmountMax: PLEDGED_A,
+                periodicInterestCadence: LibVaipakam.PeriodicInterestCadence.None,
+                expiresAt: 0,
+                fillMode: LibVaipakam.FillMode.Partial,
+                refinanceTargetLoanId: 0,
+                useFullTermInterest: false,
+                linkKind: 0,
+                linkMarginBps: 0,
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
+            }),
+            type(uint64).max
+        );
+        _signAndAcceptOffer(borrower, borrowerPk, offerId);
+    }
+
+    function _plan() internal view returns (LibBasketSale.Plan memory) {
+        return BasketSaleFacet(address(diamond))
+            .previewBasketSale(LOAN, ForcedSaleFacet.ForcedSaleKind.HealthFactorLiquidation);
+    }
+
+    function _quotes(LibBasketSale.Plan memory p) internal pure returns (uint256[] memory q) {
+        q = new uint256[](p.legs.length);
+        for (uint256 k; k < p.legs.length; ++k) q[k] = p.legs[k].sell;
+    }
+
+    function _calls(uint256 n) internal pure returns (LibSwap.AdapterCall[][] memory calls) {
+        calls = new LibSwap.AdapterCall[][](n);
+        for (uint256 k; k < n; ++k) {
+            calls[k] = new LibSwap.AdapterCall[](1);
+            calls[k][0] = LibSwap.AdapterCall({adapterIdx: ADAPTER_IDX, data: ""});
+        }
+    }
+
+    /// @dev The sale as its caller (the liquidation entry) makes it: a
+    ///      self-call from the Diamond under its guard.
+    function _sellExact(uint256[] memory q) public returns (BasketSaleFacet.BasketSaleOutcome memory) {
+        return BasketSaleTestHost(address(diamond)).sellUnderGuard(
+            LOAN, ForcedSaleFacet.ForcedSaleKind.HealthFactorLiquidation, q, _calls(q.length), keeper
+        );
+    }
+
+    /// @dev The sale as a keeper sends it: start from the preview's quotes,
+    ///      simulate, and where a later leg's range moved with the earlier
+    ///      legs' actual proceeds, take the least amount the refusal names.
+    function _sell(uint256[] memory q) internal returns (BasketSaleFacet.BasketSaleOutcome memory) {
+        for (uint256 attempt; attempt <= q.length; ++attempt) {
+            try this._sellExact(q) returns (BasketSaleFacet.BasketSaleOutcome memory out) {
+                return out;
+            } catch (bytes memory err) {
+                if (bytes4(err) != BasketSaleFacet.BasketLegQuoteOutOfRange.selector) _bubble(err);
+                (, address asset,, uint256 least,) = abi.decode(_args(err), (uint256, address, uint256, uint256, uint256));
+                LibBasketSale.Plan memory p = _plan();
+                for (uint256 k; k < p.legs.length; ++k) if (p.legs[k].asset == asset) q[k] = least;
+            }
+        }
+        revert("keeper could not size the sale");
+    }
+
+    function _args(bytes memory err) internal pure returns (bytes memory a) {
+        a = new bytes(err.length - 4);
+        for (uint256 i; i < a.length; ++i) a[i] = err[i + 4];
+    }
+
+    function _bubble(bytes memory err) internal pure {
+        assembly ("memory-safe") {
+            revert(add(err, 0x20), mload(err))
+        }
+    }
+
+    function _vaultOf(address who) internal view returns (address) {
+        return VaultFactoryFacet(address(diamond)).getUserVaultAddress(who);
+    }
+
+    function _legs() internal view returns (LibVaipakam.BasketLeg[] memory legs) {
+        (, legs) = BasketFacet(address(diamond)).getLoanCollateral(LOAN);
+    }
+
+    // ─── Order ────────────────────────────────────────────────────────────
+
+    /// @dev Equal tiers: the larger value sells first (leg A, worth 2,000).
+    function test_order_equalTiers_largerValueFirst() public view {
+        LibBasketSale.Plan memory p = _plan();
+        assertEq(p.legs.length, 2);
+        assertEq(p.legs[0].asset, mockCollateralERC20, "larger value first");
+        assertEq(p.legs[1].asset, tokB);
+    }
+
+    /// @dev A deeper tier sells first whatever the values.
+    function test_order_deeperTierFirst() public {
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getCloseOutLiquidityTier.selector, tokB),
+            abi.encode(uint8(3))
+        );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getCloseOutLiquidityTier.selector, mockCollateralERC20),
+            abi.encode(uint8(1))
+        );
+        LibBasketSale.Plan memory p = _plan();
+        assertEq(p.legs[0].asset, tokB, "deeper tier first");
+        assertEq(p.legs[0].tier, 3);
+        assertEq(p.legs[1].asset, mockCollateralERC20);
+    }
+
+    // ─── Sell to need ─────────────────────────────────────────────────────
+
+    /// @dev The first leg covers the need: only it is sold, and only the least
+    ///      covering amount; the rest of it and all of leg B return in kind.
+    function test_firstLegCovers_secondUntouched_restReturned() public {
+        LibBasketSale.Plan memory p = _plan();
+        assertTrue(p.covered);
+        assertGt(p.legs[0].sell, 0);
+        assertLt(p.legs[0].sell, PLEDGED_A, "a slice of leg A");
+        assertEq(p.legs[1].sell, 0, "leg B not needed");
+
+        address v = _vaultOf(borrower);
+        uint256 a0 = IERC20(mockCollateralERC20).balanceOf(v);
+        uint256 b0 = IERC20(tokB).balanceOf(v);
+        vm.recordLogs();
+        BasketSaleFacet.BasketSaleOutcome memory out = _sell(_quotes(p));
+
+        assertEq(a0 - IERC20(mockCollateralERC20).balanceOf(v), p.legs[0].sell, "only leg A's slice left");
+        assertEq(IERC20(tokB).balanceOf(v), b0, "leg B untouched");
+        assertGe(out.lenderPaid, 1000 ether, "lender at least the principal");
+        LibVaipakam.BasketLeg[] memory legs = _legs();
+        assertEq(legs[0].amount, 0, "leg record holds nothing after the close");
+        assertEq(legs[1].amount, 0);
+
+        (uint256 sold, uint256 returned, uint256 drawn, uint256 asked) = _countLegEvents(vm.getRecordedLogs());
+        assertEq(sold, 1, "one leg sold");
+        assertEq(returned, 2, "both legs' rest returned");
+        assertEq(drawn, 1, "one lien draw, for the leg sold");
+        assertEq(asked, 1, "one in-kind return");
+    }
+
+    /// @dev Leg A cannot cover alone: it is sold whole, and leg B only for
+    ///      what is still uncovered.
+    function test_needSpansTwoLegs() public {
+        _price(mockCollateralERC20, 200 * 1e8); // leg A worth 1,000
+        LibBasketSale.Plan memory p = _plan();
+        assertEq(p.legs[0].asset, mockCollateralERC20);
+        assertEq(p.legs[0].sell, PLEDGED_A, "leg A whole");
+        assertGt(p.legs[1].sell, 0, "leg B for the rest");
+        assertLt(p.legs[1].sell, PLEDGED_B);
+        assertTrue(p.covered);
+
+        address v = _vaultOf(borrower);
+        uint256 b0 = IERC20(tokB).balanceOf(v);
+        BasketSaleFacet.BasketSaleOutcome memory out = _sell(_quotes(p));
+        uint256 soldB = b0 - IERC20(tokB).balanceOf(v);
+        assertGt(soldB, 0, "leg B sold for the rest");
+        // The route paid the oracle, above leg A's floor, so leg B sold less
+        // than the preview's figure (which assumes leg A raised its floor).
+        assertLt(soldB, p.legs[1].sell, "leg B sized on leg A's actual proceeds");
+        assertGe(out.proceeds, p.need, "need covered");
+        assertEq(out.lenderPaid + out.keeperBonus + out.handlingFee + out.borrowerExtra, out.proceeds);
+    }
+
+    /// @dev A later leg's quote sized on the earlier legs' floors is refused
+    ///      once they raised more: it would sell more than what remains.
+    function test_laterLeg_planQuoteAboveRemainingNeed_refused() public {
+        _price(mockCollateralERC20, 200 * 1e8);
+        LibBasketSale.Plan memory p = _plan();
+        try this._sellExact(_quotes(p)) {
+            fail("the preview's later-leg quote must not stand");
+        } catch (bytes memory err) {
+            assertEq(bytes4(err), BasketSaleFacet.BasketLegQuoteOutOfRange.selector);
+            (, address asset, uint256 quoted, uint256 least, uint256 most) =
+                abi.decode(_args(err), (uint256, address, uint256, uint256, uint256));
+            assertEq(asset, tokB, "the later leg");
+            assertEq(quoted, p.legs[1].sell);
+            assertLt(most, quoted, "re-sized below the preview's figure");
+            assertGt(least, 0);
+        }
+    }
+
+    /// @dev Selling stops once the need is covered, even where the plan
+    ///      (sized at the floor) named a slice of a later leg.
+    function test_sellingStopsOnceCovered() public {
+        _price(mockCollateralERC20, 200 * 1e8);
+        LibBasketSale.Plan memory p = _plan();
+        // The route pays 10% above the oracle: leg A alone now covers.
+        adapter.setOutputMultiplierBps(11_000);
+        address v = _vaultOf(borrower);
+        uint256 b0 = IERC20(tokB).balanceOf(v);
+        _sell(_quotes(p));
+        assertEq(IERC20(tokB).balanceOf(v), b0, "leg B not sold once covered");
+    }
+
+    // ─── One reward ───────────────────────────────────────────────────────
+
+    /// @dev The reward is paid once, on the whole sale, at the lowest cap.
+    function test_oneRewardOverTheWholeSale() public {
+        _price(mockCollateralERC20, 200 * 1e8);
+        LibBasketSale.Plan memory p = _plan();
+        uint256 k0 = IERC20(mockERC20).balanceOf(keeper);
+        BasketSaleFacet.BasketSaleOutcome memory out = _sell(_quotes(p));
+        uint256 base = out.proceeds < p.debt ? out.proceeds : p.debt;
+        assertEq(IERC20(mockERC20).balanceOf(keeper) - k0, out.keeperBonus, "paid once");
+        assertLe(out.keeperBonus, (base * p.bonusCapBps) / 10_000, "capped once");
+        assertLe(p.bonusCapBps, 300, "never above 3%");
+    }
+
+    // ─── Refusals ─────────────────────────────────────────────────────────
+
+    /// @dev Every route for the first leg fails: the whole step reverts
+    ///      naming that leg; the walk never moves on to leg B.
+    function test_failedLeg_neverPassedOver() public {
+        _price(mockCollateralERC20, 200 * 1e8);
+        LibBasketSale.Plan memory p = _plan();
+        adapter.setShouldRevert(true);
+        uint256[] memory q = _quotes(p);
+        vm.expectRevert(abi.encodeWithSelector(BasketSaleFacet.BasketLegSaleFailed.selector, LOAN, mockCollateralERC20));
+        BasketSaleTestHost(address(diamond)).sellUnderGuard(
+            LOAN, ForcedSaleFacet.ForcedSaleKind.HealthFactorLiquidation, q, _calls(2), keeper
+        );
+    }
+
+    function test_quoteOutOfRange_refused() public {
+        LibBasketSale.Plan memory p = _plan();
+        uint256[] memory q = _quotes(p);
+        // Above the first leg's range: it would sell more than the need.
+        q[0] = p.legs[0].maxSell + 1;
+        vm.prank(address(diamond));
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                BasketSaleFacet.BasketLegQuoteOutOfRange.selector,
+                LOAN, p.legs[0].asset, q[0], p.legs[0].sell, p.legs[0].maxSell
+            )
+        );
+        BasketSaleFacet(address(diamond)).sellBasketToNeed(
+            LOAN, ForcedSaleFacet.ForcedSaleKind.HealthFactorLiquidation, q, _calls(2), keeper
+        );
+    }
+
+    function test_openStepKindsNotCarried() public {
+        uint256[] memory q = new uint256[](2);
+        vm.prank(address(diamond));
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                BasketSaleFacet.BasketSaleKindNotCarried.selector,
+                LOAN,
+                uint8(ForcedSaleFacet.ForcedSaleKind.PeriodicSettlement)
+            )
+        );
+        BasketSaleFacet(address(diamond)).sellBasketToNeed(
+            LOAN, ForcedSaleFacet.ForcedSaleKind.PeriodicSettlement, q, _calls(2), keeper
+        );
+    }
+
+    function test_onlyTheDiamond() public {
+        uint256[] memory q = new uint256[](2);
+        vm.expectRevert(IVaipakamErrors.UnauthorizedCrossFacetCall.selector);
+        BasketSaleFacet(address(diamond)).sellBasketToNeed(
+            LOAN, ForcedSaleFacet.ForcedSaleKind.HealthFactorLiquidation, q, _calls(2), keeper
+        );
+    }
+
+    // ─── Event counting ───────────────────────────────────────────────────
+
+    function _countLegEvents(Vm.Log[] memory logs)
+        internal
+        view
+        returns (uint256 sold, uint256 returned, uint256 drawn, uint256 asked)
+    {
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].emitter != address(diamond) || logs[i].topics.length == 0) continue;
+            bytes32 t0 = logs[i].topics[0];
+            if (t0 == BasketSaleFacet.BasketLegSold.selector) ++sold;
+            if (t0 == BasketSaleFacet.BasketLegReturned.selector) ++returned;
+            if (t0 == BasketSaleTestHost.LegLienDrawn.selector) ++drawn;
+            if (t0 == BasketSaleTestHost.InKindReturnAsked.selector) ++asked;
+        }
+    }
+}
