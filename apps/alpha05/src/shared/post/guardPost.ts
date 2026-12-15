@@ -21,22 +21,24 @@ import { bpsPercent, guardRecorded, PRICE_GUARD } from '../offers/priceGuard';
 import type { ReceiptRow, ReceiptText } from '../receipt/types';
 import type { LegOutcome } from '../tx/outcome';
 import type { ParsedPost } from './postModel';
+import type { VaultProof } from './vaultCommit';
 
 type Hex = `0x${string}`;
 type Copy = Pick<CopyAccess, 'text' | 'format'>;
 
 const ORACLE = OracleFacetABI as Abi;
 
-/** The post as one contract call: `createOffer(params, validUntil)` alone,
- *  or, with a guard, the batch arming it first. The dry run and the write
- *  both take this, so the review is the protocol's verdict on what is sent.
- *  `validUntil` is the transaction deadline (#3412), read from the chain's
- *  clock right before the call is built (`../tx/deadline`). */
-export function postCall(create: Abi, params: unknown, guardBps: number | null, validUntil: bigint) {
-  if (guardBps === null) return { abi: create, functionName: 'createOffer', args: [params, validUntil] as const };
+/** The post as one contract call: `createOffer(params, validUntil, proof)`
+ *  alone, or, with a guard, the batch arming it first. The dry run and the
+ *  write both take this, so the review is the protocol's verdict on what is
+ *  sent. `validUntil` is the transaction deadline (#3412), read from the
+ *  chain's clock right before the call is built (`../tx/deadline`); `proof`
+ *  is the creator's vault commitment (#3379, `./vaultCommit`). */
+export function postCall(create: Abi, params: unknown, guardBps: number | null, validUntil: bigint, proof: VaultProof) {
+  if (guardBps === null) return { abi: create, functionName: 'createOffer', args: [params, validUntil, proof] as const };
   return batchCall([
     { abi: PRICE_GUARD, functionName: 'armOfferPriceGuard', args: [guardBps] },
-    { abi: create, functionName: 'createOffer', args: [params, validUntil] },
+    { abi: create, functionName: 'createOffer', args: [params, validUntil, proof] },
   ]);
 }
 

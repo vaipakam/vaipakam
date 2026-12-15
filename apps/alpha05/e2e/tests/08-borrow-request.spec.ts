@@ -80,7 +80,7 @@ test('a borrower posts their own request: exact figures, an exact approval, and 
   await page.getByTestId('request-review').click();
 
   // The review: what is locked now, what a lender taking it gives and asks
-  // back, every term it binds, and the prompts (approve, post).
+  // back, every term it binds, and the prompts (approve, sign the vault commitment, post).
   const receipt = page.locator('.post-request .receipt');
   await expect(receipt).toContainText('You lock in your vault now', { timeout: 60_000 });
   await expect(receipt).toContainText('2,000');
@@ -98,7 +98,7 @@ test('a borrower posts their own request: exact figures, an exact approval, and 
   // The Offers page is built: the review sends nobody elsewhere to follow or cancel it.
   await expect(receipt).not.toContainText('This app cannot follow or cancel a request yet.');
   await expect(page.getByTestId('request-manage-link')).toHaveCount(0);
-  await expect(receipt).toContainText('Wallet prompts: 2.');
+  await expect(receipt).toContainText('Wallet prompts: 3.');
   await fitsWidth(page);
 
   const flow = page.locator('.post-request');

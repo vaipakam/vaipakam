@@ -92,7 +92,7 @@ test('a lender posts their own offer: exact figures, an exact approval of the am
 
   // The review: what locks now, what a borrower must lock and would
   // receive, the interest and the protocol's share of it, every term it
-  // binds, and the prompts (approve, post).
+  // binds, and the prompts (approve, sign the vault commitment, post).
   const receipt = page.locator('.post-request .receipt');
   await expect(receipt).toContainText('Post your lending offer', { timeout: 60_000 });
   await expect(receipt).toContainText('You lock in your vault now');
@@ -115,7 +115,7 @@ test('a lender posts their own offer: exact figures, an exact approval of the am
   // The Offers page is built: the review sends nobody elsewhere to follow or cancel it.
   await expect(receipt).not.toContainText('This app cannot follow or cancel an offer yet.');
   await expect(receipt).toContainText('Your side of the loan is a position token in your wallet');
-  await expect(receipt).toContainText('Wallet prompts: 2.');
+  await expect(receipt).toContainText('Wallet prompts: 3.');
   await expect(page.getByTestId('request-manage-link')).toHaveCount(0);
   await fitsWidth(page);
 
