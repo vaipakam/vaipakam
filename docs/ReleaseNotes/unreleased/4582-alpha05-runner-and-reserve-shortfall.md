@@ -1,4 +1,4 @@
-## alpha05 — is the runner on, and how short a reserve is (PR #<n>)
+## alpha05 — is the runner on, and how short a reserve is (PR #4583)
 
 A borrower's loan page in alpha05 now says whether the platform's automatic runner for standing instructions is switched on, switched off, or not known on this network. It does the same for exit instructions. The answer comes from the capability service's keeper report, the same source the other runner lines in the app use, and the page shows when that report was made. Every line also says that each step stays open to anyone, so nobody reads "on" as a promise that the step will run.
 
