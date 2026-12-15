@@ -4845,6 +4845,8 @@ const copySource = {
     planRoute: 'Default route read now:',
     routeSale: 'sale of the collateral',
     routeInKind: 'collateral moves to the lender as it is',
+    routeUnpricedFallback: 'no usable price, so the collateral stays in the borrower’s vault, held for the loan, until it is sold or, after a set wait, divided between the parties as it is',
+    formChanged: 'The order changed after review. Review it again before posting.',
     routeOther: tmpl('route {{n}}', ['n']),
     sizingSizedToNeed: 'sized to what the loan owes',
     sizingWholeLotFalling: 'the whole collateral, price falling from its value to the least',

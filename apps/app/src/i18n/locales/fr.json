@@ -5153,7 +5153,9 @@
       "expiredTitle": "Ordre terminé",
       "expiredLine": "Cet ordre a pris fin le {{end}} et ne peut plus être exécuté. Il reste enregistré jusqu’à son retrait : par le détenteur à tout moment, ou par quiconque après un délai d’attente.",
       "movedLine": "La position de l’emprunteur a changé de main après la publication de cet ordre, donc aucun acheteur ne peut l’exécuter. Il reste enregistré jusqu’à son retrait.",
-      "movedUnknown": "Impossible de lire si la position de l’emprunteur a changé de main depuis la publication de cet ordre ; on ne sait donc pas si des acheteurs peuvent l’exécuter."
+      "movedUnknown": "Impossible de lire si la position de l’emprunteur a changé de main depuis la publication de cet ordre ; on ne sait donc pas si des acheteurs peuvent l’exécuter.",
+      "routeUnpricedFallback": "aucun prix utilisable, donc la garantie reste dans le coffre de l’emprunteur, retenue pour le prêt, jusqu’à sa vente ou, après un délai, son partage entre les parties en l’état",
+      "formChanged": "L’ordre a changé après la vérification. Vérifiez-le à nouveau avant de le publier."
     }
   },
   "contractError": {

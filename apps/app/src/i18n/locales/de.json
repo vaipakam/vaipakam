@@ -5153,7 +5153,9 @@
       "expiredTitle": "Order beendet",
       "expiredLine": "Diese Order endete am {{end}} und kann nicht mehr ausgeführt werden. Sie bleibt erfasst, bis sie entfernt wird: vom Inhaber jederzeit oder von jedem nach einer Wartezeit.",
       "movedLine": "Die Kreditnehmerposition wurde nach dem Einstellen dieser Order übertragen, daher kann kein Käufer sie ausführen. Sie bleibt erfasst, bis sie entfernt wird.",
-      "movedUnknown": "Ob die Kreditnehmerposition seit dem Einstellen dieser Order übertragen wurde, konnte nicht gelesen werden; ob Käufer sie ausführen können, ist daher unbekannt."
+      "movedUnknown": "Ob die Kreditnehmerposition seit dem Einstellen dieser Order übertragen wurde, konnte nicht gelesen werden; ob Käufer sie ausführen können, ist daher unbekannt.",
+      "routeUnpricedFallback": "kein verwendbarer Preis, daher bleibt die Sicherheit im Tresor des Kreditnehmers, für den Kredit gehalten, bis sie verkauft oder nach einer Wartezeit unverändert zwischen den Parteien aufgeteilt wird",
+      "formChanged": "Die Order wurde nach der Prüfung geändert. Prüfen Sie sie erneut, bevor Sie sie einstellen."
     }
   },
   "contractError": {

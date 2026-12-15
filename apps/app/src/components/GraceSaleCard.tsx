@@ -100,7 +100,8 @@ export function checkOwnOrder(input: {
 
 function routeWord(route: number): string {
   if (route === 0) return copy.graceSale.routeSale;
-  if (route === 1 || route === 2) return copy.graceSale.routeInKind;
+  if (route === 1) return copy.graceSale.routeUnpricedFallback;
+  if (route === 2) return copy.graceSale.routeInKind;
   return copy.graceSale.routeOther(String(route));
 }
 
@@ -209,9 +210,17 @@ export function GraceSaleCard({
 
   const extension = () => readGraceExtension(client as PublicClient, readChain.diamondAddress as Address);
 
-  const postOwn = () =>
-    run(async () => {
-      if (!typed || typed.lot === null || typed.start === null || typed.min === null || typed.end === null || typed.buyer === 'invalid') return;
+  const postOwn = () => {
+    // A form that stopped being valid after review sends nothing and reports
+    // nothing as posted: it returns to the form.
+    if (!ownReady) {
+      setConfirm(null);
+      return;
+    }
+    return run(async () => {
+      if (!typed || typed.lot === null || typed.start === null || typed.min === null || typed.end === null || typed.buyer === 'invalid') {
+        throw new Error(copy.graceSale.formChanged);
+      }
       const ext = await extension();
       const namedTaker = typed.buyer;
       const f = freshGraceOrderFields({ deadline: BigInt(typed.end), namedTaker, extension: ext });
@@ -229,6 +238,7 @@ export function GraceSaleCard({
         },
       ]);
     }, copy.graceSale.posted);
+  };
 
   const postAnyone = () =>
     run(async () => {
@@ -343,8 +353,8 @@ export function GraceSaleCard({
               onClick={() => setConfirm('own')} data-testid="grace-sale-own-review">
               {copy.graceSale.postAction}
             </button>
-          ) : typed && typed.lot !== null && typed.min !== null && typed.end !== null ? (
-            <ConfirmReceipt busy={busy} disabled={!ready} confirmLabel={copy.graceSale.confirmPost}
+          ) : ownReady && typed && typed.lot !== null && typed.min !== null && typed.end !== null ? (
+            <ConfirmReceipt busy={busy} disabled={!ready || !ownReady} confirmLabel={copy.graceSale.confirmPost}
               onBack={() => setConfirm(null)} onConfirm={() => void postOwn()}
               data={{
                 ...copy.graceSale.postReceipt,

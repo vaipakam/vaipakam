@@ -5153,7 +5153,9 @@
       "expiredTitle": "Orden terminada",
       "expiredLine": "Esta orden terminó el {{end}} y ya no se puede completar. Queda registrada hasta que se retire: por el titular en cualquier momento, o por cualquiera tras un tiempo de espera.",
       "movedLine": "La posición del prestatario se movió después de publicar esta orden, así que ningún comprador puede completarla. Queda registrada hasta que se retire.",
-      "movedUnknown": "No se pudo leer si la posición del prestatario se movió desde que se publicó esta orden, así que se desconoce si los compradores pueden completarla."
+      "movedUnknown": "No se pudo leer si la posición del prestatario se movió desde que se publicó esta orden, así que se desconoce si los compradores pueden completarla.",
+      "routeUnpricedFallback": "sin precio utilizable, así que la garantía queda en la bóveda del prestatario, retenida para el préstamo, hasta que se venda o, tras un tiempo de espera, se reparta entre las partes tal cual",
+      "formChanged": "La orden cambió después de revisarla. Revísala de nuevo antes de publicarla."
     }
   },
   "contractError": {

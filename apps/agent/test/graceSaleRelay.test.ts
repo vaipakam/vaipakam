@@ -110,11 +110,12 @@ describe('relayGraceOrder', () => {
     expect(t.reads).toHaveLength(1);
   });
 
-  it('records an order the chain does not confirm live as ended and sends nothing', async () => {
-    const t = setup({ read: { kind: 'ended' } });
-    expect(await relayGraceOrder(t.deps, req)).toMatchObject({ status: 'ended', sent: false });
+  it('sends nothing for an order the chain does not show live, and keeps it retryable', async () => {
+    // The node may be behind the posting block: absence is never an end.
+    const t = setup({ read: { kind: 'notLive' } });
+    expect(await relayGraceOrder(t.deps, req)).toMatchObject({ status: 'failed', lastError: 'order_not_live', sent: false });
     expect(t.posts).toHaveLength(0);
-    expect(t.row()).toMatchObject({ status: 'ended', attempts: 0, ended_at: NOW });
+    expect(t.row()).toMatchObject({ status: 'failed', attempts: 0, ended_at: null });
   });
 
   it('spends nothing on a network the relay does not serve, or without a key', async () => {

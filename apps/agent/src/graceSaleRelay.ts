@@ -46,6 +46,7 @@ export type RelayError =
   | 'relay_key_missing' // this Worker holds no relay key
   | 'relay_budget' // the shared 1inch budget refused the call
   | 'chain_unreadable' // the order could not be read from the chain
+  | 'order_not_live' // the chain this agent reads does not show the order live (yet, or any more)
   | 'relay_unreachable' // no answer, or a server error, from the relay
   | `relay_refused_${number}`; // the relay refused it (4xx status)
 
@@ -69,7 +70,10 @@ export interface GraceSubmission {
 /** What the chain says about an order. */
 export type ChainRead =
   | { kind: 'live'; submission: GraceSubmission }
-  | { kind: 'ended' }
+  /** The chain read does not show this order live. Never an end by itself:
+   *  the node may be behind the posting block. Only the indexer's end record
+   *  or the order's own end time ends it (the retry pass). */
+  | { kind: 'notLive' }
   | { kind: 'unreadable' };
 
 /** What the relay answered. */
@@ -169,7 +173,8 @@ async function record(
 /**
  * Submit one grace-period sale order to the relay, idempotently by order
  * hash. The chain is read before any key is spent; an order the chain does
- * not confirm live is recorded as ended and never sent.
+ * not confirm live is not sent and stays retryable. Only the retry pass
+ * records an end, from the indexer's end record or the order's end time.
  */
 export async function relayGraceOrder(
   deps: RelayDeps,
@@ -189,7 +194,7 @@ export async function relayGraceOrder(
   };
   if (!deps.served(req.chainId)) return stop('failed', 'network_not_served');
   const read = await deps.read(req.chainId, req.loanId, orderHash);
-  if (read.kind === 'ended') return stop('ended', null);
+  if (read.kind === 'notLive') return stop('failed', 'order_not_live');
   if (read.kind === 'unreadable') return stop('failed', 'chain_unreadable');
   if (!deps.keyPresent) return stop('failed', 'relay_key_missing');
 
@@ -326,7 +331,7 @@ export async function readGraceOrderFromChain(env: Env, chainId: number, loanId:
     })) as { live: boolean; orderHash: Hex; endTime: bigint };
     const nowSec = BigInt(Math.floor(Date.now() / 1000));
     if (!view.live || view.orderHash.toLowerCase() !== orderHash.toLowerCase() || view.endTime < nowSec) {
-      return { kind: 'ended' };
+      return { kind: 'notLive' };
     }
     const order = (await client.readContract({
       address: diamond,
@@ -364,10 +369,9 @@ export async function readGraceOrderFromChain(env: Env, chainId: number, loanId:
       },
     };
   } catch (err) {
-    // Only the commit read's own refusal proves the order was torn down
-    // between the two reads; every other failure, a quote revert included,
-    // is tried again on the next pass.
-    if (revertErrorName(err) === 'IntentNoCommit') return { kind: 'ended' };
+    // The commit read's own refusal: the order is not live on this node.
+    // Every other failure, a quote revert included, is a read to try again.
+    if (revertErrorName(err) === 'IntentNoCommit') return { kind: 'notLive' };
     // eslint-disable-next-line no-console
     console.warn('[graceSaleRelay] chain read failed', chainId, redactedError(err));
     return { kind: 'unreadable' };

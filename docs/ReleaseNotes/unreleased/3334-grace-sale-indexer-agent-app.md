@@ -13,7 +13,9 @@ however it was posted, reaches the relay the same way. The keeper's
 hand-off right after it posts is the fast path (`/keeper/intent/posted`); a
 retry pass over every open order is the guaranteed one, and it backs off and
 stops when the order ends. The record says sent, acknowledged, failed (with
-the reason) or ended, and is never moved back from acknowledged. The pass
+the reason) or ended, and is never moved back from acknowledged. An order the
+agent's node does not show live yet is not sent and stays retryable; only
+the indexer's end record or the order's own end time ends it. The pass
 ships disarmed behind `GRACE_SALE_RELAY_ENABLED`; networks the relay does not
 serve (the testnets) record "network not served" without calling it. A
 public read (`/intent/grace/relay-posture`) states whether the retry pass is
