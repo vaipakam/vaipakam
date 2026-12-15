@@ -1925,3 +1925,21 @@ describe('statement rows: collateral swap (#4191)', () => {
     expect(assetOf([sale(99), swap(100)])).toBe(WETH);
   });
 });
+
+describe('statement rows: basket sales (#4537 part E)', () => {
+  it('states a basket reduce’s interest once: from LoanInterestPaid when it is in the same transaction', () => {
+    const tx = '0x' + '4'.repeat(64);
+    const reduce = ev('BasketReduceSettled', { slice: '1', need: '300', proceeds: '310', principalRepaid: '200', interestPaid: '40', lateFee: '5', lenderPaid: '240', handlingFee: '4', keeperBonus: '6', keeper: BUYER, asset: USDC }, { tx });
+    const alone = buildStatement(input(LENDER, [reduce])).rows.filter((r) => r.rule === 'BasketReduceSettled.interestPaid');
+    expect(alone.map((r) => r.amount)).toEqual(['45']);
+    const withPaid = buildStatement(input(LENDER, [ev('LoanInterestPaid', { asset: USDC, gross: '45' }, { tx }), reduce])).rows;
+    expect(withPaid.filter((r) => r.rule === 'BasketReduceSettled.interestPaid')).toHaveLength(0);
+  });
+
+  it('names the debt a terminal basket sale settled as a gap, and keeps the lender’s stated receipt', () => {
+    const e = ev('BasketSaleSettled', { kind: 1, debt: '1100', need: '1100', proceeds: '1200', lenderPaid: '1080', handlingFee: '10', keeperBonus: '5', borrowerExtra: '85', keeper: BUYER, asset: USDC });
+    const debt = buildStatement(input(BORROWER, [e])).rows.find((r) => r.rule === 'BasketSaleSettled.debtPaid')!;
+    expect(debt.amount).toBeNull();
+    expect(buildStatement(input(LENDER, [e])).rows.find((r) => r.rule === 'BasketSaleSettled.lenderPaid')!.amount).toBe('1080');
+  });
+});

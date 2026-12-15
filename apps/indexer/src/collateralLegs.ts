@@ -40,6 +40,7 @@ import { redactedError } from '@vaipakam/lib/errorDescription';
 import { DIAMOND_BASKET_ABI } from './diamondAbi';
 import { affords, type Cost, type TickBudget } from './subrequestBudget';
 import type { Env } from './env';
+import { LAST_EVENT_UPSERT_SET, lastEventBinds, type RowPosition } from './lastEvent';
 
 export type LegHolderKind = 'loan' | 'offer';
 
@@ -180,6 +181,40 @@ export async function recordLegRead(
   await db.batch(statements);
 }
 
+/**
+ * Record a basket loan's leg stamps (BasketLegsStamped): the tier each leg
+ * opened at and that tier's liquidation line, by the leg's index in the
+ * loan's own order. A stamp is written once at opening and never changes, so
+ * a replay writes the same figures; the position only moves forward.
+ */
+export async function recordBasketLegStamps(
+  db: D1Database,
+  chainId: number,
+  loanId: number,
+  tiers: readonly number[],
+  lines: readonly number[],
+  pos: RowPosition,
+): Promise<void> {
+  if (tiers.length !== lines.length) {
+    // The event states one tier and one line per leg; a mismatch would be a
+    // contract fault. Record nothing rather than pair them by guess.
+    console.warn(`[collateralLegs] BasketLegsStamped for loan ${loanId} on chain ${chainId} has ${tiers.length} tiers and ${lines.length} lines; not recorded`);
+    return;
+  }
+  const statements = tiers.map((tier, i) =>
+    db
+      .prepare(
+        `INSERT INTO basket_leg_stamps
+           (chain_id, loan_id, leg_index, tier, line_bps, last_event_block, last_event_tx_index, last_event_log_index)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (chain_id, loan_id, leg_index) DO UPDATE SET
+           tier = excluded.tier, line_bps = excluded.line_bps, ${LAST_EVENT_UPSERT_SET}`,
+      )
+      .bind(chainId, loanId, i, tier, lines[i]!, ...lastEventBinds(pos)),
+  );
+  if (statements.length > 0) await db.batch(statements);
+}
+
 /** The holders of one kind whose legs need a read at `atBlock`. */
 export async function selectLegHolders(
   db: D1Database,
@@ -282,6 +317,11 @@ export interface StoredLeg {
   /** The borrower's line bound in basis points (0 = no bound); `null` when
    *  it is not recorded yet (see migration 0156). Unknown, never 0. */
   minLineBps: number | null;
+  /** A loan leg's stamp at opening (BasketLegsStamped): the tier it opened
+   *  at and that tier's liquidation line in basis points. `null` on an
+   *  offer's leg, and on a loan leg whose stamp is not recorded. */
+  tierAtOpen: number | null;
+  lineBpsAtOpen: number | null;
   readBlock: number;
 }
 
@@ -367,7 +407,9 @@ export async function collateralLegsJson(
       amount: row.amount,
       openingCapBps: Number(row.opening_cap_bps),
       lenderCapBps: Number(row.lender_cap_bps),
-      minLineBps: row.min_line_bps === null || row.min_line_bps === undefined ? null : Number(row.min_line_bps),
+      minLineBps: nullableNumber(row.min_line_bps),
+      tierAtOpen: nullableNumber(row.stamp_tier),
+      lineBpsAtOpen: nullableNumber(row.stamp_line_bps),
       readBlock: Number(row.read_block),
     });
     legs.set(id, list);
@@ -392,12 +434,15 @@ function isMissingTable(err: unknown): boolean {
   return err instanceof Error && /no such table: collateral_leg/.test(err.message);
 }
 
+/** Before 0156: no bound column and no stamps table. */
 function isMissingBoundColumn(err: unknown): boolean {
-  return err instanceof Error && /no such column: (l\.)?min_line_bps/.test(err.message);
+  return err instanceof Error && /no such (column: (l\.)?min_line_bps|table: basket_leg_stamps)/.test(err.message);
 }
 
+const nullableNumber = (v: number | null | undefined): number | null => (v === null || v === undefined ? null : Number(v));
+
 /** The joined read behind {@link collateralLegsJson}. `withBound` false is
- *  the pre-0156 shape, which serves every bound as unknown (NULL). Two fixed
+ *  the pre-0156 shape, which serves every bound and stamp as unknown (NULL). Two fixed
  *  statements rather than one with a column spliced in, so the SQL-vs-schema
  *  guard reads both. */
 async function readJoinedLegs(
@@ -417,23 +462,30 @@ async function readJoinedLegs(
     opening_cap_bps: number | null;
     lender_cap_bps: number | null;
     min_line_bps: number | null;
+    stamp_tier: number | null;
+    stamp_line_bps: number | null;
   };
   const stmt = withBound
     ? db.prepare(
         `SELECT r.holder_id, r.read_block, r.found,
-                l.leg_index, l.asset, l.amount, l.opening_cap_bps, l.lender_cap_bps, l.min_line_bps
+                l.leg_index, l.asset, l.amount, l.opening_cap_bps, l.lender_cap_bps, l.min_line_bps,
+                s.tier AS stamp_tier, s.line_bps AS stamp_line_bps
            FROM collateral_leg_reads r
            LEFT JOIN collateral_legs l
              ON l.chain_id = r.chain_id AND l.holder_kind = r.holder_kind
             AND l.holder_id = r.holder_id AND l.read_block = r.read_block
             AND r.found = 'basket'
+           LEFT JOIN basket_leg_stamps s
+             ON s.chain_id = l.chain_id AND l.holder_kind = 'loan'
+            AND s.loan_id = l.holder_id AND s.leg_index = l.leg_index
           WHERE r.chain_id = ? AND r.holder_kind = ?
             AND r.holder_id IN (SELECT value FROM json_each(?))
           ORDER BY r.holder_id, l.leg_index`,
       )
     : db.prepare(
         `SELECT r.holder_id, r.read_block, r.found,
-                l.leg_index, l.asset, l.amount, l.opening_cap_bps, l.lender_cap_bps, NULL AS min_line_bps
+                l.leg_index, l.asset, l.amount, l.opening_cap_bps, l.lender_cap_bps, NULL AS min_line_bps,
+                NULL AS stamp_tier, NULL AS stamp_line_bps
            FROM collateral_leg_reads r
            LEFT JOIN collateral_legs l
              ON l.chain_id = r.chain_id AND l.holder_kind = r.holder_kind
