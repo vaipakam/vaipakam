@@ -99,6 +99,13 @@ export interface StandingPlan {
    *  owner's account is locked or replaced); 0 = none. */
   accountSkip: number;
   topUpSet: boolean;
+  /** #4582 — the owner's instructions on the borrowing. */
+  payInterest: boolean;
+  repayAtDue: boolean;
+  /** #4582 — the owner's two reserves for the borrowing: the ones the
+   *  walks spend (the plan draws on the owner's, whoever reads). */
+  paymentReserve: bigint;
+  collateralReserve: bigint;
   payments: readonly PaymentItem[];
   paymentSkips: readonly WalkSkip[];
   topUps: readonly TopUpItem[];
@@ -143,9 +150,11 @@ export function rentalDay(l: RentalFields): RentalDay | null {
 type RawView = {
   owner: Hex;
   paymentAsset: Hex;
+  paymentReserve: bigint;
   collateralAsset: Hex;
+  collateralReserve: bigint;
   accountSkipNow: number;
-  instructions: { topUpTriggerHf: bigint | number };
+  instructions: { topUpTriggerHf: bigint | number; payInterest: boolean; repayAtDue: boolean };
   topUpsNow: readonly TopUpItem[];
   topUpSkipsNow: readonly WalkSkip[];
   paymentsNow: readonly PaymentItem[];
@@ -167,8 +176,10 @@ export async function readStanding(c: PublicClient, diamond: Hex, loanId: bigint
   let plan: StandingPlan | null = null;
   if (borrowingId !== 0n) {
     // The plan does not depend on the holder asked for; only the reserve
-    // figures do, and none is shown from this read.
-    const v = await read<RawView>(PLAN, 'getBorrowingReserve', [borrowingId, zeroAddress]);
+    // figures do. The walks spend the owner's reserves, so those are read
+    // for the owner, at the same block.
+    const first = await read<RawView>(PLAN, 'getBorrowingReserve', [borrowingId, zeroAddress]);
+    const v = BigInt(first.owner) === 0n ? first : await read<RawView>(PLAN, 'getBorrowingReserve', [borrowingId, first.owner]);
     if (BigInt(v.owner) !== 0n)
       plan = {
         borrowingId,
@@ -177,6 +188,10 @@ export async function readStanding(c: PublicClient, diamond: Hex, loanId: bigint
         collateralAsset: v.collateralAsset,
         accountSkip: Number(v.accountSkipNow),
         topUpSet: BigInt(v.instructions.topUpTriggerHf) !== 0n,
+        payInterest: Boolean(v.instructions.payInterest),
+        repayAtDue: Boolean(v.instructions.repayAtDue),
+        paymentReserve: BigInt(v.paymentReserve),
+        collateralReserve: BigInt(v.collateralReserve),
         payments: v.paymentsNow.map((p) => ({ loanId: p.loanId, kind: Number(p.kind), fellDueAt: BigInt(p.fellDueAt), amount: p.amount })),
         paymentSkips: v.paymentSkipsNow.map(skip),
         topUps: v.topUpsNow.map((t) => ({ loanId: t.loanId, healthFactor: t.healthFactor, amount: t.amount })),
@@ -265,9 +280,57 @@ const SKIP_KEY: Readonly<Record<number, CopyKey>> = {
   15: 'runYourself.skipNewlyHeld',
 };
 
-export function skipText(reason: number, copy: Pick<CopyAccess, 'text' | 'format'>): string {
+/** The skip that names its shortfall: the payment reserve short of a
+ *  repayment (`LibStandingInstructions.SKIP_RESERVE_SHORT`). */
+export const SKIP_RESERVE_SHORT = 3;
+/** The skip for a reserve with nothing in it. */
+export const SKIP_RESERVE_EMPTY = 2;
+
+/** A skip's reason in words. `missing` is the amount the protocol says the
+ *  reserve lacks, already formatted; it is stated for a short reserve, and
+ *  the plain reason is kept when none is given (the protocol reports a
+ *  shortfall only for a repayment). */
+export function skipText(reason: number, copy: Pick<CopyAccess, 'text' | 'format'>, missing?: string | null): string {
+  if (reason === SKIP_RESERVE_SHORT && missing) return copy.format('runYourself.skipReserveShortBy', { amount: missing });
   const key = SKIP_KEY[reason];
   return key ? copy.text(key) : copy.format('runYourself.skipOther', { code: String(reason) });
+}
+
+/** What the protocol's plan says about this borrowing's reserves now, for
+ *  the facts the loan's page states (#4582). Only steps that can run now are
+ *  sized by the protocol; a later payment or top-up has no figure yet. */
+export interface ReserveFacts {
+  paymentAsset: Hex;
+  collateralAsset: Hex;
+  paymentReserve: bigint;
+  collateralReserve: bigint;
+  /** What the payment walk would pay now, on every loan of the borrowing. */
+  paymentsNow: bigint;
+  /** What the top-up walk would move now, on every loan of the borrowing. */
+  topUpsNow: bigint;
+  /** Every payment the plan skips now for a short or empty reserve, with the
+   *  shortfall the protocol states (null when it states none). */
+  paymentShort: readonly { loanId: bigint; kind: number; missing: bigint | null }[];
+  /** Every top-up the plan skips now because the collateral reserve is
+   *  empty (the protocol states no figure for it). */
+  topUpEmpty: readonly bigint[];
+}
+
+export function reserveFacts(p: StandingPlan): ReserveFacts {
+  const sum = (xs: readonly { amount: bigint }[]) => xs.reduce((t, x) => t + x.amount, 0n);
+  const reserveSkip = (s: WalkSkip) => s.reason === SKIP_RESERVE_SHORT || s.reason === SKIP_RESERVE_EMPTY;
+  return {
+    paymentAsset: p.paymentAsset,
+    collateralAsset: p.collateralAsset,
+    paymentReserve: p.paymentReserve,
+    collateralReserve: p.collateralReserve,
+    paymentsNow: sum(p.payments),
+    topUpsNow: sum(p.topUps),
+    paymentShort: p.paymentSkips
+      .filter(reserveSkip)
+      .map((s) => ({ loanId: s.loanId, kind: s.instruction, missing: s.reason === SKIP_RESERVE_SHORT && s.missing > 0n ? s.missing : null })),
+    topUpEmpty: p.topUpSkips.filter(reserveSkip).map((s) => s.loanId),
+  };
 }
 
 /** The call each step sends. */
@@ -409,8 +472,11 @@ export function measureStanding(r: StandingReview, logs: readonly Log[], diamond
       legs.push({ status: 'done', label: format('runYourself.legRepayment', { id, amount: amount(p.paymentAsset, BigInt(e.args.amount as bigint)) }) });
     else if (e.eventName === 'CollateralTopUpRun' && p)
       legs.push({ status: 'done', label: format('runYourself.legTopUp', { id, amount: amount(p.collateralAsset, BigInt(e.args.amount as bigint)) }) });
-    else if (e.eventName === 'StandingInstructionSkipped')
-      legs.push({ status: 'not-done', label: format('runYourself.legSkipped', { id }), reason: skipText(Number(e.args.reason), copy) });
+    else if (e.eventName === 'StandingInstructionSkipped') {
+      const missing = BigInt((e.args.missing as bigint | undefined) ?? 0n);
+      const short = p && missing > 0n ? amount(p.paymentAsset, missing) : null;
+      legs.push({ status: 'not-done', label: format('runYourself.legSkipped', { id }), reason: skipText(Number(e.args.reason), copy, short) });
+    }
     else if (e.eventName === 'StandingInstructionAttemptFailed')
       legs.push({ status: 'not-done', label: format('runYourself.legSkipped', { id }), reason: text('runYourself.attemptFailed') });
   }

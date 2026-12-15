@@ -5,6 +5,8 @@ import { ASSET_ERC20, LOAN_STATUS_ACTIVE } from '../positions/model';
 import {
   measureStanding,
   paymentsDueAt,
+  reserveFacts,
+  skipText,
   rentalDay,
   standingBlockers,
   standingChanged,
@@ -33,6 +35,10 @@ const plan = (over: Partial<StandingPlan> = {}): StandingPlan => ({
   collateralAsset: COLL,
   accountSkip: 0,
   topUpSet: true,
+  payInterest: true,
+  repayAtDue: true,
+  paymentReserve: 30n,
+  collateralReserve: 0n,
   payments: [],
   paymentSkips: [],
   topUps: [],
@@ -187,5 +193,47 @@ describe('run it yourself part 2: refused legs and the last rental day', () => {
     expect(receipt.rows.map((x) => x.label)).toContain('runYourself.rowBufferLeft');
     const mid = standingReceipt({ ...r, read: read({ rental: { ...rental, daysLeft: 2n } }) }, amount, copy);
     expect(mid.consequences).not.toContain('runYourself.loseDeductFinal');
+  });
+});
+
+describe('#4582: what a reserve is short of', () => {
+  it('states the shortfall the protocol gives for a repayment, and the plain reason otherwise', () => {
+    expect(skipText(3, copy, '12')).toBe('runYourself.skipReserveShortBy{"amount":"12"}');
+    expect(skipText(3, copy, null)).toBe('runYourself.skipReserveShort');
+    expect(skipText(2, copy, '12')).toBe('runYourself.skipReserveEmpty');
+  });
+
+  it('names the shortfall a recorded skip carries', () => {
+    const r: StandingReview = { identity: 'x', step: 'payments', read: read({ plan: plan() }), dryRun: null, readAt: 1 };
+    const logs = [eventLog(StandingInstructionFacetABI, 'StandingInstructionSkipped', { loanId: 7n, instruction: 3, reason: 3, missing: 12n, caller: ME })];
+    const legs = measureStanding(r, logs, DIAMOND, amount, copy);
+    expect(legs[0]!.status).toBe('not-done');
+    expect((legs[0] as { reason: string }).reason).toBe('runYourself.skipReserveShortBy{"amount":"12"}');
+  });
+
+  it('sums what the walks move now and lists every reserve skip, with a figure only where the protocol gives one', () => {
+    const f = reserveFacts(
+      plan({
+        payments: [
+          { loanId: 7n, kind: 2, fellDueAt: 1n, amount: 5n },
+          { loanId: 8n, kind: 2, fellDueAt: 2n, amount: 6n },
+        ],
+        paymentSkips: [
+          { loanId: 9n, reason: 3, missing: 40n, instruction: 3 },
+          { loanId: 10n, reason: 2, missing: 0n, instruction: 2 },
+          { loanId: 11n, reason: 6, missing: 0n, instruction: 2 },
+        ],
+        topUps: [{ loanId: 7n, healthFactor: 1n, amount: 4n }],
+        topUpSkips: [{ loanId: 12n, reason: 2, missing: 0n, instruction: 1 }],
+      }),
+    );
+    expect(f.paymentsNow).toBe(11n);
+    expect(f.topUpsNow).toBe(4n);
+    expect(f.paymentShort).toEqual([
+      { loanId: 9n, kind: 3, missing: 40n },
+      { loanId: 10n, kind: 2, missing: null },
+    ]);
+    expect(f.topUpEmpty).toEqual([12n]);
+    expect(f.paymentReserve).toBe(30n);
   });
 });

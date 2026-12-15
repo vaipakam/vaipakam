@@ -2088,6 +2088,40 @@ export const copy = {
     skipHolderChanged: B('the position is no longer held by the instruction’s owner.'),
     skipReserveEmpty: B('the reserve it spends is empty.'),
     skipReserveShort: B('the payment reserve is short of the full repayment.'),
+    skipReserveShortBy: B('the payment reserve is {{amount}} short of the full repayment.'),
+    // #4582 — whether the automatic runner is on, and what the reserves hold.
+    runnerStandingOn: A(
+      'The platform’s automatic runner for standing instructions is switched on here. It acts on its own schedule and can be late, so each step is also open to anyone once due.',
+    ),
+    runnerStandingOff: A(
+      'The platform’s automatic runner for standing instructions is switched off here, so these steps run only when someone sends them. Each one is open to anyone, and this page offers it to you once due.',
+    ),
+    runnerStandingUnknown: A(
+      'Whether the platform’s automatic runner for standing instructions is switched on here is not known. Each step is open to anyone, and this page offers it to you once due.',
+    ),
+    runnerExitOn: A(
+      'The platform’s automatic runner for exit instructions is switched on here. It acts on its own schedule and can be late, so the exit is also open to anyone once due.',
+    ),
+    runnerExitOff: A(
+      'The platform’s automatic runner for exit instructions is switched off here, so the exit runs only when someone sends it. It is open to anyone, and this page offers it to you once due.',
+    ),
+    runnerExitUnknown: A(
+      'Whether the platform’s automatic runner for exit instructions is switched on here is not known. The exit is open to anyone, and this page offers it to you once due.',
+    ),
+    runnerReported: B('Last reported {{at}}.'),
+    reserveTitle: B('Standing instructions on this borrowing'),
+    reserveOwner: B('The reserves are the borrowing owner’s, set aside in their own vault for these steps.'),
+    reservePayment: B('Payment reserve'),
+    reservePaymentsNow: B('The plan pays now, on every loan of the borrowing'),
+    reserveCollateral: B('Collateral reserve'),
+    reserveTopUpsNow: B('The plan moves now as top-ups'),
+    reserveNothingNow: B('Nothing due now'),
+    reserveShortBy: A('The repayment of loan #{{id}} is skipped: the payment reserve is {{amount}} short of it.'),
+    reserveEmptyRepayment: A('The repayment of loan #{{id}} is skipped: the payment reserve is empty.'),
+    reserveEmptyInterest: A('The interest payment of loan #{{id}} is skipped: the payment reserve is empty.'),
+    reserveTopUpEmpty: A('The top-up of loan #{{id}} is skipped: the collateral reserve is empty.'),
+    reserveInterestPart: B('A reserve short of an interest payment pays what it holds; the rest stays owed.'),
+    reserveLaterUnknown: B('The protocol sizes a step only once it can run, so later amounts are not shown.'),
     skipLoanBusy: B('another step is open on the loan, such as a listing or a refinance request.'),
     skipPriceUnavailable: B('the price or the health factor could not be read.'),
     skipPaused: B('the platform is paused.'),

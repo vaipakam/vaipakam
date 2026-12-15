@@ -21,6 +21,7 @@ import {
   type ExitReview,
 } from '../../shared/runYourself/exit';
 import { skipText } from '../../shared/runYourself/standing';
+import { RunnerPostureLine } from './RunnerPostureLine';
 import { sendWrite } from '../../shared/tx/send';
 import { askThrough } from '../../shared/tx/simulate';
 import { useStoredValue, useTxNote } from '../../shared/tx/txStore';
@@ -77,6 +78,7 @@ function ExitSection({ children }: { children: React.ReactNode }) {
   return (
     <section className="home-section position-facts" aria-labelledby="position-exit-run" data-testid="position-exit-run">
       <h2 id="position-exit-run">{text('runYourself.sectionTitle')}</h2>
+      <RunnerPostureLine pass="exitRunner" />
       {children}
     </section>
   );

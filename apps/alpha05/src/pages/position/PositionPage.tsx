@@ -32,6 +32,7 @@ import { FallbackEndCard, useFallbackFinishHeld } from './FallbackEndCard';
 import { RunItYourselfCard, useRunHeld } from './RunItYourselfCard';
 import { StandingStepsCard, useStandingHeld } from './StandingStepsCard';
 import { ExitRunCard, useExitHeld } from './ExitRunCard';
+import { StandingReserveCard } from './StandingReserveCard';
 import { dueRunStep } from '../../shared/runYourself/due';
 import { LoanStatement } from './LoanStatement';
 import { LoanClaims } from './LoanClaims';
@@ -258,6 +259,7 @@ function LoanBody({ loanId, view: v, own, chain, meta }: { loanId: bigint; view:
           meta={meta}
         />
       )}
+      {holder && <StandingReserveCard loanId={loanId} chain={chain} meta={meta} />}
       {(holder || standingHeld !== null) && (
         <StandingStepsCard loanId={loanId} chain={chain} own={own} meta={meta} party={holder} borrowerHolder={v.holders.borrower} />
       )}
