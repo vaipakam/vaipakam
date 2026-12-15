@@ -1,4 +1,4 @@
-## alpha05 — the keeper's own report of which runners are on (PR #<n>)
+## alpha05 — the keeper's own report of which runners are on (PR #4595)
 
 alpha05's capability service now reads the keeper's posture from the indexer's keeper health route, for the network the reader is on. The loan page's runner lines (standing instructions, exit instructions), the Auto-lend matcher line, the periodic settle line on posting and the protected-account payout queue all read it, so each can now say "on" or "off" with the time the keeper reported, where before every one said "not known".
 
