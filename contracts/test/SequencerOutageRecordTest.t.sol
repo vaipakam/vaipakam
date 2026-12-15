@@ -425,4 +425,83 @@ contract SequencerOutageRecordTest is Test {
         rec.record();
         assertEq(rec.windowAt(0).lo, from, "the gap counts from the capped start");
     }
+
+    // ── a recovery grace running when the walk reaches the record's edge ──
+
+    /// @dev A record, clock and guard over `f`, deployed now.
+    function _freshRecord(MockSequencerUptimeFeed f) internal returns (SequencerOutageRecord r, SequencerOutageClock c) {
+        r = new SequencerOutageRecord();
+        c = new SequencerOutageClock(r);
+        RecordGuardStub g = new RecordGuardStub();
+        g.set(address(f), CAP);
+        g.wire(address(c));
+        r.bind(address(g));
+    }
+
+    /// @dev Codex #4522 r1: deployed 100 s after a recovery, recorded 600 s
+    ///      later. The latest round (up) began before the record did, but its
+    ///      recovery grace runs on: the walk reads the down round before it,
+    ///      so the 600 s inside that grace count as outage, not uptime.
+    /// @custom:spec PLT-090 functional
+    function test_deployedDuringRecovery_graceAfterStartCounts() public {
+        uint256 down = start + 10 days;
+        MockSequencerUptimeFeed f = new MockSequencerUptimeFeed(0, 300 days);
+        vm.warp(down);
+        f.setStatus(1, down);
+        vm.warp(down + 2 hours);
+        f.setStatus(0, down + 2 hours);
+        vm.warp(down + 2 hours + 100);
+        (SequencerOutageRecord r, SequencerOutageClock c) = _freshRecord(f);
+        uint256 born = vm.getBlockTimestamp();
+        vm.warp(born + 600);
+        assertTrue(r.record());
+        assertEq(r.windowCount(), 1);
+        assertEq(r.windowAt(0).lo, down, "the down round was read");
+        assertEq(r.windowAt(0).hi, down + 2 hours + GRACE, "through its grace");
+        assertEq(r.outageIn(born, born + 600), 600, "recorded");
+        assertEq(c.outageBetween(address(f), noEpisode, CAP, born, born + 600), 600, "clock");
+        // After the grace, uptime again.
+        vm.warp(down + 2 hours + GRACE + 1 days);
+        r.record();
+        assertEq(c.outageBetween(address(f), noEpisode, CAP, born, vm.getBlockTimestamp()), GRACE - 100);
+    }
+
+    /// @dev The same with the down round unreadable: the grace after the
+    ///      record's edge counts, as an unread gap from that edge.
+    /// @custom:spec PLT-090 functional
+    function test_deployedDuringRecovery_downRoundUnread_graceStillCounts() public {
+        uint256 down = start + 10 days;
+        MockSequencerUptimeFeed f = new MockSequencerUptimeFeed(0, 300 days);
+        vm.warp(down);
+        f.setStatus(1, down);
+        vm.warp(down + 2 hours);
+        f.setStatus(0, down + 2 hours);
+        f.setRoundMissing(2, true);
+        vm.warp(down + 2 hours + 100);
+        (SequencerOutageRecord r,) = _freshRecord(f);
+        uint256 born = vm.getBlockTimestamp();
+        vm.warp(born + 600);
+        r.record();
+        assertEq(r.windowAt(0).lo, born);
+        assertEq(r.windowAt(0).hi, down + 2 hours + GRACE);
+        assertEq(r.outageIn(born, born + 600), 600);
+    }
+
+    /// @dev The guard's feed changes while the new feed is in a recovery
+    ///      that began before the last record: that grace still counts.
+    /// @custom:spec PLT-090 functional
+    function test_feedChangeDuringRecovery_graceAfterLastRecordCounts() public {
+        vm.warp(start + 1 days);
+        rec.record();
+        uint256 prev = rec.observedTo();
+        MockSequencerUptimeFeed next = new MockSequencerUptimeFeed(0, 300 days);
+        vm.warp(prev);
+        next.setStatus(1, prev - 3 hours);
+        next.setStatus(0, prev - 100);
+        guard.set(address(next), CAP);
+        vm.warp(prev + 600);
+        rec.record();
+        assertEq(rec.outageIn(prev, prev + 600), 600);
+        assertEq(clock.outageBetween(address(next), noEpisode, CAP, prev, prev + 600), 600);
+    }
 }

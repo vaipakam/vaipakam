@@ -153,8 +153,13 @@ contract SequencerOutageRecord {
                 found[n++] = [uint64(lo), uint64(latest ? nowTs : next + SEQUENCER_GRACE_PERIOD)];
             }
             latest = false;
-            // This round was current at `prev`: everything after is read.
-            if (lo <= prev) {
+            // This round was current at `prev`: everything after is read,
+            // unless it is an up round whose recovery grace runs past `prev`.
+            // That grace closes the down round before it, so the walk reads
+            // that round too (a record deployed, or a feed changed, during a
+            // recovery); where it cannot, the unread gap below counts from
+            // `prev` through this round's grace.
+            if (lo <= prev && (r.answer != 0 || lo + SEQUENCER_GRACE_PERIOD <= prev)) {
                 reached = true;
                 break;
             }
