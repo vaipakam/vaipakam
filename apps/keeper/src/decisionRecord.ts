@@ -238,7 +238,11 @@ function clean(text: string, chainId: number | null): string {
  * decisions when it ends. `fn`'s outcome is returned or rethrown unchanged;
  * a failure to record is logged and never reaches the pass.
  */
-export async function recordedRun(pass: string, fn: () => Promise<void>): Promise<void> {
+export async function recordedRun(
+  pass: string,
+  fn: () => Promise<void>,
+  onSwitch?: (on: boolean) => Promise<void>,
+): Promise<void> {
   const rec = armed;
   if (rec === null) return fn();
   const scope: RunScope = {
@@ -264,6 +268,17 @@ export async function recordedRun(pass: string, fn: () => Promise<void>): Promis
   } catch (err) {
     // eslint-disable-next-line no-console
     console.warn(`[keeper] ${pass} decision record not written: ${clean(describeError(err), null)}`);
+  }
+  // #4584 — the run's switch decision, handed on for the shared posture
+  // report. A run that judged no switch hands on nothing. The callee never
+  // throws into the pass; the catch is belt and braces.
+  if (onSwitch !== undefined && scope.switchState !== 'none') {
+    try {
+      await onSwitch(scope.switchState === 'on');
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.warn(`[keeper] ${pass} posture not reported: ${clean(describeError(err), null)}`);
+    }
   }
   if (failed) throw failure;
 }
