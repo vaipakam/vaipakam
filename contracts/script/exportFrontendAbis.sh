@@ -348,6 +348,7 @@ FACETS=(
   # #3268 — the treasury park (split off SettlementLegFacet).
   "TreasuryParkFacet"
   "ConfidenceTierFacet"
+  "ConfidenceReadingFacet"
   "LenderAdvanceFacet"
   "LenderSideFacet"
   # #3635 A / #3713 — the rate link and the warning band (bound, band check,
@@ -511,6 +512,10 @@ FACETS=(
   # source the Diamond and every vault read; the governance page reads its
   # pending config changes and the indexer decodes its events.
   "PriceGuard"
+  # #4455 — the platform's own sequencer outage record (standalone; NOT a
+  # diamond facet). The keeper's sequencer record pass calls its record();
+  # the indexer decodes its events.
+  "SequencerOutageRecord"
   # #3337 part 1 / #3713 — the RateReference (standalone; NOT a diamond
   # facet). The rate reference per series, its averages, the term average
   # and the band; the rate-curve page and the indexer read it.

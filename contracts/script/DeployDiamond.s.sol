@@ -106,6 +106,7 @@ import {CollateralSwapFacet} from "../src/facets/CollateralSwapFacet.sol";
 import {CollateralSwapCheckFacet} from "../src/facets/CollateralSwapCheckFacet.sol";
 import {TreasuryParkFacet} from "../src/facets/TreasuryParkFacet.sol";
 import {ConfidenceTierFacet} from "../src/facets/ConfidenceTierFacet.sol";
+import {ConfidenceReadingFacet} from "../src/facets/ConfidenceReadingFacet.sol";
 import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
 import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
 import {SaleAdmissionFacet} from "../src/facets/SaleAdmissionFacet.sol";
@@ -826,7 +827,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
         // ── Step 3: Build facet cuts ────────────────────────────────────
         // 37 facets (DiamondCutFacet already added by constructor)
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](165);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](166);
 
         cuts[0] = _buildCut(address(loupeFacet), _getLoupeSelectors());
         cuts[1] = _buildCut(address(ownershipFacet), _getOwnershipSelectors());
@@ -1017,10 +1018,16 @@ contract DeployDiamond is Script, ArtifactRootBase {
         cuts[161] = _buildCut(address(loanOpenRecordFacet), _getLoanOpenRecordSelectors());
         // #4475 — the cadence rule's host, split off OfferPreviewFacet (EIP-170).
         cuts[162] = _buildCut(address(cadenceAdmissionFacet), _getCadenceAdmissionSelectors());
+        // #4083 — the pools' part in a reading, split off ConfidenceTierFacet
+        // (EIP-170). Deployed in place, with no local, to keep this frame's
+        // stack where it is; its address is written from the cut below.
+        cuts[163] = _buildCut(
+            ArtifactDeploy.deploy(type(ConfidenceReadingFacet).name), _getConfidenceReadingSelectors()
+        );
 
         // #4132 - the rate auction.
-        cuts[163] = _buildCut(address(rateAuctionFacet), _getRateAuctionSelectors());
-        cuts[164] = _buildCut(address(rateAuctionSettleFacet), _getRateAuctionSettleSelectors());
+        cuts[164] = _buildCut(address(rateAuctionFacet), _getRateAuctionSelectors());
+        cuts[165] = _buildCut(address(rateAuctionSettleFacet), _getRateAuctionSettleSelectors());
         cuts[26] = _buildCut(address(rewardReporterFacet), _getRewardReporterSelectors());
         cuts[27] = _buildCut(address(rewardAggregatorFacet), _getRewardAggregatorSelectors());
         cuts[28] = _buildCut(address(configFacet), _getConfigSelectors());
@@ -1704,6 +1711,9 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writePriceGuard(priceGuard);
         Deployments.writePriceGuardReader(PriceGuard(priceGuard).READER());
         Deployments.writeSequencerOutageClock(address(PriceGuardReader(PriceGuard(priceGuard).READER()).CLOCK()));
+        Deployments.writeSequencerOutageRecord(
+            address(PriceGuardReader(PriceGuard(priceGuard).READER()).CLOCK().RECORD())
+        );
         if (rateReference != address(0)) {
             Deployments.writeRateReference(rateReference);
             Deployments.writeRateReferenceReads(RateReference(rateReference).READS());
@@ -1850,6 +1860,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writeFacet("collateralSwapCheckFacet", address(collateralSwapCheckFacet));
         Deployments.writeFacet("treasuryParkFacet", address(treasuryParkFacet));
         Deployments.writeFacet("confidenceTierFacet", address(confidenceTierFacet));
+        Deployments.writeFacet("confidenceReadingFacet", cuts[163].facetAddress);
         Deployments.writeFacet("saleAdmissionFacet", address(saleAdmissionFacet));
         Deployments.writeFacet("intentPreviewFacet", address(intentPreviewFacet));
         Deployments.writeFacet("exitInstructionFacet", address(exitInstructionFacet));
@@ -3018,7 +3029,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      confidence tier: readings, steps, the keeper hold, the
     ///      governance lowering, the settings and the reads.
     function _getConfidenceTierSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](11);
+        s = new bytes4[](10);
         s[0] = ConfidenceTierFacet.recordReading.selector;
         s[1] = ConfidenceTierFacet.callStep.selector;
         s[2] = ConfidenceTierFacet.holdTier.selector;
@@ -3029,7 +3040,13 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[7] = ConfidenceTierFacet.getConfidenceHour.selector;
         s[8] = ConfidenceTierFacet.getConfidenceTierConfig.selector;
         s[9] = ConfidenceTierFacet.confidenceCap.selector;
-        s[10] = ConfidenceTierFacet.readPool.selector;
+    }
+
+    /// @dev Selectors for `ConfidenceReadingFacet` (#4083) — the pools' part
+    ///      in a reading, Diamond-only.
+    function _getConfidenceReadingSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](1);
+        s[0] = ConfidenceReadingFacet.readPools.selector;
     }
 
     /// @dev Selectors for `FallbackMatchLegFacet` (see above).

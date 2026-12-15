@@ -241,7 +241,7 @@ function install(
         return enc(F.confidence, {
           held: 1, readsAs: 1, cap: 1, proven: 1, lapsed: false, failingHours: 0, restoringHours: 0,
           lowered: false, loweredTo: 0, holdInForce: false, holdTier: 0, holdReason: 0, holdUntil: 0,
-          lastReadingAt: BigInt(Math.floor(Date.now() / 1000)), counted: 0, needed: 24,
+          lastReadingAt: BigInt(Math.floor(Date.now() / 1000)), counted: 0, needed: 24, heldClearedUntil: 0n, leadPool: '0x0000000000000000000000000000000000000000',
         });
       case SEL.loanCount:
         return enc(F.loanCount, BigInt(ASSETS.length));

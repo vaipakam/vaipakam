@@ -80,6 +80,7 @@ import {CollateralSwapFacet} from "../src/facets/CollateralSwapFacet.sol";
 import {CollateralSwapCheckFacet} from "../src/facets/CollateralSwapCheckFacet.sol";
 import {TreasuryParkFacet} from "../src/facets/TreasuryParkFacet.sol";
 import {ConfidenceTierFacet} from "../src/facets/ConfidenceTierFacet.sol";
+import {ConfidenceReadingFacet} from "../src/facets/ConfidenceReadingFacet.sol";
 import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
 import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
 import {ExitInstructionFacet} from "../src/facets/ExitInstructionFacet.sol";
@@ -736,7 +737,7 @@ contract SetupTest is Test {
         // Preclose / Refinance / EarlyWithdrawal / PartialWithdrawal
         // quartet at slots 24-27 to unblock the PauseGating fold —
         // those slots stay where they are.
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](166);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](167);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(offerCreateFacet),
             action: IDiamondCut.FacetCutAction.Add,
@@ -1520,13 +1521,19 @@ contract SetupTest is Test {
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getCadenceAdmissionFacetSelectors()
         });
-        // #4132 — the rate auction.
+        // #4083 — one pool's part in a reading, split off ConfidenceTierFacet.
         cuts[164] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(ConfidenceReadingFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getConfidenceReadingFacetSelectors()
+        });
+        // #4132 — the rate auction.
+        cuts[165] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(RateAuctionFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getRateAuctionFacetSelectors()
         });
-        cuts[165] = IDiamondCut.FacetCut({
+        cuts[166] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(RateAuctionSettleFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getRateAuctionSettleFacetSelectors()

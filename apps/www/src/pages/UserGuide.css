@@ -664,3 +664,16 @@
     max-width: 880px;
   }
 }
+
+/* ── Section summary (#4518) ─────────────────────────────────────────
+ *
+ * The paragraph a guide section marks as its summary opens the section
+ * and is the text the app's info-icon sheet shows alone. Set apart so a
+ * reader sees the short answer before the detail. */
+
+.user-guide-main .guide-summary {
+  font-size: 1.05em;
+  color: var(--text-primary);
+  border-left: 3px solid var(--brand);
+  padding-left: 0.85em;
+}

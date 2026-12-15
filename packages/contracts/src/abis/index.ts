@@ -111,6 +111,7 @@ import TreasuryParkFacetABI from './facet/TreasuryParkFacet';
 import CollateralSwapFacetABI from './facet/CollateralSwapFacet';
 import CollateralSwapCheckFacetABI from './facet/CollateralSwapCheckFacet';
 import ConfidenceTierFacetABI from './facet/ConfidenceTierFacet';
+import ConfidenceReadingFacetABI from './facet/ConfidenceReadingFacet';
 import LenderAdvanceFacetABI from './facet/LenderAdvanceFacet';
 import LenderSideFacetABI from './facet/LenderSideFacet';
 import RateLinkFacetABI from './facet/RateLinkFacet';
@@ -269,6 +270,8 @@ import VaultBeaconABI from './VaultBeacon.json';
 import PositionNFTABI from './PositionNFT.json';
 import ProtocolRegistryABI from './ProtocolRegistry.json';
 import PriceGuardABI from './PriceGuard.json';
+// #4455 — the sequencer outage record (standalone).
+import SequencerOutageRecordABI from './SequencerOutageRecord.json';
 // #3337 part 1 — the RateReference (standalone).
 import RateReferenceABI from './RateReference.json';
 import RateReferenceReadsABI from './RateReferenceReads.json';
@@ -369,6 +372,7 @@ export {
   CollateralSwapFacetABI,
   CollateralSwapCheckFacetABI,
   ConfidenceTierFacetABI,
+  ConfidenceReadingFacetABI,
   LenderAdvanceFacetABI,
   LenderSideFacetABI,
   RateLinkFacetABI,
@@ -476,6 +480,7 @@ export {
   PositionNFTABI,
   ProtocolRegistryABI,
   PriceGuardABI,
+  SequencerOutageRecordABI,
   RateReferenceABI,
   RateReferenceReadsABI,
   VaipakamVaultImplementationABI,

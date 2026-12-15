@@ -1572,6 +1572,24 @@ const server = http.createServer(async (req, res) => {
       json(res, r.status, r.body);
       return;
     }
+    // #4547 — single-transaction fees received: none on the test chain, and
+    // the stand-in keeps no reach, so it states no 30-day figure.
+    const flashFees = url.pathname.match(/^\/statements\/(0x[0-9a-fA-F]{40})\/flash-fees$/);
+    if (flashFees && req.method === 'GET') {
+      if (posture === 'down') {
+        json(res, 503, { error: 'e2e stand-in: index posture is down' });
+        return;
+      }
+      json(res, 200, {
+        chainId: Number(url.searchParams.get('chainId')),
+        address: flashFees[1].toLowerCase(),
+        asOf: null,
+        windowDays: 30,
+        notice: 'past-facts-not-a-forecast',
+        assets: [],
+      });
+      return;
+    }
     if (url.pathname === '/loans/by-participant' && req.method === 'GET') {
       if (posture === 'down') {
         json(res, 503, { error: 'e2e stand-in: index posture is down' });

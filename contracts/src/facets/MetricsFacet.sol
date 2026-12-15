@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibNumeraireValue} from "../libraries/LibNumeraireValue.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibVaultLedger} from "../libraries/LibVaultLedger.sol";
 import {LibInterestLedger} from "../libraries/LibInterestLedger.sol";
@@ -1999,11 +2000,10 @@ contract MetricsFacet {
         } catch {
             symbol = "?";
         }
-        try IERC20Metadata(asset).decimals() returns (uint8 d) {
-            decimals = d;
-        } catch {
-            decimals = 18;
-        }
+        // Read through the one rule (#4497): an unreadable answer, or one no
+        // decimals can be, falls back to 18 like a revert, never reverts.
+        (bool decOk, uint8 d) = LibNumeraireValue.tryTokenDecimals(asset);
+        decimals = decOk ? d : 18;
     }
 
     // ─── #407 (2026-06-12) — Vault encumbrance sub-ledger views ────

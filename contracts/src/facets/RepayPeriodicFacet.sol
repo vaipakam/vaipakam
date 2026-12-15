@@ -466,9 +466,11 @@ contract RepayPeriodicFacet is DiamondReentrancyGuard, DiamondPausable, IVaipaka
     /// @return periodEndAt Timestamp of the next/current period boundary
     ///         (`lastPeriodicInterestSettledAt + intervalDays * 1 days`).
     ///         Zero when cadence is None.
-    /// @return graceEndsAt `periodEndAt + gracePeriod(intervalDays)` —
-    ///         the earliest moment a permissionless settler call is
-    ///         allowed. Zero when cadence is None.
+    /// @return graceEndsAt `periodEndAt + gracePeriod(intervalDays)`,
+    ///         moved to the end of the latest sequencer outage's recovery
+    ///         window when it falls inside it (#4455): the earliest moment
+    ///         a permissionless settler call is allowed. Zero when cadence
+    ///         is None.
     /// @return expected The interest this period itself accrues
     ///         ({LibPeriodicInterest.periodFigures}, #3779): not what earlier
     ///         periods accrued.

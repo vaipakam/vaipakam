@@ -126,6 +126,7 @@ import {CollateralSwapFacet} from "../src/facets/CollateralSwapFacet.sol";
 import {CollateralSwapCheckFacet} from "../src/facets/CollateralSwapCheckFacet.sol";
 import {TreasuryParkFacet} from "../src/facets/TreasuryParkFacet.sol";
 import {ConfidenceTierFacet} from "../src/facets/ConfidenceTierFacet.sol";
+import {ConfidenceReadingFacet} from "../src/facets/ConfidenceReadingFacet.sol";
 import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
 import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
 import {SaleAdmissionFacet} from "../src/facets/SaleAdmissionFacet.sol";
@@ -486,11 +487,14 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
     // Diamond-only hosts, moved off OfferPreviewFacet for EIP-170 room. Same
     // selectors (Replace onto the new address); refreshed with the creators,
     // the mutator, loan creation and OfferPreviewFacet.
-    // 163 -> 165: #4132 the rate auction, RateAuctionFacet (the borrower's
+    // 163 -> 164: ConfidenceReadingFacet (#4083), the pools' part in a
+    // reading, split off ConfidenceTierFacet (EIP-170). Refreshed with it and
+    // with OracleFacet, which self-calls it.
+    // 164 -> 166: #4132 the rate auction, RateAuctionFacet (the borrower's
     // and bidder's entries) and RateAuctionSettleFacet (close, settle,
     // release). All their selectors are new (Adds); the two are refreshed
     // together.
-    uint256 public constant EXPECTED_FACETS = 165;
+    uint256 public constant EXPECTED_FACETS = 166;
 
     /// @notice #1566 slice 3 - the target Diamond predates the fill lock; see
     ///         {_requireSlice3Diamond}.
@@ -1817,11 +1821,16 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
             ArtifactDeploy.deploy(type(CadenceAdmissionFacet).name),
             _getCadenceAdmissionSelectors()
         );
-        // #4132 - the rate auction; refreshed together.
         items[163] = Item(
+            "confidenceReadingFacet",
+            ArtifactDeploy.deploy(type(ConfidenceReadingFacet).name),
+            _getConfidenceReadingSelectors()
+        );
+        // #4132 - the rate auction; refreshed together.
+        items[164] = Item(
             "rateAuctionFacet", ArtifactDeploy.deploy(type(RateAuctionFacet).name), _getRateAuctionSelectors()
         );
-        items[164] = Item(
+        items[165] = Item(
             "rateAuctionSettleFacet",
             ArtifactDeploy.deploy(type(RateAuctionSettleFacet).name),
             _getRateAuctionSettleSelectors()
