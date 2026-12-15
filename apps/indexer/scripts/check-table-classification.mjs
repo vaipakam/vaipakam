@@ -168,6 +168,7 @@ export const CLASSIFICATION = {
   terms_change: { class: 'replay-derived', reason: 'the Terms publications, announcements, withdrawals and comings-into-force, read off the Diamond (#3734)' },
   terms_acceptance: { class: 'replay-derived', reason: 'each wallet\'s own on-chain Terms acceptances, read off the Diamond (#3734)' },
   auto_lend_slot: { class: 'replay-derived', reason: 'each Auto-lend slot\'s terms, link, live principal and instant consent, folded from the market ledger\'s events alone (#4147)' },
+  basket_slot_assets: { class: 'replay-derived', reason: 'the assets each basket Auto-lend slot accepts with the owner\'s cap, folded from BasketSlotSet / BasketSlotCancelled alone (#4537)' },
   lending_balance: { class: 'replay-derived', reason: 'each lender\'s lending balance and open room per asset, folded from LendingBalanceSet alone (#4147)' },
   user_vaults: {
     class: 'replay-derived',

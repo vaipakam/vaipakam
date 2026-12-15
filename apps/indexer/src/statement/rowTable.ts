@@ -2355,6 +2355,8 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   PrepaySaleOfferSynced: 'A check; moves nothing.',
   LenderIntentSet: 'A standing instruction; moves nothing.',
   LenderIntentCancelled: 'A standing instruction cancelled; moves nothing.',
+  BasketSlotSet: 'A basket Auto-lend slot set (terms and accepted assets); moves nothing.',
+  BasketSlotCancelled: 'A basket Auto-lend slot cancelled; moves nothing.',
   LenderIntentIntegratorNamed: 'A setting; moves nothing.',
   LenderIntentPrioritySet: 'A setting; moves nothing.',
   LenderIntentRateTermsSet: 'A setting; moves nothing.',

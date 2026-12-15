@@ -7612,6 +7612,8 @@ const copySource = {
       NotificationFeeConsentSet: 'Paid notification billing consent updated',
       LenderIntentSet: 'Standing lending intent set',
       LenderIntentCancelled: 'Standing lending intent cancelled',
+      BasketSlotSet: 'Basket Auto-lend slot set',
+      BasketSlotCancelled: 'Basket Auto-lend slot cancelled',
       LenderIntentPrioritySet: 'Priority routing setting updated',
       LendingBalanceAdded: 'Added to Auto-lend balance',
       LendingBalanceSet: 'Auto-lend balance updated',
