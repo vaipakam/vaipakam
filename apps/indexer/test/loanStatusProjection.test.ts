@@ -124,6 +124,40 @@ describe('processLoanLogs — HF-liquidation status projection (#1293)', () => {
     expect(statusOf(h, 8)).toBe('defaulted');
   });
 
+  // #4537 part E — a basket loan's two closes terminalize Active → Defaulted
+  // and emit only their own event.
+  for (const eventName of ['BasketLiquidated', 'BasketDefaulted']) {
+    it(`flips an active basket loan to defaulted on ${eventName}`, async () => {
+      const h = createSqliteD1(ALL_MIGRATIONS);
+      seedActiveLoan(h, 9);
+      const res = await run(h, [hfLog(eventName, 9)]);
+      expect(res.statusUpdates).toBe(1);
+      expect(statusOf(h, 9)).toBe('defaulted');
+      // A re-scan changes nothing.
+      expect((await run(h, [hfLog(eventName, 9)])).statusUpdates).toBe(0);
+    });
+  }
+
+  it('leaves a basket loan active on BasketReduced, with the principal and start read at the event block', async () => {
+    const h = createSqliteD1(ALL_MIGRATIONS);
+    seedActiveLoan(h, 10);
+    const reads: string[] = [];
+    const client = {
+      readContract: async (q: { functionName: string; blockNumber?: bigint }) => {
+        reads.push(`${q.functionName}@${q.blockNumber}`);
+        return { principal: 60n, startTime: 1_700_000_000n };
+      },
+    } as never;
+    const res = await processLoanLogs([hfLog('BasketReduced', 10, 150)], { DB: h.d1 } as unknown as Env, CHAIN, new Map([[150n, 500]]), client, DIAMOND);
+    expect(reads).toEqual(['getLoanDetails@150']);
+    expect(res.statusUpdates).toBe(0);
+    expect(res.entitlementUpdates).toBe(1);
+    const row = h.db
+      .prepare('SELECT status, principal, start_time, last_event_block, last_event_log_index FROM loans WHERE chain_id = ? AND loan_id = ?')
+      .get(CHAIN, 10);
+    expect(row).toEqual({ status: 'active', principal: '60', start_time: 1_700_000_000, last_event_block: 150, last_event_log_index: null });
+  });
+
   it('is idempotent on re-scan (guarded on status = active)', async () => {
     const h = createSqliteD1(ALL_MIGRATIONS);
     seedActiveLoan(h, 9);
