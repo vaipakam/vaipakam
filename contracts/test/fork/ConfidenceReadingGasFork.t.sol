@@ -93,18 +93,21 @@ contract ConfidenceReadingGasHarness {
             // The reading walks once and decides its four sizes as it goes
             // (ConfidenceReadingFacet._readPool, #4510), ending once every
             // size is decided. The costliest walk is one no size ends early
-            // and every stretch runs the whole deciding arithmetic for all
-            // eight open sizes: sizes no stretch absorbs, at a bound of
-            // 9,999 bps. Below 100% the early-fail check runs in full on
-            // every stretch, and a size fails it only once its payout falls
-            // under 1 bp of its worth, which a walk of the price ranges
-            // these pools reach does not come near; each walk logs
+            // and every stretch runs the deciding arithmetic: sizes no
+            // stretch absorbs, at a bound of 9,999 bps, so none is shown to
+            // fail on the price ranges these pools reach. At that bound the
+            // early-fail check would start only ~92,000 ticks out, so the
+            // check is switched on from the first stretch here (checkFrom
+            // set past the average): every stretch then checks each figure's
+            // largest open size and finds it not failing, the most a stretch
+            // that does not end the walk can spend on it. Each walk logs
             // whether it ran to its read bound.
             uint256 ext = forceCeiling ? 2 * 887272 : range;
             uint256[4] memory sizes = [TRAVERSE_ALL, TRAVERSE_ALL, TRAVERSE_ALL, TRAVERSE_ALL];
             LibPoolRange.Sale memory w = LibPoolRange.openSale(
                 LibPoolRange.sqrtPriceX96AtTick(meanTick), sizes, 0x0f, 3000, meanLiq, 9_999, down, meanTick, ext
             );
+            w.checkFrom = down ? type(uint256).max : 0;
             uint256 t = gasleft();
             LibPoolRange.walkSale(pool, LibPoolRange.LAYOUT_UNISWAP_V3, c.spacing, meanTick, level, ext, r, w);
             c.traverseGas = t - gasleft();
