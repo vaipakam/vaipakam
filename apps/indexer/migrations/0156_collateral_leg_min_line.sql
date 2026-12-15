@@ -1,0 +1,16 @@
+-- #4537 part E — each collateral leg's line bound.
+--
+-- A3b gives every basket leg a fifth term, the borrower's line bound: the
+-- lowest liquidation line (in basis points) the borrower accepts for that
+-- leg. The opening refuses a leg whose tier line is below it. A lender's leg
+-- on an offer always carries 0 (the bound is the borrower's to state).
+--
+--   min_line_bps  the leg's line bound in basis points; 0 = no bound. NULL
+--                 means the bound is not recorded for this row yet: a row
+--                 written before this column existed, or a loan leg written
+--                 from BasketLegsOpened, which does not carry the bound. The
+--                 legs lane reads such a holder again from the Diamond's own
+--                 view, and the routes serve NULL as unknown, never as 0.
+--
+-- Additive: one nullable column.
+ALTER TABLE collateral_legs ADD COLUMN min_line_bps INTEGER;

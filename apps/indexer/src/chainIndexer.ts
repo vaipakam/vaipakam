@@ -3678,7 +3678,8 @@ export async function processOfferLogs(
   // #4537 — a basket offer's legs, from BasketLegsOffered (same step as
   // OfferCreated, whose companions name no collateral). An offer leg's
   // opening cap is always zero (it is stamped only when a loan opens), so the
-  // event states the whole record `getOfferCollateral` would answer.
+  // event states the whole record `getOfferCollateral` would answer,
+  // including each leg's line bound (0 on a lender's leg).
   const basketLegsOffered: { offerId: bigint; blockNumber: bigint; legs: CollateralLeg[] }[] = [];
   for (const log of logs) {
     const a = log.args;
@@ -3686,6 +3687,7 @@ export async function processOfferLogs(
       const assets = a.assets as readonly Address[];
       const amounts = a.amounts as readonly bigint[];
       const caps = a.lenderCapsBps as readonly (number | bigint)[];
+      const lines = a.minLinesBps as readonly (number | bigint)[] | undefined;
       basketLegsOffered.push({
         offerId: a.offerId as bigint,
         blockNumber: log.blockNumber,
@@ -3694,6 +3696,9 @@ export async function processOfferLogs(
           amount: BigInt(amounts[i] ?? 0n),
           openingCapBps: 0,
           lenderCapBps: Number(caps[i] ?? 0),
+          // An event without the fifth argument states no bound: unknown,
+          // so the legs lane reads the offer's view again.
+          minLineBps: lines?.[i] === undefined ? null : Number(lines[i]),
         })),
       });
     } else if (log.eventName === 'OfferCreatedDetails') {
@@ -6056,7 +6061,9 @@ export async function processLoanLogs(
   // LoanInitiated, which names collateral 0 for a basket, while
   // LoanInitiatedDetails leaves the single collateral fields empty). The
   // event is the basket loan's collateral statement: every leg with the
-  // opening cap it opened under and the lender's stated cap.
+  // opening cap it opened under and the lender's stated cap. It does not
+  // carry the borrower's line bound, so each leg's bound is written unknown
+  // and the legs lane reads it from `getLoanCollateral` (collateralLegs.ts).
   const basketLegsOpened: { loanId: bigint; blockNumber: bigint; legs: CollateralLeg[] }[] = [];
   for (const log of logs) {
     if (log.eventName === 'BasketLegsOpened') {
@@ -6073,6 +6080,7 @@ export async function processLoanLogs(
           amount: BigInt(amounts[i] ?? 0n),
           openingCapBps: Number(opening[i] ?? 0),
           lenderCapBps: Number(lender[i] ?? 0),
+          minLineBps: null,
         })),
       });
     } else if (log.eventName === 'LoanInitiatedDetails') {

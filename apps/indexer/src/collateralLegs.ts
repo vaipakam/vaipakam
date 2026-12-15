@@ -14,6 +14,12 @@
  * the pass's SETTLED block, the block the other heal lanes read at (#2201).
  * The views answer a kind (Single or Basket) and the leg list.
  *
+ * THE LINE BOUND (#4537 A3b, migration 0156). Each leg carries the
+ * borrower's line bound. `BasketLegsOffered` states it; `BasketLegsOpened`
+ * does not, so a loan leg written from that event records it as unknown
+ * (NULL), and a holder whose current read left any bound unknown is read
+ * again from the view. The routes serve an unknown bound as `null`.
+ *
  * WHEN A HOLDER IS READ. Each read is recorded in `collateral_leg_reads` with
  * the block it was taken at and what it found. A row is read again when an
  * event has touched it after that block (its `last_event_block`, #3921), and
@@ -43,6 +49,10 @@ export interface CollateralLeg {
   amount: bigint;
   openingCapBps: number;
   lenderCapBps: number;
+  /** The borrower's line bound for the leg in basis points (0 = no bound);
+   *  `null` when the source did not state it: `BasketLegsOpened` carries no
+   *  bound, so a loan leg written from it waits for the lane's view read. */
+  minLineBps: number | null;
 }
 
 /** What one read found. `refused` is a revert: the chain's own answer that
@@ -80,7 +90,10 @@ export async function readCollateralLegs(
   id: number,
   atBlock: bigint,
 ): Promise<LegReadResult> {
-  let answer: readonly [number, readonly { asset: Address; amount: bigint; openingCapBps: number; lenderCapBps: number }[]];
+  let answer: readonly [
+    number,
+    readonly { asset: Address; amount: bigint; openingCapBps: number; lenderCapBps: number; minLineBps: number }[],
+  ];
   try {
     answer = (await client.readContract({
       address: diamond,
@@ -102,6 +115,7 @@ export async function readCollateralLegs(
       amount: BigInt(l.amount),
       openingCapBps: Number(l.openingCapBps),
       lenderCapBps: Number(l.lenderCapBps),
+      minLineBps: Number(l.minLineBps),
     })),
   };
 }
@@ -139,16 +153,17 @@ export async function recordLegRead(
         .prepare(
           `INSERT INTO collateral_legs
              (chain_id, holder_kind, holder_id, leg_index, asset, amount,
-              opening_cap_bps, lender_cap_bps, read_block, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              opening_cap_bps, lender_cap_bps, min_line_bps, read_block, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT (chain_id, holder_kind, holder_id, leg_index) DO UPDATE SET
              asset = excluded.asset, amount = excluded.amount,
              opening_cap_bps = excluded.opening_cap_bps,
              lender_cap_bps = excluded.lender_cap_bps,
+             min_line_bps = excluded.min_line_bps,
              read_block = excluded.read_block, updated_at = excluded.updated_at
            WHERE excluded.read_block >= collateral_legs.read_block`,
         )
-        .bind(chainId, holder, id, index, leg.asset, leg.amount.toString(), leg.openingCapBps, leg.lenderCapBps, Number(atBlock), now),
+        .bind(chainId, holder, id, index, leg.asset, leg.amount.toString(), leg.openingCapBps, leg.lenderCapBps, leg.minLineBps, Number(atBlock), now),
     );
   });
   statements.push(
@@ -186,7 +201,12 @@ export async function selectLegHolders(
               WHERE h.chain_id = ? AND h.is_stub = 0 AND h.collateral_asset = ?
                 AND h.asset_type = 0 AND h.collateral_asset_type = 0
                 AND COALESCE(h.last_event_block, 0) <= ?
-                AND (r.read_block IS NULL OR r.read_block < COALESCE(h.last_event_block, 0))
+                AND (r.read_block IS NULL OR r.read_block < COALESCE(h.last_event_block, 0)
+                     OR (r.found = 'basket' AND EXISTS (
+                       SELECT 1 FROM collateral_legs l
+                        WHERE l.chain_id = r.chain_id AND l.holder_kind = r.holder_kind
+                          AND l.holder_id = r.holder_id AND l.read_block = r.read_block
+                          AND l.min_line_bps IS NULL)))
               ORDER BY COALESCE(r.read_block, -1) ASC, h.loan_id ASC
               LIMIT ?`,
           )
@@ -200,7 +220,12 @@ export async function selectLegHolders(
               WHERE h.chain_id = ? AND h.is_stub = 0 AND h.collateral_asset = ?
                 AND h.asset_type = 0 AND h.collateral_asset_type = 0
                 AND COALESCE(h.last_event_block, 0) <= ?
-                AND (r.read_block IS NULL OR r.read_block < COALESCE(h.last_event_block, 0))
+                AND (r.read_block IS NULL OR r.read_block < COALESCE(h.last_event_block, 0)
+                     OR (r.found = 'basket' AND EXISTS (
+                       SELECT 1 FROM collateral_legs l
+                        WHERE l.chain_id = r.chain_id AND l.holder_kind = r.holder_kind
+                          AND l.holder_id = r.holder_id AND l.read_block = r.read_block
+                          AND l.min_line_bps IS NULL)))
               ORDER BY COALESCE(r.read_block, -1) ASC, h.offer_id ASC
               LIMIT ?`,
           )
@@ -254,6 +279,9 @@ export interface StoredLeg {
   amount: string;
   openingCapBps: number;
   lenderCapBps: number;
+  /** The borrower's line bound in basis points (0 = no bound); `null` when
+   *  it is not recorded yet (see migration 0156). Unknown, never 0. */
+  minLineBps: number | null;
   readBlock: number;
 }
 
@@ -310,35 +338,15 @@ export async function collateralLegsJson(
   // a read committed between two separate queries could pair one read's
   // block and finding with another read's legs. Legs are joined on the read's
   // own block, so a leg row from any other read is never served under it.
-  let joined: {
-    holder_id: number;
-    read_block: number;
-    found: 'basket' | 'single' | 'refused';
-    leg_index: number | null;
-    asset: string | null;
-    amount: string | null;
-    opening_cap_bps: number | null;
-    lender_cap_bps: number | null;
-  }[];
+  let joined: Awaited<ReturnType<typeof readJoinedLegs>>;
   try {
-    joined =
-      (
-        await db
-          .prepare(
-            `SELECT r.holder_id, r.read_block, r.found,
-                    l.leg_index, l.asset, l.amount, l.opening_cap_bps, l.lender_cap_bps
-               FROM collateral_leg_reads r
-               LEFT JOIN collateral_legs l
-                 ON l.chain_id = r.chain_id AND l.holder_kind = r.holder_kind
-                AND l.holder_id = r.holder_id AND l.read_block = r.read_block
-                AND r.found = 'basket'
-              WHERE r.chain_id = ? AND r.holder_kind = ?
-                AND r.holder_id IN (SELECT value FROM json_each(?))
-              ORDER BY r.holder_id, l.leg_index`,
-          )
-          .bind(chainId, holder, JSON.stringify(ids))
-          .all<(typeof joined)[number]>()
-      ).results ?? [];
+    joined = await readJoinedLegs(db, chainId, holder, ids, true).catch((err: unknown) => {
+      // Before 0156 the bound column does not exist: serve every bound as
+      // unknown rather than fail the route (a route must tolerate the
+      // previous schema).
+      if (!isMissingBoundColumn(err)) throw err;
+      return readJoinedLegs(db, chainId, holder, ids, false);
+    });
   } catch (err) {
     // A route must tolerate the previous schema (migrations land while the
     // old build serves, and a new build can serve before they land): before
@@ -359,6 +367,7 @@ export async function collateralLegsJson(
       amount: row.amount,
       openingCapBps: Number(row.opening_cap_bps),
       lenderCapBps: Number(row.lender_cap_bps),
+      minLineBps: row.min_line_bps === null || row.min_line_bps === undefined ? null : Number(row.min_line_bps),
       readBlock: Number(row.read_block),
     });
     legs.set(id, list);
@@ -381,4 +390,58 @@ export async function collateralLegsJson(
 
 function isMissingTable(err: unknown): boolean {
   return err instanceof Error && /no such table: collateral_leg/.test(err.message);
+}
+
+function isMissingBoundColumn(err: unknown): boolean {
+  return err instanceof Error && /no such column: (l\.)?min_line_bps/.test(err.message);
+}
+
+/** The joined read behind {@link collateralLegsJson}. `withBound` false is
+ *  the pre-0156 shape, which serves every bound as unknown (NULL). Two fixed
+ *  statements rather than one with a column spliced in, so the SQL-vs-schema
+ *  guard reads both. */
+async function readJoinedLegs(
+  db: D1Database,
+  chainId: number,
+  holder: LegHolderKind,
+  ids: readonly number[],
+  withBound: boolean,
+) {
+  type Row = {
+    holder_id: number;
+    read_block: number;
+    found: 'basket' | 'single' | 'refused';
+    leg_index: number | null;
+    asset: string | null;
+    amount: string | null;
+    opening_cap_bps: number | null;
+    lender_cap_bps: number | null;
+    min_line_bps: number | null;
+  };
+  const stmt = withBound
+    ? db.prepare(
+        `SELECT r.holder_id, r.read_block, r.found,
+                l.leg_index, l.asset, l.amount, l.opening_cap_bps, l.lender_cap_bps, l.min_line_bps
+           FROM collateral_leg_reads r
+           LEFT JOIN collateral_legs l
+             ON l.chain_id = r.chain_id AND l.holder_kind = r.holder_kind
+            AND l.holder_id = r.holder_id AND l.read_block = r.read_block
+            AND r.found = 'basket'
+          WHERE r.chain_id = ? AND r.holder_kind = ?
+            AND r.holder_id IN (SELECT value FROM json_each(?))
+          ORDER BY r.holder_id, l.leg_index`,
+      )
+    : db.prepare(
+        `SELECT r.holder_id, r.read_block, r.found,
+                l.leg_index, l.asset, l.amount, l.opening_cap_bps, l.lender_cap_bps, NULL AS min_line_bps
+           FROM collateral_leg_reads r
+           LEFT JOIN collateral_legs l
+             ON l.chain_id = r.chain_id AND l.holder_kind = r.holder_kind
+            AND l.holder_id = r.holder_id AND l.read_block = r.read_block
+            AND r.found = 'basket'
+          WHERE r.chain_id = ? AND r.holder_kind = ?
+            AND r.holder_id IN (SELECT value FROM json_each(?))
+          ORDER BY r.holder_id, l.leg_index`,
+      );
+  return (await stmt.bind(chainId, holder, JSON.stringify(ids)).all<Row>()).results ?? [];
 }
