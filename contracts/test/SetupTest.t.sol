@@ -712,7 +712,7 @@ contract SetupTest is Test {
         // Deploy vault impl
         vaultImpl = VaipakamVaultImplementation(
             ArtifactDeploy.deploy(
-                type(VaipakamVaultImplementation).name, abi.encode(address(0), LibTestVaultEndpoints.none())
+                type(VaipakamVaultImplementation).name, abi.encode(address(0), LibTestVaultEndpoints.none(), LibTestVaultEndpoints.codeSet())
             )
         );
 

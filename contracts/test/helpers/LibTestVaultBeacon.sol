@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestVaultEndpoints} from "./LibTestVaultEndpoints.sol";
 import {ArtifactDeploy} from "../../script/lib/ArtifactDeploy.sol";
 import {VaipakamVaultImplementation} from "../../src/VaipakamVaultImplementation.sol";
 import {VaultBeacon} from "../../src/VaultBeacon.sol";
@@ -60,7 +61,7 @@ library LibTestVaultBeacon {
         e.protection = ArtifactDeploy.deploy(
             type(VaultProtection).name, abi.encode(ArtifactDeploy.deploy(type(VaultRecovery).name))
         );
-        address impl = ArtifactDeploy.deploy(type(VaipakamVaultImplementation).name, abi.encode(nft, e));
+        address impl = ArtifactDeploy.deploy(type(VaipakamVaultImplementation).name, abi.encode(nft, e, LibTestVaultEndpoints.codeSet()));
         beacon = VaultBeacon(
             ArtifactDeploy.deploy(type(VaultBeacon).name, abi.encode(owner, diamond, owner, impl))
         );
@@ -112,7 +113,7 @@ library LibTestVaultBeacon {
         address impl = _impl(diamond);
         address fresh = ArtifactDeploy.deploy(
             type(VaipakamVaultImplementation).name,
-            abi.encode(VaipakamVaultImplementation(impl).POSITION_NFT(), e)
+            abi.encode(VaipakamVaultImplementation(impl).POSITION_NFT(), e, LibTestVaultEndpoints.codeSet())
         );
         vm.etch(impl, fresh.code);
     }

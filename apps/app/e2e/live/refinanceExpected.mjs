@@ -23,7 +23,7 @@ import { decodeFunctionData, encodeAbiParameters, keccak256, toFunctionSelector 
 
 import { is, optional } from './expectedPayload.mjs';
 import { lifFeeOf } from './initiationFeeRule.mjs';
-import { expectedOfferPostTypedData, proofFromSigned } from './offerPostExpected.mjs';
+import { expectedOfferPostTypedData, proofFromSigned, VAULT_HEADER_FIELDS } from './offerPostExpected.mjs';
 
 export const ZERO_HASH = `0x${'0'.repeat(64)}`;
 const ZERO_ADDR = '0x0000000000000000000000000000000000000000';
@@ -614,12 +614,58 @@ export function expectedAcceptTerms({
   };
 }
 
-/** The whole `eth_signTypedData_v4` request: signer + the typed data. */
-export function expectedAcceptTypedData({ abi, chainId, diamond, signer, terms }) {
+/** AcceptTerms fields the Accept commitment does not carry: the acceptor
+ *  is the vault's owner, and the nonce and deadline are the header's. */
+const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
+const ACCEPT_UNCOMMITTED = new Set(['acceptor', 'nonce', 'deadline']);
+
+/** The vault Accept commitment's member list (#3379 B3 part 2c-2): the
+ *  vault header, then every AcceptTerms field but the acceptor, nonce and
+ *  deadline, in the struct's order (LibVaultCommitmentTypes.ACCEPT_TYPE). */
+export function acceptCommitmentTypes(abi) {
+  return {
+    Accept: [...VAULT_HEADER_FIELDS, ...acceptTermsTypes(abi).filter((f) => !ACCEPT_UNCOMMITTED.has(f.name))],
+  };
+}
+
+/**
+ * What an accept sets aside in the acceptor's vault, mirroring
+ * `LibAcceptTerms.stake`: only a borrower accepting an ERC-20 lender offer
+ * stakes, its collateral (an ERC-20 amount, an ERC-721 token with amount 1,
+ * an ERC-1155 token with its quantity); every other accept stakes nothing.
+ */
+export function acceptStake(terms) {
+  const none = { asset: ZERO_ADDRESS, tokenId: 0n, amount: 0n };
+  if (Number(terms.offerType) !== 0 || Number(terms.assetType) !== 0) return none;
+  switch (Number(terms.collateralAssetType)) {
+    case 0:
+      return { asset: terms.collateralAsset, tokenId: 0n, amount: terms.collateralAmount };
+    case 1:
+      return { asset: terms.collateralAsset, tokenId: terms.collateralTokenId, amount: 1n };
+    case 2:
+      return { asset: terms.collateralAsset, tokenId: terms.collateralTokenId, amount: terms.collateralQuantity };
+    default:
+      return none;
+  }
+}
+
+/**
+ * The whole `eth_signTypedData_v4` request: signer + the typed data. Since
+ * #3379 B3 part 2c-2 the acceptor proves the accept to its OWN vault: the
+ * domain is "Vaipakam Vault" with the vault as verifyingContract, and the
+ * message is the Accept commitment (header from the terms' nonce, deadline
+ * and stake, then the committed fields). `vault()` is the acceptor's vault
+ * read by the drive (null while unknown: the step then matches nothing).
+ */
+export function expectedAcceptTypedData({ abi, chainId, vault, signer, terms }) {
+  const v = vault();
+  if (v == null) return null;
+  const stake = acceptStake(terms);
+  const committed = Object.fromEntries(Object.entries(terms).filter(([k]) => !ACCEPT_UNCOMMITTED.has(k)));
   return {
     signer,
     typedData: {
-      domain: { name: 'Vaipakam AcceptOffer', version: '1', chainId, verifyingContract: diamond },
+      domain: { name: 'Vaipakam Vault', version: '1', chainId, verifyingContract: v },
       types: {
         EIP712Domain: optional([
           { name: 'name', type: 'string' },
@@ -627,10 +673,17 @@ export function expectedAcceptTypedData({ abi, chainId, diamond, signer, terms }
           { name: 'chainId', type: 'uint256' },
           { name: 'verifyingContract', type: 'address' },
         ]),
-        AcceptTerms: acceptTermsTypes(abi),
+        ...acceptCommitmentTypes(abi),
       },
-      primaryType: 'AcceptTerms',
-      message: terms,
+      primaryType: 'Accept',
+      message: {
+        nonce: terms.nonce,
+        deadline: terms.deadline,
+        setAsideAsset: stake.asset,
+        setAsideTokenId: stake.tokenId,
+        setAsideAmount: stake.amount,
+        ...committed,
+      },
     },
   };
 }
@@ -703,6 +756,11 @@ export function expectedAcceptOfferCall({ requestId, terms, signature }) {
  * OfferPost signature in the vault's domain. A borrower without a vault
  * signs against the address the post creates it at, so no vault-creation
  * transaction comes first.
+ *
+ * `lenderVault()` is the accepting lender's vault (or the address the
+ * accept creates it at), read by the drive: since #3379 B3 part 2c-2 the
+ * lender's accept signature is the Accept commitment in that vault's
+ * domain. Null until read, which refuses the l-sign step.
  */
 export function refinancePlanSteps({
   abi,
@@ -725,6 +783,7 @@ export function refinancePlanSteps({
   requestId,
   signedAcceptTerms,
   borrowerVault,
+  lenderVault,
   signedOfferPost,
 }) {
   if (typeof permitNeeded !== 'boolean') {
@@ -883,7 +942,7 @@ export function refinancePlanSteps({
       expected: () => {
         const rid = requestId();
         if (rid == null) return null;
-        return expectedAcceptTypedData({ abi, chainId, diamond, signer: lender, terms: expectedAcceptTerms(termsArgs(rid)) });
+        return expectedAcceptTypedData({ abi, chainId, vault: lenderVault, signer: lender, terms: expectedAcceptTerms(termsArgs(rid)) });
       },
     },
     // The lender's pull is exactly the principal, so floor = cap = principal.

@@ -26,8 +26,7 @@ import {OrderComponents, ISeaportOrderHash} from "./seaport/ISeaportOrderHash.so
 import {IOrderMixin} from "@1inch/limit-order-protocol/contracts/interfaces/IOrderMixin.sol";
 import {AddressLib, Address as LopAddress} from "@1inch/solidity-utils/contracts/libraries/AddressLib.sol";
 import {VaultLedger} from "./vault/VaultLedger.sol";
-import {VaultOutsideCalls} from "./vault/VaultOutsideCalls.sol";
-import {VaultCommitments} from "./vault/VaultCommitments.sol";
+import {IVaultCodeSet} from "./vault/IVaultCodeSet.sol";
 
 /// @dev The one PositionNFT read a vault makes: who holds a position now.
 interface IPositionHolderView {
@@ -109,16 +108,17 @@ contract VaipakamVaultImplementation is ERC165Upgradeable {
     /// @notice #3379 B2 — the protected-mode code this vault delegatecalls.
     address public immutable PROTECTION;
     /// @notice #3379 B3 — the balance-record code this vault delegatecalls
-    ///         (`VaultLedger`). Created with the vault code itself, so the
-    ///         two can never be paired wrongly and no deploy can omit it.
+    ///         (`VaultLedger`). Read once, at construction, from the code set
+    ///         (`VaultCodeSet`) that created it with the other two, so the
+    ///         three always come from one build and no deploy can omit one.
     address public immutable LEDGER;
     /// @notice The swap and flash-loan bodies this vault delegatecalls
-    ///         (`VaultOutsideCalls`, #3431 / #3748), created with the vault
-    ///         code like `LEDGER`.
+    ///         (`VaultOutsideCalls`, #3431 / #3748), from the code set like
+    ///         `LEDGER`.
     address public immutable OUTSIDE_CALLS;
     /// @notice #3379 B3 part 2 — the commitments code this vault delegatecalls
     ///         (`VaultCommitments`), which also hosts the NFT receive hooks.
-    ///         Created with the vault code itself, like `LEDGER`.
+    ///         From the code set like `LEDGER`.
     address public immutable COMMITMENTS;
     address public immutable PRIOR_PRICE_GUARD_0;
     address public immutable PRIOR_PRICE_GUARD_1;
@@ -261,9 +261,12 @@ contract VaipakamVaultImplementation is ERC165Upgradeable {
      *      #3205 part 2 / #3431 — `positionNft` and every endpoint are
      *      immutables of the CODE, so every vault running this version reads
      *      the same contracts, and no Diamond write can redirect them.
+     *      #3379 B3 part 2c-2 — `codeSet` is the `VaultCodeSet` deployed
+     *      beside this code, from the same build: the three code contracts
+     *      this vault delegatecalls are read from it once, here.
      * @custom:oz-upgrades-unsafe-allow constructor
      */
-    constructor(address positionNft, VaultOutflowTypes.VaultEndpoints memory e) {
+    constructor(address positionNft, VaultOutflowTypes.VaultEndpoints memory e, address codeSet) {
         _disableInitializers();
         POSITION_NFT = positionNft;
         TREASURY = e.treasury;
@@ -273,9 +276,17 @@ contract VaipakamVaultImplementation is ERC165Upgradeable {
         CONDUIT_KEY = e.conduitKey;
         PRICE_GUARD = e.priceGuard;
         PROTECTION = e.protection;
-        LEDGER = address(new VaultLedger());
-        OUTSIDE_CALLS = address(new VaultOutsideCalls());
-        COMMITMENTS = address(new VaultCommitments());
+        // #3379 B3 part 2c-2 — the three code contracts come from one code
+        // set, deployed beside this code; a set missing any refuses.
+        address ledger = IVaultCodeSet(codeSet).LEDGER();
+        address outsideCalls = IVaultCodeSet(codeSet).OUTSIDE_CALLS();
+        address commitments = IVaultCodeSet(codeSet).COMMITMENTS();
+        if (ledger.code.length == 0 || outsideCalls.code.length == 0 || commitments.code.length == 0) {
+            revert VaultCodeSetIncomplete(codeSet);
+        }
+        LEDGER = ledger;
+        OUTSIDE_CALLS = outsideCalls;
+        COMMITMENTS = commitments;
         _requirePriorEndpoints(e);
         PRIOR_PRICE_GUARD_0 = e.priorPriceGuards[0];
         PRIOR_PRICE_GUARD_1 = e.priorPriceGuards[1];
@@ -464,6 +475,9 @@ contract VaipakamVaultImplementation is ERC165Upgradeable {
     ///      construction are out of order, repeated, repeat the current entry,
     ///      or leave a conduit without its key.
     error PriorEndpointsInvalid();
+    /// @notice #3379 B3 part 2c-2 — the code set named at construction does
+    ///         not hold all three code contracts.
+    error VaultCodeSetIncomplete(address codeSet);
     /// @dev #3431 — the protocol this order needs is not set in this code.
     error OrderProtocolUnset();
     /// @dev #3431 — {swapOut}'s adapter took more than offered, or delivered

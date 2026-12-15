@@ -18,6 +18,7 @@ import {ERC721} from "@openzeppelin/contracts/token/ERC721/ERC721.sol";
 import {ERC1155} from "@openzeppelin/contracts/token/ERC1155/ERC1155.sol";
 import {IERC721Receiver} from "@openzeppelin/contracts/token/ERC721/IERC721Receiver.sol";
 import {LibTestProtection as P} from "./helpers/LibTestProtection.sol";
+import {MockApprovingWallet} from "./mocks/MockApprovingWallet.sol";
 
 contract CommitNft721 is ERC721 {
     constructor() ERC721("C721", "C721") {}
@@ -317,6 +318,33 @@ contract VaultCommitmentsTest is SetupTest {
         vm.expectRevert(abi.encodeWithSelector(VaultCommitments.CommitmentNotProven.selector, h, uint8(1)));
         VaultCommitments(address(wv)).openCommitted(T.KIND_SET_ASIDE, terms, 0, 0, 1, _sig(0xD00D, address(wv), h));
         assertEq(w.writes(), 0, "the static call held");
+    }
+
+    /// @dev Codex #4601 r3: a contract wallet's own approval of a digest is
+    ///      no call proof for any kind but an acceptance. The call proof of
+    ///      every other kind stays this transaction's authorization only.
+    function test_contractWalletApproval_isNoCallProofOutsideAnAcceptance() public {
+        MockApprovingWallet w = new MockApprovingWallet();
+        VaipakamVaultImplementation wv = P.vaultOf(address(diamond), address(w));
+        bytes memory terms = _terms(13, address(token), 0, 1e18);
+        bytes32 h = T.structHash(T.KIND_SET_ASIDE, terms);
+        w.approveDigest(_digestOf(address(wv), h));
+        vm.prank(address(diamond));
+        vm.expectRevert(abi.encodeWithSelector(VaultCommitments.CommitmentNotProven.selector, h, T.PROOF_CALL));
+        VaultCommitments(address(wv)).openCommitted(T.KIND_SET_ASIDE, terms, 0, 0, T.PROOF_CALL, "");
+    }
+
+    function _digestOf(address v, bytes32 h) internal view returns (bytes32) {
+        bytes32 domain = keccak256(
+            abi.encode(
+                keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)"),
+                keccak256("Vaipakam Vault"),
+                keccak256("1"),
+                block.chainid,
+                v
+            )
+        );
+        return keccak256(abi.encodePacked("\x19\x01", domain, h));
     }
 
     // ─── proof 2: the owner's own NFT send ──────────────────────────────

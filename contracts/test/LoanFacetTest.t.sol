@@ -210,7 +210,7 @@ contract LoanFacetTest is Test {
         helperTest = HelperTest(ArtifactDeploy.deploy(type(HelperTest).name));
 
         // Deploy vault impl
-        vaultImpl = VaipakamVaultImplementation(payable(ArtifactDeploy.deploy(type(VaipakamVaultImplementation).name, abi.encode(address(0), LibTestVaultEndpoints.none()))));
+        vaultImpl = VaipakamVaultImplementation(payable(ArtifactDeploy.deploy(type(VaipakamVaultImplementation).name, abi.encode(address(0), LibTestVaultEndpoints.none(), LibTestVaultEndpoints.codeSet()))));
 
         // Cut facets into diamond
         IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](22);

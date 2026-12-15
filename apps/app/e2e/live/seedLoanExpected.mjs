@@ -340,6 +340,8 @@ export function expectedRequestAcceptTerms({ requestId, stored, lender, riskTerm
  * every lender step); `signedAcceptTerms()` returns the consumed l-sign
  * record `{ params, signature }` (null before, which refuses the accept) —
  * the same convention as refinanceExpected.mjs `refinancePlanSteps`.
+ * `lenderVault()` is the lender's vault, in whose domain the accept is
+ * signed (#3379 B3 part 2c-2); null until read, which refuses l-sign.
  */
 export function seedPlanSteps({
   abi,
@@ -358,6 +360,7 @@ export function seedPlanSteps({
   storedRequest,
   signedAcceptTerms,
   borrowerVault,
+  lenderVault,
   signedOfferPost,
 }) {
   const tx = (from, to, call) => expectedTx({ from, to, call, chainId });
@@ -445,7 +448,7 @@ export function seedPlanSteps({
       purpose: 'sign AcceptTerms for the borrow request',
       expected: () => {
         const terms = termsFor(null);
-        return terms && expectedAcceptTypedData({ abi, chainId, diamond, signer: lender, terms });
+        return terms && expectedAcceptTypedData({ abi, chainId, vault: lenderVault, signer: lender, terms });
       },
     },
     ...approvePair('l', 'lender', lender, intent.principalAsset, intent.principal, 'the principal'),

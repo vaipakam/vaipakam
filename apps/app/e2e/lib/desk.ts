@@ -37,6 +37,7 @@ import {
   type VaultProof,
 } from '@vaipakam/lib/offerPostCommitment';
 import { gasLimitFromEstimate } from '@vaipakam/lib/gasLimit';
+import { acceptTypedData } from '@vaipakam/lib/acceptCommitment';
 import { loadContractAbi } from './artifacts';
 import { chooseMenuValue, newestOfferIdFor, newestLoanIdFor } from './flows';
 import {
@@ -141,6 +142,32 @@ export interface DeskOfferTerms {
 }
 
 /**
+ * `account`'s vault, or the address an offer post or accept will create it
+ * at (CREATE2 by the Diamond, salted by the owner), as the app does: no
+ * separate vault-creation transaction.
+ */
+export async function vaultAddressOf(account: Account): Promise<Address> {
+  const vault = (await pub.readContract({
+    address: DIAMOND,
+    abi: DIAMOND_ABI_VIEM,
+    functionName: 'getUserVaultAddress',
+    args: [account.address],
+  })) as Address;
+  if (!/^0x0{40}$/i.test(vault)) return vault;
+  const beacon = (await pub.readContract({
+    address: DIAMOND,
+    abi: DIAMOND_ABI_VIEM,
+    functionName: 'getVaultBeacon',
+  })) as Address;
+  const initCodeHash = (await pub.readContract({
+    address: beacon,
+    abi: loadContractAbi('VaultBeacon'),
+    functionName: 'PROXY_INIT_CODE_HASH',
+  })) as Hex;
+  return predictVaultAddress(DIAMOND, account.address, initCodeHash);
+}
+
+/**
  * The vault proof a direct-write seed posts with (#3379 B3 part 2c): the
  * creator's vault (created first when it has none, as the app does), then
  * the OfferPost / TakeoverPost commitment over exactly `params` and what it
@@ -155,30 +182,7 @@ export async function signSeedOfferProof(
   takeoverLoanId?: bigint,
 ): Promise<VaultProof> {
   const wallet = walletFor(account);
-  const read = () =>
-    pub.readContract({
-      address: DIAMOND,
-      abi: DIAMOND_ABI_VIEM,
-      functionName: 'getUserVaultAddress',
-      args: [account.address],
-    }) as Promise<Address>;
-  // A wallet without a vault signs against the address the post creates it
-  // at (CREATE2 by the Diamond, salted by the owner), as the app does: no
-  // separate vault-creation transaction.
-  let vault = await read();
-  if (/^0x0{40}$/i.test(vault)) {
-    const beacon = (await pub.readContract({
-      address: DIAMOND,
-      abi: DIAMOND_ABI_VIEM,
-      functionName: 'getVaultBeacon',
-    })) as Address;
-    const initCodeHash = (await pub.readContract({
-      address: beacon,
-      abi: loadContractAbi('VaultBeacon'),
-      functionName: 'PROXY_INIT_CODE_HASH',
-    })) as Hex;
-    vault = predictVaultAddress(DIAMOND, account.address, initCodeHash);
-  }
+  const vault = await vaultAddressOf(account);
   const commitment = offerPostCommitment(
     params,
     offerStake(params),
@@ -446,56 +450,6 @@ export async function selectTenor(page: Page, days: number): Promise<void> {
 // 03/04 already cover. These write the same transactions the app does.
 // ---------------------------------------------------------------------------
 
-/** EIP-712 AcceptTerms type — a verbatim copy of the app's
- *  ACCEPT_TERMS_TYPES (src/contracts/useAcceptTerms.ts); field ORDER +
- *  types must match `LibAcceptTerms.ACCEPT_TERMS_TYPEHASH` exactly or
- *  the recovered signature won't match on-chain. Keep in sync. */
-const ACCEPT_TERMS_TYPES = {
-  AcceptTerms: [
-    { name: 'acceptor', type: 'address' },
-    { name: 'offerCreator', type: 'address' },
-    { name: 'offerKey', type: 'bytes32' },
-    { name: 'offerType', type: 'uint8' },
-    { name: 'lendingAsset', type: 'address' },
-    { name: 'collateralAsset', type: 'address' },
-    { name: 'amount', type: 'uint256' },
-    { name: 'collateralAmount', type: 'uint256' },
-    { name: 'interestRateBps', type: 'uint256' },
-    { name: 'durationDays', type: 'uint256' },
-    { name: 'tokenId', type: 'uint256' },
-    { name: 'collateralTokenId', type: 'uint256' },
-    { name: 'quantity', type: 'uint256' },
-    { name: 'collateralQuantity', type: 'uint256' },
-    { name: 'assetType', type: 'uint8' },
-    { name: 'collateralAssetType', type: 'uint8' },
-    { name: 'prepayAsset', type: 'address' },
-    { name: 'useFullTermInterest', type: 'bool' },
-    { name: 'allowsPartialRepay', type: 'bool' },
-    { name: 'allowsPrepayListing', type: 'bool' },
-    { name: 'allowsParallelSale', type: 'bool' },
-    { name: 'refinanceTargetLoanId', type: 'uint256' },
-    { name: 'linkedLoanId', type: 'uint256' },
-    { name: 'parallelSaleOrderHash', type: 'bytes32' },
-    { name: 'periodicInterestCadence', type: 'uint8' },
-    { name: 'riskAndTermsConsent', type: 'bool' },
-    { name: 'acknowledgedIlliquidLendingAsset', type: 'address' },
-    { name: 'acknowledgedIlliquidCollateralAsset', type: 'address' },
-    { name: 'nonce', type: 'uint256' },
-    { name: 'deadline', type: 'uint256' },
-    { name: 'riskTermsHash', type: 'bytes32' },
-    // #1347 — acceptor's Full VPFI tariff opt-in (append, matches typehash).
-    { name: 'acceptorFull', type: 'bool' },
-    { name: 'acceptorMaxCStar', type: 'uint256' },
-    { name: 'acceptorAllowFullDowngrade', type: 'bool' },
-    // #3682 — the integrator a borrower acceptor names, last in the typehash.
-    { name: 'integrator', type: 'address' },
-    { name: 'rateFarFromAverageAcknowledged', type: 'bool' },
-    // #4475 — a borrower acceptor's bound on the opening stamp, last in the typehash.
-    { name: 'minLiquidationLtvBps', type: 'uint16' },
-    { name: 'maxLiqDiscountBps', type: 'uint16' },
-  ],
-} as const;
-
 const ZERO_HASH =
   '0x0000000000000000000000000000000000000000000000000000000000000000' as Hex;
 
@@ -630,17 +584,11 @@ export async function acceptOfferDirect(
     minLiquidationLtvBps: 0, // #4475 — no bound on the opening stamp
     maxLiqDiscountBps: 10_000,
   };
-  const signature = await account.signTypedData({
-    domain: {
-      name: 'Vaipakam AcceptOffer',
-      version: '1',
-      chainId: CHAIN_ID,
-      verifyingContract: DIAMOND as `0x${string}`,
-    },
-    types: ACCEPT_TERMS_TYPES,
-    primaryType: 'AcceptTerms',
-    message: terms,
-  });
+  // #3379 B3 part 2c-2 — proven to the acceptor's own vault, as the app
+  // signs it (`@vaipakam/lib/acceptCommitment`).
+  const signature = await account.signTypedData(
+    acceptTypedData(terms, CHAIN_ID, await vaultAddressOf(account)) as never,
+  );
   // The estimate plus the shared margin (`@vaipakam/lib/gasLimit`), the
   // rule the app's writes follow. The estimate is taken against the latest
   // block and the fill lands in the next one, so a time-dependent branch can

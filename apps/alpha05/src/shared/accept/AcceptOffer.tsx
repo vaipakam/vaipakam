@@ -13,7 +13,8 @@ import { refusalFromError, StatedRefusal } from '../eligibility/refusal';
 import { WhyLink } from '../help/WhyLink';
 import { GUIDE_ORIGIN, guideUrl } from '../help/guide';
 import { useMode } from '../../app/ModeContext';
-import { ACCEPT_TERMS_DOMAIN_NAME, ACCEPT_TERMS_DOMAIN_VERSION, ACCEPT_TERMS_TYPES, buildAcceptTerms, freshNonce } from '../offers/acceptTerms';
+import { acceptSigningRequest, buildAcceptTerms, freshNonce } from '../offers/acceptTerms';
+import { readCommitVault } from '../post/vaultCommit';
 import { deliverySplit, legVerdict, moved, openedLoan } from '../offers/acceptOutcome';
 import { acceptFigures, lenderFigures } from '../offers/model';
 import { readVault } from '../offers/reads';
@@ -184,18 +185,13 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, onClose,
           ? { sale: { principal: r.sale.principal, collateralAmount: r.sale.collateralAmount, durationDays: r.sale.durationDays } }
           : {}),
       });
+      // #3379 B3 part 2c-2 — the accept is proven to the acceptor's own
+      // vault: the one the factory records, or the one the accept creates.
+      const vault = (await own.read((c) => readCommitVault(c, diamond, account))).value;
       say(text('accept.stepSign'));
       const signature = await signTypedDataFor(config, chain.chainId, {
         account,
-        domain: {
-          name: ACCEPT_TERMS_DOMAIN_NAME,
-          version: ACCEPT_TERMS_DOMAIN_VERSION,
-          chainId: chain.chainId,
-          verifyingContract: diamond,
-        },
-        types: ACCEPT_TERMS_TYPES,
-        primaryType: 'AcceptTerms',
-        message,
+        ...acceptSigningRequest(message, chain.chainId, vault),
       });
 
       // 2. The approval, for exactly what is locked, when the wallet's

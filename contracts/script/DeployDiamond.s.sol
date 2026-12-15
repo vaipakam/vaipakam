@@ -20,6 +20,7 @@ import {VaipakamNFTFacet} from "../src/facets/VaipakamNFTFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.sol";
 import {VaultBeacon} from "../src/VaultBeacon.sol";
+import {VaultCodeSet} from "../src/vault/VaultCodeSet.sol";
 import {AddressPlan} from "./lib/AddressPlan.sol";
 import {PositionNFT} from "../src/PositionNFT.sol";
 import {ProtocolRegistry} from "../src/governance/ProtocolRegistry.sol";
@@ -1489,8 +1490,12 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #3205 part 2 / #3431 — the vault code fixes, as immutables, the
         // PositionNFT core (5c, a holder payout's payee) and every endpoint a
         // vault may pay or approve (5c-iii): it reads no registry.
+        // #3379 B3 part 2c-2 — the three code contracts every vault
+        // delegatecalls are created together by one code set, deployed just
+        // before the vault code that reads them.
         address vaultImpl = ArtifactDeploy.deploy(
-            type(VaipakamVaultImplementation).name, abi.encode(positionNFT, _vaultEndpoints(treasury))
+            type(VaipakamVaultImplementation).name,
+            abi.encode(positionNFT, _vaultEndpoints(treasury), ArtifactDeploy.deploy(type(VaultCodeSet).name))
         );
         require(
             uint256(vm.load(vaultImpl, _OZ_INITIALIZABLE_SLOT)) == type(uint64).max,

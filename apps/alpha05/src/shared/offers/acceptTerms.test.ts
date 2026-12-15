@@ -1,26 +1,29 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { decodeAbiParameters, keccak256, encodeAbiParameters, type Abi, type AbiFunction } from 'viem';
+import { decodeAbiParameters, keccak256, encodeAbiParameters, hashTypedData, type Abi, type AbiFunction } from 'viem';
 import { OfferAcceptFacetABI } from '@vaipakam/contracts/abis';
-import { ACCEPT_TERMS_TYPES, OFFER_BORROWER, ZERO_ADDRESS, acceptTermsTypeString, buildAcceptTerms, directOfferKey, freshNonce, roleTerms } from './acceptTerms';
+import { ACCEPT_TERMS_TYPES, OFFER_BORROWER, ZERO_ADDRESS, acceptSigningRequest, buildAcceptTerms, directOfferKey, freshNonce, roleTerms } from './acceptTerms';
 
 import { BORROWER, LENDER, TLIQ, offer } from './testOffer';
 
 type Hex = `0x${string}`;
 
-/** The type string as the contract's `ACCEPT_TERMS_TYPEHASH` spells it. */
-function contractTypeString(): string {
-  const sol = readFileSync(new URL('../../../../../contracts/src/libraries/LibAcceptTerms.sol', import.meta.url), 'utf8');
-  const start = sol.indexOf('"AcceptTerms("');
-  const end = sol.indexOf(';', start);
-  return [...sol.slice(start, end).matchAll(/"([^"]*)"/g)].map((m) => m[1]).join('');
-}
-
 describe('the signed accept terms', () => {
-  it('encode exactly the type the contract hashes', () => {
-    const want = contractTypeString();
-    expect(want.startsWith('AcceptTerms(address acceptor,')).toBe(true);
-    expect(acceptTermsTypeString()).toBe(want);
+  it('are signed as the Accept commitment in the acceptor vault\'s domain', () => {
+    const vault: Hex = '0x00000000000000000000000000000000000000aa';
+    const terms = buildAcceptTerms(offer(), { acceptor: BORROWER, linkedLoanId: 0n, riskTermsHash: `0x${'00'.repeat(32)}`, nonce: 7n, deadline: 99n, illiquidLending: false, illiquidCollateral: false });
+    const req = acceptSigningRequest(terms, 84532, vault);
+    expect(req.domain).toEqual({ name: 'Vaipakam Vault', version: '1', chainId: 84532, verifyingContract: vault });
+    expect(req.primaryType).toBe('Accept');
+    const m = req.message as Record<string, unknown>;
+    // The vault header carries the nonce and deadline; the acceptor is the vault's owner, not a field.
+    expect(m.nonce).toBe(7n);
+    expect(m.deadline).toBe(99n);
+    expect('acceptor' in m).toBe(false);
+    expect(m.offerKey).toBe(terms.offerKey);
+    expect(m.amount).toBe(terms.amount);
+    // The old Diamond domain is gone: another vault is another digest.
+    const other = acceptSigningRequest(terms, 84532, '0x00000000000000000000000000000000000000bb');
+    expect(hashTypedData(req as never)).not.toBe(hashTypedData(other as never));
   });
 
   it('carry the same fields, in order, as the acceptOffer argument', () => {
