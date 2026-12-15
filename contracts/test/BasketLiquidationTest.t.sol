@@ -28,6 +28,8 @@ import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {MockSwapAdapter} from "./mocks/MockSwapAdapter.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {Vm} from "forge-std/Vm.sol";
+import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 
 /// @title BasketLiquidationTest
 /// @notice #4537 part C2 — the basket close-out entries: the one liquidation
@@ -427,6 +429,81 @@ contract BasketLiquidationTest is SetupTest {
         assertLt(a1 + b1, a0 + b0, "collateral sold");
         (uint256 hfAfter,,) = IBasketHealth(address(diamond)).basketHealthFactor(LOAN);
         assertGe(hfAfter, 1e18, "health restored");
+    }
+
+    /// @dev The booked reduce states itself once: BasketReduceSettled names
+    ///      the loan and the caller paid the reward, before BasketReduced.
+    function test_reduce_emitsBasketReduceSettled() public {
+        ConfigFacet(address(diamond)).setTierLiquidationLtvBps(6_000, 6_500, 7_000);
+        ConfigFacet(address(diamond)).setMaxPartialLiquidationCloseFactorBps(5_000);
+        _realHealth(0.95e18);
+        BasketReduceFacet.ReducePreview memory v = BasketReduceFacet(address(diamond)).previewBasketReduce(LOAN);
+        assertFalse(v.escalates);
+
+        vm.expectEmit(true, true, false, false, address(diamond));
+        emit BasketReduceFacet.BasketReduceSettled(LOAN, 0, 0, 0, 0, 0, 0, 0, 0, 0, keeper);
+        vm.prank(keeper);
+        BasketLiquidationFacet(address(diamond)).triggerBasketLiquidation(LOAN, _reduceQuotes(v.reduce), _none());
+    }
+
+    /// @dev The booking refuses by name when the stored health after it is
+    ///      still under 1, whatever the split predicted: here a split that
+    ///      repays nothing while claiming a health of 1.1.
+    function test_reduceBooking_healthStillLow_refusedByName() public {
+        uint256 hf = _realHealth(0.95e18);
+        assertLt(hf, 1e18);
+        BasketReduceFacet.BookArgs memory a = BasketReduceFacet.BookArgs({
+            loanId: LOAN, slice: 0, need: 0, proceeds: 0, interestDue: 0, keeper: keeper
+        });
+        LibBasketSale.ReduceSplit memory sp = LibBasketSale.ReduceSplit({
+            covers: true, repaid: 0, lateFee: 0, bonus: 0, fee: 0, debtAfter: 0, hf: 1.1e18
+        });
+        vm.prank(address(diamond));
+        vm.expectPartialRevert(BasketReduceFacet.BasketReduceHealthMismatch.selector);
+        BasketReduceFacet(address(diamond)).bookBasketReduce(a, sp);
+    }
+
+    /// @dev A sale of a basket loan that owes nothing on that ground is
+    ///      refused by name: no periodic shortfall is due on this loan, and a
+    ///      loan that is no longer open owes no liquidation sale.
+    function test_sale_notDue_refusedByName() public {
+        vm.expectRevert(abi.encodeWithSelector(BasketReduceFacet.BasketSaleNotDue.selector, LOAN));
+        BasketReduceFacet(address(diamond)).previewBasketSale(LOAN, ForcedSaleFacet.ForcedSaleKind.PeriodicSettlement);
+
+        LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(LOAN);
+        loan.status = LibVaipakam.LoanStatus.Repaid;
+        TestMutatorFacet(address(diamond)).setLoan(LOAN, loan);
+        uint256[] memory q = new uint256[](2);
+        vm.prank(address(diamond));
+        vm.expectRevert(abi.encodeWithSelector(BasketSaleFacet.BasketSaleNotDue.selector, LOAN));
+        BasketSaleFacet(address(diamond)).sellBasketToNeed(
+            LOAN, ForcedSaleFacet.ForcedSaleKind.HealthFactorLiquidation, q, _calls(2), keeper
+        );
+    }
+
+    /// @dev Stamping the legs states each leg's tier and liquidation line,
+    ///      in leg order, as the stamps record them.
+    function test_stamp_emitsBasketLegsStamped() public {
+        vm.recordLogs();
+        vm.prank(address(diamond));
+        BasketFacet(address(diamond)).stampBasketLegs(LOAN);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        bytes32 topic = keccak256("BasketLegsStamped(uint256,uint8[],uint16[])");
+        uint256 seen;
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].emitter != address(diamond) || logs[i].topics[0] != topic) continue;
+            ++seen;
+            assertEq(uint256(logs[i].topics[1]), LOAN);
+            (uint8[] memory tiers, uint16[] memory lines) = abi.decode(logs[i].data, (uint8[], uint16[]));
+            LibVaipakam.BasketLegStamp[] memory st = BasketFacet(address(diamond)).getBasketLegStamps(LOAN);
+            assertEq(tiers.length, 2);
+            assertEq(lines.length, 2);
+            for (uint256 j; j < 2; ++j) {
+                assertEq(tiers[j], st[j].tier);
+                assertEq(lines[j], st[j].liquidationLineBps);
+            }
+        }
+        assertEq(seen, 1, "one BasketLegsStamped");
     }
 
     /// @dev A reduce too small to restore health goes on to close in the same
