@@ -576,7 +576,6 @@
     "0x53b022b8": {"signature":"CollectionTakeRefused(uint256,uint256,uint8)","name":"CollectionTakeRefused","inputs":[{"name":"offerId","type":"uint256"},{"name":"tokenId","type":"uint256"},{"name":"reason","type":"uint8"}],"source":"platform"},
     "0x53c67e7a": {"signature":"ReferralAfterFirstBorrow()","name":"ReferralAfterFirstBorrow","inputs":[],"source":"platform"},
     "0x53e2fd38": {"signature":"RewardCustodyFundingRequiresActiveRole(uint8)","name":"RewardCustodyFundingRequiresActiveRole","inputs":[{"name":"role","type":"uint8"}],"source":"platform"},
-    "0x54146c27": {"signature":"IntentTokenNotAllowed(address)","name":"IntentTokenNotAllowed","inputs":[{"name":"token","type":"address"}],"source":"platform"},
     "0x54336609": {"signature":"TimelockInsufficientDelay(uint256,uint256)","name":"TimelockInsufficientDelay","inputs":[{"name":"delay","type":"uint256"},{"name":"minDelay","type":"uint256"}],"source":"platform"},
     "0x5440b5dd": {"signature":"ExtensionGraceExpired()","name":"ExtensionGraceExpired","inputs":[],"source":"platform"},
     "0x5472a94e": {"signature":"PauseIntervalOutOfRange(uint256)","name":"PauseIntervalOutOfRange","inputs":[{"name":"index","type":"uint256"}],"source":"platform"},
