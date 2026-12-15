@@ -97,6 +97,7 @@ import { orchestrateServerQuotes, type ServerOrchestrationResult } from './serve
 import type { PassTick } from './passSchedule';
 import { readActiveWindow, scanCutoffs, type ScanCutoffs, type ScanWindow } from './activeLoanWindow';
 import { hfStanding, LEFT_TO_LIQUIDATOR, readLoan, readsBy, type GraceLoan, type Skipped } from './closeOut';
+import { basketVerdict, BasketSkips } from './basketGuard';
 import { attemptErrorReason, keeperTxPending, sendInSubmissionSlot } from './keeperSend';
 import { pickBatch } from './rotate';
 
@@ -246,6 +247,8 @@ async function processChain(env: Env, chain: ChainConfig, visit: number, deadlin
   let attempted = 0;
   let submitted = 0;
   let unconfirmed = 0;
+  // #4537 D1: basket skips are kept in the loop and alerted once after it.
+  const basketSkips = new BasketSkips('periodicSettle', chain.id);
   for (const loanId of picked) {
     if (Date.now() >= readCutoff) {
       console.log(
@@ -276,10 +279,12 @@ async function processChain(env: Env, chain: ChainConfig, visit: number, deadlin
       );
     } else {
       console.log(`[keeper] periodicSettle chain=${chain.id} loan=${loanId} skipped: ${outcome.reason}`);
+      basketSkips.note(loanId, outcome.reason);
     }
   }
+  const alerted = await basketSkips.flush(env, ctx.notAfterMs);
   console.log(
-    `[keeper] periodicSettle ${where} due=${due.length} picked=${picked.length} attempted=${attempted} submitted=${submitted} unconfirmed=${unconfirmed} ${spent()}`,
+    `[keeper] periodicSettle ${where} basket-skips=${basketSkips.size}${basketSkips.size > 0 ? `(${alerted})` : ''} due=${due.length} picked=${picked.length} attempted=${attempted} submitted=${submitted} unconfirmed=${unconfirmed} ${spent()}`,
   );
 }
 
@@ -390,6 +395,10 @@ async function judgePeriodicSettle(
   if (early !== null) return { kind: 'skipped', reason: early };
 
   const loan = await readLoan(client, diamond, loanId);
+  // #4537 D1: the period is due and the sale is this pass's. A basket loan is
+  // passed over, stated and alerted, until the basket sale route exists.
+  const basket = await basketVerdict(client, diamond, loanId, loan, 'periodic interest sale');
+  if (basket !== null) return { kind: 'skipped', reason: basket };
   const plan = await readPlan(client, diamond, loanId);
 
   let calls: readonly AdapterCall[] = [];

@@ -23,6 +23,9 @@ import type { Address } from 'viem';
 /** The loan as the liquidator uses it. */
 export interface LiquidationLoan {
   collateralAsset: Address;
+  /** `AssetType` of the collateral; 0 = ERC20 (#4537: only an ERC-20
+   *  collateral can be a basket, whose single fields stay empty). */
+  collateralAssetType: number;
   collateralAmount: bigint;
   principalAsset: Address;
   /** `LoanStatus`; 0 = Active. */
@@ -42,6 +45,7 @@ export interface LiquidationLoan {
  *  another field. */
 export const LIQUIDATION_LOAN_FIELDS = {
   collateralAsset: 'address',
+  collateralAssetType: 'number',
   collateralAmount: 'bigint',
   principalAsset: 'address',
   status: 'number',
@@ -72,6 +76,7 @@ export function parseLiquidationLoan(raw: unknown): LiquidationLoan | null {
   }
   return {
     collateralAsset: rec.collateralAsset as Address,
+    collateralAssetType: rec.collateralAssetType as number,
     collateralAmount: rec.collateralAmount as bigint,
     principalAsset: rec.principalAsset as Address,
     status: rec.status as number,

@@ -47,6 +47,7 @@ import {
 import { attemptCloseOut } from './closeOut';
 import { readCutoffMs } from './runWindow';
 import { parseLiquidationLoan } from './liquidationLoan';
+import { type BasketSkips, basketVerdict } from './basketGuard';
 import { tryMatchLiquidation } from './matchLiquidation';
 import { describeFailure, redactedError } from '@vaipakam/lib/errorDescription';
 import { partialWindowOnLoanClock } from './loanClockReads';
@@ -430,6 +431,8 @@ export async function maybeAutonomousLiquidate(
    *  comes after it is refused before broadcast, and the loan is retried by the
    *  next run, from fresh health-factor reads and fresh quotes. */
   notAfterMs: number,
+  /** The run's basket skips (#4537 D1), alerted once after its liquidations. */
+  basketSkips?: BasketSkips,
 ): Promise<boolean> {
   // Eligibility: keeper enabled, HF actually below 1, dedupe miss.
   if (!isKeeperEnabled(env)) return false;
@@ -468,6 +471,17 @@ export async function maybeAutonomousLiquidate(
     // Status 0 = Active. Anything else (FallbackPending, Repaid,
     // Defaulted, Settled) means the diamond would revert.
     if (loan.status !== 0) return false;
+
+    // #4537 D1: the health factor is below 1, so the liquidation is due. A
+    // basket loan names no single collateral to quote, and this keeper has
+    // no basket close-out route yet: it is passed over, stated and alerted,
+    // and never handed to the single-collateral branches below.
+    const basket = await basketVerdict(publicClient, ctx.diamond, loanIdBig, loan, 'health-factor liquidation');
+    if (basket !== null) {
+      console.log(`[keeper] loan=${loanId} chain=${chain.name} skipped: ${basket}`);
+      basketSkips?.note(loanIdBig, basket);
+      return false;
+    }
 
     // The partial-fraction math (`computeOptimalPartialFractionBps`) takes
     // the loan's own stamped liquidation threshold: the smallest f that

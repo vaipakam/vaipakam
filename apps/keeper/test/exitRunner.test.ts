@@ -22,6 +22,7 @@ import {
   attemptExit,
   EXIT_FORM,
   executorFor,
+  findDue,
   runExitRunner,
   skipName,
   sortPreviews,
@@ -78,6 +79,8 @@ function revertWith(errorName: string): Error {
 }
 
 interface Scene {
+  /** #4537: what getLoanCollateral answers (default: single). */
+  collateralKind?: 'single' | 'basket' | 'unrouted' | 'unread';
   preview?: ExitPreview;
   form?: number;
   loan?: GraceLoan;
@@ -101,11 +104,17 @@ function harness(scene: Scene) {
       switch (args.functionName) {
         case 'previewExit':
           expect(args.args).toEqual([LOAN_ID]);
+          // As the contract does: the preview refuses a basket loan.
+          if (scene.collateralKind === 'basket') throw new Error('execution reverted: BasketNotSupported(0x00000000)');
           return scene.preview ?? DUE;
         case 'borrowingOf':
           return BORROWING_ID;
         case 'getLoanDetails':
           return scene.loan ?? LIQUID;
+        case 'getLoanCollateral':
+          // #4537: a single loan unless the scene says otherwise.
+          if (scene.collateralKind === 'unread') throw new Error('rpc down');
+          return [scene.collateralKind === 'basket' ? 1 : 0, [{ asset: (scene.loan ?? LIQUID).collateralAsset }]];
         case 'getExitInstruction':
           expect(args.args).toEqual([BORROWING_ID]);
           return { inForce: { form: scene.form ?? EXIT_FORM.Close } };
@@ -223,7 +232,50 @@ describe('executorFor', () => {
   });
 });
 
+describe('findDue', () => {
+  // #4537 D1: the preview refuses a basket loan with an exit instruction set.
+  // That says what the loan is, so it is reported apart, never as unread.
+  it('keeps a basket refusal apart from the unread loans', async () => {
+    const client = {
+      getBlockNumber: async () => 9n,
+      readContract: async (args: { functionName: string }) => {
+        if (args.functionName === 'getActiveLoansCount') return 3n;
+        if (args.functionName === 'getActiveLoansPaginated') return [4n, 5n, 6n];
+        throw new Error(`unexpected read ${args.functionName}`);
+      },
+      multicall: async () => [
+        { status: 'success', result: DUE },
+        { status: 'failure', error: new Error('execution reverted: BasketNotSupported(0x00000000)') },
+        { status: 'failure', error: new Error('reverted') },
+      ],
+    } as unknown as PublicClient;
+    const out = await findDue(client, DIAMOND, 84532, 0, {
+      window: Number.POSITIVE_INFINITY,
+      reads: Number.POSITIVE_INFINITY,
+    });
+    expect(out.due).toEqual([4n]);
+    expect(out.basket).toEqual([5n]);
+    expect(out.unread).toEqual([6n]);
+  });
+});
+
 describe('attemptExit', () => {
+  // #4537 D1: a basket loan has no single collateral to sell.
+  it('skips a basket loan before any quote or send', async () => {
+    const h = harness({ loan: { ...LIQUID, collateralAsset: '0x0000000000000000000000000000000000000000' }, collateralKind: 'basket' });
+    const out = await attemptExit(h.deps, LOAN_ID);
+    expect(out.kind === 'skipped' && out.reason).toMatch(/^basket-no-route \(exit instruction run:/);
+    expect(h.quoted).toEqual([]);
+    expect(h.writes).toEqual([]);
+  });
+
+  it('skips as unread when the collateral kind cannot be read', async () => {
+    const h = harness({ collateralKind: 'unread' });
+    const out = await attemptExit(h.deps, LOAN_ID);
+    expect(out.kind === 'skipped' && out.reason).toMatch(/^basket-check-unread/);
+    expect(h.writes).toEqual([]);
+  });
+
   it('sends runExit for a due close, sized by the preview, after a simulation at the gate block', async () => {
     const h = harness({});
     const out = await attemptExit(h.deps, LOAN_ID);
