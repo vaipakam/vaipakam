@@ -44,6 +44,7 @@ import {SwapToRepayFacet} from "../src/facets/SwapToRepayFacet.sol";
 import {SwapToRepayPartialFacet} from "../src/facets/SwapToRepayPartialFacet.sol";
 import {SwapToRepayIntentFacet} from "../src/facets/SwapToRepayIntentFacet.sol";
 import {GraceSaleFacet} from "../src/facets/GraceSaleFacet.sol";
+import {GraceSaleQuoteFacet} from "../src/facets/GraceSaleQuoteFacet.sol";
 import {IntentDispatchFacet} from "../src/facets/IntentDispatchFacet.sol";
 import {AutoLifecycleFacet} from "../src/facets/AutoLifecycleFacet.sol";
 import {AutoLifecycleSettingsFacet} from "../src/facets/AutoLifecycleSettingsFacet.sol";
@@ -3473,19 +3474,27 @@ contract HelperTest {
     /// `DeployDiamond._getRateAuctionSettleSelectors`.
     /// #3334 — the grace-period sale. Mirrors `DeployDiamond._getGraceSaleSelectors`.
     function getGraceSaleFacetSelectors() public pure returns (bytes4[] memory s) {
-        s = new bytes4[](12);
+        s = new bytes4[](9);
         s[0] = GraceSaleFacet.postGraceSale.selector;
-        s[1] = GraceSaleFacet.postGraceSaleAtFloor.selector;
+        s[1] = GraceSaleFacet.postGraceSaleByAnyone.selector;
         s[2] = GraceSaleFacet.cancelGraceSale.selector;
-        s[3] = GraceSaleFacet.clearGraceSaleAtFloor.selector;
+        s[3] = GraceSaleFacet.clearGraceSaleByAnyone.selector;
         s[4] = GraceSaleFacet.requireIntentFillAllowed.selector;
-        s[5] = GraceSaleFacet.getTakingAmount.selector;
-        s[6] = GraceSaleFacet.getMakingAmount.selector;
-        s[7] = GraceSaleFacet.getGraceSale.selector;
-        s[8] = GraceSaleFacet.graceSaleWindow.selector;
-        s[9] = GraceSaleFacet.graceSaleExtension.selector;
-        s[10] = GraceSaleFacet.setGraceSaleEnabled.selector;
-        s[11] = GraceSaleFacet.graceSaleEnabled.selector;
+        s[5] = GraceSaleFacet.graceSaleWindow.selector;
+        s[6] = GraceSaleFacet.graceSaleExtension.selector;
+        s[7] = GraceSaleFacet.setGraceSaleEnabled.selector;
+        s[8] = GraceSaleFacet.graceSaleEnabled.selector;
+    }
+
+    /// #3334 — the grace-period sale's reads. Mirrors `DeployDiamond._getGraceSaleQuoteSelectors`.
+    function getGraceSaleQuoteFacetSelectors() public pure returns (bytes4[] memory s) {
+        s = new bytes4[](6);
+        s[0] = GraceSaleQuoteFacet.getTakingAmount.selector;
+        s[1] = GraceSaleQuoteFacet.getMakingAmount.selector;
+        s[2] = GraceSaleQuoteFacet.getGraceSale.selector;
+        s[3] = GraceSaleQuoteFacet.graceSalePriceNow.selector;
+        s[4] = GraceSaleQuoteFacet.graceSaleRouteNow.selector;
+        s[5] = GraceSaleQuoteFacet.planGraceSaleByAnyone.selector;
     }
 
     function getRateAuctionSettleFacetSelectors() public pure returns (bytes4[] memory s) {

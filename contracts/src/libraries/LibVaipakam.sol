@@ -3631,14 +3631,22 @@ library LibVaipakam {
         /// @dev When the order ends: the commit's deadline, always strictly
         ///      before the loan's grace end.
         uint64 endTime;
-        /// @dev True for the order anyone may post inside grace: the whole
-        ///      lot at the floor, never above it.
-        bool atFloor;
-        /// @dev The holder's start price (principal units for the whole lot);
-        ///      0 for an at-floor order.
+        /// @dev True for the order anyone may post inside grace
+        ///      (`GraceSaleFacet.postGraceSaleByAnyone`), whose lot and start
+        ///      price follow the default the loan would take.
+        bool byAnyone;
+        /// @dev The default route read at posting (`LibDefaultRoute.Route`,
+        ///      as a number) for an order posted by anyone;
+        ///      `LibGraceSale.ROUTE_NOT_READ` for the holder's own order.
+        uint8 route;
+        /// @dev How the lot was sized (`LibGraceSale.LotSizing`, as a number).
+        uint8 sizing;
+        /// @dev The start price (principal units for the lot): the holder's,
+        ///      or for an order by anyone the lot's guarded value when it
+        ///      falls from it; 0 when the order sits at the floor.
         uint256 startPrice;
-        /// @dev The holder's minimum (principal units for the whole lot); 0
-        ///      for an at-floor order. The live floor applies whatever it is.
+        /// @dev The holder's minimum (principal units for the lot); 0 for an
+        ///      order by anyone. The live floor applies whatever it is.
         uint256 minPrice;
         /// @dev The one taker that may fill, when the holder named one; zero
         ///      lets any taker fill.

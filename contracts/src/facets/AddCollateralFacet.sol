@@ -156,7 +156,7 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
         // accounting would double-count the top-up.
         // #3334 — a keeper-posted grace-period sale at the floor is torn down
         // by a repayment or cure; any other live order still refuses.
-        LibGraceSale.clearAtFloorOrRequireNoIntent(loanId);
+        LibGraceSale.clearAnyoneOrderOrRequireNoIntent(loanId);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
 

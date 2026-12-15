@@ -11,11 +11,11 @@ import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibIntentCommit} from "../libraries/LibIntentCommit.sol";
 import {LibGraceSale} from "../libraries/LibGraceSale.sol";
+import {LibDefaultRoute} from "../libraries/LibDefaultRoute.sol";
+import {GraceSaleQuoteFacet} from "./GraceSaleQuoteFacet.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
-import {IOrderMixin} from "@1inch/limit-order-protocol/contracts/interfaces/IOrderMixin.sol";
-import {IAmountGetter} from "@1inch/limit-order-protocol/contracts/interfaces/IAmountGetter.sol";
 
 /**
  * @title GraceSaleFacet
@@ -36,19 +36,24 @@ import {IAmountGetter} from "@1inch/limit-order-protocol/contracts/interfaces/IA
  *           while the loan is open and until its grace end, with a lot, a
  *           start price, a minimum and an end of their choosing, and
  *           optionally one named buyer.
- *         - {postGraceSaleAtFloor}: anyone, only inside the grace period,
- *           only for the whole collateral at the floor, and only while the
- *           holder has no live order and has not opted out
+ *         - {postGraceSaleByAnyone}: anyone, only inside the grace period,
+ *           only while the holder has no live order and has not opted out
  *           (`NFTPrepayListingFacet.optOutOfAutoList`, one opt-out for the
- *           NFT and the ERC-20 grace sale). Unpaid; keeper-backed.
+ *           NFT and the ERC-20 grace sale), with a lot and a price that
+ *           follow the default the loan would take (sized to need when it
+ *           would sell; the whole lot, falling from its guarded value to the
+ *           floor, when it would move the collateral in kind). Unpaid;
+ *           keeper-backed.
  *
  *         The price is the Diamond's own answer to the order's amount
- *         ({getTakingAmount}): the holder's falling price, never below the
- *         live floor ({LibGraceSale.floorNow}); no price source is read. Every
- *         order ends strictly before the loan's grace end. The loan term that
- *         allows it is the lender's existing permission to sell the
- *         collateral before default (`allowsPrepayListing`), which now covers
- *         ERC-20 collateral too.
+ *         (`GraceSaleQuoteFacet.getTakingAmount`), never below the live floor
+ *         ({LibGraceSale.floorNow}). The holder's order reads no price
+ *         source; an order by anyone also never answers below the lot's
+ *         guarded value less the forced-sale floor of the loan's tier while
+ *         the guard vouches a price. Every order ends strictly before the
+ *         loan's grace end. The loan term that allows it is the lender's
+ *         existing permission to sell the collateral before default
+ *         (`allowsPrepayListing`), which now covers ERC-20 collateral too.
  *
  *         Both entries share the intent route's one commit rule
  *         (`LibIntentCommit`) and its one teardown; the fill's pre-hook asks
@@ -56,7 +61,7 @@ import {IAmountGetter} from "@1inch/limit-order-protocol/contracts/interfaces/IA
  *         taker and, for a grace-sale order, re-checks the window, the named
  *         buyer and the price.
  */
-contract GraceSaleFacet is DiamondReentrancyGuard, DiamondPausable, IAmountGetter {
+contract GraceSaleFacet is DiamondReentrancyGuard, DiamondPausable {
     /// @notice The holder's order, as {postGraceSale} takes it.
     struct HolderOrder {
         /// @dev Collateral offered (whole lot, one fill): `0 < lot <=` the
@@ -82,41 +87,27 @@ contract GraceSaleFacet is DiamondReentrancyGuard, DiamondPausable, IAmountGette
         bytes extension;
     }
 
-    /// @notice What {getGraceSale} reports for a loan's live grace-sale order.
-    struct GraceSaleView {
-        bool live;
-        bool atFloor;
-        bytes32 orderHash;
-        uint256 lot;
-        uint64 startTime;
-        uint64 endTime;
-        uint256 startPrice;
-        uint256 minPrice;
-        uint256 floorNow;
-        uint256 priceNow;
-        address namedTaker;
-        /// @dev True when the named buyer now reads flagged (or the list
-        ///      cannot be read): the order cannot fill, and the holder should
-        ///      cancel it.
-        bool namedTakerRefused;
-    }
-
     /// @notice Why a grace-sale order came down without a fill.
     enum GraceSaleEnd {
         /// @dev The holder cancelled it ({cancelGraceSale}).
         HolderCancelled,
         /// @dev A repayment, a periodic interest payment or added collateral
-        ///      took down an at-floor order ({clearGraceSaleAtFloor}).
+        ///      took down an order posted by anyone ({clearGraceSaleByAnyone}).
         PaidOrCured
     }
 
     /// @notice A grace-period sale order was posted for `loanId`: the
     ///         borrower's vault offers `lot` of the collateral for the loan's
     ///         lending asset, from `startPrice` at `startTime` down to
-    ///         `minPrice` at `endTime` (both 0 for an at-floor order, which
-    ///         asks the live floor throughout), to `namedTaker` alone when not
-    ///         zero. `poster` is who sent it: the holder (or its manager), or
-    ///         anyone for an at-floor order.
+    ///         `minPrice` at `endTime`, never below the live floor, to
+    ///         `namedTaker` alone when not zero. `poster` is who sent it: the
+    ///         holder (or its manager), or anyone for an order by anyone.
+    ///         For an order by anyone, `route` is the default route read at
+    ///         posting (`LibDefaultRoute.Route`) and `sizing` how the lot was
+    ///         sized (`LibGraceSale.LotSizing`); `startPrice` is the lot's
+    ///         guarded value it falls from (0 when it sits at the floor) and
+    ///         `minPrice` is 0 (the floor). For the holder's own order `route`
+    ///         is `LibGraceSale.ROUTE_NOT_READ` and `sizing` HolderChosen.
     /// @custom:event-category state-change/loan-mutation
     event GraceSaleOrderPosted(
         uint256 indexed loanId,
@@ -128,7 +119,9 @@ contract GraceSaleFacet is DiamondReentrancyGuard, DiamondPausable, IAmountGette
         uint64 startTime,
         uint64 endTime,
         address namedTaker,
-        bool atFloor
+        bool byAnyone,
+        uint8 route,
+        uint8 sizing
     );
 
     /// @notice A grace-period sale order came down without a fill; nothing
@@ -151,9 +144,9 @@ contract GraceSaleFacet is DiamondReentrancyGuard, DiamondPausable, IAmountGette
     error GraceSaleUnsupportedLoan(uint256 loanId);
     /// @dev The order's end is not strictly between now and the grace end.
     error GraceSaleWindow(uint256 deadline, uint256 graceEnd);
-    /// @dev The at-floor order may be posted only inside the grace period.
+    /// @dev The order by anyone may be posted only inside the grace period.
     error GraceSaleNotInGrace(uint256 dueAt, uint256 graceEnd);
-    /// @dev The holder opted out of the at-floor order.
+    /// @dev The holder opted out of the order by anyone.
     error GraceSaleOptedOut(uint256 loanId);
     /// @dev The lot is zero or more than the loan's collateral.
     error GraceSaleLot(uint256 lot, uint256 collateral);
@@ -166,13 +159,12 @@ contract GraceSaleFacet is DiamondReentrancyGuard, DiamondPausable, IAmountGette
     /// @dev A fill outside the order's window, by a taker other than the named
     ///      one, or for less than the price now.
     error GraceSaleFillRefused(uint256 loanId, uint8 code);
-    /// @dev The amount asked for is not the order's whole lot.
-    error GraceSaleWholeLotOnly(uint256 asked, uint256 lot);
-
     /// @dev {GraceSaleFillRefused} codes.
     uint8 private constant _FILL_WINDOW = 1;
     uint8 private constant _FILL_TAKER = 2;
     uint8 private constant _FILL_PRICE = 3;
+    /// @dev A whole-lot order by anyone whose loan's default would now sell.
+    uint8 private constant _FILL_ROUTE = 4;
     /// @dev makerTraits allowed-sender field: the low 80 bits.
     uint256 private constant _ALLOWED_SENDER_MASK = (1 << 80) - 1;
 
@@ -197,7 +189,7 @@ contract GraceSaleFacet is DiamondReentrancyGuard, DiamondPausable, IAmountGette
         LibAuth.requireBorrowerNftOwner(loan);
         LibAuth.requireNotLenderSide(loan);
         LibProtectedAccount.requirePositionNotHeld(msg.sender);
-        // A flagged holder cannot post; the at-floor order stays open to
+        // A flagged holder cannot post; the order by anyone stays open to
         // anyone so the lender is not held back.
         LibVaipakam.assertMayOpenScreen(msg.sender);
         if (p.namedTaker != address(0)) LibVaipakam.assertMayOpenScreen(p.namedTaker);
@@ -227,30 +219,47 @@ contract GraceSaleFacet is DiamondReentrancyGuard, DiamondPausable, IAmountGette
         s.graceSaleOrders[loanId] = LibVaipakam.GraceSaleOrder({
             startTime: uint64(block.timestamp),
             endTime: p.deadline,
-            atFloor: false,
+            byAnyone: false,
+            route: LibGraceSale.ROUTE_NOT_READ,
+            sizing: uint8(LibGraceSale.LotSizing.HolderChosen),
             startPrice: p.startPrice,
             minPrice: p.minPrice,
             namedTaker: p.namedTaker
         });
         emit GraceSaleOrderPosted(
             loanId, orderHash, msg.sender, p.lot, p.startPrice, p.minPrice,
-            uint64(block.timestamp), p.deadline, p.namedTaker, false
+            uint64(block.timestamp), p.deadline, p.namedTaker, false,
+            LibGraceSale.ROUTE_NOT_READ, uint8(LibGraceSale.LotSizing.HolderChosen)
         );
     }
 
     /**
-     * @notice Anyone posts the at-floor grace-period sale order for loan
-     *         `loanId`: the whole collateral, at the live floor, ending one
-     *         second before the grace end (the makerTraits expiration must be
-     *         that second; {graceSaleWindow} reports it). Only inside the
-     *         grace period, only while no order is live and the holder has not
-     *         opted out, and no named buyer (allowed-sender zero).
+     * @notice Anyone posts the grace-period sale order for loan `loanId`,
+     *         ending one second before the grace end (the makerTraits
+     *         expiration must be that second; {graceSaleWindow} reports it).
+     *         Only inside the grace period, only while no order is live and
+     *         the holder has not opted out, and no named buyer (allowed-sender
+     *         zero). Its lot and price follow the default the loan would take
+     *         now (`LibDefaultRoute`):
+     *         - the default would sell: the lot a forced sale would sell to
+     *           reach the floor at the order's end, at the forced-sale floor
+     *           of the loan's tier (`LibSaleSizing`, the same sizing
+     *           `LibForcedSalePlan` uses); the rest stays collateral;
+     *         - the default would move the collateral in kind or by the
+     *           unpriced fallback: the whole lot, falling from its guarded
+     *           value (the higher of the value now and at the last hourly
+     *           checkpoint) to the floor by the order's end, or at the floor
+     *           when no price exists;
+     *         - the default would be refused, or a price is distrusted: no
+     *           order ({GraceSaleDefaultRefused}, {GraceSalePriceDistrusted}).
+     *         A priced order needs a calm pair against the last two hourly
+     *         checkpoints ({GraceSalePairNotCalm}).
      * @param loanId      The loan.
      * @param salt        LOP salt; low 160 bits = keccak256(extension).
      * @param makerTraits LOP makerTraits; expiration = grace end - 1.
      * @param extension   Must equal {graceSaleExtension}.
      */
-    function postGraceSaleAtFloor(uint256 loanId, uint256 salt, uint256 makerTraits, bytes calldata extension)
+    function postGraceSaleByAnyone(uint256 loanId, uint256 salt, uint256 makerTraits, bytes calldata extension)
         external
         nonReentrant
         whenNotPaused
@@ -269,15 +278,16 @@ contract GraceSaleFacet is DiamondReentrancyGuard, DiamondPausable, IAmountGette
         bytes32 extensionHash = LibIntentCommit.requireOrderShape(
             makerTraits, deadline, salt, extension, LibIntentCommit.graceSaleExtension()
         );
-        uint256 lot = loan.collateralAmount;
+        GraceSaleQuoteFacet.AnyonePlan memory plan =
+            GraceSaleQuoteFacet(address(this)).planGraceSaleByAnyone(loanId, deadline);
         bytes32 orderHash = LibIntentCommit.register(
             loanId,
             LibIntentCommit.Order({
                 salt: salt,
                 makerTraits: makerTraits,
                 deadline: deadline,
-                lot: lot,
-                takerAmount: LibGraceSale.floorNow(loanId),
+                lot: plan.lot,
+                takerAmount: plan.startPrice != 0 ? plan.startPrice : LibGraceSale.floorNow(loanId),
                 extensionHash: extensionHash
             }),
             extension,
@@ -286,12 +296,17 @@ contract GraceSaleFacet is DiamondReentrancyGuard, DiamondPausable, IAmountGette
         s.graceSaleOrders[loanId] = LibVaipakam.GraceSaleOrder({
             startTime: uint64(block.timestamp),
             endTime: deadline,
-            atFloor: true,
-            startPrice: 0,
+            byAnyone: true,
+            route: plan.route,
+            sizing: plan.sizing,
+            startPrice: plan.startPrice,
             minPrice: 0,
             namedTaker: address(0)
         });
-        emit GraceSaleOrderPosted(loanId, orderHash, msg.sender, lot, 0, 0, uint64(block.timestamp), deadline, address(0), true);
+        emit GraceSaleOrderPosted(
+            loanId, orderHash, msg.sender, plan.lot, plan.startPrice, 0,
+            uint64(block.timestamp), deadline, address(0), true, plan.route, plan.sizing
+        );
     }
 
     // ══════════════════════════════════════════════════════════════
@@ -300,9 +315,9 @@ contract GraceSaleFacet is DiamondReentrancyGuard, DiamondPausable, IAmountGette
 
     /**
      * @notice The borrower position's holder takes down loan `loanId`'s
-     *         grace-sale order (their own, or the at-floor one) at any time.
+     *         grace-sale order (their own, or the one posted by anyone) at any time.
      *         Moves nothing: the lot never left the vault. To keep anyone from
-     *         posting the at-floor order again, the holder also opts out
+     *         posting an order by anyone again, the holder also opts out
      *         (`NFTPrepayListingFacet.optOutOfAutoList`).
      * @param loanId The loan.
      */
@@ -315,16 +330,16 @@ contract GraceSaleFacet is DiamondReentrancyGuard, DiamondPausable, IAmountGette
     }
 
     /**
-     * @notice The teardown a repayment or a cure makes of a live at-floor
-     *         order (`LibGraceSale.clearAtFloorOrRequireNoIntent`): the
+     * @notice The teardown a repayment or a cure makes of a live
+     *         order (`LibGraceSale.clearAnyoneOrderOrRequireNoIntent`): the
      *         repayment in full or in part, the periodic interest payment and
      *         added collateral each take it down at once. Diamond-only; no
      *         guard of its own (the caller holds it).
      * @param loanId The loan.
      */
-    function clearGraceSaleAtFloor(uint256 loanId) external {
+    function clearGraceSaleByAnyone(uint256 loanId) external {
         if (msg.sender != address(this)) revert IVaipakamErrors.UnauthorizedCrossFacetCall();
-        if (!LibVaipakam.storageSlot().graceSaleOrders[loanId].atFloor) revert GraceSaleNotLive(loanId);
+        if (!LibVaipakam.storageSlot().graceSaleOrders[loanId].byAnyone) revert GraceSaleNotLive(loanId);
         bytes32 orderHash = LibIntentCommit.teardown(loanId);
         emit GraceSaleOrderEnded(loanId, orderHash, GraceSaleEnd.PaidOrCured, address(this));
     }
@@ -356,85 +371,37 @@ contract GraceSaleFacet is DiamondReentrancyGuard, DiamondPausable, IAmountGette
             revert GraceSaleFillRefused(loanId, _FILL_WINDOW);
         }
         if (o.namedTaker != address(0) && taker != o.namedTaker) revert GraceSaleFillRefused(loanId, _FILL_TAKER);
-        (uint256 price,) = LibGraceSale.priceNow(loanId);
+        if (o.byAnyone && o.sizing != uint8(LibGraceSale.LotSizing.SizedToNeed)) {
+            // A whole lot is for a default that would not sell; once it
+            // would, the order stops (a lot sized to need stays fillable
+            // whatever the route becomes: never worse for the borrower).
+            (bool readable, uint8 route) = GraceSaleQuoteFacet(address(this)).graceSaleRouteNow(loanId);
+            if (readable && route == uint8(LibDefaultRoute.Route.Sale)) {
+                revert GraceSaleFillRefused(loanId, _FILL_ROUTE);
+            }
+        }
+        (uint256 price,,) = GraceSaleQuoteFacet(address(this)).graceSalePriceNow(loanId);
         if (takingAmount < price) revert GraceSaleFillRefused(loanId, _FILL_PRICE);
-    }
-
-    /// @inheritdoc IAmountGetter
-    /// @dev The order's taking amount: the price now for the whole lot. Any
-    ///      other making amount is refused (one fill, the whole lot).
-    function getTakingAmount(
-        IOrderMixin.Order calldata,
-        bytes calldata,
-        bytes32 orderHash,
-        address,
-        uint256 makingAmount,
-        uint256,
-        bytes calldata
-    ) external view returns (uint256) {
-        (uint256 loanId, uint256 lot) = _liveLot(orderHash);
-        if (makingAmount != lot) revert GraceSaleWholeLotOnly(makingAmount, lot);
-        (uint256 price,) = LibGraceSale.priceNow(loanId);
-        return price;
-    }
-
-    /// @inheritdoc IAmountGetter
-    /// @dev The whole lot when `takingAmount` is at least the price now, else
-    ///      zero, which the protocol refuses as a zero-amount fill.
-    function getMakingAmount(
-        IOrderMixin.Order calldata,
-        bytes calldata,
-        bytes32 orderHash,
-        address,
-        uint256 takingAmount,
-        uint256,
-        bytes calldata
-    ) external view returns (uint256) {
-        (uint256 loanId, uint256 lot) = _liveLot(orderHash);
-        (uint256 price,) = LibGraceSale.priceNow(loanId);
-        return takingAmount >= price ? lot : 0;
     }
 
     // ══════════════════════════════════════════════════════════════
     //  Reads and the switch
     // ══════════════════════════════════════════════════════════════
 
-    /// @notice Loan `loanId`'s live grace-sale order, with its floor and
-    ///         price now (`live` false and the rest zero when none).
-    function getGraceSale(uint256 loanId) external view returns (GraceSaleView memory v) {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        LibVaipakam.GraceSaleOrder storage o = s.graceSaleOrders[loanId];
-        if (o.endTime == 0) return v;
-        LibVaipakam.SwapToRepayIntentCommit storage c = s.intentCommits[loanId];
-        v.live = true;
-        v.atFloor = o.atFloor;
-        v.orderHash = c.orderHash;
-        v.lot = c.makerAmount;
-        v.startTime = o.startTime;
-        v.endTime = o.endTime;
-        v.startPrice = o.startPrice;
-        v.minPrice = o.minPrice;
-        (v.priceNow, v.floorNow) = LibGraceSale.priceNow(loanId);
-        v.namedTaker = o.namedTaker;
-        if (o.namedTaker != address(0)) {
-            v.namedTakerRefused = LibVaipakam.openingScreenRefusal(o.namedTaker).length != 0;
-        }
-    }
-
     /// @notice What a poster needs for loan `loanId`: when the grace period
-    ///         starts and ends, the one deadline an at-floor order must carry
+    ///         starts and ends, the one deadline an order by anyone must carry
     ///         (`graceEnd - 1`), whether the loan's terms allow a sale before
     ///         default, whether the holder opted out, and the floor now.
     function graceSaleWindow(uint256 loanId)
         external
         view
-        returns (uint256 dueAt, uint256 graceEnd, uint64 atFloorDeadline, bool allowed, bool optedOut, uint256 floorNow)
+        returns (uint256 dueAt, uint256 graceEnd, uint64 anyoneDeadline, bool allowed, bool optedOut, uint256 floorNow)
     {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
         dueAt = LibLoanClock.maturity(loan);
         graceEnd = LibLoanClock.graceEnd(loan);
-        atFloorDeadline = uint64(graceEnd - 1);
+        anyoneDeadline = uint64(graceEnd - 1);
         allowed = loan.allowsPrepayListing;
         optedOut = s.prepayListingAutoListOptedOut[loanId];
         if (loan.status == LibVaipakam.LoanStatus.Active) floorNow = LibGraceSale.floorNow(loanId);
@@ -474,11 +441,5 @@ contract GraceSaleFacet is DiamondReentrancyGuard, DiamondPausable, IAmountGette
         if (!loan.allowsPrepayListing) revert GraceSaleNotAllowed(loanId);
     }
 
-    /// @dev The loan and lot of the live grace-sale order `orderHash`.
-    function _liveLot(bytes32 orderHash) private view returns (uint256 loanId, uint256 lot) {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        loanId = s.orderHashToLoanId[orderHash];
-        if (loanId == 0 || s.graceSaleOrders[loanId].endTime == 0) revert GraceSaleNotLive(loanId);
-        lot = s.intentCommits[loanId].makerAmount;
-    }
+
 }

@@ -255,7 +255,7 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
         // here would settle collateral that order can still take.
         // #3334 — a keeper-posted grace-period sale at the floor is torn down
         // by a repayment or cure; any other live order still refuses.
-        LibGraceSale.clearAtFloorOrRequireNoIntent(loanId);
+        LibGraceSale.clearAnyoneOrderOrRequireNoIntent(loanId);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
         // #594 — full repay is a BOTH-SIDE close-out: it deposits lender
@@ -737,7 +737,7 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
         // `loan.borrower`'s vault; block while a v1.1 commit is live.
         // #3334 — a keeper-posted grace-period sale at the floor is torn down
         // by a repayment or cure; any other live order still refuses.
-        LibGraceSale.clearAtFloorOrRequireNoIntent(loanId);
+        LibGraceSale.clearAnyoneOrderOrRequireNoIntent(loanId);
         // #2407 — refused while a live refinance request targets the loan.
         LibRefinanceRequest.assertNone(loanId);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();

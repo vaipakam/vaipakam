@@ -1945,7 +1945,7 @@
     },
     "GraceSaleOptedOut": {
       "actor": "user",
-      "message": "The borrower turned off the automatic sale at the floor price for this loan."
+      "message": "The borrower turned off the sale anyone may start in the grace period for this loan."
     },
     "GraceSaleLot": {
       "actor": "user",
@@ -1965,11 +1965,23 @@
     },
     "GraceSaleFillRefused": {
       "actor": "user",
-      "message": "This sale cannot be filled now: it has ended, it is for another buyer, or the price offered is below the current price."
+      "message": "This sale cannot be filled now: it has ended, it is for another buyer, the price offered is below the current price, or the loan's default would now sell only what is needed."
     },
     "GraceSaleWholeLotOnly": {
       "actor": "user",
       "message": "A grace-period sale is filled whole. Fill the full amount on sale."
+    },
+    "GraceSaleDefaultRefused": {
+      "actor": "user",
+      "message": "This loan's default could not go ahead now, so no sale may be started for it. The borrower can still start their own."
+    },
+    "GraceSalePriceDistrusted": {
+      "actor": "user",
+      "message": "The price check does not trust a price for this loan right now, so no sale may be started for it. Try again later."
+    },
+    "GraceSalePairNotCalm": {
+      "actor": "user",
+      "message": "The price of this loan's assets has moved too much in the last hours, or not enough hourly price records exist yet. Try again later."
     },
     "IntentFillReceiverNotDiamond": {
       "actor": "nobody",

@@ -617,7 +617,7 @@ contract RepayPeriodicFacet is DiamondReentrancyGuard, DiamondPausable, IVaipaka
     {
         // #3334 — a keeper-posted grace-period sale at the floor is torn down
         // by a repayment or cure; any other live order still refuses.
-        LibGraceSale.clearAtFloorOrRequireNoIntent(loanId);
+        LibGraceSale.clearAnyoneOrderOrRequireNoIntent(loanId);
         LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
         if (loan.status != LibVaipakam.LoanStatus.Active) revert LoanNotActive();
         if (loan.assetType != LibVaipakam.AssetType.ERC20) revert InterestPaymentNotErc20Loan();
