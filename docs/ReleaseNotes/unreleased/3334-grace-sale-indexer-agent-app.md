@@ -1,4 +1,4 @@
-## Indexer, agent and app — the grace-period sale of ERC-20 collateral (PR #<n>)
+## Indexer, agent and app — the grace-period sale of ERC-20 collateral (PR #4615)
 
 The indexer now records every grace-period sale order the Diamond posts
 (`GraceSaleOrderPosted`) and how each one ended: cancelled by the holder,
