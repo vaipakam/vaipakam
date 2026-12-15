@@ -12,6 +12,7 @@ import type { Page } from '@playwright/test';
 import { scenario } from '../lib/chain';
 import { accountFor } from '../lib/wallets';
 import { connectWallet, expect, test } from '../lib/wallet';
+import { chooseTerm, formField, openStep } from '../lib/wizard';
 
 async function fitsWidth(page: Page): Promise<void> {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -27,7 +28,10 @@ async function openForm(page: Page, collateral: Hex): Promise<void> {
   await page.getByTestId('request-open').click();
   await expect(page.getByRole('heading', { level: 2, name: 'Your borrow request' })).toBeVisible();
   // The terms offered are the protocol's own, read before a review opens.
-  await expect(page.getByTestId('request-duration')).toContainText('30 days', { timeout: 60_000 });
+  await expect(await formField(page, 'request-duration')).toContainText('30 days', { timeout: 60_000 });
+  // #4520: no term is chosen for the user; this spec posts for 30 days.
+  await expect((await formField(page, 'request-duration')).getByRole('radio', { checked: true })).toHaveCount(0);
+  await chooseTerm(page, '30 days');
 }
 
 interface StoredOffer {
@@ -58,15 +62,15 @@ test('a borrower posts their own request: exact figures, an exact approval, and 
   await openForm(page, tliq);
 
   // Exact parsing: more decimals than the token has are refused, not rounded.
-  await page.getByTestId('request-amount').fill('0.1234567890123456789');
-  await page.getByTestId('request-amount').blur();
+  await (await formField(page, 'request-amount')).fill('0.1234567890123456789');
+  await (await formField(page, 'request-amount')).blur();
   await expect(page.getByText('has 18 decimals; enter at most that many.')).toBeVisible();
-  await page.getByTestId('request-amount').fill('0.25');
-  await page.getByTestId('request-collateral').fill('2000');
-  await page.getByTestId('request-rate').fill('7.25');
-  await page.getByTestId('request-duration').getByRole('radio', { name: '14 days' }).check();
-  await page.getByTestId('request-expiry').selectOption('1d');
-  await page.getByTestId('request-partial').check();
+  await (await formField(page, 'request-amount')).fill('0.25');
+  await (await formField(page, 'request-collateral')).fill('2000');
+  await (await formField(page, 'request-rate')).fill('7.25');
+  await (await formField(page, 'request-duration')).getByRole('radio', { name: '14 days' }).check();
+  await (await formField(page, 'request-expiry')).selectOption('1d');
+  await (await formField(page, 'request-partial')).check();
   await expect(page.getByTestId('request-summary')).toContainText("at today's fee");
   await fitsWidth(page);
 
@@ -74,10 +78,10 @@ test('a borrower posts their own request: exact figures, an exact approval, and 
   const action = page.locator('.thumb-action');
   if (testInfo.project.name === 'phone') {
     expect(await action.evaluate((el) => getComputedStyle(el).position)).toBe('sticky');
-    const button = await page.getByTestId('request-review').boundingBox();
+    const button = await (await formField(page, 'request-review')).boundingBox();
     expect(button!.width).toBeGreaterThan(300);
   }
-  await page.getByTestId('request-review').click();
+  await (await formField(page, 'request-review')).click();
 
   // The review: what is locked now, what a lender taking it gives and asks
   // back, every term it binds, and the prompts (approve, post).
@@ -140,7 +144,7 @@ test('a borrower posts their own request: exact figures, an exact approval, and 
   await finish.getByRole('button', { name: 'Close' }).click();
   await expect(page.getByTestId('request-open')).toBeVisible();
   await page.getByTestId('request-open').click();
-  await expect(page.getByTestId('request-amount')).toHaveValue('');
+  await expect(await formField(page, 'request-amount')).toHaveValue('');
 });
 
 test('a request the wallet cannot fund is blocked in place, and changing it keeps what was typed', async ({ launchWallet }) => {
@@ -153,26 +157,30 @@ test('a request the wallet cannot fund is blocked in place, and changing it keep
   const { page, flags } = await launchWallet('visitor');
   await openForm(page, tliq);
   // Errors wait until a review is asked; then every field names its own.
-  await page.getByTestId('request-review').click();
+  await (await formField(page, 'request-review')).click();
+  // #4520: a review opens on a complete form only; the wizard returns to the
+  // first step that is not, and every other step keeps its own error.
+  await expect(page.getByTestId('wizard-step-amount')).toBeVisible();
   await expect(page.getByText('Enter an amount.').first()).toBeVisible();
+  await openStep(page, 'rate');
   await expect(page.getByText('Enter a rate.')).toBeVisible();
-  await page.getByTestId('request-rate').fill('101');
+  await (await formField(page, 'request-rate')).fill('101');
   await expect(page.getByText('The highest rate a request may carry is 100% a year.')).toBeVisible();
   // A typed term and a typed expiry are checked against their bounds too.
-  await page.getByTestId('request-duration').getByRole('radio', { name: 'Other' }).check();
-  await page.getByTestId('request-term-days').fill('99999');
+  await (await formField(page, 'request-duration')).getByRole('radio', { name: 'Other' }).check();
+  await (await formField(page, 'request-term-days')).fill('99999');
   await expect(page.getByText(/The longest term open on this network is \d+ days\./)).toBeVisible();
-  await page.getByTestId('request-term-days').fill('45');
-  await page.getByTestId('request-expiry').selectOption('custom');
-  await page.getByTestId('request-expiry-days').fill('400');
-  await page.getByTestId('request-expiry-days').blur();
+  await (await formField(page, 'request-term-days')).fill('45');
+  await (await formField(page, 'request-expiry')).selectOption('custom');
+  await (await formField(page, 'request-expiry-days')).fill('400');
+  await (await formField(page, 'request-expiry-days')).blur();
   await expect(page.getByText('A request can stay open for at most 365 days.')).toBeVisible();
-  await page.getByTestId('request-expiry-days').fill('10');
+  await (await formField(page, 'request-expiry-days')).fill('10');
 
-  await page.getByTestId('request-amount').fill('0.05');
-  await page.getByTestId('request-collateral').fill(needed);
-  await page.getByTestId('request-rate').fill('3');
-  await page.getByTestId('request-review').click();
+  await (await formField(page, 'request-amount')).fill('0.05');
+  await (await formField(page, 'request-collateral')).fill(needed);
+  await (await formField(page, 'request-rate')).fill('3');
+  await (await formField(page, 'request-review')).click();
   const flow = page.locator('.post-request');
   await expect(flow).toContainText('short of the', { timeout: 60_000 });
   await expect(flow.locator('.receipt')).toContainText('45 days after a lender takes it');
@@ -182,8 +190,54 @@ test('a request the wallet cannot fund is blocked in place, and changing it keep
   await fitsWidth(page);
 
   await flow.getByTestId('request-edit').click();
-  await expect(page.getByTestId('request-collateral')).toHaveValue(needed);
-  await expect(page.getByTestId('request-rate')).toHaveValue('3');
-  await expect(page.getByTestId('request-term-days')).toHaveValue('45');
+  await expect(await formField(page, 'request-collateral')).toHaveValue(needed);
+  await expect(await formField(page, 'request-rate')).toHaveValue('3');
+  await expect(await formField(page, 'request-term-days')).toHaveValue('45');
+  expect(flags.sentTransactions).toBe(0);
+});
+
+test('the request is a step wizard: one decision per step, nothing chosen for the borrower, Back keeps every value', async ({ launchWallet }) => {
+  const sc = scenario();
+  const tliq = (sc.fixture.artifact.testnetMocks as Record<string, Hex>).liquidToken;
+  const { page, flags } = await launchWallet('visitor');
+  await page.goto('/borrow');
+  await connectWallet(page);
+  await page.getByTestId('pick-lending').locator('select').selectOption(WETH);
+  await page.getByTestId('pick-collateral').locator('select').selectOption(tliq);
+  await page.getByTestId('request-open').click();
+
+  const title = page.getByTestId('wizard-step-title');
+  await expect(title).toContainText('Step 1 of 5: Amount');
+  // A step chosen from the list before anything is typed stays chosen.
+  await page.getByTestId('wizard-goto-term').click();
+  await expect(title).toContainText('Step 3 of 5: Term');
+  await page.getByTestId('wizard-goto-amount').click();
+  await expect(title).toContainText('Step 1 of 5: Amount');
+  // Next on an empty step names the problem and stays on that step.
+  await page.getByTestId('wizard-next').click();
+  await expect(page.getByText('Enter an amount.').first()).toBeVisible();
+  await expect(title).toContainText('Step 1 of 5');
+  await page.getByTestId('request-amount').fill('0.05');
+  await page.getByTestId('wizard-next').click();
+  await expect(title).toContainText('Step 2 of 5: Collateral');
+  await page.getByTestId('request-collateral').fill('100');
+  await page.getByTestId('wizard-next').click();
+
+  // The term step: no term is chosen for the borrower, and Next asks for one.
+  await expect(title).toContainText('Step 3 of 5: Term');
+  await expect(page.getByTestId('request-duration')).toContainText('30 days', { timeout: 60_000 });
+  await expect(page.getByTestId('request-duration').getByRole('radio', { checked: true })).toHaveCount(0);
+  await page.getByTestId('wizard-next').click();
+  await expect(page.getByTestId('request-term-missing')).toHaveText('Choose a term.');
+  await expect(title).toContainText('Step 3 of 5');
+
+  // Back keeps every value typed.
+  await page.getByTestId('wizard-back').click();
+  await expect(page.getByTestId('request-collateral')).toHaveValue('100');
+  await page.getByTestId('wizard-back').click();
+  await expect(page.getByTestId('request-amount')).toHaveValue('0.05');
+  // The one-page view is an Advanced switch only.
+  await expect(page.getByTestId('wizard-one-page')).toHaveCount(0);
+  await fitsWidth(page);
   expect(flags.sentTransactions).toBe(0);
 });

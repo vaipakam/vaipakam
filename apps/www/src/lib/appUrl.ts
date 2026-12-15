@@ -61,7 +61,7 @@
  *      on the surface users are meant to be on, and after the flip that
  *      is the app.
  *   4. DONE — the hard-coded recovery links in the ten
- *      `src/content/userguide/Advanced.*.md` files point at
+ *      `packages/user-guide/content/userguide/Advanced.*.md` files point at
  *      `https://app.vaipakam.com/recover`. Markdown cannot call this
  *      helper, so they were moved by hand and do NOT travel with
  *      `APP_TARGET`.

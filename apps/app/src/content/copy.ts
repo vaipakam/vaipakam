@@ -334,6 +334,10 @@ const copySource = {
       'Its pools measure tier {{measured}}, but the platform’s confidence cap for this token is tier {{confirmed}}, so the lower tier applies.',
       ['measured', 'confirmed'],
     ),
+    // #4507 — how often the confidence tier is checked, beside every tier
+    // line and the two confidence-step refusals. Facts only.
+    tierConfidenceHelp:
+      'Confidence tier: earned from depth readings recorded on chain every hour (on Ethereum, at least every 3 hours once earned, or 4 while gas is very high). The keeper can hold it down at once, never raise it.',
     tierUnread: 'We couldn’t read this token’s liquidity tier just now.',
     rankLine: tmpl('Ranked #{{rank}} by market size in the {{source}} list of {{date}}. Data from {{source}}.', ['rank', 'source', 'date']),
   },

@@ -46,6 +46,10 @@
       "types": "./src/gasLimit.ts",
       "default": "./src/gasLimit.ts"
     },
+    "./flashFeesAnswer": {
+      "types": "./src/flashFeesAnswer.ts",
+      "default": "./src/flashFeesAnswer.ts"
+    },
     "./txDeadline": {
       "types": "./src/txDeadline.ts",
       "default": "./src/txDeadline.ts"

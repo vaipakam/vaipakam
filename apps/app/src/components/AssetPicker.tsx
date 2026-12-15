@@ -244,7 +244,7 @@ function TierHint({ statement }: { statement: ReturnType<typeof tierStatement> }
   if (statement.kind === 'tierZero') {
     return (
       <span className="field-hint" data-testid="asset-tier">
-        {copy.tokenSecurity.tierIlliquid}
+        {copy.tokenSecurity.tierIlliquid} {copy.tokenSecurity.tierConfidenceHelp}
       </span>
     );
   }
@@ -254,6 +254,7 @@ function TierHint({ statement }: { statement: ReturnType<typeof tierStatement> }
       {statement.heldBy
         ? ` ${copy.tokenSecurity.tierHeld(String(statement.heldBy.measured), String(statement.heldBy.confirmed))}`
         : null}
+      {` ${copy.tokenSecurity.tierConfidenceHelp}`}
     </span>
   );
 }

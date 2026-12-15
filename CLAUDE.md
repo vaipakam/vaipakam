@@ -3114,7 +3114,8 @@ The rules (owner decision, CanonicalSpecDesign §15):
   statement changes to the owner with the design**, as text: this statement
   changed to read so, this one dropped, this one new. The folder changes only
   after the owner's approval, and only by the thread that keeps it (the
-  design thread). A pull request never edits it.
+  design thread), in a docs pull request of its own whose record carries the
+  approval. No other pull request edits it.
 - **A pull request that changes behaviour names the statements it
   implements**, by id, in its description's "Statements" section — or says
   "No behaviour change", or "No canonical section covers this change" with

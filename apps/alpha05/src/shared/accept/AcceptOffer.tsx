@@ -29,7 +29,7 @@ import { ApprovalWindowChoice, useApprovalWindow } from '../tx/ApprovalWindow';
 import type { AnchoredReader } from '../tx/anchored';
 import { allowanceSteps } from '../tx/approval';
 import { allowanceMoved, approvalFlow } from '../tx/approvalFlow';
-import type { LegOutcome } from '../tx/outcome';
+import type { LegOutcome, TxPhase } from '../tx/outcome';
 import { ActionFlow, reviewIdentity, type Recheck } from '../ui/ActionFlow';
 import { Notice } from '../ui/Notice';
 import { shortAddress } from '../ui/format';
@@ -64,7 +64,8 @@ interface AcceptOfferProps {
   own: OwnStateClient;
   meta: TokenMetaMap | null;
   terms: TermsState | null;
-  onClose: () => void;
+  /** `last`: the transaction's phase before the flow reset (`ActionFlow`). */
+  onClose: (last?: TxPhase) => void;
   /** #3773 — the integrator a kit link named and the reader kept, signed
    *  into the terms. The page states it on the review. */
   integrator?: Hex | null;
@@ -599,14 +600,14 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, onClose,
     return m && m.decimals !== null ? { symbol: m.symbol ?? shortAddress(a), decimals: m.decimals } : null;
   };
 
-  const close = () => {
+  const close = (last?: TxPhase) => {
     setReview(null);
     setConsentFor(null);
     setLoanId(null);
     setStep(null);
     setRiskOpen(null);
     setDryRisk(null);
-    onClose();
+    onClose(last);
   };
 
   return (

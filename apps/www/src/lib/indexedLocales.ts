@@ -13,7 +13,8 @@
  * body comes from, read here at runtime and by `scripts/seo-routes.mjs` for
  * the sitemap (the prerender checks the two agree on every snapshot):
  *
- *   - a pattern (`overview/Overview.{locale}.md`, under `src/content/`):
+ *   - a pattern (`overview/Overview.{locale}.md`, under `src/content/`;
+ *     `userguide/…` under the shared guide package, #4518):
  *     the body is that file, so a locale is indexed when its file exists;
  *   - `null`: only the English page is indexed — the body is written in
  *     English only (the legal texts), or the page is too thin for its

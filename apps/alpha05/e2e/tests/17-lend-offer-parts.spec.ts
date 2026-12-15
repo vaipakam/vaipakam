@@ -15,6 +15,7 @@ import type { Page } from '@playwright/test';
 import { scenario } from '../lib/chain';
 import { accountFor } from '../lib/wallets';
 import { connectWallet, expect, onPhone, openMenu, test } from '../lib/wallet';
+import { chooseTerm, formField, openStep } from '../lib/wizard';
 
 /** Nothing on the page is wider than the window (a phone never scrolls sideways). */
 async function fitsWidth(page: Page): Promise<void> {
@@ -47,45 +48,49 @@ test('a lender posts an offer in parts: the whole amount locked, the smallest pa
   // #3761: the Lend form opens on Auto-lend; this flow posts a one-time offer.
   await page.getByTestId('lend-choice-once').check();
   await page.getByTestId('lend-offer-open').click();
-  await expect(page.getByTestId('request-duration')).toContainText('30 days', { timeout: 60_000 });
+  await expect(await formField(page, 'request-duration')).toContainText('30 days', { timeout: 60_000 });
+  // #4520: no term is chosen for the user; this spec posts for 30 days.
+  await chooseTerm(page, '30 days');
 
-  await page.getByTestId('request-amount').fill('0.2');
-  await page.getByTestId('request-rate').fill('6');
-  await page.getByTestId('request-range').check();
+  await (await formField(page, 'request-amount')).fill('0.2');
+  await (await formField(page, 'request-rate')).fill('6');
+  await (await formField(page, 'request-range')).check();
+  // The collateral's note is on the collateral step (#4520).
+  await openStep(page, 'collateral');
   await expect(page.getByText('For the whole amount; a match lending a part asks a matching share of it.')).toBeVisible();
   // The smallest part cannot be more than the whole amount.
-  await page.getByTestId('lend-offer-part').fill('0.3');
-  await page.getByTestId('lend-offer-part').blur();
+  await (await formField(page, 'lend-offer-part')).fill('0.3');
+  await (await formField(page, 'lend-offer-part')).blur();
   await expect(page.getByText('The smallest part cannot be more than the amount you lend.')).toBeVisible();
   // #3242 — a part worth less than the offer-book floor is named with the
   // protocol's own smallest amount, before any review or signature.
-  await page.getByTestId('lend-offer-part').fill('0.000001');
+  await (await formField(page, 'lend-offer-part')).fill('0.000001');
   await expect(page.getByText(/The smallest offer the protocol accepts in this token is [0-9.]+ WETH\./)).toBeVisible({ timeout: 30_000 });
   // A part equal to the whole amount is one size (#3520): it fills whole, so
   // all or none is the mode shown and the modes that fill in parts are off.
-  const fill = page.getByTestId('request-fill');
-  await page.getByTestId('lend-offer-part').fill('0.2');
-  await expect(fill.getByRole('radio', { name: /All or none: one borrower/ })).toBeChecked();
-  await expect(fill.getByRole('radio', { name: /Partial/ })).toBeDisabled();
-  await expect(page.getByTestId('request-fill-shape')).toHaveText('Both ends are the same size, so it fills whole, in one match.');
-  await page.getByTestId('lend-offer-part').fill('0.05');
+  const fill = await formField(page, 'request-fill');
+  await (await formField(page, 'lend-offer-part')).fill('0.2');
+  await expect((await formField(page, 'request-fill')).getByRole('radio', { name: /All or none: one borrower/ })).toBeChecked();
+  await expect((await formField(page, 'request-fill')).getByRole('radio', { name: /Partial/ })).toBeDisabled();
+  await expect(await formField(page, 'request-fill-shape')).toHaveText('Both ends are the same size, so it fills whole, in one match.');
+  await (await formField(page, 'lend-offer-part')).fill('0.05');
   // All or none takes no parts; immediate or cancel needs an expiry.
-  await expect(fill.getByRole('radio', { name: /All or none: one borrower/ })).toBeDisabled();
-  await page.getByTestId('request-expiry').selectOption('7d');
+  await expect((await formField(page, 'request-fill')).getByRole('radio', { name: /All or none: one borrower/ })).toBeDisabled();
+  await (await formField(page, 'request-expiry')).selectOption('7d');
   await fill.getByRole('radio', { name: /Immediate or cancel/ }).check();
   // A collateral the protocol finds too small is named as the lender's to raise.
-  await page.getByTestId('request-collateral').fill('0.0001');
+  await (await formField(page, 'request-collateral')).fill('0.0001');
   await fitsWidth(page);
-  await page.getByTestId('request-review').click();
+  await (await formField(page, 'request-review')).click();
   const flow = page.locator('.post-request');
   await expect(flow).toContainText('The protocol asks at least', { timeout: 60_000 });
   await expect(flow).toContainText('Ask for more collateral, or lend less.');
   await expect(flow.getByRole('button', { name: 'Confirm in wallet' })).toBeDisabled();
   expect(flags.sentTransactions).toBe(0);
   await flow.getByTestId('request-edit').click();
-  await expect(page.getByTestId('lend-offer-part')).toHaveValue('0.05');
-  await page.getByTestId('request-collateral').fill('1500');
-  await page.getByTestId('request-review').click();
+  await expect(await formField(page, 'lend-offer-part')).toHaveValue('0.05');
+  await (await formField(page, 'request-collateral')).fill('1500');
+  await (await formField(page, 'request-review')).click();
 
   const receipt = page.locator('.post-request .receipt');
   await expect(receipt).toContainText('Post your lending offer', { timeout: 60_000 });
@@ -135,13 +140,13 @@ test('parts set in Advanced still apply in Basic, which says so and clears them'
   // #3761: the Lend form opens on Auto-lend; this flow posts a one-time offer.
   await page.getByTestId('lend-choice-once').check();
   await page.getByTestId('lend-offer-open').click();
-  await page.getByTestId('request-range').check();
-  await page.getByTestId('lend-offer-part').fill('0.01');
+  await (await formField(page, 'request-range')).check();
+  await (await formField(page, 'lend-offer-part')).fill('0.01');
   await openMenu(page);
   await page.getByRole('group', { name: 'Mode' }).getByRole('button', { name: 'Basic' }).click();
   if (onPhone(testInfo.project.name)) await page.keyboard.press('Escape');
-  await expect(page.getByTestId('request-advanced-set')).toContainText('Advanced options set for this offer still apply: lending in parts.');
+  await expect(await formField(page, 'request-advanced-set')).toContainText('Advanced options set for this offer still apply: lending in parts.');
   await fitsWidth(page);
-  await page.getByTestId('request-advanced-clear').click();
-  await expect(page.getByTestId('request-advanced-set')).toHaveCount(0);
+  await (await formField(page, 'request-advanced-clear')).click();
+  await expect(await formField(page, 'request-advanced-set')).toHaveCount(0);
 });

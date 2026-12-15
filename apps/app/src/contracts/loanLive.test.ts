@@ -7,6 +7,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  graceEndOf,
   lateFeeAt,
   loanEndTimeOf,
   offsetCompletionBoundOf,
@@ -33,6 +34,7 @@ const live = {
   readAtTimestamp: 1_000n,
   // Never paused: every deadline is the original one.
   pauseLog: [] as LoanLive['pauseLog'],
+  outageWindow: { downAt: 0n, windowEnd: 0n },
 } as LoanLive;
 
 const endTime = loanEndTimeOf(live); // 1000 + 30d
@@ -179,6 +181,38 @@ describe('refinanceApprovalOf', () => {
   });
 });
 
+describe('graceEndOf (#3525)', () => {
+  const grace = 3n * DAY;
+  const unmoved = endTime + grace;
+
+  it('is the effective maturity plus grace with no outage', () => {
+    expect(graceEndOf(live, grace)).toBe(unmoved);
+  });
+
+  it('moves to the window end when the grace end falls inside the outage window', () => {
+    const w = { downAt: unmoved - 3_600n, windowEnd: unmoved + 7_200n };
+    expect(graceEndOf({ ...live, outageWindow: w } as LoanLive, grace)).toBe(w.windowEnd);
+  });
+
+  it('stays put at the window end itself and outside the window', () => {
+    // `[downAt, windowEnd)`: a grace end AT the window end is outside it.
+    const atEnd = { downAt: unmoved - 3_600n, windowEnd: unmoved };
+    expect(graceEndOf({ ...live, outageWindow: atEnd } as LoanLive, grace)).toBe(unmoved);
+    const before = { downAt: unmoved + 1n, windowEnd: unmoved + 7_200n };
+    expect(graceEndOf({ ...live, outageWindow: before } as LoanLive, grace)).toBe(unmoved);
+  });
+
+  it('moves the refinance approval bound with it', () => {
+    const w = { downAt: unmoved - 3_600n, windowEnd: unmoved + DAY };
+    const moved = { ...live, outageWindow: w } as LoanLive;
+    // A no-expiry request is fillable until the moved grace end: 34 days of
+    // interest and a 1% + 4×0.5% = 3% fee.
+    expect(refinanceApprovalOf(moved, { expiresAt: 0n, graceSeconds: grace })).toBe(
+      live.principal + interestFor(34n) + (live.principal * 300n) / 10_000n,
+    );
+  });
+});
+
 /**
  * #1503 item 28 — the seller's forfeiture measures the stretch the lender has
  * NOT been paid for. These pin the mirror against
@@ -198,6 +232,7 @@ describe('sellerEconomics — forfeiture window (#1503 item 28)', () => {
     // supply their own, so the fixture carries the block it was read at.
     readAtTimestamp: 1_000n + 10n * DAY,
     pauseLog: [] as LoanLive['pauseLog'],
+    outageWindow: { downAt: 0n, windowEnd: 0n },
   } as LoanLive;
 
   /** Interest over `secs` at the loan's own rate, seconds-precision. */

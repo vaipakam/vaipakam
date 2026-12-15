@@ -441,6 +441,10 @@ export type IndexedLoanDeadlines =
       pauseCredit: number;
       maturity: number;
       graceEnd: number;
+      /** #3525 — the grace end was computed without the network's sequencer
+       *  outage window (not read), so a recent outage may still move it
+       *  later. Absent from an older Worker: read as unknown, i.e. true. */
+      graceEndMayMove?: boolean;
       /** A pause was in force at `asOf`: every deadline is still moving. */
       pauseInForce: boolean;
       asOf: number;

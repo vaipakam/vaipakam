@@ -28,6 +28,7 @@ import {
   resolveLiveValue,
   type KnobConfigSource,
 } from './liveValueKnobs';
+import { GUIDE_FILES } from '@vaipakam/user-guide/files';
 
 /**
  * The four doc kinds the search covers. The route + label mapping
@@ -79,11 +80,9 @@ const OVERVIEW_FILES = import.meta.glob('../content/overview/*.md', {
   import: 'default',
 }) as Record<string, string>;
 
-const USERGUIDE_FILES = import.meta.glob('../content/userguide/*.md', {
-  eager: true,
-  query: '?raw',
-  import: 'default',
-}) as Record<string, string>;
+// The user guides live in the shared guide package (#4518); its keys keep
+// the `../content/userguide/<Mode>.<locale>.md` shape.
+const USERGUIDE_FILES = GUIDE_FILES;
 
 const WHITEPAPER_FILES = import.meta.glob('../content/whitepaper/*.md', {
   eager: true,
