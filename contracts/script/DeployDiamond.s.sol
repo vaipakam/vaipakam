@@ -35,6 +35,7 @@ import {OfferAcceptFeeFacet} from "../src/facets/OfferAcceptFeeFacet.sol";
 import {OfferAcceptTermsFacet} from "../src/facets/OfferAcceptTermsFacet.sol";
 import {LoanOpenRecordFacet} from "../src/facets/LoanOpenRecordFacet.sol";
 import {CadenceAdmissionFacet} from "../src/facets/CadenceAdmissionFacet.sol";
+import {BasketFacet} from "../src/facets/BasketFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
 import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
@@ -503,6 +504,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // EIP-170 headroom.
         CadenceAdmissionFacet cadenceAdmissionFacet =
             CadenceAdmissionFacet(ArtifactDeploy.deploy(type(CadenceAdmissionFacet).name));
+        // #4537 — basket loans: the switch and the collateral reads.
+        BasketFacet basketFacet = BasketFacet(ArtifactDeploy.deploy(type(BasketFacet).name));
         RepayFacet repayFacet = RepayFacet(ArtifactDeploy.deploy(type(RepayFacet).name));
         RepayPeriodicFacet repayPeriodicFacet = RepayPeriodicFacet(ArtifactDeploy.deploy(type(RepayPeriodicFacet).name));
         SwapToRepayFacet swapToRepayFacet = SwapToRepayFacet(ArtifactDeploy.deploy(type(SwapToRepayFacet).name));
@@ -819,7 +822,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
         // ── Step 3: Build facet cuts ────────────────────────────────────
         // 37 facets (DiamondCutFacet already added by constructor)
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](163);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](164);
 
         cuts[0] = _buildCut(address(loupeFacet), _getLoupeSelectors());
         cuts[1] = _buildCut(address(ownershipFacet), _getOwnershipSelectors());
@@ -1010,6 +1013,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         cuts[161] = _buildCut(address(loanOpenRecordFacet), _getLoanOpenRecordSelectors());
         // #4475 — the cadence rule's host, split off OfferPreviewFacet (EIP-170).
         cuts[162] = _buildCut(address(cadenceAdmissionFacet), _getCadenceAdmissionSelectors());
+        // #4537 — basket loans: the switch and the collateral reads.
+        cuts[163] = _buildCut(address(basketFacet), _getBasketSelectors());
         cuts[26] = _buildCut(address(rewardReporterFacet), _getRewardReporterSelectors());
         cuts[27] = _buildCut(address(rewardAggregatorFacet), _getRewardAggregatorSelectors());
         cuts[28] = _buildCut(address(configFacet), _getConfigSelectors());
@@ -1736,6 +1741,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writeFacet("loanFacet",               address(loanFacet));
         Deployments.writeFacet("loanOpenRecordFacet",     address(loanOpenRecordFacet));
         Deployments.writeFacet("cadenceAdmissionFacet",   address(cadenceAdmissionFacet));
+        Deployments.writeFacet("basketFacet",             address(basketFacet));
         Deployments.writeFacet("repayFacet",              address(repayFacet));
         Deployments.writeFacet("repayPeriodicFacet",      address(repayPeriodicFacet));
         Deployments.writeFacet("swapToRepayFacet",        address(swapToRepayFacet));
@@ -2531,7 +2537,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      `_getOfferSelectors()` seven entries are partitioned across
     ///      the two getters below; selector VALUES are unchanged.
     function _getOfferCreateSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](7);
+        s = new bytes4[](8);
         s[0] = OfferCreateFacet.createOffer.selector;
         s[1] = OfferCreateFacet.getUserVault.selector;
         // Phase 8b.1 Permit2 addition.
@@ -2547,6 +2553,9 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // over, and the read of that record.
         s[5] = OfferCreateFacet.createTakeoverOffer.selector;
         s[6] = OfferCreateFacet.getTakeoverOfferLoan.selector;
+        // #3851 stage 2 — check and build a side that never rests on the book
+        // (moved off `OfferBookFacet` for its EIP-170 room, #4537).
+        s[7] = OfferCreateFacet.buildOfferValue.selector;
     }
 
     /// @dev Selectors for `OfferMaterializeFacet` (#3328, split off
@@ -2795,6 +2804,16 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s = new bytes4[](2);
         s[0] = CadenceAdmissionFacet.requireCadenceAdmitted.selector;
         s[1] = CadenceAdmissionFacet.requireOriginationCadenceAdmitted.selector;
+    }
+
+    /// @dev Selectors for `BasketFacet` (#4537) — the basket switch and the
+    ///      loan and offer collateral reads.
+    function _getBasketSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](4);
+        s[0] = BasketFacet.setBasketsEnabled.selector;
+        s[1] = BasketFacet.basketsEnabled.selector;
+        s[2] = BasketFacet.getLoanCollateral.selector;
+        s[3] = BasketFacet.getOfferCollateral.selector;
     }
 
     /// @dev Selectors for `CollateralConcentrationFacet` (#3685) — the
@@ -3834,7 +3853,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
     /// @dev Selectors for `OfferBookFacet` (#3242) — the offer book's entry step and its bounds.
     function _getOfferBookSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](7);
+        s = new bytes4[](6);
         s[0] = OfferBookFacet.openOfferOnBook.selector;
         s[1] = OfferBookFacet.requireOfferValueAdmitted.selector;
         s[2] = OfferBookFacet.getOfferBookBounds.selector;
@@ -3842,8 +3861,6 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[4] = OfferBookFacet.requireOfferHolder.selector;
         // #3851 stage 1 — the one writer of a new offer record.
         s[5] = OfferBookFacet.recordOffer.selector;
-        // #3851 stage 2 — check and build a side that never rests on the book.
-        s[6] = OfferBookFacet.buildOfferValue.selector;
     }
 
     /// @dev Selectors for `SaleFloorFacet` (#3359) — the forced-sale floor

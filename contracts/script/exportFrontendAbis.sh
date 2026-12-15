@@ -420,6 +420,7 @@ FACETS=(
   "OfferAcceptTermsFacet"
   "LoanOpenRecordFacet"
   "CadenceAdmissionFacet"
+  "BasketFacet"
   "RewardClaimWalkFacet"
   "RewardForfeitWalkFacet"
   "RewardSweepWalkFacet"

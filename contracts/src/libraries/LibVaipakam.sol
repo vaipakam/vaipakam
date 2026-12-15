@@ -10,6 +10,7 @@ import {ISanctionsList} from "../interfaces/ISanctionsList.sol";
 import {LibLoanClock} from "./LibLoanClock.sol";
 import {LibTierRecord} from "./LibTierRecord.sol";
 import {LibVaultLedger} from "./LibVaultLedger.sol";
+import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 // Numeraire generalization (b1) (T-047 prep): `OracleFacet.getAssetPrice`
 // returns numeraire-quoted prices directly, so every comparison site
 // compares numeraire-vs-numeraire with no boundary conversion. Since #3272
@@ -984,6 +985,40 @@ library LibVaipakam {
         ERC20,
         ERC721,
         ERC1155
+    }
+
+    /**
+     * @notice #4537 — how a loan's or an offer's collateral is held.
+     * @dev    `Single`: the single collateral fields name it. `Basket`: two
+     *         or three ERC-20 legs in {Storage.loanBasketLegs} /
+     *         {Storage.offerBasketLegs}, and the single fields stay empty.
+     *         Not stored: a record holds a basket exactly when its leg record
+     *         is not empty (`LibLoanCollateral.isBasket`). The collateral
+     *         views report it (`BasketFacet.getLoanCollateral`).
+     */
+    enum CollateralKind {
+        Single,
+        Basket
+    }
+
+    /// @notice #4537 — the fewest and the most legs a basket holds.
+    uint8 constant BASKET_MIN_LEGS = 2;
+    uint8 constant BASKET_MAX_LEGS = 3;
+
+    /**
+     * @notice #4537 — one leg of a basket: an ERC-20 asset.
+     * @dev    On a loan: `amount` pledged, `openingCapBps` the leg's opening
+     *         cap stamped at opening, `lenderCapBps` the lender's own cap for
+     *         the asset. On a borrower's offer: `amount` offered, caps zero.
+     *         On a lender's offer: an accepted asset with the lender's own cap
+     *         (`lenderCapBps`, zero = the tier's cap alone), amount zero.
+     *         Written only through `LibLoanCollateral`.
+     */
+    struct BasketLeg {
+        address asset;
+        uint256 amount;
+        uint16 openingCapBps;
+        uint16 lenderCapBps;
     }
 
     /**
@@ -9591,6 +9626,15 @@ library LibVaipakam {
         ///      running count of its live liens. Written only through
         ///      {LibPledgeRecord}.
         mapping(address => PledgeRecord) pledgeRecord;
+        /// @dev #4537 — each basket loan's legs, in the order they were
+        ///      opened. Written only through `LibLoanCollateral`.
+        mapping(uint256 => BasketLeg[]) loanBasketLegs;
+        /// @dev #4537 — each basket offer's legs (a borrower's) or accepted
+        ///      assets (a lender's). Written only through `LibLoanCollateral`.
+        mapping(uint256 => BasketLeg[]) offerBasketLegs;
+        /// @dev #4537 — the basket switch. Off stops only new basket offers,
+        ///      slots and loans. Written only by `AdminFacet.setBasketsEnabled`.
+        bool basketsEnabled;
     }
 
     /// @notice #3865 — when a loan entered the fallback state and the wait,
@@ -11633,7 +11677,7 @@ library LibVaipakam {
         return loan.principalLiquidity == LiquidityStatus.Liquid
             && loan.collateralLiquidity == LiquidityStatus.Liquid
             && loan.assetType == AssetType.ERC20
-            && loan.collateralAssetType == AssetType.ERC20;
+            && LibLoanCollateral.assetType(loan) == AssetType.ERC20;
     }
 
     function storageSlot() internal pure returns (Storage storage s) {
@@ -12425,7 +12469,7 @@ library LibVaipakam {
         if (loan.status == LoanStatus.FallbackPending) {
             return s.fallbackVaultCustody[loanId];
         }
-        return loan.collateralAmount;
+        return LibLoanCollateral.amount(loan);
     }
 
     /// @dev Internal-liquidation match path (B.2) — global LTV

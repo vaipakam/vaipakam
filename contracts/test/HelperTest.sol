@@ -9,6 +9,7 @@ import {OfferAcceptFeeFacet} from "../src/facets/OfferAcceptFeeFacet.sol";
 import {LibTestAcceptTermsCut} from "./helpers/LibTestAcceptTermsCut.sol";
 import {LibTestLoanOpenRecordCut} from "./helpers/LibTestLoanOpenRecordCut.sol";
 import {CadenceAdmissionFacet} from "../src/facets/CadenceAdmissionFacet.sol";
+import {BasketFacet} from "../src/facets/BasketFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
 import {SignedOfferMatchFacet} from "../src/facets/SignedOfferMatchFacet.sol";
@@ -641,7 +642,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](7);
+        selectors = new bytes4[](8);
         selectors[0] = OfferCreateFacet.createOffer.selector;
         selectors[1] = OfferCreateFacet.getUserVault.selector;
         // Phase 8b.1 Permit2 addition.
@@ -653,6 +654,7 @@ contract HelperTest {
         // #3844 — the takeover offer and its record.
         selectors[5] = OfferCreateFacet.createTakeoverOffer.selector;
         selectors[6] = OfferCreateFacet.getTakeoverOfferLoan.selector;
+        selectors[7] = OfferCreateFacet.buildOfferValue.selector;
         return selectors;
     }
 
@@ -808,6 +810,16 @@ contract HelperTest {
         selectors[0] = CadenceAdmissionFacet.requireCadenceAdmitted.selector;
         selectors[1] = CadenceAdmissionFacet.requireOriginationCadenceAdmitted.selector;
         return selectors;
+    }
+
+    /// @dev #4537 — `BasketFacet`, the basket switch and the collateral reads.
+    ///      Mirrors `DeployDiamond._getBasketSelectors`.
+    function getBasketFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](4);
+        selectors[0] = BasketFacet.setBasketsEnabled.selector;
+        selectors[1] = BasketFacet.basketsEnabled.selector;
+        selectors[2] = BasketFacet.getLoanCollateral.selector;
+        selectors[3] = BasketFacet.getOfferCollateral.selector;
     }
 
     /// @dev OfferCancelFacet — cancellation + read views carved out
@@ -2068,14 +2080,13 @@ contract HelperTest {
 
     /// @dev Selectors for `OfferBookFacet` (#3242).
     function getOfferBookFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](7);
+        selectors = new bytes4[](6);
         selectors[0] = OfferBookFacet.openOfferOnBook.selector;
         selectors[1] = OfferBookFacet.requireOfferValueAdmitted.selector;
         selectors[2] = OfferBookFacet.getOfferBookBounds.selector;
         selectors[3] = OfferBookFacet.getMinOfferAmount.selector;
         selectors[4] = OfferBookFacet.requireOfferHolder.selector;
         selectors[5] = OfferBookFacet.recordOffer.selector;
-        selectors[6] = OfferBookFacet.buildOfferValue.selector;
     }
 
     function getClaimFacetSelectors()

@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibOfferMatch} from "../libraries/LibOfferMatch.sol";
 import {OfferAcceptFacet} from "./OfferAcceptFacet.sol";
 import {OfferPreviewFacet} from "./OfferPreviewFacet.sol";
@@ -127,7 +128,7 @@ contract StandingOfferCheckFacet {
         if (!_pointedLenderOffer(c)) return c;
         LibVaipakam.Offer storage offer = LibVaipakam.storageSlot().offers[standingOfferId];
         if (
-            offer.lendingAsset != lendingAsset || offer.collateralAsset != collateralAsset
+            offer.lendingAsset != lendingAsset || LibLoanCollateral.asset(offer) != collateralAsset
                 || offer.durationDays != durationDays
         ) return _refused(c, RefusedBy.DifferentTerms, 0);
         if (amount != offer.amountMax - offer.amountFilled) {

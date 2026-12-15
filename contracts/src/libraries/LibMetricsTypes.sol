@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 
 /**
  * @title LibMetricsTypes
@@ -226,9 +227,9 @@ library LibMetricsTypes {
             amount: o.amount, amountMax: o.amountMax,
             interestRateBps: o.interestRateBps, interestRateBpsMax: o.interestRateBpsMax,
             durationDays: o.durationDays, tokenId: o.tokenId, amountFilled: o.amountFilled,
-            collateralAsset: o.collateralAsset, collateralAssetType: o.collateralAssetType,
-            collateralAmount: o.collateralAmount, collateralTokenId: o.collateralTokenId,
-            collateralQuantity: o.collateralQuantity
+            collateralAsset: LibLoanCollateral.asset(o), collateralAssetType: LibLoanCollateral.assetType(o),
+            collateralAmount: LibLoanCollateral.amount(o), collateralTokenId: LibLoanCollateral.tokenId(o),
+            collateralQuantity: LibLoanCollateral.quantity(o)
         });
     }
 
@@ -240,8 +241,8 @@ library LibMetricsTypes {
             principalAsset: l.principalAsset, assetType: l.assetType, tokenId: l.tokenId,
             interestRateBps: l.interestRateBps, durationDays: l.durationDays,
             startTime: l.startTime, status: l.status,
-            collateralAsset: l.collateralAsset, collateralAmount: l.collateralAmount,
-            collateralAssetType: l.collateralAssetType, collateralTokenId: l.collateralTokenId,
+            collateralAsset: LibLoanCollateral.asset(l), collateralAmount: LibLoanCollateral.amount(l),
+            collateralAssetType: LibLoanCollateral.assetType(l), collateralTokenId: LibLoanCollateral.tokenId(l),
             lenderTokenId: l.lenderTokenId, borrowerTokenId: l.borrowerTokenId,
             allowsPartialRepay: l.allowsPartialRepay,
             liquidationLtvBpsAtInit: l.liquidationLtvBpsAtInit,
@@ -355,9 +356,9 @@ library LibMetricsTypes {
             amount: o.amount, amountMax: o.amountMax,
             interestRateBps: o.interestRateBps, interestRateBpsMax: o.interestRateBpsMax,
             durationDays: o.durationDays, tokenId: o.tokenId, amountFilled: o.amountFilled,
-            collateralAsset: o.collateralAsset, collateralAssetType: o.collateralAssetType,
-            collateralAmount: o.collateralAmount, collateralTokenId: o.collateralTokenId,
-            collateralQuantity: o.collateralQuantity,
+            collateralAsset: LibLoanCollateral.asset(o), collateralAssetType: LibLoanCollateral.assetType(o),
+            collateralAmount: LibLoanCollateral.amount(o), collateralTokenId: LibLoanCollateral.tokenId(o),
+            collateralQuantity: LibLoanCollateral.quantity(o),
             creator: o.creator,
             principalLiquidity: o.principalLiquidity,
             collateralLiquidity: o.collateralLiquidity,

@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {LibIntentTerms} from "./LibIntentTerms.sol";
 import {LibFacet} from "./LibFacet.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
@@ -461,7 +462,7 @@ library LibMarketLedger {
         amount = rec.amount;
         if (amount == 0) return 0;
         s.lentByAsset[loan.principalAsset].fromSlots += amount;
-        s.lentByPair[loan.principalAsset][loan.collateralAsset].fromSlots += amount;
+        s.lentByPair[loan.principalAsset][LibLoanCollateral.asset(loan)].fromSlots += amount;
     }
 
     /// @dev The loan leaves its slot (the slot's exposure for it is released:
@@ -479,7 +480,7 @@ library LibMarketLedger {
         amount = rec.amount;
         if (amount == 0) return 0;
         LibVaipakam.LentTotals storage a = s.lentByAsset[loan.principalAsset];
-        LibVaipakam.LentTotals storage p = s.lentByPair[loan.principalAsset][loan.collateralAsset];
+        LibVaipakam.LentTotals storage p = s.lentByPair[loan.principalAsset][LibLoanCollateral.asset(loan)];
         a.fromSlots = _less(a.fromSlots, amount);
         p.fromSlots = _less(p.fromSlots, amount);
     }
@@ -494,7 +495,7 @@ library LibMarketLedger {
         uint256 amount = rec.amount;
         if (amount == 0) return;
         s.lentByAsset[loan.principalAsset].instant += amount;
-        s.lentByPair[loan.principalAsset][loan.collateralAsset].instant += amount;
+        s.lentByPair[loan.principalAsset][LibLoanCollateral.asset(loan)].instant += amount;
     }
 
     /// @dev #4191 — the loan's collateral asset changed from `oldCollateral`
@@ -509,7 +510,7 @@ library LibMarketLedger {
         uint256 amount = rec.amount;
         if (amount == 0) return;
         _shift(s.lentByPair[loan.principalAsset][oldCollateral], amount, 0, rec.fromSlot, rec.instant);
-        _shift(s.lentByPair[loan.principalAsset][loan.collateralAsset], 0, amount, rec.fromSlot, rec.instant);
+        _shift(s.lentByPair[loan.principalAsset][LibLoanCollateral.asset(loan)], 0, amount, rec.fromSlot, rec.instant);
     }
 
     function _moveLent(
@@ -522,7 +523,7 @@ library LibMarketLedger {
         bool fromSlot = rec.fromSlot;
         bool instant = rec.instant;
         _shift(s.lentByAsset[loan.principalAsset], from, to, fromSlot, instant);
-        _shift(s.lentByPair[loan.principalAsset][loan.collateralAsset], from, to, fromSlot, instant);
+        _shift(s.lentByPair[loan.principalAsset][LibLoanCollateral.asset(loan)], from, to, fromSlot, instant);
     }
 
     function _shift(LibVaipakam.LentTotals storage t, uint256 from, uint256 to, bool fromSlot, bool instant)

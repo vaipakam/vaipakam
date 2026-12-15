@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {LibPriceGuard} from "./LibPriceGuard.sol";
 import {LibOfferRefund} from "./LibOfferRefund.sol";
 
@@ -412,9 +413,9 @@ library LibRiskAccess {
                 lendAsset: sold.principalAsset,
                 lendType: sold.assetType,
                 lendTokenId: sold.tokenId,
-                collAsset: sold.collateralAsset,
-                collType: sold.collateralAssetType,
-                collTokenId: sold.collateralTokenId,
+                collAsset: LibLoanCollateral.asset(sold),
+                collType: LibLoanCollateral.assetType(sold),
+                collTokenId: LibLoanCollateral.tokenId(sold),
                 prepayAsset: sold.prepayAsset
             });
             return (actorA, actorB, pair);
@@ -427,9 +428,9 @@ library LibRiskAccess {
             lendAsset: bo.lendingAsset,
             lendType: bo.assetType,
             lendTokenId: bo.tokenId,
-            collAsset: bo.collateralAsset,
-            collType: bo.collateralAssetType,
-            collTokenId: bo.collateralTokenId,
+            collAsset: LibLoanCollateral.asset(bo),
+            collType: LibLoanCollateral.assetType(bo),
+            collTokenId: LibLoanCollateral.tokenId(bo),
             prepayAsset: bo.prepayAsset
         });
     }

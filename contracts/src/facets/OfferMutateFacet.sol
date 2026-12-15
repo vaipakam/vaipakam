@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibOfferBounds} from "../libraries/LibOfferBounds.sol";
 import {LibOfferShape} from "../libraries/LibOfferShape.sol";
@@ -362,7 +363,7 @@ contract OfferMutateFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         uint256 oldAmountMax = offer.amountMax;
         uint256 oldRateBps = offer.interestRateBps;
         uint256 oldRateBpsMax = offer.interestRateBpsMax;
-        uint256 oldCollateralAmount = offer.collateralAmount;
+        uint256 oldCollateralAmount = LibLoanCollateral.amount(offer);
         uint256 oldCollateralAmountMax = offer.collateralAmountMax;
 
         // #193 — per-cluster idempotency. Each cluster (amount, rate,
@@ -486,14 +487,14 @@ contract OfferMutateFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         LibOfferBounds.assertOfferBounds(
             offer.offerType == LibVaipakam.OfferType.Lender,
             offer.assetType,
-            offer.collateralAssetType,
+            LibLoanCollateral.assetType(offer),
             offer.amountMax,
-            offer.collateralAmount,
+            LibLoanCollateral.amount(offer),
             offer.collateralAmountMax == 0
-                ? offer.collateralAmount
+                ? LibLoanCollateral.amount(offer)
                 : offer.collateralAmountMax,
             offer.lendingAsset,
-            offer.collateralAsset,
+            LibLoanCollateral.asset(offer),
             false
         );
     }
@@ -522,7 +523,7 @@ contract OfferMutateFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         // should never surface an offer the operator wouldn't have
         // approved at resume-time.
         LibFacet.requireAssetNotPaused(offer.lendingAsset);
-        LibFacet.requireAssetNotPaused(offer.collateralAsset);
+        LibFacet.requireAssetNotPaused(LibLoanCollateral.asset(offer));
         // Sanctions: catches the case where a creator was clean when
         // they posted the offer but got flagged before modifying it.
         // PLT-065: an edit can widen the offer, so it asks the strict opening
@@ -692,12 +693,12 @@ contract OfferMutateFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         LibOfferShape.assertCollateral(
             offer.offerType,
             offer.assetType,
-            offer.collateralAsset,
-            offer.collateralAssetType,
+            LibLoanCollateral.asset(offer),
+            LibLoanCollateral.assetType(offer),
             newCollateralAmount,
             newCollateralAmountMax,
-            offer.collateralTokenId,
-            offer.collateralQuantity,
+            LibLoanCollateral.tokenId(offer),
+            LibLoanCollateral.quantity(offer),
             false
         );
 
@@ -826,7 +827,7 @@ contract OfferMutateFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         if (
             offer.offerType == LibVaipakam.OfferType.Borrower
             && offer.assetType == LibVaipakam.AssetType.ERC20
-            && offer.collateralAssetType == LibVaipakam.AssetType.ERC20
+            && LibLoanCollateral.assetType(offer) == LibVaipakam.AssetType.ERC20
         ) {
             // #573 — keep the offer-collateral lock (the borrower-side
             // creator escrow) in step with the collateral moving in / out
@@ -846,7 +847,7 @@ contract OfferMutateFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
                 _pullOrRefundErc20(
                     offerId,
                     offer,
-                    offer.collateralAsset,
+                    LibLoanCollateral.asset(offer),
                     oldCollateralAmountMax,
                     newCollateralAmountMax
                 );
@@ -854,7 +855,7 @@ contract OfferMutateFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
                 _pullOrRefundErc20(
                     offerId,
                     offer,
-                    offer.collateralAsset,
+                    LibLoanCollateral.asset(offer),
                     oldCollateralAmountMax,
                     newCollateralAmountMax
                 );
@@ -930,7 +931,7 @@ contract OfferMutateFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
                 durationDays: uint256(offer.durationDays),
                 cadence: offer.periodicInterestCadence,
                 assetType: offer.assetType,
-                collateralAssetType: offer.collateralAssetType,
+                collateralAssetType: LibLoanCollateral.assetType(offer),
                 principalLiquidity: offer.principalLiquidity,
                 collateralLiquidity: offer.collateralLiquidity
             })
@@ -986,14 +987,14 @@ contract OfferMutateFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
             offer.amountMax,
             offer.interestRateBps,
             offer.interestRateBpsMax,
-            offer.collateralAmount,
+            LibLoanCollateral.amount(offer),
             offer.collateralAmountMax,
             offer.integrator,
             offer.linkKind,
             offer.linkMarginBps,
             warnings,
             msg.sender,
-            OfferSubject(offer.lendingAsset, offer.collateralAsset, offer.durationDays)
+            OfferSubject(offer.lendingAsset, LibLoanCollateral.asset(offer), offer.durationDays)
         );
     }
 }

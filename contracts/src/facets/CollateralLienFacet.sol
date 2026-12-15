@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
 import {LibVaultArrival} from "../libraries/LibVaultArrival.sol";
@@ -74,7 +75,7 @@ contract CollateralLienFacet {
         LibSanctionedLock.beginMoveOut(s, borrower);
         address vault = LibFacet.getOrCreateVault(borrower);
         LibSanctionedLock.endMoveOut(s);
-        LibVaultArrival.heldExact(borrower, vault, loan.collateralAsset, amount);
+        LibVaultArrival.heldExact(borrower, vault, LibLoanCollateral.asset(loan), amount);
         LibEncumbrance.incrementCollateralLien(loanId, amount);
     }
 

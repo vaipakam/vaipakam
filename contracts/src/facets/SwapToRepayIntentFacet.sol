@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibPeriodicInterest} from "../libraries/LibPeriodicInterest.sol";
 import {LibAuth} from "../libraries/LibAuth.sol";
@@ -402,7 +403,7 @@ contract SwapToRepayIntentFacet is
             revert IVaipakamErrors.InvalidLoanStatus();
         if (
             loan.assetType != LibVaipakam.AssetType.ERC20 ||
-            loan.collateralAssetType != LibVaipakam.AssetType.ERC20
+            LibLoanCollateral.assetType(loan) != LibVaipakam.AssetType.ERC20
         ) revert UnsupportedLoanShape();
         if (
             loan.collateralLiquidity != LibVaipakam.LiquidityStatus.Liquid ||
@@ -410,8 +411,8 @@ contract SwapToRepayIntentFacet is
         ) revert UnsupportedLoanShape();
         if (!s.cfgIntentAllowedPrincipalTokens[loan.principalAsset])
             revert IntentTokenNotAllowed(loan.principalAsset);
-        if (!s.cfgIntentAllowedCollateralTokens[loan.collateralAsset])
-            revert IntentTokenNotAllowed(loan.collateralAsset);
+        if (!s.cfgIntentAllowedCollateralTokens[LibLoanCollateral.asset(loan)])
+            revert IntentTokenNotAllowed(LibLoanCollateral.asset(loan));
         LibAuth.requireBorrowerNftOwner(loan);
         LibAuth.requireNotLenderSide(loan);
         // #3887 — no priced collateral close while the holder is Held.
@@ -580,7 +581,7 @@ contract SwapToRepayIntentFacet is
                 salt: params.salt,
                 maker: Address.wrap(uint256(uint160(vault))),                // maker = the borrower's vault
                 receiver: Address.wrap(uint256(uint160(address(this)))),     // receiver = diamond
-                makerAsset: Address.wrap(uint256(uint160(loan.collateralAsset))),
+                makerAsset: Address.wrap(uint256(uint160(LibLoanCollateral.asset(loan)))),
                 takerAsset: Address.wrap(uint256(uint160(loan.principalAsset))),
                 makingAmount: lot,                                           // the lot the LOP takes from the vault
                 takingAmount: params.takerAmount,
@@ -964,7 +965,7 @@ contract SwapToRepayIntentFacet is
         LibVaipakam.Loan storage loan = s.loans[loanId];
         order.maker       = s.userVaipakamVaults[loan.borrower]; // #1566 S3e: the vault is the maker
         order.receiver    = address(this);
-        order.makerAsset  = loan.collateralAsset;
+        order.makerAsset  = LibLoanCollateral.asset(loan);
         order.takerAsset  = loan.principalAsset;
         order.makerAmount = commit.makerAmount;
         order.takerAmount = commit.takerAmount;
@@ -1025,7 +1026,7 @@ contract SwapToRepayIntentFacet is
             revert IVaipakamErrors.InvalidLoanStatus();
         if (
             loan.assetType != LibVaipakam.AssetType.ERC20 ||
-            loan.collateralAssetType != LibVaipakam.AssetType.ERC20 ||
+            LibLoanCollateral.assetType(loan) != LibVaipakam.AssetType.ERC20 ||
             loan.collateralLiquidity != LibVaipakam.LiquidityStatus.Liquid ||
             loan.principalLiquidity != LibVaipakam.LiquidityStatus.Liquid
         ) revert UnsupportedLoanShape();
@@ -1059,10 +1060,10 @@ contract SwapToRepayIntentFacet is
     {
         bool covers;
         (covers, lot, minTaker) = LibSaleSizing.sizeSale(
-            loan.collateralAsset,
+            LibLoanCollateral.asset(loan),
             loan.principalAsset,
             minOut,
-            loan.collateralAmount,
+            LibLoanCollateral.amount(loan),
             LibVaipakam.cfgMaxSwapToRepaySlippageBps()
         );
         if (!covers) revert IntentCollateralCannotCoverDebtFloor(minOut);

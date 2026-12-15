@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibPriceCache} from "../libraries/LibPriceCache.sol";
 import {LibOfferMatch} from "../libraries/LibOfferMatch.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
@@ -188,7 +189,7 @@ contract OfferMatchFacet is DiamondReentrancyGuard, DiamondPausable {
         }
 
         // #3987 — one price per asset for the whole match.
-        LibPriceCache.warmPair(s.offers[lenderOfferId].lendingAsset, s.offers[lenderOfferId].collateralAsset);
+        LibPriceCache.warmPair(s.offers[lenderOfferId].lendingAsset, LibLoanCollateral.asset(s.offers[lenderOfferId]));
         // No borrower collateral floor: two on-chain offers each accepted
         // their own single-value / ranged collateral semantics at create time.
         loanId = LibOfferMatchExecute.executeMatch(lenderOfferId, borrowerOfferId, 0);

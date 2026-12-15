@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibSlippage} from "../libraries/LibSlippage.sol";
 import {LibPoolRange} from "../libraries/LibPoolRange.sol";
 import {LibConfidenceTier} from "../libraries/LibConfidenceTier.sol";
@@ -1067,10 +1068,10 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
                 n = _pushUniqueAddr(unique, n, l.principalAsset);
             }
             if (
-                l.collateralAssetType == LibVaipakam.AssetType.ERC20 &&
-                l.collateralAsset != address(0)
+                LibLoanCollateral.assetType(l) == LibVaipakam.AssetType.ERC20 &&
+                LibLoanCollateral.asset(l) != address(0)
             ) {
-                n = _pushUniqueAddr(unique, n, l.collateralAsset);
+                n = _pushUniqueAddr(unique, n, LibLoanCollateral.asset(l));
             }
         }
         address[] memory tmp = new address[](n);

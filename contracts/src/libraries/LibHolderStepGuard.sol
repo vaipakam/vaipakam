@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {LibPositionNFT} from "./LibPositionNFT.sol";
 import {LibProtectedAccount} from "./LibProtectedAccount.sol";
 import {LibWithdrawalDelay} from "./LibWithdrawalDelay.sol";
@@ -130,8 +131,8 @@ library LibHolderStepGuard {
         if (
             g.class_ == VaultOutflowTypes.GrantClass.Conduit
                 && (
-                    loan.collateralAssetType != LibVaipakam.AssetType.ERC721 || loan.collateralAsset != g.asset
-                        || loan.collateralTokenId != g.tokenId
+                    LibLoanCollateral.assetType(loan) != LibVaipakam.AssetType.ERC721 || LibLoanCollateral.asset(loan) != g.asset
+                        || LibLoanCollateral.tokenId(loan) != g.tokenId
                 )
         ) return;
         if (!_holdsBorrowerSide(user, loan)) return;

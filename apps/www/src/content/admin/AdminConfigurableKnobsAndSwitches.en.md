@@ -2065,6 +2065,21 @@ later decision, gated on VPFI being widely enough held.
 Off stops every keeper reward payout, from the keeper reward budget, and
 changes nothing else.
 
+### Basket loans (`basketsEnabled`)
+
+The switch for loans that carry two or three ERC-20 collateral legs
+(#4537). Default **off**.
+
+- **Getter:** `BasketFacet.basketsEnabled() -> bool`
+- **Setter:** `BasketFacet.setBasketsEnabled(bool)`. Turning it on is
+  `ADMIN_ROLE` only, so on a handed-over chain it waits the timelock
+  delay. Turning it off is `ADMIN_ROLE` or `PAUSER_ROLE` and takes
+  effect at once. Emits `BasketsEnabledSet(enabled, by)`.
+- **What `false` blocks:** new basket offers and new basket loans.
+- **What `false` does NOT block:** anything on a basket loan already
+  open (repayment, top-ups, liquidation, default, claims). Those keep
+  running so both parties can be made whole.
+
 ### Collateral sale listing (`prepayListingEnabled`, `prepayListingBufferBps`)
 
 - **`prepayListingEnabled`** — whether a borrower may post or update a

@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibAcceptTerms} from "../libraries/LibAcceptTerms.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
@@ -193,15 +194,15 @@ contract OfferAcceptTermsFacet is IVaipakamErrors {
         if (t.offerCreator != o.creator) revert OfferTermsMismatch(2);
         if (t.offerType != uint8(o.offerType)) revert OfferTermsMismatch(3);
         if (t.lendingAsset != o.lendingAsset) revert OfferTermsMismatch(4);
-        if (t.collateralAsset != o.collateralAsset) revert OfferTermsMismatch(5);
+        if (t.collateralAsset != LibLoanCollateral.asset(o)) revert OfferTermsMismatch(5);
         if (saleLoanId != 0) {
             LibVaipakam.Loan storage saleLoan = s.loans[saleLoanId];
             if (t.amount != saleLoan.principal) revert OfferTermsMismatch(6);
-            if (saleLoan.collateralAmount < t.collateralAmount) revert OfferTermsMismatch(7);
+            if (LibLoanCollateral.amount(saleLoan) < t.collateralAmount) revert OfferTermsMismatch(7);
             if (t.durationDays != saleLoan.durationDays) revert OfferTermsMismatch(9);
         } else {
             if (t.amount != roleAmount) revert OfferTermsMismatch(6);
-            if (t.collateralAmount != o.collateralAmount) revert OfferTermsMismatch(7);
+            if (t.collateralAmount != LibLoanCollateral.amount(o)) revert OfferTermsMismatch(7);
             if (t.durationDays != o.durationDays) revert OfferTermsMismatch(9);
         }
         // #3635 A — on a rate-linked offer the signed rate is the acceptor's
@@ -210,11 +211,11 @@ contract OfferAcceptTermsFacet is IVaipakamErrors {
         // for the acceptor than this limit.
         if (o.linkKind == 0 && t.interestRateBps != roleRate) revert OfferTermsMismatch(8);
         if (t.tokenId != o.tokenId) revert OfferTermsMismatch(10);
-        if (t.collateralTokenId != o.collateralTokenId) revert OfferTermsMismatch(11);
+        if (t.collateralTokenId != LibLoanCollateral.tokenId(o)) revert OfferTermsMismatch(11);
         if (t.quantity != o.quantity) revert OfferTermsMismatch(12);
-        if (t.collateralQuantity != o.collateralQuantity) revert OfferTermsMismatch(13);
+        if (t.collateralQuantity != LibLoanCollateral.quantity(o)) revert OfferTermsMismatch(13);
         if (t.assetType != uint8(o.assetType)) revert OfferTermsMismatch(14);
-        if (t.collateralAssetType != uint8(o.collateralAssetType)) revert OfferTermsMismatch(15);
+        if (t.collateralAssetType != uint8(LibLoanCollateral.assetType(o))) revert OfferTermsMismatch(15);
         if (t.prepayAsset != o.prepayAsset) revert OfferTermsMismatch(16);
         if (t.useFullTermInterest != o.useFullTermInterest) revert OfferTermsMismatch(17);
         if (t.allowsPartialRepay != o.allowsPartialRepay) revert OfferTermsMismatch(18);

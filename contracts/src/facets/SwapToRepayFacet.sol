@@ -6,6 +6,7 @@ import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibMetricsHooks} from "../libraries/LibMetricsHooks.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibAuth} from "../libraries/LibAuth.sol";
@@ -248,7 +249,7 @@ contract SwapToRepayFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         uint256 routeCap = LibVaipakam.cfgMaxSwapToRepaySlippageBps();
         if (capBps > routeCap) revert SlippageAboveRouteCap(capBps, routeCap);
         return _swapToRepayFull(
-            loanId, adapterCalls, LibVaipakam.storageSlot().loans[loanId].collateralAmount, validUntil, holder,
+            loanId, adapterCalls, LibLoanCollateral.amount(LibVaipakam.storageSlot().loans[loanId]), validUntil, holder,
             capBps
         );
     }
@@ -285,7 +286,7 @@ contract SwapToRepayFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         // downstream reverts.
         if (
             loan.assetType != LibVaipakam.AssetType.ERC20 ||
-            loan.collateralAssetType != LibVaipakam.AssetType.ERC20
+            LibLoanCollateral.assetType(loan) != LibVaipakam.AssetType.ERC20
         ) revert UnsupportedLoanShape();
         if (
             loan.collateralLiquidity != LibVaipakam.LiquidityStatus.Liquid ||
@@ -306,7 +307,7 @@ contract SwapToRepayFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         // Block lender-side self-repay (mirrors RepayFacet:273-278).
         LibAuth.requireNotLenderSide(loan, actor);
 
-        if (maxCollateralIn == 0 || maxCollateralIn > loan.collateralAmount)
+        if (maxCollateralIn == 0 || maxCollateralIn > LibLoanCollateral.amount(loan))
             revert InvalidAmount();
 
         uint256 graceEnd = LibLoanClock.graceEnd(loan);
@@ -344,7 +345,7 @@ contract SwapToRepayFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         // slippage cap (Codex round-1 P1 #1); the debt-cover check stays a
         // separate post-swap assertion below.
         (uint256 sellAmount, uint256 minPrincipalOut) = _sizeFullSale(
-            loan.collateralAsset,
+            LibLoanCollateral.asset(loan),
             loan.principalAsset,
             requiredPrincipal,
             maxCollateralIn,
@@ -391,15 +392,15 @@ contract SwapToRepayFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         // #2440 — the borrower chose this close-out, so a short arrival is
         // refused: the sale never spends the Diamond's other balance.
         LibDelivery.requireFull(
-            loan.collateralAsset,
+            LibLoanCollateral.asset(loan),
             sellAmount,
-            LibSanctionedLock.pullToDiamond(s, loan.borrower, loan.collateralAsset, sellAmount, loanId, OutflowReason.HOLDER_SALE)
+            LibSanctionedLock.pullToDiamond(s, loan.borrower, LibLoanCollateral.asset(loan), sellAmount, loanId, OutflowReason.HOLDER_SALE)
         );
 
         (bool success, uint256 outputAmount, uint256 adapterUsed, uint256 actualCollateralConsumed) =
             LibSwap.swapWithFailoverUpTo(
                 loanId,
-                loan.collateralAsset,
+                LibLoanCollateral.asset(loan),
                 loan.principalAsset,
                 sellAmount,
                 minPrincipalOut,
@@ -503,7 +504,7 @@ contract SwapToRepayFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         // #569 Codex #572 round-4 P2 — `ClaimFacet.claimAsBorrower` now
         // releases the lien on this residual atomically with the claim
         // withdrawal (no longer at the Repaid transition).
-        uint256 unconsumedCollateral = loan.collateralAmount - actualCollateralConsumed;
+        uint256 unconsumedCollateral = LibLoanCollateral.amount(loan) - actualCollateralConsumed;
         // Push the partial-fill leftover (= sellAmount -
         // actualCollateralConsumed) back into the borrower vault
         // immediately. The "never withdrawn" portion (loan.collateralAmount
@@ -534,7 +535,7 @@ contract SwapToRepayFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
             );
         }
         s.borrowerClaims[loanId] = LibVaipakam.ClaimInfo({
-            asset: loan.collateralAsset,
+            asset: LibLoanCollateral.asset(loan),
             amount: unconsumedCollateral,
             assetType: LibVaipakam.AssetType.ERC20,
             tokenId: 0,
@@ -663,17 +664,17 @@ contract SwapToRepayFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         if (loan.status != LibVaipakam.LoanStatus.Active) revert InvalidLoanStatus();
         if (
             loan.assetType != LibVaipakam.AssetType.ERC20 ||
-            loan.collateralAssetType != LibVaipakam.AssetType.ERC20 ||
+            LibLoanCollateral.assetType(loan) != LibVaipakam.AssetType.ERC20 ||
             loan.collateralLiquidity != LibVaipakam.LiquidityStatus.Liquid ||
             loan.principalLiquidity != LibVaipakam.LiquidityStatus.Liquid
         ) revert UnsupportedLoanShape();
-        if (maxCollateralIn == 0 || maxCollateralIn > loan.collateralAmount)
+        if (maxCollateralIn == 0 || maxCollateralIn > LibLoanCollateral.amount(loan))
             revert InvalidAmount();
         if (block.timestamp > LibLoanClock.graceEnd(loan)) revert RepaymentPastGracePeriod();
         LibSettlement.ERC20Settlement memory plan = _fullSettlementPlan(loanId, loan);
         requiredPrincipal = plan.lenderDue + plan.treasuryShare;
         (collateralToSell, minPrincipalOut) = _sizeFullSale(
-            loan.collateralAsset,
+            LibLoanCollateral.asset(loan),
             loan.principalAsset,
             requiredPrincipal,
             maxCollateralIn,

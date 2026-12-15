@@ -12,7 +12,7 @@ import {LibFacet} from "./LibFacet.sol";
 import {LibMetricsHooks} from "./LibMetricsHooks.sol";
 import {LibIntentTerms} from "./LibIntentTerms.sol";
 import {LibOfferMatchExecute} from "./LibOfferMatchExecute.sol";
-import {OfferBookFacet} from "../facets/OfferBookFacet.sol";
+import {OfferCreateFacet} from "../facets/OfferCreateFacet.sol";
 import {VaipakamNFTFacet} from "../facets/VaipakamNFTFacet.sol";
 import {MarketLedgerFacet} from "../facets/MarketLedgerFacet.sol";
 import {OfferPriceGuardFacet} from "../facets/OfferPriceGuardFacet.sol";
@@ -197,14 +197,14 @@ library LibIntentFill {
 
     /// @dev Check and build a side that never rests on the book, through the
     ///      one host of the creation rule for such a side
-    ///      (`OfferBookFacet.buildOfferValue`). Bubbles the inner revert.
+    ///      (`OfferCreateFacet.buildOfferValue`). Bubbles the inner revert.
     function buildValue(LibVaipakam.CreateOfferParams memory params, address creator)
         internal
         returns (LibVaipakam.Offer memory)
     {
         return abi.decode(
             LibFacet.crossFacetCallReturn(
-                abi.encodeWithSelector(OfferBookFacet.buildOfferValue.selector, creator, params),
+                abi.encodeWithSelector(OfferCreateFacet.buildOfferValue.selector, creator, params),
                 IVaipakamErrors.CrossFacetCallFailed.selector
             ),
             (LibVaipakam.Offer)

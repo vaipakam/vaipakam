@@ -540,6 +540,8 @@ const EXEMPT: ReadonlyMap<string, ExemptGroup> = new Map<string, ExemptGroup>([
       'AggregatorAdapterCreated',
       'AllowanceTargetSet',
       'BaseRewardDeploymentSet',
+      // #4537 — the basket switch, naming who turned it on or off.
+      'BasketsEnabledSet',
       'BuybackRemittanceReceiverSet',
       'CollateralListingExecutorUpdated',
       'CrossChainMessengerSet',

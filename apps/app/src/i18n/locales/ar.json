@@ -5125,6 +5125,7 @@
     "NotNFTRental": "هذا الإجراء ينطبق فقط على NFT rental loans.",
     "PartialRepayWorsensHealthFactor": "هذا السداد الجزئي سيخفض health factor بدلا من تحسينه. يجب ألا يسيء partial repay إلى HF — عدل المبلغ وحاول مرة أخرى.",
     "PartialSwapWorsensHealthFactor": "هذا collateral swap-to-repay سيخفض health factor بدلا من تحسينه. عدل swap حتى لا يسيء إلى HF.",
+    "BasketNotSupported": "يحتفظ هذا القرض أو العرض بسلة من عدة أصول ضمان، وهذه الخطوة تعمل فقط مع أصل ضمان واحد.",
     "NotDefaultedYet": "loan لم يتعثر بعد — grace period لم تنته.",
     "LiquidationFailed": "فشل liquidation swap — حاول مرة أخرى.",
     "InsufficientProceeds": "عائدات التصفية لم تكن كافية لتغطية loan.",

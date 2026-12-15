@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {LibCarried} from "./LibCarried.sol";
 import {LibInitiationFee} from "./LibInitiationFee.sol";
 import {LibTiming} from "./LibTiming.sol";
@@ -143,9 +144,9 @@ library LibOfferMatchExecute {
             lendAsset: B.lendingAsset,
             lendType: B.assetType,
             lendTokenId: B.tokenId,
-            collAsset: B.collateralAsset,
-            collType: B.collateralAssetType,
-            collTokenId: B.collateralTokenId,
+            collAsset: LibLoanCollateral.assetMem(B),
+            collType: LibLoanCollateral.assetTypeMem(B),
+            collTokenId: LibLoanCollateral.tokenIdMem(B),
             prepayAsset: B.prepayAsset
         });
         RiskAccessFacet(address(this)).requireActorMayTransact(LibOfferRefund.holderOfMemory(L), pair);
@@ -442,7 +443,7 @@ library LibOfferMatchExecute {
             );
             if (!s.protocolCfg.partialFillEnabled) _closeSingleFillBorrower(s, B.id, mr.reqCollateral);
         } else {
-            LibEncumbrance.releaseFillCollateral(B.creator, B.collateralAsset, _collateralPosted(B));
+            LibEncumbrance.releaseFillCollateral(B.creator, LibLoanCollateral.assetMem(B), _collateralPosted(B));
         }
 
         uint256 lenderRemaining = L.id != 0 ? _applyLenderFill(s, L.id, mr.matchAmount) : 0;
@@ -517,8 +518,8 @@ library LibOfferMatchExecute {
 
     /// @dev The collateral a borrower side posted: its ceiling for a ranged
     ///      request, else its amount.
-    function _collateralPosted(LibVaipakam.Offer memory B) private pure returns (uint256) {
-        return B.collateralAmountMax == 0 ? B.collateralAmount : B.collateralAmountMax;
+    function _collateralPosted(LibVaipakam.Offer memory B) private view returns (uint256) {
+        return B.collateralAmountMax == 0 ? LibLoanCollateral.amountMem(B) : B.collateralAmountMax;
     }
 
     /// @dev Borrower-side excess-collateral refund for a stored borrower
@@ -532,17 +533,17 @@ library LibOfferMatchExecute {
         private
     {
         LibVaipakam.Offer storage B = s.offers[borrowerOfferId];
-        if (B.collateralAssetType != LibVaipakam.AssetType.ERC20) return;
+        if (LibLoanCollateral.assetType(B) != LibVaipakam.AssetType.ERC20) return;
         // #573 — after the per-fill decrement the lock equals exactly the
         // excess about to be returned, so it is released first.
         LibFacet.crossFacetCall(
             abi.encodeWithSelector(EncumbranceMutateFacet.releaseOfferPrincipalLien.selector, borrowerOfferId),
             bytes4(0)
         );
-        uint256 posted = B.collateralAmountMax == 0 ? B.collateralAmount : B.collateralAmountMax;
+        uint256 posted = B.collateralAmountMax == 0 ? LibLoanCollateral.amount(B) : B.collateralAmountMax;
         if (posted > reqCollateral) {
             LibOfferRefund.refund(
-                borrowerOfferId, LibVaultOutflow.ERC20, B.collateralAsset, 0, posted - reqCollateral, false
+                borrowerOfferId, LibVaultOutflow.ERC20, LibLoanCollateral.asset(B), 0, posted - reqCollateral, false
             );
         }
     }
@@ -598,15 +599,15 @@ library LibOfferMatchExecute {
         bm.collateralAmountFilled += mr.reqCollateral;
         uint256 borrowerRemaining = bm.amountMax - bm.amountFilled;
         if (borrowerRemaining >= bm.amount) return;
-        if (bm.collateralAssetType == LibVaipakam.AssetType.ERC20 && !bm.refinanceCarryOver) {
+        if (LibLoanCollateral.assetType(bm) == LibVaipakam.AssetType.ERC20 && !bm.refinanceCarryOver) {
             LibFacet.crossFacetCall(
                 abi.encodeWithSelector(EncumbranceMutateFacet.releaseOfferPrincipalLien.selector, borrowerOfferId),
                 bytes4(0)
             );
-            uint256 pulled = bm.collateralAmountMax == 0 ? bm.collateralAmount : bm.collateralAmountMax;
+            uint256 pulled = bm.collateralAmountMax == 0 ? LibLoanCollateral.amount(bm) : bm.collateralAmountMax;
             if (pulled > bm.collateralAmountFilled) {
                 LibOfferRefund.refund(
-                    borrowerOfferId, LibVaultOutflow.ERC20, bm.collateralAsset, 0, pulled - bm.collateralAmountFilled, false
+                    borrowerOfferId, LibVaultOutflow.ERC20, LibLoanCollateral.asset(bm), 0, pulled - bm.collateralAmountFilled, false
                 );
             }
         }
