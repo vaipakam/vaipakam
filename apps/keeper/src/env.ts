@@ -362,6 +362,11 @@ interface BaseEnv {
   FALLBACK_END_ENABLED?: string;
   /** #3865 — arms the fallback-end pass's finish-in-kind sends. */
   FALLBACK_FINISH_ENABLED?: string;
+  /** #4425 — arms the pre-grace watcher's automatic-step notices: the
+   *  borrower-position holder is told when the repayment steps open and a
+   *  continuation they set has not run, and at the due date when no
+   *  automatic step has run. Read-only; sends no transaction. */
+  AUTOMATION_NOTICE_ENABLED?: string;
 
   // Asset rankings pass (#3446). `secret_text` like the flags above.
   /** 'true' arms the asset rankings pass (in addition to KEEPER_ENABLED):
@@ -740,6 +745,7 @@ export const PLAIN_VAR_KEYS = [
   'STANDING_PAYMENTS_ENABLED',
   'FALLBACK_END_ENABLED',
   'FALLBACK_FINISH_ENABLED',
+  'AUTOMATION_NOTICE_ENABLED',
   'ASSET_RANKINGS_ENABLED',
   'MARKET_DATA_COINGECKO_ENABLED',
   'MARKET_DATA_COINPAPRIKA_ENABLED',
@@ -977,6 +983,7 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     STANDING_PAYMENTS_ENABLED: raw.STANDING_PAYMENTS_ENABLED,
     FALLBACK_END_ENABLED: raw.FALLBACK_END_ENABLED,
     FALLBACK_FINISH_ENABLED: raw.FALLBACK_FINISH_ENABLED,
+    AUTOMATION_NOTICE_ENABLED: raw.AUTOMATION_NOTICE_ENABLED,
     ASSET_RANKINGS_ENABLED: raw.ASSET_RANKINGS_ENABLED,
     MARKET_DATA_COINGECKO_ENABLED: raw.MARKET_DATA_COINGECKO_ENABLED,
     MARKET_DATA_COINPAPRIKA_ENABLED: raw.MARKET_DATA_COINPAPRIKA_ENABLED,

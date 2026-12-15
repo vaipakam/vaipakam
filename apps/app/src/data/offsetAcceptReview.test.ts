@@ -103,6 +103,8 @@ function client(setup: Setup, asked: string[] = []): PublicClient {
           return [setup.pauses ?? [], BigInt(setup.pauses?.length ?? 0)];
         case "getInterestLedger":
           return [0n, 0n, 0n, []];
+        case "getSequencerOutageWindow":
+          return [0n, 0n];
         case "ownerOf":
           asked.push("ownerOf");
           if (setup.holder === "burned") throw new Error("ERC721NonexistentToken");

@@ -19,6 +19,8 @@ on:
     - cron: '41 5 * * 4' # Thursdays, beside the weekly sweep
   workflow_dispatch:
   pull_request:
+    # Into main only: wave and basket part-PRs run no CI (owner decision 2026-12-15).
+    branches: [main]
     paths:
       - '.github/scripts/review-findings-check.mjs'
       - '.github/workflows/review-findings.yml'

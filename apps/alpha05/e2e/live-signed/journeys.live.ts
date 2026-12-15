@@ -6,6 +6,7 @@
  */
 import type { Page } from '@playwright/test';
 import { MUSDC, TLIQ, clearGates, connectWallet, expect, fund, settled, test } from './fixture';
+import { chooseTerm, formField } from '../lib/wizard';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -22,16 +23,18 @@ async function pickPair(page: Page, path: '/lend' | '/borrow'): Promise<void> {
 
 /** Fill the shared post form and open its review, passing any first-time steps. */
 async function fillAndReview(page: Page, amount: string, collateral: string, rate: string): Promise<void> {
-  await expect(page.getByTestId('request-duration')).toBeVisible();
-  await page.getByTestId('request-amount').fill(amount);
-  await page.getByTestId('request-collateral').fill(collateral);
-  await page.getByTestId('request-rate').fill(rate);
-  const expiry = page.getByTestId('request-expiry');
+  await expect(await formField(page, 'request-duration')).toContainText('30 days', { timeout: 60_000 });
+  // #4520: no term is chosen for the user; these journeys post for 30 days.
+  await chooseTerm(page, '30 days');
+  await (await formField(page, 'request-amount')).fill(amount);
+  await (await formField(page, 'request-collateral')).fill(collateral);
+  await (await formField(page, 'request-rate')).fill(rate);
+  const expiry = await formField(page, 'request-expiry');
   if (await expiry.isVisible()) await expiry.selectOption('1d');
-  const partial = page.getByTestId('request-partial');
+  const partial = await formField(page, 'request-partial');
   if (await partial.isVisible()) await partial.check();
   await fitsWidth(page);
-  await page.getByTestId('request-review').click();
+  await (await formField(page, 'request-review')).click();
   await clearGates(page);
   const takeNow = page.getByTestId('take-now');
   if (await takeNow.isVisible()) await takeNow.getByTestId('take-now-post').click();

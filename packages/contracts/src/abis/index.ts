@@ -268,6 +268,8 @@ import VaultBeaconABI from './VaultBeacon.json';
 import PositionNFTABI from './PositionNFT.json';
 import ProtocolRegistryABI from './ProtocolRegistry.json';
 import PriceGuardABI from './PriceGuard.json';
+// #4455 — the sequencer outage record (standalone).
+import SequencerOutageRecordABI from './SequencerOutageRecord.json';
 // #3337 part 1 — the RateReference (standalone).
 import RateReferenceABI from './RateReference.json';
 import RateReferenceReadsABI from './RateReferenceReads.json';
@@ -474,6 +476,7 @@ export {
   PositionNFTABI,
   ProtocolRegistryABI,
   PriceGuardABI,
+  SequencerOutageRecordABI,
   RateReferenceABI,
   RateReferenceReadsABI,
   VaipakamVaultImplementationABI,

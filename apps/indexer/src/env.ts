@@ -166,7 +166,7 @@ export interface WorkerEnv {
   // `/market/lend-book`, `/market/asset-depth`), fails closed.
   LENDER_WAIT_RATELIMIT?: RateLimitBinding;
   // #4157 — per-IP budget on the wallet statement reads
-  // (`/statements/{address}` and `/statements/{address}/lender-share`),
+  // (`/statements/{address}` and `/statements/{address}/lender-share` and `/flash-fees`),
   // fails closed.
   STATEMENT_RATELIMIT?: RateLimitBinding;
   // #4358 — per-IP budget on the wallet holder reads

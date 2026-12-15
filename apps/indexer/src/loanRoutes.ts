@@ -181,21 +181,28 @@ async function loanClockView(env: Env, chainId: number): Promise<LoanClockView> 
  * pause log is not known to this indexer: a date that might be early is not
  * served as current. `pauseInForce` says the protocol is paused at `asOf`;
  * while it is, the credit grows with the clock, so the dates keep moving and
- * the time LEFT to them is what stays fixed. Omitted for a loan that is not
- * Active: its deadlines no longer govern anything.
+ * the time LEFT to them is what stays fixed. `graceEndMayMove` (#3525) says
+ * the grace end was computed without the chain's sequencer outage window
+ * (this indexer has not read it), so a recent outage may still move it later.
+ * Omitted for a loan that is not Active: its deadlines no longer govern
+ * anything.
  */
 function deadlinesJson(row: LoanRow, clock: LoanClockView): Record<string, unknown> | undefined {
   if (row.status !== 'active') return undefined;
   if (!clock.read.known) return { available: false, reason: clock.read.reason };
   // An unhealed stub has no real clock yet (start_time 0).
   if (row.start_time <= 0) return { available: false, reason: 'loan-not-indexed' };
-  const { graceBuckets, pauseLog } = clock.read.snapshot;
+  const { graceBuckets, pauseLog, outage } = clock.read.snapshot;
   const durationDays = BigInt(row.duration_days);
   const d = loanDeadlines(
     { startTime: BigInt(row.start_time), durationDays },
     graceSecondsFromBuckets(graceBuckets, durationDays),
     pauseLog,
     clock.nowSec,
+    // #3525 — the chain's latest sequencer outage window, read once per
+    // pass; null when this indexer does not know it, and then the grace end
+    // is the unmoved one and is served as able to move.
+    outage,
   );
   return {
     available: true,
@@ -203,6 +210,7 @@ function deadlinesJson(row: LoanRow, clock: LoanClockView): Record<string, unkno
     pauseCredit: Number(d.pauseCredit),
     maturity: Number(d.maturity),
     graceEnd: Number(d.graceEnd),
+    graceEndMayMove: d.graceEndMayMove,
     pauseInForce: pauseInForceAt(pauseLog, clock.nowSec),
     asOf: Number(clock.nowSec),
   };
