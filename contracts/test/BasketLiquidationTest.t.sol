@@ -179,15 +179,15 @@ contract BasketLiquidationTest is SetupTest {
 
     // ─── The health read ──────────────────────────────────────────────────
 
-    /// @dev Until part A2 fills it, the health read refuses, so no basket
-    ///      liquidation can run on a guessed figure.
-    function test_healthReadFailsClosed_untilBuilt() public {
-        vm.expectRevert(abi.encodeWithSelector(BasketFacet.BasketHealthNotBuilt.selector, LOAN));
+    /// @dev A basket with no leg stamps cannot be valued, so the health read
+    ///      refuses and no basket liquidation runs on a guessed figure.
+    function test_healthReadFailsClosed_withoutStamps() public {
+        vm.expectRevert(abi.encodeWithSelector(BasketFacet.BasketLegsNotStamped.selector, LOAN));
         BasketFacet(address(diamond)).basketHealthFactor(LOAN);
 
         uint256[] memory q = new uint256[](2);
         vm.prank(keeper);
-        vm.expectRevert(abi.encodeWithSelector(BasketFacet.BasketHealthNotBuilt.selector, LOAN));
+        vm.expectRevert(abi.encodeWithSelector(BasketFacet.BasketLegsNotStamped.selector, LOAN));
         BasketLiquidationFacet(address(diamond)).triggerBasketLiquidation(LOAN, q, _calls(2));
     }
 

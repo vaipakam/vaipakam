@@ -20,6 +20,9 @@ name: protocol e2e (anvil)
 
 on:
   pull_request:
+    # Into main only: a part-PR into a wave or basket branch runs no CI
+    # (owner decision 2026-12-15); run it by hand with workflow_dispatch.
+    branches: [main]
     paths:
       - 'packages/protocol-e2e/**'
       - 'packages/anvil-harness/**'

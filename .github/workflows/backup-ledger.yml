@@ -47,6 +47,8 @@ on:
         type: boolean
         default: false
   pull_request:
+    # Into main only: wave and basket part-PRs run no CI (owner decision 2026-12-15).
+    branches: [main]
     paths:
       - '.github/workflows/backup-ledger.yml'
       - 'ops/offchain-data-warm/scripts/backup-ledger*.mjs'

@@ -46,6 +46,8 @@ const DELIBERATELY_NOT_HANDLED = {
     '#4537 part C2 — a basket loan closed by the basket liquidation entry; the loans-row handler (status, the legs closed) is basket part E, built on the basket branch before anything reaches main, which removes this entry',
   BasketDefaulted:
     '#4537 part C2 — a basket loan closed after grace by the basket default; handled with BasketLiquidated in basket part E, which removes this entry',
+  BasketLegsStamped:
+    "#4537 A2 — each basket leg's tier and liquidation line at opening; part E (indexer/app) records them with the basket legs and removes this entry",
   LenderIntentRateTermsSet:
     "#3635 A / #3713 — a lender intent slot's market link and warnings mask; the indexer models no per-slot settings, and the app reads the slot's link from the contract",
   LoanInterestPaid:

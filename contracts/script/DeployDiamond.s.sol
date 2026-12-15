@@ -2822,8 +2822,6 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[1] = CadenceAdmissionFacet.requireOriginationCadenceAdmitted.selector;
     }
 
-    /// @dev Selectors for `BasketFacet` (#4537) — the basket switch and the
-    ///      loan and offer collateral reads.
     /// @dev Selectors for `BasketOfferFacet` (#4537 A3) — posting a basket
     ///      offer.
     function _getBasketOfferSelectors() internal pure returns (bytes4[] memory s) {
@@ -2850,14 +2848,26 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[3] = BasketLiquidationFacet.basketClosingLine.selector;
     }
 
+    /// @dev Selectors for `BasketFacet` (#4537) — the basket switch, the
+    ///      loan and offer collateral reads, and (A2) the basket's value:
+    ///      the weakest-leg share, the opening cap and verdict, the stamps
+    ///      and the health and borrowing-power reads.
     function _getBasketSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](6);
+        s = new bytes4[](14);
         s[0] = BasketFacet.setBasketsEnabled.selector;
         s[1] = BasketFacet.basketsEnabled.selector;
         s[2] = BasketFacet.getLoanCollateral.selector;
         s[3] = BasketFacet.getOfferCollateral.selector;
         s[4] = BasketFacet.requireBasketLegsAdmitted.selector;
-        s[5] = BasketFacet.basketHealthFactor.selector;
+        s[5] = BasketFacet.setBasketWeakestLegShare.selector;
+        s[6] = BasketFacet.getBasketWeakestLegShare.selector;
+        s[7] = BasketFacet.basketLegOpeningCap.selector;
+        s[8] = BasketFacet.basketOpeningVerdict.selector;
+        s[9] = BasketFacet.stampBasketLegs.selector;
+        s[10] = BasketFacet.getBasketLegStamps.selector;
+        s[11] = BasketFacet.basketHealthFactor.selector;
+        s[12] = BasketFacet.basketHealthFactorOf.selector;
+        s[13] = BasketFacet.basketBorrowingPowerOf.selector;
     }
 
     /// @dev Selectors for `CollateralConcentrationFacet` (#3685) — the
