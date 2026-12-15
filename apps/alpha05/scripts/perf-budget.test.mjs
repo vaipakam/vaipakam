@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import { BUDGETS_PATH, checkFigures, checkRaises, figuresFromBuild, limitOf } from './perf-budget.mjs';
+import { inlineAbiText } from './measure-first-load.mjs';
 
 const committed = JSON.parse(fs.readFileSync(BUDGETS_PATH, 'utf8'));
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -33,6 +34,19 @@ describe('speed budget check', () => {
 
   it('counts only the ABI chunks on the first screen', () => {
     expect(figuresFromBuild(report({ gzip: 10, brotli: 5, abiGzip: 3 }))['firstLoad.abiGzip']).toBe(3);
+  });
+
+  it('adds the ABI literals found inside other first-screen chunks', () => {
+    const r = { ...report({ gzip: 10, brotli: 5, abiGzip: 3 }), inlineAbi: [{ file: 'assets/main.js', raw: 9, gzip: 4, brotli: 2 }] };
+    expect(figuresFromBuild(r)['firstLoad.abiGzip']).toBe(7);
+  });
+
+  it('finds the ABI literals a facet module compiles to, and nothing else', () => {
+    const code =
+      'var a=JSON.parse(`[{"type":"function","name":"f","inputs":[]}]`),b=JSON.parse(`{"x":1}`),' +
+      'c=JSON.parse(`[{"type":"error","name":"E","inputs":[]}]`);';
+    expect(inlineAbiText(code)).toBe('[{"type":"function","name":"f","inputs":[]}][{"type":"error","name":"E","inputs":[]}]');
+    expect(inlineAbiText('var x=JSON.parse(`[1,2]`);')).toBeNull();
   });
 
   it('passes a run at its budgets', () => {

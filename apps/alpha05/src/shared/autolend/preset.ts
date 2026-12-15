@@ -128,9 +128,12 @@ export interface EffectivePreset {
   relendStep: boolean;
 }
 
-/** The choices as the batch carries them. */
-export function effectivePreset(p: LendPreset, state: RelendState, availability: InstantAvailability): EffectivePreset {
-  const off = instantOff(p.proRata, availability);
+/** The choices as the batch carries them. `solverOnly`: the record the
+ *  setup replaces keeps fills to the services the lender allowed
+ *  (`requiresKeeperAuth`), which the instant market refuses
+ *  (`InstantSlotSolverOnly`), so no instant-market consent is sent. */
+export function effectivePreset(p: LendPreset, state: RelendState, availability: InstantAvailability, solverOnly = false): EffectivePreset {
+  const off = instantOff(p.proRata, availability, solverOnly);
   const instant = off === null;
   const ready = state.kind === 'ready';
   const relend: EffectivePreset['relend'] = ready ? (p.relend ? 'on' : 'off') : state.kind;

@@ -250,6 +250,7 @@ contract ConfidenceTierFacet is DiamondAccessControl, IConfidenceTierCap {
             c.held = step;
             // forge-lint: disable-next-line(unsafe-typecast)
             c.heldAtHour[step] = uint32(hour);
+            c.stepLapsedAt[step] = 0;
             if (step < 3) {
                 // PRC-542: the first two steps are proven when held.
                 if (c.proven < step) {
@@ -443,7 +444,8 @@ contract ConfidenceTierFacet is DiamondAccessControl, IConfidenceTierCap {
         v.proven = c.proven;
         v.lapsed = LibConfidenceTier.lapsed(c, nowTs);
         v.failingHours = c.failRun;
-        v.restoringHours = c.restoreRun;
+        // forge-lint: disable-next-line(unsafe-typecast)
+        v.restoringHours = uint8(LibConfidenceTier.restoreHours(c, c.held));
         v.lowered = c.lowered != 0;
         v.loweredTo = c.lowered == 0 ? 0 : c.lowered - 1;
         v.holdInForce = c.holdTier != 0 && nowTs - c.holdAt <= LibConfidenceTier.confidenceAgeSec();
@@ -577,15 +579,10 @@ contract ConfidenceTierFacet is DiamondAccessControl, IConfidenceTierCap {
     ///      hours in a row restore the step, and none of them counts toward
     ///      a step up.
     function _noteLapse(address asset, LibVaipakam.ConfidenceTier memory c, uint256 nowTs) private {
-        if (c.held != 0 && !c.restoring && LibConfidenceTier.lapsed(c, nowTs)) {
-            uint256 at = LibConfidenceTier.lapseStart(c, nowTs);
-            c.restoring = true;
-            c.restoreRun = 0;
-            // forge-lint: disable-next-line(unsafe-typecast)
-            c.lapseAt = uint40(at);
-            uint256 until = LibConfidenceTier.clearedUntil(c, c.held);
-            uint256 since = until == 0 ? 0 : nowTs - (until - LibConfidenceTier.confidenceAgeSec());
-            emit ConfidenceLapsed(asset, c.held, since);
+        (uint8 step, uint256 since, uint256 at) = LibConfidenceTier.noteLapses(c, nowTs, nowTs);
+        if (step != 0) {
+            LibConfidenceTier.uncountLapseHour(asset, at);
+            emit ConfidenceLapsed(asset, step, since);
         }
     }
 
@@ -600,6 +597,10 @@ contract ConfidenceTierFacet is DiamondAccessControl, IConfidenceTierCap {
         // PRC-542: a write never loses the record on a register it could
         // not read.
         if (o.sourceUnreadable) revert LibConfidenceTier.SourceRegisterUnreadable(asset);
+        if (o.lapsedStep != 0) {
+            LibConfidenceTier.uncountLapseHour(asset, o.lapsedAt);
+            emit ConfidenceLapsed(asset, o.lapsedStep, o.lapsedSince);
+        }
         if (o.restored) emit ConfidenceRestored(asset, c.held);
         if (o.waitFrom != 0) emit ConfidenceStepWaiting(asset, o.waitFrom, o.waitTo);
         if (o.cause != LibConfidenceTier.LossCause.None) emit ConfidenceStepLost(asset, o.lostFrom, o.lostTo, o.cause);

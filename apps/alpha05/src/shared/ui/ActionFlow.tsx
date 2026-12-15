@@ -9,7 +9,7 @@ import { useCopy, type CopyKey } from '../copy/useCopy';
 import type { Refusal } from '../eligibility/types';
 import type { FinishCard as FinishCardModel, Receipt as ReceiptModel } from '../receipt/types';
 import { useReceiptAddendum, withAddendum } from '../receipt/addendum';
-import type { SupersededReason } from '../tx/outcome';
+import type { SupersededReason, TxPhase } from '../tx/outcome';
 import type { TrackedTx } from '../tx/useTrackedTx';
 import { FinishCard } from './FinishCard';
 import { Icon } from './Icon';
@@ -67,8 +67,10 @@ export interface ActionFlowProps {
   /** Rendered under a measured outcome (a "Continue" that resumes a gated
    *  action, a wallet watch-asset offer, next-step links). */
   after?: (outcome: FinishCardModel['outcome']) => ReactNode;
-  /** Back to idle; the caller closes its panel. */
-  onClose: () => void;
+  /** Back to idle; the caller closes its panel. `last` is the tracker's
+   *  phase just before the reset, for a caller that reports the result
+   *  after the panel is gone (#4436: "Lend now" lists each pick's result). */
+  onClose: (last: TxPhase) => void;
   /** What the review needs from the reader before the wallet may open (a
    *  consent checkbox, a blocker stated in place), rendered under the
    *  receipt; confirming is withheld until `ready`. */
@@ -189,8 +191,9 @@ export function ActionFlow({
     attempt.current += 1;
     setFound(null);
     setConsentCleared(false);
+    const last = tx.phase;
     tx.reset();
-    onClose();
+    onClose(last);
   };
 
   const confirm = async () => {

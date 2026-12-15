@@ -42,6 +42,7 @@ import { indexerOrigin } from '../src/lib/indexerOrigin.ts';
 // A process.env-only read here published one deployment's figures while
 // the rendered pages consulted another, with nothing saying so.
 import { readViteEnv } from './viteEnv.mjs';
+import { GUIDE_CONTENT_ROOT } from '@vaipakam/user-guide/paths';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const SRC = resolve(__dirname, '..', 'src', 'content');
@@ -179,8 +180,8 @@ function figureProvenanceNote() {
 const DOC_SETS = [
   { dir: 'whitepaper', filePrefix: 'Whitepaper', slug: 'whitepaper' },
   { dir: 'overview', filePrefix: 'Overview', slug: 'overview' },
-  { dir: 'userguide', filePrefix: 'Basic', slug: 'userguide-basic' },
-  { dir: 'userguide', filePrefix: 'Advanced', slug: 'userguide-advanced' },
+  { dir: 'userguide', root: GUIDE_CONTENT_ROOT, filePrefix: 'Basic', slug: 'userguide-basic' },
+  { dir: 'userguide', root: GUIDE_CONTENT_ROOT, filePrefix: 'Advanced', slug: 'userguide-advanced' },
   // The For projects pages carry the one fixed statement the page renders
   // from `ProjectStatement` (#3884); the published copy states it too.
   { dir: 'forprojects', filePrefix: 'AnyToken', slug: 'for-projects-any-token', projectStatement: true },
@@ -214,7 +215,7 @@ function projectStatement(locale) {
 
 const published = []; // { slug, locale, url }
 for (const set of DOC_SETS) {
-  const srcDir = resolve(SRC, set.dir);
+  const srcDir = resolve(set.root ?? SRC, set.dir);
   for (const file of readdirSync(srcDir)) {
     const m = file.match(
       new RegExp(`^${set.filePrefix}\\.([a-z]{2})\\.md$`),

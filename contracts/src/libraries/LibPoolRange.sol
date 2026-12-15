@@ -67,14 +67,20 @@ library LibPoolRange {
     ///         worst reading stays under 75% of the 2^24 gas a transaction may
     ///         carry on Ethereum (about 12.6M): from the #4454 fork figures,
     ///         the most pools found for one asset (27) with their lookups,
-    ///         state and quote balance read once (about 3M together, the
-    ///         record write included), plus 448 walk reads at the highest
-    ///         measured cost of a read (about 20k gas): about 12.1M.
-    ///         Provisional until the fork figures are taken again on this
-    ///         code. Reaching it never reverts and never refuses a reading:
+    ///         state and quote balance read once, the record write and
+    ///         each pool's walk set-up (about 1.9M together on the costliest
+    ///         asset measured), plus 320 walk reads at the highest measured
+    ///         cost of a read on this code (about 31k gas, the eight size
+    ///         traversals of each pool's path included): about 11.8M. The
+    ///         2026-12-15 fork figures put the line at about 346 reads on
+    ///         the costliest asset (Arbitrum WBTC), so 320 keeps about 7%
+    ///         margin, and still covers the 0.05% tier's whole reach
+    ///         (about 150 reads, within {READ_CEILING}). A cheaper read
+    ///         lets it rise again only on new fork figures.
+    ///         Reaching it never reverts and never refuses a reading:
     ///         each size is decided on what was read (PRC-553), and the pools
     ///         not reached are named.
-    uint256 internal constant TOTAL_READ_CEILING = 448;
+    uint256 internal constant TOTAL_READ_CEILING = 320;
 
     /// @notice The tick spacing of the 0.05% fee tier, the finest tier a
     ///         walk must cover whole within {READ_CEILING}.

@@ -18,7 +18,7 @@
  * actually SHOW them where that is. The route is `apps/www`'s
  * `/help/advanced` (its App.tsx) and the anchor is the
  * `<a id="stuck-recovery.what">` marker that opens the Stuck-Token
- * Recovery section of `content/userguide/Advanced.*.md`.
+ * Recovery section of `packages/user-guide/content/userguide/Advanced.*.md`.
  *
  * Deliberately NOT locale-prefixed: apps/www's `DefaultLocaleRedirect`
  * moves an unprefixed path to the reader's locale and CARRIES the hash

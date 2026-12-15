@@ -6,6 +6,7 @@ import {console} from "forge-std/console.sol";
 import {DiamondFacetNames} from "./DiamondFacetNames.sol";
 import {LaunchGate} from "../../src/governance/LaunchGate.sol";
 import {LaunchCrossChainChecks} from "../../src/governance/LaunchCrossChainChecks.sol";
+import {LaunchPriceChecks} from "../../src/governance/LaunchPriceChecks.sol";
 import {PriceGuard} from "../../src/oracle/PriceGuard.sol";
 import {PriceGuardReader} from "../../src/oracle/PriceGuardReader.sol";
 import {SequencerOutageClock} from "../../src/oracle/SequencerOutageClock.sol";
@@ -139,6 +140,7 @@ contract FacetSizeLimitTest is Test, DiamondFacetNames {
     function test_LaunchGateUnderSizeLimits() public view {
         _assertUnderLimit("LaunchGate");
         _assertUnderLimit("LaunchCrossChainChecks");
+        _assertUnderLimit("LaunchPriceChecks");
         assertLe(
             type(LaunchGate).creationCode.length,
             EIP3860_INITCODE_LIMIT,
@@ -148,6 +150,11 @@ contract FacetSizeLimitTest is Test, DiamondFacetNames {
             type(LaunchCrossChainChecks).creationCode.length,
             EIP3860_INITCODE_LIMIT,
             "LaunchCrossChainChecks initcode exceeds the EIP-3860 limit"
+        );
+        assertLe(
+            type(LaunchPriceChecks).creationCode.length,
+            EIP3860_INITCODE_LIMIT,
+            "LaunchPriceChecks initcode exceeds the EIP-3860 limit"
         );
     }
 

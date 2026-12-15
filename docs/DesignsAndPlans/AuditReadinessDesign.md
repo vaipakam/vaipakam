@@ -7,7 +7,7 @@
 ## 1. What was approved
 
 1. **The refactor's order of goals:** security, then a simple structure that reads well, then gas where it costs no clarity. Written into `RefactorRulesDesign.md`.
-2. **A phase 1 audit scope:** everything one lender and one borrower need for a complete loan on top-tier pairs, with its early exits, NFT rentals and the safety features, on top-tier assets only, in one review. Everything of the token follows as phase 2, in one review: hold discounts, recycling, fees paid in the token and the reward programme. Later features are left out of the deployed contracts, not switched off inside them. _Amended 2026-12-02 (owner decision): the two reviews are two passes of one engagement with one firm (section 7.1)._
+2. **A phase 1 audit scope:** everything one lender and one borrower need for a complete loan on top-tier pairs, with its early exits, NFT rentals and the safety features, on top-tier assets only, in one review. Everything of the token follows as phase 2, in one review: hold discounts, recycling, fees paid in the token and the reward programme. Later features are left out of the deployed contracts, not switched off inside them. _Amended 2026-12-02 (owner decision): the two reviews are two passes of one engagement with one firm (section 7.1)._ _Amended 2026-12-15 (owner decisions): phase 1 takes every tier and NFT collateral, with each vault at the top-tier level until its owner raises it (section 4.7)._
 3. **A change table with locking in steps:** everything that can change is listed once, in one of four classes, and the audit checks that nothing can change by a route the table does not list. The lending logic launches replaceable under a long published wait and is locked later by one-way steps that are already in the audited code.
 4. **An audit pack** readable in ten minutes.
 
@@ -52,7 +52,7 @@ Phase 1 is everything one lender and one borrower need for a complete loan on to
   Added 2026-12-02 (owner decision): waiting money held in an outside venue at the lender's own choice (`OutsideVenueHoldingDesign.md`, #4168). Phase 2 stays the token only.
 - **Phase 2: the token.** Hold discounts, recycling, fees paid in the token, and the reward programme with its cross-network accounting.
 
-There is no phase 1a and no phase 1b. Earlier drafts reviewed NFT rentals and the token's fee discounts as two additions; rentals are now inside phase 1 and the discounts are in phase 2, so phase 1 carries no token code and sends no cross-network message. Loans on collateral without a price, and every other feature, are later phases.
+There is no phase 1a and no phase 1b. Earlier drafts reviewed NFT rentals and the token's fee discounts as two additions; rentals are now inside phase 1 and the discounts are in phase 2, so phase 1 carries no token code and sends no cross-network message. Loans on collateral without a price, and every other feature, are later phases. _Amended 2026-12-14 and 2026-12-15 (owner decisions): basket loans, reset-period floating rates, every tier, collateral without a price, NFT collateral and the grace-period sale join phase 1 (section 4.7); paid notifications and priority routing are the only later feature._
 
 ### 4.2 The table
 
@@ -116,7 +116,7 @@ Not yet on main and to be added when the batch lands: the lending balance, borro
 | Paid notifications and priority routing | 3 | 188 |
 | **Total later** | **28** | **5,176** |
 
-Loans on collateral without a price have no files of their own: they are branches inside offers, loan opening and default, and the refactor removes them from the phase 1 build and measures what that removes. Flash loans are built in the batch and counted in phase 1 at the batch's figures: the facet, its plan library, the vault's flash body and entry, and the entry lock in the Diamond. The rate auction is designed and not built.
+Loans on collateral without a price have no files of their own: they are branches inside offers, loan opening and default, and the refactor removes them from the phase 1 build and measures what that removes. _Amended 2026-12-15: those branches stay in the phase 1 build and are counted in the rows above, and NFT as collateral moves from the later table to phase 1 (section 4.7)._ Flash loans are built in the batch and counted in phase 1 at the batch's figures: the facet, its plan library, the vault's flash body and entry, and the entry lock in the Diamond. The rate auction is designed and not built.
 
 ### 4.3 The two additions
 
@@ -136,13 +136,13 @@ Loans on collateral without a price have no files of their own: they are branche
 - *Exit before liquidation (owner decision 2026-12-01).* The borrower's instruction to sell collateral and repay, in full or in part, before the loan can be liquidated. It runs the bodies of the direct repay-with-collateral routes with the holder's own tolerance, behind a calm-price gate. It needs the standing instructions above. Condition: the security thread's line-by-line read of its two facets; its keeper pass ships disarmed.
 - *Signed offers (owner decision 2026-12-01).* An offer agreed off the book becomes an ordinary on-chain offer at the moment it fills, through the creation rule already in phase 1; the new code is the signature, the fill ledger and the slice rules. Conditions: the fill-rule fix of the batch's second wave before the freeze, and co-signed fills stay refused by the apps until the co-signer (#3645) is built.
 - *Limit-order intents for repay with collateral, deployed switched off (owner decision 2026-12-01).* The borrower's collateral is sold through an outside limit-order protocol and the proceeds repay the loan. Its fill lock is already in the Diamond, which flash loans share. It has the widest outside-callback surface of the features here, so it is deployed switched off and is switched on only after a rehearsal on a live testnet. A master switch is added if the build has none.
-- *Floating rates (owner decision 2026-12-01, withdrawn 2026-12-02).* Floating-rate loans are not adopted for now. Nothing more of them is built, and the parts on main that exist only for them are removed before the tag: the cap and floor levels, the loan counts, the clamped sum and the keeping of several live series in the rate reference (#4173, about 355 lines), the request's kind field of the instant borrow (#4174) and the launch list row (#4175). What stays in phase 1 is the rate reference as the check against outside markets and the market link on fixed rates: the linked limit, the warning band, the term average and the match rate. The rate contracts stay in the handover gate and the launch check. Standard lending classes are defined on the market link (#4163).
+- *Floating rates (owner decision 2026-12-01, withdrawn 2026-12-02).* Floating-rate loans are not adopted for now. Nothing more of them is built, and the parts on main that exist only for them are removed before the tag: the cap and floor levels, the loan counts, the clamped sum and the keeping of several live series in the rate reference (#4173, about 355 lines), the request's kind field of the instant borrow (#4174) and the launch list row (#4175). What stays in phase 1 is the rate reference as the check against outside markets and the market link on fixed rates: the linked limit, the warning band, the term average and the match rate. The rate contracts stay in the handover gate and the launch check. Standard lending classes are defined on the market link (#4163). _Amended 2026-12-14 (owner decision): reset-period floating rates join phase 1 (#4549, section 4.7); the withdrawal stands for every other floating shape._
 
 - *Aggregator adapters, none created at launch (owner decision 2026-12-01).* An adapter lets one outside lending product lend through the platform by a standard deposit interface. It serves one party only: one authorised depositor, shares that cannot be transferred, one vault and one Auto-lend slot, so nothing is pooled inside the platform's contracts. Governance creates each adapter, so none exists at launch. Conditions before the freeze: the security thread's four open conditions, the adapter's storage-layout root, and its upgrade route under the multisig and the timelock (#3279).
 
 - *Waiting money held in an outside venue (owner decision 2026-12-02).* A lender may hold part of the amount they set aside to lend in a venue from a published list, as their own shares in their own vault, and a fill brings back exactly what the loan needs in the same transaction or skips that lender. It adds one new kind of outside call, a venue's own code, reached only through the vault's existing outcome-judged swap, so the vault's code does not change. Conditions before the freeze: the security review's conditions in `OutsideVenueHoldingDesign.md` (measured delivery, a skip on a failed or short return, no venue code in a view that feeds a decision, every venue call under the reentrancy guard, bringing back always open), the recovery routes of a secured vault settled for a holding, and a row in the launch check. A venue is admitted only through the timelock against published criteria, so the switch alone exposes nothing.
 
-Features that stay later each fail the third test or carry an open condition: collateral without a price or below the top tier (owner decision 2026-11-30, confirmed 2026-12-01) and NFTs as collateral.
+Features that stay later each fail the third test or carry an open condition: collateral without a price or below the top tier (owner decision 2026-11-30, confirmed 2026-12-01) and NFTs as collateral. _Amended 2026-12-15 (owner decisions): all three join phase 1 although they fail the third test; section 4.7 says what holds them instead._
 
 **The backstop is retired (owner decision 2026-12-01, #4137).** Both roles are removed before the baseline tag (amended 2026-12-02; before that, in the refactor): the vault seeded with the platform's own money that fills an unmatched borrowing offer, and its takeover of a loan left in the fallback state. A backstop makes the platform choose pairs and become a party to loans, and puts treasury money at risk. A borrower with no lender is served by Auto-lend, the instant market, the rate auction and filling what fits; a loan left in the fallback state by the lender's claim in kind or retry, the internal match and the shortfall reserve. About 860 lines, the backstop vault, the absorb path in the claim facet and the keeper's fill step are removed, and no review phase carries them.
 
@@ -168,14 +168,18 @@ One call cannot be an extension point, because it moves funds (section 4.6): the
 
 *No token before phase 2.* The token has no purchase surface, and the platform's only route from it to a user is the reward programme. Before phase 2 no token contract exists on any network the platform deploys to: the initial supply is minted when the token is deployed, which is a phase 2 step, so no user can hold any before then.
 
-### 4.4 How "top tier only" is held on the chain
+### 4.4 How a vault's risk access level is held on the chain
 
-By the tier rule, never by a list of named assets. The code already gives every vault a risk access level whose default admits only top-tier legs, and decides "top tier" from the asset's standing: a quote asset of the price sources, the wrapped native asset, or an asset whose own depth earns the top liquidity tier. Phase 1 holds the scope by two things:
+_Amended 2026-12-15 (owner decision): phase 1 takes every tier, and each vault stays at the top-tier level until its own owner raises it. Until then this section held phase 1 to the top tier by a coded ceiling at the default level and by leaving the lower-tier branches out of the build._
 
-- **One setting inside coded limits:** the highest risk access level a vault may hold. In the phase 1 build its coded ceiling is the default level, so no vault can raise its level and no leg below the top tier is admitted at loan opening.
-- **The branches for lower tiers and for collateral without a price are absent** from the phase 1 build, so the ceiling is not the only thing between a user and unreviewed code.
+By the tier rule, never by a list of named assets. The code already gives every vault a risk access level whose default admits only top-tier legs, and decides "top tier" from the asset's standing: a quote asset of the price sources, the wrapped native asset, or an asset whose own depth earns the top liquidity tier. Phase 1 holds the level by four things:
 
-Raising the ceiling arrives with the later phase's code, as a replacement under the long wait with its own review. An asset enters or leaves the top tier by the tier rule and its published grounds alone.
+- **The default:** every vault starts at the top-tier level, and the platform never raises a vault's level.
+- **The owner's own step:** a vault owner raises their own level after seeing the facts and signing the published risk terms, and after the unlock wait. On a protected account a raise is a loosening, so it also waits the protected delay. The coded ceiling is the highest level.
+- **Both sides of a loan:** the level is checked on the borrower's and the lender's vault at every step that opens or moves a loan position.
+- **Collateral without a price** is used only where both parties consented for that loan (PLT-123), and a loan on it closes by the time default only, never by a health-factor liquidation.
+
+An asset enters or leaves the top tier by the tier rule and its published grounds alone.
 
 ### 4.5 What the table leaves to decide
 
@@ -190,6 +194,38 @@ A later feature is absent from the phase 1 contracts. It is not present and swit
 3. **No call into an absent feature.** A check reads the compiled bytecode of the phase 1 set and refuses a selector of a later-phase function, the way the numeraire host's consumers are found today. Where phase 1 code must notify a later feature (a reward hook, a tier record), it calls a named extension point. The list of extension points is short, is in the manifest, and each states what it does when nothing is installed. An extension point never moves funds and never gates a close-out. One may change the size of a fee, and then only inside a ceiling that is phase 1 code (section 4.3).
 4. **Adding a later phase** is a cut through the timelock under the long wait, with its own audit. It adds facets and its own namespace, and changes no phase 1 facet. Where a later feature needs a change inside a phase 1 facet, that is a replacement of audited code and is treated as one: its own review and the long wait.
 5. **A test per phase.** The whole test catalogue for phase 1 passes on a Diamond built from the phase 1 manifest alone.
+
+### 4.7 Amended 2026-12-14 and 2026-12-15: what joined phase 1
+
+Owner decisions:
+
+- **2026-12-14:** basket loans, two or three ERC-20 collateral legs in one loan (#4537, `BasketCollateralDesign.md`), built before the tag behind their own switch.
+- **2026-12-14:** reset-period floating rates (#4549, PLT-127): a rate-linked loan whose rate is reset every 7, 30 or 90 days inside its cap and floor, behind its own switch, off at mainnet launch until its rate reference is in force.
+- **2026-12-15:** every tier and collateral without a price, under the opt-in of section 4.4; NFT as collateral; and the grace-period sale (#3334). Recorded with what must hold at launch in #4573.
+
+| Feature | Lines | Source |
+| --- | ---: | --- |
+| Phase 1 as counted in section 4.2, with the 2026-12-02 amendments of section 7 (+9,000 new, -2,000 backstop, -355 rate reference) | about 62,900 | counted, then adjusted |
+| NFT as collateral (from the later table) | 4,988 | on main |
+| Lower tiers and collateral without a price | 0 | already in the rows of section 4.2 |
+| Basket loans | 5,000 to 8,000 | not built, an estimate |
+| Reset-period floating rates | 1,150 to 1,550 | not built, an estimate |
+| Grace-period sale, ERC-20 and NFT | 1,200 to 1,800 | not built, an estimate |
+| **Phase 1** | **about 75,000 to 79,000** | |
+
+Paid notifications and priority routing (3 files, 188 lines) are the only later feature.
+
+**The grace-period sale.** Collateral below the top tier or without a price, and NFT collateral, may be sold in the grace period before a default. The sale is never below a floor: what the lender and the treasury are owed at the fill, late fee included, plus the listing buffer. It runs only under a loan term both parties agree in the offer, preset on for such collateral and never forced. ERC-20 collateral is sold through the limit-order route of repay with collateral; NFT collateral through the existing collateral listing. The borrower position's holder may offer it at any time until grace end. Anyone may offer the whole lot at the floor, but only inside grace. Every order ends before grace end. A sale is a repayment, and unsold collateral goes to the lender in kind, as before. The sale has its own switch: on at testnets, and on at mainnet after a live testnet rehearsal, the rule the limit-order intents carry.
+
+**What holds the three new kinds of risk.** Collateral without a price, collateral below the top tier and NFT collateral with an outside marketplace's callbacks fail the third test of section 4.3. Each is held instead by:
+
+- the per-vault opt-in of section 4.4;
+- both parties' consent for an asset without a price (PLT-123);
+- no health-factor liquidation of collateral without a price;
+- the concentration caps per tier;
+- the price-guard and asset-kind rules the security review named, which become launch-check rows (#4573).
+
+The phase manifest (section 4.6) lists the NFT collateral files in phase 1; no extension point changes.
 
 ## 5. The change table
 
@@ -297,10 +333,10 @@ Estimates on 2026-11-30, each with what it depends on. They are estimates and no
 
 | Point | Estimate | Depends on |
 | --- | --- | --- |
-| The baseline tag before the refactor | early to mid February 2027 | Every wave of the November batch merged, every feature of the list below built and merged, the fresh testnet deploy and its rehearsal passing |
-| The end of the refactor (phase 1) | late April to mid May 2027 | About 62,000 lines rebuilt in a new structure under the differential run against the tag; no feature is built in it |
-| The freeze | about late May 2027 | The coverage pass and the register's tag rows closed on the refactored code |
-| The start of the review of phase 1 (the first pass) | about mid June 2027 | The firm's calendar; phase 2 is rebuilt after phase 1 and does not hold its review |
+| The baseline tag before the refactor | about May to mid June 2027 (amended 2026-12-15; was early to mid February) | Every wave of the November batch merged, every feature of the list below built and merged, the fresh testnet deploy and its rehearsal passing |
+| The end of the refactor (phase 1) | about August 2027 (amended 2026-12-15) | About 75,000 to 79,000 lines rebuilt in a new structure under the differential run against the tag; no feature is built in it |
+| The freeze | about early September 2027 (amended 2026-12-15) | The coverage pass and the register's tag rows closed on the refactored code |
+| The start of the review of phase 1 (the first pass) | about late September to October 2027 (amended 2026-12-15) | The firm's calendar; phase 2 is rebuilt after phase 1 and does not hold its review |
 | Mainnet launch of phase 1 | on the first pass's published report | Every finding of that pass closed or accepted in writing, and the launch check passing |
 | The start of the review of phase 2 (the second pass, same engagement) | straight after the first pass | Phase 2 rebuilt and frozen at its own commit |
 | The token live | about two to three months after launch | The second pass's published report; the cut through the timelock under the long wait |
@@ -312,6 +348,14 @@ What moves before the tag, with its card: the treasury as a vault with its own c
 The line figures of section 4 were counted before this amendment. About 9,000 lines of new behaviour join phase 1 before the tag and about 2,000 leave with the backstop; the phase manifest (#4111) restates the counts at the tag.
 
 **Amended 2026-12-02, later the same day (owner decisions).** Waiting money held in an outside venue joins phase 1 (#4168 to #4171, about 1,300 contract lines and two to three builder-weeks). Floating-rate loans are not adopted for now: the floating loan core, its Auto-lend part, make room and notice to leave are not built, which takes more out of the same builders' queue than the venue feature adds, and about 355 lines leave the rate reference with #4173. The estimate for the tag stays at early to mid February 2027.
+
+**Amended 2026-12-14 and 2026-12-15 (owner decisions).** Basket loans (#4537), reset-period floating rates (#4549), every tier with collateral without a price, NFT collateral and the grace-period sale (#3334, #4573) join phase 1 before the tag (section 4.7). The owner accepted the estimates in the table on 2026-12-15:
+
+- the tag moves to about May to mid June 2027;
+- the first pass starts about late September to October 2027;
+- the first pass is about 9 percent larger than with baskets and floating alone.
+
+They replace the 2026-12-14 estimates: a tag about April to May 2027, and a first pass about mid August to mid September.
 
 The largest uncertainty is the refactor: a rebuilt structure that fails the differential run in one area holds every date after it.
 
@@ -402,12 +446,13 @@ All four are built with the refactor (#3926), except the lock steps (#4113), whi
 
 ## 11. Recommendation
 
-Scope phase 1 by the one-loan rule on top-tier assets, hold that by the tier rule, and leave later features out of the deployment, with the token as one later round. Generate the list of change routes from the compiler, class every row, and put the five lock steps into the phase 1 code. Have the refactor report, per later feature, whether it can live outside the Diamond so that the core's lock need not wait for it.
+Scope phase 1 by the one-loan rule (amended 2026-12-15: on every tier, each vault at the top-tier level until its owner raises it, section 4.4), hold that by the tier rule, and leave later features out of the deployment, with the token as one later round. Generate the list of change routes from the compiler, class every row, and put the five lock steps into the phase 1 code. Have the refactor report, per later feature, whether it can live outside the Diamond so that the core's lock need not wait for it.
 
 ## 12. Open items
 
 1. The security thread's read of the fifteen features phase 1 was widened by, the conditions on internal match, and the conditions listed per feature in section 4.3.
 2. The measured size of the rental branches once the manifest counts them.
+3. What must hold at launch for every tier and NFT collateral, with the security review's conditions (#4573), and the grace-period sale (#3334).
 3. The quiet period for the vault code lock, and the wording of "critical fix".
 4. Per later feature: inside the Diamond or its own contract (the refactor design, read by the security thread).
 5. The generated list of change routes, read by the security thread before the classes are set.

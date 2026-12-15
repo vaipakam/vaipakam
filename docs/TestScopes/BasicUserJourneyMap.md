@@ -10,7 +10,7 @@ Related docs:
 - `docs/DesignsAndPlans/BasicUserUXSimplification.md`
 - `docs/TestScopes/PositiveFlowCoverage.md`
 - `docs/FunctionalSpecs/WebsiteReadme.md`
-- `apps/www/src/content/userguide/Basic.en.md`
+- `packages/user-guide/content/userguide/Basic.en.md`
 
 ## Test Shape
 

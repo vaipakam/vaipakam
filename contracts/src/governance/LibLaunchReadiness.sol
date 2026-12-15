@@ -306,7 +306,25 @@ library LibLaunchReadiness {
     ///        itself records, and then compared with the declared one, so
     ///        no pool address is ever taken on trust.
     function check(address diamond, Declared memory declared) internal view returns (Check[] memory checks) {
-        return compose(diamond, declared, LibLaunchCrossChainReadiness.checks(diamond, declared));
+        return compose(
+            diamond, declared, LibLaunchCrossChainReadiness.checks(diamond, declared), priceChecks(diamond, declared)
+        );
+    }
+
+    /// @notice The price and route requirements, in the order {compose}
+    ///         places them: the price feed, the swap route, the WETH quote
+    ///         route, the feed registry, then the confidence read reach.
+    /// @dev A group of its own only so that {LaunchGate} can host it in a
+    ///      companion contract ({LaunchPriceChecks}), as it does the
+    ///      cross-chain pair: the whole list in one contract exceeds EIP-170.
+    ///      {check} reads it in-line, so the script and the gate read the
+    ///      same rows in the same order.
+    function priceChecks(address diamond, Declared memory declared) internal view returns (Check[5] memory p) {
+        p[0] = _priceFeed(diamond, declared.weth);
+        p[1] = _swapRoute(diamond);
+        p[2] = _wethQuoteRoute(diamond);
+        p[3] = _feedRegistry(diamond, declared.feedRegistry);
+        p[4] = _readReach(diamond);
     }
 
     /// @notice The ONE list: the Diamond's own requirements read here, with
@@ -318,7 +336,9 @@ library LibLaunchReadiness {
     ///      way the list, its order and every other entry come from here.
     /// @param crossChain The VPFI pool check, then the CCIP lanes check, as
     ///        {LibLaunchCrossChainReadiness.checks} returns them.
-    function compose(address diamond, Declared memory declared, Check[2] memory crossChain)
+    /// @param price The price and route rows, as {priceChecks} returns them
+    ///        ({LaunchGate} passes the ones its second companion read).
+    function compose(address diamond, Declared memory declared, Check[2] memory crossChain, Check[5] memory price)
         internal
         view
         returns (Check[] memory checks)
@@ -326,12 +346,12 @@ library LibLaunchReadiness {
         checks = new Check[](17);
         checks[0] = _treasury(diamond);
         checks[1] = _sanctions(diamond);
-        checks[2] = _priceFeed(diamond, declared.weth);
-        checks[3] = _swapRoute(diamond);
+        checks[2] = price[0];
+        checks[3] = price[1];
         checks[4] = crossChain[0];
         checks[5] = crossChain[1];
-        checks[6] = _wethQuoteRoute(diamond);
-        checks[7] = _feedRegistry(diamond, declared.feedRegistry);
+        checks[6] = price[2];
+        checks[7] = price[3];
         checks[8] = _lapseSchedule(diamond);
         checks[9] = _rewardRole(diamond, declared.rewardRole);
         checks[10] = _vaultEndpoints(diamond);
@@ -339,7 +359,7 @@ library LibLaunchReadiness {
         checks[12] = _riskAccessWait(diamond);
         checks[13] = _rewardCustodyActive(diamond);
         checks[14] = _urgentRouteOff(diamond, declared.urgentApprovers);
-        checks[15] = _readReach(diamond);
+        checks[15] = price[4];
         checks[16] = _keeperSend(declared.keeperSend);
     }
 

@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import type { CopyKey } from '../copy/useCopy';
 import { useCopy } from '../copy/useCopy';
 import { bpsPercent } from '../offers/priceGuard';
@@ -14,6 +15,8 @@ import { InstantSlotCard } from './InstantSlotCard';
 import { CalmCheckCard } from './CalmCheckCard';
 import { SlotHistoryCard } from './SlotHistoryCard';
 import { WhyIntentPanel } from './WhyIntentPanel';
+import { WaitingFactsPanel } from './WaitingFactsPanel';
+import { useStartAgain } from './startAgain';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { SupportedChain } from '../../chain/chains';
 import type { TokenMetaMap } from '../reads/tokens';
@@ -86,6 +89,7 @@ export function AutoLendSection() {
         </p>
       )}
       <ShareLentBlock rows={rows} at={at} total={total} balances={balances} amt={amt} meta={meta ?? null} />
+      {chain !== null && own !== null && <WaitingFactsPanel assets={balanceAssets} chain={chain} own={own} meta={meta ?? null} />}
       <ul className="card-list">
         {sortMyAutoLend(rows, at).map((r) => {
           const i = r.intent;
@@ -190,7 +194,6 @@ function ManageRow({
     return (
       <AutoLendChange
         intent={i}
-        restart={state === 'stopped'}
         chain={chain}
         own={own}
         meta={meta}
@@ -224,7 +227,7 @@ function ManageRow({
         </button>
       ))}
       <button type="button" className="btn" onClick={() => setChanging(true)} data-testid="autolend-change">
-        {text(state === 'stopped' ? 'autoLend.cStartLabel' : 'autoLend.cChangeLabel')}
+        {text('autoLend.cChangeLabel')}
       </button>
     </p>
   );
@@ -232,17 +235,33 @@ function ManageRow({
 
 /** #4096 — money set aside in an asset no listed setting lends: the amount,
  *  where it stands, and its take-back (adding and stopping need a setting,
- *  so they are offered on a setting's card only). */
+ *  so they are offered on a setting's card only); when nothing lends it,
+ *  "Start again" (#4100) opens the Auto-lend setup for the asset. */
 function BalanceCard({ b, chain, own, meta, onDone }: { b: BalanceOnly; chain: SupportedChain | null; own: OwnStateClient | null; meta: TokenMetaMap | null; onDone: () => void }) {
   const { text, format } = useCopy();
   const lend = assetName(b.lendingAsset, meta);
   const idle = b.activeSlots === 0n;
+  const { start: startAgain, waits } = useStartAgain();
   return (
     <li className="card autolend-card" data-testid="autolend-balance-card" data-asset={b.lendingAsset.toLowerCase()} data-state={idle ? 'idle' : 'unlisted'}>
       <h3>{format('autoLend.balanceTitle', { lend })}</h3>
       <p className="tier-a">{text(idle ? 'autoLend.balanceState' : 'autoLend.balanceStateUnlisted')}</p>
       <p>{format('autoLend.balanceAmount', { amount: tokenAmount(b.balance, b.lendingAsset, meta, format) })}</p>
       {idle && <p className="tier-a">{format('autoLend.balanceNote', { lend })}</p>}
+      {idle && (
+        <p className="tier-b">
+          {waits ? (
+            <span data-testid="autolend-start-again-waits">{text('autoLend.startAgainWaits')}</span>
+          ) : (
+            <>
+              <Link to="/lend" onClick={() => startAgain(own?.chainId ?? null, b.lendingAsset)} data-testid="autolend-start-again">
+                {text('autoLend.cStartLabel')}
+              </Link>{' '}
+              {text('autoLend.startAgainNote')}
+            </>
+          )}
+        </p>
+      )}
       {chain !== null && own !== null && <BalanceManage b={b} chain={chain} own={own} meta={meta} onDone={onDone} />}
     </li>
   );

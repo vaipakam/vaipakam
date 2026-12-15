@@ -223,20 +223,20 @@ import CadenceAdmissionFacetABI from './facet/CadenceAdmissionFacet';
 import RewardClaimWalkFacetABI from './facet/RewardClaimWalkFacet';
 // #2399 — the Diamond PROXY contract. Its errors and events (notably
 // `FunctionDoesNotExist`, the fallback's revert for an unrouted selector) are
-// merged into `DIAMOND_ABI`; its own constructor / fallback / receive are not.
+// merged into `DIAMOND_ABI` (`./diamond.ts`); its own constructor / fallback / receive are not.
 import VaipakamDiamondABI from './VaipakamDiamond.json';
 import RewardForfeitWalkFacetABI from './facet/RewardForfeitWalkFacet';
 import RewardSweepWalkFacetABI from './facet/RewardSweepWalkFacet';
 // FlashLoanLiquidationPath.md Phase 3 — standalone reference
 // receiver. Named export only; deliberately NOT spread into
-// DIAMOND_ABI below (it's not part of the diamond's selector set).
+// DIAMOND_ABI (`./diamond.ts`) (it's not part of the diamond's selector set).
 import FlashLoanLiquidatorABI from './FlashLoanLiquidator.json';
 // #3361 — standalone keeper backup runner (Chainlink Automation). Named export
 // only; not part of the diamond's selector set.
 import KeeperBackupUpkeepABI from './KeeperBackupUpkeep.json';
 // #394 Lever B — standalone dual-factor risk-premium rate model (an
 // `IRateModel` registered via `RateModelFacet.setRateModel`). Named export only;
-// deliberately NOT spread into DIAMOND_ABI below (not part of the diamond's
+// deliberately NOT spread into DIAMOND_ABI (`./diamond.ts`) (not part of the diamond's
 // selector set) — admin tooling / keeper call it as a separate contract.
 import RiskPremiumRateModelABI from './RiskPremiumRateModel.json';
 import TestnetSanctionsOverlayABI from './TestnetSanctionsOverlay.json';
@@ -268,6 +268,8 @@ import VaultBeaconABI from './VaultBeacon.json';
 import PositionNFTABI from './PositionNFT.json';
 import ProtocolRegistryABI from './ProtocolRegistry.json';
 import PriceGuardABI from './PriceGuard.json';
+// #4455 — the sequencer outage record (standalone).
+import SequencerOutageRecordABI from './SequencerOutageRecord.json';
 // #3337 part 1 — the RateReference (standalone).
 import RateReferenceABI from './RateReference.json';
 import RateReferenceReadsABI from './RateReferenceReads.json';
@@ -474,6 +476,7 @@ export {
   PositionNFTABI,
   ProtocolRegistryABI,
   PriceGuardABI,
+  SequencerOutageRecordABI,
   RateReferenceABI,
   RateReferenceReadsABI,
   VaipakamVaultImplementationABI,
@@ -481,29 +484,8 @@ export {
   VaultRecoveryABI,
 };
 
-import type { Abi } from 'viem';
-import DiamondAbiUnion from '../diamondAbi.json';
-
-/** Combined ABI — all facet functions routed through the Diamond proxy.
- *
- *  UX3-008 — built at export time by `scripts/build-diamond-abi.mjs` from
- *  the facets listed in `scripts/diamond-facets.json`, plus the errors and
- *  events of the Diamond proxy contract itself (#2399), with EXACT duplicate
- *  entries removed. It used to be every facet ABI spread into one array
- *  here; each facet carries the shared errors and events it can surface, so
- *  three quarters of that array was repeats, shipped to every connected
- *  session. Dropping a byte-identical repeat cannot change what the ABI
- *  encodes or decodes. The per-facet ABIs above stay exported for consumers
- *  that want one facet's surface.
- *
- *  Kept as the JSON-inferred shape because the ethers `Interface`/
- *  `Contract` constructors want `JsonFragment[]` (which the JSON import
- *  matches), while viem wants the narrower `Abi`. Viem consumers cast via
- *  `DIAMOND_ABI_VIEM` below; ethers consumers pass `DIAMOND_ABI`
- *  directly. */
-export const DIAMOND_ABI = DiamondAbiUnion;
-
-/** Viem-typed alias for hooks using `encodeFunctionData` /
- *  `decodeFunctionResult` / `useReadContract`. Same data, narrower
- *  type so viem's type inference is happy. */
-export const DIAMOND_ABI_VIEM = DIAMOND_ABI as unknown as Abi;
+// The combined Diamond ABI lives in its own module and is re-exported, so a
+// bundle that splits by page loads it only with the code that reads it
+// (#4443): module code here that touched the JSON made every importer of
+// this barrel load the whole union.
+export { DIAMOND_ABI, DIAMOND_ABI_VIEM } from './diamond';
