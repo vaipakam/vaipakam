@@ -453,6 +453,7 @@ function confidencePlaces(): {
   slot: bigint;
   field: Record<string, { word: number; byte: number }>;
   clearedWord: number;
+  lapsedWord: number;
 } {
   const golden = fs.readFileSync(path.join(CONTRACTS_DIR, 'storage-layout', 'layout.golden.json'), 'utf8');
   const re = /"L\|vaipakam@(\d+)\[address\]\|(\d+)\|(\d+)\|[a-z0-9]+\|confidenceTier\[\]\.(\w+)"/g;
@@ -470,7 +471,11 @@ function confidencePlaces(): {
   // lapse ruling: the last hour that cleared each step, a word of its own.
   const cleared = /"L\|vaipakam@\d+\[address\]\|(\d+)\|0\|uint32\[4\]\|confidenceTier\[\]\.clearedAtHour"/.exec(golden);
   if (!cleared) throw new Error('the storage golden file has no confidenceTier[].clearedAtHour line; update confidencePlaces');
-  return { slot: slot!, field, clearedWord: Number(cleared[1]!) };
+  // Each held step's noted lapse (#4509), a word of its own: the fixture
+  // writes it clear, so no lapse noted before a restamp outlives it.
+  const lapsedAt = /"L\|vaipakam@\d+\[address\]\|(\d+)\|0\|uint40\[4\]\|confidenceTier\[\]\.stepLapsedAt"/.exec(golden);
+  if (!lapsedAt) throw new Error('the storage golden file has no confidenceTier[].stepLapsedAt line; update confidencePlaces');
+  return { slot: slot!, field, clearedWord: Number(cleared[1]!), lapsedWord: Number(lapsedAt[1]!) };
 }
 
 /** The first-word fields of the confidence record the fixture writes, and
@@ -542,7 +547,7 @@ export async function stampFixtureConfidence(
 ): Promise<void> {
   const anvil = anvilControl(url);
   const pub = createPublicClient({ transport: http(url) });
-  const { slot, field, clearedWord } = confidencePlaces();
+  const { slot, field, clearedWord, lapsedWord } = confidencePlaces();
   const now = (await pub.getBlock({ blockTag: 'latest' })).timestamp;
   const hour = now / 3600n;
   const values: Record<string, bigint> = {
@@ -563,6 +568,8 @@ export async function stampFixtureConfidence(
     for (let s = 1; s <= tier; s++) cleared |= (hour - 1n) << BigInt(32 * s);
     const clearedKey = `0x${(BigInt(key) + BigInt(clearedWord)).toString(16).padStart(64, '0')}`;
     await anvil.rpc('anvil_setStorageAt', [diamond, clearedKey, `0x${cleared.toString(16).padStart(64, '0')}`]);
+    const lapsedKey = `0x${(BigInt(key) + BigInt(lapsedWord)).toString(16).padStart(64, '0')}`;
+    await anvil.rpc('anvil_setStorageAt', [diamond, lapsedKey, `0x${'0'.repeat(64)}`]);
   }
 }
 

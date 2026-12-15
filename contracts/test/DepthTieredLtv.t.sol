@@ -1671,6 +1671,30 @@ contract DepthTieredLtv is Test {
         assertEq(v.held, 1, "a lapse is not a loss");
     }
 
+    /// @notice Codex #4509 r4, the one lapse rule walked through every held
+    ///         step: with step 2 held, both steps last cleared at T; the
+    ///         keeper keeps reading with no verdict; step 1 alone then clears
+    ///         three hours ending T+29h..T+31h. Step 1's lapse (from T+6h)
+    ///         runs past the first steps' 24 hours before the third of them
+    ///         ends, so it is not restored: step 2 waits again, then step 1
+    ///         does, by its own lapse. Restored inside the 24 hours, the same
+    ///         three hours would restore step 1 alone (the r3 test).
+    /// @custom:spec PRC-527 functional
+    function test_lapse_everyHeldStep_lapseWaitAgainAndRestoreOneRule() public {
+        _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
+        _earn(2);
+        for (uint256 i; i < 28; ++i) {
+            _nextHour();
+            _keeperRead(); // one reading an hour: no verdict, not silence
+        }
+        _readingSees(L_TIER1); // the hours clear step 1 only
+        _presentTick(_uni(), 0, L_TIER3);
+        _readHours(3);
+        ConfidenceTierFacet.ConfidenceView memory v = _ct().getConfidenceTier(mockAsset);
+        assertEq(v.held, 0, "both steps lapsed past 24h: both wait again");
+        assertEq(v.readsAs, 0);
+    }
+
     /// @notice Codex #4509 r3: with step 2 held, both steps lapse. One hour
     ///         clearing step 1 does not make it read again: a lapsed step
     ///         below the held one needs the same three clearing hours in a

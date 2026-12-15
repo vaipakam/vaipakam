@@ -3886,6 +3886,12 @@ library LibVaipakam {
         uint8 lowered;
         uint8 failRun;
         uint8 failMax;
+        /// @dev RETIRED (W9, #4509 r4): `restoreRun`, `restoring`,
+        ///      `restoreLastHour` and `lapseAt` tracked the held step's lapse
+        ///      alone. Every held step's lapse now lives in `stepLapsedAt` /
+        ///      `stepRunFrom`, read through `LibConfidenceTier.lapseOf`.
+        ///      Kept, always zero, so the record's layout does not move; never
+        ///      read or write them.
         uint8 restoreRun;
         bool restoring;
         uint8 holdTier;
@@ -3937,18 +3943,14 @@ library LibVaipakam {
         ///      = none cleared). The next reading walks it first. Written
         ///      only by `ConfidenceTierFacet` from a recorded keeper reading.
         address leadPool;
-        /// @dev lapse ruling, option C (PRC-527): when the held step being restored
-        ///      lapsed (seconds). A step lapsed longer than the first steps'
-        ///      time at depth [PRM-064] can no longer be restored: it waits
-        ///      again.
+        /// @dev RETIRED with `restoring` (see there); always zero.
         uint40 lapseAt;
-        /// @dev PRC-527 for every held step, the steps below the held one
-        ///      included: `stepLapsedAt[s]` is when step `s` lapsed, noted
-        ///      when an hour clears it again (zero = not lapsed, or restored),
-        ///      and `stepRunFrom[s]` the first hour of the run of clearing
-        ///      hours in a row that ends at `clearedAtHour[s]`. A lapsed step
-        ///      reads again only after that many hours, all begun at or after
-        ///      the lapse, as the held step's restore needs.
+        /// @dev lapse ruling (PRC-527), one record per held step, the held
+        ///      one and each below it: `stepLapsedAt[s]` is when step `s`
+        ///      lapsed, as noted (zero = not noted, or restored), and
+        ///      `stepRunFrom[s]` the first hour of the run of clearing hours
+        ///      in a row that ends at `clearedAtHour[s]`. Written only by
+        ///      `LibConfidenceTier` (and cleared when a step is earned).
         uint40[4] stepLapsedAt;
         uint32[4] stepRunFrom;
     }

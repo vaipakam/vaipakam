@@ -444,7 +444,8 @@ contract ConfidenceTierFacet is DiamondAccessControl, IConfidenceTierCap {
         v.proven = c.proven;
         v.lapsed = LibConfidenceTier.lapsed(c, nowTs);
         v.failingHours = c.failRun;
-        v.restoringHours = c.restoreRun;
+        // forge-lint: disable-next-line(unsafe-typecast)
+        v.restoringHours = uint8(LibConfidenceTier.restoreHours(c, c.held));
         v.lowered = c.lowered != 0;
         v.loweredTo = c.lowered == 0 ? 0 : c.lowered - 1;
         v.holdInForce = c.holdTier != 0 && nowTs - c.holdAt <= LibConfidenceTier.confidenceAgeSec();
@@ -578,16 +579,8 @@ contract ConfidenceTierFacet is DiamondAccessControl, IConfidenceTierCap {
     ///      hours in a row restore the step, and none of them counts toward
     ///      a step up.
     function _noteLapse(address asset, LibVaipakam.ConfidenceTier memory c, uint256 nowTs) private {
-        if (c.held != 0 && !c.restoring && LibConfidenceTier.lapsed(c, nowTs)) {
-            uint256 at = LibConfidenceTier.lapseStart(c, nowTs);
-            c.restoring = true;
-            c.restoreRun = 0;
-            // forge-lint: disable-next-line(unsafe-typecast)
-            c.lapseAt = uint40(at);
-            uint256 until = LibConfidenceTier.clearedUntil(c, c.held);
-            uint256 since = until == 0 ? 0 : nowTs - (until - LibConfidenceTier.confidenceAgeSec());
-            emit ConfidenceLapsed(asset, c.held, since);
-        }
+        (uint8 step, uint256 since) = LibConfidenceTier.noteLapses(c, nowTs, nowTs);
+        if (step != 0) emit ConfidenceLapsed(asset, step, since);
     }
 
     /// @dev Settle the record and announce what settling found. The caller
