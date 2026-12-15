@@ -23,12 +23,11 @@ contract ConfidenceReadingGasHarness {
 
     struct PoolCost {
         uint256 stateGas;
-        /// @dev The walks and the eight size traversals the reading runs
-        ///      on the path, together: what the slope is fitted from.
+        /// @dev The walks, with the four sizes decided along the way as
+        ///      the reading decides them: what the slope is fitted from.
         uint256 walkGas;
-        /// @dev The eight traversals' part of `walkGas`, reported.
+        /// @dev The deciding walk past the average tick, part of `walkGas`.
         uint256 traverseGas;
-        uint256 stretches;
         uint256 readsUsed;
         int24 spacing;
         bool stateOk;
@@ -89,30 +88,19 @@ contract ConfidenceReadingGasHarness {
             pool, LibPoolRange.LAYOUT_UNISWAP_V3, c.spacing, tick, liq, meanTick, forceCeiling ? 887272 : band, r
         );
         if (ok && !budget) {
-            LibPoolRange.Path memory p = LibPoolRange.salePath(
-                pool,
-                LibPoolRange.LAYOUT_UNISWAP_V3,
-                c.spacing,
-                meanTick,
-                level,
-                meanLiq,
-                down,
-                forceCeiling ? 2 * 887272 : range,
-                r
+            // The reading walks once and decides its four sizes as it goes
+            // (ConfidenceReadingFacet._readPool, #4510), ending once every
+            // size is decided. The costliest walk is one no size ends early:
+            // sizes no stretch absorbs, at a bound (100%) no impact passes,
+            // so the walk runs to its reads' end.
+            uint256 ext = forceCeiling ? 2 * 887272 : range;
+            uint256[4] memory sizes = [TRAVERSE_ALL, TRAVERSE_ALL, TRAVERSE_ALL, TRAVERSE_ALL];
+            LibPoolRange.Sale memory w = LibPoolRange.openSale(
+                LibPoolRange.sqrtPriceX96AtTick(meanTick), sizes, 0x0f, 3000, meanLiq, 10_000, down, meanTick, ext
             );
-            // The reading then runs each of its four sizes over the path
-            // twice, at the capped and at the live figure
-            // (ConfidenceReadingFacet._readPool): eight traversals. A size
-            // no stretch absorbs crosses every stretch, the most a
-            // traversal can cost, so each is run at such a size.
             uint256 t = gasleft();
-            uint160 sqrtMean = LibPoolRange.sqrtPriceX96AtTick(meanTick);
-            for (uint256 i; i < 4; ++i) {
-                LibPoolRange.saleImpactBps(p, sqrtMean, TRAVERSE_ALL, 3000, down, false);
-                LibPoolRange.saleImpactBps(p, sqrtMean, TRAVERSE_ALL, 3000, down, true);
-            }
+            LibPoolRange.walkSale(pool, LibPoolRange.LAYOUT_UNISWAP_V3, c.spacing, meanTick, level, ext, r, w);
             c.traverseGas = t - gasleft();
-            c.stretches = p.n;
         }
         c.walkGas = g - gasleft();
         c.readsUsed = start - r.left;
@@ -155,9 +143,9 @@ contract ConfidenceReadingGasHarness {
 ///         write, each found pool's walk set-up, and
 ///         {LibPoolRange.TOTAL_READ_CEILING} walk reads, each at the highest
 ///         per-read slope measured on any of the asset's pools. A pool's walk
-///         is timed with the eight traversals of its path the reading then
-///         runs (four sizes, capped and live, each at a size that crosses
-///         every stretch), so the slope carries them. A walk costs
+///         is timed as the reading walks it, deciding four sizes in both
+///         figures as it goes (#4510), with sizes no stretch decides so the
+///         walk runs to its bound and the slope carries the deciding. A walk costs
 ///         a set-up plus a cost per read (gas = fixed + slope x reads), so
 ///         each pool is walked twice, at the reading's own bound and at the
 ///         ceiling, and the slope is fitted from the two walks. A pool whose
@@ -309,7 +297,7 @@ contract ConfidenceReadingGasFork is Test {
         );
         console.log("    state gas", c.stateGas, "observe ok", c.stateOk ? 1 : 0);
         console.log("    walk@ceiling gas", c.walkGas, "reads", c.readsUsed);
-        console.log("    of which 8 size traversals", c.traverseGas, "stretches", c.stretches);
+        console.log("    of which the deciding walk past the average", c.traverseGas);
         console.log("    walk@bound gas", b.walkGas, "reads", b.readsUsed);
     }
 

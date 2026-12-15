@@ -739,32 +739,46 @@ contract DepthTieredLtv is Test {
         vm.recordLogs();
         vm.prank(rando);
         uint8 tier = _ct().recordReading(mockAsset);
-        Vm.Log[] memory logs = vm.getRecordedLogs();
-        bool seen;
+        _checkRecorded(vm.getRecordedLogs(), tier);
+    }
+
+    /// @dev Finds the one ConfidenceReadingRecorded log and checks it; the
+    ///      checks run in their own frames so the search keeps stack room.
+    function _checkRecorded(Vm.Log[] memory logs, uint8 tier) internal view {
+        uint256 at = type(uint256).max;
         for (uint256 i; i < logs.length; ++i) {
-            if (logs[i].topics[0] != ConfidenceTierFacet.ConfidenceReadingRecorded.selector) continue;
-            seen = true;
-            assertEq(logs[i].topics[1], bytes32(uint256(uint160(mockAsset))), "asset");
-            assertEq(uint256(logs[i].topics[2]), vm.getBlockTimestamp() / 1 hours, "hour");
-            assertEq(logs[i].topics[3], bytes32(uint256(uint160(rando))), "recorder");
-            (
-                uint8 got,
-                uint8 atMost,
-                uint8 live,
-                bool counted,
-                address[] memory pools,
-                address[] memory stopped,
-                address[] memory unread
-            ) = abi.decode(logs[i].data, (uint8, uint8, uint8, bool, address[], address[], address[]));
-            assertEq(got, tier);
-            assertEq(atMost, tier, "nothing undecided");
-            assertEq(live, 3, "the live figure");
-            assertFalse(counted, "a stranger's reading counts nothing");
-            assertEq(pools.length, 1, "the one pool counted");
-            assertEq(stopped.length, 0);
-            assertEq(unread.length, 0);
+            if (logs[i].topics[0] == ConfidenceTierFacet.ConfidenceReadingRecorded.selector) at = i;
         }
-        assertTrue(seen, "reading recorded");
+        assertTrue(at != type(uint256).max, "reading recorded");
+        _checkRecordedTopics(logs[at].topics);
+        _checkRecordedData(logs[at].data, tier);
+    }
+
+    function _checkRecordedTopics(bytes32[] memory topics) internal view {
+        assertEq(topics[1], bytes32(uint256(uint160(mockAsset))), "asset");
+        assertEq(uint256(topics[2]), vm.getBlockTimestamp() / 1 hours, "hour");
+        assertEq(topics[3], bytes32(uint256(uint160(rando))), "recorder");
+    }
+
+    /// @dev The recorded reading's data, decoded and checked in its own
+    ///      frame so the caller's loop keeps stack room.
+    function _checkRecordedData(bytes memory data, uint8 tier) internal pure {
+        (
+            uint8 got,
+            uint8 atMost,
+            uint8 live,
+            bool counted,
+            address[] memory pools,
+            address[] memory stopped,
+            address[] memory unread
+        ) = abi.decode(data, (uint8, uint8, uint8, bool, address[], address[], address[]));
+        assertEq(got, tier);
+        assertEq(atMost, tier, "nothing undecided");
+        assertEq(live, 3, "the live figure");
+        assertFalse(counted, "a stranger's reading counts nothing");
+        assertEq(pools.length, 1, "the one pool counted");
+        assertEq(stopped.length, 0);
+        assertEq(unread.length, 0);
     }
 
     function test_confidence_emitsStepHeld() public {
