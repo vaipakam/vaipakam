@@ -13,6 +13,7 @@ import {CollateralConcentrationFacet} from "./CollateralConcentrationFacet.sol";
 import {LibCollateralStamp} from "../libraries/LibCollateralStamp.sol";
 import {LibEntitlement} from "../libraries/LibEntitlement.sol";
 import {LibBasketMath} from "../libraries/LibBasketMath.sol";
+import {LibPriceRead} from "../libraries/LibPriceRead.sol";
 import {IBasketHealth} from "../interfaces/IBasketHealth.sol";
 
 /**
@@ -90,6 +91,11 @@ contract BasketFacet is IVaipakamErrors, IBasketHealth {
     ///         the basket's borrowing power `powerValue` (each leg at its own
     ///         cap, the weakest-leg limit applied).
     error BasketBorrowingPowerExceeded(uint256 debtValue, uint256 powerValue);
+
+    /// @notice Leg `asset` would be stamped with liquidation line `lineBps`,
+    ///         below `boundLineBps`, the lowest line the borrower accepts for
+    ///         it (#4475, PRC-625, per leg).
+    error BasketLegLineBelowBound(address asset, uint256 lineBps, uint256 boundLineBps);
 
     /// @notice `shareBps` is outside the weakest-leg share's bounds (25% to 75%).
     error BasketWeakestLegShareOutOfRange(uint256 shareBps);
@@ -256,15 +262,19 @@ contract BasketFacet is IVaipakamErrors, IBasketHealth {
      *         and the lender's own cap.
      * @return tier The leg's liquidity tier now (the one a single-asset loan
      *         on `asset` would stamp), a higher number being deeper.
+     * @return lineBps The liquidation line the leg would be stamped with now
+     *         (its tier's line), which a preview shows beside the borrower's
+     *         bound for it.
      */
     function basketLegOpeningCap(address asset, uint16 lenderCapBps)
         public
         view
-        returns (uint16 capBps, uint8 tier)
+        returns (uint16 capBps, uint8 tier, uint16 lineBps)
     {
         (uint256 inForce,,,) = CollateralConcentrationFacet(address(this)).newLoanInitLtvCapBps(asset);
         capBps = uint16(lenderCapBps != 0 && lenderCapBps < inForce ? lenderCapBps : inForce);
         tier = LibCollateralStamp.effectiveTier(asset);
+        lineBps = uint16(LibVaipakam.cfgTierLiquidationLtvBps(tier));
     }
 
     /**
@@ -274,10 +284,17 @@ contract BasketFacet is IVaipakamErrors, IBasketHealth {
      * @dev Refusals, in order: a leg with no amount
      *      (`BasketLegTermsInvalid`), a leg the guard does not price now
      *      (`BasketLegNotPriced`), a leg whose opening cap is zero or above
-     *      the cap in force (`BasketLegCapInvalid`), borrowing power below
+     *      the cap in force (`BasketLegCapInvalid`), a leg whose amount does
+     *      not fit under its asset's exposure limit (the exposure host's own
+     *      refusal, `ExposureLimitReached` or `PledgeRecordShort`, PRC-540:
+     *      one leg over its limit refuses the whole basket, nothing is shrunk
+     *      to fit), borrowing power below
      *      the debt (`BasketBorrowingPowerExceeded`), and an opening health
      *      factor below the admission floor (`HealthFactorTooLow`). A
-     *      lending asset with no price reverts in the price reader.
+     *      lending asset with no price reverts in the price reader. The
+     *      exposure check counts each leg's whole amount as new, so the
+     *      opening asks this BEFORE it places the basket's lien (as a single
+     *      loan's opening admits its pledge before the lien counts it).
      * @param legs The legs, each with the amount and the opening cap it would
      *        open at ({basketLegOpeningCap}) and the lender's own cap.
      * @param lendingAsset The asset lent.
@@ -307,7 +324,7 @@ contract BasketFacet is IVaipakamErrors, IBasketHealth {
             if (status != OracleFacet.PriceStatus.Priced) {
                 return (0, 0, abi.encodeWithSelector(BasketLegNotPriced.selector, leg.asset, uint8(status)));
             }
-            (uint16 inForce, uint8 tier) = basketLegOpeningCap(leg.asset, leg.lenderCapBps);
+            (uint16 inForce, uint8 tier, uint16 line) = basketLegOpeningCap(leg.asset, leg.lenderCapBps);
             if (leg.openingCapBps == 0 || leg.openingCapBps > inForce) {
                 return (
                     0,
@@ -315,10 +332,12 @@ contract BasketFacet is IVaipakamErrors, IBasketHealth {
                     abi.encodeWithSelector(BasketLegCapInvalid.selector, leg.asset, leg.openingCapBps, inForce)
                 );
             }
+            refusal = _exposureRefusal(leg.asset, leg.amount);
+            if (refusal.length != 0) return (0, 0, refusal);
             values[i] = NumeraireValueFacet(address(this)).getNumeraireValue(leg.asset, leg.amount, false);
             tiers[i] = tier;
             caps[i] = leg.openingCapBps;
-            lines[i] = uint16(LibVaipakam.cfgTierLiquidationLtvBps(tier));
+            lines[i] = line;
         }
         (powerValue,,) =
             LibBasketMath.borrowingPower(values, tiers, caps, LibVaipakam.cfgBasketWeakestLegShareBps());
@@ -339,10 +358,13 @@ contract BasketFacet is IVaipakamErrors, IBasketHealth {
      * @dev Diamond-only self-call (`address(this)`), made by the basket
      *      opening once the legs are recorded (`LibLoanCollateral.openBasket`),
      *      in the same transaction as the verdict. Written once: a second
-     *      call reverts.
+     *      call reverts. This is the one place the borrower's bound on each
+     *      leg's line is checked (#4475, PRC-625, per leg).
      * @param loanId The basket loan.
+     * @param minLinesBps The lowest liquidation line the borrower accepts for
+     *        each leg, in the leg record's order; 0 accepts any line.
      */
-    function stampBasketLegs(uint256 loanId) external {
+    function stampBasketLegs(uint256 loanId, uint16[] calldata minLinesBps) external {
         if (msg.sender != address(this)) revert IVaipakamErrors.UnauthorizedCrossFacetCall();
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.BasketLeg[] storage legs = s.loanBasketLegs[loanId];
@@ -350,11 +372,13 @@ contract BasketFacet is IVaipakamErrors, IBasketHealth {
         if (n == 0) revert BasketLoanRequired(loanId);
         LibVaipakam.BasketLegStamp[] storage stamps = s.loanBasketLegStamps[loanId];
         if (stamps.length != 0) revert BasketLegsAlreadyStamped(loanId);
+        if (minLinesBps.length != n) revert BasketLegCountMismatch(n, minLinesBps.length);
         uint8[] memory tiers = new uint8[](n);
         uint16[] memory lines = new uint16[](n);
         for (uint256 i; i < n; ++i) {
             uint8 tier = LibCollateralStamp.effectiveTier(legs[i].asset);
             uint16 line = uint16(LibVaipakam.cfgTierLiquidationLtvBps(tier));
+            if (line < minLinesBps[i]) revert BasketLegLineBelowBound(legs[i].asset, line, minLinesBps[i]);
             stamps.push(LibVaipakam.BasketLegStamp({tier: tier, liquidationLineBps: line}));
             tiers[i] = tier;
             lines[i] = line;
@@ -462,6 +486,24 @@ contract BasketFacet is IVaipakamErrors, IBasketHealth {
             if (amounts[i] != 0) {
                 values[i] = NumeraireValueFacet(address(this)).getNumeraireValue(legs[i].asset, amounts[i], false);
             }
+        }
+    }
+
+    /// @dev The exposure host's refusal for `amount` more of `asset`
+    ///      (PRC-540), as bytes; empty when it fits. A read that ran short of
+    ///      gas, or failed with no reason, is passed on as a revert, never
+    ///      read as a refusal, so the caller's gas limit cannot choose it.
+    function _exposureRefusal(address asset, uint256 amount) private view returns (bytes memory) {
+        try CollateralConcentrationFacet(address(this)).requireExposureRoom(asset, amount) {
+            return "";
+        } catch (bytes memory reason) {
+            LibPriceRead.passOnOutOfGas(reason);
+            if (reason.length < 4) {
+                assembly ("memory-safe") {
+                    revert(add(reason, 0x20), mload(reason))
+                }
+            }
+            return reason;
         }
     }
 

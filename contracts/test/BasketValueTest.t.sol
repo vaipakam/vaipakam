@@ -27,8 +27,9 @@ contract BasketMathHarness {
     }
 }
 
-/// @notice #4537 A2 — the arithmetic, figure for figure against the
-///         off-chain twin's vectors (`packages/lib/src/basketValue.ts`).
+/// @notice #4537 A2 — the arithmetic, figure for figure against the vector
+///         set the off-chain twin (`packages/lib/src/basketValue.ts`) is
+///         checked against too (`test/vectors/basket-value.json`).
 contract BasketMathTest is Test {
     BasketMathHarness internal h;
 
@@ -51,53 +52,44 @@ contract BasketMathTest is Test {
         (c[0], c[1], c[2]) = (6500, 6000, 5000);
     }
 
-    function test_twinVector_default() public view {
-        (uint256 p, uint256 u, LibBasketMath.TierFigure[] memory f) =
-            h.power(_three(1000e18, 500e18, 2000e18), _tiers(), _caps(), 5000);
-        assertEq(p, 1900e18);
-        assertEq(u, 1950e18);
-        assertEq(f.length, 3);
-        assertEq(f[0].tier, 2);
-        assertEq(f[0].counted, 650e18);
-        assertEq(f[1].counted, 300e18);
-        assertEq(f[2].part, 1000e18);
-        assertEq(f[2].counted, 950e18);
-        uint16[] memory lines = new uint16[](3);
-        (lines[0], lines[1], lines[2]) = (9000, 8500, 8000);
-        uint256 cov = h.cover(_three(1000e18, 500e18, 2000e18), lines);
-        assertEq(cov * 1e18 / 1500e18, 1.95e18);
-    }
-
-    function test_twinVector_smallDeepLeg() public view {
-        (uint256 p, uint256 u,) = h.power(_three(100e18, 1000e18, 2000e18), _tiers(), _caps(), 5000);
-        assertEq(p, 260e18);
-        assertEq(u - p, 1405e18);
-    }
-
-    function test_twinVector_share25() public view {
-        (uint256 p,, LibBasketMath.TierFigure[] memory f) =
-            h.power(_three(1000e18, 500e18, 2000e18), _tiers(), _caps(), 2500);
-        assertEq(f[1].counted, 216_666_666_666_666_666_666);
-        assertEq(f[2].counted, 288_888_888_888_888_888_888);
-        assertEq(p, 1_155_555_555_555_555_555_554);
-    }
-
-    function test_oneTierCountsWhole_andFloors() public view {
-        uint256[] memory v = new uint256[](2);
-        (v[0], v[1]) = (3, 3);
-        uint8[] memory t = new uint8[](2);
-        uint16[] memory c = new uint16[](2);
-        (c[0], c[1]) = (5000, 5000);
-        (uint256 p,, LibBasketMath.TierFigure[] memory f) = h.power(v, t, c, 5000);
-        assertEq(p, 2);
-        assertEq(f.length, 1);
-    }
-
-    /// @dev A one-dollar thin leg cannot lift the deep tier's limit, and a
-    ///      deeper leg is never held back by a thinner one.
-    function test_thinDustLegCountsOnlyItself() public view {
-        (uint256 p,,) = h.power(_three(10_000e18, 0, 1e18), _tiers(), _caps(), 5000);
-        assertEq(p, 6500e18 + 0.5e18);
+    /// @dev The shared vector set (`test/vectors/basket-value.json`), which
+    ///      the off-chain twin's test reads too, so both are held to the
+    ///      same figures. Each vector states the power, the uncapped sum,
+    ///      what each tier counts (deepest first) and the coverable value.
+    function test_sharedVectors() public view {
+        string memory json = vm.readFile(string.concat(vm.projectRoot(), "/test/vectors/basket-value.json"));
+        uint256 count = vm.parseJsonUint(json, ".count");
+        assertGt(count, 0);
+        for (uint256 i; i < count; ++i) {
+            string memory at = string.concat(".vectors[", vm.toString(i), "]");
+            uint256[] memory values = vm.parseJsonUintArray(json, string.concat(at, ".values"));
+            uint256[] memory rawTiers = vm.parseJsonUintArray(json, string.concat(at, ".tiers"));
+            uint256[] memory rawCaps = vm.parseJsonUintArray(json, string.concat(at, ".capsBps"));
+            uint256[] memory rawLines = vm.parseJsonUintArray(json, string.concat(at, ".linesBps"));
+            uint8[] memory tiers = new uint8[](values.length);
+            uint16[] memory caps = new uint16[](values.length);
+            uint16[] memory lines = new uint16[](values.length);
+            for (uint256 j; j < values.length; ++j) {
+                tiers[j] = uint8(rawTiers[j]);
+                caps[j] = uint16(rawCaps[j]);
+                lines[j] = uint16(rawLines[j]);
+            }
+            (uint256 p, uint256 u, LibBasketMath.TierFigure[] memory f) =
+                h.power(values, tiers, caps, vm.parseJsonUint(json, string.concat(at, ".shareBps")));
+            string memory name = vm.parseJsonString(json, string.concat(at, ".name"));
+            assertEq(p, vm.parseJsonUint(json, string.concat(at, ".power")), name);
+            assertEq(u, vm.parseJsonUint(json, string.concat(at, ".uncapped")), name);
+            uint256[] memory order = vm.parseJsonUintArray(json, string.concat(at, ".tierOrder"));
+            uint256[] memory parts = vm.parseJsonUintArray(json, string.concat(at, ".tierParts"));
+            uint256[] memory counted = vm.parseJsonUintArray(json, string.concat(at, ".tierCounted"));
+            assertEq(f.length, order.length, name);
+            for (uint256 j; j < order.length; ++j) {
+                assertEq(f[j].tier, order[j], name);
+                assertEq(f[j].part, parts[j], name);
+                assertEq(f[j].counted, counted[j], name);
+            }
+            assertEq(h.cover(values, lines), vm.parseJsonUint(json, string.concat(at, ".coverable")), name);
+        }
     }
 
     function testFuzz_powerNeverAboveUncapped(uint96 a, uint96 b, uint96 c, uint16 w) public view {
@@ -127,7 +119,11 @@ contract BasketFacetHarness is BasketFacet {
     }
 
     function stampAsDiamond(uint256 id) external {
-        this.stampBasketLegs(id);
+        this.stampBasketLegs(id, new uint16[](LibVaipakam.storageSlot().loanBasketLegs[id].length));
+    }
+
+    function stampAsDiamondWith(uint256 id, uint16[] calldata bounds) external {
+        this.stampBasketLegs(id, bounds);
     }
 
     function line(uint8 tier) external view returns (uint256) {
@@ -170,6 +166,11 @@ contract BasketValueFacetTest is Test {
             abi.encodeWithSelector(CollateralConcentrationFacet.newLoanInitLtvCapBps.selector, a),
             abi.encode(capBps, tier, uint8(0), false)
         );
+        vm.mockCall(
+            address(f),
+            abi.encodeWithSelector(CollateralConcentrationFacet.requireExposureRoom.selector, a),
+            ""
+        );
         _price(a);
     }
 
@@ -204,12 +205,13 @@ contract BasketValueFacetTest is Test {
     }
 
     function test_openingCap_lenderCapLowers() public view {
-        (uint16 cap, uint8 tier) = f.basketLegOpeningCap(A, 0);
+        (uint16 cap, uint8 tier, uint16 line) = f.basketLegOpeningCap(A, 0);
         assertEq(cap, 6500);
         assertEq(tier, 2);
-        (cap,) = f.basketLegOpeningCap(A, 6000);
+        assertEq(line, f.line(2));
+        (cap,,) = f.basketLegOpeningCap(A, 6000);
         assertEq(cap, 6000);
-        (cap,) = f.basketLegOpeningCap(A, 7000);
+        (cap,,) = f.basketLegOpeningCap(A, 7000);
         assertEq(cap, 6500);
     }
 
@@ -255,7 +257,7 @@ contract BasketValueFacetTest is Test {
     function test_stamps_onceAndDiamondOnly() public {
         f.setBasketLoan(7, LEND, 1500e18, _legs(1000e18, 500e18, 2000e18, true));
         vm.expectRevert(IVaipakamErrors.UnauthorizedCrossFacetCall.selector);
-        f.stampBasketLegs(7);
+        f.stampBasketLegs(7, new uint16[](3));
         f.stampAsDiamond(7);
         LibVaipakam.BasketLegStamp[] memory s = f.getBasketLegStamps(7);
         assertEq(s.length, 3);
@@ -264,6 +266,35 @@ contract BasketValueFacetTest is Test {
         assertEq(s[1].liquidationLineBps, f.line(1));
         vm.expectRevert(abi.encodeWithSelector(BasketFacet.BasketLegsAlreadyStamped.selector, 7));
         f.stampAsDiamond(7);
+    }
+
+    /// @dev PRC-540 per leg: one leg over its asset's limit refuses the
+    ///      whole basket with the exposure host's own refusal.
+    function test_verdict_refusesLegOverExposure() public {
+        bytes memory over = abi.encodeWithSelector(IVaipakamErrors.ExposureLimitReached.selector, B, 100e18, 500e18);
+        vm.mockCallRevert(
+            address(f), abi.encodeWithSelector(CollateralConcentrationFacet.requireExposureRoom.selector, B), over
+        );
+        (uint256 p, uint256 hf, bytes memory refusal) =
+            f.basketOpeningVerdict(_legs(1000e18, 500e18, 2000e18, true), LEND, 100e18);
+        assertEq(refusal, over);
+        assertEq(p, 0);
+        assertEq(hf, 0);
+    }
+
+    /// @dev #4475 per leg: a line below the borrower's bound for that leg
+    ///      refuses the stamp by the leg's asset; a bound at the line passes.
+    function test_stamps_borrowerBoundPerLeg() public {
+        f.setBasketLoan(11, LEND, 1500e18, _legs(1000e18, 500e18, 2000e18, true));
+        uint16[] memory bounds = new uint16[](3);
+        bounds[2] = uint16(f.line(0)) + 1;
+        vm.expectRevert(abi.encodeWithSelector(BasketFacet.BasketLegLineBelowBound.selector, C, f.line(0), bounds[2]));
+        f.stampAsDiamondWith(11, bounds);
+        vm.expectRevert(abi.encodeWithSelector(BasketFacet.BasketLegCountMismatch.selector, 3, 2));
+        f.stampAsDiamondWith(11, new uint16[](2));
+        (bounds[0], bounds[1], bounds[2]) = (uint16(f.line(2)), uint16(f.line(1)), uint16(f.line(0)));
+        f.stampAsDiamondWith(11, bounds);
+        assertEq(f.getBasketLegStamps(11).length, 3);
     }
 
     function test_health_failsClosed() public {

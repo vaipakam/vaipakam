@@ -121,6 +121,11 @@
         "name": "tier",
         "type": "uint8",
         "internalType": "uint8"
+      },
+      {
+        "name": "lineBps",
+        "type": "uint16",
+        "internalType": "uint16"
       }
     ],
     "stateMutability": "view"
@@ -414,6 +419,11 @@
         "name": "loanId",
         "type": "uint256",
         "internalType": "uint256"
+      },
+      {
+        "name": "minLinesBps",
+        "type": "uint16[]",
+        "internalType": "uint16[]"
       }
     ],
     "outputs": [],
