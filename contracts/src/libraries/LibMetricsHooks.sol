@@ -152,7 +152,7 @@ library LibMetricsHooks {
         // `claimAsLenderWithRetry`. Loans stay in the index across
         // Active ↔ FallbackPending edges (both are matchable); terminal
         // transitions remove via swap-and-pop in `onLoanStatusChanged`.
-        address cAsset = LibLoanCollateral.asset(loan);
+        address cAsset = LibLoanCollateral.pairKeyAsset(loan);
         uint256[] storage pairLoans = s.assetPairActiveLoanIds[loan.principalAsset][cAsset];
         pairLoans.push(id);
         s.assetPairActiveLoanIdsPos[loan.principalAsset][cAsset][id] = pairLoans.length;
@@ -352,7 +352,7 @@ library LibMetricsHooks {
 
         // Per-asset-pair active index — the OfferBook 2-filter
         // surface reads from this map. Push + record 1-based pos.
-        address cAsset = LibLoanCollateral.asset(offer);
+        address cAsset = LibLoanCollateral.pairKeyAsset(offer);
         uint256[] storage pairOffers = s.assetPairActiveOfferIds[offer.lendingAsset][cAsset];
         pairOffers.push(id);
         s.assetPairActiveOfferIdsPos[offer.lendingAsset][cAsset][id] = pairOffers.length;
@@ -467,7 +467,7 @@ library LibMetricsHooks {
     ) private {
         LibVaipakam.Offer storage o = s.offers[id];
         address la = o.lendingAsset;
-        address ca = LibLoanCollateral.asset(o);
+        address ca = LibLoanCollateral.pairKeyAsset(o);
         uint256 pos = s.assetPairActiveOfferIdsPos[la][ca][id];
         if (pos == 0) return;
         uint256[] storage list = s.assetPairActiveOfferIds[la][ca];
@@ -495,7 +495,7 @@ library LibMetricsHooks {
         LibVaipakam.Storage storage s,
         LibVaipakam.Loan storage loan
     ) private {
-        _removeFromPairLoanList(s, loan.id, loan.principalAsset, LibLoanCollateral.asset(loan));
+        _removeFromPairLoanList(s, loan.id, loan.principalAsset, LibLoanCollateral.pairKeyAsset(loan));
     }
 
     function _removeFromPairLoanList(LibVaipakam.Storage storage s, uint256 id, address pa, address ca) private {

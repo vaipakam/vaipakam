@@ -179,10 +179,8 @@ export const DOC_COVERAGE: Readonly<Record<string, DocCoverage>> = {
   'Collateral sale listing (`prepayListingEnabled`, `prepayListingBufferBps`)': {
     shown: ['prepayListingEnabled', 'prepayListingBufferBps'],
   },
-  // #4537 — the basket-collateral switch. The shared reader does not
-  // publish it on this branch yet; the basket-collateral branch adds the
-  // getter and shows it.
-  'Basket loans (`basketsEnabled`)': { notShown: 'not-read-yet' },
+  // #4537 — the basket-collateral switch.
+  'Basket loans (`basketsEnabled`)': { shown: ['basketsEnabled'] },
   'VPFI fee-discount price (`weiPerVpfi`, `ethPriceAsset`)': {
     shown: ['vpfiDiscountWeiPerVpfi', 'vpfiDiscountEthPriceAsset'],
   },

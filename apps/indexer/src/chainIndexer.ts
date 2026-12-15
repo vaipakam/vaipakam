@@ -201,6 +201,7 @@ import {
 } from './userVaults';
 import { fillSettingsHistory, historyAddresses, historyStatements, type RawLog } from './stateHistory';
 import { fillStatementPrices, readPricesAt, recordBlockPrices } from './statement/prices';
+import { recordLegRead, refreshCollateralLegs, type CollateralLeg } from './collateralLegs';
 import { LAST_EVENT_SET, UNKNOWN_POSITION, eventPosition, lastEventBinds, readPosition, type RowPosition } from './lastEvent';
 
 /** Resolve a chain's deployBlock from the consolidated deployments
@@ -3577,7 +3578,7 @@ export interface DecodedLog {
   logIndex: number;
 }
 
-async function processOfferLogs(
+export async function processOfferLogs(
   logs: DecodedLog[],
   env: Env,
   chainId: number,
@@ -3674,9 +3675,28 @@ async function processOfferLogs(
   // companion (same transaction as OfferCreated). Written with the row; a
   // later OfferModified in the batch replays over it in log order.
   const createdLink = new Map<bigint, number>();
+  // #4537 — a basket offer's legs, from BasketLegsOffered (same step as
+  // OfferCreated, whose companions name no collateral). An offer leg's
+  // opening cap is always zero (it is stamped only when a loan opens), so the
+  // event states the whole record `getOfferCollateral` would answer.
+  const basketLegsOffered: { offerId: bigint; blockNumber: bigint; legs: CollateralLeg[] }[] = [];
   for (const log of logs) {
     const a = log.args;
-    if (log.eventName === 'OfferCreatedDetails') {
+    if (log.eventName === 'BasketLegsOffered') {
+      const assets = a.assets as readonly Address[];
+      const amounts = a.amounts as readonly bigint[];
+      const caps = a.lenderCapsBps as readonly (number | bigint)[];
+      basketLegsOffered.push({
+        offerId: a.offerId as bigint,
+        blockNumber: log.blockNumber,
+        legs: assets.map((asset, i) => ({
+          asset: asset.toLowerCase(),
+          amount: BigInt(amounts[i] ?? 0n),
+          openingCapBps: 0,
+          lenderCapBps: Number(caps[i] ?? 0),
+        })),
+      });
+    } else if (log.eventName === 'OfferCreatedDetails') {
       createdLink.set(a.offerId as bigint, Number((a.fields as { linkKind: number | bigint }).linkKind));
     } else if (log.eventName === 'OfferCreated') {
       created.push({
@@ -3981,6 +4001,14 @@ async function processOfferLogs(
       )
       .run();
     if ((result.meta?.changes ?? 0) > 0) newOffers++;
+  }
+
+  // #4537 — record each basket offer's legs at the event's block. The
+  // collateral-legs lane then finds the read as current (its block is the
+  // offer's last event) and makes no chain read for it. A replay of an older
+  // range never overwrites legs a later read recorded.
+  for (const b of basketLegsOffered) {
+    await recordLegRead(env.DB, chainId, 'offer', Number(b.offerId), b.blockNumber, { kind: 'basket', legs: b.legs }, now);
   }
 
   let statusUpdates = 0;
@@ -4688,6 +4716,17 @@ export async function runHealLanes(
       // the values are immutable for the loan's lifetime; the next tick
       // skips them via the `lender_token_id = '0'` predicate.
       loanDetailRefreshes = await refreshStubLoans(client, diamond, chainId, env, budget, atBlock);
+      // #4537 part E — the legs of basket loans and offers an event has
+      // touched since their last read, at the same settled block. After the
+      // stub heals, because a stub's empty collateral is a placeholder, not a
+      // basket. See collateralLegs.ts.
+      // A leg read changes what the loan and offer routes serve, so it counts
+      // as a detail refresh: the push frame then carries the coarse
+      // `offer.changed` / `loan.changed` keys, truncated like a stub heal
+      // (the holders are not enumerated), and clients refetch.
+      const legReads = await refreshCollateralLegs(client, diamond, chainId, env, budget, atBlock);
+      detailRefreshes += legReads.offers;
+      loanDetailRefreshes += legReads.loans;
     } else {
       console.warn(`[chainIndexer] stub heals NOT RUNNING on chain ${chainId}: the head is a guess, not a settled block`);
     }

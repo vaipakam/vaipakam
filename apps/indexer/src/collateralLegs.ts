@@ -1,0 +1,384 @@
+/**
+ * #4537 part E — the collateral legs of basket loans and basket offers.
+ *
+ * A basket loan or offer pledges two or three ERC-20 collateral legs, and its
+ * single-collateral columns (`collateral_asset`, `collateral_amount`) are
+ * empty: the zero address and zero. The legs are the whole collateral, so
+ * this lane reads them from the Diamond and keeps them in `collateral_legs`
+ * (migration 0152), where every surface that shows a loan's or an offer's
+ * collateral reads them.
+ *
+ * WHERE THE LEGS COME FROM. Until the leg events (`BasketLegsOpened` and the
+ * per-leg moves) are on the contract, the legs come from the Diamond's own
+ * views, `getLoanCollateral(loanId)` / `getOfferCollateral(offerId)`, read at
+ * the pass's SETTLED block, the block the other heal lanes read at (#2201).
+ * The views answer a kind (Single or Basket) and the leg list.
+ *
+ * WHEN A HOLDER IS READ. Each read is recorded in `collateral_leg_reads` with
+ * the block it was taken at and what it found. A row is read again when an
+ * event has touched it after that block (its `last_event_block`, #3921), and
+ * only once the settled block has reached that event, so a read never stands
+ * in for a state it did not see. The record names the state instead of
+ * inferring it from the legs table: a holder whose read found no legs (a
+ * deleted offer, a refused read) leaves the queue the same way as one that
+ * found three.
+ *
+ * WHICH HOLDERS. Only rows whose single collateral is empty and which are not
+ * stubs: a stub loan or offer carries a zero placeholder until its details
+ * heal, so it waits for that heal first. A Single answer for such a row is a
+ * disagreement worth knowing about, so it is logged; the row is recorded as
+ * read so it does not hold the queue.
+ */
+import { BaseError, ContractFunctionRevertedError, type Address, type PublicClient } from 'viem';
+import { redactedError } from '@vaipakam/lib/errorDescription';
+import { DIAMOND_BASKET_ABI } from './diamondAbi';
+import { affords, type Cost, type TickBudget } from './subrequestBudget';
+import type { Env } from './env';
+
+export type LegHolderKind = 'loan' | 'offer';
+
+/** One leg as the Diamond reports it. */
+export interface CollateralLeg {
+  asset: string;
+  amount: bigint;
+  openingCapBps: number;
+  lenderCapBps: number;
+}
+
+/** What one read found. `refused` is a revert: the chain's own answer that
+ *  it has no record to report (for example a deleted offer), not a transport
+ *  failure, which is thrown and retried next tick. */
+export type LegReadResult =
+  | { kind: 'single' }
+  | { kind: 'basket'; legs: CollateralLeg[] }
+  | { kind: 'refused' };
+
+/** `LibVaipakam.CollateralKind`: Single = 0, Basket = 1. */
+const COLLATERAL_KIND_BASKET = 1;
+
+/** How many holders of each kind one pass reads at most. */
+export const LEG_READ_BATCH = 10;
+
+/** The most legs a basket holds (design rule: 2 to 3 legs). */
+const MAX_LEGS = 3;
+
+/** One holder: the view read on the chain, then the write batch, which D1
+ *  meters per statement (`meterD1`): the DELETE, one INSERT per leg and the
+ *  read record's INSERT. Sized for the largest basket so a holder is only
+ *  started when its whole batch fits. */
+const LEG_READ_COST: Cost = { external: 1, d1Queries: 2 + MAX_LEGS };
+/** The selection: one D1 read per holder kind. */
+const LEG_SELECTION_COST: Cost = { external: 0, d1Queries: 1 };
+
+const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
+
+/** Read one holder's collateral from the Diamond at `atBlock`. */
+export async function readCollateralLegs(
+  client: Pick<PublicClient, 'readContract'>,
+  diamond: Address,
+  holder: LegHolderKind,
+  id: number,
+  atBlock: bigint,
+): Promise<LegReadResult> {
+  let answer: readonly [number, readonly { asset: Address; amount: bigint; openingCapBps: number; lenderCapBps: number }[]];
+  try {
+    answer = (await client.readContract({
+      address: diamond,
+      abi: DIAMOND_BASKET_ABI,
+      functionName: holder === 'loan' ? 'getLoanCollateral' : 'getOfferCollateral',
+      args: [BigInt(id)],
+      blockNumber: atBlock,
+    })) as typeof answer;
+  } catch (err) {
+    if (isRevert(err)) return { kind: 'refused' };
+    throw err;
+  }
+  const [kind, legs] = answer;
+  if (Number(kind) !== COLLATERAL_KIND_BASKET) return { kind: 'single' };
+  return {
+    kind: 'basket',
+    legs: legs.map((l) => ({
+      asset: l.asset.toLowerCase(),
+      amount: BigInt(l.amount),
+      openingCapBps: Number(l.openingCapBps),
+      lenderCapBps: Number(l.lenderCapBps),
+    })),
+  };
+}
+
+function isRevert(err: unknown): boolean {
+  return err instanceof BaseError && err.walk((e) => e instanceof ContractFunctionRevertedError) !== null;
+}
+
+/**
+ * Record one read: the holder's legs replaced as a set, and the read itself,
+ * in one D1 batch so the two never disagree.
+ */
+export async function recordLegRead(
+  db: D1Database,
+  chainId: number,
+  holder: LegHolderKind,
+  id: number,
+  atBlock: bigint,
+  result: LegReadResult,
+  now: number,
+): Promise<void> {
+  const legs = result.kind === 'basket' ? result.legs : [];
+  const statements: D1PreparedStatement[] = [
+    db
+      .prepare(
+        `DELETE FROM collateral_legs
+          WHERE chain_id = ? AND holder_kind = ? AND holder_id = ? AND leg_index >= ?
+            AND read_block <= ?`,
+      )
+      .bind(chainId, holder, id, legs.length, Number(atBlock)),
+  ];
+  legs.forEach((leg, index) => {
+    statements.push(
+      db
+        .prepare(
+          `INSERT INTO collateral_legs
+             (chain_id, holder_kind, holder_id, leg_index, asset, amount,
+              opening_cap_bps, lender_cap_bps, read_block, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT (chain_id, holder_kind, holder_id, leg_index) DO UPDATE SET
+             asset = excluded.asset, amount = excluded.amount,
+             opening_cap_bps = excluded.opening_cap_bps,
+             lender_cap_bps = excluded.lender_cap_bps,
+             read_block = excluded.read_block, updated_at = excluded.updated_at
+           WHERE excluded.read_block >= collateral_legs.read_block`,
+        )
+        .bind(chainId, holder, id, index, leg.asset, leg.amount.toString(), leg.openingCapBps, leg.lenderCapBps, Number(atBlock), now),
+    );
+  });
+  statements.push(
+    db
+      .prepare(
+        `INSERT INTO collateral_leg_reads (chain_id, holder_kind, holder_id, read_block, found, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT (chain_id, holder_kind, holder_id) DO UPDATE SET
+           read_block = excluded.read_block, found = excluded.found, updated_at = excluded.updated_at
+         WHERE excluded.read_block >= collateral_leg_reads.read_block`,
+      )
+      .bind(chainId, holder, id, Number(atBlock), result.kind, now),
+  );
+  await db.batch(statements);
+}
+
+/** The holders of one kind whose legs need a read at `atBlock`. */
+export async function selectLegHolders(
+  db: D1Database,
+  chainId: number,
+  holder: LegHolderKind,
+  atBlock: bigint,
+  limit: number = LEG_READ_BATCH,
+): Promise<number[]> {
+  // Two fixed statements rather than one with the table name spliced in, so
+  // the SQL-vs-schema guard reads both against the schema.
+  const binds = [chainId, ZERO_ADDRESS, Number(atBlock), limit] as const;
+  const rows =
+    holder === 'loan'
+      ? await db
+          .prepare(
+            `SELECT h.loan_id AS id FROM loans h
+              LEFT JOIN collateral_leg_reads r
+                ON r.chain_id = h.chain_id AND r.holder_kind = 'loan' AND r.holder_id = h.loan_id
+              WHERE h.chain_id = ? AND h.is_stub = 0 AND h.collateral_asset = ?
+                AND h.asset_type = 0 AND h.collateral_asset_type = 0
+                AND COALESCE(h.last_event_block, 0) <= ?
+                AND (r.read_block IS NULL OR r.read_block < COALESCE(h.last_event_block, 0))
+              ORDER BY COALESCE(r.read_block, -1) ASC, h.loan_id ASC
+              LIMIT ?`,
+          )
+          .bind(...binds)
+          .all<{ id: number }>()
+      : await db
+          .prepare(
+            `SELECT h.offer_id AS id FROM offers h
+              LEFT JOIN collateral_leg_reads r
+                ON r.chain_id = h.chain_id AND r.holder_kind = 'offer' AND r.holder_id = h.offer_id
+              WHERE h.chain_id = ? AND h.is_stub = 0 AND h.collateral_asset = ?
+                AND h.asset_type = 0 AND h.collateral_asset_type = 0
+                AND COALESCE(h.last_event_block, 0) <= ?
+                AND (r.read_block IS NULL OR r.read_block < COALESCE(h.last_event_block, 0))
+              ORDER BY COALESCE(r.read_block, -1) ASC, h.offer_id ASC
+              LIMIT ?`,
+          )
+          .bind(...binds)
+          .all<{ id: number }>();
+  return (rows.results ?? []).map((r) => Number(r.id));
+}
+
+/**
+ * The lane: read the legs of every basket loan and offer an event has touched
+ * since its last read, at the settled block. Returns how many holders of each
+ * kind it read, which the pass counts as detail refreshes (push invalidation).
+ * A transport failure stops the lane; the rest wait for the next tick.
+ */
+export async function refreshCollateralLegs(
+  client: Pick<PublicClient, 'readContract'>,
+  diamond: Address,
+  chainId: number,
+  env: Pick<Env, 'DB'>,
+  budget: TickBudget,
+  atBlock: bigint,
+  now: number = Math.floor(Date.now() / 1000),
+): Promise<{ loans: number; offers: number }> {
+  const read = { loans: 0, offers: 0 };
+  for (const holder of ['loan', 'offer'] as const) {
+    if (!affords(budget, LEG_SELECTION_COST)) return read;
+    const ids = await selectLegHolders(env.DB, chainId, holder, atBlock);
+    for (const id of ids) {
+      if (!affords(budget, LEG_READ_COST)) return read;
+      let result: LegReadResult;
+      try {
+        result = await readCollateralLegs(client, diamond, holder, id, atBlock);
+      } catch (err) {
+        console.warn(`[collateralLegs] ${holder} ${id} read failed on chain ${chainId}; retried next tick`, redactedError(err));
+        return read;
+      }
+      if (result.kind === 'single') {
+        console.warn(`[collateralLegs] ${holder} ${id} on chain ${chainId} has no single collateral recorded but the Diamond reports single collateral`);
+      }
+      await recordLegRead(env.DB, chainId, holder, id, atBlock, result, now);
+      if (holder === 'loan') read.loans += 1;
+      else read.offers += 1;
+    }
+  }
+  return read;
+}
+
+/** A leg as the routes serve it. `amount` is a decimal string. */
+export interface StoredLeg {
+  asset: string;
+  amount: string;
+  openingCapBps: number;
+  lenderCapBps: number;
+  readBlock: number;
+}
+
+/**
+ * What a route serves for a holder's collateral legs.
+ *
+ * - `null`: the holder has single collateral (its own columns say so).
+ * - `{ state: 'not-read' }`: its single collateral is empty, so it is a
+ *   basket or a stub, and the legs have not been read since the last event
+ *   that touched it. The legs are UNKNOWN, never "none".
+ * - `{ state: 'read', ... }`: what the last read found, at `readBlock`.
+ *   `found: 'basket'` carries the legs; `'single'` and `'refused'` carry none
+ *   and say why.
+ *
+ * Legs from an older read than the row's last event are not served as
+ * current: the row reads `not-read` until the lane catches up.
+ */
+export type CollateralLegsJson =
+  | null
+  | { state: 'not-read' }
+  | { state: 'read'; found: 'basket' | 'single' | 'refused'; readBlock: number; legs: StoredLeg[] };
+
+/** What the legs answer needs from a loan or offer row. */
+export interface LegHolderRow {
+  id: number;
+  collateralAsset: string | null;
+  assetType: number;
+  collateralAssetType: number;
+  lastEventBlock: number | null;
+}
+
+/** The legs answer for each holder row, in one read of each table. */
+export async function collateralLegsJson(
+  db: D1Database,
+  chainId: number,
+  holder: LegHolderKind,
+  rows: readonly LegHolderRow[],
+): Promise<Map<number, CollateralLegsJson>> {
+  const out = new Map<number, CollateralLegsJson>();
+  // A basket is an ERC-20 lending asset over ERC-20 legs with no single
+  // collateral recorded. A rental (an NFT lending asset) also carries zero
+  // collateral, so the asset types are part of the test: a rental is never
+  // read as a basket.
+  const empty = rows.filter(
+    (r) =>
+      r.assetType === 0 &&
+      r.collateralAssetType === 0 &&
+      (r.collateralAsset ?? '').toLowerCase() === ZERO_ADDRESS,
+  );
+  for (const r of rows) if (!empty.includes(r)) out.set(r.id, null);
+  if (empty.length === 0) return out;
+  const ids = empty.map((r) => r.id);
+  // ONE statement, so the read record and its legs come from one snapshot:
+  // a read committed between two separate queries could pair one read's
+  // block and finding with another read's legs. Legs are joined on the read's
+  // own block, so a leg row from any other read is never served under it.
+  let joined: {
+    holder_id: number;
+    read_block: number;
+    found: 'basket' | 'single' | 'refused';
+    leg_index: number | null;
+    asset: string | null;
+    amount: string | null;
+    opening_cap_bps: number | null;
+    lender_cap_bps: number | null;
+  }[];
+  try {
+    joined =
+      (
+        await db
+          .prepare(
+            `SELECT r.holder_id, r.read_block, r.found,
+                    l.leg_index, l.asset, l.amount, l.opening_cap_bps, l.lender_cap_bps
+               FROM collateral_leg_reads r
+               LEFT JOIN collateral_legs l
+                 ON l.chain_id = r.chain_id AND l.holder_kind = r.holder_kind
+                AND l.holder_id = r.holder_id AND l.read_block = r.read_block
+                AND r.found = 'basket'
+              WHERE r.chain_id = ? AND r.holder_kind = ?
+                AND r.holder_id IN (SELECT value FROM json_each(?))
+              ORDER BY r.holder_id, l.leg_index`,
+          )
+          .bind(chainId, holder, JSON.stringify(ids))
+          .all<(typeof joined)[number]>()
+      ).results ?? [];
+  } catch (err) {
+    // A route must tolerate the previous schema (migrations land while the
+    // old build serves, and a new build can serve before they land): before
+    // 0152 no legs were ever read, which is exactly `not-read`.
+    if (!isMissingTable(err)) throw err;
+    for (const r of empty) out.set(r.id, { state: 'not-read' });
+    return out;
+  }
+  const readBy = new Map<number, { read_block: number; found: 'basket' | 'single' | 'refused' }>();
+  const legs = new Map<number, StoredLeg[]>();
+  for (const row of joined) {
+    const id = Number(row.holder_id);
+    readBy.set(id, { read_block: Number(row.read_block), found: row.found });
+    if (row.leg_index === null || row.asset === null || row.amount === null) continue;
+    const list = legs.get(id) ?? [];
+    list.push({
+      asset: row.asset,
+      amount: row.amount,
+      openingCapBps: Number(row.opening_cap_bps),
+      lenderCapBps: Number(row.lender_cap_bps),
+      readBlock: Number(row.read_block),
+    });
+    legs.set(id, list);
+  }
+  for (const r of empty) {
+    const read = readBy.get(r.id);
+    if (!read || Number(read.read_block) < (r.lastEventBlock ?? 0)) {
+      out.set(r.id, { state: 'not-read' });
+      continue;
+    }
+    out.set(r.id, {
+      state: 'read',
+      found: read.found,
+      readBlock: Number(read.read_block),
+      legs: read.found === 'basket' ? (legs.get(r.id) ?? []) : [],
+    });
+  }
+  return out;
+}
+
+function isMissingTable(err: unknown): boolean {
+  return err instanceof Error && /no such table: collateral_leg/.test(err.message);
+}

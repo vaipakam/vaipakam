@@ -1,0 +1,217 @@
+// SPDX-License-Identifier: BUSL-1.1
+pragma solidity ^0.8.29;
+
+import {SetupTest} from "./SetupTest.t.sol";
+import {BasketFacet} from "../src/facets/BasketFacet.sol";
+import {BasketOfferFacet} from "../src/facets/BasketOfferFacet.sol";
+import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
+import {OracleFacet} from "../src/facets/OracleFacet.sol";
+import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
+import {MetricsDashboardFacet} from "../src/facets/MetricsDashboardFacet.sol";
+import {MetricsFacet} from "../src/facets/MetricsFacet.sol";
+import {LibMetricsTypes} from "../src/libraries/LibMetricsTypes.sol";
+import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../src/libraries/LibLoanCollateral.sol";
+import {LibEncumbrance} from "../src/libraries/LibEncumbrance.sol";
+import {LibBasketOfferCreate} from "../src/libraries/LibBasketOfferCreate.sol";
+import {ERC20Mock} from "./mocks/ERC20Mock.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+
+/// @notice #4537 A3 — posting and cancelling a basket offer.
+contract BasketOfferTest is SetupTest {
+    event BasketLegsOffered(uint256 indexed offerId, address[] assets, uint256[] amounts, uint16[] lenderCapsBps);
+
+    address internal legB;
+
+    function setUp() public {
+        setupHelper();
+        legB = address(new ERC20Mock("MockLegB", "MLB", 18));
+        ERC20Mock(legB).mint(borrower, 100_000 ether);
+        _priced(mockCollateralERC20);
+        _priced(legB);
+        vm.prank(owner);
+        BasketFacet(address(diamond)).setBasketsEnabled(true);
+    }
+
+    function _priced(address asset) internal {
+        mockOracleLiquidity(asset, LibVaipakam.LiquidityStatus.Liquid);
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getAssetPriceStatus.selector, asset),
+            abi.encode(OracleFacet.PriceStatus.Priced, uint256(1e8), uint8(8))
+        );
+    }
+
+    function _params(LibVaipakam.OfferType side) internal view returns (LibVaipakam.CreateOfferParams memory p) {
+        p.offerType = side;
+        p.lendingAsset = mockERC20;
+        p.amount = 1_000 ether;
+        p.amountMax = 1_000 ether;
+        p.interestRateBps = 500;
+        p.interestRateBpsMax = 500;
+        p.durationDays = 30;
+        p.assetType = LibVaipakam.AssetType.ERC20;
+        p.collateralAssetType = LibVaipakam.AssetType.ERC20;
+        p.creatorRiskAndTermsConsent = true;
+        p.prepayAsset = mockERC20;
+        p.fillMode = side == LibVaipakam.OfferType.Borrower ? LibVaipakam.FillMode.Aon : LibVaipakam.FillMode.Partial;
+        p.maxLiqDiscountBps = 10_000;
+    }
+
+    function _lenderLegs() internal view returns (LibVaipakam.BasketLeg[] memory legs) {
+        legs = new LibVaipakam.BasketLeg[](2);
+        legs[0] = LibVaipakam.BasketLeg(mockCollateralERC20, 0, 0, 6000);
+        legs[1] = LibVaipakam.BasketLeg(legB, 0, 0, 5000);
+    }
+
+    function _borrowerLegs() internal view returns (LibVaipakam.BasketLeg[] memory legs) {
+        legs = new LibVaipakam.BasketLeg[](2);
+        legs[0] = LibVaipakam.BasketLeg(mockCollateralERC20, 900 ether, 0, 0);
+        legs[1] = LibVaipakam.BasketLeg(legB, 900 ether, 0, 0);
+    }
+
+    function _postLender() internal returns (uint256 offerId) {
+        vm.prank(lender);
+        offerId = BasketOfferFacet(address(diamond)).createBasketOffer(
+            _params(LibVaipakam.OfferType.Lender), _lenderLegs(), type(uint64).max
+        );
+    }
+
+    function test_lenderBasketOfferIsPostedWithItsLegs() public {
+        uint256 before = IERC20(mockERC20).balanceOf(lender);
+        address[] memory assets = new address[](2);
+        assets[0] = mockCollateralERC20;
+        assets[1] = legB;
+        uint256[] memory amounts = new uint256[](2);
+        uint16[] memory caps = new uint16[](2);
+        caps[0] = 6000;
+        caps[1] = 5000;
+        vm.expectEmit(false, false, false, true, address(diamond));
+        emit BasketLegsOffered(0, assets, amounts, caps);
+        uint256 offerId = _postLender();
+
+        assertEq(before - IERC20(mockERC20).balanceOf(lender), 1_000 ether, "principal into the vault");
+        (LibVaipakam.CollateralKind kind, LibVaipakam.BasketLeg[] memory legs) =
+            BasketFacet(address(diamond)).getOfferCollateral(offerId);
+        assertEq(uint8(kind), uint8(LibVaipakam.CollateralKind.Basket));
+        assertEq(legs.length, 2);
+        assertEq(legs[0].asset, mockCollateralERC20);
+        assertEq(legs[0].lenderCapBps, 6000);
+        assertEq(legs[1].asset, legB);
+        assertEq(legs[1].lenderCapBps, 5000);
+    }
+
+    function test_lenderBasketOfferCanBeCancelled() public {
+        uint256 offerId = _postLender();
+        vm.warp(block.timestamp + LibVaipakam.MIN_OFFER_CANCEL_DELAY + 1);
+        vm.prank(lender);
+        OfferCancelFacet(address(diamond)).cancelOffer(offerId);
+        // The offer record is gone, so its collateral reads as none.
+        (, LibVaipakam.BasketLeg[] memory legs) = BasketFacet(address(diamond)).getOfferCollateral(offerId);
+        assertEq(legs.length, 0, "a cancelled offer holds no collateral");
+    }
+
+    /// A basket row in a batched read states its kind and leaves the single
+    /// collateral fields empty, so one basket never blanks a mixed page.
+    function test_batchedReadsCarryABasketRowBesideASingleOne() public {
+        uint256 basketId = _postLender();
+        ERC20Mock(mockERC20).mint(lender, 1_000 ether);
+        LibVaipakam.CreateOfferParams memory p = _params(LibVaipakam.OfferType.Lender);
+        p.collateralAsset = mockCollateralERC20;
+        p.collateralAmount = 1_800 ether;
+        p.collateralAmountMax = 1_800 ether;
+        vm.prank(lender);
+        uint256 singleId = OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+
+        uint256[] memory ids = new uint256[](2);
+        ids[0] = basketId;
+        ids[1] = singleId;
+        LibMetricsTypes.OfferView[] memory views = MetricsDashboardFacet(address(diamond)).getOffersWithState(ids);
+        assertEq(uint8(views[0].collateralKind), uint8(LibVaipakam.CollateralKind.Basket));
+        assertEq(views[0].collateralAsset, address(0), "basket row names no single asset");
+        assertEq(views[0].collateralAmount, 0);
+        assertEq(uint8(views[1].collateralKind), uint8(LibVaipakam.CollateralKind.Single));
+        assertEq(views[1].collateralAsset, mockCollateralERC20);
+
+        (LibMetricsTypes.OfferSummary[] memory all,) =
+            MetricsFacet(address(diamond)).getUserAllOffersWithDetails(lender, 0, 10);
+        assertEq(all.length, 2);
+        assertEq(uint8(all[0].collateralKind), uint8(LibVaipakam.CollateralKind.Basket));
+        (LibMetricsTypes.OfferSummary[] memory dash,) =
+            MetricsDashboardFacet(address(diamond)).getUserDashboardOffers(lender, false, 0, 10);
+        assertEq(dash.length, 2);
+    }
+
+    function test_refusedWhileSwitchedOff() public {
+        vm.prank(owner);
+        BasketFacet(address(diamond)).setBasketsEnabled(false);
+        vm.prank(lender);
+        vm.expectRevert(BasketFacet.BasketsDisabled.selector);
+        BasketOfferFacet(address(diamond)).createBasketOffer(
+            _params(LibVaipakam.OfferType.Lender), _lenderLegs(), type(uint64).max
+        );
+    }
+
+    function test_lenderLegWithoutItsOwnCapRefused() public {
+        LibVaipakam.BasketLeg[] memory legs = _lenderLegs();
+        legs[1].lenderCapBps = 0;
+        vm.prank(lender);
+        vm.expectRevert(abi.encodeWithSelector(BasketFacet.BasketLegTermsInvalid.selector, legB));
+        BasketOfferFacet(address(diamond)).createBasketOffer(
+            _params(LibVaipakam.OfferType.Lender), legs, type(uint64).max
+        );
+    }
+
+    function test_unpricedLegRefused() public {
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getAssetPriceStatus.selector, legB),
+            abi.encode(OracleFacet.PriceStatus.Divergent, uint256(0), uint8(0))
+        );
+        vm.prank(lender);
+        vm.expectRevert(abi.encodeWithSelector(BasketFacet.BasketLegNotPriced.selector, legB, uint8(2)));
+        BasketOfferFacet(address(diamond)).createBasketOffer(
+            _params(LibVaipakam.OfferType.Lender), _lenderLegs(), type(uint64).max
+        );
+    }
+
+    function test_illiquidLegRefused() public {
+        mockOracleLiquidity(legB, LibVaipakam.LiquidityStatus.Illiquid);
+        vm.prank(lender);
+        vm.expectRevert(abi.encodeWithSelector(BasketFacet.BasketLegNotLiquid.selector, legB));
+        BasketOfferFacet(address(diamond)).createBasketOffer(
+            _params(LibVaipakam.OfferType.Lender), _lenderLegs(), type(uint64).max
+        );
+    }
+
+    function test_singleCollateralFieldRefused() public {
+        LibVaipakam.CreateOfferParams memory p = _params(LibVaipakam.OfferType.Lender);
+        p.collateralAsset = mockCollateralERC20;
+        vm.prank(lender);
+        vm.expectRevert(LibBasketOfferCreate.BasketOfferShapeInvalid.selector);
+        BasketOfferFacet(address(diamond)).createBasketOffer(p, _lenderLegs(), type(uint64).max);
+    }
+
+    function test_borrowerBasketOfferMustFillWhole() public {
+        LibVaipakam.CreateOfferParams memory p = _params(LibVaipakam.OfferType.Borrower);
+        p.fillMode = LibVaipakam.FillMode.Partial;
+        vm.prank(borrower);
+        vm.expectRevert(LibBasketOfferCreate.BasketOfferShapeInvalid.selector);
+        BasketOfferFacet(address(diamond)).createBasketOffer(p, _borrowerLegs(), type(uint64).max);
+    }
+
+    /// @dev Until part B writes the basket lien, a borrower's basket offer
+    ///      fails closed at the lock: nothing is taken without a lien.
+    function test_borrowerBasketOfferFailsClosedUntilTheLienExists() public {
+        vm.startPrank(borrower);
+        IERC20(mockCollateralERC20).approve(address(diamond), type(uint256).max);
+        IERC20(legB).approve(address(diamond), type(uint256).max);
+        vm.expectRevert(
+            abi.encodeWithSelector(LibLoanCollateral.BasketNotSupported.selector, LibEncumbrance.LIEN_OFFER_BASKET)
+        );
+        BasketOfferFacet(address(diamond)).createBasketOffer(
+            _params(LibVaipakam.OfferType.Borrower), _borrowerLegs(), type(uint64).max
+        );
+        vm.stopPrank();
+    }
+}

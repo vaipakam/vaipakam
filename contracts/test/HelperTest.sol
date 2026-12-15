@@ -10,6 +10,7 @@ import {LibTestAcceptTermsCut} from "./helpers/LibTestAcceptTermsCut.sol";
 import {LibTestLoanOpenRecordCut} from "./helpers/LibTestLoanOpenRecordCut.sol";
 import {CadenceAdmissionFacet} from "../src/facets/CadenceAdmissionFacet.sol";
 import {BasketFacet} from "../src/facets/BasketFacet.sol";
+import {BasketOfferFacet} from "../src/facets/BasketOfferFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
 import {SignedOfferMatchFacet} from "../src/facets/SignedOfferMatchFacet.sol";
@@ -812,14 +813,22 @@ contract HelperTest {
         return selectors;
     }
 
+    /// @dev #4537 A3 — `BasketOfferFacet`. Mirrors
+    ///      `DeployDiamond._getBasketOfferSelectors`.
+    function getBasketOfferFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](1);
+        selectors[0] = BasketOfferFacet.createBasketOffer.selector;
+    }
+
     /// @dev #4537 — `BasketFacet`, the basket switch and the collateral reads.
     ///      Mirrors `DeployDiamond._getBasketSelectors`.
     function getBasketFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](4);
+        selectors = new bytes4[](5);
         selectors[0] = BasketFacet.setBasketsEnabled.selector;
         selectors[1] = BasketFacet.basketsEnabled.selector;
         selectors[2] = BasketFacet.getLoanCollateral.selector;
         selectors[3] = BasketFacet.getOfferCollateral.selector;
+        selectors[4] = BasketFacet.requireBasketLegsAdmitted.selector;
     }
 
     /// @dev OfferCancelFacet — cancellation + read views carved out

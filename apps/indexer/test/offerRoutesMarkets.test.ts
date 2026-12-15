@@ -90,6 +90,7 @@ function insertOffer(
     durationDays: number;
     rateBps: number;
     rateBpsMax?: number;
+    collateralAsset?: string;
   },
 ): void {
   h.db
@@ -105,7 +106,7 @@ function insertOffer(
       nextOfferId++,
       o.offerType,
       o.lendingAsset,
-      C1,
+      o.collateralAsset ?? C1,
       o.durationDays,
       o.rateBps,
       o.rateBpsMax ?? o.rateBps,
@@ -312,6 +313,22 @@ describe('GET /offers/markets — signed-book union (Codex #1145 r4)', () => {
     const body = await getMarketsBody(h);
     expect(body.truncated).toBe(false);
     expect(body.markets).toHaveLength(1);
+  });
+
+  it('a basket offer (zero single collateral, #4537) is no pair and makes no market', async () => {
+    const h = freshDb();
+    insertOffer(h, { offerType: 0, lendingAsset: L1, durationDays: 30, rateBps: 500 });
+    insertOffer(h, {
+      offerType: 0,
+      lendingAsset: L1,
+      durationDays: 30,
+      rateBps: 100,
+      collateralAsset: '0x0000000000000000000000000000000000000000',
+    });
+    const markets = await getMarkets(h);
+    expect(markets).toEqual([
+      expect.objectContaining({ lendingAsset: L1, collateralAsset: C1, lenderOffers: 1, bestAskBps: 500 }),
+    ]);
   });
 
   it('an on-chain-only market is untouched by the union (pre-#1145 shape preserved)', async () => {
