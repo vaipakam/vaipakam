@@ -1726,6 +1726,36 @@
     "BasketOfferShapeInvalid": {
       "actor": "user",
       "message": "A basket offer lends a plain token, names its collateral only in the basket, and a borrower's basket offer is filled whole and states its most it will borrow."
+    },
+    "BasketSaleKindNotCarried": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "A basket loan's close-out sale was asked for a step it does not carry. This should not happen; it is a fault of the platform."
+    },
+    "BasketQuoteCount": {
+      "actor": "user",
+      "message": "A basket close-out needs one quote and one list of sale routes for each collateral asset in the basket, in the order the plan gives. Read the plan again and send one per asset."
+    },
+    "BasketLegQuoteOutOfRange": {
+      "actor": "user",
+      "message": "The amount quoted for one collateral asset of the basket is outside what the close-out sells of it now. Nothing moved. Read the plan again and quote within its range."
+    },
+    "BasketLegSaleFailed": {
+      "actor": "user",
+      "message": "Every sale route for one collateral asset of the basket failed, so the close-out stopped there and nothing moved. Another asset is never sold in its place. Try again with other routes."
+    },
+    "NotABasketLoan": {
+      "actor": "user",
+      "message": "This loan holds a single collateral asset, not a basket. Use the single-asset step instead."
+    },
+    "BasketSaleNotDue": {
+      "actor": "user",
+      "message": "Nothing is owed on this basket loan, so there is nothing to sell."
+    },
+    "BasketLegOutOfRange": {
+      "actor": "nobody",
+      "message": "A step named a collateral leg this basket does not have.",
+      "internal": true
     }
   }
 }

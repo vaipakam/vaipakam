@@ -422,6 +422,7 @@ FACETS=(
   "CadenceAdmissionFacet"
   "BasketFacet"
   "BasketOfferFacet"
+  "BasketSaleFacet"
   "RewardClaimWalkFacet"
   "RewardForfeitWalkFacet"
   "RewardSweepWalkFacet"
