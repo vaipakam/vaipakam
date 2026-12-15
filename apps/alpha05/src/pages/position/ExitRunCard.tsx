@@ -12,6 +12,7 @@ import {
   exitBlockers,
   exitCall,
   exitChanged,
+  exitInstructionSet,
   exitOffer,
   exitReceipt,
   measureExit,
@@ -64,7 +65,10 @@ export function ExitRunCard({ loanId, chain, own, meta, borrowerHolder }: ExitRu
   const read = useOwnRead(['position', 'exit', diamond, loanId.toString()], (c) => readExit(c, diamond, loanId), { perBlock: true });
   const [open, setOpen] = useStoredValue<number>(`${exitKey(loanId)}:open`);
   const offer = read.data ? exitOffer(read.data, { account: own.account, borrowerHolder }) : null;
-  if (open === null && read.state !== 'failed' && offer === null) return null;
+  const set = read.data ? exitInstructionSet(read.data) : false;
+  // A live instruction shows the runner's posture even before the run is
+  // due, so the borrower can judge it before relying on it (#4582).
+  if (open === null && read.state !== 'failed' && offer === null && !set) return null;
   return (
     <ExitSection>
       <ReadState read={read}>{() => (offer ? <Offer offer={offer} canOpen={open === null} onOpen={(f) => setOpen(f)} /> : null)}</ReadState>
