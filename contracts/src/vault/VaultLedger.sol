@@ -161,6 +161,14 @@ contract VaultLedger {
         return L.layout().liens[LT.key(class_, ref)];
     }
 
+    /// @notice What the balance under the row of `class_` for `ref` stands
+    ///         under: the owner's latest commitment for it and its renewal
+    ///         terms (#3379 B3 part 2c-3a). Kept while the row is drawn to
+    ///         zero.
+    function standingOf(uint8 class_, uint256 ref) external view returns (LT.Standing memory) {
+        return L.layout().standing[LT.key(class_, ref)];
+    }
+
     /// @notice The most the loan behind this vault's collateral lien for
     ///         `loanId` can owe now (0 if this vault holds no such lien).
     function ceilingOf(uint256 loanId) external view returns (uint256) {

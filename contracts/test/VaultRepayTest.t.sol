@@ -445,7 +445,7 @@ contract VaultRepayTest is SetupTest {
         assertLt(own0, due, "the free balance alone does not cover the due");
         vm.startPrank(borrower);
         IERC20(mockERC20).approve(address(diamond), due);
-        StandingInstructionFacet(address(diamond)).fundBorrowingReserve(0, loanId, 0, due);
+        LibTestOfferPost.fundBorrowingReserve(address(diamond), 0, loanId, 0, due);
         vm.stopPrank();
         assertEq(_own(borrower, mockERC20), own0, "the reserve is not free balance");
 

@@ -799,7 +799,7 @@ contract LenderIntentFacet is
         // unencumbered), so the lien just encumbers them and grows the balance
         // every slot of the owner on the asset lends from, with no wallet
         // round-trip.
-        LibEncumbrance.lienLendingBalance(io.owner, io.lendingAsset, rolledAmount);
+        LibEncumbrance.lienLendingBalance(io.owner, io.lendingAsset, rolledAmount, true);
 
         // The loan leaves its slot (the same release `releaseIntentExposure`
         // performs; a repaid loan has no outstanding principal left) and the
@@ -903,7 +903,7 @@ contract LenderIntentFacet is
                 io.owner, asset, 0, LibVaipakam.trackedHolding(io.owner, asset, 0)
             ) < amount
         ) revert LenderIntentLoanNotRollable();
-        LibEncumbrance.lienLendingBalance(io.owner, asset, amount); // #3811
+        LibEncumbrance.lienLendingBalance(io.owner, asset, amount, true); // #3811
         _syncSlot(io.owner, asset, io.collateralAsset, io.slot); // the ledger
         emit HeldRecommittedToIntent(
             io.owner,

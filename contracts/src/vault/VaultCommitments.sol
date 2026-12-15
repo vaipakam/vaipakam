@@ -70,6 +70,9 @@ contract VaultCommitments {
     error NotDelegateCall();
     /// @notice A step only the vault's Diamond may ask for.
     error CommitmentNotDiamond(address caller);
+    /// @notice The Diamond named row `ref` for a commitment that names its
+    ///         own row, `own`.
+    error CommitmentRefMismatch(bytes32 commitment, uint256 ref, uint256 own);
     /// @notice A step only the vault's owner may take, by its own call.
     error CommitmentNotOwner(address caller);
     /// @notice The commitment was already used or revoked.
@@ -188,10 +191,17 @@ contract VaultCommitments {
             uint8 held = T.heldClass(kind);
             if (held != LT.NONE && amount != 0) R.hold(h, held, asset, tokenId, amount);
         } else {
+            // A kind that names its own row (a lending balance's asset, a
+            // reserve's borrowing) opens only that row.
+            (bool named, uint256 own) = T.refOf(kind, terms);
+            if (named ? own != ref : (kind == T.KIND_RESERVE && uint8(ref) != own)) {
+                revert CommitmentRefMismatch(h, ref, own);
+            }
             L.Layout storage l = L.layout();
             uint256 free = L.freeOf(l, asset, tokenId);
             if (free < amount) revert CommitmentNotFree(h, free, amount);
-            R.open(l, class_, ref, asset, tokenId, amount, h);
+            if (T.widens(kind)) R.widen(l, class_, ref, asset, tokenId, amount, h, T.standingOf(kind, terms));
+            else R.open(l, class_, ref, asset, tokenId, amount, h);
         }
     }
 

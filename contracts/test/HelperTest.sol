@@ -168,6 +168,7 @@ import {VaultAssetRepayFacet} from "../src/facets/VaultAssetRepayFacet.sol";
 import {OfferPriceGuardFacet} from "../src/facets/OfferPriceGuardFacet.sol";
 import {VaultOutflowFacet} from "../src/facets/VaultOutflowFacet.sol";
 import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 contract HelperTest {
 
