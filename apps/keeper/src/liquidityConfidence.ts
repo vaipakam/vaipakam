@@ -80,7 +80,7 @@ import {
   type ReadingSends,
 } from './tierEvidence';
 import { mustSendUnseen, unseenSendRoute, withPrivateOnly } from './submissionRoute';
-import { resolveOpsAlert, sendOpsAlert } from './opsAlert';
+import { resolveOpsAlert, resolveOpsAlertConfirmed, sendOpsAlert } from './opsAlert';
 import { getOpsAlert } from './db';
 import { runNoVerdictAlert, toConfidenceHour, type NoVerdictDeps } from './confidenceNoVerdict';
 import { d1TierAlertDeps, runTierAlert, tierAlertArmed, type AlertContext, type TierObservation } from './tierAlert';
@@ -976,14 +976,15 @@ async function runRelayForChain(
     });
   } else if (unseen !== null && !('refused' in unseen) && !privateRouteAlertCleared.has(chain.id)) {
     // The route is back: clear the alert once. The chain is marked cleared
-    // only when the clear finished inside the pass's alert stop, so a clear
-    // the deadline cut (or never started) is tried again next run.
+    // only when the clear finished inside the pass's alert stop and the record
+    // was actually removed, so a clear the deadline cut, one never started and
+    // one the database refused are all tried again next run.
     const chainId = chain.id;
     const key = `confidence-reading-no-private-route:${chainId}`;
     alertQueue = alertQueue.then(async () => {
       if (Date.now() > alertStartCutoffMs(deadlineMs)) return;
       const done = await settleBy(
-        resolveOpsAlert(env, key).then(() => true),
+        resolveOpsAlertConfirmed(env, key),
         alertStopMs(deadlineMs),
         () => false,
       );
