@@ -6,4 +6,6 @@ Each time a keeper pass decides whether its switch is on, the keeper now also wr
 
 Each write carries the same epoch guard as the keeper's other writes to shared tables. A report from a process still serving a Diamond the indexer has left is refused, not written. A failed write is logged and never affects the pass.
 
+The matcher's held-payment re-commit step now reads its own switch as a step of the matcher pass, as other passes' steps already did. Before, an unset step switch recorded the whole matcher run as switched off, so the new row would have read off while the matcher was running. A check now refuses any pass that judges its own switch more than once.
+
 Advances #4584 and #4582.

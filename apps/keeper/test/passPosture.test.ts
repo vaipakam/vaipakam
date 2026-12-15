@@ -3,8 +3,12 @@
  * can read whether a runner is on. Real SQL on the indexer's migrations; the
  * epoch fence is the one the tick arms.
  */
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getDeployment } from '@vaipakam/contracts/deployments';
+import type { Env } from '../src/env';
+import { passIsArmed, subStepArmed } from '../src/keeper';
 import { armDecisionRecord, noteSwitch, recordedRun, resetDecisionRecordForTest } from '../src/decisionRecord';
 import { disarmEpochFence } from '../src/epochFence';
 import { armPassPosture, reportPassPosture, resetPassPostureForTest } from '../src/passPosture';
@@ -115,5 +119,35 @@ describe('recordedRun hands the switch decision to the posture report', () => {
       }, report('exitRunner')),
     ).rejects.toThrow('pass failed');
     expect(rows().map((r) => r.armed)).toEqual([1]);
+  });
+
+  it("records an armed pass as on whatever its sub-steps' flags say", async () => {
+    armBoth();
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const env = { KEEPER_ENABLED: 'true', KEEPER_PRIVATE_KEY: `0x${'a'.repeat(64)}` } as Env;
+    await recordedRun('matcher', async () => {
+      if (!passIsArmed(env, 'matcher')) return;
+      subStepArmed(env, 'matcher', 'held-payment re-commit', 'HELD_RECOMMIT_ENABLED');
+    }, report('matcher'));
+    expect(rows().map((r) => [r.pass, r.armed])).toEqual([['matcher', 1]]);
+  });
+});
+
+describe('one switch judgement per pass', () => {
+  // `passIsArmed` records the run's switch, and the last call wins, so a
+  // second call inside a pass (for a step of it) would record the whole pass
+  // as off whenever the step is. A step's flag goes through `subStepArmed`.
+  function sources(dir: string): string[] {
+    return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+      e.isDirectory() ? sources(join(dir, e.name)) : e.name.endsWith('.ts') ? [join(dir, e.name)] : [],
+    );
+  }
+  it('no source file outside keeper.ts calls passIsArmed more than once', () => {
+    const src = join(__dirname, '..', 'src');
+    const over = sources(src)
+      .filter((f) => !f.endsWith(join('src', 'keeper.ts')))
+      .map((f) => [f, (readFileSync(f, 'utf8').match(/\bpassIsArmed\(/g) ?? []).length] as const)
+      .filter(([, n]) => n > 1);
+    expect(over).toEqual([]);
   });
 });

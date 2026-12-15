@@ -83,6 +83,7 @@ import { getChainConfigs } from './env';
 import {
   buildKeeperContext,
   passIsArmed,
+  subStepArmed,
   type KeeperContext,
 } from './keeper';
 import { reportSendError } from './submissionQueue';
@@ -2589,8 +2590,11 @@ export async function runMatcher(env: Env, tick: PassTick): Promise<void> {
   const chains: ChainConfig[] = getChainConfigs(env);
   const run = runIndex(tick, 60_000);
   const share = freshLaneShare(env.MATCHER_FRESH_LANE_SHARE);
-  // #3629 — the roll pass's held-payment re-commit step ships disarmed.
-  const recommitArmed = passIsArmed(env, 'matcher.heldRecommit', 'HELD_RECOMMIT_ENABLED');
+  // #3629 — the roll pass's held-payment re-commit step ships disarmed. A
+  // sub-step of the armed matcher pass: `subStepArmed`, never `passIsArmed`,
+  // which would record the whole matcher run as switched off whenever the
+  // step is (#4584: the pass's posture row would then read absent).
+  const recommitArmed = subStepArmed(env, 'matcher', 'held-payment re-commit', 'HELD_RECOMMIT_ENABLED');
   // Chains side by side (#2572 r5, `runWindow.ts` rule 1): one deadline covers
   // the pass, so in series a slow chain would spend every later chain's window.
   await Promise.all(
