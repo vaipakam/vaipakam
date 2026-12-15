@@ -267,6 +267,17 @@ contract BasketSlotTest is SetupTest {
 
     // ─── Single-asset routes refuse the basket key by name ────────────────
 
+    /// A basket slot with no end date reads relend OFF: its loans are not
+    /// rolled or re-committed in v1, so the pair-slot default (on) would
+    /// advertise a reuse no route performs.
+    function test_relendReadsOffForABasketSlot() public {
+        _set(0, _terms(1_000 ether, 100 ether), _legs());
+        (bool enabled, bool chosen) =
+            LenderIntentViewFacet(address(diamond)).getRelendReturns(lender, mockERC20, address(0), 0);
+        assertFalse(enabled, "basket slot never relends in v1");
+        assertFalse(chosen, "no setting was made");
+    }
+
     function test_pairSlotEntriesRefuseTheBasketKey() public {
         _set(0, _terms(1_000 ether, 100 ether), _legs());
         address d = address(diamond);
