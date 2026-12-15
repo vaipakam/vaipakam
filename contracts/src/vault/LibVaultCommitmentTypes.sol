@@ -43,7 +43,10 @@ library LibVaultCommitmentTypes {
     uint256 internal constant HEADER_WORDS = 5;
 
     /// @notice How an owner proves a commitment (see `VaultCommitments`):
-    ///         its own `authorize` call earlier in the transaction, its
+    ///         its own `authorize` call earlier in the transaction (for an
+    ///         acceptance only, a contract wallet's ERC-1271 approval of the
+    ///         digest with an empty signature also passes, recorded as a
+    ///         signature), its
     ///         EIP-712 signature, its own NFT send naming the commitment, or a
     ///         Permit2 witness pull with the vault as the spender.
     uint8 internal constant PROOF_CALL = 0;

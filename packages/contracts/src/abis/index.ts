@@ -43,6 +43,8 @@ import IntentDispatchFacetABI from './facet/IntentDispatchFacet';
 import AutoLifecycleFacetABI from './facet/AutoLifecycleFacet';
 import AutoLifecycleSettingsFacetABI from './facet/AutoLifecycleSettingsFacet';
 import AutoExtendChargeFacetABI from './facet/AutoExtendChargeFacet';
+import RateAuctionFacetABI from './facet/RateAuctionFacet';
+import RateAuctionSettleFacetABI from './facet/RateAuctionSettleFacet';
 import EncumbranceMutateFacetABI from './facet/EncumbranceMutateFacet';
 import IntentConfigFacetABI from './facet/IntentConfigFacet';
 import DefaultedFacetABI from './facet/DefaultedFacet';
@@ -316,6 +318,8 @@ export {
   AutoLifecycleFacetABI,
   AutoLifecycleSettingsFacetABI,
   AutoExtendChargeFacetABI,
+  RateAuctionFacetABI,
+  RateAuctionSettleFacetABI,
   EncumbranceMutateFacetABI,
   IntentConfigFacetABI,
   DefaultedFacetABI,

@@ -1,6 +1,6 @@
 {
   "_readme": "Written by hand. What each error the platform ships means, in plain words, who can act on it (user, operator, nobody) and whether it is internal (it should be impossible; the apps then show it as a fault of the platform, never as something the user did). A key is an error NAME (applies to every error of that name) or a full signature such as NotOwner(address) (that error only; it wins over the name). message is the text shown to whoever hits the error: what happened and what they can do. shownByName lists errors users are known to reach that still show their name turned into words; give each a message and move it out. maxErrorsWithoutEntry may only fall. The generated catalogue is src/errorCatalogue.json (scripts/build-error-catalogue.mjs).",
-  "maxErrorsWithoutEntry": 1312,
+  "maxErrorsWithoutEntry": 1311,
   "shownByName": [
     "AmountMutationUnsupportedForShape",
     "InsufficientAllowance",
@@ -15,6 +15,124 @@
     "SaleVehicleNotMatchable"
   ],
   "entries": {
+    "AuctionBidBelowSmallest": {
+      "actor": "user",
+      "message": "This bid is below the smallest bid the borrower accepts. Bid at least that amount."
+    },
+    "AuctionBidNotFound": {
+      "actor": "user",
+      "message": "No bid has this number. Check the link or pick the bid from the auction's list."
+    },
+    "AuctionBidNotReleasable": {
+      "actor": "user",
+      "message": "Nothing of this bid can be released yet. Before the end time a bid is released only when the auction lapsed, the bid was above the clearing step, or the close filled it nothing; from the end time anything not lent can be released."
+    },
+    "AuctionBidNotToSettle": {
+      "actor": "user",
+      "message": "This bid has no loan to open: the close did not fill it, it belongs to another auction, or its loan has already opened."
+    },
+    "AuctionHoldInsufficient": {
+      "actor": "nobody",
+      "message": "The platform tried to release more of an auction hold than it holds. The auction steps check this before they release, so this is a fault in the platform, not something the caller did. Please report it with the transaction.",
+      "internal": true
+    },
+    "AuctionImproveInvalid": {
+      "actor": "user",
+      "message": "An improvement must lower the rate, add money, or both, and the new rate must be on the ladder. Change the rate or the amount."
+    },
+    "AuctionNotBidder": {
+      "actor": "user",
+      "message": "Only the wallet that placed this bid can improve it."
+    },
+    "AuctionRateNotOnLadder": {
+      "actor": "user",
+      "message": "Bids must use one of the auction's steps: at or below the borrower's highest rate, above zero, and a whole number of steps down from the top. Pick a rate from the ladder."
+    },
+    "AuctionSelfBid": {
+      "actor": "user",
+      "message": "You cannot bid in your own rate auction."
+    },
+    "AuctionStepAlreadyBid": {
+      "actor": "user",
+      "message": "You already have a bid at this rate in this auction. Improve that bid instead of placing a second one."
+    },
+    "AuctionStepFull": {
+      "actor": "user",
+      "message": "The bids at this rate and below already cover the whole amount wanted, so a new bid here could never be filled. Bid at a lower rate, or a smaller amount if room is shown."
+    },
+    "AuctionTooManyBids": {
+      "actor": "user",
+      "message": "You already have the most bids one wallet may place in one auction. Improve an existing bid instead."
+    },
+    "RateAuctionBidStands": {
+      "actor": "user",
+      "message": "A bid already stands in this auction, so it can no longer be cancelled. It runs to its closing time."
+    },
+    "RateAuctionClosed": {
+      "actor": "user",
+      "message": "The closing time of this rate auction has passed, so it takes no more bids or improvements."
+    },
+    "RateAuctionCollateralBelowRequired": {
+      "actor": "user",
+      "message": "The collateral you posted is below what the auction needs: enough for the whole amount at the highest rate, plus the safety margin. Add collateral or ask for less."
+    },
+    "RateAuctionCollateralNotReleasable": {
+      "actor": "user",
+      "message": "The auction's collateral can be released only after the auction lapsed, after it was cancelled, or from its end time, and only while some is still held."
+    },
+    "RateAuctionDisabled": {
+      "actor": "user",
+      "message": "Rate auctions are switched off on this network. You can still post an offer or borrow from the instant market."
+    },
+    "RateAuctionEnded": {
+      "actor": "user",
+      "message": "The end time of this rate auction has passed. Nothing more can be opened from it, and any money or collateral still held can be released back to its owner's vault."
+    },
+    "RateAuctionLoanCapTooLow": {
+      "actor": "nobody",
+      "message": "No rate auction can open while a borrowing may hold only one loan: the smallest bid would have to be twice the amount wanted. The platform's limit on loans in one borrowing must be at least two."
+    },
+    "RateAuctionNotBorrower": {
+      "actor": "user",
+      "message": "Only the borrower who opened this rate auction can do this."
+    },
+    "RateAuctionNotFound": {
+      "actor": "user",
+      "message": "No rate auction has this number. Check the link or pick the auction from the list."
+    },
+    "RateAuctionNotOpen": {
+      "actor": "user",
+      "message": "This rate auction is no longer taking bids or changes: it has closed, lapsed or been cancelled."
+    },
+    "RateAuctionNotSettleable": {
+      "actor": "user",
+      "message": "Loans open from a rate auction only after it has closed and before its end time. Close the auction first, or, after the end time, release the held money and collateral instead."
+    },
+    "RateAuctionNotYetClosable": {
+      "actor": "user",
+      "message": "This rate auction cannot be closed before its closing time. Try again once the closing time has passed."
+    },
+    "RateAuctionPairNotEligible": {
+      "actor": "user",
+      "message": "A rate auction needs two different tokens that both have a trusted price and a deep enough market. This pair does not qualify, so post an offer instead."
+    },
+    "RateAuctionSequencerOutage": {
+      "actor": "nobody",
+      "message": "The network's sequencer is down or has only just recovered, so no loan opens from a rate auction until its recovery period ends. Try again after the time shown."
+    },
+    "RateAuctionSettleBatchTooLarge": {
+      "actor": "user",
+      "message": "One settle call takes at most the number of bids shown, and at least one. Ask for that many or fewer; the next call goes on from where this one stopped."
+    },
+    "RateAuctionSettleOnlyDiamond": {
+      "actor": "nobody",
+      "message": "This step opens one auction loan and only the platform itself calls it, from the settle. Call the settle instead.",
+      "internal": true
+    },
+    "RateAuctionTooManyOpen": {
+      "actor": "user",
+      "message": "You already have the most rate auctions open at once that this network allows. Wait for one to close or cancel one before opening another."
+    },
     "ReadReachPastCeiling": {
       "actor": "operator",
       "message": "This setting would make one pool's walk in a liquidity reading need more reads than one pool may make, so the narrowest fee tier could no longer be read across its whole reach. The setting is refused and nothing changes; choose a smaller probe slippage or price band."

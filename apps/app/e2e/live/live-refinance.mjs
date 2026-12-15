@@ -1046,6 +1046,7 @@ function signingGateFor(role) {
     // BEFORE the judgement (which stays synchronous) and only from inputs
     // this run already holds — the anchor and the consumed createOffer.
     if (role === 'borrower') await refreshBorrowerVaultOrSay();
+    if (role === 'lender') await refreshLenderVaultOrSay();
     if (role === 'borrower') await prepareBorrowerPermit();
     const v = judge(role, method, params);
     if (!v.ok) {
@@ -2056,6 +2057,22 @@ const chainNow = async () => (await pub.getBlock({ blockTag: 'latest' })).timest
  * which is fixed either way, so it is read once. Null until read, which
  * refuses the signature step.
  */
+/**
+ * The lender's vault (#3379 B3 part 2c-2): the accept is signed as the
+ * Accept commitment in its EIP-712 domain. Read the same way as the
+ * borrower's, once; null until read, which refuses the l-sign step.
+ */
+let LENDER_VAULT = null;
+async function refreshLenderVault() {
+  if (LENDER_VAULT) return;
+  LENDER_VAULT = await creatorVaultAddress({
+    pub,
+    diamond: DIAMOND,
+    diamondAbi: DIAMOND_ABI,
+    beaconAbi: BEACON_ABI,
+    owner: LENDER,
+  });
+}
 let BORROWER_VAULT = null;
 async function refreshBorrowerVault() {
   if (BORROWER_VAULT) return;
@@ -2066,6 +2083,14 @@ async function refreshBorrowerVault() {
     beaconAbi: BEACON_ABI,
     owner: BORROWER,
   });
+}
+/** `refreshLenderVault`, a failed read said and left unjudgeable. */
+async function refreshLenderVaultOrSay() {
+  try {
+    await refreshLenderVault();
+  } catch (err) {
+    console.log(`info  the lender's vault could not be read: ${String(err?.shortMessage ?? err?.message ?? err).split('\n')[0]}`);
+  }
 }
 /** `refreshBorrowerVault`, a failed read said and left unjudgeable. */
 async function refreshBorrowerVaultOrSay() {
@@ -2108,6 +2133,7 @@ PLAN = createWritePlan(
     signedAcceptTerms: () => planSteps().find((st) => st.id === 'l-sign' && st.status === 'consumed')?.record ?? null,
     // The vault proof (#3379 B3 part 2c).
     borrowerVault: () => BORROWER_VAULT,
+    lenderVault: () => LENDER_VAULT,
     signedOfferPost: () => planSteps().find((st) => st.id === 'b-post-sign' && st.status === 'consumed')?.record ?? null,
   }),
 );

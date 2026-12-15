@@ -182,7 +182,7 @@ contract VaultCommitments {
         // Used before any outside call: a re-entry cannot use it twice.
         c.used[h] = true;
         if (proof == T.PROOF_PERMIT) _pull(kind, terms, h, asset, tokenId, amount, sig);
-        else _prove(c, h, asset, tokenId, amount, proof, sig);
+        else proof = _prove(c, kind, h, asset, tokenId, amount, proof, sig);
         emit CommitmentUsed(h, kind, proof);
         if (class_ == LT.NONE) {
             // An accept proves its commitment before the loan it opens has
@@ -294,15 +294,19 @@ contract VaultCommitments {
     }
 
     /// @dev The owner's proof of `h` by its call, signature or NFT send.
+    ///      Returns the proof actually used, which differs from `proof` only
+    ///      for an acceptance a contract wallet approved in its own state.
     function _prove(
         C.Layout storage c,
+        uint8 kind,
         bytes32 h,
         address asset,
         uint256 tokenId,
         uint256 amount,
         uint8 proof,
         bytes calldata sig
-    ) private {
+    ) private returns (uint8 used) {
+        used = proof;
         if (proof == T.PROOF_CALL) {
             bytes32 slot = _authorizedSlot(h);
             uint256 held;
@@ -310,11 +314,22 @@ contract VaultCommitments {
                 held := tload(slot)
                 tstore(slot, 0)
             }
-            if (held == 0) revert CommitmentNotProven(h, proof);
+            if (held == 0) {
+                // An acceptance alone keeps the signature check's old reach:
+                // with nothing authorized in this transaction, a contract
+                // wallet that approved the acceptance in its own state is
+                // asked through ERC-1271 with an empty signature (by static
+                // call; an owner without code never passes), and the proof
+                // recorded is the signature. Every other kind's call proof
+                // stays this transaction's authorization only.
+                if (kind != T.KIND_ACCEPT || !SignatureChecker.isValidERC1271SignatureNow(_owner(), _digest(h), "")) {
+                    revert CommitmentNotProven(h, proof);
+                }
+                used = T.PROOF_SIG;
+            }
         } else if (proof == T.PROOF_SIG) {
-            bytes32 digest = keccak256(abi.encodePacked("\x19\x01", _domainSeparator(), h));
             // An ERC-1271 owner is asked by static call, so it cannot re-enter.
-            if (!SignatureChecker.isValidSignatureNow(_owner(), digest, sig)) revert CommitmentNotProven(h, proof);
+            if (!SignatureChecker.isValidSignatureNow(_owner(), _digest(h), sig)) revert CommitmentNotProven(h, proof);
         } else if (proof == T.PROOF_NFT) {
             C.NftSend memory s = c.nftSend[h][asset];
             if (s.asset == address(0)) revert CommitmentNotProven(h, proof);
@@ -392,6 +407,11 @@ contract VaultCommitments {
 
     function _owner() private view returns (address) {
         return ICommitmentsVaultSelf(address(this)).vaultOwner();
+    }
+
+    /// @dev The typed-data digest of commitment `h` in this vault's domain.
+    function _digest(bytes32 h) private view returns (bytes32) {
+        return keccak256(abi.encodePacked("\x19\x01", _domainSeparator(), h));
     }
 
     function _domainSeparator() private view returns (bytes32) {

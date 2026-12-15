@@ -9,12 +9,14 @@ import {LibAcceptTerms} from "../src/libraries/LibAcceptTerms.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
+import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {SignedOfferFacet} from "../src/facets/SignedOfferFacet.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {MockERC1271Wallet} from "./mocks/MockERC1271Wallet.sol";
+import {MockApprovingWallet} from "./mocks/MockApprovingWallet.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
@@ -243,6 +245,63 @@ contract AcceptTermBindingTest is SetupTest {
         vm.prank(wallet);
         uint256 loanId = OfferAcceptFacet(address(diamond)).acceptOffer(offerId, t, sig);
         assertGt(loanId, 0, "the wallet's accept opens the loan");
+    }
+
+    /// @dev Codex #4601 r2/r3: a contract wallet that approves digests in its own
+    ///      state accepts with an EMPTY signature. With no authorization in
+    ///      the transaction, the vault asks the wallet's ERC-1271 answer for
+    ///      the commitment's digest; unapproved, the accept is refused.
+    function test_ContractWalletAcceptsByApprovedDigestWithEmptySignature() public {
+        MockApprovingWallet wallet = _approvingWallet();
+        uint256 offerId = _lenderOffer(mockERC20, mockCollateralERC20);
+        LibAcceptTerms.AcceptTerms memory t =
+            LibAcceptTestSigner.buildTerms(address(diamond), address(wallet), offerId, true, 0);
+        bytes32 digest = LibAcceptTerms.digestFor(t, LibAcceptTestSigner.vaultOf(address(diamond), address(wallet)));
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                VaultCommitments.CommitmentNotProven.selector, LibAcceptTerms.commitmentHash(t), uint8(0)
+            )
+        );
+        vm.prank(address(wallet));
+        OfferAcceptFacet(address(diamond)).acceptOffer(offerId, t, "");
+
+        wallet.approveDigest(digest);
+        // The proof recorded is the one that proved it: the wallet's signature
+        // check, not a call.
+        vm.expectEmit(true, false, false, true, LibAcceptTestSigner.vaultOf(address(diamond), address(wallet)));
+        emit VaultCommitments.CommitmentUsed(LibAcceptTerms.commitmentHash(t), 4, 1);
+        vm.prank(address(wallet));
+        uint256 loanId = OfferAcceptFacet(address(diamond)).acceptOffer(offerId, t, "");
+        assertGt(loanId, 0, "the approved digest opens the loan");
+    }
+
+    /// @dev The other empty-signature flow: the wallet authorizes the
+    ///      commitment in its vault, then accepts, in one batch. The wallet
+    ///      approved no digest, so only the authorization proves it.
+    function test_ContractWalletAcceptsByAuthorizeInOneBatch() public {
+        MockApprovingWallet wallet = _approvingWallet();
+        uint256 offerId = _lenderOffer(mockERC20, mockCollateralERC20);
+        LibAcceptTerms.AcceptTerms memory t =
+            LibAcceptTestSigner.buildTerms(address(diamond), address(wallet), offerId, true, 0);
+        vm.prank(address(wallet));
+        address vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(address(wallet));
+
+        address[] memory targets = new address[](2);
+        bytes[] memory calls = new bytes[](2);
+        targets[0] = vault;
+        calls[0] = abi.encodeCall(VaultCommitments.authorize, (LibAcceptTerms.commitmentHash(t)));
+        targets[1] = address(diamond);
+        calls[1] = abi.encodeCall(OfferAcceptFacet.acceptOffer, (offerId, t, bytes("")));
+        bytes[] memory out = wallet.batch(targets, calls);
+        assertGt(abi.decode(out[1], (uint256)), 0, "the authorized accept opens the loan");
+    }
+
+    function _approvingWallet() private returns (MockApprovingWallet wallet) {
+        wallet = new MockApprovingWallet();
+        ERC20Mock(mockCollateralERC20).mint(address(wallet), 10000 ether);
+        vm.prank(address(wallet));
+        ERC20(mockCollateralERC20).approve(address(diamond), type(uint256).max);
     }
 
     // ── Nonce single-use (replay) ─────────────────────────────────────────────

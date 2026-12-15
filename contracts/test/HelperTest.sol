@@ -129,6 +129,8 @@ import {LoanClockFacet} from "../src/facets/LoanClockFacet.sol";
 import {MarketLedgerFacet} from "../src/facets/MarketLedgerFacet.sol";
 import {InstantMarketFacet} from "../src/facets/InstantMarketFacet.sol";
 import {InstantFillFacet} from "../src/facets/InstantFillFacet.sol";
+import {RateAuctionFacet} from "../src/facets/RateAuctionFacet.sol";
+import {RateAuctionSettleFacet} from "../src/facets/RateAuctionSettleFacet.sol";
 import {InstantTakeoverFacet} from "../src/facets/InstantTakeoverFacet.sol";
 import {OfferMaterializeFacet} from "../src/facets/OfferMaterializeFacet.sol";
 import {CollectionOfferFacet} from "../src/facets/CollectionOfferFacet.sol";
@@ -2769,23 +2771,19 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](16);
+        selectors = new bytes4[](12);
         selectors[0] = IntentConfigFacet.setIntentSwapToRepayEnabled.selector;
         selectors[1] = IntentConfigFacet.setIntentMinCommitHF.selector;
         selectors[2] = IntentConfigFacet.setIntentMinOutputBufferBps.selector;
         selectors[3] = IntentConfigFacet.setIntentAuctionSecondsBounds.selector;
         selectors[4] = IntentConfigFacet.setIntentCancelGraceSeconds.selector;
         selectors[5] = IntentConfigFacet.setFusionLimitOrderProtocol.selector;
-        selectors[6] = IntentConfigFacet.setIntentAllowedPrincipalToken.selector;
-        selectors[7] = IntentConfigFacet.setIntentAllowedCollateralToken.selector;
-        selectors[8] = IntentConfigFacet.getIntentSwapToRepayEnabled.selector;
-        selectors[9] = IntentConfigFacet.getIntentMinCommitHF.selector;
-        selectors[10] = IntentConfigFacet.getIntentMinOutputBufferBps.selector;
-        selectors[11] = IntentConfigFacet.getIntentAuctionSecondsBounds.selector;
-        selectors[12] = IntentConfigFacet.getIntentCancelGraceSeconds.selector;
-        selectors[13] = IntentConfigFacet.getFusionLimitOrderProtocol.selector;
-        selectors[14] = IntentConfigFacet.getIntentAllowedPrincipalToken.selector;
-        selectors[15] = IntentConfigFacet.getIntentAllowedCollateralToken.selector;
+        selectors[6] = IntentConfigFacet.getIntentSwapToRepayEnabled.selector;
+        selectors[7] = IntentConfigFacet.getIntentMinCommitHF.selector;
+        selectors[8] = IntentConfigFacet.getIntentMinOutputBufferBps.selector;
+        selectors[9] = IntentConfigFacet.getIntentAuctionSecondsBounds.selector;
+        selectors[10] = IntentConfigFacet.getIntentCancelGraceSeconds.selector;
+        selectors[11] = IntentConfigFacet.getFusionLimitOrderProtocol.selector;
     }
 
     function getInteractionRewardsFacetSelectors()
@@ -3445,6 +3443,43 @@ contract HelperTest {
     /// Mirrors `DeployDiamond._getAutoExtendChargeSelectors`.
     function getAutoExtendChargeFacetSelectors() public pure returns (bytes4[] memory selectors) {
         return LibTestAutoExtendChargeCut.selectors();
+    }
+
+    /// #4132 — the rate auction's entries. Mirrors
+    /// `DeployDiamond._getRateAuctionSelectors`.
+    function getRateAuctionFacetSelectors() public pure returns (bytes4[] memory s) {
+        s = new bytes4[](18);
+        s[0] = RateAuctionFacet.setRateAuctionEnabled.selector;
+        s[1] = RateAuctionFacet.setRateAuctionSettings.selector;
+        s[2] = RateAuctionFacet.getRateAuctionSettings.selector;
+        s[3] = RateAuctionFacet.openRateAuction.selector;
+        s[4] = RateAuctionFacet.checkOpenRateAuction.selector;
+        s[5] = RateAuctionFacet.cancelRateAuction.selector;
+        s[6] = RateAuctionFacet.addRateAuctionCollateral.selector;
+        s[7] = RateAuctionFacet.bidRateAuction.selector;
+        s[8] = RateAuctionFacet.checkRateAuctionBid.selector;
+        s[9] = RateAuctionFacet.improveRateAuctionBid.selector;
+        s[10] = RateAuctionFacet.getRateAuction.selector;
+        s[11] = RateAuctionFacet.getRateAuctionSteps.selector;
+        s[12] = RateAuctionFacet.getRateAuctionBids.selector;
+        s[13] = RateAuctionFacet.getAuctionBid.selector;
+        s[14] = RateAuctionFacet.getAuctionHeld.selector;
+        s[15] = RateAuctionFacet.getOpenRateAuctionCount.selector;
+        s[16] = RateAuctionFacet.rateAuctionLadder.selector;
+        s[17] = RateAuctionFacet.getLastRateAuctionId.selector;
+    }
+
+    /// #4132 — the rate auction's steps anyone may call. Mirrors
+    /// `DeployDiamond._getRateAuctionSettleSelectors`.
+    function getRateAuctionSettleFacetSelectors() public pure returns (bytes4[] memory s) {
+        s = new bytes4[](7);
+        s[0] = RateAuctionSettleFacet.closeRateAuction.selector;
+        s[1] = RateAuctionSettleFacet.releaseAuctionBid.selector;
+        s[2] = RateAuctionSettleFacet.releaseRateAuctionCollateral.selector;
+        s[3] = RateAuctionSettleFacet.settleRateAuction.selector;
+        s[4] = RateAuctionSettleFacet.settleAuctionBid.selector;
+        s[5] = RateAuctionSettleFacet.setRateAuctionSettleBatch.selector;
+        s[6] = RateAuctionSettleFacet.getRateAuctionSettleBatch.selector;
     }
 
     /// #3902 — the staging reads, split off RewardStagingDomainFacet. Mirrors

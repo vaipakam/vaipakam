@@ -24,6 +24,7 @@ import {CadenceAdmissionFacet} from "../facets/CadenceAdmissionFacet.sol";
 import {VaipakamNFTFacet} from "../facets/VaipakamNFTFacet.sol";
 import {EncumbranceMutateFacet} from "../facets/EncumbranceMutateFacet.sol";
 import {ProfileFacet} from "../facets/ProfileFacet.sol";
+import {RiskAccessFacet} from "../facets/RiskAccessFacet.sol";
 import {OfferCreateFacet} from "../facets/OfferCreateFacet.sol";
 
 /**
@@ -267,8 +268,7 @@ library LibOfferCreate {
         // original loan). The riskier of the two legs governs and NFT rentals
         // tier off the value-bearing prepay token — see `LibRiskAccess`.
         if (LibVaipakam.cfgRiskAccessGateEnabled() && !s.saleVehicleCreate) {
-            LibRiskAccess.assertActorMayTransact(
-                s,
+            RiskAccessFacet(address(this)).requireActorMayTransact(
                 creator,
                 LibRiskAccess.PairId({
                     lendAsset: params.lendingAsset,

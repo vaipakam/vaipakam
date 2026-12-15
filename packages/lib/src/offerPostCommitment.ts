@@ -78,7 +78,9 @@ export const CREATE_OFFER_PARAMS_FIELDS = [
   { name: 'maxLiqDiscountBps', type: 'uint16' },
 ] as const;
 
-const HEADER_FIELDS = [
+/** The header every vault commitment starts with (`LibVaultCommitmentTypes`):
+ *  its nonce, its deadline and what it sets aside in the vault. */
+export const VAULT_COMMITMENT_HEADER_FIELDS = [
   { name: 'nonce', type: 'uint256' },
   { name: 'deadline', type: 'uint256' },
   { name: 'setAsideAsset', type: 'address' },
@@ -88,10 +90,10 @@ const HEADER_FIELDS = [
 
 /** EIP-712 types of the two post commitments. */
 export const OFFER_POST_TYPES = {
-  OfferPost: [...HEADER_FIELDS, ...CREATE_OFFER_PARAMS_FIELDS],
+  OfferPost: [...VAULT_COMMITMENT_HEADER_FIELDS, ...CREATE_OFFER_PARAMS_FIELDS],
 } as const;
 export const TAKEOVER_POST_TYPES = {
-  TakeoverPost: [...HEADER_FIELDS, { name: 'loanId', type: 'uint256' }, ...CREATE_OFFER_PARAMS_FIELDS],
+  TakeoverPost: [...VAULT_COMMITMENT_HEADER_FIELDS, { name: 'loanId', type: 'uint256' }, ...CREATE_OFFER_PARAMS_FIELDS],
 } as const;
 
 /** The offer fields the builder reads: the `createOffer` payload. Numeric
