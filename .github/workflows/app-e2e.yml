@@ -29,6 +29,9 @@ name: alpha02 e2e (anvil fork)
 
 on:
   pull_request:
+    # Into main only: a part-PR into a wave or basket branch runs no CI
+    # (owner decision 2026-12-15); run it by hand with workflow_dispatch.
+    branches: [main]
     paths:
       - 'apps/app/**'
       - 'packages/contracts/**'
