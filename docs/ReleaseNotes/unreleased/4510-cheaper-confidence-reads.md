@@ -2,7 +2,7 @@
 
 A confidence reading walks each pool's liquidity from its average price
 toward the sale. Two parts of that walk cost more gas than they needed to,
-and this change removes both. The decisions do not change.
+and this change removes both. Each pool's decisions do not change.
 
 The price at each tick the walk crosses was worked out by a long loop of
 repeated multiplication. It is now taken from a fixed table of factors,
@@ -16,6 +16,13 @@ walks once and decides every size in both figures as it goes. It stops as
 soon as each size is either absorbed or shown to fail. A differential test
 checks that the one-pass walk gives every size the same verdict and the
 same impact as the old eight passes.
+
+Because a pool's walk now ends once its sizes are decided, the reads it did
+not need stay in the reading's total bound for the pools read after it.
+That is intended, under the reading gas ruling: a later pool can now decide
+a size that the old walk, which spent a pool's whole bound, would have left
+undecided. It decides it only from its own reads, and a size no pool reaches
+stays undecided as before. A two-pool test at the shared bound covers this.
 
 The total read bound per reading stays at 320 for now. It can rise again
 only on new fork gas figures taken on this code.

@@ -240,7 +240,12 @@ contract ConfidenceReadingFacet is IConfidencePoolReader {
     /// @dev Read one pool in turn and fold it into the tally; returns its
     ///      note. A pool every tested size of which it fails exactly is not
     ///      walked. One the total bound no longer reaches is named stopped,
-    ///      and the sizes it might decide are left undecided. A material
+    ///      and the sizes it might decide are left undecided. A pool's walk
+    ///      ends once its sizes are decided, and the reads it did not need
+    ///      stay in the total bound for the pools after it (the reading gas
+    ///      ruling, 2026-12-14): a later pool can then decide a size an
+    ///      earlier walk, which spent a pool's whole bound, left undecided.
+    ///      It decides it only from its own reads (PRC-553). A material
     ///      pool that cannot be read at its average refuses the reading
     ///      (PRC-552); an immaterial one is named and gives nothing.
     function _take(
