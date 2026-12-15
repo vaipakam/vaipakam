@@ -635,7 +635,8 @@ library LibPoolRange {
                 return;
             }
             if (down ? next <= end : next >= end) {
-                if (!_stretch(w, w.end, level)) finishSale(w);
+                // The last stretch: none can follow it.
+                if (!_stretch(w, w.end, level, 0)) finishSale(w);
                 return;
             }
             if (!init) {
@@ -643,7 +644,9 @@ library LibPoolRange {
                 t = down ? next - 1 : next;
                 continue;
             }
-            if (_stretch(w, sqrtPriceX96AtTick(next), level)) return;
+            // Each later stretch ends at a crossing, which costs a read, or
+            // at the range end: no more than `r.left + 1` can follow.
+            if (_stretch(w, sqrtPriceX96AtTick(next), level, r.left + 1)) return;
             if (r.left == 0) {
                 w.stopped = true;
                 w.budget = true;
@@ -676,8 +679,9 @@ library LibPoolRange {
     }
 
     /// @dev Take the stretch from `w.a` to `b` at `level` into every open
-    ///      size; true once no size is open.
-    function _stretch(Sale memory w, uint256 b, uint256 level) private pure returns (bool) {
+    ///      size; true once no size is open. `more` is the most stretches
+    ///      that can still follow this one.
+    function _stretch(Sale memory w, uint256 b, uint256 level, uint256 more) private pure returns (bool) {
         uint256 a = w.a;
         if (a != b) {
             bool same = level <= w.cap;
@@ -708,7 +712,7 @@ library LibPoolRange {
         // every later stretch pays at a worse price than `b`.
         for (uint256 bit; bit < 8; ++bit) {
             if (w.open & (uint256(1) << bit) == 0) continue;
-            if (_shownToFail(w, bit >> 2, bit & 3)) _close(w, bit, false, BPS);
+            if (_shownToFail(w, bit >> 2, bit & 3, more)) _close(w, bit, false, BPS);
         }
         return w.open == 0;
     }
@@ -717,10 +721,15 @@ library LibPoolRange {
     ///      would pay too little to pass. The rest is valued high (rounded
     ///      up, plus the most the finish's own rounding can add), so this
     ///      never fails a size a longer walk would pass or leave undecided.
-    function _shownToFail(Sale memory w, uint256 f, uint256 k) private pure returns (bool) {
+    ///      A whole stretch's intake is rounded down by less than 2 units
+    ///      ({_whole}), so it can pay for up to 2 units it does not count:
+    ///      a run of thin stretches can pay a small rest from intake that
+    ///      rounds to nothing. Each of the `more` stretches that can still
+    ///      follow is therefore credited 2 extra units of the rest.
+    function _shownToFail(Sale memory w, uint256 f, uint256 k, uint256 more) private pure returns (bool) {
         uint256 a = w.a;
         if (w.limit >= BPS || a == 0) return false;
-        uint256 left = w.rem[k] - w.taken[f];
+        uint256 left = w.rem[k] - w.taken[f] + 2 * more;
         uint256 most = w.down
             ? Math.mulDiv(Math.mulDiv(left, a, Q96, Math.Rounding.Ceil), a, Q96, Math.Rounding.Ceil) + 1
             : Math.mulDiv(Math.mulDiv(left, Q96, a, Math.Rounding.Ceil), Q96, a, Math.Rounding.Ceil) + Q96 / a + 2;

@@ -28,6 +28,8 @@ contract ConfidenceReadingGasHarness {
         uint256 walkGas;
         /// @dev The deciding walk past the average tick, part of `walkGas`.
         uint256 traverseGas;
+        /// @dev Whether the deciding walk ran to its read bound.
+        bool ranToBound;
         uint256 readsUsed;
         int24 spacing;
         bool stateOk;
@@ -90,17 +92,23 @@ contract ConfidenceReadingGasHarness {
         if (ok && !budget) {
             // The reading walks once and decides its four sizes as it goes
             // (ConfidenceReadingFacet._readPool, #4510), ending once every
-            // size is decided. The costliest walk is one no size ends early:
-            // sizes no stretch absorbs, at a bound (100%) no impact passes,
-            // so the walk runs to its reads' end.
+            // size is decided. The costliest walk is one no size ends early
+            // and every stretch runs the whole deciding arithmetic for all
+            // eight open sizes: sizes no stretch absorbs, at a bound of
+            // 9,999 bps. Below 100% the early-fail check runs in full on
+            // every stretch, and a size fails it only once its payout falls
+            // under 1 bp of its worth, which a walk of the price ranges
+            // these pools reach does not come near; each walk logs
+            // whether it ran to its read bound.
             uint256 ext = forceCeiling ? 2 * 887272 : range;
             uint256[4] memory sizes = [TRAVERSE_ALL, TRAVERSE_ALL, TRAVERSE_ALL, TRAVERSE_ALL];
             LibPoolRange.Sale memory w = LibPoolRange.openSale(
-                LibPoolRange.sqrtPriceX96AtTick(meanTick), sizes, 0x0f, 3000, meanLiq, 10_000, down, meanTick, ext
+                LibPoolRange.sqrtPriceX96AtTick(meanTick), sizes, 0x0f, 3000, meanLiq, 9_999, down, meanTick, ext
             );
             uint256 t = gasleft();
             LibPoolRange.walkSale(pool, LibPoolRange.LAYOUT_UNISWAP_V3, c.spacing, meanTick, level, ext, r, w);
             c.traverseGas = t - gasleft();
+            c.ranToBound = w.budget;
         }
         c.walkGas = g - gasleft();
         c.readsUsed = start - r.left;
@@ -297,7 +305,7 @@ contract ConfidenceReadingGasFork is Test {
         );
         console.log("    state gas", c.stateGas, "observe ok", c.stateOk ? 1 : 0);
         console.log("    walk@ceiling gas", c.walkGas, "reads", c.readsUsed);
-        console.log("    of which the deciding walk past the average", c.traverseGas);
+        console.log("    of which the deciding walk past the average", c.traverseGas, "ran to bound", c.ranToBound ? 1 : 0);
         console.log("    walk@bound gas", b.walkGas, "reads", b.readsUsed);
     }
 

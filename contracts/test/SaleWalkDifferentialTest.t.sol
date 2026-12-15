@@ -217,6 +217,56 @@ contract SaleWalkDifferentialTest is Test {
         assertGt(left1, left0, "the walk stopped once every size was decided");
     }
 
+    /// @notice Raw-unit sizes at any price, on thin pools: a whole stretch's
+    ///         intake rounds down, so a run of stretches can pay a small
+    ///         rest from intake that rounds to nothing. The early-fail rule
+    ///         must leave such a size open (Codex #4596 r1).
+    function testFuzz_sameVerdicts_rawUnitSizesAnyPrice(uint256 seed) public {
+        SaleWalkHarness.Case memory c = _case(seed);
+        // forge-lint: disable-next-line(unsafe-typecast)
+        c.meanTick = int24(int256((seed >> 176) % 1_700_001) - 850_000);
+        c.meanTick = (c.meanTick / c.spacing) * c.spacing;
+        c.level = (seed >> 200) % 1e12;
+        c.cap = 1 + (seed >> 216) % 1e12;
+        for (uint256 k; k < 4; ++k) {
+            c.amounts[k] = 1 + uint256(keccak256(abi.encode(seed, k, "raw"))) % 1000;
+        }
+        c.pool = _pool(seed, c.spacing, c.meanTick, c.cap, c.down, c.range);
+        _compare(c);
+    }
+
+    /// @notice Codex #4596 r1: two raw units at tick 250,000 on a pool whose
+    ///         liquidity starts just below the average. Each thin stretch's
+    ///         intake rounds to nothing while it pays, and together they
+    ///         absorb the rest at the range end. Both walks pass it.
+    function test_thinStretchesPayARawUnitRest() public {
+        SaleWalkHarness.Case memory c;
+        c.spacing = 1;
+        c.fee = 100;
+        c.down = true;
+        c.limit = 200;
+        c.range = 410;
+        c.meanTick = 250_000;
+        c.level = 0;
+        c.cap = 265_236_084;
+        c.bound = LibPoolRange.READ_CEILING;
+        c.amounts = [uint256(2), 0, 0, 0];
+        SyntheticTickPool pool = new SyntheticTickPool();
+        // Crossing down subtracts the net: this one adds the liquidity.
+        pool.setTick(249_780, 1, -int128(265_236_084));
+        for (int24 t = 249_779; t >= 249_740; --t) {
+            pool.setTick(t, 1, int128(0));
+        }
+        c.pool = address(pool);
+        (uint8[8] memory v0, uint256[8] memory i0,) = h.earlier(c);
+        (uint8[8] memory v1, uint256[8] memory i1,) = h.walked(c);
+        assertEq(v0[0], 1, "the earlier walk passes it");
+        assertEq(v1[0], v0[0], "same verdict, capped figure");
+        assertEq(i1[0], i0[0], "same impact, capped figure");
+        assertEq(v1[4], v0[4], "same verdict, live figure");
+        assertEq(i1[4], i0[4], "same impact, live figure");
+    }
+
     /// @notice A read bound of zero: both walks stop at once, and every size
     ///         ends the same way.
     function test_boundZeroAgrees() public {
