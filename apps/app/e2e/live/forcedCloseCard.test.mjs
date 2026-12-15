@@ -67,7 +67,8 @@ const CHAIN_FACTS = Object.freeze({
   paused: false,
   lenderKycAdmitted: true,
   internalMatchCandidate: false,
-  collateralIlliquid: false,
+  liquidAtOpening: true,
+  pairPrice: 'priced',
   ltvCollapsed: false,
 });
 const chainFacts = (over = {}) => ({ ...CHAIN_FACTS, ...over });
@@ -86,7 +87,7 @@ describe('declaredStateConsistent', () => {
       ['ready-rental', { assetType: 'rental' }],
       ['ready-in-kind', { ltvCollapsed: true }],
       ['ready-in-kind', { collateralIsNft: true }],
-      ['blocked-no-consent', { collateralIlliquid: true, consentFromBoth: false }],
+      ['blocked-no-consent', { liquidAtOpening: false, consentFromBoth: false }],
       ['ready-needs-route', {}],
     ];
     for (const [state, over] of cases) {
@@ -107,7 +108,7 @@ describe('declaredStateConsistent', () => {
     // The sequencer refusal on a loan still inside its window.
     expect(declaredStateConsistent('blocked-sequencer', chainFacts({ defaultable: false, sequencerHealthy: false })).consistent).toBe(false);
     // The consent refusal where consent was given.
-    expect(declaredStateConsistent('blocked-no-consent', chainFacts({ collateralIlliquid: true })).consistent).toBe(false);
+    expect(declaredStateConsistent('blocked-no-consent', chainFacts({ liquidAtOpening: false })).consistent).toBe(false);
   });
 
   it('contradicts a rental route on an ERC-20 loan and a collateral route on a rental', () => {
@@ -6644,7 +6645,7 @@ describe('round 67 review findings', () => {
       ['blocked-paused', FORCED_CLOSE.blockedPaused, { paused: true }],
       ['not-yet', FORCED_CLOSE.notYet, { defaultable: false }],
       ['blocked-sequencer', FORCED_CLOSE.blockedSequencer, { sequencerHealthy: false }],
-      ['blocked-no-consent', FORCED_CLOSE.blockedNoConsent, { collateralIlliquid: true, consentFromBoth: false }],
+      ['blocked-no-consent', FORCED_CLOSE.blockedNoConsent, { liquidAtOpening: false, consentFromBoth: false }],
     ];
     const heading = (state) => (state === 'not-yet' ? FORCED_CLOSE.titlePending : FORCED_CLOSE.title);
     const refusing = (state, body, over, extra = {}) =>

@@ -4019,6 +4019,17 @@ const copySource = {
     // oracle price rather than handing over collateral.
     readyInternalMatch:
       'The grace period has passed, so this loan can be acted on now. The protocol has an opposing position it can settle this one against, so instead of the collateral being sold you are repaid in the asset you lent, at the oracle price when the transaction runs. That opposing position may not be large enough to cover the whole loan — if it is not, only part settles and the rest stays open for you to close again later.',
+    // #4474 — a loan liquid at opening whose pair has no usable price now.
+    // `LibDefaultRoute.erc20Route` answers UnpricedFallback: nothing is
+    // sold and the loan enters the fallback with the whole collateral, so
+    // neither the in-kind copy (the loan ends) nor the sale copy (an
+    // exchange route) describes it.
+    readyUnpricedFallback:
+      'The grace period has passed and this loan can be closed out, but no usable price can be read right now for one of its two assets. Without a price the protocol does not sell anything: the whole collateral leaves the borrower’s vault and the loan moves into the protocol’s fallback, where you can claim the collateral. Until you do, the borrower can still repay or add collateral. No exchange route is needed.',
+    // #4474 — a price the oracle quorum distrusts reverts the whole
+    // default (#666), for every caller, until the sources agree.
+    blockedPriceDistrusted:
+      'This loan is past its grace period, but the price sources the protocol reads for one of its assets disagree with each other right now. Rather than act on a price it does not trust, the protocol refuses this close-out from anyone, not just you, until they agree again. This can clear on its own, so it is worth checking back later.',
     // Round 34 P2 — a rental default recovers something else entirely.
     // `DefaultedFacet` clears the renter, leaves the lender's NFT where
     // it already is, and records a claim for the PREPAID rental asset
@@ -4066,6 +4077,8 @@ const copySource = {
     // sanctions status so it is true for every wallet.
     raceFallbackSale:
       'Someone else may settle against that opposing position first. If that happens this close-out does not simply stop — it carries on down whatever route the protocol finds next, and here that is a sale of the collateral on an exchange. When you confirm, the app asks the exchanges for a price and sends those routes with your close-out, so a lost match ends in a sale, checked against the protocol’s price feed like any other. If every one of those routes fails at that moment, the close-out still goes through but the sale does not: the loan moves into the protocol’s fallback, where you can claim collateral instead of sale proceeds, and until you do the borrower can still repay or add collateral. If the app cannot find a route when you confirm, it sends the close-out without one, and a lost match would then fail and cost you only the network fee. A sale pays no matcher incentive; whoever submitted may instead be paid an incentive out of the sale proceeds, sized by how close the sale comes to the protocol’s price and possibly nothing, and never to a wallet the sanctions oracle has flagged.',
+    raceFallbackUnpriced:
+      'Someone else may settle against that opposing position first. If that happens this close-out does not simply stop — it carries on down whatever route the protocol finds next. Here that route sells nothing: the collateral moves into the protocol’s fallback, where you can claim it, and until you do the borrower can still repay or add collateral.',
     raceFallbackInKind:
       'Someone else may settle against that opposing position first. If that happens this close-out does not simply stop — it carries on down whatever route the protocol finds next. Here that route hands you the borrower’s collateral as it stands instead of the asset you lent. The close-out still succeeds — you would simply be recovering something different from what this card describes above.',
     raceFallbackRental:
@@ -4168,6 +4181,11 @@ const copySource = {
     // would tell the lender to wait while the borrower can still cure.
     claimNoteSale:
       'Closing out does not move funds to your wallet by itself. If the sale goes through, what you are owed becomes claimable once the loan has fully closed, and if the protocol settles only part of it, that part is held for you until the rest closes later. If the close-out ends in the fallback instead, you do not need to wait for anything else: you can claim from the Claims page straight away, and claiming is what ends the loan. Until you claim, the borrower can still repay or add collateral.',
+    // #4474 — the unpriced close-out: the loan is in the fallback at once,
+    // so the claim is open straight away (`claimAsLender` accepts
+    // FallbackPending and ends the loan as part of the claim).
+    claimNoteFallback:
+      'Closing out does not move funds to your wallet by itself. Once the loan is in the fallback you do not need to wait for anything else: you can claim from the Claims page straight away, and claiming is what ends the loan. Until you claim, the borrower can still repay or add collateral.',
     // Round 40 P2 — true of every route EXCEPT the internal match.
     // `DefaultedFacet` passes `msg.sender` as the matcher, and
     // `_settleLeg` sends the per-leg incentive straight to that address
@@ -4223,6 +4241,10 @@ const copySource = {
       'What becomes claimable is the rent that was already paid, less the protocol’s share. It does not depend on what anything is worth when the transaction runs.',
     outcomeNoteInternalMatch:
       'What comes back is the asset you lent, valued at the oracle price at the moment the transaction runs — so the amount is not known in advance, and it is not a question of what the collateral is worth.',
+    // #4474 — no sale, so what is claimable is collateral, divided at
+    // claim under the fallback's rules; no figure is known in advance.
+    outcomeNoteFallback:
+      'Nothing is sold, so what you can claim is collateral, not the asset you lent. How much of it comes to you is settled when you claim, under the fallback’s rules, so the amount is not known in advance.',
     intentNote:
       'If the borrower has a pending swap-to-repay order on this loan, closing out cancels it.',
     outcomeNote:
@@ -4288,7 +4310,7 @@ const copySource = {
     // what a sale route delivers only when the sale fails.
     saleReceipt: {
       youReceive:
-        'Your share of what the collateral sells for, in the asset you lent — up to what you are owed, with anything above that going back to the borrower. If the sale cannot go through, collateral instead, through the protocol’s fallback. If the protocol settles this position against an opposing one first, the amount you lent, in the asset you lent it in. If, before the transaction runs, the protocol comes to treat the collateral as illiquid or its value collapses past the protocol’s threshold, the collateral itself, handed over directly, or, where the loan’s terms do not allow that, nothing at all and the attempt costs only the network fee. Which of these happens is decided while the transaction runs, and either way you claim it afterwards. No figure is known in advance.',
+        'Your share of what the collateral sells for, in the asset you lent — up to what you are owed, with anything above that going back to the borrower. If the sale cannot go through, collateral instead, through the protocol’s fallback. If the protocol settles this position against an opposing one first, the amount you lent, in the asset you lent it in. If, before the transaction runs, the collateral’s value collapses past the protocol’s threshold, the collateral itself, handed over directly. If a price for either asset stops being available, collateral through the protocol’s fallback without a sale; if the price sources for either asset come to disagree, nothing at all and the attempt costs only the network fee. Which of these happens is decided while the transaction runs, and either way you claim it afterwards. No figure is known in advance.',
       youLock: 'Nothing.',
       youMayOwe: 'Nothing beyond the network fee.',
       youCanLose:
@@ -4297,7 +4319,21 @@ const copySource = {
       // and a settlement against an opposing position have none.
       fees: 'The network fee. If the sale goes through, the protocol’s share of the proceeds and the incentive paid to whoever submits it come out of those proceeds. If the close-out ends another way, there is no sale and none of those sale charges apply.',
       whenThisEnds:
-        'Usually straight away — a sale, or a full settlement against an opposing position, ends the loan. If the protocol can only settle part of it, the loan stays open and you can close it again later. If the sale cannot go through, the loan moves into the protocol’s fallback: you can claim the collateral, and until you do the borrower can still repay or add collateral. If the collateral is handed over directly instead, because the protocol came to treat it as illiquid or its value collapsed past the protocol’s threshold before the transaction ran, the loan ends straight away and the borrower can no longer repay it.',
+        'Usually straight away — a sale, or a full settlement against an opposing position, ends the loan. If the protocol can only settle part of it, the loan stays open and you can close it again later. If the sale cannot go through, the loan moves into the protocol’s fallback: you can claim the collateral, and until you do the borrower can still repay or add collateral. If the collateral is handed over directly instead, because its value collapsed past the protocol’s threshold before the transaction ran, the loan ends straight away and the borrower can no longer repay it.',
+    },
+    // #4474 — the receipt for a close-out with no price to sell at. The
+    // loan enters the fallback with the whole collateral and stays
+    // curable; nothing is sold and no route is sent.
+    fallbackReceipt: {
+      youReceive:
+        'Collateral, through the protocol’s fallback: nothing is sold, and how much of it comes to you is settled when you claim. If the protocol settles this position against an opposing one first, the amount you lent, in the asset you lent it in, instead. If prices for both assets come back before the transaction runs, a priced loan has to be sold and no exchange route is sent with this close-out, so it fails and costs only the network fee, unless the collateral’s value has collapsed past the protocol’s threshold, in which case the collateral is handed over directly and the loan ends. No figure is known in advance.',
+      youLock: 'Nothing.',
+      youMayOwe: 'Nothing beyond the network fee.',
+      youCanLose:
+        'If the collateral turns out to be worth less than you are owed, you absorb the shortfall. The loan does not end with this transaction: until you claim, the borrower can still repay or add collateral.',
+      fees: 'The network fee. Nothing is sold, so no sale charges apply. How the collateral is divided when you claim follows the fallback rules the loan opened with.',
+      whenThisEnds:
+        'The loan does not end with this transaction. It moves into the protocol’s fallback and ends when you claim, or when the borrower repays first. The fallback also has an end date, after which anyone can finish it with the collateral as it then stands.',
     },
     // Round 39 P2 — the shared receipt above describes collateral-sale
     // economics, and a rental default has none of them. `DefaultedFacet`
