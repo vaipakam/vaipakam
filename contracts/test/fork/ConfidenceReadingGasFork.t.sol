@@ -204,6 +204,8 @@ contract ConfidenceReadingGasFork is Test {
     ///      the line, so every asset is measured and reported before the
     ///      network fails.
     string internal overLine;
+    /// @dev Walks on this network that the read bound ended.
+    uint256 internal netRanToBound;
     uint256[] internal walkGasOf;
     uint256[] internal readsOf;
     ConfidenceReadingGasHarness internal h;
@@ -211,7 +213,9 @@ contract ConfidenceReadingGasFork is Test {
     function _run(Net memory n) internal {
         string memory url = vm.envOr(n.urlVar, string(""));
         if (bytes(url).length == 0) {
+            // Reported as skipped, never as a pass with nothing measured.
             console.log("skip", n.name);
+            vm.skip(true);
             return;
         }
         vm.createSelectFork(url);
@@ -219,11 +223,16 @@ contract ConfidenceReadingGasFork is Test {
         console.log("=== network", n.name, "block", block.number);
         for (uint256 f; f < 3; ++f) console.log("factory", f, n.factories[f], n.factories[f].code.length);
         overLine = "";
+        netRanToBound = 0;
         for (uint256 ai; ai < n.assets.length; ++ai) _asset(n, ai);
         if (n.nativePool != address(0)) {
             console.log("native price x1e18 (quote units)", h.priceOf(n.nativePool, n.wNative, n.dNative, n.dQuote));
         }
         assertEq(overLine, "", string.concat(n.name, ": worst reading over the line for"));
+        // The slope is an upper bound only if it was measured on walks the
+        // read bound ended: a network none of whose walks reached it has
+        // not been measured at the bound.
+        assertGt(netRanToBound, 0, string.concat(n.name, ": no walk reached its read bound"));
     }
 
     function _asset(Net memory n, uint256 ai) internal {
@@ -253,9 +262,15 @@ contract ConfidenceReadingGasFork is Test {
         console.log("  walk gas at ceiling (sum)", tWalkCeil, "reads", tReadsCeil);
         console.log("  walk gas at real bound (sum)", tWalkBound, "reads", tReadsBound);
         // No fit and no long walk on this asset: fall back to the highest
-        // gas per read of any walk, which counts set-up as reads (over,
-        // never under).
+        // gas per read of any walk the bound ended, which counts set-up as
+        // reads (over, never under).
         uint256 slope = tMaxPerRead != 0 ? tMaxPerRead : tMaxPerReadAny;
+        if (slope == 0) {
+            // No walk of this asset's reached its bound: nothing to bound
+            // the reading with.
+            console.log("  NO WALK AT ITS READ BOUND");
+            overLine = string.concat(overLine, " ", n.assetNames[ai], "(no walk at its bound)");
+        }
         uint256 setUp;
         for (uint256 k; k < walkGasOf.length; ++k) {
             uint256 perReads = slope * readsOf[k];
@@ -288,7 +303,13 @@ contract ConfidenceReadingGasFork is Test {
         tReadsBound += b.readsUsed;
         walkGasOf.push(c.walkGas);
         readsOf.push(c.readsUsed);
-        if (c.readsUsed > b.readsUsed && c.walkGas > b.walkGas) {
+        if (c.ranToBound) ++netRanToBound;
+        // Only a walk the bound ended stands for the slope: one the range
+        // or a decided size ended has not shown what a read at the bound
+        // costs.
+        if (!c.ranToBound) {
+            // Counted in the set-up below at the slope of the others.
+        } else if (c.readsUsed > b.readsUsed && c.walkGas > b.walkGas) {
             // Two walks, two read counts: fit the slope.
             uint256 fitted = (c.walkGas - b.walkGas) / (c.readsUsed - b.readsUsed);
             if (fitted > tMaxPerRead) tMaxPerRead = fitted;

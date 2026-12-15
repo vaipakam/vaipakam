@@ -22,7 +22,15 @@ figures (the figure capped at the average depth and the live one). It now
 walks once and decides every size in both figures as it goes. It stops as
 soon as each size is either absorbed or shown to fail. A differential test
 checks that the one-pass walk gives every size the same verdict and the
-same impact as the old eight passes.
+same impact as the old eight passes. The check for a size that can no
+longer pass starts only once the price has moved far enough for any size to
+fail. It then looks at the largest open size first, because within a figure
+the larger sizes fail first.
+
+A whole reading on dense synthetic pools that spends the total read bound
+costs about 6.3 million gas, against about 8.5 million for the old code on
+the same pools and reads. A comparison test runs the old reading code against
+the new one end to end on fuzzed pools.
 
 Because a pool's walk now ends once its sizes are decided, the reads it did
 not need stay in the reading's total bound for the pools read after it.

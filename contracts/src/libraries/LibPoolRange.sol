@@ -561,6 +561,9 @@ library LibPoolRange {
         uint256[8] impact;
         bool stopped;
         bool budget;
+        /// @dev The price a stretch must reach before any size can be shown
+        ///      to fail (see {_checkFrom}).
+        uint256 checkFrom;
     }
 
     /// @notice A pool's sale before any stretch: the sizes in `want` with a
@@ -581,6 +584,7 @@ library LibPoolRange {
         w.limit = limitBps;
         w.a = sqrtMean;
         w.end = sqrtPriceX96AtTick(_rangeEndTick(meanTick, down, rangeTicks));
+        w.checkFrom = _checkFrom(sqrtMean, feePips, limitBps, down);
         for (uint256 k; k < 4; ++k) {
             if (want & (uint256(1) << k) == 0 || amountsIn[k] == 0) continue;
             w.given[k] = _given(amountsIn[k], sqrtMean, down);
@@ -708,11 +712,24 @@ library LibPoolRange {
             }
             w.a = b;
         }
+        // No size can be shown to fail before the price reached is past
+        // the point {_checkFrom} names.
+        if (w.down ? b > w.checkFrom : b < w.checkFrom) return w.open == 0;
         // A size shown to fail now fails at the end of any longer walk:
-        // every later stretch pays at a worse price than `b`.
-        for (uint256 bit; bit < 8; ++bit) {
-            if (w.open & (uint256(1) << bit) == 0) continue;
-            if (_shownToFail(w, bit >> 2, bit & 3, more)) _close(w, bit, false, BPS);
+        // every later stretch pays at a worse price than `b`. Within a
+        // figure every size has been paid and taken the same so far, so the
+        // larger a size, the sooner it is shown to fail (the tested sizes
+        // rise). Each figure is checked from its largest open size down and
+        // stops at the first one not shown to fail. A size this skips is
+        // only left open, to be decided by a later stretch or at the walk's
+        // end: never decided otherwise than the full check decides it.
+        for (uint256 f; f < 2; ++f) {
+            for (uint256 k = 4; k > 0; --k) {
+                uint256 bit = 4 * f + k - 1;
+                if (w.open & (uint256(1) << bit) == 0) continue;
+                if (!_shownToFail(w, f, k - 1, more)) break;
+                _close(w, bit, false, BPS);
+            }
         }
         return w.open == 0;
     }
@@ -734,6 +751,32 @@ library LibPoolRange {
             ? Math.mulDiv(Math.mulDiv(left, a, Q96, Math.Rounding.Ceil), a, Q96, Math.Rounding.Ceil) + 1
             : Math.mulDiv(Math.mulDiv(left, Q96, a, Math.Rounding.Ceil), Q96, a, Math.Rounding.Ceil) + Q96 / a + 2;
         return Math.mulDiv(w.paid[f] + most, BPS, w.given[k], Math.Rounding.Ceil) < BPS - w.limit;
+    }
+
+    /// @dev The price before which no size can be shown to fail. Every unit
+    ///      a stretch takes pays at least the price `b` it reaches, and the
+    ///      rest is valued at `b` too, so a size's payout ratio is at least
+    ///      (1 - fee) x (price at `b`) / (average price), and it can fail
+    ///      only once that falls under 1 - limit. Returns the square-root
+    ///      price where it does: selling down, a walk above it can fail
+    ///      nothing; selling up, a walk below it. Rounded so it is reached
+    ///      no later than that point. Skipping the check is only ever a
+    ///      delay: a size it leaves open is decided later, or at the end.
+    function _checkFrom(uint160 sqrtMean, uint24 feePips, uint256 limitBps, bool down)
+        private
+        pure
+        returns (uint256)
+    {
+        // With no bound below 100%, nothing is ever shown to fail.
+        if (limitBps >= BPS) return down ? 0 : type(uint256).max;
+        // (1 - limit) / (1 - fee), at 1e36.
+        uint256 f36 = Math.mulDiv((BPS - limitBps) * FEE_DENOM, 1e36, BPS * (FEE_DENOM - feePips));
+        // At or above 1, a size may fail from the first stretch.
+        if (f36 >= 1e36) return down ? type(uint256).max : 0;
+        uint256 root = Math.sqrt(f36);
+        return down
+            ? Math.mulDiv(sqrtMean, root, 1e18, Math.Rounding.Ceil)
+            : Math.mulDiv(sqrtMean, 1e18, root);
     }
 
     function _close(Sale memory w, uint256 bit, bool ok, uint256 imp) private pure {
