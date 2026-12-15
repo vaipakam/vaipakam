@@ -142,13 +142,13 @@ on:
   pull_request:
     branches: [main]
   push:
-    # main, plus the session branches builders and wave assemblers push to
-    # (`claude/<topic>`). A push to such a branch runs the same graph a PR
-    # would, so work is checked in CI without opening a per-task PR (owner
-    # decision 2026-12-13). A branch that already has an open PR is checked
-    # by that PR's run, so detect-changes skips the push run there (see
-    # `pr_open` below) and minutes are not spent twice on one commit.
-    branches: [main, 'claude/**']
+    # main only (owner decision 2026-12-15): wave and basket parts are
+    # reviewed by Codex as draft PRs into their wave branch and run no CI;
+    # the wave PR into main runs the whole graph. Run it on any branch by
+    # hand with workflow_dispatch. (2026-12-13 to 12-15 pushes to
+    # `claude/**` ran here too; the push-branch handling below is kept for
+    # a dispatch or a future branch list and is idle otherwise.)
+    branches: [main]
   schedule:
     # Weekly safety scan — inherited from the retired codeql.yml. The
     # CodeQL pack itself updates between PRs, so a clean main can grow
