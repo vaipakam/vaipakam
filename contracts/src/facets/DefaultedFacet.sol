@@ -307,13 +307,12 @@ contract DefaultedFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErr
             //    collateral while the loan stays curable. A DISTRUSTED price
             //    reverts the whole default instead (#666: refuse and retry
             //    once the feeds agree).
-            //  - #1192 (Pass-2 C1): a priced pair on collateral the live check
-            //    still finds liquid sells, and moves in kind only on a genuine
+            //  - #1192 (Pass-2 C1): a priced pair sells (#4474: no live depth
+            //    read changes the route), and moves in kind only on a genuine
             //    LTV>110% value collapse, never on plain HF<1, so an
             //    HF<1-but-covered loan keeps the borrower's recoverable
             //    surplus (spec §774/§790/§1373).
-            //  - A loan consented as illiquid (or whose collateral the live
-            //    check finds illiquid) moves in kind when both parties
+            //  - A loan illiquid at origination moves in kind when both parties
             //    consented, and is refused otherwise.
             LibDefaultRoute.Route route = LibDefaultRoute.erc20Route(loan);
 

@@ -187,12 +187,21 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
         // debt, {LibFacet.requireLoanAssetsNotPaused}). Like the global
         // pause (D2, above), it never stops a borrower from curing.
 
-        // Only liquid collateral can be topped up (illiquid assets have $0 platform value)
-        // Check the collateral asset's liquidity directly via oracle
-        LibVaipakam.LiquidityStatus collateralLiquidity = OracleFacet(address(this))
-            .checkLiquidity(loan.collateralAsset);
-        if (collateralLiquidity != LibVaipakam.LiquidityStatus.Liquid)
+        // Only liquid collateral can be topped up (illiquid assets have $0
+        // platform value). #4474: a loan whose collateral was liquid at
+        // opening reads its price alone, never live depth: its liquidation
+        // no longer reads depth, so a depth read that blocked only the
+        // borrower's cure would let anyone who can drag depth stop the cure
+        // while the liquidation goes ahead. A distrusted or missing price
+        // still refuses, with the price read's own error (#666). A loan
+        // illiquid at opening keeps the live check.
+        if (loan.collateralLiquidity == LibVaipakam.LiquidityStatus.Liquid) {
+            OracleFacet(address(this)).getAssetPrice(loan.collateralAsset);
+        } else if (
+            OracleFacet(address(this)).checkLiquidity(loan.collateralAsset) != LibVaipakam.LiquidityStatus.Liquid
+        ) {
             revert IlliquidAsset();
+        }
 
         // #594 Codex #657 round-3 — consolidate the borrower side FIRST (when
         // the loan is Active and the position has transferred). This re-anchors

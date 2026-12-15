@@ -414,7 +414,7 @@ contract IntegratorShareTest is SetupTest {
         assertGt(loanId, 0, "the loan opens");
         assertEq(_vaultBal(payout), 0, "the flagged integrator is paid nothing");
         assertEq(_vaultBal(integ), 0, "nor its own wallet's vault");
-        assertEq(_treasuryBal() - t0, FEE - MATCHER, "the share stays in the platform's part");
+        assertEq(_treasuryBal() - t0, FEE, "a direct accept pays no matcher, and the refused share stays in the treasury leg: the whole fee");
         assertEq(_vaultBal(borrower), PRINCIPAL - FEE, "the fee charged is the same");
     }
 
@@ -431,7 +431,7 @@ contract IntegratorShareTest is SetupTest {
         uint256 loanId = _acceptVia(offerId, integ);
         assertGt(loanId, 0, "the loan opens");
         assertEq(_vaultBal(payout), 0, "the flagged payout account is paid nothing");
-        assertEq(_treasuryBal() - t0, FEE - MATCHER, "the share stays in the platform's part");
+        assertEq(_treasuryBal() - t0, FEE, "a direct accept pays no matcher, and the refused share stays in the treasury leg: the whole fee");
         assertEq(_vaultBal(borrower), PRINCIPAL - FEE, "the fee charged is the same");
     }
 

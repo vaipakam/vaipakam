@@ -1780,6 +1780,22 @@
       "actor": "nobody",
       "message": "Something went wrong inside the platform: a vault refused to move a lien onto a record that already holds one. Nothing was changed.",
       "internal": true
+    },
+    "NotBinder": {
+      "actor": "operator",
+      "message": "Only the account that deployed the sequencer outage record may bind it to its price guard. Nothing changed."
+    },
+    "AlreadyBound": {
+      "actor": "operator",
+      "message": "This sequencer outage record is already bound to its price guard, and a record is bound only once. Nothing changed."
+    },
+    "GuardNotPinningRecord": {
+      "actor": "operator",
+      "message": "The price guard named does not read this sequencer outage record (its reader's outage clock pins another), so the record was not bound to it. Nothing changed."
+    },
+    "NotBound": {
+      "actor": "operator",
+      "message": "The sequencer outage record is not bound to its price guard yet, so it has no feed to read. Nothing was recorded; bind it first."
     }
   }
 }

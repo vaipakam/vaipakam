@@ -77,12 +77,7 @@ library LibForcedSalePlan {
         // A terminal sale's `debt` already is the whole balance plus the late
         // fee, so the larger of the two serves every kind.
         uint256 cap = SaleFloorFacet(address(this))
-            .saleFloorBps(
-                loan.collateralAsset,
-                loan.principalAsset,
-                pledged,
-                Math.max(debt, LibEntitlement.currentBorrowBalance(loan))
-            ).bps;
+            .saleFloorBps(loan.id, pledged, Math.max(debt, LibEntitlement.currentBorrowBalance(loan))).bps;
         plan.floorBps = cap;
         plan.debt = debt;
         plan.need = debt

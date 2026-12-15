@@ -524,6 +524,37 @@ contract AddCollateralFacetTest is Test {
         AddCollateralFacet(address(diamond)).addCollateral(loanId, 0);
     }
 
+    /// @dev #4474 (DE-8): a loan liquid at opening is topped up on its price
+    ///      alone; a live depth read that finds the collateral illiquid cannot
+    ///      stop the borrower's cure, since it no longer stops the liquidation.
+    /// @custom:spec PRC-514 functional
+    function testAddCollateral_liquidAtOpeningIgnoresLiveDepth() public {
+        uint256 loanId = _createActiveLiquidLoan();
+        uint256 before = LoanFacet(address(diamond)).getLoanDetails(loanId).collateralAmount;
+        mockOracleLiquidity(mockCollateralERC20, LibVaipakam.LiquidityStatus.Illiquid);
+        vm.expectCall(
+            address(diamond), abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, mockCollateralERC20), 0
+        );
+        vm.prank(borrower);
+        AddCollateralFacet(address(diamond)).addCollateral(loanId, 100 ether);
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).collateralAmount, before + 100 ether);
+    }
+
+    /// @dev #4474: a distrusted collateral price still refuses the top-up,
+    ///      with the price read's own error (#666).
+    /// @custom:spec PRC-514 functional
+    function testAddCollateral_distrustedPriceRefuses() public {
+        uint256 loanId = _createActiveLiquidLoan();
+        vm.mockCallRevert(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getAssetPrice.selector, mockCollateralERC20),
+            abi.encodeWithSelector(OracleFacet.OraclePriceDivergence.selector)
+        );
+        vm.prank(borrower);
+        vm.expectRevert(OracleFacet.OraclePriceDivergence.selector);
+        AddCollateralFacet(address(diamond)).addCollateral(loanId, 100 ether);
+    }
+
     function testAddCollateralRevertsIfIlliquidAsset() public {
         // Mock principal (mockERC20) as illiquid so both assets match liquidity
         // and MixedCollateralNotAllowed is not triggered during loan creation

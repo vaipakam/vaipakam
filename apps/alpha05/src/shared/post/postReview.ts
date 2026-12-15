@@ -38,6 +38,7 @@ import { CADENCE_ERRORS, cadenceRefusalText, classifyCadenceError, periodGraceLo
 import { needFromRefusal, type RiskNeed } from '../risk/riskAccess';
 import { readPostTariff, tariffBlockers, tariffKey, type PostTariff } from './tariffReview';
 import { postCall, readGuardPriced } from './guardPost';
+import { assumedProof, assumeSignedOverride } from './vaultCommit';
 import { probeTransfer, type TransferProbe } from '../nft/transferProbe';
 import { diamondMayMove, holds, readErc1155, readErc721, type Erc1155State, type Erc721State } from '../nft/nft';
 
@@ -388,10 +389,15 @@ export async function readPostReview(own: OwnStateClient, diamond: Hex, draft: P
   let band: BandVerdict | { kind: 'unread'; reason: string } = await r<BandVerdict>((c) => readBandVerdict(c, diamond, pair.lending, params.durationDays, checkedRate)).catch(
     (e: unknown) => ({ kind: 'unread' as const, reason: refusalFromError(e).reason }),
   );
+  // #3379: the creator's vault commitment is asked with the signature
+  // assumed (vaultCommit): the review prompts for nothing, and the
+  // send-time dry run carries the real signature.
   const dryRun = (ack: boolean) =>
-    askThrough(own, async (c) =>
-      c.simulateContract({ address: diamond, ...postCall(CREATE_ABI, { ...params, rateFarFromAverageAcknowledged: ack }, parsed.guardBps, await chainValidUntil(c, 'postOffer')), account }),
-    );
+    askThrough(own, async (c) => {
+      const validUntil = await chainValidUntil(c, 'postOffer');
+      const sent = { ...params, rateFarFromAverageAcknowledged: ack };
+      return c.simulateContract({ address: diamond, ...postCall(CREATE_ABI, sent, parsed.guardBps, validUntil, assumedProof(validUntil)), account, stateOverride: assumeSignedOverride(account) });
+    });
   let dry = await dryRun(band.kind === 'outside');
   // The band moved between the read and the dry run, or could not be read:
   // the protocol's refusal names the gap, and the dry run is asked again
@@ -429,18 +435,21 @@ export async function readPostReview(own: OwnStateClient, diamond: Hex, draft: P
     // The create dry run applies the limit at the largest point only; the
     // direct point is asked as a single-value request there.
     priced && ranged
-      ? askThrough(own, async (c) =>
-          c.simulateContract({
+      ? askThrough(own, async (c) => {
+          const validUntil = await chainValidUntil(c, 'postOffer');
+          return c.simulateContract({
             address: diamond,
             abi: CREATE_ABI,
             functionName: 'createOffer',
             args: [
               { ...params, amountMax: parsed.amount, collateralAmountMax: parsed.collateralFloor, fillMode: 0, rateFarFromAverageAcknowledged: farAck },
-              await chainValidUntil(c, 'postOffer'),
+              validUntil,
+              assumedProof(validUntil),
             ],
             account,
-          }),
-        )
+            stateOverride: assumeSignedOverride(account),
+          });
+        })
       : Promise.resolve(null),
     priced ? r<StartGate>((c) => readStartGate(c, diamond)).catch((): StartGate => ({ kind: 'unread' })) : Promise.resolve<StartGate>({ kind: 'none' }),
     r<boolean>((c) => c.readContract({ address: diamond, abi: CONFIG, functionName: 'getPartialFillEnabled' }) as Promise<boolean>).catch(() => null),
@@ -526,9 +535,10 @@ export function approvalPrompts(r: Standing): number {
 }
 
 /** The wallet prompts posting asks for: the approval steps when needed,
- *  the request itself, and the tariff's own transaction when chosen. */
+ *  the signature of the vault commitment (#3379, moves nothing), the
+ *  request itself, and the tariff's own transaction when chosen. */
 export function promptCount(r: Standing): number {
-  return 1 + approvalPrompts(r) + (r.draft.parsed.tariff !== null ? 1 : 0);
+  return 2 + approvalPrompts(r) + (r.draft.parsed.tariff !== null ? 1 : 0);
 }
 
 /** What the wallet lacks of what posting locks: an ERC-20 shortfall in
