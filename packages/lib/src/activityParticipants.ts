@@ -159,6 +159,15 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   ['BorrowingGatherCancelled', ['by']],
   ['BorrowingLoanSeparated', ['by']],
   ['StandingInstructionsCleared', ['owner', 'by']],
+  // #4132 — a rate auction: the borrower who opens it, each lender who bids,
+  // the lender of each loan its settle opens, and the owner whose own vault
+  // money is held for it or released (a borrower's collateral, a bid's
+  // amount). The loans it opens reach their parties through the loan filter.
+  ['RateAuctionOpened', ['borrower']],
+  ['AuctionBidPlaced', ['bidder']],
+  ['RateAuctionLoanOpened', ['bidder']],
+  ['AuctionFundsHeld', ['owner']],
+  ['AuctionFundsReleased', ['owner']],
   // #3752 — the exit instruction ("sell and repay before liquidation"):
   // whoever set, queued or cleared it for the holder it names, and a run's
   // holder and the wallet that submitted it.
@@ -470,6 +479,7 @@ const LOCAL_NOT_A_PARTY: ReadonlyMap<string, Readonly<Record<string, string>>> =
   // #3682 — the integrator an offer or intent names is configured, not acting.
   ['OfferModified', { integrator: 'the integrator the offer names' }],
   ['LenderIntentIntegratorNamed', { integrator: 'the integrator the owner named' }],
+  ['RateAuctionTerms', { integrator: 'the integrator the borrower named for the auction' }],
   ['UntrackedAdopted', { declaredSource: 'the address the owner declared sent the asset' }],
   // #3808 — a waiting exit change cancelled at a lock is always cancelled by
   // the Diamond itself, never a wallet acting in the row.

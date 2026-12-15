@@ -48,6 +48,8 @@ import {SwapToRepayIntentFacet} from "../src/facets/SwapToRepayIntentFacet.sol";
 import {IntentDispatchFacet} from "../src/facets/IntentDispatchFacet.sol";
 import {AutoLifecycleFacet} from "../src/facets/AutoLifecycleFacet.sol";
 import {AutoExtendChargeFacet} from "../src/facets/AutoExtendChargeFacet.sol";
+import {RateAuctionFacet} from "../src/facets/RateAuctionFacet.sol";
+import {RateAuctionSettleFacet} from "../src/facets/RateAuctionSettleFacet.sol";
 import {AutoLifecycleSettingsFacet} from "../src/facets/AutoLifecycleSettingsFacet.sol";
 import {EncumbranceMutateFacet} from "../src/facets/EncumbranceMutateFacet.sol";
 import {SignedOfferFacet} from "../src/facets/SignedOfferFacet.sol";
@@ -764,6 +766,11 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #3748 — flash lending on a lender's lending balance.
         FlashLoanFacet flashLoanFacet = FlashLoanFacet(ArtifactDeploy.deploy(type(FlashLoanFacet).name));
         VaultRepayFacet vaultRepayFacet = VaultRepayFacet(ArtifactDeploy.deploy(type(VaultRepayFacet).name));
+        // #4132 - the rate auction: the borrower's and bidder's entries, and
+        // the close, settle and release anyone may call.
+        RateAuctionFacet rateAuctionFacet = RateAuctionFacet(ArtifactDeploy.deploy(type(RateAuctionFacet).name));
+        RateAuctionSettleFacet rateAuctionSettleFacet =
+            RateAuctionSettleFacet(ArtifactDeploy.deploy(type(RateAuctionSettleFacet).name));
         VaultAssetRepayFacet vaultAssetRepayFacet =
             VaultAssetRepayFacet(ArtifactDeploy.deploy(type(VaultAssetRepayFacet).name));
         // #1841 - the one sale-exit verdict: the lender exit chooser's view and
@@ -820,7 +827,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
         // ── Step 3: Build facet cuts ────────────────────────────────────
         // 37 facets (DiamondCutFacet already added by constructor)
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](164);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](166);
 
         cuts[0] = _buildCut(address(loupeFacet), _getLoupeSelectors());
         cuts[1] = _buildCut(address(ownershipFacet), _getOwnershipSelectors());
@@ -1017,6 +1024,10 @@ contract DeployDiamond is Script, ArtifactRootBase {
         cuts[163] = _buildCut(
             ArtifactDeploy.deploy(type(ConfidenceReadingFacet).name), _getConfidenceReadingSelectors()
         );
+
+        // #4132 - the rate auction.
+        cuts[164] = _buildCut(address(rateAuctionFacet), _getRateAuctionSelectors());
+        cuts[165] = _buildCut(address(rateAuctionSettleFacet), _getRateAuctionSettleSelectors());
         cuts[26] = _buildCut(address(rewardReporterFacet), _getRewardReporterSelectors());
         cuts[27] = _buildCut(address(rewardAggregatorFacet), _getRewardAggregatorSelectors());
         cuts[28] = _buildCut(address(configFacet), _getConfigSelectors());
@@ -1875,6 +1886,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writeFacet("autoLifecycleFacet",      address(autoLifecycleFacet));
         Deployments.writeFacet("autoLifecycleSettingsFacet", address(autoLifecycleSettingsFacet));
         Deployments.writeFacet("autoExtendChargeFacet", address(autoExtendChargeFacet));
+        Deployments.writeFacet("rateAuctionFacet", address(rateAuctionFacet));
+        Deployments.writeFacet("rateAuctionSettleFacet", address(rateAuctionSettleFacet));
         Deployments.writeFacet("encumbranceMutateFacet",  address(encumbranceMutateFacet));
         // #393 v1 — LenderIntentVault standing-terms surface.
         Deployments.writeFacet("lenderIntentFacet",       address(lenderIntentFacet));
@@ -4022,6 +4035,42 @@ contract DeployDiamond is Script, ArtifactRootBase {
     function _getAutoExtendChargeSelectors() internal pure returns (bytes4[] memory s) {
         s = new bytes4[](1);
         s[0] = AutoExtendChargeFacet.chargeExtension.selector;
+    }
+
+    /// @dev #4132 - the rate auction's borrower and bidder entries, the
+    ///      settings, the views and the previews.
+    function _getRateAuctionSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](18);
+        s[0] = RateAuctionFacet.setRateAuctionEnabled.selector;
+        s[1] = RateAuctionFacet.setRateAuctionSettings.selector;
+        s[2] = RateAuctionFacet.getRateAuctionSettings.selector;
+        s[3] = RateAuctionFacet.openRateAuction.selector;
+        s[4] = RateAuctionFacet.checkOpenRateAuction.selector;
+        s[5] = RateAuctionFacet.cancelRateAuction.selector;
+        s[6] = RateAuctionFacet.addRateAuctionCollateral.selector;
+        s[7] = RateAuctionFacet.bidRateAuction.selector;
+        s[8] = RateAuctionFacet.checkRateAuctionBid.selector;
+        s[9] = RateAuctionFacet.improveRateAuctionBid.selector;
+        s[10] = RateAuctionFacet.getRateAuction.selector;
+        s[11] = RateAuctionFacet.getRateAuctionSteps.selector;
+        s[12] = RateAuctionFacet.getRateAuctionBids.selector;
+        s[13] = RateAuctionFacet.getAuctionBid.selector;
+        s[14] = RateAuctionFacet.getAuctionHeld.selector;
+        s[15] = RateAuctionFacet.getOpenRateAuctionCount.selector;
+        s[16] = RateAuctionFacet.rateAuctionLadder.selector;
+        s[17] = RateAuctionFacet.getLastRateAuctionId.selector;
+    }
+
+    /// @dev #4132 - the rate auction's steps anyone may call.
+    function _getRateAuctionSettleSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](7);
+        s[0] = RateAuctionSettleFacet.closeRateAuction.selector;
+        s[1] = RateAuctionSettleFacet.releaseAuctionBid.selector;
+        s[2] = RateAuctionSettleFacet.releaseRateAuctionCollateral.selector;
+        s[3] = RateAuctionSettleFacet.settleRateAuction.selector;
+        s[4] = RateAuctionSettleFacet.settleAuctionBid.selector;
+        s[5] = RateAuctionSettleFacet.setRateAuctionSettleBatch.selector;
+        s[6] = RateAuctionSettleFacet.getRateAuctionSettleBatch.selector;
     }
 
     /// @dev #3902 — the listed sale's settlement, split off

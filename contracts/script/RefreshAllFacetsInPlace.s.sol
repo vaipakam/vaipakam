@@ -138,6 +138,8 @@ import {StandingInstructionPlanFacet} from "../src/facets/StandingInstructionPla
 import {ExitInstructionSettingsFacet} from "../src/facets/ExitInstructionSettingsFacet.sol";
 import {EarlyWithdrawalSettleFacet} from "../src/facets/EarlyWithdrawalSettleFacet.sol";
 import {AutoExtendChargeFacet} from "../src/facets/AutoExtendChargeFacet.sol";
+import {RateAuctionFacet} from "../src/facets/RateAuctionFacet.sol";
+import {RateAuctionSettleFacet} from "../src/facets/RateAuctionSettleFacet.sol";
 import {RewardStagingViewFacet} from "../src/facets/RewardStagingViewFacet.sol";
 import {VaultOutflowFacet} from "../src/facets/VaultOutflowFacet.sol";
 import {NumeraireConfigFacet} from "../src/facets/NumeraireConfigFacet.sol";
@@ -488,7 +490,11 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
     // 163 -> 164: ConfidenceReadingFacet (#4083), the pools' part in a
     // reading, split off ConfidenceTierFacet (EIP-170). Refreshed with it and
     // with OracleFacet, which self-calls it.
-    uint256 public constant EXPECTED_FACETS = 164;
+    // 164 -> 166: #4132 the rate auction, RateAuctionFacet (the borrower's
+    // and bidder's entries) and RateAuctionSettleFacet (close, settle,
+    // release). All their selectors are new (Adds); the two are refreshed
+    // together.
+    uint256 public constant EXPECTED_FACETS = 166;
 
     /// @notice #1566 slice 3 - the target Diamond predates the fill lock; see
     ///         {_requireSlice3Diamond}.
@@ -1819,6 +1825,15 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
             "confidenceReadingFacet",
             ArtifactDeploy.deploy(type(ConfidenceReadingFacet).name),
             _getConfidenceReadingSelectors()
+        );
+        // #4132 - the rate auction; refreshed together.
+        items[164] = Item(
+            "rateAuctionFacet", ArtifactDeploy.deploy(type(RateAuctionFacet).name), _getRateAuctionSelectors()
+        );
+        items[165] = Item(
+            "rateAuctionSettleFacet",
+            ArtifactDeploy.deploy(type(RateAuctionSettleFacet).name),
+            _getRateAuctionSettleSelectors()
         );
         items[26] = Item("rewardReporterFacet", ArtifactDeploy.deploy(type(RewardReporterFacet).name), _getRewardReporterSelectors());
         // #1222 M3 B3 — `getChainRecycledLedger` /
