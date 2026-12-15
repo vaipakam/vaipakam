@@ -964,14 +964,31 @@ async function runRelayForChain(
       `steps lapse after the confidence age.`;
     console.warn(`[keeper] liq-confidence ${line}`);
     privateRouteAlertCleared.delete(chain.id);
+    // Bounded like every other alert here: a send still running at the
+    // pass's alert stop is cut, and the next run (still refused) sends again.
     alertQueue = alertQueue.then(async () => {
       if (Date.now() > alertStartCutoffMs(deadlineMs)) return;
-      await sendOpsAlert(env, `confidence-reading-no-private-route:${chain.id}`, line, PRIVATE_ROUTE_ALERT_REPEAT_SEC, Math.floor(Date.now() / 1000), chain.id);
+      await settleBy(
+        sendOpsAlert(env, `confidence-reading-no-private-route:${chain.id}`, line, PRIVATE_ROUTE_ALERT_REPEAT_SEC, Math.floor(Date.now() / 1000), chain.id),
+        alertStopMs(deadlineMs),
+        () => undefined,
+      );
     });
   } else if (unseen !== null && !('refused' in unseen) && !privateRouteAlertCleared.has(chain.id)) {
-    privateRouteAlertCleared.add(chain.id);
-    const key = `confidence-reading-no-private-route:${chain.id}`;
-    alertQueue = alertQueue.then(() => resolveOpsAlert(env, key));
+    // The route is back: clear the alert once. The chain is marked cleared
+    // only when the clear finished inside the pass's alert stop, so a clear
+    // the deadline cut (or never started) is tried again next run.
+    const chainId = chain.id;
+    const key = `confidence-reading-no-private-route:${chainId}`;
+    alertQueue = alertQueue.then(async () => {
+      if (Date.now() > alertStartCutoffMs(deadlineMs)) return;
+      const done = await settleBy(
+        resolveOpsAlert(env, key).then(() => true),
+        alertStopMs(deadlineMs),
+        () => false,
+      );
+      if (done) privateRouteAlertCleared.add(chainId);
+    });
   }
   // The alerts already queued finish here, each bounded (see `alert`).
   await alertQueue;

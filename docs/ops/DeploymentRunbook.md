@@ -424,9 +424,12 @@ window before anyone is invited.
    On a network whose pending transactions are public (every network but Base,
    Arbitrum and OP Mainnet and their Sepolia networks), readings go only by a
    private route (`PRIVATE_TX_RPCS`), never by a public one: without one the
-   pass skips the readings and alerts the ops chat. Sepolia and BNB testnet
-   are the exception: no provider offers a private route there and a testnet
-   holds no value, so readings go in the open on them. See
+   pass skips the readings and alerts the ops chat. BNB Chain testnet is the
+   one exception (owner decision, PRC-528): no provider offers a private route
+   there, so its readings go in the open, and the keeper says so in its route
+   line at start-up and in each send's log. That exception is a fixed list in
+   the keeper's code, never a setting, and holds no main network. Ethereum
+   Sepolia stays strict: without a private route it takes no readings. See
    [`KeeperMachine.md`](KeeperMachine.md) §5, where the flag is listed.
 
    **On a mainnet the keeper's readings go by private send, at varied times
