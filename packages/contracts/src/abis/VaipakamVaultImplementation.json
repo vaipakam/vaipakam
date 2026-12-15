@@ -63,6 +63,11 @@
             "internalType": "bytes32[2]"
           }
         ]
+      },
+      {
+        "name": "codeSet",
+        "type": "address",
+        "internalType": "address"
       }
     ],
     "stateMutability": "nonpayable"
@@ -2387,6 +2392,17 @@
     "type": "error",
     "name": "TransferFailed",
     "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "VaultCodeSetIncomplete",
+    "inputs": [
+      {
+        "name": "codeSet",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
   },
   {
     "type": "error",

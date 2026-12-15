@@ -1741,6 +1741,11 @@
       "actor": "user",
       "message": "What this action sets aside is not free in your vault: it was withdrawn or is already held for something else. Nothing was changed."
     },
+    "VaultCodeSetIncomplete": {
+      "actor": "operator",
+      "internal": true,
+      "message": "A deployment named a vault code set that does not hold all three of the vault's code contracts, so the vault code was not created. Deploy the code set from the same build and retry."
+    },
     "CommitmentHeldAlready": {
       "actor": "nobody",
       "internal": true,
