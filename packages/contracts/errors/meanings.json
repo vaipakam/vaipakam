@@ -1756,6 +1756,19 @@
       "actor": "nobody",
       "message": "A step named a collateral leg this basket does not have.",
       "internal": true
+    },
+    "BasketReduceFormNotCarried": {
+      "actor": "user",
+      "message": "This basket loan's health is between the closing line and 1, where the loan is reduced rather than closed. That form is not built yet, so nothing moved."
+    },
+    "BasketClosingLineOutOfRange": {
+      "actor": "operator",
+      "message": "The basket closing line must be between 0.80 and 0.95 of a health factor of 1."
+    },
+    "BasketHealthNotBuilt": {
+      "actor": "nobody",
+      "message": "The basket health reading is not built on this deployment yet, so no basket step that needs it can run.",
+      "internal": true
     }
   }
 }
