@@ -16,6 +16,7 @@ import {
   resetSubmissionRoutes,
   submissionRouteFor,
   mustSendUnseen,
+  OPEN_TESTNET_CHAIN_IDS,
   pendingTxsArePublic,
   unseenSendRoute,
   withPrivateOnly,
@@ -786,14 +787,37 @@ describe('#4451 — sends that go only by a private route', () => {
     for (const id of [1, 11155111, 56, 97, 137, 1101, 999_999]) expect(pendingTxsArePublic(id)).toBe(true);
   });
 
-  it('keeps every public-mempool network strict, testnets included (PRC-528)', () => {
+  it('lets only BNB Chain testnet send in the open, from a fixed list in code (PRC-528)', () => {
     for (const id of [8453, 84532, 42161, 421614]) expect(mustSendUnseen(id)).toBe(false);
     for (const id of [1, 56, 137, 1101, 999_999, 11155111, 97]) expect(mustSendUnseen(id)).toBe(true);
+    expect([...OPEN_TESTNET_CHAIN_IDS]).toEqual([97]);
     armSubmissionRoutes(readSubmissionRoutes('', ''), memoryNonceReservations());
-    expect(unseenSendRoute(97)).toMatchObject({ refused: expect.stringContaining('no private route') });
+    // The test network with no private route reads in the open.
+    expect(unseenSendRoute(97)).toEqual({ how: 'open-testnet' });
+    // Ethereum Sepolia is left out on purpose.
     expect(unseenSendRoute(11155111)).toMatchObject({ refused: expect.stringContaining('no private route') });
     expect(unseenSendRoute(84532)).toEqual({ how: 'open' });
-    expect(unseenSendRoute(56)).toMatchObject({ refused: expect.stringContaining('no private route') });
+    expect(unseenSendRoute(421614)).toEqual({ how: 'open' });
+    // With a private route set there, the test network uses it.
+    armSubmissionRoutes(readSubmissionRoutes(`97=${URL_ETH}`, ''), memoryNonceReservations());
+    expect(unseenSendRoute(97)).toEqual({ how: 'private' });
+  });
+
+  it('refuses an open send on every main network that shows pending transactions (PRC-528)', () => {
+    armSubmissionRoutes(readSubmissionRoutes('', ''), memoryNonceReservations());
+    for (const id of [1, 56, 137, 1101, 43114, 250, 100, 999_999]) {
+      expect(OPEN_TESTNET_CHAIN_IDS.has(id), String(id)).toBe(false);
+      expect(unseenSendRoute(id), String(id)).toMatchObject({ refused: expect.stringContaining('no private route') });
+    }
+    // The single-sequencer main networks need no exception: their own route is not seen.
+    for (const id of [8453, 42161, 10]) expect(unseenSendRoute(id)).toEqual({ how: 'open' });
+  });
+
+  it('says on the route line where a test network sends in the open (PRC-528)', () => {
+    const r = readSubmissionRoutes('', '');
+    const line = describeSubmissionRoutes(r, [{ id: 97, name: 'BNB testnet' }, { id: 56, name: 'BNB' }]);
+    expect(line).toMatch(/BNB testnet\(97\)[^;]*a test network: sends that must not be seen pending go in the open here, PRC-528/);
+    expect(line.split('; ')[1]).not.toContain('PRC-528');
   });
 
   it('says how an unseen send can go: open, private, or refused with the reason', () => {

@@ -861,10 +861,15 @@ async function runRelayForChain(
         unseenRefused += 1;
       } else {
         const sentAt = Math.floor(Date.now() / 1000);
+        // PRC-528: a listed test network with no private route sends in the
+        // open, and says so in the line it logs; everywhere else an unseen
+        // send goes only by the private route.
         const sent =
-          unseen !== null
-            ? await withPrivateOnly('a confidence reading', () => send('recordReading', [asset], `${said} (private route)`))
-            : await send('recordReading', [asset], said);
+          unseen === null
+            ? await send('recordReading', [asset], said)
+            : 'how' in unseen && unseen.how === 'open-testnet'
+              ? await send('recordReading', [asset], `${said} (in the open on a test network, PRC-528)`)
+              : await withPrivateOnly('a confidence reading', () => send('recordReading', [asset], `${said} (private route)`));
         if (sent) {
           hourRec.sends = {
             lastSentSec: sentAt,

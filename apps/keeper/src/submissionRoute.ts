@@ -226,7 +226,11 @@ export function describeRoute(route: SubmissionRoute | { unread: string }): stri
 export function describeSubmissionRoutes(routes: SubmissionRoutes, chains: readonly { id: number; name: string }[]): string {
   if ('unread' in routes) return `nothing is sent on any chain: ${routes.unread}`;
   const served = new Set(chains.map((c) => c.id));
-  const lines = chains.map((c) => `${c.name}(${c.id}) ${describeRoute(submissionRouteFor(routes, c.id))}`);
+  const lines = chains.map((c) => {
+    const route = submissionRouteFor(routes, c.id);
+    const open = !('unread' in route) && route.kind === 'public' && OPEN_TESTNET_CHAIN_IDS.has(c.id);
+    return `${c.name}(${c.id}) ${describeRoute(route)}${open ? ' (a test network: sends that must not be seen pending go in the open here, PRC-528)' : ''}`;
+  });
   const idle = [...routes.routes.keys()].filter((id) => !served.has(id)).sort((a, b) => a - b);
   if (idle.length > 0) lines.push(`a private route is set for chain${idle.length === 1 ? '' : 's'} ${idle.join(', ')}, which this tick does not serve`);
   return lines.join('; ') || 'no chain served';
@@ -342,12 +346,24 @@ export function pendingTxsArePublic(chainId: number): boolean {
 }
 
 /** Whether a send that must not be seen pending needs a private route on
- *  `chainId`: its pending transactions are public. There is no testnet
- *  exception (PRC-528): a public-mempool testnet with no private route does
- *  not send, the same as a mainnet. */
+ *  `chainId`: its pending transactions are public. */
 export function mustSendUnseen(chainId: number): boolean {
   return pendingTxsArePublic(chainId);
 }
+
+/**
+ * The test networks on which a send that must not be seen pending may go in
+ * the open when no private route is armed (PRC-528, owner decision
+ * 2026-12-15): BNB Chain testnet only. A fixed list in code, never a
+ * setting, and never a main network: every main network with public pending
+ * transactions refuses an open send. Arbitrum Sepolia and Base Sepolia need
+ * no entry (their sequencers keep pending transactions private), and
+ * Ethereum Sepolia is deliberately left out. Where the keeper sends in the
+ * open it says so, in the tick's route line and in each send's log line.
+ */
+export const OPEN_TESTNET_CHAIN_IDS: ReadonlySet<number> = new Set([
+  97, // BNB Chain testnet
+]);
 
 const privateOnlyStore = new AsyncLocalStorage<{ what: string }>();
 
@@ -365,15 +381,17 @@ export function privateOnlyScope(): string | null {
 /**
  * How a send that must not be seen pending can go on `chainId` now: `open`
  * (a network with no public pending transactions: the chain's own route),
- * `private` (the armed private route, with no public fallback), or why it
- * cannot go at all.
+ * `private` (the armed private route, with no public fallback),
+ * `open-testnet` (a listed test network with no private route armed: sent in
+ * the open, and said so), or why it cannot go at all.
  */
-export function unseenSendRoute(chainId: number): { how: 'open' | 'private' } | { refused: string } {
+export function unseenSendRoute(
+  chainId: number,
+): { how: 'open' | 'private' | 'open-testnet' } | { refused: string } {
   if (!mustSendUnseen(chainId)) return { how: 'open' };
   const route = armedSubmissionRoute(chainId);
   if ('unread' in route) return { refused: route.unread };
-  if (route.kind !== 'private') {
-    return { refused: `chain ${chainId} shows pending transactions publicly and has no private route in ${PRIVATE_TX_RPCS_VAR}` };
-  }
-  return { how: 'private' };
+  if (route.kind === 'private') return { how: 'private' };
+  if (OPEN_TESTNET_CHAIN_IDS.has(chainId)) return { how: 'open-testnet' };
+  return { refused: `chain ${chainId} shows pending transactions publicly and has no private route in ${PRIVATE_TX_RPCS_VAR}` };
 }
