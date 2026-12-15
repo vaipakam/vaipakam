@@ -1841,7 +1841,7 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
             _getBasketLiquidationSelectors()
         );
         // #4537 part C2b — the reducing form's booking and preview.
-        items[167] = Item(
+        items[169] = Item(
             "basketReduceFacet", ArtifactDeploy.deploy(type(BasketReduceFacet).name), _getBasketReduceSelectors()
         );
         items[26] = Item("rewardReporterFacet", ArtifactDeploy.deploy(type(RewardReporterFacet).name), _getRewardReporterSelectors());
