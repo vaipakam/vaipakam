@@ -5092,15 +5092,14 @@ library LibVaipakam {
         ///      already-posted orders' cancel + cancellation flows
         ///      stay bound to the LOP they were committed against.
         address cfgFusionLimitOrderProtocol;
-        /// @dev §5.1 step 1 + Codex round-8 P1 #6 — per-token explicit
-        ///      allowlists for principal + collateral. Both default-OFF;
-        ///      admin adds tokens after operator-side transfer
-        ///      round-trip probes confirm non-fee-on-transfer +
-        ///      non-rebasing behaviour. Replaces the upstream
-        ///      "Liquid leg" check which doesn't probe transfer
-        ///      symmetry (round-7's claim that it did was wrong).
-        mapping(address => bool) cfgIntentAllowedPrincipalTokens;
-        mapping(address => bool) cfgIntentAllowedCollateralTokens;
+        /// @dev RETIRED (#4572, fresh deploy only). These were the intent
+        ///      route's admin token lists for principal and collateral.
+        ///      The route now measures every amount it moves (the lot at
+        ///      the fill's pre-hook, the proceeds at its post-hook, each
+        ///      payout leg), so nothing writes or reads them. They keep
+        ///      their slots so no later field moves; never reuse them.
+        mapping(address => bool) retiredCfgIntentAllowedPrincipalTokens;
+        mapping(address => bool) retiredCfgIntentAllowedCollateralTokens;
         /// @dev §5.1 step 9 + Codex round-2 P2 #7 — per-token
         ///      aggregate approved making amount of this Diamond, so a
         ///      second concurrent order can re-approve Fusion's

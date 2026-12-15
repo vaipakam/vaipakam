@@ -208,8 +208,6 @@
     "IntegratorFacet.setIntegratorDefaultRate(uint16)": "no preview named",
     "IntegratorFacet.suspendIntegrator(address)": "no preview named",
     "IntentConfigFacet.setFusionLimitOrderProtocol(address)": "no preview named",
-    "IntentConfigFacet.setIntentAllowedCollateralToken(address,bool)": "no preview named",
-    "IntentConfigFacet.setIntentAllowedPrincipalToken(address,bool)": "no preview named",
     "IntentConfigFacet.setIntentAuctionSecondsBounds(uint32,uint32)": "no preview named",
     "IntentConfigFacet.setIntentCancelGraceSeconds(uint32)": "no preview named",
     "IntentConfigFacet.setIntentMinCommitHF(uint256)": "no preview named",

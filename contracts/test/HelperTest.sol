@@ -2770,23 +2770,19 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](16);
+        selectors = new bytes4[](12);
         selectors[0] = IntentConfigFacet.setIntentSwapToRepayEnabled.selector;
         selectors[1] = IntentConfigFacet.setIntentMinCommitHF.selector;
         selectors[2] = IntentConfigFacet.setIntentMinOutputBufferBps.selector;
         selectors[3] = IntentConfigFacet.setIntentAuctionSecondsBounds.selector;
         selectors[4] = IntentConfigFacet.setIntentCancelGraceSeconds.selector;
         selectors[5] = IntentConfigFacet.setFusionLimitOrderProtocol.selector;
-        selectors[6] = IntentConfigFacet.setIntentAllowedPrincipalToken.selector;
-        selectors[7] = IntentConfigFacet.setIntentAllowedCollateralToken.selector;
-        selectors[8] = IntentConfigFacet.getIntentSwapToRepayEnabled.selector;
-        selectors[9] = IntentConfigFacet.getIntentMinCommitHF.selector;
-        selectors[10] = IntentConfigFacet.getIntentMinOutputBufferBps.selector;
-        selectors[11] = IntentConfigFacet.getIntentAuctionSecondsBounds.selector;
-        selectors[12] = IntentConfigFacet.getIntentCancelGraceSeconds.selector;
-        selectors[13] = IntentConfigFacet.getFusionLimitOrderProtocol.selector;
-        selectors[14] = IntentConfigFacet.getIntentAllowedPrincipalToken.selector;
-        selectors[15] = IntentConfigFacet.getIntentAllowedCollateralToken.selector;
+        selectors[6] = IntentConfigFacet.getIntentSwapToRepayEnabled.selector;
+        selectors[7] = IntentConfigFacet.getIntentMinCommitHF.selector;
+        selectors[8] = IntentConfigFacet.getIntentMinOutputBufferBps.selector;
+        selectors[9] = IntentConfigFacet.getIntentAuctionSecondsBounds.selector;
+        selectors[10] = IntentConfigFacet.getIntentCancelGraceSeconds.selector;
+        selectors[11] = IntentConfigFacet.getFusionLimitOrderProtocol.selector;
     }
 
     function getInteractionRewardsFacetSelectors()

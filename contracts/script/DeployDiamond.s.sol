@@ -4847,23 +4847,19 @@ contract DeployDiamond is Script, ArtifactRootBase {
     /// selectors. Carved off `ConfigFacet` after round-2 PR #420 CI
     /// block on EIP-170.
     function _getIntentConfigSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](16);
+        s = new bytes4[](12);
         s[0] = IntentConfigFacet.setIntentSwapToRepayEnabled.selector;
         s[1] = IntentConfigFacet.setIntentMinCommitHF.selector;
         s[2] = IntentConfigFacet.setIntentMinOutputBufferBps.selector;
         s[3] = IntentConfigFacet.setIntentAuctionSecondsBounds.selector;
         s[4] = IntentConfigFacet.setIntentCancelGraceSeconds.selector;
         s[5] = IntentConfigFacet.setFusionLimitOrderProtocol.selector;
-        s[6] = IntentConfigFacet.setIntentAllowedPrincipalToken.selector;
-        s[7] = IntentConfigFacet.setIntentAllowedCollateralToken.selector;
-        s[8] = IntentConfigFacet.getIntentSwapToRepayEnabled.selector;
-        s[9] = IntentConfigFacet.getIntentMinCommitHF.selector;
-        s[10] = IntentConfigFacet.getIntentMinOutputBufferBps.selector;
-        s[11] = IntentConfigFacet.getIntentAuctionSecondsBounds.selector;
-        s[12] = IntentConfigFacet.getIntentCancelGraceSeconds.selector;
-        s[13] = IntentConfigFacet.getFusionLimitOrderProtocol.selector;
-        s[14] = IntentConfigFacet.getIntentAllowedPrincipalToken.selector;
-        s[15] = IntentConfigFacet.getIntentAllowedCollateralToken.selector;
+        s[6] = IntentConfigFacet.getIntentSwapToRepayEnabled.selector;
+        s[7] = IntentConfigFacet.getIntentMinCommitHF.selector;
+        s[8] = IntentConfigFacet.getIntentMinOutputBufferBps.selector;
+        s[9] = IntentConfigFacet.getIntentAuctionSecondsBounds.selector;
+        s[10] = IntentConfigFacet.getIntentCancelGraceSeconds.selector;
+        s[11] = IntentConfigFacet.getFusionLimitOrderProtocol.selector;
     }
 
     function _getRewardAggregatorSelectors() internal pure returns (bytes4[] memory s) {
