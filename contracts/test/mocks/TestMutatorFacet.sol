@@ -300,7 +300,7 @@ contract TestMutatorFacet {
         c.held = held;
         c.proven = held;
         c.failRun = 0;
-        c.restoring = false;
+        delete c.stepLapsedAt;
         c.holdTier = 0;
         c.lowered = 0;
         c.lastReadingAt = uint40(block.timestamp);

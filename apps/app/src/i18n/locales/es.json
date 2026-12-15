@@ -5102,6 +5102,8 @@
     "NoDexPool": "No se encontró pool de liquidez DEX para este activo.",
     "StalePriceData": "Los datos de precio están obsoletos — el oráculo no se actualizó recientemente.",
     "InsufficientLiquidity": "Liquidez on-chain insuficiente para este activo.",
+    "ReadingUndecided": "Una lectura de liquidez de este token no pudo decidir uno de los tamaños con los que se mide dentro de sus límites de lectura fijos, y ese tamaño decide la lectura, así que no se registra. En ese caso se rechazan las lecturas de cualquiera que no sea el keeper; no se escribe nada. Inténtalo de nuevo en un bloque posterior.",
+    "ReadReachPastCeiling": "Este ajuste haría que el recorrido de un pool en una lectura de liquidez necesitara más lecturas de las que un pool puede hacer, de modo que el nivel de comisión más estrecho ya no podría leerse en todo su alcance. El ajuste se rechaza y nada cambia; elige un deslizamiento de prueba o una banda de precio menores.",
     "ReconciliationPacketTyped": "Esta transferencia de recompensas se clasificó por completo al llegar, así que no tiene ningún resto sin clasificar que conciliar. No se cambió nada.",
     "NetworkClosing": "Esta red se está cerrando: no acepta nuevas posiciones, ofertas ni ventas, mientras cada posición abierta llega a su fin. Pagar, cerrar, reclamar y retirar siguen disponibles.",
     "NonLiquidAsset": "Uno o más activos de este préstamo son ilíquidos. Ambas partes deben aceptar términos ilíquidos.",

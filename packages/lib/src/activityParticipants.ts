@@ -667,6 +667,7 @@ const EXEMPT: ReadonlyMap<string, ExemptGroup> = new Map<string, ExemptGroup>([
       // #4083 — a liquidity reading of an asset's pools and the step it earns,
       // recorded by anyone; protocol risk state, not a wallet's position.
       'ConfidenceReadingRecorded',
+      'ConfidenceReadingRefused',
       'ConfidenceStepHeld',
       'DayObligationsClosed',
       'KeeperRewardPaid',

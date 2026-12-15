@@ -126,6 +126,7 @@ import {CollateralSwapFacet} from "../src/facets/CollateralSwapFacet.sol";
 import {CollateralSwapCheckFacet} from "../src/facets/CollateralSwapCheckFacet.sol";
 import {TreasuryParkFacet} from "../src/facets/TreasuryParkFacet.sol";
 import {ConfidenceTierFacet} from "../src/facets/ConfidenceTierFacet.sol";
+import {ConfidenceReadingFacet} from "../src/facets/ConfidenceReadingFacet.sol";
 import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
 import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
 import {SaleAdmissionFacet} from "../src/facets/SaleAdmissionFacet.sol";
@@ -484,7 +485,10 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
     // Diamond-only hosts, moved off OfferPreviewFacet for EIP-170 room. Same
     // selectors (Replace onto the new address); refreshed with the creators,
     // the mutator, loan creation and OfferPreviewFacet.
-    uint256 public constant EXPECTED_FACETS = 163;
+    // 163 -> 164: ConfidenceReadingFacet (#4083), the pools' part in a
+    // reading, split off ConfidenceTierFacet (EIP-170). Refreshed with it and
+    // with OracleFacet, which self-calls it.
+    uint256 public constant EXPECTED_FACETS = 164;
 
     /// @notice #1566 slice 3 - the target Diamond predates the fill lock; see
     ///         {_requireSlice3Diamond}.
@@ -1810,6 +1814,11 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
             "cadenceAdmissionFacet",
             ArtifactDeploy.deploy(type(CadenceAdmissionFacet).name),
             _getCadenceAdmissionSelectors()
+        );
+        items[163] = Item(
+            "confidenceReadingFacet",
+            ArtifactDeploy.deploy(type(ConfidenceReadingFacet).name),
+            _getConfidenceReadingSelectors()
         );
         items[26] = Item("rewardReporterFacet", ArtifactDeploy.deploy(type(RewardReporterFacet).name), _getRewardReporterSelectors());
         // #1222 M3 B3 — `getChainRecycledLedger` /

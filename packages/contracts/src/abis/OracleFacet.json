@@ -462,6 +462,16 @@
         "internalType": "uint8"
       },
       {
+        "name": "tierAtMost",
+        "type": "uint8",
+        "internalType": "uint8"
+      },
+      {
+        "name": "liveTier",
+        "type": "uint8",
+        "internalType": "uint8"
+      },
+      {
         "name": "pools",
         "type": "address[]",
         "internalType": "address[]"
@@ -475,6 +485,11 @@
         "name": "unread",
         "type": "address[]",
         "internalType": "address[]"
+      },
+      {
+        "name": "lead",
+        "type": "address",
+        "internalType": "address"
       }
     ],
     "stateMutability": "view"
