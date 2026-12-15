@@ -1761,6 +1761,11 @@
       "actor": "operator",
       "message": "The share thinner basket assets may count beside deeper ones must be between 25% and 75%. Choose a value in that range.",
       "internal": false
+    },
+    "BasketLegLineBelowBound": {
+      "actor": "user",
+      "message": "One asset in the basket would open with a liquidation line below the lowest you accepted for it. Nothing was changed. Review the new figures and sign again if they suit you.",
+      "internal": false
     }
   }
 }

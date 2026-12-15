@@ -14,13 +14,17 @@ small deep asset cannot be used to lift a large thin one. The share is
 time lock, and its changes are on record.
 
 A basket opens only when every asset has a trusted price now, each asset's
-limit is above zero and no higher than the limit in force, the debt fits
+limit is above zero and no higher than the limit in force, each asset's
+amount fits under that asset's exposure limit (one asset over its limit
+refuses the whole basket; nothing is shrunk to fit), the debt fits
 inside the borrowing power, and the opening health is at or above the
 floor a single-asset loan meets. A preview reads exactly the same figures
 and names the first reason a basket would be refused.
 
 At opening, each asset's depth tier and its liquidation line are recorded
-on the loan, and stated in an event. A basket's health is each asset's
+on the loan, and stated in an event. The borrower may name, for each
+asset, the lowest line they accept; the opening refuses, naming the asset,
+if the line recorded for it would be lower. A basket's health is each asset's
 value times its own line, added up, against the debt; the thinner-asset
 share does not apply to it, since it bounds what may be borrowed, not what
 a sale can recover. Later changes to tiers or lines never move an open

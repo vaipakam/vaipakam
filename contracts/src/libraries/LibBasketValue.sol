@@ -27,12 +27,14 @@ library LibBasketValue {
     /// @param lenderCapBps The lender's own cap for the asset, in basis points.
     /// @return capBps The cap the leg opens at, in basis points.
     function openingCapBps(address asset, uint16 lenderCapBps) internal view returns (uint16 capBps) {
-        (capBps,) = BasketFacet(address(this)).basketLegOpeningCap(asset, lenderCapBps);
+        (capBps,,) = BasketFacet(address(this)).basketLegOpeningCap(asset, lenderCapBps);
     }
 
     /// @notice Whether a basket of `legs` may back `principal` of
     ///         `lendingAsset` now, with the figures the gate reads, so a
-    ///         preview reads the same figures as the opening.
+    ///         preview reads the same figures as the opening. Each leg's
+    ///         amount is asked against its asset's exposure limit as new, so
+    ///         the opening asks this before it places the basket's lien.
     /// @param legs The basket's legs, with the caps they would open at.
     /// @param lendingAsset The asset lent.
     /// @param principal The principal the loan would open with.
@@ -66,11 +68,15 @@ library LibBasketValue {
     }
 
     /// @notice Stamp basket loan `loanId`'s legs (tier and liquidation line
-    ///         each). The opening calls it once, after the legs are recorded
-    ///         and in the same transaction as {requireOpenable}; the health
-    ///         factor refuses a basket that carries no stamps.
+    ///         each), refusing a leg whose line is below the borrower's bound
+    ///         for it (#4475, per leg). The opening calls it once, after the
+    ///         legs are recorded and in the same transaction as
+    ///         {requireOpenable}; the health factor refuses a basket that
+    ///         carries no stamps.
     /// @param loanId The basket loan.
-    function stampLegs(uint256 loanId) internal {
-        BasketFacet(address(this)).stampBasketLegs(loanId);
+    /// @param minLinesBps The borrower's lowest accepted line per leg, in leg
+    ///        order (0 accepts any line).
+    function stampLegs(uint256 loanId, uint16[] memory minLinesBps) internal {
+        BasketFacet(address(this)).stampBasketLegs(loanId, minLinesBps);
     }
 }

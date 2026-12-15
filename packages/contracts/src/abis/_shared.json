@@ -2021,6 +2021,7 @@
 {"type":"error","name":"BasketBorrowingPowerExceeded","inputs":[{"name":"debtValue","type":"uint256","internalType":"uint256"},{"name":"powerValue","type":"uint256","internalType":"uint256"}]},
 {"type":"error","name":"BasketLegCapInvalid","inputs":[{"name":"asset","type":"address","internalType":"address"},{"name":"capBps","type":"uint256","internalType":"uint256"},{"name":"inForceBps","type":"uint256","internalType":"uint256"}]},
 {"type":"error","name":"BasketLegCountMismatch","inputs":[{"name":"expected","type":"uint256","internalType":"uint256"},{"name":"given","type":"uint256","internalType":"uint256"}]},
+{"type":"error","name":"BasketLegLineBelowBound","inputs":[{"name":"asset","type":"address","internalType":"address"},{"name":"lineBps","type":"uint256","internalType":"uint256"},{"name":"boundLineBps","type":"uint256","internalType":"uint256"}]},
 {"type":"error","name":"BasketLegNotLiquid","inputs":[{"name":"asset","type":"address","internalType":"address"}]},
 {"type":"error","name":"BasketLegNotPriced","inputs":[{"name":"asset","type":"address","internalType":"address"},{"name":"status","type":"uint8","internalType":"uint8"}]},
 {"type":"error","name":"BasketLegTermsInvalid","inputs":[{"name":"asset","type":"address","internalType":"address"}]},
