@@ -40,11 +40,13 @@ import {ProfileFacet} from "./ProfileFacet.sol";
  *      - at or above 1: refused (`HealthFactorNotLow`);
  *      - below the closing line (0.90 by default, {setBasketClosingLine}):
  *        the loan closes by sale;
- *      - from the closing line up to 1: the reducing form, which part C2b
- *        adds (per-leg check, going on to close in the same call when a leg
- *        sale would lower health or health stays below 1, and closing when
- *        no leg sale improves health). Until then this range refuses
- *        ({BasketReduceFormNotCarried}), so nothing sells on a form not built.
+ *      - from the closing line up to 1, before the grace period ends: the
+ *        reducing form (`BasketSaleFacet.reduceBasketOrClose`): it sells to
+ *        the close factor's slice of the debt, checks the basket's health
+ *        after every leg, and goes on to close in the same call when a leg
+ *        sale would lower health, when health stays below 1, or when the
+ *        slice cannot be booked as a partial. Past the grace period the loan
+ *        is defaultable, so the entry closes instead.
  *
  *      A leg whose every route fails reverts the whole step naming the leg
  *      (`BasketLegSaleFailed`); part C4 replaces that, on these two entries
@@ -57,13 +59,32 @@ contract BasketLiquidationFacet is DiamondReentrancyGuard, DiamondPausable, Diam
     /// @param healthFactor The basket health factor that opened it (1e18).
     /// @param closingLine  The closing line in force (1e18).
     /// @param proceeds     Everything the leg sales raised, in the lending asset.
+    /// @param escalated    Whether the reducing form went on to close it.
     /// @custom:event-category state-change/loan-mutation
     event BasketLiquidated(
         uint256 indexed loanId,
         address indexed liquidator,
         uint256 healthFactor,
         uint256 closingLine,
-        uint256 proceeds
+        uint256 proceeds,
+        bool escalated
+    );
+
+    /// @notice A basket loan reduced by the liquidation entry and left open.
+    /// @param loanId          The loan.
+    /// @param liquidator      Who ran it (paid the reward).
+    /// @param healthBefore    The basket health factor that opened it (1e18).
+    /// @param healthAfter     The basket health factor it left (1e18, at least 1).
+    /// @param proceeds        What the leg sales raised.
+    /// @param principalRepaid The principal retired.
+    /// @custom:event-category state-change/loan-mutation
+    event BasketReduced(
+        uint256 indexed loanId,
+        address indexed liquidator,
+        uint256 healthBefore,
+        uint256 healthAfter,
+        uint256 proceeds,
+        uint256 principalRepaid
     );
 
     /// @notice A basket loan past its grace period closed by sale.
@@ -86,9 +107,6 @@ contract BasketLiquidationFacet is DiamondReentrancyGuard, DiamondPausable, Diam
     error SequencerUnhealthy();
     error NotDefaultedYet();
     error NotABasketLoan(uint256 loanId);
-    /// @notice The basket's health is between the closing line and 1, where
-    ///         the reducing form applies; part C2b builds it.
-    error BasketReduceFormNotCarried(uint256 loanId, uint256 healthFactor, uint256 closingLine);
     /// @notice A closing line outside its bounds.
     error BasketClosingLineOutOfRange(uint16 bps, uint16 min, uint16 max);
 
@@ -97,16 +115,26 @@ contract BasketLiquidationFacet is DiamondReentrancyGuard, DiamondPausable, Diam
     /**
      * @notice Liquidate basket loan `loanId` whose basket health factor is
      *         below 1. The chain picks the form from its health: below the
-     *         closing line it closes the loan by selling the legs to need.
-     * @param loanId       The basket loan.
-     * @param quotes       One amount per leg in the sale's order (see
-     *                     `BasketSaleFacet.sellBasketToNeed`).
-     * @param adapterCalls One failover try-list per leg, in the same order.
+     *         closing line (or past the grace period) it closes the loan by
+     *         selling the legs to need; from the line up to 1 it reduces the
+     *         loan by the close factor's slice, going on to close in the same
+     *         call when the reduce cannot restore it
+     *         (`BasketSaleFacet.reduceBasketOrClose`). At a close factor of
+     *         100% the slice is the whole debt, so the entry closes directly
+     *         with the close quotes alone. One reward over the whole call.
+     * @param loanId The basket loan.
+     * @param reduce The reduce quotes, one per leg in the reduce plan's order
+     *               (`BasketReduceFacet.previewBasketReduce`); ignored, and may
+     *               be empty, when the entry closes.
+     * @param close  The close quotes, one per leg in the order of the close
+     *               plan: `BasketReduceFacet.previewBasketSale` when the entry closes, the
+     *               preview's close plan when the reduce goes on to close.
+     *               May be empty when the reduce does not go on to close.
      */
     function triggerBasketLiquidation(
         uint256 loanId,
-        uint256[] calldata quotes,
-        LibSwap.AdapterCall[][] calldata adapterCalls
+        BasketSaleFacet.LegQuotes calldata reduce,
+        BasketSaleFacet.LegQuotes calldata close
     ) external nonReentrant whenNotPaused {
         // The reward goes to the caller: a flagged wallet may not take it.
         LibVaipakam._assertNotSanctioned(msg.sender);
@@ -116,16 +144,44 @@ contract BasketLiquidationFacet is DiamondReentrancyGuard, DiamondPausable, Diam
         (uint256 hf,,) = IBasketHealth(address(this)).basketHealthFactor(loanId);
         if (hf >= LibVaipakam.HF_SCALE) revert HealthFactorNotLow();
         uint256 line = LibVaipakam.cfgBasketClosingLineHf();
-        if (hf >= line) revert BasketReduceFormNotCarried(loanId, hf, line);
+
+        // Between the closing line and 1 the loan is reduced by the close
+        // factor's slice. A close factor of 100% makes that slice the whole
+        // debt, so the close runs directly, with the close quote set alone,
+        // and no open loan is left owing nothing.
+        if (
+            hf >= line && block.timestamp <= LibLoanClock.graceEnd(loan)
+                && LibVaipakam.cfgMaxPartialLiquidationCloseFactorBps() < LibVaipakam.BASIS_POINTS
+        ) {
+            // Both sides to their current holders first, as before any sale.
+            LibFacet.crossFacetCall(
+                abi.encodeCall(ConsolidationFacet.eagerConsolidateBothSides, (loanId)), bytes4(0)
+            );
+            (BasketSaleFacet.ReduceOutcome memory r, BasketSaleFacet.BasketSaleOutcome memory c) = abi.decode(
+                LibFacet.crossFacetCallReturn(
+                    abi.encodeCall(BasketSaleFacet.reduceBasketOrClose, (loanId, hf, reduce, close, msg.sender)),
+                    bytes4(0)
+                ),
+                (BasketSaleFacet.ReduceOutcome, BasketSaleFacet.BasketSaleOutcome)
+            );
+            if (!r.escalated) {
+                _assertLiquidatorKyc(loan.principalAsset, r.keeperBonus);
+                emit BasketReduced(loanId, msg.sender, hf, r.hfAfter, r.proceeds, r.principalRepaid);
+                return;
+            }
+            _assertLiquidatorKyc(loan.principalAsset, c.keeperBonus);
+            _terminalize(loan, loanId, LibVaipakam.LoanPositionStatus.LoanLiquidated);
+            emit BasketLiquidated(loanId, msg.sender, hf, line, c.proceeds, true);
+            return;
+        }
 
         BasketSaleFacet.BasketSaleOutcome memory out =
-            _close(loanId, ForcedSaleFacet.ForcedSaleKind.HealthFactorLiquidation, quotes, adapterCalls);
+            _close(loanId, ForcedSaleFacet.ForcedSaleKind.HealthFactorLiquidation, close.quotes, close.calls);
         // The caller's reward is checked against its KYC tier, as on the
         // single-asset liquidation; a refusal undoes the sale and its payments.
         _assertLiquidatorKyc(loan.principalAsset, out.keeperBonus);
-        uint256 proceeds = out.proceeds;
         _terminalize(loan, loanId, LibVaipakam.LoanPositionStatus.LoanLiquidated);
-        emit BasketLiquidated(loanId, msg.sender, hf, line, proceeds);
+        emit BasketLiquidated(loanId, msg.sender, hf, line, out.proceeds, false);
     }
 
     /**
