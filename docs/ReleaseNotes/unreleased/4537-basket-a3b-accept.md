@@ -24,6 +24,13 @@ opening events state no single collateral amount for a basket; a new
 event beside them states the basket: each asset, the amount pledged, the
 limit that governs it and the lender's own limit.
 
+The checks on the two parties run for a basket exactly as for a single
+collateral, before its collateral opens: the acceptor's acknowledgement of
+an illiquid lending asset, and, when the risk-access gate is on, each
+party's risk level and pair consent, asked once for the lending asset with
+each asset of the basket. A basket can never open on a pair either party
+may not enter.
+
 The borrower can protect itself per asset (#4475): with each asset it
 states the lowest liquidation line it accepts, and the opening refuses,
 naming the asset, if that asset's line is lower. A basket offer and a
