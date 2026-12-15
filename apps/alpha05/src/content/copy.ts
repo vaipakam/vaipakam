@@ -3939,6 +3939,7 @@ export const copy = {
       AutoListOptedOut: B('The loan was opted out of automatic sale listing.'),
       AutoOptInOnNewLoanChanged: B('The automation default for new loans changed.'),
       AutoRefinanceCapsChanged: B('Automatic refinance limits changed.'),
+      BasketLegsOffered: B('An offer’s collateral basket was recorded.'),
       BorrowerFundsClaimed: B('The borrower claimed funds from a closed loan.'),
       BorrowerHeldExtraPaid: B('An amount held for the borrower after a sale was paid out.'),
       BorrowerSurplusClaimed: B('The borrower claimed what was left after a sale.'),
