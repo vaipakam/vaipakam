@@ -625,7 +625,7 @@ contract ForcedSalePeriodicTest is SetupTest {
         ClaimFacet(address(diamond)).claimAsBorrower(LOAN);
     }
 
-    /// @dev The in-kind default (illiquid collateral) writes only the
+    /// @dev The in-kind default (collapsed collateral) writes only the
     ///      lender's claim, leaving the borrower's collateral row unwritten.
     ///      The claim pays the held extra and skips that empty row, rather
     ///      than withdrawing an unset asset.
@@ -633,11 +633,12 @@ contract ForcedSalePeriodicTest is SetupTest {
         uint256 held = _heldWhileFlaggedThenDelisted();
 
         vm.warp(startTs + 90 days + LibVaipakam.gracePeriod(90) + 1);
-        // Illiquid collateral takes the in-kind branch (both parties consented).
+        // A collapsed value takes the in-kind branch. (#4474: a live depth
+        // read no longer routes a loan liquid at opening in kind.)
         vm.mockCall(
             address(diamond),
-            abi.encodeWithSelector(OracleFacet.checkLiquidityOnActiveNetwork.selector, mockCollateralERC20),
-            abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
+            abi.encodeWithSelector(RiskFacet.calculateLTV.selector, LOAN),
+            abi.encode(uint256(20_000))
         );
         uint256 sellQuote = defaultQuote(address(diamond), LOAN);
         DefaultedFacet(address(diamond)).triggerDefault(LOAN, sellQuote, _calls());

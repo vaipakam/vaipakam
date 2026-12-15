@@ -912,6 +912,7 @@ export const PASS_ARMING_FLAGS = [
   'STANDING_PAYMENTS_ENABLED',
   'FALLBACK_END_ENABLED',
   'FALLBACK_FINISH_ENABLED',
+  'AUTOMATION_NOTICE_ENABLED',
   'TERMS_ALERT_ENABLED',
   'ASSET_RANKINGS_ENABLED',
   'MARKET_DATA_COINGECKO_ENABLED',
@@ -1141,6 +1142,25 @@ export function passIsArmed(
 }
 
 /**
+ * Whether a pass's own arming flag reads on (`true` or `1`, exact case), the
+ * same rule `passIsArmed` and `subStepArmed` apply, with no log line. For a
+ * READ of another pass's posture (#4425: a notice says whether the step it
+ * describes is being run), not for gating a pass.
+ */
+export function flagReadsArmed(raw: string | undefined): boolean {
+  return raw === 'true' || raw === '1';
+}
+
+/**
+ * Whether a sending pass gated on `flag` would run now: the keeper itself is
+ * enabled with a usable key, and the flag reads on. Silent, like
+ * `flagReadsArmed`.
+ */
+export function passWouldRun(env: Env, flag: PassArmingFlag): boolean {
+  return isKeeperEnabled(env) && flagReadsArmed(env[flag]);
+}
+
+/**
  * Whether a SUB-STEP flag inside an already armed pass is on, and say so:
  * the same accepted spellings as {@link passIsArmed} (`true` or `1`,
  * case-sensitive), with one line per run naming the step, the flag and, when
@@ -1152,7 +1172,7 @@ export function passIsArmed(
  */
 export function subStepArmed(env: Env, pass: string, step: string, flag: PassArmingFlag): boolean {
   const raw = env[flag];
-  const on = raw === 'true' || raw === '1';
+  const on = flagReadsArmed(raw);
   console.log(`[keeper] ${pass} ${step}: ${on ? `armed (${flag})` : `off: ${flag} ${describeFlagValue(raw, false)}`}`);
   return on;
 }
