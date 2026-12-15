@@ -16,6 +16,11 @@
 import { encodeAbiParameters, keccak256, parseEther, type Address, type Hex } from 'viem';
 import { TOKEN_ABI, type Party, type ScenarioChain } from './scenarioChain';
 import { txValidUntil } from '@vaipakam/lib/txDeadline';
+import { createOfferSigned, type OfferParams } from './offerPost';
+
+/** `createOffer`'s offer and deadline, in the order the call takes them;
+ *  the vault commitment's proof is added by {@link createOfferSigned}. */
+const offerPostArgs = (a: readonly [OfferParams, bigint]): readonly [OfferParams, bigint] => a;
 
 export const WETH: Address = '0x4200000000000000000000000000000000000006';
 const ZERO: Address = '0x0000000000000000000000000000000000000000';
@@ -115,7 +120,7 @@ export async function postLenderOffer(sc: ScenarioChain, t: OfferTerms): Promise
   // The transaction deadline (#3412): the chain's own time plus the shared
   // window, never the host clock.
   const validUntil = txValidUntil(BigInt(await sc.now()));
-  const created = await sc.diamondWrite(t.lender, 'createOffer', [
+  const created = await createOfferSigned(sc, t.lender, ...offerPostArgs([
     {
       offerType: 0,
       lendingAsset: WETH,
@@ -152,7 +157,7 @@ export async function postLenderOffer(sc: ScenarioChain, t: OfferTerms): Promise
       maxLiqDiscountBps: 10_000,
     },
     validUntil,
-  ]);
+  ]));
   const offerEv = sc.decodeDiamondLogs(created.logs).find((e) => e.eventName === 'OfferCreated');
   if (!offerEv) throw new Error('createOffer emitted no OfferCreated');
   const offerId = BigInt(offerEv.args.offerId as bigint);
@@ -184,7 +189,7 @@ export async function postBorrowRequest(sc: ScenarioChain, t: RequestTerms): Pro
   // The transaction deadline (#3412): the chain's own time plus the shared
   // window, never the host clock.
   const validUntil = txValidUntil(BigInt(await sc.now()));
-  const created = await sc.diamondWrite(t.borrower, 'createOffer', [
+  const created = await createOfferSigned(sc, t.borrower, ...offerPostArgs([
     {
       offerType: 1,
       lendingAsset: WETH,
@@ -221,7 +226,7 @@ export async function postBorrowRequest(sc: ScenarioChain, t: RequestTerms): Pro
       maxLiqDiscountBps: 10_000,
     },
     validUntil,
-  ]);
+  ]));
   const offerEv = sc.decodeDiamondLogs(created.logs).find((e) => e.eventName === 'OfferCreated');
   if (!offerEv) throw new Error('createOffer emitted no OfferCreated');
   const offerId = BigInt(offerEv.args.offerId as bigint);

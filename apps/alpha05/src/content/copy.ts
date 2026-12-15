@@ -7457,6 +7457,10 @@ export const copy = {
     found: B('Found by a check at {{time}}; when it happened is not known.'),
     openLoan: B('Open loan #{{id}}'),
   },
+  vaultCommit: {
+    stepSign: B('sign the terms for your vault (no transaction, no fee).'),
+    noVault: A('Your vault’s address could not be read, so nothing was signed or sent. {{reason}}'),
+  },
   request: {
     open: B('Post your own request'),
     openLead: B('Post a request with your own amount, rate and term, and wait for a lender to take it.'),
