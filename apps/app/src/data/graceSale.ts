@@ -17,7 +17,7 @@ import { DIAMOND_ABI_VIEM } from '../contracts/diamond';
 import { isFunctionDoesNotExistRevert } from '../contracts/preflights';
 import { idleAware } from '../lib/idle';
 import { agentOrigin } from '../lib/endpoints';
-import { readLoanFlows } from './positionFlowMoved';
+import { chainRouteVerdict, readLoanFlows, type FlowMoved } from './positionFlowMoved';
 import type { IndexedGraceSale } from './indexer';
 
 /** The live order, as `getGraceSale` reports it. */
@@ -36,7 +36,15 @@ export interface GraceSaleOrder {
   sizing: number;
   namedTaker: Address | null;
   namedTakerRefused: boolean;
+  /** Whether the borrower position moved since the order was posted
+   *  (`isPositionRouteDead`): a moved order can never fill, only be taken
+   *  down. `unknown` when the read failed, never rounded to either. */
+  moved: FlowMoved;
 }
+
+/** `LibPositionNFT.RouteReason.SwapToRepayIntent`, the route every grace
+ *  sale order is bound to. */
+const ROUTE_SWAP_TO_REPAY_INTENT = 4;
 
 export interface GraceSaleState {
   /** False on a Diamond that does not route the grace sale. */
@@ -87,6 +95,12 @@ export async function readGraceSale(
       guardedBound: bigint; route: number; sizing: number; namedTaker: Address; namedTakerRefused: boolean;
     }>,
   ]);
+  const moved: FlowMoved = v.live
+    ? await chainRouteVerdict(async () => {
+        const loan = (await call('getLoanDetails', [loanId])) as { borrowerTokenId: bigint };
+        return (await call('isPositionRouteDead', [loan.borrowerTokenId, ROUTE_SWAP_TO_REPAY_INTENT])) as boolean;
+      })
+    : 'unknown';
   return {
     supported: true,
     enabled,
@@ -112,6 +126,7 @@ export async function readGraceSale(
           sizing: Number(v.sizing),
           namedTaker: v.namedTaker.toLowerCase() === ZERO ? null : v.namedTaker,
           namedTakerRefused: v.namedTakerRefused,
+          moved,
         }
       : null,
   };
@@ -161,6 +176,9 @@ export function useAnyonePlan(loanId: number, endTime: number, enabled: boolean)
     enabled: enabled && Boolean(client) && endTime > 0,
     staleTime: 30_000,
     retry: false,
+    // A refusal can be passing (the pair not calm, a sequencer recovery,
+    // the node), so the plan is read again rather than held.
+    refetchInterval: idleAware(60_000),
     queryFn: async () => {
       const p = (await client!.readContract({
         address: readChain.diamondAddress as Address,

@@ -26,8 +26,10 @@ only when the relay acknowledged it, "unknown" when there is no record or
 the record failed to refresh. When buyers are not shown it, the card says
 what stops the sending (the network is not served, no relay key, the
 automatic sending is off) or that this could not be read. An order past its
-end reads as ended and unfillable, not as live. The
-borrower position's holder can cancel their own order, opt the loan out of
+end, or one whose borrower position moved after it was posted, reads as
+unfillable, not as live; when the move could not be read, the card says so. The
+borrower position's holder can cancel the open order, their own or one
+posted by anyone, opt the loan out of
 (or back into) the order anyone may post, and post their own order. Inside
 the grace period anyone can post the order anyone may post, with the route,
 the collateral and the start and end prices the network reads now. The card

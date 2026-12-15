@@ -30,7 +30,7 @@
  * upstream call, and only for an order the chain confirms live.
  */
 
-import { createPublicClient, http, type Address, type Hex } from 'viem';
+import { BaseError, ContractFunctionRevertedError, createPublicClient, http, type Address, type Hex } from 'viem';
 import { getDeployment } from '@vaipakam/contracts/deployments';
 import { GraceSaleQuoteFacetABI, SwapToRepayIntentFacetABI } from '@vaipakam/contracts/abis';
 import { redactedError } from '@vaipakam/lib/errorDescription';
@@ -294,10 +294,17 @@ function rpcForChain(env: Env, chainId: number): string | undefined {
   return undefined;
 }
 
-const isRevert = (err: unknown): boolean => {
-  const name = (err as { name?: string })?.name ?? '';
-  return name === 'ContractFunctionRevertedError' || /revert|execution reverted/i.test(String((err as Error)?.message ?? ''));
-};
+/**
+ * The custom error a contract read reverted with, when viem decoded one.
+ * Only a decoded `IntentNoCommit` proves the order was torn down: any other
+ * revert (the price guard out of gas or unreachable inside the quote, for
+ * one) is a read that may succeed later, never an end.
+ */
+export function revertErrorName(err: unknown): string | null {
+  if (!(err instanceof BaseError)) return null;
+  const r = err.walk((e) => e instanceof ContractFunctionRevertedError);
+  return r instanceof ContractFunctionRevertedError ? (r.data?.errorName ?? null) : null;
+}
 
 /**
  * Read an order from the chain: live only when the loan's grace-period sale
@@ -357,9 +364,10 @@ export async function readGraceOrderFromChain(env: Env, chainId: number, loanId:
       },
     };
   } catch (err) {
-    // A revert of the commit read means it was torn down between the two
-    // reads; anything else is the node, and the order is tried again.
-    if (isRevert(err)) return { kind: 'ended' };
+    // Only the commit read's own refusal proves the order was torn down
+    // between the two reads; every other failure, a quote revert included,
+    // is tried again on the next pass.
+    if (revertErrorName(err) === 'IntentNoCommit') return { kind: 'ended' };
     // eslint-disable-next-line no-console
     console.warn('[graceSaleRelay] chain read failed', chainId, redactedError(err));
     return { kind: 'unreadable' };

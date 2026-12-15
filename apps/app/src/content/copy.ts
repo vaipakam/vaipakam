@@ -4785,6 +4785,8 @@ const copySource = {
     relayRetryOff: 'This service’s automatic sending of orders is switched off on this deployment. Only an order handed to it right after posting is sent.',
     relayPostureUnknown: 'Whether this service sends orders to the order relay could not be read.',
     expiredTitle: 'Order ended',
+    movedLine: 'The borrower position moved after this order was posted, so no buyer can fill it. It stays recorded until it is taken down.',
+    movedUnknown: 'Whether the borrower position moved since this order was posted could not be read, so whether buyers can fill it is unknown.',
     expiredLine: tmpl('This order ended {{end}} and can no longer be filled. It stays recorded until it is taken down: by the holder at once, or by anyone after a waiting time.', ['end']),
     cancelAction: 'Cancel this order',
     confirmCancel: 'Confirm — cancel the order',

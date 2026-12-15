@@ -5151,7 +5151,9 @@
       "relayRetryOff": "L’envoi automatique d’ordres de ce service est désactivé sur ce déploiement. Seul un ordre qui lui est remis juste après sa publication est envoyé.",
       "relayPostureUnknown": "Impossible de lire si ce service envoie des ordres au relais d’ordres.",
       "expiredTitle": "Ordre terminé",
-      "expiredLine": "Cet ordre a pris fin le {{end}} et ne peut plus être exécuté. Il reste enregistré jusqu’à son retrait : par le détenteur à tout moment, ou par quiconque après un délai d’attente."
+      "expiredLine": "Cet ordre a pris fin le {{end}} et ne peut plus être exécuté. Il reste enregistré jusqu’à son retrait : par le détenteur à tout moment, ou par quiconque après un délai d’attente.",
+      "movedLine": "La position de l’emprunteur a changé de main après la publication de cet ordre, donc aucun acheteur ne peut l’exécuter. Il reste enregistré jusqu’à son retrait.",
+      "movedUnknown": "Impossible de lire si la position de l’emprunteur a changé de main depuis la publication de cet ordre ; on ne sait donc pas si des acheteurs peuvent l’exécuter."
     }
   },
   "contractError": {

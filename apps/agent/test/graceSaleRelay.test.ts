@@ -193,3 +193,18 @@ describe('graceRelayPosture (#3334)', () => {
     expect(await res.text()).not.toContain('secret');
   });
 });
+
+describe('revertErrorName (#3334 Codex r2)', () => {
+  it('names only a decoded custom error; a plain failure is not an end', async () => {
+    const { revertErrorName } = await import('../src/graceSaleRelay');
+    const { ContractFunctionExecutionError, ContractFunctionRevertedError, encodeErrorResult } = await import('viem');
+    const abi = [{ type: 'error', name: 'IntentNoCommit', inputs: [{ name: 'loanId', type: 'uint256' }] }] as const;
+    const data = encodeErrorResult({ abi, errorName: 'IntentNoCommit', args: [7n] });
+    const inner = new ContractFunctionRevertedError({ abi, data, functionName: 'getIntentCommit' });
+    const wrapped = new ContractFunctionExecutionError(inner, { abi, functionName: 'getIntentCommit', contractAddress: '0x0000000000000000000000000000000000000001' });
+    expect(revertErrorName(wrapped)).toBe('IntentNoCommit');
+    expect(revertErrorName(new Error('execution reverted'))).toBeNull();
+    const other = new ContractFunctionRevertedError({ abi, functionName: 'getGraceSale', message: 'PriceReadOutOfGas' });
+    expect(revertErrorName(other)).toBeNull();
+  });
+});

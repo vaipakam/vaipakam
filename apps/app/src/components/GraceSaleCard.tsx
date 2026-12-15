@@ -280,7 +280,7 @@ export function GraceSaleCard({
         />
       ) : null}
 
-      {order && own && !order.byAnyone ? (
+      {order && own ? (
         confirm !== 'cancel' ? (
           <button type="button" className="btn btn-secondary btn-sm" disabled={busy || !ready}
             onClick={() => setConfirm('cancel')} data-testid="grace-sale-cancel">
@@ -455,13 +455,15 @@ function LiveOrder({
   const atFloor = order.startPrice === 0n;
   // The commit outlives its end time until someone takes it down, so the
   // contract still reads it live; past the end no buyer can fill it.
-  if (order.endTime <= now) {
+  if (order.endTime <= now || order.moved === 'yes') {
     return (
       <div data-testid="grace-sale-expired" style={{ marginBottom: 12 }}>
         <h4 style={{ margin: '0 0 4px' }}>{copy.graceSale.expiredTitle}</h4>
         <p className="muted">{who}</p>
         <p className="muted">{copy.graceSale.lotLine(exact(order.lot, collateralMeta))}</p>
-        <p className="muted">{copy.graceSale.expiredLine(formatDateTime(order.endTime))}</p>
+        <p className="muted">
+          {order.endTime <= now ? copy.graceSale.expiredLine(formatDateTime(order.endTime)) : copy.graceSale.movedLine}
+        </p>
       </div>
     );
   }
@@ -469,6 +471,7 @@ function LiveOrder({
     <div data-testid="grace-sale-live" style={{ marginBottom: 12 }}>
       <h4 style={{ margin: '0 0 4px' }}>{copy.graceSale.liveTitle}</h4>
       <p className="muted">{who}</p>
+      {order.moved === 'unknown' ? <p className="muted">{copy.graceSale.movedUnknown}</p> : null}
       <p className="muted">{copy.graceSale.lotLine(exact(order.lot, collateralMeta))}</p>
       <p className="muted">
         {atFloor

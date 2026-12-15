@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { graceRelayBlock, readGraceRelayPosture, shownToBuyersFor } from './graceSale';
+import { graceRelayBlock, readGraceRelayPosture, readGraceSale, shownToBuyersFor } from './graceSale';
 import { checkOwnOrder, localDateTimeToSeconds } from '../components/GraceSaleCard';
 
 const HASH = '0x' + 'ab'.repeat(32);
@@ -77,5 +77,35 @@ describe('grace sale relay posture (#3334)', () => {
     expect(graceRelayBlock({ ...base, retryPassArmed: false }, 8453)).toBe('retryOff');
     expect(graceRelayBlock('unread', 8453)).toBe('unknown');
     expect(graceRelayBlock(undefined, 8453)).toBe('unknown');
+  });
+});
+
+describe('readGraceSale position route (#3334 Codex r2)', () => {
+  const view = {
+    live: true, byAnyone: true, orderHash: HASH, lot: 1n, startTime: 1n, endTime: 2n, startPrice: 0n,
+    minPrice: 0n, floorNow: 0n, priceNow: 0n, guardedBound: 0n, route: 0, sizing: 0,
+    namedTaker: '0x0000000000000000000000000000000000000000', namedTakerRefused: false,
+  };
+  const client = (dead: boolean | 'fail') =>
+    ({
+      readContract: async ({ functionName }: { functionName: string }) => {
+        switch (functionName) {
+          case 'graceSaleEnabled': return true;
+          case 'graceSaleWindow': return [1n, 2n, 1n, true, false, 0n];
+          case 'getGraceSale': return view;
+          case 'getLoanDetails': return { borrowerTokenId: 9n };
+          case 'isPositionRouteDead':
+            if (dead === 'fail') throw new Error('node');
+            return dead;
+          default: throw new Error(functionName);
+        }
+      },
+    }) as never;
+  const diamond = '0x0000000000000000000000000000000000000001';
+
+  it('states a moved position, an unmoved one, and unknown when the read fails', async () => {
+    expect((await readGraceSale(client(true), diamond, 1n)).order?.moved).toBe('yes');
+    expect((await readGraceSale(client(false), diamond, 1n)).order?.moved).toBe('no');
+    expect((await readGraceSale(client('fail'), diamond, 1n)).order?.moved).toBe('unknown');
   });
 });

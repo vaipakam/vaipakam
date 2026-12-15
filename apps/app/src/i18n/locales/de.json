@@ -5151,7 +5151,9 @@
       "relayRetryOff": "Das automatische Senden von Orders ist bei diesem Dienst in dieser Bereitstellung ausgeschaltet. Gesendet wird nur eine Order, die ihm direkt nach dem Einstellen übergeben wird.",
       "relayPostureUnknown": "Ob dieser Dienst Orders an das Order-Relay sendet, konnte nicht gelesen werden.",
       "expiredTitle": "Order beendet",
-      "expiredLine": "Diese Order endete am {{end}} und kann nicht mehr ausgeführt werden. Sie bleibt erfasst, bis sie entfernt wird: vom Inhaber jederzeit oder von jedem nach einer Wartezeit."
+      "expiredLine": "Diese Order endete am {{end}} und kann nicht mehr ausgeführt werden. Sie bleibt erfasst, bis sie entfernt wird: vom Inhaber jederzeit oder von jedem nach einer Wartezeit.",
+      "movedLine": "Die Kreditnehmerposition wurde nach dem Einstellen dieser Order übertragen, daher kann kein Käufer sie ausführen. Sie bleibt erfasst, bis sie entfernt wird.",
+      "movedUnknown": "Ob die Kreditnehmerposition seit dem Einstellen dieser Order übertragen wurde, konnte nicht gelesen werden; ob Käufer sie ausführen können, ist daher unbekannt."
     }
   },
   "contractError": {

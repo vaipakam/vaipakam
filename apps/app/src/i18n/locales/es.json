@@ -5151,7 +5151,9 @@
       "relayRetryOff": "El envío automático de órdenes de este servicio está desactivado en este despliegue. Solo se envía una orden que se le entrega justo después de publicarla.",
       "relayPostureUnknown": "No se pudo leer si este servicio envía órdenes al relé de órdenes.",
       "expiredTitle": "Orden terminada",
-      "expiredLine": "Esta orden terminó el {{end}} y ya no se puede completar. Queda registrada hasta que se retire: por el titular en cualquier momento, o por cualquiera tras un tiempo de espera."
+      "expiredLine": "Esta orden terminó el {{end}} y ya no se puede completar. Queda registrada hasta que se retire: por el titular en cualquier momento, o por cualquiera tras un tiempo de espera.",
+      "movedLine": "La posición del prestatario se movió después de publicar esta orden, así que ningún comprador puede completarla. Queda registrada hasta que se retire.",
+      "movedUnknown": "No se pudo leer si la posición del prestatario se movió desde que se publicó esta orden, así que se desconoce si los compradores pueden completarla."
     }
   },
   "contractError": {
