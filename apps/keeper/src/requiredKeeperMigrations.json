@@ -17,5 +17,6 @@
   "0016_safety_relayer_ledger.sql",
   "0018_keeper_nonce_takeover.sql",
   "0019_keeper_sanctions_freshness.sql",
-  "0021_keeper_tier_alert.sql"
+  "0021_keeper_tier_alert.sql",
+  "0023_keeper_due_notice.sql"
 ]
