@@ -213,7 +213,7 @@ import {
 } from './linkAuth';
 import type { AlertSettingsChange } from '@vaipakam/lib/alertsMessage';
 import { isTickDue } from '@vaipakam/lib/cronCadence';
-import { AGENT_TICK_CADENCE_MINUTES, ownerAlertPassAt, type OwnerAlertPass } from './tickCadence';
+import { AGENT_TICK_CADENCE_MINUTES, graceRelayPassAt, ownerAlertPassAt, type OwnerAlertPass } from './tickCadence';
 import { newAlertBudget, take as takeBudget, type AlertBudget } from './ownerAlertBudget';
 import { readJsonBody } from '@vaipakam/lib/requestBody';
 import { handleCreateViewLink, handleListViewLinks, handleOpenViewLink, handleWithdrawViewLinks } from './viewLinks';
@@ -288,7 +288,12 @@ const worker = {
     // #3434 — the owner alert passes have minutes of their own
     // (`tickCadence.ts`), so each has a whole invocation's allowance.
     const ownerPass = ownerAlertPassAt(controller.scheduledTime);
-    if (!ownerPass && !isTickDue(controller.scheduledTime, AGENT_TICK_CADENCE_MINUTES)) {
+    // #3334 — the grace relay pass has a minute of its own too.
+    const relayPass = graceRelayPassAt(controller.scheduledTime);
+    if (!ownerPass && !relayPass && !isTickDue(controller.scheduledTime, AGENT_TICK_CADENCE_MINUTES)) {
+      return;
+    }
+    if (relayPass && !isArmed(env.GRACE_SALE_RELAY_ENABLED)) {
       return;
     }
     // A pass that is not armed costs its minute nothing: not even the
@@ -313,6 +318,19 @@ const worker = {
     if (schema.state !== 'current') {
       // eslint-disable-next-line no-console
       console.warn(schemaDeclineNotice(WORKER_NAME, 'this tick', schema));
+      return;
+    }
+    if (relayPass) {
+      // The grace-period sale relay pass: every open grace order, whoever
+      // posted it, is handed to the order relay until acknowledged or ended
+      // (`graceSaleRelay.ts`). Ships dark: armed only by
+      // GRACE_SALE_RELAY_ENABLED = "true" (checked above).
+      ctx.waitUntil(
+        runGraceSaleRelay(relayDeps(resolved)).catch((err) => {
+          // eslint-disable-next-line no-console
+          console.error('[agent] runGraceSaleRelay pass failed:', redactedError(err));
+        }),
+      );
       return;
     }
     if (ownerPass) {
@@ -437,18 +455,6 @@ const worker = {
         console.error('[agent] warnUnansweredLocks pass failed:', redactedError(err));
       }),
     );
-    // #3334 — the grace-period sale relay pass: every open grace order,
-    // whoever posted it, is handed to the order relay until acknowledged or
-    // ended (`graceSaleRelay.ts`). Ships dark: armed only by
-    // GRACE_SALE_RELAY_ENABLED = "true".
-    if (isArmed(resolved.GRACE_SALE_RELAY_ENABLED)) {
-      ctx.waitUntil(
-        runGraceSaleRelay(relayDeps(resolved)).catch((err) => {
-          // eslint-disable-next-line no-console
-          console.error('[agent] runGraceSaleRelay pass failed:', redactedError(err));
-        }),
-      );
-    }
     // #3434 — the owner alert passes (vault outflows, the EIP-7702
     // delegation watch) do not run here: they have minutes of their own,
     // above. Both ship dark (`env.ts`).

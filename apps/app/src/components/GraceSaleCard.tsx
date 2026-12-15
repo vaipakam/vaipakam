@@ -465,7 +465,10 @@ function LiveOrder({
   const atFloor = order.startPrice === 0n;
   // The commit outlives its end time until someone takes it down, so the
   // contract still reads it live; past the end no buyer can fill it.
-  if (order.endTime <= now || order.moved === 'yes') {
+  // The commit outlives its end time until someone takes it down, so the
+  // contract still reads it live; past the end, or with the position moved,
+  // no buyer can ever fill it.
+  if (order.endTime <= now || order.fill.blocks.includes('moved')) {
     return (
       <div data-testid="grace-sale-expired" style={{ marginBottom: 12 }}>
         <h4 style={{ margin: '0 0 4px' }}>{copy.graceSale.expiredTitle}</h4>
@@ -477,11 +480,18 @@ function LiveOrder({
       </div>
     );
   }
+  const paused = order.fill.blocks.length > 0;
   return (
     <div data-testid="grace-sale-live" style={{ marginBottom: 12 }}>
-      <h4 style={{ margin: '0 0 4px' }}>{copy.graceSale.liveTitle}</h4>
+      <h4 style={{ margin: '0 0 4px' }}>{paused ? copy.graceSale.pausedTitle : copy.graceSale.liveTitle}</h4>
       <p className="muted">{who}</p>
-      {order.moved === 'unknown' ? <p className="muted">{copy.graceSale.movedUnknown}</p> : null}
+      {order.fill.blocks.includes('routeSale') ? (
+        <p className="muted" data-testid="grace-sale-paused">{copy.graceSale.pausedRouteSale}</p>
+      ) : null}
+      {order.fill.blocks.includes('outage') ? (
+        <p className="muted" data-testid="grace-sale-paused">{copy.graceSale.pausedOutage}</p>
+      ) : null}
+      {order.fill.unknownChecks.length > 0 ? <p className="muted">{copy.graceSale.fillUnknown}</p> : null}
       <p className="muted">{copy.graceSale.lotLine(exact(order.lot, collateralMeta))}</p>
       <p className="muted">
         {atFloor

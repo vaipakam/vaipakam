@@ -5153,9 +5153,12 @@
       "expiredTitle": "Orden terminada",
       "expiredLine": "Esta orden terminó el {{end}} y ya no se puede completar. Queda registrada hasta que se retire: por el titular en cualquier momento, o por cualquiera tras un tiempo de espera.",
       "movedLine": "La posición del prestatario se movió después de publicar esta orden, así que ningún comprador puede completarla. Queda registrada hasta que se retire.",
-      "movedUnknown": "No se pudo leer si la posición del prestatario se movió desde que se publicó esta orden, así que se desconoce si los compradores pueden completarla.",
       "routeUnpricedFallback": "sin precio utilizable, así que la garantía queda en la bóveda del prestatario, retenida para el préstamo, hasta que se venda o, tras un tiempo de espera, se reparta entre las partes tal cual",
-      "formChanged": "La orden cambió después de revisarla. Revísala de nuevo antes de publicarla."
+      "formChanged": "La orden cambió después de revisarla. Revísala de nuevo antes de publicarla.",
+      "pausedTitle": "Orden publicada, no ejecutable ahora",
+      "pausedRouteSale": "Un incumplimiento ahora vendería la garantía, así que esta orden de lote completo no puede completarse mientras eso se mantenga.",
+      "pausedOutage": "La red está en su tiempo de recuperación tras una caída del secuenciador, así que esta orden no puede completarse hasta que termine ese tiempo.",
+      "fillUnknown": "No se pudieron leer algunas de las comprobaciones que debe superar una ejecución, así que se desconoce si los compradores pueden completar esta orden ahora."
     }
   },
   "contractError": {

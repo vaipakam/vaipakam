@@ -5153,9 +5153,12 @@
       "expiredTitle": "Order beendet",
       "expiredLine": "Diese Order endete am {{end}} und kann nicht mehr ausgeführt werden. Sie bleibt erfasst, bis sie entfernt wird: vom Inhaber jederzeit oder von jedem nach einer Wartezeit.",
       "movedLine": "Die Kreditnehmerposition wurde nach dem Einstellen dieser Order übertragen, daher kann kein Käufer sie ausführen. Sie bleibt erfasst, bis sie entfernt wird.",
-      "movedUnknown": "Ob die Kreditnehmerposition seit dem Einstellen dieser Order übertragen wurde, konnte nicht gelesen werden; ob Käufer sie ausführen können, ist daher unbekannt.",
       "routeUnpricedFallback": "kein verwendbarer Preis, daher bleibt die Sicherheit im Tresor des Kreditnehmers, für den Kredit gehalten, bis sie verkauft oder nach einer Wartezeit unverändert zwischen den Parteien aufgeteilt wird",
-      "formChanged": "Die Order wurde nach der Prüfung geändert. Prüfen Sie sie erneut, bevor Sie sie einstellen."
+      "formChanged": "Die Order wurde nach der Prüfung geändert. Prüfen Sie sie erneut, bevor Sie sie einstellen.",
+      "pausedTitle": "Order eingestellt, derzeit nicht ausführbar",
+      "pausedRouteSale": "Ein Ausfall würde die Sicherheit jetzt verkaufen, daher kann diese Order über das ganze Los nicht ausgeführt werden, solange das gilt.",
+      "pausedOutage": "Das Netzwerk ist in seiner Erholungszeit nach einem Sequencer-Ausfall, daher kann diese Order erst nach Ablauf dieser Zeit ausgeführt werden.",
+      "fillUnknown": "Einige Prüfungen, die eine Ausführung bestehen muss, konnten nicht gelesen werden; ob Käufer diese Order jetzt ausführen können, ist daher unbekannt."
     }
   },
   "contractError": {

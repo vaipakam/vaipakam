@@ -80,32 +80,49 @@ describe('grace sale relay posture (#3334)', () => {
   });
 });
 
-describe('readGraceSale position route (#3334 Codex r2)', () => {
+describe('readGraceSale fill verdict (#3334 Codex r2, r5)', () => {
   const view = {
     live: true, byAnyone: true, orderHash: HASH, lot: 1n, startTime: 1n, endTime: 2n, startPrice: 0n,
-    minPrice: 0n, floorNow: 0n, priceNow: 0n, guardedBound: 0n, route: 0, sizing: 0,
+    minPrice: 0n, floorNow: 0n, priceNow: 0n, guardedBound: 0n, route: 2, sizing: 2,
     namedTaker: '0x0000000000000000000000000000000000000000', namedTakerRefused: false,
   };
-  const client = (dead: boolean | 'fail') =>
+  function ans<T>(x: T | 'fail' | undefined, d: T): T {
+    if (x === 'fail') throw new Error('node');
+    return x ?? d;
+  }
+  type Answers = { dead?: boolean | 'fail'; route?: readonly [boolean, number] | 'fail'; outageEnd?: bigint | 'fail'; sizing?: number };
+  const client = (a: Answers) =>
     ({
       readContract: async ({ functionName }: { functionName: string }) => {
         switch (functionName) {
           case 'graceSaleEnabled': return true;
           case 'graceSaleWindow': return [1n, 2n, 1n, true, false, 0n];
-          case 'getGraceSale': return view;
+          case 'getGraceSale': return { ...view, sizing: a.sizing ?? view.sizing };
           case 'getLoanDetails': return { borrowerTokenId: 9n };
-          case 'isPositionRouteDead':
-            if (dead === 'fail') throw new Error('node');
-            return dead;
+          case 'isPositionRouteDead': return ans(a.dead, false);
+          case 'graceSaleRouteNow': return ans(a.route, [true, 2] as const);
+          case 'getSequencerOutageWindow': return [0n, ans(a.outageEnd, 0n)];
           default: throw new Error(functionName);
         }
       },
     }) as never;
   const diamond = '0x0000000000000000000000000000000000000001';
+  const fill = async (a: Answers) => (await readGraceSale(client(a), diamond, 1n)).order?.fill;
 
-  it('states a moved position, an unmoved one, and unknown when the read fails', async () => {
-    expect((await readGraceSale(client(true), diamond, 1n)).order?.moved).toBe('yes');
-    expect((await readGraceSale(client(false), diamond, 1n)).order?.moved).toBe('no');
-    expect((await readGraceSale(client('fail'), diamond, 1n)).order?.moved).toBe('unknown');
+  it('is open when every check reads clear', async () => {
+    expect(await fill({})).toEqual({ blocks: [], unknownChecks: [] });
+  });
+  it('names a moved position, a sale route for a whole lot, and an outage', async () => {
+    expect((await fill({ dead: true }))?.blocks).toEqual(['moved']);
+    expect((await fill({ route: [true, 0] }))?.blocks).toEqual(['routeSale']);
+    expect((await fill({ route: [false, 0] }))?.blocks).toEqual([]);
+    expect((await fill({ route: [true, 0], sizing: 1 }))?.blocks).toEqual([]);
+    expect((await fill({ outageEnd: 99_999_999_999n }))?.blocks).toEqual(['outage']);
+  });
+  it('keeps a failed read unknown, never clear', async () => {
+    expect(await fill({ dead: 'fail', route: 'fail', outageEnd: 'fail' })).toEqual({
+      blocks: [],
+      unknownChecks: expect.arrayContaining(['moved', 'routeSale', 'outage']),
+    });
   });
 });

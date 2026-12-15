@@ -220,3 +220,13 @@ describe('revertErrorName (#3334 Codex r2)', () => {
     expect(revertErrorName(other)).toBeNull();
   });
 });
+
+describe('graceRelayPassAt (#3334 Codex r5)', () => {
+  it('owns one minute in five, apart from the main tick and the owner alert passes', async () => {
+    const { graceRelayPassAt, ownerAlertPassAt } = await import('../src/tickCadence');
+    const at = (m: number) => Date.UTC(2026, 11, 15, 10, m);
+    expect([0, 1, 2, 3, 4, 5, 6].map((m) => graceRelayPassAt(at(m)))).toEqual([false, true, false, false, false, false, true]);
+    expect(ownerAlertPassAt(at(1))).toBeNull();
+    expect(graceRelayPassAt(undefined)).toBe(false);
+  });
+});

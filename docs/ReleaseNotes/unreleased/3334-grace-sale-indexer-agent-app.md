@@ -16,6 +16,7 @@ stops when the order ends. The record says sent, acknowledged, failed (with
 the reason) or ended, and is never moved back from acknowledged. An order the
 agent's node does not show live yet is not sent and stays retryable; only
 the indexer's end record or the order's own end time ends it. The pass
+runs in a minute of its own, apart from the agent's other passes, and
 ships disarmed behind `GRACE_SALE_RELAY_ENABLED`; networks the relay does not
 serve (the testnets) record "network not served" without calling it. A
 public read (`/intent/grace/relay-posture`) states whether the retry pass is
@@ -29,7 +30,10 @@ the record failed to refresh. When buyers are not shown it, the card says
 what stops the sending (the network is not served, no relay key, the
 automatic sending is off) or that this could not be read. An order past its
 end, or one whose borrower position moved after it was posted, reads as
-unfillable, not as live; when the move could not be read, the card says so. The
+unfillable, not as live. An order by anyone that cannot fill for now (a
+default would now sell a whole lot, or the network is in its recovery time
+after a sequencer outage) reads as posted but not fillable now, and when a
+check could not be read the card says so. The
 borrower position's holder can cancel the open order, their own or one
 posted by anyone, opt the loan out of
 (or back into) the order anyone may post, and post their own order. Inside

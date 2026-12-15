@@ -36,11 +36,28 @@ export interface GraceSaleOrder {
   sizing: number;
   namedTaker: Address | null;
   namedTakerRefused: boolean;
-  /** Whether the borrower position moved since the order was posted
-   *  (`isPositionRouteDead`): a moved order can never fill, only be taken
-   *  down. `unknown` when the read failed, never rounded to either. */
-  moved: FlowMoved;
+  /** What stops a fill now, from the checks every fill makes
+   *  (`GraceSaleFacet.requireIntentFillAllowed` and the fill hook) that do
+   *  not depend on the buyer or the price paid: the position moved since
+   *  posting (for good), the default route turned to a sale for a whole-lot
+   *  order by anyone, the recovery time after a sequencer outage for an
+   *  order by anyone. `unknownChecks` names the checks whose read failed:
+   *  never rounded to either answer. The end time is the card's, against
+   *  the clock it renders with. */
+  fill: GraceFillVerdict;
 }
+
+export type GraceFillBlock = 'moved' | 'routeSale' | 'outage';
+
+export interface GraceFillVerdict {
+  blocks: GraceFillBlock[];
+  unknownChecks: GraceFillBlock[];
+}
+
+/** `LotSizing.SizedToNeed`: a lot sized to need fills whatever the route. */
+const SIZING_SIZED_TO_NEED = 1;
+/** `LibDefaultRoute.Route.Sale`. */
+const ROUTE_SALE = 0;
 
 /** `LibPositionNFT.RouteReason.SwapToRepayIntent`, the route every grace
  *  sale order is bound to. */
@@ -95,12 +112,32 @@ export async function readGraceSale(
       guardedBound: bigint; route: number; sizing: number; namedTaker: Address; namedTakerRefused: boolean;
     }>,
   ]);
-  const moved: FlowMoved = v.live
-    ? await chainRouteVerdict(async () => {
+  const fill: GraceFillVerdict = { blocks: [], unknownChecks: [] };
+  if (v.live) {
+    const check = async (name: GraceFillBlock, blocked: () => Promise<boolean>) => {
+      const r: FlowMoved = await chainRouteVerdict(blocked);
+      if (r === 'yes') fill.blocks.push(name);
+      else if (r === 'unknown') fill.unknownChecks.push(name);
+    };
+    await Promise.all([
+      check('moved', async () => {
         const loan = (await call('getLoanDetails', [loanId])) as { borrowerTokenId: bigint };
         return (await call('isPositionRouteDead', [loan.borrowerTokenId, ROUTE_SWAP_TO_REPAY_INTENT])) as boolean;
-      })
-    : 'unknown';
+      }),
+      v.byAnyone && Number(v.sizing) !== SIZING_SIZED_TO_NEED
+        ? check('routeSale', async () => {
+            const [readable, route] = (await call('graceSaleRouteNow', [loanId])) as readonly [boolean, number];
+            return readable && Number(route) === ROUTE_SALE;
+          })
+        : Promise.resolve(),
+      v.byAnyone
+        ? check('outage', async () => {
+            const [, windowEnd] = (await call('getSequencerOutageWindow')) as readonly [bigint, bigint];
+            return Number(windowEnd) > Math.floor(Date.now() / 1000);
+          })
+        : Promise.resolve(),
+    ]);
+  }
   return {
     supported: true,
     enabled,
@@ -126,7 +163,7 @@ export async function readGraceSale(
           sizing: Number(v.sizing),
           namedTaker: v.namedTaker.toLowerCase() === ZERO ? null : v.namedTaker,
           namedTakerRefused: v.namedTakerRefused,
-          moved,
+          fill,
         }
       : null,
   };
