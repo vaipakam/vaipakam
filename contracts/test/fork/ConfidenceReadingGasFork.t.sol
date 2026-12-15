@@ -18,9 +18,17 @@ interface IV3PoolG {
 /// @dev Runs what one reading spends on one pool, on a real pool: the state
 ///      reads, then the pool's walks with the read bound at the ceiling.
 contract ConfidenceReadingGasHarness {
+    /// @dev A size larger than any pool's whole path absorbs.
+    uint256 internal constant TRAVERSE_ALL = type(uint128).max;
+
     struct PoolCost {
         uint256 stateGas;
+        /// @dev The walks and the eight size traversals the reading runs
+        ///      on the path, together: what the slope is fitted from.
         uint256 walkGas;
+        /// @dev The eight traversals' part of `walkGas`, reported.
+        uint256 traverseGas;
+        uint256 stretches;
         uint256 readsUsed;
         int24 spacing;
         bool stateOk;
@@ -81,7 +89,7 @@ contract ConfidenceReadingGasHarness {
             pool, LibPoolRange.LAYOUT_UNISWAP_V3, c.spacing, tick, liq, meanTick, forceCeiling ? 887272 : band, r
         );
         if (ok && !budget) {
-            LibPoolRange.salePath(
+            LibPoolRange.Path memory p = LibPoolRange.salePath(
                 pool,
                 LibPoolRange.LAYOUT_UNISWAP_V3,
                 c.spacing,
@@ -92,6 +100,19 @@ contract ConfidenceReadingGasHarness {
                 forceCeiling ? 2 * 887272 : range,
                 r
             );
+            // The reading then runs each of its four sizes over the path
+            // twice, at the capped and at the live figure
+            // (ConfidenceReadingFacet._readPool): eight traversals. A size
+            // no stretch absorbs crosses every stretch, the most a
+            // traversal can cost, so each is run at such a size.
+            uint256 t = gasleft();
+            uint160 sqrtMean = LibPoolRange.sqrtPriceX96AtTick(meanTick);
+            for (uint256 i; i < 4; ++i) {
+                LibPoolRange.saleImpactBps(p, sqrtMean, TRAVERSE_ALL, 3000, down, false);
+                LibPoolRange.saleImpactBps(p, sqrtMean, TRAVERSE_ALL, 3000, down, true);
+            }
+            c.traverseGas = t - gasleft();
+            c.stretches = p.n;
         }
         c.walkGas = g - gasleft();
         c.readsUsed = start - r.left;
@@ -133,7 +154,10 @@ contract ConfidenceReadingGasHarness {
 ///         each found pool's state and quote balance read once, the record
 ///         write, each found pool's walk set-up, and
 ///         {LibPoolRange.TOTAL_READ_CEILING} walk reads, each at the highest
-///         per-read slope measured on any of the asset's pools. A walk costs
+///         per-read slope measured on any of the asset's pools. A pool's walk
+///         is timed with the eight traversals of its path the reading then
+///         runs (four sizes, capped and live, each at a size that crosses
+///         every stretch), so the slope carries them. A walk costs
 ///         a set-up plus a cost per read (gas = fixed + slope x reads), so
 ///         each pool is walked twice, at the reading's own bound and at the
 ///         ceiling, and the slope is fitted from the two walks. A pool whose
@@ -180,6 +204,10 @@ contract ConfidenceReadingGasFork is Test {
     uint256 internal tReadsBound;
     uint256 internal tMaxPerRead;
     uint256 internal tMaxPerReadAny;
+    /// @dev The assets of the current network whose worst reading is over
+    ///      the line, so every asset is measured and reported before the
+    ///      network fails.
+    string internal overLine;
     uint256[] internal walkGasOf;
     uint256[] internal readsOf;
     ConfidenceReadingGasHarness internal h;
@@ -194,10 +222,12 @@ contract ConfidenceReadingGasFork is Test {
         h = new ConfidenceReadingGasHarness();
         console.log("=== network", n.name, "block", block.number);
         for (uint256 f; f < 3; ++f) console.log("factory", f, n.factories[f], n.factories[f].code.length);
+        overLine = "";
         for (uint256 ai; ai < n.assets.length; ++ai) _asset(n, ai);
         if (n.nativePool != address(0)) {
             console.log("native price x1e18 (quote units)", h.priceOf(n.nativePool, n.wNative, n.dNative, n.dQuote));
         }
+        assertEq(overLine, "", string.concat(n.name, ": worst reading over the line for"));
     }
 
     function _asset(Net memory n, uint256 ai) internal {
@@ -239,7 +269,10 @@ contract ConfidenceReadingGasFork is Test {
             + slope * LibPoolRange.TOTAL_READ_CEILING;
         console.log("  gas per read (slope)", slope, "walk set-up (sum)", setUp);
         console.log("  worst reading at the total bound", worst, "line", FIT_LINE);
-        assertLt(worst, FIT_LINE, string.concat(n.name, " ", n.assetNames[ai], ": worst reading over the line"));
+        if (worst >= FIT_LINE) {
+            console.log("  OVER THE LINE");
+            overLine = string.concat(overLine, " ", n.assetNames[ai]);
+        }
     }
 
     function _pool(address pool, uint256 i, bool down) internal {
@@ -276,6 +309,7 @@ contract ConfidenceReadingGasFork is Test {
         );
         console.log("    state gas", c.stateGas, "observe ok", c.stateOk ? 1 : 0);
         console.log("    walk@ceiling gas", c.walkGas, "reads", c.readsUsed);
+        console.log("    of which 8 size traversals", c.traverseGas, "stretches", c.stretches);
         console.log("    walk@bound gas", b.walkGas, "reads", b.readsUsed);
     }
 

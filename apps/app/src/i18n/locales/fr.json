@@ -238,6 +238,7 @@
       "tierIlliquid": "Niveau de liquidité 0 sur 3 : la mesure on-chain propre à la plateforme trouve trop peu de profondeur dans les pools de ce jeton pour atteindre le niveau 1. Plus haut signifie plus profond.",
       "tierLine": "Niveau de liquidité {{tier}} sur 3 : la mesure propre de la plateforme, sur la chaîne, de la quantité de ce jeton que ses pools peuvent absorber. Plus haut signifie plus profond.",
       "tierHeld": "Ses pools mesurent le niveau {{measured}}, mais le plafond de confiance de la plateforme pour ce jeton est le niveau {{confirmed}} : le niveau le plus bas s’applique donc.",
+      "tierConfidenceHelp": "Niveau de confiance : acquis grâce à des relevés de profondeur enregistrés on-chain chaque heure (sur Ethereum, au moins toutes les 3 heures une fois acquis, ou toutes les 4 quand le gas est très élevé). Le keeper peut le maintenir plus bas immédiatement, jamais le relever.",
       "tierUnread": "Nous n’avons pas pu lire le niveau de liquidité de ce jeton pour l’instant.",
       "rankLine": "Classé n° {{rank}} par taille de marché dans la liste {{source}} du {{date}}. Données de {{source}}."
     },
@@ -5244,6 +5245,10 @@
     "InterestPaymentBelowFloor": "Un paiement partiel des intérêts doit atteindre au moins le plus petit montant indiqué pour cet actif. Payez au moins ce montant, ou la totalité des intérêts dus. Rien n'a été payé.",
     "ExitWindowClosed": "Le prêt a dépassé son délai de grâce, l'instruction de sortie ne peut donc plus s'exécuter. Le prêt suit désormais la voie du défaut. Rien n'a été vendu.",
     "GatherNotPending": "Ce prêt n'a aucun ajout en attente à un groupe d'emprunts, il n'y a donc rien à finaliser ni à annuler. Rien n'a été modifié.",
+    "NotBound": "Le registre des pannes du séquenceur n'est pas encore lié à son garde des prix, il n'a donc aucun flux à lire. Rien n'a été enregistré ; liez-le d'abord.",
+    "AlreadyBound": "Ce registre des pannes du séquenceur est déjà lié à son garde des prix, et un registre n'est lié qu'une seule fois. Rien n'a changé.",
+    "NotBinder": "Seul le compte qui a déployé le registre des pannes du séquenceur peut le lier à son garde des prix. Rien n'a changé.",
+    "GuardNotPinningRecord": "Le garde des prix indiqué ne lit pas ce registre des pannes du séquenceur (l'horloge des pannes de son lecteur en fixe un autre), le registre n'y a donc pas été lié. Rien n'a changé.",
     "CollateralListingExecutorInvalid": "L'exécuteur de la vente de garantie doit être un contrat déployé lié à cette plateforme. Une adresse zéro, une adresse sans code ou un exécuteur d'un autre déploiement est refusé. Rien n'a été modifié.",
     "FallbackNotFinishable": "Ce prêt n'attend pas dans l'état de repli avec une fin datée, il n'y a donc rien à terminer. Rien n'a été modifié.",
     "ExitTargetOutOfBounds": "La santé visée par la réduction doit rester dans la plage autorisée affichée. Rien n'a été modifié.",

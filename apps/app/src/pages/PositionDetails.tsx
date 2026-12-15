@@ -44,6 +44,7 @@ import {
 } from '../contracts/preflights';
 import {
   LOAN_STATUS_ACTIVE,
+  graceEndOf,
   loanEndTimeOf,
   lateFeeOnPrincipalAt,
   originalLoanEndTimeOf,
@@ -2614,7 +2615,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       });
       if (
         latestBlock.timestamp >
-        loanEndTimeOf(live, latestBlock.timestamp) + graceSec
+        graceEndOf(live, graceSec, latestBlock.timestamp)
       ) {
         setError(copy.errors.pastGrace);
         return;

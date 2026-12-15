@@ -27,10 +27,19 @@ import { recordLastError } from '../diagnostics/lastError';
  * translators' `en.json` template from the lib catalog by the i18n:template
  * exporter — the English is NOT duplicated into copy.ts.
  */
-export const translateContractError = (key: string, english: string): string =>
+const translateOnly = (key: string, english: string): string =>
   i18n.isInitialized
     ? (i18n.t(`contractError.${key}`, { defaultValue: english }) as string)
     : english;
+
+/** #4507 — the two confidence-step refusals carry the line that says how
+ *  often the confidence tier is checked, the same line the tier hint shows. */
+const CONFIDENCE_STEP_REFUSALS = new Set(['ConfidenceAtTop', 'ConfidenceStepCapped']);
+
+export const translateContractError = (key: string, english: string): string => {
+  const text = translateOnly(key, english);
+  return CONFIDENCE_STEP_REFUSALS.has(key) ? `${text} ${copy.tokenSecurity.tierConfidenceHelp}` : text;
+};
 
 export function isUserRejection(err: unknown): boolean {
   // #4321 — a cancel on the network fee card, before the wallet prompt.

@@ -1546,13 +1546,14 @@ mainnet deploy.
 | B1 | Always-possible statements, the scale run, a bound on every loop | Sections 3.1, 10.1 and 21.1 | #3954 | Counted in "statements tested"; the scale run passes at every bound; no loop without a row | Tag |
 | B2 | The hostile asset set | Section 21.2 | #3955 | Every path run against every asset of the set in every role | Tag |
 | B3 | Stress on the economics and the worst value of every setting | Section 21.3, the private report | #3956 | Every finding closed or accepted by the owner | Mainnet |
-| B4 | Proof of the core arithmetic | The coverage design section 3.8, proof files beside the rule libraries | #3957 | The proofs pass on the tagged code, with the proved, bounded and not-finished lists recorded and every not-finished property sampled | Mainnet |
+| B4 | Proof of the core arithmetic, and machine-checked rules on the vault and its liens (widened by owner decision 2026-12-14) | The coverage design section 3.8, proof and rule files beside the rule libraries and the vault code | #3957, #4542 | The proofs and rules pass on the tagged code, with the proved, bounded and not-finished lists recorded and every not-finished property sampled | Mainnet |
 | B5 | Review of off-chain code that can move or misdirect funds | The coverage design section 3.7, the review ledger | #3958 | Off-chain coverage complete; no finding open | Tag |
 | B6 | What you see is what you sign | Section 21.4, the apps' coverage matrices | #3959 | Every transaction and signature the apps build has a passing comparison | Tag |
 | B7 | What is deployed is what was reviewed; chain differences; outside dependencies | Section 21.5, the launch check, two review notes | #3960 | The check green on each chain at its deploy; both notes written; the scheduled comparison armed | Mainnet, and every deploy after |
 | B8 | Never statements watched live, and the response drills | Section 21.6, the watcher list, the drill records | #3961 | Watchers armed on every chain; each drill's record names the present design, holders and host | Mainnet |
 | B9 | First-time user tests | Section 21.7, the mistake lists | #3962 | Every finding answered | Mainnet |
 | B10 | The feature ledger: every function, design, screen, pass and decision ends in a statement, and the human pass | Section 23, the ledger file in the folder | #3965 | Every item of every list has an outcome; the check green on the tagged commit; every finding of the human pass answered | Tag |
+| B11 | The guides and the helpdesk checked against the final code: every live guide sentence (apps/www) and every helpdesk test question (#4466) read against the code that will ship, after the audit fixes (owner decision 2026-12-14) | The guides, the helpdesk test questions | #4516, #4466 | Every sentence and every test answer true of the final code, or fixed or removed | Mainnet |
 | C1 | The phase manifest: every contract in one phase, and nothing in the phase 1 build that calls a later phase | `AuditReadinessDesign.md` section 4 | #4111 | The leave-out check green; the phase 1 catalogue passes on the phase 1 build alone | Tag |
 | C2 | The change table: every route by which code, a pointer, a limit or a setting can change has a row and a class | `AuditReadinessDesign.md` section 5 | #4112 | The check green on the tagged commit; the security read of the route list recorded | Tag, and the chain reading at each deploy |
 | C3 | The lock steps, built and tested | `AuditReadinessDesign.md` section 5.4 | #4113 | Each step's tests pass; the published conditions are in the table | Tag |
@@ -1586,7 +1587,7 @@ mainnet deploy.
 **Order.** B1, B2 and B6 start now, with the vault pilot: they are cheap
 and protect funds directly. B5 and the two reviews of B7 are done before
 the audit, so the auditors read them. B3, B4, B8 and B9 are done before a
-mainnet. B10 is filled domain by domain as each closes, and its human pass
+mainnet, and B11 last, after the audit fixes. B10 is filled domain by domain as each closes, and its human pass
 is made once, before the audit tag.
 
 ## 23. The feature ledger: nothing the platform does is left out

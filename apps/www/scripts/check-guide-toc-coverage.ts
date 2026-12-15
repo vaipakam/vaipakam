@@ -5,7 +5,7 @@
  *
  *     pnpm --filter @vaipakam/www exec tsx scripts/check-guide-toc-coverage.ts
  *
- * The sibling `check-guide-anchor-parity.mjs` asks whether the ten
+ * The guide package's check (`packages/user-guide/bin/check.mjs`) asks whether the ten
  * editions of a guide agree with each other. This asks something the
  * comparison cannot see, because it is true of the English original as
  * much as of any translation: is the chapter the reader is looking at
@@ -31,19 +31,14 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { fromMarkdown } from 'mdast-util-from-markdown';
 import { toString } from 'mdast-util-to-string';
 import { extractToc } from '../src/lib/guideToc';
 import { attachAnchors } from '../src/lib/remarkInlineAnchorToId';
+import { GUIDE_DIR as USER_GUIDE_DIR } from '@vaipakam/user-guide/paths';
 
-const GUIDE_DIR = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  '..',
-  'src',
-  'content',
-  'userguide',
-);
+// The guides live in the shared guide package (#4518).
+const GUIDE_DIR = USER_GUIDE_DIR;
 
 /** Chapter titles the FILE declares: root-level depth-2 headings. */
 function declaredChapters(raw: string): string[] {

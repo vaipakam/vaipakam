@@ -3,6 +3,8 @@ import { decodeFunctionData, encodeEventTopics, encodeAbiParameters, type Abi, t
 import { MulticallFacetABI } from '@vaipakam/contracts/abis';
 import {
   autoLendDraft,
+  replacedRecord,
+  setupSteps,
   bpsText,
   DEFAULT_AUTOLEND_INPUT,
   earliestLendUntil,
@@ -24,7 +26,7 @@ import {
   type IntentRecord,
   type SetupFacts,
 } from './autoLend';
-import { autoLendOption } from './lendChoice';
+import { autoLendOption, stoppedRecord } from './lendChoice';
 import { autoLendState, balanceOnly, shareLentByAsset, sortMyAutoLend, type MyAutoLend } from './myAutoLend';
 
 type Hex = `0x${string}`;
@@ -355,10 +357,43 @@ describe('whether Auto-lend can run here', () => {
 
   it('closes the choice with the reason, and leaves it open when unread', () => {
     expect(autoLendOption(null)).toBe('open');
-    expect(autoLendOption({ posture: 'unknown', has: false })).toBe('open');
-    expect(autoLendOption({ posture: 'on', has: true })).toBe('has');
-    expect(autoLendOption({ posture: 'off', has: false })).toBe('off');
-    expect(autoLendOption({ posture: 'halted', has: false })).toBe('halted');
+    expect(autoLendOption({ posture: 'unknown', has: false, stopped: null })).toBe('open');
+    expect(autoLendOption({ posture: 'on', has: true, stopped: null })).toBe('has');
+    expect(autoLendOption({ posture: 'off', has: false, stopped: null })).toBe('off');
+    expect(autoLendOption({ posture: 'halted', has: false, stopped: null })).toBe('halted');
+  });
+
+  it('#4100: offers a stopped record only, never a running or never-set one', () => {
+    const rec = {
+      active: false,
+      maxExposure: 1000n,
+      minRateBps: 550n,
+      maxInitLtvBps: 6000,
+      maxDurationDays: 30,
+      minFillAmount: 100n,
+      requiresKeeperAuth: false,
+      termsSetAt: 1_700_000_000n,
+      lendUntil: 0n,
+      acceptsProRata: true,
+      linkKind: 0,
+      linkMarginBps: 0,
+    };
+    expect(stoppedRecord(rec)).toBe(rec);
+    expect(stoppedRecord({ ...rec, active: true })).toBeNull();
+    expect(stoppedRecord({ ...rec, termsSetAt: 0n })).toBeNull();
+  });
+
+  it('#4100: a new setup over a stopped record keeps its fill restriction and market link, and counts the money waiting', () => {
+    const stopped = { ...NONE, active: false, maxExposure: 900n * E6, minFillAmount: 50n * E6, requiresKeeperAuth: true, termsSetAt: 1_700_000_000n, linkKind: 1, linkMarginBps: 25 };
+    const d = autoLendDraft(USDC, WETH, parsed());
+    const f = facts({ record: stopped, unlent: 300n * E6 });
+    expect(replacedRecord(d, f)).toBe(stopped);
+    expect(replacedRecord(d, facts())).toBeNull();
+    expect(setAsideAfter(d, f)).toBe(300n * E6 + d.parsed.fund);
+    const [terms] = setupSteps(d, 10n * E6, true, NOW + DAY, replacedRecord(d, f));
+    const args = terms!.args as readonly unknown[];
+    expect(args[8]).toBe(true);
+    expect(args[12]).toMatchObject({ linkKind: 1, linkMarginBps: 25 });
   });
 });
 

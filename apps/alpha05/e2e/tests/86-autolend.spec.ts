@@ -160,6 +160,16 @@ test('a lender sets up Auto-lend: one choice, an exact approval, terms and fundi
   await expect(share).toContainText('0.5 WETH waiting in your vault');
   await expect(page.getByTestId('autolend-share-idle')).toHaveCount(0);
   await expect(page.getByTestId('autolend-share-scope')).toContainText('its loans run on');
+  // #4547 — what the waiting money is doing: the balance and its average
+  // waiting time, single-transaction lending as the protocol states it here,
+  // fees received from the index, and the outside venue not available.
+  const waiting = page.getByTestId('autolend-waiting-row');
+  await expect(waiting).toHaveAttribute('data-asset', WETH.toLowerCase());
+  await expect(waiting.getByTestId('autolend-waiting-now')).toContainText('Waiting now: 0.5 WETH. On average it has waited since');
+  await expect(waiting).toHaveAttribute('data-flash', /^(network-off|auto-lend-off|paused|asset-not-eligible|off|on)$/);
+  await expect(waiting.getByTestId('autolend-waiting-fees')).toContainText('to date. No 30-day figure is stated');
+  await expect(waiting.getByTestId('autolend-waiting-venue')).toContainText('Not available on this network.');
+  await fitsWidth(page);
 
   // Back on Lend, the pair already carries an Auto-lend, so the option is closed and says where it is.
   await openPair(page, tliq);
@@ -184,6 +194,21 @@ test('a lender sets up Auto-lend: one choice, an exact approval, terms and fundi
   await expect(kept).toContainText('0.5 WETH');
   await expect(page.getByTestId('autolend-card')).toHaveCount(0);
   await expect(page.getByTestId('autolend-share-idle')).toContainText('0.5 WETH of the waiting money sits behind a stopped or ended Auto-lend');
+  await fitsWidth(page);
+
+  // #4100 — "Start again" opens Lend on Auto-lend for the asset, on the pair
+  // last used for it here, and the form opens on the limits the stopped
+  // Auto-lend still records (never the money).
+  await sc.diamondWrite('admin', 'setLenderIntentEnabled', [true]);
+  await kept.getByTestId('autolend-start-again').click();
+  await expect(page.getByTestId('lend-choice')).toHaveAttribute('data-autolend', 'open', { timeout: 60_000 });
+  await expect(page.getByTestId('lend-choice-keep')).toBeChecked();
+  await page.getByTestId('lend-offer-open').click();
+  await expect(page.getByTestId('autolend-prefilled')).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId('autolend-rate')).toHaveValue('5');
+  await expect(page.getByTestId('autolend-ltv')).toHaveValue('50');
+  await expect(page.getByTestId('autolend-days')).toHaveValue('30');
+  await expect(page.getByTestId('autolend-amount')).toHaveValue('');
   await fitsWidth(page);
 });
 
