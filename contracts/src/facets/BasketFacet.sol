@@ -8,6 +8,12 @@ import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {OracleFacet} from "./OracleFacet.sol";
+import {NumeraireValueFacet} from "./NumeraireValueFacet.sol";
+import {CollateralConcentrationFacet} from "./CollateralConcentrationFacet.sol";
+import {LibCollateralStamp} from "../libraries/LibCollateralStamp.sol";
+import {LibEntitlement} from "../libraries/LibEntitlement.sol";
+import {LibBasketMath} from "../libraries/LibBasketMath.sol";
+import {IBasketHealth} from "../interfaces/IBasketHealth.sol";
 
 /**
  * @title BasketFacet
@@ -26,17 +32,67 @@ import {OracleFacet} from "./OracleFacet.sol";
  *         The leg record is read and written only through
  *         `LibLoanCollateral`; every route that reads one collateral refuses
  *         a basket there (`BasketNotSupported`).
- * @dev Holds no state of its own. The switch ships off.
+ *
+ *         Part A2 adds the basket's value (design section 3.2): each leg's
+ *         opening cap, the borrowing power with the weakest-leg limit, the
+ *         opening verdict, the per-leg stamps written at opening and the one
+ *         health-factor read ({IBasketHealth}). The arithmetic is
+ *         {LibBasketMath}; this facet reads the figures it works on.
+ * @dev Holds no state of its own (its settings and stamps live in
+ *      `LibVaipakam`'s storage). The switch ships off.
  */
-contract BasketFacet is IVaipakamErrors {
+contract BasketFacet is IVaipakamErrors, IBasketHealth {
     /// @notice The basket switch changed.
     /// @param enabled Whether new basket offers and loans are admitted now.
     /// @param by      The wallet that changed it.
     /// @custom:event-category informational/config
     event BasketsEnabledSet(bool enabled, address indexed by);
 
+    /// @notice The weakest-leg share changed.
+    /// @param shareBps The share now in force, basis points.
+    /// @param by       The wallet that changed it.
+    /// @custom:event-category informational/config
+    event BasketWeakestLegShareSet(uint256 shareBps, address indexed by);
+
+    /// @notice Basket loan `loanId`'s legs were stamped at opening: each
+    ///         leg's liquidity tier and that tier's liquidation line, in the
+    ///         leg record's order. The health factor reads these lines for
+    ///         the life of the loan.
+    /// @param loanId  The basket loan.
+    /// @param tiers   Each leg's liquidity tier at opening.
+    /// @param linesBps Each leg's liquidation line, basis points.
+    /// @custom:event-category state-change/loan-mutation
+    event BasketLegsStamped(uint256 indexed loanId, uint8[] tiers, uint16[] linesBps);
+
     /// @notice New basket offers and loans are switched off.
     error BasketsDisabled();
+
+    /// @notice Loan `loanId` holds no basket, so a basket-only read refuses it.
+    error BasketLoanRequired(uint256 loanId);
+
+    /// @notice Basket loan `loanId` has no stamps (it was not opened through
+    ///         the basket opening), so nothing can be valued on it.
+    error BasketLegsNotStamped(uint256 loanId);
+
+    /// @notice Basket loan `loanId` already carries its stamps.
+    error BasketLegsAlreadyStamped(uint256 loanId);
+
+    /// @notice `given` leg amounts were passed for a basket of `expected` legs.
+    error BasketLegCountMismatch(uint256 expected, uint256 given);
+
+    /// @notice Leg `asset` would open at cap `capBps`, but the cap in force
+    ///         for it now is `inForceBps` (the lower of its tier's cap and
+    ///         the lender's own); a leg opens at a cap above zero and not
+    ///         above that.
+    error BasketLegCapInvalid(address asset, uint256 capBps, uint256 inForceBps);
+
+    /// @notice The loan's debt, `debtValue` in the numeraire (1e18), is above
+    ///         the basket's borrowing power `powerValue` (each leg at its own
+    ///         cap, the weakest-leg limit applied).
+    error BasketBorrowingPowerExceeded(uint256 debtValue, uint256 powerValue);
+
+    /// @notice `shareBps` is outside the weakest-leg share's bounds (25% to 75%).
+    error BasketWeakestLegShareOutOfRange(uint256 shareBps);
 
     /// @notice Leg `asset` has no price the price guard vouches for now
     ///         (`status` is the guard's reading: 1 no price, 2 a price the
@@ -158,5 +214,270 @@ contract BasketFacet is IVaipakamErrors {
         LibVaipakam.Offer storage offer = LibVaipakam.storageSlot().offers[offerId];
         kind = LibLoanCollateral.isBasket(offer) ? LibVaipakam.CollateralKind.Basket : LibVaipakam.CollateralKind.Single;
         legs = LibLoanCollateral.legs(offer);
+    }
+
+    // ─── Part A2: the basket's value ─────────────────────────────────────
+
+    /**
+     * @notice Set the weakest-leg share W: each tier's legs count at most
+     *         W / (1 - W) times what the deeper tiers count (design section
+     *         3.2; 50% by default, owner decision 2026-12-14).
+     * @dev ADMIN_ROLE only (behind the timelock after handover). Bounded 25%
+     *      to 75%. It changes what a basket may borrow at opening and what a
+     *      partial withdrawal leaves; an open loan's health factor does not
+     *      read it.
+     * @param shareBps The share, basis points.
+     * @custom:emits BasketWeakestLegShareSet
+     * @custom:refusals AccessControlUnauthorizedAccount BasketWeakestLegShareOutOfRange
+     * @custom:preview getBasketWeakestLegShare
+     */
+    function setBasketWeakestLegShare(uint256 shareBps) external {
+        LibAccessControl.checkRole(LibAccessControl.ADMIN_ROLE, msg.sender);
+        if (
+            shareBps < LibVaipakam.BASKET_WEAKEST_LEG_SHARE_BPS_MIN
+                || shareBps > LibVaipakam.BASKET_WEAKEST_LEG_SHARE_BPS_MAX
+        ) revert BasketWeakestLegShareOutOfRange(shareBps);
+        LibVaipakam.storageSlot().basketWeakestLegShareBps = uint16(shareBps);
+        emit BasketWeakestLegShareSet(shareBps, msg.sender);
+    }
+
+    /// @notice The weakest-leg share in force, basis points.
+    function getBasketWeakestLegShare() external view returns (uint256) {
+        return LibVaipakam.cfgBasketWeakestLegShareBps();
+    }
+
+    /**
+     * @notice The cap a leg of `asset` would open at now, and its tier.
+     * @param asset The leg's asset.
+     * @param lenderCapBps The lender's own cap for it; zero means the tier's
+     *        cap alone.
+     * @return capBps The lower of the tier's cap in force (concentration
+     *         included, `CollateralConcentrationFacet.newLoanInitLtvCapBps`)
+     *         and the lender's own cap.
+     * @return tier The leg's liquidity tier now (the one a single-asset loan
+     *         on `asset` would stamp), a higher number being deeper.
+     */
+    function basketLegOpeningCap(address asset, uint16 lenderCapBps)
+        public
+        view
+        returns (uint16 capBps, uint8 tier)
+    {
+        (uint256 inForce,,,) = CollateralConcentrationFacet(address(this)).newLoanInitLtvCapBps(asset);
+        capBps = uint16(lenderCapBps != 0 && lenderCapBps < inForce ? lenderCapBps : inForce);
+        tier = LibCollateralStamp.effectiveTier(asset);
+    }
+
+    /**
+     * @notice Whether a basket of `legs` may back `principal` of
+     *         `lendingAsset` now, with the figures the opening reads, so a
+     *         preview and the opening cannot differ.
+     * @dev Refusals, in order: a leg with no amount
+     *      (`BasketLegTermsInvalid`), a leg the guard does not price now
+     *      (`BasketLegNotPriced`), a leg whose opening cap is zero or above
+     *      the cap in force (`BasketLegCapInvalid`), borrowing power below
+     *      the debt (`BasketBorrowingPowerExceeded`), and an opening health
+     *      factor below the admission floor (`HealthFactorTooLow`). A
+     *      lending asset with no price reverts in the price reader.
+     * @param legs The legs, each with the amount and the opening cap it would
+     *        open at ({basketLegOpeningCap}) and the lender's own cap.
+     * @param lendingAsset The asset lent.
+     * @param principal The principal, in the lending asset's units.
+     * @return powerValue The borrowing power, 1e18 numeraire.
+     * @return healthFactor The opening health factor, 1e18.
+     * @return refusal The ABI-encoded error the opening would raise; empty
+     *         when it may open.
+     */
+    function basketOpeningVerdict(LibVaipakam.BasketLeg[] calldata legs, address lendingAsset, uint256 principal)
+        external
+        view
+        returns (uint256 powerValue, uint256 healthFactor, bytes memory refusal)
+    {
+        LibLoanCollateral.requireBasketShape(legs, lendingAsset);
+        uint256 n = legs.length;
+        uint256[] memory values = new uint256[](n);
+        uint8[] memory tiers = new uint8[](n);
+        uint16[] memory caps = new uint16[](n);
+        uint16[] memory lines = new uint16[](n);
+        for (uint256 i; i < n; ++i) {
+            LibVaipakam.BasketLeg calldata leg = legs[i];
+            if (leg.amount == 0) {
+                return (0, 0, abi.encodeWithSelector(BasketLegTermsInvalid.selector, leg.asset));
+            }
+            (OracleFacet.PriceStatus status,,) = OracleFacet(address(this)).getAssetPriceStatus(leg.asset);
+            if (status != OracleFacet.PriceStatus.Priced) {
+                return (0, 0, abi.encodeWithSelector(BasketLegNotPriced.selector, leg.asset, uint8(status)));
+            }
+            (uint16 inForce, uint8 tier) = basketLegOpeningCap(leg.asset, leg.lenderCapBps);
+            if (leg.openingCapBps == 0 || leg.openingCapBps > inForce) {
+                return (
+                    0,
+                    0,
+                    abi.encodeWithSelector(BasketLegCapInvalid.selector, leg.asset, leg.openingCapBps, inForce)
+                );
+            }
+            values[i] = NumeraireValueFacet(address(this)).getNumeraireValue(leg.asset, leg.amount, false);
+            tiers[i] = tier;
+            caps[i] = leg.openingCapBps;
+            lines[i] = uint16(LibVaipakam.cfgTierLiquidationLtvBps(tier));
+        }
+        (powerValue,,) =
+            LibBasketMath.borrowingPower(values, tiers, caps, LibVaipakam.cfgBasketWeakestLegShareBps());
+        uint256 debtValue = NumeraireValueFacet(address(this)).getNumeraireValue(lendingAsset, principal, true);
+        healthFactor = LibBasketMath.healthFactor(LibBasketMath.coverable(values, lines), debtValue);
+        if (powerValue < debtValue) {
+            refusal = abi.encodeWithSelector(BasketBorrowingPowerExceeded.selector, debtValue, powerValue);
+        } else if (healthFactor < LibVaipakam.admissionHealthFactorFloor()) {
+            refusal = abi.encodeWithSelector(IVaipakamErrors.HealthFactorTooLow.selector);
+        }
+    }
+
+    /**
+     * @notice Stamp basket loan `loanId`'s legs at opening: each leg's tier
+     *         now and that tier's liquidation line, read by the same rule as
+     *         {basketOpeningVerdict}, so the loan carries the figures it was
+     *         admitted on.
+     * @dev Diamond-only self-call (`address(this)`), made by the basket
+     *      opening once the legs are recorded (`LibLoanCollateral.openBasket`),
+     *      in the same transaction as the verdict. Written once: a second
+     *      call reverts.
+     * @param loanId The basket loan.
+     */
+    function stampBasketLegs(uint256 loanId) external {
+        if (msg.sender != address(this)) revert IVaipakamErrors.UnauthorizedCrossFacetCall();
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.BasketLeg[] storage legs = s.loanBasketLegs[loanId];
+        uint256 n = legs.length;
+        if (n == 0) revert BasketLoanRequired(loanId);
+        LibVaipakam.BasketLegStamp[] storage stamps = s.loanBasketLegStamps[loanId];
+        if (stamps.length != 0) revert BasketLegsAlreadyStamped(loanId);
+        uint8[] memory tiers = new uint8[](n);
+        uint16[] memory lines = new uint16[](n);
+        for (uint256 i; i < n; ++i) {
+            uint8 tier = LibCollateralStamp.effectiveTier(legs[i].asset);
+            uint16 line = uint16(LibVaipakam.cfgTierLiquidationLtvBps(tier));
+            stamps.push(LibVaipakam.BasketLegStamp({tier: tier, liquidationLineBps: line}));
+            tiers[i] = tier;
+            lines[i] = line;
+        }
+        emit BasketLegsStamped(loanId, tiers, lines);
+    }
+
+    /// @notice Basket loan `loanId`'s stamps, in leg order (none for a loan
+    ///         that holds no basket).
+    function getBasketLegStamps(uint256 loanId) external view returns (LibVaipakam.BasketLegStamp[] memory) {
+        return LibVaipakam.storageSlot().loanBasketLegStamps[loanId];
+    }
+
+    /// @inheritdoc IBasketHealth
+    function basketHealthFactor(uint256 loanId)
+        external
+        view
+        returns (uint256 healthFactor, uint256 countedValue, uint256 debtValue)
+    {
+        LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
+        LibVaipakam.BasketLeg[] storage legs = _basketLegs(loanId);
+        uint256[] memory amounts = new uint256[](legs.length);
+        for (uint256 i; i < legs.length; ++i) amounts[i] = legs[i].amount;
+        return _health(loanId, legs, amounts, LibEntitlement.currentBorrowBalanceOf(loan), loan.principalAsset);
+    }
+
+    /// @inheritdoc IBasketHealth
+    function basketHealthFactorOf(uint256 loanId, uint256[] calldata legAmounts, uint256 debtAfter)
+        external
+        view
+        returns (uint256 healthFactor, uint256 countedValue, uint256 debtValue)
+    {
+        LibVaipakam.BasketLeg[] storage legs = _basketLegs(loanId);
+        if (legAmounts.length != legs.length) revert BasketLegCountMismatch(legs.length, legAmounts.length);
+        return _health(
+            loanId, legs, legAmounts, debtAfter, LibVaipakam.storageSlot().loans[loanId].principalAsset
+        );
+    }
+
+    /**
+     * @notice What basket loan `loanId` could borrow with leg amounts
+     *         `legAmounts`: each leg at the opening cap stamped on it, grouped
+     *         by the tier stamped on it, under the weakest-leg share in force,
+     *         beside its debt now. A step that lowers a leg (a partial
+     *         withdrawal) leaves the loan with power at or above its debt.
+     * @param loanId The basket loan.
+     * @param legAmounts One amount per leg, in the stored leg order.
+     * @return powerValue The borrowing power, 1e18 numeraire.
+     * @return debtValue The debt now, 1e18 numeraire, rounded up.
+     */
+    function basketBorrowingPowerOf(uint256 loanId, uint256[] calldata legAmounts)
+        external
+        view
+        returns (uint256 powerValue, uint256 debtValue)
+    {
+        LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
+        LibVaipakam.BasketLeg[] storage legs = _basketLegs(loanId);
+        uint256 n = legs.length;
+        if (legAmounts.length != n) revert BasketLegCountMismatch(n, legAmounts.length);
+        LibVaipakam.BasketLegStamp[] storage stamps = _stamps(loanId, n);
+        uint256[] memory values = _legValues(legs, legAmounts);
+        uint8[] memory tiers = new uint8[](n);
+        uint16[] memory caps = new uint16[](n);
+        for (uint256 i; i < n; ++i) {
+            tiers[i] = stamps[i].tier;
+            caps[i] = legs[i].openingCapBps;
+        }
+        (powerValue,,) =
+            LibBasketMath.borrowingPower(values, tiers, caps, LibVaipakam.cfgBasketWeakestLegShareBps());
+        debtValue = NumeraireValueFacet(address(this)).getNumeraireValue(
+            loan.principalAsset, LibEntitlement.currentBorrowBalanceOf(loan), true
+        );
+    }
+
+    /// @dev The one valuation both health reads share: each leg's value at
+    ///      `amounts` times its stamped line, over `debt` of `lendingAsset`.
+    function _health(
+        uint256 loanId,
+        LibVaipakam.BasketLeg[] storage legs,
+        uint256[] memory amounts,
+        uint256 debt,
+        address lendingAsset
+    ) private view returns (uint256 healthFactor, uint256 countedValue, uint256 debtValue) {
+        uint256 n = legs.length;
+        LibVaipakam.BasketLegStamp[] storage stamps = _stamps(loanId, n);
+        uint256[] memory values = _legValues(legs, amounts);
+        uint16[] memory lines = new uint16[](n);
+        for (uint256 i; i < n; ++i) lines[i] = stamps[i].liquidationLineBps;
+        countedValue = LibBasketMath.coverable(values, lines);
+        debtValue = debt == 0 ? 0 : NumeraireValueFacet(address(this)).getNumeraireValue(lendingAsset, debt, true);
+        healthFactor = LibBasketMath.healthFactor(countedValue, debtValue);
+    }
+
+    /// @dev Each leg's value at `amounts`, 1e18 numeraire, floored. A zero
+    ///      amount is worth nothing and reads no price; any other amount the
+    ///      price reader cannot value reverts there, so a leg is never
+    ///      counted at a guessed figure.
+    function _legValues(LibVaipakam.BasketLeg[] storage legs, uint256[] memory amounts)
+        private
+        view
+        returns (uint256[] memory values)
+    {
+        values = new uint256[](legs.length);
+        for (uint256 i; i < legs.length; ++i) {
+            if (amounts[i] != 0) {
+                values[i] = NumeraireValueFacet(address(this)).getNumeraireValue(legs[i].asset, amounts[i], false);
+            }
+        }
+    }
+
+    /// @dev Loan `loanId`'s legs, refusing a loan that holds no basket.
+    function _basketLegs(uint256 loanId) private view returns (LibVaipakam.BasketLeg[] storage legs) {
+        legs = LibVaipakam.storageSlot().loanBasketLegs[loanId];
+        if (legs.length == 0) revert BasketLoanRequired(loanId);
+    }
+
+    /// @dev Loan `loanId`'s stamps, refusing a basket that has none.
+    function _stamps(uint256 loanId, uint256 n)
+        private
+        view
+        returns (LibVaipakam.BasketLegStamp[] storage stamps)
+    {
+        stamps = LibVaipakam.storageSlot().loanBasketLegStamps[loanId];
+        if (stamps.length != n) revert BasketLegsNotStamped(loanId);
     }
 }
