@@ -327,13 +327,24 @@ export async function automationNoticesOnce(chainId: number, diamond: Address, d
   );
   const extendOn = new Map<bigint, boolean>();
   const borrowingOf = new Map<bigint, bigint>();
+  // A loan any part of whose plan went unread is not told this run: a notice
+  // that left out an unread step would be stamped and the step never
+  // reported once the read recovers (Codex #4449). It is listed as unread
+  // and read again on the next run, with nothing stamped.
+  const planUnknown = new Set<bigint>();
   d.loanIds.forEach((loanId, i) => {
     const caps = firstReads[2 * i];
     const b = firstReads[2 * i + 1];
     if (ok(caps)) extendOn.set(loanId, (caps.result as { enabled: boolean }).enabled);
-    else report.unread.push(`loan ${loanId} extension caps`);
+    else {
+      report.unread.push(`loan ${loanId} extension caps`);
+      planUnknown.add(loanId);
+    }
     if (ok(b)) borrowingOf.set(loanId, BigInt(b.result as bigint));
-    else report.unread.push(`loan ${loanId} borrowing`);
+    else {
+      report.unread.push(`loan ${loanId} borrowing`);
+      planUnknown.add(loanId);
+    }
   });
   const borrowings = [...new Set([...borrowingOf.values()].filter((b) => b !== 0n))];
   const borrowingReads = await chunkedRead(
@@ -350,7 +361,9 @@ export async function automationNoticesOnce(chainId: number, diamond: Address, d
   });
   const plans = new Map<bigint, LoanPlan>();
   for (const loanId of d.loanIds) {
+    if (planUnknown.has(loanId)) continue;
     const b = borrowingOf.get(loanId) ?? 0n;
+    if (b !== 0n && !repayAtDue.has(b)) continue; // its instructions went unread
     const p: LoanPlan = {
       extend: extendOn.get(loanId) === true,
       refinance: d.refinanceOn.has(loanId),
@@ -426,8 +439,13 @@ export async function automationNoticesOnce(chainId: number, diamond: Address, d
   });
 
   // 4. Drop what went already or what the holder opted out of, then cap.
+  // The walk starts at a point that moves each minute, so notices that keep
+  // failing to send at the head of the list cannot hold the rest past the
+  // cap for ever (Codex #4449).
+  const start = candidates.length === 0 ? 0 : Math.floor(d.nowSec / 60) % candidates.length;
+  const rotated = [...candidates.slice(start), ...candidates.slice(0, start)];
   const todo: { s: (typeof staged)[number]; holder: Address; key: DueNoticeKey }[] = [];
-  for (const c of candidates) {
+  for (const c of rotated) {
     const sub = d.subsByWallet.get(c.holder.toLowerCase());
     if (sub && sub.notify_maturity_approaching === 0) {
       report.optedOut += 1;

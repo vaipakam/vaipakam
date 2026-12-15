@@ -503,7 +503,7 @@ describe('the automatic-step notice (#4425)', () => {
     const off = [{ step: 'extend', reason: 'notRunning' }];
     const { text } = renderTelegramAlert(parseAddressedAlert(ns({ steps: off })) as AddressedAlert, ctx);
     expect(text).toContain("Automatic extension: the platform's automation service is not running this step");
-    expect(text).toContain('nothing will run by itself');
+    expect(text).toContain('none of them will run by itself');
     expect(text).not.toContain('may still run');
     expect(text).not.toContain('tried again');
     const mixed = [...off, { step: 'refinance', reason: 'noMatch' }];

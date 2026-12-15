@@ -908,13 +908,14 @@ export function formatAutomationNotRun(
     a.stage === 'repaymentOpen'
       ? `Loan #${a.loanId} on ${chainName} is due at ${at(a.dueAt)}, and an automatic step you set has not run yet.`
       : `Loan #${a.loanId} on ${chainName} reached its due date at ${at(a.dueAt)} and no automatic step has run, so it is in its grace period.`;
-  // Every step off on this network: say nothing will run by itself, never
-  // that it "may still run" (Codex #4449 r1).
+  // Every listed step off on this network: say none of them will run by itself,
+  // never that it "may still run" (Codex #4449 r1), and claim nothing about
+  // steps not listed: the standing repayment can still run in its window.
   const noneTried = a.steps.every((x) => x.reason === 'notRunning');
   const after = noneTried
     ? a.stage === 'repaymentOpen'
-      ? `None of these steps is being tried on this network now, so nothing will run by itself. You can act yourself before the due date, or in the grace period with the late fee, until ${at(a.graceEndAt)}.`
-      : `None of these steps is being tried on this network now, so nothing will run by itself. You can act yourself, with the late fee, until the grace period ends at ${at(a.graceEndAt)}. After that the loan can be defaulted.`
+      ? `None of these steps is being tried on this network now, so none of them will run by itself. You can act yourself before the due date, or in the grace period with the late fee, until ${at(a.graceEndAt)}.`
+      : `None of these steps is being tried on this network now, so none of them will run by itself. You can act yourself, with the late fee, until the grace period ends at ${at(a.graceEndAt)}. After that the loan can be defaulted.`
     : a.stage === 'repaymentOpen'
       ? `It may still run before the due date, or in the grace period with the late fee, until ${at(a.graceEndAt)}.`
       : `A step may still run, with the late fee, until the grace period ends at ${at(a.graceEndAt)}. After that the loan can be defaulted.`;

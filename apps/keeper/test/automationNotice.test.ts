@@ -7,6 +7,7 @@ import { encodeErrorResult, type Abi, type Address } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import {
   automationNoticesOnce,
+  MAX_NOTICES_PER_RUN,
   extendReason,
   noticeStage,
   refusalName,
@@ -126,9 +127,10 @@ interface FakeLoan {
 type Answer = { status: 'success'; result: unknown } | { status: 'failure'; error: unknown };
 const yes = (result: unknown): Answer => ({ status: 'success', result });
 
-function fakeClient(loans: Map<bigint, FakeLoan>, opts: { switchOn?: boolean; skips?: unknown[] } = {}) {
+function fakeClient(loans: Map<bigint, FakeLoan>, opts: { switchOn?: boolean; skips?: unknown[]; failing?: Set<string> } = {}) {
   const answer = (c: { functionName: string; args: readonly unknown[] }): Answer => {
     const id = c.args[0] as bigint;
+    if (opts.failing?.has(`${c.functionName}:${String(id)}`)) return { status: 'failure', error: new Error('read failed') };
     const loan = loans.get(id);
     switch (c.functionName) {
       case 'getAutoExtendBorrowerCaps':
@@ -206,9 +208,10 @@ async function run(
     skips?: unknown[];
     now?: bigint;
     running?: { extend: boolean; repay: boolean };
+    failing?: Set<string>;
   } = {},
 ) {
-  const { client, read } = fakeClient(loans, { skips: o.skips });
+  const { client, read } = fakeClient(loans, { skips: o.skips, failing: o.failing });
   const store = o.store ?? memStore();
   const sent: DueNotice[] = [];
   const report = await automationNoticesOnce(84532, DIAMOND, {
@@ -317,6 +320,37 @@ describe('automationNoticesOnce', () => {
     expect(store.keys).toHaveLength(0);
     const second = await run(loans, { store });
     expect(second.sent).toHaveLength(1);
+  });
+
+  it('tells nothing and stamps nothing for a loan part of whose plan went unread, then tells it whole', async () => {
+    const store = memStore();
+    const loans = new Map([[1n, due(NOW - HOUR, { extend: true, borrowing: 5n, repayAtDue: true })]]);
+    for (const failing of [new Set(['borrowingOf:1']), new Set(['getBorrowing:5']), new Set(['getAutoExtendBorrowerCaps:1'])]) {
+      // eslint-disable-next-line no-await-in-loop
+      const r = await run(loans, { store, failing, skips: [{ loanId: 1n, reason: 3, instruction: 3 }] });
+      expect(r.sent).toHaveLength(0);
+      expect(r.report.unread.length).toBeGreaterThan(0);
+      expect(store.keys).toHaveLength(0);
+    }
+    const whole = await run(loans, { store, skips: [{ loanId: 1n, reason: 3, instruction: 3 }] });
+    expect(whole.sent[0].steps.map((x) => x.step)).toEqual(['extend', 'repay']);
+  });
+
+  it('moves where the capped walk starts, so notices that keep failing cannot hold the rest back', async () => {
+    const n = MAX_NOTICES_PER_RUN + 10;
+    const loans = new Map(Array.from({ length: n }, (_, i) => [BigInt(i + 1), due(NOW + HOUR, { extend: true })] as const));
+    const store = memStore();
+    const told = new Set<bigint>();
+    // Every send asks to be tried again, so nothing is stamped; across the
+    // minutes every loan is still reached.
+    for (let m = 0n; m < BigInt(n) && told.size < n; m += 1n) {
+      // eslint-disable-next-line no-await-in-loop
+      const r = await run(loans, { store, now: NOW + m * 60n, outcome: { telegram: 'retry', push: 'off' } });
+      expect(r.sent.length).toBe(MAX_NOTICES_PER_RUN);
+      for (const x of r.sent) told.add(x.loanId);
+    }
+    expect(told.size).toBe(n);
+    expect(store.keys).toHaveLength(0);
   });
 
   it('respects the holder opting out of due-date messages', async () => {
