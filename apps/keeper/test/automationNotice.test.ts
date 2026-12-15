@@ -114,6 +114,7 @@ describe('reasons', () => {
 // One chain's run against a fake chain.
 
 const DIAMOND = '0x2c300b26bc15359E7948dA61a1960303772b0335' as Address; // Base Sepolia
+const KEEPER = '0x00000000000000000000000000000000000000Ce' as Address;
 
 interface FakeLoan {
   extend: boolean;
@@ -156,6 +157,7 @@ function fakeClient(loans: Map<bigint, FakeLoan>, opts: { switchOn?: boolean; sk
       case 'getAutoExtendLenderCaps':
         return yes({ enabled: true });
       case 'previewExtension':
+        if (c.args[1] !== KEEPER) return { status: 'failure', error: new Error('previewed as the wrong caller') };
         return yes([0, 0n, '0x']);
       case 'getExtendFunding':
         // reserve 0 + other free 1 < charge 5: unfunded.
@@ -209,6 +211,7 @@ async function run(
     now?: bigint;
     running?: { extend: boolean; repay: boolean };
     failing?: Set<string>;
+    refinanceUnread?: bigint[];
   } = {},
 ) {
   const { client, read } = fakeClient(loans, { skips: o.skips, failing: o.failing });
@@ -218,6 +221,8 @@ async function run(
     client,
     loanIds: [...loans.keys()],
     refinanceOn: new Set(o.refinanceOn ?? []),
+    refinanceUnread: new Set(o.refinanceUnread ?? []),
+    extendCaller: KEEPER,
     running: o.running ?? { extend: true, repay: true },
     subsByWallet: o.subs ?? new Map(),
     store,
@@ -334,6 +339,16 @@ describe('automationNoticesOnce', () => {
     }
     const whole = await run(loans, { store, skips: [{ loanId: 1n, reason: 3, instruction: 3 }] });
     expect(whole.sent[0].steps.map((x) => x.step)).toEqual(['extend', 'repay']);
+  });
+
+  it('tells nothing for a loan whose refinance caps went unread, then tells it whole', async () => {
+    const store = memStore();
+    const loans = new Map([[1n, due(NOW + HOUR, { extend: true })]]);
+    const r = await run(loans, { store, refinanceUnread: [1n] });
+    expect(r.sent).toHaveLength(0);
+    expect(store.keys).toHaveLength(0);
+    const whole = await run(loans, { store, refinanceOn: [1n] });
+    expect(whole.sent[0].steps.map((x) => x.step)).toEqual(['extend', 'refinance']);
   });
 
   it('moves where the capped walk starts, so notices that keep failing cannot hold the rest back', async () => {

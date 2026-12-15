@@ -97,7 +97,7 @@ import {
   notifyDue,
   repaymentStepsOpenAt,
 } from './automationNotice';
-import { passWouldRun, subStepArmed } from './keeper';
+import { passWouldRun, resolveKeeperAccount, subStepArmed } from './keeper';
 import { AlertDelivery, worthRetrying } from './alertDelivery';
 // #1722 — the warning's wording lives once, in the catalogue the agent
 // renders Telegram from, so the Push body and the chat message match.
@@ -261,9 +261,11 @@ async function watchChain(env: Env, chain: ChainConfig, alerts: AlertDelivery, n
   );
 
   const optedIn: bigint[] = [];
+  const capsUnread: bigint[] = [];
   loanIds.forEach((loanIdBig, i) => {
     const r = capsResults[i];
     if (!r || r.status !== 'success') {
+      capsUnread.push(loanIdBig);
       console.warn(
         `[keeper] preGraceWatcher caps loan=${loanIdBig} chain=${chain.id}: ${String(
           r?.error ?? 'no result',
@@ -281,12 +283,19 @@ async function watchChain(env: Env, chain: ChainConfig, alerts: AlertDelivery, n
   // #4425 — the automatic-step notices, on the same loan list and after the
   // same pause check. The refinance caps were read above for every loan.
   if (notices) {
+    // The extension is previewed as the address the keeper's extension pass
+    // signs from, so the notice tells the refusals an automated run meets
+    // (Codex #4449). With no usable key that pass is not running at all.
+    const signer = resolveKeeperAccount(env.KEEPER_PRIVATE_KEY ?? '');
+    const extendCaller = 'account' in signer ? signer.account.address : undefined;
     const report = await automationNoticesOnce(chain.id, diamond, {
       client: publicClient,
       loanIds,
       refinanceOn: new Set(optedIn),
+      refinanceUnread: new Set(capsUnread),
+      extendCaller: extendCaller ?? diamond,
       running: {
-        extend: passWouldRun(env, 'AUTO_EXTEND_ENABLED'),
+        extend: extendCaller !== undefined && passWouldRun(env, 'AUTO_EXTEND_ENABLED'),
         repay: passWouldRun(env, 'STANDING_PAYMENTS_ENABLED'),
       },
       subsByWallet,

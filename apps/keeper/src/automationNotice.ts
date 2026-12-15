@@ -292,6 +292,13 @@ export interface DueNoticeDeps {
   loanIds: readonly bigint[];
   /** The loans whose auto-refinance caps the watcher read as enabled. */
   refinanceOn: ReadonlySet<bigint>;
+  /** The loans whose auto-refinance caps the watcher could not read: their
+   *  plan is unknown, so they are not told this run (Codex #4449). */
+  refinanceUnread: ReadonlySet<bigint>;
+  /** The address the keeper's extension pass signs from. The extension is
+   *  previewed as that caller, so an automated run's refusals (a held
+   *  account among them) are the ones told (Codex #4449). */
+  extendCaller: Address;
   /** Whether the keeper's own pass for each step would run now (the keeper
    *  enabled and the step's arming flag on). A step whose pass is off is
    *  told as `notRunning`, never as something tried again (Codex #4449 r1).
@@ -331,7 +338,7 @@ export async function automationNoticesOnce(chainId: number, diamond: Address, d
   // that left out an unread step would be stamped and the step never
   // reported once the read recovers (Codex #4449). It is listed as unread
   // and read again on the next run, with nothing stamped.
-  const planUnknown = new Set<bigint>();
+  const planUnknown = new Set<bigint>(d.refinanceUnread);
   d.loanIds.forEach((loanId, i) => {
     const caps = firstReads[2 * i];
     const b = firstReads[2 * i + 1];
@@ -466,7 +473,7 @@ export async function automationNoticesOnce(chainId: number, diamond: Address, d
   if (todo.length === 0) return report;
 
   // 5. Each step's reason, as the contract states it now.
-  const reasons = await readReasons(d.client, diamond, todo.map((t) => ({ loanId: t.s.loanId, holder: t.holder, steps: t.s.steps, borrowingId: borrowingOf.get(t.s.loanId) ?? 0n })), d.running, label);
+  const reasons = await readReasons(d.client, diamond, todo.map((t) => ({ loanId: t.s.loanId, holder: t.holder, steps: t.s.steps, borrowingId: borrowingOf.get(t.s.loanId) ?? 0n })), d.running, d.extendCaller, label);
 
   // 6. Send; a notice is stamped once a channel took it, or none can on
   // another try.
@@ -498,6 +505,7 @@ async function readReasons(
   diamond: Address,
   loans: readonly { loanId: bigint; holder: Address; steps: readonly AutoStep[]; borrowingId: bigint }[],
   running: DueNoticeDeps['running'],
+  extendCaller: Address,
   label: string,
 ): Promise<Map<bigint, Map<AutoStep, AutoStepReason>>> {
   const out = new Map<bigint, Map<AutoStep, AutoStepReason>>();
@@ -525,7 +533,7 @@ async function readReasons(
       client,
       ext.flatMap((l) => [
         { address: diamond, abi: SETTINGS_ABI, functionName: 'getAutoExtendLenderCaps', args: [l.loanId] },
-        { address: diamond, abi: LIFECYCLE_ABI, functionName: 'previewExtension', args: [l.loanId, diamond] },
+        { address: diamond, abi: LIFECYCLE_ABI, functionName: 'previewExtension', args: [l.loanId, extendCaller] },
         { address: diamond, abi: SETTINGS_ABI, functionName: 'getExtendFunding', args: [l.loanId, l.holder] },
       ]),
       (c) => c,
