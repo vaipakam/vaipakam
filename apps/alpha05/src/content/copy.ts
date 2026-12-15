@@ -2115,7 +2115,7 @@ export const copy = {
     reservePaymentsNow: B('The plan pays now, on every loan of the borrowing'),
     reserveCollateral: B('Collateral reserve'),
     reserveTopUpsNow: B('The plan moves now as top-ups'),
-    reserveNothingNow: B('Nothing due now'),
+    reserveNothingNow: B('None scheduled by these instructions now'),
     reserveShortBy: A('The repayment of loan #{{id}} is still owed but skipped now: the payment reserve is {{amount}} short of it.'),
     reserveNothingRunnable: B('Nothing the plan can run now; the skipped steps are listed below'),
     reserveSkippedRepayment: A('The repayment of loan #{{id}} is still owed but skipped now: {{reason}}'),
