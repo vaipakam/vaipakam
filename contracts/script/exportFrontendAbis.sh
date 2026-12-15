@@ -428,6 +428,7 @@ FACETS=(
   "BasketSlotFacet"
   "BasketSaleFacet"
   "BasketLiquidationFacet"
+  "BasketReduceFacet"
   "RewardClaimWalkFacet"
   "RewardForfeitWalkFacet"
   "RewardSweepWalkFacet"

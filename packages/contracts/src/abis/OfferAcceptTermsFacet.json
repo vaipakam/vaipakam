@@ -526,6 +526,11 @@
                 "name": "capBps",
                 "type": "uint16",
                 "internalType": "uint16"
+              },
+              {
+                "name": "minLineBps",
+                "type": "uint16",
+                "internalType": "uint16"
               }
             ]
           }

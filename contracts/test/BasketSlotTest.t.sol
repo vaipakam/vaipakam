@@ -77,8 +77,8 @@ contract BasketSlotTest is SetupTest {
 
     function _legs() internal view returns (LibVaipakam.BasketLeg[] memory legs) {
         legs = new LibVaipakam.BasketLeg[](2);
-        legs[0] = LibVaipakam.BasketLeg(mockCollateralERC20, 0, 0, 6000);
-        legs[1] = LibVaipakam.BasketLeg(legB, 0, 0, 5000);
+        legs[0] = LibVaipakam.BasketLeg(mockCollateralERC20, 0, 0, 6000, 0);
+        legs[1] = LibVaipakam.BasketLeg(legB, 0, 0, 5000, 0);
     }
 
     function _set(uint8 slot, BasketSlotFacet.BasketSlotTerms memory t, LibVaipakam.BasketLeg[] memory legs) internal {
@@ -143,9 +143,9 @@ contract BasketSlotTest is SetupTest {
         address legC = address(new ERC20Mock("MockLegC", "MLC", 18));
         _priced(legC);
         LibVaipakam.BasketLeg[] memory three = new LibVaipakam.BasketLeg[](3);
-        three[0] = LibVaipakam.BasketLeg(legB, 0, 0, 4000);
-        three[1] = LibVaipakam.BasketLeg(legC, 0, 0, 3000);
-        three[2] = LibVaipakam.BasketLeg(mockCollateralERC20, 0, 0, 10_000);
+        three[0] = LibVaipakam.BasketLeg(legB, 0, 0, 4000, 0);
+        three[1] = LibVaipakam.BasketLeg(legC, 0, 0, 3000, 0);
+        three[2] = LibVaipakam.BasketLeg(mockCollateralERC20, 0, 0, 10_000, 0);
         _set(0, _terms(2_000 ether, 100 ether), three);
         (LibVaipakam.LenderIntent memory intent, LibVaipakam.BasketLeg[] memory legs,) =
             BasketSlotFacet(address(diamond)).getBasketSlot(lender, mockERC20, 0);
@@ -236,9 +236,18 @@ contract BasketSlotTest is SetupTest {
         _set(0, _terms(1_000 ether, 100 ether), legs);
     }
 
+    /// @notice #4475: a slot's legs are the lender's and carry no line
+    ///         bound; the bound is the borrower's, from its offer at the fill.
+    function test_lineBoundOnSlotLegRefused() public {
+        LibVaipakam.BasketLeg[] memory legs = _legs();
+        legs[0].minLineBps = 7000;
+        vm.expectRevert(abi.encodeWithSelector(BasketFacet.BasketLegTermsInvalid.selector, mockCollateralERC20));
+        _set(0, _terms(1_000 ether, 100 ether), legs);
+    }
+
     function test_oneLegOrTheLendingAssetRefused() public {
         LibVaipakam.BasketLeg[] memory one = new LibVaipakam.BasketLeg[](1);
-        one[0] = LibVaipakam.BasketLeg(legB, 0, 0, 5000);
+        one[0] = LibVaipakam.BasketLeg(legB, 0, 0, 5000, 0);
         vm.expectRevert(LibLoanCollateral.BasketLegsInvalid.selector);
         _set(0, _terms(1_000 ether, 100 ether), one);
         LibVaipakam.BasketLeg[] memory legs = _legs();

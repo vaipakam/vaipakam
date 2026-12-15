@@ -1724,6 +1724,10 @@
       "actor": "user",
       "message": "A lending limit for one basket asset is not allowed: it is above 100%, or it is missing where the offer must state one. Change the limit and try again."
     },
+    "BasketLegBoundMisplaced": {
+      "actor": "user",
+      "message": "The lender's side of a basket carries a lowest-liquidation-line setting. That setting is the borrower's alone: leave it at 0 for every asset and try again."
+    },
     "BasketStageMismatch": {
       "actor": "nobody",
       "internal": true,
@@ -1779,18 +1783,58 @@
       "message": "A step named a collateral leg this basket does not have.",
       "internal": true
     },
-    "BasketReduceFormNotCarried": {
+    "BasketCloseQuotesMissing": {
       "actor": "user",
-      "message": "This basket loan's health is between the closing line and 1, where the loan is reduced rather than closed. That form is not built yet, so nothing moved."
+      "message": "This basket liquidation could not restore the loan by reducing it, so it has to close the loan in the same step, and no quotes for the close were sent. Nothing moved. Read the preview again and send both sets of quotes."
+    },
+    "BasketReduceHealthMismatch": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "A basket loan's health after a reduce did not match what the valuation said it would be. This should not happen; it is a fault of the platform."
     },
     "BasketClosingLineOutOfRange": {
       "actor": "operator",
       "message": "The basket closing line must be between 0.80 and 0.95 of a health factor of 1."
     },
-    "BasketHealthNotBuilt": {
+    "BasketLoanRequired": {
+      "actor": "operator",
+      "message": "This read is for basket loans, and the loan named holds a single collateral asset. Ask the single-asset read for it instead.",
+      "internal": false
+    },
+    "BasketLegsNotStamped": {
       "actor": "nobody",
-      "message": "The basket health reading is not built on this deployment yet, so no basket step that needs it can run.",
+      "message": "This basket loan carries no record of its assets' tiers and liquidation lines, which its opening writes, so it cannot be valued. This is a fault in the platform, not something the caller did. Please report it with the transaction.",
       "internal": true
+    },
+    "BasketLegsAlreadyStamped": {
+      "actor": "nobody",
+      "message": "This basket loan's assets were already recorded at its opening, and they are recorded only once. This is a fault in the platform, not something the caller did. Please report it with the transaction.",
+      "internal": true
+    },
+    "BasketLegCountMismatch": {
+      "actor": "operator",
+      "message": "The amounts given do not match the number of assets in this basket loan. Give one amount for each asset, in the loan's order.",
+      "internal": false
+    },
+    "BasketLegCapInvalid": {
+      "actor": "user",
+      "message": "One asset in the basket would open above the limit allowed for it now (the lower of its market's limit and the lender's own). Lower the amount you borrow or try again.",
+      "internal": false
+    },
+    "BasketBorrowingPowerExceeded": {
+      "actor": "user",
+      "message": "The basket does not back this much borrowing: each asset counts at its own limit, and thinner assets count only up to a share of the deeper ones. Borrow less or add to the deeper assets.",
+      "internal": false
+    },
+    "BasketLegLineBelowBound": {
+      "actor": "user",
+      "message": "One asset in the basket would open with a liquidation line below the lowest you accepted for it. Nothing was changed. Review the new figures and sign again if they suit you.",
+      "internal": false
+    },
+    "BasketWeakestLegShareOutOfRange": {
+      "actor": "operator",
+      "message": "The share thinner basket assets may count beside deeper ones must be between 25% and 75%. Choose a value in that range.",
+      "internal": false
     }
   }
 }

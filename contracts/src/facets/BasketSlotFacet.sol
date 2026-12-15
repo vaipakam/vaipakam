@@ -250,7 +250,7 @@ contract BasketSlotFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamEr
         assets = new address[](n);
         caps = new uint16[](n);
         for (uint256 i; i < n; ++i) {
-            rec.push(LibVaipakam.BasketLeg(legs[i].asset, 0, 0, legs[i].lenderCapBps));
+            rec.push(LibVaipakam.BasketLeg(legs[i].asset, 0, 0, legs[i].lenderCapBps, 0));
             assets[i] = legs[i].asset;
             caps[i] = legs[i].lenderCapBps;
         }

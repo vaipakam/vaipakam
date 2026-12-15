@@ -3104,6 +3104,8 @@
         "BasketLegReturned": "Activo de la garantía de cesta devuelto al Vault",
         "BasketLiquidated": "Préstamo de cesta liquidado",
         "BasketDefaulted": "Préstamo de cesta en impago",
+        "BasketReduced": "Préstamo de cesta reducido por una liquidación",
+        "BasketReduceSettled": "Reducción del préstamo de cesta liquidada",
         "LoanSaleListingTornDown": "Anuncio de venta del préstamo retirado",
         "LoanStatusChanged": "Estado del préstamo actualizado",
         "NotificationFeeBilled": "Comisión de notificación cobrada",
