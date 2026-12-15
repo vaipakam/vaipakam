@@ -1,6 +1,7 @@
 import { useCopy } from '../copy/useCopy';
 import type { Freshness } from '../reads/world/ingestHealth';
 import type { PushState } from '../reads/world/pushRail';
+import type { RailSources } from '../reads/world/WorldRailContext';
 import { formatAge } from './format';
 import { Notice } from './Notice';
 
@@ -28,7 +29,41 @@ const PUSH_LINE: Record<PushState, 'rail.pushLive' | 'rail.pushOff' | 'rail.push
   closed: 'rail.pushUnavailable',
 };
 
-export function FreshnessStamp({ freshness, push, onRefresh }: { freshness: Freshness; push: PushState; onRefresh: () => void }) {
+/** #4427 A5 — when the build names more than one index, which one the
+ *  figures come from and why each other one is not read. Nothing for a
+ *  build with one index: there is no choice to state. */
+function SourcesLine({ sources }: { sources: RailSources }) {
+  const { format } = useCopy();
+  if (sources.count < 2) return null;
+  const count = String(sources.count);
+  return (
+    <p className="tier-b stamp" data-testid="rail-sources">
+      {format('rail.sourceChosen', { n: String(sources.chosen + 1), count })}{' '}
+      {sources.others.map((o) => (
+        <span key={o.origin}>
+          {o.reason.kind === 'unproven'
+            ? format('rail.sourceUnproven', { n: String(o.index + 1), reason: o.reason.reason })
+            : format(o.reason.kind === 'level' ? 'rail.sourceLevel' : o.reason.kind === 'silent' ? 'rail.sourceSilent' : 'rail.sourceBehind', {
+                n: String(o.index + 1),
+                block: String(o.reason.lastBlock),
+              })}{' '}
+        </span>
+      ))}
+      {sources.chosen !== 0 && format('rail.signedElsewhere', { n: String(sources.chosen + 1) })}
+    </p>
+  );
+}
+
+export function FreshnessStamp({ freshness, push, onRefresh, sources }: { freshness: Freshness; push: PushState; onRefresh: () => void; sources?: RailSources }) {
+  return (
+    <>
+      <Stamp freshness={freshness} push={push} onRefresh={onRefresh} />
+      {sources ? <SourcesLine sources={sources} /> : null}
+    </>
+  );
+}
+
+function Stamp({ freshness, push, onRefresh }: { freshness: Freshness; push: PushState; onRefresh: () => void }) {
   const { text, format } = useCopy();
   const pushLine = text(PUSH_LINE[push]);
   const refresh = (

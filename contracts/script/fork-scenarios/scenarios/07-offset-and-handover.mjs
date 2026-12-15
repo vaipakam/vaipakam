@@ -134,14 +134,15 @@ export async function run() {
     const oCut = (oAccrued * BigInt(origLoan.treasuryFeeBpsAtInit)) / 10_000n;
     // The new position's LIF is charged at the live configured rate it stamps.
     const liveFee = await liveFees();
-    const { lif, toMatcher: lifMatcher } = lifSplit(vehicle.amount, liveFee.lifBps, liveFee.matcherBps);
+    // The outsider accepts as the new borrower, a party: no matcher slice.
+    const { lif } = lifSplit(vehicle.amount, vehicle.durationDays, liveFee);
     expectLedger('A7.3b', 'the offset settles exactly: the original lender is paid principal + accrued interest + the protection shortfall, the new borrower draws the escrowed principal net of the LIF',
       before, after, {
         'lending.borrowerEOA': -(origLoan.principal + oAccrued + oShortfall),
         'lending.lenderVault': origLoan.principal + oAccrued - oCut + oShortfall,
         'lending.borrowerVault': -vehicle.amount,
-        'lending.outsiderEOA': vehicle.amount - lif + lifMatcher,
-        'lending.treasury': oCut + lif - lifMatcher,
+        'lending.outsiderEOA': vehicle.amount - lif,
+        'lending.treasury': oCut + lif,
         'collateral.outsiderEOA': -vehicle.collateralAmount,
         'collateral.outsiderVault': vehicle.collateralAmount,
       }, `elapsed=${oElapsed}s accrued=${f18(oAccrued)} shortfall=${f18(oShortfall)}`);
@@ -164,7 +165,7 @@ export async function run() {
           // The vehicle's terms read back from the chain, the live fee stamps,
           // and the risk stamps the original loan carries on the same
           // collateral under the same configuration.
-          ...termsFromOffer(vehicle), ...(await liveStamps()),
+          ...termsFromOffer(vehicle), ...(await liveStamps(vehicle.durationDays)),
           ...(await creationFields(accepted.receipt, offsetOfferId, vehicle.durationDays, outsider.address)),
           liquidationLtvBpsAtInit: origLoan.liquidationLtvBpsAtInit, initLtvCapBpsAtInit: origLoan.initLtvCapBpsAtInit,
           principalLiquidity: 0, collateralLiquidity: 0, prepayAmount: 0n, bufferAmount: 0n,

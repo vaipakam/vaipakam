@@ -199,9 +199,11 @@ fees는 두 가지이며, 둘 다 작습니다.
   **interest**의 비율입니다 (principal의 비율이 아닙니다). 1,000 USDC를
   30-day 8% APR로 lending하는 loan에서는 lender가 약 6.58 USDC interest를
   얻고, 그중 default rate에서 약 0.132 USDC가 이자 수수료입니다.
-- **Loan Initiation Fee** — lending amount에 대한 일회성 fee로,
-  origination 시 borrower가 pay합니다. 요율은 launch 전에 업데이트 중입니다.
-  위의 30일 1,000 USDC loan에서는 현재 설정으로 `{liveValue:exampleInitiationFee}` USDC입니다.
+- **Loan Initiation Fee** — loan 기간의 하루마다 계산되는 lending amount의
+  비율이며, origination 시 borrower가 pay합니다. 처음 `{liveValue:lifFirstPeriodDays}`일 동안은
+  `{liveValue:loanInitiationFeeBps}`%가 일 단위로, 그 뒤로는 하루마다 연 `{liveValue:lifYearlyBps}`%가
+  일 단위로 적용됩니다. 위의 30일
+  1,000 USDC loan에서는 `{liveValue:exampleInitiationFee}` USDC입니다.
 
 두 fee 모두 vault에 VPFI를 hold하면 **최대 `{liveValue:tier4DiscountBps}`%
 discount**를 받을 수 있습니다(아래 참고). default나 liquidation에서는

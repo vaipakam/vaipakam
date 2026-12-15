@@ -3,6 +3,10 @@ pragma solidity ^0.8.29;
 
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibFacet} from "../libraries/LibFacet.sol";
+import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
+import {LibVaultArrival} from "../libraries/LibVaultArrival.sol";
+import {LibPledgeRecord} from "../libraries/LibPledgeRecord.sol";
 
 /**
  * @title  CollateralLienFacet
@@ -51,11 +55,46 @@ contract CollateralLienFacet {
         LibEncumbrance.incrementCollateralLien(loanId, added);
     }
 
+    /// @notice Return `amount` of a loan's collateral, which the Diamond holds
+    ///         unspent after a swap-to-repay's partial fill, to the borrower's
+    ///         vault, and put it back under the loan's collateral lien. Both
+    ///         swap-to-repay routes self-call it (#2624).
+    /// @dev    The borrower's vault is resolved under the narrow move-out
+    ///         window (the stored borrower may have been flagged since the
+    ///         loan began, and this returns their own collateral; their vault
+    ///         already exists, so none is created for a flagged wallet), never
+    ///         spanning the token transfer. The arrival is refused unless all
+    ///         of `amount` reached the vault, so the re-lien and the loan's
+    ///         collateral match what the vault holds. Lives here because both
+    ///         swap-to-repay facets sit at the EIP-170 ceiling.
+    function returnCollateralAndRelien(uint256 loanId, uint256 amount) external onlyDiamondInternal {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        address borrower = loan.borrower;
+        LibSanctionedLock.beginMoveOut(s, borrower);
+        address vault = LibFacet.getOrCreateVault(borrower);
+        LibSanctionedLock.endMoveOut(s);
+        LibVaultArrival.heldExact(borrower, vault, loan.collateralAsset, amount);
+        LibEncumbrance.incrementCollateralLien(loanId, amount);
+    }
+
     /// @notice Re-create the lien from the loan row's current borrower and
     ///         collateral: the create leg of an obligation handover. No-op on
     ///         NFT-rental loans. See {LibEncumbrance.recreateCollateralLien}.
     function recreateCollateralLien(uint256 loanId) external onlyDiamondInternal {
         LibEncumbrance.recreateCollateralLien(loanId, LibVaipakam.storageSlot().loans[loanId]);
+    }
+
+    /// @notice #4399 — the rare part of a change to an asset's pledged total:
+    ///         a lien change while a count runs, and a release larger than the
+    ///         total (PRC-635, PRC-637). See {LibPledgeRecord.step}.
+    /// @dev    The one host {LibPledgeRecord} self-calls, so the facets that
+    ///         change liens carry one call site instead of the step's code.
+    function pledgeRecordStep(uint8 kind, uint256 loanId, uint256 toId, address asset, uint256 amount)
+        external
+        onlyDiamondInternal
+    {
+        LibPledgeRecord.step(kind, loanId, toId, asset, amount);
     }
 
     /// @notice Carry the old loan's collateral lien to the loan a carry-over

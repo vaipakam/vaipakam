@@ -49,6 +49,9 @@ import { ConsentLabel } from '../ConsentLabel';
 import { useReviewConsent } from '../../hooks/useReviewConsent';
 import { ConsentWithdrawnNote } from '../ConsentWithdrawnNote';
 import { LifecycleTermsList } from '../LifecycleTermsList';
+import { OpeningStampList } from '../OpeningStampList';
+import { useOpeningStampReview } from '../../contracts/useOpeningStampReview';
+import { acceptorBindsStamp } from '../../contracts/openingStamp';
 import { reviewedTermsFromOrder } from '../../contracts/acceptReview';
 import { screenTargets, useTokenScreen } from '../../contracts/acceptTokenScreen';
 import { TokenScreenBanner } from '../TokenScreenBanner';
@@ -95,7 +98,25 @@ export function SignedFillConfirm({
   // #2725 — every term the fill signature binds, built from the order this
   // card displays; the lifecycle rows below render from it and the signer
   // refuses to sign anything else.
-  const reviewed = useMemo(() => reviewedTermsFromOrder(o), [o]);
+  // #4475 — the liquidation line and discount the loan would record, shown
+  // to a borrower taking a lender's order and signed as their bound. The
+  // card shows no leg as illiquid (the signer refuses an illiquid pair).
+  const openingStamp = useOpeningStampReview(
+    {
+      binds: acceptorBindsStamp({
+        offerType: Number(o.offerType),
+        collateralAssetType: Number(o.collateralAssetType),
+        collateralAsset: o.collateralAsset,
+      }),
+      collateralAsset: o.collateralAsset,
+    },
+    false,
+  );
+  const reviewedStamp = openingStamp.stamp ?? null;
+  const reviewed = useMemo(
+    () => reviewedTermsFromOrder(o, reviewedStamp),
+    [o, reviewedStamp],
+  );
   const isLenderOrder = Number(o.offerType) === 0;
   // The taker's escrowed leg (see the header note). Role amount for a
   // borrower order is its `amount` (the direct-accept headline the
@@ -453,6 +474,7 @@ export function SignedFillConfirm({
       </p>
 
       <LifecycleTermsList terms={reviewed} />
+      <OpeningStampList review={openingStamp} />
 
       {Number(o.assetType) === 0 ? (
         // #1355 — ERC-20 fills only (a rental order bears no tariff).
@@ -537,6 +559,7 @@ export function SignedFillConfirm({
               busy ||
               !consent.given ||
               !tokenScreen.ok ||
+              !openingStamp.known ||
               !onSupportedChain ||
               killed ||
               own ||

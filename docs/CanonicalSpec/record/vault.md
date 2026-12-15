@@ -63,7 +63,7 @@ section 8 at commit `fd82367df8`.
 | VLT-043 | K | PD "4.6", the paragraph on a loan for one transaction. FL "2", "4.2", "4.3", "4.7" to "4.9": the own record, the measured return and the screens. | d11c2f2a6fd756b0 |
 | VLT-044 | K | OP "3.3" and "3.7.4", the seller's claim. | 9b90fcd1331b1197 |
 | VLT-045 | K | OP "3.3", Consolidation. OP "3.7.4", custody moved to a new holder. | 3c38d26d52608837 |
-| VLT-050 | N | New as a statement. Its parts are kept: VO "Pause escape and implementation pinning", VO "Optional account protection", and PLT-060. Approved by the owner on 2026-11-22, 09:17 UTC. Changed with section 6: it cites VLT-500 for protection's delay. Form only, entered with section 6, which the owner approved on 2026-11-23, 05:16 UTC. Changed with the withdrawal limit: its exceptions name the limit's delay. Approved by the owner on 2026-12-02, 16:21 UTC. | 2af48e9c23567a61 |
+| VLT-050 | C | New as a statement. Its parts are kept: VO "Pause escape and implementation pinning", VO "Optional account protection", and PLT-060. Approved by the owner on 2026-11-22, 09:17 UTC. Changed with section 6: it cites VLT-500 for protection's delay. Form only, entered with section 6, which the owner approved on 2026-11-23, 05:16 UTC. Changed with the withdrawal limit: its exceptions name the limit's delay. Approved by the owner on 2026-12-02, 16:21 UTC. Changed: the limit's exception says it never applies to the escape withdrawal, as VLT-093 states; no behaviour change. Approved by the owner on 2026-12-14, 17:25 UTC. | d7f6e945309eae23 |
 | VLT-051 | K | PD "4.4" | ac51a16884d12e07 |
 | VLT-052 | N | New. Raised by mistake VLT-M18. Approved by the owner on 2026-11-22, 09:17 UTC. | e3e8e51597f465c7 |
 | VLT-053 | C | VO "Optional account protection", the item on voluntary withdrawals. Changed with the withdrawal limit: a withdrawal the limit holds ends as queued. Approved by the owner on 2026-12-02, 16:21 UTC. | 332e8bd228e469cf |
@@ -109,15 +109,15 @@ section 8 at commit `fd82367df8`.
 | VLT-114 | K | PR "Tracked-Holding Display and Utility Rule" | 3037e12193dac678 |
 | VLT-115 | K | OP "3.7.2", item 1, for the releases and the adoption. PR "Depository Vault", for a cancelled payout. The return from the Ready balance: PR "Protected Account Mode". Changed with section 6: it cites VLT-512 and VLT-326 where it cited sections 4 and 6. Confirmed by the owner with section 6 on 2026-11-23, 05:16 UTC. | fe108fad7a22fea9 |
 | VLT-116 | K | OI "Which vault makes the pull for a payer that is no party to the loan": a contract caller "may send the tokens to its vault's address in the same transaction and pay from free balance under its own call". | 75f65344f8772bf1 |
-| VLT-120 | K | OP "3.7.2", item 3, first paragraph, and "The lien therefore records". | 66687c62da4d7bcc |
-| VLT-121 | K | OP "3.7.2", item 3, last paragraph: "A lien never opens on the Diamond's word alone". An open offer is named as a commitment drawn on, for a match with no owner present. A top-up from a loan reserve: OP "3.7.2", item 2 "Authorized earlier by the one then entitled". | a9e880d3ae97a4c2 |
+| VLT-120 | C | OP "3.7.2", item 3, first paragraph, and "The lien therefore records". Changed: a basket's lien names each of its assets with its amount, and a collateral lien records a loan-to-value limit for each (VLT-164). The basket collateral design (#4537). The owner approved on 2026-12-14, 16:15 UTC. Changed: each asset's limit as it opened or was added (VLT-165). The owner approved on 2026-12-15, 02:00 UTC. | 27d26f2de4d3efac |
+| VLT-121 | C | OP "3.7.2", item 3, last paragraph: "A lien never opens on the Diamond's word alone". An open offer is named as a commitment drawn on, for a match with no owner present. A top-up from a loan reserve: OP "3.7.2", item 2 "Authorized earlier by the one then entitled". Changed with VLT-159: a lien also grows by a move under a shared top-up (#4534). Entered for the owner's confirmation. | 3960a6aa25ca0665 |
 | VLT-122 | K | OP "3.7.3", "Each side's token" | fc1dffe3971f79c0 |
 | VLT-123 | K | OP "3.7.3", "The paying side". The last sentence: OP "3.7.2", item 5, "An opening or a purchase that cannot be delivered reverts", with VLT-034. | 54c079146b594e20 |
-| VLT-124 | K | OP "3.7.7". OP "3.7.3", "The paying side", last sentence. | 8e84b312af55bff7 |
+| VLT-124 | C | OP "3.7.7". OP "3.7.3", "The paying side", last sentence. Changed: a basket slot fills only in the assets it names, each asset covering at the slot's limit for it, and a pair slot never fills a basket (VLT-164). The basket collateral design (#4537). The owner approved on 2026-12-14, 16:15 UTC. | 63f196214b7e59b1 |
 | VLT-125 | K | OP "3.7.3", "The locking side" The release of an unbound lien cites VLT-131. | 7fbdf09a0ba23bab |
 | VLT-126 | K | OP "3.7.3", last paragraph. | 946009d52d654a62 |
 | VLT-127 | K | OP "3.7.2", item 3, last paragraph. Item 4: "So the principal a lien records as owed" | ee61a21f93b6ec0e |
-| VLT-128 | K | OP "3.7.4", the row "A lien released into free balance", for a collateral lien. | 79c79dd6ca9637c1 |
+| VLT-128 | C | OP "3.7.4", the row "A lien released into free balance", for a collateral lien. Changed: anyone running a shared top-up the holder turned on may release part of a loan's collateral lien, into the own lien of another loan that holder holds in the same vault (VLT-159). The design note on a shared top-up from spare collateral, and the security review's conditions on it (#4534). The owner approved on 2026-12-14, 15:01 UTC. | f589920c89cb408b |
 | VLT-129 | K | OP "3.7.2", "A borrowing holds no lien" (ruled 2026-11-20) | 7c1a5ccc97cebe75 |
 | VLT-130 | K | Same paragraph, its reason. Owner decisions 2026-11-19 and 2026-11-20 against a shared collateral holding. PLT-011. | 09677a800616ef9c |
 | VLT-131 | K | OP "3.7.5", first paragraph. | 7b90ecf200a7ae14 |
@@ -143,6 +143,9 @@ section 8 at commit `fd82367df8`.
 | VLT-156 | N | New. #4211, the builder's design for repaying and adding collateral from the holder's own vault, and the design ruling on it with its amendment after the security review. Approved by the owner on 2026-12-08, 01:51 UTC. | a67ba36bc4048e47 |
 | VLT-157 | N | New. The wait and the lock apply to every step at the holder's own choice that pays the lender's side from the holder's vault, by its free balance or by a sale of the collateral. #4211, the builder's design for repaying and adding collateral from the holder's own vault, and the design ruling on it with its amendment after the security review. Approved by the owner on 2026-12-08, 01:51 UTC. Changed before it was merged: every such step waits by whatever route it is taken, a listing of NFT collateral named among them, and the steps that never wait are every step the platform takes to settle the loan, a periodic settlement included. Approved by the owner on 2026-12-08, 02:56 UTC. Changed: rent from a rental's prepayment paid before its day is such a step, and a rental's return, which pays only the rent then owed (VLT-148), and a day's rent never wait. Raised by the build of #4211; approved by the owner on 2026-12-08, 05:12 UTC. Changed: a sale of the collateral for another asset (the swap of a loan's collateral, #4191) is such a step, so it waits while the side is newly held and a lock refuses it (VLT-422). Raised by the build of #4211; the owner approved on 2026-12-09, 12:32 UTC. | 174b1b4bdab30364 |
 | VLT-158 | N | New. #4211, the builder's design for repaying and adding collateral from the holder's own vault, and the design ruling on it with its amendment after the security review. Approved by the owner on 2026-12-08, 01:51 UTC. | 7c573c95e41cffc5 |
+| VLT-159 | N | New. The design note on a shared top-up from spare collateral (#4534): part of one loan's collateral moves into another loan's own lien, on need only and down to the owner's keep level, and the source loan's lender is shown it. The security review's conditions on it. The owner approved on 2026-12-14, 15:01 UTC. | dd11132a8622028b |
+| VLT-164 | N | New. The basket collateral design (#4537): a loan's collateral of two or three assets under one lien, each asset with its own amount and loan-to-value limit, its assets fixed while the loan is open, valued as the sum of each asset's value times its own limit, and no part release while any asset has no price or one the guard does not vouch for. The owner approved on 2026-12-14, 16:15 UTC. Changed: an asset may be added while the loan is open as VLT-165 allows, up to three, and a loan with one collateral asset becomes a basket that way. The owner approved on 2026-12-15, 02:00 UTC. | f3635cdd8f220f94 |
+| VLT-165 | N | New. The owner approved adding a collateral asset to a live loan on 2026-12-15 (01:51 UTC): only the borrower's side's holder adds one, of an asset the lender's side accepts for adding, under that loan's lien alone. The security review's conditions (01:58 UTC) are in its text: the vault verifies the holder's own call, one exact pull from a wallet, a calm pair at the add, and no part release until the next two hourly checkpoints are calm. The design note of 2026-12-15 is its source (#4537). The owner approved the text on 2026-12-15, 02:00 UTC. Changed: the wait after an add ends once the pair is calm on two hourly checkpoints both written after it, where before it could last for good if a checkpoint was not calm; the security review confirmed the full calm test and that each add starts the count again. The owner approved on 2026-12-15, 02:08 UTC. | d1ca6ab5a085fd84 |
 | VLT-150 | K | OP "3.7.2", item 4, first paragraph. The backstop's vault as a payer: OI "The backstop's buyout" "The backstop's fixed address": as a lender the backstop acts through an ordinary vault it owns (VLT-210, the re-read's E1). | 60aa67d617db94ce |
 | VLT-151 | K | OP "3.7.2", item 4, "The purpose is set by the paying vault". | 20ddbb8a46e333f5 |
 | VLT-152 | K | OP "3.7.2", item 5, last sentence. | f647cca085b0b246 |
@@ -305,7 +308,7 @@ section 8 at commit `fd82367df8`.
 | VLT-740 | N | New. OL "4" and "5" (the settings in their own record, owned by governance; a room in an asset's own units). Approved by the owner on 2026-12-06, 05:16 UTC. | 1041cdca3486470a |
 | VLT-750 | N | New. OL "6" (a change of the unit: rooms start again empty, valued withdrawals held). PRC-402 and PRC-404 for the settings, which convert. Approved by the owner on 2026-12-06, 05:16 UTC. | a447c54a8c831878 |
 
-261 statements. Kept: 172. Changed: 33. New: 56.
+262 statements. Kept: 172. Changed: 33. New: 57.
 
 ## Approvals
 
@@ -465,6 +468,33 @@ owner's confirmation. Each was read for conflict before it was entered.
   collateral (#4191), among the steps that wait, and a lock refuses it as VLT-422 says. The swap
   itself is owed to the loan rules. Raised by the build of #4211; the owner approved on
   2026-12-09, 12:32 UTC.
+- VLT-128 lets anyone running a shared top-up the holder turned on release part of a loan's
+  collateral lien into the own lien of another loan that holder holds, in the same vault, and the
+  new VLT-159 states when: on need only, while the owner holds both borrower tokens, and down to
+  the owner's keep level, never past VLT-128's limit; the source loan's lender is shown it. The
+  owner approved on 2026-12-14, 15:01 UTC (#4534).
+- VLT-121 names a move under a shared top-up among the ways a lien grows, and the model of a lien
+  names it in its steps "Add to it" and "Release in part" and their refusals, as VLT-128 and
+  VLT-159 state. Entered for the owner's confirmation with VLT-159.
+- VLT-120 and VLT-124 name a basket, a loan's collateral of two or three assets under one lien,
+  and the new VLT-164 states its rule. The model of a lien refuses adding an asset a basket's lien
+  does not already name, and a part release of a basket while any of its assets has no price or a
+  price the guard does not vouch for, as VLT-164 states. The glossary names the term. The owner
+  approved on 2026-12-14, 16:15 UTC (#4537). VLT-128, VLT-129, VLT-130 and VLT-142 are unchanged:
+  a basket has one lien, so "its own lien" reads the same in each.
+- VLT-050's exception for the withdrawal limit says it never applies to the escape withdrawal,
+  as VLT-093 already states. No behaviour change: VLT-050 read alone could seem to let the limit
+  hold the escape. The owner approved on 2026-12-14, 17:25 UTC.
+- VLT-164 lets an asset be added to a loan's collateral while the loan is open, up to three, and
+  a loan with one collateral asset becomes a basket that way; the new VLT-165 states who adds it
+  and when. VLT-120 records each asset's limit as it opened or was added, and the model of a lien
+  names the add in "Add to it" and the wait after it in "Release in part". The owner approved on
+  2026-12-15, 02:00 UTC (#4537). VLT-121, VLT-129, VLT-130 and VLT-142 are unchanged: the add is
+  the holder's own authorization in that transaction, and what is added is under one loan's lien.
+- VLT-165's wait after an add ends once the pair is calm on two hourly checkpoints both written
+  after the add; as first approved it waited for the next two checkpoints, so one not calm held
+  part releases for good. The model's "Release in part" row reads the same. The owner approved on
+  2026-12-15, 02:08 UTC.
 
 ## Mistakes answered
 
@@ -570,6 +600,7 @@ when that domain is entered.
 | EXT owed: when a listing ends | VLT-352 |
 | EXT owed: whether a sale clears it. | VLT-146 |
 | FCL owed: rounding, lender first | VLT-147 |
+| FCL owed: the share of each | VLT-164 |
 | FEE owed: the fee paid from a vault in the platform's token | VLT-323 |
 | FEE owed: the share's size. | VLT-143 |
 | FEE owed: the treasury vault's own rules. | VLT-212 |

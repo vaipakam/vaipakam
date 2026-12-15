@@ -8,9 +8,12 @@
  */
 import { initVaipakamI18n } from '@vaipakam/i18n/createI18n';
 import { TRANSLATED_LOCALES } from './localeConfig';
+import { CONTACT_VARIABLES } from '@vaipakam/lib/contacts';
 
 const i18n = initVaipakamI18n({
   en: {},
+  // #4471: copy names the support address as {{supportEmail}}.
+  defaultVariables: CONTACT_VARIABLES,
   translatedLocales: TRANSLATED_LOCALES,
   lazyLoaders: {
     es: () => import('./locales/es.json'),

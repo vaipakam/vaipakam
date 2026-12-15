@@ -2,6 +2,8 @@
 pragma solidity ^0.8.29;
 
 import {SetupTest} from "./SetupTest.t.sol";
+import {OracleFacet} from "../src/facets/OracleFacet.sol";
+import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
@@ -20,6 +22,8 @@ import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {LibTestCalmPair} from "./helpers/LibTestCalmPair.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {BorrowingFacet} from "../src/facets/BorrowingFacet.sol";
+import {CollateralConcentrationFacet} from "../src/facets/CollateralConcentrationFacet.sol";
+import {LibCollateralStamp} from "../src/libraries/LibCollateralStamp.sol";
 import {LibBorrowing} from "../src/libraries/LibBorrowing.sol";
 
 /**
@@ -108,6 +112,68 @@ abstract contract InstantMarketBase is SetupTest {
         return InstantFillFacet.InstantSource({kind: 1, owner: address(0), slot: 0, offerId: offerId});
     }
 
+    // ─── #4475 — the borrower's bound on each fill's opening stamp ──────
+
+    /// @dev At the bound the preview showed, the fill opens and records
+    ///      exactly those figures.
+    function test_4475_fillAtTheBoundOpens() public {
+        _slot(lender, 500, 1000 ether, true);
+        _age();
+        InstantFillFacet.InstantSource[] memory srcs = new InstantFillFacet.InstantSource[](1);
+        srcs[0] = _src(lender);
+        (uint16 line, uint16 discount) =
+            CollateralConcentrationFacet(address(diamond)).getOpeningStamp(mockCollateralERC20);
+        InstantMarketFacet.InstantBorrowRequest memory req = _req(1000 ether, 2000 ether, 700, 1000 ether);
+        req.minLiquidationLtvBps = line;
+        req.maxLiqDiscountBps = discount;
+        (, InstantMarketFacet.InstantFill[] memory fills) = _borrow(req, srcs);
+        assertEq(fills.length, 1, "filled");
+        assertEq(_loan(fills[0].loanId).liquidationLtvBpsAtInit, line, "line");
+        assertEq(_loan(fills[0].loanId).liqDiscountBpsAtInit, discount, "discount");
+    }
+
+    /// @dev A source whose fill would stamp outside the bound is skipped and
+    ///      reported with the refusal; with nothing else to fill, the borrow
+    ///      is below its least.
+    function test_4475_fillOutsideTheBoundIsSkippedAndReported() public {
+        _slot(lender, 500, 1000 ether, true);
+        _age();
+        InstantFillFacet.InstantSource[] memory srcs = new InstantFillFacet.InstantSource[](1);
+        srcs[0] = _src(lender);
+        (uint16 line, uint16 discount) =
+            CollateralConcentrationFacet(address(diamond)).getOpeningStamp(mockCollateralERC20);
+        InstantMarketFacet.InstantBorrowRequest memory req = _req(1000 ether, 2000 ether, 700, 1000 ether);
+        req.minLiquidationLtvBps = line + 1;
+        req.maxLiqDiscountBps = discount;
+        vm.prank(taker);
+        vm.expectRevert(abi.encodeWithSelector(InstantMarketFacet.InstantBelowLeast.selector, 0, 1000 ether));
+        InstantMarketFacet(address(diamond)).borrowInstant(req, srcs);
+    }
+
+    /// @dev A discount one step above the bound refuses the fill too (the
+    ///      fixture's collateral has a discount at its tier).
+    function test_4475_fillDiscountAboveTheBoundIsSkipped() public {
+        // A collateral whose effective close-out tier gives a discount.
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getEffectiveCloseOutLiquidityTier.selector, mockCollateralERC20),
+            abi.encode(uint8(3))
+        );
+        _slot(lender, 500, 1000 ether, true);
+        _age();
+        InstantFillFacet.InstantSource[] memory srcs = new InstantFillFacet.InstantSource[](1);
+        srcs[0] = _src(lender);
+        (uint16 line, uint16 discount) =
+            CollateralConcentrationFacet(address(diamond)).getOpeningStamp(mockCollateralERC20);
+        InstantMarketFacet.InstantBorrowRequest memory req = _req(1000 ether, 2000 ether, 700, 1000 ether);
+        req.minLiquidationLtvBps = line;
+        assertGt(discount, 0, "tier 3 has a discount");
+        req.maxLiqDiscountBps = discount - 1;
+        vm.prank(taker);
+        vm.expectRevert(abi.encodeWithSelector(InstantMarketFacet.InstantBelowLeast.selector, 0, 1000 ether));
+        InstantMarketFacet(address(diamond)).borrowInstant(req, srcs);
+    }
+
     function _req(uint256 amount, uint256 coll, uint256 maxRate, uint256 least)
         internal
         view
@@ -126,6 +192,8 @@ abstract contract InstantMarketBase is SetupTest {
             validUntil: uint64(vm.getBlockTimestamp() + 1 hours),
             riskAndTermsConsent: true,
             rateFarFromAverageAcknowledged: false,
+            minLiquidationLtvBps: 0,
+            maxLiqDiscountBps: 10_000,
             borrowingId: 0
         });
     }
@@ -781,7 +849,9 @@ contract InstantMarketTest is InstantMarketBase {
                 useFullTermInterest: fullTerm,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
             }),
             type(uint64).max
         );

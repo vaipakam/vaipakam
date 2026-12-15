@@ -75,7 +75,9 @@ contract OfferModificationTest is SetupTest {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
         });
     }
 
@@ -115,7 +117,9 @@ contract OfferModificationTest is SetupTest {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
         });
     }
 
@@ -148,6 +152,20 @@ contract OfferModificationTest is SetupTest {
         LibVaipakam.Offer memory o = OfferCancelFacet(address(diamond)).getOffer(id);
         assertEq(o.interestRateBps, 700, "floor updated");
         assertEq(o.interestRateBpsMax, 900, "ceiling updated");
+    }
+
+    /// @dev #3719 row 8 — an edit's event names the offer's own assets and
+    ///      term, so an alert built from it needs no earlier record.
+    function testEditEventNamesAssetsAndTerm() public {
+        uint256 id = _createLender();
+        vm.expectEmit(true, true, false, true, address(diamond));
+        emit OfferMutateFacet.OfferModified(
+            id, lender, 1000 ether, 1000 ether, 700, 900, 5000 ether, 5000 ether,
+            address(0), 0, 0, 0, lender,
+            OfferMutateFacet.OfferSubject(mockERC20, mockCollateralERC20, 30)
+        );
+        vm.prank(lender);
+        _mutate().setOfferRate(id, 700, 900, 0, 0, false, type(uint64).max);
     }
 
     function testSetOfferRateRevertsInvalidRange() public {
@@ -559,7 +577,9 @@ contract OfferModificationTest is SetupTest {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
             }),
             type(uint64).max
         );
@@ -628,7 +648,9 @@ contract OfferModificationTest is SetupTest {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
             }),
             type(uint64).max
         );
@@ -738,7 +760,9 @@ contract OfferModificationTest is SetupTest {
             useFullTermInterest: false,
             linkKind: 0,
             linkMarginBps: 0,
-            rateFarFromAverageAcknowledged: false
+            rateFarFromAverageAcknowledged: false,
+            minLiquidationLtvBps: 0,
+            maxLiqDiscountBps: 10_000
         });
     }
 

@@ -198,17 +198,14 @@ export interface AutoLendDraft {
   /** Which of the wallet's Auto-lends on the pair (#3626: up to eight, slots
    *  0 to 7). A new setup takes the first slot; a change keeps its own. */
   slot: number;
-  /** A change of the Auto-lend already on the pair (new limits, or starting
-   *  a stopped or ended one again) rather than a new setup: the protocol
+  /** A change of a listed Auto-lend on the pair (new limits, on a running
+   *  one or one whose end date has passed) rather than a new setup: the protocol
    *  replaces the recorded terms in place, and money may be added or not. */
   change: boolean;
   /** #3761 — the choices the lender made on the form (a new setup); null for
    *  a change, which sends again the instant-market consents the slot had
    *  (setting the terms clears them) and touches no keeper permission. */
   preset: LendPreset | null;
-  /** The keeper list the lender confirmed (`regainKey`), where switching
-   *  keeper access back on would bring other approvals back; else null. */
-  relendConfirmed: string | null;
 }
 
 /** The slot a new setup takes. Several Auto-lends on one pair (#3626) are
@@ -223,9 +220,8 @@ export function autoLendDraft(
   change = false,
   slot = FIRST_SLOT,
   preset: LendPreset | null = null,
-  relendConfirmed: string | null = null,
 ): AutoLendDraft {
-  return { lending, collateral, slot, parsed, lendUntil: parsed.lendUntilDate === null ? 0n : lendUntilSeconds(parsed.lendUntilDate), change, preset, relendConfirmed };
+  return { lending, collateral, slot, parsed, lendUntil: parsed.lendUntilDate === null ? 0n : lendUntilSeconds(parsed.lendUntilDate), change, preset };
 }
 
 /** The exposure cap the protocol records: the typed cap, else, for a change,
@@ -260,7 +256,8 @@ export function resolvedMinFill(p: ParsedAutoLend, floor: bigint | null, base: I
  *  add (#3761: the instant-market consents, the keeper's roll permission),
  *  all in the one batch, every step required. The terms carry the lender's consent
  *  (the review's checkbox, the same gate every offer posting carries) and the
- *  transaction deadline. A change keeps the recorded fill restriction
+ *  transaction deadline. A change, or a start again over a stopped record
+ *  (`replacedRecord`), keeps the recorded fill restriction
  *  (`requiresKeeperAuth`, which this app never sets) as it is. */
 export function setupSteps(
   draft: AutoLendDraft,
@@ -454,20 +451,35 @@ export type SetupBlock =
   | { kind: 'minAboveExposure'; minFill: bigint }
   /** #3761 — re-lending would switch keeper access back on for other
    *  approvals, and the lender has not confirmed that list as it stands. */
-  | { kind: 'keeperList' }
   /** #3761 — a change, and the slot's instant-market consents could not be
    *  read, so they could not be sent again with the new terms. */
   | { kind: 'instantUnread' };
 
+/** #4100 — a record that was set once (`termsSetAt` is written by every set
+ *  and kept by a stop) and is not running now; null otherwise. */
+export function stoppedRecord(r: IntentRecord): IntentRecord | null {
+  return !r.active && r.termsSetAt > 0n ? r : null;
+}
+
+/** The record a setup replaces in place: the listed Auto-lend a change
+ *  edits, or (#4100) the stopped one a new setup on its slot starts again.
+ *  Either way the protocol overwrites that record, so what the lender does
+ *  not set here (the fill restriction, the market link, the most at once
+ *  and the smallest loan left blank) carries over from it, and the money
+ *  already waiting counts. Null for a slot never set. */
+export function replacedRecord(draft: AutoLendDraft, f: Pick<SetupFacts, 'record'>): IntentRecord | null {
+  return draft.change ? f.record : stoppedRecord(f.record);
+}
+
 /** The money set aside and not lent once the step lands: what waits now
- *  (for a change) plus what it adds. */
+ *  (for a change or a start again) plus what it adds. */
 export function setAsideAfter(draft: AutoLendDraft, f: SetupFacts): bigint {
-  return (draft.change ? f.unlent : 0n) + draft.parsed.fund;
+  return (replacedRecord(draft, f) !== null ? f.unlent : 0n) + draft.parsed.fund;
 }
 
 export function setupBlocks(draft: AutoLendDraft, f: SetupFacts): SetupBlock[] {
   const out: SetupBlock[] = [];
-  const base = draft.change ? f.record : null;
+  const base = replacedRecord(draft, f);
   if (!draft.change && f.existing !== null) out.push({ kind: 'exists' });
   if (draft.change && f.record.maxExposure === 0n) out.push({ kind: 'missing' });
   if (draft.lendUntil !== 0n && draft.lendUntil < earliestLendUntil(f.chainNow, f.minTermsAgeSec))

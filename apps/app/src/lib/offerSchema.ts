@@ -286,6 +286,11 @@ export interface CreateOfferPayload {
   /** #3713 — the maker confirmed a rate far from the term average. This form
    *  does not ask yet, so such a rate is refused by name on posting. */
   rateFarFromAverageAcknowledged: boolean;
+  /** #4475 — a borrower maker's bound on the loan's opening stamp: the
+   *  lowest liquidation line and the largest discount it accepts, in basis
+   *  points (no bound = 0 and 10000). Read only on a borrower offer. */
+  minLiquidationLtvBps: number;
+  maxLiqDiscountBps: number;
 }
 
 /**
@@ -543,6 +548,24 @@ export function lenderSmallestFill(total: bigint, floorAmount: bigint | undefine
  * give the loan the right terms whichever side direct-accepts. The
  * canonical mapping is now safe.
  */
+/** #4475 — a borrower's bound on the loan's opening stamp, as the
+ *  `CreateOfferParams`, `AcceptTerms` and signed-offer fields carry it: the
+ *  lowest liquidation line and the largest liquidation discount accepted,
+ *  in basis points. Read only on the borrower's side. */
+export interface StampBound {
+  minLiquidationLtvBps: number;
+  maxLiqDiscountBps: number;
+}
+
+/** The bound that accepts any stamp: what a lender's offer, an NFT or
+ *  rental offer and a collateral that is not liquid carry. A zero discount
+ *  ceiling would refuse every loan with a discounted route, so "none" is
+ *  the explicit 10000. */
+export const NO_STAMP_BOUND: StampBound = Object.freeze({
+  minLiquidationLtvBps: 0,
+  maxLiqDiscountBps: 10_000,
+});
+
 /** Thrown by {@link toCreateOfferPayload} when an ERC-20 amount cannot be
  *  scaled exactly — malformed, or carrying more decimals than the token. */
 export class OfferAmountError extends Error {
@@ -568,8 +591,13 @@ function exactOfferAmount(
 
 export function toCreateOfferPayload(
   s: OfferFormState,
-  decimals: OfferPayloadDecimals = {},
-  floor: OfferBookFloor = {},
+  decimals: OfferPayloadDecimals,
+  floor: OfferBookFloor,
+  /** #4475 — the bound a borrower offer carries: the opening stamp its
+   *  review showed. A lender's offer, an NFT rental listing and a
+   *  collateral that stamps nothing pass {@link NO_STAMP_BOUND}. Required,
+   *  so no posting path carries "no bound" by omission. */
+  stampBound: StampBound,
 ): CreateOfferPayload {
   const lendingDecimals = decimals.lending ?? 18;
   const collateralDecimals = decimals.collateral ?? 18;
@@ -683,6 +711,8 @@ export function toCreateOfferPayload(
     linkKind: 0,
     linkMarginBps: 0,
     rateFarFromAverageAcknowledged: false,
+    minLiquidationLtvBps: stampBound.minLiquidationLtvBps,
+    maxLiqDiscountBps: stampBound.maxLiqDiscountBps,
   };
 }
 
@@ -734,6 +764,10 @@ export function toRefinanceOfferPayload(
      *  days" promise is enforced HERE (accept refuses an expired
      *  offer), not by the caps window, which may pre-exist looser. */
     expiresAt: bigint;
+    /** #4475 — the borrower's bound on the replacement loan's opening
+     *  stamp: the figures the request's review showed, or
+     *  {@link NO_STAMP_BOUND} for collateral that stamps nothing. */
+    stampBound: StampBound;
   },
 ): CreateOfferPayload {
   return {
@@ -770,6 +804,8 @@ export function toRefinanceOfferPayload(
     linkKind: 0,
     linkMarginBps: 0,
     rateFarFromAverageAcknowledged: false,
+    minLiquidationLtvBps: terms.stampBound.minLiquidationLtvBps,
+    maxLiqDiscountBps: terms.stampBound.maxLiqDiscountBps,
   };
 }
 

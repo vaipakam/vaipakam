@@ -8,6 +8,7 @@ import {LibTestProtectedCut} from "../helpers/LibTestProtectedCut.sol";
 import {LibTestTermsCut} from "../helpers/LibTestTermsCut.sol";
 import {LibTestAcceptTermsCut} from "../helpers/LibTestAcceptTermsCut.sol";
 import {LibTestLoanOpenRecordCut} from "../helpers/LibTestLoanOpenRecordCut.sol"; // #3851
+import {LibTestCadenceAdmissionCut} from "../helpers/LibTestCadenceAdmissionCut.sol"; // #4475
 import {LibTestRateLinkCut} from "../helpers/LibTestRateLinkCut.sol";
 import {LibTestClaimViewCut} from "../helpers/LibTestClaimViewCut.sol";
 import {LibTestPositionNFT} from "../helpers/LibTestPositionNFT.sol";
@@ -513,6 +514,7 @@ contract InvariantBase is Test {
         });
         cuts = LibTestSplit3902Cut.withEarlyWithdrawalSettle(cuts); // #3902 split
         cuts = LibTestAutoExtendChargeCut.withAutoExtendCharge(cuts); // extension charge split
+        cuts = LibTestCadenceAdmissionCut.withCadenceHost(cuts); // #4475
         IDiamondCut(address(diamond)).diamondCut(
             LibTestLoanOpenRecordCut.withLoanOpenRecordHost(LibTestAcceptTermsCut.withAcceptTermsHost(
                 LibTestClaimViewCut.withClaimView(LibTestRateLinkCut.withRateLinkHost(LibTestTermsCut.withTermsHost(LibTestProtectedCut.withProtected(cuts))))

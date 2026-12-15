@@ -55,7 +55,6 @@ export const ALLOWED = [
   { site: 'src/facets/ProtocolBroadcastFacet.sol:ProtocolBroadcastFacet._deliverLane', count: 1, reason: MESSENGER_FEE },
   { site: 'src/facets/ProtocolBroadcastFacet.sol:ProtocolBroadcastFacet.broadcastTierTableVersionTo', count: 1, reason: MESSENGER_FEE },
   { site: 'src/facets/ProtocolBroadcastFacet.sol:ProtocolBroadcastFacet.withdrawBudget', count: 1, reason: 'Admin withdrawal of the protocol broadcast budget (native gas the protocol funded itself), to an address the admin names; no user funds.' },
-  { site: 'src/facets/VaultFactoryFacet.sol:VaultFactoryFacet.vaultCreditFromDiamondERC20', count: 1, reason: 'Into a user VAULT (the credit path the policy and LibDelivery use), never a wallet.' },
   { site: 'src/facets/VaultFactoryFacet.sol:VaultFactoryFacet.vaultDepositERC721', count: 1, reason: 'A deposit INTO the user\'s own vault, never out of the protocol.' },
   { site: 'src/facets/VaultFactoryFacet.sol:VaultFactoryFacet.vaultDepositERC1155', count: 1, reason: 'A deposit INTO the user\'s own vault, never out of the protocol.' },
   { site: 'src/facets/RewardBroadcastFacet.sol:RewardBroadcastFacet.broadcastGlobal', count: 1, reason: MESSENGER_FEE },
@@ -77,7 +76,7 @@ export const ALLOWED = [
   { site: 'src/libraries/LibRewardCustody.sol:LibRewardCustody.relocateToHolderUncredited', count: 1, reason: 'To the reward custody holder (a protocol contract).' },
   { site: 'src/libraries/LibRewardCustody.sol:LibRewardCustody.pullFromCaller', count: 1, reason: 'Pulls a funder\'s VPFI INTO the reward custody holder.' },
   { site: 'src/libraries/LibRewardRemitDispatch.sol:LibRewardRemitDispatch.dispatchRemitTail', count: 2, reason: `${MESSENGER_FEE} ${CALLER_REFUND}` },
-  { site: 'src/libraries/LibConsolidation.sol:LibConsolidation._moveNFT', count: 2, reason: 'A consolidation leg into the current holder\'s VAULT, under the side\'s lien; never a wallet.' },
+  { site: 'src/libraries/LibVaultArrival.sol:LibVaultArrival.heldNFT', count: 2, reason: 'An NFT the Diamond holds into its owner\'s own VAULT, checked to be that owner\'s vault and booked in the same step (#2624; the consolidation leg); never a wallet.' },
   { site: 'src/libraries/LibVpfiRecycle.sol:LibVpfiRecycle.debitRepatriationSurplus', count: 1, reason: 'Releases recycled VPFI to a protocol destination (the reward pool or the return transport), on the pre-custody path.' },
 ];
 

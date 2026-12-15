@@ -6,6 +6,7 @@ import {LibTestCollateralCut} from "./helpers/LibTestCollateralCut.sol";
 import {LibTestTermsCut} from "./helpers/LibTestTermsCut.sol";
 import {LibTestAcceptTermsCut} from "./helpers/LibTestAcceptTermsCut.sol";
 import {LibTestLoanOpenRecordCut} from "./helpers/LibTestLoanOpenRecordCut.sol"; // #3851
+import {LibTestCadenceAdmissionCut} from "./helpers/LibTestCadenceAdmissionCut.sol"; // #4475
 import {LibTestRateLinkCut} from "./helpers/LibTestRateLinkCut.sol";
 import {LibTestClaimViewCut} from "./helpers/LibTestClaimViewCut.sol";
 import {LibTestProtectedCut} from "./helpers/LibTestProtectedCut.sol";
@@ -564,6 +565,7 @@ contract RiskFacetTest is Test {
             functionSelectors: helperTest.getVpfiDiscountAccumulatorFacetSelectors()
         });
         cuts = LibTestCollateralCut.withCollateralHosts(cuts); // #3685
+        cuts = LibTestCadenceAdmissionCut.withCadenceHost(cuts); // #4475
         cuts = LibTestLoanOpenRecordCut.withLoanOpenRecordHost(LibTestAcceptTermsCut.withAcceptTermsHost(
             LibTestRateLinkCut.withRateLinkHost(LibTestTermsCut.withTermsHost(cuts))
         )); // #3734, #3635 A
@@ -997,7 +999,9 @@ contract RiskFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
             }),
             type(uint64).max
         );
@@ -1940,7 +1944,9 @@ contract RiskFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
             }),
             type(uint64).max
         );
@@ -2934,7 +2940,9 @@ contract RiskFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
             }),
             type(uint64).max
         );
@@ -3323,8 +3331,10 @@ contract RiskFacetTest is Test {
         vm.clearMockedCalls();
     }
 
-    /// @dev Tests triggerLiquidation reverts when collateral is not liquid on active network.
-    function testTriggerLiquidationRevertsNonLiquidAsset() public {
+    /// @dev #4474 (PRC-514): a loan liquid at opening is not refused when the
+    ///      live depth read finds its collateral illiquid; the sale is tried.
+    /// @custom:spec PRC-514 functional
+    function testTriggerLiquidation_liquidAtOpeningIgnoresLiveDepth() public {
         uint256 loanId = createAndAcceptOffer();
 
         vm.mockCall(
@@ -3346,12 +3356,94 @@ contract RiskFacetTest is Test {
         );
 
         uint256 sellQuote = liquidationQuote(address(diamond), loanId);
-        vm.expectRevert(IVaipakamErrors.NonLiquidAsset.selector);
         RiskFacet(address(diamond)).triggerLiquidation(
             loanId,
             sellQuote,
             defaultAdapterCalls()
         );
+        assertTrue(
+            LoanFacet(address(diamond)).getLoanDetails(loanId).status != LibVaipakam.LoanStatus.Active,
+            "the liquidation ran"
+        );
+        vm.clearMockedCalls();
+    }
+
+    /// @dev #4474 (PRC-514): the split liquidation of a loan liquid at
+    ///      opening does not consult the live depth check.
+    /// @custom:spec PRC-514 functional
+    function testSplitLiquidation_liquidAtOpeningIgnoresLiveDepth() public {
+        uint256 loanId = createAndAcceptOffer();
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId),
+            abi.encode(HF_SCALE - 1)
+        );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.checkLiquidityOnActiveNetwork.selector, mockCollateralERC20),
+            abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
+        );
+        vm.expectCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.checkLiquidityOnActiveNetwork.selector, mockCollateralERC20),
+            0
+        );
+        LibSwap.SplitCall[] memory splits = new LibSwap.SplitCall[](0);
+        try RiskSplitLiquidationFacet(address(diamond)).triggerLiquidationSplit(loanId, splits) {}
+        catch (bytes memory reason) {
+            assertTrue(bytes4(reason) != IVaipakamErrors.NonLiquidAsset.selector, "not refused on depth");
+        }
+        vm.clearMockedCalls();
+    }
+
+    /// @dev #4474 (P3): a loan illiquid at opening whose collateral later
+    ///      passes the depth test is refused by every health-factor
+    ///      liquidation, from its recorded standing.
+    /// @custom:spec PRC-525 functional
+    function testHfLiquidations_illiquidAtOpeningRefusedWhenDepthArrives() public {
+        uint256 loanId = createAndAcceptOffer();
+        {
+            LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(loanId);
+            l.collateralLiquidity = LibVaipakam.LiquidityStatus.Illiquid;
+            TestMutatorFacet(address(diamond)).setLoan(loanId, l);
+        }
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId),
+            abi.encode(HF_SCALE - 1)
+        );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.checkLiquidityOnActiveNetwork.selector, mockCollateralERC20),
+            abi.encode(LibVaipakam.LiquidityStatus.Liquid)
+        );
+        vm.expectRevert(IVaipakamErrors.NonLiquidAsset.selector);
+        RiskFacet(address(diamond)).triggerLiquidation(loanId, 1, defaultAdapterCalls());
+        vm.expectRevert(IVaipakamErrors.NonLiquidAsset.selector);
+        RiskFacet(address(diamond)).triggerPartialLiquidation(loanId, 5_000, defaultAdapterCalls());
+        LibSwap.SplitCall[] memory splits = new LibSwap.SplitCall[](0);
+        vm.expectRevert(IVaipakamErrors.NonLiquidAsset.selector);
+        RiskSplitLiquidationFacet(address(diamond)).triggerLiquidationSplit(loanId, splits);
+        vm.clearMockedCalls();
+    }
+
+    /// @dev #4474: a distrusted collateral price still refuses (#666).
+    /// @custom:spec PRC-514 functional
+    function testTriggerLiquidation_distrustedPriceStillRefuses() public {
+        uint256 loanId = createAndAcceptOffer();
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId),
+            abi.encode(HF_SCALE - 1)
+        );
+        uint256 sellQuote = liquidationQuote(address(diamond), loanId);
+        vm.mockCallRevert(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getAssetPrice.selector, mockCollateralERC20),
+            abi.encodeWithSelector(OracleFacet.OraclePriceDivergence.selector)
+        );
+        vm.expectRevert(OracleFacet.OraclePriceDivergence.selector);
+        RiskFacet(address(diamond)).triggerLiquidation(loanId, sellQuote, defaultAdapterCalls());
         vm.clearMockedCalls();
     }
 
@@ -5001,7 +5093,13 @@ contract RiskFacetTest is Test {
     ///      DefaultedFacet handles unswappable collateral via full-collateral
     ///      transfer instead.
     function testPartialLiq_RevertsOnNonLiquidCollateral() public {
+        // #4474: only a loan illiquid at opening keeps the live check.
         uint256 loanId = createAndAcceptOffer();
+        {
+            LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(loanId);
+            l.collateralLiquidity = LibVaipakam.LiquidityStatus.Illiquid;
+            TestMutatorFacet(address(diamond)).setLoan(loanId, l);
+        }
 
         vm.mockCall(
             address(diamond),
@@ -5024,6 +5122,33 @@ contract RiskFacetTest is Test {
             5_000,
             defaultAdapterCalls()
         );
+        vm.clearMockedCalls();
+    }
+
+    /// @dev #4474 (PRC-514): a partial liquidation of a loan liquid at
+    ///      opening is not refused on a live depth read.
+    /// @custom:spec PRC-514 functional
+    function testPartialLiq_liquidAtOpeningIgnoresLiveDepth() public {
+        uint256 loanId = createAndAcceptOffer();
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId),
+            abi.encode(HF_SCALE - 1)
+        );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.checkLiquidityOnActiveNetwork.selector, mockCollateralERC20),
+            abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
+        );
+        vm.expectCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.checkLiquidityOnActiveNetwork.selector, mockCollateralERC20),
+            0
+        );
+        try RiskFacet(address(diamond)).triggerPartialLiquidation(loanId, 5_000, defaultAdapterCalls()) {}
+        catch (bytes memory reason) {
+            assertTrue(bytes4(reason) != IVaipakamErrors.NonLiquidAsset.selector, "not refused on depth");
+        }
         vm.clearMockedCalls();
     }
 
@@ -5548,13 +5673,25 @@ contract RiskFacetTest is Test {
     // ─────────────────────────────────────────────────────────────────────
 
     /// @dev Open a loan while the collateral's close-out tier reads
-    ///      `closeOutTier` and its keeper tier is `keeperTier`.
+    ///      `closeOutTier` and its confidence tier is `keeperTier` (#4083:
+    ///      the stamp reads the close-out tier under the confidence tier,
+    ///      `OracleFacet.getEffectiveCloseOutLiquidityTier`, whose min is
+    ///      pinned in ConfidenceTierTest).
     function _openWithTiers(uint8 closeOutTier, uint8 keeperTier) private returns (uint256 loanId) {
-        TestMutatorFacet(address(diamond)).setKeeperTierRaw(mockCollateralERC20, keeperTier);
+        // The opening tier (PRC-615: a loan opened with none stamps none).
+        return _openWithTiers(closeOutTier, keeperTier, keeperTier);
+    }
+    function _openWithTiers(uint8 closeOutTier, uint8 keeperTier, uint8 openingTier) private returns (uint256 loanId) {
         vm.mockCall(
             address(diamond),
-            abi.encodeWithSelector(OracleFacet.getCloseOutLiquidityTier.selector, mockCollateralERC20),
-            abi.encode(closeOutTier)
+            abi.encodeWithSelector(OracleFacet.getEffectiveLiquidityTier.selector, mockCollateralERC20),
+            abi.encode(openingTier)
+        );
+        TestMutatorFacet(address(diamond)).setConfidenceTierRaw(mockCollateralERC20, keeperTier);
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getEffectiveCloseOutLiquidityTier.selector, mockCollateralERC20),
+            abi.encode(closeOutTier < keeperTier ? closeOutTier : keeperTier)
         );
         // The fixture's own mocks (the collateral reads Liquid) stay in
         // place: clearing them here would open later cases illiquid.
@@ -5594,6 +5731,16 @@ contract RiskFacetTest is Test {
         assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).liqDiscountTierAtInit, 3, "close-out tier stamped");
     }
 
+    /// @notice PRC-535 / PRC-615 (owner-account review): a loan whose
+    ///         collateral had no effective tier at its opening never takes the
+    ///         discounted route, whatever the separate close-out read finds.
+    function test_910_noOpeningTier_stampsNoDiscountWhateverTheCloseOutReads() public {
+        uint256 loanId = _openWithTiers(3, 3, 0);
+        LibVaipakam.Loan memory ln = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        assertEq(ln.liqDiscountTierAtInit, 0, "no tier at opening: the route is closed");
+        assertEq(ln.liqDiscountBpsAtInit, 0);
+    }
+
     /// @notice After the start, nothing moves the discount: not a live tier
     ///         read at liquidation, not a keeper-tier change, not a retune of
     ///         the discount table. The liquidation and its preview both
@@ -5603,7 +5750,7 @@ contract RiskFacetTest is Test {
         uint16 stamped = LibVaipakam.tierLiqDiscountLibraryDefaultBps(3);
         assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).liqDiscountBpsAtInit, stamped, "stamped");
 
-        TestMutatorFacet(address(diamond)).setKeeperTierRaw(mockCollateralERC20, 1);
+        TestMutatorFacet(address(diamond)).setConfidenceTierRaw(mockCollateralERC20, 1);
         TestMutatorFacet(address(diamond)).setTierLiqDiscountBpsRaw(1500, 1000, 800);
 
         TestMutatorFacet(address(diamond)).setDiscountPathEnabledRaw(true);

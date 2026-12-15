@@ -248,6 +248,10 @@ export function wireFromCreatePayload(
     // on-chain (#3328).
     ...NO_COLLECTION,
     ...NO_RATE_LINK,
+    // #4475 — the bound the payload carries: a borrower order's reviewed
+    // opening stamp, "no bound" (0 / 10000) for a lender order.
+    minLiquidationLtvBps: String(payload.minLiquidationLtvBps),
+    maxLiqDiscountBps: String(payload.maxLiqDiscountBps),
   };
 }
 

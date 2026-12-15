@@ -22,7 +22,7 @@
  *   wait after value left the position, the time it lifts).
  */
 import { decodeErrorResult, isAddress, type Abi, type PublicClient } from 'viem';
-import { DIAMOND_ABI_VIEM, LoanFacetABI, PositionNFTABI, SellerClaimFacetABI, VPFIDiscountAccumulatorFacetABI } from '@vaipakam/contracts/abis';
+import { LoanFacetABI, PositionNFTABI, SellerClaimFacetABI, SHARED_ABI, VPFIDiscountAccumulatorFacetABI } from '@vaipakam/contracts/abis';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess } from '../copy/useCopy';
 import { readSideClaim } from '../claims/loanClaimReview';
@@ -43,7 +43,7 @@ const SELLER = SellerClaimFacetABI as Abi;
 const ACCUMULATOR = VPFIDiscountAccumulatorFacetABI as Abi;
 const LOAN = LoanFacetABI as Abi;
 /** The token's refusals and the Diamond's transfer check's, in one table. */
-const TRANSFER_ERRORS = [...NFT, ...(DIAMOND_ABI_VIEM as Abi)].filter((e) => e.type === 'error') as Abi;
+const TRANSFER_ERRORS = [...NFT, ...(SHARED_ABI as Abi)].filter((e) => e.type === 'error') as Abi;
 
 /** `LibVaipakam.LoanStatus.Active`. */
 const ACTIVE = 0;

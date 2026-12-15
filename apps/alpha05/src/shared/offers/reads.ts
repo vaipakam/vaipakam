@@ -14,12 +14,12 @@ import {
   OfferCancelFacetABI,
   OfferBookFacetABI,
   OfferPreviewFacetABI,
+  CadenceAdmissionFacetABI,
   OracleFacetABI,
   RiskAccessFacetABI,
   RiskPreviewFacetABI,
   IntentPreviewFacetABI,
   ConfigFacetABI,
-  FeeLevelsFacetABI,
   VaultFactoryFacetABI,
 } from '@vaipakam/contracts/abis';
 import type { AtBlock } from '../tx/anchored';
@@ -34,13 +34,16 @@ export const READY_BALANCE = ReadyBalanceFacetABI as Abi;
 export const OFFER_CANCEL = OfferCancelFacetABI as Abi;
 export const OFFER_BOOK = OfferBookFacetABI as Abi;
 export const OFFER_PREVIEW = OfferPreviewFacetABI as Abi;
+/** #4475 — the cadence rule's host: its refusals (`CadenceNotAllowed`,
+ *  `PeriodicInterestDisabled`, ...) are declared here, not on the preview
+ *  facet, so the preview's collected revert data decodes against this ABI. */
+export const CADENCE_ADMISSION = CadenceAdmissionFacetABI as Abi;
 export const ORACLE = OracleFacetABI as Abi;
 export const RISK_ACCESS = RiskAccessFacetABI as Abi;
 export const RISK_PREVIEW = RiskPreviewFacetABI as Abi;
 /** `previewIntent` — on IntentPreviewFacet since #3843. */
 export const INTENT_PREVIEW = IntentPreviewFacetABI as Abi;
 export const CONFIG = ConfigFacetABI as Abi;
-export const FEE_LEVELS = FeeLevelsFacetABI as Abi;
 export const VAULT_FACTORY = VaultFactoryFacetABI as Abi;
 
 /** `LibMetricsTypes.OfferState`, by enum position. */
@@ -261,13 +264,14 @@ export async function readOfferRouteDead(client: PublicClient, diamond: Hex, off
  *  a strict-mode acknowledgement is missing; 4 = an illiquid pair the signed
  *  acceptance's acknowledgement once covered, which this app treats as 2:
  *  only a pair consent clears it, owner decision 2026-11-06). */
-export async function readAcceptGate(client: PublicClient, diamond: Hex, offerId: bigint, acceptor: Hex): Promise<number> {
+export async function readAcceptGate(client: PublicClient, diamond: Hex, offerId: bigint, acceptor: Hex, b?: AtBlock): Promise<number> {
   return Number(
     await client.readContract({
       address: diamond,
       abi: RISK_PREVIEW,
       functionName: 'previewOfferAcceptBlock',
       args: [offerId, acceptor],
+      ...at(b),
     }),
   );
 }
@@ -276,13 +280,14 @@ export async function readAcceptGate(client: PublicClient, diamond: Hex, offerId
  *  accept gate re-checks the creator first, and the combined preview returns
  *  the creator's code before the acceptor's), so a page can tell a lender-side
  *  block from one the connected wallet could act on. 0 = none. */
-export async function readCreatorGate(client: PublicClient, diamond: Hex, offerId: bigint): Promise<number> {
+export async function readCreatorGate(client: PublicClient, diamond: Hex, offerId: bigint, b?: AtBlock): Promise<number> {
   return Number(
     await client.readContract({
       address: diamond,
       abi: RISK_PREVIEW,
       functionName: 'previewCreatorBlock',
       args: [offerId],
+      ...at(b),
     }),
   );
 }
@@ -338,22 +343,6 @@ export async function readTreasuryFeeBps(client: PublicClient, diamond: Hex): Pr
     abi: CONFIG,
     functionName: 'getTreasuryFeeBps',
   })) as bigint;
-}
-
-/** What the protocol pays whoever submits an acceptance or match (#3649):
- *  its rate, applied to the initiation fee's part above the treasury floor,
- *  and that floor, in basis points of the principal. */
-export interface MatcherTerms {
-  bps: bigint;
-  floorBps: bigint;
-}
-
-export async function readMatcherTerms(client: PublicClient, diamond: Hex): Promise<MatcherTerms> {
-  const [bps, floors] = await Promise.all([
-    client.readContract({ address: diamond, abi: CONFIG, functionName: 'getLifMatcherFeeBps' }) as Promise<bigint>,
-    client.readContract({ address: diamond, abi: FEE_LEVELS, functionName: 'getTreasuryFeeFloors' }) as Promise<readonly [bigint, bigint]>,
-  ]);
-  return { bps, floorBps: floors[0] };
 }
 
 export async function readVault(client: PublicClient, diamond: Hex, account: Hex, b?: AtBlock): Promise<Hex> {

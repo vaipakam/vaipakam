@@ -59,7 +59,11 @@ export function Receipt({ receipt, describeAsset, nowMs }: ReceiptProps) {
   const unknownWord = text('receipt.unknown');
   const [exact, setExact] = useState(false);
   const values = receipt.rows.map((row) => renderValue(row.value, describeAsset, unknownWord, exact));
-  const anyCut = values.some((v) => v.cut) || receipt.consequences.some(textCut) || (receipt.ifWrong !== undefined && textCut(receipt.ifWrong));
+  const anyCut =
+    values.some((v) => v.cut) ||
+    receipt.rows.some((row) => (row.note !== undefined && textCut(row.note)) || (row.sum?.body.some(textCut) ?? false)) ||
+    receipt.consequences.some(textCut) ||
+    (receipt.ifWrong !== undefined && textCut(receipt.ifWrong));
   return (
     <section className="receipt" aria-label={receipt.title}>
       <h2>{receipt.title}</h2>
@@ -79,6 +83,19 @@ export function Receipt({ receipt, describeAsset, nowMs }: ReceiptProps) {
             >
               {v.unknown && <Icon meaning="unknown" size={16} />}
               {v.text}
+              {row.note !== undefined && (
+                <span className="receipt-note tier-a" data-testid="receipt-row-note">
+                  {readText(row.note, exact)}
+                </span>
+              )}
+              {row.sum && (
+                <details className="receipt-sum" data-testid="receipt-row-sum">
+                  <summary>{row.sum.label}</summary>
+                  {row.sum.body.map((b) => (
+                    <p key={readText(b, false)}>{readText(b, exact)}</p>
+                  ))}
+                </details>
+              )}
             </dd>,
           ];
         })}

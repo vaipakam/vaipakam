@@ -192,6 +192,7 @@ contract SignedOfferBookTest is SetupTest {
         t.parallelSaleOrderHash = bytes32(0);
         t.periodicInterestCadence = o.periodicInterestCadence;
         t.riskAndTermsConsent = consent;
+        t.maxLiqDiscountBps = 10_000; // #4475 — a bound of none
         t.acknowledgedIlliquidLendingAsset = _ack(o.lendingAsset);
         t.acknowledgedIlliquidCollateralAsset = _ack(o.collateralAsset);
         t.nonce = uint256(orderHash); // unique per acceptor per signed offer
@@ -1094,7 +1095,8 @@ contract SignedOfferBookTest is SetupTest {
                 "uint16 maxLoanInitiationFeeBps,address allowedTaker,address coSigner,address signer,",
                 "uint256 nonce,uint256 deadline,uint8 setKind,uint256 setLow,uint256 setHigh,",
                 "bytes32 setRoot,uint32 setListCount,bytes32 setListHash,bytes32 exclusionsHash,",
-                "uint16 loans,uint64 startTime,uint8 linkKind,int16 linkMarginBps,bool rateFarFromAverageAcknowledged)"
+                "uint16 loans,uint64 startTime,uint8 linkKind,int16 linkMarginBps,bool rateFarFromAverageAcknowledged,"
+        "uint16 minLiquidationLtvBps,uint16 maxLiqDiscountBps)"
             )
         );
         assertEq(typeHash, LibSignedOffer.SIGNED_OFFER_SET_TYPEHASH, "set typehash");
@@ -1271,7 +1273,7 @@ contract SignedOfferBookTest is SetupTest {
         o.maxTreasuryFeeBps = 200;
         o.maxLoanInitiationFeeBps = 20;
         _fundActorVault(signer, mockERC20, PRINCIPAL);
-        ConfigFacet(address(diamond)).setFeesConfig(250, 20);
+        ConfigFacet(address(diamond)).setTreasuryFeeBps(250);
         _expectFillRevert(
             o,
             _noAuth(),
@@ -1280,7 +1282,7 @@ contract SignedOfferBookTest is SetupTest {
         _assertCode(
             _previewSigned(o, _sign(o), borrower), OfferAcceptFacet.AcceptError.SignedOfferFeeAboveCap, "preview"
         );
-        ConfigFacet(address(diamond)).setFeesConfig(200, 20);
+        ConfigFacet(address(diamond)).setTreasuryFeeBps(200);
         assertGt(_fill(o, _noAuth()), 0, "cap at the live fee fills");
     }
 
@@ -1290,7 +1292,7 @@ contract SignedOfferBookTest is SetupTest {
         o.maxTreasuryFeeBps = 200;
         o.maxLoanInitiationFeeBps = 0;
         _fundActorVault(signer, mockERC20, PRINCIPAL);
-        ConfigFacet(address(diamond)).setFeesConfig(200, 20);
+        ConfigFacet(address(diamond)).setTreasuryFeeBps(200);
         _expectFillRevert(
             o,
             _noAuth(),

@@ -30,6 +30,7 @@ FL `docs/DesignsAndPlans/FlashLendingDesign.md`.
 | PLT-013 | K | OP "3.7", "What the vault promises after B3". Restated for the vault as VLT-080. | f5ea99cdf5a94567 |
 | PLT-020 | K | Owner decision 2026-11-19, 18:56 UTC (card 19:05 UTC): no campaign, no advice to move, no comparison with another lender's rate, facts the platform can substantiate, neutral ids. `docs/DesignsAndPlans/DefaultPathsDesign.md` for a pre-selected setting shown before signing. | f1e8ae0a6b7e07c6 |
 | PLT-030 | K | Owner decisions 2026-11-17 (the fee levels) and 2026-11-19, 17:25 UTC (the same for every loan) | d458e4e81bfbbb89 |
+| PLT-031 | N | New. The design card #4525: each fee's ceiling lowered to about half again its level today, fixed in the platform's code and stated beside the fee. Its ceilings are PRM-117 to PRM-125. PRM-126 and PRM-127 state the two ceilings already fixed near their levels in code, the internal match fee's and the late fee's. The owner approved the text and the figures on 2026-12-14, 15:07 UTC. | 1438fb282ebd2838 |
 | PLT-040 | K | Owner decision 2026-10-20. D2 "The decision", and "3. Gating": "Everything else stays paused". Changed: it owes a line for who places and who lifts the pause. Approved by the owner on 2026-11-29, 09:31 UTC, with the glossary. | 65d45acf2ba9f3fe |
 | PLT-041 | C | D2 "The decision", "Stays open". The exception: PR, "The platform does not support tokens that deliver less than they send". Changed: one exception, for a part repayment while the loan's lien is split. Entered for the owner's confirmation with this folder, under his approval of the section on 2026-11-22, 09:17 UTC. Changed: two more exceptions, a repayment from the borrower's own vault, which may wait (VLT-157), and a repayment or collateral added from that vault while the account is locked (VLT-422); from a wallet both stay open. Raised by the review of #4211; approved by the owner on 2026-12-08, 02:56 UTC. | 1b7cfa5ba0bf1fc4 |
 | PLT-042 | K | D2 "The decision", "Time credit", and "2. One loan clock" | 27b33f7062e0baab |
@@ -63,6 +64,7 @@ FL `docs/DesignsAndPlans/FlashLendingDesign.md`.
 | PLT-124 | N | New. Raised by threat PLT-T17 and by the conflict read of PLT-123: the owner's principle that no asset is gated, as a never. Entered for his confirmation with this folder, under his adoption of the principles on 2026-11-22. Changed: its Who names governance, the keeper, and each owner, proposer and guardian by the record it belongs to, where it said the guardian. Approved by the owner on 2026-11-29, 09:31 UTC, with the glossary. | cc54629c3fabbc85 |
 | PLT-125 | N | New. Raised by the conflict read of PLT-123. Each step it lists was approved by the owner on 2026-11-22 (13:30, 15:05 and 16:24 UTC) with the price rules. As one statement it is entered for his confirmation with this folder. The list stays open until the domains to come are entered: a step they bring joins it by a change the owner confirms. Changed: its Who names governance, the keeper, and each owner, proposer and guardian by the record it belongs to, where it said the guardian. Approved by the owner on 2026-11-29, 09:31 UTC, with the glossary. | 3fc8608fedc791d2 |
 | PLT-126 | N | New. Raised by the conflict read of PLT-123. Each step it lists was approved by the owner on 2026-11-22 (13:30, 14:31, 15:05 and 16:24 UTC) with the price rules. As one statement it is entered for his confirmation with this folder. Open in the same way as PLT-125. Changed: its Who names governance, the keeper, and each owner, proposer and guardian by the record it belongs to, where it said the guardian. Approved by the owner on 2026-11-29, 09:31 UTC, with the glossary. | 3980fb74cf351fce |
+| PLT-127 | N | New. The owner chose reset-period floating rates before the tag on 2026-12-14 (18:09 UTC), with the settings of PRM-128 to PRM-130 (18:17 UTC), and the rule that a reset is never a due date (18:12 UTC). The design note of 2026-12-14 is its source. The text names every step that changes a rate on an open loan: the in-place extension and the obligation handover already did, and the floating reset is new. The owner approved the text on 2026-12-15, 01:19 UTC. | 6742f954d1312738 |
 
 43 statements. Kept: 29. Changed: 4. New: 10.
 
@@ -130,6 +132,14 @@ owner's confirmation. Each was read for conflict before it was entered.
   the platform reads, or more outages than one read walks back), and that time then counted in
   full. PRM-106 now also bounds such a span. Raised by #4455; the owner approved on 2026-12-13,
   07:31 UTC.
+- PLT-031 is new: every fee has a ceiling fixed in the platform's code, a higher one needs new
+  code, and every surface that states a fee states its ceiling. PRM-117 to PRM-127 hold the
+  ceilings. Raised by the study of an outside fixed-rate platform (#4525); the owner approved on
+  2026-12-14, 15:07 UTC.
+- PLT-127 is new: a loan's rate changes later only by an extension inside both parties' limits,
+  an obligation handover at the new borrower's offered rate, or a floating loan's reset inside the
+  cap and floor agreed at opening. A reset is never a due date and adds no charge. PRM-128 to
+  PRM-130 hold its figures. The owner approved on 2026-12-15, 01:19 UTC.
 
 ## Mistakes answered
 
@@ -155,3 +165,4 @@ when that domain is entered.
 | DPL owed: where that is allowed | PLT-065 |
 | FCL owed: the order among the lender's side, the fees and a caller's reward. | PLT-122 |
 | FEE owed: the schedule, and how it applies to an NFT rental. | PLT-030 |
+| LON owed: the reset step, the reading it uses, and how each route takes a floating loan | PLT-127 |

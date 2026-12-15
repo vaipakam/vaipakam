@@ -12,7 +12,7 @@ const ids = (hits) => hits.map((h) => h.rule);
 test('a file is classified by its kind of copy and its language', () => {
   assert.deepEqual([...classify('apps/www/src/i18n/locales/de.json').kinds], ['text', 'locale']);
   assert.equal(classify('apps/www/src/i18n/locales/de.json').lang, 'de');
-  assert.equal(classify('apps/www/src/content/userguide/Basic.ja.md').lang, 'ja');
+  assert.equal(classify('packages/user-guide/content/userguide/Basic.ja.md').lang, 'ja');
   assert.equal(classify('apps/www/src/pages/terms/v1.md').lang, 'en');
   assert.ok(!classify('apps/app/e2e/COVERAGE.md').kinds.has('page'));
   assert.ok(classify('apps/app/src/content/copy.ts').kinds.has('copyModule'));
@@ -46,10 +46,14 @@ test('code in a page is not copy', () => {
   assert.deepEqual(checkFile(rules, 'apps/www/src/content/x.en.md', 'Call `depositToVault` now.\n'), []);
 });
 
-test('a site rule binds the website and the app only', () => {
+test('a site rule binds the website, its shared guides and the app only', () => {
   const md = 'Funds sit in escrow.\n';
   assert.deepEqual(ids(checkFile(rules, 'apps/www/src/content/x.en.md', md)), ['site-escrow']);
   assert.deepEqual(ids(checkFile(rules, 'apps/app/src/content/x.en.md', md)), ['site-escrow']);
+  // The user guides moved into their own package (#4518) and stay under every site rule.
+  assert.deepEqual(ids(checkFile(rules, 'packages/user-guide/content/userguide/Basic.en.md', md)), ['site-escrow']);
+  assert.deepEqual(ids(checkFile(rules, 'packages/user-guide/content/userguide/Basic.en.md', 'A risk-free deal.\n')), ['site-trust-guarantee']);
+  assert.deepEqual(checkFile(rules, 'packages/user-guide/src/x.md', md), []);
   assert.deepEqual(checkFile(rules, 'apps/alpha05/src/content/x.en.md', md), []);
 });
 
@@ -250,4 +254,13 @@ test('the command line names the file, line and remedy of an unreadable tree', (
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('the retired support address is refused in a copy string and in every locale file (#4471)', () => {
+  const copy = "export const copy = { mailButton: 'Email support@vaipakam.com' };";
+  assert.deepEqual(ids(checkFile(rules, 'apps/app/src/content/copy.ts', copy)), ['retired-support-address']);
+  const ja = JSON.stringify({ support: { mail: 'support@vaipakam.com にメール' } });
+  assert.deepEqual(ids(checkFile(rules, 'apps/app/src/i18n/locales/ja.json', ja)), ['retired-support-address']);
+  const ok = JSON.stringify({ support: { mail: 'Email {{supportEmail}}', other: 'helpdesk@vaipakam.com' } });
+  assert.deepEqual(checkFile(rules, 'apps/app/src/i18n/locales/en.json', ok), []);
 });

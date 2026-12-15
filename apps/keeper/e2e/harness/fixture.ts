@@ -31,6 +31,7 @@ import {
   DEPLOY_CHAIN_ID,
   deployFromSource,
   E2E_CHAIN_ID,
+  proveFixtureCollateral,
   readContractsJson,
   runForgeScript,
 } from '@vaipakam/anvil-harness/fixture';
@@ -74,6 +75,10 @@ export interface KeeperFixture {
   artifact: Record<string, unknown>;
   /** The canonical reward posture the seed configured. */
   rewards: KeeperRewardsSeed;
+  /** #4083 — the mock tokens given the top confidence tier, held and proven,
+   *  so a scenario's loans open under the exposure limit; each scenario chain
+   *  stamps them again at its start and after every clock move. */
+  confident: `0x${string}`[];
 }
 
 /** Build the chain and publish `.state/` — vitest global setup. */
@@ -102,6 +107,9 @@ export async function prepareFixture(): Promise<void> {
     });
     const rewards = readContractsJson<KeeperRewardsSeed>(REWARDS_OUT);
     const artifact = { ...d.artifact, vpfiToken: rewards.vpfiToken };
+    // #4083 — a fresh Diamond's assets hold no confidence tier, so a
+    // scenario's loan would meet the exposure limit at none.
+    const confident = await proveFixtureCollateral(node.url, d.diamond, d.artifact);
     fixture = {
       diamond: d.diamond,
       admin: d.admin,
@@ -110,6 +118,7 @@ export async function prepareFixture(): Promise<void> {
       deployBlock: Number(d.artifact.deployBlock ?? 0),
       artifact,
       rewards,
+      confident,
     };
     fs.writeFileSync(BUNDLE_PATH, JSON.stringify(bundleWith(artifact), null, 2));
   } finally {

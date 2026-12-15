@@ -178,8 +178,7 @@ contract ServiceCapacityFacet is DiamondReentrancyGuard, DiamondPausable, Diamon
     function capacityChargeInternal(uint8 role, address caller) external {
         if (msg.sender != address(this)) revert ServiceCapacityOnlyDiamondInternal(msg.sender);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        (address actor, bool freeOnly) =
-            LibServiceCapacity.routeActor(s, caller, LibServiceCapacity.chargedOuter(s, caller));
+        (address actor, bool freeOnly) = LibServiceCapacity.routeActor(s, caller, tx.origin);
         LibServiceCapacity.spend(s, role, actor, 1, freeOnly);
     }
 
@@ -214,7 +213,7 @@ contract ServiceCapacityFacet is DiamondReentrancyGuard, DiamondPausable, Diamon
     }
 
     /// @notice What `initiator`'s FREE-TIER `role` bucket holds now — the bucket the
-    ///         backstop route and an unbound route charge (rules 3 and 4), kept apart
+    ///         unbound route charges (rule 3), kept apart
     ///         from the bonded one; the rate and ceiling are the free tier's.
     function previewFreeTierCapacity(uint8 role, address initiator)
         external

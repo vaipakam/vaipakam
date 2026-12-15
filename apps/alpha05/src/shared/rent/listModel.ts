@@ -70,6 +70,8 @@ export function listParams(d: ListDraft): CreateOfferParams {
     linkKind: 0,
     linkMarginBps: 0,
     rateFarFromAverageAcknowledged: false,
+    minLiquidationLtvBps: 0, // #4475 — no bound on the opening stamp
+    maxLiqDiscountBps: 10_000,
   } as const;
 }
 

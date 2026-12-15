@@ -10,11 +10,15 @@ import type { CopyAccess } from '../copy/useCopy';
 import type { Receipt } from '../receipt/types';
 import type { TokenMetaMap } from '../reads/tokens';
 import { shortAddress } from '../ui/format';
-import type { AcceptReview } from './acceptReview';
 import { borrowerReceipt } from './borrowerReceipt';
 import { lenderReceipt } from './lenderReceipt';
+import { isSaleTake, type AcceptReview } from './acceptReview';
+import { saleReceipt } from './saleReceipt';
 
 export function acceptReceipt(r: AcceptReview, meta: TokenMetaMap | null, copy: Pick<CopyAccess, 'text' | 'format'>): Receipt {
+  // A sale listing sells a running loan: its own receipt, from the loan the
+  // protocol reports (a listing whose loan was not read is never signed).
+  if (isSaleTake(r) && r.sale !== null) return saleReceipt(r, r.sale, meta, copy, Math.floor(r.readAt / 1000));
   const base = r.role === 'borrower' ? borrowerReceipt(r, meta, copy) : lenderReceipt(r, meta, copy);
   return r.signed === null ? base : signedReceipt(base, r, r.signed, copy);
 }

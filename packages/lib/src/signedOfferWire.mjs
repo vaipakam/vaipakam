@@ -1,7 +1,7 @@
 /**
  * A signed offer as the platform stores it (#1131, #1481).
  *
- * The maker signs a 49-field `SignedOffer` struct (EIP-712, struct order
+ * The maker signs a 51-field `SignedOffer` struct (EIP-712, struct order
  * exactly as `LibSignedOffer.SignedOffer` declares it). The indexer keeps
  * that order as `order_json` — the payload a taker replays on chain — beside
  * the market columns the book filters and sorts on, which are copies of
@@ -25,7 +25,7 @@
  * the indexer's `signedOfferEip712.ts`.
  */
 
-/** The 49 fields, in struct order, with their EIP-712 types. Field order is
+/** The 51 fields, in struct order, with their EIP-712 types. Field order is
  *  load-bearing: it fixes the typehash and so every signature and order hash.
  *  The indexer's typehash test pins this list to the type string it reads
  *  from `LibSignedOffer.sol`. */
@@ -92,6 +92,11 @@ export const SIGNED_OFFER_FIELDS = Object.freeze([
   { name: 'linkKind', type: 'uint8' },
   { name: 'linkMarginBps', type: 'int16' },
   { name: 'rateFarFromAverageAcknowledged', type: 'bool' },
+  // #4475 — a borrower maker's bound on the loan's opening stamp: the lowest
+  // liquidation line and the highest discount it accepts. A lender maker's
+  // order carries them too (the struct is one shape) but they are not read.
+  { name: 'minLiquidationLtvBps', type: 'uint16' },
+  { name: 'maxLiqDiscountBps', type: 'uint16' },
 ].map((f) => Object.freeze(f)));
 
 const ZERO_BYTES32 = `0x${'0'.repeat(64)}`;
@@ -121,7 +126,17 @@ export const NO_RATE_LINK = Object.freeze({
   rateFarFromAverageAcknowledged: false,
 });
 
-/** The 49 field names in struct order. */
+/** #4475 — the stamp-bound fields of an order that sets no bound (a lender
+ *  order, where they are not read, or a borrower who chose "any"). A
+ *  borrower's order should carry the figures its preview showed instead:
+ *  zero discount ceiling would refuse every loan with a discounted route, so
+ *  "none" is the explicit 10000 here, never a zero. */
+export const NO_STAMP_BOUND = Object.freeze({
+  minLiquidationLtvBps: '0',
+  maxLiqDiscountBps: '10000',
+});
+
+/** The 51 field names in struct order. */
 export const SIGNED_OFFER_FIELD_NAMES = Object.freeze(SIGNED_OFFER_FIELDS.map((f) => f.name));
 
 /** The stored wire form of each EIP-712 type: an address lowercased, a bool
@@ -152,7 +167,7 @@ function wireValueProblem(type, value) {
   return `a known type (${type})`;
 }
 
-/** The canonical `order_json`: the 49 fields in struct order. Stable key
+/** The canonical `order_json`: the 51 fields in struct order. Stable key
  *  order makes the same order serialize to the same bytes, so two copies are
  *  comparable as strings. The order must already be in wire form. */
 export function canonicalOrderJson(order) {
@@ -163,7 +178,7 @@ export function canonicalOrderJson(order) {
 
 /**
  * Read a stored `order_json`. Returns `{ order }` only when the text is the
- * canonical serialization of an object carrying exactly the 49 fields, each
+ * canonical serialization of an object carrying exactly the 51 fields, each
  * in its wire form; otherwise `{ error }`, naming the first problem.
  */
 export function parseStoredOrderJson(json) {

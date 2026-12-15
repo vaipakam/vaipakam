@@ -5,6 +5,32 @@
 **Reviewed 2026-11-17:** the open items of section 10 are settled, and the referral cut and the per-loan ceiling are named where the fee is divided.
 **Levels raised 2026-11-17 (owner decision):** the interest share is 10% and the initiation fee reaches 1% at one year and 1% per year after that. The 30-day minimum stays 0.2% and the treasury floors are unchanged. The first levels of 2026-11-15 (5%, and 0.2% rising to 0.5%) are recorded in section 8.
 
+
+> **Superseded for the initiation fee by #4226 (owner decision
+> 2026-12-02).** In place of the term curve of section 3 and the
+> division of sections 11 and the related designs, the opening fee is counted per day (a first-period rate by the day up
+> to a first period, then a yearly rate added by the day past it; defaults
+> 0.2%, 30 days, 0.8%), and it is divided in fixed slices of the fee the
+> borrower is charged (after the holder's discount and the invited
+> reduction): the matcher 20% when a third party made the fill, a named
+> integrator 20%, the inviter 10% during the referral period, and the
+> remainder, never under half of the fee charged, half to the treasury and
+> half to the reserve (the treasury's part bounded 25% to 75%). An invited
+> borrower is charged 10% less (bounded 0 to 30%). Each slice is bounded 0
+> to 30% and the three together at most 50%, checked by every setter; no
+> slice depends on another, and a slice with no payee, refused or
+> undelivered stays in the remainder. Nothing goes to a party to the loan
+> or to a flagged wallet, so a direct accept pays no matcher slice. An
+> extension's added fee carries no slices and is split like a remainder.
+> The 0.1% principal floor on the opening fee, the part above it, the
+> per-loan ceiling and the order of reduction are removed. The treasury's
+> floor on the interest share is unchanged.
+> The settings are `setLoanInitiationFee` / `getLoanInitiationFee` (the
+> amount), `setLifMatcherFeeBps`, the integrator's `setIntegratorDefaultRate`,
+> the referral's `setReferralRates` and `setTreasuryFeeSplit` (the remainder
+> and the interest floor); `getFeeSettings` returns every value in force and
+> its limits. The interest share at 10% and the rest of this design stand.
+
 ## 1. Why
 
 Two things changed. The shortfall reserve is filled from the part of each fee above a treasury floor, and at the #1352 levels that part is too small to build a useful reserve in any reasonable time. And the two fees fall on different people: the interest share is paid by the lender, the initiation fee by the borrower. Raising only the interest share would put the whole increase on lenders.

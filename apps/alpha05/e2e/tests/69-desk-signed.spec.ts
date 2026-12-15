@@ -12,16 +12,19 @@
  * lists reads as already cancelled with no cancel offered. With the book
  * following the chain again, the lender cancels the shared nonce: the
  * chain burns it, the book drops every order, and the finish card stays on
- * screen. Runs on the desktop and the phone project; the chain is reverted
- * after each test.
+ * screen. With the offer book down (#4427), the desk says the orders cannot
+ * be shown and that nothing is set aside for them, and one cancel stops
+ * every order signed in the app by raising the signer's cancel floor past
+ * every nonce the app draws. Runs on the desktop and the phone project; the
+ * chain is reverted after each test.
  */
 import type { Hex } from 'viem';
 import { postLenderOffer, WETH } from '@vaipakam/anvil-harness/lending';
 import type { Page } from '@playwright/test';
-import { NO_COLLECTION, NO_RATE_LINK } from '@vaipakam/lib/signedOfferWire';
+import { NO_COLLECTION, NO_RATE_LINK, NO_STAMP_BOUND } from '@vaipakam/lib/signedOfferWire';
 import { orderHashOf, SIGNED_OFFER_TYPES, typedMessage, type SignedOrderWire } from '../../src/shared/desk/signedOrder';
 import { scenario } from '../lib/chain';
-import { postSignedOrder, setSignedBookLag } from '../lib/stub';
+import { postSignedOrder, setIndexPosture, setSignedBookLag } from '../lib/stub';
 import { accountFor, type Role } from '../lib/wallets';
 import { connectWallet, expect, test } from '../lib/wallet';
 
@@ -84,6 +87,7 @@ test('your signed orders are listed with the chain’s standing, and each is can
     deadline: until,
     ...NO_COLLECTION,
     ...NO_RATE_LINK,
+    ...NO_STAMP_BOUND,
     ...patch,
   });
   const post = async (role: Role, o: SignedOrderWire) => {
@@ -171,4 +175,41 @@ test('your signed orders are listed with the chain’s standing, and each is can
   await fitsWidth(page);
   await finishNonce.getByRole('button', { name: 'Close' }).click();
   await expect(panel.getByTestId('desk-signed-cancel-panel')).toHaveCount(0);
+});
+
+test('with the offer book down, every order signed in the app is cancelled at once on the chain', async ({ launchWallet }) => {
+  test.setTimeout(240_000);
+  const sc = scenario();
+  const tliq = (sc.fixture.artifact.testnetMocks as Record<string, Hex>).liquidToken;
+  const lender = accountFor('lender').address;
+  expect(await sc.read<bigint>('signedOfferCancelFloor', [lender])).toBe(0n);
+  await setIndexPosture('down');
+
+  const { page, flags } = await launchWallet('lender', { advanced: true });
+  await page.goto(`/desk?market=${WETH.toLowerCase()}-${tliq.toLowerCase()}-30`);
+  await connectWallet(page);
+  const panel = page.getByTestId('desk-signed');
+  await expect(panel.getByTestId('desk-signed-failed')).toContainText('so they cannot be shown now', { timeout: 60_000 });
+  await expect(panel.getByTestId('desk-signed-failed')).toContainText('A signed order sets nothing aside');
+  await expect(panel.getByTestId('desk-signed-none')).toHaveCount(0);
+
+  await panel.getByTestId('desk-signed-cancel-all').click();
+  const cancelAll = panel.getByTestId('desk-signed-cancel-panel');
+  const receipt = cancelAll.locator('.receipt');
+  await expect(receipt).toContainText('Cancel every order you signed in this app', { timeout: 60_000 });
+  await expect(receipt).toContainText('Your cancel floor after this');
+  await expect(receipt).toContainText((1n << 128n).toString());
+  await expect(receipt).toContainText('may carry a nonce above the new floor');
+  await expect(panel.getByTestId('desk-signed-cancel-all')).toHaveCount(0);
+  await fitsWidth(page);
+  const sent = flags.sentTransactions;
+  await cancelAll.getByRole('button', { name: 'Confirm in wallet' }).click();
+  const finish = cancelAll.locator('[data-phase="measured"]');
+  await expect(finish).toHaveAttribute('data-verdict', 'done', { timeout: 90_000 });
+  await expect(finish).toContainText('Every order you signed in this app cancelled on the chain');
+  expect(flags.sentTransactions).toBe(sent + 1);
+  // Every nonce the app drew above the old floor is now below the new one.
+  expect(await sc.read<bigint>('signedOfferCancelFloor', [lender])).toBe(1n << 128n);
+  await finish.getByRole('button', { name: 'Close' }).click();
+  await expect(panel.getByTestId('desk-signed-cancel-all')).toBeVisible();
 });

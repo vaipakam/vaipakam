@@ -14,11 +14,13 @@ import { useMounted } from '../tx/useReviewRefresh';
 import { FormField } from '../ui/FormField';
 import { formatExact, formatFigureText } from '../ui/format';
 import { useMode } from '../../app/ModeContext';
+import { useWizard } from '../wizard/useWizard';
+import { WizardButtons, WizardProgress, WizardStep, type WizardStepDef } from '../wizard/WizardParts';
+import { firstOpenProblem } from '../wizard/wizardModel';
 import { Notice } from '../ui/Notice';
 import {
   advancedSet,
   bucketsWithin,
-  DEFAULT_DURATION_DAYS,
   DEFAULT_INPUT,
   EXPIRY_CHOICES,
   expiresAt,
@@ -110,6 +112,37 @@ interface OfferFormProps {
   lead?: (input: PostInput) => ReactNode;
 }
 
+/** #4520: the request and offer form's steps, the same in both modes. Term
+ *  comes before rate, which is checked against the term. */
+const OFFER_STEPS: readonly WizardStepDef[] = [
+  { id: 'amount', name: 'wizard.stepAmount' },
+  { id: 'collateral', name: 'wizard.stepCollateral' },
+  { id: 'term', name: 'wizard.stepTerm' },
+  { id: 'rate', name: 'wizard.stepRate' },
+  { id: 'options', name: 'wizard.stepOptions' },
+];
+
+/** Each step's info icon: borrower summary, lender summary, borrower
+ *  explanation, lender explanation. */
+const STEP_HELP: readonly (readonly [CopyKey, CopyKey, CopyKey, CopyKey])[] = [
+  ['wizard.amountSummary', 'wizard.amountSummaryLend', 'wizard.amountWhy', 'wizard.amountWhyLend'],
+  ['wizard.collateralSummary', 'wizard.collateralSummaryLend', 'wizard.collateralWhy', 'wizard.collateralWhyLend'],
+  ['wizard.termSummary', 'wizard.termSummaryLend', 'wizard.termWhy', 'wizard.termWhyLend'],
+  ['wizard.rateSummary', 'wizard.rateSummaryLend', 'wizard.rateWhy', 'wizard.rateWhyLend'],
+  ['wizard.optionsSummary', 'wizard.optionsSummaryLend', 'wizard.optionsWhy', 'wizard.optionsWhyLend'],
+];
+
+type FieldName = 'amount' | 'amountMax' | 'part' | 'floor' | 'collateral' | 'tokenId' | 'rate' | 'rateOther' | 'term' | 'expiry' | 'ceiling' | 'guard';
+
+/** The fields each step shows, whose errors Next reveals. */
+const STEP_FIELDS: readonly (readonly FieldName[])[] = [
+  ['amount', 'amountMax', 'part'],
+  ['collateral', 'tokenId', 'floor'],
+  ['term'],
+  ['rate', 'rateOther'],
+  ['expiry', 'ceiling', 'guard'],
+];
+
 /**
  * OFF-04 / OFF-07 / OFF-12 / OFF-13 / OFF-18 — the borrower types the
  * request: the exact amount, the collateral, the rate, the term (only the
@@ -146,7 +179,7 @@ export function OfferForm({ side, flowKey, chain, own, pair, meta, onReview, onC
   const input: PostInput = { ...DEFAULT_INPUT, ...stored };
   const set = (patch: Partial<PostInput>) => setStored({ ...input, ...patch });
   /** Errors show once a field has been left, or after a review was asked. */
-  const [touched, setTouched] = useState<Record<'amount' | 'amountMax' | 'part' | 'floor' | 'collateral' | 'tokenId' | 'rate' | 'rateOther' | 'term' | 'expiry' | 'ceiling' | 'guard', boolean>>({
+  const [touched, setTouched] = useState<Record<FieldName, boolean>>({
     ceiling: false,
     guard: false,
     part: false,
@@ -240,8 +273,13 @@ export function OfferForm({ side, flowKey, chain, own, pair, meta, onReview, onC
   const floorTyped = ranged && !lender && input.collateralFloor.trim() !== '';
   const floor = floorTyped && collateralDecimals !== null ? parseAmount(input.collateralFloor, collateralDecimals) : null;
   const shapeError =
-    ranged && !lender && amount?.ok && amountMax?.ok && collateral?.ok
-      ? rangeError(amount.value, amountMax.value, collateral.value, floor?.ok ? floor.value : collateral.value)
+    ranged && !lender
+      ? rangeError(
+          amount?.ok ? amount.value : null,
+          amountMax?.ok ? amountMax.value : null,
+          collateral?.ok ? collateral.value : null,
+          floor?.ok ? floor.value : null,
+        )
       : null;
   const partShape = lender && amount?.ok && minPart?.ok ? partError(minPart.value, amount.value) : null;
   // #3520: a mode that fills in parts needs the smallest amount below the
@@ -330,7 +368,8 @@ export function OfferForm({ side, flowKey, chain, own, pair, meta, onReview, onC
   const leave = (field: keyof typeof touched) => setTouched((t) => ({ ...t, [field]: true }));
 
   // Only the terms the protocol has open are offered; a term kept from
-  // before that is no longer open falls back to the longest one that is. A
+  // before that is no longer open counts as not chosen (#4520: the term is
+  // never chosen for the user). A
   // typed term is checked against the same live maximum.
   const maxDays = inputs.data ? Number(inputs.data.maxDurationDays) : 0;
   const buckets = inputs.data ? bucketsWithin(inputs.data.maxDurationDays) : [];
@@ -339,11 +378,9 @@ export function OfferForm({ side, flowKey, chain, own, pair, meta, onReview, onC
     ? typedTerm.ok
       ? typedTerm.value
       : null
-    : buckets.includes(input.durationDays)
+    : input.durationDays !== null && buckets.includes(input.durationDays)
       ? input.durationDays
-      : buckets.includes(DEFAULT_DURATION_DAYS)
-        ? DEFAULT_DURATION_DAYS
-        : (buckets[buckets.length - 1] ?? null);
+      : null;
   const termError =
     !input.customTerm || typedTerm.ok
       ? null
@@ -483,9 +520,51 @@ export function OfferForm({ side, flowKey, chain, own, pair, meta, onReview, onC
     identityNow.current = identity;
   }, [identity]);
 
+  // #4520 (RB-WIZARD): the same five steps in Basic and Advanced; Advanced
+  // shows more fields inside them. The checks are the form's own, split by
+  // the step that shows each field. A choice only Advanced shows is checked
+  // on the last step in Basic, where the notice that names it can clear it.
+  const wizard = useWizard({ flowKey, identity, count: OFFER_STEPS.length, fresh: stored === null, onCleared: () => setStored(null) });
+  const rangeAmountOk = !ranged || (lender ? minPart?.ok === true && partShape === null : amountMax?.ok === true && shapeError !== 'max-below-min');
+  const rangeCollateralOk = !ranged || lender || ((!floorTyped || floor?.ok === true) && shapeError !== 'floor-above-lock');
+  const rangeRateOk = rateOther === null || (rateOther.ok && rateOtherOrder === null);
+  // A ranged lending offer's floor binds its smallest part, a field only
+  // Advanced shows: in Basic that check waits for the last step, beside the
+  // notice that names the range and can clear it.
+  const hiddenFloorShort = floorShort && lender && ranged && !isAdvanced;
+  const stepOk = [
+    amount?.ok === true && (!floorShort || hiddenFloorShort) && (!isAdvanced || rangeAmountOk),
+    collateralOk && (!isAdvanced || rangeCollateralOk),
+    durationDays !== null,
+    rate.ok && (!isAdvanced || rangeRateOk),
+    expiryOk &&
+      fillBlock === null &&
+      cadenceBlock === null &&
+      tariffBlock === null &&
+      guardBlock === null &&
+      (isAdvanced || (rangeAmountOk && rangeCollateralOk && rangeRateOk && !hiddenFloorShort)),
+  ];
+  /** Next shows the errors of the step being left, and moves on only when
+   *  that step is complete; the last step opens the review. */
+  const submit = () => {
+    if (wizard.last) {
+      void review();
+      return;
+    }
+    const fields = STEP_FIELDS[wizard.step] ?? [];
+    setTouched((t) => ({ ...t, ...Object.fromEntries(fields.map((f) => [f, true])) }));
+    if (stepOk[wizard.step]) wizard.next();
+  };
+
   const review = async () => {
     setAsked(true);
-    if (!valid || !amount?.ok || !rate.ok || durationDays === null) return;
+    if (!valid || !amount?.ok || !rate.ok || durationDays === null) {
+      // The review opens on a complete form only: the wizard returns to the
+      // first step that is not, where its errors now show.
+      const open = firstOpenProblem(stepOk);
+      if (open !== null && !wizard.onePage) wizard.goTo(open);
+      return;
+    }
     const locked = nft ? (tokenId === null ? null : 1n) : multi ? quantity : collateral?.ok ? collateral.value : null;
     if (locked === null) return;
     // A lending offer's typed amount is its whole amount (what posting locks
@@ -508,6 +587,7 @@ export function OfferForm({ side, flowKey, chain, own, pair, meta, onReview, onC
       // the review never moves the deadline under a consent.
       const block = await own.read((c) => c.getBlock({ blockTag: 'latest' }));
       if (!current()) return;
+      wizard.markReviewed();
       onReview({
         side,
         parsed: {
@@ -747,12 +827,17 @@ export function OfferForm({ side, flowKey, chain, own, pair, meta, onReview, onC
       noValidate
       onSubmit={(e) => {
         e.preventDefault();
-        void review();
+        submit();
       }}
     >
       <h2 id={lender ? 'lend-offer-form' : 'borrow-request-form'}>{text(k.formTitle)}</h2>
       <WhyLink summaryKey={k.openSummary} detailKey={k.openWhy} />
       {lead?.(input)}
+      {wizard.cleared && (
+        <Notice tone="warn" tier="A">
+          <span data-testid="wizard-cleared">{text('wizard.cleared')}</span>
+        </Notice>
+      )}
       {metaMissing && (
         <Notice tone="warn" tier="A">
           {text('request.metaUnread')}
@@ -774,112 +859,19 @@ export function OfferForm({ side, flowKey, chain, own, pair, meta, onReview, onC
           </button>
         </Notice>
       )}
-      <div className="request-grid">
-        <FormField
-          label={format(ranged && !lender ? 'request.amountMinLabel' : k.amountLabel, { symbol: lendingSymbol })}
-          hint={
-            lender
-              ? inputs.data && inputs.data.balance !== null
-                ? format('lendOffer.amountHint', { have: tokenAmount(inputs.data.balance, pair.lending, meta, format) })
-                : text('lendOffer.amountHintPlain')
-              : text(ranged ? 'request.amountMinHint' : 'request.amountHint')
-          }
-          error={show('amount') ? (amountError(amount, lendingSymbol, lendingDecimals) ?? (lender && ranged ? null : floorText)) : null}
-        >
-          {({ id, describedBy, invalid }) => (
-            <>
-              <div className="input-with-action">
-                <input
-                  id={id}
-                  inputMode="decimal"
-                  autoComplete="off"
-                  aria-describedby={describedBy}
-                  aria-invalid={invalid}
-                  value={input.amount}
-                  onChange={(e) => set({ amount: e.target.value })}
-                  onBlur={() => leave('amount')}
-                  data-testid="request-amount"
-                />
-                {lender && inputs.data && inputs.data.balance !== null && lendingDecimals !== null && inputs.data.balance > 0n && (
-                  // RB-CLICKS: Max lends the whole wallet balance, exactly.
-                  <button type="button" className="btn" onClick={() => set({ amount: formatUnits(inputs.data!.balance!, lendingDecimals) })} data-testid="request-amount-all">
-                    {text('request.max')}
-                  </button>
-                )}
-              </div>
-              <NumeraireLine asset={pair.lending} amount={amount?.ok ? amount.value : null} leg="debt" assetLabel={lendingSymbol} testId="request-amount-value" />
-            </>
-          )}
-        </FormField>
-        {named ? (
-          <FormField label={format('request.tokenIdLabel', { symbol: collateralSymbol })} hint={text('request.tokenIdHint')} error={show('tokenId') ? tokenIdError : null}>
-            {({ id, describedBy, invalid }) => (
-              <>
-                <input
-                  id={id}
-                  inputMode="numeric"
-                  autoComplete="off"
-                  aria-describedby={describedBy}
-                  aria-invalid={invalid}
-                  value={input.tokenId}
-                  onChange={(e) => set({ tokenId: e.target.value })}
-                  onBlur={() => leave('tokenId')}
-                  data-testid="request-token-id"
-                />
-                {tokenStanding !== null && (
-                  <p
-                    className={`tier-b field-hint token-standing token-standing-${tokenStanding.tone}`}
-                    aria-live="polite"
-                    data-testid="request-token-standing"
-                    data-tone={tokenStanding.tone}
-                  >
-                    {tokenStanding.text}
-                  </p>
-                )}
-              </>
-            )}
-          </FormField>
-        ) : null}
-        {multi && (
+      <WizardProgress wizard={wizard} steps={OFFER_STEPS} />
+      <WizardStep wizard={wizard} index={0} steps={OFFER_STEPS} summaryKey={STEP_HELP[0]![lender ? 1 : 0]} whyKey={STEP_HELP[0]![lender ? 3 : 2]}>
+        <div className="request-grid">
           <FormField
-            label={format('request.quantityLabel', { symbol: collateralSymbol })}
-            hint={units.data && tokenId !== null ? format('request.quantityHint', { have: String(units.data.balance) }) : text('request.quantityHintPlain')}
-            error={show('collateral') ? quantityError : null}
-          >
-            {({ id, describedBy, invalid }) => (
-              <div className="input-with-action">
-                <input
-                  id={id}
-                  inputMode="numeric"
-                  autoComplete="off"
-                  aria-describedby={describedBy}
-                  aria-invalid={invalid}
-                  value={input.collateral}
-                  onChange={(e) => set({ collateral: e.target.value })}
-                  onBlur={() => leave('collateral')}
-                  data-testid="request-quantity"
-                />
-                {units.data && tokenId !== null && units.data.balance > 0n && (
-                  // RB-CLICKS: Max fills everything the wallet holds of the token.
-                  <button type="button" className="btn" onClick={() => set({ collateral: units.data!.balance.toString() })} data-testid="request-quantity-max">
-                    {text('request.max')}
-                  </button>
-                )}
-              </div>
-            )}
-          </FormField>
-        )}
-        {!named && (
-          <FormField
-            label={format(k.collateralLabel, { symbol: collateralSymbol })}
+            label={format(ranged && !lender ? 'request.amountMinLabel' : k.amountLabel, { symbol: lendingSymbol })}
             hint={
               lender
-                ? text(ranged ? 'lendOffer.collateralHintRange' : 'lendOffer.collateralHint')
-                : inputs.data && inputs.data.balance !== null
-                  ? format('request.collateralHint', { have: tokenAmount(inputs.data.balance, pair.collateral, meta, format) })
-                  : text('request.collateralHintPlain')
+                ? inputs.data && inputs.data.balance !== null
+                  ? format('lendOffer.amountHint', { have: tokenAmount(inputs.data.balance, pair.lending, meta, format) })
+                  : text('lendOffer.amountHintPlain')
+                : text(ranged ? 'request.amountMinHint' : 'request.amountHint')
             }
-            error={show('collateral') ? amountError(collateral, collateralSymbol, collateralDecimals) : null}
+            error={show('amount') ? (amountError(amount, lendingSymbol, lendingDecimals) ?? (lender && ranged ? null : floorText)) : null}
           >
             {({ id, describedBy, invalid }) => (
               <>
@@ -890,168 +882,32 @@ export function OfferForm({ side, flowKey, chain, own, pair, meta, onReview, onC
                     autoComplete="off"
                     aria-describedby={describedBy}
                     aria-invalid={invalid}
-                    value={input.collateral}
-                    onChange={(e) => set({ collateral: e.target.value })}
-                    onBlur={() => leave('collateral')}
-                    data-testid="request-collateral"
+                    value={input.amount}
+                    onChange={(e) => set({ amount: e.target.value })}
+                    onBlur={() => leave('amount')}
+                    data-testid="request-amount"
                   />
-                  {!lender && inputs.data && inputs.data.balance !== null && collateralDecimals !== null && inputs.data.balance > 0n && (
-                    // RB-CLICKS: Max fills the whole wallet balance, exactly.
-                    <button
-                      type="button"
-                      className="btn"
-                      onClick={() => set({ collateral: formatUnits(inputs.data!.balance!, collateralDecimals) })}
-                      data-testid="request-collateral-max"
-                    >
+                  {lender && inputs.data && inputs.data.balance !== null && lendingDecimals !== null && inputs.data.balance > 0n && (
+                    // RB-CLICKS: Max lends the whole wallet balance, exactly.
+                    <button type="button" className="btn" onClick={() => set({ amount: formatUnits(inputs.data!.balance!, lendingDecimals) })} data-testid="request-amount-all">
                       {text('request.max')}
                     </button>
                   )}
                 </div>
-                <NumeraireLine asset={pair.collateral} amount={collateral?.ok ? collateral.value : null} leg="collateral" assetLabel={collateralSymbol} testId="request-collateral-value" />
+                <NumeraireLine asset={pair.lending} amount={amount?.ok ? amount.value : null} leg="debt" assetLabel={lendingSymbol} testId="request-amount-value" />
               </>
             )}
           </FormField>
-        )}
-        <FormField label={text('request.rateLabel')} hint={text('request.rateHint')} error={show('rate') ? rateError : null}>
-          {({ id, describedBy, invalid }) => (
-            <input
-              id={id}
-              inputMode="decimal"
-              autoComplete="off"
-              aria-describedby={describedBy}
-              aria-invalid={invalid}
-              value={input.rate}
-              onChange={(e) => set({ rate: e.target.value })}
-              onBlur={() => leave('rate')}
-              data-testid="request-rate"
-            />
-          )}
-        </FormField>
-        <RateCheck
-          lender={lender}
-          chain={chain}
-          lending={pair.lending}
-          collateral={pair.collateral}
-          erc20Collateral={pair.standard === 'erc20'}
-          durationDays={durationDays === null ? null : BigInt(durationDays)}
-          rateBps={rate.ok ? rate.value : null}
-        />
-        <TermAverageLine diamond={diamond} lending={pair.lending} durationDays={durationDays === null ? null : BigInt(durationDays)} />
-      </div>
-
-      <fieldset className="choice-group">
-        <legend>{text('request.durationLabel')}</legend>
-        {inputs.data && maxDays < 1 ? (
-          <Notice tone="warn" tier="A">
-            {text(k.durationNone)}
-          </Notice>
-        ) : (
-          <div className="chips" data-testid="request-duration">
-            {buckets.map((d) => (
-              <label key={d} className="chip">
-                <input
-                  type="radio"
-                  name="request-duration"
-                  value={d}
-                  checked={!input.customTerm && durationDays === d}
-                  onChange={() => set({ durationDays: d, customTerm: false })}
-                />
-                <span>{format('request.durationDays', { days: String(d) })}</span>
-              </label>
-            ))}
-            {inputs.data && (
-              <label className="chip">
-                <input type="radio" name="request-duration" value="other" checked={input.customTerm} onChange={() => set({ customTerm: true })} />
-                <span>{text('request.durationOther')}</span>
-              </label>
-            )}
-          </div>
-        )}
-        {input.customTerm && (
-          <FormField label={text('request.termDaysLabel')} error={show('term') ? termError : null}>
-            {({ id, describedBy, invalid }) => (
-              <input
-                id={id}
-                inputMode="numeric"
-                autoComplete="off"
-                aria-describedby={describedBy}
-                aria-invalid={invalid}
-                value={input.termDays}
-                onChange={(e) => set({ termDays: e.target.value })}
-                onBlur={() => leave('term')}
-                data-testid="request-term-days"
-              />
-            )}
-          </FormField>
-        )}
-        {inputs.data && maxDays >= 1 && <p className="tier-b field-hint">{format('request.durationHint', { max: String(maxDays) })}</p>}
-      </fieldset>
-
-      <FormField label={text(k.expiryLabel)}>
-        {({ id }) => (
-          <select id={id} value={input.expiry} onChange={(e) => set({ expiry: e.target.value as ExpiryChoice })} data-testid="request-expiry">
-            {EXPIRY_CHOICES.map((c) => (
-              <option key={c} value={c}>
-                {text(EXPIRY_LABEL[c])}
-              </option>
-            ))}
-          </select>
-        )}
-      </FormField>
-      {input.expiry === 'never' && (
-        <Notice tone="info" tier="A">
-          <span data-testid="request-expiry-never">{text('request.expiryNeverNote')}</span>
-        </Notice>
-      )}
-      {input.expiry === 'custom' && (
-        <FormField label={text(k.expiryDaysLabel)} hint={format('request.expiryDaysHint', { max: String(MAX_EXPIRY_DAYS) })} error={show('expiry') ? expiryError : null}>
-          {({ id, describedBy, invalid }) => (
-            <input
-              id={id}
-              inputMode="numeric"
-              autoComplete="off"
-              aria-describedby={describedBy}
-              aria-invalid={invalid}
-              value={input.expiryDays}
-              onChange={(e) => set({ expiryDays: e.target.value })}
-              onBlur={() => leave('expiry')}
-              data-testid="request-expiry-days"
-            />
-          )}
-        </FormField>
-      )}
-
-      <fieldset className="choice-group">
-        <legend>{text(k.interestLabel)}</legend>
-        <label className="choice">
-          <input type="radio" name="request-interest" checked={input.fullTerm} onChange={() => set({ fullTerm: true })} />
-          <span>{text(k.fullTermOption)}</span>
-        </label>
-        <label className="choice">
-          <input type="radio" name="request-interest" checked={!input.fullTerm} onChange={() => set({ fullTerm: false })} data-testid="request-prorata" />
-          <span>{text('request.proRataOption')}</span>
-        </label>
-        <label className="choice">
-          <input type="checkbox" checked={input.allowsPartialRepay} onChange={(e) => set({ allowsPartialRepay: e.target.checked })} data-testid="request-partial" />
-          <span>{text(k.partialOption)}</span>
-        </label>
-        {!input.fullTerm && (
-          <Notice tone="info" tier="A">
-            {/* #3615: a pro-rata match runs for the borrower's term, never longer than the lender's. */}
-            <span data-testid="request-prorata-term">{text(lender ? 'lendOffer.proRataNote' : 'request.proRataNote')}</span>
-          </Notice>
-        )}
-        <WhyLink summaryKey={k.optionsSummary} detailKey={k.optionsWhy} />
-      </fieldset>
-
-      {lender && isAdvanced ? (
-        <section className="advanced-options" aria-labelledby="request-advanced" data-testid="request-advanced">
-          <h3 id="request-advanced">{text('request.advancedTitle')}</h3>
-          <fieldset className="choice-group">
+        </div>
+        {isAdvanced && (
+          // RB-MODE: Advanced shows more on the same step: a range of amounts.
+          <fieldset className="choice-group" data-testid="request-range-group">
             <legend className="sr-only">{text(k.rangeOption)}</legend>
             {rangeToggle}
+            {named && <p className="tier-b field-hint">{text('request.rangeNft')}</p>}
             {ranged && (
               <div className="request-grid">
+                {lender ? (
                 <FormField
                   label={format('lendOffer.partLabel', { symbol: lendingSymbol })}
                   hint={text('lendOffer.partHint')}
@@ -1079,25 +935,7 @@ export function OfferForm({ side, flowKey, chain, own, pair, meta, onReview, onC
                     />
                   )}
                 </FormField>
-                {rateOtherField}
-              </div>
-            )}
-            <WhyLink summaryKey={k.rangeSummary} detailKey={k.rangeWhy} />
-          </fieldset>
-          {fillFieldset}
-          {cadenceFieldset}
-          {tariffFieldset}
-          {guardFieldset}
-        </section>
-      ) : !lender && isAdvanced ? (
-        <section className="advanced-options" aria-labelledby="request-advanced" data-testid="request-advanced">
-          <h3 id="request-advanced">{text('request.advancedTitle')}</h3>
-          <fieldset className="choice-group">
-            <legend className="sr-only">{text(k.rangeOption)}</legend>
-            {rangeToggle}
-            {named && <p className="tier-b field-hint">{text('request.rangeNft')}</p>}
-            {ranged && (
-              <div className="request-grid">
+                ) : (
                 <FormField
                   label={format('request.amountMaxLabel', { symbol: lendingSymbol })}
                   hint={text('request.amountMaxHint')}
@@ -1128,81 +966,337 @@ export function OfferForm({ side, flowKey, chain, own, pair, meta, onReview, onC
                     </>
                   )}
                 </FormField>
-                <FormField
-                  label={format('request.floorLabel', { symbol: collateralSymbol })}
-                  hint={text('request.floorHint')}
-                  error={
-                    show('floor')
-                      ? floor !== null && !floor.ok
-                        ? parseText(floor.error, collateralSymbol, collateralDecimals)
-                        : shapeError === 'floor-above-lock'
-                          ? text('request.errFloorAbove')
-                          : null
-                      : null
-                  }
-                >
-                  {({ id, describedBy, invalid }) => (
+                )}
+              </div>
+            )}
+            <WhyLink summaryKey={k.rangeSummary} detailKey={k.rangeWhy} />
+          </fieldset>
+        )}
+      </WizardStep>
+      <WizardStep wizard={wizard} index={1} steps={OFFER_STEPS} summaryKey={STEP_HELP[1]![lender ? 1 : 0]} whyKey={STEP_HELP[1]![lender ? 3 : 2]}>
+        <div className="request-grid">
+          {named ? (
+            <FormField label={format('request.tokenIdLabel', { symbol: collateralSymbol })} hint={text('request.tokenIdHint')} error={show('tokenId') ? tokenIdError : null}>
+              {({ id, describedBy, invalid }) => (
+                <>
+                  <input
+                    id={id}
+                    inputMode="numeric"
+                    autoComplete="off"
+                    aria-describedby={describedBy}
+                    aria-invalid={invalid}
+                    value={input.tokenId}
+                    onChange={(e) => set({ tokenId: e.target.value })}
+                    onBlur={() => leave('tokenId')}
+                    data-testid="request-token-id"
+                  />
+                  {tokenStanding !== null && (
+                    <p
+                      className={`tier-b field-hint token-standing token-standing-${tokenStanding.tone}`}
+                      aria-live="polite"
+                      data-testid="request-token-standing"
+                      data-tone={tokenStanding.tone}
+                    >
+                      {tokenStanding.text}
+                    </p>
+                  )}
+                </>
+              )}
+            </FormField>
+          ) : null}
+          {multi && (
+            <FormField
+              label={format('request.quantityLabel', { symbol: collateralSymbol })}
+              hint={units.data && tokenId !== null ? format('request.quantityHint', { have: String(units.data.balance) }) : text('request.quantityHintPlain')}
+              error={show('collateral') ? quantityError : null}
+            >
+              {({ id, describedBy, invalid }) => (
+                <div className="input-with-action">
+                  <input
+                    id={id}
+                    inputMode="numeric"
+                    autoComplete="off"
+                    aria-describedby={describedBy}
+                    aria-invalid={invalid}
+                    value={input.collateral}
+                    onChange={(e) => set({ collateral: e.target.value })}
+                    onBlur={() => leave('collateral')}
+                    data-testid="request-quantity"
+                  />
+                  {units.data && tokenId !== null && units.data.balance > 0n && (
+                    // RB-CLICKS: Max fills everything the wallet holds of the token.
+                    <button type="button" className="btn" onClick={() => set({ collateral: units.data!.balance.toString() })} data-testid="request-quantity-max">
+                      {text('request.max')}
+                    </button>
+                  )}
+                </div>
+              )}
+            </FormField>
+          )}
+          {!named && (
+            <FormField
+              label={format(k.collateralLabel, { symbol: collateralSymbol })}
+              hint={
+                lender
+                  ? text(ranged ? 'lendOffer.collateralHintRange' : 'lendOffer.collateralHint')
+                  : inputs.data && inputs.data.balance !== null
+                    ? format('request.collateralHint', { have: tokenAmount(inputs.data.balance, pair.collateral, meta, format) })
+                    : text('request.collateralHintPlain')
+              }
+              error={show('collateral') ? amountError(collateral, collateralSymbol, collateralDecimals) : null}
+            >
+              {({ id, describedBy, invalid }) => (
+                <>
+                  <div className="input-with-action">
                     <input
                       id={id}
                       inputMode="decimal"
                       autoComplete="off"
                       aria-describedby={describedBy}
                       aria-invalid={invalid}
-                      value={input.collateralFloor}
-                      onChange={(e) => set({ collateralFloor: e.target.value })}
-                      onBlur={() => leave('floor')}
-                      data-testid="request-floor"
+                      value={input.collateral}
+                      onChange={(e) => set({ collateral: e.target.value })}
+                      onBlur={() => leave('collateral')}
+                      data-testid="request-collateral"
                     />
-                  )}
-                </FormField>
-                {rateOtherField}
-              </div>
+                    {!lender && inputs.data && inputs.data.balance !== null && collateralDecimals !== null && inputs.data.balance > 0n && (
+                      // RB-CLICKS: Max fills the whole wallet balance, exactly.
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => set({ collateral: formatUnits(inputs.data!.balance!, collateralDecimals) })}
+                        data-testid="request-collateral-max"
+                      >
+                        {text('request.max')}
+                      </button>
+                    )}
+                  </div>
+                  <NumeraireLine asset={pair.collateral} amount={collateral?.ok ? collateral.value : null} leg="collateral" assetLabel={collateralSymbol} testId="request-collateral-value" />
+                </>
+              )}
+            </FormField>
+          )}
+          {isAdvanced && !lender && ranged && (
+          <FormField
+            label={format('request.floorLabel', { symbol: collateralSymbol })}
+            hint={text('request.floorHint')}
+            error={
+              show('floor')
+                ? floor !== null && !floor.ok
+                  ? parseText(floor.error, collateralSymbol, collateralDecimals)
+                  : shapeError === 'floor-above-lock'
+                    ? text('request.errFloorAbove')
+                    : null
+                : null
+            }
+          >
+            {({ id, describedBy, invalid }) => (
+              <input
+                id={id}
+                inputMode="decimal"
+                autoComplete="off"
+                aria-describedby={describedBy}
+                aria-invalid={invalid}
+                value={input.collateralFloor}
+                onChange={(e) => set({ collateralFloor: e.target.value })}
+                onBlur={() => leave('floor')}
+                data-testid="request-floor"
+              />
             )}
-            <WhyLink summaryKey={k.rangeSummary} detailKey={k.rangeWhy} />
-          </fieldset>
-          {fillFieldset}
-          {cadenceFieldset}
-          {tariffFieldset}
-          {guardFieldset}
-          <p className="tier-b field-hint" data-testid="request-backstop">
-            {text('request.backstopGap')}
-          </p>
-        </section>
-      ) : (
-        effective.length > 0 && (
-          // RB-MODE: an Advanced choice still applies in Basic, and says so.
-          <Notice tone="warn" tier="A">
-            <span data-testid="request-advanced-set">
-              {format(k.advancedSetNote, { list: listOf(effective.map((o) => text(o === 'range' ? k.advancedRange : ADVANCED_NAME[o]))) })}
-            </span>{' '}
-            <button
-              type="button"
-              className="btn"
-              onClick={() =>
-                set({ ranged: false, amountMax: '', minPart: '', collateralFloor: '', rateOther: '', fillMode: 'partial', cadence: 0, tariff: false, tariffCeiling: '', tariffDowngrade: false, guard: false, guardPercent: '' })
-              }
-              data-testid="request-advanced-clear"
-            >
-              {text('request.advancedClear')}
-            </button>
+          </FormField>
+          )}
+        </div>
+      </WizardStep>
+      <WizardStep wizard={wizard} index={2} steps={OFFER_STEPS} summaryKey={STEP_HELP[2]![lender ? 1 : 0]} whyKey={STEP_HELP[2]![lender ? 3 : 2]}>
+        <fieldset className="choice-group">
+          <legend>{text('request.durationLabel')}</legend>
+          {inputs.data && maxDays < 1 ? (
+            <Notice tone="warn" tier="A">
+              {text(k.durationNone)}
+            </Notice>
+          ) : (
+            <div className="chips" data-testid="request-duration">
+              {buckets.map((d) => (
+                <label key={d} className="chip">
+                  <input
+                    type="radio"
+                    name="request-duration"
+                    value={d}
+                    checked={!input.customTerm && durationDays === d}
+                    onChange={() => set({ durationDays: d, customTerm: false })}
+                  />
+                  <span>{format('request.durationDays', { days: String(d) })}</span>
+                </label>
+              ))}
+              {inputs.data && (
+                <label className="chip">
+                  <input type="radio" name="request-duration" value="other" checked={input.customTerm} onChange={() => set({ customTerm: true })} />
+                  <span>{text('request.durationOther')}</span>
+                </label>
+              )}
+            </div>
+          )}
+          {input.customTerm && (
+            <FormField label={text('request.termDaysLabel')} error={show('term') ? termError : null}>
+              {({ id, describedBy, invalid }) => (
+                <input
+                  id={id}
+                  inputMode="numeric"
+                  autoComplete="off"
+                  aria-describedby={describedBy}
+                  aria-invalid={invalid}
+                  value={input.termDays}
+                  onChange={(e) => set({ termDays: e.target.value })}
+                  onBlur={() => leave('term')}
+                  data-testid="request-term-days"
+                />
+              )}
+            </FormField>
+          )}
+          {show('term') && !input.customTerm && durationDays === null && inputs.data && maxDays >= 1 && (
+            <p className="tier-a field-error" role="alert" data-testid="request-term-missing">
+              {text('wizard.termRequired')}
+            </p>
+          )}
+          {inputs.data && maxDays >= 1 && <p className="tier-b field-hint">{format('request.durationHint', { max: String(maxDays) })}</p>}
+        </fieldset>
+      </WizardStep>
+      <WizardStep wizard={wizard} index={3} steps={OFFER_STEPS} summaryKey={STEP_HELP[3]![lender ? 1 : 0]} whyKey={STEP_HELP[3]![lender ? 3 : 2]}>
+        <div className="request-grid">
+          <FormField label={text('request.rateLabel')} hint={text('request.rateHint')} error={show('rate') ? rateError : null}>
+            {({ id, describedBy, invalid }) => (
+              <input
+                id={id}
+                inputMode="decimal"
+                autoComplete="off"
+                aria-describedby={describedBy}
+                aria-invalid={invalid}
+                value={input.rate}
+                onChange={(e) => set({ rate: e.target.value })}
+                onBlur={() => leave('rate')}
+                data-testid="request-rate"
+              />
+            )}
+          </FormField>
+          <RateCheck
+            lender={lender}
+            chain={chain}
+            lending={pair.lending}
+            collateral={pair.collateral}
+            erc20Collateral={pair.standard === 'erc20'}
+            durationDays={durationDays === null ? null : BigInt(durationDays)}
+            rateBps={rate.ok ? rate.value : null}
+          />
+          <TermAverageLine diamond={diamond} lending={pair.lending} durationDays={durationDays === null ? null : BigInt(durationDays)} />
+          {isAdvanced && ranged && rateOtherField}
+        </div>
+      </WizardStep>
+      <WizardStep wizard={wizard} index={4} steps={OFFER_STEPS} summaryKey={STEP_HELP[4]![lender ? 1 : 0]} whyKey={STEP_HELP[4]![lender ? 3 : 2]}>
+        <FormField label={text(k.expiryLabel)}>
+          {({ id }) => (
+            <select id={id} value={input.expiry} onChange={(e) => set({ expiry: e.target.value as ExpiryChoice })} data-testid="request-expiry">
+              {EXPIRY_CHOICES.map((c) => (
+                <option key={c} value={c}>
+                  {text(EXPIRY_LABEL[c])}
+                </option>
+              ))}
+            </select>
+          )}
+        </FormField>
+        {input.expiry === 'never' && (
+          <Notice tone="info" tier="A">
+            <span data-testid="request-expiry-never">{text('request.expiryNeverNote')}</span>
           </Notice>
-        )
-      )}
-      {fillBlock === 'ioc-open' && !isAdvanced && (
-        <Notice tone="warn" tier="A">
-          {text(k.fillIocOpen)}
-        </Notice>
-      )}
-      {cadenceBlock !== null && !isAdvanced && (
-        <Notice tone="warn" tier="A">
-          <span data-testid="request-cadence-block">{cadenceBlock}</span>
-        </Notice>
-      )}
-      {tariffBlock !== null && !isAdvanced && (
-        <Notice tone="warn" tier="A">
-          <span data-testid="request-tariff-block">{tariffBlock}</span>
-        </Notice>
-      )}
+        )}
+        {input.expiry === 'custom' && (
+          <FormField label={text(k.expiryDaysLabel)} hint={format('request.expiryDaysHint', { max: String(MAX_EXPIRY_DAYS) })} error={show('expiry') ? expiryError : null}>
+            {({ id, describedBy, invalid }) => (
+              <input
+                id={id}
+                inputMode="numeric"
+                autoComplete="off"
+                aria-describedby={describedBy}
+                aria-invalid={invalid}
+                value={input.expiryDays}
+                onChange={(e) => set({ expiryDays: e.target.value })}
+                onBlur={() => leave('expiry')}
+                data-testid="request-expiry-days"
+              />
+            )}
+          </FormField>
+        )}
+
+        <fieldset className="choice-group">
+          <legend>{text(k.interestLabel)}</legend>
+          <label className="choice">
+            <input type="radio" name="request-interest" checked={input.fullTerm} onChange={() => set({ fullTerm: true })} />
+            <span>{text(k.fullTermOption)}</span>
+          </label>
+          <label className="choice">
+            <input type="radio" name="request-interest" checked={!input.fullTerm} onChange={() => set({ fullTerm: false })} data-testid="request-prorata" />
+            <span>{text('request.proRataOption')}</span>
+          </label>
+          <label className="choice">
+            <input type="checkbox" checked={input.allowsPartialRepay} onChange={(e) => set({ allowsPartialRepay: e.target.checked })} data-testid="request-partial" />
+            <span>{text(k.partialOption)}</span>
+          </label>
+          {!input.fullTerm && (
+            <Notice tone="info" tier="A">
+              {/* #3615: a pro-rata match runs for the borrower's term, never longer than the lender's. */}
+              <span data-testid="request-prorata-term">{text(lender ? 'lendOffer.proRataNote' : 'request.proRataNote')}</span>
+            </Notice>
+          )}
+          <WhyLink summaryKey={k.optionsSummary} detailKey={k.optionsWhy} />
+        </fieldset>
+        {isAdvanced ? (
+          <section className="advanced-options" aria-labelledby="request-advanced" data-testid="request-advanced">
+            <h4 id="request-advanced">{text('request.advancedTitle')}</h4>
+            {fillFieldset}
+            {cadenceFieldset}
+            {tariffFieldset}
+            {guardFieldset}
+          </section>
+        ) : (
+          effective.length > 0 && (
+            // RB-MODE: an Advanced choice still applies in Basic, and says so.
+            <Notice tone="warn" tier="A">
+              <span data-testid="request-advanced-set">
+                {format(k.advancedSetNote, { list: listOf(effective.map((o) => text(o === 'range' ? k.advancedRange : ADVANCED_NAME[o]))) })}
+              </span>{' '}
+              <button
+                type="button"
+                className="btn"
+                onClick={() =>
+                  set({ ranged: false, amountMax: '', minPart: '', collateralFloor: '', rateOther: '', fillMode: 'partial', cadence: 0, tariff: false, tariffCeiling: '', tariffDowngrade: false, guard: false, guardPercent: '' })
+                }
+                data-testid="request-advanced-clear"
+              >
+                {text('request.advancedClear')}
+              </button>
+            </Notice>
+          )
+        )}
+        {hiddenFloorShort && floorText !== null && (
+          <Notice tone="warn" tier="A">
+            <span data-testid="request-part-floor">{floorText}</span>
+          </Notice>
+        )}
+        {fillBlock === 'ioc-open' && !isAdvanced && (
+          <Notice tone="warn" tier="A">
+            {text(k.fillIocOpen)}
+          </Notice>
+        )}
+        {cadenceBlock !== null && !isAdvanced && (
+          <Notice tone="warn" tier="A">
+            <span data-testid="request-cadence-block">{cadenceBlock}</span>
+          </Notice>
+        )}
+        {tariffBlock !== null && !isAdvanced && (
+          <Notice tone="warn" tier="A">
+            <span data-testid="request-tariff-block">{tariffBlock}</span>
+          </Notice>
+        )}
+      </WizardStep>
 
       {opening !== null && (
         <Notice tone="warn" tier="A">
@@ -1230,14 +1324,14 @@ export function OfferForm({ side, flowKey, chain, own, pair, meta, onReview, onC
                   })}
           </p>
         )}
-        <div className="thumb-buttons">
-          <button type="submit" className="btn btn-primary" disabled={inputs.data === null} data-testid="request-review">
-            {text(k.review)}
-          </button>
-          <button type="button" className="btn" onClick={onCancel}>
-            {text(k.cancelForm)}
-          </button>
-        </div>
+        <WizardButtons
+          wizard={wizard}
+          reviewLabel={text(k.review)}
+          reviewDisabled={inputs.data === null}
+          onBackToReview={() => void review()}
+          cancelLabel={text(k.cancelForm)}
+          onCancel={onCancel}
+        />
       </div>
     </form>
   );

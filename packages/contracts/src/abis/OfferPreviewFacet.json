@@ -416,6 +416,16 @@
             "name": "rateFarFromAverageAcknowledged",
             "type": "bool",
             "internalType": "bool"
+          },
+          {
+            "name": "minLiquidationLtvBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "maxLiqDiscountBps",
+            "type": "uint16",
+            "internalType": "uint16"
           }
         ]
       },
@@ -536,209 +546,5 @@
       }
     ],
     "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "requireCadenceAdmitted",
-    "inputs": [
-      {
-        "name": "terms",
-        "type": "tuple",
-        "internalType": "struct LibCadenceAdmission.Terms",
-        "components": [
-          {
-            "name": "lendingAsset",
-            "type": "address",
-            "internalType": "address"
-          },
-          {
-            "name": "amount",
-            "type": "uint256",
-            "internalType": "uint256"
-          },
-          {
-            "name": "durationDays",
-            "type": "uint256",
-            "internalType": "uint256"
-          },
-          {
-            "name": "cadence",
-            "type": "uint8",
-            "internalType": "enum LibVaipakam.PeriodicInterestCadence"
-          },
-          {
-            "name": "assetType",
-            "type": "uint8",
-            "internalType": "enum LibVaipakam.AssetType"
-          },
-          {
-            "name": "collateralAssetType",
-            "type": "uint8",
-            "internalType": "enum LibVaipakam.AssetType"
-          },
-          {
-            "name": "principalLiquidity",
-            "type": "uint8",
-            "internalType": "enum LibVaipakam.LiquidityStatus"
-          },
-          {
-            "name": "collateralLiquidity",
-            "type": "uint8",
-            "internalType": "enum LibVaipakam.LiquidityStatus"
-          }
-        ]
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "requireOriginationCadenceAdmitted",
-    "inputs": [
-      {
-        "name": "f",
-        "type": "tuple",
-        "internalType": "struct LibCarried.CadenceTerms",
-        "components": [
-          {
-            "name": "lendingAsset",
-            "type": "address",
-            "internalType": "address"
-          },
-          {
-            "name": "assetType",
-            "type": "uint8",
-            "internalType": "enum LibVaipakam.AssetType"
-          },
-          {
-            "name": "collateralAsset",
-            "type": "address",
-            "internalType": "address"
-          },
-          {
-            "name": "collateralAssetType",
-            "type": "uint8",
-            "internalType": "enum LibVaipakam.AssetType"
-          },
-          {
-            "name": "durationDays",
-            "type": "uint256",
-            "internalType": "uint256"
-          },
-          {
-            "name": "cadence",
-            "type": "uint8",
-            "internalType": "enum LibVaipakam.PeriodicInterestCadence"
-          },
-          {
-            "name": "principal",
-            "type": "uint256",
-            "internalType": "uint256"
-          }
-        ]
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "view"
-  },
-  {
-    "type": "error",
-    "name": "CadenceNotAllowed",
-    "inputs": [
-      {
-        "name": "cadence",
-        "type": "uint8",
-        "internalType": "uint8"
-      },
-      {
-        "name": "duration",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "principalNumeraire",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "threshold",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ]
-  },
-  {
-    "type": "error",
-    "name": "CadenceNotAllowedForIlliquid",
-    "inputs": [
-      {
-        "name": "principalLiquidity",
-        "type": "uint8",
-        "internalType": "uint8"
-      },
-      {
-        "name": "collateralLiquidity",
-        "type": "uint8",
-        "internalType": "uint8"
-      },
-      {
-        "name": "cadence",
-        "type": "uint8",
-        "internalType": "uint8"
-      }
-    ]
-  },
-  {
-    "type": "error",
-    "name": "ERC721NonexistentToken",
-    "inputs": [
-      {
-        "name": "tokenId",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ]
-  },
-  {
-    "type": "error",
-    "name": "InvalidOffer",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "LedgerReadFailed",
-    "inputs": [
-      {
-        "name": "user",
-        "type": "address",
-        "internalType": "address"
-      }
-    ]
-  },
-  {
-    "type": "error",
-    "name": "PeriodicInterestDisabled",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "PositionNFTNotSet",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "PriceReadEmptyRevert",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "PriceReadOutOfGas",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "UnauthorizedCrossFacetCall",
-    "inputs": []
   }
 ]

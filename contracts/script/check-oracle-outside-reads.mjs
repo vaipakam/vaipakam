@@ -42,6 +42,36 @@ export const HOME = 'src/oracle/LibSafeRead.sol';
  */
 export const ALLOWED = [
   {
+    path: 'src/oracle/SequencerOutageRecord.sol',
+    member: 'READER',
+    type: 'ISequencerRecordGuard',
+    reason: "The outage record's one-time bind, by its deployer, reading the guard deployed with it: the platform's own code. A wrong shape reverts the bind, never a reading.",
+  },
+  {
+    path: 'src/oracle/SequencerOutageRecord.sol',
+    member: 'CLOCK',
+    type: 'ISequencerRecordReader',
+    reason: "The outage record's one-time bind reading the reader deployed with the guard: the platform's own code. A wrong shape reverts the bind.",
+  },
+  {
+    path: 'src/oracle/SequencerOutageRecord.sol',
+    member: 'RECORD',
+    type: 'ISequencerRecordClock',
+    reason: "The outage record's one-time bind reading the clock deployed with the reader: the platform's own code. A wrong shape reverts the bind.",
+  },
+  {
+    path: 'src/oracle/SequencerOutageRecord.sol',
+    member: 'sequencerFeed',
+    type: 'ISequencerRecordGuard',
+    reason: "The outage record reading its bound guard's own feed entry: the platform's own code, never an outside source; the feed itself is read through the safe read.",
+  },
+  {
+    path: 'src/oracle/SequencerOutageRecord.sol',
+    member: 'sequencerUnknownCap',
+    type: 'ISequencerRecordGuard',
+    reason: "The outage record reading its bound guard's cap in force: the platform's own code, never an outside source.",
+  },
+  {
     path: 'src/oracle/PriceGuard.sol',
     member: 'staticcall',
     reason: 'The guard calling itself (readThroughReader) inside a static frame; the reply is the reader code\'s own, bubbled as is.',

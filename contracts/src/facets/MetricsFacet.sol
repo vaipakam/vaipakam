@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibNumeraireValue} from "../libraries/LibNumeraireValue.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibVaultLedger} from "../libraries/LibVaultLedger.sol";
 import {LibInterestLedger} from "../libraries/LibInterestLedger.sol";
@@ -129,7 +130,9 @@ contract MetricsFacet {
      * @return totalInterestPaidNumeraire Gross interest (before the
      *         treasury's yield fee) borrowers have paid on ERC-20 loans,
      *         valued now.
-     * @return defaultRateBps Loans that ended badly, in bps of loans opened.
+     * @return defaultRateBps Loans that ended badly (a default, a liquidation
+     *         or a match liquidation), in bps of loans opened. A repaid loan
+     *         never counts, including after its claims move it to Settled.
      * @return averageApr Mean contracted rate of loans opened, in bps.
      */
     function getProtocolStats()
@@ -153,7 +156,7 @@ contract MetricsFacet {
         totalLoansEverCreated = s.totalLoansEverCreated;
         defaultRateBps = totalLoansEverCreated == 0
             ? 0
-            : (s.terminalBadOrSettledCount * LibVaipakam.BASIS_POINTS) / totalLoansEverCreated;
+            : (s.loansEndedBadlyCount * LibVaipakam.BASIS_POINTS) / totalLoansEverCreated;
         averageApr = totalLoansEverCreated == 0 ? 0 : s.interestRateBpsSum / totalLoansEverCreated;
 
         uint256 n = s.lifetimeLendingAssets.length();
@@ -1997,11 +2000,10 @@ contract MetricsFacet {
         } catch {
             symbol = "?";
         }
-        try IERC20Metadata(asset).decimals() returns (uint8 d) {
-            decimals = d;
-        } catch {
-            decimals = 18;
-        }
+        // Read through the one rule (#4497): an unreadable answer, or one no
+        // decimals can be, falls back to 18 like a revert, never reverts.
+        (bool decOk, uint8 d) = LibNumeraireValue.tryTokenDecimals(asset);
+        decimals = decOk ? d : 18;
     }
 
     // ─── #407 (2026-06-12) — Vault encumbrance sub-ledger views ────

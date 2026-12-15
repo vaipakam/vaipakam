@@ -19,6 +19,7 @@ import { postLenderOffer, WETH } from '@vaipakam/anvil-harness/lending';
 import { anvilRpc } from '../lib/anvil';
 import { scenario } from '../lib/chain';
 import { connectWallet, expect, test } from '../lib/wallet';
+import { chooseTerm, formField } from '../lib/wizard';
 
 type Hex = `0x${string}`;
 type Guard = { maxMoveBps: number; status: number };
@@ -160,20 +161,22 @@ test('a lender posts an offer with a price-move guard armed in the same transact
   // #3761: the Lend form opens on Auto-lend; this flow posts a one-time offer.
   await page.getByTestId('lend-choice-once').check();
   await page.getByTestId('lend-offer-open').click();
-  await expect(page.getByTestId('request-duration')).toContainText('30 days', { timeout: 60_000 });
-  await page.getByTestId('request-amount').fill('0.2');
-  await page.getByTestId('request-rate').fill('6');
-  await page.getByTestId('request-collateral').fill('1500');
+  await expect(await formField(page, 'request-duration')).toContainText('30 days', { timeout: 60_000 });
+  // #4520: no term is chosen for the user; this spec posts for 30 days.
+  await chooseTerm(page, '30 days');
+  await (await formField(page, 'request-amount')).fill('0.2');
+  await (await formField(page, 'request-rate')).fill('6');
+  await (await formField(page, 'request-collateral')).fill('1500');
 
   // The guard's limit is checked in the form, before any review.
-  const field = page.getByTestId('request-guard');
+  const field = await formField(page, 'request-guard');
   await field.getByTestId('request-guard-opt').check();
   await field.getByTestId('request-guard-input').fill('60');
   await field.getByTestId('request-guard-input').blur();
   await expect(field).toContainText('Enter a limit between 0.5% and 50%');
   await field.getByTestId('request-guard-input').fill('5');
   await fitsWidth(page);
-  await page.getByTestId('request-review').click();
+  await (await formField(page, 'request-review')).click();
 
   const flow = page.locator('.post-request');
   const receipt = flow.locator('.receipt');

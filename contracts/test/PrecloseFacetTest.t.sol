@@ -5,9 +5,11 @@ pragma solidity ^0.8.29;
 import {LibTestSplit3902Cut} from "./helpers/LibTestSplit3902Cut.sol";
 import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {LibTestCollateralCut} from "./helpers/LibTestCollateralCut.sol";
+import {CollateralConcentrationFacet} from "../src/facets/CollateralConcentrationFacet.sol";
 import {LibTestTermsCut} from "./helpers/LibTestTermsCut.sol";
 import {LibTestAcceptTermsCut} from "./helpers/LibTestAcceptTermsCut.sol";
 import {LibTestLoanOpenRecordCut} from "./helpers/LibTestLoanOpenRecordCut.sol"; // #3851
+import {LibTestCadenceAdmissionCut} from "./helpers/LibTestCadenceAdmissionCut.sol"; // #4475
 import {LibTestRateLinkCut} from "./helpers/LibTestRateLinkCut.sol";
 import {LibTestClaimViewCut} from "./helpers/LibTestClaimViewCut.sol";
 import {LibTestProtectedCut} from "./helpers/LibTestProtectedCut.sol";
@@ -23,6 +25,7 @@ import {Vm} from "forge-std/Vm.sol";
 import {VaipakamDiamond} from "../src/VaipakamDiamond.sol";
 import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
 import {PrecloseFacet} from "../src/facets/PrecloseFacet.sol";
+import {LibCollateralStamp} from "../src/libraries/LibCollateralStamp.sol";
 import {PrecloseOffsetFacet} from "../src/facets/PrecloseOffsetFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
@@ -405,6 +408,7 @@ contract PrecloseFacetTest is Test {
             functionSelectors: helperTest.getVpfiDiscountAccumulatorFacetSelectors()
         });
         cuts = LibTestCollateralCut.withCollateralHosts(cuts); // #3685
+        cuts = LibTestCadenceAdmissionCut.withCadenceHost(cuts); // #4475
         cuts = LibTestLoanOpenRecordCut.withLoanOpenRecordHost(LibTestAcceptTermsCut.withAcceptTermsHost(
             LibTestRateLinkCut.withRateLinkHost(LibTestTermsCut.withTermsHost(cuts))
         )); // #3734, #3635 A
@@ -505,7 +509,9 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
             }),
             type(uint64).max
         );
@@ -739,7 +745,9 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
             }),
             type(uint64).max
         );
@@ -788,7 +796,9 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
             }),
             type(uint64).max
         );
@@ -835,7 +845,9 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
             }),
             type(uint64).max
         );
@@ -882,7 +894,9 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
             }),
             type(uint64).max
         );
@@ -930,7 +944,9 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
             }),
             type(uint64).max
         );
@@ -946,6 +962,15 @@ contract PrecloseFacetTest is Test {
     ///      uses, varying only the GTT deadline, so the expiry tests below
     ///      isolate the guard rather than any other term.
     function _createNewBorrowerOffer(uint64 expiresAt_) private returns (uint256) {
+        return _createNewBorrowerOfferBound(expiresAt_, 0, 10_000);
+    }
+
+    /// @dev #4475 — the same offer, carrying the incoming borrower's bound on
+    ///      the loan's stamp.
+    function _createNewBorrowerOfferBound(uint64 expiresAt_, uint16 minLine, uint16 maxDiscount)
+        private
+        returns (uint256)
+    {
         vm.prank(newBorrower);
         uint256 oid_ = OfferCreateFacet(address(diamond)).createTakeoverOffer(
             activeLoanId,
@@ -980,13 +1005,51 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: minLine,
+                maxLiqDiscountBps: maxDiscount
             }),
             type(uint64).max
         );
         LibTestTiming.backdateTerms(address(diamond), oid_); // #3443
         LibTestTiming.backdateTerms(address(diamond), oid_); // #3443
         return oid_;
+    }
+
+    /// @dev #4475 — the handover stamps nothing: the incoming borrower takes
+    ///      the loan's existing stamp, so their offer's bound is checked
+    ///      against it, with loan creation's error, before any state change.
+    function test_4475_handoverRefusesALineBelowTheIncomingBound() public {
+        LibVaipakam.Loan memory ld = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
+        assertEq(uint8(ld.collateralLiquidity), uint8(LibVaipakam.LiquidityStatus.Liquid), "liquid loan");
+        uint16 line = ld.liquidationLtvBpsAtInit;
+        uint256 offerId = _createNewBorrowerOfferBound(0, line + 1, 10_000);
+
+        vm.prank(borrower);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibCollateralStamp.OpeningStampBelowBound.selector,
+                uint256(line),
+                uint256(line) + 1,
+                uint256(ld.liqDiscountBpsAtInit),
+                uint256(10_000)
+            )
+        );
+        PrecloseFacet(address(diamond)).transferObligationViaOffer(activeLoanId, offerId, type(uint64).max);
+    }
+
+    /// @dev #4475 — a bound equal to the loan's stamp passes: the handover
+    ///      either completes or stops at a later check, never at the bound.
+    function test_4475_handoverAtTheLoanStampPassesTheBound() public {
+        LibVaipakam.Loan memory ld = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
+        uint256 offerId =
+            _createNewBorrowerOfferBound(0, ld.liquidationLtvBpsAtInit, ld.liqDiscountBpsAtInit);
+        // Any refusal other than the bound's proves the bound passed.
+        vm.prank(borrower);
+        try PrecloseFacet(address(diamond)).transferObligationViaOffer(activeLoanId, offerId, type(uint64).max) {}
+        catch (bytes memory err) {
+            assertTrue(bytes4(err) != LibCollateralStamp.OpeningStampBelowBound.selector, "bound refused at the stamp");
+        }
     }
 
     /// @dev #1773 — the obligation transfer reads the incoming borrower's offer
@@ -1089,7 +1152,9 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
             }),
             type(uint64).max
         );
@@ -1141,7 +1206,9 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
             }),
             type(uint64).max
         );
@@ -1187,7 +1254,9 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
             }),
             type(uint64).max
         );
@@ -1212,6 +1281,82 @@ contract PrecloseFacetTest is Test {
 
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
         assertEq(loan.borrower, newBorrower);
+        vm.clearMockedCalls();
+    }
+
+    /// @dev #4164 — a takeover offer on the active loan pledging `coll`.
+    function _takeoverOffer(uint256 coll) private returns (uint256 oid) {
+        vm.prank(newBorrower);
+        oid = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+            activeLoanId,
+            LibVaipakam.CreateOfferParams({
+                integrator: address(0),
+                lifecycleFlex: 0,
+                offerType: LibVaipakam.OfferType.Borrower,
+                lendingAsset: mockERC20,
+                amount: PRINCIPAL,
+                interestRateBps: 500,
+                collateralAsset: mockCollateralERC20,
+                collateralAmount: coll,
+                durationDays: 30,
+                assetType: LibVaipakam.AssetType.ERC20,
+                tokenId: 0,
+                quantity: 0,
+                creatorRiskAndTermsConsent: true,
+                prepayAsset: mockERC20,
+                collateralAssetType: LibVaipakam.AssetType.ERC20,
+                collateralTokenId: 0,
+                collateralQuantity: 0,
+                allowsPartialRepay: false,
+                allowsPrepayListing: false,
+                allowsParallelSale: false,
+                amountMax: PRINCIPAL,
+                interestRateBpsMax: 500,
+                collateralAmountMax: coll,
+                periodicInterestCadence: LibVaipakam.PeriodicInterestCadence.None,
+                expiresAt: 0,
+                fillMode: LibVaipakam.FillMode.Partial,
+                refinanceTargetLoanId: 0,
+                useFullTermInterest: false,
+                linkKind: 0,
+                linkMarginBps: 0,
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
+            }),
+            type(uint64).max
+        );
+        LibTestTiming.backdateTerms(address(diamond), oid); // #3443
+        MockVaultWithdraw.deliversAll(address(diamond));
+        vm.mockCall(address(diamond), abi.encodeWithSelector(VaipakamNFTFacet.retirePosition.selector), "");
+        vm.mockCall(address(diamond), abi.encodeWithSelector(VaipakamNFTFacet.mintNFT.selector), "");
+        vm.mockCall(address(diamond), abi.encodeWithSelector(VaipakamNFTFacet.updateNFTStatus.selector), "");
+        vm.mockCall(address(diamond), abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector), abi.encode(2e18));
+    }
+
+    /// @dev #4164 (PRC-540, PRC-541) / #4475 — the handover asks the
+    ///      collateral's one admission host with the WHOLE new pledge and the
+    ///      incoming offer's bound, and a refusal there refuses the handover
+    ///      by name and moves nothing. (The host's rule, a larger pledge only
+    ///      and the bound on the loan's stamp, is CollateralConcentrationTest's.)
+    /// @custom:statement PRC-540
+    /// @custom:statement PRC-541
+    function testTransferObligation_PastTheLimit_PledgingMore_Refused() public {
+        uint256 old = LoanFacet(address(diamond)).getLoanDetails(activeLoanId).collateralAmount;
+        uint256 oid = _takeoverOffer(old + 1);
+        bytes memory refusal =
+            abi.encodeWithSelector(IVaipakamErrors.ExposureLimitReached.selector, mockCollateralERC20, 0, old + 1);
+        vm.mockCallRevert(
+            address(diamond),
+            abi.encodeWithSelector(
+                CollateralConcentrationFacet.requireHandoverAdmitted.selector, activeLoanId, old + 1, 0, 10_000
+            ),
+            refusal
+        );
+        vm.prank(borrower);
+        vm.expectRevert(refusal);
+        PrecloseFacet(address(diamond)).transferObligationViaOffer(activeLoanId, oid, type(uint64).max);
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(activeLoanId).borrower, borrower);
         vm.clearMockedCalls();
     }
 
@@ -1290,7 +1435,9 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
             }),
             type(uint64).max
         );
@@ -1355,7 +1502,9 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
             }),
             type(uint64).max
         );
@@ -1427,7 +1576,9 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
             }),
             type(uint64).max
         );
@@ -1541,7 +1692,9 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
             }),
             type(uint64).max
         );
@@ -1668,7 +1821,9 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
             }),
             type(uint64).max
         );
@@ -1735,7 +1890,9 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
             }),
             type(uint64).max
         );
@@ -1792,7 +1949,9 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
             }),
             type(uint64).max
         );
@@ -1851,7 +2010,9 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
             }),
             type(uint64).max
         );
@@ -2592,7 +2753,9 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
             }),
             type(uint64).max
         );
@@ -2641,7 +2804,9 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
             }),
             type(uint64).max
         );
@@ -2693,7 +2858,9 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
             }),
             type(uint64).max
         );
@@ -2779,7 +2946,9 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
             }),
             type(uint64).max
         );
@@ -2840,7 +3009,9 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
             }),
             type(uint64).max
         );
@@ -2904,7 +3075,9 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
             }),
             type(uint64).max
         );
@@ -2976,7 +3149,9 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
             }),
             type(uint64).max
         );
@@ -3057,7 +3232,9 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
             }),
             type(uint64).max
         );
@@ -3167,7 +3344,9 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
             }),
             type(uint64).max
         );
@@ -3524,7 +3703,9 @@ contract PrecloseFacetTest is Test {
             useFullTermInterest: false,
             linkKind: 0,
             linkMarginBps: 0,
-            rateFarFromAverageAcknowledged: false
+            rateFarFromAverageAcknowledged: false,
+            minLiquidationLtvBps: 0,
+            maxLiqDiscountBps: 10_000
         });
     }
 
@@ -3603,7 +3784,9 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
             }),
             type(uint64).max
         );
@@ -3664,7 +3847,9 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
             }),
             type(uint64).max
         );
@@ -3714,7 +3899,9 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
             }),
             type(uint64).max
         );
@@ -3772,7 +3959,9 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
             }),
             type(uint64).max
         );
@@ -3963,7 +4152,9 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
             }),
             type(uint64).max
         );
@@ -4019,7 +4210,9 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
             }),
             type(uint64).max
         );
@@ -4090,7 +4283,9 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
             }),
             type(uint64).max
         );
@@ -4158,7 +4353,9 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
             }),
             type(uint64).max
         );

@@ -722,6 +722,7 @@ contract Launch is Script {
         d.feedRegistry = Deployments.readFeedRegistryOptional();
         d.rewardRole = _rewardRoleIntent();
         d.urgentApprovers = urgentApproverException();
+        d.keeperSend = _keeperSendIntent();
     }
 
     /// @notice #4273 — the accounts the owner's reviewed exception allows to
@@ -742,6 +743,19 @@ contract Launch is Script {
             "Launch: urgent-approver-exception.json must state decidedBy and reason - the exception is the owner's recorded decision"
         );
         approvers = vm.parseJsonAddressArray(json, ".approvers");
+    }
+
+    /// @dev #4454 — the operator's declaration of how the keeper sends its
+    ///      confidence readings (`KEEPER_READING_SEND`: `private-varied` or
+    ///      `public`; unset leaves it undeclared, so the row is NOT CHECKED).
+    function _keeperSendIntent() private view returns (LibLaunchReadiness.KeeperSendIntent) {
+        string memory v = vm.envOr("KEEPER_READING_SEND", string(""));
+        if (keccak256(bytes(v)) == keccak256("private-varied")) {
+            return LibLaunchReadiness.KeeperSendIntent.PrivateVaried;
+        }
+        if (keccak256(bytes(v)) == keccak256("public")) return LibLaunchReadiness.KeeperSendIntent.Public;
+        if (bytes(v).length != 0) revert("KEEPER_READING_SEND: private-varied or public");
+        return LibLaunchReadiness.KeeperSendIntent.Undeclared;
     }
 
     /// @dev #3824 — the reward role follows the chain's "not installed"

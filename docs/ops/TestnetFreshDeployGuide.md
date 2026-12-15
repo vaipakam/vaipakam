@@ -447,8 +447,8 @@ orphan guard; `[0a]` archive + manifest; `[0b]` retired-Diamond seed attempt;
 Inside `DeployDiamond` (DeployDiamond.s.sol steps 5c–6z) — **all automatic,
 no manual step**: PositionNFT (5c, `initializeNFT`), feed registry + PriceGuard
 + ProtocolRegistry (5c-ii; registry seeded with `PRICE_GUARD`, 3-day delay),
-`initializeProtocolRegistry` (5c-iii, fixes the USD numeraire), backstop vault
-(5c-iv), VaultProtection + vault implementation + VaultBeacon (5d,
+`initializeProtocolRegistry` (5c-iii, fixes the USD numeraire), aggregator
+adapter template (5c-iv), VaultProtection + vault implementation + VaultBeacon (5d,
 `initializeVaultBeacon`; checks `getTreasury()==TREASURY_ADDRESS`), reward
 custody holder bound (5d-ii), Diamond **left paused** (5e), matcher on (5f),
 roles moved deployer→admin (6), vault address derivation check (6z), artifact
@@ -779,7 +779,7 @@ shows the restored values.
 - Periodic interest, auto-lend/refinance flags: ship off; owner decision.
 - Nothing to do for: PriceGuard (built in DeployDiamond, completed by
   ConfigureOracle), ProtocolRegistry (seeded at construction), VaultBeacon,
-  PositionNFT, backstop vault, LaunchGate (deployed in `contracts`), feed
+  PositionNFT, LaunchGate (deployed in `contracts`), feed
   registry testnet delay (DeployFeedRegistry), treasury (immutable), matcher
   flag (on). The DeployDiamond comment saying swap adapters etc. "join through
   the registry's delayed add" and a "vault registry seeded" launch check is

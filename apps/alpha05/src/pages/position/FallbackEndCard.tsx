@@ -30,6 +30,7 @@ import { ActionFlow, reviewIdentity, type Recheck } from '../../shared/ui/Action
 import { Notice } from '../../shared/ui/Notice';
 import { formatSpan, formatUtc, shortAddress } from '../../shared/ui/format';
 import { useNow } from '../../shared/ui/useNow';
+import { isOverdue } from '../../shared/runYourself/steps';
 
 type Hex = `0x${string}`;
 
@@ -124,6 +125,13 @@ function EndFacts({ end, lender, canOpen, onOpen }: { end: FallbackEnd; lender: 
       {state.kind === 'finishable' && (
         <>
           <p className="tier-a">{text('fallbackEnd.finishableNow')}</p>
+          {/* #4428 — the runner has missed its turn: said, so a party knows
+              the finish is theirs to send. */}
+          {isOverdue('finish', end.endAt, end.chainNow) && (
+            <p className="tier-a" data-testid="fallback-end-overdue">
+              {text('runYourself.overdueFinish')}
+            </p>
+          )}
           {canOpen && (
             <button type="button" className="btn" data-testid="fallback-finish-open" onClick={onOpen}>
               {text('fallbackEnd.finishButton')}

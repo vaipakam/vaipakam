@@ -112,6 +112,7 @@ import { ceilingOf } from './signedOfferEip712';
 import { indexerPublishPrepayListing } from './openseaPublish';
 import { recordPositionMove } from './positionFlowMoves';
 import { isSettingsHistoryEvent, maybeRefreshProtocolConfig, readSettingsAt } from './configSnapshot';
+import { refreshOutageWindow } from './outageWindowSnapshot';
 import {
   collectPushHints,
   pushHintStats,
@@ -2596,6 +2597,9 @@ async function runChainPass(
       blockNumber: lastBlock,
       headBlock: head,
     });
+    // #3525 — the sequencer outage window, once per pass: no event announces
+    // it, so it cannot ride the event-gated refresh above.
+    await refreshOutageWindow({ env, chainId, client, diamond, headBlock: head });
     // #1213 PR 2 (Codex #1298 r1) — the calendar sweep is TIME-driven
     // for the same reason: a loan enters its T-7d/T-1d/grace window by
     // clock alone, with no new block or log. This caught-up path is
@@ -3351,6 +3355,8 @@ async function runChainPass(
     blockNumber: scanTo,
     headBlock: head,
   });
+  // #3525 — the sequencer outage window, once per pass (see the quiet path).
+  await refreshOutageWindow({ env, chainId, client, diamond, headBlock: head });
 
   // #1213 PR 2 — the TIME-derived calendar rows (maturity T-7d / T-1d,
   // grace entered): no event fires when a due date approaches, so a
@@ -7099,20 +7105,6 @@ export async function processLoanLogs(
       // the loan `active`.
       const r = await flipLoanStatus(env, chainId, a, log, 'defaulted');
       if (r) statusUpdates++;
-      await _clearClosedLoanSideTables(env, chainId, Number(a.loanId as bigint));
-    } else if (log.eventName === 'BackstopAbsorbedLoan') {
-      // #630 backstop Role B — the liquidator-of-last-resort bought out the
-      // lender slice of a FallbackPending loan for cash. This is the lender-side
-      // terminal: the loan goes Defaulted (the backstop took the collateral; the
-      // borrower keeps any residual claim). A co-emitted `LoanSettled` in the same
-      // tx (when the borrower has nothing left) then flips defaulted → settled via
-      // the handler below. Without this branch an absorbed loan would never leave
-      // FallbackPending in the index (it emits no `LenderFundsClaimed`).
-      const r = await flipLoanStatus(env, chainId, a, log, 'defaulted');
-      if (r) statusUpdates++;
-      // Mirror LoanDefaulted: clear any indexed prepay-listing
-      // row on this terminal so the frontend can't serve a stale live listing
-      // (the on-chain LibPrepayCleanup clear emits no cancel event).
       await _clearClosedLoanSideTables(env, chainId, Number(a.loanId as bigint));
     } else if (log.eventName === 'FallbackFinishedInKind') {
       // #3865 — a loan left in the fallback state past its dated end was

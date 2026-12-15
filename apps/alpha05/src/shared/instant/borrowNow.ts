@@ -345,6 +345,8 @@ export function instantRequest(t: BorrowNowTerms, minTotal: bigint, validUntil: 
     validUntil,
     riskAndTermsConsent: true,
     rateFarFromAverageAcknowledged: false,
+    minLiquidationLtvBps: 0, // #4475 — no bound on the opening stamp
+    maxLiqDiscountBps: 10_000,
     borrowingId: NEW_BORROWING,
   };
 }

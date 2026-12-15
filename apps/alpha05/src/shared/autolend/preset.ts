@@ -6,14 +6,14 @@
  * a switch on the form and a line on the review, and each one that is on adds
  * its own step to the ONE batch that sets the Auto-lend slot:
  *
- * - **Re-lend repayments for me**: the platform's keeper gets the roll action
- *   (`KEEPER_ACTION_AUTO_ROLL`) and nothing else, added to what it already
- *   holds. Keeper access is switched on only where no other approval exists
- *   for it to bring back; where the wallet switched access off and still has
- *   keepers approved, the line is NOT pre-selected, and switching it on needs
- *   the list of every keeper and the actions it would regain confirmed.
- *   Never offered where the platform token is the lending asset (the protocol
- *   never rolls it).
+ * - **Re-lend repayments for me**: the slot's own "lend again what comes
+ *   back" setting (`setRelendReturns`, #3934 K3). On, anyone may put a
+ *   repaid loan's money back behind the slot, inside its limits, so the
+ *   platform's keeper needs no permission for it; off, only the owner may.
+ *   The batch states the choice explicitly either way. Pre-selected only
+ *   where the platform's keeper runs the roll step on this network (#3763
+ *   rule 7: an "on" nobody runs is not a re-lend). Never offered where the
+ *   platform token is the lending asset (the protocol never rolls it).
  * - **Interest by time**: the slot's `acceptsProRata`.
  * - **Fill instant borrows / Renew loans this slot made / Take over other
  *   lenders' loans at face value**: the instant market's three consents
@@ -24,12 +24,11 @@
  * Everything here is pure or a read; the form and the review build on it.
  */
 import { parseEventLogs, type Abi, type Log, type PublicClient } from 'viem';
-import { InstantMarketFacetABI } from '@vaipakam/contracts/abis';
+import { InstantMarketFacetABI, LendingBalanceFacetABI, LenderIntentViewFacetABI } from '@vaipakam/contracts/abis';
 import { refusalFromError } from '../eligibility/refusal';
 import { chainValidUntil } from '../tx/deadline';
 import { isRevert } from '../tx/simulate';
 import { VPFITokenFacetABI } from '@vaipakam/contracts/abis';
-import { addRoom, changeCall, liveActions, networkKeeper, PROFILE_ABI, readKeeperSettings, type KeeperChange, type KeeperGrant, type KeeperSettings } from '../keepers/keepers';
 import type { BatchStep } from '../tx/batch';
 import { readKeeperSteps, ROLL_STEP, runnerState, type RunnerState } from '../keepers/keeperSteps';
 import type { IndexerClient } from '../reads/world/indexerClient';
@@ -38,9 +37,8 @@ import { routeState, selectorOf } from '../capability/routes';
 type Hex = `0x${string}`;
 
 export const INSTANT = InstantMarketFacetABI as Abi;
-
-/** The protocol's `KEEPER_ACTION_AUTO_ROLL` bit. */
-export const AUTO_ROLL = 1 << 7;
+const BALANCE = LendingBalanceFacetABI as Abi;
+const INTENT_VIEW = LenderIntentViewFacetABI as Abi;
 
 /** The lender's choices, as switched on the form. */
 export interface LendPreset {
@@ -68,63 +66,30 @@ export const PRESELECTED: LendPreset = { relend: true, proRata: true, fills: tru
  *  the form says it is not known, never a guess. */
 export type InstantAvailability = 'available' | 'market-off' | 'pair-not-eligible' | 'unknown';
 
-/** What "Re-lend repayments for me" means for this wallet now. */
+/** What "Re-lend repayments for me" stands on for this slot now. */
 export type RelendState =
-  /** Keeper access on and the platform's keeper already holds the roll. */
-  | { kind: 'given' }
   /** The platform token is the lending asset: the protocol never rolls it. */
   | { kind: 'vpfi' }
-  /** The keeper settings could not be read. */
+  /** The lending asset or the slot's setting could not be read. */
   | { kind: 'unknown' }
-  /** This network's deployment record names no platform keeper. */
-  | { kind: 'no-keeper' }
-  /** The platform's keeper is not approved and the wallet holds the most
-   *  approvals the protocol allows. */
-  | { kind: 'full' }
-  /** The changes the batch would carry. `regain` lists every keeper approval
-   *  that switching keeper access back on would bring back (empty when access
-   *  is on or nothing is approved); a non-empty list must be confirmed.
-   *  `kept` is every other grantable action the platform's keeper already
-   *  holds: the batch adds the roll beside them and removes none of them. A
-   *  retired bit it still holds grants nothing and is refused on the way
-   *  back, so the batch clears it. */
-  | { kind: 'grant'; changes: KeeperChange[]; regain: KeeperGrant[]; kept: number };
+  /** The slot's setting as it reads now (`getRelendReturns`): `on` is what
+   *  applies, `chosen` whether the owner set it (unset, a slot with no end
+   *  date lends again and one with an end date does not). The batch can
+   *  state either choice. */
+  | { kind: 'ready'; on: boolean; chosen: boolean };
 
-/** The re-lend line's state from the wallet's keeper settings. */
-export function relendState(settings: KeeperSettings | null, keeper: Hex | null, vpfi: boolean | null): RelendState {
+/** The re-lend line's state from the reads. */
+export function relendState(vpfi: boolean | null, setting: { on: boolean; chosen: boolean } | null): RelendState {
   if (vpfi === true) return { kind: 'vpfi' };
-  if (keeper === null) return { kind: 'no-keeper' };
-  if (vpfi === null || settings === null) return { kind: 'unknown' };
-  const grant = settings.keepers.find((k) => k.keeper.toLowerCase() === keeper.toLowerCase()) ?? null;
-  const holdsRoll = grant !== null && (grant.actions & AUTO_ROLL) !== 0;
-  if (settings.access && holdsRoll) return { kind: 'given' };
-  const changes: KeeperChange[] = [];
-  if (grant === null) {
-    if (addRoom(settings) !== 'open') return { kind: 'full' };
-    changes.push({ kind: 'approve', keeper, actions: AUTO_ROLL });
-  } else if (!holdsRoll) {
-    changes.push({ kind: 'actions', keeper, actions: liveActions(grant.actions) | AUTO_ROLL });
-  }
-  if (!settings.access) changes.push({ kind: 'access', on: true });
-  const kept = grant !== null ? liveActions(grant.actions) & ~AUTO_ROLL : 0;
-  return { kind: 'grant', changes, regain: settings.access ? [] : settings.keepers, kept };
+  if (vpfi === null || setting === null) return { kind: 'unknown' };
+  return { kind: 'ready', on: setting.on, chosen: setting.chosen };
 }
 
-/** A key for the keeper list a lender confirmed: a list that moved after the
- *  confirmation is not the list confirmed. */
-export function regainKey(regain: readonly KeeperGrant[]): string {
-  return regain
-    .map((g) => `${g.keeper.toLowerCase()}:${g.actions}`)
-    .sort()
-    .join(',');
-}
-
-/** Whether the re-lend line opens pre-selected: where it can be given, the
- *  platform's keeper runs the roll step on this network (#3763 rule 7: the
- *  permission is not the run), and switching access on would bring no other
- *  approval back. */
+/** Whether the re-lend line opens pre-selected: where it can be set and the
+ *  platform's keeper runs the roll step on this network (#3763 rule 7: an
+ *  "on" nobody runs is not a re-lend). */
 export function relendPreselected(state: RelendState, roll: RunnerState): boolean {
-  return state.kind === 'grant' && state.regain.length === 0 && roll === 'running';
+  return state.kind === 'ready' && roll === 'running';
 }
 
 /** The choices the form opens on: the lender's remembered choices, or the
@@ -133,8 +98,7 @@ export function relendPreselected(state: RelendState, roll: RunnerState): boolea
  *  choice; the form re-opens on the facts once they arrive. */
 export function openingPreset(remembered: LendPreset | null, state: RelendState | null, roll: RunnerState | null = null): LendPreset {
   const base = remembered ?? PRESELECTED;
-  const may =
-    state === null || state.kind === 'given' || (roll !== null && relendPreselected(state, roll)) || (roll === null && state.kind === 'grant' && state.regain.length === 0);
+  const may = state === null || (roll !== null ? relendPreselected(state, roll) : state.kind === 'ready');
   return { ...base, relend: base.relend && may, renewal: RENEWAL_BUILT && base.renewal };
 }
 
@@ -157,37 +121,23 @@ export interface EffectivePreset {
   fills: boolean;
   renewal: boolean;
   takeover: boolean;
-  /** The keeper changes the batch carries (empty when none). */
-  keeper: KeeperChange[];
-  /** The re-lend outcome the review states. */
-  relend: 'given' | 'granted' | 'off' | 'vpfi' | 'unknown' | 'no-keeper' | 'full' | 'unconfirmed';
+  /** The re-lend outcome the review states: what applies after the batch. */
+  relend: 'on' | 'off' | 'vpfi' | 'unknown';
+  /** Whether the batch states it (`setRelendReturns`); a change of an
+   *  existing slot leaves the slot's setting as it is. */
+  relendStep: boolean;
 }
 
-/** The choices as the batch carries them. `confirmed` is the `regainKey` the
- *  lender confirmed, or null. */
-export function effectivePreset(p: LendPreset, state: RelendState, availability: InstantAvailability, confirmed: string | null): EffectivePreset {
-  const off = instantOff(p.proRata, availability);
+/** The choices as the batch carries them. `solverOnly`: the record the
+ *  setup replaces keeps fills to the services the lender allowed
+ *  (`requiresKeeperAuth`), which the instant market refuses
+ *  (`InstantSlotSolverOnly`), so no instant-market consent is sent. */
+export function effectivePreset(p: LendPreset, state: RelendState, availability: InstantAvailability, solverOnly = false): EffectivePreset {
+  const off = instantOff(p.proRata, availability, solverOnly);
   const instant = off === null;
-  let keeper: KeeperChange[] = [];
-  let relend: EffectivePreset['relend'];
-  switch (state.kind) {
-    case 'given':
-    case 'vpfi':
-    case 'unknown':
-    case 'no-keeper':
-    case 'full':
-      relend = state.kind;
-      break;
-    case 'grant':
-      if (!p.relend) relend = 'off';
-      else if (state.regain.length > 0 && confirmed !== regainKey(state.regain)) relend = 'unconfirmed';
-      else {
-        relend = 'granted';
-        keeper = state.changes;
-      }
-      break;
-  }
-  return { proRata: p.proRata, fills: instant && p.fills, renewal: RENEWAL_BUILT && instant && p.renewal, takeover: instant && p.takeover, keeper, relend };
+  const ready = state.kind === 'ready';
+  const relend: EffectivePreset['relend'] = ready ? (p.relend ? 'on' : 'off') : state.kind;
+  return { proRata: p.proRata, fills: instant && p.fills, renewal: RENEWAL_BUILT && instant && p.renewal, takeover: instant && p.takeover, relend, relendStep: ready };
 }
 
 /** A change of an existing slot's terms: setting the terms clears the
@@ -196,15 +146,18 @@ export function effectivePreset(p: LendPreset, state: RelendState, availability:
  *  no keeper permission. `cleared` when the slot had a consent the batch
  *  cannot send again (interest by time switched off, or the market no longer
  *  takes the pair): the review says so. An availability that could not be
- *  read sends them again and lets the dry run decide. */
+ *  read sends them again and lets the dry run decide. The re-lend setting is
+ *  kept across the change; where the owner never set it, it follows the
+ *  slot's end date as changed (`openEnded`: no end date lends again). */
 export function changeEffective(
   record: InstantSlotRecord | null,
   proRata: boolean,
   availability: InstantAvailability,
   state: RelendState,
+  openEnded: boolean,
 ): { effective: EffectivePreset; cleared: boolean } {
-  const relend: EffectivePreset['relend'] = state.kind === 'given' || state.kind === 'vpfi' || state.kind === 'unknown' || state.kind === 'no-keeper' ? state.kind : 'off';
-  const none = { proRata, fills: false, renewal: false, takeover: false, keeper: [], relend };
+  const relend: EffectivePreset['relend'] = state.kind !== 'ready' ? state.kind : (state.chosen ? state.on : openEnded) ? 'on' : 'off';
+  const none = { proRata, fills: false, renewal: false, takeover: false, relend, relendStep: false };
   if (record === null || !anyInstant(record)) return { effective: none, cleared: false };
   if (!proRata || availability === 'market-off' || availability === 'pair-not-eligible') return { effective: none, cleared: true };
   return { effective: { ...none, fills: record.fills, renewal: RENEWAL_BUILT && record.renewal, takeover: record.takeover }, cleared: false };
@@ -217,16 +170,19 @@ export function anyInstant(e: Pick<EffectivePreset, 'fills' | 'renewal' | 'takeo
 
 /** The steps the choices add to the slot's batch, after its terms and its
  *  funding: the instant-market consents (they need the slot active and taking
- *  interest by time, which the terms set in the same batch), then the keeper
- *  changes. */
+ *  interest by time, which the terms set in the same batch), then the re-lend
+ *  setting (it needs the slot active, which the terms make it). */
 export function presetSteps(e: EffectivePreset, lending: Hex, collateral: Hex, slot: number, validUntil: bigint): BatchStep[] {
   const steps: BatchStep[] = [];
   if (anyInstant(e)) steps.push({ abi: INSTANT, functionName: 'setInstantSlot', args: [lending, collateral, slot, e.fills, e.renewal, e.takeover, true, validUntil] });
-  for (const c of e.keeper) {
-    const call = changeCall(c);
-    steps.push({ abi: PROFILE_ABI, functionName: call.functionName, args: call.args });
-  }
+  if (e.relendStep && (e.relend === 'on' || e.relend === 'off')) steps.push({ abi: BALANCE, functionName: 'setRelendReturns', args: [lending, collateral, slot, e.relend === 'on'] });
   return steps;
+}
+
+/** The slot's re-lend setting as it reads now. */
+export async function readRelendSetting(c: PublicClient, diamond: Hex, owner: Hex, lending: Hex, collateral: Hex, slot: number): Promise<{ on: boolean; chosen: boolean }> {
+  const r = (await c.readContract({ address: diamond, abi: INTENT_VIEW, functionName: 'getRelendReturns', args: [owner, lending, collateral, slot] })) as readonly [boolean, boolean];
+  return { on: r[0], chosen: r[1] };
 }
 
 /** A slot's instant-market consents as recorded. */
@@ -311,9 +267,8 @@ const VPFI_TOKEN = VPFITokenFacetABI as Abi;
 export interface PresetFacts {
   relend: RelendState;
   instant: InstantAvailability;
-  /** The platform's keeper on this network, from the deployment record. */
-  keeper: Hex | null;
-  /** Whether that keeper runs the roll step on this network (#3763 rule 7). */
+  /** Whether the platform's keeper runs the roll step on this network
+   *  (#3763 rule 7). */
   roll: RunnerState;
 }
 
@@ -328,28 +283,26 @@ export async function readPresetFacts(
   c: PublicClient,
   diamond: Hex,
   account: Hex,
-  chainId: number,
   lending: Hex,
   collateral: Hex,
   slot: number,
   roll: RunnerState,
 ): Promise<PresetFacts> {
-  const keeper = networkKeeper(chainId);
-  const [vpfi, settings, instant] = await Promise.all([
+  const [vpfi, setting, instant] = await Promise.all([
     (c.readContract({ address: diamond, abi: VPFI_TOKEN, functionName: 'getVPFIToken' }) as Promise<Hex>).then(
       (v) => v.toLowerCase() === lending.toLowerCase(),
       () => null,
     ),
-    readKeeperSettings(c, diamond, account).catch(() => null),
+    readRelendSetting(c, diamond, account, lending, collateral, slot).catch(() => null),
     readInstantAvailability(c, diamond, account, lending, collateral, slot),
   ]);
-  return { relend: relendState(settings, keeper, vpfi), instant, keeper, roll };
+  return { relend: relendState(vpfi, setting), instant, roll };
 }
 
 /** A key for the facts, so a review that read different ones says so. */
 export function presetFactsKey(f: PresetFacts): string {
   const r = f.relend;
-  const relend = r.kind === 'grant' ? `grant:${r.changes.map((c) => JSON.stringify(c)).join(';')}:${regainKey(r.regain)}` : r.kind;
+  const relend = r.kind === 'ready' ? `ready:${r.on}:${r.chosen}` : r.kind;
   return `${relend}|${f.instant}|${f.roll}`;
 }
 
@@ -404,28 +357,26 @@ export function rememberRuns(chainId: number, account: Hex, runs: 'once' | 'keep
 }
 
 /** What the batch's own logs record of the choices: the instant-market
- *  consents set on this slot, and the platform keeper's actions and the
- *  wallet's keeper access as changed (null where no such log). */
+ *  consents set on this slot, and its re-lend setting as set (null where no
+ *  such log). */
 export interface PresetLogs {
   instant: { fills: boolean; renewal: boolean; takeover: boolean } | null;
-  keeperActions: number | null;
-  access: boolean | null;
+  relend: boolean | null;
 }
 
-export function presetLogs(logs: readonly Log[], diamond: Hex, account: Hex, lending: Hex, collateral: Hex, slot: number, keeper: Hex | null): PresetLogs {
+export function presetLogs(logs: readonly Log[], diamond: Hex, account: Hex, lending: Hex, collateral: Hex, slot: number): PresetLogs {
   const same = (a: unknown, b: Hex) => typeof a === 'string' && a.toLowerCase() === b.toLowerCase();
   const mine = logs.filter((l) => l.address.toLowerCase() === diamond.toLowerCase()) as Log[];
-  const events = [...parseEventLogs({ abi: INSTANT, logs: mine, strict: false }), ...parseEventLogs({ abi: PROFILE_ABI, logs: mine, strict: false })] as unknown as {
+  const events = [...parseEventLogs({ abi: INSTANT, logs: mine, strict: false }), ...parseEventLogs({ abi: BALANCE, logs: mine, strict: false })] as unknown as {
     eventName: string;
     args: Record<string, unknown>;
   }[];
-  const out: PresetLogs = { instant: null, keeperActions: null, access: null };
+  const out: PresetLogs = { instant: null, relend: null };
   for (const e of events) {
     const a = e.args;
-    if (e.eventName === 'InstantSlotSet' && same(a.owner, account) && same(a.lendingAsset, lending) && same(a.collateralAsset, collateral) && Number(a.slot) === slot)
-      out.instant = { fills: a.fills === true, renewal: a.renewal === true, takeover: a.takeover === true };
-    if (e.eventName === 'KeeperActionsUpdated' && keeper !== null && same(a.user, account) && same(a.keeper, keeper)) out.keeperActions = Number(a.actions);
-    if (e.eventName === 'KeeperAccessUpdated' && same(a.user, account)) out.access = a.enabled === true;
+    const thisSlot = same(a.owner, account) && same(a.lendingAsset, lending) && same(a.collateralAsset, collateral) && Number(a.slot) === slot;
+    if (e.eventName === 'InstantSlotSet' && thisSlot) out.instant = { fills: a.fills === true, renewal: a.renewal === true, takeover: a.takeover === true };
+    if (e.eventName === 'RelendReturnsSet' && thisSlot) out.relend = a.enabled === true;
   }
   return out;
 }

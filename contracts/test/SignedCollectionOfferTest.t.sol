@@ -109,6 +109,7 @@ contract SignedCollectionOfferTest is SetupTest {
         t.allowsParallelSale = o.allowsParallelSale;
         t.periodicInterestCadence = o.periodicInterestCadence;
         t.riskAndTermsConsent = true;
+        t.maxLiqDiscountBps = 10_000; // #4475 — a bound of none
         t.acknowledgedIlliquidCollateralAsset = address(nft);
         t.nonce = ++nonceSeq;
         t.deadline = block.timestamp + 1 hours;

@@ -3,7 +3,7 @@ name: Chain checker
 # WHY THIS EXISTS (#4430). Every screen and every keeper pass reads the
 # indexer, and the indexer's own builder cannot be the one who checks it.
 # This job reads each chain through its OWN node (a second RPC provider, the
-# secret CHAIN_CHECKER_RPC_URLS) and compares what the indexer serves with
+# secret CHAIN_CHECKER_RPC_URLS in the main-only environment) and compares what the indexer serves with
 # what the chain says at one pinned block: the open loans and offers, each
 # open loan's status, principal and the two position-token holders, the
 # Auto-lend capital against the lend book, a random sample of activity rows
@@ -67,7 +67,12 @@ jobs:
       - run: pnpm --filter @vaipakam/chain-checker test
 
   probe:
-    if: github.event_name != 'pull_request'
+    # The node URLs are a secret: it lives in the `main-only` environment,
+    # whose branch rule admits only main (ProjectProcedures §7.7), so a run of
+    # a pushed branch's copy of this file receives none of it. The ref check
+    # says the same thing in the file, for a reader.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    environment: main-only
     runs-on: ubuntu-latest
     # Each read is capped at 20 s and the reads are bounded (5,000 rows per
     # list, 8 sampled activity rows), so a run this long is hung; the alert

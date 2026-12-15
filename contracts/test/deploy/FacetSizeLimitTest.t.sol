@@ -6,6 +6,7 @@ import {console} from "forge-std/console.sol";
 import {DiamondFacetNames} from "./DiamondFacetNames.sol";
 import {LaunchGate} from "../../src/governance/LaunchGate.sol";
 import {LaunchCrossChainChecks} from "../../src/governance/LaunchCrossChainChecks.sol";
+import {LaunchPriceChecks} from "../../src/governance/LaunchPriceChecks.sol";
 import {PriceGuard} from "../../src/oracle/PriceGuard.sol";
 import {PriceGuardReader} from "../../src/oracle/PriceGuardReader.sol";
 import {SequencerOutageClock} from "../../src/oracle/SequencerOutageClock.sol";
@@ -88,7 +89,7 @@ contract FacetSizeLimitTest is Test, DiamondFacetNames {
 
     /// @notice Every facet's runtime bytecode must be within EIP-170.
     function test_EveryFacetUnderEip170SizeLimit() public view {
-        string[162] memory facets = cutFacetNames();
+        string[164] memory facets = cutFacetNames();
         for (uint256 i; i < facets.length; ++i) {
             _assertUnderLimit(facets[i]);
         }
@@ -139,6 +140,7 @@ contract FacetSizeLimitTest is Test, DiamondFacetNames {
     function test_LaunchGateUnderSizeLimits() public view {
         _assertUnderLimit("LaunchGate");
         _assertUnderLimit("LaunchCrossChainChecks");
+        _assertUnderLimit("LaunchPriceChecks");
         assertLe(
             type(LaunchGate).creationCode.length,
             EIP3860_INITCODE_LIMIT,
@@ -148,6 +150,11 @@ contract FacetSizeLimitTest is Test, DiamondFacetNames {
             type(LaunchCrossChainChecks).creationCode.length,
             EIP3860_INITCODE_LIMIT,
             "LaunchCrossChainChecks initcode exceeds the EIP-3860 limit"
+        );
+        assertLe(
+            type(LaunchPriceChecks).creationCode.length,
+            EIP3860_INITCODE_LIMIT,
+            "LaunchPriceChecks initcode exceeds the EIP-3860 limit"
         );
     }
 
@@ -185,7 +192,7 @@ contract FacetSizeLimitTest is Test, DiamondFacetNames {
     ///         actually OVER the limit is failed by the test above, which is
     ///         where enforcement belongs.
     function test_ReportFacetsNearSizeLimit() public view {
-        string[162] memory facets = cutFacetNames();
+        string[164] memory facets = cutFacetNames();
 
         // TWO passes, critical band first (#1842). The report is read top
         // down by someone who did not come looking for it, so the facets
@@ -214,7 +221,7 @@ contract FacetSizeLimitTest is Test, DiamondFacetNames {
     ///      reason the limit test checks it: the Diamond's constructor
     ///      installs it, so it never appears in `cutFacetNames()`.
     function _reportBand(
-        string[162] memory facets,
+        string[164] memory facets,
         uint256 lo,
         uint256 hi,
         string memory label

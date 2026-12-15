@@ -72,6 +72,21 @@ describe('the signed accept terms', () => {
     expect(shown.acknowledgedIlliquidLendingAsset).toBe(ZERO_ADDRESS);
   });
 
+  it('sign a sale take against the running loan, not the listing', () => {
+    const ctx = {
+      acceptor: BORROWER,
+      linkedLoanId: 4n,
+      riskTermsHash: `0x${'ab'.repeat(32)}` as Hex,
+      nonce: 9n,
+      deadline: 100n,
+      illiquidLending: false,
+      illiquidCollateral: false,
+      sale: { principal: 7n, collateralAmount: 11n, durationDays: 90n },
+    };
+    const m = buildAcceptTerms(offer(), ctx);
+    expect(m).toMatchObject({ amount: 7n, collateralAmount: 11n, durationDays: 90n, linkedLoanId: 4n, interestRateBps: 500n });
+  });
+
   it('draw a 128-bit nonce from the random source', () => {
     expect(freshNonce((b) => b.fill(0xff))).toBe(2n ** 128n - 1n);
     expect(freshNonce((b) => b.fill(0))).toBe(0n);

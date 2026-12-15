@@ -31,6 +31,7 @@ import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {SettlementLegFacet} from "../src/facets/SettlementLegFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
+import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
@@ -175,7 +176,9 @@ contract LenderIntentCapitalTest is SetupTest {
                 useFullTermInterest: true,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
             }),
             type(uint64).max
         );
@@ -734,32 +737,118 @@ contract LenderIntentCapitalTest is SetupTest {
         assertEq(_livePrincipal(), PRINCIPAL, "re-fill live");
     }
 
-    function test_rollIntentLoan_keeperAuthorized() public {
+    /// @dev #3934 (K3) — a slot with no end date lends again what comes back
+    ///      by default, so ANYONE may run the roll; no keeper approval, no
+    ///      capacity charge, and the money goes only into the owner's lending
+    ///      balance.
+    function test_rollIntentLoan_anyoneWhenRelendOn() public {
         uint256 loanId = _fillAndRepay();
-        // Lender authorizes the solver as an AUTO_ROLL keeper.
-        vm.prank(lender);
-        ProfileFacet(address(diamond)).setKeeperAccess(true);
-        vm.prank(lender);
-        ProfileFacet(address(diamond)).approveKeeper(
-            solver, LibVaipakam.KEEPER_ACTION_AUTO_ROLL
+        (bool on, bool chosen) = LenderIntentViewFacet(address(diamond)).getRelendReturns(
+            lender, mockERC20, mockCollateralERC20, 0
         );
-        vm.prank(solver);
+        assertTrue(on, "no end date: on by default");
+        assertFalse(chosen, "the default, not a choice");
+        address stranger = makeAddr("anyRoller");
+        vm.prank(stranger);
         LenderIntentFacet(address(diamond)).rollIntentLoan(loanId);
-        assertGt(_capital(), PRINCIPAL, "keeper rolled on the lender's behalf");
+        assertGt(_capital(), PRINCIPAL, "rolled into the owner's lending balance");
+        assertEq(ERC20(mockERC20).balanceOf(stranger), 0, "the runner receives nothing");
+        // Once per repaid loan: the claim is consumed.
+        vm.prank(stranger);
+        vm.expectRevert(LenderIntentFacet.LenderIntentLoanNotRollable.selector);
+        LenderIntentFacet(address(diamond)).rollIntentLoan(loanId);
     }
 
-    function test_rollIntentLoan_unauthorizedKeeper_reverts() public {
+    /// @dev #3934 (K3) — with the setting off only the owner may roll; even a
+    ///      keeper the owner approved for AUTO_ROLL is refused.
+    function test_rollIntentLoan_onlyOwnerWhenRelendOff() public {
         uint256 loanId = _fillAndRepay();
-        // `solver` was authorized for the FILL but not for AUTO_ROLL.
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit LendingBalanceFacet.RelendReturnsSet(lender, mockERC20, mockCollateralERC20, 0, false);
+        vm.prank(lender);
+        LendingBalanceFacet(address(diamond)).setRelendReturns(mockERC20, mockCollateralERC20, 0, false);
+        (bool on, bool chosen) = LenderIntentViewFacet(address(diamond)).getRelendReturns(
+            lender, mockERC20, mockCollateralERC20, 0
+        );
+        assertFalse(on, "off");
+        assertTrue(chosen, "chosen");
+
         vm.prank(lender);
         ProfileFacet(address(diamond)).setKeeperAccess(true);
         vm.prank(lender);
-        ProfileFacet(address(diamond)).approveKeeper(
-            solver, LibVaipakam.KEEPER_ACTION_SIGNED_FILL
-        );
+        ProfileFacet(address(diamond)).approveKeeper(solver, LibVaipakam.KEEPER_ACTION_SIGNED_FILL);
         vm.prank(solver);
-        vm.expectRevert(IVaipakamErrors.KeeperAccessRequired.selector);
+        vm.expectRevert(abi.encodeWithSelector(
+            LenderIntentFacet.RelendReturnsOff.selector, lender, mockERC20, mockCollateralERC20, uint8(0)
+        ));
         LenderIntentFacet(address(diamond)).rollIntentLoan(loanId);
+
+        vm.prank(lender);
+        LenderIntentFacet(address(diamond)).rollIntentLoan(loanId);
+        assertGt(_capital(), PRINCIPAL, "the owner always may");
+    }
+
+    /// @dev #3934 (K3), PLT-065 — turning "lend again what comes back" on
+    ///      widens the slot's standing commitment, so it asks the strict
+    ///      screen; turning it off narrows it and stays open while the screen
+    ///      cannot be read.
+    function test_relendReturns_onAsksTheStrictScreen() public {
+        _setIntent();
+        MockSanctionsList m = new MockSanctionsList();
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
+        m.setRevertOnRead(true);
+
+        vm.prank(lender);
+        LendingBalanceFacet(address(diamond)).setRelendReturns(mockERC20, mockCollateralERC20, 0, false);
+        (bool on,) = LenderIntentViewFacet(address(diamond)).getRelendReturns(lender, mockERC20, mockCollateralERC20, 0);
+        assertFalse(on, "off is set while the screen is unreadable");
+
+        vm.prank(lender);
+        vm.expectRevert(IVaipakamErrors.SanctionsOracleUnavailable.selector);
+        LendingBalanceFacet(address(diamond)).setRelendReturns(mockERC20, mockCollateralERC20, 0, true);
+
+        m.setRevertOnRead(false);
+        vm.prank(lender);
+        LendingBalanceFacet(address(diamond)).setRelendReturns(mockERC20, mockCollateralERC20, 0, true);
+        (on,) = LenderIntentViewFacet(address(diamond)).getRelendReturns(lender, mockERC20, mockCollateralERC20, 0);
+        assertTrue(on, "on is set once the screen reads clean");
+    }
+
+    /// @dev #3934 (K3) — the choice survives a terms change and is cleared by
+    ///      a cancel; it can only be set on a live slot.
+    function test_relendReturns_keptBySetIntent_clearedByCancel() public {
+        vm.prank(lender);
+        vm.expectRevert(LenderIntentFacet.LenderIntentNotActive.selector);
+        LendingBalanceFacet(address(diamond)).setRelendReturns(mockERC20, mockCollateralERC20, 0, true);
+
+        _setIntent();
+        vm.prank(lender);
+        LendingBalanceFacet(address(diamond)).setRelendReturns(mockERC20, mockCollateralERC20, 0, false);
+        _setIntent(); // a terms change keeps the explicit choice
+        (bool on, bool chosen) = LenderIntentViewFacet(address(diamond)).getRelendReturns(
+            lender, mockERC20, mockCollateralERC20, 0
+        );
+        assertFalse(on, "kept off");
+        assertTrue(chosen, "still chosen");
+
+        vm.prank(lender);
+        LenderIntentFacet(address(diamond)).cancelLenderIntent(mockERC20, mockCollateralERC20, 0);
+        (on, chosen) = LenderIntentViewFacet(address(diamond)).getRelendReturns(
+            lender, mockERC20, mockCollateralERC20, 0
+        );
+        assertFalse(chosen, "cancel clears the choice");
+        assertTrue(on, "back to the default");
+    }
+
+    /// @dev #3934 (K3) — a sold position never rolls, whoever runs it.
+    function test_rollIntentLoan_positionSold_strangerRefused() public {
+        uint256 loanId = _fillAndRepay();
+        uint256 lenderTok = LoanFacet(address(diamond)).getLoanDetails(loanId).lenderTokenId;
+        LibTestPositionNFT.mockHolder(address(diamond), lenderTok, makeAddr("positionBuyer2"));
+        vm.prank(makeAddr("anyRoller2"));
+        vm.expectRevert(LenderIntentFacet.LenderIntentPositionTransferred.selector);
+        LenderIntentFacet(address(diamond)).rollIntentLoan(loanId);
+        vm.clearMockedCalls();
     }
 
     /// @dev If the lender SOLD their position, the buyer is owed the proceeds —

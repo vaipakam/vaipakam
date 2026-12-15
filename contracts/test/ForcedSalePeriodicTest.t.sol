@@ -111,7 +111,9 @@ contract ForcedSalePeriodicTest is SetupTest {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
             }),
             type(uint64).max
         );
@@ -185,6 +187,12 @@ contract ForcedSalePeriodicTest is SetupTest {
         vm.mockCall(
             address(diamond),
             abi.encodeWithSelector(OracleFacet.getCloseOutLiquidityTier.selector, mockCollateralERC20),
+            abi.encode(uint8(3))
+        );
+        // #4083 — the sale floor reads the tier under the confidence cap.
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getEffectiveCloseOutLiquidityTier.selector, mockCollateralERC20),
             abi.encode(uint8(3))
         );
         address[] memory assets = new address[](2);
@@ -514,7 +522,9 @@ contract ForcedSalePeriodicTest is SetupTest {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
             }),
             type(uint64).max
         );
@@ -614,7 +624,7 @@ contract ForcedSalePeriodicTest is SetupTest {
         ClaimFacet(address(diamond)).claimAsBorrower(LOAN);
     }
 
-    /// @dev The in-kind default (illiquid collateral) writes only the
+    /// @dev The in-kind default (collapsed collateral) writes only the
     ///      lender's claim, leaving the borrower's collateral row unwritten.
     ///      The claim pays the held extra and skips that empty row, rather
     ///      than withdrawing an unset asset.
@@ -622,11 +632,12 @@ contract ForcedSalePeriodicTest is SetupTest {
         uint256 held = _heldWhileFlaggedThenDelisted();
 
         vm.warp(startTs + 90 days + LibVaipakam.gracePeriod(90) + 1);
-        // Illiquid collateral takes the in-kind branch (both parties consented).
+        // A collapsed value takes the in-kind branch. (#4474: a live depth
+        // read no longer routes a loan liquid at opening in kind.)
         vm.mockCall(
             address(diamond),
-            abi.encodeWithSelector(OracleFacet.checkLiquidityOnActiveNetwork.selector, mockCollateralERC20),
-            abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
+            abi.encodeWithSelector(RiskFacet.calculateLTV.selector, LOAN),
+            abi.encode(uint256(20_000))
         );
         uint256 sellQuote = defaultQuote(address(diamond), LOAN);
         DefaultedFacet(address(diamond)).triggerDefault(LOAN, sellQuote, _calls());

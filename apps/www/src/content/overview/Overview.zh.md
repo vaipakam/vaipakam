@@ -113,7 +113,7 @@ Rental 结束后（无论是 expiry 还是 default），NFT 会回到 owner 的 
 只有两项 fees，且都很小：
 
 - **利息费 — `{liveValue:treasuryFeeBps}`%**，按你作为 lender 赚到的 **interest** 比例收取（不是 principal 的比例）。在一笔 1,000 USDC、30-day、8% APR 的 loan 中，lender 赚取约 6.58 USDC interest，其中按默认费率约 0.132 USDC 是 利息费。
-- **Loan Initiation Fee**，按 lending amount 一次性收取，由 borrower 在 origination 时支付。其费率在 launch 前正在更新。上文 30 天、1,000 USDC 的 loan，按当前设置费用为 `{liveValue:exampleInitiationFee}` USDC。
+- **Loan Initiation Fee**，按 lending amount 收取、按 loan 期限逐日计算，由 borrower 在 origination 时支付：前 `{liveValue:lifFirstPeriodDays}` 天为 `{liveValue:loanInitiationFeeBps}`%，逐日计算；之后每多一天按每年 `{liveValue:lifYearlyBps}`% 逐日计算。上文 30 天、1,000 USDC 的 loan 费用为 `{liveValue:exampleInitiationFee}` USDC。
 
 这两项 fees 都可以通过在 vault 中持有 VPFI 获得**最高 `{liveValue:tier4DiscountBps}`% discount**（见下文）。在 default 或 liquidation 时，recovered interest 不会收取 利息费 - protocol 不会从 failed loan 中获利。
 

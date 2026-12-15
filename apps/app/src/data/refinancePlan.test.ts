@@ -21,7 +21,7 @@ const reads = vi.hoisted(() => ({
   caps: { enabled: false, maxRateBps: 0, maxNewExpiry: 0n },
   fees: {
     treasuryFeeBps: 200,
-    lifTerms: { baseBps: 20, baseTermDays: 30, yearlyBps: 50, yearDays: 365 },
+    lifTerms: { firstPeriodBps: 20, firstPeriodDays: 30, yearlyBps: 50 },
     maxOfferDurationDays: 365,
   },
   grace: 0n,
@@ -37,12 +37,26 @@ const reads = vi.hoisted(() => ({
   saleBlock: null as string | null,
   offsetBlock: null as string | null,
   payloads: [] as unknown[],
+  // #4475 — what getOpeningStamp answers, and whether the collateral
+  // reads illiquid.
+  stamp: [8000, 500] as [number, number],
+  illiquid: false,
 }));
 
 vi.mock('../contracts/loanLive', () => ({
   LOAN_STATUS_ACTIVE: 0,
   readLoanLive: vi.fn(async () => reads.live),
   loanEndTimeOf: (live: { endTime: bigint }) => live.endTime,
+  // #3525 — the grace end, moved past a sequencer outage window like the
+  // contract's (`LibLoanClock.graceEnd`); fixtures without one never move.
+  graceEndOf: (
+    live: { endTime: bigint; outageWindow?: { downAt: bigint; windowEnd: bigint } },
+    grace: bigint,
+  ) => {
+    const end = live.endTime + grace;
+    const w = live.outageWindow;
+    return w && end >= w.downAt && end < w.windowEnd ? w.windowEnd : end;
+  },
 }));
 // #1558 — the payoff figures and the route come from the contract; the
 // quote reader is stubbed so the plan's use of them is what is pinned.
@@ -71,6 +85,7 @@ vi.mock('../contracts/preflights', () => ({
   assertPositionNftHeldLive: vi.fn(async () => undefined),
   assertAssetNotPausedLive: vi.fn(async () => undefined),
   readGraceSecondsLive: vi.fn(async () => reads.grace),
+  isAssetIlliquidLive: vi.fn(async () => reads.illiquid),
 }));
 vi.mock('./sanctions', () => ({
   assertWalletNotSanctionedLive: vi.fn(async () => {
@@ -88,6 +103,7 @@ vi.mock('./closeOutPlan', () => ({
   offsetLockRefusal: vi.fn(async () => reads.offsetBlock),
 }));
 vi.mock('../lib/offerSchema', () => ({
+  NO_STAMP_BOUND: Object.freeze({ minLiquidationLtvBps: 0, maxLiqDiscountBps: 10_000 }),
   toRefinanceOfferPayload: (_live: unknown, loanId: number, opts: unknown) => {
     const payload = { loanId, ...(opts as object) };
     reads.payloads.push(payload);
@@ -114,7 +130,8 @@ const HOLDER = '0x00000000000000000000000000000000000000b0' as const;
 const ctx: RefinanceCtx = {
   publicClient: {
     getBlock: async () => ({ timestamp: reads.now }),
-    readContract: async () => reads.caps,
+    readContract: async (a: { functionName: string }) =>
+      a.functionName === 'getOpeningStamp' ? reads.stamp : reads.caps,
   } as unknown as PublicClient,
   diamond: '0x000000000000000000000000000000000000d1a0',
   holder: HOLDER,
@@ -132,7 +149,7 @@ const LOAN = {
 const TERMS = { rateBps: 900, durationDays: 30 };
 const FEES = {
   treasuryFeeBps: 200,
-  lifTerms: { baseBps: 20, baseTermDays: 30, yearlyBps: 50, yearDays: 365 },
+  lifTerms: { firstPeriodBps: 20, firstPeriodDays: 30, yearlyBps: 50 },
   maxOfferDurationDays: 365,
 };
 
@@ -148,7 +165,11 @@ beforeEach(() => {
     endTime: 200n * DAY,
     durationDays: 100n,
     periodicInterestCadence: 0,
+    collateralAssetType: AssetType.ERC20,
+    collateralAsset: '0x00000000000000000000000000000000000000a2',
   };
+  reads.stamp = [8000, 500];
+  reads.illiquid = false;
   reads.caps = { enabled: false, maxRateBps: 0, maxNewExpiry: 0n };
   reads.fees = { ...FEES };
   reads.grace = 3n * DAY;
@@ -299,6 +320,7 @@ describe('checkRefinanceRequest at a reviewed request (#3311)', () => {
     expect(rederived.bound).toBeGreaterThan(review.bound);
     const send = (await checkRefinanceRequest(ctx, LOAN, TERMS, FEES, {
       requestExpiry: review.requestExpiry,
+      openingStamp: review.openingStamp,
     })) as RefinanceRequestReady;
     expect(send.kind).toBe('ready');
     expect(send.bound).toBe(review.bound);
@@ -320,6 +342,7 @@ describe('checkRefinanceRequest at a reviewed request (#3311)', () => {
     reads.bound = review.bound + 1n;
     const send = (await checkRefinanceRequest(ctx, LOAN, TERMS, FEES, {
       requestExpiry: review.requestExpiry,
+      openingStamp: review.openingStamp,
     })) as RefinanceRequestReady;
     expect(send.requestExpiry).toBe(review.requestExpiry);
     expect(reviewedBoundMoved(send, review)).toBe(true);
@@ -327,6 +350,7 @@ describe('checkRefinanceRequest at a reviewed request (#3311)', () => {
     reads.bound = review.bound - 1n;
     const shrunk = (await checkRefinanceRequest(ctx, LOAN, TERMS, FEES, {
       requestExpiry: review.requestExpiry,
+      openingStamp: review.openingStamp,
     })) as RefinanceRequestReady;
     expect(reviewedBoundMoved(shrunk, review)).toBe(false);
   });
@@ -336,6 +360,7 @@ describe('checkRefinanceRequest at a reviewed request (#3311)', () => {
     reads.route = 'approval';
     const send = (await checkRefinanceRequest(ctx, LOAN, TERMS, FEES, {
       requestExpiry: review.requestExpiry,
+      openingStamp: review.openingStamp,
     })) as RefinanceRequestReady;
     expect(send.bound).toBe(review.bound);
     expect(reviewedBoundMoved(send, review)).toBe(true);
@@ -344,7 +369,7 @@ describe('checkRefinanceRequest at a reviewed request (#3311)', () => {
   it('forces a re-review once the review is older than the stated chain-time age', async () => {
     expect(REFINANCE_REVIEW_MAX_AGE_SECONDS).toBe(600n);
     const review = (await checkRefinanceRequest(ctx, LOAN, TERMS, FEES)) as RefinanceRequestReady;
-    const pin = { requestExpiry: review.requestExpiry };
+    const pin = { requestExpiry: review.requestExpiry, openingStamp: review.openingStamp };
     reads.now = review.requestExpiry - WINDOW + REFINANCE_REVIEW_MAX_AGE_SECONDS;
     expect(await checkRefinanceRequest(ctx, LOAN, TERMS, FEES, pin)).toMatchObject({ kind: 'ready' });
     reads.now += 1n;
@@ -361,6 +386,7 @@ describe('checkRefinanceRequest at a reviewed request (#3311)', () => {
     reads.now -= 12n;
     const send = (await checkRefinanceRequest(ctx, LOAN, TERMS, FEES, {
       requestExpiry: review.requestExpiry,
+      openingStamp: review.openingStamp,
     })) as RefinanceRequestReady;
     expect(send.kind).toBe('ready');
     expect(send.payload).toMatchObject({ expiresAt: review.requestExpiry });
@@ -387,6 +413,7 @@ describe('planRefinanceForBatch', () => {
     expect(plan.kind).toBe('ready');
     expect(plan.notes).toEqual([
       copy.refinance.whenEndsComposed(copy.refinance.expiresAfterDays(30)),
+      copy.acceptTerms.stampSummary('80%', '5%'),
     ]);
   });
 
@@ -513,5 +540,82 @@ describe('refinanceStatements', () => {
       keepPeriodsCurrent: copy.refinance.periodicWarning,
       cadenceChange: copy.refinance.cadenceChangeNote,
     });
+  });
+});
+
+// #4475 — a refinance request is a borrower's offer, so it carries the
+// bound on the new loan's opening stamp: the figures its review showed.
+describe('the opening-stamp bound on a refinance request (#4475)', () => {
+  it('reads the stamp at review and posts it as the bound', async () => {
+    const review = (await checkRefinanceRequest(ctx, LOAN, TERMS, FEES)) as RefinanceRequestReady;
+    expect(review.openingStamp).toEqual({ liquidationLtvBps: 8000, liqDiscountBps: 500 });
+    expect(review.payload).toMatchObject({
+      stampBound: { minLiquidationLtvBps: 8000, maxLiqDiscountBps: 500 },
+    });
+  });
+
+  it('signs the reviewed figures when the live stamp improved', async () => {
+    const review = (await checkRefinanceRequest(ctx, LOAN, TERMS, FEES)) as RefinanceRequestReady;
+    reads.stamp = [8200, 300];
+    const send = (await checkRefinanceRequest(ctx, LOAN, TERMS, FEES, {
+      requestExpiry: review.requestExpiry,
+      openingStamp: review.openingStamp,
+    })) as RefinanceRequestReady;
+    expect(send.kind).toBe('ready');
+    expect(send.payload).toMatchObject({
+      stampBound: { minLiquidationLtvBps: 8000, maxLiqDiscountBps: 500 },
+    });
+  });
+
+  it.each([
+    ['a lower line', [7900, 500]],
+    ['a larger discount', [8000, 600]],
+  ] as const)('refuses a send when the live stamp moved to %s', async (_label, live) => {
+    const review = (await checkRefinanceRequest(ctx, LOAN, TERMS, FEES)) as RefinanceRequestReady;
+    reads.stamp = [...live];
+    const send = await checkRefinanceRequest(ctx, LOAN, TERMS, FEES, {
+      requestExpiry: review.requestExpiry,
+      openingStamp: review.openingStamp,
+    });
+    expect(send).toMatchObject({ kind: 'refused', reason: copy.match.termsChanged });
+  });
+
+  it('refuses a send whose review showed no stamp for a collateral that stamps now', async () => {
+    const review = (await checkRefinanceRequest(ctx, LOAN, TERMS, FEES)) as RefinanceRequestReady;
+    const send = await checkRefinanceRequest(ctx, LOAN, TERMS, FEES, {
+      requestExpiry: review.requestExpiry,
+      openingStamp: null,
+    });
+    expect(send).toMatchObject({ kind: 'refused', reason: copy.match.termsChanged });
+  });
+
+  it('carries no bound for illiquid collateral', async () => {
+    reads.illiquid = true;
+    const review = (await checkRefinanceRequest(ctx, LOAN, TERMS, FEES)) as RefinanceRequestReady;
+    expect(review.openingStamp).toBeNull();
+    expect(review.payload).toMatchObject({
+      stampBound: { minLiquidationLtvBps: 0, maxLiqDiscountBps: 10_000 },
+    });
+  });
+
+  it('keeps the reviewed bound when the collateral turned illiquid before the send', async () => {
+    const review = (await checkRefinanceRequest(ctx, LOAN, TERMS, FEES)) as RefinanceRequestReady;
+    reads.illiquid = true;
+    const send = (await checkRefinanceRequest(ctx, LOAN, TERMS, FEES, {
+      requestExpiry: review.requestExpiry,
+      openingStamp: review.openingStamp,
+    })) as RefinanceRequestReady;
+    expect(send.kind).toBe('ready');
+    expect(send.payload).toMatchObject({
+      stampBound: { minLiquidationLtvBps: 8000, maxLiqDiscountBps: 500 },
+    });
+  });
+
+  it('states the stamp in the batch notes', async () => {
+    const plan = (await planRefinanceForBatch(ctx, LOAN, TERMS, FEES)) as Ready;
+    expect(plan.notes.at(-1)).toBe(copy.acceptTerms.stampSummary('80%', '5%'));
+    reads.stamp = [8000, 0];
+    const none = (await planRefinanceForBatch(ctx, LOAN, TERMS, FEES)) as Ready;
+    expect(none.notes.at(-1)).toBe(copy.acceptTerms.stampSummaryNoDiscount('80%'));
   });
 });

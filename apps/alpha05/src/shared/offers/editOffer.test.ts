@@ -56,7 +56,6 @@ function record(p: Partial<EditOfferRecord> = {}): EditOfferRecord {
     expiresAt: 0n,
     parallelSaleOrderHash: ZERO_HASH,
     refinanceTargetLoanId: 0n,
-    backstopEligibleAfter: 0n,
     linkKind: 0,
     linkMarginBps: 0,
     ...p,
@@ -197,7 +196,6 @@ describe('editChanged', () => {
     const a = review(o, t);
     expect(editChanged(a, a, copy)).toBeNull();
     expect(editChanged(a, review(record({ amountFilled: 10n }), t), copy)).toBe('offerEdit.changedOffer');
-    expect(editChanged(a, review(record({ backstopEligibleAfter: 5n }), t), copy)).toBe('offerEdit.changedOffer');
     expect(editChanged(a, review(o, t, {}, { minTermsAgeSec: 999n }), copy)).toBe('offerEdit.changedOffer');
     expect(editChanged(a, review(o, t, {}, { paused: true }), copy)).toBe('offerEdit.changedPause');
     expect(editChanged(a, review(o, t, { balance: 1n }), copy)).toBe('repay.changedFunds');
@@ -245,10 +243,6 @@ describe('editReceipt', () => {
     expect(same?.binding).toBe(false);
     expect(same?.value).toMatchObject({ text: expect.stringMatching(/^offerEdit\.same:/) });
   });
-  it('says a backstop opt-in ends', () => {
-    const o = record({ backstopEligibleAfter: 5n });
-    expect(editReceipt(review(o, with_(o, { interestRateBps: 400n })), words, copy).consequences).toContain('offerEdit.backstopEnds');
-  });
 });
 
 const TRANSFER = parseAbi(['event Transfer(address indexed from, address indexed to, uint256 value)']);
@@ -257,8 +251,9 @@ function modifiedLog(offerId: bigint, t: EditTerms): Log {
   const abi = OfferMutateFacetABI as Abi;
   const topics = encodeEventTopics({ abi, eventName: 'OfferModified', args: { offerId, creator: ME } });
   const data = encodeAbiParameters(
-    [{ type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'address' }, { type: 'uint8' }, { type: 'int16' }, { type: 'uint8' }, { type: 'address' }],
-    [t.amount, t.amountMax, t.interestRateBps, t.interestRateBpsMax, t.collateralAmount, t.collateralAmountMax, ZERO_ADDRESS, 0, 0, 0, ME],
+    [{ type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'address' }, { type: 'uint8' }, { type: 'int16' }, { type: 'uint8' }, { type: 'address' },
+      { type: 'tuple', components: [{ type: 'address' }, { type: 'address' }, { type: 'uint256' }] }],
+    [t.amount, t.amountMax, t.interestRateBps, t.interestRateBpsMax, t.collateralAmount, t.collateralAmountMax, ZERO_ADDRESS, 0, 0, 0, ME, [ZERO_ADDRESS, ZERO_ADDRESS, 30n]],
   );
   return { address: DIAMOND, topics, data } as unknown as Log;
 }

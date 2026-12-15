@@ -1,8 +1,7 @@
 /**
- * Keeper permissions manager (Settings, advanced mode) — the
- * per-user half of the Phase 6 trio: the master switch and the
- * per-keeper action whitelist. The per-LOAN enables (the third leg,
- * without which nothing executes) live on each loan's page.
+ * Keeper permissions manager (Settings, advanced mode): the master
+ * switch and the per-keeper action whitelist. Every action a keeper can
+ * still be granted is account-scoped, so there is no per-loan switch.
  *
  * Contract quirks encoded here:
  *   - `setKeeperActions` REPLACES the mask — edits always start from
@@ -291,9 +290,6 @@ export function KeeperSettingsCard() {
               >
                 {copy.keepers.add}
               </button>
-              <p className="muted" style={{ marginTop: 8 }}>
-                {copy.keepers.perLoanReminder}
-              </p>
             </div>
           )}
         </div>

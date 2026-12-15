@@ -2343,6 +2343,45 @@ contract ProtectedVaultTest is Test {
         assertEq(token.balanceOf(v), before, "nothing moved");
     }
 
+    /// #4380 — with the queue at its most, the owner's next payout is refused
+    /// with the most, nothing moves and nothing is queued; it queues again
+    /// once a row is released, and again once a row is cancelled.
+    /// @custom:spec VLT-530 functional queued-payout.not-asked.ask-a-payout.owner
+    function testVlt530_aFullQueueRefusesWithItsMost() public {
+        _deposit20(100 ether);
+        _enable();
+        uint256 most = 16;
+        uint256[] memory ids = new uint256[](most);
+        for (uint256 i; i < most; ++i) {
+            vm.prank(user);
+            ids[i] = _depo().withdrawFromVault(user, K20, address(token), 0, 1 ether, user);
+        }
+        address v = _vault(user);
+        uint256 held = token.balanceOf(v);
+        uint256 holding = _depo().getDepositoryHolding(user, address(token), 0);
+        bytes memory full = abi.encodeWithSelector(LibProtectedAccount.TooManyPendingRows.selector, most);
+        vm.prank(user);
+        vm.expectRevert(full);
+        _depo().withdrawFromVault(user, K20, address(token), 0, 1 ether, user);
+        assertEq(token.balanceOf(v), held, "nothing moved");
+        assertEq(_depo().getDepositoryHolding(user, address(token), 0), holding, "nothing debited or queued");
+
+        // One released: the same payout queues, and the queue is full again.
+        vm.warp(vm.getBlockTimestamp() + DELAY);
+        _pay().releasePayout(ids[0]);
+        vm.prank(user);
+        _depo().withdrawFromVault(user, K20, address(token), 0, 1 ether, user);
+        vm.prank(user);
+        vm.expectRevert(full);
+        _depo().withdrawFromVault(user, K20, address(token), 0, 1 ether, user);
+
+        // One cancelled: the same payout queues.
+        vm.prank(user);
+        _pay().cancelPayout(ids[1]);
+        vm.prank(user);
+        _depo().withdrawFromVault(user, K20, address(token), 0, 1 ether, user);
+    }
+
     /// @notice A signer in force may not withdraw the account.
     /// @custom:spec VLT-032 functional signer
     function testVlt032_aSignerCannotWithdraw() public {

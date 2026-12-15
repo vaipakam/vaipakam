@@ -81,8 +81,8 @@ contract OfferAcceptFeeFacet is IVaipakamErrors {
     ///         `vaultWithdrawERC20` cross-facet calls it wraps. Computes the
     ///         HoldOnly-discounted lending-asset LIF (§F3, consent-gated
     ///         hold-tier direct reduction — no VPFI moved), charges it from the
-    ///         lender's funded principal split treasury/matcher (the
-    ///         matcher's share sized above the treasury floor, #3649), and
+    ///         lender's funded principal in fixed slices of the fee charged
+    ///         (matcher, integrator, inviter) and the remainder (#4226), and
     ///         delivers `principal − fee` to the borrower — except on a
     ///         refinance accept, where it parks that amount in the new
     ///         lender's vault for the payoff instead (#3042,
@@ -173,9 +173,9 @@ contract OfferAcceptFeeFacet is IVaipakamErrors {
                     lendingAsset: lendingAsset,
                     lender: lender,
                     borrower: borrower,
-                    principal: effectivePrincipal,
+                    lenderParty: t.lenderParty,
+                    borrowerFunder: t.borrowerFunder,
                     fee: initiationFee,
-                    above: q.above,
                     cut: q.cut,
                     share: q.share,
                     inviter: q.inviter,
@@ -224,11 +224,16 @@ contract OfferAcceptFeeFacet is IVaipakamErrors {
     struct ChargeCtx {
         uint256 offerId;
         address lendingAsset;
+        /// @dev The wallet whose vault funds the loan (the lender offer's
+        ///      creator, or the acceptor); every slice is paid from its vault.
         address lender;
+        /// @dev The borrower position's holder.
         address borrower;
-        uint256 principal;
+        /// @dev The lender position's holder ({LibCarried.FeeOfferTerms}).
+        address lenderParty;
+        /// @dev The accepted borrower offer's creator, else zero.
+        address borrowerFunder;
         uint256 fee;
-        uint256 above;
         uint256 cut;
         uint256 share;
         address inviter;
@@ -239,11 +244,11 @@ contract OfferAcceptFeeFacet is IVaipakamErrors {
     }
 
     /// @notice #3682 — the integrator named on an accept, and what became of
-    ///         its share of the initiation fee. `amount` is the share after
-    ///         the per-loan ceiling; `delivered` says whether it reached the
+    ///         its slice of the initiation fee charged. `amount` is the
+    ///         slice; `delivered` says whether it reached the
     ///         integrator's vault. A refused integrator (`refusal` other than
-    ///         None) is paid nothing, and a share that could not be delivered
-    ///         went to the reserve in the same transaction. The loan opened
+    ///         None) is paid nothing, and a slice that could not be delivered
+    ///         stayed in the remainder in the same transaction. The loan opened
     ///         either way: `loanId` is the loan this accept of `offerId`
     ///         created, whose `LoanInitiatedDetails` names the same
     ///         integrator (the loan's creation refuses any other id).
@@ -257,11 +262,29 @@ contract OfferAcceptFeeFacet is IVaipakamErrors {
         LibIntegrator.Refusal refusal
     );
 
+    /// @notice #4226 — the matcher of an accept was owed `amount`, its slice
+    ///         of the initiation fee charged; `delivered` says whether it
+    ///         reached the matcher's wallet (a slice that could not be
+    ///         delivered stayed in the remainder in the same transaction).
+    ///         `loanId` is the loan this accept of `offerId` created. Not
+    ///         emitted when no slice was owed: no matcher, or a matcher that
+    ///         is a party to the loan or that the opening screen refuses
+    ///         (flagged, or the screen set and unreadable).
+    /// @custom:event-category informational/settlement
+    event MatcherSliceSettled(
+        uint256 indexed loanId,
+        address indexed matcher,
+        address indexed asset,
+        uint256 offerId,
+        uint256 amount,
+        bool delivered
+    );
+
     /// @notice #3722 — a loan opened by `newUser` inside its referral
     ///         period: `cut` is the part of the initiation fee not charged,
-    ///         `share` the inviter's share after the per-loan ceiling, and
-    ///         `outcome` where the share went (to `inviter`'s wallet, or to
-    ///         the reserve and why). The loan opened either way: `loanId` is
+    ///         `share` the inviter's slice of the fee charged, and `outcome`
+    ///         where it went (to `inviter`'s wallet, or into the remainder
+    ///         and why). The loan opened either way: `loanId` is
     ///         the loan this accept of `offerId` created.
     event ReferralShareSettled(
         uint256 indexed loanId,
@@ -274,17 +297,50 @@ contract OfferAcceptFeeFacet is IVaipakamErrors {
         LibReferral.Outcome outcome
     );
 
-    /// @dev Divide the fee: the treasury's floor first (taken by the
-    ///      treasury leg's split), then from the part above it the matcher's
-    ///      share at its rate (the settings keep it and the cut under the
-    ///      ceiling), then the integrator's and the inviter's shares under
-    ///      the per-loan ceiling, after the borrower's referral cut, which
-    ///      was never charged ({LibFeeShares}); the rest of the fee is the treasury
-    ///      leg, whose part above the floor is the reserve's. The
-    ///      integrator's and the inviter's shares are each paid as one
-    ///      isolated step that may fail alone: a failure or a short delivery
-    ///      is undone and the share joins the treasury leg, above the floor,
-    ///      so it is the reserve's.
+    /// @dev Codex #4449 r1 — whether `who` is a party to the loan this
+    ///      accept opens, by who holds each position now and whose vault
+    ///      funds each side: the lender position's holder and the funding
+    ///      wallet, the borrower position's holder and, on a borrower offer,
+    ///      its creator. A position token that moved before the fill makes
+    ///      its new holder a party; the creator whose vault still funds that
+    ///      side stays one.
+    ///      The ONE party rule every paid slice asks (matcher, integrator,
+    ///      inviter), Codex #4409 r7: no slice reaches either side's holder
+    ///      or funding wallet.
+    function _isParty(ChargeCtx memory c, address who) private pure returns (bool) {
+        return _isBorrowerSide(c, who) || _isLenderSide(c, who);
+    }
+
+    /// @dev The borrower position's holder, or the wallet funding the
+    ///      borrower side (a borrower offer's creator).
+    function _isBorrowerSide(ChargeCtx memory c, address who) private pure returns (bool) {
+        return who == c.borrower || (c.borrowerFunder != address(0) && who == c.borrowerFunder);
+    }
+
+    /// @dev The lender position's holder, or the wallet funding the lender
+    ///      side.
+    function _isLenderSide(ChargeCtx memory c, address who) private pure returns (bool) {
+        return who == c.lender || who == c.lenderParty;
+    }
+
+    /// @dev Whether `who` is the integrator `integrator` or one of its
+    ///      registered addresses.
+    function _ofIntegrator(address who, address integrator) private view returns (bool) {
+        return who != address(0)
+            && (who == integrator || LibVaipakam.storageSlot().integratorOfAddress[who] == integrator);
+    }
+
+    /// @dev #4226 — divide C, the fee charged, into fixed slices: the
+    ///      matcher's when a matcher made the fill, the named integrator's,
+    ///      and the inviter's during the referral period, each its rate of C
+    ///      ({LibFeeShares}). No slice depends on another, and the settings
+    ///      keep the three under half of C. What is left is the remainder,
+    ///      the treasury leg, which the fee host splits between the treasury
+    ///      and the reserve ({LibFeeFloor.initiation}). The integrator's, the
+    ///      matcher's and the inviter's slices are each paid as one isolated
+    ///      step that may fail alone: a failure or a short delivery is undone
+    ///      and the slice stays in the remainder, and the loan opens either
+    ///      way.
     function _chargeFee(ChargeCtx memory c) private returns (LibCarried.Charge memory charge) {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         // The loan this accept creates takes the next id; the loan's creation
@@ -294,14 +350,29 @@ contract OfferAcceptFeeFacet is IVaipakamErrors {
         uint256 loanId = s.nextLoanId + 1;
         charge.loanId = loanId;
         charge.integrator = c.integrator;
-        (uint256 rateBps, LibIntegrator.Refusal refusal) = LibIntegrator.rateFor(c.integrator, c.borrower);
-        // Instant market (#3656) — a match that names no matcher (the
-        // borrower's own instant borrow) pays no match share; that part stays
-        // in the treasury leg, above the floor, so it is the reserve's.
-        uint256 matcherCut = c.matcher == address(0) ? 0 : LibOfferMatch.matcherShareOf(c.above);
-        (uint256 integratorCut, uint256 share) = LibFeeShares.bound(
-            c.above, c.cut, matcherCut, (c.above * rateBps) / LibVaipakam.BASIS_POINTS, c.share
-        );
+        (uint256 rateBps, LibIntegrator.Refusal refusal) =
+            LibIntegrator.rateForLoan(c.integrator, c.borrower, c.lenderParty);
+        // Codex #4449 r1, #4409 r7 — the party rule ({_isParty}) refuses the
+        // integrator when it, or an address registered to it, holds or funds
+        // either side: every one of the four party addresses is asked.
+        if (refusal == LibIntegrator.Refusal.None) {
+            if (_ofIntegrator(c.borrower, c.integrator) || _ofIntegrator(c.borrowerFunder, c.integrator)) {
+                (rateBps, refusal) = (0, LibIntegrator.Refusal.BorrowerIsIntegrator);
+            } else if (_ofIntegrator(c.lender, c.integrator) || _ofIntegrator(c.lenderParty, c.integrator)) {
+                (rateBps, refusal) = (0, LibIntegrator.Refusal.LenderIsIntegrator);
+            }
+        }
+        // A matcher slice is paid only to a matcher that made the fill: not to
+        // a party to the loan ({_isParty}: a direct accept's own caller is
+        // one, and so is the holder of either position after its offer token
+        // moved), not to a wallet the opening screen refuses (flagged, or the
+        // screen is set and cannot be read: PLT-065, a new payment to a third
+        // party), and not when no matcher is named (the instant market's own
+        // borrow, #3656). Otherwise it stays in the remainder; the loan opens
+        // either way.
+        uint256 matcherCut = c.matcher == address(0) || _isParty(c, c.matcher)
+            || LibVaipakam.openingScreenBlocks(c.matcher) ? 0 : LibOfferMatch.matcherShareOf(c.fee);
+        uint256 integratorCut = LibFeeShares.sliceOf(c.fee, rateBps);
 
         bool delivered;
         if (integratorCut > 0) {
@@ -315,35 +386,59 @@ contract OfferAcceptFeeFacet is IVaipakamErrors {
         if (c.integrator != address(0)) {
             emit IntegratorShareSettled(loanId, c.integrator, c.lendingAsset, c.offerId, integratorCut, delivered, refusal);
         }
+        uint256 matcherPaid;
+        if (matcherCut > 0) {
+            (bool ok,) = address(this).call(
+                abi.encodeCall(this.deliverMatcherSlice, (c.lender, c.lendingAsset, matcherCut, c.matcher, c.offerId))
+            );
+            if (ok) matcherPaid = matcherCut;
+            emit MatcherSliceSettled(loanId, c.matcher, c.lendingAsset, c.offerId, matcherCut, ok);
+        }
 
-        // #2440 — the treasury accrues what reached it; the host splits it at
-        // the floor, so an undelivered integrator share is the reserve's.
+        // #2440 — the treasury accrues what reached it; the host splits the
+        // remainder between the treasury and the reserve, an undelivered
+        // slice included.
         //
         // #3360 — what the host measured as received IS the fee the platform
-        // kept from this loan (treasury and reserve parts alike; every share
+        // kept from this loan (treasury and reserve parts alike; every slice
         // paid away is already out of it). Recorded on the loan's fee record
         // for the reward-cap stamp later in this accept, never recomputed.
         // It is clamped to the amount handed to the host, so a host reporting
         // more than it was given can never raise the cap.
-        uint256 treasuryLeg = c.fee - matcherCut - (delivered ? integratorCut : 0) - _settleReferral(c, loanId, share);
-        uint256 kept = LibFacet.vaultFeeToTreasury(
-            c.lender, c.lendingAsset, treasuryLeg, LibFeeFloor.initiation(c.principal)
-        );
+        uint256 treasuryLeg = c.fee - matcherPaid - (delivered ? integratorCut : 0) - _settleReferral(c, loanId);
+        uint256 kept = LibFacet.vaultFeeToTreasury(c.lender, c.lendingAsset, treasuryLeg, LibFeeFloor.initiation());
         s.feeEntitlementByLoanId[loanId].keptFeeOpen = kept < treasuryLeg ? kept : treasuryLeg;
-        if (matcherCut > 0) {
-            LibVaultOutflow.toIncentive(
-                c.lender, c.lendingAsset, matcherCut, c.matcher, c.offerId, OutflowReason.INCENTIVE
-            );
-        }
     }
 
-    /// @dev #3722 — pay the inviter's `share` (after the ceiling) as one
-    ///      isolated step, state where it went, and count the loan. Returns
-    ///      what reached the inviter (0 when the share went to the reserve).
-    function _settleReferral(ChargeCtx memory c, uint256 loanId, uint256 share) private returns (uint256 paid) {
+    /// @notice #4226 — Diamond-internal: pay `amount` of `asset`, the
+    ///         matcher's slice of the initiation fee of offer `offerId`'s
+    ///         accept, from `lender`'s vault to `matcher`'s wallet. The charge
+    ///         runs this as one isolated step that may fail alone, and leaves
+    ///         the slice in the remainder when it does.
+    /// @dev    Reverts `TokenDeliveryShort` when less than `amount` arrived,
+    ///         so a short delivery is undone whole.
+    function deliverMatcherSlice(address lender, address asset, uint256 amount, address matcher, uint256 offerId)
+        external
+    {
+        if (msg.sender != address(this)) revert UnauthorizedCrossFacetCall();
+        uint256 arrived =
+            LibVaultOutflow.toIncentive(lender, asset, amount, matcher, offerId, OutflowReason.INCENTIVE);
+        if (arrived != amount) revert TokenDeliveryShort(asset, amount, arrived);
+    }
+
+    /// @dev #3722 — pay the inviter's slice as one isolated step, state
+    ///      where it went, and count the loan. Returns what reached the
+    ///      inviter (0 when the slice stayed in the remainder).
+    function _settleReferral(ChargeCtx memory c, uint256 loanId) private returns (uint256 paid) {
+        uint256 share = c.share;
         if (c.inviter == address(0) || (c.cut == 0 && share == 0)) return 0;
         LibReferral.Outcome outcome = LibReferral.Outcome.NoShare;
-        if (share > 0) {
+        // #4409 r7 — the same party rule as the other slices: an inviter who
+        // holds or funds either side (a borrower offer's creator who moved
+        // its token to the wallet it invited, say) is paid nothing.
+        if (share > 0 && _isParty(c, c.inviter)) {
+            outcome = LibReferral.Outcome.InviterIsParty;
+        } else if (share > 0) {
             (bool ok, bytes memory ret) = address(this).call(
                 abi.encodeCall(ReferralFacet.payReferralShare, (c.lender, c.lendingAsset, share, c.borrower, c.offerId))
             );

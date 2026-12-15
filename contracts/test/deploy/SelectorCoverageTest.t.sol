@@ -78,7 +78,7 @@ contract SelectorCoverageTest is Test, DeployDiamond, DiamondFacetNames {
     function test_DeployDiamond_RoutesEveryFacetSelector() public {
         _populateRoutedSet();
 
-        string[162] memory facets = cutFacetNames();
+        string[164] memory facets = cutFacetNames();
         uint256 missing;
         for (uint256 i; i < facets.length; ++i) {
             string memory name = facets[i];
@@ -108,7 +108,7 @@ contract SelectorCoverageTest is Test, DeployDiamond, DiamondFacetNames {
     ///         4-byte selector — such a collision makes `diamondCut`
     ///         revert and the Diamond undeployable.
     function test_NoSelectorCollisionAcrossFacets() public {
-        string[162] memory facets = cutFacetNames();
+        string[164] memory facets = cutFacetNames();
         uint256 collisions;
         for (uint256 i; i < facets.length; ++i) {
             collisions += _recordAndCountCollisions(facets[i]);
@@ -197,6 +197,7 @@ contract SelectorCoverageTest is Test, DeployDiamond, DiamondFacetNames {
         _addAll(_getOfferPreviewSelectors());
         _addAll(_getLoanSelectors());
         _addAll(_getLoanOpenRecordSelectors()); // #3851
+        _addAll(_getCadenceAdmissionSelectors()); // #4475
         _addAll(_getRepaySelectors());
         // Issue #66 — periodic-interest + NFT-rental daily-deduction
         // cluster split out of RepayFacet.
@@ -242,9 +243,9 @@ contract SelectorCoverageTest is Test, DeployDiamond, DiamondFacetNames {
         // #393 v1 — LenderIntentVault standing-terms surface.
         _addAll(_getLenderIntentFacetSelectors());
         _addAll(_getAggregatorAdapterFactorySelectors());
-        _addAll(_getBackstopFacetSelectors());
         _addAll(_getFlashLoanFacetSelectors());
         _addAll(_getVaultRepaySelectors());
+        _addAll(_getVaultAssetRepaySelectors());
         // #594 — consolidation primitive: Diamond NFT receiver hooks +
         // standalone holder-only entry points.
         _addAll(_getReceiverFacetSelectors());
@@ -348,9 +349,8 @@ contract SelectorCoverageTest is Test, DeployDiamond, DiamondFacetNames {
         _addAll(_getStandingOfferCheckSelectors());
         _addAll(_getReferralSelectors());
         _addAll(_getRateLinkSelectors());
-        // #3843 — the sale reads and backstop Role B, split off their parents.
+        // #3843 — the sale reads, split off RiskPreviewFacet.
         _addAll(_getSaleAdmissionSelectors());
-        _addAll(_getBackstopAbsorbSelectors());
         _addAll(_getIntentPreviewSelectors());
         _addAll(_getExitInstructionSelectors());
         _addAll(_getLendingBalanceSelectors());
@@ -372,6 +372,8 @@ contract SelectorCoverageTest is Test, DeployDiamond, DiamondFacetNames {
         _addAll(_getCollateralSwapSelectors());
         _addAll(_getCollateralSwapCheckSelectors());
         _addAll(_getTreasuryParkSelectors());
+        _addAll(_getConfidenceTierSelectors()); // #4083
+        _addAll(_getConfidenceReadingSelectors()); // #4083 split
         // T-086 step 5 — `PrepayListingFacet` (executor↔diamond trust
         // boundary for Seaport prepay collateral sales). Selector
         // helper lives on `DeployDiamond.s.sol` like every other facet.

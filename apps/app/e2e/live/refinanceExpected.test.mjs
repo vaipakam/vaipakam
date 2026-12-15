@@ -110,18 +110,21 @@ function signedTerms(over = {}) {
 }
 
 describe('refinanceExpected — complete payloads, closed in both directions', () => {
-  it('reads the AcceptTerms field list from the ABI, Full-tariff trio, integrator, then the band acknowledgement last', () => {
+  it('reads the AcceptTerms field list from the ABI, Full-tariff trio, integrator, then the band acknowledgement and the stamp bound last', () => {
     const types = acceptTermsTypes(ABI);
-    expect(types).toHaveLength(36);
+    expect(types).toHaveLength(38);
     const names = types.map((t) => t.name);
     // The Full-tariff trio, the integrator the acceptor names (#3682), then
-    // the acceptor's far-from-average acknowledgement (#3713).
-    expect([names.at(-5), names.at(-4), names.at(-3), names.at(-2), names.at(-1)]).toEqual([
+    // the acceptor's far-from-average acknowledgement (#3713), then the
+    // borrower acceptor's bound on the opening stamp (#4475).
+    expect([names.at(-7), names.at(-6), names.at(-5), names.at(-4), names.at(-3), names.at(-2), names.at(-1)]).toEqual([
       'acceptorFull',
       'acceptorMaxCStar',
       'acceptorAllowFullDowngrade',
       'integrator',
       'rateFarFromAverageAcknowledged',
+      'minLiquidationLtvBps',
+      'maxLiqDiscountBps',
     ]);
     // Every expected-terms field is a typed field and vice versa.
     expect(Object.keys(expectedAcceptTerms(TERMS_ARGS)).sort()).toEqual(types.map((t) => t.name).sort());
@@ -249,6 +252,8 @@ describe('refinanceExpected — complete payloads, closed in both directions', (
       linkKind: 0, // #3635 A — no market link
       linkMarginBps: 0,
       rateFarFromAverageAcknowledged: false, // #3713
+      minLiquidationLtvBps: 0, // #4475 — no bound on the opening stamp
+      maxLiqDiscountBps: 10_000,
     };
     const createReq = decodeTxForComparison(
       {
@@ -360,7 +365,7 @@ describe('refinanceExpected — the borrower reserve', () => {
   const DAY = 86_400n;
   // The live term-rule settings (#3649); a 30-day new term is charged the
   // base rate, 20 bps.
-  const LIF_TERMS = { baseBps: 20n, baseTermDays: 30n, yearlyBps: 50n, yearDays: 365n };
+  const LIF_TERMS = { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 50n };
   const HORIZON = 2n * 3_600n;
 
   it('loan 22: the reserve is exactly what the real accept took from the borrower wallet', () => {
@@ -402,10 +407,11 @@ describe('refinanceExpected — the borrower reserve', () => {
     expect(r.payoff).toBe(5_100_000_000_000_000n);
   });
 
-  it('charges the new loan the rate AT ITS TERM, not the base rate (#3649)', () => {
+  it('charges the new loan the fee AT ITS TERM, by the day (#4226)', () => {
     const at = (termDays) => borrowerReserve({ loan: LOAN, viewDue: 0n, asOf: NOW, horizonSec: 0n, lifTerms: LIF_TERMS, termDays }).lif;
     expect(at(30n)).toBe((LOAN.principal * 20n) / 10_000n);
-    expect(at(365n)).toBe((LOAN.principal * 50n) / 10_000n);
+    expect(at(7n)).toBe((LOAN.principal * 20n * 7n) / (30n * 10_000n));
+    expect(at(365n)).toBe((LOAN.principal * (20n * 365n + 50n * 335n)) / (365n * 10_000n));
     expect(at(180n)).toBeGreaterThan(at(30n));
   });
 
@@ -416,8 +422,8 @@ describe('refinanceExpected — the borrower reserve', () => {
     const start = 1_700_000_000n;
     const l = { ...LOAN, interestAccrualStart: start, startTime: start, durationDays: 3n };
     const asOf = start + 4n * DAY - 60n;
-    const now = borrowerReserve({ loan: l, viewDue: 0n, asOf, horizonSec: 0n, lifTerms: { ...LIF_TERMS, baseBps: 0n, yearlyBps: 0n }, termDays: 30n });
-    const later = borrowerReserve({ loan: l, viewDue: 0n, asOf, horizonSec: HORIZON, lifTerms: { ...LIF_TERMS, baseBps: 0n, yearlyBps: 0n }, termDays: 30n });
+    const now = borrowerReserve({ loan: l, viewDue: 0n, asOf, horizonSec: 0n, lifTerms: { ...LIF_TERMS, firstPeriodBps: 0n, yearlyBps: 0n }, termDays: 30n });
+    const later = borrowerReserve({ loan: l, viewDue: 0n, asOf, horizonSec: HORIZON, lifTerms: { ...LIF_TERMS, firstPeriodBps: 0n, yearlyBps: 0n }, termDays: 30n });
     const interestFor = (secs) => (l.principal * l.interestRateBps * secs) / (365n * DAY * 10_000n);
     expect(now.interestShare).toBe(interestFor(4n * DAY - 60n) + lateFeeAt(l, asOf));
     expect(later.interestShare).toBe(interestFor(4n * DAY - 60n + HORIZON) + lateFeeAt(l, asOf + HORIZON));
@@ -485,6 +491,8 @@ describe('refinanceExpected — the payoff-permit route (#3295)', () => {
         linkKind: 0, // #3635 A — no market link
         linkMarginBps: 0,
         rateFarFromAverageAcknowledged: false, // #3713
+        minLiquidationLtvBps: 0, // #4475 — no bound on the opening stamp
+        maxLiqDiscountBps: 10_000,
       },
       // The app's chain read at the send, 2 s after the anchor (#3412).
       ANCHOR + 2n + TX_DEADLINE_SEC,

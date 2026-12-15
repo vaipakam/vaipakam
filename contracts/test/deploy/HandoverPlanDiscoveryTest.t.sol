@@ -15,12 +15,12 @@ import {PlainOwnable2StepHarness, ChainlinkStyleOwnable2StepHarness} from "../mo
 contract RegistryDiamondStub {
     address[] internal adapters;
     address internal rateModel;
-    address internal backstop;
+    address internal executor;
 
-    function set(address[] memory a, address model, address backstop_) external {
+    function set(address[] memory a, address model, address executor_) external {
         adapters = a;
         rateModel = model;
-        backstop = backstop_;
+        executor = executor_;
     }
 
     function getSwapAdapters() external view returns (address[] memory) {
@@ -31,8 +31,8 @@ contract RegistryDiamondStub {
         return rateModel;
     }
 
-    function getBackstopVault() external view returns (address) {
-        return backstop;
+    function getCollateralListingExecutor() external view returns (address) {
+        return executor;
     }
 }
 
@@ -64,7 +64,7 @@ contract HandoverPlanDiscoveryTest is Test {
     PlainOwnable2StepHarness internal renounced;
     PlainOwnable2StepHarness internal facetLike;
     NotOwned internal weth;
-    PlainOwnable2StepHarness internal backstop;
+    PlainOwnable2StepHarness internal executorOnDiamond;
 
     function setUp() public {
         vm.etch(timelock, hex"00");
@@ -81,12 +81,12 @@ contract HandoverPlanDiscoveryTest is Test {
         renounced.renounceOwnership();
         facetLike = new PlainOwnable2StepHarness(admin);
         weth = new NotOwned();
-        backstop = new PlainOwnable2StepHarness(address(diamond));
+        executorOnDiamond = new PlainOwnable2StepHarness(address(diamond));
 
         address[] memory adapters = new address[](2);
         adapters[0] = address(adapterOnAdmin);
         adapters[1] = address(adapterOnDiamond);
-        diamond.set(adapters, address(rateModel), address(backstop));
+        diamond.set(adapters, address(rateModel), address(executorOnDiamond));
     }
 
     function _json() internal returns (string memory) {
@@ -105,12 +105,12 @@ contract HandoverPlanDiscoveryTest is Test {
 
     function test_walk_findsTheRegistriesAndTheArtifactOnce() public {
         ChainContracts.Found[] memory f = ChainContracts.walk(address(diamond), _json());
-        // backstop, two adapters, rate model, then the artifact: diamond,
+        // listing executor, two adapters, rate model, then the artifact: diamond,
         // timelock, sanctionsList, weth, someImpl and nested.inner (the
         // facets are skipped and nested.dupe repeats an adapter).
         assertEq(f.length, 10);
-        assertEq(f[0].addr, address(backstop));
-        assertEq(f[0].source, "getBackstopVault()");
+        assertEq(f[0].addr, address(executorOnDiamond));
+        assertEq(f[0].source, "getCollateralListingExecutor()");
         assertEq(f[1].source, "getSwapAdapters()[0]");
         assertEq(f[2].source, "getSwapAdapters()[1]");
         assertEq(f[3].source, "getRateModel()");
@@ -165,7 +165,7 @@ contract HandoverPlanDiscoveryTest is Test {
     function test_targets_leaveOutWhatTheDiamondGovernsOrNobodyOwns() public {
         HandoverPlan.Target[] memory t = HandoverPlan.targets(_json(), address(diamond), timelock);
         assertFalse(_has(t, address(adapterOnDiamond)), "the Diamond's own");
-        assertFalse(_has(t, address(backstop)), "the Diamond's own");
+        assertFalse(_has(t, address(executorOnDiamond)), "the Diamond's own");
         assertFalse(_has(t, address(renounced)), "nobody's");
         assertFalse(_has(t, address(weth)), "not ownable");
         assertFalse(_has(t, address(diamond)), "its own leg");

@@ -195,6 +195,16 @@ export default [
             "name": "rateFarFromAverageAcknowledged",
             "type": "bool",
             "internalType": "bool"
+          },
+          {
+            "name": "minLiquidationLtvBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "maxLiqDiscountBps",
+            "type": "uint16",
+            "internalType": "uint16"
           }
         ]
       },
@@ -408,11 +418,6 @@ export default [
             "internalType": "bool"
           },
           {
-            "name": "backstopEligibleAfter",
-            "type": "uint64",
-            "internalType": "uint64"
-          },
-          {
             "name": "rentalBufferBpsAtCreate",
             "type": "uint16",
             "internalType": "uint16"
@@ -456,6 +461,16 @@ export default [
             "name": "linkMarginBps",
             "type": "int16",
             "internalType": "int16"
+          },
+          {
+            "name": "minLiquidationLtvBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "maxLiqDiscountBps",
+            "type": "uint16",
+            "internalType": "uint16"
           }
         ]
       },
@@ -533,6 +548,16 @@ export default [
             "name": "sourceRef",
             "type": "bytes32",
             "internalType": "bytes32"
+          },
+          {
+            "name": "boundMinLiquidationLtvBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "boundMaxLiqDiscountBps",
+            "type": "uint16",
+            "internalType": "uint16"
           }
         ]
       }
@@ -739,6 +764,16 @@ export default [
             "name": "rateFarFromAverageAcknowledged",
             "type": "bool",
             "internalType": "bool"
+          },
+          {
+            "name": "minLiquidationLtvBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "maxLiqDiscountBps",
+            "type": "uint16",
+            "internalType": "uint16"
           }
         ]
       },
@@ -879,6 +914,16 @@ export default [
             "name": "sourceRef",
             "type": "bytes32",
             "internalType": "bytes32"
+          },
+          {
+            "name": "boundMinLiquidationLtvBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "boundMaxLiqDiscountBps",
+            "type": "uint16",
+            "internalType": "uint16"
           }
         ]
       }

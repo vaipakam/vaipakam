@@ -56,6 +56,9 @@ export async function openScenario(): Promise<KeeperChain> {
   // read pinned below it (the indexer's settled head, 32 blocks back) is out
   // of range. Start every scenario clear of that depth.
   await sc.mineBlocks(SETTLED_DEPTH + 8);
+  // The fixture's tier was stamped when its dump was taken; stamp it at this
+  // chain's head so a scenario's first loan sees a current reading (#4083).
+  await sc.keepConfident();
   vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true });
   await sc.syncClock();
   return sc;

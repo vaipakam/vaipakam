@@ -166,7 +166,7 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
     // misreading (Codex #1913 r1 P1). The 1h TTL that was derived from
     // covers only the off-chain ADVISORY caches, which gate a Tier-3
     // PROMOTION. Demotion is a different path entirely: it re-quotes
-    // 0x/1inch fresh on every invocation and lowers `keeperTier` the
+    // 0x/1inch fresh on every invocation and holds the tier down the
     // moment realized liquidity degrades, with no window at all — the
     // file calls it the fail-safe direction.
     //
@@ -380,7 +380,7 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
     // :04, :05, :09 and :10 modulo 15, the other hourly ones on :06, :14, :21,
     // :29, :44, :51 and :59).
     offsetMinutes: 36,
-    why: 'deducts each NFT rental\'s elapsed day, fills opted-in offers the backstop owes, and finishes and announces the dated end of loans left in the fallback state; a rental day is due once a day, a backstop deadline is days after opt-in and a fallback end is weeks after entry, so an hour is not material (#3097, #3865)',
+    why: 'deducts each NFT rental\'s elapsed day and finishes and announces the dated end of loans left in the fallback state; a rental day is due once a day and a fallback end is weeks after entry, so an hour is not material (#3097, #3865)',
     // #3865 — the fallback-end pass (`fallbackEnd.ts`) runs in this slot,
     // after the position steps. Every minute of the hour already carries one
     // staggered pass, so it cannot have a minute of its own, and its finish

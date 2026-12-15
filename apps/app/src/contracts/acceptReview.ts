@@ -26,6 +26,7 @@ import type { Address, Hex } from 'viem';
 import type { AcceptTerms } from './useAcceptTerms';
 import type { SignedOrderWire } from '../lib/signedOffer';
 import { copy } from '../content/copy';
+import type { OpeningStamp } from './openingStamp';
 
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000' as Address;
 const ZERO_HASH =
@@ -75,6 +76,11 @@ export const ACCEPT_TERMS_FIELD_SOURCE = {
   integrator: 'acceptor',
   // #3713 — the acceptor's confirmation of a rate far from the term average.
   rateFarFromAverageAcknowledged: 'acceptor',
+  // #4475 — the borrower's bound on the opening stamp: the figures the
+  // review showed (`openingStamp` below), signed by a borrower acceptor
+  // only, and "no bound" (0 / 10000) otherwise (`stampBoundToSign`).
+  minLiquidationLtvBps: 'acceptor',
+  maxLiqDiscountBps: 'acceptor',
   // `as const` keeps each entry's literal kind (so `ReviewedKey` can select
   // on it); `satisfies` still makes the table exhaustive over the signed
   // struct and refuses a key it does not have.
@@ -107,10 +113,15 @@ export interface ReviewedIlliquidLegs {
 }
 
 /** Every `reviewed` field, as the review showed it, plus the legs it showed
- *  as illiquid. Required in full by every signer, so a review cannot leave a
- *  bound term out of the comparison by omission. */
+ *  as illiquid and the opening stamp it showed. Required in full by every
+ *  signer, so a review cannot leave a bound term out of the comparison by
+ *  omission. */
 export type ReviewedAcceptTerms = Pick<AcceptTerms, ReviewedKey> & {
   illiquidLegs: ReviewedIlliquidLegs;
+  /** #4475 — the liquidation line and discount the review showed, which a
+   *  borrower acceptor signs as their bound; null when it showed none (a
+   *  lender acceptor, a collateral that stamps nothing). */
+  openingStamp: OpeningStamp | null;
 };
 
 const REVIEWED_FIELDS = (
@@ -230,8 +241,12 @@ export function lifecycleFromOrder(o: SignedOrderWire): LifecycleTerms {
  *  `interestRateBps`, an ERC-20 borrower order `amount` /
  *  `interestRateBpsMax`, an NFT order `amount` / `interestRateBps`. The
  *  confirm card has no surface for the in-kind default disclosure, so no leg
- *  is shown as illiquid and the signer refuses an illiquid pair outright. */
-export function reviewedTermsFromOrder(o: SignedOrderWire): ReviewedAcceptTerms {
+ *  is shown as illiquid and the signer refuses an illiquid pair outright.
+ *  `openingStamp` is the stamp the confirm read and showed (#4475). */
+export function reviewedTermsFromOrder(
+  o: SignedOrderWire,
+  openingStamp: OpeningStamp | null,
+): ReviewedAcceptTerms {
   const isERC20 = Number(o.assetType) === 0;
   const isLender = Number(o.offerType) === 0;
   return {
@@ -253,6 +268,7 @@ export function reviewedTermsFromOrder(o: SignedOrderWire): ReviewedAcceptTerms 
     prepayAsset: o.prepayAsset as Address,
     ...lifecycleFromOrder(o),
     illiquidLegs: { lending: false, collateral: false },
+    openingStamp,
   };
 }
 

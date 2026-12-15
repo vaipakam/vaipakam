@@ -89,6 +89,16 @@
             "name": "rateFarFromAverageAcknowledged",
             "type": "bool",
             "internalType": "bool"
+          },
+          {
+            "name": "minLiquidationLtvBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "maxLiqDiscountBps",
+            "type": "uint16",
+            "internalType": "uint16"
           }
         ]
       }
@@ -219,6 +229,16 @@
             "name": "rateFarFromAverageAcknowledged",
             "type": "bool",
             "internalType": "bool"
+          },
+          {
+            "name": "minLiquidationLtvBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "maxLiqDiscountBps",
+            "type": "uint16",
+            "internalType": "uint16"
           }
         ]
       },
@@ -246,195 +266,5 @@
       }
     ],
     "stateMutability": "view"
-  },
-  {
-    "type": "event",
-    "name": "SlotFillWaitingSince",
-    "inputs": [
-      {
-        "name": "loanId",
-        "type": "uint256",
-        "indexed": true,
-        "internalType": "uint256"
-      },
-      {
-        "name": "lender",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      },
-      {
-        "name": "lendingAsset",
-        "type": "address",
-        "indexed": false,
-        "internalType": "address"
-      },
-      {
-        "name": "collateralAsset",
-        "type": "address",
-        "indexed": false,
-        "internalType": "address"
-      },
-      {
-        "name": "slot",
-        "type": "uint8",
-        "indexed": false,
-        "internalType": "uint8"
-      },
-      {
-        "name": "waitingSince",
-        "type": "uint64",
-        "indexed": false,
-        "internalType": "uint64"
-      }
-    ],
-    "anonymous": false
-  },
-  {
-    "type": "error",
-    "name": "FunctionDisabled",
-    "inputs": [
-      {
-        "name": "whichFlag",
-        "type": "uint8",
-        "internalType": "uint8"
-      }
-    ]
-  },
-  {
-    "type": "error",
-    "name": "InstantNothingToFill",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "InstantOfferNotSource",
-    "inputs": [
-      {
-        "name": "offerId",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ]
-  },
-  {
-    "type": "error",
-    "name": "InstantRateAboveLimit",
-    "inputs": [
-      {
-        "name": "rateBps",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "maxRateBps",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ]
-  },
-  {
-    "type": "error",
-    "name": "InstantSlotNotOffered",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "IntentTermsTooFresh",
-    "inputs": [
-      {
-        "name": "lender",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "readyAt",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ]
-  },
-  {
-    "type": "error",
-    "name": "LedgerReadFailed",
-    "inputs": [
-      {
-        "name": "user",
-        "type": "address",
-        "internalType": "address"
-      }
-    ]
-  },
-  {
-    "type": "error",
-    "name": "LedgerVaultMissing",
-    "inputs": [
-      {
-        "name": "user",
-        "type": "address",
-        "internalType": "address"
-      }
-    ]
-  },
-  {
-    "type": "error",
-    "name": "LenderIntentCollateralUnresolvable",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "LenderIntentDurationTooLong",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "LenderIntentExposureExceeded",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "LenderIntentFillBelowMin",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "LenderIntentFullTermRequired",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "LenderIntentInactive",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "LenderIntentPartialRepayNotAllowed",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "LenderIntentPastLendUntil",
-    "inputs": [
-      {
-        "name": "maturity",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "lendUntil",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ]
-  },
-  {
-    "type": "error",
-    "name": "OnlyDiamondInternal",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "StoredOfferIdZero",
-    "inputs": []
   }
 ]
