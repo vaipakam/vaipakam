@@ -5139,6 +5139,7 @@
     "StandardDelayOutOfRange": "The standard governance wait cannot be shorter than its floor or than the restart wait. Nothing was changed.",
     "VaultAssetSaleBelowFloor": "The sale brought less than its least figure, so nothing was sold. Try again later or with other routes.",
     "PartialSwapWorsensHealthFactor": "This collateral swap-to-repay would lower the loan health factor instead of improving it. Adjust the swap so it does not worsen HF.",
+    "BasketNotSupported": "This loan or offer holds a basket of collateral assets, and this step works only on a single collateral asset.",
     "ConfidenceNotLowered": "No governance lowering stands on this token, so there is nothing to lift.",
     "FlashSkipFeeAboveLimit": "This lender was skipped: its flash fee is above the highest fee the borrower would pay.",
     "ProposerCannotApproveUrgent": "One account cannot both propose governance changes and approve urgent ones, so no single party can shorten a wait. Nothing was changed.",

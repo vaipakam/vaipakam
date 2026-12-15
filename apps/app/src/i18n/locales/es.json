@@ -5125,6 +5125,7 @@
     "NotNFTRental": "Esta acción solo aplica a préstamos de alquiler NFT.",
     "PartialRepayWorsensHealthFactor": "Esta amortización parcial reduciría el factor de salud del préstamo en vez de mejorarlo. Una amortización parcial no debe empeorar el HF — ajusta el importe y reintenta.",
     "PartialSwapWorsensHealthFactor": "Este swap de garantía para reembolsar reduciría el factor de salud del préstamo en vez de mejorarlo. Ajusta el swap para que no empeore el HF.",
+    "BasketNotSupported": "Este préstamo u oferta tiene una cesta de varios activos de garantía, y este paso solo funciona con un único activo de garantía.",
     "NotDefaultedYet": "El préstamo aún no está en default — el período de gracia no ha expirado.",
     "LiquidationFailed": "Falló el swap de liquidación — inténtalo de nuevo.",
     "InsufficientProceeds": "Los ingresos de liquidación fueron insuficientes para cubrir el préstamo.",

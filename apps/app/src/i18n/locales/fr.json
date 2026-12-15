@@ -5125,6 +5125,7 @@
     "NotNFTRental": "Cette action ne s'applique qu'aux prêts de location NFT.",
     "PartialRepayWorsensHealthFactor": "Ce remboursement partiel réduirait le facteur de santé du prêt au lieu de l'améliorer. Un remboursement partiel ne doit pas dégrader le HF — ajustez le montant et réessayez.",
     "PartialSwapWorsensHealthFactor": "Ce swap de garantie pour rembourser réduirait le facteur de santé du prêt au lieu de l'améliorer. Ajustez le swap pour qu'il ne dégrade pas le HF.",
+    "BasketNotSupported": "Ce prêt ou cette offre détient un panier de plusieurs actifs en garantie, et cette étape ne fonctionne qu'avec un seul actif en garantie.",
     "NotDefaultedYet": "Le prêt n'est pas encore en défaut — le délai de grâce n'a pas expiré.",
     "LiquidationFailed": "Le swap de liquidation a échoué — veuillez réessayer.",
     "InsufficientProceeds": "Le produit de liquidation était insuffisant pour couvrir le prêt.",
