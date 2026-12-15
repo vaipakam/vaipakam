@@ -123,5 +123,6 @@
   "0148_owner_outflow_and_delegation_alerts.sql",
   "0149_vault_code_alerts.sql",
   "0150_rate_curve_reference_reading.sql",
-  "0152_collateral_legs.sql"
+  "0152_collateral_legs.sql",
+  "0156_basket_leg_bound_and_stamps.sql"
 ]

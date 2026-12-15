@@ -7535,6 +7535,7 @@ const copySource = {
       NFTMinted: 'Position NFT minted',
       OfferCreatedDetails: 'Offer created',
       BasketLegsOffered: 'Offer collateral basket set',
+      BasketLegsOpened: 'Loan collateral basket set',
       OfferCanceledDetails: 'Offer cancelled',
       OfferPriceGuardSet: 'Offer price guard updated',
       UserVaultCreated: 'Vault created',
@@ -9088,7 +9089,7 @@ const copySource = {
     prepayListingBufferUnset: 'not set, so every new listing is refused',
     baskets: 'Basket collateral',
     basketsHint:
-      'Whether an offer may name a basket: two or three collateral tokens in place of one. Off refuses new basket offers.',
+      'Whether an offer may name a basket: two or three collateral tokens in place of one. Off refuses new basket offers and the opening of a loan from one already posted; basket loans already open keep every step.',
     rewardsHeading: 'VPFI fee tariff and rewards',
     fullTariff: 'Full VPFI fee tariff',
     fullTariffHint:
