@@ -84,6 +84,7 @@ import {
   POSITIONING_NOTES,
   SpendLedger,
   jobOptionsFromArgs,
+  loadWordingCheck,
   runJobs,
   wordingPromptLines,
   type JobRequest,
@@ -724,6 +725,12 @@ async function main() {
     }
   }
 
+  // The repository's own wording check, scoped by the locale file, so a
+  // reply holding refused wording fails ITS locale before the write and
+  // leaves the record unadvanced, instead of failing the whole run's
+  // check after every locale was written (Codex #4591 r1).
+  const wordingOf = await loadWordingCheck();
+  const repoRoot = path.resolve(import.meta.dirname, '../../..');
   const failed: LocaleCode[] = [];
   for (const code of targets) {
     process.stdout.write(`→ ${code} (${LOCALE_NAMES[code]})… `);
@@ -844,6 +851,17 @@ async function main() {
             ? pruneTo(enJson, deepMerge(existing, translated))
             : deepMerge(existing, translated)
         : translated;
+      // Only hits the reply brought: a hit the bundle already carried is
+      // the wording check's own business on main, not this reply's.
+      const rel = path.relative(repoRoot, outPath).split(path.sep).join('/');
+      const key = (h: { rule: string; text: string }) => `${h.rule}\u0000${h.text}`;
+      const had = new Set(wordingOf(rel, JSON.stringify(existing, null, 2)).map(key));
+      const refused = wordingOf(rel, JSON.stringify(merged, null, 2)).filter((h) => !had.has(key(h)));
+      if (refused.length > 0) {
+        throw new Error(
+          `wording refused — ${refused.slice(0, 5).map((h) => `"${h.text}" (${h.rule}; say ${h.say})`).join('; ')}`,
+        );
+      }
       // Atomic: writeFileSync truncates before writing, so a disk
       // filling mid-write would leave a REVIEWED bundle empty or
       // half-written while the catch below reported a tidy per-locale
