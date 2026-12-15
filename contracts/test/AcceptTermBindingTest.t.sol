@@ -247,7 +247,7 @@ contract AcceptTermBindingTest is SetupTest {
         assertGt(loanId, 0, "the wallet's accept opens the loan");
     }
 
-    /// @dev Codex #4601 r2: a contract wallet that approves digests in its own
+    /// @dev Codex #4601 r2/r3: a contract wallet that approves digests in its own
     ///      state accepts with an EMPTY signature. With no authorization in
     ///      the transaction, the vault asks the wallet's ERC-1271 answer for
     ///      the commitment's digest; unapproved, the accept is refused.
@@ -267,6 +267,10 @@ contract AcceptTermBindingTest is SetupTest {
         OfferAcceptFacet(address(diamond)).acceptOffer(offerId, t, "");
 
         wallet.approveDigest(digest);
+        // The proof recorded is the one that proved it: the wallet's signature
+        // check, not a call.
+        vm.expectEmit(true, false, false, true, LibAcceptTestSigner.vaultOf(address(diamond), address(wallet)));
+        emit VaultCommitments.CommitmentUsed(LibAcceptTerms.commitmentHash(t), 4, 1);
         vm.prank(address(wallet));
         uint256 loanId = OfferAcceptFacet(address(diamond)).acceptOffer(offerId, t, "");
         assertGt(loanId, 0, "the approved digest opens the loan");
