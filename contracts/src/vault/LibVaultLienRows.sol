@@ -37,7 +37,101 @@ library LibVaultLienRows {
     ///         upstream have drifted (the same error as the ledger's).
     error LedgerUnderflow(uint8 figure, address asset, uint256 tokenId, uint256 requested, uint256 available);
 
+    /// @notice A commitment used this transaction holds what it set aside
+    ///         for the next new lien of `class_` (see {hold}).
+    event LienHeld(bytes32 indexed commitment, uint8 class_, address asset, uint256 tokenId, uint256 amount);
+
+    /// @notice A hold placed while another from this transaction is still
+    ///         waiting for its lien.
+    error CommitmentHeldAlready(bytes32 held);
+    /// @notice A new lien of the held class that is not what the held
+    ///         commitment names.
+    error CommitmentHeldMismatch(bytes32 commitment, address asset, uint256 tokenId, uint256 amount);
+    /// @notice The vault's free balance does not cover what the commitment
+    ///         sets aside (the same error as `VaultCommitments`').
+    error CommitmentNotFree(bytes32 commitment, uint256 free, uint256 amount);
+
     uint8 private constant LIENED = 1;
+
+    /// @dev The transient slots of the one hold a vault keeps: the
+    ///      commitment, then its class, asset, token id and amount.
+    ///      keccak256("vaipakam.vault.commitments.held").
+    bytes32 private constant HELD_SLOT = keccak256("vaipakam.vault.commitments.held");
+
+    /**
+     * @notice Hold, for the rest of this transaction, what the owner's
+     *         commitment `commitment` sets aside, for the next NEW lien of
+     *         `class_` this vault opens. An opening the commitment proves
+     *         before the lien it backs has a key (an accept: the loan's id is
+     *         set later in the same transaction). Refuses a second hold while
+     *         one waits.
+     */
+    function hold(bytes32 commitment, uint8 class_, address asset, uint256 tokenId, uint256 amount) internal {
+        bytes32 slot = HELD_SLOT;
+        bytes32 waiting;
+        assembly {
+            waiting := tload(slot)
+        }
+        if (waiting != bytes32(0)) revert CommitmentHeldAlready(waiting);
+        assembly {
+            tstore(slot, commitment)
+            tstore(add(slot, 1), class_)
+            tstore(add(slot, 2), asset)
+            tstore(add(slot, 3), tokenId)
+            tstore(add(slot, 4), amount)
+        }
+        emit LienHeld(commitment, class_, asset, tokenId, amount);
+    }
+
+    /**
+     * @notice {adjust}, except that a NEW lien of the class a commitment
+     *         holds for in this transaction opens under that commitment
+     *         ({open}), and only as exactly what it names, from the free
+     *         balance; the hold then ends. Every other change is {adjust}.
+     */
+    function adjustOrOpenHeld(
+        L.Layout storage l,
+        uint8 class_,
+        uint256 ref,
+        address asset,
+        uint256 tokenId,
+        uint256 amount,
+        bool up
+    ) internal {
+        bytes32 slot = HELD_SLOT;
+        bytes32 h;
+        uint256 heldClass;
+        assembly {
+            h := tload(slot)
+            heldClass := tload(add(slot, 1))
+        }
+        if (
+            h == bytes32(0) || !up || amount == 0 || heldClass != class_
+                || l.liens[LT.key(class_, ref)].class_ != LT.NONE
+        ) {
+            adjust(l, class_, ref, asset, tokenId, amount, up);
+            return;
+        }
+        address hAsset;
+        uint256 hTokenId;
+        uint256 hAmount;
+        assembly {
+            hAsset := tload(add(slot, 2))
+            hTokenId := tload(add(slot, 3))
+            hAmount := tload(add(slot, 4))
+            tstore(slot, 0)
+            tstore(add(slot, 1), 0)
+            tstore(add(slot, 2), 0)
+            tstore(add(slot, 3), 0)
+            tstore(add(slot, 4), 0)
+        }
+        if (hAsset != asset || hTokenId != tokenId || hAmount != amount) {
+            revert CommitmentHeldMismatch(h, hAsset, hTokenId, hAmount);
+        }
+        uint256 free = L.freeOf(l, asset, tokenId);
+        if (free < amount) revert CommitmentNotFree(h, free, amount);
+        open(l, class_, ref, asset, tokenId, amount, h);
+    }
 
     /// @notice Raise or lower the lien of `class_` for `ref` by `amount`, and
     ///         the liened figure with it. The first raise opens the row; a

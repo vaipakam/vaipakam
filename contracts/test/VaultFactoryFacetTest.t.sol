@@ -911,7 +911,7 @@ contract VaultFactoryFacetTest is Test {
     ///      construction, so nobody can name a Diamond of their choosing by initializing it,
     ///      whatever path deployed it.
     function testVaultImplementationCannotBeInitializedDirectly() public {
-        VaipakamVaultImplementation impl = new VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.none());
+        VaipakamVaultImplementation impl = new VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.none(), LibTestVaultEndpoints.codeSet());
         vm.prank(user2);
         vm.expectRevert(Initializable.InvalidInitialization.selector);
         impl.initialize(user2, address(impl));
@@ -1095,7 +1095,7 @@ contract VaultFactoryFacetTest is Test {
     ///      Since _authorizeUpgrade is internal via onlyOwner, we test via upgradeToAndCall.
     function testVaultImplUpgradeRevertsNonOwner() public {
         address vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user1);
-        VaipakamVaultImplementation newImpl = new VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.none());
+        VaipakamVaultImplementation newImpl = new VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.none(), LibTestVaultEndpoints.codeSet());
 
         vm.prank(user2);
         vm.expectRevert();

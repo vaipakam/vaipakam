@@ -2,6 +2,14 @@
 pragma solidity ^0.8.29;
 
 import {LibTestTiming} from "./LibTestTiming.sol";
+
+interface IAcceptSignerVaultFactory {
+    function getVaultBeacon() external view returns (address);
+}
+
+interface IAcceptSignerBeacon {
+    function PROXY_INIT_CODE_HASH() external view returns (bytes32);
+}
 import {Vm} from "forge-std/Vm.sol";
 import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
 import {LibAcceptTerms} from "../../src/libraries/LibAcceptTerms.sol";
@@ -172,19 +180,40 @@ library LibAcceptTestSigner {
         return (ok && ret.length >= 32) ? abi.decode(ret, (bytes32)) : bytes32(0);
     }
 
-    /// @notice ECDSA-sign an `AcceptTerms` digest with `pk` → packed `(r,s,v)`.
-    /// @dev    Recovers the digest off-chain via {LibAcceptTerms.digestFor} (the
-    ///         on-chain `hashAcceptTerms` view was removed for EIP-170 headroom —
-    ///         #730); `digestFor` binds the same `verifyingContract` (= `diamond`)
-    ///         the runtime `verify` uses, so the recovered signature matches.
+    /// @notice ECDSA-sign the acceptor's `Accept` commitment to `t` with `pk`
+    ///         -> packed `(r,s,v)`, in the domain of the acceptor's vault
+    ///         (#3379 B3 part 2c-2: the vault checks it). The vault is the
+    ///         acceptor's own when it exists, else the address it will be
+    ///         created at (CREATE2 from the Diamond, salted by the owner).
     function sign(address diamond, LibAcceptTerms.AcceptTerms memory t, uint256 pk)
         internal
         view
         returns (bytes memory)
     {
-        bytes32 d = LibAcceptTerms.digestFor(t, diamond);
+        bytes32 d = LibAcceptTerms.digestFor(t, vaultOf(diamond, t.acceptor));
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(pk, d);
         return abi.encodePacked(r, s, v);
+    }
+
+    /// @notice `owner`'s vault on `diamond`, existing or predicted.
+    function vaultOf(address diamond, address owner) internal view returns (address) {
+        (bool ok, bytes memory ret) =
+            diamond.staticcall(abi.encodeWithSignature("getUserVaultAddress(address)", owner));
+        if (ok && ret.length >= 32) {
+            address v = abi.decode(ret, (address));
+            if (v != address(0)) return v;
+        }
+        address beacon = IAcceptSignerVaultFactory(diamond).getVaultBeacon();
+        bytes32 initHash = IAcceptSignerBeacon(beacon).PROXY_INIT_CODE_HASH();
+        return address(
+            uint160(
+                uint256(
+                    keccak256(
+                        abi.encodePacked(bytes1(0xff), diamond, bytes32(uint256(uint160(owner))), initHash)
+                    )
+                )
+            )
+        );
     }
 
     /// @notice Sign + accept `offerId` as `acceptor` (consent=true, no link).

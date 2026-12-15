@@ -78,7 +78,10 @@ contract VaultLedger {
         external
     {
         _write();
-        R.adjust(L.layout(), class_, ref, asset, tokenId, amount, up);
+        // #3379 B3 part 2c-2 — a new lien of the class an owner's commitment
+        // holds for in this transaction (an accept's collateral) opens under
+        // that commitment, as exactly what it names.
+        R.adjustOrOpenHeld(L.layout(), class_, ref, asset, tokenId, amount, up);
     }
 
     /**

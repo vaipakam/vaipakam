@@ -385,14 +385,16 @@ export async function createOffer(creator, overrides = {}) {
  * `terms` parameter of `acceptOffer` already carries the exact names, types
  * and order the signature needs. Reading them from there means a contract-
  * side struct change reaches this harness through the ABI re-export, instead
- * of silently producing `AcceptSignatureInvalid()` against a stale hand-
- * written copy.
+ * of silently producing a refused signature against a stale hand-written
+ * copy.
  *
- * What this does NOT guard: `LibAcceptTerms`'s typehash STRING is written by
- * hand in Solidity, so it could in principle drift from the struct it
- * describes. That is a contract-side concern and no amount of deriving here
- * would catch it — checked by hand on 2026-09-24, the two agreed field for
- * field. The domain name is likewise not in the ABI and stays literal below.
+ * #3379 B3 part 2c-2: the acceptor's VAULT checks the signature, as an
+ * `Accept` commitment in its own domain: the vault header (the nonce, the
+ * deadline and what the accept sets aside), then every `AcceptTerms` field
+ * but `acceptor`, `nonce` and `deadline`, in struct order
+ * (`LibVaultCommitmentTypes.ACCEPT_TYPE`; `LibAcceptTermsTest` pins the type
+ * string to the encoding). The domain name is not in the ABI and stays
+ * literal below.
  */
 const ACCEPT_TERMS_FIELDS = (() => {
   const fn = ABIS.offerAccept.find((e) => e.type === 'function' && e.name === 'acceptOffer');
@@ -406,7 +408,37 @@ const ACCEPT_TERMS_FIELDS = (() => {
   return terms.components.map(({ name, type }) => ({ name, type }));
 })();
 
-const TYPES = { AcceptTerms: ACCEPT_TERMS_FIELDS };
+const ACCEPT_TYPES = {
+  Accept: [
+    ...OFFER_POST_HEADER,
+    ...ACCEPT_TERMS_FIELDS.filter(({ name }) => !['acceptor', 'nonce', 'deadline'].includes(name)),
+  ],
+};
+
+/** What accepting on `terms` sets aside in the acceptor's vault
+ *  (`LibAcceptTerms.stake`): a borrower's collateral on an ERC-20 loan. */
+function acceptStake(terms) {
+  const big = (v) => BigInt(v ?? 0);
+  if (Number(terms.offerType) !== LENDER || Number(terms.assetType) !== ERC20_ASSET) return [ZERO, 0n, 0n];
+  const t = Number(terms.collateralAssetType);
+  if (t === ERC20_ASSET) return [terms.collateralAsset, 0n, big(terms.collateralAmount)];
+  if (t === ERC721_ASSET) return [terms.collateralAsset, big(terms.collateralTokenId), 1n];
+  return [terms.collateralAsset, big(terms.collateralTokenId), big(terms.collateralQuantity)];
+}
+
+/** The acceptor's signature of its `Accept` commitment to `terms`. */
+export async function signAccept(acceptor, terms) {
+  const [setAsideAsset, setAsideTokenId, setAsideAmount] = acceptStake(terms);
+  return walletFor(acceptor).signTypedData({
+    domain: {
+      name: 'Vaipakam Vault', version: '1', chainId: forkChain.id,
+      verifyingContract: await predictedVaultAddress(acceptor),
+    },
+    types: ACCEPT_TYPES,
+    primaryType: 'Accept',
+    message: { ...terms, setAsideAsset, setAsideTokenId, setAsideAmount },
+  });
+}
 
 export async function acceptTerms(offerId, offer, acceptor, creator, overrides = {}) {
   const now = await chainNow();
@@ -491,12 +523,7 @@ export async function waitOutTermsAge(offerId) {
 export async function acceptOffer(offerId, offer, acceptor, creator, overrides = {}) {
   await waitOutTermsAge(offerId);
   const terms = await acceptTerms(offerId, offer, acceptor, creator, overrides);
-  const signature = await walletFor(acceptor).signTypedData({
-    domain: { name: 'Vaipakam AcceptOffer', version: '1', chainId: forkChain.id, verifyingContract: DIAMOND },
-    types: TYPES,
-    primaryType: 'AcceptTerms',
-    message: terms,
-  });
+  const signature = await signAccept(acceptor, terms);
   const sim = await simulate(DIAMOND, ABIS.offerAccept, 'acceptOffer', [offerId, terms, signature], acceptor.address);
   if (!sim.ok) { requireAdmissible('loan', sim.name); return { ok: false, reason: sim.name }; }
   const receipt = await tx(

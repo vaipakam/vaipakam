@@ -1,6 +1,6 @@
 {
   "_readme": "Written by hand. What each error the platform ships means, in plain words, who can act on it (user, operator, nobody) and whether it is internal (it should be impossible; the apps then show it as a fault of the platform, never as something the user did). A key is an error NAME (applies to every error of that name) or a full signature such as NotOwner(address) (that error only; it wins over the name). message is the text shown to whoever hits the error: what happened and what they can do. shownByName lists errors users are known to reach that still show their name turned into words; give each a message and move it out. maxErrorsWithoutEntry may only fall. The generated catalogue is src/errorCatalogue.json (scripts/build-error-catalogue.mjs).",
-  "maxErrorsWithoutEntry": 1312,
+  "maxErrorsWithoutEntry": 1311,
   "shownByName": [
     "AmountMutationUnsupportedForShape",
     "InsufficientAllowance",
@@ -1858,6 +1858,21 @@
     "CommitmentNotFree": {
       "actor": "user",
       "message": "What this action sets aside is not free in your vault: it was withdrawn or is already held for something else. Nothing was changed."
+    },
+    "VaultCodeSetIncomplete": {
+      "actor": "operator",
+      "internal": true,
+      "message": "A deployment named a vault code set that does not hold all three of the vault's code contracts, so the vault code was not created. Deploy the code set from the same build and retry."
+    },
+    "CommitmentHeldAlready": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "Something went wrong inside the platform: your vault was asked to hold collateral for a second loan before the first loan's collateral was booked. Your vault refused, and nothing was changed."
+    },
+    "CommitmentHeldMismatch": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "Something went wrong inside the platform: the collateral it asked your vault to lock is not the collateral you agreed to. Your vault refused, and nothing was changed."
     },
     "CommitmentClassRefused": {
       "actor": "nobody",

@@ -18,6 +18,7 @@ import {VaultProtection} from "../../src/vault/VaultProtection.sol";
 import {VaultRecovery} from "../../src/vault/VaultRecovery.sol";
 import {VaultLedger} from "../../src/vault/VaultLedger.sol";
 import {VaultOutsideCalls} from "../../src/vault/VaultOutsideCalls.sol";
+import {VaultCodeSet} from "../../src/vault/VaultCodeSet.sol";
 import {VaultCommitments} from "../../src/vault/VaultCommitments.sol";
 import {VaipakamVaultImplementation} from "../../src/VaipakamVaultImplementation.sol";
 
@@ -126,12 +127,18 @@ contract FacetSizeLimitTest is Test, DiamondFacetNames {
         // The vault's creation code carries the ledger's and the outside
         // calls' (swap and flash bodies), which it creates.
         _assertUnderLimit(type(VaultCommitments).name);
-        // The vault's creation code carries the ledger's and the commitments
-        // code's, which it creates.
+        // #3379 B3 part 2c-2 — the code set creates the three code contracts,
+        // so its creation code carries theirs; the vault code only reads
+        // their addresses from it.
         assertLe(
             type(VaipakamVaultImplementation).creationCode.length,
             EIP3860_INITCODE_LIMIT,
             "vault code initcode exceeds the EIP-3860 49,152-byte limit"
+        );
+        assertLe(
+            type(VaultCodeSet).creationCode.length,
+            EIP3860_INITCODE_LIMIT,
+            "vault code set initcode exceeds the EIP-3860 49,152-byte limit"
         );
     }
 

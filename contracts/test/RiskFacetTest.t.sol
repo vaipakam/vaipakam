@@ -303,7 +303,7 @@ contract RiskFacetTest is Test {
         helperTest = new HelperTest();
 
         // Deploy vault impl
-        vaultImpl = new VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.none());
+        vaultImpl = new VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.none(), LibTestVaultEndpoints.codeSet());
 
         // Cut facets into diamond
         IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](34);
@@ -861,7 +861,7 @@ contract RiskFacetTest is Test {
     //     riskFacet = new RiskFacet(zeroExProxy);
 
     //     // Deploy vault impl
-    //     vaultImpl = new VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.none());
+    //     vaultImpl = new VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.none(), LibTestVaultEndpoints.codeSet());
 
     //     // Cut facets
     //     IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](7);

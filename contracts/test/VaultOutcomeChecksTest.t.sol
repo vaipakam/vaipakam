@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestVaultEndpoints} from "./helpers/LibTestVaultEndpoints.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {ERC1155Mock} from "./mocks/ERC1155Mock.sol";
@@ -479,7 +480,7 @@ contract VaultOutcomeChecksTest is SetupTest {
     /// @dev External, so the refused construction is the call the test
     ///      expects to revert.
     function buildVaultCode(address nft, VaultOutflowTypes.VaultEndpoints memory e) external returns (address) {
-        return ArtifactDeploy.deploy(type(VaipakamVaultImplementation).name, abi.encode(nft, e));
+        return ArtifactDeploy.deploy(type(VaipakamVaultImplementation).name, abi.encode(nft, e, LibTestVaultEndpoints.codeSet()));
     }
 
     // ─── Builders ────────────────────────────────────────────────────────
