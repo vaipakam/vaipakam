@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   type BasketLegInput,
@@ -49,47 +51,70 @@ describe('legOpeningCapBps', () => {
   });
 });
 
-describe('valueBasket: borrowing power', () => {
-  it('limits the weakest tier to W of the whole (three tiers, W 50%)', () => {
-    const v = valueBasket([deep, middle, thin], E(1500));
-    // S = 650 + 300 = 950; T = 1000; room = 950 x 0.5 / 0.5 = 950.
-    expect(v.strong).toEqual({ known: true, value: E(950) });
-    expect(v.weakest).toEqual({ known: true, value: E(1000) });
-    expect(v.borrowingPower).toEqual({ known: true, value: E(1900) });
-    expect(v.weakestLimitBinds).toEqual({ known: true, value: true });
-    expect(v.legs.map((l) => l.weakest)).toEqual([false, false, true]);
+// The one vector set the contract's LibBasketMath test reads too, so the
+// twin and the contract are held to the same figures.
+const VECTORS = JSON.parse(
+  readFileSync(fileURLToPath(new URL('../../../contracts/test/vectors/basket-value.json', import.meta.url)), 'utf8'),
+) as {
+  count: number;
+  vectors: {
+    name: string;
+    shareBps: number;
+    values: string[];
+    tiers: number[];
+    capsBps: number[];
+    linesBps: number[];
+    tierOrder: number[];
+    tierParts: string[];
+    tierCounted: string[];
+    power: string;
+    uncapped: string;
+    coverable: string;
+  }[];
+};
+
+describe('valueBasket: borrowing power (shared vectors)', () => {
+  it('reads every vector in the set', () => {
+    expect(VECTORS.vectors.length).toBe(VECTORS.count);
+    expect(VECTORS.count).toBeGreaterThan(0);
   });
 
-  it('takes the weakest tier whole when it is under the limit', () => {
-    const small = { ...thin, value: E(400) };
-    const v = valueBasket([deep, small], E(1));
-    // S = 650; T = 200; room = 650.
-    expect(v.borrowingPower).toEqual({ known: true, value: E(850) });
-    expect(v.weakestLimitBinds).toEqual({ known: true, value: false });
-  });
+  for (const v of VECTORS.vectors) {
+    it(v.name, () => {
+      const legs: BasketLegInput[] = v.values.map((value, i) => ({
+        asset: `0x${(i + 1).toString(16).padStart(40, '0')}`,
+        value: BigInt(value),
+        price: 'vouched',
+        tier: v.tiers[i],
+        openingCapBps: v.capsBps[i],
+        liquidationLineBps: v.linesBps[i],
+      }));
+      const r = valueBasket(legs, WAD, v.shareBps);
+      expect(r.borrowingPower).toEqual({ known: true, value: BigInt(v.power) });
+      expect(r.uncapped).toEqual({ known: true, value: BigInt(v.uncapped) });
+      expect(r.coverable).toEqual({ known: true, value: BigInt(v.coverable) });
+      expect(r.tiers).toEqual({
+        known: true,
+        value: v.tierOrder.map((tier, j) => ({
+          tier,
+          part: BigInt(v.tierParts[j]),
+          counted: BigInt(v.tierCounted[j]),
+        })),
+      });
+      expect(r.weakestLimitBinds).toEqual({
+        known: true,
+        value: v.tierCounted.some((c, j) => BigInt(c) < BigInt(v.tierParts[j])),
+      });
+    });
+  }
 
-  it('does not apply the limit when every leg is in one tier', () => {
-    const a = { ...middle, value: E(1000) };
-    const b = { ...middle, asset: '0x0000000000000000000000000000000000000004' };
-    const v = valueBasket([a, b], E(1));
-    expect(v.borrowingPower).toEqual({ known: true, value: E(900) });
-    expect(v.weakest).toEqual({ known: true, value: 0n });
-    expect(v.weakestLimitBinds).toEqual({ known: true, value: false });
-    expect(v.legs.every((l) => !l.weakest)).toBe(true);
-  });
-
-  it('floors at the W bound (W 25%)', () => {
-    const v = valueBasket([deep, middle, thin], E(1500), 2_500);
-    // room = 950 x 2500 / 7500 = 316.666..., floored in wei.
-    expect(v.borrowingPower).toEqual({ known: true, value: 1_266_666_666_666_666_666_666n });
-  });
-
-  it('floors each leg at the cap', () => {
-    const odd = { ...deep, value: 3n };
-    const v = valueBasket([odd, { ...thin, value: 3n }], 1n);
-    // 3 x 0.65 = 1.95 -> 1; 3 x 0.5 = 1.5 -> 1; room = 1.
-    expect(v.legs.map((l) => l.capped)).toEqual([1n, 1n]);
-    expect(v.borrowingPower).toEqual({ known: true, value: 2n });
+  it('counts a thinner tier against the deeper tiers, not the whole (Codex example)', () => {
+    // 100 / 1,000 / 2,000 at 65% / 60% / 50%, W 50%: the deep tier counts
+    // 65; the middle tier at most 65; the thin tier at most 130. 260, not
+    // the 1,330 a weakest-tier-only limit gives.
+    const r = valueBasket([{ ...deep, value: E(100) }, { ...middle, value: E(1000) }, thin], E(1));
+    expect(r.borrowingPower).toEqual({ known: true, value: E(260) });
+    expect(r.weakestLimitBinds).toEqual({ known: true, value: true });
   });
 });
 
