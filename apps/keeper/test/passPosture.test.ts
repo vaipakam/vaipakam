@@ -1,0 +1,153 @@
+/**
+ * #4584 — the keeper's pass posture in the SHARED database, where the app
+ * can read whether a runner is on. Real SQL on the indexer's migrations; the
+ * epoch fence is the one the tick arms.
+ */
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getDeployment } from '@vaipakam/contracts/deployments';
+import type { Env } from '../src/env';
+import { passIsArmed, subStepArmed } from '../src/keeper';
+import { armDecisionRecord, noteSwitch, recordedRun, resetDecisionRecordForTest } from '../src/decisionRecord';
+import { disarmEpochFence } from '../src/epochFence';
+import { armPassPosture, reportPassPosture, resetPassPostureForTest } from '../src/passPosture';
+import { createKeeperD1, createSharedD1 } from './helpers/schemas';
+import { settleIndexer } from './helpers/epochFence';
+
+const CHAIN = 84532;
+const DIAMOND = getDeployment(CHAIN)!.diamond;
+const OTHER = '0x' + '2'.repeat(40);
+const NOW = 1_800_000_000;
+
+let shared: ReturnType<typeof createSharedD1>;
+
+interface Row {
+  chain_id: number;
+  pass: string;
+  armed: number;
+  interval_sec: number;
+  reported_at: number;
+  build: string;
+}
+
+function rows(): Row[] {
+  return shared.db.prepare('SELECT * FROM keeper_pass_posture ORDER BY chain_id, pass').all() as Row[];
+}
+
+beforeEach(() => {
+  shared = createSharedD1();
+  disarmEpochFence();
+  resetPassPostureForTest();
+  resetDecisionRecordForTest();
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+});
+afterEach(() => vi.restoreAllMocks());
+
+describe('reportPassPosture', () => {
+  it('writes one row per pass per network, and replaces it on the next report', async () => {
+    settleIndexer(shared, CHAIN, DIAMOND);
+    armPassPosture(shared.d1 as unknown as D1Database, [CHAIN], () => 'keeper@abc', () => NOW);
+    await reportPassPosture('exitRunner', true, 300);
+    expect(rows()).toEqual([
+      { chain_id: CHAIN, pass: 'exitRunner', armed: 1, interval_sec: 300, reported_at: NOW, build: 'keeper@abc' },
+    ]);
+    armPassPosture(shared.d1 as unknown as D1Database, [CHAIN], () => 'keeper@def', () => NOW + 60);
+    await reportPassPosture('exitRunner', false, 300);
+    expect(rows()).toEqual([
+      { chain_id: CHAIN, pass: 'exitRunner', armed: 0, interval_sec: 300, reported_at: NOW + 60, build: 'keeper@def' },
+    ]);
+  });
+
+  it('writes nothing while unarmed, and nothing into an epoch the indexer has left', async () => {
+    await reportPassPosture('exitRunner', true, 60);
+    expect(rows()).toEqual([]);
+    // The indexer moved to another Diamond after the tick armed: refused by the statement's own guard.
+    settleIndexer(shared, CHAIN, DIAMOND);
+    armPassPosture(shared.d1 as unknown as D1Database, [CHAIN], () => 'b', () => NOW);
+    shared.db.prepare('UPDATE indexer_deployment SET diamond = ? WHERE chain_id = ?').run(OTHER, CHAIN);
+    await reportPassPosture('exitRunner', true, 60);
+    expect(rows()).toEqual([]);
+    expect(console.warn).toHaveBeenCalledWith(expect.stringMatching(/exitRunner posture not written on 84532/));
+  });
+
+  it('never throws into the pass when the write fails', async () => {
+    const broken = {
+      prepare: () => ({ bind: () => ({}) }),
+      batch: async () => {
+        throw new Error('D1 down');
+      },
+    } as unknown as D1Database;
+    settleIndexer(shared, CHAIN, DIAMOND);
+    armPassPosture(broken, [CHAIN], () => 'b', () => NOW);
+    await expect(reportPassPosture('exitRunner', true, 60)).resolves.toBeUndefined();
+    expect(console.warn).toHaveBeenCalledWith(expect.stringMatching(/exitRunner posture not written/));
+  });
+});
+
+describe('recordedRun hands the switch decision to the posture report', () => {
+  function armBoth(): void {
+    const keeper = createKeeperD1();
+    armDecisionRecord(keeper.d1 as never, [{ id: CHAIN, diamond: DIAMOND }], () => NOW * 1000);
+    settleIndexer(shared, CHAIN, DIAMOND);
+    armPassPosture(shared.d1 as unknown as D1Database, [CHAIN], () => 'b', () => NOW);
+  }
+  const report = (name: string) => (on: boolean) => reportPassPosture(name, on, 120);
+
+  it('reports on and off as the pass judged them', async () => {
+    armBoth();
+    await recordedRun('exitRunner', async () => noteSwitch(true), report('exitRunner'));
+    await recordedRun('standingInstructions', async () => noteSwitch(false, 'STANDING_TOPUP_ENABLED unset'), report('standingInstructions'));
+    expect(rows().map((r) => [r.pass, r.armed, r.interval_sec])).toEqual([
+      ['exitRunner', 1, 120],
+      ['standingInstructions', 0, 120],
+    ]);
+  });
+
+  it('reports nothing for a run that judged no switch, so the row ages out to unknown', async () => {
+    armBoth();
+    await recordedRun('exitRunner', async () => {}, report('exitRunner'));
+    expect(rows()).toEqual([]);
+  });
+
+  it("reports a failed run's switch decision and still rethrows the pass's own failure", async () => {
+    armBoth();
+    await expect(
+      recordedRun('exitRunner', async () => {
+        noteSwitch(true);
+        throw new Error('pass failed');
+      }, report('exitRunner')),
+    ).rejects.toThrow('pass failed');
+    expect(rows().map((r) => r.armed)).toEqual([1]);
+  });
+
+  it("records an armed pass as on whatever its sub-steps' flags say", async () => {
+    armBoth();
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const env = { KEEPER_ENABLED: 'true', KEEPER_PRIVATE_KEY: `0x${'a'.repeat(64)}` } as Env;
+    await recordedRun('matcher', async () => {
+      if (!passIsArmed(env, 'matcher')) return;
+      subStepArmed(env, 'matcher', 'held-payment re-commit', 'HELD_RECOMMIT_ENABLED');
+    }, report('matcher'));
+    expect(rows().map((r) => [r.pass, r.armed])).toEqual([['matcher', 1]]);
+  });
+});
+
+describe('one switch judgement per pass', () => {
+  // `passIsArmed` records the run's switch, and the last call wins, so a
+  // second call inside a pass (for a step of it) would record the whole pass
+  // as off whenever the step is. A step's flag goes through `subStepArmed`.
+  function sources(dir: string): string[] {
+    return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+      e.isDirectory() ? sources(join(dir, e.name)) : e.name.endsWith('.ts') ? [join(dir, e.name)] : [],
+    );
+  }
+  it('no source file outside keeper.ts calls passIsArmed more than once', () => {
+    const src = join(__dirname, '..', 'src');
+    const over = sources(src)
+      .filter((f) => !f.endsWith(join('src', 'keeper.ts')))
+      .map((f) => [f, (readFileSync(f, 'utf8').match(/\bpassIsArmed\(/g) ?? []).length] as const)
+      .filter(([, n]) => n > 1);
+    expect(over).toEqual([]);
+  });
+});

@@ -1645,6 +1645,7 @@ DELETE FROM push_rail_status; \
 DELETE FROM signed_request_use; \
 DELETE FROM safety_step_queue; \
 DELETE FROM safety_relayer_status; \
+DELETE FROM keeper_pass_posture; \
 DELETE FROM view_links; \
 DELETE FROM protected_lock_requests; \
 DELETE FROM protected_lock_readiness; \
@@ -1703,6 +1704,11 @@ is always expired, and the relayer rewrites its display copy on every run.
 Clearing them has one stated cost: a message queued in the hour before the
 clear and not yet sent is dropped, and the app reads it back as not queued.
 The holder can sign it again or send the step directly.
+
+`keeper_pass_posture` (#4584) holds whether each keeper pass judged its
+switch on, rewritten by the keeper on every run of the pass. Clearing it has
+one stated cost: the app reads each runner as unknown until that pass next
+runs.
 
 `safety_relayer_send`, the relayer's spend ledger in the keeper's private
 database, is cleared with the queue it settles, so no send is left without its
