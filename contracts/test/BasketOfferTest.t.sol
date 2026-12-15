@@ -6,6 +6,10 @@ import {BasketFacet} from "../src/facets/BasketFacet.sol";
 import {BasketOfferFacet} from "../src/facets/BasketOfferFacet.sol";
 import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
+import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
+import {MetricsDashboardFacet} from "../src/facets/MetricsDashboardFacet.sol";
+import {MetricsFacet} from "../src/facets/MetricsFacet.sol";
+import {LibMetricsTypes} from "../src/libraries/LibMetricsTypes.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../src/libraries/LibLoanCollateral.sol";
 import {LibEncumbrance} from "../src/libraries/LibEncumbrance.sol";
@@ -105,6 +109,37 @@ contract BasketOfferTest is SetupTest {
         // The offer record is gone, so its collateral reads as none.
         (, LibVaipakam.BasketLeg[] memory legs) = BasketFacet(address(diamond)).getOfferCollateral(offerId);
         assertEq(legs.length, 0, "a cancelled offer holds no collateral");
+    }
+
+    /// A basket row in a batched read states its kind and leaves the single
+    /// collateral fields empty, so one basket never blanks a mixed page.
+    function test_batchedReadsCarryABasketRowBesideASingleOne() public {
+        uint256 basketId = _postLender();
+        ERC20Mock(mockERC20).mint(lender, 1_000 ether);
+        LibVaipakam.CreateOfferParams memory p = _params(LibVaipakam.OfferType.Lender);
+        p.collateralAsset = mockCollateralERC20;
+        p.collateralAmount = 1_800 ether;
+        p.collateralAmountMax = 1_800 ether;
+        vm.prank(lender);
+        uint256 singleId = OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+
+        uint256[] memory ids = new uint256[](2);
+        ids[0] = basketId;
+        ids[1] = singleId;
+        LibMetricsTypes.OfferView[] memory views = MetricsDashboardFacet(address(diamond)).getOffersWithState(ids);
+        assertEq(uint8(views[0].collateralKind), uint8(LibVaipakam.CollateralKind.Basket));
+        assertEq(views[0].collateralAsset, address(0), "basket row names no single asset");
+        assertEq(views[0].collateralAmount, 0);
+        assertEq(uint8(views[1].collateralKind), uint8(LibVaipakam.CollateralKind.Single));
+        assertEq(views[1].collateralAsset, mockCollateralERC20);
+
+        (LibMetricsTypes.OfferSummary[] memory all,) =
+            MetricsFacet(address(diamond)).getUserAllOffersWithDetails(lender, 0, 10);
+        assertEq(all.length, 2);
+        assertEq(uint8(all[0].collateralKind), uint8(LibVaipakam.CollateralKind.Basket));
+        (LibMetricsTypes.OfferSummary[] memory dash,) =
+            MetricsDashboardFacet(address(diamond)).getUserDashboardOffers(lender, false, 0, 10);
+        assertEq(dash.length, 2);
     }
 
     function test_refusedWhileSwitchedOff() public {
