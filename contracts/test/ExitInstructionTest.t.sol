@@ -1268,7 +1268,7 @@ contract ExitInstructionTest is SetupTest {
         _protect();
         address owner = BorrowingFacet(address(diamond)).getBorrowing(_b()).owner;
         // Fill the owner's waiting list (its array length) to the cap.
-        bytes32 slot = keccak256(abi.encode(owner, uint256(LibVaipakam.VANGKI_STORAGE_POSITION) + 777));
+        bytes32 slot = keccak256(abi.encode(owner, uint256(LibVaipakam.VANGKI_STORAGE_POSITION) + 765));
         vm.store(address(diamond), slot, bytes32(LibBorrowing.MAX_PENDING_PER_OWNER));
         vm.prank(borrowerEoa);
         vm.expectRevert(
