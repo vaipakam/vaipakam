@@ -2150,6 +2150,7 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   FlashConsentSet: 'A lender’s consent setting; moves nothing.',
   // Opening and terms.
   LoanInitiatedDetails: 'The loan’s terms; the statement reads them for the per-loan view and the assets, and the amount is LoanInitiated’s.',
+  BasketLegsOpened: 'A basket loan’s collateral legs, stated at opening; the legs stay in the borrower’s vault under the loan’s lien and move nothing, as a single loan’s collateral has no opening row. The indexer records them in collateral_legs.',
   OfferAccepted: 'Opens the loan whose LoanInitiated states the amounts.',
   SignedOfferFilled: 'Opens the loan whose LoanInitiated states the amounts.',
   SignedOfferMatched: 'Opens the loan whose LoanInitiated states the amounts.',

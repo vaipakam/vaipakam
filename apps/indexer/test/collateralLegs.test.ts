@@ -16,7 +16,7 @@ import {
 import { createBudget } from '../src/subrequestBudget';
 import { DIAMOND_BASKET_ABI } from '../src/diamondAbi';
 import { handleLoanById } from '../src/loanRoutes';
-import { processOfferLogs } from '../src/chainIndexer';
+import { processLoanLogs, processOfferLogs } from '../src/chainIndexer';
 import type { Env } from '../src/env';
 
 const MIGRATIONS_DIR = new URL('../migrations/', import.meta.url);
@@ -289,5 +289,47 @@ describe('BasketLegsOffered', () => {
     expect(rows.every((r) => r.read_block === 200)).toBe(true);
     const read = h.db.prepare('SELECT found, read_block FROM collateral_leg_reads WHERE holder_id = 9').get();
     expect(read).toEqual({ found: 'basket', read_block: 200 });
+  });
+});
+
+describe('BasketLegsOpened', () => {
+  const log = (loanId: number, block: bigint, assets: string[], amounts: bigint[], opening: number[], lender: number[]) => ({
+    eventName: 'BasketLegsOpened',
+    args: { loanId: BigInt(loanId), assets, amounts, openingCapsBps: opening, lenderCapsBps: lender },
+    blockNumber: block,
+    transactionHash: '0x' + '22'.repeat(32),
+    logIndex: 3,
+  });
+
+  it('records the loan legs with their opening caps at the event block, so the lane makes no read', async () => {
+    const h = createSqliteD1(migrations());
+    seedLoan(h, 4, { last_event_block: 100 });
+    const env = { DB: h.d1 as D1Database } as unknown as Env;
+    await processLoanLogs(
+      [log(4, 100n, [WETH.toUpperCase().replace('0X', '0x'), WBTC], [5n, 7n], [6500, 5000], [7000, 0])] as never,
+      env,
+      CHAIN,
+      new Map(),
+      stubClient({}) as never,
+      DIAMOND,
+    );
+    expect(legRows(h)).toEqual([
+      { holder_kind: 'loan', holder_id: 4, leg_index: 0, asset: WETH, amount: '5', opening_cap_bps: 6500, lender_cap_bps: 7000, read_block: 100 },
+      { holder_kind: 'loan', holder_id: 4, leg_index: 1, asset: WBTC, amount: '7', opening_cap_bps: 5000, lender_cap_bps: 0, read_block: 100 },
+    ]);
+    expect(await selectLegHolders(h.d1 as D1Database, CHAIN, 'loan', 200n)).toEqual([]);
+    const out = await collateralLegsJson(h.d1 as D1Database, CHAIN, 'loan', [{ id: 4, collateralAsset: ZERO, assetType: 0, collateralAssetType: 0, lastEventBlock: 100 }]);
+    expect(out.get(4)).toMatchObject({ state: 'read', found: 'basket', readBlock: 100 });
+  });
+
+  it('a replay of an older range never overwrites a later read', async () => {
+    const h = createSqliteD1(migrations());
+    seedLoan(h, 4, { last_event_block: 100 });
+    const env = { DB: h.d1 as D1Database } as unknown as Env;
+    await refreshCollateralLegs(stubClient({ 'getLoanCollateral:4': legsAnswer(3) }), DIAMOND, CHAIN, env, createBudget(), 200n);
+    await processLoanLogs([log(4, 100n, [WETH], [1n], [6000], [0])] as never, env, CHAIN, new Map(), stubClient({}) as never, DIAMOND);
+    const rows = legRows(h) as { read_block: number }[];
+    expect(rows).toHaveLength(3);
+    expect(rows.every((r) => r.read_block === 200)).toBe(true);
   });
 });

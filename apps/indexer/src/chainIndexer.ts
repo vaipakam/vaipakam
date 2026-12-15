@@ -6052,8 +6052,30 @@ export async function processLoanLogs(
   // it first, so a fresh token's holder comes from the mint, never from
   // token-id reuse.
   const mintedTo = new Map<string, string>();
+  // #4537 — a basket loan's legs, from BasketLegsOpened (emitted with its
+  // LoanInitiated, which names collateral 0 for a basket, while
+  // LoanInitiatedDetails leaves the single collateral fields empty). The
+  // event is the basket loan's collateral statement: every leg with the
+  // opening cap it opened under and the lender's stated cap.
+  const basketLegsOpened: { loanId: bigint; blockNumber: bigint; legs: CollateralLeg[] }[] = [];
   for (const log of logs) {
-    if (log.eventName === 'LoanInitiatedDetails') {
+    if (log.eventName === 'BasketLegsOpened') {
+      const ba = log.args as Record<string, unknown>;
+      const assets = ba.assets as readonly Address[];
+      const amounts = ba.amounts as readonly bigint[];
+      const opening = ba.openingCapsBps as readonly (number | bigint)[];
+      const lender = ba.lenderCapsBps as readonly (number | bigint)[];
+      basketLegsOpened.push({
+        loanId: ba.loanId as bigint,
+        blockNumber: log.blockNumber,
+        legs: assets.map((asset, i) => ({
+          asset: asset.toLowerCase(),
+          amount: BigInt(amounts[i] ?? 0n),
+          openingCapBps: Number(opening[i] ?? 0),
+          lenderCapBps: Number(lender[i] ?? 0),
+        })),
+      });
+    } else if (log.eventName === 'LoanInitiatedDetails') {
       const la = log.args as Record<string, unknown>;
       const det = la.details as Record<string, unknown> | undefined;
       if (det) loanDetailsByLoanId.set(Number(la.loanId as bigint), det);
@@ -8003,6 +8025,16 @@ export async function processLoanLogs(
     )
       .bind(chainId, loanId, offerId)
       .run();
+  }
+
+  // #4537 — record each basket loan's legs at the event's block, after the
+  // loan rows are written. The collateral-legs lane then finds the read as
+  // current (its block is the loan's opening event) and makes no chain read
+  // for it; a later leg change moves the loan's last event past this block
+  // and the lane reads the legs again. A replay of an older range never
+  // overwrites legs a later read recorded.
+  for (const b of basketLegsOpened) {
+    await recordLegRead(env.DB, chainId, 'loan', Number(b.loanId), b.blockNumber, { kind: 'basket', legs: b.legs }, now);
   }
 
   return { newLoans, statusUpdates, entitlementUpdates, ownershipTransfers };

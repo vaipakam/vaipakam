@@ -60,6 +60,8 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   // Loan lifecycle
   LoanInitiated: { label: 'Loan started', category: 'loan-open', priority: 90 },
   LoanInitiatedDetails: { label: 'Loan started', category: 'loan-open', priority: 10 },
+  // #4537 — a basket loan's collateral tokens, stated with its LoanInitiated.
+  BasketLegsOpened: { label: 'Loan collateral basket set', category: 'loan-open', priority: 10 },
   LoanRepaid: { label: 'Loan repaid', category: 'loan-repay', priority: 90 },
   PartialRepaid: { label: 'Partial repayment', category: 'loan-repay', priority: 70 },
   // The late fee a partial repayment after the due date pays on the
@@ -403,6 +405,8 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   ApprovalForAll: { label: 'Approval for all position NFTs', category: 'other', priority: 5 },
   NFTMinted: { label: 'Position NFT minted', category: 'other', priority: 5 },
   OfferCreatedDetails: { label: 'Offer created', category: 'offer', priority: 10 },
+  // #4537 — a basket offer's collateral tokens, stated with its OfferCreated.
+  BasketLegsOffered: { label: 'Offer collateral basket set', category: 'offer', priority: 10 },
   OfferCanceledDetails: { label: 'Offer cancelled', category: 'offer', priority: 10 },
   // #3358 — the maker set, changed or cleared their offer's price-move guard.
   OfferPriceGuardSet: { label: 'Offer price guard updated', category: 'offer', priority: 20 },
@@ -738,11 +742,13 @@ export function valueLeg(ev: IndexedActivityEvent): ValueLeg | null {
 const VALUE_GROUP: Record<string, string> = {
   OfferCreated: 'offer',
   OfferCreatedDetails: 'offer',
+  BasketLegsOffered: 'offer',
   OfferCanceled: 'offer',
   OfferCanceledDetails: 'offer',
   OfferModified: 'offer',
   LoanInitiated: 'fill',
   LoanInitiatedDetails: 'fill',
+  BasketLegsOpened: 'fill',
   OfferAccepted: 'fill',
   OfferMatched: 'fill',
   LenderFundsClaimed: 'lender-claim',
