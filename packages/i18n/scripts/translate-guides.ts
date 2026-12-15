@@ -143,8 +143,18 @@ export function segmentProblems(english: Segment, reply: string, wording: readon
   if (!same(a.comments, b.comments)) problems.push('HTML comments (statements or summary markers) changed');
   if (!same(a.links, b.links)) problems.push('link targets changed');
   if (!same(a.headings, b.headings)) problems.push(`heading levels [${b.headings}] differ from [${a.headings}]`);
-  const enErrors = parseGuide(english.text).errors.length;
-  for (const e of parseGuide(reply).errors) if (enErrors === 0) problems.push(`line ${e.line}: ${e.message}`);
+  const en = parseGuide(english.text);
+  const tr = parseGuide(reply);
+  for (const e of tr.errors) if (en.errors.length === 0) problems.push(`line ${e.line}: ${e.message}`);
+  // The guide parser finds a section only where its anchor sits directly on
+  // its heading, so the skeleton above can match while the reply has lost a
+  // section (a paragraph slipped between anchor and heading). Compare the
+  // sections the parser finds, so that is this edition's failure, not the
+  // whole run's at the workflow-wide guide check.
+  const shape = (x: typeof en) => x.sections.map((sec) => `${sec.anchor}@${sec.depth}`);
+  if (!same(shape(en), shape(tr))) {
+    problems.push(`sections found [${shape(tr)}] differ from [${shape(en)}] (an anchor must sit directly on its heading)`);
+  }
   for (const hit of wording) problems.push(`refused wording (${hit.rule}) in "${hit.text.trim()}"`);
   return problems;
 }

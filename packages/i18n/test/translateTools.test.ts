@@ -87,6 +87,12 @@ test('a faithful translation passes; a broken skeleton is refused', () => {
 
   const levelChanged = good.replace('### Premier', '## Premier');
   assert.ok(segmentProblems(first, levelChanged).some((p) => p.includes('heading levels')));
+
+  // A paragraph between the anchor and its heading keeps the skeleton but
+  // detaches the section; the parser no longer finds it.
+  const detached = good.replace('<a id="one.first"></a>\n\n', '<a id="one.first"></a>\n\nIntro.\n\n');
+  assert.notEqual(detached, good);
+  assert.ok(segmentProblems(first, detached).some((p) => p.includes('sections found')));
 });
 
 test('unwrap strips a fence around the whole reply only', () => {
