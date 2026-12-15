@@ -238,6 +238,7 @@
       "tierIlliquid": "Nivel de liquidez 0 de 3: la propia medición en cadena de la plataforma encuentra en los pools de este token muy poca profundidad para llegar al nivel 1. Más alto es más profundo.",
       "tierLine": "Nivel de liquidez {{tier}} de 3: la medida propia de la plataforma, en cadena, de cuánto de este token pueden absorber sus pools. Más alto es más profundo.",
       "tierHeld": "Sus pools miden el nivel {{measured}}, pero el límite de confianza de la plataforma para este token es el nivel {{confirmed}}, así que se aplica el nivel más bajo.",
+      "tierConfidenceHelp": "Nivel de confianza: se gana con lecturas de profundidad registradas en la cadena cada hora (en Ethereum, al menos cada 3 horas una vez ganado, o cada 4 cuando el gas está muy alto). El keeper puede mantenerlo más bajo al instante, nunca subirlo.",
       "tierUnread": "No pudimos leer el nivel de liquidez de este token ahora mismo.",
       "rankLine": "Puesto n.º {{rank}} por tamaño de mercado en la lista de {{source}} del {{date}}. Datos de {{source}}."
     },
@@ -5103,6 +5104,8 @@
     "NoDexPool": "No se encontró pool de liquidez DEX para este activo.",
     "StalePriceData": "Los datos de precio están obsoletos — el oráculo no se actualizó recientemente.",
     "InsufficientLiquidity": "Liquidez on-chain insuficiente para este activo.",
+    "ReadingUndecided": "Una lectura de liquidez de este token no pudo decidir uno de los tamaños con los que se mide dentro de sus límites de lectura fijos, y ese tamaño decide la lectura, así que no se registra. En ese caso se rechazan las lecturas de cualquiera que no sea el keeper; no se escribe nada. Inténtalo de nuevo en un bloque posterior.",
+    "ReadReachPastCeiling": "Este ajuste haría que el recorrido de un pool en una lectura de liquidez necesitara más lecturas de las que un pool puede hacer, de modo que el nivel de comisión más estrecho ya no podría leerse en todo su alcance. El ajuste se rechaza y nada cambia; elige un deslizamiento de prueba o una banda de precio menores.",
     "ReconciliationPacketTyped": "Esta transferencia de recompensas se clasificó por completo al llegar, así que no tiene ningún resto sin clasificar que conciliar. No se cambió nada.",
     "NetworkClosing": "Esta red se está cerrando: no acepta nuevas posiciones, ofertas ni ventas, mientras cada posición abierta llega a su fin. Pagar, cerrar, reclamar y retirar siguen disponibles.",
     "NonLiquidAsset": "Uno o más activos de este préstamo son ilíquidos. Ambas partes deben aceptar términos ilíquidos.",

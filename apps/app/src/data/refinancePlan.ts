@@ -54,6 +54,7 @@ import {
 } from '../contracts/openingStamp';
 import {
   LOAN_STATUS_ACTIVE,
+  graceEndOf,
   loanEndTimeOf,
   readLoanLive,
   type LoanLive,
@@ -284,7 +285,7 @@ export async function checkRefinanceRequest(
   });
   const chainNow = latestBlock.timestamp;
   const endTime = loanEndTimeOf(liveLoan, chainNow);
-  if (chainNow > endTime + graceSeconds) {
+  if (chainNow > graceEndOf(liveLoan, graceSeconds, chainNow)) {
     return refusal(loan.loanId, copy.errors.refinancePastGrace);
   }
   // The review quoted a fee config — a governance retune inside its
@@ -354,7 +355,7 @@ export async function checkRefinanceRequest(
   // OfferCreateFacet clamps a refinance request's expiry to the grace
   // boundary (graceEnd + 1); when that binds, the request lives until
   // the grace end, not for the full window.
-  const graceEnd = endTime + graceSeconds;
+  const graceEnd = graceEndOf(liveLoan, graceSeconds, chainNow);
   return {
     kind: 'ready',
     loanId: loan.loanId,

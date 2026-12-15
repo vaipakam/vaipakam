@@ -3886,6 +3886,12 @@ library LibVaipakam {
         uint8 lowered;
         uint8 failRun;
         uint8 failMax;
+        /// @dev RETIRED (W9, #4509 r4): `restoreRun`, `restoring`,
+        ///      `restoreLastHour` and `lapseAt` tracked the held step's lapse
+        ///      alone. Every held step's lapse now lives in `stepLapsedAt` /
+        ///      `stepRunFrom`, read through `LibConfidenceTier.lapseOf`.
+        ///      Kept, always zero, so the record's layout does not move; never
+        ///      read or write them.
         uint8 restoreRun;
         bool restoring;
         uint8 holdTier;
@@ -3911,6 +3917,42 @@ library LibVaipakam {
         ///      feed ({LibPriceRoute.Route.Direct}, industrial guards) when
         ///      the record was written.
         bool sourceDirect;
+        /// @dev #4083 W9 (PRC-545): the keeper's readings in the hour
+        ///      `keeperHour`, kept so two of them the confirmation gap apart
+        ///      can be found as each arrives. `failAt[v]` is the second of
+        ///      that hour (plus one; zero = none) of the first keeper reading
+        ///      whose live figure was at most `v`; `clearAt[v - 1]` that of
+        ///      the first whose capped figure was at least `v`. `failLevel`
+        ///      is the highest step-below the hour fails down to (3 = fails
+        ///      nothing), `clearLevel` the highest step two readings cleared,
+        ///      `minLive` the lowest live figure of any keeper reading.
+        uint32 keeperHour;
+        uint16[3] failAt;
+        uint16[3] clearAt;
+        uint8 failLevel;
+        uint8 clearLevel;
+        uint8 minLive;
+        /// @dev lapse ruling (PRC-527): `clearedAtHour[s]` is the last ended hour
+        ///      whose verdict cleared step `s` (1..3; zero = none). A clearing
+        ///      hour clears every step up to its level. A held step that no
+        ///      ended hour has cleared within the confidence age is lapsed;
+        ///      the keeper's last reading no longer keeps it from lapsing.
+        uint32[4] clearedAtHour;
+        /// @dev total-bound ruling: the pool that cleared the highest size in the asset's
+        ///      last RECORDED keeper reading (ties: the lower address; zero
+        ///      = none cleared). The next reading walks it first. Written
+        ///      only by `ConfidenceTierFacet` from a recorded keeper reading.
+        address leadPool;
+        /// @dev RETIRED with `restoring` (see there); always zero.
+        uint40 lapseAt;
+        /// @dev lapse ruling (PRC-527), one record per held step, the held
+        ///      one and each below it: `stepLapsedAt[s]` is when step `s`
+        ///      lapsed, as noted (zero = not noted, or restored), and
+        ///      `stepRunFrom[s]` the first hour of the run of clearing hours
+        ///      in a row that ends at `clearedAtHour[s]`. Written only by
+        ///      `LibConfidenceTier` (and cleared when a step is earned).
+        uint40[4] stepLapsedAt;
+        uint32[4] stepRunFrom;
     }
 
     /// @notice #4399 — the state of an asset's pledged total beside the

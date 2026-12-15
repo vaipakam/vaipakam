@@ -168,6 +168,14 @@ listed collateral among them (PLT-071).
 The treasury and the reserve are payees only (VLT-019, VLT-039). Each enters when a refusal
 names it.
 
+## Terms
+
+The other terms of the specification, each with the statement that sets its meaning.
+
+| Term | Meaning |
+| --- | --- |
+| basket | A loan's collateral of two or three assets under one lien (VLT-164) |
+
 ## Record
 
 The owner approved the parties, the qualifiers and the conditions on 2026-11-29 at 09:31 UTC,
@@ -185,3 +193,5 @@ destination and ends a waiting replacement.
 The rows for a first setting or a change that waits, and for a clear from either, follow from the
 two changes to the model "a recovery address" the owner approved on 2026-12-09 at 08:07 UTC: a
 clear ends what waits, and a new ask while one waits replaces it.
+
+The owner approved the term "basket", with VLT-164, on 2026-12-14 at 16:15 UTC.

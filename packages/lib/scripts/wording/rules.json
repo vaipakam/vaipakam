@@ -112,6 +112,7 @@
       ],
       "where": [
         "apps/www/",
+        "packages/user-guide/content/",
         "apps/app/"
       ],
       "terms": [
@@ -130,6 +131,7 @@
       ],
       "where": [
         "apps/www/",
+        "packages/user-guide/content/",
         "apps/app/"
       ],
       "terms": [
@@ -148,6 +150,7 @@
       ],
       "where": [
         "apps/www/",
+        "packages/user-guide/content/",
         "apps/app/"
       ],
       "terms": [
@@ -171,6 +174,7 @@
       ],
       "where": [
         "apps/www/",
+        "packages/user-guide/content/",
         "apps/app/"
       ],
       "terms": [
@@ -189,7 +193,8 @@
         "jsx"
       ],
       "where": [
-        "apps/www/"
+        "apps/www/",
+        "packages/user-guide/content/"
       ],
       "terms": [
         "\\bkyc\\b",
@@ -209,7 +214,8 @@
         "jsx"
       ],
       "where": [
-        "apps/www/"
+        "apps/www/",
+        "packages/user-guide/content/"
       ],
       "terms": [
         "\\bapy\\b",

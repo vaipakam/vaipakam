@@ -13,6 +13,7 @@ import type { Page } from '@playwright/test';
 import { scenario } from '../lib/chain';
 import { accountFor } from '../lib/wallets';
 import { connectWallet, expect, test } from '../lib/wallet';
+import { chooseTerm, formField } from '../lib/wizard';
 
 const MINT_ABI = [{ type: 'function', name: 'mint', stateMutability: 'nonpayable', inputs: [{ type: 'address' }, { type: 'uint256' }], outputs: [] }] as const;
 
@@ -27,7 +28,9 @@ async function openForm(page: Page, collateral: Hex): Promise<void> {
   await page.getByTestId('pick-collateral').locator('select').selectOption(collateral);
   await page.getByTestId('request-open').click();
   await expect(page.getByRole('heading', { level: 2, name: 'Your borrow request' })).toBeVisible();
-  await expect(page.getByTestId('request-duration')).toContainText('30 days', { timeout: 60_000 });
+  await expect(await formField(page, 'request-duration')).toContainText('30 days', { timeout: 60_000 });
+  // #4520: no term is chosen for the user; this spec posts for 30 days.
+  await chooseTerm(page, '30 days');
 }
 
 test('while the Full fee tariff is switched off the choice is closed and says why', async ({ launchWallet }) => {
@@ -35,9 +38,9 @@ test('while the Full fee tariff is switched off the choice is closed and says wh
   const tliq = (sc.fixture.artifact.testnetMocks as Record<string, Hex>).liquidToken;
   const { page, flags } = await launchWallet('borrower', { advanced: true });
   await openForm(page, tliq);
-  const tariff = page.getByTestId('request-tariff');
+  const tariff = await formField(page, 'request-tariff');
   await expect(tariff.getByTestId('request-tariff-off')).toHaveText('The Full fee tariff is switched off on this network, so it cannot be chosen.', { timeout: 60_000 });
-  await expect(page.getByTestId('request-tariff-opt')).toBeDisabled();
+  await expect(await formField(page, 'request-tariff-opt')).toBeDisabled();
   await fitsWidth(page);
   expect(flags.sentTransactions).toBe(0);
 });
@@ -56,18 +59,18 @@ test('with the tariff switched on, the request states it, posts, and sets it by 
 
   const { page, flags } = await launchWallet('borrower', { advanced: true });
   await openForm(page, tliq);
-  await page.getByTestId('request-amount').fill('0.25');
-  await page.getByTestId('request-collateral').fill('2000');
-  await page.getByTestId('request-rate').fill('6');
-  await page.getByTestId('request-tariff-opt').check({ timeout: 60_000 });
-  await expect(page.getByTestId('request-tariff-quote')).toContainText("Today's tariff for a loan of 0.25 WETH:", { timeout: 60_000 });
-  const ceilingHint = page.getByTestId('request-tariff').getByText(/Left blank, today's tariff for the largest loan is used/);
+  await (await formField(page, 'request-amount')).fill('0.25');
+  await (await formField(page, 'request-collateral')).fill('2000');
+  await (await formField(page, 'request-rate')).fill('6');
+  await (await formField(page, 'request-tariff-opt')).check({ timeout: 60_000 });
+  await expect(await formField(page, 'request-tariff-quote')).toContainText("Today's tariff for a loan of 0.25 WETH:", { timeout: 60_000 });
+  const ceilingHint = (await formField(page, 'request-tariff')).getByText(/Left blank, today's tariff for the largest loan is used/);
   await expect(ceilingHint).toBeVisible();
   // The suggested ceiling is authorized as written: every digit, never "≈".
   await expect(ceilingHint).not.toContainText('≈');
-  await expect(page.getByTestId('request-tariff-fail').getByRole('radio', { name: 'Refuse that loan' })).toBeChecked();
+  await expect((await formField(page, 'request-tariff-fail')).getByRole('radio', { name: 'Refuse that loan' })).toBeChecked();
   await fitsWidth(page);
-  await page.getByTestId('request-review').click();
+  await (await formField(page, 'request-review')).click();
 
   const receipt = page.locator('.post-request .receipt').first();
   await expect(receipt).toContainText('Chosen; set by its own transaction after the request posts', { timeout: 60_000 });
@@ -94,7 +97,7 @@ test('with the tariff switched on, the request states it, posts, and sets it by 
   expect(flags.sentTransactions).toBe(sent + 2);
   const id = BigInt((await finish.textContent())!.match(/Request #(\d+)/)![1]!);
 
-  const arm = page.getByTestId('request-tariff-arm');
+  const arm = await formField(page, 'request-tariff-arm');
   await expect(arm).toContainText('Your request is posted. This second transaction sets the tariff on it.');
   await expect(arm.locator('.receipt')).toContainText(`Request #${id}`);
   await fitsWidth(page);
@@ -113,7 +116,7 @@ test('with the tariff switched on, the request states it, posts, and sets it by 
   expect(flags.sentTransactions).toBe(sent + 3);
   // Closing its card leaves the measured result in place until dismissed.
   await armFinish.getByRole('button', { name: 'Close' }).click();
-  const ended = page.getByTestId('request-tariff-ended');
+  const ended = await formField(page, 'request-tariff-ended');
   await expect(ended).toHaveAttribute('data-ending', 'armed');
   await expect(ended).toContainText(`The Full fee tariff is set on request #${id}`);
   await ended.getByRole('button', { name: 'Close' }).click();

@@ -67,12 +67,13 @@ const PRICE = ['priced', 'unavailable', 'distrusted'] as const;
  */
 export type AssetClass = 'liquid' | 'illiquid' | 'distrusted';
 
-export async function readAssetClass(client: PublicClient, diamond: Hex, asset: Hex): Promise<AssetClass> {
+export async function readAssetClass(client: PublicClient, diamond: Hex, asset: Hex, at?: { blockNumber: bigint }): Promise<AssetClass> {
   const [status] = (await client.readContract({
     address: diamond,
     abi: ORACLE as Abi,
     functionName: 'getAssetPriceStatus',
     args: [asset],
+    ...(at ?? {}),
   })) as readonly [number, bigint, number];
   if (PRICE[Number(status)] === 'distrusted') return 'distrusted';
   try {
@@ -82,6 +83,7 @@ export async function readAssetClass(client: PublicClient, diamond: Hex, asset: 
         abi: ORACLE as Abi,
         functionName: 'checkLiquidityOnActiveNetwork',
         args: [asset],
+        ...(at ?? {}),
       }),
     );
     return s === 0 ? 'liquid' : 'illiquid';

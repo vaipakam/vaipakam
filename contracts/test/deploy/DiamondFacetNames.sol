@@ -202,7 +202,9 @@ abstract contract DiamondFacetNames {
     ///      split off LoanFacet for EIP-170, #3851).
     ///      162 → 163 with `CadenceAdmissionFacet` (the cadence rule's
     ///      hosts, split off OfferPreviewFacet for EIP-170, #4475).
-    function cutFacetNames() internal pure returns (string[163] memory) {
+    ///      163 → 164 with `ConfidenceReadingFacet` (#4083 — one pool's part
+    ///      in a reading, split off `ConfidenceTierFacet` for EIP-170).
+    function cutFacetNames() internal pure returns (string[164] memory) {
         return [
             "AccessControlFacet",
             "AddCollateralFacet",
@@ -440,6 +442,8 @@ abstract contract DiamondFacetNames {
             "VaultAssetRepayFacet",
             // The on-chain confidence tier (#4083).
             "ConfidenceTierFacet",
+            // One pool's part in a reading, split off ConfidenceTierFacet.
+            "ConfidenceReadingFacet",
             "SwapToRepayFacet",
             "SwapToRepayPartialFacet",
             // The partial swap-to-repay's settlement (EIP-170 split off

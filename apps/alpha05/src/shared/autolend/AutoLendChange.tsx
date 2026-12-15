@@ -27,8 +27,6 @@ export function useChangeOpen(lending: Hex, collateral: Hex, slot: number): [boo
 
 interface AutoLendChangeProps {
   intent: IntentSummary;
-  /** Starting a stopped Auto-lend again, rather than changing a running one. */
-  restart: boolean;
   chain: SupportedChain;
   own: OwnStateClient;
   meta: TokenMetaMap | null;
@@ -37,8 +35,8 @@ interface AutoLendChangeProps {
 }
 
 /**
- * #3624 part 2b — changes an Auto-lend's limits, or starts a stopped or
- * ended one again: the setup's own form, opened on the recorded limits, and
+ * #3624 part 2b — changes a listed Auto-lend's limits (a running one, or
+ * one whose end date has passed): the setup's own form, opened on the recorded limits, and
  * its own review, which the protocol dry-runs from the wallet. The protocol
  * replaces the recorded terms in place (`setLenderIntent` on the same pair),
  * so the review says what that resets: the wait before the next loan starts
@@ -47,7 +45,7 @@ interface AutoLendChangeProps {
  * setup, it is new exposure (OFF-35): when newer Terms are in force they are
  * accepted first, through the same prompt, before the review opens.
  */
-export function AutoLendChange({ intent, restart, chain, own, meta, onClose }: AutoLendChangeProps) {
+export function AutoLendChange({ intent, chain, own, meta, onClose }: AutoLendChangeProps) {
   const key = changeKeyFor(intent.lendingAsset, intent.collateralAsset, intent.slot);
   const { text } = useCopy();
   const terms = useTerms();
@@ -73,7 +71,7 @@ export function AutoLendChange({ intent, restart, chain, own, meta, onClose }: A
   if (termsGate.session !== null) {
     return (
       <TermsPrompt
-        asker={text(restart ? 'autoLend.askerStart' : 'autoLend.askerChange')}
+        asker={text('autoLend.askerChange')}
         gate={termsGate}
         session={termsGate.session}
         chain={chain}
@@ -115,7 +113,7 @@ export function AutoLendChange({ intent, restart, chain, own, meta, onClose }: A
       collateral={intent.collateralAsset}
       meta={meta}
       flowKey={key}
-      change={{ initial: inputFromIntent(intent, decimals), restart, slot: intent.slot }}
+      change={{ initial: inputFromIntent(intent, decimals), slot: intent.slot }}
       onReview={review}
       onCancel={finish}
     />

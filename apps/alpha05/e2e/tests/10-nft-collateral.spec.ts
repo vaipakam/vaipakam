@@ -12,6 +12,7 @@ import type { Page } from '@playwright/test';
 import { scenario } from '../lib/chain';
 import { accountFor } from '../lib/wallets';
 import { connectWallet, expect, test } from '../lib/wallet';
+import { chooseTerm, formField } from '../lib/wizard';
 
 const NFT_ABI = parseAbi([
   'function mint(address to, uint256 tokenId)',
@@ -38,9 +39,11 @@ async function openForm(page: Page, nft: Hex): Promise<void> {
   await expect(pick.locator('[data-asset-standard="erc721"]')).toContainText('you lock one NFT, named by its number', { timeout: 30_000 });
   await expect(page.getByText('Post a request locking your NFT')).toBeVisible();
   await page.getByTestId('request-open').click();
-  await expect(page.getByTestId('request-token-id')).toBeVisible();
-  await expect(page.getByTestId('request-collateral')).toHaveCount(0);
-  await expect(page.getByTestId('request-duration')).toContainText('30 days', { timeout: 60_000 });
+  await expect(await formField(page, 'request-token-id')).toBeVisible();
+  await expect(await formField(page, 'request-collateral')).toHaveCount(0);
+  await expect(await formField(page, 'request-duration')).toContainText('30 days', { timeout: 60_000 });
+  // #4520: no term is chosen for the user; this spec posts for 30 days.
+  await chooseTerm(page, '30 days');
 }
 
 interface StoredOffer {
@@ -66,8 +69,8 @@ test('a borrower posts a request locking one NFT: the token named, approved alon
   await openForm(page, nft);
 
   // The form says live who holds the typed token.
-  const id = page.getByTestId('request-token-id');
-  const standing = page.getByTestId('request-token-standing');
+  const id = await formField(page, 'request-token-id');
+  const standing = await formField(page, 'request-token-standing');
   await id.fill('7.5');
   await id.blur();
   await expect(page.getByText('Use whole digits only, as the number appears on the NFT.')).toBeVisible();
@@ -79,10 +82,10 @@ test('a borrower posts a request locking one NFT: the token named, approved alon
   await expect(standing).toContainText('Your wallet holds this NFT');
   await expect(standing).toHaveAttribute('data-tone', 'ok');
 
-  await page.getByTestId('request-amount').fill('0.1');
-  await page.getByTestId('request-rate').fill('9');
+  await (await formField(page, 'request-amount')).fill('0.1');
+  await (await formField(page, 'request-rate')).fill('9');
   await fitsWidth(page);
-  await page.getByTestId('request-review').click();
+  await (await formField(page, 'request-review')).click();
 
   // The review names the token, the one-token approval and the in-kind
   // default, and counts three prompts (approve the token, sign the vault commitment, post).
@@ -129,11 +132,11 @@ test('a token another wallet holds is blocked in the review, and nothing is offe
 
   const { page, flags } = await launchWallet('visitor');
   await openForm(page, nft);
-  await page.getByTestId('request-token-id').fill(held.toString());
-  await expect(page.getByTestId('request-token-standing')).toContainText('Another wallet holds this NFT', { timeout: 30_000 });
-  await page.getByTestId('request-amount').fill('0.05');
-  await page.getByTestId('request-rate').fill('4');
-  await page.getByTestId('request-review').click();
+  await (await formField(page, 'request-token-id')).fill(held.toString());
+  await expect(await formField(page, 'request-token-standing')).toContainText('Another wallet holds this NFT', { timeout: 30_000 });
+  await (await formField(page, 'request-amount')).fill('0.05');
+  await (await formField(page, 'request-rate')).fill('4');
+  await (await formField(page, 'request-review')).click();
 
   const flow = page.locator('.post-request');
   await expect(flow).toContainText(`NFT #${held} is held by another wallet`, { timeout: 60_000 });
@@ -144,5 +147,5 @@ test('a token another wallet holds is blocked in the review, and nothing is offe
 
   // Changing the request keeps the typed token.
   await flow.getByTestId('request-edit').click();
-  await expect(page.getByTestId('request-token-id')).toHaveValue(held.toString());
+  await expect(await formField(page, 'request-token-id')).toHaveValue(held.toString());
 });

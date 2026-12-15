@@ -37,7 +37,7 @@ import { DIAMOND_ABI_VIEM } from '../contracts/diamond';
 import {
   CANCEL_COOLDOWN_SECONDS,
   LOAN_STATUS_ACTIVE,
-  loanEndTimeOf,
+  graceEndOf,
   readLoanLive,
 } from '../contracts/loanLive';
 import {
@@ -422,7 +422,7 @@ export function useRefinancePending(
       // Strictly past grace the contract's admission gate rejects any
       // accept — the request behaves like an expired one from here.
       const pastGrace =
-        latestBlock.timestamp > loanEndTimeOf(live, latestBlock.timestamp) + graceSec;
+        latestBlock.timestamp > graceEndOf(live, graceSec, latestBlock.timestamp);
       // Disconnected wallet (address undefined) must not paint the
       // funding warnings red off zero placeholders.
       const fundingKnown = Boolean(address);

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibNumeraireValue} from "./LibNumeraireValue.sol";
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {LibVaultOutflow} from "./LibVaultOutflow.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
@@ -12,7 +13,6 @@ import {LibPriceRead} from "./LibPriceRead.sol";
 import {LibOfferRefund} from "./LibOfferRefund.sol";
 import {LibPositionNFT} from "./LibPositionNFT.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
-import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
 
 /**
  * @title  LibFeeEntitlement
@@ -333,12 +333,10 @@ library LibFeeEntitlement {
         // A zero-decimal ERC-20 is legitimately priceable (`10 ** 0 == 1`); only
         // a REVERTING `decimals()` is treated as unpriceable, matching the other
         // numeraire conversions in this codebase (Codex #1366 r4 P3).
-        uint8 tokenDec;
-        try IERC20Metadata(asset).decimals() returns (uint8 d) {
-            tokenDec = d;
-        } catch {
-            return (0, false);
-        }
+        // Read through the one rule (#4497): an answer no decimals can be
+        // reads as unpriceable instead of reverting the caller.
+        (bool decOk, uint8 tokenDec) = LibNumeraireValue.tryTokenDecimals(asset);
+        if (!decOk) return (0, false);
 
         feedOk = true;
         value = (amount * price * 1e18) / (10 ** feedDec) / (10 ** tokenDec);

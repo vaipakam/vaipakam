@@ -421,6 +421,21 @@ window before anyone is invited.
    count from hour 0; `LIQUIDITY_TIER_ENABLED` (the keeper's hold, which can
    only lower a tier) may be armed with them. `LIQUIDITY_TIER_ALERT_ENABLED` may be armed with it. See
    [`KeeperMachine.md`](KeeperMachine.md) §5, where the flag is listed.
+
+   **On a mainnet the keeper's readings go by private send, at varied times
+   within each hour** (#4454, a launch condition). Only the keeper's readings
+   decide an hour, and a reading sent through the public pending pool at a
+   fixed minute tells anyone when to move liquidity around it. So the
+   keeper's reading sends use a private route only, and when that route is
+   down the reading is skipped and ops is alerted; it never falls back to a
+   public send. Each hour's readings go at times drawn afresh within the
+   hour, still at least the confirmation gap apart. The launch declares this
+   for the Governance Safe to review: set `KEEPER_READING_SEND=private-varied`
+   when running `Launch.s.sol` (`public` declares anything else; unset leaves
+   the launch check row "keeper readings sent privately" NOT CHECKED). A
+   mainnet launch refuses `public`. The same launch check also reports
+   "confidence read reach": the price band and probe slippage must keep a
+   0.05% pool's whole reach within one pool's read bound.
 2. **Wait for the first two steps.** For a deep asset (one that passes all
    three test sizes), the room grows as follows:
 

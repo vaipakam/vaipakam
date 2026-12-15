@@ -108,7 +108,7 @@ describe('host deploy kit paths', () => {
     const check = update.slice(update.indexOf('--unit=vaipakam-keeper-check'));
     expect(check.slice(0, check.indexOf('--check'))).toContain('-p PrivateNetwork=yes');
     expect(update).toContain('release="$ROOT/releases/$target"');
-    expect(update).toContain('systemctl try-restart --no-block vaipakam-keeper.service vaipakam-safety-relayer.service');
+    expect(update).toContain('systemctl try-restart --no-block vaipakam-keeper.service vaipakam-safety-relayer.service vaipakam-auto-pause.service');
     expect(read('vaipakam-keeper-update.service')).toContain('ExecStart=/opt/vaipakam-keeper/update.sh');
   });
 
@@ -181,9 +181,9 @@ describe('host deploy kit paths', () => {
     expect(update).toMatch(/^  -p OOMScoreAdjust=500\n  -p Nice=19 -p CPUWeight=1 -p IOWeight=1 -p IOSchedulingClass=idle$/m);
     // The slice is a kit unit that restarts the keeper when it changes, and
     // the only one an older kit may lack (installing that kit removes it).
-    expect(update).toContain('KIT_UNITS="vaipakam.slice vaipakam-keeper.service vaipakam-safety-relayer.service vaipakam-keeper-update.service vaipakam-keeper-update.timer"');
-    expect(update).toContain('OPTIONAL_UNITS="vaipakam.slice vaipakam-safety-relayer.service"');
-    expect(update).toContain('KEEPER_UNITS="vaipakam.slice vaipakam-keeper.service vaipakam-safety-relayer.service"');
+    expect(update).toContain('KIT_UNITS="vaipakam.slice vaipakam-keeper.service vaipakam-safety-relayer.service vaipakam-auto-pause.service vaipakam-keeper-update.service vaipakam-keeper-update.timer"');
+    expect(update).toContain('OPTIONAL_UNITS="vaipakam.slice vaipakam-safety-relayer.service vaipakam-auto-pause.service"');
+    expect(update).toContain('KEEPER_UNITS="vaipakam.slice vaipakam-keeper.service vaipakam-safety-relayer.service vaipakam-auto-pause.service"');
   });
 
   it('puts back the running release\'s kit whenever what is installed differs from it', () => {
@@ -211,6 +211,24 @@ describe('host deploy kit paths', () => {
     const install = read('install.sh');
     expect(install).not.toMatch(/(enable|start|restart)[^\n]*vaipakam-safety-relayer/);
     expect(read('safety-relayer.env.example')).not.toMatch(/^KEEPER_PRIVATE_KEY/m);
+  });
+
+  it('runs the auto-pause watcher from the same bundle under its own unit, env file and key, never enabled by the install (#4190)', () => {
+    const unit = read('vaipakam-auto-pause.service');
+    expect(unit).toContain('LoadCredential=auto-pause.env:/etc/vaipakam/auto-pause.env');
+    expect(unit).toMatch(/^ExecStart=\/usr\/bin\/env -i \/usr\/local\/bin\/node --env-file=%d\/auto-pause.env \/opt\/vaipakam-keeper\/current\/keeper-host.mjs --auto-pause$/m);
+    expect(unit).not.toContain('keeper.env:');
+    expect(unit).not.toContain('safety-relayer.env');
+    expect(unit).toContain('ExecStartPre=/usr/bin/cmp /opt/vaipakam-keeper/kit-commit /opt/vaipakam-keeper/current/SOURCE_COMMIT');
+    expect(unit).toContain('TimeoutStopSec=infinity');
+    expect(unit).toMatch(/^Slice=vaipakam\.slice$/m);
+    expect(unit).not.toMatch(/^MemoryLow=/m);
+    const install = read('install.sh');
+    expect(install).not.toMatch(/(enable|start|restart)[^\n]*vaipakam-auto-pause/);
+    const env = read('auto-pause.env.example');
+    expect(env).not.toMatch(/^(KEEPER_PRIVATE_KEY|SAFETY_RELAYER_PRIVATE_KEY)/m);
+    expect(env).toMatch(/^AUTO_PAUSE_PRIVATE_KEY=$/m);
+    expect(env).toMatch(/^AUTO_PAUSE_ENABLED=$/m);
   });
 
   it('keeps what the keeper runs root-owned, and never starts the keeper from the install', () => {
@@ -252,7 +270,7 @@ describe('host deploy kit paths', () => {
     expect(update).toContain('exec 9>/run/vaipakam-keeper-deploy.lock');
     expect(update).toContain('git -C "$REPO" archive "$1" apps/keeper/host/deploy');
     expect(update).not.toContain('$ROOT/build.sh');
-    for (const unit of ['vaipakam.slice', 'vaipakam-keeper.service', 'vaipakam-safety-relayer.service', 'vaipakam-keeper-update.service', 'vaipakam-keeper-update.timer']) {
+    for (const unit of ['vaipakam.slice', 'vaipakam-keeper.service', 'vaipakam-safety-relayer.service', 'vaipakam-auto-pause.service', 'vaipakam-keeper-update.service', 'vaipakam-keeper-update.timer']) {
       expect(update, unit).toContain(unit);
     }
     expect(update).toContain('place "$dir/$unit" "/etc/systemd/system/$unit" 644');

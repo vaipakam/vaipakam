@@ -10,6 +10,7 @@ import {
   PRESELECTED,
   availabilityFromProbe,
   changeEffective,
+  anyInstant,
   effectivePreset,
   openingPreset,
   parseRemembered,
@@ -74,6 +75,12 @@ describe('effectivePreset (#3761 §3.1)', () => {
     expect(e).toMatchObject({ fills: true, renewal: false, takeover: true, relend: 'on', relendStep: true });
     // Renewal is never sent until it is built, whatever was chosen.
     expect(effectivePreset({ ...PRESELECTED, renewal: true }, ready, 'available').renewal).toBe(false);
+  });
+
+  it('sends no instant-market consent over a record kept to the services the lender allowed (#4100)', () => {
+    const e = effectivePreset(PRESELECTED, ready, 'available', true);
+    expect(e).toMatchObject({ fills: false, renewal: false, takeover: false });
+    expect(anyInstant(e)).toBe(false);
   });
 
   it('switches the instant-market consents off with interest by time, and restores them with it', () => {

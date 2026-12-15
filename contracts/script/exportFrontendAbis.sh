@@ -348,6 +348,7 @@ FACETS=(
   # #3268 — the treasury park (split off SettlementLegFacet).
   "TreasuryParkFacet"
   "ConfidenceTierFacet"
+  "ConfidenceReadingFacet"
   "LenderAdvanceFacet"
   "LenderSideFacet"
   # #3635 A / #3713 — the rate link and the warning band (bound, band check,

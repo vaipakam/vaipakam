@@ -243,6 +243,11 @@ describe('a range and a fill mode (OFF-10 / OFF-11)', () => {
     expect(rangeError(10n, 9n, 100n, 30n)).toBe('max-below-min');
     expect(rangeError(10n, 10n, 100n, 101n)).toBe('floor-above-lock');
     expect(rangeError(10n, 10n, 100n, 100n)).toBeNull();
+    // #4520: each half stands alone, so the amount step can refuse a
+    // reversed range before any collateral is typed.
+    expect(rangeError(10n, 9n, null, null)).toBe('max-below-min');
+    expect(rangeError(null, null, 100n, 101n)).toBe('floor-above-lock');
+    expect(rangeError(10n, null, 100n, null)).toBeNull();
   });
   it('refuses all-or-none with a range and immediate-or-cancel without an expiry, as the protocol does', () => {
     expect(fillModeBlock('aon', true, '7d')).toBe('aon-range');

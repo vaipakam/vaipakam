@@ -47,7 +47,8 @@ and never say what such a statement covers.
 
 A design that changes a canonical statement brings the statement change
 to the owner with the design. The folder changes only after approval,
-and only by the thread that keeps it; a pull request never edits it.
+and only by the thread that keeps it, in a docs pull request of its own
+whose record carries the approval; no other pull request edits it.
 The merge check on main reads this section.
 -->
 

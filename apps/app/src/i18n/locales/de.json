@@ -238,6 +238,7 @@
       "tierIlliquid": "Liquiditätsstufe 0 von 3: Die eigene On-Chain-Messung der Plattform findet in den Pools dieses Tokens zu wenig Tiefe für Stufe 1. Höher ist tiefer.",
       "tierLine": "Liquiditätsstufe {{tier}} von 3: das eigene On-Chain-Maß der Plattform dafür, wie viel dieses Tokens ihre Pools aufnehmen können. Höher heißt tiefer.",
       "tierHeld": "Seine Pools messen Stufe {{measured}}, aber die Vertrauensobergrenze der Plattform für diesen Token ist Stufe {{confirmed}}, daher gilt die niedrigere Stufe.",
+      "tierConfidenceHelp": "Vertrauensstufe: verdient aus Tiefenmessungen, die stündlich on-chain festgehalten werden (auf Ethereum mindestens alle 3 Stunden, sobald sie verdient ist, bei sehr hohen Gasgebühren alle 4). Der Keeper kann sie sofort niedriger halten, aber nie anheben.",
       "tierUnread": "Wir konnten die Liquiditätsstufe dieses Tokens gerade nicht lesen.",
       "rankLine": "Platz {{rank}} nach Marktgröße in der {{source}}-Liste vom {{date}}. Daten von {{source}}."
     },
@@ -5103,6 +5104,8 @@
     "NoDexPool": "Kein DEX-Liquiditätspool für diesen Vermögenswert gefunden.",
     "StalePriceData": "Preisdaten sind veraltet — das Orakel wurde nicht kürzlich aktualisiert.",
     "InsufficientLiquidity": "Unzureichende On-chain-Liquidität für diesen Vermögenswert.",
+    "ReadingUndecided": "Eine Liquiditätsmessung dieses Tokens konnte eine der Größen, an denen er gemessen wird, innerhalb ihrer festen Messgrenzen nicht entscheiden, und diese Größe entscheidet die Messung, daher wird sie nicht aufgezeichnet. Messungen von anderen als dem Keeper werden in diesem Fall abgelehnt; nichts wird geschrieben. Versuchen Sie es in einem späteren Block erneut.",
+    "ReadReachPastCeiling": "Diese Einstellung würde für den Gang durch einen Pool in einer Liquiditätsmessung mehr Lesevorgänge verlangen, als ein Pool machen darf, sodass die engste Gebührenstufe nicht mehr über ihre ganze Reichweite gelesen werden könnte. Die Einstellung wird abgelehnt und nichts ändert sich; wähle eine kleinere Probe-Slippage oder ein kleineres Preisband.",
     "ReconciliationPacketTyped": "Diese Belohnungsüberweisung wurde bei ihrer Ankunft vollständig zugeordnet und enthält daher keinen unzugeordneten Rest zum Abgleichen. Es wurde nichts geändert.",
     "NetworkClosing": "Dieses Netzwerk wird geschlossen: Es nimmt keine neuen Positionen, Angebote oder Verkäufe an, während jede offene Position bis zu ihrem Ende läuft. Rückzahlen, Abschließen, Beanspruchen und Abheben bleiben möglich.",
     "NonLiquidAsset": "Ein oder mehrere Vermögenswerte in diesem Kredit sind illiquide. Beide Parteien müssen den illiquiden Bedingungen zustimmen.",
