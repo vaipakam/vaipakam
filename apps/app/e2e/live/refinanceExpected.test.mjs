@@ -14,8 +14,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
+import { acceptTypedData } from '@vaipakam/lib/acceptCommitment';
 import { structMismatches } from './expectedPayload.mjs';
 import {
+  acceptStake,
   acceptTermsTypes,
   decodeTxForComparison,
   expectedAcceptOfferCall,
@@ -186,15 +188,35 @@ describe('refinanceExpected — complete payloads, closed in both directions', (
     ]);
   });
 
-  it('refuses typed data carrying a field the terms do not define', () => {
-    const exp = expectedAcceptTypedData({ abi: ABI, chainId: 84532, diamond: DIAMOND, signer: LENDER, terms: expectedAcceptTerms(TERMS_ARGS) });
-    const typedData = {
-      domain: { name: 'Vaipakam AcceptOffer', version: '1', chainId: 84532, verifyingContract: DIAMOND },
-      types: { AcceptTerms: acceptTermsTypes(ABI) },
-      primaryType: 'AcceptTerms',
-      message: { ...signedTerms(), extra: '1' },
-    };
-    expect(structMismatches(exp, { signer: LENDER, typedData })).toEqual(['typedData.message.extra: unexpected field "1"']);
+  it("expects the app's Accept commitment in the lender's vault, and refuses any other domain or field (#3379 B3 part 2c-2)", () => {
+    const LENDER_VAULT = '0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359';
+    const exp = expectedAcceptTypedData({ abi: ABI, chainId: 84532, vault: () => LENDER_VAULT, signer: LENDER, terms: expectedAcceptTerms(TERMS_ARGS) });
+    // The APP's own builder, for the terms it signed.
+    const app = acceptTypedData(signedTerms(), 84532, LENDER_VAULT);
+    const typedData = { domain: app.domain, types: app.types, primaryType: app.primaryType, message: app.message };
+    expect(structMismatches(exp, { signer: LENDER, typedData })).toEqual([]);
+    expect(Object.keys(app.message)).not.toContain('acceptor');
+    // The old AcceptTerms signature in the Diamond's domain is refused.
+    expect(
+      structMismatches(exp, {
+        signer: LENDER,
+        typedData: { ...typedData, domain: { ...typedData.domain, verifyingContract: DIAMOND } },
+      }),
+    ).not.toEqual([]);
+    expect(
+      structMismatches(exp, { signer: LENDER, typedData: { ...typedData, message: { ...typedData.message, extra: '1' } } }),
+    ).toEqual(['typedData.message.extra: unexpected field "1"']);
+    // Unknown vault: the step matches nothing.
+    expect(expectedAcceptTypedData({ abi: ABI, chainId: 84532, vault: () => null, signer: LENDER, terms: expectedAcceptTerms(TERMS_ARGS) })).toBeNull();
+  });
+
+  it('mirrors LibAcceptTerms.stake: only a borrower taking an ERC-20 lender offer sets aside its collateral', () => {
+    const base = { offerType: 0, assetType: 0, collateralAsset: DIAMOND, collateralAmount: 5n, collateralTokenId: 9n, collateralQuantity: 3n };
+    expect(acceptStake({ ...base, collateralAssetType: 0 })).toEqual({ asset: DIAMOND, tokenId: 0n, amount: 5n });
+    expect(acceptStake({ ...base, collateralAssetType: 1 })).toEqual({ asset: DIAMOND, tokenId: 9n, amount: 1n });
+    expect(acceptStake({ ...base, collateralAssetType: 2 })).toEqual({ asset: DIAMOND, tokenId: 9n, amount: 3n });
+    expect(acceptStake({ ...base, offerType: 1, collateralAssetType: 0 }).amount).toBe(0n);
+    expect(acceptStake({ ...base, assetType: 1, collateralAssetType: 0 }).amount).toBe(0n);
   });
 
   it('binds the accept CALL to exactly the signed terms and signature', () => {
@@ -260,6 +282,7 @@ describe('refinanceExpected — complete payloads, closed in both directions', (
         requestId: () => requestId,
         signedAcceptTerms: () => null,
         borrowerVault: () => VAULT,
+        lenderVault: () => VAULT,
         signedOfferPost: () => plan.steps().find((st) => st.id === 'b-post-sign' && st.status === 'consumed')?.record ?? null,
       }),
     );
@@ -333,6 +356,7 @@ describe('refinanceExpected — complete payloads, closed in both directions', (
         requestId: () => requestId,
         signedAcceptTerms: () => null,
         borrowerVault: () => VAULT,
+        lenderVault: () => VAULT,
         signedOfferPost: () => plan.steps().find((st) => st.id === 'b-post-sign' && st.status === 'consumed')?.record ?? null,
       }),
     );
@@ -640,6 +664,7 @@ describe('refinanceExpected — the payoff-permit route (#3295)', () => {
         requestId: () => null,
         signedAcceptTerms: () => null,
         borrowerVault: () => VAULT,
+        lenderVault: () => VAULT,
         signedOfferPost: () => plan.steps().find((st) => st.id === 'b-post-sign' && st.status === 'consumed')?.record ?? null,
       }),
     );

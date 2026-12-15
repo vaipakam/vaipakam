@@ -12,6 +12,8 @@ import { describe, expect, it } from 'vitest';
 import { createWalletClient, custom, encodeFunctionData, erc20Abi, parseUnits } from 'viem';
 // The app's OWN commitment builders (#3379 B3 part 2c).
 import { offerPostCommitment, offerStake, signatureProofTypedData } from '@vaipakam/lib/offerPostCommitment';
+// … and its accept commitment (#3379 B3 part 2c-2).
+import { acceptTypedData } from '@vaipakam/lib/acceptCommitment';
 
 import { parseExactUnits } from '../../src/lib/format';
 import {
@@ -241,6 +243,7 @@ describe('seedLoanExpected — the whole plan, in order', () => {
       signedAcceptTerms: () =>
         plan.steps().find((s) => s.id === 'l-sign' && s.status === 'consumed')?.record ?? null,
       borrowerVault: () => VAULT,
+      lenderVault: () => LENDER_VAULT,
       signedOfferPost: () =>
         plan.steps().find((s) => s.id === 'b-post-sign' && s.status === 'consumed')?.record ?? null,
     });
@@ -262,21 +265,26 @@ describe('seedLoanExpected — the whole plan, in order', () => {
       pinned: { nonce, deadline: NOW + 1_800n },
       illiquidLegs: LEGS,
     });
-  const typedParams = (terms) => [
-    LENDER,
-    JSON.stringify(
-      {
-        domain: { name: 'Vaipakam AcceptOffer', version: '1', chainId: CHAIN_ID, verifyingContract: DIAMOND },
-        types: { AcceptTerms: acceptTermsTypes(ABI) },
-        primaryType: 'AcceptTerms',
-        message: terms,
-      },
-      (_k, v) => (typeof v === 'bigint' ? v.toString() : v),
-    ),
-  ];
+  /** The accept request viem's wallet client sends for the APP's Accept
+   *  commitment (#3379 B3 part 2c-2), in the lender's vault domain. */
+  async function typedParams(terms, vault = LENDER_VAULT) {
+    const calls = [];
+    const wallet = createWalletClient({
+      account: LENDER,
+      transport: custom({
+        async request({ method, params: p }) {
+          calls.push({ method, params: p });
+          return `0x${'ab'.repeat(65)}`;
+        },
+      }),
+    });
+    await wallet.signTypedData({ account: LENDER, ...acceptTypedData(terms, CHAIN_ID, vault) });
+    return calls.find((x) => x.method === 'eth_signTypedData_v4').params;
+  }
   const typedActual = (params) => ({ signer: params[0], typedData: JSON.parse(params[1]) });
   const send = (t) => decodeTxForComparison(t, abiFor);
   const VAULT = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
+  const LENDER_VAULT = '0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359';
   const POST_SIG = `0x${'cd'.repeat(65)}`;
   const POST_NONCE = 2n ** 190n + 3n;
   /** The OfferPost request viem's wallet client sends for the APP's
@@ -321,7 +329,7 @@ describe('seedLoanExpected — the whole plan, in order', () => {
     // The lender cannot sign before the request is pinned.
     pin(7n);
     plan.arm('lender');
-    const sigParams = typedParams(signedTerms(42n));
+    const sigParams = await typedParams(signedTerms(42n));
     const r = plan.offer('lender', 'typed', typedActual(sigParams));
     expect(r.ok).toBe(true);
     plan.record(r.index, { params: sigParams, signature: `0x${'ab'.repeat(65)}` });
@@ -332,6 +340,20 @@ describe('seedLoanExpected — the whole plan, in order', () => {
     expect(plan.complete()).toBe(true);
     // A second accept after the plan is complete is refused and latches.
     expect(plan.offer('lender', 'tx', {}).ok).toBe(false);
+  });
+
+  it("refuses an accept signed in any domain but the lender's own vault", async () => {
+    const { plan, pin } = planFor({ needsMint: false });
+    plan.arm('borrower');
+    expect((await signPost(plan)).ok).toBe(true);
+    expect(plan.offer('borrower', 'tx', send(tx(BORROWER, DIAMOND, ABI, 'createOffer', [requestParams(INTENT), VALID_UNTIL, PROOF]))).ok).toBe(true);
+    plan.close();
+    pin(7n);
+    plan.arm('lender');
+    // The borrower's vault, not the lender's: refused.
+    const r = plan.offer('lender', 'typed', typedActual(await typedParams(signedTerms(42n), VAULT)));
+    expect(r.ok).toBe(false);
+    expect(r.why).toMatch(/verifyingContract/);
   });
 
   it('leaves the faucet step out when the borrower already holds the collateral', () => {
@@ -362,7 +384,7 @@ describe('seedLoanExpected — the whole plan, in order', () => {
     second.plan.close();
     second.pin(7n);
     second.plan.arm('lender');
-    const sigParams = typedParams(signedTerms(42n));
+    const sigParams = await typedParams(signedTerms(42n));
     const r = second.plan.offer('lender', 'typed', typedActual(sigParams));
     second.plan.record(r.index, { params: sigParams, signature: `0x${'ab'.repeat(65)}` });
     // The accept carries a DIFFERENT nonce than the one signed.
