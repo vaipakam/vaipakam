@@ -1,0 +1,29 @@
+{
+  "name": "@vaipakam/claude-jobs",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "description": "Runs the repository's own Claude API jobs (translations, the daily release-notes intro) under a per-run spend cap. One client, one price table, one spend ledger: every request is priced before it is sent and refused if its worst case would pass the cap, and every request's real cost is written to a JSON-lines spend log the workflow shows in its summary. Requests go one by one or through the Message Batches API at half price. Reads ANTHROPIC_API_KEY from the environment and never prints it.",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc -p . --noEmit",
+    "test": "vitest run",
+    "spend-summary": "tsx bin/spend-summary.ts",
+    "release-notes-intro": "tsx bin/release-notes-intro.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.21.0",
+    "@vaipakam/lib": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^6.0.0",
+    "vitest": "^4.1.4"
+  }
+}
