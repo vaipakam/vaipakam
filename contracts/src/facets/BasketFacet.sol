@@ -8,6 +8,7 @@ import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {OracleFacet} from "./OracleFacet.sol";
+import {IBasketHealth} from "../interfaces/IBasketHealth.sol";
 
 /**
  * @title BasketFacet
@@ -28,7 +29,7 @@ import {OracleFacet} from "./OracleFacet.sol";
  *         a basket there (`BasketNotSupported`).
  * @dev Holds no state of its own. The switch ships off.
  */
-contract BasketFacet is IVaipakamErrors {
+contract BasketFacet is IVaipakamErrors, IBasketHealth {
     /// @notice The basket switch changed.
     /// @param enabled Whether new basket offers and loans are admitted now.
     /// @param by      The wallet that changed it.
@@ -37,6 +38,10 @@ contract BasketFacet is IVaipakamErrors {
 
     /// @notice New basket offers and loans are switched off.
     error BasketsDisabled();
+
+    /// @notice #4537 — the basket health read is not built yet (part A2 fills
+    ///         it), so every step that decides on a basket's health refuses.
+    error BasketHealthNotBuilt(uint256 loanId);
 
     /// @notice Leg `asset` has no price the price guard vouches for now
     ///         (`status` is the guard's reading: 1 no price, 2 a price the
@@ -162,5 +167,15 @@ contract BasketFacet is IVaipakamErrors {
         LibVaipakam.Offer storage offer = LibVaipakam.storageSlot().offers[offerId];
         kind = LibLoanCollateral.isBasket(offer) ? LibVaipakam.CollateralKind.Basket : LibVaipakam.CollateralKind.Single;
         legs = LibLoanCollateral.legs(offer);
+    }
+
+    /**
+     * @inheritdoc IBasketHealth
+     * @dev #4537 — a fail-closed stub until part A2 writes the basket
+     *      valuation here (or moves this same signature to its own host).
+     *      It refuses every loan, so no step acts on a figure nobody computed.
+     */
+    function basketHealthFactor(uint256 loanId) external pure returns (uint256, uint256, uint256) {
+        revert BasketHealthNotBuilt(loanId);
     }
 }
