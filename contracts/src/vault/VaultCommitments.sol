@@ -187,9 +187,12 @@ contract VaultCommitments {
         if (class_ == LT.NONE) {
             // An accept proves its commitment before the loan it opens has
             // an id: what it sets aside waits for that lien, which opens
-            // under it later in this transaction (`LibVaultLienRows`).
+            // under it later in this transaction (`LibVaultLienRows`), with
+            // the loan terms it signs (#3379 B3 part 2c-3c).
             uint8 held = T.heldClass(kind);
-            if (held != LT.NONE && amount != 0) R.hold(h, held, asset, tokenId, amount);
+            if (held != LT.NONE && amount != 0) {
+                R.hold(h, held, asset, tokenId, amount, T.obligationOf(kind, terms));
+            }
         } else {
             // A kind that names its own row (a lending balance's asset, a
             // reserve's borrowing) opens only that row.

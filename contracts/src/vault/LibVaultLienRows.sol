@@ -37,8 +37,6 @@ library LibVaultLienRows {
     ///         upstream have drifted (the same error as the ledger's).
     error LedgerUnderflow(uint8 figure, address asset, uint256 tokenId, uint256 requested, uint256 available);
 
-    /// @notice A commitment used this transaction holds what it set aside
-    ///         for the next new lien of `class_` (see {hold}).
     /// @notice The balance under `key` now stands under `commitment`, whose
     ///         renewal terms are `renewCeiling` (0 = none), whether interest
     ///         may be renewed too, and the end of renewals `renewUntil`.
@@ -46,6 +44,14 @@ library LibVaultLienRows {
         bytes32 indexed key, bytes32 indexed commitment, uint256 renewCeiling, bool renewInterest, uint64 renewUntil
     );
 
+    /// @notice The collateral lien `key` records the loan terms its owner
+    ///         signed: lent at most `principal`, at `rateBps` at most, over
+    ///         `termSecs`, with interest for the whole term at least when
+    ///         `fullTermMin` (#3379 B3 part 2c-3c).
+    event LienSignedTerms(bytes32 indexed key, uint256 principal, uint32 rateBps, uint32 termSecs, bool fullTermMin);
+
+    /// @notice A commitment used this transaction holds what it set aside
+    ///         for the next new lien of `class_` (see {hold}).
     event LienHeld(bytes32 indexed commitment, uint8 class_, address asset, uint256 tokenId, uint256 amount);
 
     /// @notice A hold placed while another from this transaction is still
@@ -74,7 +80,14 @@ library LibVaultLienRows {
      *         set later in the same transaction). Refuses a second hold while
      *         one waits.
      */
-    function hold(bytes32 commitment, uint8 class_, address asset, uint256 tokenId, uint256 amount) internal {
+    function hold(
+        bytes32 commitment,
+        uint8 class_,
+        address asset,
+        uint256 tokenId,
+        uint256 amount,
+        LT.Obligation memory signed
+    ) internal {
         bytes32 slot = HELD_SLOT;
         bytes32 waiting;
         assembly {
@@ -87,6 +100,14 @@ library LibVaultLienRows {
             tstore(add(slot, 2), asset)
             tstore(add(slot, 3), tokenId)
             tstore(add(slot, 4), amount)
+        }
+        // The loan terms the commitment signs, for the row it opens.
+        uint256 p = signed.principal;
+        uint256 packed =
+            uint256(signed.rateBps) | (uint256(signed.termSecs) << 32) | (signed.fullTermMin ? uint256(1) << 64 : 0);
+        assembly {
+            tstore(add(slot, 5), p)
+            tstore(add(slot, 6), packed)
         }
         emit LienHeld(commitment, class_, asset, tokenId, amount);
     }
@@ -123,15 +144,21 @@ library LibVaultLienRows {
         address hAsset;
         uint256 hTokenId;
         uint256 hAmount;
+        uint256 principal;
+        uint256 packed;
         assembly {
             hAsset := tload(add(slot, 2))
             hTokenId := tload(add(slot, 3))
             hAmount := tload(add(slot, 4))
+            principal := tload(add(slot, 5))
+            packed := tload(add(slot, 6))
             tstore(slot, 0)
             tstore(add(slot, 1), 0)
             tstore(add(slot, 2), 0)
             tstore(add(slot, 3), 0)
             tstore(add(slot, 4), 0)
+            tstore(add(slot, 5), 0)
+            tstore(add(slot, 6), 0)
         }
         if (hAsset != asset || hTokenId != tokenId || hAmount != amount) {
             revert CommitmentHeldMismatch(h, hAsset, hTokenId, hAmount);
@@ -139,6 +166,31 @@ library LibVaultLienRows {
         uint256 free = L.freeOf(l, asset, tokenId);
         if (free < amount) revert CommitmentNotFree(h, free, amount);
         open(l, class_, ref, asset, tokenId, amount, h);
+        if (class_ == LT.COLLATERAL) {
+            _signTerms(
+                l,
+                LT.key(class_, ref),
+                LT.Obligation({
+                    principal: principal,
+                    rateBps: uint32(packed),
+                    termSecs: uint32(packed >> 32),
+                    fullTermMin: (packed >> 64) & 1 == 1
+                })
+            );
+        }
+    }
+
+    /// @dev Record on the new collateral row `k` the loan terms its owner
+    ///      signed. The Diamond's later statement of the loan
+    ///      (`VaultLedger.setCollateralTerms`) must agree with them.
+    function _signTerms(L.Layout storage l, bytes32 k, LT.Obligation memory o) private {
+        LT.Lien storage r = l.liens[k];
+        r.principalOwed = o.principal;
+        r.highestRateBps = o.rateBps;
+        r.termSecs = o.termSecs;
+        r.fullTermMin = o.fullTermMin;
+        r.termsFrom = LT.TERMS_SIGNED;
+        emit LienSignedTerms(k, o.principal, o.rateBps, o.termSecs, o.fullTermMin);
     }
 
     /// @notice Raise or lower the lien of `class_` for `ref` by `amount`, and

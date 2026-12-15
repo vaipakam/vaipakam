@@ -96,6 +96,14 @@ library LibEncumbrance {
     bytes4 internal constant TIER_EXCLUSION_SYNC_SELECTOR =
         bytes4(keccak256("syncTierExclusion(uint256)"));
 
+    /// @notice #3379 B3 part 2c-3c — selector of
+    ///         `CollateralLienFacet.stateCollateralTerms`, the one host that
+    ///         states a loan's terms to the borrower's vault (see
+    ///         {stateTerms}). Spelled from the signature for the same reason
+    ///         as the selector above; `VaultLienRowsTest` pins it.
+    bytes4 internal constant STATE_COLLATERAL_TERMS_SELECTOR =
+        bytes4(keccak256("stateCollateralTerms(uint256)"));
+
     // ─── Collateral lien — per-loan ─────────────────────────────────────
 
     /// @notice Create a collateral lien from a freshly-initiated loan.
@@ -144,6 +152,7 @@ library LibEncumbrance {
             released: false
         });
         _row(loan.borrower, LibVaultLienTypes.COLLATERAL, loanId, asset, tokenId, amount, true);
+        _stateTerms(loanId);
         _pledge(loanId, asset, loan.collateralAssetType, amount);
     }
 
@@ -966,6 +975,7 @@ library LibEncumbrance {
             released: false
         });
         _row(loan.borrower, LibVaultLienTypes.COLLATERAL, loanId, asset, tokenId, amount, true);
+        _stateTerms(loanId);
         _pledge(loanId, asset, loan.collateralAssetType, amount);
         notifyTierExclusion(loanId, false);
     }
@@ -1240,6 +1250,39 @@ library LibEncumbrance {
         bool up
     ) private {
         LibVaultLedger.lienAdjust(user, class_, ref, asset, tokenId, amount, up);
+    }
+
+    /// @dev #3379 B3 part 2c-3c — have the one host state the loan behind
+    ///      the new collateral row of `loanId` (see {stateTerms}). A self-call,
+    ///      so the facets that open a lien carry one call site, not the body.
+    function _stateTerms(uint256 loanId) private {
+        (bool ok, bytes memory ret) =
+            address(this).call(abi.encodeWithSelector(STATE_COLLATERAL_TERMS_SELECTOR, loanId));
+        LibRevert.bubbleOnFailureTyped(ok, ret, bytes4(0));
+    }
+
+    /// @notice #3379 B3 part 2c-3c — state the loan behind the new collateral
+    ///         row of `loanId` to the borrower's vault, once, at its opening:
+    ///         the principal lent, the rate, the term and its full-term
+    ///         choice, the late-fee cap on that principal, the loan's maturity
+    ///         as the earliest take for a missed due date, both position tokens
+    ///         and no fees. A row the borrower's accepted commitment opened
+    ///         refuses a statement that is not the loan it signed. Run only by
+    ///         `CollateralLienFacet.stateCollateralTerms`.
+    function stateTerms(uint256 loanId, LibVaipakam.Loan storage loan) internal {
+        uint256 principal = loan.principal;
+        uint256 termSecs = loan.durationDays * 1 days;
+        LibVaultLienTypes.Lien memory t;
+        t.ownToken = loan.borrowerTokenId;
+        t.otherToken = loan.lenderTokenId;
+        t.principalOwed = principal;
+        t.highestRateBps = uint32(loan.interestRateBps);
+        t.termSecs = uint32(termSecs);
+        t.fullTermMin = loan.useFullTermInterest;
+        t.lateFeeCap = (principal * LibVaipakam.LATE_FEE_CAP_BPS + LibVaipakam.BASIS_POINTS - 1)
+            / LibVaipakam.BASIS_POINTS;
+        t.earliestTake = uint64(loan.startTime + termSecs);
+        LibVaultLedger.setCollateralTerms(loan.borrower, loanId, t);
     }
 
     /// @dev #3379 B3 — lower the liened figure (see {_lien}).

@@ -13,6 +13,9 @@ import {VaultCommitments} from "../src/vault/VaultCommitments.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {RepayFacet} from "../src/facets/RepayFacet.sol";
+import {LibEncumbrance} from "../src/libraries/LibEncumbrance.sol";
+import {CollateralLienFacet} from "../src/facets/CollateralLienFacet.sol";
+import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 
@@ -206,48 +209,215 @@ contract VaultLienRowsTest is RepayFacetTest {
         this.heldThenOpen(1500, 8);
     }
 
-    function _signedTerms() internal pure returns (LT.Lien memory t) {
+    // ── #3379 B3 part 2c-3c — the accepted commitment's collateral row
+    //    records the loan terms it signs, and the Diamond's statement of the
+    //    loan must agree with them ───────────────────────────────────────
+
+    /// @dev An `Accept`'s terms with its header and the four signed loan
+    ///      fields set (amount, rate, days, full-term); the rest zero.
+    function _acceptTerms(uint256 nonce, uint256 principal, uint256 rate, uint256 days_, bool fullTerm)
+        internal
+        view
+        returns (bytes memory t)
+    {
+        uint256[] memory body = new uint256[](T.ACCEPT_FIELDS);
+        // Fields after the five header fields: amount 5, interestRateBps 7,
+        // durationDays 8, useFullTermInterest 16.
+        body[5] = principal;
+        body[7] = rate;
+        body[8] = days_;
+        body[16] = fullTerm ? 1 : 0;
+        bytes memory b;
+        for (uint256 i; i < body.length; ++i) {
+            b = bytes.concat(b, bytes32(body[i]));
+        }
+        t = bytes.concat(
+            abi.encode(nonce, block.timestamp + 1 days, mockCollateralERC20, uint256(0), uint256(1500)), b
+        );
+    }
+
+    /// @dev The Diamond's statement of the loan the signed terms of
+    ///      {_acceptTerms}(.., 1000, 500, 30, false) back, opened now.
+    function _statedLoan() internal view returns (LT.Lien memory t) {
         t.ownToken = 2;
         t.otherToken = 1;
         t.principalOwed = 1000;
-        t.feesAllowed = 7;
-        t.lateFeeCap = 30;
-        t.earliestTake = 1_000_000;
+        t.lateFeeCap = 50;
+        t.earliestTake = uint64(block.timestamp + 30 days);
         t.termSecs = 30 days;
         t.highestRateBps = 500;
-        t.ltvBps = 6600;
-        t.fullTermMin = true;
     }
 
-    function test_collateralTerms_recordedStatedAndCeilinged() public {
+    /// @dev One top-level call: the owner authorizes an `Accept` signing
+    ///      `signedTerms`, the Diamond uses it, opens collateral row 42 under
+    ///      the hold, then states the loan as `stated`.
+    function heldOpenThenState(bytes memory signedTerms, LT.Lien memory stated) external {
+        VaipakamVaultImplementation v = _vaultOf(borrower);
+        vm.prank(borrower);
+        VaultCommitments(address(v)).authorize(T.structHash(T.KIND_ACCEPT, signedTerms));
+        vm.prank(address(diamond));
+        VaultCommitments(address(v)).openCommitted(T.KIND_ACCEPT, signedTerms, LT.NONE, 0, T.PROOF_CALL, "");
+        vm.prank(address(diamond));
+        v.ledger(abi.encodeCall(VaultLedger.lienAdjust, (LT.COLLATERAL, 42, mockCollateralERC20, 0, 1500, true)));
+        vm.prank(address(diamond));
+        v.ledger(abi.encodeCall(VaultLedger.setCollateralTerms, (42, stated)));
+    }
+
+    function _expectDiffer(uint8 field, uint256 held, uint256 stated) internal {
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                VaultLedger.CollateralTermsDiffer.selector, LT.key(LT.COLLATERAL, 42), field, held, stated
+            )
+        );
+    }
+
+    /// @notice An accepted loan's collateral row records what the borrower
+    ///         signed and the loan the Diamond opened, once.
+    function test_stateTermsSelector_pinnedToItsHost() public pure {
+        assertEq(LibEncumbrance.STATE_COLLATERAL_TERMS_SELECTOR, CollateralLienFacet.stateCollateralTerms.selector);
+    }
+
+    function test_acceptRow_recordsTheSignedLoanOnce() public {
         helperOfferLoan();
         VaipakamVaultImplementation v = _vaultOf(borrower);
-        bytes32 k = LT.key(LT.COLLATERAL, 1);
-        LT.Lien memory t = _signedTerms();
-        vm.expectEmit(true, false, false, true, address(v));
-        emit VaultLedger.CollateralLienTerms(k, 1000, 500, 30 days, true, 30, 7, 1_000_000);
-        vm.prank(address(diamond));
-        v.ledger(abi.encodeCall(VaultLedger.setCollateralTerms, (1, t)));
         LT.Lien memory r = _row(borrower, LT.COLLATERAL, 1);
+        LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(1);
+        assertEq(r.termsFrom, LT.TERMS_SIGNED, "the row opened under the signed accept");
+        assertEq(r.ownToken, loan.borrowerTokenId, "the borrower's position token");
+        assertTrue(r.ownToken != 0);
+        assertEq(r.otherToken, loan.lenderTokenId, "the lender's position token");
         assertEq(r.principalOwed, 1000);
         assertEq(r.highestRateBps, 500);
+        assertEq(r.termSecs, 30 days);
+        assertFalse(r.fullTermMin);
+        assertEq(r.lateFeeCap, 50, "5% of the principal lent");
+        assertEq(r.feesAllowed, 0);
+        assertEq(r.earliestTake, uint256(loan.startTime) + 30 days, "not before maturity");
         assertEq(r.amount, 1500, "the terms leave the amount alone");
 
         uint256 ceiling = abi.decode(v.ledger(abi.encodeCall(VaultLedger.ceilingOf, (uint256(1)))), (uint256));
         assertEq(ceiling, LT.ceiling(r, block.timestamp), "the view is the one ceiling rule");
-        assertGe(ceiling, 1000 + 7 + 30, "never below principal, fees and the late-fee cap");
+        assertGe(ceiling, 1000 + 50, "never below principal and the late-fee cap");
         assertEq(abi.decode(v.ledger(abi.encodeCall(VaultLedger.ceilingOf, (uint256(99)))), (uint256)), 0, "no lien, no ceiling");
 
-        vm.prank(address(diamond));
+        vm.startPrank(address(diamond));
+        vm.expectRevert(abi.encodeWithSelector(VaultLedger.CollateralTermsSetAlready.selector, LT.key(LT.COLLATERAL, 1)));
+        v.ledger(abi.encodeCall(VaultLedger.setCollateralTerms, (1, _statedLoan())));
         vm.expectRevert(abi.encodeWithSelector(LibVaultLienRows.LienMissing.selector, LT.key(LT.COLLATERAL, 99)));
-        v.ledger(abi.encodeCall(VaultLedger.setCollateralTerms, (99, t)));
+        v.ledger(abi.encodeCall(VaultLedger.setCollateralTerms, (99, _statedLoan())));
+        vm.stopPrank();
+        assertEq(VaultLedger(v.LEDGER()).COLLATERAL_TERMS_RULE(), 1);
+    }
+
+    /// @notice A statement that is not the loan the owner signed is refused,
+    ///         field by field; a ranged fill that lends less, at a rate under
+    ///         the signed limit, is recorded with the signed rate kept.
+    function test_signedRow_refusesAnotherLoan() public {
+        _seedFree();
+        bytes memory signed = _acceptTerms(7, 1000, 500, 30, false);
+        LT.Lien memory t = _statedLoan();
+
+        t.principalOwed = 1001;
+        _expectDiffer(1, 1000, 1001);
+        this.heldOpenThenState(signed, t);
+        t = _statedLoan();
+        t.highestRateBps = 501;
+        _expectDiffer(2, 500, 501);
+        this.heldOpenThenState(signed, t);
+        t = _statedLoan();
+        t.termSecs = 31 days;
+        _expectDiffer(3, 30 days, 31 days);
+        this.heldOpenThenState(signed, t);
+        t = _statedLoan();
+        t.fullTermMin = true;
+        _expectDiffer(4, 0, 1);
+        this.heldOpenThenState(signed, t);
+        t = _statedLoan();
+        t.feesAllowed = 1;
+        _expectDiffer(6, 0, 1);
+        this.heldOpenThenState(signed, t);
+        t = _statedLoan();
+        t.earliestTake = uint64(block.timestamp + 30 days - 1);
+        _expectDiffer(7, block.timestamp + 30 days, block.timestamp + 30 days - 1);
+        this.heldOpenThenState(signed, t);
+        t = _statedLoan();
+        t.lateFeeCap = 51;
+        _expectDiffer(5, 50, 51);
+        this.heldOpenThenState(signed, t);
+        t = _statedLoan();
+        t.ltvBps = 10_001;
+        _expectDiffer(8, 10_000, 10_001);
+        this.heldOpenThenState(signed, t);
+        t = _statedLoan();
+        t.ownToken = 0;
+        _expectDiffer(9, 0, 0);
+        this.heldOpenThenState(signed, t);
+
+        t = _statedLoan();
+        t.principalOwed = 800;
+        t.lateFeeCap = 40;
+        t.highestRateBps = 450;
+        this.heldOpenThenState(signed, t);
+        LT.Lien memory r = _row(borrower, LT.COLLATERAL, 42);
+        assertEq(r.termsFrom, LT.TERMS_SIGNED);
+        assertEq(r.principalOwed, 800, "the principal lent");
+        assertEq(r.highestRateBps, 500, "the signed rate stays the highest the loan may reach");
+        assertEq(r.ownToken, 2);
+    }
+
+    /// @notice The signed loan fields are read from the accepted terms, and
+    ///         a rate or term too large for the row is refused as malformed.
+    function test_heldAccept_signsTheLoanTermsOnTheRow() public {
+        _seedFree();
+        bytes memory signed = _acceptTerms(9, 2000, 700, 90, true);
+        LT.Lien memory t = _statedLoan();
+        t.principalOwed = 2000;
+        t.lateFeeCap = 100;
+        t.highestRateBps = 700;
+        t.termSecs = 90 days;
+        t.fullTermMin = true;
+        t.earliestTake = uint64(block.timestamp + 90 days);
+        vm.expectEmit(true, false, false, true, address(_vaultOf(borrower)));
+        emit LibVaultLienRows.LienSignedTerms(LT.key(LT.COLLATERAL, 42), 2000, 700, 90 days, true);
+        this.heldOpenThenState(signed, t);
+        LT.Lien memory r = _row(borrower, LT.COLLATERAL, 42);
+        assertEq(r.termSecs, 90 days);
+        assertTrue(r.fullTermMin);
+        assertEq(r.highestRateBps, 700);
+
+        bytes memory tooLong = _acceptTerms(10, 1, 1, uint256(type(uint32).max), false);
+        vm.expectRevert(
+            abi.encodeWithSelector(T.CommitmentTermsMalformed.selector, T.KIND_ACCEPT, tooLong.length)
+        );
+        this.heldOpenThenState(tooLong, t);
+    }
+
+    /// @notice A collateral row opened without an owner commitment takes the
+    ///         Diamond's statement alone (until every opening is bound), still bounded: the
+    ///         late-fee cap, the loan-to-value limit and the position token.
+    function test_statedRow_takesTheDiamondsTermsBounded() public {
+        _seedFree();
+        VaipakamVaultImplementation v = _vaultOf(borrower);
+        vm.startPrank(address(diamond));
+        v.ledger(abi.encodeCall(VaultLedger.lienAdjust, (LT.COLLATERAL, 42, mockCollateralERC20, 0, 1500, true)));
+        LT.Lien memory t = _statedLoan();
+        t.lateFeeCap = 51;
+        _expectDiffer(5, 50, 51);
+        v.ledger(abi.encodeCall(VaultLedger.setCollateralTerms, (42, t)));
+        t = _statedLoan();
+        t.highestRateBps = 900;
+        t.earliestTake = 0;
+        v.ledger(abi.encodeCall(VaultLedger.setCollateralTerms, (42, t)));
+        vm.stopPrank();
+        LT.Lien memory r = _row(borrower, LT.COLLATERAL, 42);
+        assertEq(r.termsFrom, LT.TERMS_STATED);
+        assertEq(r.highestRateBps, 900, "the Diamond's word alone");
+        assertEq(r.commitment, bytes32(0), "a statement never names a commitment");
     }
 
     function test_principalOwed_movesAndStampsTheBound() public {
         helperOfferLoan();
         VaipakamVaultImplementation v = _vaultOf(borrower);
-        vm.prank(address(diamond));
-        v.ledger(abi.encodeCall(VaultLedger.setCollateralTerms, (1, _signedTerms())));
         vm.warp(block.timestamp + 10 days);
         bytes32 k = LT.key(LT.COLLATERAL, 1);
         vm.expectEmit(true, false, false, false, address(v));
@@ -267,8 +437,6 @@ contract VaultLienRowsTest is RepayFacetTest {
     function test_lienRekey_movesTheWholeRow() public {
         helperOfferLoan();
         VaipakamVaultImplementation v = _vaultOf(borrower);
-        vm.prank(address(diamond));
-        v.ledger(abi.encodeCall(VaultLedger.setCollateralTerms, (1, _signedTerms())));
         bytes32 from = LT.key(LT.COLLATERAL, 1);
         bytes32 to = LT.key(LT.COLLATERAL, 7);
         vm.expectEmit(true, false, false, true, address(v));

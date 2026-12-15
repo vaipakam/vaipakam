@@ -342,6 +342,7 @@ export const LAUNCH_LIST_ROW_IDS = [
   'rate-reference',
   'flash-lending',
   'internal-match',
+  'vault-signed-collateral',
 ] as const;
 
 /** One launch list row id. */

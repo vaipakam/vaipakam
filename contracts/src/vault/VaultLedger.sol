@@ -48,6 +48,29 @@ contract VaultLedger {
     error OutflowExceedsFree(address asset, uint256 tokenId, uint256 requested, uint256 free);
     error LedgerUnderflow(uint8 figure, address asset, uint256 tokenId, uint256 requested, uint256 available);
 
+    /// @notice The Diamond's statement of the loan behind the collateral lien
+    ///         `key` disagrees with what the vault holds for it (#3379 B3 part
+    ///         2c-3c). `field`: 1 principal above the signed most, 2 rate
+    ///         above the signed rate, 3 another term, 4 another full-term
+    ///         choice, 5 late-fee cap above the most a loan may carry, 6 fees
+    ///         the signed terms do not allow, 7 a take before the term ends,
+    ///         8 a loan-to-value limit above 100%, 9 no position token for
+    ///         the owner's side. `held` is the vault's figure, `stated` the
+    ///         Diamond's.
+    error CollateralTermsDiffer(bytes32 key, uint8 field, uint256 held, uint256 stated);
+    /// @notice The collateral lien `key` already records its loan's terms:
+    ///         they are stated once, at the loan's opening.
+    error CollateralTermsSetAlready(bytes32 key);
+
+    /// @notice What this vault code binds a collateral lien to (#3379 B3
+    ///         part 2c-3c), read by the launch check: 1 = a lien opened under
+    ///         the owner's accepted commitment records the loan terms it
+    ///         signed, and the Diamond's statement of the loan must agree;
+    ///         a lien opened without one still takes the Diamond's statement
+    ///         alone. 2 (a later #3379 B3 step) will mean every collateral lien is bound to
+    ///         the owner's signed terms. A main network needs 2.
+    uint8 public constant COLLATERAL_TERMS_RULE = 1;
+
     /// @notice The collateral lien `key` records these signed terms.
     event CollateralLienTerms(
         bytes32 indexed key,
@@ -104,41 +127,80 @@ contract VaultLedger {
     }
 
     /**
-     * @notice Record the signed terms of the collateral lien for `loanId`
-     *         (§3.7.2 item 3): the principal owed, the highest rate, the term
-     *         and its full-term minimum, the late-fee cap and fees as amounts,
-     *         the earliest time the collateral may be taken, the loan-to-value
-     *         limit and both sides' position tokens. The interest bound starts
-     *         at zero from now. Only the vault's Diamond, on an open lien.
+     * @notice Record the terms of the loan behind the collateral lien for
+     *         `loanId` (§3.7.2 item 3), stated by the Diamond once, when the
+     *         loan opens: the principal owed, the rate, the term and its
+     *         full-term minimum, the late-fee cap and fees as amounts, the
+     *         earliest time the collateral may be taken, the loan-to-value
+     *         limit and both sides' position tokens. The interest bound
+     *         starts at zero from now. Only the vault's Diamond, on an open
+     *         lien that records no terms yet.
+     *
+     *         A lien opened under the owner's accepted commitment already
+     *         records the terms the owner signed (#3379 B3 part 2c-3c), and
+     *         the statement must be that loan: principal at most the signed
+     *         amount (a ranged fill may lend less; the lien then records the
+     *         principal lent), rate at most the signed one (the lien keeps
+     *         the signed rate, the highest the loan may reach), the same term
+     *         and full-term choice, no fees, and no take before the term ends.
+     *         Every statement keeps the late-fee cap within the most a loan
+     *         may carry on its principal and the loan-to-value limit at or
+     *         under 100%, and names the owner's position token.
      */
     function setCollateralTerms(uint256 loanId, LT.Lien calldata terms) external {
         _write();
         bytes32 k = LT.key(LT.COLLATERAL, loanId);
         LT.Lien storage r = L.layout().liens[k];
         if (r.class_ != LT.COLLATERAL) revert R.LienMissing(k);
+        if (r.ownToken != 0) revert CollateralTermsSetAlready(k);
+        if (r.termsFrom == LT.TERMS_SIGNED) {
+            if (terms.principalOwed > r.principalOwed) revert CollateralTermsDiffer(k, 1, r.principalOwed, terms.principalOwed);
+            if (terms.highestRateBps > r.highestRateBps) {
+                revert CollateralTermsDiffer(k, 2, r.highestRateBps, terms.highestRateBps);
+            }
+            if (terms.termSecs != r.termSecs) revert CollateralTermsDiffer(k, 3, r.termSecs, terms.termSecs);
+            if (terms.fullTermMin != r.fullTermMin) {
+                revert CollateralTermsDiffer(k, 4, r.fullTermMin ? 1 : 0, terms.fullTermMin ? 1 : 0);
+            }
+            if (terms.feesAllowed != 0) revert CollateralTermsDiffer(k, 6, 0, terms.feesAllowed);
+            // The row opened with the loan, so its term ends `termSecs` on.
+            uint256 termEnd = uint256(r.openedAt) + r.termSecs;
+            if (terms.earliestTake < termEnd) revert CollateralTermsDiffer(k, 7, termEnd, terms.earliestTake);
+        } else {
+            r.highestRateBps = terms.highestRateBps;
+            r.termSecs = terms.termSecs;
+            r.fullTermMin = terms.fullTermMin;
+            r.termsFrom = LT.TERMS_STATED;
+        }
+        uint256 lateCap = _ceilBps(terms.principalOwed, LT.LATE_FEE_CAP_BPS);
+        if (terms.lateFeeCap > lateCap) revert CollateralTermsDiffer(k, 5, lateCap, terms.lateFeeCap);
+        if (terms.ltvBps > LT.BPS) revert CollateralTermsDiffer(k, 8, LT.BPS, terms.ltvBps);
+        if (terms.ownToken == 0) revert CollateralTermsDiffer(k, 9, 0, 0);
         r.ownToken = terms.ownToken;
         r.otherToken = terms.otherToken;
-        r.commitment = terms.commitment;
         r.principalOwed = terms.principalOwed;
         r.interestBound = 0;
         r.stampedAt = uint64(block.timestamp);
         r.feesAllowed = terms.feesAllowed;
         r.lateFeeCap = terms.lateFeeCap;
         r.earliestTake = terms.earliestTake;
-        r.termSecs = terms.termSecs;
-        r.highestRateBps = terms.highestRateBps;
         r.ltvBps = terms.ltvBps;
-        r.fullTermMin = terms.fullTermMin;
         emit CollateralLienTerms(
             k,
             terms.principalOwed,
-            terms.highestRateBps,
-            terms.termSecs,
-            terms.fullTermMin,
+            r.highestRateBps,
+            r.termSecs,
+            r.fullTermMin,
             terms.lateFeeCap,
             terms.feesAllowed,
             terms.earliestTake
         );
+    }
+
+    /// @dev `amount` x `bps` / 10,000, rounded up: a bound never rounds below.
+    function _ceilBps(uint256 amount, uint256 bps) private pure returns (uint256) {
+        uint256 num = amount * bps;
+        return num == 0 ? 0 : (num - 1) / LT.BPS + 1;
     }
 
     /// @notice Move the principal the collateral lien for `loanId` records as
