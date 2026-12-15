@@ -45,7 +45,8 @@
 //       expected object (seedLoanExpected.mjs, compared by
 //       expectedPayload.mjs — a field the expected object does not name is
 //       a mismatch), declared before the first write:
-//         b-mint? → b-approve-reset? → b-approve-set? → b-create →
+//         b-mint? → b-approve-reset? → b-approve-set? →
+//         b-post-sign → b-create →
 //         l-sign → l-approve-reset? → l-approve-set? → l-accept
 //       (`b-mint` is in the plan only when the borrower needs tILQ; the
 //       approvals mirror erc20.ts `ensureAllowance` and must be EXACTLY the
@@ -130,6 +131,7 @@ import {
   seedPlanSteps,
 } from './seedLoanExpected.mjs';
 import { createWritePlan } from './writePlan.mjs';
+import { creatorVaultAddress } from './offerPostExpected.mjs';
 import { readWatchedConfig } from './watchedConfig.mjs';
 import { describeLifTerms, lifFeeOf, lifRatePercentText } from './initiationFeeRule.mjs';
 import { readOfferGate, readRiskGateParties } from './riskGateReadiness.mjs';
@@ -239,6 +241,17 @@ const DIAMOND_ABI = (() => {
     return abi;
   } catch (err) {
     blockedSync(`cannot read the combined Diamond ABI\n  path: ${file}\n  ${err.message}`);
+  }
+})();
+/** The vault beacon's ABI (its `PROXY_INIT_CODE_HASH`), from the export. */
+const BEACON_ABI = (() => {
+  const file = path.join(REPO, 'packages/contracts/src/abis/VaultBeacon.json');
+  try {
+    const abi = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (!Array.isArray(abi)) throw new Error('not an ABI array');
+    return abi;
+  } catch (err) {
+    blockedSync(`cannot read the vault beacon ABI\n  path: ${file}\n  ${err.message}`);
   }
 })();
 const EN = (() => {
@@ -571,6 +584,24 @@ let REQUEST_ID = null;
 let REQUEST_STORED = null;
 let BORROWER_ANCHOR = null;
 let LENDER_ANCHOR = null;
+/**
+ * The borrower's vault (#3379 B3 part 2c): the OfferPost commitment is
+ * signed in its EIP-712 domain. The recorded vault, or for a borrower
+ * without one the address the post creates it at (`creatorVaultAddress`),
+ * which is fixed either way, so it is read once. Null until read, which
+ * refuses the signature step.
+ */
+let BORROWER_VAULT = null;
+async function refreshBorrowerVault() {
+  if (BORROWER_VAULT) return;
+  BORROWER_VAULT = await creatorVaultAddress({
+    pub,
+    diamond: DIAMOND,
+    diamondAbi: DIAMOND_ABI,
+    beaconAbi: BEACON_ABI,
+    owner: BORROWER,
+  });
+}
 PLAN = createWritePlan(
   seedPlanSteps({
     abi: DIAMOND_ABI,
@@ -588,6 +619,8 @@ PLAN = createWritePlan(
     requestId: () => REQUEST_ID,
     storedRequest: () => REQUEST_STORED,
     signedAcceptTerms: () => PLAN.steps().find((s) => s.id === 'l-sign' && s.status === 'consumed')?.record ?? null,
+    borrowerVault: () => BORROWER_VAULT,
+    signedOfferPost: () => PLAN.steps().find((s) => s.id === 'b-post-sign' && s.status === 'consumed')?.record ?? null,
   }),
 );
 console.log(`\npre   write plan: ${PLAN.steps().map((s) => `${s.id}${s.optional ? '?' : ''}`).join(' → ')}`);
@@ -627,6 +660,13 @@ function judge(role, method, params) {
 }
 function signingGateFor(role) {
   return async (method, params) => {
+    if (role === 'borrower') {
+      try {
+        await refreshBorrowerVault();
+      } catch (err) {
+        console.log(`info  the borrower's vault could not be read: ${String(err?.shortMessage ?? err?.message ?? err).split('\n')[0]}`);
+      }
+    }
     const v = judge(role, method, params);
     if (!v.ok) {
       refusals.push(`${role}: ${method} — ${v.why}`);

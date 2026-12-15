@@ -11,6 +11,7 @@ import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
 import {LibAcceptTerms} from "../../src/libraries/LibAcceptTerms.sol";
 import {LibAcceptTestSigner} from "../helpers/LibAcceptTestSigner.sol";
 import {ERC20Mock} from "../mocks/ERC20Mock.sol";
+import {LibTestOfferPost} from "../helpers/TestOfferPoster.sol";
 
 /**
  * @title PerAssetPauseInvariant
@@ -154,7 +155,7 @@ contract PauseHandler is Test {
             durationDays
         );
         vm.prank(lender);
-        try OfferCreateFacet(diamond).createOffer(p, type(uint64).max) returns (uint256 id) {
+        try LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max) returns (uint256 id) {
             lenderOfferIds.push(id);
             if (anyPausedBefore) violations++;
         } catch {}
@@ -184,7 +185,7 @@ contract PauseHandler is Test {
             durationDays
         );
         vm.prank(borrower);
-        try OfferCreateFacet(diamond).createOffer(p, type(uint64).max) returns (uint256 id) {
+        try LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max) returns (uint256 id) {
             borrowerOfferIds.push(id);
             if (anyPausedBefore) violations++;
         } catch {}

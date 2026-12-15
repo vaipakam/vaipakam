@@ -35,6 +35,7 @@ import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title  LenderIntentCapitalTest
@@ -144,7 +145,7 @@ contract LenderIntentCapitalTest is SetupTest {
 
     function _postBorrower(address creator) internal returns (uint256 offerId) {
         vm.prank(creator);
-        offerId = OfferCreateFacet(address(diamond)).createOffer(
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,

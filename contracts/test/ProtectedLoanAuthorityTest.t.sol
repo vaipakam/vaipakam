@@ -22,6 +22,7 @@ import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title ProtectedLoanAuthorityTest
@@ -69,7 +70,7 @@ contract ProtectedLoanAuthorityTest is SetupTest {
         vm.prank(borrower);
         ERC20(mockCollateralERC20).approve(borrowerVault, type(uint256).max);
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,

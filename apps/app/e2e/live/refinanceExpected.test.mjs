@@ -51,6 +51,9 @@ import {
 } from '../../src/contracts/refinancePayoffPermit';
 import { PERMIT2_ADDRESS as APP_PERMIT2_ADDRESS } from '../../src/contracts/usePermit2Signing';
 import { TX_DEADLINE_SECONDS } from '@vaipakam/lib/txDeadline';
+// The app's OWN commitment builders (#3379 B3 part 2c): the OfferPost the
+// drive expects is held to what the app signs.
+import { offerPostCommitment, offerStake, signatureProofTypedData } from '@vaipakam/lib/offerPostCommitment';
 
 const DAY = 86_400n;
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -102,6 +105,37 @@ const NO_PERMIT_YET = {
   borrowerPermit: () => null,
   signedPayoffPermit: () => null,
 };
+
+/** The borrower's vault, whose domain the OfferPost is signed in. */
+const VAULT = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
+const POST_NONCE = 2n ** 180n + 77n;
+
+/**
+ * The eth_signTypedData_v4 request viem's wallet client sends for the APP's
+ * OfferPost commitment (#3379 B3 part 2c), the request the gate judges from
+ * it, and the proof the app then passes to createOffer. The stake is the
+ * app's own rule: a refinance request always carries its collateral over.
+ */
+async function offerPostRequest({ params, deadline, sig, chainId = 84532, vault = VAULT, nonce = POST_NONCE, carryOver = true }) {
+  const calls = [];
+  const wallet = createWalletClient({
+    account: BORROWER,
+    transport: custom({
+      async request({ method, params: p }) {
+        calls.push({ method, params: p });
+        return sig;
+      },
+    }),
+  });
+  const commitment = offerPostCommitment(params, offerStake(params, { carryOver }), { nonce, deadline });
+  await wallet.signTypedData({ account: BORROWER, ...signatureProofTypedData(commitment, chainId, vault) });
+  const call = calls.find((c) => c.method === 'eth_signTypedData_v4');
+  return {
+    params: call.params,
+    actual: { signer: call.params[0], typedData: JSON.parse(call.params[1]) },
+    proof: { proof: 1, nonce, deadline, sig },
+  };
+}
 
 /** The acceptance terms request #45 was actually signed with. */
 function signedTerms(over = {}) {
@@ -189,18 +223,25 @@ describe('refinanceExpected — complete payloads, closed in both directions', (
   });
 
   it('builds the createOffer request over all 27 params, with the 0..ceiling band', () => {
-    const call = expectedCreateOfferCall({ loan: LOAN, loanId: 22n, rateBps: 1200n, days: 30n, anchor: () => NOW });
+    const proof = { proof: 1, nonce: 5n, deadline: NOW + TX_DEADLINE_SEC, sig: '0x12' };
+    const call = expectedCreateOfferCall({ loan: LOAN, loanId: 22n, rateBps: 1200n, days: 30n, anchor: () => NOW, proof });
     const fn = ABI.find((e) => e.type === 'function' && e.name === 'createOffer');
     expect(Object.keys(call.args.params).sort()).toEqual(fn.inputs[0].components.map((c) => c.name).sort());
-    // #3412 — and the transaction deadline, the call's only other argument.
+    // #3412 — the transaction deadline, and (#3379 B3 part 2c) the vault
+    // proof: the call's only other arguments, the deadline the signed one.
     expect(Object.keys(call.args).sort()).toEqual(fn.inputs.map((i) => i.name).sort());
+    expect(call.args.validUntil).toBe(proof.deadline);
+    expect(call.args.proof).toBe(proof);
+    // With nothing signed there is no call to allow.
+    expect(expectedCreateOfferCall({ loan: LOAN, loanId: 22n, rateBps: 1200n, days: 30n, anchor: () => NOW, proof: null })).toBeNull();
     expect(call.args.params.interestRateBps).toBe(0n);
     expect(call.args.params.interestRateBpsMax).toBe(1200n);
   });
 
-  it('the whole-drive plan accepts the posting once and refuses a duplicated createOffer', () => {
+  it('the whole-drive plan accepts the posting once and refuses a duplicated createOffer', async () => {
     let requestId = null;
-    const plan = createWritePlan(
+    let plan = null;
+    plan = createWritePlan(
       refinancePlanSteps({
         abi: ABI,
         chainId: 84532,
@@ -218,6 +259,8 @@ describe('refinanceExpected — complete payloads, closed in both directions', (
         illiquidLegs: TERMS_ARGS.illiquidLegs,
         requestId: () => requestId,
         signedAcceptTerms: () => null,
+        borrowerVault: () => VAULT,
+        signedOfferPost: () => plan.steps().find((st) => st.id === 'b-post-sign' && st.status === 'consumed')?.record ?? null,
       }),
     );
     const params = {
@@ -255,16 +298,62 @@ describe('refinanceExpected — complete payloads, closed in both directions', (
       minLiquidationLtvBps: 0, // #4475 — no bound on the opening stamp
       maxLiqDiscountBps: 10_000,
     };
+    // #3379 B3 part 2c — the holder signs the commitment, then posts with it.
+    const SIG_POST = `0x${'ab'.repeat(65)}`;
+    const post = await offerPostRequest({ params, deadline: NOW + TX_DEADLINE_SEC, sig: SIG_POST });
     const createReq = decodeTxForComparison(
       {
         from: BORROWER,
         to: DIAMOND,
-        data: encodeFunctionData({ abi: ABI, functionName: 'createOffer', args: [params, NOW + TX_DEADLINE_SEC] }),
+        data: encodeFunctionData({ abi: ABI, functionName: 'createOffer', args: [params, NOW + TX_DEADLINE_SEC, post.proof] }),
       },
       () => ABI,
     );
-    // Caps and both approvals are optional — the app may skip them.
+    // Caps, both approvals and the vault creation are optional — the app may
+    // skip them. The createOffer cannot pass over the signature.
     plan.arm('borrower');
+    expect(plan.offer('borrower', 'tx', createReq).ok).toBe(false);
+    plan = null;
+    plan = createWritePlan(
+      refinancePlanSteps({
+        abi: ABI,
+        chainId: 84532,
+        diamond: DIAMOND,
+        loan: LOAN,
+        loanId: 22n,
+        borrower: BORROWER,
+        lender: LENDER,
+        rateBps: 1200n,
+        days: 30n,
+        riskTermsHash: ZERO_HASH,
+        ...NO_PERMIT_YET,
+        borrowerAnchor: () => NOW,
+        lenderAnchor: () => NOW,
+        illiquidLegs: TERMS_ARGS.illiquidLegs,
+        requestId: () => requestId,
+        signedAcceptTerms: () => null,
+        borrowerVault: () => VAULT,
+        signedOfferPost: () => plan.steps().find((st) => st.id === 'b-post-sign' && st.status === 'consumed')?.record ?? null,
+      }),
+    );
+    plan.arm('borrower');
+    const signed = plan.offer('borrower', 'typed', post.actual);
+    expect(signed.ok).toBe(true);
+    plan.record(signed.index, { params: post.params, signature: SIG_POST });
+    // A createOffer carrying another signature is not the signed commitment.
+    const forged = decodeTxForComparison(
+      {
+        from: BORROWER,
+        to: DIAMOND,
+        data: encodeFunctionData({
+          abi: ABI,
+          functionName: 'createOffer',
+          args: [params, NOW + TX_DEADLINE_SEC, { ...post.proof, sig: `0x${'ac'.repeat(65)}` }],
+        }),
+      },
+      () => ABI,
+    );
+    expect(structMismatches(plan.steps().find((st) => st.id === 'b-create').expected(), forged).join('\n')).toMatch(/proof\.sig/);
     expect(plan.offer('borrower', 'tx', createReq).ok).toBe(true);
     // The identical request again is refused: the step is consumed.
     expect(plan.offer('borrower', 'tx', createReq).ok).toBe(false);
@@ -293,7 +382,7 @@ describe('refinanceExpected — complete payloads, closed in both directions', (
     plan.arm('lender');
     const r = plan.offer('lender', 'typed', {});
     expect(r.ok).toBe(false);
-    expect(r.why).toMatch(/b-create expects borrower tx/);
+    expect(r.why).toMatch(/b-post-sign expects borrower typed/);
   });
 
   // #2422 r8 — the borrower role stays CLOSED through the position page's
@@ -457,9 +546,7 @@ describe('refinanceExpected — the payoff-permit route (#3295)', () => {
       a.toLowerCase() === DIAMOND.toLowerCase() ? ABI : erc20Abi,
     );
   const approve = (spender, amount) => tx(LOAN.principalAsset, erc20Abi, 'approve', [spender, amount]);
-  const createOffer = () =>
-    tx(DIAMOND, ABI, 'createOffer', [
-      {
+  const REQUEST = {
         offerType: 1,
         lendingAsset: LOAN.principalAsset,
         amount: LOAN.principal,
@@ -493,10 +580,13 @@ describe('refinanceExpected — the payoff-permit route (#3295)', () => {
         rateFarFromAverageAcknowledged: false, // #3713
         minLiquidationLtvBps: 0, // #4475 — no bound on the opening stamp
         maxLiqDiscountBps: 10_000,
-      },
-      // The app's chain read at the send, 2 s after the anchor (#3412).
-      ANCHOR + 2n + TX_DEADLINE_SEC,
-    ]);
+  };
+  // The app's chain read at the send, 2 s after the anchor (#3412).
+  const TX_DEADLINE = ANCHOR + 2n + TX_DEADLINE_SEC;
+  /** The OfferPost signature request (#3379 B3 part 2c), signed with SIG. */
+  const postRequest = (over = {}) => offerPostRequest({ params: REQUEST, deadline: TX_DEADLINE, sig: SIG, chainId: CHAIN, ...over });
+  const createOffer = (proof = { proof: 1, nonce: POST_NONCE, deadline: TX_DEADLINE, sig: SIG }) =>
+    tx(DIAMOND, ABI, 'createOffer', [REQUEST, TX_DEADLINE, proof]);
 
   /** The eth_signTypedData_v4 request viem's wallet client sends for the
    *  app's permit typed data, and the request the gate judges from it. */
@@ -549,6 +639,8 @@ describe('refinanceExpected — the payoff-permit route (#3295)', () => {
         signedPayoffPermit: () => plan.steps().find((st) => st.id === 'b-permit' && st.status === 'consumed')?.record ?? null,
         requestId: () => null,
         signedAcceptTerms: () => null,
+        borrowerVault: () => VAULT,
+        signedOfferPost: () => plan.steps().find((st) => st.id === 'b-post-sign' && st.status === 'consumed')?.record ?? null,
       }),
     );
     plan.arm('borrower');
@@ -605,6 +697,7 @@ describe('refinanceExpected — the payoff-permit route (#3295)', () => {
       'b-caps?',
       'b-permit2-reset?',
       'b-permit2-set?',
+      'b-post-sign',
       'b-create',
       'b-permit',
       'b-attach',
@@ -615,13 +708,17 @@ describe('refinanceExpected — the payoff-permit route (#3295)', () => {
     ]);
     expect(offer(plan, 'tx', approve(PERMIT2_ADDRESS, 0n)).ok).toBe(true);
     expect(offer(plan, 'tx', approve(PERMIT2_ADDRESS, SHARE)).ok).toBe(true);
+    const post = await postRequest();
+    expect(structMismatches(plan.steps()[3].expected(), post.actual)).toEqual([]);
+    expect(offer(plan, 'typed', post).ok).toBe(true);
     expect(offer(plan, 'tx', createOffer()).ok).toBe(true);
     const permit = await permitRequest();
-    expect(structMismatches(plan.steps()[4].expected(), permit.actual)).toEqual([]);
+    expect(structMismatches(plan.steps()[5].expected(), permit.actual)).toEqual([]);
     expect(offer(plan, 'typed', permit).ok).toBe(true);
     expect(offer(plan, 'tx', attach()).ok).toBe(true);
     expect(plan.steps().filter((st) => st.role === 'borrower').map((st) => st.status)).toEqual([
       'skipped',
+      'consumed',
       'consumed',
       'consumed',
       'consumed',
@@ -634,6 +731,7 @@ describe('refinanceExpected — the payoff-permit route (#3295)', () => {
 
   it('skips the Permit2 approval when the allowance already covers the share', async () => {
     const plan = borrowerPlan();
+    expect(offer(plan, 'typed', await postRequest()).ok).toBe(true);
     expect(offer(plan, 'tx', createOffer()).ok).toBe(true);
     expect(offer(plan, 'typed', await permitRequest()).ok).toBe(true);
     expect(offer(plan, 'tx', attach()).ok).toBe(true);
@@ -654,63 +752,131 @@ describe('refinanceExpected — the payoff-permit route (#3295)', () => {
     expect(offer(borrowerPlan({ bounds: null }), 'tx', approve(PERMIT2_ADDRESS, SHARE)).ok).toBe(false);
   });
 
-  it('refuses a reset that is not followed by its set', () => {
+  it('refuses a reset that is not followed by its set', async () => {
     const plan = borrowerPlan();
     expect(offer(plan, 'tx', approve(PERMIT2_ADDRESS, 0n)).ok).toBe(true);
-    expect(offer(plan, 'tx', createOffer()).ok).toBe(false);
+    expect(offer(plan, 'typed', await postRequest()).ok).toBe(false);
+  });
+
+  // #3379 B3 part 2c — the OfferPost commitment and the post that carries it.
+  it('signs in the borrower\u2019s vault domain with no vault-creation step before it', async () => {
+    const plan = borrowerPlan();
+    // The post creates a missing vault itself, so a separate creation is
+    // not one of the app's steps.
+    expect(offer(plan, 'tx', tx(DIAMOND, ABI, 'getOrCreateUserVault', [BORROWER])).ok).toBe(false);
+    const plan2 = borrowerPlan();
+    expect(offer(plan2, 'typed', await postRequest()).ok).toBe(true);
+    expect(offer(plan2, 'tx', createOffer()).ok).toBe(true);
+  });
+
+  it('pins the OfferPost to the borrower\u2019s vault, the request, the carried-over stake and the window', async () => {
+    const otherVault = offer(borrowerPlan(), 'typed', await postRequest({ vault: LENDER }));
+    expect(otherVault.why).toMatch(/domain\.verifyingContract/);
+    const otherChain = offer(borrowerPlan(), 'typed', await postRequest({ chainId: 1 }));
+    expect(otherChain.why).toMatch(/domain\.chainId/);
+    // A stake set aside afresh is not the carry-over the request is.
+    const fresh = offer(borrowerPlan(), 'typed', await postRequest({ carryOver: false }));
+    expect(fresh.why).toMatch(/message\.setAsideAmount/);
+    // A deadline a day out is not the app's chain-time window (#3412).
+    const late = offer(borrowerPlan(), 'typed', await postRequest({ deadline: ANCHOR + DAY }));
+    expect(late.why).toMatch(/message\.deadline/);
+    const otherTerms = offer(borrowerPlan(), 'typed', await postRequest({ params: { ...REQUEST, interestRateBpsMax: 1300n } }));
+    expect(otherTerms.why).toMatch(/message\.interestRateBpsMax/);
+    // An unread vault refuses rather than guesses.
+    let plan = null;
+    plan = createWritePlan(
+      refinancePlanSteps({
+        ...TERMS_ARGS,
+        abi: ABI,
+        chainId: CHAIN,
+        diamond: DIAMOND,
+        borrowerAnchor: () => ANCHOR,
+        lenderAnchor: () => NOW,
+        permitNeeded: false,
+        permit2ShareBounds: () => null,
+        borrowerPermit: () => null,
+        signedPayoffPermit: () => null,
+        requestId: () => null,
+        signedAcceptTerms: () => null,
+        borrowerVault: () => null,
+        signedOfferPost: () => null,
+      }),
+    );
+    plan.arm('borrower');
+    expect(plan.offer('borrower', 'typed', (await postRequest()).actual).why).toMatch(/b-post-sign cannot be judged yet/);
+  });
+
+  it('binds the createOffer to exactly the signed nonce, deadline and signature', async () => {
+    for (const [proof, field] of [
+      [{ proof: 1, nonce: POST_NONCE + 1n, deadline: TX_DEADLINE, sig: SIG }, /proof\.nonce/],
+      [{ proof: 1, nonce: POST_NONCE, deadline: TX_DEADLINE, sig: `0x${'ee'.repeat(65)}` }, /proof\.sig/],
+      [{ proof: 3, nonce: POST_NONCE, deadline: TX_DEADLINE, sig: SIG }, /proof\.proof/],
+    ]) {
+      const plan = borrowerPlan();
+      expect(offer(plan, 'typed', await postRequest()).ok).toBe(true);
+      const r = offer(plan, 'tx', createOffer(proof));
+      expect(r.ok).toBe(false);
+      expect(r.why).toMatch(field);
+    }
+    // And a validUntil other than the signed deadline.
+    const plan = borrowerPlan();
+    expect(offer(plan, 'typed', await postRequest()).ok).toBe(true);
+    const r = offer(plan, 'tx', tx(DIAMOND, ABI, 'createOffer', [REQUEST, TX_DEADLINE + 1n, { proof: 1, nonce: POST_NONCE, deadline: TX_DEADLINE, sig: SIG }]));
+    expect(r.why).toMatch(/validUntil/);
   });
 
   /** A plan advanced to the permit signature. */
-  function atPermit(opts) {
+  async function atPermit(opts) {
     const plan = borrowerPlan(opts);
+    expect(offer(plan, 'typed', await postRequest()).ok).toBe(true);
     expect(offer(plan, 'tx', createOffer()).ok).toBe(true);
     return plan;
   }
 
   it('pins the permit to the request, the deadline and the contract’s share, exactly', async () => {
-    const wrongRequest = offer(atPermit(), 'typed', await permitRequest({ offerId: 45n }));
+    const wrongRequest = offer(await atPermit(), 'typed', await permitRequest({ offerId: 45n }));
     expect(wrongRequest.ok).toBe(false);
     expect(wrongRequest.why).toMatch(/witness\.offerId: "45" \(want 46\)/);
-    const short = offer(atPermit(), 'typed', await permitRequest({ maxAmount: SHARE - 1n }));
+    const short = offer(await atPermit(), 'typed', await permitRequest({ maxAmount: SHARE - 1n }));
     expect(short.why).toMatch(/permitted\.amount/);
-    const early = offer(atPermit(), 'typed', await permitRequest({ deadline: DEADLINE - 1n }));
+    const early = offer(await atPermit(), 'typed', await permitRequest({ deadline: DEADLINE - 1n }));
     expect(early.why).toMatch(/message\.deadline/);
-    const spender = offer(atPermit(), 'typed', await permitRequest({ diamond: LENDER }));
+    const spender = offer(await atPermit(), 'typed', await permitRequest({ diamond: LENDER }));
     expect(spender.why).toMatch(/message\.spender/);
-    const token = offer(atPermit(), 'typed', await permitRequest({ token: LOAN.collateralAsset }));
+    const token = offer(await atPermit(), 'typed', await permitRequest({ token: LOAN.collateralAsset }));
     expect(token.why).toMatch(/permitted\.token/);
-    const otherLoan = offer(atPermit(), 'typed', await permitRequest({ loanId: 23n }));
+    const otherLoan = offer(await atPermit(), 'typed', await permitRequest({ loanId: 23n }));
     expect(otherLoan.why).toMatch(/witness\.loanId/);
-    const chain = offer(atPermit(), 'typed', await permitRequest({ chainId: 1 }));
+    const chain = offer(await atPermit(), 'typed', await permitRequest({ chainId: 1 }));
     expect(chain.why).toMatch(/domain\.chainId/);
   });
 
   it('refuses the permit while its figures are unknown, and requires it after the request', async () => {
-    const r = offer(atPermit({ permit: null }), 'typed', await permitRequest());
+    const r = offer(await atPermit({ permit: null }), 'typed', await permitRequest());
     expect(r.ok).toBe(false);
     expect(r.why).toMatch(/b-permit cannot be judged yet/);
     // The attach cannot pass over the signature, and the lender cannot pass
     // over either borrower step.
-    expect(offer(atPermit(), 'tx', attach()).ok).toBe(false);
-    const plan = atPermit();
+    expect(offer(await atPermit(), 'tx', attach()).ok).toBe(false);
+    const plan = await atPermit();
     plan.arm('lender');
     expect(plan.offer('lender', 'typed', {}).why).toMatch(/b-permit expects borrower typed/);
   });
 
   it('binds the attach call to exactly the signed permit', async () => {
-    const plan = atPermit();
+    const plan = await atPermit();
     expect(offer(plan, 'typed', await permitRequest()).ok).toBe(true);
     const r = offer(plan, 'tx', attach({ nonce: NONCE + 1n }));
     expect(r.ok).toBe(false);
     expect(r.why).toMatch(/data\.args\.nonce/);
-    const plan2 = atPermit();
+    const plan2 = await atPermit();
     expect(offer(plan2, 'typed', await permitRequest()).ok).toBe(true);
     expect(offer(plan2, 'tx', attach({ signature: `0x${'ee'.repeat(65)}` })).why).toMatch(/data\.args\.signature/);
   });
 
   it('carries no Permit2 step when the wallet share is zero, and needs that stated', () => {
     const plan = borrowerPlan({ permitNeeded: false });
-    expect(plan.steps().map((st) => st.id)).toEqual(['b-caps', 'b-create', 'l-sign', 'l-approve-reset', 'l-approve-set', 'l-accept']);
+    expect(plan.steps().map((st) => st.id)).toEqual(['b-caps', 'b-post-sign', 'b-create', 'l-sign', 'l-approve-reset', 'l-approve-set', 'l-accept']);
     expect(offer(plan, 'tx', approve(PERMIT2_ADDRESS, 1n)).ok).toBe(false);
     const { permitNeeded: _omit, ...args } = { ...TERMS_ARGS, ...NO_PERMIT_YET };
     expect(() =>
@@ -730,14 +896,29 @@ describe('refinanceExpected — the transaction deadline window (#3412)', () => 
     expect(TX_DEADLINE_SEC).toBe(BigInt(TX_DEADLINE_SECONDS));
   });
 
-  it('refuses a createOffer whose deadline is not the app\u2019s chain-time window', () => {
-    const call = expectedCreateOfferCall({ loan: LOAN, loanId: 22n, rateBps: 1200n, days: 30n, anchor: () => NOW });
+  // #3379 B3 part 2c — the window is judged on the signed commitment; the
+  // call then carries exactly the signed deadline.
+  it('refuses a commitment whose deadline is not the app\u2019s chain-time window', async () => {
+    const steps = refinancePlanSteps({
+      ...TERMS_ARGS,
+      abi: ABI,
+      chainId: 84532,
+      diamond: DIAMOND,
+      ...NO_PERMIT_YET,
+      permitNeeded: false,
+      borrowerAnchor: () => NOW,
+      lenderAnchor: () => NOW,
+      requestId: () => null,
+      signedAcceptTerms: () => null,
+      borrowerVault: () => VAULT,
+      signedOfferPost: () => null,
+    });
+    const exp = steps.find((st) => st.id === 'b-post-sign').expected();
+    const call = expectedCreateOfferCall({ loan: LOAN, loanId: 22n, rateBps: 1200n, days: 30n, anchor: () => NOW, proof: { proof: 1, nonce: 1n, deadline: 2n, sig: '0x' } });
     const params = { ...call.args.params, expiresAt: NOW + REQUEST_WINDOW_SEC };
-    const actual = (validUntil) => ({ functionName: 'createOffer', args: { params, validUntil } });
-    expect(structMismatches(call, actual(NOW + TX_DEADLINE_SEC))).toEqual([]);
+    const sig = `0x${'ab'.repeat(65)}`;
+    expect(structMismatches(exp, (await offerPostRequest({ params, deadline: NOW + TX_DEADLINE_SEC, sig })).actual)).toEqual([]);
     // A deadline a day out is not the reviewed window.
-    expect(structMismatches(call, actual(NOW + DAY))).not.toEqual([]);
-    // Nor is a missing one.
-    expect(structMismatches(call, { functionName: 'createOffer', args: { params } })).not.toEqual([]);
+    expect(structMismatches(exp, (await offerPostRequest({ params, deadline: NOW + DAY, sig })).actual)).not.toEqual([]);
   });
 });

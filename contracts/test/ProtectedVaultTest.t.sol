@@ -21,6 +21,7 @@ import {VaultPayoutFacet} from "../src/facets/VaultPayoutFacet.sol";
 import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {ReadyBalanceFacet} from "../src/facets/ReadyBalanceFacet.sol";
 import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.sol";
+import {VaultCommitments} from "../src/vault/VaultCommitments.sol";
 import {IERC721Receiver} from "@openzeppelin/contracts/token/ERC721/IERC721Receiver.sol";
 import {IERC1155Receiver} from "@openzeppelin/contracts/token/ERC1155/IERC1155Receiver.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
@@ -1690,15 +1691,15 @@ contract ProtectedVaultTest is Test {
         assertEq(_depo().getVaultOwner(other), friend);
         assertEq(_depo().getVaultOwner(friend), address(0));
         assertEq(
-            VaipakamVaultImplementation(mine).onERC721Received(other, other, 1, ""),
+            VaultCommitments(mine).onERC721Received(other, other, 1, ""),
             IERC721Receiver.onERC721Received.selector
         );
         assertEq(
-            VaipakamVaultImplementation(mine).onERC1155Received(other, other, 1, 5, ""),
+            VaultCommitments(mine).onERC1155Received(other, other, 1, 5, ""),
             IERC1155Receiver.onERC1155Received.selector
         );
-        vm.expectRevert(VaipakamVaultImplementation.UnauthorizedNFTSender.selector);
-        VaipakamVaultImplementation(mine).onERC721Received(friend, friend, 1, "");
+        vm.expectRevert(VaultCommitments.UnauthorizedNFTSender.selector);
+        VaultCommitments(mine).onERC721Received(friend, friend, 1, "");
     }
 
     function testEscapeIsBoundedByTheDepositoryLedger() public {

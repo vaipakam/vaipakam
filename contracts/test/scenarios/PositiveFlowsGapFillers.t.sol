@@ -53,6 +53,7 @@ import {VPFIDiscountAccumulatorFacet} from "../../src/facets/VPFIDiscountAccumul
 import {LibTestPayout} from "../helpers/LibTestPayout.sol";
 import {LibTestPriceGuard} from "../helpers/LibTestPriceGuard.sol";
 import {LibTestExposure} from "../helpers/LibTestExposure.sol";
+import {LibTestOfferPost} from "../helpers/TestOfferPoster.sol";
 
 /**
  * @title PositiveFlowsGapFillers
@@ -348,7 +349,7 @@ contract PositiveFlowsGapFillers is Test {
 
     function _createLenderOffer() internal returns (uint256 offerId) {
         vm.prank(lender);
-        offerId = OfferCreateFacet(address(diamond)).createOffer(
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,

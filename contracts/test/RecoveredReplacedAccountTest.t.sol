@@ -23,6 +23,7 @@ import {StandingInstructionFacet} from "../src/facets/StandingInstructionFacet.s
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title  RecoveredReplacedAccountTest
@@ -60,7 +61,7 @@ contract RecoveredReplacedAccountTest is SetupTest {
 
     function _offer(address creator) internal returns (uint256 offerId) {
         vm.prank(creator);
-        offerId = OfferCreateFacet(address(diamond)).createOffer(
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 offerType: LibVaipakam.OfferType.Lender,

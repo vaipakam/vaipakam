@@ -68,6 +68,7 @@ import {LibTestForcedSalePreview} from "../helpers/LibTestForcedSalePreview.sol"
 import {LibTestPayout} from "../helpers/LibTestPayout.sol";
 import {LibTestVaultBeacon as LibTestVaultBeaconPayout} from "../helpers/LibTestVaultBeacon.sol";
 import {LibTestPriceGuard} from "../helpers/LibTestPriceGuard.sol";
+import {LibTestOfferPost} from "../helpers/TestOfferPoster.sol";
 
 /**
  * @title Scenario2_NFTRentalLending
@@ -403,7 +404,7 @@ contract Scenario2_NFTRentalLending is Test {
     function _createAndAcceptNftRental() internal returns (uint256 loanId) {
         // Lender creates offer
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,

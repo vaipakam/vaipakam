@@ -1825,6 +1825,88 @@
       "actor": "user",
       "message": "The loan would open with a liquidation line lower, or a liquidation discount larger, than the bound you set. The collateral's market depth changed since you set it. Review the new figures and set the bound again if you accept them."
     },
+    "CommitmentNotDiamond": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "Something went wrong inside the platform: a vault refused to use a commitment for a request that did not come from the platform. Nothing was changed."
+    },
+    "CommitmentNotOwner": {
+      "actor": "user",
+      "message": "Only the vault's owner can authorize or revoke a commitment, from its own wallet. Nothing was changed."
+    },
+    "CommitmentUsedAlready": {
+      "actor": "user",
+      "message": "This signed commitment was already used or revoked, so it cannot be used again. Sign the action again and retry. Nothing was changed."
+    },
+    "CommitmentExpired": {
+      "actor": "user",
+      "message": "The commitment you signed has passed its deadline. Sign the action again and retry. Nothing was changed."
+    },
+    "CommitmentNotProven": {
+      "actor": "user",
+      "message": "Your vault could not find your approval for this action: no signature from your wallet, no authorization in this transaction, or no NFT you sent naming it. Sign or send again and retry. Nothing was changed."
+    },
+    "CommitmentProofUnknown": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "Something went wrong inside the platform: a vault was asked to accept a commitment with a kind of proof it does not know. Nothing was changed."
+    },
+    "CommitmentNftMismatch": {
+      "actor": "user",
+      "message": "The NFT you sent to your vault does not match what this action commits: a different collection, token or amount. Send the right token naming this action and retry. Nothing was changed."
+    },
+    "CommitmentNotFree": {
+      "actor": "user",
+      "message": "What this action sets aside is not free in your vault: it was withdrawn or is already held for something else. Nothing was changed."
+    },
+    "CommitmentClassRefused": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "The platform asked your vault to hold something under a commitment that does not cover it. Your vault refused, and nothing was changed."
+    },
+    "CommitmentPullShort": {
+      "actor": "user",
+      "message": "Your wallet sent less of the token than the amount you signed for; the token may charge a fee on transfers, which the platform does not accept. Nothing was changed."
+    },
+    "CommitmentBatchSend": {
+      "actor": "user",
+      "message": "A batch transfer of several NFTs to your vault cannot name an action. Send the token for the action on its own and retry. Nothing was changed."
+    },
+    "CommitmentKindUnknown": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "Something went wrong inside the platform: a vault was asked to use a kind of commitment it does not know. Nothing was changed."
+    },
+    "CommitmentTermsMalformed": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "Something went wrong inside the platform: a commitment's terms did not have the shape their kind requires. Nothing was changed."
+    },
+    "LienClassUnknown": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a vault was asked to book a kind of lien it does not keep. Nothing was changed.",
+      "internal": true
+    },
+    "LienMismatch": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a vault refused a lien change that named a different asset than the lien it holds. Nothing was changed.",
+      "internal": true
+    },
+    "LienUnderflow": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a vault refused to release more from a lien than the lien holds. Nothing was changed.",
+      "internal": true
+    },
+    "LienMissing": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a vault was asked to change a lien it does not hold. Nothing was changed.",
+      "internal": true
+    },
+    "LienExists": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a vault refused to move a lien onto a record that already holds one. Nothing was changed.",
+      "internal": true
+    },
     "NotBinder": {
       "actor": "operator",
       "message": "Only the account that deployed the sequencer outage record may bind it to its price guard. Nothing changed."

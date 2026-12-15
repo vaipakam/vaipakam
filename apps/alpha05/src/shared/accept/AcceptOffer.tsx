@@ -37,7 +37,7 @@ import { erc20Pair, needFromAcceptCode, needFromRefusal, riskRefusalActor, type 
 import { signedFillCall, signedFillFrom } from '../desk/signedFill';
 import { sourceKey, type AcceptSource } from './acceptSource';
 import { RiskGate, RiskStepFlow } from '../risk/RiskAccessStep';
-import { changedBetween, isSaleTake, paid, promptCount, readAcceptReview, reviewBlockers, type AcceptReview } from './acceptReview';
+import { acceptStampBound, changedBetween, isSaleTake, paid, promptCount, readAcceptReview, reviewBlockers, type AcceptReview } from './acceptReview';
 import { saleCompleted } from './saleFacts';
 import { indexerPositionFlowReader } from '../offers/positionFlow';
 import { useWorldRail } from '../reads/world/WorldRailContext';
@@ -176,6 +176,8 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, onClose,
         // A signed order's fill binds the terms to the order's hash.
         ...(r.source.kind === 'signed' ? { offerKey: r.source.order.orderHash } : {}),
         ...(integrator !== null ? { integrator } : {}),
+        // #4475 — a borrower signs the stamp the receipt showed as its bound.
+        stampBound: acceptStampBound(r),
         // A sale take signs the running loan's principal, term and collateral
         // floor, as reviewed (the protocol binds those to the loan).
         ...(isSaleTake(r) && r.sale !== null

@@ -16,6 +16,7 @@ import {BorrowingFacet} from "../src/facets/BorrowingFacet.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title BorrowingFacetTest
 /// @notice Borrowing A: a borrower's loans on one pair grouped under one set
@@ -53,7 +54,7 @@ contract BorrowingFacetTest is SetupTest {
 
     function _openLoan(uint256 days_, LibVaipakam.PeriodicInterestCadence cadence) internal returns (uint256 loanId) {
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,

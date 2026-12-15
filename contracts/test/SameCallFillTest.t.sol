@@ -15,6 +15,7 @@ import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {CallbackERC20} from "./mocks/CallbackERC20.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title  SameCallFillTest
@@ -146,7 +147,7 @@ contract SameCallFillTest is InstantMarketBase {
     /// @dev A standing ERC-20 lender offer on the pair (as `InstantMarketTest`).
     function _lenderOffer(address who, uint256 rateBps, bool fullTerm) internal returns (uint256 offerId) {
         vm.prank(who);
-        offerId = OfferCreateFacet(address(diamond)).createOffer(
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
