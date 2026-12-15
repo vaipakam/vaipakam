@@ -1,0 +1,182 @@
+/**
+ * #3334 — the loan's grace-period sale, read for the loan page.
+ *
+ * Everything the card states about the order comes from the chain
+ * (`GraceSaleFacet.graceSaleWindow`, `GraceSaleQuoteFacet.getGraceSale`); the
+ * indexer adds only whether the agent handed the order to the order relay,
+ * which the chain cannot know. That answer is shown only for the order the
+ * chain says is live (same order hash), and anything short of the relay's
+ * acknowledgement never reads as "shown to buyers".
+ */
+import { useQuery } from '@tanstack/react-query';
+import { usePublicClient } from 'wagmi';
+import type { Address, PublicClient } from 'viem';
+import { graceShownToBuyers, type GraceShownToBuyers } from '@vaipakam/lib/graceSaleOrder';
+import { useActiveChain } from '../chain/useActiveChain';
+import { DIAMOND_ABI_VIEM } from '../contracts/diamond';
+import { isFunctionDoesNotExistRevert } from '../contracts/preflights';
+import { idleAware } from '../lib/idle';
+import { readLoanFlows } from './positionFlowMoved';
+import type { IndexedGraceSale } from './indexer';
+
+/** The live order, as `getGraceSale` reports it. */
+export interface GraceSaleOrder {
+  byAnyone: boolean;
+  orderHash: `0x${string}`;
+  lot: bigint;
+  startTime: number;
+  endTime: number;
+  startPrice: bigint;
+  minPrice: bigint;
+  floorNow: bigint;
+  priceNow: bigint;
+  guardedBound: bigint;
+  route: number;
+  sizing: number;
+  namedTaker: Address | null;
+  namedTakerRefused: boolean;
+}
+
+export interface GraceSaleState {
+  /** False on a Diamond that does not route the grace sale. */
+  supported: boolean;
+  /** The platform switch (`graceSaleEnabled`). */
+  enabled: boolean;
+  dueAt: number;
+  graceEnd: number;
+  /** The one deadline an order by anyone carries. */
+  anyoneDeadline: number;
+  /** The loan's terms allow a sale before default. */
+  allowed: boolean;
+  /** The holder opted out of the order by anyone. */
+  optedOut: boolean;
+  floorNow: bigint;
+  order: GraceSaleOrder | null;
+}
+
+/** The route value `getGraceSale` reports for the holder's own order. */
+export const ROUTE_NOT_READ = 255;
+
+const ZERO = '0x0000000000000000000000000000000000000000';
+
+export async function readGraceSale(
+  client: PublicClient,
+  diamond: Address,
+  loanId: bigint,
+): Promise<GraceSaleState> {
+  const call = (functionName: string, args: readonly unknown[] = []) =>
+    client.readContract({ address: diamond, abi: DIAMOND_ABI_VIEM, functionName, args } as never) as Promise<unknown>;
+  let enabled: boolean;
+  try {
+    enabled = (await call('graceSaleEnabled')) as boolean;
+  } catch (err) {
+    if (isFunctionDoesNotExistRevert(err)) {
+      return {
+        supported: false, enabled: false, dueAt: 0, graceEnd: 0, anyoneDeadline: 0,
+        allowed: false, optedOut: false, floorNow: 0n, order: null,
+      };
+    }
+    throw err;
+  }
+  const [w, v] = await Promise.all([
+    call('graceSaleWindow', [loanId]) as Promise<readonly [bigint, bigint, bigint, boolean, boolean, bigint]>,
+    call('getGraceSale', [loanId]) as Promise<{
+      live: boolean; byAnyone: boolean; orderHash: `0x${string}`; lot: bigint; startTime: bigint;
+      endTime: bigint; startPrice: bigint; minPrice: bigint; floorNow: bigint; priceNow: bigint;
+      guardedBound: bigint; route: number; sizing: number; namedTaker: Address; namedTakerRefused: boolean;
+    }>,
+  ]);
+  return {
+    supported: true,
+    enabled,
+    dueAt: Number(w[0]),
+    graceEnd: Number(w[1]),
+    anyoneDeadline: Number(w[2]),
+    allowed: w[3],
+    optedOut: w[4],
+    floorNow: w[5],
+    order: v.live
+      ? {
+          byAnyone: v.byAnyone,
+          orderHash: v.orderHash,
+          lot: v.lot,
+          startTime: Number(v.startTime),
+          endTime: Number(v.endTime),
+          startPrice: v.startPrice,
+          minPrice: v.minPrice,
+          floorNow: v.floorNow,
+          priceNow: v.priceNow,
+          guardedBound: v.guardedBound,
+          route: Number(v.route),
+          sizing: Number(v.sizing),
+          namedTaker: v.namedTaker.toLowerCase() === ZERO ? null : v.namedTaker,
+          namedTakerRefused: v.namedTakerRefused,
+        }
+      : null,
+  };
+}
+
+export function useGraceSale(loanId: number, enabled: boolean) {
+  const { readChain } = useActiveChain();
+  const client = usePublicClient({ chainId: readChain.chainId });
+  return useQuery({
+    queryKey: ['graceSale', readChain.chainId, loanId],
+    enabled: enabled && Boolean(client),
+    staleTime: 30_000,
+    refetchInterval: idleAware(60_000),
+    queryFn: () => readGraceSale(client as PublicClient, readChain.diamondAddress as Address, BigInt(loanId)),
+  });
+}
+
+/** Whether buyers are shown `orderHash`, from the indexer's record. A record
+ *  for another order, or none, is `unknown`. */
+export function shownToBuyersFor(
+  indexed: IndexedGraceSale | null | undefined,
+  orderHash: string,
+): { shown: GraceShownToBuyers; lastError: string | null } {
+  if (!indexed || indexed.orderHash.toLowerCase() !== orderHash.toLowerCase()) {
+    return { shown: 'unknown', lastError: null };
+  }
+  return { shown: graceShownToBuyers(indexed.relay), lastError: indexed.relay?.lastError ?? null };
+}
+
+export function useGraceRelay(loanId: number, enabled: boolean) {
+  const { readChain } = useActiveChain();
+  return useQuery({
+    queryKey: ['graceRelay', readChain.chainId, loanId],
+    enabled,
+    staleTime: 30_000,
+    refetchInterval: idleAware(60_000),
+    queryFn: async () => (await readLoanFlows(readChain.chainId, loanId))?.graceSale ?? null,
+  });
+}
+
+/** The plan of an order by anyone posted now, or the refusal's error. */
+export function useAnyonePlan(loanId: number, endTime: number, enabled: boolean) {
+  const { readChain } = useActiveChain();
+  const client = usePublicClient({ chainId: readChain.chainId });
+  return useQuery({
+    queryKey: ['graceAnyonePlan', readChain.chainId, loanId, endTime],
+    enabled: enabled && Boolean(client) && endTime > 0,
+    staleTime: 30_000,
+    retry: false,
+    queryFn: async () => {
+      const p = (await client!.readContract({
+        address: readChain.diamondAddress as Address,
+        abi: DIAMOND_ABI_VIEM,
+        functionName: 'planGraceSaleByAnyone',
+        args: [BigInt(loanId), BigInt(endTime)],
+      } as never)) as { lot: bigint; startPrice: bigint; route: number; sizing: number };
+      return { lot: p.lot, startPrice: p.startPrice, route: Number(p.route), sizing: Number(p.sizing) };
+    },
+  });
+}
+
+/** The extension every grace-sale order carries, read fresh for a post. */
+export async function readGraceExtension(client: PublicClient, diamond: Address): Promise<`0x${string}`> {
+  return (await client.readContract({
+    address: diamond,
+    abi: DIAMOND_ABI_VIEM,
+    functionName: 'graceSaleExtension',
+  } as never)) as `0x${string}`;
+}

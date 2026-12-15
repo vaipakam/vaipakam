@@ -202,6 +202,10 @@
       "types": "./src/tokenLabel.ts",
       "default": "./src/tokenLabel.ts"
     },
+    "./graceSaleOrder": {
+      "types": "./src/graceSaleOrder.ts",
+      "default": "./src/graceSaleOrder.ts"
+    },
     "./saleHold": {
       "types": "./src/saleHold.ts",
       "default": "./src/saleHold.ts"
