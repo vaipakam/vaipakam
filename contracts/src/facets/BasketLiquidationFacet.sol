@@ -18,6 +18,8 @@ import {EncumbranceMutateFacet} from "./EncumbranceMutateFacet.sol";
 import {VaipakamNFTFacet} from "./VaipakamNFTFacet.sol";
 import {ForcedSaleFacet} from "./ForcedSaleFacet.sol";
 import {BasketSaleFacet} from "./BasketSaleFacet.sol";
+import {NumeraireValueFacet} from "./NumeraireValueFacet.sol";
+import {ProfileFacet} from "./ProfileFacet.sol";
 
 /**
  * @title BasketLiquidationFacet
@@ -116,7 +118,12 @@ contract BasketLiquidationFacet is DiamondReentrancyGuard, DiamondPausable, Diam
         uint256 line = LibVaipakam.cfgBasketClosingLineHf();
         if (hf >= line) revert BasketReduceFormNotCarried(loanId, hf, line);
 
-        uint256 proceeds = _close(loanId, ForcedSaleFacet.ForcedSaleKind.HealthFactorLiquidation, quotes, adapterCalls);
+        BasketSaleFacet.BasketSaleOutcome memory out =
+            _close(loanId, ForcedSaleFacet.ForcedSaleKind.HealthFactorLiquidation, quotes, adapterCalls);
+        // The caller's reward is checked against its KYC tier, as on the
+        // single-asset liquidation; a refusal undoes the sale and its payments.
+        _assertLiquidatorKyc(loan.principalAsset, out.keeperBonus);
+        uint256 proceeds = out.proceeds;
         _terminalize(loan, loanId, LibVaipakam.LoanPositionStatus.LoanLiquidated);
         emit BasketLiquidated(loanId, msg.sender, hf, line, proceeds);
     }
@@ -133,12 +140,16 @@ contract BasketLiquidationFacet is DiamondReentrancyGuard, DiamondPausable, Diam
         uint256[] calldata quotes,
         LibSwap.AdapterCall[][] calldata adapterCalls
     ) external nonReentrant whenNotPaused {
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        // Anyone may close an overdue loan, a flagged wallet included: the
+        // default is a safety step, and the sale pays a flagged caller no
+        // reward. The lender's KYC tier is checked first, as on the
+        // single-asset default.
         LibVaipakam.Loan storage loan = _openBasket(loanId);
+        if (!_lenderKycAdmitted(loan)) revert KYCRequired();
         if (block.timestamp <= LibLoanClock.graceEnd(loan)) revert NotDefaultedYet();
         _requireSequencer();
 
-        uint256 proceeds = _close(loanId, ForcedSaleFacet.ForcedSaleKind.TimeBasedDefault, quotes, adapterCalls);
+        uint256 proceeds = _close(loanId, ForcedSaleFacet.ForcedSaleKind.TimeBasedDefault, quotes, adapterCalls).proceeds;
         _terminalize(loan, loanId, LibVaipakam.LoanPositionStatus.LoanLiquidated);
         emit BasketDefaulted(loanId, msg.sender, proceeds);
     }
@@ -189,18 +200,38 @@ contract BasketLiquidationFacet is DiamondReentrancyGuard, DiamondPausable, Diam
         ForcedSaleFacet.ForcedSaleKind kind,
         uint256[] calldata quotes,
         LibSwap.AdapterCall[][] calldata adapterCalls
-    ) private returns (uint256 proceeds) {
+    ) private returns (BasketSaleFacet.BasketSaleOutcome memory out) {
         LibFacet.crossFacetCall(
             abi.encodeCall(ConsolidationFacet.eagerConsolidateBothSides, (loanId)), bytes4(0)
         );
-        BasketSaleFacet.BasketSaleOutcome memory out = abi.decode(
+        out = abi.decode(
             LibFacet.crossFacetCallReturn(
                 abi.encodeCall(BasketSaleFacet.sellBasketToNeed, (loanId, kind, quotes, adapterCalls, msg.sender)),
                 bytes4(0)
             ),
             (BasketSaleFacet.BasketSaleOutcome)
         );
-        proceeds = out.proceeds;
+    }
+
+    /// @dev Whether the lender clears the KYC tier for the loan's value: the
+    ///      lending asset's principal plus every leg, each valued by the one
+    ///      liquid-value rule (an unpriced leg counts as 0), rounded down. A
+    ///      no-op while enforcement is off (the retail default).
+    function _lenderKycAdmitted(LibVaipakam.Loan storage loan) private view returns (bool) {
+        NumeraireValueFacet values = NumeraireValueFacet(address(this));
+        uint256 value = values.getLiquidNumeraireValue(loan.principalAsset, loan.principal);
+        LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.legs(loan);
+        for (uint256 i; i < legs.length; ++i) {
+            value += values.getLiquidNumeraireValue(legs[i].asset, legs[i].amount);
+        }
+        return value == 0 || ProfileFacet(address(this)).meetsKYCRequirement(loan.lender, value);
+    }
+
+    /// @dev Reverts `KYCRequired` when the caller is not cleared for the
+    ///      numeraire value of its reward, as the single-asset liquidation does.
+    function _assertLiquidatorKyc(address principalAsset, uint256 bonus) private view {
+        uint256 bonusNumeraire = NumeraireValueFacet(address(this)).getNumeraireValue(principalAsset, bonus, false);
+        if (!ProfileFacet(address(this)).meetsKYCRequirement(msg.sender, bonusNumeraire)) revert KYCRequired();
     }
 
     /// @dev Active -> Defaulted through the one terminal host, both position

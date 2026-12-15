@@ -17,6 +17,8 @@ import {RiskFacet} from "../src/facets/RiskFacet.sol";
 import {DefaultedFacet} from "../src/facets/DefaultedFacet.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
+import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
+import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
 import {IBasketHealth} from "../src/interfaces/IBasketHealth.sol";
 import {IBasketLienHost} from "../src/interfaces/IBasketLienHost.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
@@ -296,6 +298,54 @@ contract BasketLiquidationTest is SetupTest {
         vm.prank(keeper);
         BasketLiquidationFacet(address(diamond)).triggerBasketDefault(LOAN, _quotes(p), _calls(p.legs.length));
         assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Defaulted));
+    }
+
+    /// @dev Codex #4599 r1: a flagged wallet may still close an overdue loan
+    ///      (a safety step); the sale pays it no reward.
+    function test_default_flaggedCaller_closes_withoutReward() public {
+        MockSanctionsList m = new MockSanctionsList();
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
+        m.setFlagged(keeper, true);
+        vm.warp(vm.getBlockTimestamp() + 200 days);
+        _prices();
+        LibBasketSale.Plan memory p = _plan(ForcedSaleFacet.ForcedSaleKind.TimeBasedDefault);
+        uint256 before = IERC20(mockERC20).balanceOf(keeper);
+        vm.prank(keeper);
+        BasketLiquidationFacet(address(diamond)).triggerBasketDefault(LOAN, _quotes(p), _calls(p.legs.length));
+        assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Defaulted), "the overdue loan closed");
+        assertEq(IERC20(mockERC20).balanceOf(keeper), before, "a flagged caller is paid no reward");
+    }
+
+    /// @dev Codex #4599 r1: with KYC enforcement on, the default checks the
+    ///      lender's tier against the loan's value (principal plus every leg),
+    ///      as the single-asset default does.
+    function test_default_lenderBelowKycTier_refused() public {
+        AdminFacet(address(diamond)).setKYCEnforcement(true);
+        ProfileFacet(address(diamond)).updateKYCTier(lender, LibVaipakam.KYCTier.Tier0);
+        vm.warp(vm.getBlockTimestamp() + 200 days);
+        _prices();
+        LibBasketSale.Plan memory p = _plan(ForcedSaleFacet.ForcedSaleKind.TimeBasedDefault);
+        uint256[] memory q = _quotes(p);
+        LibSwap.AdapterCall[][] memory c = _calls(p.legs.length);
+        vm.prank(keeper);
+        vm.expectRevert(IVaipakamErrors.KYCRequired.selector);
+        BasketLiquidationFacet(address(diamond)).triggerBasketDefault(LOAN, q, c);
+        assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Active), "nothing closed");
+    }
+
+    /// @dev Codex #4599 r1: with KYC enforcement on, the liquidation checks
+    ///      the caller's tier against its reward; a refusal undoes the sale.
+    function test_liquidation_callerBelowKycTier_refused() public {
+        AdminFacet(address(diamond)).setKYCEnforcement(true);
+        ProfileFacet(address(diamond)).updateKYCTier(keeper, LibVaipakam.KYCTier.Tier0);
+        _health(0.85e18);
+        LibBasketSale.Plan memory p = _plan(ForcedSaleFacet.ForcedSaleKind.HealthFactorLiquidation);
+        uint256[] memory q = _quotes(p);
+        LibSwap.AdapterCall[][] memory c = _calls(p.legs.length);
+        vm.prank(keeper);
+        vm.expectRevert(IVaipakamErrors.KYCRequired.selector);
+        BasketLiquidationFacet(address(diamond)).triggerBasketLiquidation(LOAN, q, c);
+        assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Active), "nothing closed");
     }
 
     // ─── The closing line ─────────────────────────────────────────────────

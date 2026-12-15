@@ -165,11 +165,6 @@ export const LENIENT_SITES = [
     reason: "A basket liquidation: a close-out.",
   },
   {
-    site: "src/facets/BasketLiquidationFacet.sol:BasketLiquidationFacet.triggerBasketDefault",
-    uses: 1,
-    reason: "A basket default: a close-out.",
-  },
-  {
     site: "src/facets/BasketSaleFacet.sol:BasketSaleFacet._settle",
     uses: 1,
     reason: "Routing of a basket sale's keeper bonus (none to a flagged keeper), not a refusal; the sale is a close-out.",
