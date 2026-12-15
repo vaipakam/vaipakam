@@ -32,7 +32,8 @@ import { is, optional } from './expectedPayload.mjs';
 /** VaultProof kind for a signature (LibVaultCommitment PROOF_SIG). */
 export const PROOF_SIG = 1;
 
-const HEADER_FIELDS = [
+/** The vault commitment header every kind starts with (LibVaultCommitmentTypes). */
+export const VAULT_HEADER_FIELDS = [
   { name: 'nonce', type: 'uint256' },
   { name: 'deadline', type: 'uint256' },
   { name: 'setAsideAsset', type: 'address' },
@@ -52,8 +53,8 @@ export function offerParamsFields(abi) {
 export function offerPostTypes(abi, takeover = false) {
   const fields = offerParamsFields(abi);
   return takeover
-    ? { TakeoverPost: [...HEADER_FIELDS, { name: 'loanId', type: 'uint256' }, ...fields] }
-    : { OfferPost: [...HEADER_FIELDS, ...fields] };
+    ? { TakeoverPost: [...VAULT_HEADER_FIELDS, { name: 'loanId', type: 'uint256' }, ...fields] }
+    : { OfferPost: [...VAULT_HEADER_FIELDS, ...fields] };
 }
 
 /**

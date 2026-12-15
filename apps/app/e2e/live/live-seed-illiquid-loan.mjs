@@ -591,6 +591,22 @@ let LENDER_ANCHOR = null;
  * which is fixed either way, so it is read once. Null until read, which
  * refuses the signature step.
  */
+/**
+ * The lender's vault (#3379 B3 part 2c-2): the accept is signed as the
+ * Accept commitment in its EIP-712 domain. Read the same way as the
+ * borrower's, once; null until read, which refuses the l-sign step.
+ */
+let LENDER_VAULT = null;
+async function refreshLenderVault() {
+  if (LENDER_VAULT) return;
+  LENDER_VAULT = await creatorVaultAddress({
+    pub,
+    diamond: DIAMOND,
+    diamondAbi: DIAMOND_ABI,
+    beaconAbi: BEACON_ABI,
+    owner: LENDER,
+  });
+}
 let BORROWER_VAULT = null;
 async function refreshBorrowerVault() {
   if (BORROWER_VAULT) return;
@@ -620,6 +636,7 @@ PLAN = createWritePlan(
     storedRequest: () => REQUEST_STORED,
     signedAcceptTerms: () => PLAN.steps().find((s) => s.id === 'l-sign' && s.status === 'consumed')?.record ?? null,
     borrowerVault: () => BORROWER_VAULT,
+    lenderVault: () => LENDER_VAULT,
     signedOfferPost: () => PLAN.steps().find((s) => s.id === 'b-post-sign' && s.status === 'consumed')?.record ?? null,
   }),
 );
@@ -665,6 +682,13 @@ function signingGateFor(role) {
         await refreshBorrowerVault();
       } catch (err) {
         console.log(`info  the borrower's vault could not be read: ${String(err?.shortMessage ?? err?.message ?? err).split('\n')[0]}`);
+      }
+    }
+    if (role === 'lender') {
+      try {
+        await refreshLenderVault();
+      } catch (err) {
+        console.log(`info  the lender's vault could not be read: ${String(err?.shortMessage ?? err?.message ?? err).split('\n')[0]}`);
       }
     }
     const v = judge(role, method, params);

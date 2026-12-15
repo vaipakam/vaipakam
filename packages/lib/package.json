@@ -54,6 +54,10 @@
       "types": "./src/txDeadline.ts",
       "default": "./src/txDeadline.ts"
     },
+    "./acceptCommitment": {
+      "types": "./src/acceptCommitment.ts",
+      "default": "./src/acceptCommitment.ts"
+    },
     "./offerPostCommitment": {
       "types": "./src/offerPostCommitment.ts",
       "default": "./src/offerPostCommitment.ts"
