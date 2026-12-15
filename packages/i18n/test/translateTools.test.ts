@@ -1,0 +1,95 @@
+/**
+ * The pure parts of the translation scripts: which strings and guide
+ * sections changed, and what a translated guide section must keep.
+ * Run with `pnpm --filter @vaipakam/i18n test` (no network, no key).
+ */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { changedLeaves, chunkBundle, pruneTo } from '../scripts/staleOps.ts';
+import { joinSegments, segmentProblems, segments, unwrap } from '../scripts/translate-guides.ts';
+
+test('changedLeaves keeps only leaves whose English changed', () => {
+  const old = { a: { b: 'one', c: 'two' }, d: 'three', gone: 'x' };
+  const now = { a: { b: 'one', c: 'TWO' }, d: 'three', added: 'new' };
+  assert.deepEqual(changedLeaves(old, now), { a: { c: 'TWO' } });
+});
+
+test('pruneTo drops keys English no longer has, without reordering', () => {
+  assert.deepEqual(pruneTo({ a: { b: 'x' }, c: 'y' }, { c: 'Y', a: { b: 'X', old: 'Z' }, gone: 'W' }), {
+    c: 'Y',
+    a: { b: 'X' },
+  });
+});
+
+test('chunkBundle splits into pieces that merge back to the source', () => {
+  const source = { a: { b: 'x'.repeat(50), c: 'y'.repeat(50) }, d: 'z'.repeat(50) };
+  const chunks = chunkBundle(source, 80);
+  assert.ok(chunks.length > 1);
+  const leaves = chunks.flatMap((c) => JSON.stringify(c).match(/"[xyz]+"/g) ?? []);
+  assert.equal(leaves.length, 3);
+});
+
+const GUIDE = `# Guide
+
+Intro text.
+
+<a id="chapter.one"></a>
+
+## One
+
+<a id="one.first"></a>
+
+### First
+
+<!-- statements: PLT-001 -->
+
+<!-- summary -->
+
+A short summary with a [link](#one.second).
+
+\`\`\`
+<a id="not.an.anchor"></a>
+\`\`\`
+
+<a id="one.second"></a>
+
+### Second
+
+Text.
+`;
+
+test('segments cut at anchor lines outside code and join back', () => {
+  const segs = segments(GUIDE);
+  assert.deepEqual(
+    segs.map((s) => s.key),
+    ['', 'chapter.one', 'one.first', 'one.second'],
+  );
+  assert.equal(joinSegments(segs), GUIDE);
+});
+
+test('segments refuse an anchor used twice', () => {
+  assert.throws(() => segments('<a id="x"></a>\n\n## X\n\n<a id="x"></a>\n\n## Y\n'), /used twice/);
+});
+
+test('a faithful translation passes; a broken skeleton is refused', () => {
+  const first = segments(GUIDE).find((s) => s.key === 'one.first')!;
+  const good = first.text.replace('### First', '### Premier').replace('A short summary with a [link]', 'Un court résumé avec un [lien]');
+  assert.deepEqual(segmentProblems(first, good), []);
+
+  const noAnchor = good.replace('<a id="one.first"></a>\n\n', '');
+  assert.ok(segmentProblems(first, noAnchor).some((p) => p.includes('anchor')));
+
+  const lostMarker = good.replace('<!-- summary -->', '');
+  assert.ok(segmentProblems(first, lostMarker).some((p) => p.includes('HTML comments')));
+
+  const movedLink = good.replace('(#one.second)', '(#elsewhere)');
+  assert.ok(segmentProblems(first, movedLink).some((p) => p.includes('link targets')));
+
+  const levelChanged = good.replace('### Premier', '## Premier');
+  assert.ok(segmentProblems(first, levelChanged).some((p) => p.includes('heading levels')));
+});
+
+test('unwrap strips a fence around the whole reply only', () => {
+  assert.equal(unwrap('```markdown\n## Hi\n```'), '## Hi');
+  assert.equal(unwrap('## Hi\n\n```\ncode\n```'), '## Hi\n\n```\ncode\n```');
+});

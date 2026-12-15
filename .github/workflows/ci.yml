@@ -163,6 +163,17 @@ on:
     # end-of-step per CLAUDE.md policy.
     - cron: '17 6 * * 1'   # Mondays 06:17 UTC (inherited slot)
   workflow_dispatch:
+    inputs:
+      diff_against_main:
+        # The bot pull requests (translations, release notes) are opened
+        # with the workflow token, which starts no pull_request run, so
+        # their workflows dispatch this one on the bot branch. With this
+        # set, the run judges the branch's changes against its merge base
+        # with main, as a pull request's run would, instead of running the
+        # whole graph. Ignored on main.
+        description: 'Judge the branch against its merge base with main (as a PR run would)'
+        type: boolean
+        default: false
 
 concurrency:
   # Per-ref serialisation — a new push to the same branch cancels the previous
@@ -260,6 +271,7 @@ jobs:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PUSH_BEFORE_SHA: ${{ github.event.before }}
+          DISPATCH_DIFF_AGAINST_MAIN: ${{ inputs.diff_against_main }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
@@ -299,8 +311,16 @@ jobs:
           # safety-net behaviour (catches submodule drift, dep-bump-
           # triggered failures, new CodeQL-pack rules); manual dispatch
           # is the operator saying "run the full thing now anyway".
+          # A dispatch asked to diff against main on a branch other than
+          # main falls through to the branch comparison below instead.
+          DISPATCH_DIFF=false
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] \
+              && [ "${DISPATCH_DIFF_AGAINST_MAIN:-false}" = "true" ] \
+              && [ "${GITHUB_REF}" != "refs/heads/main" ]; then
+            DISPATCH_DIFF=true
+          fi
           if [ "${GITHUB_EVENT_NAME}" = "schedule" ] \
-              || [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+              || { [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] && [ "$DISPATCH_DIFF" = "false" ]; }; then
             echo "Schedule/manual trigger — treating everything as changed"
             # Every output the jobs below gate on must be set here, or the
             # weekly safety net silently skips that job while reporting
@@ -1320,6 +1340,17 @@ jobs:
           else
             echo "docs/CanonicalSpec is not in the tree yet; nothing to check."
           fi
+
+      # The spend-capped Claude API jobs (translations, release-note intros)
+      # and the translation scripts' pure parts. No network, no key.
+      - name: Typecheck — packages/claude-jobs
+        run: pnpm --filter @vaipakam/claude-jobs typecheck
+
+      - name: Unit tests — packages/claude-jobs
+        run: pnpm --filter @vaipakam/claude-jobs test
+
+      - name: Unit tests — packages/i18n (translation scripts)
+        run: pnpm --filter @vaipakam/i18n test
 
       - name: Typecheck — packages/push
         run: pnpm --filter @vaipakam/push typecheck

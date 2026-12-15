@@ -1,0 +1,159 @@
+/**
+ * What the `--stale` modes need beyond `bundleOps`: which English text
+ * changed since the translations were last made, a record of that point,
+ * and a way to cut a request into pieces a reply can hold.
+ *
+ * WHERE "LAST TRANSLATED" IS KEPT. A small committed record,
+ * `translation-source.json`, holds the git blob id of each English source
+ * at the last run that translated every target. The English text of that
+ * moment is read back from git (`git cat-file`), so the record stays a few
+ * lines however large the source is, and nothing about it can drift from
+ * what was actually committed. A blob the clone cannot find (a shallow
+ * clone, or a record written from an uncommitted file) is an error that
+ * says so, never a silent "nothing changed".
+ *
+ * No record yet means no English text is known to have changed: only the
+ * keys a locale lacks are translated, and the run writes the first record.
+ *
+ * Script-only (node:fs, git), like `writeFileAtomic`.
+ */
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { Bundle } from '../src/bundleOps.ts';
+import { writeFileAtomic } from './writeFileAtomic.ts';
+
+const isBranch = (v: unknown): v is Bundle =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
+export interface SourceRecord {
+  /** What the record is, for a reader who finds the file. */
+  readonly $comment?: string;
+  /** Source file name (relative to the record's folder) → git blob id. */
+  readonly sources: Record<string, string>;
+}
+
+const COMMENT =
+  'Written by the translation scripts (--stale). Each entry is the git blob of an English source ' +
+  'at the last run that translated every target language; the next run retranslates what changed ' +
+  'since. Do not edit by hand.';
+
+export function readSourceRecord(file: string): SourceRecord | null {
+  if (!fs.existsSync(file)) return null;
+  const raw = JSON.parse(fs.readFileSync(file, 'utf8')) as SourceRecord;
+  if (!raw || typeof raw !== 'object' || !isBranch(raw.sources as unknown as Bundle)) {
+    throw new Error(`${file}: not a translation source record`);
+  }
+  return raw;
+}
+
+/** Record `blob` for `name`, keeping the other entries. */
+export function writeSourceRecord(file: string, name: string, blob: string): void {
+  const prior = readSourceRecord(file);
+  const sources = { ...(prior?.sources ?? {}), [name]: blob };
+  const sorted = Object.fromEntries(Object.entries(sources).sort(([a], [b]) => a.localeCompare(b)));
+  writeFileAtomic(file, JSON.stringify({ $comment: COMMENT, sources: sorted }, null, 2) + '\n');
+}
+
+/** The git blob id of a file's current content (`git hash-object`). */
+export function gitBlobOf(file: string): string {
+  return execFileSync('git', ['hash-object', file], { cwd: path.dirname(file), encoding: 'utf8' }).trim();
+}
+
+/** The text of a git blob, or an error saying why it cannot be read. */
+export function gitBlobText(blob: string, cwd: string): string {
+  if (!/^[0-9a-f]{40,64}$/.test(blob)) throw new Error(`"${blob}" is not a git blob id`);
+  try {
+    return execFileSync('git', ['cat-file', 'blob', blob], {
+      cwd,
+      encoding: 'utf8',
+      maxBuffer: 64 * 1024 * 1024,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+  } catch {
+    throw new Error(
+      `The English text last translated (git blob ${blob}) is not in this clone. ` +
+        'Fetch the full history (a shallow clone lacks it). If the record was written from ' +
+        'an uncommitted file, check every translation by hand and re-record with --record-only.',
+    );
+  }
+}
+
+/**
+ * The leaves of `now` whose value differs from the same leaf in `old`,
+ * keeping the nesting. A leaf `old` lacks is not "changed" (a locale that
+ * lacks it is caught as missing); an array is one leaf.
+ */
+export function changedLeaves(old: Bundle, now: Bundle): Bundle {
+  const out: Bundle = {};
+  for (const [key, value] of Object.entries(now)) {
+    if (!Object.hasOwn(old, key)) continue;
+    const before = old[key];
+    if (isBranch(value)) {
+      if (!isBranch(before)) {
+        out[key] = value; // a leaf became a section: all of it is new text
+        continue;
+      }
+      const sub = changedLeaves(before, value);
+      if (Object.keys(sub).length > 0) out[key] = sub;
+    } else if (JSON.stringify(before) !== JSON.stringify(value)) {
+      out[key] = value;
+    }
+  }
+  return out;
+}
+
+/**
+ * `subject` less every key `source` does not have, in `subject`'s own
+ * order (unlike `orderLike`, it reorders nothing, so the diff shows only
+ * the removals).
+ */
+export function pruneTo(source: Bundle, subject: Bundle): Bundle {
+  const out: Bundle = {};
+  for (const [key, value] of Object.entries(subject)) {
+    if (!Object.hasOwn(source, key)) continue;
+    const counterpart = source[key];
+    out[key] = isBranch(value) && isBranch(counterpart) ? pruneTo(counterpart, value) : value;
+  }
+  return out;
+}
+
+/** A leaf's path as keys (keys may contain dots). */
+function* leaves(b: Bundle, prefix: string[] = []): Generator<[string[], string | string[]]> {
+  for (const [key, value] of Object.entries(b)) {
+    if (isBranch(value)) yield* leaves(value, [...prefix, key]);
+    else yield [[...prefix, key], value];
+  }
+}
+
+function setIn(b: Bundle, keys: string[], value: string | string[]): void {
+  let node = b;
+  for (const k of keys.slice(0, -1)) {
+    if (!isBranch(node[k])) node[k] = {};
+    node = node[k] as Bundle;
+  }
+  node[keys[keys.length - 1]] = value;
+}
+
+/**
+ * Cut `source` into pieces of at most about `maxChars` characters of JSON,
+ * each keeping the nesting of its leaves, so each piece's reply fits in one
+ * response. A single leaf larger than the limit is a piece of its own.
+ */
+export function chunkBundle(source: Bundle, maxChars: number): Bundle[] {
+  const chunks: Bundle[] = [];
+  let current: Bundle = {};
+  let size = 0;
+  for (const [keys, value] of leaves(source)) {
+    const cost = JSON.stringify(value).length + keys.join('.').length + 8;
+    if (size > 0 && size + cost > maxChars) {
+      chunks.push(current);
+      current = {};
+      size = 0;
+    }
+    setIn(current, keys, value);
+    size += cost;
+  }
+  if (size > 0) chunks.push(current);
+  return chunks;
+}

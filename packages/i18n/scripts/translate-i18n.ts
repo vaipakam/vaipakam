@@ -24,6 +24,23 @@
  *                           default: on a drifted bundle it rewrites
  *                           most of the file and buries the new
  *                           translations in the diff.
+ *   - `--stale`           → `--missing-only`, plus every key whose
+ *                           ENGLISH changed since the last `--stale` run
+ *                           that translated every target, and minus
+ *                           every key en.json no longer has. The point
+ *                           of comparison is the committed record
+ *                           `<locales-dir>/../translation-source.json`
+ *                           (see `staleOps.ts`); the run rewrites it
+ *                           only when every locale succeeded. This is
+ *                           the mode the translations workflow runs.
+ *   - `--record-only`     → write that record for the current en.json
+ *                           and translate nothing (after checking the
+ *                           translations by hand).
+ *
+ * Every request goes through `@vaipakam/claude-jobs`, which prices the
+ * whole run before sending anything and refuses it past the spend cap:
+ * `--model`, `--effort`, `--batch`, `--budget-usd` and `--spend-log` are
+ * its options (see its `cli.ts`).
  *
  * `--missing-only` is the mode to reach for after adding a new section
  * to `copy.ts`. Without it there was no way to top a locale up: the
@@ -61,6 +78,25 @@ import {
   type Bundle,
 } from '../src/bundleOps.ts';
 import { writeFileAtomic } from './writeFileAtomic.ts';
+import {
+  JOB_BOOLEAN_FLAGS,
+  JOB_VALUE_FLAGS,
+  POSITIONING_NOTES,
+  SpendLedger,
+  jobOptionsFromArgs,
+  runJobs,
+  wordingPromptLines,
+  type JobRequest,
+} from '@vaipakam/claude-jobs';
+import {
+  changedLeaves,
+  chunkBundle,
+  gitBlobOf,
+  gitBlobText,
+  pruneTo,
+  readSourceRecord,
+  writeSourceRecord,
+} from './staleOps.ts';
 
 const args = process.argv.slice(2);
 
@@ -111,9 +147,14 @@ function requireApiKey(): string {
   return key;
 }
 
-// Bump when a stronger model shows up in the Anthropic model list and
-// the locale outputs improve under blind review.
-const MODEL = 'claude-opus-4-8';
+// The default when `--model` is not given. Bump when a stronger model
+// shows up in the Anthropic model list and the locale outputs improve
+// under blind review. The translations workflow passes its own, cheaper
+// `--model`.
+const DEFAULT_MODEL = 'claude-opus-4-8';
+
+/** Characters of English JSON per request, so each reply fits in one response. */
+const CHUNK_CHARS = 8000;
 
 function buildPrompt(sourceJson: object, targetCode: LocaleCode): string {
   const glossaryList = GLOSSARY_KEEP_VERBATIM.join(', ');
@@ -125,6 +166,10 @@ ${glossaryList}
 STYLE NOTES:
 ${GLOSSARY_STYLE_NOTES}
 
+WORDING RULES — the product's refused words and ideas. Do not carry any of them into ${LOCALE_NAMES[targetCode]}, as a translation or as a loanword:
+${wordingPromptLines()}
+${POSITIONING_NOTES}
+
 INPUT (English source JSON):
 ${JSON.stringify(sourceJson, null, 2)}
 
@@ -133,34 +178,6 @@ OUTPUT REQUIREMENTS:
 - Preserve every JSON KEY exactly as in the source.
 - Preserve nested object structure exactly.
 - Return ONLY the translated JSON object. No prose, no markdown code fences, no commentary before or after.`;
-}
-
-interface AnthropicMessageResponse {
-  content: Array<{ type: string; text?: string }>;
-}
-
-async function callClaude(prompt: string): Promise<string> {
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'x-api-key': requireApiKey(),
-      'anthropic-version': '2023-06-01',
-      'content-type': 'application/json',
-    },
-    body: JSON.stringify({
-      model: MODEL,
-      max_tokens: 32000,
-      messages: [{ role: 'user', content: prompt }],
-    }),
-  });
-  if (!res.ok) {
-    const body = await res.text();
-    throw new Error(`Anthropic API ${res.status}: ${body}`);
-  }
-  const data = (await res.json()) as AnthropicMessageResponse;
-  const text = data.content.find((c) => c.type === 'text')?.text;
-  if (!text) throw new Error('No text content in Anthropic response');
-  return text.trim();
 }
 
 function extractJson(raw: string): object {
@@ -389,8 +406,14 @@ async function main() {
   const enRaw = fs.readFileSync(enPath, 'utf8');
   const enJson = JSON.parse(enRaw) as Bundle;
 
-  const missingOnly = args.includes('--missing-only');
+  const stale = args.includes('--stale');
+  const recordOnly = args.includes('--record-only');
+  // `--stale` is `--missing-only` with two more kinds of key: those whose
+  // English changed, and (removed) those en.json dropped.
+  const missingOnly = args.includes('--missing-only') || stale;
   const reorder = args.includes('--reorder');
+  const recordFile = path.resolve(LOCALES_DIR, '..', 'translation-source.json');
+  const recordName = path.relative(path.dirname(recordFile), enPath);
   const policyArg = readFlagValue('--policy');
   const policyPath = policyArg
     ? path.resolve(process.env.INIT_CWD ?? process.cwd(), policyArg)
@@ -410,13 +433,21 @@ async function main() {
   // exemption unusable on the API path it was added for (Codex #1563
   // r5). Listed centrally so a future value-taking flag can't
   // reintroduce it silently.
-  const VALUE_FLAGS = new Set([
+  const VALUE_FLAGS = new Set<string>([
     '--locales-dir',
     '--allow-omission',
     '--allow-empty',
     '--policy',
+    ...JOB_VALUE_FLAGS,
   ]);
-  const BOOLEAN_FLAGS = new Set(['--missing-only', '--reorder', '--all']);
+  const BOOLEAN_FLAGS = new Set<string>([
+    '--missing-only',
+    '--reorder',
+    '--all',
+    '--stale',
+    '--record-only',
+    ...JOB_BOOLEAN_FLAGS,
+  ]);
 
   // An unknown `--…` token USED to be ignored silently, and the default
   // it fell back to is the expensive one: mistype `--missing-only` as
@@ -441,6 +472,43 @@ async function main() {
   const explicitCodes = args.filter(
     (a, i) => !a.startsWith('--') && !VALUE_FLAGS.has(args[i - 1] ?? ''),
   ) as LocaleCode[];
+  const job = jobOptionsFromArgs(args, { model: DEFAULT_MODEL });
+
+  if (recordOnly) {
+    writeSourceRecord(recordFile, recordName, gitBlobOf(enPath));
+    console.log(`Recorded the current ${recordName} as translated in ${recordFile}.`);
+    return;
+  }
+  if (stale && (explicitCodes.length > 0 || args.includes('--all'))) {
+    // The record speaks for EVERY translated locale; a run over some of
+    // them cannot move it, and a run that does not move it leaves the
+    // same changes to be found again.
+    console.error('--stale sweeps every translated locale; it takes no codes and no --all.');
+    process.exit(1);
+  }
+
+  /**
+   * The English leaves that changed since the last complete `--stale`
+   * run, retranslated in every locale. Empty with no record yet.
+   */
+  let changed: Bundle = {};
+  if (stale) {
+    const record = readSourceRecord(recordFile);
+    const blob = record?.sources[recordName];
+    if (blob) {
+      const before = JSON.parse(gitBlobText(blob, LOCALES_DIR)) as Bundle;
+      changed = changedLeaves(before, enJson);
+      console.log(
+        `English changed since the last translation: ${leafPaths(changed).length} key(s).`,
+      );
+    } else {
+      console.log(
+        `No translation record for ${recordName} yet: translating missing keys only; ` +
+          'this run writes the first record.',
+      );
+    }
+  }
+  const hasChanged = Object.keys(changed).length > 0;
 
   /**
    * Locales a `--missing-only` sweep could not read at all.
@@ -510,6 +578,9 @@ async function main() {
       // nothing (Codex #1563 r23). The no-API branch below does the
       // reordering, so targeting it costs no API call.
       if (reorder) return true;
+      // `--stale`: a changed English key, or a key en.json dropped, is
+      // work as much as a missing one.
+      if (stale && (hasChanged || unknownKeys(enJson, bundle).length > 0)) return true;
       return missingSubtree(enJson, bundle) !== null;
     });
   } else {
@@ -560,6 +631,7 @@ async function main() {
     }
     if (missingOnly) {
       console.log('Every translated locale already covers en.json. Nothing to fill.');
+      if (stale) writeSourceRecord(recordFile, recordName, gitBlobOf(enPath));
       return;
     }
     console.log('No locales to translate. Pass `--all` to retranslate everything,');
@@ -572,18 +644,93 @@ async function main() {
   console.log(`  ${targets.join(', ')}`);
   console.log();
 
+  // In gap-fill mode the model only ever sees the keys this locale lacks
+  // (and, with `--stale`, the keys whose English changed), so it cannot
+  // restate — let alone silently reword — a string a human already
+  // reviewed against the current English.
+  const sourceFor = (existing: Bundle): Bundle =>
+    missingOnly
+      ? deepMerge(missingSubtree(enJson, existing) ?? {}, stale ? changed : {})
+      : enJson;
+
+  // Every request of the run, sent together: one price check against the
+  // cap, and one batch when `--batch` is given. A locale's source is cut
+  // into pieces so each reply fits in one response.
+  const replies = new Map<LocaleCode, { translated?: Bundle; error?: string }>();
+  {
+    const requests: JobRequest[] = [];
+    const pieces = new Map<LocaleCode, string[]>();
+    for (const code of targets) {
+      const existing = missingOnly ? readBundleOrDamaged(path.join(LOCALES_DIR, `${code}.json`)) : {};
+      if (existing === null) continue; // reported by the loop below
+      const source = sourceFor(existing);
+      if (Object.keys(source).length === 0) continue;
+      const ids: string[] = [];
+      chunkBundle(source, CHUNK_CHARS).forEach((chunk, i) => {
+        const id = `${code}-${i}`;
+        const text = JSON.stringify(chunk);
+        ids.push(id);
+        requests.push({
+          id,
+          prompt: buildPrompt(chunk, code),
+          // A translation can take more tokens than its English: room for
+          // twice the characters, within one response.
+          maxTokens: Math.min(32_000, Math.max(4_096, text.length * 2)),
+        });
+      });
+      pieces.set(code, ids);
+    }
+    if (requests.length > 0) {
+      requireApiKey();
+      const ledger = new SpendLedger({
+        capUsd: job.capUsd,
+        job: `translate:${path.relative(process.env.INIT_CWD ?? process.cwd(), LOCALES_DIR)}`,
+        logFile: job.logFile,
+      });
+      let results: Awaited<ReturnType<typeof runJobs>> | undefined;
+      try {
+        results = await runJobs(requests, {
+          model: job.model,
+          effort: job.effort,
+          batch: job.batch,
+          ledger,
+        });
+      } catch (err) {
+        // Nothing usable came back (the cap refused the run, or the batch
+        // could not be sent): every locale fails with the reason.
+        for (const code of pieces.keys()) replies.set(code, { error: (err as Error).message });
+      }
+      if (results) {
+        for (const [code, ids] of pieces) {
+          const errors: string[] = [];
+          let translated: Bundle = {};
+          for (const id of ids) {
+            const r = results.get(id);
+            if (!r || !r.ok) {
+              errors.push(`${id}: ${r ? r.error : 'no result'}`);
+              continue;
+            }
+            try {
+              translated = deepMerge(translated, extractJson(r.text) as Bundle);
+            } catch (err) {
+              errors.push(`${id}: reply is not JSON (${(err as Error).message})`);
+            }
+          }
+          replies.set(code, errors.length > 0 ? { error: errors.join('; ') } : { translated });
+        }
+      }
+      console.log(`spent this run: $${ledger.spentUsd().toFixed(4)} of $${job.capUsd.toFixed(2)}`);
+      console.log();
+    }
+  }
+
   const failed: LocaleCode[] = [];
   for (const code of targets) {
     process.stdout.write(`→ ${code} (${LOCALE_NAMES[code]})… `);
     try {
       const outPath = path.join(LOCALES_DIR, `${code}.json`);
       const existing = missingOnly ? readBundle(outPath) : {};
-      // In gap-fill mode the model only ever sees the keys this locale
-      // lacks, so it cannot restate — let alone silently reword — a
-      // string a human already reviewed.
-      const source = missingOnly
-        ? (missingSubtree(enJson, existing) ?? {})
-        : enJson;
+      const source = sourceFor(existing);
       if (missingOnly && Object.keys(source).length === 0) {
         // Nothing to translate — but `--reorder` was asked for, and it
         // is a normalisation of the FILE, not of the fill. Skipping it
@@ -593,7 +740,13 @@ async function main() {
         // asked for (Codex #1563 r22). No API call is needed to sort
         // keys.
         let finalBundle = existing;
-        if (reorder) {
+        if (stale && unknownKeys(enJson, existing).length > 0) {
+          // Keys en.json no longer has: nothing reads them, and the next
+          // English text under the same key would be mistaken for theirs.
+          finalBundle = reorder ? orderLike(enJson, existing) : pruneTo(enJson, existing);
+          writeFileAtomic(outPath, JSON.stringify(finalBundle, null, 2) + '\n');
+          console.log('removed key(s) en.json no longer has.');
+        } else if (reorder) {
           const ordered = orderLike(enJson, existing);
           const before = JSON.stringify(existing, null, 2);
           const after = JSON.stringify(ordered, null, 2);
@@ -621,11 +774,13 @@ async function main() {
       }
       const sourceText = JSON.stringify(source);
       if (missingOnly) {
-        process.stdout.write(`(${leafPaths(source).length} missing) `);
+        process.stdout.write(
+          `(${leafPaths(source).length} ${stale ? 'missing or changed' : 'missing'}) `,
+        );
       }
-      const prompt = buildPrompt(source, code);
-      const responseText = await callClaude(prompt);
-      const translated = extractJson(responseText) as Bundle;
+      const reply = replies.get(code);
+      if (!reply?.translated) throw new Error(reply?.error ?? 'no reply');
+      const translated = reply.translated;
       // The model's reply is untrusted input that is about to be
       // committed into the app's locale bundle, so validate its SHAPE
       // against what was asked for before it can reach disk. A
@@ -685,7 +840,9 @@ async function main() {
       const merged = missingOnly
         ? reorder
           ? orderLike(enJson, deepMerge(existing, translated))
-          : deepMerge(existing, translated)
+          : stale
+            ? pruneTo(enJson, deepMerge(existing, translated))
+            : deepMerge(existing, translated)
         : translated;
       // Atomic: writeFileSync truncates before writing, so a disk
       // filling mid-write would leave a REVIEWED bundle empty or
@@ -765,6 +922,13 @@ async function main() {
         'NOT introduced by this run:',
     );
     for (const line of lines.slice(0, 10)) console.error(`      ${line}`);
+  }
+  if (stale && failed.length === 0 && unreadable.length === 0) {
+    // Every locale now carries the current English: the next run compares
+    // against it. Not written after a failure, so the failed locales'
+    // changes are found again.
+    writeSourceRecord(recordFile, recordName, gitBlobOf(enPath));
+    console.log(`recorded ${recordName} as translated (${path.basename(recordFile)}).`);
   }
   if (failed.length > 0 || unreadable.length > 0 || preExisting.size > 0) {
     process.exitCode = 1;
