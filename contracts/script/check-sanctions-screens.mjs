@@ -160,6 +160,21 @@ export const LENIENT_SITES = [
     reason: "A cure of an open loan, from the wallet or the vault (#4211), which must stay possible on an outage.",
   },
   {
+    site: "src/facets/BasketLiquidationFacet.sol:BasketLiquidationFacet.triggerBasketLiquidation",
+    uses: 1,
+    reason: "A basket liquidation: a close-out.",
+  },
+  {
+    site: "src/facets/BasketSaleFacet.sol:BasketSaleFacet._settle",
+    uses: 1,
+    reason: "Routing of a basket sale's keeper bonus (none to a flagged keeper), not a refusal; the sale is a close-out.",
+  },
+  {
+    site: "src/facets/BasketSaleFacet.sol:BasketSaleFacet._sellReduce",
+    uses: 1,
+    reason: "Routing of the basket reduce's keeper reward (none to a flagged keeper), not a refusal; the reduce is a close-out step.",
+  },
+  {
     site: "src/facets/BorrowingFacet.sol:BorrowingFacet.gather",
     uses: 1,
     reason: "Groups an existing loan under standing instructions; every run that opens (extension, refinance) asks the strict screen itself.",

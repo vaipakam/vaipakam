@@ -32,6 +32,8 @@ on:
   # seconds of bash; a filter that is wrong in the direction of silence costs
   # more than always running it.
   pull_request:
+    # Into main only: wave and basket part-PRs run no CI (owner decision 2026-12-15).
+    branches: [main]
 
 permissions:
   contents: read

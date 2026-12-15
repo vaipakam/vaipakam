@@ -42,13 +42,15 @@ contract BasketAcceptFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakam
      * @param offerId   The stored basket offer.
      * @param basket    The caller's signed basket acceptance: every term a
      *                  single acceptance binds (each single-collateral field
-     *                  zero) and the caller's side of the basket. Accepting a
-     *                  lender's offer, the caller borrows: any two or all
-     *                  three of the named assets with the amount pledged from
-     *                  the caller's wallet, cap 0. Accepting a borrower's
-     *                  offer, the caller lends: the offer's legs restated in
-     *                  order, each with the caller's cap (0 = the tier's cap
-     *                  alone, at most 10000).
+     *                  zero, the single bound included) and the caller's side
+     *                  of the basket. Accepting a lender's offer, the caller
+     *                  borrows: any two or all three of the named assets with
+     *                  the amount pledged from the caller's wallet, cap 0, and
+     *                  the lowest liquidation line it accepts per leg (#4475,
+     *                  0 = any). Accepting a borrower's offer, the caller
+     *                  lends: the offer's legs restated in order, each with
+     *                  the caller's cap (0 = the tier's cap alone, at most
+     *                  10000) and line bound 0.
      * @param signature ECDSA / ERC-1271 signature over `basket`, by the caller.
      * @return loanId   The loan opened.
      */

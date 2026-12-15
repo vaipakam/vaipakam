@@ -30,6 +30,7 @@ import {LibPausable} from "../libraries/LibPausable.sol";
 import {LibDiscountedLiquidation} from "../libraries/LibDiscountedLiquidation.sol";
 import {LibForcedSalePlan} from "../libraries/LibForcedSalePlan.sol";
 import {LibForcedSaleSplit} from "../libraries/LibForcedSaleSplit.sol";
+import {LibForcedSaleBook} from "../libraries/LibForcedSaleBook.sol";
 import {LibFallbackGate} from "../libraries/LibFallbackGate.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {RiskFacet} from "./RiskFacet.sol";
@@ -476,7 +477,7 @@ contract ForcedSaleFacet is IVaipakamErrors {
             _bookPeriodic(s, j.loanId, loan, sp, out, j.debt);
             LibLoanCollateral.set(loan, j.unsold);
         } else {
-            _bookTerminal(s, j.loanId, loan, sp, out);
+            (out.lenderPaid, out.borrowerExtra) = LibForcedSaleBook.bookTerminal(s, j.loanId, loan, sp);
             _recordUnsold(s, j.loanId, loan, j.unsold, out.collateralSold);
         }
 
@@ -561,103 +562,6 @@ contract ForcedSaleFacet is IVaipakamErrors {
         }
     }
 
-    /// @dev Terminal booking (the caller ends the loan): the fee and the
-    ///      ordinary treasury cut on the recovered interest to the treasury,
-    ///      the lender's share into the stored lender's vault for the claim,
-    ///      and the borrower's extra held on the surplus row. The lender's
-    ///      share repays principal first, then interest and the late fee;
-    ///      only the interest part carries the treasury cut, resolved for the
-    ///      current lender-position holder's discounts (#1383).
-    function _bookTerminal(
-        LibVaipakam.Storage storage s,
-        uint256 loanId,
-        LibVaipakam.Loan storage loan,
-        LibForcedSaleSplit.Split memory sp,
-        ForcedSaleOutcome memory out
-    ) private {
-        // `sp.lender` is already capped at the debt ({_split}), so the
-        // interest it recovers never exceeds the interest owed.
-        uint256 treasuryInterest;
-        uint256 interestRecovered;
-        uint256 lenderNet = sp.lender;
-        if (sp.lender > loan.principal) {
-            interestRecovered = sp.lender - loan.principal;
-            // #1832 — terminal seam of the lifetime interest counter: what the
-            // sale recovered, not what was owed.
-            LibMetricsHooks.onInterestPaid(loan, interestRecovered);
-            (treasuryInterest, ) = LibEntitlement.splitTreasury(loan, interestRecovered);
-            (, treasuryInterest) = LibLenderYieldFeeHost.resolve(
-                loanId, LibPositionNFT.ownerOf(loan.lenderTokenId), interestRecovered, treasuryInterest
-            );
-            lenderNet = sp.lender - treasuryInterest;
-        }
-        // #3669 — a frozen treasury never stops the close-out: a refused share
-        // waits, liened, in the borrower's vault. #3649 stage 3 — two legs:
-        // the handling fee is the treasury's whole, the interest share is
-        // split at its floor (fixed at parking when it waits).
-        LibFacet.treasuryShareOrPark(2, loan.borrower, loan.principalAsset, sp.fee);
-        LibFacet.treasuryShareOrPark(
-            2,
-            loan.borrower,
-            loan.principalAsset,
-            treasuryInterest,
-            LibFeeFloor.interest(interestRecovered, LibVaipakam.effectiveTreasuryFeeBps(loan))
-        );
-
-        // #821 — through the receive-side exemption so a flagged stored lender
-        // never blocks the close-out; the claim names what the vault received
-        // (#2440).
-        // #3669 — a share the token refuses to deposit there parks in the
-        // stored borrower's vault under a lien for the lender side; the lender
-        // claim releases it. The claim names what was credited.
-        bool parked;
-        (lenderNet, parked) = abi.decode(
-            LibFacet.crossFacetCallReturn(
-                abi.encodeWithSelector(
-                    SettlementLegFacet.depositLenderShareOrPark.selector,
-                    // #3268 — principal first, as booked above.
-                    LibVaipakam.LegTerms(
-                        loanId,
-                        loan.lenderTokenId,
-                        LibVaipakam.LegPurpose.Repayment,
-                        loan.principalAsset,
-                        lenderNet,
-                        sp.lender < loan.principal ? sp.lender : loan.principal
-                    ),
-                    loan.borrower
-                ),
-                VaultDepositFailed.selector
-            ),
-            (uint256, bool)
-        );
-        uint256 lenderKept = LibLenderSide.setFinal(s, loanId, LibVaipakam.ClaimInfo({
-            asset: loan.principalAsset,
-            amount: lenderNet,
-            assetType: LibVaipakam.AssetType.ERC20,
-            tokenId: 0,
-            quantity: 0,
-            claimed: false
-        }));
-        // #1132 (S10) — the row's writer registers its holder: the current
-        // lender-position holder's fail-closed claimant marker lands with the
-        // claim itself, whichever entry reached this host. The caller's
-        // terminal transition records both holders again; the marker is
-        // idempotent (first-write-wins for a still-flagged party).
-        LibSanctionedLock.recordFrozenClaimantForLoan(s, loan, true);
-        // #592 — reserve VPFI lender proceeds against the unstake path until
-        // the current holder claims; ClaimFacet releases.
-        if (!parked && loan.principalAsset == s.vpfiToken) {
-            LibEncumbrance.encumberLenderProceeds(loanId, loan.lender, loan.principalAsset, lenderKept);
-        }
-        out.lenderPaid = lenderNet;
-
-        if (sp.extra > 0) {
-            out.borrowerExtra = LibCloseoutFreeze.holdBorrowerExtra(
-                s, loanId, loan, LibPositionNFT.ownerOf(loan.borrowerTokenId), loan.principalAsset, sp.extra
-            );
-        }
-    }
-
     /// @dev The borrower's collateral claim after a terminal sale: the
     ///      collateral the sale did not take, still in the stored borrower's
     ///      vault under the loan's lien (which now equals it).
@@ -682,7 +586,7 @@ contract ForcedSaleFacet is IVaipakamErrors {
             claimed: unsold == 0
         });
         // #1132 (S10) — the borrower-side marker lands with its row, as the
-        // lender's does in {_bookTerminal}.
+        // lender's does in {LibForcedSaleBook.bookTerminal}.
         LibSanctionedLock.recordFrozenClaimantForLoan(s, loan, false);
         LibLoanCollateral.set(loan, unsold + sold);
     }

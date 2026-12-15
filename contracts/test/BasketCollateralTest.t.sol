@@ -85,7 +85,7 @@ contract BasketCollateralLibTest is Test {
     function _legs(address[] memory assets) internal pure returns (LibVaipakam.BasketLeg[] memory out) {
         out = new LibVaipakam.BasketLeg[](assets.length);
         for (uint256 i; i < assets.length; ++i) {
-            out[i] = LibVaipakam.BasketLeg(assets[i], (i + 1) * 1e18, uint16(6000 + i), 0);
+            out[i] = LibVaipakam.BasketLeg(assets[i], (i + 1) * 1e18, uint16(6000 + i), 0, 0);
         }
     }
 

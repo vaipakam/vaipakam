@@ -139,11 +139,14 @@ contract OfferAcceptTermsFacet is IVaipakamErrors {
         }
         LibAcceptTerms.AcceptTerms calldata t = basket.terms;
         // A basket's collateral is its legs: every single-collateral field of
-        // the signed terms names none (field 5 of {OfferTermsMismatch}).
+        // the signed terms names none (field 5 of {OfferTermsMismatch}), the
+        // single bound included (#4475: a basket's bound is per leg, and no
+        // discounted route takes a basket).
         if (
             t.collateralAsset != address(0) || t.collateralAmount != 0 || t.collateralTokenId != 0
                 || t.collateralQuantity != 0 || t.collateralAssetType != 0
                 || t.acknowledgedIlliquidCollateralAsset != address(0)
+                || (uint256(t.minLiquidationLtvBps) | t.maxLiqDiscountBps) != 0
         ) revert OfferTermsMismatch(5);
         _openAccept(t, acceptor);
         if (!LibBasketAcceptTerms.verify(basket, signature)) revert AcceptSignatureInvalid();
