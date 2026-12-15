@@ -83,6 +83,7 @@ import { getChainConfigs } from './env';
 import {
   buildKeeperContext,
   passIsArmed,
+  subStepArmed,
   type KeeperContext,
 } from './keeper';
 import { reportSendError } from './submissionQueue';
@@ -91,6 +92,14 @@ import { summarizeFailure, redactedError } from '@vaipakam/lib/errorDescription'
 import { revertErrorName } from '@vaipakam/lib/contractRevert';
 import { ROLL_MIN_VALUE_TO_GAS, judgeRollValue } from './rollGasFloor';
 import { estimateTxFeeWei, txFeeUnpricedReason } from './txFee';
+import {
+  MATCH_BUNDLE_RESERVE_MS,
+  matchBundleChainIO,
+  matchBundleConfig,
+  type BundleItemOutcome,
+  type MatchBundleConfig,
+  type MatchPair,
+} from './matchBundle';
 
 // `getActiveOffersCount` / `getActiveOffersPaginated` live on
 // MetricsFacet; `getOffer` on OfferCancelFacet post the EIP-170 facet
@@ -897,6 +906,19 @@ export function previewIntentRequest(
   };
 }
 
+/** A `previewMatch` result struct as the walks read it. */
+export function toMatchPreview(raw: Record<string, unknown>): MatchPreview {
+  return {
+    errorCode: Number(raw['errorCode']),
+    matchAmount: BigInt(raw['matchAmount'] as bigint | number),
+    matchRateBps: BigInt(raw['matchRateBps'] as bigint | number),
+    reqCollateral: BigInt(raw['reqCollateral'] as bigint | number),
+    lenderRemainingPostMatch: BigInt(
+      raw['lenderRemainingPostMatch'] as bigint | number,
+    ),
+  };
+}
+
 async function previewMatch(
   ctx: KeeperContext,
   lenderId: bigint,
@@ -906,15 +928,7 @@ async function previewMatch(
     const raw = (await ctx.client.readContract(
       previewMatchRequest(ctx, lenderId, borrowerId) as never,
     )) as Record<string, unknown>;
-    return {
-      errorCode: Number(raw['errorCode']),
-      matchAmount: BigInt(raw['matchAmount'] as bigint | number),
-      matchRateBps: BigInt(raw['matchRateBps'] as bigint | number),
-      reqCollateral: BigInt(raw['reqCollateral'] as bigint | number),
-      lenderRemainingPostMatch: BigInt(
-        raw['lenderRemainingPostMatch'] as bigint | number,
-      ),
-    };
+    return toMatchPreview(raw);
   } catch {
     return null;
   }
@@ -2218,15 +2232,39 @@ async function readMinTermsAgeSec(ctx: KeeperContext): Promise<number> {
 /** The two chain calls the match walks make, passed in so the walks can be
  *  tested without a chain. */
 export interface MatchWalkIO {
-  /** The pair's preview, or null when it cannot be read by `deadlineMs`. */
-  preview(L: OfferLite, B: OfferLite, deadlineMs: number): Promise<MatchPreview | null>;
+  /** The pair's preview, or null when it cannot be read by `deadlineMs`.
+   *  With a bundle, `queued` holds the pairs queued and not yet sent, and the
+   *  preview reads the book as it will be after they have run (#4540). */
+  preview(
+    L: OfferLite,
+    B: OfferLite,
+    deadlineMs: number,
+    queued?: readonly MatchPair[],
+  ): Promise<MatchPreview | null>;
   /** Submits the match; false when it failed or is still uncertain at
-   *  `deadlineMs` (the receipt wait ends there). */
+   *  `deadlineMs` (the receipt wait ends there). Not used with a bundle. */
   submit(L: OfferLite, B: OfferLite, p: MatchPreview, deadlineMs: number): Promise<boolean>;
+  /** #4540 — when present, cleared pairs are queued and sent several to a
+   *  transaction ({@link MatchBundleWalkIO}); `submit` is then not called. */
+  bundle?: MatchBundleWalkIO;
   /** #3734 — after a `TermsNotAccepted` preview, which side's creator the
    *  rule refuses ({@link termsSideOf}); null when it cannot tell. Absent: the
    *  pair is skipped and nothing is remembered. */
   termsSide?(L: OfferLite, B: OfferLite, deadlineMs: number): Promise<TermsSide>;
+}
+
+/** The bundled send as the walks use it (#4540, `matchBundle.ts`). */
+export interface MatchBundleWalkIO {
+  /** Items per bundle; a full bundle is sent at once. */
+  maxItems: number;
+  /** Time kept in hand before the pass's end so the last bundle can be sent
+   *  and waited on: no pair is queued later than that. */
+  reserveMs: number;
+  /** Whether `queued` with `next` appended stays inside the gas cap (true
+   *  for an empty queue). */
+  fits(queued: readonly MatchPair[], next: MatchPair): Promise<boolean>;
+  /** Sends the bundle; one outcome per pair, in order. */
+  send(pairs: readonly MatchPair[], deadlineMs: number): Promise<BundleItemOutcome[]>;
 }
 
 export interface MatchWalkArgs {
@@ -2261,8 +2299,11 @@ export interface MatchWalkResult {
   lanePreviews: number;
   /** Lane matches that landed. */
   laneSubmits: number;
-  /** Lane submissions sent, landed or not; what the lane's quota counts. */
+  /** Lane submissions sent (or queued), landed or not; what the lane's quota
+   *  counts. */
   laneAttempts: number;
+  /** #4540 — bundles sent; 0 without a bundle. */
+  bundles: number;
   capacitySpent: boolean;
   /** Borrowers left in flight by an uncertain submit; the intent pass passes
    *  over them too. */
@@ -2287,8 +2328,13 @@ export interface MatchWalkResult {
 export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResult> {
   const { lenders, borrowers, run, fresh, lane, io, log } = args;
   const now = args.now ?? Date.now;
-  const stop = () => now() >= args.passEndMs;
-  const laneEnd = Math.min(args.laneEndMs, args.passEndMs);
+  const bundle = io.bundle;
+  // #4540 — with a bundle, no pair is queued (and no pair previewed) once
+  // less than the reserve is left: the last bundle still needs its send and
+  // its receipt wait before the pass ends.
+  const queueEnd = bundle ? args.passEndMs - bundle.reserveMs : args.passEndMs;
+  const stop = () => now() >= queueEnd;
+  const laneEnd = Math.min(args.laneEndMs, queueEnd);
   const laneStop = () => now() >= laneEnd;
   let previews = 0;
   let submits = 0;
@@ -2310,6 +2356,41 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
   // Pairs the lane previewed, so the walk does not preview them again.
   const tried = new Set<string>();
   const pairKey = (L: OfferLite, B: OfferLite) => `${L.id}:${B.id}`;
+  // #4540 — pairs queued for the next bundle, and whether each came from the
+  // lane (so the lane's landed count is known once the bundle settles).
+  const queue: { L: OfferLite; B: OfferLite; p: MatchPreview; lane: boolean }[] = [];
+  const queuedPairs = (): MatchPair[] => queue.map((q) => ({ lenderId: q.L.id, borrowerId: q.B.id }));
+  let inLane = false;
+  let laneLanded = 0;
+  let bundles = 0;
+
+  /** Sends the queued bundle and books each item's outcome: landed counts
+   *  as a match; moved backs the lender off for the run and gives the
+   *  borrower back the room its preview took; uncertain backs the lender
+   *  off and holds the borrower in flight, as a single uncertain match does. */
+  const flush = async (deadlineMs: number): Promise<void> => {
+    if (!bundle || queue.length === 0) return;
+    const items = queue.splice(0, queue.length);
+    bundles += 1;
+    const outcomes = await bundle.send(
+      items.map((q) => ({ lenderId: q.L.id, borrowerId: q.B.id })),
+      deadlineMs,
+    );
+    items.forEach((q, i) => {
+      const o = outcomes[i] ?? 'uncertain';
+      if (o === 'landed') {
+        submits += 1;
+        if (q.lane) laneLanded += 1;
+        return;
+      }
+      doneLenders.add(q.L);
+      if (o === 'moved') {
+        q.B.amountFilled -= q.p.matchAmount;
+      } else {
+        uncertainBorrowers.add(q.B.id.toString());
+      }
+    });
+  };
 
   /** Previews one pair and submits it when the preview clears it. Returns
    *  the preview's code (null when it could not be read) and whether the
@@ -2321,7 +2402,9 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
   ): Promise<{ code: number | null; stop: boolean }> => {
     previews += 1;
     tried.add(pairKey(L, B));
-    const p = await io.preview(L, B, deadlineMs);
+    const p = bundle
+      ? await io.preview(L, B, Math.min(deadlineMs, queueEnd), queuedPairs())
+      : await io.preview(L, B, deadlineMs);
     if (p && p.errorCode === MATCH_ERR_CAPACITY_EXHAUSTED) {
       log("match pass: this keeper's fill capacity is spent; waiting for it to refill");
       capacitySpent = true;
@@ -2355,10 +2438,30 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
 
     // Out of time after the preview: nothing is sent, so nothing is uncertain.
     if (now() >= deadlineMs) return { code: p.errorCode, stop: true };
+    if (bundle) {
+      if (now() >= queueEnd) return { code: p.errorCode, stop: true };
+      const next = { lenderId: L.id, borrowerId: B.id };
+      if (queue.length > 0 && !(await bundle.fits(queuedPairs(), next))) {
+        // Past the gas cap with this pair: the queued bundle goes first, and
+        // the pair is previewed again on its own (its preview assumed the
+        // queued items had run).
+        await flush(args.passEndMs);
+        return tryPair(L, B, deadlineMs);
+      }
+      attempts += 1;
+      queue.push({ L, B, p, lane: inLane });
+      // The walk's own snapshot moves as if the item lands, matching what the
+      // next preview reads; `flush` undoes it for an item that does not.
+      B.amountFilled += p.matchAmount;
+      if (p.lenderRemainingPostMatch === 0n) doneLenders.add(L);
+      if (queue.length >= bundle.maxItems) await flush(args.passEndMs);
+      return { code: p.errorCode, stop: false };
+    }
     attempts += 1;
     const ok = await io.submit(L, B, p, deadlineMs);
     if (ok) {
       submits += 1;
+      if (inLane) laneLanded += 1;
       // Keep B's in-memory snapshot live so the later #625 intent-fill pass
       // sizes against B's true residual capacity, not its tick-start value
       // (Codex #748 r1).
@@ -2386,6 +2489,7 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
   };
 
   // 1. The fresh lane.
+  inLane = true;
   if (fresh.size > 0 && lane.previews > 0 && lane.submits > 0) {
     const isFresh = (o: OfferLite) => fresh.has(o.id.toString());
     const fb = freshBuckets(lenders, borrowers, fresh);
@@ -2406,8 +2510,8 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
       if (r.stop) break;
     }
   }
+  inLane = false;
   const lanePreviews = previews;
-  const laneSubmits = submits;
   const laneAttempts = attempts;
 
   // 2. The ordinary walk. #3242 part 2 — the pairs are walked round-robin
@@ -2423,14 +2527,57 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
       maxLive: MAX_PREVIEW_CALLS_PER_TICK,
     })) {
       if (previews >= MAX_PREVIEW_CALLS_PER_TICK) break;
-      if (submits >= MAX_SUBMITS_PER_TICK) break;
+      if (submits + queue.length >= MAX_SUBMITS_PER_TICK) break;
       if (stop()) break;
       const r = await tryPair(L, B, args.passEndMs);
       if (r.stop) break;
     }
   }
 
-  return { previews, submits, lanePreviews, laneSubmits, laneAttempts, capacitySpent, uncertainBorrowers, notCurrent };
+  // #4540 — whatever is still queued is sent before the walks hand over, so
+  // the intent pass sees each borrower's true state.
+  await flush(args.passEndMs);
+
+  return {
+    previews,
+    submits,
+    lanePreviews,
+    laneSubmits: laneLanded,
+    laneAttempts,
+    bundles,
+    capacitySpent,
+    uncertainBorrowers,
+    notCurrent,
+  };
+}
+
+/** The walks' chain calls for one chain: one `matchOffers` transaction per
+ *  cleared pair, or with `bundleCfg` the bundled send (#4540). */
+function matchWalkChainIO(ctx: KeeperContext, bundleCfg: MatchBundleConfig | null): MatchWalkIO {
+  const chain = bundleCfg ? matchBundleChainIO(ctx, bundleCfg) : null;
+  return {
+    preview: (L, B, deadlineMs, queued) =>
+      beforeDeadline(
+        chain && queued && queued.length > 0
+          ? chain
+              .previewAfter(queued, { lenderId: L.id, borrowerId: B.id })
+              .then((raw) => (raw ? toMatchPreview(raw) : null))
+          : previewMatch(ctx, L.id, B.id),
+        deadlineMs,
+        null,
+      ),
+    submit: (L, B, p, deadlineMs) => submitMatch(ctx, L.id, B.id, p, deadlineMs),
+    termsSide: (L, B, deadlineMs) => beforeDeadline(termsSideOf(ctx.client, ctx.diamond, L.creator, B.creator), deadlineMs, null),
+    bundle:
+      chain && bundleCfg
+        ? {
+            maxItems: bundleCfg.maxItems,
+            reserveMs: MATCH_BUNDLE_RESERVE_MS,
+            fits: (queued, next) => chain.fits(queued, next),
+            send: (pairs, deadlineMs) => chain.send(pairs, deadlineMs),
+          }
+        : undefined,
+  };
 }
 
 /** One pass over a chain's order book. */
@@ -2439,6 +2586,7 @@ async function runOfferMatcherTickForChain(
   run: number,
   share: number,
   recommitArmed = false,
+  bundleCfg: MatchBundleConfig | null = null,
 ): Promise<void> {
   // Codex #176 round-2 P2 — bound the chain's wall-time so a congested
   // chain can't starve later chains in the same cron tick. Each call
@@ -2512,16 +2660,15 @@ async function runOfferMatcherTickForChain(
     passEndMs: passEnd,
     laneEndMs: laneEnd,
     onEntered: (o) => tracker.markEntered(o, nowSec),
-    io: {
-      preview: (L, B, deadlineMs) => beforeDeadline(previewMatch(ctx, L.id, B.id), deadlineMs, null),
-      submit: (L, B, p, deadlineMs) => submitMatch(ctx, L.id, B.id, p, deadlineMs),
-      termsSide: (L, B, deadlineMs) => beforeDeadline(termsSideOf(ctx.client, ctx.diamond, L.creator, B.creator), deadlineMs, null),
-    },
+    io: matchWalkChainIO(ctx, bundleCfg),
     log: (line) => console.log(`[matcher] chain=${ctx.chainId} ${line}`),
   });
   const previewCalls = walk.previews;
   let submits = walk.submits;
   const { uncertainBorrowers, capacitySpent, notCurrent } = walk;
+  if (walk.bundles > 0) {
+    console.log(`[matcher] chain=${ctx.chainId} bundled: ${walk.bundles} bundle(s), ${walk.submits} match(es) landed`);
+  }
   if (walk.lanePreviews > 0) {
     console.log(
       `[matcher] chain=${ctx.chainId} fresh lane: ${fresh.size} new or re-priced offer(s), ${walk.lanePreviews} preview(s), ${walk.laneSubmits} match(es) of ${walk.laneAttempts} sent (caps ${lane.previews} / ${lane.submits})`,
@@ -2591,6 +2738,11 @@ export async function runMatcher(env: Env, tick: PassTick): Promise<void> {
   const share = freshLaneShare(env.MATCHER_FRESH_LANE_SHARE);
   // #3629 — the roll pass's held-payment re-commit step ships disarmed.
   const recommitArmed = passIsArmed(env, 'matcher.heldRecommit', 'HELD_RECOMMIT_ENABLED');
+  // #4540 — the bundled send ships disarmed; unarmed, every match is its own
+  // transaction as before.
+  // A step of the armed matcher pass, so `subStepArmed` (it records nothing
+  // about the pass's own switch).
+  const bundleCfg = subStepArmed(env, 'matcher', 'bundled send', 'MATCH_BUNDLE_ENABLED') ? matchBundleConfig(env) : null;
   // Chains side by side (#2572 r5, `runWindow.ts` rule 1): one deadline covers
   // the pass, so in series a slow chain would spend every later chain's window.
   await Promise.all(
@@ -2599,7 +2751,7 @@ export async function runMatcher(env: Env, tick: PassTick): Promise<void> {
         const publicClient = createPublicClient({ transport: http(chain.rpc) });
         const ctx = buildKeeperContext(env, chain, publicClient, { notAfterMs: tick.deadlineMs });
         if (!ctx) return;
-        await runOfferMatcherTickForChain(ctx, run, share, recommitArmed);
+        await runOfferMatcherTickForChain(ctx, run, share, recommitArmed, bundleCfg);
       } catch (err) {
         console.error(
           `[matcher] chain=${chain.id} (${chain.name}) tick failed: ${summarizeFailure(err, 250)}`,

@@ -198,6 +198,12 @@ interface BaseEnv {
    *  intent so they can be lent again. Moves the owner's own held funds into
    *  their own intent; pays the keeper nothing. Ships unset. */
   HELD_RECOMMIT_ENABLED?: string;
+  /** 'true' sends the offer matcher's matches several to a transaction
+   *  (#4540, in addition to KEEPER_ENABLED): each pair is previewed after the
+   *  matches already queued, and the queue goes as one `multicall` of
+   *  `matchOffers` items, each allowed to fail alone. Unset, every match is
+   *  its own transaction as before. Ships unset. */
+  MATCH_BUNDLE_ENABLED?: string;
   /** 'true' arms the open loan-extension pass (#3934 K3, in addition to
    *  KEEPER_ENABLED): for a loan whose borrower turned on automatic
    *  extension, submits the permissionless `extendLoanInPlace(loanId)` at
@@ -565,6 +571,14 @@ interface BaseEnv {
    *  unreadable is 0.25, and a value outside the range is clamped into it.
    *  A plain var. */
   MATCHER_FRESH_LANE_SHARE?: string;
+  /** #4540 — the most matches one bundled send carries. A whole number,
+   *  default 5, clamped to 1..30 (the Diamond's multicall bound). A plain
+   *  var; read only while MATCH_BUNDLE_ENABLED is armed. */
+  MATCH_BUNDLE_MAX_ITEMS?: string;
+  /** #4540 — the gas estimate a bundle may not pass before it is sent and
+   *  the next pair starts a new one. A whole number, default 12000000. A
+   *  plain var; read only while MATCH_BUNDLE_ENABLED is armed. */
+  MATCH_BUNDLE_GAS_CAP?: string;
 }
 
 /**
@@ -708,6 +722,7 @@ export const PLAIN_VAR_KEYS = [
   'GRACE_DEFAULT_ENABLED',
   'PERIODIC_SETTLE_ENABLED',
   'HELD_RECOMMIT_ENABLED',
+  'MATCH_BUNDLE_ENABLED',
   'AUTO_EXTEND_ENABLED',
   'REWARD_CLOSE_OUT_ENABLED',
   'REWARD_CLOSE_OUT_WINDOW_DAYS',
@@ -776,6 +791,8 @@ export const PLAIN_VAR_KEYS = [
   'PRIVATE_TX_FALLBACK_CHAIN_IDS',
   'PRIVATE_TX_PUBLIC_AFTER_SECONDS',
   'MATCHER_FRESH_LANE_SHARE',
+  'MATCH_BUNDLE_MAX_ITEMS',
+  'MATCH_BUNDLE_GAS_CAP',
 ] as const satisfies readonly (keyof BaseEnv)[];
 
 /** One plain-string knob's name. A reader that takes one of these, rather
@@ -946,6 +963,7 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     GRACE_DEFAULT_ENABLED: raw.GRACE_DEFAULT_ENABLED,
     PERIODIC_SETTLE_ENABLED: raw.PERIODIC_SETTLE_ENABLED,
     HELD_RECOMMIT_ENABLED: raw.HELD_RECOMMIT_ENABLED,
+    MATCH_BUNDLE_ENABLED: raw.MATCH_BUNDLE_ENABLED,
     AUTO_EXTEND_ENABLED: raw.AUTO_EXTEND_ENABLED,
     REWARD_CLOSE_OUT_ENABLED: raw.REWARD_CLOSE_OUT_ENABLED,
     REWARD_CLOSE_OUT_WINDOW_DAYS: raw.REWARD_CLOSE_OUT_WINDOW_DAYS,
@@ -1014,6 +1032,8 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     PRIVATE_TX_FALLBACK_CHAIN_IDS: raw.PRIVATE_TX_FALLBACK_CHAIN_IDS,
     PRIVATE_TX_PUBLIC_AFTER_SECONDS: raw.PRIVATE_TX_PUBLIC_AFTER_SECONDS,
     MATCHER_FRESH_LANE_SHARE: raw.MATCHER_FRESH_LANE_SHARE,
+    MATCH_BUNDLE_MAX_ITEMS: raw.MATCH_BUNDLE_MAX_ITEMS,
+    MATCH_BUNDLE_GAS_CAP: raw.MATCH_BUNDLE_GAS_CAP,
     // Resolved secrets.
     RPC_BASE: secrets.RPC_BASE,
     RPC_ETH: secrets.RPC_ETH,
