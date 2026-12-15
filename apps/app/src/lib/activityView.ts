@@ -366,6 +366,11 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   LoanFallbackPending: { label: 'Settlement pending after a failed sale', category: 'loan-default', priority: 87 },
   LoanKeeperEnabled: { label: 'Keeper permission updated', category: 'loan-modify', priority: 40 },
   LoanPartiallyLiquidated: { label: 'Loan partly liquidated', category: 'loan-default', priority: 88 },
+  // #4537 — a basket loan's close-out sale: one row per leg sold or returned,
+  // and the sale's settlement (the debt paid, the one reward).
+  BasketSaleSettled: { label: 'Basket loan closed by a sale', category: 'loan-default', priority: 89 },
+  BasketLegSold: { label: 'Basket collateral asset sold', category: 'loan-default', priority: 60 },
+  BasketLegReturned: { label: 'Basket collateral asset returned to the vault', category: 'loan-default', priority: 60 },
   LoanSaleListingTornDown: { label: 'Loan sale listing removed', category: 'loan-modify', priority: 45 },
   LoanStatusChanged: { label: 'Loan status updated', category: 'other', priority: 20 },
   NotificationFeeBilled: { label: 'Notification fee charged', category: 'other', priority: 30 },

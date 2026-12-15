@@ -129,6 +129,10 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   ['LoanCuredFromFallback', ['borrower']],
   ['HFLiquidationTriggered', ['liquidator']],
   ['LoanPartiallyLiquidated', ['liquidator']],
+  // #4537 — a basket loan's close-out sale: the keeper paid the one reward,
+  // and the borrower position holder whose vault a leg's remainder returns to.
+  ['BasketSaleSettled', ['keeper']],
+  ['BasketLegReturned', ['to']],
   // `recipient` receives the seized collateral, at the liquidator's choice.
   ['LiquidationDiscounted', ['liquidator', 'recipient']],
   ['NotificationFeeBilled', ['payer']],
