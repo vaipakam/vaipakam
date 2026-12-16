@@ -382,6 +382,18 @@
   accent-color: var(--brand);
 }
 
+.pair-readiness {
+  margin-block: 12px;
+  padding: 8px 12px;
+  border-inline-start: 3px solid var(--brand-fill);
+  background: var(--surface-raised);
+  border-radius: var(--radius-sm);
+}
+
+.pair-readiness .why {
+  margin: 0;
+}
+
 .pair-picker .notice {
   overflow-wrap: anywhere;
 }

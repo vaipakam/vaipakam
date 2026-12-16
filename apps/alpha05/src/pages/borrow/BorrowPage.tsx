@@ -13,6 +13,7 @@ import { useTerms } from '../../shared/terms/useTerms';
 import { useTermsGate } from '../../shared/terms/useTermsGate';
 import { useStoredValue, useTxEntry } from '../../shared/tx/txStore';
 import { Notice } from '../../shared/ui/Notice';
+import { PairReadinessHint } from '../../shared/risk/PairReadinessHint';
 import { StepNav } from '../../shared/ui/StepNav';
 import { AcceptOffer, ACCEPT_KEY } from '../../shared/accept/AcceptOffer';
 import { storedSource } from '../../shared/accept/acceptSource';
@@ -240,6 +241,9 @@ export function BorrowPage() {
       {!flowOpen && <KitNotice action="borrow" chain={walletChain} />}
       {chain && connected && walletChain !== null && !flowOpen && (
         <PairPicker key={chain.chainId} role="borrower" chain={chain} meta={meta} lending={pair.lending} collateral={pair.collateral} onChange={setPair} />
+      )}
+      {requestPair?.standard === 'erc20' && !flowOpen && walletChain && own && forWhom === null && (
+        <PairReadinessHint chain={walletChain} own={own} lending={requestPair.lending} collateral={requestPair.collateral} />
       )}
       {chain && ready && !flowOpen && connected && walletChain !== null && lendingStandard === 'erc20' && (
         <BorrowFor account={address ?? null} value={forWhom} onChange={setForWhom} />
