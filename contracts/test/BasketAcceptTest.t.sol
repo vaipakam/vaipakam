@@ -346,6 +346,69 @@ contract BasketAcceptTest is SetupTest {
     ///      of the Diamond's storage (storage-layout/layout.golden.json), the
     ///      one ledger {LibAcceptTerms.consumeNonce} spends for single and
     ///      basket acceptances alike.
+    // ── The accept preview (one read: per-leg access + opening verdict) ──
+
+    function _preview(uint256 offerId, LibBasketAcceptTerms.CollateralLeg[] memory legs)
+        internal
+        view
+        returns (BasketLoanFacet.BasketAcceptPreview memory)
+    {
+        return BasketLoanFacet(address(diamond)).previewBasketAccept(offerId, borrower, legs);
+    }
+
+    /// @notice With the gate off, every leg reads clear and the preview
+    ///         returns the opening verdict the accept would meet.
+    function test_previewClearWithVerdict() public {
+        uint256 offerId = _postLender();
+        BasketLoanFacet.BasketAcceptPreview memory p = _preview(offerId, _twoLegs());
+        assertEq(p.assets.length, 2);
+        assertEq(p.assets[0], mockCollateralERC20);
+        assertEq(p.assets[1], legC);
+        assertEq(p.holderBlock[0] + p.holderBlock[1] + p.acceptorBlock[0] + p.acceptorBlock[1], 0);
+        assertEq(p.refusal.length, 0);
+        assertGt(p.healthFactor, 0);
+        assertGt(p.powerValue, 0);
+    }
+
+    /// @notice The leg on a pair a party may not enter shows in the preview,
+    ///         per party, with the code the accept's gate refuses on
+    ///         ({test_riskAccessAskedPerLegBeforeTheLien}).
+    function test_previewNamesTheBlockedLeg() public {
+        _mockTier(mockERC20, 3);
+        _mockTier(mockCollateralERC20, 3);
+        _mockTier(legC, 0);
+        uint256 offerId = _postLender();
+        vm.prank(owner);
+        ConfigFacet(address(diamond)).setRiskAccessGateEnabled(true);
+        BasketLoanFacet.BasketAcceptPreview memory p = _preview(offerId, _twoLegs());
+        assertEq(p.holderBlock[0], 0);
+        assertEq(p.acceptorBlock[0], 0);
+        assertEq(p.holderBlock[1], 1);
+        assertEq(p.acceptorBlock[1], 1);
+    }
+
+    /// @notice An admission refusal comes back as the refusal, not a revert.
+    function test_previewReturnsAdmissionRefusal() public {
+        uint256 offerId = _postLender();
+        vm.prank(owner);
+        BasketFacet(address(diamond)).setBasketsEnabled(false);
+        BasketLoanFacet.BasketAcceptPreview memory p = _preview(offerId, _twoLegs());
+        assertEq(p.refusal, abi.encodeWithSelector(BasketFacet.BasketsDisabled.selector));
+        assertEq(p.healthFactor, 0);
+    }
+
+    /// @notice A leg the offer does not allow refuses by the accept's own
+    ///         error; an offer that is not a basket refuses by name.
+    function test_previewRefusesWhatTheAcceptRefuses() public {
+        uint256 offerId = _postLender();
+        LibBasketAcceptTerms.CollateralLeg[] memory legs = _twoLegs();
+        legs[1].asset = mockERC20;
+        vm.expectRevert(abi.encodeWithSelector(BasketLoanFacet.BasketLegNotOffered.selector, mockERC20));
+        _preview(offerId, legs);
+        vm.expectRevert(abi.encodeWithSelector(BasketLoanFacet.NotABasketOffer.selector, uint256(999)));
+        _preview(999, _twoLegs());
+    }
+
     function _nonceSlot(address acceptor, uint256 nonce) internal pure returns (bytes32) {
         bytes32 base = bytes32(uint256(LibVaipakam.VANGKI_STORAGE_POSITION) + 276);
         return keccak256(abi.encode(nonce, keccak256(abi.encode(acceptor, base))));

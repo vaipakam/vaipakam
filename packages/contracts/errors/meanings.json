@@ -1716,6 +1716,10 @@
       "actor": "user",
       "message": "This offer is backed by a basket of collateral assets, so it is accepted on the basket screen, where each asset is shown and signed. Use that screen to accept it."
     },
+    "NotABasketOffer": {
+      "actor": "user",
+      "message": "This offer does not take a basket of collateral assets, so there is no basket to preview. Accept it as an ordinary offer."
+    },
     "BasketLegNotOffered": {
       "actor": "user",
       "message": "One asset in your side of the basket does not match the offer: it is not one the offer names, or its amount differs from the offer's. Use the offer's assets and amounts and try again."

@@ -14,6 +14,9 @@ import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
 import {NumeraireValueFacet} from "./NumeraireValueFacet.sol";
 import {LibCompliance} from "../libraries/LibCompliance.sol";
 import {CadenceAdmissionFacet} from "./CadenceAdmissionFacet.sol";
+import {LibRiskAccess} from "../libraries/LibRiskAccess.sol";
+import {LibOfferRefund} from "../libraries/LibOfferRefund.sol";
+import {LibBasketAcceptTerms} from "../libraries/LibBasketAcceptTerms.sol";
 
 /**
  * @title  BasketLoanFacet
@@ -84,6 +87,29 @@ contract BasketLoanFacet is IVaipakamErrors {
     ///         borrower's alone: on a borrower's offer it is the offer's, and
     ///         the accepting lender restates each leg with 0.
     error BasketLegBoundMisplaced(address asset, uint16 minLineBps);
+
+    /// @notice Offer `offerId` is not a stored basket offer.
+    error NotABasketOffer(uint256 offerId);
+
+    /// @notice What a basket accept would meet ({previewBasketAccept}).
+    /// @param assets        Each leg's asset, in the order the loan opens them.
+    /// @param holderBlock   Per leg, the risk-access block of the offer's
+    ///                      holder for the lending asset with that leg.
+    /// @param acceptorBlock Per leg, the acceptor's block for the same pair.
+    /// @param powerValue    The basket's borrowing power (1e18), 0 on an
+    ///                      admission refusal.
+    /// @param healthFactor  The opening health factor (1e18), 0 on an
+    ///                      admission refusal.
+    /// @param refusal       The admission's or the opening verdict's refusal,
+    ///                      ABI-encoded as the accept raises it (empty = none).
+    struct BasketAcceptPreview {
+        address[] assets;
+        uint8[] holderBlock;
+        uint8[] acceptorBlock;
+        uint256 powerValue;
+        uint256 healthFactor;
+        bytes refusal;
+    }
 
     uint16 private constant MAX_CAP_BPS = 10_000;
 
@@ -214,6 +240,83 @@ contract BasketLoanFacet is IVaipakamErrors {
         }
     }
 
+    /**
+     * @notice What a basket accept of stored offer `offerId` by `acceptor`
+     *         with the legs `legs` would meet, in one read: each leg's
+     *         risk-access block for the offer's holder and for the acceptor,
+     *         and the basket's opening verdict. Built for the app, so a leg a
+     *         party may not enter shows before signing, not as a refused
+     *         transaction.
+     * @dev    The same code as the accept, so the two cannot drift: the legs
+     *         are the offer's record composed with `legs` by the accept's own
+     *         rule ({_compose}, which refuses a leg the offer does not allow
+     *         by name, as the accept does); each pair is the lending asset
+     *         with one leg, read against the same live tier and standing
+     *         consent the accept's gate reads (every block 0 while the gate is
+     *         off); the admission and the opening verdict are the ones the
+     *         opening runs, with each leg's opening cap as the opening sets
+     *         it. An admission refusal (switch off, a leg not priced, the
+     *         basket's shape) is returned in `refusal` in place of the
+     *         verdict, with power and health factor 0. The principal is the
+     *         one a direct accept opens at (a lender's `amountMax`, a
+     *         borrower's `amount`). Not checked here: the acceptor's
+     *         signature and nonce, the offer being open, funding, and the
+     *         illiquid acknowledgement (no illiquid leg is admitted).
+     *         Block codes: 0 = clear or gate off, 1 = tier too low,
+     *         2 = illiquid pair needs a standing consent, 3 = strict-mode
+     *         mid-tier pair needs a fresh acknowledgement.
+     * @param offerId  The stored basket offer.
+     * @param acceptor The party who would accept.
+     * @param legs     The legs the accept would carry, as signed.
+     * @return p The per-leg blocks and the opening verdict.
+     */
+    function previewBasketAccept(
+        uint256 offerId,
+        address acceptor,
+        LibBasketAcceptTerms.CollateralLeg[] calldata legs
+    ) external view returns (BasketAcceptPreview memory p) {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Offer storage offer = s.offers[offerId];
+        if (!LibLoanCollateral.isBasket(offer)) revert NotABasketOffer(offerId);
+        LibVaipakam.BasketLeg[] memory composed = _compose(offer, LibBasketAcceptTerms.toLegs(legs));
+        uint256 n = composed.length;
+        p.assets = new address[](n);
+        p.holderBlock = new uint8[](n);
+        p.acceptorBlock = new uint8[](n);
+        bool gated = LibVaipakam.cfgRiskAccessGateEnabled();
+        LibRiskAccess.PairId memory pair = LibRiskAccess.PairId({
+            lendAsset: offer.lendingAsset,
+            lendType: offer.assetType,
+            lendTokenId: offer.tokenId,
+            collAsset: address(0),
+            collType: LibVaipakam.AssetType.ERC20,
+            collTokenId: 0,
+            prepayAsset: offer.prepayAsset
+        });
+        address holder = LibOfferRefund.holder(offer);
+        for (uint256 i; i < n; ++i) {
+            p.assets[i] = composed[i].asset;
+            if (gated) {
+                pair.collAsset = composed[i].asset;
+                p.holderBlock[i] = LibRiskAccess.previewActorBlock(s, holder, pair);
+                p.acceptorBlock[i] = LibRiskAccess.previewActorBlock(s, acceptor, pair);
+            }
+        }
+        try BasketFacet(address(this)).requireBasketLegsAdmitted(_asPosted(composed), offer.lendingAsset, false) {}
+        catch (bytes memory r) {
+            p.refusal = r;
+            return p;
+        }
+        for (uint256 i; i < n; ++i) {
+            composed[i].openingCapBps = LibBasketValue.openingCapBps(composed[i].asset, composed[i].lenderCapBps);
+        }
+        (p.powerValue, p.healthFactor, p.refusal) = LibBasketValue.basketOpeningVerdict(
+            composed,
+            offer.lendingAsset,
+            offer.offerType == LibVaipakam.OfferType.Lender ? offer.amountMax : offer.amount
+        );
+    }
+
     /// @dev The loan's legs from the offer's record and the acceptor's side.
     function _compose(LibVaipakam.Offer storage offer, LibVaipakam.BasketLeg[] memory side)
         private
@@ -261,11 +364,19 @@ contract BasketLoanFacet is IVaipakamErrors {
     /// @dev Every leg admitted as at posting (shape, switch, pause, position
     ///      token, a guard price, liquidity), through the one admission host.
     function _admit(LibVaipakam.BasketLeg[] memory legs, address lendingAsset) private view {
-        LibVaipakam.BasketLeg[] memory asPosted = new LibVaipakam.BasketLeg[](legs.length);
+        BasketFacet(address(this)).requireBasketLegsAdmitted(_asPosted(legs), lendingAsset, false);
+    }
+
+    /// @dev The legs as the admission reads them: asset and amount only.
+    function _asPosted(LibVaipakam.BasketLeg[] memory legs)
+        private
+        pure
+        returns (LibVaipakam.BasketLeg[] memory asPosted)
+    {
+        asPosted = new LibVaipakam.BasketLeg[](legs.length);
         for (uint256 i; i < legs.length; ++i) {
             asPosted[i] = LibVaipakam.BasketLeg(legs[i].asset, legs[i].amount, 0, 0, 0);
         }
-        BasketFacet(address(this)).requireBasketLegsAdmitted(asPosted, lendingAsset, false);
     }
 
     /// @dev The loan's cadence admitted for every leg by the one cadence rule.

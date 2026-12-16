@@ -832,11 +832,12 @@ contract HelperTest {
     /// @dev #4537 A3b — `BasketLoanFacet`. Mirrors
     ///      `DeployDiamond._getBasketLoanSelectors`.
     function getBasketLoanFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](4);
+        selectors = new bytes4[](5);
         selectors[0] = BasketLoanFacet.takeBasketCollateralIn.selector;
         selectors[1] = BasketLoanFacet.openBasketCollateral.selector;
         selectors[2] = BasketLoanFacet.basketTransactionValue.selector;
         selectors[3] = BasketLoanFacet.basketLegAssets.selector;
+        selectors[4] = BasketLoanFacet.previewBasketAccept.selector;
     }
 
     /// @dev #4537 A3b — `BasketAcceptFacet`. Mirrors
