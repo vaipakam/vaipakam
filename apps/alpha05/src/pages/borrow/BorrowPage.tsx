@@ -260,7 +260,6 @@ export function BorrowPage() {
           <h2 id="borrow-ways">{text('borrow.waysTitle')}</h2>
           <div className="ways">
             <div className="way" data-way="now">
-              <p className="tier-b">{text('borrow.wayNowLead')}</p>
               {own && walletChain && requestPair?.standard === 'erc20' && (
                 <BorrowNowForm chain={walletChain} lending={pair.lending!} collateral={pair.collateral!} meta={meta} disabled={takeDisabled} onReview={reviewNow} />
               )}

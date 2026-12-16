@@ -6484,7 +6484,6 @@ export const copy = {
     limitsHideAll: B('No offer here is within your limits; clear them to see all {{count}}.'),
     waysTitle: B('Two ways to borrow'),
     wayNow: B('Borrow now'),
-    wayNowLead: B("Borrow from lenders standing ready on this pair in one step, or take an open offer whole below."),
     wayNowGo: B('See the offers'),
     wayOwn: B('Set your own rate'),
     standingReading: B('Checking for lenders standing ready on this pair…'),
@@ -6771,7 +6770,7 @@ export const copy = {
       'Funding a request starts with a signature over every term the loan will carry: the borrower, the amounts, the rate, the term, the interest mode and schedule, your consent, and a deadline thirty minutes ahead. The protocol checks the signature against the request as stored, so a page that showed you one figure and asked you to sign another could not get through. Signing costs nothing and moves nothing. If your wallet needs to approve the token you lend, that is the next prompt, for exactly the amount you lend. The app then runs the acceptance as a dry run with your signature, and only sends it if the protocol would accept it. If anything stops it after an approval, the app asks your wallet to put the approval back to what it was, and says if that did not happen.',
       'lend-review',
     ),
-    shareOff: B("Your fee-discount setting is off, so no VPFI discount lowers the protocol's share of your interest."),
+    shareOff: B('Fee discount off.'),
     feeSummary: B('The borrower pays the initiation fee from the amount; you lend the whole amount.'),
     feeWhy: C(
       "The loan initiation fee is the borrower's: a share of the amount, charged once when the loan opens, in the lending asset, and taken from what the borrower receives. You lend the whole amount and the borrower owes it back in full, with interest. Because you send the acceptance yourself, the protocol pays you a small share of that fee, the share it pays whoever submits a match; the review shows it. When interest is paid, the protocol keeps its share of it, at the rate in force when the loan opened; your fee-discount tier can lower that share when the setting is on. The figures shown are the protocol's own preview for your wallet.",
@@ -7427,7 +7426,7 @@ export const copy = {
     ),
     feeRule: B('{{rate}}% list rate on the amount, in the lending asset'),
     feeDiscounted: B('{{rate}}% list rate, lowered by your fee-discount tier'),
-    feeOff: B('Your fee-discount setting is off, so no VPFI discount applies to this fee.'),
+    feeOff: B('Fee discount off.'),
     rowFeeRule: B('How the fee is set'),
     rowPrincipal: B('Your loan amount'),
     rowLock: B('You lock in your vault'),
@@ -7497,12 +7496,12 @@ export const copy = {
     consentTerms: B('Vaipakam Terms'),
     consentEnd: B('.'),
     consentNeeded: B('Tick the box above to continue.'),
-    signSummary: B('The wallet asks you to sign these exact terms first; that costs nothing.'),
+    signSummary: B('Signing these terms is free.'),
     signWhy: C(
       'Taking an offer starts with a signature over every term the loan will carry: the lender, the amounts, the rate, the term, the interest mode and schedule, your consent, and a deadline thirty minutes ahead. The protocol checks the signature against the offer as stored, so a page that showed you one figure and asked you to sign another could not get through. Signing costs nothing and moves nothing. If your wallet needs to approve the collateral token, that is the next prompt, for exactly the amount locked. The app then runs the acceptance as a dry run with your signature, and only sends it if the protocol would accept it. If anything stops it after an approval, the app asks your wallet to put the approval back to what it was, and says if that did not happen.',
       'borrow-review',
     ),
-    feeSummary: B('The initiation fee is taken in the lending asset; no VPFI moves.'),
+    feeSummary: B('The fee uses the loan asset. No VPFI is taken.'),
     feeWhy: C(
       "The loan initiation fee is a share of the loan amount, charged once when the loan opens, in the lending asset, and taken from what you receive, so you get the amount less the fee and owe interest on the whole amount. Because you send the acceptance yourself, the protocol pays a small share of that fee back to you, the share it pays whoever submits a match; the review shows it. Your fee-discount tier lowers it when the setting is on, the lending asset is liquid and your tier is above zero; the tier in force when the loan opens is the one that counts. No VPFI is taken or held for this fee and nothing is refunded later. The figure shown is the protocol's own preview for your wallet.",
       'borrow-fee',
@@ -7553,7 +7552,7 @@ export const copy = {
       NetworkClosing: A('This network is closing, so no new loan may start on it. Loans already open run to their own end, and repaying, claiming and withdrawing stay open.'),
       TakeoverOffer: A("This request is reserved for taking over a named loan and can't be accepted or matched."),
       ExposureLimitReached: A(
-        'This loan would take the total pledged in its collateral asset past the platform’s limit for that asset now, so it cannot start. The room can come back as other loans in that asset close, or as the asset proves deeper markets.',
+        'This loan would exceed the limit for this collateral. Choose another loan or try again after collateral is released.',
       ),
       PledgeRecordShort: A(
         'New loans against this collateral asset are stopped until the platform’s record of the total pledged in it is corrected, so this loan cannot start now. Loans already open are not affected.',
