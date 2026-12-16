@@ -174,10 +174,23 @@ export function generationFenced(transport: Transport): Transport {
     return {
       ...inner,
       request: (async (args: { method: string; params?: unknown }) => {
+        // Only a read is ever sent twice (Security P3 on #4636): any other
+        // method passes through once, whatever the generation.
+        if (!WALLET_READ_METHODS.has(args.method)) return inner.request(args as never);
         for (let attempt = 0; ; attempt += 1) {
           const sentIn = generation;
-          const result = await inner.request(args as never);
-          if (sentIn === generation) return result;
+          let outcome: { ok: true; value: unknown } | { ok: false; error: unknown };
+          try {
+            outcome = { ok: true, value: await inner.request(args as never) };
+          } catch (error) {
+            outcome = { ok: false, error };
+          }
+          // A late answer OR a late failure belongs to the dropped
+          // generation (Security P3 on #4636): either is asked again.
+          if (sentIn === generation) {
+            if (outcome.ok) return outcome.value;
+            throw outcome.error;
+          }
           if (attempt >= STALE_READ_RETRIES) throw new StaleGenerationRead(args.method);
         }
       }) as typeof inner.request,
