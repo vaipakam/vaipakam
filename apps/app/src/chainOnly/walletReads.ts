@@ -140,6 +140,51 @@ export function countedPublic(chainId: number, transport: Transport): Transport 
   };
 }
 
+/**
+ * A read whose answer arrived after a read-again it was sent before
+ * (Codex #4636 r4) and kept arriving late through every retry of the
+ * fence below. Internal: the reader's own retry asks again.
+ */
+export class StaleGenerationRead extends Error {
+  constructor(method: string) {
+    super(`[chain-only] ${method} was sent before the last read-again; reading it again`);
+    this.name = 'StaleGenerationRead';
+  }
+}
+
+/**
+ * The outermost layer of each chain's transport in the copy (Codex #4636
+ * r4). viem shares one in-flight request among every caller asking the
+ * same thing (its request dedupe and the block-number cache), above the
+ * transport, keyed by the client, which outlives a read-again. So a reader
+ * in the new generation could join a request sent before it, through the
+ * dropped source, and take that answer without anything being asked
+ * again. This fence never returns an answer that arrives in a later
+ * generation than its request was sent in: it sends the request again,
+ * now through the current source, so every joined caller gets an answer
+ * read now (after a few read-agains in a row it gives up and throws). The
+ * copy's client also keeps no block-number answer between calls
+ * (`cacheTime: 0`, chain/wagmi.ts), so no completed answer crosses either.
+ */
+const STALE_READ_RETRIES = 3;
+
+export function generationFenced(transport: Transport): Transport {
+  return (config) => {
+    const inner = transport(config);
+    return {
+      ...inner,
+      request: (async (args: { method: string; params?: unknown }) => {
+        for (let attempt = 0; ; attempt += 1) {
+          const sentIn = generation;
+          const result = await inner.request(args as never);
+          if (sentIn === generation) return result;
+          if (attempt >= STALE_READ_RETRIES) throw new StaleGenerationRead(args.method);
+        }
+      }) as typeof inner.request,
+    };
+  };
+}
+
 /** The refusal of a send or signature whose figures were not all read through the wallet. */
 export class FiguresNotFromWalletError extends Error {
   constructor(message: string) {

@@ -49,3 +49,5 @@ step was stopped before it could put back a token approval it had given
 the platform, the new screen says so: it reads that approval from the
 network, shows what it stands at, and offers to remove it as a step of its
 own, or to keep it.
+
+A read that was already on its way when the copy started reading again is never handed to a screen after it. The library under the app shares one request among everyone asking the same thing, so a new screen could otherwise take a late answer from the source it had just dropped; the copy now asks such a read again through the current source, and keeps no block-number answer between calls. An approval the copy could not put back is now shown on every screen whenever its cleanup failed, not only when the read-again stopped it, so an outage or a network switch during the cleanup no longer hides it.
