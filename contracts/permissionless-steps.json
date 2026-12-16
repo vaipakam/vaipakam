@@ -73,9 +73,11 @@
       "why": "the one basket liquidation entry; the keeper's basket pass is part D of the basket work and ships disarmed"
     },
     "BasketMatchFacet.matchBasketOffers(uint256,uint256)": {
-      "class": "gap",
-      "issue": "#4537",
-      "why": "the match of a lender basket offer with a borrower basket offer; the keeper's basket pass is part D of the basket work and ships disarmed"
+      "class": "keeper",
+      "pass": "matcher",
+      "flag": "BASKET_MATCH_ENABLED",
+      "evidence": "apps/keeper/src/basketMatch.ts",
+      "note": "#4537 part D: the matcher's basket step reads each offer's kind (getOfferCollateral), keeps basket offers out of the single walk, previews with previewBasketMatch and simulates the send before it, because the preview does not run loan creation's own checks; ships disarmed"
     },
     "CollectionOfferFacet.createCollectionOffer(struct:LibVaipakam.CreateOfferParams,struct:LibCollateralSet.SetInput,uint16,uint256[],uint64)": {
       "class": "user",
