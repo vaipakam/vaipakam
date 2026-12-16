@@ -62,6 +62,8 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   LoanInitiatedDetails: { label: 'Loan started', category: 'loan-open', priority: 10 },
   // #4537 — a basket loan's collateral tokens, stated with its LoanInitiated.
   BasketLegsOpened: { label: 'Loan collateral basket set', category: 'loan-open', priority: 10 },
+  // #4537 — each basket leg's tier and liquidation line, recorded at opening.
+  BasketLegsStamped: { label: 'Basket collateral lines recorded', category: 'loan-open', priority: 10 },
   LoanRepaid: { label: 'Loan repaid', category: 'loan-repay', priority: 90 },
   PartialRepaid: { label: 'Partial repayment', category: 'loan-repay', priority: 70 },
   // The late fee a partial repayment after the due date pays on the

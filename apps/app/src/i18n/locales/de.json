@@ -3243,7 +3243,8 @@
         "SignedOfferCancelFloorRaised": "Ältere signierte Angebote storniert",
         "FlashConsentSet": "Flash-Kredit-Einstellung aktualisiert",
         "FlashLoan": "Flash-Kredit aufgenommen und zurückgezahlt",
-        "FlashLoanSource": "Ihr Guthaben wurde in einem Flash-Kredit verliehen"
+        "FlashLoanSource": "Ihr Guthaben wurde in einem Flash-Kredit verliehen",
+        "BasketLegsStamped": "Liquidationsgrenzen der Sicherheitenkorb-Positionen festgehalten"
       },
       "unavailableFallback": "Ihre aktuellen Kredite und Vermietungen sind jederzeit verfügbar auf",
       "positionsLink": "Meine Positionen"
