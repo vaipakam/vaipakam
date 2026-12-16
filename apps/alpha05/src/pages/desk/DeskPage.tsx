@@ -125,7 +125,10 @@ export function DeskPage() {
   const ladderHeading = useRef<HTMLHeadingElement>(null);
   const choose = (m: Market) => {
     setParams({ market: marketKey(m) });
-    requestAnimationFrame(() => ladderHeading.current?.focus());
+    requestAnimationFrame(() => {
+      ladderHeading.current?.focus({ preventScroll: true });
+      ladderHeading.current?.scrollIntoView({ block: 'start' });
+    });
   };
   const viewer = own?.account ?? null;
 
@@ -212,7 +215,6 @@ export function DeskPage() {
                     {format('desk.ladderMarket', { market: marketName(selected, meta, format), chain: chain.name })}
                   </p>
                   {markets.data !== undefined && listed === undefined && <p className="tier-b">{text('desk.notListed')}</p>}
-                  <p className="tier-b">{text('desk.ladderLead')}</p>
                   <p className="tier-a">{text('desk.depth')}</p>
                   {ladderFailed && (
                     <p className="tier-a" data-testid="desk-ladder-failed">
@@ -354,7 +356,6 @@ function LadderSide({
   return (
     <section aria-labelledby={id} data-testid={`desk-${side}s`}>
       <h3 id={id}>{text(ask ? 'desk.asksTitle' : 'desk.bidsTitle')}</h3>
-      <p className="tier-b">{text(ask ? 'desk.asksLead' : 'desk.bidsLead')}</p>
       {steps.length === 0 ? (
         <p className="tier-b">{text(ask ? 'desk.noAsks' : 'desk.noBids')}</p>
       ) : (

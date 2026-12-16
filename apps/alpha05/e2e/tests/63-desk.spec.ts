@@ -103,7 +103,7 @@ test('the desk lists the markets from the index, ladders a market by rate with i
   await expect(page.getByTestId('desk-middle')).toContainText('Middle rate 4.75%');
   await expect(page.getByTestId('desk-crossed')).toHaveCount(0);
   await expect(page.getByTestId('desk-counted')).toHaveCount(0);
-  await expect(page.getByText('A rate’s total is depth, not one amount')).toBeVisible();
+  await expect(page.getByText('Amounts are totals across offers.')).toBeVisible();
   await fitsWidth(page);
 
   // Another market's ladder opens by its own address.
