@@ -80,9 +80,9 @@ export function ConsoleView({
       <SwitchesSection values={values} known={s !== null} />
       {s && s.source !== 'unknown' && <SettingsSection chain={chain} s={s} />}
       <p className="tier-a">{text('console.perLoan')}</p>
-      <p className="tier-a" data-testid="console-subset">
-        <WhyLink summaryKey="console.subset" detailKey="console.subsetWhy" inline />
-      </p>
+      <div data-testid="console-subset">
+        <WhyLink summaryKey="console.subset" detailKey="console.subsetWhy" />
+      </div>
     </main>
   );
 }
