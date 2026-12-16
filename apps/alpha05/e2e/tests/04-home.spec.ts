@@ -37,6 +37,12 @@ test('a wallet with nothing yet sees the first-run cards, "nothing yet" and the 
   const cards = page.getByRole('region', { name: 'Getting started' });
   await expect(cards.locator('[data-card]')).toHaveCount(4);
   await expect(cards.locator('[data-card="rate"]')).toContainText('A fixed rate you agree');
+  const rateHelp = cards.locator('[data-card="rate"]').getByRole('button', { name: 'Why?' });
+  await rateHelp.click();
+  await expect(page.getByRole('dialog', { name: 'A fixed rate you agree' })).toContainText('agree to the rate and term');
+  await page.keyboard.press('Escape');
+  await expect(rateHelp).toBeFocused();
+
   await expect(page.getByText('Nothing yet on Base Sepolia: no live loans, open offers or payouts.')).toBeVisible({ timeout: 60_000 });
   await expect(page.getByRole('region', { name: 'Actions', exact: true })).toBeVisible();
   // The sync chip names how long ago and through which source the book was read.
