@@ -65,7 +65,7 @@ test('a page not built yet says so and links the current app for the same job', 
 test('"Why?" opens the help panel on the explanation and closes three ways, returning focus', async ({ launchWallet }) => {
   const { page } = await launchWallet('visitor');
   await page.goto('/');
-  const why = page.locator('footer').getByRole('button', { name: 'Why?' });
+  const why = page.locator('footer').getByRole('button', { name: 'Why?', description: /^Mode:/ });
   // RB-ICONS: the info button shows the (i) alone, right after its sentence;
   // its name is "Why?", and its tap area is 44 px square whatever its drawn size.
   await expect(why).toHaveText('');
