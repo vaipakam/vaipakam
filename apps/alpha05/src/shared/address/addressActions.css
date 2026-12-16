@@ -1,8 +1,8 @@
 .address-actions {
-  display: inline-flex;
+  display: inline-grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   max-inline-size: 100%;
   align-items: center;
-  flex-wrap: wrap;
   column-gap: 4px;
   vertical-align: middle;
 }
@@ -35,5 +35,6 @@
 }
 
 .address-status {
-  flex-basis: 100%;
+  grid-column: 1 / -1;
+  font-family: var(--font-sans);
 }

@@ -46,6 +46,11 @@ test('the connected wallet’s panel states the full address and network, copies
   await panel.getByRole('button', { name: 'Copy address' }).click();
   await expect(panel.getByRole('status')).toHaveText('Address copied.');
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(account.address);
+  await expect.poll(async () => {
+    const address = (await panel.getByRole('link', { name: account.address }).boundingBox())!;
+    const copy = (await panel.getByRole('button', { name: 'Copy address' }).boundingBox())!;
+    return copy.y < address.y + address.height;
+  }).toBe(true);
   // The panel stays inside the window on a phone.
   const box = (await panel.boundingBox())!;
   expect(box.x).toBeGreaterThanOrEqual(0);
