@@ -10,7 +10,7 @@ import { partialRepayVerdict } from '../../shared/eligibility/partialRepay';
 import { repayVerdict } from '../../shared/eligibility/repay';
 import { takeBackVerdict } from '../../shared/eligibility/takeBack';
 import { unknownVerdict } from '../../shared/eligibility/types';
-import { isLiveStatus } from '../../shared/positions/model';
+import { isLiveStatus, loanStatusName } from '../../shared/positions/model';
 import { holdsASide, type LoanView, type Role } from '../../shared/positions/loanView';
 import type { TokenMetaMap } from '../../shared/reads/tokens';
 import { PartialRepay, partialKey } from '../../shared/repay/PartialRepay';
@@ -249,7 +249,15 @@ export function LoanActions({ loanId, view: v, role, own, chain, meta }: LoanAct
           </p>
         )
       ) : inRepay ? (
-        <RepayLoan loanId={loanId} chain={chain} own={own} meta={meta} onClose={() => navigateAction(() => setOpen(null))} namedHolder={payer ? (payerClear ? payerHolder : null) : undefined} />
+        <RepayLoan
+          loanId={loanId}
+          chain={chain}
+          own={own}
+          meta={meta}
+          onClose={() => navigateAction(() => setOpen(null))}
+          namedHolder={payer ? (payerClear ? payerHolder : null) : undefined}
+          showClaimLink={borrower && loanStatusName(l.status) === 'repaid'}
+        />
       ) : inPartial ? (
         <PartialRepay loanId={loanId} chain={chain} own={own} meta={meta} asset={l.principalAsset} principal={l.principal} onClose={() => navigateAction(() => setPOpen(null))} />
       ) : inAdd ? (

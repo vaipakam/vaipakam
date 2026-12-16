@@ -822,6 +822,7 @@ export const copy = {
     noRight: A('Paying gives you no right to the loan or its collateral. This page never asks you to send funds to anyone: a repayment goes through the platform, and the chain decides its effect.'),
   },
   repay: {
+    viewClaims: B('View Claims'),
     action: B('Repay in full'),
     title: B('Repay loan #{{id}} in full'),
     unknown: A('Whether this loan can be repaid now could not be read, so repaying is not offered yet.'),

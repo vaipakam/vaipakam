@@ -83,12 +83,8 @@
   margin-block-end: 0;
 }
 
-.position-tools > summary {
-  min-block-size: var(--taptarget);
-  align-content: center;
-  cursor: pointer;
-  color: var(--text-strong);
-  font-weight: 600;
+.position-tools > :first-child {
+  margin-block-start: 0;
 }
 
 .position-actions > h2:focus {

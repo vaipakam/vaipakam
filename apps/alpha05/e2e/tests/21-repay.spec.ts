@@ -82,6 +82,7 @@ test('the borrower repays in full: the payoff now and at most, an exact approval
   await expect(finish).toHaveAttribute('data-verdict', 'done', { timeout: 90_000 });
   await expect(finish).toContainText(`Loan #${loanId} repaid`);
   await expect(finish).toContainText(/Paid (≈ )?0\.3\d* WETH/);
+  await expect(finish.getByRole('link', { name: 'View Claims' })).toHaveAttribute('href', '/claims', { timeout: 60_000 });
   await expect(finish).toContainText(`Unused approval put back to ${priorText}`);
   // Approve, repay, and the put-back of what the repayment did not use.
   expect(flags.sentTransactions).toBe(sent + 3);

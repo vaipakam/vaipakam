@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAccount } from 'wagmi';
-import { useMode } from '../../app/ModeContext';
 import { getSupportedChain } from '../../chain/chains';
 import { useCopy } from '../../shared/copy/useCopy';
 import { ASSET_ERC20, positionKey } from '../../shared/positions/model';
@@ -32,7 +31,6 @@ type Side = 'all' | 'lent' | 'borrowed';
  */
 export function PositionsPage() {
   const { text, format } = useCopy();
-  const { isAdvanced } = useMode();
   const { status, chainId, address } = useAccount();
   const connected = status === 'connected';
   const served = connected && getSupportedChain(chainId) !== null;
@@ -101,12 +99,11 @@ export function PositionsPage() {
           {/* #3624: shown with or without loans, since a funded Auto-lend
               that has lent nothing yet is still money of the wallet's. */}
           <AutoLendSection />
-          {side !== 'borrowed' && address && (
-            <details className="position-tools" open={isAdvanced || undefined}>
-              <summary>{text('positions.lendingTools')}</summary>
+          {(emptyAll || side !== 'borrowed') && address && (
+            <section className="position-tools" aria-label={text('positions.lendingTools')}>
               <LadderSection read={book.loans} meta={meta} />
               <GoalsSection read={book.loans} meta={meta} chainId={book.chain.chainId} wallet={address} />
-            </details>
+            </section>
           )}
           <p>
             <Link to="/activity" data-testid="positions-activity-link">

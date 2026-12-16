@@ -50,18 +50,12 @@ test('each side sees its live loan and its repaid loan, in the order payouts, li
     await expect(payouts.locator(`[data-payout="${role}:${repaid}"]`)).toBeVisible();
     await expect(done.getByRole('link', { name: 'A payout is ready on this position; collect it on Claims.' })).toHaveAttribute('href', '/claims');
 
-    // Payouts first, then live loans, then ended loans.
+    // Payouts first, then live loans, ended loans, and the lending tools.
     const order = await page.locator('main').evaluate((main) => {
-      const ids = ['home-payouts', 'home-loans', 'positions-ended'].map((id) => main.querySelector(`#${id}`)!);
-      return ids[0]!.compareDocumentPosition(ids[1]!) & Node.DOCUMENT_POSITION_FOLLOWING && ids[1]!.compareDocumentPosition(ids[2]!) & Node.DOCUMENT_POSITION_FOLLOWING;
+      const sections = ['#home-payouts', '#home-loans', '#positions-ended', '.position-tools'].map((selector) => main.querySelector(selector)!);
+      return sections.slice(1).every((section, index) => Boolean(sections[index]!.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING));
     });
-    expect(Boolean(order)).toBe(true);
-
-    const tools = page.locator('details').filter({ has: page.getByText('Lending tools', { exact: true }) });
-    await expect(tools).not.toHaveAttribute('open', '');
-    await tools.getByText('Lending tools', { exact: true }).click();
-    await expect(tools.getByRole('heading', { name: 'Goals', exact: true })).toBeVisible();
-    await tools.getByText('Lending tools', { exact: true }).click();
+    expect(order).toBe(true);
 
     // The side choice: the other side hides both of this run's loans; this
     // role's side shows them again.
@@ -80,6 +74,14 @@ test('each side sees its live loan and its repaid loan, in the order payouts, li
     expect(overflow).toBeLessThanOrEqual(0);
     await ctx.close();
   }
+});
+
+test('an empty Borrowed view still lets the wallet reach its goals', async ({ launchWallet }) => {
+  const { page } = await launchWallet('visitor');
+  await page.goto('/positions?side=borrowed');
+  await connectWallet(page);
+  await expect(page.getByText('No loan positions on Base Sepolia yet.', { exact: true })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole('region', { name: 'Lending tools' }).getByRole('heading', { name: 'Goals' })).toBeVisible();
 });
 
 test('a position received on an ended loan is stated apart under Ready to collect, and the side choice narrows it too', async ({ launchWallet }) => {

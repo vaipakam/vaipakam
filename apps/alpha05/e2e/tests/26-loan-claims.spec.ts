@@ -186,7 +186,7 @@ test('a running loan offers no payout, on its page or on Claims', async ({ launc
   await page.goto(`/positions/${loanId}`);
   await connectWallet(page);
   await expect(page.getByTestId('position-status')).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByRole('region', { name: 'Actions' })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId('get-cash-open')).toBeVisible();
   await expect(page.getByRole('region', { name: 'Your payout' })).toHaveCount(0);
 
   await page.goto('/claims');
