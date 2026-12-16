@@ -80,9 +80,11 @@
       "note": "#4537 part D: the matcher's basket step reads each offer's kind (getOfferCollateral), keeps basket offers out of the single walk, previews with previewBasketMatch and simulates the send before it, because the preview does not run loan creation's own checks; ships disarmed"
     },
     "BasketSlotMatchFacet.matchBasketSlot(address,address,uint8,uint256)": {
-      "class": "gap",
-      "issue": "#4537",
-      "why": "the fill of a borrower basket offer from a lender's basket slot; the keeper's basket pass is part D of the basket work and ships disarmed"
+      "class": "keeper",
+      "pass": "matcher",
+      "flag": "BASKET_SLOT_FILL_ENABLED",
+      "evidence": "apps/keeper/src/basketSlotFill.ts",
+      "note": "#4537 A3d-2: the matcher's Auto-lend fill pass reads each basket slot's assets (getBasketSlot), fills a borrower basket offer whole from a slot naming every pledged asset, previews with previewBasketSlot and simulates the send before it, because the preview does not run the slot's admission, keeper consent, the per-asset calm check or loan creation's own checks; ships disarmed"
     },
     "CollectionOfferFacet.createCollectionOffer(struct:LibVaipakam.CreateOfferParams,struct:LibCollateralSet.SetInput,uint16,uint256[],uint64)": {
       "class": "user",
