@@ -3249,7 +3249,8 @@
         "SignedOfferCancelFloorRaised": "以前の署名済みオファーを取り消し",
         "FlashConsentSet": "フラッシュローンの設定を更新",
         "FlashLoan": "フラッシュローンを借りて返済",
-        "FlashLoanSource": "あなたの残高がフラッシュローンで貸し出されました"
+        "FlashLoanSource": "あなたの残高がフラッシュローンで貸し出されました",
+        "BasketLegsStamped": "担保バスケットのラインを記録"
       },
       "unavailableFallback": "現在のローンとレンタルは常にこちらで利用できます",
       "positionsLink": "自分のポジション"

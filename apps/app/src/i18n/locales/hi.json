@@ -3249,7 +3249,8 @@
         "SignedOfferCancelFloorRaised": "पुराने हस्ताक्षरित ऑफ़र रद्द किए गए",
         "FlashConsentSet": "Flash lending सेटिंग अपडेट की गई",
         "FlashLoan": "Flash loan लिया गया और चुकाया गया",
-        "FlashLoanSource": "आपका बैलेंस एक flash loan में उधार दिया गया"
+        "FlashLoanSource": "आपका बैलेंस एक flash loan में उधार दिया गया",
+        "BasketLegsStamped": "बास्केट संपार्श्विक की सीमाएँ दर्ज की गईं"
       },
       "unavailableFallback": "आपके current loans और rentals हमेशा available हैं",
       "positionsLink": "My positions"

@@ -3249,7 +3249,8 @@
         "SignedOfferCancelFloorRaised": "Anciennes offres signées annulées",
         "FlashConsentSet": "Réglage des prêts flash mis à jour",
         "FlashLoan": "Prêt flash pris et remboursé",
-        "FlashLoanSource": "Votre solde a été prêté dans un prêt flash"
+        "FlashLoanSource": "Votre solde a été prêté dans un prêt flash",
+        "BasketLegsStamped": "Seuils du panier de garanties enregistrés"
       },
       "unavailableFallback": "Vos prêts et locations actuels sont toujours disponibles dans",
       "positionsLink": "Mes positions"

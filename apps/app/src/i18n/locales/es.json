@@ -3249,7 +3249,8 @@
         "SignedOfferCancelFloorRaised": "Ofertas firmadas anteriores canceladas",
         "FlashConsentSet": "Ajuste de préstamos flash actualizado",
         "FlashLoan": "Préstamo flash tomado y devuelto",
-        "FlashLoanSource": "Tu saldo se prestó en un préstamo flash"
+        "FlashLoanSource": "Tu saldo se prestó en un préstamo flash",
+        "BasketLegsStamped": "Líneas de la cesta de garantías registradas"
       },
       "unavailableFallback": "Tus préstamos y alquileres actuales siempre están disponibles en",
       "positionsLink": "Mis posiciones"

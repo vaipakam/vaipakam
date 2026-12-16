@@ -3249,7 +3249,8 @@
         "SignedOfferCancelFloorRaised": "较早的签名报价已取消",
         "FlashConsentSet": "闪电贷设置已更新",
         "FlashLoan": "闪电贷已借入并归还",
-        "FlashLoanSource": "你的余额已在一笔闪电贷中借出"
+        "FlashLoanSource": "你的余额已在一笔闪电贷中借出",
+        "BasketLegsStamped": "已记录担保篮子的清算线"
       },
       "unavailableFallback": "您的当前贷款和租赁始终可在这里查看",
       "positionsLink": "我的持仓"

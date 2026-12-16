@@ -7619,6 +7619,7 @@ const copySource = {
       OfferCreatedDetails: 'Offer created',
       BasketLegsOffered: 'Offer collateral basket set',
       BasketLegsOpened: 'Loan collateral basket set',
+      BasketLegsStamped: 'Basket collateral lines recorded',
       OfferCanceledDetails: 'Offer cancelled',
       OfferPriceGuardSet: 'Offer price guard updated',
       UserVaultCreated: 'Vault created',
