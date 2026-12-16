@@ -32,7 +32,13 @@ import { RPC_PROXY_MAX_BATCH } from '@vaipakam/lib/rpcProxyPolicy';
 import { ensMainnetRpcEndpoints, type RpcEndpoint } from '../lib/endpoints';
 import { connectionGeneration } from '../lib/dataRights';
 import { probeTransport } from '../lib/readProbe';
-import { countedPublic, setWalletReadSource, walletFirst, type ReadProvider } from '../chainOnly/walletReads';
+import {
+  countedPublic,
+  generationFenced,
+  setWalletReadSource,
+  walletFirst,
+  type ReadProvider,
+} from '../chainOnly/walletReads';
 
 const WC_PROJECT_ID =
   (import.meta.env.VITE_WALLETCONNECT_PROJECT_ID as string | undefined)?.trim() ||
@@ -124,7 +130,7 @@ for (const c of SUPPORTED_CHAINS) {
   const httpTransport = httpTransports(c.rpcEndpoints);
   transports[c.chainId] = probeTransport(
     __CHAIN_ONLY__
-      ? fallback([walletFirst(c.chainId), countedPublic(c.chainId, httpTransport)])
+      ? generationFenced(fallback([walletFirst(c.chainId), countedPublic(c.chainId, httpTransport)]))
       : c.wsUrl
         ? fallback([webSocket(c.wsUrl), httpTransport])
         : httpTransport,
@@ -258,6 +264,9 @@ function chainOnlyConfig() {
     chains: chainsWithEns as unknown as NonEmptyChains,
     transports,
     ssr: false,
+    // #4431 (Codex #4636 r4): no block-number answer is kept between calls,
+    // so none read before a read-again is handed to a reader after it.
+    cacheTime: 0,
     multiInjectedProviderDiscovery: true,
     connectors: [],
   });

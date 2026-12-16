@@ -13,7 +13,8 @@ import { useActiveChain } from '../chain/useActiveChain';
 import { publishReceiptInvalidationGlobal } from '../chain/receiptSync';
 import { idleAware } from '../lib/idle';
 import { settled } from './ownReceipt';
-import { assertFiguresReadThroughWallet, FlowReadAgainError, type ReadGeneration } from '../chainOnly/walletReads';
+import { assertFiguresReadThroughWallet, type ReadGeneration } from '../chainOnly/walletReads';
+import { isChainOnlyBuild } from '../lib/endpoints';
 import { noteStandingApproval } from '../chainOnly/standingApprovals';
 
 export interface TokenMeta {
@@ -403,11 +404,15 @@ export async function ensureAllowance(opts: {
 
 /**
  * Puts an allowance back after a flow; the rules are `restoreAllowanceSteps`'
- * below. #4431 (Security, #4636 r3) — when the generation fence stops this
- * cleanup (the figures were read again since the step began), the
- * approval the step wrote may still be in force. It is recorded for the
- * new screen, which reads it from the chain and offers its removal as a
- * step of its own; the refusal is still thrown to the old step.
+ * below. #4431 (Security, #4636 r3; Codex #4636 r4) — in the chain-only
+ * copy, a cleanup that ends in an error while this attempt had written an
+ * allowance may leave that approval in force, whatever stopped it: the
+ * generation fence, or a read (the allowance, the pending check) failing
+ * during an outage or a network switch. The old screen's own warning goes
+ * when a read-again remounts it, so the approval is recorded for every
+ * screen: the notice reads it from the chain, clears the record once it
+ * reads zero, and offers its removal as a step of its own. The error is
+ * still thrown to the old step.
  */
 export async function restoreAllowance(
   opts: Parameters<typeof restoreAllowanceSteps>[0],
@@ -415,13 +420,10 @@ export async function restoreAllowance(
   try {
     return await restoreAllowanceSteps(opts);
   } catch (err) {
-    if (err instanceof FlowReadAgainError && opts.walletClient.chain) {
-      noteStandingApproval({
-        chainId: opts.walletClient.chain.id,
-        token: opts.token,
-        owner: opts.owner,
-        spender: opts.spender,
-      });
+    const wroteSomething = opts.wrote !== null && opts.wrote !== opts.previous;
+    const chainId = opts.walletClient.chain?.id ?? opts.publicClient.chain?.id;
+    if (wroteSomething && chainId !== undefined && isChainOnlyBuild(import.meta.env)) {
+      noteStandingApproval({ chainId, token: opts.token, owner: opts.owner, spender: opts.spender });
     }
     throw err;
   }
