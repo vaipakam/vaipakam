@@ -1568,10 +1568,11 @@ export const copy = {
     tokenFailed: A('The reward token could not be read ({{reason}}), so claiming is not offered until it can be. Nothing is lost by waiting.'),
     tokenUnset: B('no reward token is set on this network'),
     why: C(
-      "Rewards are usage rebates for your lending and borrowing on this network, counted per reward day and paid in VPFI. The figure shown is the claim itself, run as a preview: the protocol performs the claim and tells the app what it would pay, so the figure is exactly what a claim made now pays. When that preview cannot run, the app shows the protocol's own lower bound instead, labelled as such, and does not offer the claim until the exact figure can be worked out. A claim pays a bounded number of days at a time; stopping partway is safe, and what remains is shown with a way to claim again. A claim can pay nothing and still be offered: the protocol allows that only when the claim moves past reward days that paid nothing, so the days after them can be paid. A claim is delivered to your vault, ready to use, whatever kind of wallet you connect, and to your wallet when the vault cannot take it; a claim never opens a vault. Where it landed is read from the claim's own transaction, and stated as unknown when that does not add up. A claim waits when a reward day it needs has not been finalised across networks, or its funding has not reached this network yet: the waiting day is named with what it waits on, such as reports from other networks or how much of its funding has landed, and later days wait behind it. No step of yours clears a wait; anyone may run the step that does. A day whose funding arrived in parts stating different totals can be closed unpaid after a waiting period. A claim also waits when the VPFI that pays it is not held here now, or is reserved for pending settlements, and the figures are stated. Once the programme’s pool of new VPFI is paid out in full, rewards are paid only from recycled VPFI. While the protocol is paused, claims stop and the page says what stays open. Rewards on each network are claimed on that network. Rewards are not yield or interest, and claiming never stakes or reinvests anything.",
+      "Rewards are rebates for eligible borrowing and lending, paid in VPFI on the network where you earned them. Ready to claim shows what the protocol would pay at the latest check. The app offers Claim once it can confirm the exact amount.\n\nA claim processes rewards in batches. A batch that pays zero can move you past days with no payout so a later claim can reach the rest. It still costs a network fee.\n\nRewards usually go to your vault. If your vault cannot receive them, they go to your wallet. The result tells you where they arrived. When rewards are waiting, the page shows why, such as missing funding or a protocol pause.",
       'home-rewards',
     ),
     expiryTitle: B('Soonest removal'),
+    expiryReading: B('Checking when rewards expire…'),
     expiryDark: B('Unclaimed rewards are not removed on this network: no removal date applies.'),
     expiryNone: B('None of your unclaimed rewards has a removal date.'),
     expiryDate: B('Your soonest unclaimed reward is estimated to be removed after {{when}}. Claim before then to keep it.'),
@@ -1580,7 +1581,7 @@ export const copy = {
     expiryIncomplete: A('Removal dates could not be checked for every reward you hold. That is not the same as nothing being removed soon.'),
     expiryFailed: A('Removal dates could not be read ({{reason}}). That is not the same as nothing being removed soon.'),
     expiryWhy: C(
-      "On a network where unclaimed rewards can be removed, each reward is removed some time after it could first be claimed, unless you claim it first; claiming before removal always keeps it. The date shown is an estimate for the soonest of your rewards. It is never later than the real date as things stand: time during which the reward cannot be claimed (for example while a day waits on funding) moves the real date later than the estimate. But a change to the network's claim window can make the real date earlier, so check again before relying on it. Within the last 90 days a final notice is shown. The amount that reward would remove is not shown here. Where the network removes nothing, no date is shown, rather than an invented one.",
+      "Claim before the removal date to keep the reward. The date shown is the earliest estimate across your unclaimed rewards.\n\nWaiting for funding can move the actual date later. A change to the network’s claim window can move it earlier. Check again before relying on the date. A final notice appears within 90 days.",
       'home-rewards-expiry',
     ),
     expiryHow: B('Removal dates are estimates; claiming before one always keeps the reward.'),
@@ -3417,7 +3418,6 @@ export const copy = {
   },
   rewardsPage: {
     title: B('Rewards'),
-    lead: B('Usage rebates for lending and borrowing, and the VPFI in your vault that sets your fee discount.'),
     connect: B('Connect a wallet to see your rewards and your VPFI on its network.'),
     unsupported: B('This network is not supported here. Switch to a supported network to see your rewards.'),
   },
@@ -3425,7 +3425,7 @@ export const copy = {
     title: B('VPFI in your vault'),
     lead: B('VPFI counted in your own vault sets your fee-discount tier. You deposit and withdraw it here.'),
     why: C(
-      "VPFI you deposit goes into your own vault, which only your wallet controls, and the protocol counts it. Only VPFI in your vault on VPFI’s home network sets your fee-discount tier; other networks apply a copy of the tier worked out there, so VPFI in your vault on them does not change it. Your tier is worked out from the VPFI you have held without a break: it is zero until your current holding has lasted a minimum number of days; it then follows an average of your daily holdings that weights recent days more; and it never exceeds the lowest tier you held on any day of your current holding, looking back at most 30 days, so a brief top-up does not lift it. The tier changes your fees only while your fee-discount consent, below, is on. VPFI sent to your vault directly, without a deposit, is not counted and never raises your tier; the Vault page shows it and how to adopt it. VPFI in your vault is not collateral and backs no loan; only VPFI you pledge to a loan is held, and held VPFI cannot be withdrawn until that loan releases it. Withdrawing all your counted VPFI restarts your holding time from your next deposit. Your VPFI is obtained elsewhere: the protocol sells none, quotes no price for it and pays nothing for holding it.",
+      "VPFI in your vault on its home network can lower your fees if you turn on the fee discount. Other networks use a copy of your home network’s tier.\n\nThe tier depends on how long you have held VPFI, your balance over time, and the lowest tier during the lookback period. Withdrawing all your counted VPFI restarts the holding period when you deposit again.\n\nUse Deposit so your VPFI counts toward the tier. If you transferred it directly, open Vault to adopt it. You can withdraw your free balance. VPFI pledged as collateral stays locked under the loan’s terms.",
       'rewards-vpfi',
     ),
     reading: B('Reading your VPFI on this network…'),
