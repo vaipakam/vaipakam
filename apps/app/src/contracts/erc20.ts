@@ -410,8 +410,9 @@ export async function ensureAllowance(opts: {
  * generation fence, or a read (the allowance, the pending check) failing
  * during an outage or a network switch. The old screen's own warning goes
  * when a read-again remounts it, so the approval is recorded for every
- * screen: the notice reads it from the chain, clears the record once it
- * reads zero, and offers its removal as a step of its own. The error is
+ * screen: the notice reads it from the chain, says what it reads (zero
+ * included, which may come before the approval settles, Codex #4636 r6),
+ * and offers its removal as a step of its own. The error is
  * still thrown to the old step.
  */
 export async function restoreAllowance(

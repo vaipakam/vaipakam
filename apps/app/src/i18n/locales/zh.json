@@ -5040,6 +5040,8 @@
       "figuresReadAgain": "数字已重新读取；请重新开始此步骤。",
       "standingApproval": "数字重新读取时，一个步骤在恢复其对平台的 {{token}} 授权之前被停止。该授权现在为 {{amount}}。",
       "standingApprovalUnread": "数字重新读取时，一个步骤在恢复其对平台的 {{token}} 授权之前被停止。目前无法读取该授权；请在你的钱包中查看。",
+      "standingApprovalZero": "重新读取数据时，一个步骤在恢复其对平台的 {{token}} 授权之前被停止。该授权目前读数为零，但尚未确认的交易仍可能设置它。关闭此提示前，请在钱包中核实。",
+      "standingApprovalDismiss": "关闭",
       "standingApprovalSwitch": "请将钱包切换到 {{chain}} 以移除它。",
       "standingApprovalRemove": "移除此授权",
       "standingApprovalKeep": "保留",

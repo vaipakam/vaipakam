@@ -5040,6 +5040,8 @@
       "figuresReadAgain": "Las cifras se leyeron de nuevo; empieza este paso otra vez.",
       "standingApproval": "Un paso se detuvo al volver a leer las cifras, antes de poder restablecer su aprobación de {{token}} para la plataforma. Esa aprobación ahora es de {{amount}}.",
       "standingApprovalUnread": "Un paso se detuvo al volver a leer las cifras, antes de poder restablecer su aprobación de {{token}} para la plataforma. No se pudo leer la aprobación ahora; compruébala en tu billetera.",
+      "standingApprovalZero": "Un paso se detuvo al volver a leer las cifras, antes de poder restablecer su aprobación de {{token}} para la plataforma. Esa aprobación se lee como cero ahora, pero una transacción que aún no se ha confirmado podría fijarla. Compruébala en tu billetera antes de cerrar este aviso.",
+      "standingApprovalDismiss": "Cerrar",
       "standingApprovalSwitch": "Cambia tu billetera a {{chain}} para quitarla.",
       "standingApprovalRemove": "Quitar esta aprobación",
       "standingApprovalKeep": "Mantenerla",

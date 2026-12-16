@@ -5,16 +5,17 @@
  * It sits above the read-again key, so it outlives the screens that were
  * rebuilt. For each recorded approval held by the connected account, it
  * reads the allowance from the chain (through the wallet, like every read
- * in the copy) and says what it reads. A zero approval is dropped without
- * a word: there is nothing left standing. Each record is read under its
- * own key (the record's number is in it), so only an answer read for this
- * record can drop it, never a cached one from an earlier record of the
- * same approval (Codex #4636 r5). Removing it is a step of its
+ * in the copy) and says what it reads. Nothing a read returns drops the
+ * record (Codex #4636 r6): a zero reading may come before the approval's
+ * own transaction settles, or from a lagging node, so the notice says it
+ * reads zero and the user dismisses it. Each record is read under its own
+ * key (the record's number is in it), so an earlier record's cached answer
+ * never shows for a later one (Codex #4636 r5). Removing it is a step of its
  * own, started by its own click, so it is fenced like any other step.
  * The user may also keep it; the record is then dropped and the approval
  * stays as the chain shows it.
  */
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { erc20Abi } from 'viem';
 import { useAccount, useChains, usePublicClient, useWalletClient } from 'wagmi';
@@ -72,12 +73,11 @@ function StandingApprovalRow({ approval }: { approval: StandingApproval }) {
     },
   });
 
-  // Read as zero: nothing is left standing, so the record goes quietly.
+  // A zero reading does NOT drop the record (Codex #4636 r6): the
+  // approval's own transaction may not have settled, or the node may lag,
+  // so zero now is not proof that nothing will land. The notice says what
+  // it reads and the user dismisses it.
   const readZero = read.data?.allowance === 0n;
-  useEffect(() => {
-    if (readZero) clearStandingApproval(approval);
-  }, [readZero, approval]);
-  if (readZero) return null;
 
   const tokenName = read.data?.symbol ?? shortAddress(approval.token);
   const onChain = walletClient?.chain?.id === approval.chainId;
@@ -109,7 +109,9 @@ function StandingApprovalRow({ approval }: { approval: StandingApproval }) {
   return (
     <div className="banner banner-warn" role="status" data-testid="chain-only-standing-approval">
       <p>
-        {read.data && read.data.decimals !== null
+        {readZero
+          ? c.standingApprovalZero(tokenName)
+          : read.data && read.data.decimals !== null
           ? c.standingApproval(
               tokenName,
               `${formatTokenAmount(read.data.allowance, Number(read.data.decimals))} ${tokenName}`,
@@ -118,7 +120,13 @@ function StandingApprovalRow({ approval }: { approval: StandingApproval }) {
             ? c.standingApprovalUnread(tokenName)
             : null}
       </p>
-      {read.data ? (
+      {readZero ? (
+        <p>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => clearStandingApproval(approval)}>
+            {c.standingApprovalDismiss}
+          </button>
+        </p>
+      ) : read.data ? (
         onChain ? (
           <p>
             <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void remove()}>
