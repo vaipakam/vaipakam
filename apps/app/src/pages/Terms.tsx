@@ -15,6 +15,7 @@ import { BUNDLED_TERMS, newestBundledVersion } from '../chainOnly/copyTerms';
 import { copyTermsVerdict } from '../chainOnly/terms';
 import type { BundledTerms } from '../chainOnly/termsBundle';
 import { useActiveChain } from '../chain/useActiveChain';
+import { signalAware } from '../chain/railHealth';
 import { DIAMOND_ABI_VIEM } from '../contracts/diamond';
 import { termsBlocks, type TermsSpan } from '../chainOnly/termsMarkdown';
 
@@ -49,6 +50,10 @@ function ChainRecord({ terms }: { terms: BundledTerms }) {
     queryKey: ['copyTerms', 'chainRecord', readChain.chainId, readChain.diamondAddress],
     enabled: Boolean(publicClient && readChain.diamondAddress),
     retry: false,
+    // Codex #4639: the record can change while the page stays open (a new
+    // version published, an announcement taking effect), so it is read again
+    // on the same cadence as the other chain figures, never held as current.
+    refetchInterval: signalAware(60_000),
     queryFn: async () => {
       const [version, hash] = (await publicClient!.readContract({
         address: readChain.diamondAddress,
