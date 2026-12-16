@@ -3,6 +3,7 @@ import { encodeFunctionData, toFunctionSelector, type Abi, type AbiFunction } fr
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import errorRaisers from '@vaipakam/contracts/error-raisers.json';
 import { getCanonicalAssetsForChain } from '@vaipakam/lib';
+import { getDeployment } from '@vaipakam/contracts/deployments';
 import { copy } from '../content/copy';
 import {
   OPENING_FUNCTIONS,
@@ -15,9 +16,12 @@ import {
 const ZERO = '0x0000000000000000000000000000000000000000';
 const TOKEN_A = '0x1111111111111111111111111111111111111111';
 const TOKEN_B = '0x2222222222222222222222222222222222222222';
-const DIAMOND = '0x9999999999999999999999999999999999999999';
+const ME = '0x7777777777777777777777777777777777777777';
+const OTHER = '0x8888888888888888888888888888888888888888';
 const TESTNET = 84532;
 const CURATED = getCanonicalAssetsForChain(TESTNET)[0] as string;
+// A Diamond the deployment record names, so its PositionNFT is known.
+const DIAMOND = getDeployment(TESTNET)!.diamond as `0x${string}`;
 
 /** The opening rule's two refusals: the selectors of `TermsNotAccepted` and
  *  `NetworkClosing`, whose raisers are every entry that asks the rule. */
@@ -75,18 +79,30 @@ const offer = (lendingAsset: string, collateralAsset: string) => ({
   prepayAsset: ZERO,
 });
 
-function reader(offers: Record<string, unknown>): OpeningReader {
+function reader(
+  offers: Record<string, unknown>,
+  more: { loans?: Record<string, unknown>; owners?: Record<string, string> } = {},
+): OpeningReader {
   return {
-    readContract: vi.fn(async ({ args }) => {
+    readContract: vi.fn(async ({ functionName, args }) => {
       const id = String(args[0]);
-      if (!(id in offers)) throw new Error('not found');
-      return offers[id];
+      if (functionName === 'isPositionRetired') return false;
+      const table: Record<string, unknown> | undefined =
+        functionName === 'getOffer'
+          ? offers
+          : functionName === 'getLoanDetails'
+            ? more.loans
+            : functionName === 'ownerOf'
+              ? more.owners
+              : undefined;
+      if (!table || !(id in table)) throw new Error('not found');
+      return table[id];
     }),
   };
 }
 
 const ask = (functionName: string, args: readonly unknown[], r: OpeningReader) =>
-  openingRefusal({ chainId: TESTNET, diamond: DIAMOND, functionName, args, reader: r });
+  openingRefusal({ chainId: TESTNET, diamond: DIAMOND, functionName, args, reader: r, account: ME });
 
 describe('openingRefusal', () => {
   afterEach(() => vi.unstubAllEnvs());
@@ -159,6 +175,54 @@ describe('openingRefusal', () => {
         expect(fn, n).toBeDefined();
       }
       expect(r.readContract).not.toHaveBeenCalled();
+    });
+
+    describe('a refinance request on the borrower\'s own loan', () => {
+      // The loan's own tokens: a curated principal and a non-curated collateral.
+      const loan = {
+        assetType: 0,
+        principalAsset: CURATED,
+        collateralAssetType: 0,
+        collateralAsset: TOKEN_A,
+        prepayAsset: ZERO,
+        borrowerTokenId: 42n,
+      };
+      const request = (collateralAsset: string, refinanceTargetLoanId = 5n) => ({
+        ...offer(CURATED, collateralAsset),
+        refinanceTargetLoanId,
+      });
+      const HELD = copy.tokenSecurity.copyGateNotRun(copy.offerFlow.securityLegCollateral);
+
+      it('reaches the wallet with a non-curated leg when its tokens and holder match the loan', async () => {
+        copyBuild();
+        const r = reader({}, { loans: { '5': loan }, owners: { '42': ME } });
+        expect(await ask('createOffer', [request(TOKEN_A), 0n], r)).toBeNull();
+        expect(await ask('createOfferWithPermit', [request(TOKEN_A), {}, '0x', 0n], r)).toBeNull();
+      });
+
+      it('is held when its collateral differs from the loan\'s', async () => {
+        copyBuild();
+        const r = reader({}, { loans: { '5': loan }, owners: { '42': ME } });
+        expect(await ask('createOffer', [request(TOKEN_B), 0n], r)).toBe(HELD);
+      });
+
+      it('is held when the sender does not hold the borrower position', async () => {
+        copyBuild();
+        const r = reader({}, { loans: { '5': loan }, owners: { '42': OTHER } });
+        expect(await ask('createOffer', [request(TOKEN_A), 0n], r)).toBe(HELD);
+      });
+
+      it('is held when the loan cannot be read', async () => {
+        copyBuild();
+        const r = reader({}, { owners: { '42': ME } });
+        expect(await ask('createOffer', [request(TOKEN_A), 0n], r)).toBe(HELD);
+      });
+
+      it('is held as an ordinary offer when it names no loan', async () => {
+        copyBuild();
+        const r = reader({}, { loans: { '5': loan }, owners: { '42': ME } });
+        expect(await ask('createOffer', [request(TOKEN_A, 0n), 0n], r)).toBe(HELD);
+      });
     });
 
     it('refuses an entry the table does not resolve', async () => {

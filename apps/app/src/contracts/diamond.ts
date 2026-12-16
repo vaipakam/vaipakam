@@ -269,6 +269,7 @@ export function useDiamondWrite() {
           functionName,
           args,
           reader: publicClient,
+          account: address,
         });
         if (refusal !== null) throw new Error(refusal);
       }
@@ -448,17 +449,19 @@ export function useDiamondWrite() {
    */
   const checkOpening = useCallback(
     async (functionName: string, args: readonly unknown[]): Promise<void> => {
-      if (!walletChain || !publicClient) throw new Error(copy.errors.noRpcClient);
+      if (!walletChain || !address) throw new Error(copy.errors.walletConnectFirst);
+      if (!publicClient) throw new Error(copy.errors.noRpcClient);
       const refusal = await openingRefusal({
         chainId: walletChain.chainId,
         diamond: walletChain.diamondAddress,
         functionName,
         args,
         reader: publicClient,
+        account: address,
       });
       if (refusal !== null) throw new Error(refusal);
     },
-    [walletChain, publicClient],
+    [walletChain, publicClient, address],
   );
 
   return { write, checkOpening, ready: onSupportedChain && Boolean(walletClient) };

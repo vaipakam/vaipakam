@@ -31,6 +31,7 @@ import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { copy } from '../content/copy';
 import { gateUnknownText, needsSecurityCheck, tokenCheckRunsHere } from '../data/tokenSecurity';
 import { screenLegLabel, screenTargets, type ScreenTarget } from './acceptTokenScreen';
+import { readPositionHolderOn } from './positionNft';
 
 /** The asset fields of an offer, accept terms, or a signed order. */
 export type AssetFields = Parameters<typeof screenTargets>[0];
@@ -249,6 +250,8 @@ export async function openingRefusal(opts: {
   functionName: string;
   args: readonly unknown[];
   reader: OpeningReader;
+  /** The connected account the step is sent from. */
+  account: `0x${string}`;
 }): Promise<string | null> {
   if (tokenCheckRunsHere()) return null;
   return refusalFor(opts, 0);
@@ -261,6 +264,7 @@ async function refusalFor(
     functionName: string;
     args: readonly unknown[];
     reader: OpeningReader;
+    account: `0x${string}`;
   },
   depth: number,
 ): Promise<string | null> {
@@ -289,6 +293,60 @@ async function refusalFor(
   if (entry === undefined) return null; // not an opening step
   if ('exempt' in entry) return null;
   if ('refused' in entry) return copy.tokenSecurity.copyNotRun;
+  if (
+    (opts.functionName === 'createOffer' || opts.functionName === 'createOfferWithPermit') &&
+    (await isOwnRefinanceRequest(opts.args[0], opts))
+  ) {
+    return null;
+  }
   const records = await recordsFor(entry, opts.args, opts.reader, opts.diamond);
   return openingHoldTextFor(uncheckableLegs(opts.chainId, records));
+}
+
+/**
+ * A borrower's request to refinance their OWN loan on the loan's own tokens
+ * moves that loan to a new lender: it protects the position, so it is never
+ * held back (Security's ruling on rule C). Both halves are read from the
+ * chain through the step's read client, never from a screen: the target
+ * loan's principal, collateral and prepayment assets (and their kinds) must
+ * each equal the request's, and the account sending it must hold the loan's
+ * borrower position. Any other request, or any read that fails, is held
+ * like an ordinary offer.
+ */
+async function isOwnRefinanceRequest(
+  params: unknown,
+  opts: { diamond: `0x${string}`; reader: OpeningReader; account: `0x${string}` },
+): Promise<boolean> {
+  try {
+    if (!params || typeof params !== 'object') return false;
+    const target = (params as { refinanceTargetLoanId?: unknown }).refinanceTargetLoanId;
+    if (typeof target !== 'bigint' && typeof target !== 'number') return false;
+    if (BigInt(target) === 0n) return false;
+    const offered = asAssetFields(params);
+    if (offered === null) return false;
+    const loan = (await opts.reader.readContract({
+      address: opts.diamond,
+      abi: DIAMOND_ABI_VIEM as Abi,
+      functionName: 'getLoanDetails',
+      args: [BigInt(target)],
+    })) as Record<string, unknown> | null;
+    if (!loan || typeof loan !== 'object') return false;
+    const same = (a: unknown, b: unknown) =>
+      typeof a === 'string' && typeof b === 'string' && a.toLowerCase() === b.toLowerCase();
+    if (
+      Number(loan.assetType) !== offered.assetType ||
+      Number(loan.collateralAssetType) !== offered.collateralAssetType ||
+      !same(loan.principalAsset, offered.lendingAsset) ||
+      !same(loan.collateralAsset, offered.collateralAsset) ||
+      !same(loan.prepayAsset, offered.prepayAsset)
+    ) {
+      return false;
+    }
+    const tokenId = loan.borrowerTokenId;
+    if (typeof tokenId !== 'bigint' && typeof tokenId !== 'number') return false;
+    const holder = await readPositionHolderOn(opts.reader, opts.diamond, tokenId);
+    return holder !== 'gone' && holder.toLowerCase() === opts.account.toLowerCase();
+  } catch {
+    return false;
+  }
 }
