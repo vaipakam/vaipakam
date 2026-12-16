@@ -1,4 +1,4 @@
-## Thread — An unreadable figure shows as unknown, never zero (PR #TBD)
+## Thread — An unreadable figure shows as unknown, never zero (PR #4642)
 
 Several app reads turned a failed contract read into zero or "nothing there". The clearest case was the VPFI page: when the amount of VPFI pledged to open loans could not be read, it was taken as zero, so the whole vault balance looked free to withdraw and Max offered all of it.
 
