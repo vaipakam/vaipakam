@@ -200,6 +200,12 @@ export function ensMainnetRpcEndpoints(env: BuildEnv): readonly RpcEndpoint[] {
 export function rpcConfigProblems(env: BuildEnv, deployedChainIds: readonly number[]): string[] {
   if (isChainOnlyBuild(env)) return chainOnlyConfigProblems(env);
   const problems: string[] = [];
+  const mode = configured(env, 'VITE_BUILD_MODE');
+  if (mode !== null) {
+    // A misspelt mode would otherwise build the HOSTED app while its operator
+    // believes they built the chain-only copy (#4431).
+    problems.push(`VITE_BUILD_MODE is '${mode}'; the only mode is '${CHAIN_ONLY_BUILD_MODE}'. Unset it for the hosted app.`);
+  }
   if (rpcProxyOrigin(env) !== null) {
     for (const rpc of Object.values(CHAIN_RPC)) {
       for (const key of [rpc.rpcUrlEnvKey, wsUrlEnvKey(rpc)]) {

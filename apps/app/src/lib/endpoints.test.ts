@@ -229,6 +229,12 @@ describe('the chain-only build guard (#4431)', () => {
     expect(isChainOnlyBuild({ VITE_BUILD_MODE: 'chainonly' })).toBe(false);
   });
 
+  it('refuses any other mode value rather than building the hosted app under it', () => {
+    const problems = rpcConfigProblems({ VITE_BUILD_MODE: 'chainonly' }, [84532]);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain("'chain-only'");
+  });
+
   it('passes a mainnet chain-only build with nothing set: it reads the public endpoints, not the proxy', () => {
     expect(rpcConfigProblems(CHAIN_ONLY, [1, 8453, 42161])).toEqual([]);
     expect(rpcUrlFor(8453, CHAIN_ONLY)).toBe('https://mainnet.base.org');
