@@ -286,20 +286,26 @@ export function Shell() {
         <IdentityLine />
         {error ? (
           <p className="tier-a">{text('capability.unreadable')}</p>
-        ) : caps === null ? (
+        ) : caps === null && (
           <p className="tier-b">{text('capability.reading')}</p>
-        ) : (
-          <WhyLink
-            summaryKey="capability.routed"
-            detailKey="capability.why"
-            vars={{ chain: String(chainId), count: String(caps.routedSelectors?.size ?? 0) }}
-            extra={stale ? text('capability.rereading') : undefined}
-          />
         )}
+        {!error && caps !== null && stale && <p className="tier-b">{text('capability.rereading')}</p>}
         <div className="stamp-row">
           <FreshnessStamp freshness={world.freshness} push={world.push.state} onRefresh={world.refresh} sources={world.sources} />
-          <WhyLink summaryKey="rail.source" detailKey="rail.why" />
         </div>
+        {isAdvanced && (
+          <details className="network-details">
+            <summary>{text('shell.networkDetails')}</summary>
+            {!error && caps !== null && (
+              <WhyLink
+                summaryKey="capability.routed"
+                detailKey="capability.why"
+                vars={{ chain: String(chainId), count: String(caps.routedSelectors?.size ?? 0) }}
+              />
+            )}
+            <WhyLink summaryKey="rail.source" detailKey="rail.why" />
+          </details>
+        )}
       </div>
       <div id="main">
         <TermsAtConnect />

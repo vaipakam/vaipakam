@@ -48,9 +48,8 @@ test('an unreadable index says world figures are unavailable, not empty', async 
   await setIndexPosture('down');
   const { page } = await launchWallet('visitor');
   await page.goto('/');
-  const notice = page.locator('.stamp-row').getByText('The index could not be read', { exact: false });
+  const notice = page.locator('.stamp-row').getByText('Market data is unavailable', { exact: false });
   await expect(notice).toBeVisible();
-  await expect(notice).toContainText('World figures are unavailable, not empty.');
   // Recovery is a refresh away: the stamp returns once the index answers.
   await setIndexPosture('live');
   await page.locator('.stamp-row').getByRole('button', { name: 'Refresh' }).click();

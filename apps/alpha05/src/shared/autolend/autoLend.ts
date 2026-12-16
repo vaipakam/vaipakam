@@ -119,11 +119,13 @@ export function parseAutoLend(
   advanced: boolean,
   today: string,
   change = false,
+  existingBalance: bigint | null = null,
 ): { ok: true; parsed: ParsedAutoLend } | { ok: false; errors: Partial<Record<AutoLendField, AutoLendError>> } {
   const errors: Partial<Record<AutoLendField, AutoLendError>> = {};
   // A change of limits may add nothing: an empty or zero amount adds none.
   const typed = parseAmount(input.amount, decimals);
-  const amount: typeof typed = change && !typed.ok && (typed.error === 'empty' || typed.error === 'zero') ? { ok: true, value: 0n } : typed;
+  const reuse = !change && existingBalance !== null && existingBalance > 0n;
+  const amount: typeof typed = reuse || (change && !typed.ok && (typed.error === 'empty' || typed.error === 'zero')) ? { ok: true, value: 0n } : typed;
   if (!amount.ok) errors.amount = amount.error;
   // The protocol takes a 0% lowest rate (any rate the borrower offers), so
   // zero is a valid floor here, unlike the amount and the ceiling.
@@ -142,7 +144,7 @@ export function parseAutoLend(
     else if (d <= today) errors.lendUntil = 'past';
     else lendUntilDate = d;
   }
-  let maxExposure: bigint | null = null;
+  let maxExposure: bigint | null = reuse ? existingBalance : null;
   let minFill: bigint | null = null;
   if (advanced) {
     if (input.exposure.trim() !== '') {
@@ -239,13 +241,15 @@ export function exposureOf(p: ParsedAutoLend, base: IntentRecord | null = null):
  * default is asked for and the network minimum could not be read: the review
  * then names that instead of guessing a figure.
  */
-export function resolvedMinFill(p: ParsedAutoLend, floor: bigint | null, base: IntentRecord | null = null): bigint | null {
+export function resolvedMinFill(p: ParsedAutoLend, floor: bigint | null, base: IntentRecord | null = null, unlent = 0n): bigint | null {
   if (p.minFill !== null) return p.minFill;
   // A change keeps the recorded smallest loan unless one is typed.
   if (base !== null) return base.minFillAmount;
   if (floor === null) return null;
   const exposure = exposureOf(p);
-  const cap = exposure < p.fund ? exposure : p.fund;
+  const available = p.fund === 0n ? unlent : p.fund;
+  const cap = exposure < available ? exposure : available;
+  if (cap === 0n) return floor > 0n ? floor : 1n;
   const tenth = (cap + DEFAULT_SPLIT - 1n) / DEFAULT_SPLIT;
   const pick = tenth > floor ? tenth : floor;
   return pick > cap ? cap : pick;
@@ -471,10 +475,9 @@ export function replacedRecord(draft: AutoLendDraft, f: Pick<SetupFacts, 'record
   return draft.change ? f.record : stoppedRecord(f.record);
 }
 
-/** The money set aside and not lent once the step lands: what waits now
- *  (for a change or a start again) plus what it adds. */
+/** The shared balance a slot may draw from after this setup. */
 export function setAsideAfter(draft: AutoLendDraft, f: SetupFacts): bigint {
-  return (replacedRecord(draft, f) !== null ? f.unlent : 0n) + draft.parsed.fund;
+  return f.unlent + draft.parsed.fund;
 }
 
 export function setupBlocks(draft: AutoLendDraft, f: SetupFacts): SetupBlock[] {
@@ -484,7 +487,7 @@ export function setupBlocks(draft: AutoLendDraft, f: SetupFacts): SetupBlock[] {
   if (draft.change && f.record.maxExposure === 0n) out.push({ kind: 'missing' });
   if (draft.lendUntil !== 0n && draft.lendUntil < earliestLendUntil(f.chainNow, f.minTermsAgeSec))
     out.push({ kind: 'lendUntil', earliest: earliestLendUntil(f.chainNow, f.minTermsAgeSec) });
-  const minFill = resolvedMinFill(draft.parsed, f.floor, base);
+  const minFill = resolvedMinFill(draft.parsed, f.floor, base, f.unlent);
   if (minFill === null) out.push({ kind: 'floorUnread' });
   else if (f.floor !== null && minFill < f.floor) out.push({ kind: 'belowFloor', floor: f.floor });
   // Every fill must be at least the smallest loan and at most the money set

@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { useCopy, type CopyKey } from '../../shared/copy/useCopy';
-import { WhyLink } from '../../shared/help/WhyLink';
+import { PlaceIcon } from '../../shared/ui/Icon';
 
 interface Intent {
   id: string;
@@ -25,11 +25,11 @@ export function IntentChooser() {
   return (
     <section className="home-section" aria-labelledby="home-intent">
       <h2 id="home-intent">{text('home.intentTitle')}</h2>
-      <WhyLink summaryKey="home.intentSummary" detailKey="home.intentWhy" />
       <ul className="intents">
         {INTENTS.map((i) => (
           <li key={i.id}>
             <Link className="intent" to={i.to} data-intent={i.id}>
+              <span className="intent-icon"><PlaceIcon place={i.to.split('?')[0]!} /></span>
               <span className="intent-title">{text(i.title)}</span>
               <span className="intent-line">{text(i.line)}</span>
             </Link>

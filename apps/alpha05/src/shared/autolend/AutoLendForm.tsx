@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { Abi } from 'viem';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { SupportedChain } from '../../chain/chains';
 import { useMode } from '../../app/ModeContext';
@@ -11,6 +12,7 @@ import { useStoredValue } from '../tx/txStore';
 import { FormField } from '../ui/FormField';
 import {
   autoLendDraft,
+  BALANCE,
   DEFAULT_AUTOLEND_INPUT,
   FIRST_SLOT,
   localToday,
@@ -83,6 +85,13 @@ export function AutoLendForm({ chain, own, lending, collateral, meta, onReview, 
   const leave = (f: AutoLendField) => setTouched((t) => ({ ...t, [f]: true }));
 
   const diamond = chain.diamondAddress;
+  const [balanceChoice, setBalanceChoice] = useState<string | null>(null);
+  const pairKey = `${chain.chainId}:${own.account}:${lending}:${collateral}`;
+  const useExisting = !replaces && balanceChoice === pairKey;
+  const shared = useOwnRead(['autolend', 'shared-balance', lending.toLowerCase()], async (c) =>
+    c.readContract({ address: diamond, abi: BALANCE as Abi, functionName: 'getLendingBalance', args: [own.account, lending] }) as Promise<bigint>,
+    { enabled: !replaces },
+  );
   const world = useWorldRail();
   const reads = useOwnRead(['autolend', 'form', lending.toLowerCase()], async (c) => {
     const [maxDays, funds] = await Promise.all([readMaxDurationDays(c, diamond), readWalletFunds(c, lending, own.account, diamond)]);
@@ -100,7 +109,11 @@ export function AutoLendForm({ chain, own, lending, collateral, meta, onReview, 
   const symbol = assetName(lending, meta);
   const maxDays = reads.data?.maxDays ?? null;
   const today = localToday();
-  const parsed = decimals !== null && maxDays !== null ? parseAutoLend(input, decimals, maxDays, isAdvanced, today, replaces) : null;
+  const sharedBalance = shared.state === 'ready' ? shared.data : null;
+  const sharedAvailable = sharedBalance !== null && sharedBalance > 0n;
+  const parsed = decimals !== null && maxDays !== null && (!useExisting || sharedAvailable)
+    ? parseAutoLend(input, decimals, maxDays, isAdvanced, today, replaces, useExisting ? sharedBalance : null)
+    : null;
   const errors = parsed && !parsed.ok ? parsed.errors : {};
 
   const errorText = (field: AutoLendField, e: AutoLendError | undefined): string | null => {
@@ -172,7 +185,20 @@ export function AutoLendForm({ chain, own, lending, collateral, meta, onReview, 
           {text('autoLend.prefillLead')}
         </p>
       )}
-      {field(
+      {!replaces && (sharedAvailable || useExisting) && (
+        <div className="field field-check">
+          <label>
+            <input type="checkbox" checked={useExisting} onChange={(e) => setBalanceChoice(e.target.checked ? pairKey : null)} />
+            <span>{text('autoLend.useSharedBalance')}</span>
+          </label>
+          <p className="tier-a field-hint">
+            {sharedAvailable
+              ? format('autoLend.sharedBalanceAvailable', { amount: tokenAmount(sharedBalance, lending, meta, format) })
+              : text(sharedBalance === 0n ? 'autoLend.sharedBalanceEmpty' : 'autoLend.sharedBalanceUnavailable')}
+          </p>
+        </div>
+      )}
+      {!useExisting && field(
         'amount',
         format(replaces ? 'autoLend.addAmountLabel' : 'autoLend.amountLabel', { symbol }),
         reads.data

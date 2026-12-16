@@ -1,0 +1,212 @@
+/* Shared layout for the main lending journeys and transaction reviews. */
+.shell > .notice, .shell > .posture {
+  width: min(calc(100% - 32px), var(--content-max));
+  margin-inline: auto;
+}
+
+.shell > .notice {
+  padding: 8px 12px;
+  border-color: var(--border);
+  font-size: 0.875rem;
+}
+
+.posture {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 16px;
+  font-size: 0.8125rem;
+}
+
+.posture > p, .network-details .why {
+  margin-block: 0;
+}
+
+.posture > .tier-a {
+  width: 100%;
+}
+
+.network-details summary {
+  min-height: var(--taptarget);
+  align-content: center;
+  cursor: pointer;
+  color: var(--text-body);
+}
+
+.network-details[open] {
+  flex-basis: 100%;
+}
+
+.page.home {
+  max-width: var(--content-max);
+}
+
+.home-welcome {
+  padding: clamp(20px, 5vw, 52px);
+  background: radial-gradient(ellipse at 100% 0%, var(--brand-soft), transparent 68%), var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: 24px;
+}
+
+.home-welcome > h1 {
+  max-width: 25ch;
+  margin: 0 0 22px;
+  font-size: clamp(2rem, 4vw, 3.65rem);
+  line-height: 1.03;
+  letter-spacing: -0.045em;
+  text-wrap: balance;
+}
+
+.home-welcome .home-section {
+  margin-block-start: 0;
+}
+
+.home-welcome .home-section h2 {
+  font-size: 0.9375rem;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.home .intents {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.home .intents > li {
+  grid-column: span 2;
+  min-width: 0;
+}
+
+.home .intents > li:has([data-intent='borrow'], [data-intent='lend']) {
+  grid-column: span 3;
+}
+
+.home .intent {
+  height: 100%;
+  padding: 16px;
+  gap: 7px;
+  border-radius: 16px;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.home .intent:hover {
+  background: var(--surface-hover);
+}
+
+.home .intent-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin-block-end: 5px;
+  border-radius: 10px;
+  color: var(--brand-soft-text);
+  background: var(--brand-soft);
+}
+
+.home .intent-title {
+  font-size: 1rem;
+  font-weight: 650;
+}
+
+.home [data-intent='borrow'] .intent-title,
+.home [data-intent='lend'] .intent-title {
+  font-size: 1.25rem;
+}
+
+.home .intent-line, .home-wallet-note {
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.home-wallet-note {
+  margin-block-start: 20px;
+}
+
+.home-wallet-note p {
+  margin-block: 4px;
+}
+
+.workspace-heading h1 {
+  margin-block: 0 7px;
+  font-size: clamp(1.85rem, 3.1vw, 2.65rem);
+  letter-spacing: -0.04em;
+  line-height: 1.1;
+}
+
+.workspace-heading > p {
+  margin-block: 0;
+}
+
+.borrow .steps, .lend .steps {
+  gap: 6px;
+  margin-block: 12px 20px;
+  padding: 5px;
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.borrow .steps li, .lend .steps li {
+  flex: 1 1 90px;
+  font-size: 0.8125rem;
+  padding: 7px 9px;
+  border-radius: 8px;
+}
+
+.borrow .steps li[data-state='current'], .lend .steps li[data-state='current'] {
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-card);
+}
+
+.receipt-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-block: 16px 8px;
+}
+
+.receipt-heading h2, .receipt-prompts {
+  margin: 0;
+}
+
+.receipt-prompts {
+  padding: 5px 10px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  border-radius: 10px;
+  background: var(--surface-sunken);
+}
+
+.receipt-read {
+  font-size: 0.8125rem;
+}
+
+@media (max-width: 540px) {
+  .home .intents {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .home .intents > li,
+  .home .intents > li:has([data-intent='borrow'], [data-intent='lend']) {
+    grid-column: auto;
+  }
+
+  .home .intents > li:has([data-intent='manage']) {
+    grid-column: 1 / -1;
+  }
+
+  .home .intent {
+    padding: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home .intent {
+    transition: none;
+  }
+}

@@ -147,7 +147,7 @@ export async function readAutoLendReview(own: OwnStateClient, diamond: Hex, draf
           )
         ).length;
   const base = replacedRecord(draft, facts);
-  const minFill = resolvedMinFill(draft.parsed, facts.floor, base);
+  const minFill = resolvedMinFill(draft.parsed, facts.floor, base, facts.unlent);
   const [risk, preset, instantRecord, ltvCap, handover, calm] = await Promise.all([
     readRiskNeed(own, diamond, draft.lending, draft.collateral),
     own.read((c) => readPresetFacts(c, diamond, account, draft.lending, draft.collateral, draft.slot, rollRunner)).then((x) => x.value),
@@ -276,7 +276,7 @@ export function blockText(b: SetupBlock, r: AutoLendReview, meta: TokenMetaMap |
     case 'belowFloor':
       return format('autoLend.blockFloor', { floor: amt(b.floor) });
     case 'minAboveFund':
-      return format(r.base !== null ? 'autoLend.blockMinAboveWaiting' : 'autoLend.blockMinAboveFund', { min: amt(b.minFill), fund: amt(setAsideAfter(r.draft, r.facts)) });
+      return format('autoLend.blockMinAboveWaiting', { min: amt(b.minFill), fund: amt(setAsideAfter(r.draft, r.facts)) });
     case 'balance':
       return format('autoLend.blockBalance', { have: amt(b.balance), need: amt(r.draft.parsed.fund) });
     case 'ltvCap':
@@ -311,7 +311,7 @@ export function autoLendReceipt(r: AutoLendReview, meta: TokenMetaMap | null, co
   const amount = (v: bigint): ReceiptRow['value'] => ({ kind: 'amount', asset: d.lending, amount: v });
   const base = r.base;
   const exposure = exposureOf(p, base);
-  const fundRows: ReceiptRow[] = base === null
+  const fundRows: ReceiptRow[] = base === null && p.fund > 0n && r.facts.unlent === 0n
     ? [{ label: text('autoLend.rowFund'), value: amount(p.fund), binding: true, movesOut: true }]
     : [
         p.fund > 0n
@@ -367,6 +367,7 @@ export function autoLendReceipt(r: AutoLendReview, meta: TokenMetaMap | null, co
     ),
     text('autoLend.loseVault'),
   ];
+  if (base === null && p.fund === 0n) consequences.push(text('autoLend.sharedBalanceNote'));
   consequences.push(...presetConsequences(r, copy));
   consequences.push(...calmConsequences(r.calm, copy));
   if (r.ltvCap === null) consequences.push(text('autoLend.loseLtvCapUnread'));

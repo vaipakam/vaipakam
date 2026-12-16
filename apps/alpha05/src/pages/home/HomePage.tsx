@@ -3,7 +3,6 @@ import { useAccount } from 'wagmi';
 import { getSupportedChain } from '../../chain/chains';
 import { WalletNeeded } from '../../shared/wallet/WalletNeeded';
 import { useCopy } from '../../shared/copy/useCopy';
-import { FeeDiscountConsent } from '../../shared/consent/FeeDiscountConsent';
 import { Faucet } from './Faucet';
 import { FirstRunCards } from './FirstRunCards';
 import { IntentChooser } from './IntentChooser';
@@ -31,23 +30,9 @@ function GlanceUnavailable() {
 }
 
 /**
- * Home (rulebook §4: positions with next action, deadlines, first-run
- * cards). Its writes: the reward claims of the rewards widget (RW-71,
- * through the shared claim flow), the fee-discount toggle (RW-07, behind the
- * Terms gate when turned on) and, on a testnet, the faucet (ACC-63); each
- * runs the shared signing flow (receipt, re-check, measured outcome).
- *
- * Order, by what the reader needs first:
- * - an urgent protocol status (paused, keeper service paused, unreadable);
- * - with no wallet, the job chooser (ACC-05) and a connect prompt;
- * - with a wallet on a served network, the first-run cards (what needs the
- *   reader now), then the money glance (#4521: free in the vault, lent out,
- *   borrowed, ready to claim), then the wallet's book (payouts ready, the
- *   most urgent live loans with "See all", open offers), then on a
- *   testnet the faucet, then the job chooser, then rewards and VPFI,
- *   then the fee-discount setting; a wallet with nothing yet sees the faucet and the chooser
- *   right after the "nothing yet" line;
- * - a running protocol as one quiet line at the end.
+ * Home (rulebook §4) puts urgent status, balances and loan actions before
+ * onboarding and rewards. The rewards widget and the testnet faucet use
+ * the shared signing flow. Fee-discount consent lives in Rewards and Settings.
  */
 export function HomePage() {
   const { text } = useCopy();
@@ -60,33 +45,36 @@ export function HomePage() {
 
   return (
     <main className="page home" aria-labelledby="home-title">
-      <h1 id="home-title">{text('home.title')}</h1>
       {strip.urgent && strip.node}
       {!connected && (
-        <>
+        <div className="home-welcome">
+          <h1 id="home-title">{text('home.headline')}</h1>
           <IntentChooser />
-          <p className="tier-b">{text('home.connectPrompt')}</p>
-          <WalletNeeded testId="home-wallet-needed" />
-        </>
+          <div className="home-wallet-note">
+            <p className="tier-b">{text('home.connectPrompt')}</p>
+            <WalletNeeded testId="home-wallet-needed" />
+          </div>
+        </div>
       )}
       {connected && !served && (
         <>
+          <h1 id="home-title">{text('home.title')}</h1>
           <p className="tier-b">{text('home.unsupportedChain')}</p>
           <IntentChooser />
         </>
       )}
       {served && (
         <>
+          <header className="workspace-heading"><h1 id="home-title">{text('home.portfolio')}</h1></header>
           <VaultCodeBanner />
-          <FirstRunCards />
           <Suspense fallback={<p className="tier-b">{text('glance.reading')}</p>}>
             <MoneyGlance book={positionBook} />
           </Suspense>
           <YourPositions book={book} />
-          <Faucet />
           <IntentChooser />
+          <FirstRunCards />
+          <Faucet />
           <RewardsWidget />
-          <FeeDiscountConsent />
         </>
       )}
       {!strip.urgent && strip.node}

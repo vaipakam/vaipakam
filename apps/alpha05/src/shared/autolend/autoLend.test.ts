@@ -193,6 +193,20 @@ describe('what stops a setup before any dry run', () => {
 });
 
 describe('the setup call', () => {
+  it('opens another pair using the existing balance without adding funds', () => {
+    const unlent = 500n * E6;
+    const p = parseAutoLend(input({ amount: '1000' }), 6, 365, false, '2027-01-10', false, unlent);
+    if (!p.ok) throw new Error('expected a valid setup');
+    const d = autoLendDraft(USDC, WETH, p.parsed);
+    const f = facts({ unlent, balance: 0n, allowance: 0n });
+    const minimum = resolvedMinFill(p.parsed, f.floor, null, f.unlent);
+    expect(minimum).toBe(50n * E6);
+    expect(setupBlocks(d, f)).toEqual([]);
+    expect(setupSteps(d, minimum!, true, 99n).map((s) => s.functionName)).toEqual(['setLenderIntent']);
+    expect(setupCall(d, minimum!, 99n, null).args[3]).toBe(unlent);
+    expect(setupBlocks(d, { ...f, unlent: 0n })).toContainEqual({ kind: 'minAboveFund', minFill: f.floor });
+  });
+
   it('sends the terms and the funding as one batch, every step required, terms first', () => {
     const d = autoLendDraft(USDC, WETH, parsed({ proRata: true, setPeriod: true, lendUntil: '2027-03-01' }));
     const call = setupCall(d, 100n * E6, 99n, null);

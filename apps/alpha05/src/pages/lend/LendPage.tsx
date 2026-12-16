@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAccount } from 'wagmi';
+import { useMode } from '../../app/ModeContext';
 import { useOwnStateClient } from '../../chain/ownRail';
 import { getSupportedChain } from '../../chain/chains';
 import { AcceptOffer, LEND_ACCEPT_KEY } from '../../shared/accept/AcceptOffer';
@@ -76,6 +77,7 @@ function initialPair(chainId: number, suggested: readonly { address: Hex }[]): {
  */
 export function LendPage() {
   const { text, format } = useCopy();
+  const { isAdvanced } = useMode();
   const { status, chainId, address } = useAccount();
   const connected = status === 'connected';
   const walletChain = getSupportedChain(chainId);
@@ -245,12 +247,16 @@ export function LendPage() {
 
   return (
     <main className="page lend" aria-labelledby="lend-title">
-      <h1 id="lend-title">{text('lend.title')}</h1>
-      <p className="tier-a">{text('lend.intro')}</p>
-      <WhyLink summaryKey="lend.howSummary" detailKey="lend.howWhy" />
-      <p className="tier-b">
-        <Link to="/lend/now" data-testid="lend-now-link">{text('lend.lendNowLink')}</Link>
-      </p>
+      <header className="workspace-heading">
+        <h1 id="lend-title">{text('lend.title')}</h1>
+        <p className="tier-a">{text('lend.intro')}</p>
+        <WhyLink summaryKey="lend.howSummary" detailKey="lend.howWhy" />
+      </header>
+      {isAdvanced && !flowOpen && (
+        <p className="tier-b">
+          <Link to="/lend/now" data-testid="lend-now-link">{text('lend.lendNowLink')}</Link>
+        </p>
+      )}
       <StepNav label={text('lend.stepsLabel')} steps={[text('lend.stepPair'), text('lend.stepOffer'), text('lend.stepReview'), text('lend.stepSign')]} current={step} />
       {!connected && <p className="tier-b">{text('lend.connect')}</p>}
       {connected && walletChain === null && <p className="tier-b">{text('lend.unsupported')}</p>}
