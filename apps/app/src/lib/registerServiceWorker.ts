@@ -1,3 +1,5 @@
+import { isChainOnlyBuild } from './endpoints';
+
 /**
  * #2687 — registers the app's service worker (`sw/sw.ts`, built to
  * `/sw.js`) in production builds only, as the website spec requires.
@@ -23,6 +25,11 @@
  */
 export function registerServiceWorker(): void {
   if (!import.meta.env.PROD) return;
+  // #4431 — the chain-only copy touches no service worker at all. A
+  // path-style IPFS gateway serves every site from ONE origin, so the
+  // foreign-registration sweep below would unregister other sites' workers
+  // there, and a worker registered at scope '/' would answer for them.
+  if (isChainOnlyBuild(import.meta.env)) return;
   if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
   const container = navigator.serviceWorker;
   const origin = window.location.origin;

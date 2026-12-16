@@ -33,6 +33,7 @@ import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { copy } from '../content/copy';
 import { recordLastError } from '../diagnostics/lastError';
+import { appPathHref } from '../lib/appHref';
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -165,7 +166,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
           <button type="button" className="btn btn-primary" onClick={this.handleReload}>
             {copy.errorBoundary.reload}
           </button>
-          <a href="/" className="btn btn-secondary">
+          <a href={appPathHref('/')} className="btn btn-secondary">
             {copy.errorBoundary.home}
           </a>
         </div>
