@@ -58,58 +58,60 @@ export function SettingsPage() {
     <main className="page settings" aria-labelledby="settings-title">
       <h1 id="settings-title">{text('settings.title')}</h1>
 
-      <section className="home-section" aria-labelledby="settings-display" data-testid="settings-display">
-        <h2 id="settings-display">{text('settings.displayTitle')}</h2>
-        <p className="tier-b">{text('settings.displayLead')}</p>
+      <details className="settings-disclosure" open data-testid="settings-display">
+        <summary><h2>{text('settings.displayTitle')}</h2></summary>
+        <div className="settings-disclosure-body">
+          <p className="tier-b">{text('settings.displayLead')}</p>
 
-        <fieldset className="settings-row" data-testid="settings-mode">
-          <legend>{text('settings.modeTitle')}</legend>
-          <div className="segment" role="group" aria-label={text('settings.modeTitle')}>
-            <button type="button" aria-pressed={mode === 'basic'} onClick={() => setMode('basic')}>
-              {text('shell.modeBasic')}
-            </button>
-            <button type="button" aria-pressed={mode === 'advanced'} onClick={() => setMode('advanced')}>
-              {text('shell.modeAdvanced')}
-            </button>
-          </div>
-          <p className="tier-b">{text(mode === 'advanced' ? 'settings.modeAdvanced' : 'settings.modeBasic')}</p>
-          <WhyLink summaryKey="settings.modeWhySummary" detailKey="shell.modeWhy" />
-        </fieldset>
-
-        <fieldset className="settings-row" data-testid="settings-theme">
-          <legend>{text('settings.themeTitle')}</legend>
-          <div className="segment" role="group" aria-label={text('settings.themeTitle')}>
-            {THEMES.map((t) => (
-              <button key={t} type="button" aria-pressed={preference === t} onClick={() => setPreference(t)} data-testid={`settings-theme-${t}`}>
-                {text(THEME_KEY[t])}
+          <fieldset className="settings-row" data-testid="settings-mode">
+            <legend>{text('settings.modeTitle')}</legend>
+            <div className="segment" role="group" aria-label={text('settings.modeTitle')}>
+              <button type="button" aria-pressed={mode === 'basic'} onClick={() => setMode('basic')}>
+                {text('shell.modeBasic')}
               </button>
-            ))}
-          </div>
-          <p className="tier-b" data-testid="settings-theme-state">
-            {preference === 'system'
-              ? format('settings.themeFollows', { theme: text(THEME_KEY[resolved]) })
-              : format('settings.themeChosen', { theme: text(THEME_KEY[preference]) })}
-          </p>
-        </fieldset>
+              <button type="button" aria-pressed={mode === 'advanced'} onClick={() => setMode('advanced')}>
+                {text('shell.modeAdvanced')}
+              </button>
+            </div>
+            <p className="tier-b">{text(mode === 'advanced' ? 'settings.modeAdvanced' : 'settings.modeBasic')}</p>
+            <WhyLink summaryKey="settings.modeWhySummary" detailKey="shell.modeWhy" />
+          </fieldset>
 
-        <fieldset className="settings-row" data-testid="settings-language">
-          <legend>{text('settings.languageTitle')}</legend>
-          <label className="select">
-            <span className="sr-only">{text('settings.languageTitle')}</span>
-            <select value={current} onChange={(e) => void i18n.changeLanguage(e.target.value)} data-testid="settings-language-select">
-              {LANGUAGES.map((l) => (
-                <option key={l.code} value={l.code} lang={l.code}>
-                  {l.label}
-                </option>
+          <fieldset className="settings-row" data-testid="settings-theme">
+            <legend>{text('settings.themeTitle')}</legend>
+            <div className="segment" role="group" aria-label={text('settings.themeTitle')}>
+              {THEMES.map((t) => (
+                <button key={t} type="button" aria-pressed={preference === t} onClick={() => setPreference(t)} data-testid={`settings-theme-${t}`}>
+                  {text(THEME_KEY[t])}
+                </button>
               ))}
-            </select>
-          </label>
-          <p className="tier-b" data-testid="settings-language-state">
-            {text(translated ? 'settings.languageTranslated' : 'settings.languageEnglish')}
-          </p>
-          <p className="tier-b">{text('settings.languageStored')}</p>
-        </fieldset>
-      </section>
+            </div>
+            <p className="tier-b" data-testid="settings-theme-state">
+              {preference === 'system'
+                ? format('settings.themeFollows', { theme: text(THEME_KEY[resolved]) })
+                : format('settings.themeChosen', { theme: text(THEME_KEY[preference]) })}
+            </p>
+          </fieldset>
+
+          <fieldset className="settings-row" data-testid="settings-language">
+            <legend>{text('settings.languageTitle')}</legend>
+            <label className="select">
+              <span className="sr-only">{text('settings.languageTitle')}</span>
+              <select value={current} onChange={(e) => void i18n.changeLanguage(e.target.value)} data-testid="settings-language-select">
+                {LANGUAGES.map((l) => (
+                  <option key={l.code} value={l.code} lang={l.code}>
+                    {l.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p className="tier-b" data-testid="settings-language-state">
+              {text(translated ? 'settings.languageTranslated' : 'settings.languageEnglish')}
+            </p>
+            <p className="tier-b">{text('settings.languageStored')}</p>
+          </fieldset>
+        </div>
+      </details>
 
       {mode === 'advanced' && <InstallApp />}
 
@@ -139,22 +141,26 @@ export function SettingsPage() {
       {own && chain && <Keepers chain={chain} own={own} />}
       {own && chain && <ViewLinks chain={chain} own={own} />}
 
-      <section className="home-section" aria-labelledby="settings-alerts" data-testid="settings-alerts">
-        <h2 id="settings-alerts">{text('settings.alertsTitle')}</h2>
-        <p className="tier-b">{text('settings.alertsLead')}</p>
-        <Link className="btn" to="/alerts">
-          {text('settings.alertsOpen')}
-        </Link>
-      </section>
+      <details className="settings-disclosure" data-testid="settings-alerts">
+        <summary><h2>{text('settings.alertsTitle')}</h2></summary>
+        <div className="settings-disclosure-body">
+          <p className="tier-b">{text('settings.alertsLead')}</p>
+          <Link className="btn" to="/alerts">
+            {text('settings.alertsOpen')}
+          </Link>
+        </div>
+      </details>
 
-      <section className="home-section" aria-labelledby="settings-privacy" data-testid="settings-privacy">
-        <h2 id="settings-privacy">{text('settings.privacyTitle')}</h2>
-        <p className="tier-b" data-testid="settings-diagnostics">
-          {text('settings.diagnosticsNone')}
-        </p>
-        <p className="tier-b">{text('settings.storedHere')}</p>
-        <WhyLink summaryKey="settings.privacyWhySummary" detailKey="settings.privacyWhy" />
-      </section>
+      <details className="settings-disclosure" data-testid="settings-privacy">
+        <summary><h2>{text('settings.privacyTitle')}</h2></summary>
+        <div className="settings-disclosure-body">
+          <p className="tier-b" data-testid="settings-diagnostics">
+            {text('settings.diagnosticsNone')}
+          </p>
+          <p className="tier-b">{text('settings.storedHere')}</p>
+          <WhyLink summaryKey="settings.privacyWhySummary" detailKey="settings.privacyWhy" />
+        </div>
+      </details>
 
       <DataRights />
     </main>

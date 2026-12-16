@@ -19,40 +19,42 @@ export function InstallApp() {
   const worker = install.worker;
 
   return (
-    <section className="home-section" aria-labelledby="settings-install" data-testid="settings-install">
-      <h2 id="settings-install">{text('install.title')}</h2>
-      <div data-testid="settings-install-state" data-installed={install.installed || outcome === 'accepted' ? 'yes' : 'no'} data-prompt={install.canPrompt ? 'yes' : 'no'}>
-        {install.installed && outcome === null && <p className="tier-a">{text('install.installed')}</p>}
-        {outcome === 'accepted' && <p className="tier-a">{text('install.installedNow')}</p>}
-        {!install.installed && outcome !== 'accepted' && (
-          <>
-            <p className="tier-b">{text('install.lead')}</p>
-            {install.canPrompt && (
-              <p className="actions">
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  data-testid="settings-install-button"
-                  onClick={() => void promptInstall().then((o) => setOutcome(o === 'unavailable' ? null : o))}
-                >
-                  {text('install.button')}
-                </button>
-              </p>
-            )}
-            {outcome === 'dismissed' && <p className="tier-b">{text('install.dismissed')}</p>}
-            {!install.canPrompt && outcome === null && <p className="tier-a">{text(install.ios ? 'install.ios' : 'install.notOffered')}</p>}
-          </>
+    <details className="settings-disclosure" data-testid="settings-install">
+      <summary><h2>{text('install.title')}</h2></summary>
+      <div className="settings-disclosure-body">
+        <div data-testid="settings-install-state" data-installed={install.installed || outcome === 'accepted' ? 'yes' : 'no'} data-prompt={install.canPrompt ? 'yes' : 'no'}>
+          {install.installed && outcome === null && <p className="tier-a">{text('install.installed')}</p>}
+          {outcome === 'accepted' && <p className="tier-a">{text('install.installedNow')}</p>}
+          {!install.installed && outcome !== 'accepted' && (
+            <>
+              <p className="tier-b">{text('install.lead')}</p>
+              {install.canPrompt && (
+                <p className="actions">
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    data-testid="settings-install-button"
+                    onClick={() => void promptInstall().then((o) => setOutcome(o === 'unavailable' ? null : o))}
+                  >
+                    {text('install.button')}
+                  </button>
+                </p>
+              )}
+              {outcome === 'dismissed' && <p className="tier-b">{text('install.dismissed')}</p>}
+              {!install.canPrompt && outcome === null && <p className="tier-a">{text(install.ios ? 'install.ios' : 'install.notOffered')}</p>}
+            </>
+          )}
+        </div>
+        <p className="tier-a">{text('install.files')}</p>
+        <p className="tier-a">{text('install.fresh')}</p>
+        {worker.kind === 'failed' && (
+          <Notice tone="warn" tier="B">
+            {format('install.workerFailed', { reason: worker.reason })}
+          </Notice>
         )}
+        {worker.kind === 'unsupported' && <p className="tier-b">{text('install.workerUnsupported')}</p>}
+        <WhyLink summaryKey="install.whySummary" detailKey="install.why" />
       </div>
-      <p className="tier-a">{text('install.files')}</p>
-      <p className="tier-a">{text('install.fresh')}</p>
-      {worker.kind === 'failed' && (
-        <Notice tone="warn" tier="B">
-          {format('install.workerFailed', { reason: worker.reason })}
-        </Notice>
-      )}
-      {worker.kind === 'unsupported' && <p className="tier-b">{text('install.workerUnsupported')}</p>}
-      <WhyLink summaryKey="install.whySummary" detailKey="install.why" />
-    </section>
+    </details>
   );
 }

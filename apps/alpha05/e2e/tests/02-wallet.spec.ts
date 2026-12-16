@@ -53,8 +53,9 @@ test('the connected wallet’s panel states the full address and network, copies
 });
 
 test('the capability line states what was read from the protocol contract', async ({ launchWallet }) => {
-  const { page } = await launchWallet('visitor');
+  const { page } = await launchWallet('visitor', { advanced: true });
   await page.goto('/');
+  await page.getByText('Network details', { exact: true }).click();
   // Read through the stand-in proxy route to the fixture Diamond: a count of
   // routed functions, never a guess. The unreadable wording must not appear.
   await expect(page.locator('.posture').getByText(/^Chain 84532: \d+ routed functions read from the protocol contract\./)).toBeVisible({ timeout: 60_000 });

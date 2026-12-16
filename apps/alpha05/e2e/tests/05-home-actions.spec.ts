@@ -94,7 +94,7 @@ test('the fee discount turns on and off with a measured outcome; with no Terms i
   const { page, flags } = await launchWallet('lender');
   await page.goto('/settings');
   await connectWallet(page);
-  const section = page.getByRole('region', { name: 'Fee discount' });
+  const section = page.getByTestId('settings-fees').getByRole('region', { name: 'Fee discount', exact: true });
   await expect(section).toHaveAttribute('data-consent', 'off', { timeout: 60_000 });
   await expect(section).toContainText('Fee discount on Base Sepolia: off.');
 
@@ -135,7 +135,7 @@ test('with Terms in force, turning the discount on asks for them first; turning 
   // Declined at Connect: the wallet keeps only its close-out actions, and
   // every action that takes on more keeps its own Terms gate.
   await closeOutOnly(page);
-  const section = page.getByRole('region', { name: 'Fee discount' });
+  const section = page.getByTestId('settings-fees').getByRole('region', { name: 'Fee discount', exact: true });
   await expect(section).toHaveAttribute('data-consent', 'off', { timeout: 60_000 });
 
   await section.getByRole('button', { name: 'Turn on' }).click();
@@ -180,7 +180,7 @@ test('a paused protocol closes the toggle in both directions and names the pause
     const { page, flags } = await launchWallet('lender');
     await page.goto('/settings');
     await connectWallet(page);
-    const section = page.getByRole('region', { name: 'Fee discount' });
+    const section = page.getByTestId('settings-fees').getByRole('region', { name: 'Fee discount', exact: true });
     await expect(section).toContainText('The protocol is paused, so this setting cannot be changed in either direction', { timeout: 60_000 });
     await expect(section).toContainText('Full and partial repayment and adding collateral stay open');
     await expect(section.getByRole('button', { name: /Turn (on|off)/ })).toHaveCount(0);

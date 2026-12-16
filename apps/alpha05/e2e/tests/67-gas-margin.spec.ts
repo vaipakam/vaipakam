@@ -65,7 +65,7 @@ test('a token write and a protocol write each mine with the margin over their es
 
   // A protocol write: turning the fee discount on from Settings.
   await page.goto('/settings');
-  const section = page.getByRole('region', { name: 'Fee discount' });
+  const section = page.getByTestId('settings-fees').getByRole('region', { name: 'Fee discount', exact: true });
   await expect(section).toHaveAttribute('data-consent', 'off', { timeout: 60_000 });
   start = await sc.pub.getBlockNumber();
   await section.getByRole('button', { name: 'Turn on' }).click();

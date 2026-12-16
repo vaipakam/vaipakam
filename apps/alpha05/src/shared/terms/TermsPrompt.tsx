@@ -112,7 +112,7 @@ export function TermsPrompt({
   return (
     <dialog
       ref={dialog}
-      className="terms-prompt"
+      className="terms-prompt terms-prompt--review"
       aria-labelledby="terms-title"
       onCancel={(e) => {
         // Escape never closes while the wallet or the chain is still working.
@@ -143,33 +143,39 @@ export function TermsPrompt({
         </li>
       </ul>
       <p className="tier-b">{text('terms.english')}</p>
-      <h3>{text('keyRisks.title')}</h3>
-      <p className="tier-b">{text('keyRisks.lead')}</p>
-      <KeyRiskList testId="terms-key-risks" />
-      {notice}
-      {session.settled ? (
-        <>
-          <p className="actions">{proceed}</p>
-          <p className="actions">
-            <button type="button" className="btn" onClick={close}>
-              {text('flow.close')}
-            </button>
-          </p>
-        </>
-      ) : (
-        <ActionFlow
-          tx={tx}
-          identity={identity}
-          reviewedFor={session.identity}
-          receipt={receipt}
-          recheck={recheck}
-          describeAsset={() => null}
-          explorer={chain.blockExplorer}
-          next={null}
-          after={(outcome) => (outcome.verdict === 'done' ? <p className="actions">{proceed}</p> : null)}
-          onClose={close}
-        />
-      )}
+      <div className="terms-review-layout">
+        <div className="terms-review-risks">
+          <h3>{text('keyRisks.title')}</h3>
+          <p className="tier-b">{text('keyRisks.lead')}</p>
+          <KeyRiskList testId="terms-key-risks" />
+        </div>
+        <div className="terms-review-action">
+          {notice}
+          {session.settled ? (
+            <>
+              <p className="actions">{proceed}</p>
+              <p className="actions">
+                <button type="button" className="btn" onClick={close}>
+                  {text('flow.close')}
+                </button>
+              </p>
+            </>
+          ) : (
+            <ActionFlow
+              tx={tx}
+              identity={identity}
+              reviewedFor={session.identity}
+              receipt={receipt}
+              recheck={recheck}
+              describeAsset={() => null}
+              explorer={chain.blockExplorer}
+              next={null}
+              after={(outcome) => (outcome.verdict === 'done' ? <p className="actions">{proceed}</p> : null)}
+              onClose={close}
+            />
+          )}
+        </div>
+      </div>
     </dialog>
   );
 }
