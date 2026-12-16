@@ -98,10 +98,13 @@ describe('an approval left by a stopped cleanup stays visible (#4431, Security #
       ),
     );
     const target = { chainId: 1, token: TOKEN, owner: ACCOUNT, spender: DIAMOND } as const;
-    // An earlier record reads zero and goes; its zero stays in the cache.
+    const notice = () => host.querySelector('[data-testid="chain-only-standing-approval"]');
+    // An earlier record reads zero. It stays and says so (Codex #4636 r6);
+    // its zero stays in the cache under its own key.
     await act(async () => noteStandingApproval(target));
     await settle();
-    expect(standingApprovals()).toHaveLength(0);
+    expect(standingApprovals()).toHaveLength(1);
+    expect(notice()?.textContent).toContain(copy.chainOnlyCopy.standingApprovalZero('USDC'));
     // A later cleanup fails with the approval in force; its read is held.
     chain.state.allowance = 1_000_000n;
     let release: () => void = () => {};
@@ -113,9 +116,44 @@ describe('an approval left by a stopped cleanup stays visible (#4431, Security #
     await act(async () => release());
     await settle();
     expect(standingApprovals()).toHaveLength(1);
-    expect(host.querySelector('[data-testid="chain-only-standing-approval"]')?.textContent).toContain(
-      copy.chainOnlyCopy.standingApproval('USDC', '1 USDC'),
+    expect(notice()?.textContent).toContain(copy.chainOnlyCopy.standingApproval('USDC', '1 USDC'));
+    await act(async () => root.unmount());
+    host.remove();
+  });
+
+  it('a zero reading never drops the record; only Dismiss does (Codex #4636 r6)', async () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <StandingApprovalNotice />
+        </QueryClientProvider>,
+      ),
     );
+    const notice = () => host.querySelector('[data-testid="chain-only-standing-approval"]');
+    // The approval's own transaction has not settled: the chain reads zero.
+    await act(async () => noteStandingApproval({ chainId: 1, token: TOKEN, owner: ACCOUNT, spender: DIAMOND }));
+    await settle();
+    expect(standingApprovals()).toHaveLength(1);
+    expect(notice()?.textContent).toContain(copy.chainOnlyCopy.standingApprovalZero('USDC'));
+    const buttons = [...host.querySelectorAll('button')].map((b) => b.textContent);
+    expect(buttons).toEqual([copy.chainOnlyCopy.standingApprovalDismiss]);
+    // Reading zero again keeps it.
+    await act(async () => client.invalidateQueries());
+    await settle();
+    expect(standingApprovals()).toHaveLength(1);
+    // The user's dismissal drops it.
+    const dismiss = [...host.querySelectorAll('button')].find(
+      (b) => b.textContent === copy.chainOnlyCopy.standingApprovalDismiss,
+    )!;
+    await act(async () => dismiss.click());
+    await settle();
+    expect(standingApprovals()).toHaveLength(0);
+    expect(notice()).toBeNull();
+    expect(chain.state.sent).toEqual([]);
     await act(async () => root.unmount());
     host.remove();
   });

@@ -705,6 +705,8 @@
       "formReset": "The figures were read again through the new source, so this form was reset. Check the figures and fill it in again.",
       "standingApproval": "A step was stopped when the figures were read again, before it could put back its approval of {{token}} for the platform. That approval now reads {{amount}}.",
       "standingApprovalUnread": "A step was stopped when the figures were read again, before it could put back its approval of {{token}} for the platform. The approval could not be read just now; check it in your wallet.",
+      "standingApprovalZero": "A step was stopped when the figures were read again, before it could put back its approval of {{token}} for the platform. That approval reads zero just now, but a transaction that has not settled yet could still set it. Check it in your wallet before you dismiss this.",
+      "standingApprovalDismiss": "Dismiss",
       "standingApprovalSwitch": "Switch your wallet to {{chain}} to remove it.",
       "standingApprovalRemove": "Remove this approval",
       "standingApprovalKeep": "Keep it",

@@ -5040,6 +5040,8 @@
       "figuresReadAgain": "Die Zahlen wurden neu gelesen; beginnen Sie diesen Schritt erneut.",
       "standingApproval": "Ein Schritt wurde gestoppt, als die Zahlen neu gelesen wurden, bevor er seine Freigabe von {{token}} für die Plattform zurücksetzen konnte. Diese Freigabe beträgt jetzt {{amount}}.",
       "standingApprovalUnread": "Ein Schritt wurde gestoppt, als die Zahlen neu gelesen wurden, bevor er seine Freigabe von {{token}} für die Plattform zurücksetzen konnte. Die Freigabe konnte gerade nicht gelesen werden; prüfen Sie sie in Ihrer Wallet.",
+      "standingApprovalZero": "Ein Schritt wurde beim erneuten Lesen der Zahlen angehalten, bevor er seine Freigabe von {{token}} für die Plattform zurücksetzen konnte. Diese Freigabe liest sich gerade als null, aber eine noch nicht abgeschlossene Transaktion könnte sie noch setzen. Prüfe sie in deiner Wallet, bevor du diesen Hinweis schließt.",
+      "standingApprovalDismiss": "Schließen",
       "standingApprovalSwitch": "Wechseln Sie Ihre Wallet zu {{chain}}, um sie zu entfernen.",
       "standingApprovalRemove": "Diese Freigabe entfernen",
       "standingApprovalKeep": "Behalten",
