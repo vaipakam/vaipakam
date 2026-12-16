@@ -84,6 +84,7 @@ export function TosNoticeBanner() {
   const copyRefusal = copyTermsRefusal(
     copyTermsVerdictFor({ version: notice.version, hash: notice.hash }),
     notice.version,
+    'notice',
   );
 
   const readLink = (

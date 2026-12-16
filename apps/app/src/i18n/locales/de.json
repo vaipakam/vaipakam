@@ -5048,7 +5048,7 @@
     "copyTerms": {
       "pageTitle": "Nutzungsbedingungen",
       "versionLine": "Version {{version}}, gültig ab {{effective}}",
-      "carriedNote": "Dies ist der genaue Text, den diese Kopie der App enthält. Der Fingerabdruck oben wird daraus berechnet und ist der, den die Chain für diese Version speichert.",
+      "carriedNote": "Dies ist der genaue Text, den diese Kopie der App enthält, und der Fingerabdruck oben wird daraus berechnet. Ob die Chain für diese Version denselben Fingerabdruck speichert, steht unten.",
       "notCarried": "Diese Kopie der App enthält Version {{version}} der Bedingungen nicht.",
       "noneCarried": "Diese Kopie der App enthält keinen Text der Bedingungen.",
       "otherVersions": "Versionen in dieser Kopie",
@@ -5059,7 +5059,9 @@
       "chainRecordUnread": "Der Eintrag der Chain konnte gerade nicht gelesen werden.",
       "chainMatches": "Die Chain erfasst diese Version mit demselben Fingerabdruck, hier aus dem Text unten neu berechnet.",
       "chainDiffers": "Die Chain erfasst diese Version mit einem anderen Fingerabdruck als dem des Textes unten.",
-      "chainOtherVersion": "Die Chain erfasst Version {{version}} als die geltende; diese Seite zeigt Version {{shown}}."
+      "chainOtherVersion": "Die Chain erfasst Version {{version}} als die geltende; diese Seite zeigt Version {{shown}}.",
+      "predatesNotice": "Die Chain nennt Version {{version}} der Bedingungen, die neuer ist als diese Kopie der App (sie enthält bis Version {{newest}}); das Akzeptieren wird hier daher nicht angeboten. Dieser Hinweis allein ändert nicht, was diese Wallet jetzt tun kann. Um Version {{version}} zu lesen und zu akzeptieren, nutzen Sie die Hauptseite oder eine neuere Kopie.",
+      "mismatchNotice": "Der Text der Bedingungen in dieser Kopie der App stimmt nicht mit Version {{version}} überein, wie die Chain sie speichert; das Akzeptieren wird hier daher nicht angeboten. Dieser Hinweis allein ändert nicht, was diese Wallet jetzt tun kann."
     }
   },
   "contractError": {

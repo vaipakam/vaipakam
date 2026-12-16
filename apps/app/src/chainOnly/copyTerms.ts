@@ -48,11 +48,26 @@ export function copyTermsVerdictFor(
 }
 
 /** Why the copy offers no accept for this verdict, or null when it does. */
-export function copyTermsRefusal(verdict: CopyTermsVerdict | null, chainVersion: number): string | null {
+/**
+ * Where the refusal is shown. `gate`: the Terms gate, which only renders
+ * while the wallet may not open a position, so the line says so. `notice`:
+ * anywhere else (an optional or not-yet-effective version, the write
+ * refusal), where the line says only that accepting is not offered here.
+ */
+export type CopyTermsRefusalScope = 'gate' | 'notice';
+
+export function copyTermsRefusal(
+  verdict: CopyTermsVerdict | null,
+  chainVersion: number,
+  scope: CopyTermsRefusalScope,
+): string | null {
   if (!verdict || verdict.kind === 'match') return null;
-  return verdict.kind === 'predates'
-    ? copy.copyTerms.predates(String(chainVersion), String(verdict.newest))
-    : copy.copyTerms.mismatch(String(chainVersion));
+  const v = String(chainVersion);
+  if (verdict.kind === 'predates') {
+    const newest = String(verdict.newest);
+    return scope === 'gate' ? copy.copyTerms.predates(v, newest) : copy.copyTerms.predatesNotice(v, newest);
+  }
+  return scope === 'gate' ? copy.copyTerms.mismatch(v) : copy.copyTerms.mismatchNotice(v);
 }
 
 /** The refusal of an `acceptTerms` write for Terms this copy does not carry. */
@@ -77,6 +92,6 @@ export function assertCopyCarriesTerms(
   const version = Number(args[0]);
   const hash = typeof args[1] === 'string' ? args[1] : '';
   const verdict = copyTermsVerdict(terms, { version, hash });
-  const refusal = copyTermsRefusal(verdict, version);
+  const refusal = copyTermsRefusal(verdict, version, 'notice');
   if (refusal) throw new CopyTermsNotCarriedError(refusal);
 }

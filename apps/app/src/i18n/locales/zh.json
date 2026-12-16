@@ -5048,7 +5048,7 @@
     "copyTerms": {
       "pageTitle": "服务条款",
       "versionLine": "第 {{version}} 版，自 {{effective}} 起生效",
-      "carriedNote": "这是此应用副本所携带的原文。上方的指纹由该原文计算得出，也正是链上为此版本记录的指纹。",
+      "carriedNote": "这是此应用副本所载的确切文本，上方的指纹即由它计算得出。链上是否为此版本记录了相同的指纹，见下方。",
       "notCarried": "此应用副本不包含第 {{version}} 版条款。",
       "noneCarried": "此应用副本不包含任何条款原文。",
       "otherVersions": "此副本包含的版本",
@@ -5059,7 +5059,9 @@
       "chainRecordUnread": "目前无法读取链上记录。",
       "chainMatches": "链上以相同的指纹记录此版本，该指纹在此处根据下方正文重新计算。",
       "chainDiffers": "链上为此版本记录的指纹与下方正文不同。",
-      "chainOtherVersion": "链上记录的现行版本为第 {{version}} 版；此页面显示第 {{shown}} 版。"
+      "chainOtherVersion": "链上记录的现行版本为第 {{version}} 版；此页面显示第 {{shown}} 版。",
+      "predatesNotice": "链上指明的是条款第 {{version}} 版，比此应用副本更新（它收录到第 {{newest}} 版），因此这里不提供接受。此通知本身不会改变此钱包现在能做的事。要阅读并接受第 {{version}} 版，请使用主站或更新的副本。",
+      "mismatchNotice": "此应用副本所载的条款文本与链上记录的第 {{version}} 版不一致，因此这里不提供接受。此通知本身不会改变此钱包现在能做的事。"
     }
   },
   "contractError": {
