@@ -5008,6 +5008,10 @@
       "autoLendStale": "Le dernier relevé du registre de marché date de plus d’un jour ; aucun chiffre n’est donc affiché.",
       "autoLendNotComputed": "Pas encore de relevé de l’argent Auto-lend pour cet actif.",
       "autoLendUnsettled": "Certains relevés ont été pris à un bloc que le réseau n’avait pas encore déclaré finalisé."
+    },
+    "chainOnlyCopy": {
+      "title": "Cette copie de l’application ne lit que la chaîne",
+      "body": "Elle lit via votre portefeuille ou des points d’accès publics du réseau, et ces points d’accès voient ce que vous consultez. Les fonctions qui ont besoin de nos services sont désactivées ici. Si vous connectez un portefeuille mobile, son relais voit les informations de connexion, jamais vos clés."
     }
   },
   "contractError": {
