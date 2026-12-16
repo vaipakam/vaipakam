@@ -1733,6 +1733,10 @@
       "internal": true,
       "message": "The basket accept did not hand its assets to the loan as expected. This is a platform fault; please retry later."
     },
+    "BasketMatchNeedsBaskets": {
+      "actor": "user",
+      "message": "Only two basket offers can be matched here. Match an offer with one collateral through the ordinary match."
+    },
     "BasketLegsInvalid": {
       "actor": "user",
       "message": "A basket names two or three different collateral assets, none of them the asset being lent, each a plain token. Change the assets and try again."

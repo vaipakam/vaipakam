@@ -72,6 +72,11 @@
       "issue": "#4537",
       "why": "the one basket liquidation entry; the keeper's basket pass is part D of the basket work and ships disarmed"
     },
+    "BasketMatchFacet.matchBasketOffers(uint256,uint256)": {
+      "class": "gap",
+      "issue": "#4537",
+      "why": "the match of a lender basket offer with a borrower basket offer; the keeper's basket pass is part D of the basket work and ships disarmed"
+    },
     "CollectionOfferFacet.createCollectionOffer(struct:LibVaipakam.CreateOfferParams,struct:LibCollateralSet.SetInput,uint16,uint256[],uint64)": {
       "class": "user",
       "why": "the lender posts its own collection offer, funded from its own wallet"

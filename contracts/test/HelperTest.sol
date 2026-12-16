@@ -18,6 +18,7 @@ import {BasketSlotFacet} from "../src/facets/BasketSlotFacet.sol";
 import {BasketSaleFacet} from "../src/facets/BasketSaleFacet.sol";
 import {BasketLiquidationFacet} from "../src/facets/BasketLiquidationFacet.sol";
 import {BasketReduceFacet} from "../src/facets/BasketReduceFacet.sol";
+import {BasketMatchFacet} from "../src/facets/BasketMatchFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
 import {SignedOfferMatchFacet} from "../src/facets/SignedOfferMatchFacet.sol";
@@ -877,6 +878,14 @@ contract HelperTest {
         selectors[0] = BasketReduceFacet.bookBasketReduce.selector;
         selectors[1] = BasketReduceFacet.previewBasketReduce.selector;
         selectors[2] = BasketReduceFacet.previewBasketSale.selector;
+    }
+
+    /// @dev #4537 A3b-2 — `BasketMatchFacet`. Mirrors
+    ///      `DeployDiamond._getBasketMatchSelectors`.
+    function getBasketMatchFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](2);
+        selectors[0] = BasketMatchFacet.matchBasketOffers.selector;
+        selectors[1] = BasketMatchFacet.previewBasketMatch.selector;
     }
 
     /// @dev #4537 part C2 — `BasketLiquidationFacet`. Mirrors
