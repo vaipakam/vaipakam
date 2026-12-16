@@ -15,7 +15,7 @@ const INTENTS = ['/borrow', '/lend', '/rent', '/rent?side=owner', '/positions'];
 test('with no wallet, Home leads with the job chooser and states the protocol is running', async ({ launchWallet }) => {
   const { page } = await launchWallet('visitor', { preAuthorized: false });
   await page.goto('/');
-  const chooser = page.getByRole('region', { name: 'I want to…' });
+  const chooser = page.getByRole('region', { name: 'Actions', exact: true });
   await expect(chooser).toBeVisible();
   const hrefs = await chooser.locator('a.intent').evaluateAll((links) => links.map((a) => a.getAttribute('href')));
   expect(hrefs).toEqual(INTENTS);
@@ -23,7 +23,7 @@ test('with no wallet, Home leads with the job chooser and states the protocol is
   await expect(page.getByText('Protocol status on Base Sepolia: running.')).toBeVisible({ timeout: 60_000 });
   // The chooser comes before the quiet status line: a newcomer meets a job first.
   const order = await page.locator('main').evaluate((main) => {
-    const chooserTop = main.querySelector('#home-intent')!.getBoundingClientRect().top;
+    const chooserTop = main.querySelector('section[aria-labelledby="home-intent"]')!.getBoundingClientRect().top;
     const status = [...main.querySelectorAll('p')].find((p) => p.textContent?.startsWith('Protocol status'))!;
     return chooserTop < status.getBoundingClientRect().top;
   });
@@ -38,7 +38,7 @@ test('a wallet with nothing yet sees the first-run cards, "nothing yet" and the 
   await expect(cards.locator('[data-card]')).toHaveCount(4);
   await expect(cards.locator('[data-card="rate"]')).toContainText('A fixed rate you agree');
   await expect(page.getByText('Nothing yet on Base Sepolia: no live loans, open offers or payouts.')).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByRole('region', { name: 'I want to…' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Actions', exact: true })).toBeVisible();
   // The sync chip names how long ago and through which source the book was read.
   // The book's own stamp (a direct child of the page; the rewards section
   // carries its own).
