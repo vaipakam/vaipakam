@@ -14,6 +14,7 @@
  * the platform-level consent toggle, and deposit/withdraw with the
  * standard review receipt before signing.
  */
+import { useLocation } from 'react-router-dom';
 import { useEffect, useMemo, useState } from 'react';
 import { CircleCheck, Coins, LoaderCircle } from 'lucide-react';
 import { useWalletModal } from '../chain/walletModal';
@@ -56,6 +57,10 @@ import { ReviewReceipt, type ReceiptData } from '../components/ReviewReceipt';
 type VaultAction = 'deposit' | 'withdraw';
 
 export function Vpfi() {
+  // The section fragment from the router's location: in the chain-only
+  // copy the browser's hash is the route itself (#/help#risks), so
+  // window.location.hash would name the route, not the section (#4431).
+  const { hash: routeHash } = useLocation();
   const {
     readChain,
     address,
@@ -470,7 +475,7 @@ export function Vpfi() {
   // mirrors.
   useEffect(() => {
     if (vpfi.isLoading) return;
-    const hash = window.location.hash;
+    const hash = routeHash;
     if (!hash) return;
     let id = hash.slice(1);
     try {
@@ -484,7 +489,7 @@ export function Vpfi() {
       document.getElementById(id)?.scrollIntoView();
     });
     return () => cancelAnimationFrame(raf);
-  }, [vpfi.isLoading, isConnected]);
+  }, [vpfi.isLoading, isConnected, routeHash]);
 
   // ---- Page states -------------------------------------------------
   // #3824 — the chain's own "not installed" declaration, written by the

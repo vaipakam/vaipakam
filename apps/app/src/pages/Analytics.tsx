@@ -29,6 +29,7 @@
  * page exists to avoid — and "unknown" is kept distinct from "fresh",
  * because an unreachable indexer must never read as an up-to-date one.
  */
+import { useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { copy } from '../content/copy';
@@ -97,6 +98,10 @@ function Stat({ label, value }: { label: string; value: number | undefined }) {
 }
 
 export function Analytics() {
+  // The section fragment from the router's location: in the chain-only
+  // copy the browser's hash is the route itself (#/help#risks), so
+  // window.location.hash would name the route, not the section (#4431).
+  const { hash: routeHash } = useLocation();
   // READ CHAIN, not `useChainId()`. This page is a marketing deep-link
   // target, so most arrivals have NO wallet — and `useChainId()` reports
   // mainnet (1) for them, which is not a chain this deployment indexes.
@@ -249,7 +254,7 @@ export function Analytics() {
   // the bug.
   const scrolledTo = useRef<string | null>(null);
   useEffect(() => {
-    const hash = window.location.hash;
+    const hash = routeHash;
     if (!hash) return;
     let id = hash.slice(1);
     try {
@@ -265,7 +270,7 @@ export function Analytics() {
       el.scrollIntoView();
     });
     return () => cancelAnimationFrame(raf);
-  }, [loading, unreachable, uninitialized]);
+  }, [loading, unreachable, uninitialized, routeHash]);
 
   return (
     <div className="an-page">
