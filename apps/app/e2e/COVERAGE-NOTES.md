@@ -2074,3 +2074,9 @@ Money waiting to lend on a pair, by loan term (#4147) — on the Rate Desk, from
 ## Lending in one asset on one network (#4147)
 
 Lending in one asset on one network (#4147) — on the Rate Desk, beside the pair view: from the chain's market ledger (`getMarketLedger`), what the ledger counts as available in Auto-lend slots (stated as the ledger's figure, with its limits and the borrow preview as the binding answer), the money set aside in lending balances, what is lent on every route and the parts lent from slots and through the instant market, read live; from the indexer's `/market/asset-depth`, the open offers on the book and signed offers in that asset across every collateral, with their block; the flash-loan line as not available yet (#4150). Each figure names its source; the two sources are never added; a figure that cannot be read, a source too large to read, the signed total held back while a re-read after replaced blocks is pending, and a refused answer are each stated.
+
+<a id="cov-basket-accept-screen"></a>
+
+## Basket offer accept screen (#4537 part F)
+
+`/basket-accept?offer=N&chain=C`: the Offer Book sends a basket row there whichever side posted it (and an old `/borrow` or `/lend` link redirects there); the row states the basket's assets (lender) or amounts (borrower), or that its legs are not read yet. Accepting a lender's basket, the borrower picks two or three named assets and amounts, and each leg's lowest accepted liquidation line is the line `basketLegOpeningCap` reports now (never typed); accepting a borrower's basket, the lender may set a cap per asset. Before signing it shows each leg's cap and line now and the chain's opening verdict for exactly those legs (borrowing power and opening health factor, or the refusal); the signer re-reads offer, legs, lines and verdict and refuses on any change, then signs the typed `BasketAcceptTerms`; it states that the per-asset access check has no preview
