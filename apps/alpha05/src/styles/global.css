@@ -766,7 +766,7 @@ h1 {
   max-inline-size: min(34rem, 100%);
   overflow-wrap: anywhere;
 }
-.delegation-warning .notice {
+.delegation-warning > div {
   margin: 0;
 }
 .wallet-full {

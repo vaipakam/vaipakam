@@ -59,7 +59,9 @@ test('a confirmed delegation lives in the wallet menu and a changed delegate bri
   const delegate = KNOWN_DELEGATORS[0]!.delegate;
   await anvilRpc('anvil_setCode', [account.address, `0xef0100${delegate.slice(2)}`]);
   await page.goto('/');
-  await connectWallet(page);
+  // The pre-authorized test wallet reconnects on its own. The shared picker
+  // helper's MetaMask fallback could also match the confirmation under test.
+  await expect(page.getByTestId('wallet-chip')).toBeVisible({ timeout: 60_000 });
   const header = page.locator('header.topbar');
   const warning = header.getByTestId('delegation-wallet');
   await expect(warning).toContainText(delegate, { timeout: 60_000 });
