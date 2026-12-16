@@ -5283,6 +5283,7 @@
     "OfferExpiryInPast": "Offer expiry must be a future timestamp. Pick a deadline at least 1 second past now.",
     "AdvanceRateOutOfRange": "The advance rate is outside the range the platform allows.",
     "AonRequiresSingleValueAmount": "All-or-Nothing offers require single-value amount (min equal to max). Adjust the range so both ends match.",
+    "BasketMatchNeedsBaskets": "Only two basket offers can be matched here. Match an offer with one collateral through the ordinary match.",
     "AdvanceCapitalShort": "The slot owner's lending balance in this asset is less than the advance. Ask for less, or choose another slot.",
     "FlashFeeBoundsUnset": "Flash lending cannot be switched on until the bounds on a lender's fee have been set. Nothing changed.",
     "NoDexPool": "No DEX liquidity pool found for this asset.",
