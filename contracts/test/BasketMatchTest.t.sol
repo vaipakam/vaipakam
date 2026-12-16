@@ -283,7 +283,7 @@ contract BasketMatchTest is SetupTest {
                 minFillAmount: 100 ether,
                 requiresKeeperAuth: false,
                 lendUntil: 0,
-                acceptsProRata: false
+                acceptsProRata: true // the borrower offer is pro-rata
             }),
             named,
             true,
@@ -306,11 +306,11 @@ contract BasketMatchTest is SetupTest {
         for (uint256 i; i < legs.length; ++i) {
             assets[i + 1] = legs[i];
         }
-        vm.warp(((block.timestamp / 1 hours) + 1) * 1 hours);
+        vm.warp(((vm.getBlockTimestamp() / 1 hours) + 1) * 1 hours);
         SaleFloorFacet(address(diamond)).checkpointHourlyPrices(assets);
-        vm.warp(block.timestamp + 1 hours);
+        vm.warp(vm.getBlockTimestamp() + 1 hours);
         SaleFloorFacet(address(diamond)).checkpointHourlyPrices(assets);
-        vm.warp(block.timestamp + 1 hours);
+        vm.warp(vm.getBlockTimestamp() + 1 hours);
     }
 
     function _one(address a) internal pure returns (address[] memory l) {
