@@ -18,6 +18,7 @@ import { holdsFlow, useStoredValue } from '../../shared/tx/txStore';
 import { useMounted } from '../../shared/tx/useReviewRefresh';
 import { useTrackedTx } from '../../shared/tx/useTrackedTx';
 import type { LegOutcome } from '../../shared/tx/outcome';
+import { SectionHeading } from '../../shared/ui/SectionHeading';
 import { ActionFlow, reviewIdentity, type Recheck } from '../../shared/ui/ActionFlow';
 import { Notice } from '../../shared/ui/Notice';
 import { formatUtc } from '../../shared/ui/format';
@@ -151,7 +152,7 @@ export function RiskSettings({ chain, own }: { chain: SupportedChain; own: OwnSt
 
   return (
     <section className="home-section" aria-labelledby="settings-risk" data-testid="settings-risk">
-      <h2 id="settings-risk">{text('riskSettings.title')}</h2>
+      <SectionHeading id="settings-risk">{text('riskSettings.title')}</SectionHeading>
       {s === null && status.state === 'failed' && (
         <Notice tone="warn" tier="A">
           {format('risk.failed', { reason: status.error ?? 'no answer' })}{' '}

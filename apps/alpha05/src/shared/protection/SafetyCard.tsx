@@ -8,6 +8,7 @@ import { useCopy } from '../copy/useCopy';
 import { WhyLink } from '../help/WhyLink';
 import { useOwnRead } from '../reads/useOwnRead';
 import { copyText } from '../address/AddressBook';
+import { SectionHeading } from '../ui/SectionHeading';
 import { FormField } from '../ui/FormField';
 import { Notice } from '../ui/Notice';
 import { OwnStamp } from '../ui/OwnStamp';
@@ -120,7 +121,7 @@ export function SafetyCard({ own, chain }: { own: OwnStateClient; chain: Support
 
   return (
     <section className="home-section" aria-labelledby="vault-safety" data-testid="vault-safety">
-      <h2 id="vault-safety">{text('safety.cardTitle')}</h2>
+      <SectionHeading id="vault-safety">{text('safety.cardTitle')}</SectionHeading>
       {answered && (answer === null || (f && !answerFitsHere && !answerControlled.checking)) && (
         <Notice tone="warn" tier="A">
           <span data-testid="recovery-answer-unfit">
