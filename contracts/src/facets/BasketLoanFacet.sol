@@ -193,6 +193,27 @@ contract BasketLoanFacet is IVaipakamErrors {
         }
     }
 
+    /**
+     * @notice The collateral assets a basket fill of offer `offerId` opens
+     *         with, in leg order: the offer's legs composed with the legs the
+     *         basket entry staged (none staged refuses). Loan creation asks it
+     *         before the collateral opens, to gate each party's risk access
+     *         once per leg (#4537), so the gate reads the very legs the
+     *         opening will record.
+     * @dev    Callable only by the Diamond itself, during a basket fill.
+     * @param offerId The basket offer being filled.
+     * @return assets Each leg's asset.
+     */
+    function basketLegAssets(uint256 offerId) external view returns (address[] memory assets) {
+        if (msg.sender != address(this)) revert UnauthorizedCrossFacetCall();
+        LibVaipakam.BasketLeg[] memory legs =
+            _compose(LibVaipakam.storageSlot().offers[offerId], LibBasketStage.peek(offerId));
+        assets = new address[](legs.length);
+        for (uint256 i; i < legs.length; ++i) {
+            assets[i] = legs[i].asset;
+        }
+    }
+
     /// @dev The loan's legs from the offer's record and the acceptor's side.
     function _compose(LibVaipakam.Offer storage offer, LibVaipakam.BasketLeg[] memory side)
         private

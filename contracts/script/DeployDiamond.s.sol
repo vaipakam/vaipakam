@@ -2859,10 +2859,11 @@ contract DeployDiamond is Script, ArtifactRootBase {
     /// @dev Selectors for `BasketLoanFacet` (#4537 A3b) — the Diamond-only
     ///      steps that bring a basket's legs in and open them on the loan.
     function _getBasketLoanSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](3);
+        s = new bytes4[](4);
         s[0] = BasketLoanFacet.takeBasketCollateralIn.selector;
         s[1] = BasketLoanFacet.openBasketCollateral.selector;
         s[2] = BasketLoanFacet.basketTransactionValue.selector;
+        s[3] = BasketLoanFacet.basketLegAssets.selector;
     }
 
     /// @dev Selectors for `BasketAcceptFacet` (#4537 A3b) — accepting a
