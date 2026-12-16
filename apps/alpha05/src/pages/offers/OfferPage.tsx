@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useAccount } from 'wagmi';
 import { getSupportedChain, type SupportedChain } from '../../chain/chains';
@@ -404,6 +405,7 @@ function TakeAction({
   const termsGate = useTermsGate(`${OFFERS_ACCEPT_KEY}.terms`, chain, own);
   const [taking, setTaking] = useStoredValue<string>(`${OFFERS_ACCEPT_KEY}:offer`);
   const [pending, setPending] = useStoredValue<string>(`${OFFERS_ACCEPT_KEY}:pending`);
+  const reviewStart = useRef<HTMLDivElement>(null);
   // Which flow the held take is: a listing rented, a request taken, or a
   // loan. Kept with the take so a page whose read found no terms (a cancel
   // cleared them) reopens the same.
@@ -411,6 +413,13 @@ function TakeAction({
   const key = id.toString();
   const open = taking === key;
   const termsOpen = termsGate.session !== null;
+  const openReview = (offer: string) => {
+    setTaking(offer);
+    requestAnimationFrame(() => {
+      reviewStart.current?.focus({ preventScroll: true });
+      reviewStart.current?.scrollIntoView({ block: 'start' });
+    });
+  };
   const take = () => {
     setRental(rental);
     if (terms.data?.kind === 'needed') {
@@ -418,7 +427,7 @@ function TakeAction({
       termsGate.start(terms.data);
       return;
     }
-    setTaking(key);
+    openReview(key);
   };
   if (taking !== null && !open) {
     return (
@@ -451,7 +460,7 @@ function TakeAction({
           own={own}
           onAccepted={() => {
             termsGate.end();
-            if (pending !== null) setTaking(pending);
+            if (pending !== null) openReview(pending);
             setPending(null);
           }}
           onClose={() => {
@@ -487,7 +496,9 @@ function TakeAction({
         />
       )}
       {open && rental === null && (
-        <AcceptOffer flowKey={OFFERS_ACCEPT_KEY} source={storedSource(id)} chain={chain} own={own} meta={meta} terms={terms.data} onClose={() => setTaking(null)} />
+        <div ref={reviewStart} tabIndex={-1} className="offer-review-start" role="group" aria-label={text('offerPage.reviewTitle')}>
+          <AcceptOffer flowKey={OFFERS_ACCEPT_KEY} source={storedSource(id)} chain={chain} own={own} meta={meta} terms={terms.data} compactOutcome onClose={() => setTaking(null)} />
+        </div>
       )}
     </>
   );

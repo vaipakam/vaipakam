@@ -64,6 +64,8 @@ interface AcceptOfferProps {
   own: OwnStateClient;
   meta: TokenMetaMap | null;
   terms: TermsState | null;
+  /** Show the outcome and next action first, with the signed receipt expandable. */
+  compactOutcome?: boolean;
   /** `last`: the transaction's phase before the flow reset (`ActionFlow`). */
   onClose: (last?: TxPhase) => void;
   /** #3773 — the integrator a kit link named and the reader kept, signed
@@ -86,7 +88,7 @@ interface AcceptOfferProps {
  * the vault was credited and the collateral locked in it, for a lender what
  * left the wallet.
  */
-export function AcceptOffer({ flowKey, source, chain, own, meta, terms, onClose, integrator = null }: AcceptOfferProps) {
+export function AcceptOffer({ flowKey, source, chain, own, meta, terms, compactOutcome = false, onClose, integrator = null }: AcceptOfferProps) {
   const copy = useCopy();
   const { text, format } = copy;
   const config = useConfig();
@@ -648,6 +650,7 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, onClose,
         <ActionFlow
           tx={tx}
           publicQueue
+          finishOptions={compactOutcome ? { collapseReceipt: true } : undefined}
           identity={identity}
           reviewedFor={review?.identity ?? tx.frozen?.identity ?? identity}
           receipt={review ? acceptReceipt(review, meta, copy) : null}
