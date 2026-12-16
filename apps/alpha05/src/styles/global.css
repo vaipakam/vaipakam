@@ -1621,9 +1621,14 @@ a.btn {
   color: var(--text-body);
   font: inherit;
 }
-/* Settings › Keepers: one row per action, the checkbox at a tap target. */
+/* Keeper addresses and permission labels can be wider than a phone. */
+.keeper-settings {
+  overflow-wrap: anywhere;
+}
 .keeper-actions {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-inline-size: 0;
   gap: 6px;
   margin: 8px 0 0;
   padding: 0;
@@ -1636,6 +1641,9 @@ a.btn {
   min-height: var(--taptarget);
   padding: 6px 0;
   cursor: pointer;
+}
+.keeper-action > span {
+  min-inline-size: 0;
 }
 .keeper-action input {
   flex: none;
