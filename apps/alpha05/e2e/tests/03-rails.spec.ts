@@ -62,7 +62,8 @@ test('an index describing another protocol contract than this build is unknown, 
   await setIndexPosture('other-diamond');
   const { page } = await launchWallet('visitor');
   await page.goto('/');
-  const stamp = page.locator('.stamp-row .stamp');
+  const stamp = page.locator('#network-alerts .stamp-row');
   await expect(stamp).toContainText('Index position unknown: The index describes a different protocol contract than this build.');
   await expect(stamp).not.toContainText('Index at block');
+  await expect(page.getByRole('contentinfo').getByRole('link', { name: 'View network warning' })).toBeVisible();
 });

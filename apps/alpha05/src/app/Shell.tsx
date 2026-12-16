@@ -53,8 +53,7 @@ export function Shell() {
   const { caps, stale, chainId, error } = useCapabilities();
   const world = useWorldRail();
   const { freshness } = world;
-  const indexWarning = freshness.kind === 'stale' || freshness.kind === 'unavailable' ||
-    (freshness.kind === 'fresh' && (freshness.refreshError !== null || freshness.halted !== null));
+  const indexWarning = freshness.kind !== 'fresh' || freshness.refreshError !== null || freshness.halted !== null;
   const marketStatus = (
     <div className="stamp-row">
       <FreshnessStamp freshness={freshness} push={world.push.state} onRefresh={world.refresh} sources={world.sources} />

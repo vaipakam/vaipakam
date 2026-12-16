@@ -105,7 +105,7 @@ export const copy = {
     at: B('Index at block {{block}}, {{age}} ago.'),
     stale: A('The index has not advanced for {{age}}; world figures may be behind the chain.'),
     unavailable: A('Market data is unavailable ({{reason}}).'),
-    unknown: B('Index position unknown: {{reason}}'),
+    unknown: A('Index position unknown: {{reason}}'),
     halted: A('World figures will fall behind the chain: {{reason}}. The last scan is shown below.'),
     refreshFailed: A('The index could not be re-read ({{reason}}). World figures are from its last answer, aged below, and may be behind the chain.'),
     pushLive: B('Push live.'),
