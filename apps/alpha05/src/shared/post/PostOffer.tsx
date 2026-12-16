@@ -486,9 +486,6 @@ export function PostOffer({ flowKey, draft, chain, own, meta, terms, onEdit, onC
               confirmed={farFor === review.readAt}
               onConfirm={(yes) => setFarFor(yes ? review.readAt : null)}
             />
-            {riskNeed !== null && riskPair !== null && (
-              <RiskGate chain={chain} own={own} need={riskNeed} source={{ kind: 'pair', pair: riskPair }} pairLabel={pairLabel} onOpen={() => setRiskOpen(riskNeed)} />
-            )}
             {offersPage.kind === 'currentApp' && (
               // The receipt's consequences say why; this is the way there.
               <p className="tier-b">
@@ -543,6 +540,9 @@ export function PostOffer({ flowKey, draft, chain, own, meta, terms, onEdit, onC
           {blocker}
         </Notice>
       ))}
+      {tx.phase.kind === 'review' && riskOpen === null && riskNeed !== null && riskPair !== null && (
+        <RiskGate chain={chain} own={own} need={riskNeed} source={{ kind: 'pair', pair: riskPair }} pairLabel={pairLabel} onOpen={() => setRiskOpen(riskNeed)} />
+      )}
       {loadError !== null && (
         <Notice tone="warn" tier="A">
           {format('flow.unreadable', { reason: loadError })}{' '}

@@ -6993,12 +6993,12 @@ export const copy = {
     legOffer: B('Offer #{{id}} posted and open for borrowers'),
     legNoOffer: B('Offer posted'),
     noOffer: B('This transaction recorded no new offer from your wallet.'),
-    postSummary: B('Your wallet approves the amount if needed, then posts; nothing else is asked.'),
+    postSummary: B('Wallet prompts for this offer'),
     postWhy: C(
       "Posting an offer is one transaction, after an approval for exactly the amount you lend when your wallet's current approval does not cover it. Before your wallet opens, the app asks the protocol to try the offer as a dry run, and after any approval it tries it again: only an answer that it would go through lets the offer be sent. If anything stops it after an approval, the app asks your wallet to put the approval back to what it was, and says if that did not happen. Afterwards the app checks on the chain the offer it recorded and the amount that moved into your vault.",
       'lend-offer-review',
     ),
-    feeSummary: B('The borrower pays the initiation fee from what they receive; you lend the whole amount.'),
+    feeSummary: B('How the initiation fee is paid'),
     feeWhy: C(
       "The loan initiation fee is the borrower's: a share of the amount, charged once when a borrower takes your offer, in the lending asset, and taken from what they receive. You lend the whole amount, and the borrower owes it back in full with interest. Posting the offer charges you no fee. When interest is paid, the protocol keeps its share of it, at the rate in force when the loan opens; your fee-discount tier can lower that share while your fee-discount setting is on. The review shows today's rate and the most that share can take.",
       'lend-offer-fee',
@@ -8067,7 +8067,7 @@ export const copy = {
       'This app cannot follow or cancel a request yet, and no other page for it could be found. The protocol still lets you cancel it from five minutes after posting.',
     ),
     manageLink: B("Open the current app's Offers page"),
-    postSummary: B('Your wallet approves the collateral if needed, then posts; nothing else is asked.'),
+    postSummary: B('Wallet prompts for this request'),
     postWhy: C(
       "Posting a request is one transaction, after an approval for exactly the collateral when your wallet's current approval does not cover it. Before your wallet opens, the app asks the protocol to try the request as a dry run, and after any approval it tries it again: only an answer that it would go through lets the request be sent. If anything stops it after an approval, the app asks your wallet to put the approval back to what it was, and says if that did not happen. Afterwards the app checks on the chain the request it recorded and the collateral that moved into your vault.",
       'borrow-request-review',
