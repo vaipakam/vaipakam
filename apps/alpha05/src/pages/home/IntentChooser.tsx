@@ -6,7 +6,7 @@ interface Intent {
   id: string;
   to: string;
   title: CopyKey;
-  line: CopyKey;
+  line?: CopyKey;
 }
 
 /** ACC-05 and OFF-44's entry: the first choice is a job, never a protocol
@@ -15,23 +15,23 @@ interface Intent {
 const INTENTS: readonly Intent[] = [
   { id: 'borrow', to: '/borrow', title: 'home.intentBorrow', line: 'home.intentBorrowB' },
   { id: 'lend', to: '/lend', title: 'home.intentLend', line: 'home.intentLendB' },
-  { id: 'rent', to: '/rent', title: 'home.intentRent', line: 'home.intentRentB' },
-  { id: 'rent-out', to: '/rent?side=owner', title: 'home.intentRentOut', line: 'home.intentRentOutB' },
-  { id: 'manage', to: '/positions', title: 'home.intentManage', line: 'home.intentManageB' },
+  { id: 'rent', to: '/rent', title: 'home.intentRent' },
+  { id: 'rent-out', to: '/rent?side=owner', title: 'home.intentRentOut' },
+  { id: 'manage', to: '/positions', title: 'home.intentManage' },
 ];
 
-export function IntentChooser() {
+export function IntentChooser({ showHeading = true }: { showHeading?: boolean }) {
   const { text } = useCopy();
   return (
     <section className="home-section" aria-labelledby="home-intent">
-      <h2 id="home-intent">{text('home.intentTitle')}</h2>
+      <h2 id="home-intent" className={showHeading ? undefined : 'sr-only'}>{text('home.intentTitle')}</h2>
       <ul className="intents">
         {INTENTS.map((i) => (
           <li key={i.id}>
             <Link className="intent" to={i.to} data-intent={i.id}>
               <span className="intent-icon"><PlaceIcon place={i.to.split('?')[0]!} /></span>
               <span className="intent-title">{text(i.title)}</span>
-              <span className="intent-line">{text(i.line)}</span>
+              {i.line && <span className="intent-line">{text(i.line)}</span>}
             </Link>
           </li>
         ))}

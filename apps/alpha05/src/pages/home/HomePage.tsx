@@ -49,7 +49,7 @@ export function HomePage() {
       {!connected && (
         <div className="home-welcome">
           <h1 id="home-title">{text('home.headline')}</h1>
-          <IntentChooser />
+          <IntentChooser showHeading={false} />
           <div className="home-wallet-note">
             <p className="tier-b">{text('home.connectPrompt')}</p>
             <WalletNeeded testId="home-wallet-needed" />

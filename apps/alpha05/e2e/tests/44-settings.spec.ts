@@ -87,6 +87,12 @@ test('without a wallet: reached from the navigation; mode, theme and language ap
   // Without a wallet: no Terms read, no fee setting; privacy said plainly.
   await expect(page.getByTestId('settings-legal')).toContainText('Connect a wallet to see which Terms it has accepted.');
   await expect(page.getByTestId('settings-fees')).toHaveCount(0);
+  const privacy = page.getByTestId('settings-privacy');
+  await expect(page.getByTestId('settings-display')).toHaveAttribute('open', '');
+  await expect(page.getByTestId('settings-diagnostics')).toBeHidden();
+  await privacy.locator('summary').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('settings-diagnostics')).toBeVisible();
   await expect(page.getByTestId('settings-diagnostics')).toContainText('sends no error reports or diagnostics to any server');
 
   // Your data: choose a dark theme and Advanced, download, then erase; after
