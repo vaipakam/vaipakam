@@ -5,9 +5,10 @@
  */
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { erc20Abi } from 'viem';
+import { erc20Abi, isAddress } from 'viem';
 import { cleanTokenLabel } from '@vaipakam/lib/tokenLabel';
 import type { SupportedChain } from '../../chain/chains';
+import { AddressActions } from '../address/AddressActions';
 import { useCopy, type CopyKey } from '../copy/useCopy';
 import { WhyLink } from '../help/WhyLink';
 import { useAssetStandard } from '../nft/useStandard';
@@ -246,8 +247,8 @@ export function TokenSearch({
       {hits.length + local.length > 0 && (
         <ul className="token-hits">
           {hits.map((h) => (
-            <li key={h.address}>
-              <button type="button" className="token-hit" data-testid="token-hit" onClick={() => onPick(h.address)}>
+            <li key={h.address} className="token-hit" data-testid="token-hit">
+              <button type="button" className="token-hit-select" onClick={() => onPick(h.address)}>
                 <span className="token-hit-name">
                   {h.best.symbol} · {h.best.name}{' '}
                   {h.other ? (
@@ -258,18 +259,18 @@ export function TokenSearch({
                     <span className="badge">{format('trust.hitTier', { tier: text(TIER_KEY[rankTier(h.best.rank, null)]), rank: String(h.best.rank) })}</span>
                   )}
                 </span>
-                <span className="token-hit-address">{h.address}</span>
               </button>
+              {isAddress(h.address) ? <AddressActions address={h.address} explorer={chain.blockExplorer} token full /> : <code>{h.address}</code>}
             </li>
           ))}
           {local.map((s) => (
-            <li key={s.address}>
-              <button type="button" className="token-hit" data-testid="token-hit" onClick={() => onPick(s.address)}>
+            <li key={s.address} className="token-hit" data-testid="token-hit">
+              <button type="button" className="token-hit-select" onClick={() => onPick(s.address)}>
                 <span className="token-hit-name">
                   {assetName(s.address, meta)} <span className="badge">{text(s.test ? 'borrow.testBadge' : 'trust.hitUnranked')}</span>
                 </span>
-                <span className="token-hit-address">{s.address}</span>
               </button>
+              <AddressActions address={s.address} explorer={chain.blockExplorer} token full />
             </li>
           ))}
         </ul>
