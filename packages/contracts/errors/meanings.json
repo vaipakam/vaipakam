@@ -1902,6 +1902,16 @@
       "internal": true,
       "message": "Something went wrong inside the platform: a commitment's terms did not have the shape their kind requires. Nothing was changed."
     },
+    "CollateralTermsDiffer": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "Something went wrong inside the platform: the loan the platform stated for a collateral hold differs from what the borrower signed, or breaks the vault's own bounds. Nothing was changed."
+    },
+    "CollateralTermsSetAlready": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "Something went wrong inside the platform: a collateral hold's loan terms were already recorded, and the vault records them only once. Nothing was changed."
+    },
     "LienClassUnknown": {
       "actor": "nobody",
       "message": "Something went wrong inside the platform: a vault was asked to book a kind of lien it does not keep. Nothing was changed.",

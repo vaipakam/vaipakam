@@ -1358,6 +1358,11 @@ contract PrecloseFacet is
             bytes4(0)
         );
         LibLoan.migrateBorrowerPosition(loanId, newBorrower, previousBorrower);
+        // #3379 B3 part 2c-3c — state the continuing loan to the new
+        // borrower's vault now that its row's borrower token is final.
+        LibFacet.crossFacetCall(
+            abi.encodeWithSelector(CollateralLienFacet.stateCollateralTerms.selector, loanId), bytes4(0)
+        );
 
         // Burn ben's offer position NFT (offer is consumed)
         LibFacet.crossFacetCall(

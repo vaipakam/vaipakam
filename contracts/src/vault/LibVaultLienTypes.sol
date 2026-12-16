@@ -77,7 +77,25 @@ library LibVaultLienTypes {
         uint32 highestRateBps;
         uint16 ltvBps;
         bool fullTermMin;
+        /// @notice Where a collateral lien's terms came from (#3379 B3 part
+        ///         2c-3c): `TERMS_NONE` not yet recorded, `TERMS_SIGNED` the
+        ///         owner's accepted commitment (the Diamond's later statement
+        ///         of the loan must agree with it), `TERMS_STATED` the
+        ///         Diamond's statement alone (a row opened without an owner
+        ///         commitment, until a later #3379 B3 step binds every opening).
+        uint8 termsFrom;
     }
+
+    /// @notice `Lien.termsFrom`: no terms recorded.
+    uint8 internal constant TERMS_NONE = 0;
+    /// @notice `Lien.termsFrom`: from the owner's signed commitment.
+    uint8 internal constant TERMS_SIGNED = 1;
+    /// @notice `Lien.termsFrom`: stated by the Diamond, no commitment behind them.
+    uint8 internal constant TERMS_STATED = 2;
+    /// @notice The highest late fee any loan may carry, as a share of the
+    ///         principal (`LibVaipakam.LATE_FEE_CAP_BPS`): the vault bounds
+    ///         the late-fee cap a Diamond states for a signed row by it.
+    uint256 internal constant LATE_FEE_CAP_BPS = 500;
 
     /// @notice What a balance the owner keeps stands under, apart from its
     ///         row (which is deleted when drawn to zero while its loans are
@@ -93,6 +111,18 @@ library LibVaultLienTypes {
         uint256 renewCeiling;
         bool renewInterest;
         uint64 renewUntil;
+    }
+
+    /// @notice The loan terms an owner's commitment signs for the collateral
+    ///         lien it backs (#3379 B3 part 2c-3c): the most principal the
+    ///         loan may lend against it, the highest rate, the term and
+    ///         whether interest is owed for the whole term at least. Zero for
+    ///         a commitment that backs no collateral.
+    struct Obligation {
+        uint256 principal;
+        uint32 rateBps;
+        uint32 termSecs;
+        bool fullTermMin;
     }
 
     /// @notice The key of the lien of `class_` for `ref`.

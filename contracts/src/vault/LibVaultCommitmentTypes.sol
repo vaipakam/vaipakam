@@ -323,6 +323,37 @@ library LibVaultCommitmentTypes {
         return LT.NONE;
     }
 
+    /// @notice The loan terms an `Accept` signs for the collateral lien it
+    ///         backs (#3379 B3 part 2c-3c), read from its `amount` (the most
+    ///         principal: the offer's whole amount on a ranged lender offer,
+    ///         which a fill may lend less of), `interestRateBps` (the rate, or
+    ///         the acceptor's limit on a rate-linked offer), `durationDays`
+    ///         and `useFullTermInterest`. Zero for every other kind.
+    function obligationOf(uint8 kind, bytes memory terms) internal pure returns (LT.Obligation memory o) {
+        if (kind != KIND_ACCEPT) return o;
+        uint256 amount;
+        uint256 rate;
+        uint256 durationDays;
+        uint256 fullTerm;
+        // Word i of the terms is field i of the type after its type hash:
+        // amount 10, interestRateBps 12, durationDays 13,
+        // useFullTermInterest 21 (`ACCEPT_TYPE`, header fields 0 to 4).
+        assembly ("memory-safe") {
+            let base := add(terms, 0x20)
+            amount := mload(add(base, mul(10, 0x20)))
+            rate := mload(add(base, mul(12, 0x20)))
+            durationDays := mload(add(base, mul(13, 0x20)))
+            fullTerm := mload(add(base, mul(21, 0x20)))
+        }
+        if (rate > type(uint32).max || durationDays > type(uint32).max / 1 days || fullTerm > 1) {
+            revert CommitmentTermsMalformed(kind, terms.length);
+        }
+        o.principal = amount;
+        o.rateBps = uint32(rate);
+        o.termSecs = uint32(durationDays * 1 days);
+        o.fullTermMin = fullTerm == 1;
+    }
+
     /// @notice The Permit2 witness type string of `kind`.
     function witnessOf(uint8 kind) internal pure returns (string memory) {
         if (kind == KIND_SET_ASIDE) return SET_ASIDE_WITNESS;

@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibVaultLienTypes} from "../vault/LibVaultLienTypes.sol";
 
 /// @dev The vault entry the Diamond uses for a vault's balance record.
 interface IVaultLedgerEntry {
@@ -22,6 +23,7 @@ interface IVaultLedgerCode {
     function lienAdjust(uint8 class_, uint256 ref, address asset, uint256 tokenId, uint256 amount, bool up)
         external;
     function lienRekey(uint8 class_, uint256 fromRef, uint256 toRef) external;
+    function setCollateralTerms(uint256 loanId, LibVaultLienTypes.Lien calldata terms) external;
 }
 
 /**
@@ -72,6 +74,14 @@ library LibVaultLedger {
     /// @notice Move `user`'s vault's lien of `class_` from `fromRef` to `toRef`.
     function lienRekey(address user, uint8 class_, uint256 fromRef, uint256 toRef) internal {
         IVaultLedgerWrite(vaultOf(user)).ledger(abi.encodeCall(IVaultLedgerCode.lienRekey, (class_, fromRef, toRef)));
+    }
+
+    /// @notice #3379 B3 part 2c-3c — state, once, the terms of the loan
+    ///         behind `user`'s collateral lien for `loanId`. A lien opened
+    ///         under the owner's accepted commitment checks them against what
+    ///         the owner signed (`VaultLedger.setCollateralTerms`).
+    function setCollateralTerms(address user, uint256 loanId, LibVaultLienTypes.Lien memory terms) internal {
+        IVaultLedgerWrite(vaultOf(user)).ledger(abi.encodeCall(IVaultLedgerCode.setCollateralTerms, (loanId, terms)));
     }
 
     /// @notice `user`'s vault; refuses an account that has none.

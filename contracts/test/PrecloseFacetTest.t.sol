@@ -31,6 +31,9 @@ import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {VaipakamNFTFacet} from "../src/facets/VaipakamNFTFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
+import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.sol";
+import {VaultLedger} from "../src/vault/VaultLedger.sol";
+import {LibVaultLienTypes as LT} from "../src/vault/LibVaultLienTypes.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {FeeEntitlementFacet} from "../src/facets/FeeEntitlementFacet.sol";
@@ -1283,6 +1286,19 @@ contract PrecloseFacetTest is Test {
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
         assertEq(loan.borrower, newBorrower);
         vm.clearMockedCalls();
+
+        // #3379 B3 part 2c-3c — the new borrower's collateral row records
+        // the continuing loan with the borrower token the handover minted.
+        LT.Lien memory row = abi.decode(
+            VaipakamVaultImplementation(OfferCreateFacet(address(diamond)).getUserVault(newBorrower)).ledger(
+                abi.encodeCall(VaultLedger.lienOf, (LT.COLLATERAL, activeLoanId))
+            ),
+            (LT.Lien)
+        );
+        assertEq(row.ownToken, loan.borrowerTokenId, "row names the new borrower token");
+        assertEq(row.otherToken, loan.lenderTokenId);
+        assertEq(row.principalOwed, loan.principal);
+        assertEq(row.termsFrom, LT.TERMS_STATED);
     }
 
     /// @dev #4164 — a takeover offer on the active loan pledging `coll`.

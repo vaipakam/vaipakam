@@ -1486,7 +1486,7 @@ contract HelperTest {
     /// @dev #3685 — the collateral-lien entries, split off
     ///      EncumbranceMutateFacet. Mirrors `DeployDiamond._getCollateralLienSelectors`.
     function getCollateralLienFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](8);
+        selectors = new bytes4[](9);
         selectors[0] = CollateralLienFacet.releaseCollateralLien.selector;
         selectors[1] = CollateralLienFacet.decrementCollateralLien.selector;
         selectors[2] = CollateralLienFacet.incrementCollateralLien.selector;
@@ -1495,6 +1495,7 @@ contract HelperTest {
         selectors[5] = CollateralLienFacet.encumberLenderProceeds.selector;
         selectors[6] = CollateralLienFacet.returnCollateralAndRelien.selector;
         selectors[7] = CollateralLienFacet.pledgeRecordStep.selector;
+        selectors[8] = CollateralLienFacet.stateCollateralTerms.selector; // #3379 B3 2c-3c
     }
 
     function getRepayFacetSelectors()

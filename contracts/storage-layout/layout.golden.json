@@ -2391,6 +2391,7 @@
     "L|vault-ledger@3[bytes32]|10|8|uint64|liens[].stampedAt",
     "L|vault-ledger@3[bytes32]|11|0|uint16|liens[].ltvBps",
     "L|vault-ledger@3[bytes32]|11|2|bool|liens[].fullTermMin",
+    "L|vault-ledger@3[bytes32]|11|3|uint8|liens[].termsFrom",
     "L|vault-ledger@3[bytes32]|1|0|uint256|liens[].tokenId",
     "L|vault-ledger@3[bytes32]|2|0|uint256|liens[].amount",
     "L|vault-ledger@3[bytes32]|3|0|uint256|liens[].ownToken",
