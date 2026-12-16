@@ -48,6 +48,8 @@ import {
   type DeskLadder,
 } from '../../data/desk';
 import { beginFlow } from '../../chainOnly/walletReads';
+import { screenLegLabel, uncheckableOpeningLegs } from '../../contracts/acceptTokenScreen';
+import { gateUnknownText } from '../../data/tokenSecurity';
 
 const text = copy.desk.match;
 
@@ -60,7 +62,7 @@ export function MatchBand({
   decimals: number | undefined;
   symbol: string | undefined;
 }) {
-  const { address, walletChain, onSupportedChain } = useActiveChain();
+  const { address, walletChain, onSupportedChain, readChain } = useActiveChain();
   const publicClient = usePublicClient({ chainId: walletChain?.chainId });
   const { write } = useDiamondWrite();
   const queryClient = useQueryClient();
@@ -118,6 +120,24 @@ export function MatchBand({
   if (riskBlock.data !== 0) return null;
 
   const pairKey = `${pair.lenderOfferId}:${pair.borrowerOfferId}`;
+  // #4431 — a match opens a loan without the accept review, so the copy's
+  // opening rule for tokens is applied here: a build that runs no token
+  // check holds back a match with any non-curated ERC-20 leg, on either
+  // offer (Codex #4636 r7). Empty in the hosted app.
+  const lenderRow =
+    ladder.asks.flatMap((l) => l.offers).find((o) => Number(o.offerId) === pair.lenderOfferId) ?? null;
+  const borrowerRow =
+    ladder.bids.flatMap((l) => l.offers).find((o) => Number(o.offerId) === pair.borrowerOfferId) ?? null;
+  const tokenHold = uncheckableOpeningLegs(walletChain?.chainId ?? readChain.chainId, [
+    lenderRow,
+    borrowerRow,
+  ]);
+  const tokenHoldText =
+    tokenHold === 'unknown-offer'
+      ? copy.tokenSecurity.copyNotRun
+      : tokenHold.length > 0
+        ? gateUnknownText(screenLegLabel(tokenHold[0].key))
+        : null;
   const done = doneKey === pairKey;
   const error =
     errorState !== null && errorState.key === pairKey
@@ -132,6 +152,9 @@ export function MatchBand({
       if (!address || !walletChain || !publicClient) {
         throw new Error(copy.wallet.connectFirst);
       }
+      // The token rule again at the moment of sending, on the rows this
+      // render matched (the button is not rendered while it holds).
+      if (tokenHoldText !== null) throw new Error(tokenHoldText);
       // 1) Screen the MATCHER live (Codex #1145 round-5 P2):
       // `matchOffers` runs `LibVaipakam._assertNotSanctioned(msg.sender)`
       // (OfferMatchFacet.sol:296 — the matcher is the LIF recipient), so
@@ -192,10 +215,7 @@ export function MatchBand({
       // 3) The write.
       // #4321 — the loan this match opens, for the network fee card: the
       // matched amount the live preview just read, in the lender offer's
-      // lending asset.
-      const lenderRow = ladder.asks
-        .flatMap((l) => l.offers)
-        .find((o) => Number(o.offerId) === pair!.lenderOfferId);
+      // lending asset (`lenderRow`, found above).
       await write(
         flow, 'matchOffers',
         [BigInt(pair!.lenderOfferId), BigInt(pair!.borrowerOfferId)],
@@ -255,6 +275,8 @@ export function MatchBand({
       </span>
       {done ? (
         <span className="desk-match-band-done">{text.executed}</span>
+      ) : tokenHoldText !== null ? (
+        <span className="desk-match-band-error">{tokenHoldText}</span>
       ) : (
         <button
           type="button"

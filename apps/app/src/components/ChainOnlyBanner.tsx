@@ -7,10 +7,12 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link2Off } from 'lucide-react';
 import { copy } from '../content/copy';
-import { isChainOnlyBuild } from '../lib/endpoints';
+import { ensMainnetRpcEndpoints, isChainOnlyBuild } from '../lib/endpoints';
 import { useActiveChain } from '../chain/useActiveChain';
 import { chainDisplayName, getSupportedChain } from '../chain/chains';
+import { bumpClaimVerdictEpoch } from '../data/claimVerdictCache';
 import {
+  onReadAgain,
   resetCacheOnReadAgain,
   publicReadChainIds,
   publicReadMethods,
@@ -33,6 +35,10 @@ function ChainOnlyBannerBody() {
   // screens show was read through the source the line below names
   // (Security, #4636 r1).
   useEffect(() => resetCacheOnReadAgain(queryClient), [queryClient]);
+  // The app's own memo of chain verdicts goes with it (Codex #4636 r7): a
+  // claim verdict read through an earlier source is never reused, and one
+  // still in flight is discarded (`claimVerdictPut` refuses an old epoch).
+  useEffect(() => onReadAgain(bumpClaimVerdictEpoch), []);
   useSyncExternalStore(subscribeWalletReadSource, walletReadVersion);
   const walletChainId = walletReadChainId();
   const publicUrl = readChain.rpcEndpoints[0]?.url;
@@ -50,12 +56,12 @@ function ChainOnlyBannerBody() {
   const others = publicReadChainIds()
     .filter((id) => id !== readChain.chainId)
     .map((id) => {
-      const url = getSupportedChain(id)?.rpcEndpoints[0]?.url;
+      const hosts = publicHostsFor(id);
       return {
         id,
         line: copy.chainOnlyCopy.readsOther(
           chainDisplayName(id) ?? String(id),
-          url ? new URL(url).host : copy.chainOnlyCopy.figureUnknown,
+          hosts.length > 0 ? hosts.join(', ') : copy.chainOnlyCopy.figureUnknown,
         ),
       };
     });
@@ -79,4 +85,27 @@ function ChainOnlyBannerBody() {
       </div>
     </div>
   );
+}
+
+/**
+ * The public endpoints a network's reads can reach in this copy, by host.
+ * A deployed network's come from its deployment; Ethereum, read only for
+ * names, has its own list (Codex #4636 r7), so a name lookup's recipient is
+ * named even though Ethereum is no deployed network. Every endpoint the
+ * fallback may use is named, since any of them may have answered.
+ */
+function publicHostsFor(chainId: number): string[] {
+  const endpoints =
+    getSupportedChain(chainId)?.rpcEndpoints ??
+    (chainId === 1 ? ensMainnetRpcEndpoints(import.meta.env) : []);
+  const hosts: string[] = [];
+  for (const e of endpoints) {
+    try {
+      const host = new URL(e.url).host;
+      if (!hosts.includes(host)) hosts.push(host);
+    } catch {
+      // An endpoint that is not a URL names nothing.
+    }
+  }
+  return hosts;
 }

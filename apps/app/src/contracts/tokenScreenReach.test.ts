@@ -28,6 +28,7 @@ const IMPORTERS: Record<string, string> = {
   'components/OfferFlow.tsx': 'posting and accepting an offer (opening)',
   'components/TokenRiskBadge.tsx': 'a browsing badge on the offer book (no gate)',
   'components/TokenScreenBanner.tsx': 'the gate banner the opening reviews render',
+  'components/desk/MatchBand.tsx': 'matching two offers into a loan (opening; Codex #4636 r7)',
   'components/desk/OrderTicket.tsx': 'a Rate Desk order (opening)',
   'components/desk/SignedFillConfirm.tsx': 'filling a signed offer (opening)',
   'components/guidedMatches.ts': 'guided match picks (a type only)',
