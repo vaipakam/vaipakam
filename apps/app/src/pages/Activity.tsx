@@ -7,7 +7,7 @@ import { Fragment, useMemo, useState } from 'react';
 import { ExternalLink, History, LoaderCircle, SearchCheck } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { useModal } from 'connectkit';
+import { useWalletModal } from '../chain/walletModal';
 import { copy } from '../content/copy';
 import { useActiveChain } from '../chain/useActiveChain';
 import { useMyLoansFull } from '../data/hooks';
@@ -312,7 +312,7 @@ function ActivityFeed({
 
 export function Activity() {
   const { isConnected, readChain, address } = useActiveChain();
-  const { setOpen } = useModal();
+  const { setOpen } = useWalletModal();
   const loans = useMyLoansFull();
   // Client-side reveal count (UX-008 pagination).
   const [visible, setVisible] = useState(PAGE);

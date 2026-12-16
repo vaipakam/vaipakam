@@ -16,7 +16,7 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import { CircleCheck, Coins, LoaderCircle } from 'lucide-react';
-import { useModal } from 'connectkit';
+import { useWalletModal } from '../chain/walletModal';
 import { usePublicClient, useWalletClient } from 'wagmi';
 import { useQueryClient } from '@tanstack/react-query';
 import { encodeFunctionData } from 'viem';
@@ -63,7 +63,7 @@ export function Vpfi() {
     onSupportedChain,
     walletChain,
   } = useActiveChain();
-  const { setOpen } = useModal();
+  const { setOpen } = useWalletModal();
   const vpfi = useVpfi();
   const { write } = useDiamondWrite();
   // Protected account mode decides what a withdrawal does: paid now, or

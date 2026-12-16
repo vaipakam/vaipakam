@@ -5011,7 +5011,22 @@
     },
     "chainOnlyCopy": {
       "title": "Cette copie de l’application ne lit que la chaîne",
-      "body": "Elle lit via votre portefeuille ou des points d’accès publics du réseau, et ces points d’accès voient ce que vous consultez. Les fonctions qui ont besoin de nos services sont désactivées ici. Si vous connectez un portefeuille mobile, son relais voit les informations de connexion, jamais vos clés."
+      "body": "Elle lit via votre portefeuille ou des points d’accès publics du réseau, et ces points d’accès voient ce que vous consultez. Les fonctions qui ont besoin de nos services sont désactivées ici. Cette copie se connecte uniquement aux portefeuilles de votre navigateur (une extension de bureau, ou le navigateur intégré d’un portefeuille mobile). Les connexions par QR code ne sont pas proposées ici.",
+      "walletConnected": "Portefeuille connecté",
+      "disconnect": "Déconnecter",
+      "close": "Fermer",
+      "connecting": "Connexion à {{wallet}}…",
+      "connectFailed": "Le portefeuille ne s’est pas connecté. Vérifiez le portefeuille et réessayez.",
+      "chartUnavailable": "Le graphique des taux ne fait pas partie de cette copie de l’application. Ses chiffres figurent ci-dessous.",
+      "figure": "Donnée",
+      "value": "Valeur",
+      "readAt": "Lu à",
+      "figureUnknown": "Inconnu",
+      "needsIndexer": "Provient de notre indexeur, que cette copie n’utilise pas",
+      "agreedRates": "Taux convenus sur la période",
+      "noWallets": "Aucun portefeuille n’a été trouvé dans ce navigateur. Cette copie fonctionne avec une extension de portefeuille de bureau, ou sur un téléphone dans le navigateur intégré de votre application de portefeuille : copiez ce lien et ouvrez-le là.",
+      "copyLink": "Copier ce lien",
+      "linkCopied": "Lien copié"
     }
   },
   "contractError": {

@@ -14,7 +14,7 @@
 import { useState } from 'react';
 import { assertSettled } from '../contracts/ownReceipt';
 import { Link } from 'react-router-dom';
-import { useModal } from 'connectkit';
+import { useWalletModal } from '../chain/walletModal';
 import { Droplets, ExternalLink, LoaderCircle, TestTube } from 'lucide-react';
 import { usePublicClient, useReadContract, useWalletClient } from 'wagmi';
 import type { Abi, Address } from 'viem';
@@ -96,7 +96,7 @@ export function Faucet() {
     switchToSupported,
     switchPending,
   } = useActiveChain();
-  const { setOpen } = useModal();
+  const { setOpen } = useWalletModal();
   const { data: walletClient } = useWalletClient();
   const publicClient = usePublicClient({ chainId: readChain.chainId });
 

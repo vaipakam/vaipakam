@@ -278,6 +278,25 @@ export function chainOnlyConfigProblems(env: BuildEnv): string[] {
   return problems;
 }
 
+/**
+ * Every endpoint the chain-only copy may connect to: the public endpoints
+ * of every deployed chain, and the ENS reader's while chain 1 has no
+ * Diamond. Nothing else: none of our services (the build refuses their
+ * origins), no third-party API (the copy does not run the token screen),
+ * and no wallet relay (the copy connects only to wallets in the browser,
+ * which need no host, #4431 design rulings A and B).
+ */
+export function chainOnlyConnectSources(env: BuildEnv, deployedChainIds: readonly number[]): string[] {
+  const out: string[] = [];
+  for (const chainId of deployedChainIds) {
+    out.push(...rpcEndpointsFor(chainId, env).map((e) => e.url));
+  }
+  if (!deployedChainIds.includes(1)) {
+    out.push(...ensMainnetRpcEndpoints(env).map((e) => e.url));
+  }
+  return out;
+}
+
 // ── Third-party APIs the app calls itself ────────────────────────────────
 
 /** GoPlus token-security screen (`data/tokenSecurity.ts`). */
