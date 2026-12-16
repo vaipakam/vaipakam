@@ -136,6 +136,7 @@ export const copy = {
   },
   finish: {
     title: B('Outcome'),
+    receipt: B('View receipt'),
     done: A('Done: every part of this action is confirmed on the chain.'),
     partialFailed: A('Partly done: some parts are confirmed on the chain and the rest did not land. Each is listed below with its reason.'),
     partialUnknown: A(
@@ -8460,6 +8461,9 @@ export const copy = {
     earlyLevelWait: A('Your risk level takes effect at {{when}}. You can prepare your terms while you wait.'),
     earlyPair: A('This pair needs its own risk agreement before signing.'),
     earlyPairWait: A('Your agreement for this pair takes effect at {{when}}.'),
+    reviewPairAgreement: B('Review pair agreement'),
+    backToPair: B('Back to pair'),
+    earlyPairChanged: A('This pair’s risk status changed. Go back to check what it needs now.'),
     waitTier: A('Your risk level “{{level}}” is recorded and takes effect at {{when}}. Until then this pair stays closed to you.'),
     waitPairUnknown: A("Your step for this pair is recorded but still in the protocol's waiting period. This app cannot read when that period ends, so check back later."),
     met: B('Your risk access now covers this pair; the review is checking again.'),

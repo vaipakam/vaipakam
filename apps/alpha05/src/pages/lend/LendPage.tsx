@@ -280,7 +280,7 @@ export function LendPage() {
         <PairPicker key={chain.chainId} role="lender" chain={chain} meta={meta} lending={pair.lending} collateral={pair.collateral} onChange={setPair} />
       )}
       {offerPair && !flowOpen && walletChain && own && (
-        <PairReadinessHint chain={walletChain} own={own} lending={offerPair.lending} collateral={offerPair.collateral} />
+        <PairReadinessHint chain={walletChain} own={own} lending={offerPair.lending} collateral={offerPair.collateral} meta={meta} />
       )}
       {chain && ready && !flowOpen && connected && walletChain !== null && <MatchingOffers role="lender" view={view} meta={meta} onTake={take} takeDisabled={takeDisabled} />}
       {chain && ready && !flowOpen && connected && walletChain !== null && (

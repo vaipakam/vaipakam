@@ -67,6 +67,8 @@ export interface ActionFlowProps {
   /** Rendered under a measured outcome (a "Continue" that resumes a gated
    *  action, a wallet watch-asset offer, next-step links). */
   after?: (outcome: FinishCardModel['outcome']) => ReactNode;
+  /** Optional presentation for the recorded outcome. Review always shows the full receipt. */
+  finishOptions?: { collapseReceipt?: boolean; closeLabel?: string };
   /** Back to idle; the caller closes its panel. `last` is the tracker's
    *  phase just before the reset, for a caller that reports the result
    *  after the panel is gone (#4436: "Lend now" lists each pick's result). */
@@ -119,6 +121,7 @@ export function ActionFlow({
   explorer,
   next,
   after,
+  finishOptions,
   onClose,
   gate,
   publicQueue,
@@ -354,7 +357,7 @@ export function ActionFlow({
       return (
         <div className="action-flow" data-phase="measured" data-verdict={phase.outcome.verdict}>
           {senderNote}
-          {shownReceipt !== null && <FinishCard card={{ receipt: shownReceipt, outcome: phase.outcome, next }} describeAsset={describeAsset} nowMs={nowMs} />}
+          {shownReceipt !== null && <FinishCard card={{ receipt: shownReceipt, outcome: phase.outcome, next }} describeAsset={describeAsset} nowMs={nowMs} collapseReceipt={finishOptions?.collapseReceipt} />}
           <p className="tier-b">
             {text('flow.transaction')} {txLink(phase.hash)}
           </p>
@@ -362,7 +365,7 @@ export function ActionFlow({
           {closeHeld !== null && <p className="tier-b">{closeHeld}</p>}
           <p className="actions">
             <button type="button" className="btn" onClick={close} disabled={closeHeld !== null}>
-              {text('flow.close')}
+              {finishOptions?.closeLabel ?? text('flow.close')}
             </button>
           </p>
         </div>
