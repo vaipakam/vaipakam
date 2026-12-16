@@ -5498,6 +5498,7 @@
     "BasketLegSaleFailed": "Alle Verkaufsrouten für ein Sicherheits-Asset des Korbs sind gescheitert, daher hat die Schließung dort angehalten und nichts wurde bewegt. Ein anderes Asset wird nie an seiner Stelle verkauft. Versuchen Sie es mit anderen Routen erneut.",
     "BasketLegQuoteOutOfRange": "Der für ein Sicherheits-Asset des Korbs angegebene Betrag liegt außerhalb dessen, was die Schließung jetzt davon verkauft. Nichts wurde bewegt. Lesen Sie den Plan erneut und bleiben Sie in seinem Bereich.",
     "BasketBorrowingPowerExceeded": "Der Korb trägt nicht so viel Kredit: Jedes Asset zählt mit seiner eigenen Grenze, und weniger liquide Assets zählen nur bis zu einem Anteil der liquideren. Leihen Sie weniger oder fügen Sie liquidere Assets hinzu.",
-    "BasketWeakestLegShareOutOfRange": "Der Anteil, mit dem weniger liquide Korb-Assets neben liquideren zählen dürfen, muss zwischen 25 % und 75 % liegen. Wählen Sie einen Wert in diesem Bereich."
+    "BasketWeakestLegShareOutOfRange": "Der Anteil, mit dem weniger liquide Korb-Assets neben liquideren zählen dürfen, muss zwischen 25 % und 75 % liegen. Wählen Sie einen Wert in diesem Bereich.",
+    "BasketMatchNeedsBaskets": "Hier können nur zwei Korb-Angebote zusammengeführt werden. Führen Sie ein Angebot mit einer einzigen Sicherheit über den normalen Abgleich zusammen."
   }
 }

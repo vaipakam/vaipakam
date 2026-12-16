@@ -5498,6 +5498,7 @@
     "BasketLegSaleFailed": "Toutes les routes de vente d’un actif en garantie du panier ont échoué, donc la clôture s’est arrêtée là et rien n’a bougé. Aucun autre actif n’est jamais vendu à sa place. Réessayez avec d’autres routes.",
     "BasketLegQuoteOutOfRange": "Le montant coté pour un actif en garantie du panier sort de ce que la clôture en vend maintenant. Rien n’a bougé. Relisez le plan et cotez dans sa fourchette.",
     "BasketBorrowingPowerExceeded": "Le panier ne garantit pas autant d’emprunt : chaque actif compte à sa propre limite, et les actifs moins liquides ne comptent que jusqu’à une part des plus liquides. Empruntez moins ou ajoutez des actifs plus liquides.",
-    "BasketWeakestLegShareOutOfRange": "La part que les actifs moins liquides du panier peuvent compter à côté des plus liquides doit être comprise entre 25 % et 75 %. Choisissez une valeur dans cette plage."
+    "BasketWeakestLegShareOutOfRange": "La part que les actifs moins liquides du panier peuvent compter à côté des plus liquides doit être comprise entre 25 % et 75 %. Choisissez une valeur dans cette plage.",
+    "BasketMatchNeedsBaskets": "Seules deux offres de panier peuvent être appariées ici. Appariez une offre à une seule garantie via l’appariement ordinaire."
   }
 }

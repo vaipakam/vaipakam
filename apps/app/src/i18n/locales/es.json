@@ -5498,6 +5498,7 @@
     "BasketLegSaleFailed": "Fallaron todas las rutas de venta de un activo de garantía de la cesta, así que el cierre se detuvo ahí y no se movió nada. Nunca se vende otro activo en su lugar. Inténtalo de nuevo con otras rutas.",
     "BasketLegQuoteOutOfRange": "La cantidad cotizada para un activo de garantía de la cesta está fuera de lo que el cierre vende de él ahora. No se movió nada. Lee el plan de nuevo y cotiza dentro de su rango.",
     "BasketBorrowingPowerExceeded": "La cesta no respalda tanto préstamo: cada activo cuenta con su propio límite, y los activos menos líquidos cuentan solo hasta una parte de los más líquidos. Pide prestado menos o añade más de los activos más líquidos.",
-    "BasketWeakestLegShareOutOfRange": "La parte que los activos menos líquidos de la cesta pueden contar junto a los más líquidos debe estar entre el 25 % y el 75 %. Elige un valor en ese rango."
+    "BasketWeakestLegShareOutOfRange": "La parte que los activos menos líquidos de la cesta pueden contar junto a los más líquidos debe estar entre el 25 % y el 75 %. Elige un valor en ese rango.",
+    "BasketMatchNeedsBaskets": "Aquí solo se pueden emparejar dos ofertas de cesta. Empareja una oferta con una sola garantía mediante el emparejamiento normal."
   }
 }
