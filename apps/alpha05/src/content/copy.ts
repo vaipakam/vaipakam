@@ -6490,7 +6490,6 @@ export const copy = {
     limitsHideAll: B('No offer here is within your limits; clear them to see all {{count}}.'),
     waysTitle: B('Two ways to borrow'),
     wayNow: B('Borrow now'),
-    wayNowGo: B('See the offers'),
     wayOwn: B('Set your own rate'),
     standingReading: B('Checking for lenders standing ready on this pair…'),
     standingFailed: A('Whether lenders stand ready on this pair could not be read ({{reason}}). A request can still be posted.'),

@@ -38,7 +38,7 @@ async function openPair(page: Page, tliq: Hex): Promise<void> {
   await page.getByTestId('pick-collateral').locator('select').selectOption(tliq);
 }
 
-test('both ways are named up front, and the offers read as a rate ladder the borrower can limit', async ({ launchWallet }) => {
+test('offers appear before the other borrowing options, with a rate ladder the borrower can limit', async ({ launchWallet }) => {
   const sc = scenario();
   const tliq = (sc.fixture.artifact.testnetMocks as Record<string, Hex>).liquidToken;
   const low1 = await postLenderOffer(sc, { lender: 'lender', principalWeth: '0.2', collateralTliq: '1000', rateBps: 400, days: 30 });
@@ -48,7 +48,7 @@ test('both ways are named up front, and the offers read as a rate ladder the bor
   const { page } = await launchWallet('borrower');
   await openPair(page, tliq);
 
-  // The two ways, before the list.
+  // Both alternatives stay accessible below the list.
   const ways = page.getByRole('region', { name: 'Two ways to borrow' });
   await expect(ways).toBeVisible({ timeout: 60_000 });
   await expect(ways.getByRole('heading', { name: 'Borrow now' })).toBeVisible();
@@ -83,9 +83,7 @@ test('both ways are named up front, and the offers read as a rate ladder the bor
   // Basic offers no loan-to-value limit.
   await expect(offers.getByTestId('limit-ltv')).toHaveCount(0);
 
-  // "See the offers" brings the list into view.
-  await ways.getByRole('button', { name: 'See the offers' }).click();
-  await expect(offers.getByRole('heading', { name: 'Offers you can take' })).toBeInViewport();
+  await expect(offers.locator('xpath=following-sibling::section[@aria-labelledby="borrow-ways"]')).toHaveCount(1);
   await fitsWidth(page);
 });
 

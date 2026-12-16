@@ -255,6 +255,7 @@ export function BorrowPage() {
           </Notice>
         </div>
       )}
+      {chain && ready && !flowOpen && connected && walletChain !== null && <MatchingOffers role="borrower" view={view} meta={meta} onTake={take} takeDisabled={takeDisabled} />}
       {chain && ready && !flowOpen && connected && walletChain !== null && (
         <section className="borrow-section borrow-ways" aria-labelledby="borrow-ways">
           <h2 id="borrow-ways">{text('borrow.waysTitle')}</h2>
@@ -263,9 +264,6 @@ export function BorrowPage() {
               {own && walletChain && requestPair?.standard === 'erc20' && (
                 <BorrowNowForm chain={walletChain} lending={pair.lending!} collateral={pair.collateral!} meta={meta} disabled={takeDisabled} onReview={reviewNow} />
               )}
-              <button type="button" className="btn btn-link" onClick={() => document.getElementById('borrow-matches')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
-                {text('borrow.wayNowGo')}
-              </button>
             </div>
             <div className="way request-open" data-way="own">
               <h3>{text('borrow.wayOwn')}</h3>
@@ -289,7 +287,6 @@ export function BorrowPage() {
           </div>
         </section>
       )}
-      {chain && ready && !flowOpen && connected && walletChain !== null && <MatchingOffers role="borrower" view={view} meta={meta} onTake={take} takeDisabled={takeDisabled} />}
       {composing === true && draft === null && choice === null && armContext === null && !termsOpen && walletChain && own && requestPair && (
         <section className="borrow-section" aria-labelledby="borrow-request-form">
           <OfferForm

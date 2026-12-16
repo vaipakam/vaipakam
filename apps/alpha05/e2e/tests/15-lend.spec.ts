@@ -49,6 +49,7 @@ test('a lender funds a borrow request whole: signed terms, an exact approval, an
   await expect(page.getByTestId('pick-lending')).toContainText('priced and liquid');
 
   const requests = page.getByRole('region', { name: 'Requests you can fund' });
+  await expect(requests.locator('xpath=following-sibling::section[@aria-labelledby="lend-offer-open"]')).toHaveCount(1);
   const row = requests.locator(`[data-offer-id="${offerId}"]`);
   await expect(row).toHaveAttribute('data-takeable', 'true', { timeout: 60_000 });
   await expect(row).toContainText(`Request #${offerId}: lend 0.3`);
