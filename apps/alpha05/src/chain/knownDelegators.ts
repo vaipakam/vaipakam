@@ -2,9 +2,9 @@
  * EIP-7702 delegates that a wallet provider sets for its own smart account
  * feature, per network. A key wallet delegated to one of these is the
  * wallet's own account upgrade, not a third party's contract, so the wallet
- * notice states it calmly and the app does not stop for it
- * (`chain/delegation.ts`). Any other delegate keeps the strong warning and
- * the owner's confirmation.
+ * notice states it calmly (`chain/delegation.ts`). It is still confirmed once
+ * per wallet, network and delegate before the app signs, as the spec asks of
+ * every delegation; any other delegate keeps the strong warning.
  *
  * Each entry names its source, and the address must be listed there for
  * that network. Add a delegate only from the provider's own published

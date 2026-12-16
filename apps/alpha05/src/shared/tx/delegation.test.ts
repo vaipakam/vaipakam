@@ -72,8 +72,9 @@ describe('#3434: reading a delegation from the code', () => {
     expect(delegationState(designator(E), D, 84532)).toEqual({ kind: 'unknown', delegate: E, confirmed: D });
     expect(delegationState('0x', D, 84532)).toEqual({ kind: 'none' });
   });
-  it("names a wallet provider's own smart account calmly on a listed network, and nowhere else", () => {
-    expect(delegationState(designator(MM), null, 84532)).toEqual({ kind: 'wallet', delegate: MM, provider: 'MetaMask' });
+  it("names a wallet provider's own smart account on a listed network, still unconfirmed until confirmed, and nowhere else", () => {
+    expect(delegationState(designator(MM), null, 84532)).toEqual({ kind: 'wallet', delegate: MM, provider: 'MetaMask', confirmed: false });
+    expect(delegationState(designator(MM), MM, 84532)).toEqual({ kind: 'wallet', delegate: MM, provider: 'MetaMask', confirmed: true });
     expect(delegationState(designator(MM.toLowerCase() as `0x${string}`), null, 1)).toMatchObject({ kind: 'wallet', provider: 'MetaMask' });
     // A network the provider's deployments do not list: the strong warning.
     expect(delegationState(designator(MM), null, 999999)).toEqual({ kind: 'unknown', delegate: MM, confirmed: null });
@@ -150,11 +151,14 @@ describe('#3434: no signature or send from a wallet delegated to a contract not 
     }
     expect(heard).toEqual([{ chainId: 84532, account: A, kind: 'unread' }]);
   });
-  it("lets a wallet delegated to its provider's own smart account sign without a confirmation", async () => {
+  it("stops a wallet provider's own smart account until it is confirmed once, then signs", async () => {
     wallet.code = designator(MM);
+    await expect(signMessageFor({} as never, 84532, { account: A, message: 'm' })).rejects.toBeInstanceOf(UnknownDelegation);
+    expect(calls.signMessage).not.toHaveBeenCalled();
+    confirmDelegate(84532, A, MM);
     await expect(signMessageFor({} as never, 84532, { account: A, message: 'm' })).resolves.toBe('0xsig');
-    await expect(requireKnownDelegation(async () => designator(MM), 84532, A, memoryStore())).resolves.toBe(false);
-    await expect(requireKnownDelegation(async () => designator(MM), 999999, A, memoryStore())).rejects.toBeInstanceOf(UnknownDelegation);
+    const store = memoryStore();
+    await expect(requireKnownDelegation(async () => designator(MM), 999999, A, store)).rejects.toBeInstanceOf(UnknownDelegation);
   });
   it('lets a plain key wallet sign, and does not stop a step on a failed read', async () => {
     await expect(signMessageFor({} as never, 84532, { account: A, message: 'm' })).resolves.toBe('0xsig');

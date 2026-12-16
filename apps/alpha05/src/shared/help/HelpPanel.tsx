@@ -70,7 +70,7 @@ export function HelpPanel() {
             ×
           </button>
         </div>
-        <p className="tier-c">{detail.text}</p>
+        <p className="tier-c">{request.vars ? format(request.detailKey, request.vars) : detail.text}</p>
         <a className="help-guide" href={guideUrl(mode, detail.guide)} target="_blank" rel="noreferrer">
           {text('help.guideLink')}
         </a>

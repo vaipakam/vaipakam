@@ -12,7 +12,8 @@
  * confirms a delegation they set themselves once per wallet, network and
  * delegate; a changed delegate asks again. A delegate listed as a wallet
  * provider's own smart account on that network (`chain/knownDelegators.ts`,
- * e.g. MetaMask's) needs no confirmation and does not stop the step.
+ * e.g. MetaMask's) is named calmly in the notice, and is confirmed once the
+ * same way.
  *
  * The app never asks for an EIP-7702 authorization itself
  * (`delegation.test.ts` holds that over the source).
@@ -21,9 +22,9 @@ import type { Config } from 'wagmi';
 import { getPublicClient } from 'wagmi/actions';
 import { copy } from '../../content/copy';
 import { StatedRefusal } from '../eligibility/refusal';
-import { readDelegation, type DelegationStore } from '../../chain/delegation';
+import { blocksSigning, readDelegation, type DelegationStore } from '../../chain/delegation';
 
-export { confirmDelegate, confirmedDelegate, delegateFromCode, delegationState, onDelegationConfirmed, onDelegationRead, readDelegation, DELEGATION_KEY_PREFIX } from '../../chain/delegation';
+export { blocksSigning, confirmDelegate, confirmedDelegate, delegateFromCode, delegationState, onDelegationConfirmed, onDelegationRead, readDelegation, DELEGATION_KEY_PREFIX } from '../../chain/delegation';
 export type { DelegationState, DelegationStore } from '../../chain/delegation';
 
 type Hex = `0x${string}`;
@@ -58,7 +59,7 @@ export async function requireKnownDelegation(
   store?: DelegationStore | null,
 ): Promise<boolean> {
   const s = await readDelegation(getCode, chainId, account, store);
-  if (s.kind === 'unknown') throw new UnknownDelegation(chainId, account, s.delegate);
+  if (blocksSigning(s)) throw new UnknownDelegation(chainId, account, s.delegate);
   return s.kind === 'unread';
 }
 

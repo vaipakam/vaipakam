@@ -71,10 +71,12 @@ export function confirmDelegate(chainId: number, account: Hex, delegate: Hex, st
 /** What the wallet's code says about a delegation now. `unread`: the code
  *  could not be read, so nothing is known either way. `wallet`: the
  *  delegate is the wallet provider's own smart account on this network
- *  (`knownDelegators.ts`), so it needs no confirmation. */
+ *  (`knownDelegators.ts`): it is named calmly, but it is still a delegation,
+ *  so it is confirmed once per wallet, network and delegate like any other
+ *  before the app signs (`confirmed`). */
 export type DelegationState =
   | { kind: 'none' }
-  | { kind: 'wallet'; delegate: Hex; provider: string }
+  | { kind: 'wallet'; delegate: Hex; provider: string; confirmed: boolean }
   | { kind: 'confirmed'; delegate: Hex }
   | { kind: 'unknown'; delegate: Hex; confirmed: Hex | null }
   | { kind: 'unread' };
@@ -82,10 +84,18 @@ export type DelegationState =
 export function delegationState(code: Hex | undefined, confirmed: Hex | null, chainId: number): DelegationState {
   const delegate = delegateFromCode(code);
   if (delegate === null) return { kind: 'none' };
+  const same = confirmed !== null && confirmed.toLowerCase() === delegate.toLowerCase();
   const provider = walletProviderDelegator(chainId, delegate);
-  if (provider !== null) return { kind: 'wallet', delegate, provider };
-  if (confirmed !== null && confirmed.toLowerCase() === delegate.toLowerCase()) return { kind: 'confirmed', delegate };
+  if (provider !== null) return { kind: 'wallet', delegate, provider, confirmed: same };
+  if (same) return { kind: 'confirmed', delegate };
   return { kind: 'unknown', delegate, confirmed };
+}
+
+/** Whether this state stops every signature and send: a delegate not
+ *  confirmed here, a wallet provider's own included. One rule for the
+ *  wallet guard and the passkey co-signer. */
+export function blocksSigning(s: DelegationState): s is Extract<DelegationState, { kind: 'unknown' | 'wallet' }> {
+  return s.kind === 'unknown' || (s.kind === 'wallet' && !s.confirmed);
 }
 
 type ReadListener = (chainId: number, account: Hex, state: DelegationState) => void;
