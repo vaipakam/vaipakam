@@ -57,6 +57,12 @@ test('each side sees its live loan and its repaid loan, in the order payouts, li
     });
     expect(Boolean(order)).toBe(true);
 
+    const tools = page.locator('details').filter({ has: page.getByText('Lending tools', { exact: true }) });
+    await expect(tools).not.toHaveAttribute('open', '');
+    await tools.getByText('Lending tools', { exact: true }).click();
+    await expect(tools.getByRole('heading', { name: 'Goals', exact: true })).toBeVisible();
+    await tools.getByText('Lending tools', { exact: true }).click();
+
     // The side choice: the other side hides both of this run's loans; this
     // role's side shows them again.
     const sideGroup = page.getByRole('group', { name: 'Which positions to show' });

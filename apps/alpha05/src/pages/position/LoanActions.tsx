@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { SupportedChain } from '../../chain/chains';
 import { useCopy } from '../../shared/copy/useCopy';
@@ -67,6 +67,12 @@ const TAKE_ONLY = new Set(['EnforcedPause', 'NothingToTakeBack', 'RefinanceReque
 export function LoanActions({ loanId, view: v, role, own, chain, meta }: LoanActionsProps) {
   const copy = useCopy();
   const { text } = copy;
+  const heading = useRef<HTMLHeadingElement>(null);
+  const navigateAction = (change: () => void) => {
+    change();
+    heading.current?.focus({ preventScroll: true });
+    heading.current?.scrollIntoView({ block: 'start' });
+  };
   const key = repayKey(loanId);
   const entry = useTxEntry(key);
   const [open, setOpen] = useStoredValue<boolean>(`${key}:open`);
@@ -101,9 +107,8 @@ export function LoanActions({ loanId, view: v, role, own, chain, meta }: LoanAct
   const inPartial = !inClose && !inRepay && (pOpen === true || holdsFlow(pEntry.phase));
   const inAdd = !inClose && !inRepay && !inPartial && (aOpen === true || holdsFlow(aEntry.phase));
   const inTake = !inClose && !inRepay && !inPartial && !inAdd && (tOpen === true || holdsFlow(tEntry.phase));
-  if (!live && !inClose && !inRepay && !inPartial && !inAdd && !inTake) return null;
-
   const lenderOnly = role?.lender === true && role.borrower !== true;
+  if ((!live || (lenderOnly && v.loan.assetType === 0)) && !inClose && !inRepay && !inPartial && !inAdd && !inTake) return null;
   const l = v.loan;
   const verdict =
     v.chainNow === null
@@ -215,7 +220,7 @@ export function LoanActions({ loanId, view: v, role, own, chain, meta }: LoanAct
 
   return (
     <section className="home-section position-actions" aria-labelledby="position-actions">
-      <h2 id="position-actions">{text('position.actionsTitle')}</h2>
+      <h2 id="position-actions" ref={heading} tabIndex={-1}>{text('position.actionsTitle')}</h2>
       {payer && !inClose && (
         <PayerNotice
           holder={payerHolder}
@@ -226,11 +231,11 @@ export function LoanActions({ loanId, view: v, role, own, chain, meta }: LoanAct
         />
       )}
       {inClose ? (
-        <CloseRental loanId={loanId} chain={chain} own={own} meta={meta} onClose={() => setCOpen(null)} />
+        <CloseRental loanId={loanId} chain={chain} own={own} meta={meta} onClose={() => navigateAction(() => setCOpen(null))} />
       ) : !erc20 ? (
         borrower && rentClose.state === 'open' ? (
           <div className="position-action-row">
-            <button type="button" className="btn btn-primary" onClick={() => setCOpen(true)} data-testid="rent-close-open">
+            <button type="button" className="btn btn-primary" onClick={() => navigateAction(() => setCOpen(true))} data-testid="rent-close-open">
               {text('rentClose.action')}
             </button>
           </div>
@@ -244,13 +249,13 @@ export function LoanActions({ loanId, view: v, role, own, chain, meta }: LoanAct
           </p>
         )
       ) : inRepay ? (
-        <RepayLoan loanId={loanId} chain={chain} own={own} meta={meta} onClose={() => setOpen(null)} namedHolder={payer ? (payerClear ? payerHolder : null) : undefined} />
+        <RepayLoan loanId={loanId} chain={chain} own={own} meta={meta} onClose={() => navigateAction(() => setOpen(null))} namedHolder={payer ? (payerClear ? payerHolder : null) : undefined} />
       ) : inPartial ? (
-        <PartialRepay loanId={loanId} chain={chain} own={own} meta={meta} asset={l.principalAsset} principal={l.principal} onClose={() => setPOpen(null)} />
+        <PartialRepay loanId={loanId} chain={chain} own={own} meta={meta} asset={l.principalAsset} principal={l.principal} onClose={() => navigateAction(() => setPOpen(null))} />
       ) : inAdd ? (
-        <AddCollateral loanId={loanId} chain={chain} own={own} meta={meta} asset={l.collateralAsset} onClose={() => setAOpen(null)} />
+        <AddCollateral loanId={loanId} chain={chain} own={own} meta={meta} asset={l.collateralAsset} onClose={() => navigateAction(() => setAOpen(null))} />
       ) : inTake ? (
-        <TakeBack loanId={loanId} chain={chain} own={own} meta={meta} asset={l.collateralAsset} onClose={() => setTOpen(null)} />
+        <TakeBack loanId={loanId} chain={chain} own={own} meta={meta} asset={l.collateralAsset} onClose={() => navigateAction(() => setTOpen(null))} />
       ) : (
         <>
           {payer && !payerClear && payerHolder !== null && verdict.state === 'open' && (
@@ -261,22 +266,22 @@ export function LoanActions({ loanId, view: v, role, own, chain, meta }: LoanAct
           {((!lenderOnly && verdict.state === 'open') || (borrower && partial.state === 'open') || (borrower && add.state === 'open') || (borrower && take.state === 'open')) && (
             <div className="position-action-row">
               {!lenderOnly && verdict.state === 'open' && (
-                <button type="button" className="btn btn-primary" onClick={() => setOpen(true)} disabled={!payerClear} data-testid="repay-open">
+                <button type="button" className="btn btn-primary" onClick={() => navigateAction(() => setOpen(true))} disabled={!payerClear} data-testid="repay-open">
                   {text('repay.action')}
                 </button>
               )}
               {borrower && partial.state === 'open' && (
-                <button type="button" className="btn" onClick={() => setPOpen(true)} data-testid="partial-open">
+                <button type="button" className="btn" onClick={() => navigateAction(() => setPOpen(true))} data-testid="partial-open">
                   {text('partial.action')}
                 </button>
               )}
               {borrower && add.state === 'open' && (
-                <button type="button" className="btn" onClick={() => setAOpen(true)} data-testid="add-collateral-open">
+                <button type="button" className="btn" onClick={() => navigateAction(() => setAOpen(true))} data-testid="add-collateral-open">
                   {text('addColl.action')}
                 </button>
               )}
               {borrower && take.state === 'open' && (
-                <button type="button" className="btn" onClick={() => setTOpen(true)} data-testid="take-back-open">
+                <button type="button" className="btn" onClick={() => navigateAction(() => setTOpen(true))} data-testid="take-back-open">
                   {text('takeBack.action')}
                 </button>
               )}
@@ -292,9 +297,6 @@ export function LoanActions({ loanId, view: v, role, own, chain, meta }: LoanAct
           {takeNote}
         </>
       )}
-      <p className="tier-b" data-testid="position-actions-later">
-        {text('position.actionsMoreLater')}
-      </p>
     </section>
   );
 }

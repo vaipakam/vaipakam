@@ -54,6 +54,7 @@ test('the borrower repays in full: the payoff now and at most, an exact approval
   await connectWallet(page);
   const actions = page.getByRole('region', { name: 'Actions' });
   await actions.getByTestId('repay-open').click({ timeout: 60_000 });
+  await expect(actions.getByRole('heading', { name: 'Actions' })).toBeFocused();
 
   const flow = page.getByTestId('repay-panel');
   const receipt = flow.locator('.receipt');
@@ -180,7 +181,7 @@ test('another wallet may repay but is told it gains no right to the collateral; 
   await l.page.goto(`/positions/${loanId}`);
   await connectWallet(l.page);
   const actions = l.page.getByRole('region', { name: 'Actions' });
-  await expect(actions.getByTestId('position-actions-later')).toBeVisible({ timeout: 60_000 });
+  await expect(l.page.getByTestId('position-role')).toBeVisible({ timeout: 60_000 });
   await expect(actions.getByTestId('repay-open')).toHaveCount(0);
   await expect(actions.getByTestId('repay-refusal')).toHaveCount(0);
   await l.ctx.close();

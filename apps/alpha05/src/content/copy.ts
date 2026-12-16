@@ -237,6 +237,7 @@ export const copy = {
     ladderAtLeast: B('At least {{amount}}'),
     ladderUndated: B('Due date not read'),
     title: B('Positions'),
+    lendingTools: B('Lending tools'),
     connectPrompt: B('Connect a wallet to see the loans you lent or borrowed in.'),
     unsupportedChain: B('Your positions show here once the wallet is on a served network.'),
     filterLabel: B('Which positions to show'),
@@ -503,9 +504,7 @@ export const copy = {
     rentalDefault: A(
       "If this rental defaults, the renter's use ends, the prepaid rent goes to the lender less the protocol's share, and the buffer goes to the treasury. Nothing comes back to the renter.",
     ),
-    actionsLater: B('Actions for this loan come in a later update.'),
     actionsTitle: B('Actions'),
-    actionsMoreLater: B('The other actions come in a later update.'),
   },
   schedule: {
     title: B('Interest schedule'),
@@ -1831,7 +1830,6 @@ export const copy = {
   },
   claimAll: {
     sectionTitle: B('Claim everything'),
-    reading: B('Reading everything you can collect…'),
     failed: A('What you can collect could not be read ({{reason}}), so nothing is shown as ready or as empty.'),
     empty: B('Nothing is ready to collect in one go right now.'),
     emptyGaps: B('Nothing read so far is ready to collect. Some sources could not be read; see below.'),
