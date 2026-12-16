@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useAccount, useConnect, useConnectors, useDisconnect } from 'wagmi';
 import { copy } from '../content/copy';
 import { AddressName } from './AddressName';
+import { useLatestAttempt } from '../lib/useLatestAttempt';
 
 /**
  * A wallet's announced icon, shown only when it is a `data:image/` URI
@@ -25,13 +26,21 @@ export function ChainOnlyWalletPicker({ onClose }: { onClose: () => void }) {
   const connectors = useConnectors();
   const { connect, isPending, error, variables } = useConnect({ mutation: { onSuccess: onClose } });
   const { disconnect } = useDisconnect();
-  const [linkCopied, setLinkCopied] = useState(false);
+  // Keyed on the link that was copied, so the label speaks of this page's
+  // own address and of nothing else (#2044 round 2).
+  const [copiedLink, setCopiedLink] = useState<string | null>(null);
   // With no wallet in this browser, the way forward is to open this same
   // link inside a wallet app's browser, so the picker offers to copy it.
+  // Only the latest click may report (#2044): the label never says
+  // "copied" over a later attempt the clipboard refused.
+  const copyAttempt = useLatestAttempt();
   const copyLink = () => {
-    void navigator.clipboard?.writeText(window.location.href).then(
-      () => setLinkCopied(true),
-      () => setLinkCopied(false),
+    const attempt = copyAttempt.begin();
+    const link = window.location.href;
+    setCopiedLink(null);
+    void navigator.clipboard?.writeText(link).then(
+      () => attempt.isCurrent() && setCopiedLink(link),
+      () => attempt.isCurrent() && setCopiedLink(null),
     );
   };
 
@@ -66,7 +75,7 @@ export function ChainOnlyWalletPicker({ onClose }: { onClose: () => void }) {
           <div className="wallet-picker-body">
             <p>{copy.chainOnlyCopy.noWallets}</p>
             <button type="button" className="btn btn-primary btn-block" onClick={copyLink}>
-              {linkCopied ? copy.chainOnlyCopy.linkCopied : copy.chainOnlyCopy.copyLink}
+              {copiedLink === window.location.href ? copy.chainOnlyCopy.linkCopied : copy.chainOnlyCopy.copyLink}
             </button>
           </div>
         ) : (
