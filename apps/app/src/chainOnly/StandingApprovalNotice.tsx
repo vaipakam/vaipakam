@@ -122,7 +122,15 @@ function StandingApprovalRow({ approval }: { approval: StandingApproval }) {
       </p>
       {readZero ? (
         <p>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => clearStandingApproval(approval)}>
+          {/* Not while this record's removal step is in flight (Security
+              #4636): a zero read mid-removal is the removal's own result,
+              which drops the record when it completes. */}
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            disabled={busy}
+            onClick={() => clearStandingApproval(approval)}
+          >
             {c.standingApprovalDismiss}
           </button>
         </p>
