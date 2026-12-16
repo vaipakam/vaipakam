@@ -32,6 +32,7 @@ test('with no loan yet the page reads the chain at one block and says there is n
   await info.click();
   const help = page.getByRole('dialog', { name: 'How the protocol figures are read' });
   await expect(help).toContainText('Every figure comes directly from the protocol contract');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth === document.documentElement.clientWidth)).toBe(true);
   await page.keyboard.press('Escape');
   await expect(info).toBeFocused();
   await expect(page.getByRole('link', { name: 'View on the explorer' }).first()).toHaveAttribute('href', new RegExp(`/address/${sc.diamond}$`, 'i'));

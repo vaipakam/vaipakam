@@ -370,7 +370,7 @@ function FeesAndTreasury({ chain, f }: { chain: SupportedChain; f: ProtocolFigur
   const custody = f.custody.ok ? f.custody.value : null;
   const record = (getDeployment(chain.chainId) as { treasury?: string } | undefined)?.treasury ?? null;
   const link = (address: Hex) => (
-    <a href={`${chain.blockExplorer}/address/${address}`} target="_blank" rel="noreferrer">
+    <a className="analytics-address" href={`${chain.blockExplorer}/address/${address}`} target="_blank" rel="noreferrer">
       {address}
     </a>
   );

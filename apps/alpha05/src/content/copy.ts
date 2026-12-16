@@ -9247,7 +9247,7 @@ export const copy = {
     escapeVault: B('The Vault page shows the route for your account.'),
     whySummary: B('How the protocol figures are read'),
     why: C(
-      'These are public network totals. Every figure comes directly from the protocol contract on the chosen network at the same block, so the parts and their totals describe the same moment. A figure that could not be read says so in its place and is never shown as zero. A rate with nothing to divide by, such as the average rate before any loan has opened, says there is none yet. Values in the reference currency use the protocol’s own valuation rule, the one it uses for loan-to-value; an asset it cannot value counts as nothing in a total, and the page names that asset. The counters start with this deployment.',
+      'These figures cover the whole network. Every figure comes directly from the protocol contract at the block shown, so the totals and their parts describe the same moment.\n\nThe counters start when the protocol was deployed on this network. A row says when its figure is unavailable. Value totals include assets the protocol can price, and the page names any assets it leaves out.',
       'analytics-figures',
     ),
     unread: B('Not read: {{reason}}'),
