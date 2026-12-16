@@ -23,6 +23,7 @@ import {
   type SignedOrderWire,
 } from '../lib/signedOffer';
 import { assertFiguresReadThroughWallet, type ReadGeneration } from '../chainOnly/walletReads';
+import { orderOpeningRefusal } from './openingRule';
 
 export function useSignedOfferSigning() {
   const { address, walletChain } = useActiveChain();
@@ -32,6 +33,10 @@ export function useSignedOfferSigning() {
     async (flow: ReadGeneration, order: SignedOrderWire): Promise<Hex> => {
       if (!address || !walletChain) throw new Error(copy.errors.walletNotConnected);
       if (!walletClient) throw new Error(copy.errors.walletClientUnavailable);
+      // #4431 rule C — a signed offer opens the maker's side, so the copy
+      // refuses one whose ERC-20 legs it cannot clear (the order's own fields).
+      const refusal = orderOpeningRefusal(walletChain.chainId, order);
+      if (refusal !== null) throw new Error(refusal);
       assertFiguresReadThroughWallet(walletClient, flow);
       return walletClient.signTypedData({
         account: address,

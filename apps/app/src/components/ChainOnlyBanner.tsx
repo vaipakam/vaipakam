@@ -10,9 +10,7 @@ import { copy } from '../content/copy';
 import { ensMainnetRpcEndpoints, isChainOnlyBuild } from '../lib/endpoints';
 import { useActiveChain } from '../chain/useActiveChain';
 import { chainDisplayName, getSupportedChain } from '../chain/chains';
-import { bumpClaimVerdictEpoch } from '../data/claimVerdictCache';
 import {
-  onReadAgain,
   resetCacheOnReadAgain,
   publicReadChainIds,
   publicReadMethods,
@@ -35,10 +33,9 @@ function ChainOnlyBannerBody() {
   // screens show was read through the source the line below names
   // (Security, #4636 r1).
   useEffect(() => resetCacheOnReadAgain(queryClient), [queryClient]);
-  // The app's own memo of chain verdicts goes with it (Codex #4636 r7): a
-  // claim verdict read through an earlier source is never reused, and one
-  // still in flight is discarded (`claimVerdictPut` refuses an old epoch).
-  useEffect(() => onReadAgain(bumpClaimVerdictEpoch), []);
+  // The app's own memos of chain answers go with it by construction: each
+  // is `generationScoped`, so nothing read before a read-again is reused
+  // after it (Security's root rule B on #4636).
   useSyncExternalStore(subscribeWalletReadSource, walletReadVersion);
   const walletChainId = walletReadChainId();
   const publicUrl = readChain.rpcEndpoints[0]?.url;

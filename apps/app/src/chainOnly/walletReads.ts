@@ -63,6 +63,50 @@ export function walletReadGeneration(): number {
 }
 
 /**
+ * Module-level state made through `generationScoped` (Security's root rule
+ * B on #4636): one value per read-again generation.
+ */
+export interface GenerationScoped<T> {
+  /** The value for the current generation, made new on first use after a read-again. */
+  get(): T;
+  /**
+   * Writes through `write` when no read-again happened since `atGeneration`
+   * (captured with `walletReadGeneration()` before the request began), and
+   * returns whether it wrote. A write from an older generation is dropped.
+   */
+  write(atGeneration: number, write: (value: T) => void): boolean;
+}
+
+/**
+ * The ONE way code the chain-only copy can reach keeps module-level state
+ * (`stateRule.test.ts` fails on any other, unless it is listed with the
+ * reason it holds nothing read from the chain). The value is made by
+ * `initial` again after every read-again, so nothing read before one is
+ * handed out after it, and a request that began before one cannot write
+ * its answer into the new value. The hosted app never reads again, so
+ * there it is one value for the life of the tab.
+ */
+export function generationScoped<T>(initial: () => T): GenerationScoped<T> {
+  let at = generation;
+  let value = initial();
+  const get = (): T => {
+    if (at !== generation) {
+      at = generation;
+      value = initial();
+    }
+    return value;
+  };
+  return {
+    get,
+    write(atGeneration, write) {
+      if (atGeneration !== generation) return false;
+      write(get());
+      return true;
+    },
+  };
+}
+
+/**
  * Drops every cached figure and every screen's own state: the caches
  * re-read, now through the current source, and the routed screens remount
  * (Security, #4636 r2), so no value read earlier survives in a form.
