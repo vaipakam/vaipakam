@@ -471,7 +471,7 @@ library LibOfferMatchExecute {
         LibOfferMatch.MatchResult memory mr,
         LibVaipakam.Offer memory L,
         LibVaipakam.Offer memory B
-    ) private view {
+    ) internal view {
         LibOfferMatch.MatchError e = mr.errorCode;
         if (e == LibOfferMatch.MatchError.AssetMismatch || e == LibOfferMatch.MatchError.AssetTypeMismatch) {
             revert AssetMismatch();
@@ -556,7 +556,7 @@ library LibOfferMatchExecute {
     ///      the active index (#3242).
     /// @return lenderRemaining The offer's unfilled amount after the match.
     function _applyLenderFill(LibVaipakam.Storage storage s, uint256 lenderOfferId, uint256 matchAmount)
-        private
+        internal
         returns (uint256 lenderRemaining)
     {
         LibVaipakam.Offer storage L = s.offers[lenderOfferId];
@@ -638,7 +638,7 @@ library LibOfferMatchExecute {
         address matcher,
         LibOfferMatch.MatchResult memory mr,
         uint256 lenderRemaining
-    ) private {
+    ) internal {
         uint256 borrowerEffFilled = mr.matchAmount;
         bool borrowerAccepted = true;
         if (B.id != 0) {

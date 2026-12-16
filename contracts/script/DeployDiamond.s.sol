@@ -41,6 +41,7 @@ import {BasketLoanFacet} from "../src/facets/BasketLoanFacet.sol";
 import {BasketAcceptFacet} from "../src/facets/BasketAcceptFacet.sol";
 import {BasketSignedOfferFacet} from "../src/facets/BasketSignedOfferFacet.sol";
 import {BasketSlotFacet} from "../src/facets/BasketSlotFacet.sol";
+import {BasketMatchFacet} from "../src/facets/BasketMatchFacet.sol";
 import {BasketSaleFacet} from "../src/facets/BasketSaleFacet.sol";
 import {BasketLiquidationFacet} from "../src/facets/BasketLiquidationFacet.sol";
 import {BasketReduceFacet} from "../src/facets/BasketReduceFacet.sol";
@@ -526,6 +527,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         BasketLiquidationFacet basketLiquidationFacet =
             BasketLiquidationFacet(ArtifactDeploy.deploy(type(BasketLiquidationFacet).name));
         BasketReduceFacet basketReduceFacet = BasketReduceFacet(ArtifactDeploy.deploy(type(BasketReduceFacet).name));
+        // #4537 A3b-2 — matching a lender basket offer with a borrower basket offer.
+        BasketMatchFacet basketMatchFacet = BasketMatchFacet(ArtifactDeploy.deploy(type(BasketMatchFacet).name));
         RepayFacet repayFacet = RepayFacet(ArtifactDeploy.deploy(type(RepayFacet).name));
         RepayPeriodicFacet repayPeriodicFacet = RepayPeriodicFacet(ArtifactDeploy.deploy(type(RepayPeriodicFacet).name));
         SwapToRepayFacet swapToRepayFacet = SwapToRepayFacet(ArtifactDeploy.deploy(type(SwapToRepayFacet).name));
@@ -842,7 +845,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
         // ── Step 3: Build facet cuts ────────────────────────────────────
         // 37 facets (DiamondCutFacet already added by constructor)
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](172);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](173);
 
         cuts[0] = _buildCut(address(loupeFacet), _getLoupeSelectors());
         cuts[1] = _buildCut(address(ownershipFacet), _getOwnershipSelectors());
@@ -1050,6 +1053,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         cuts[170] = _buildCut(address(basketLiquidationFacet), _getBasketLiquidationSelectors());
         // #4537 part C2b — the reducing form's booking and preview.
         cuts[171] = _buildCut(address(basketReduceFacet), _getBasketReduceSelectors());
+        // #4537 A3b-2 — the basket match.
+        cuts[172] = _buildCut(address(basketMatchFacet), _getBasketMatchSelectors());
         cuts[26] = _buildCut(address(rewardReporterFacet), _getRewardReporterSelectors());
         cuts[27] = _buildCut(address(rewardAggregatorFacet), _getRewardAggregatorSelectors());
         cuts[28] = _buildCut(address(configFacet), _getConfigSelectors());
@@ -1785,6 +1790,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writeFacet("basketSaleFacet",         address(basketSaleFacet));
         Deployments.writeFacet("basketLiquidationFacet",  address(basketLiquidationFacet));
         Deployments.writeFacet("basketReduceFacet",       address(basketReduceFacet));
+        Deployments.writeFacet("basketMatchFacet",        address(basketMatchFacet));
         Deployments.writeFacet("repayFacet",              address(repayFacet));
         Deployments.writeFacet("repayPeriodicFacet",      address(repayPeriodicFacet));
         Deployments.writeFacet("swapToRepayFacet",        address(swapToRepayFacet));
@@ -2893,6 +2899,14 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[0] = BasketSlotFacet.setBasketSlot.selector;
         s[1] = BasketSlotFacet.cancelBasketSlot.selector;
         s[2] = BasketSlotFacet.getBasketSlot.selector;
+    }
+
+    /// @dev Selectors for `BasketMatchFacet` (#4537 A3b-2) — the basket
+    ///      match and its preview.
+    function _getBasketMatchSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](2);
+        s[0] = BasketMatchFacet.matchBasketOffers.selector;
+        s[1] = BasketMatchFacet.previewBasketMatch.selector;
     }
 
     /// @dev Selectors for `BasketSaleFacet` (#4537 part C) — the basket
