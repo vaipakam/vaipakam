@@ -35,7 +35,6 @@ export function RewardsPage() {
   return (
     <main className="page rewards" aria-labelledby="rewards-page-title">
       <h1 id="rewards-page-title">{text('rewardsPage.title')}</h1>
-      <p className="tier-b">{text('rewardsPage.lead')}</p>
       {!connected && (
         <p className="tier-b" data-testid="rewards-connect">
           {text('rewardsPage.connect')}
