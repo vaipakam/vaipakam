@@ -1,8 +1,9 @@
-import { Suspense, lazy, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useAccount, useDisconnect, useSwitchChain } from 'wagmi';
 import { DEFAULT_CHAIN, SUPPORTED_CHAINS, getSupportedChain, supportedChainNames } from '../chain/chains';
 import { useCopy } from '../shared/copy/useCopy';
 import { refusalFromError } from '../shared/eligibility/refusal';
+import { useHelp } from '../shared/help/HelpContext';
 import { WhyLink } from '../shared/help/WhyLink';
 import { shortAddress } from '../shared/ui/format';
 import { Notice } from '../shared/ui/Notice';
@@ -79,10 +80,17 @@ export function WalletControl() {
   // never disabled: whatever the wallet libraries are doing, pressing it
   // reopens the picker (#3671).
   const connecting = status === 'reconnecting';
+  const accountPanel = (delegationDetails: ReactNode) => address
+    ? <AccountPanel address={address} chainId={chainId} onSwitch={switchTo} switching={isPending} delegationDetails={delegationDetails} />
+    : null;
   return (
     <div className="wallet">
       {status === 'connected' && address ? (
-        <AccountPanel address={address} chainId={chainId} onSwitch={switchTo} switching={isPending} />
+        chain ? (
+          <DelegationNotice key={`${chain.chainId}:${address}`} account={address} chain={chain}>
+            {accountPanel}
+          </DelegationNotice>
+        ) : accountPanel(null)
       ) : (
         <button
           type="button"
@@ -111,7 +119,6 @@ export function WalletControl() {
           <WalletPicker request={pickerRequest} />
         </Suspense>
       )}
-      {status === 'connected' && address && chain !== null && <DelegationNotice key={`${chain.chainId}:${address}`} account={address} chain={chain} />}
       {unsupported && (
         <Notice tone="danger" tier="A">
           {format('wallet.unsupported', { chains: supportedChainNames() })}{' '}
@@ -137,13 +144,16 @@ function AccountPanel({
   chainId,
   onSwitch,
   switching,
+  delegationDetails,
 }: {
   address: `0x${string}`;
   chainId: number | undefined;
   onSwitch: (chainId: number) => Promise<void>;
   switching: boolean;
+  delegationDetails: ReactNode;
 }) {
   const { text, format } = useCopy();
+  const { request: helpOpen } = useHelp();
   const { disconnect } = useDisconnect();
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState<'copied' | 'failed' | null>(null);
@@ -155,7 +165,7 @@ function AccountPanel({
   const chainName = chain?.name ?? `chain ${chainId ?? '?'}`;
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || helpOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       setOpen(false);
@@ -170,7 +180,7 @@ function AccountPanel({
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('pointerdown', onPointer);
     };
-  }, [open]);
+  }, [open, helpOpen]);
 
   // The panel hangs below the chip, right-aligned to it, but the chip is not
   // always at the window's right edge (an unsupported-network notice wraps
@@ -240,6 +250,7 @@ function AccountPanel({
               {text(copied === 'copied' ? 'wallet.copied' : 'wallet.copyFailed')}
             </span>
           )}
+          {delegationDetails}
           <p className="tier-b wallet-panel-network">{format('wallet.network', { chain: chainName })}</p>
           {SUPPORTED_CHAINS.filter((c) => c.chainId !== chainId).map((c) => (
             <button key={c.chainId} type="button" className="btn" disabled={switching} onClick={() => void onSwitch(c.chainId).then(() => setOpen(false))}>
