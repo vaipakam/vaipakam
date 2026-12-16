@@ -59,6 +59,13 @@ test('without a wallet neither the book nor an offer is read; once one connects 
   await expect(row).toContainText('Asks for 350');
   await expect(row).toContainText(`Posted by ${lender.slice(0, 6)}`);
   await expect(page.getByTestId('offer-book-count')).toContainText('open offers');
+  const mineLink = page.getByRole('link', { name: 'My offers', exact: true });
+  await mineLink.click();
+  await expect(page).toHaveURL(/#offers-mine$/);
+  await expect(page.getByRole('heading', { name: 'My offers' })).toBeFocused();
+  const mine = page.getByTestId('offers-mine');
+  await expect(mine.getByRole('link', { name: 'Post a lending offer' })).toHaveAttribute('href', '/lend');
+  await expect(mine.getByRole('link', { name: 'Post a borrowing request' })).toHaveAttribute('href', '/borrow');
   await fitsWidth(page);
 
   // A lender's offer is not a borrower's request, nor a rental.
