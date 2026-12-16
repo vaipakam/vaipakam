@@ -68,6 +68,89 @@
   },
   {
     "type": "function",
+    "name": "previewBasketAccept",
+    "inputs": [
+      {
+        "name": "offerId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "acceptor",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "legs",
+        "type": "tuple[]",
+        "internalType": "struct LibBasketAcceptTerms.CollateralLeg[]",
+        "components": [
+          {
+            "name": "asset",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "amount",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "capBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "minLineBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          }
+        ]
+      }
+    ],
+    "outputs": [
+      {
+        "name": "p",
+        "type": "tuple",
+        "internalType": "struct BasketLoanFacet.BasketAcceptPreview",
+        "components": [
+          {
+            "name": "assets",
+            "type": "address[]",
+            "internalType": "address[]"
+          },
+          {
+            "name": "holderBlock",
+            "type": "uint8[]",
+            "internalType": "uint8[]"
+          },
+          {
+            "name": "acceptorBlock",
+            "type": "uint8[]",
+            "internalType": "uint8[]"
+          },
+          {
+            "name": "powerValue",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "healthFactor",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "refusal",
+            "type": "bytes",
+            "internalType": "bytes"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "takeBasketCollateralIn",
     "inputs": [
       {
