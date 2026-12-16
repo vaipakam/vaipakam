@@ -108,6 +108,7 @@ const NEUTRAL_FLAGS: Readonly<Record<string, string>> = {
   ExitInstructionRun: 'the flag is whether the holder had switched the calm wait off, a detail of the run',
   ExitReductionRun: 'the flags are run details: the calm wait setting and which target sized the sale',
   ForcedSaleSettled: 'the flags are what the sale held and covered, shown with its rows',
+  GraceSaleOrderPosted: 'the flag is whether anyone or a party posted the order, a detail of the posting',
   InstantSlotSet: 'says the slot’s settings changed; the flags are its three consents, not one switch',
   IntegratorShareSettled: 'the flag is whether the share reached the integrator, a detail of the settlement',
   MatcherSliceSettled: 'the flag is whether the slice reached the matcher, a detail of the settlement',
