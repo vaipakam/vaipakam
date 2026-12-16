@@ -1,0 +1,251 @@
+/**
+ * #4537 part D — the matcher's basket match step: which offers count as
+ * baskets, the free check before a preview, and the walk's handling of a
+ * preview, a simulated refusal, a match and an uncertain send.
+ */
+import { describe, expect, it } from 'vitest';
+import {
+  BASKET_MAX_SUBMITS_PER_RUN,
+  basketFit,
+  mayBeBasket,
+  readBasketLegs,
+  runBasketMatchWalk,
+  type BasketMatchIo,
+  type BasketSendOutcome,
+} from '../src/basketMatch';
+import { offerMatchUnits, partitionByBucket, termsFit, type MatchPreview, type OfferLite } from '../src/matcher';
+
+const ZERO = '0x0000000000000000000000000000000000000000' as const;
+const USDC = '0x00000000000000000000000000000000000000aa' as const;
+const WETH = '0x00000000000000000000000000000000000000B1' as const;
+const WBTC = '0x00000000000000000000000000000000000000b2' as const;
+const LINK = '0x00000000000000000000000000000000000000b3' as const;
+
+function offer(p: Partial<OfferLite> & { id: bigint; offerType: number; creator: `0x${string}` }): OfferLite {
+  return {
+    accepted: false,
+    assetType: 0,
+    collateralAssetType: 0,
+    lendingAsset: USDC,
+    collateralAsset: ZERO,
+    durationDays: 30n,
+    amount: 1_000n,
+    amountMax: 1_000n,
+    amountFilled: 0n,
+    interestRateBpsMax: 1_000n,
+    fillMode: 0,
+    useFullTermInterest: true,
+    allowsPartialRepay: false,
+    createdAt: 0n,
+    termsSetAt: 0n,
+    minLiquidationLtvBps: 0,
+    maxLiqDiscountBps: 10_000,
+    ...p,
+  };
+}
+
+const lender = (id: bigint, creator: `0x${string}`, p: Partial<OfferLite> = {}) =>
+  offer({ id, creator, offerType: 0, amount: 500n, amountMax: 5_000n, ...p });
+const borrower = (id: bigint, creator: `0x${string}`, p: Partial<OfferLite> = {}) =>
+  offer({ id, creator, offerType: 1, ...p });
+
+const A = '0x000000000000000000000000000000000000000A' as const;
+const B = '0x000000000000000000000000000000000000000B' as const;
+const C = '0x000000000000000000000000000000000000000C' as const;
+
+const ok = (amount: bigint, remaining: bigint): MatchPreview => ({
+  errorCode: 0,
+  matchAmount: amount,
+  matchRateBps: 500n,
+  reqCollateral: 0n,
+  lenderRemainingPostMatch: remaining,
+});
+
+function walk(offers: OfferLite[], legs: Map<bigint, Set<string>>, io: BasketMatchIo, uncertain = new Set<string>()) {
+  const book = partitionByBucket(offers);
+  const lines: string[] = [];
+  return runBasketMatchWalk({
+    units: offerMatchUnits(book.lenders, book.borrowers, 0),
+    legs,
+    termsFit,
+    uncertainBorrowers: uncertain,
+    passEndMs: Date.now() + 60_000,
+    io,
+    log: (l) => lines.push(l),
+  }).then((r) => ({ r, lines }));
+}
+
+describe('mayBeBasket', () => {
+  it('asks only offers whose single collateral reads as zero', () => {
+    expect(mayBeBasket(lender(1n, A))).toBe(true);
+    expect(mayBeBasket(lender(2n, A, { collateralAsset: WETH }))).toBe(false);
+  });
+});
+
+describe('readBasketLegs', () => {
+  it('keeps only the offers that read as baskets, legs lower-cased', async () => {
+    const offers = [lender(1n, A), borrower(2n, B), lender(3n, A, { collateralAsset: WETH }), borrower(4n, C)];
+    const asked: bigint[] = [];
+    const client = {
+      multicall: async (req: { contracts: { args: readonly [bigint] }[] }) =>
+        req.contracts.map((c) => {
+          asked.push(c.args[0]);
+          if (c.args[0] === 4n) return { status: 'failure', error: new Error('unread') };
+          return {
+            status: 'success',
+            result: [c.args[0] === 2n ? 1 : 1, [{ asset: WETH }, { asset: WBTC }]],
+          };
+        }),
+    };
+    const legs = await readBasketLegs({ client, diamond: USDC, chainId: 84532 } as never, offers, Date.now() + 10_000);
+    expect(asked).toEqual([1n, 2n, 4n]);
+    expect([...legs.keys()]).toEqual([1n, 2n]);
+    expect([...legs.get(1n)!]).toEqual([WETH.toLowerCase(), WBTC.toLowerCase()]);
+  });
+
+  it('leaves out an offer that reads as a single collateral', async () => {
+    const client = {
+      multicall: async (req: { contracts: unknown[] }) => req.contracts.map(() => ({ status: 'success', result: [0, []] })),
+    };
+    const legs = await readBasketLegs({ client, diamond: USDC, chainId: 84532 } as never, [lender(1n, A)], Date.now() + 10_000);
+    expect(legs.size).toBe(0);
+  });
+});
+
+describe('basketFit', () => {
+  const legs = new Map<bigint, Set<string>>([
+    [1n, new Set([WETH.toLowerCase(), WBTC.toLowerCase()])],
+    [2n, new Set([WETH.toLowerCase(), WBTC.toLowerCase()])],
+    [3n, new Set([WETH.toLowerCase(), LINK.toLowerCase()])],
+  ]);
+  it('fits a borrower whose every leg the lender named and whose amount is in range', () => {
+    expect(basketFit(lender(1n, A), borrower(2n, B), legs)).toBe(true);
+  });
+  it('refuses a leg the lender did not name', () => {
+    expect(basketFit(lender(1n, A), borrower(3n, B), legs)).toBe(false);
+  });
+  it('refuses a borrower amount outside the lender range or room', () => {
+    expect(basketFit(lender(1n, A, { amount: 2_000n }), borrower(2n, B), legs)).toBe(false);
+    expect(basketFit(lender(1n, A, { amountFilled: 4_500n }), borrower(2n, B), legs)).toBe(false);
+  });
+  it('refuses a partly filled borrower offer', () => {
+    expect(basketFit(lender(1n, A), borrower(2n, B, { amountFilled: 1n }), legs)).toBe(false);
+  });
+  it('holds an all-or-nothing lender to its exact amount', () => {
+    expect(basketFit(lender(1n, A, { fillMode: 1, amount: 1_000n, amountMax: 1_000n }), borrower(2n, B), legs)).toBe(true);
+    expect(basketFit(lender(1n, A, { fillMode: 1, amount: 900n, amountMax: 1_000n }), borrower(2n, B), legs)).toBe(false);
+  });
+  it('refuses an offer whose legs were not read', () => {
+    expect(basketFit(lender(9n, A), borrower(2n, B), legs)).toBe(false);
+  });
+});
+
+describe('runBasketMatchWalk', () => {
+  const legs = new Map<bigint, Set<string>>([
+    [1n, new Set([WETH.toLowerCase(), WBTC.toLowerCase()])],
+    [2n, new Set([WETH.toLowerCase()])],
+    [3n, new Set([WBTC.toLowerCase()])],
+  ]);
+
+  it('matches a fitting pair once and takes the borrower out of the walk', async () => {
+    const L1 = lender(1n, A);
+    const L4 = lender(4n, C);
+    legs.set(4n, new Set([WETH.toLowerCase()]));
+    const sent: string[] = [];
+    const io: BasketMatchIo = {
+      preview: async (L, Bo) => ok(Bo.amount, L.amountMax - L.amountFilled - Bo.amount),
+      submit: async (L, Bo) => {
+        sent.push(`${L.id}:${Bo.id}`);
+        return { kind: 'matched' };
+      },
+    };
+    const { r } = await walk([L1, L4, borrower(2n, B)], legs, io);
+    expect(r.submits).toBe(1);
+    expect(sent).toHaveLength(1);
+  });
+
+  it('logs a simulated refusal by name and sends nothing for it', async () => {
+    const io: BasketMatchIo = {
+      preview: async () => ok(1_000n, 4_000n),
+      submit: async (): Promise<BasketSendOutcome> => ({ kind: 'refused', reason: 'BasketOpeningRefused' }),
+    };
+    const { r, lines } = await walk([lender(1n, A), borrower(2n, B)], legs, io);
+    expect(r).toMatchObject({ submits: 0, attempts: 0, refused: 1 });
+    expect(lines.some((l) => l.includes('BasketOpeningRefused'))).toBe(true);
+  });
+
+  it('skips a preview that is not Ok without sending', async () => {
+    let submits = 0;
+    const io: BasketMatchIo = {
+      preview: async () => ({ ...ok(0n, 0n), errorCode: 7 }),
+      submit: async () => {
+        submits += 1;
+        return { kind: 'matched' };
+      },
+    };
+    const { r } = await walk([lender(1n, A), borrower(2n, B)], legs, io);
+    expect(r.previews).toBe(1);
+    expect(submits).toBe(0);
+  });
+
+  it('stops when the keeper capacity is spent', async () => {
+    const io: BasketMatchIo = {
+      preview: async () => ({ ...ok(0n, 0n), errorCode: 18 }),
+      submit: async () => ({ kind: 'matched' }),
+    };
+    const { r } = await walk([lender(1n, A), borrower(2n, B), borrower(3n, C)], legs, io);
+    expect(r.capacitySpent).toBe(true);
+    expect(r.previews).toBe(1);
+  });
+
+  it('backs off the lender and the borrower after an uncertain send', async () => {
+    const io: BasketMatchIo = {
+      preview: async () => ok(1_000n, 4_000n),
+      submit: async () => ({ kind: 'uncertain' }),
+    };
+    const { r } = await walk([lender(1n, A), borrower(2n, B), borrower(3n, C)], legs, io);
+    expect(r.attempts).toBe(1);
+    expect([...r.uncertainBorrowers]).toHaveLength(1);
+  });
+
+  it('passes over a borrower another step left in flight', async () => {
+    let previews = 0;
+    const io: BasketMatchIo = {
+      preview: async () => {
+        previews += 1;
+        return ok(1_000n, 4_000n);
+      },
+      submit: async () => ({ kind: 'matched' }),
+    };
+    await walk([lender(1n, A), borrower(2n, B)], legs, io, new Set(['2']));
+    expect(previews).toBe(0);
+  });
+
+  it('stops at a deferred send', async () => {
+    const io: BasketMatchIo = {
+      preview: async () => ok(1_000n, 4_000n),
+      submit: async () => ({ kind: 'deferred' }),
+    };
+    const { r } = await walk([lender(1n, A), borrower(2n, B), borrower(3n, C)], legs, io);
+    expect(r).toMatchObject({ previews: 1, attempts: 0 });
+  });
+
+  it('sends at most the per-run cap', async () => {
+    const offers: OfferLite[] = [];
+    const many = new Map<bigint, Set<string>>();
+    for (let i = 0; i < 10; i++) {
+      const creator = `0x${(100 + i).toString(16).padStart(40, '0')}` as `0x${string}`;
+      offers.push(lender(BigInt(100 + i), creator, { amountMax: 100_000n }));
+      many.set(BigInt(100 + i), new Set([WETH.toLowerCase()]));
+      const bc = `0x${(200 + i).toString(16).padStart(40, '0')}` as `0x${string}`;
+      offers.push(borrower(BigInt(200 + i), bc));
+      many.set(BigInt(200 + i), new Set([WETH.toLowerCase()]));
+    }
+    const io: BasketMatchIo = {
+      preview: async () => ok(1_000n, 1n),
+      submit: async () => ({ kind: 'matched' }),
+    };
+    const { r } = await walk(offers, many, io);
+    expect(r.attempts).toBe(BASKET_MAX_SUBMITS_PER_RUN);
+  });
+});
