@@ -7201,6 +7201,12 @@ export async function processLoanLogs(
       // event's block and written as absolute values, so a retried range
       // writes the same figures. The row's last event moves to this block,
       // which makes the legs lane read the lowered legs again.
+      //
+      // Block-order guard (Codex #4563): a replay of this event after the row
+      // has recorded a LATER block must not write this older read over the
+      // newer principal. The write applies only while the row's last event is
+      // at or before this block (or unknown); a re-scan of the same block
+      // writes the same read again.
       const loanId = Number(a.loanId as bigint);
       const detail = (await client.readContract({
         address: diamond,
@@ -7215,7 +7221,8 @@ export async function processLoanLogs(
                start_time = ?,
                updated_at = ?,
                ${LAST_EVENT_SET}
-         WHERE chain_id = ? AND loan_id = ?`,
+         WHERE chain_id = ? AND loan_id = ?
+           AND (last_event_block IS NULL OR last_event_block <= ?)`,
       )
         .bind(
           detail.principal.toString(),
@@ -7224,6 +7231,7 @@ export async function processLoanLogs(
           ...lastEventBinds(readPosition(log.blockNumber)),
           chainId,
           loanId,
+          Number(log.blockNumber),
         )
         .run();
       if ((reduced.meta?.changes ?? 0) > 0) entitlementUpdates++;

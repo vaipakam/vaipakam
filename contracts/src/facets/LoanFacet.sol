@@ -627,6 +627,11 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         }
 
         _applyRentalPrepayIfNft(ctx.loanId, offer);
+        // The participants' gates run for every loan, single or basket, before
+        // its collateral opens (#4537 Codex #4563): the acceptor's
+        // acknowledged-illiquid identities and both parties' risk access, the
+        // latter once per collateral asset the loan opens with.
+        _requireParticipantGates(ctx, offer);
         // #4537 — a basket opens through its own host: the leg record, the one
         // lien over every leg, the basket's opening limit and health factor,
         // the exposure room and the cadence per leg. Nothing is skipped.
@@ -638,7 +643,7 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
                 ),
                 (uint256)
             )
-            : _maybeRunInitialRiskGates(ctx, offer);
+            : _maybeRunInitialRiskGates(ctx);
         _mintCounterpartyPosition(ctx, offer.positionTokenId, offer.offerType == LibVaipakam.OfferType.Lender);
 
         // Register the fully-populated loan in the MetricsFacet O(1)
@@ -700,17 +705,14 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
     }
 
     /**
-     * @dev LTV/HF gating skipped for lender-sale vehicles and, by the one
-     *      rule {LibInitRiskGate.applies}, for any pair that is not liquid on
-     *      both legs (admitted on the illiquid consent every loan carries
-     *      instead, #2956). Split out so the caller's stack frame doesn't
-     *      carry these locals.
+     * @dev The participants' gates, for every loan (single or basket) before
+     *      its collateral opens: the acceptor's acknowledged-illiquid
+     *      identities, then (gate on, direct accept) both parties' risk access
+     *      for every pair the loan opens, one per collateral asset. A lender
+     *      sale vehicle gates only its buyer, against the linked loan's pair.
+     *      The keeper match asks each creator at the matcher instead.
      */
-    function _maybeRunInitialRiskGates(InitCtx memory ctx, LibVaipakam.Offer calldata offer)
-        private
-        view
-        returns (uint256 healthFactorAtInit)
-    {
+    function _requireParticipantGates(InitCtx memory ctx, LibVaipakam.Offer calldata offer) private view {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         // #662 (Codex #724 r1 P1 + r2 P2) — enforce the acceptor's signed
         // acknowledged-illiquid identities for EVERY acceptor-path loan, against
@@ -729,7 +731,11 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
             ) {
                 revert IlliquidAssetNotAcknowledged(offer.lendingAsset);
             }
+            // A basket has no single collateral identity to acknowledge: each
+            // leg is admitted only when guard-priced (BasketFacet), so no
+            // illiquid leg can open.
             if (
+                !ctx.basket &&
                 ctx.collateralLiquidity == LibVaipakam.LiquidityStatus.Illiquid &&
                 s.acceptAckIlliquidColl != LibLoanCollateral.assetCd(offer)
             ) {
@@ -761,7 +767,7 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
                     })
                 );
             }
-            return 0;
+            return;
         }
         // #671 phase 2 (#728) — ACCEPTOR-side progressive-risk gate. The create
         // chokepoint (OfferCreateFacet) already gated the offer CREATOR; here we
@@ -777,39 +783,58 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         // keeper-match path (`acceptAckActive == false`) re-asserts each offer's
         // own creator at the matcher (#728 PR-2b).
         if (s.acceptAckActive && LibVaipakam.cfgRiskAccessGateEnabled()) {
-            // The pair as loan creation just copied it from the offer.
+            // The pair as loan creation just copied it from the offer; a
+            // basket's pairs are the lending asset with each leg it opens
+            // (#4537): the same rule asked once per collateral asset, so a
+            // basket can never open on a pair a party may not enter.
             LibVaipakam.Loan storage pl = s.loans[ctx.loanId];
+            address acceptingParty = offer.creator == pl.lender ? pl.borrower : pl.lender;
             LibRiskAccess.PairId memory pair = LibRiskAccess.PairId({
                 lendAsset: pl.principalAsset,
                 lendType: pl.assetType,
                 lendTokenId: pl.tokenId,
-                collAsset: LibLoanCollateral.asset(pl),
-                collType: LibLoanCollateral.assetType(pl),
-                collTokenId: LibLoanCollateral.tokenId(pl),
+                collAsset: address(0),
+                collType: LibVaipakam.AssetType.ERC20,
+                collTokenId: 0,
                 prepayAsset: pl.prepayAsset
             });
-            // (Codex #729 r3) Re-gate the offer CREATOR against the LIVE
-            // tier/consent state. The create-time chokepoint gated the creator
-            // when the offer was authored, but that snapshot goes stale: the gate
-            // may have flipped on after create, or the creator may since have
-            // down-tiered, revoked the pair consent, or gone stale after a terms
-            // bump. Re-asserting here closes that window before the loan is
-            // admitted. Standing consent only — the creator signs no #662 accept
-            // ack, so there is nothing to substitute.
-            // #3744 — the owner of the creator's side is the holder of the
-            // offer's token.
-            RiskAccessFacet(address(this)).requireActorMayTransact(ctx.offerHolder, pair);
-            LibVaipakam.Loan storage gateLoan = s.loans[ctx.loanId];
-            address acceptingParty = offer.creator == gateLoan.lender
-                ? gateLoan.borrower
-                : gateLoan.lender;
-            // The acceptor faces the SAME rule as the creator (#3231): an
-            // illiquid pair needs a standing per-pair consent armed before the
-            // deal. Nothing signed at accept time substitutes for it — a
-            // consent recorded in the accept transaction would otherwise skip
-            // the cooldown that lets the owner notice and revoke it.
-            RiskAccessFacet(address(this)).requireActorMayTransact(acceptingParty, pair);
+            address[] memory collAssets;
+            if (ctx.basket) {
+                collAssets = BasketLoanFacet(address(this)).basketLegAssets(ctx.offerId);
+            } else {
+                collAssets = new address[](1);
+                collAssets[0] = LibLoanCollateral.asset(pl);
+                pair.collType = LibLoanCollateral.assetType(pl);
+                pair.collTokenId = LibLoanCollateral.tokenId(pl);
+            }
+            for (uint256 i; i < collAssets.length; ++i) {
+                pair.collAsset = collAssets[i];
+                // (Codex #729 r3) Re-gate the offer CREATOR against the LIVE
+                // tier/consent state: the create-time snapshot goes stale (the
+                // gate may have flipped on after create, or the creator may
+                // since have down-tiered, revoked the pair consent, or gone
+                // stale after a terms bump). Standing consent only. #3744 —
+                // the owner of the creator's side is the holder of the offer's
+                // token.
+                RiskAccessFacet(address(this)).requireActorMayTransact(ctx.offerHolder, pair);
+                // The acceptor faces the SAME rule as the creator (#3231): an
+                // illiquid pair needs a standing per-pair consent armed before
+                // the deal; nothing signed at accept time substitutes for it.
+                RiskAccessFacet(address(this)).requireActorMayTransact(acceptingParty, pair);
+            }
         }
+    }
+
+    /**
+     * @dev LTV/HF gating of a single-collateral loan, skipped for lender-sale
+     *      vehicles and, by the one rule {LibInitRiskGate.applies}, for any
+     *      pair that is not liquid on both legs (admitted on the illiquid
+     *      consent every loan carries instead, #2956). A basket's opening
+     *      health factor is its host's. Split out so the caller's stack frame
+     *      doesn't carry these locals.
+     */
+    function _maybeRunInitialRiskGates(InitCtx memory ctx) private view returns (uint256 healthFactorAtInit) {
+        if (ctx.isLenderSaleVehicle) return 0;
         // #2956 — the one rule every admitting path and preview reads. The
         // illiquid consent is not a term of it: `initiateLoan` has already
         // refused a loan without both parties' consent.
