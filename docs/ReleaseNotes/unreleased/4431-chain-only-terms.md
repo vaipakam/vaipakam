@@ -20,3 +20,9 @@ other control can record acceptance of a text the copy did not show.
 
 The check reads only the chain. The hosted app is unchanged: it still links
 the marketing site's pinned Terms pages.
+
+Beside the carried fingerprint, the Terms page shows the version and
+fingerprint the chain records now, read like every other figure in the copy,
+and says whether they match the text on the page (computed again from it),
+differ, or belong to another version. If the chain's record cannot be read,
+it says so.

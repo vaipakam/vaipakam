@@ -3012,3 +3012,8 @@ a.item-row:hover {
   color: var(--danger);
   margin: 0 0 0.75rem;
 }
+
+/* The chain's record on the copy's Terms page: the fingerprint on its own line. */
+.terms-page dd .terms-hash {
+  display: block;
+}

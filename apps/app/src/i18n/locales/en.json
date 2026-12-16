@@ -275,7 +275,12 @@
       "otherVersions": "Versions this copy carries",
       "versionLink": "Version {{version}}",
       "predates": "The chain names Terms version {{version}}, which is newer than this copy of the app (it carries up to version {{newest}}). Accepting is not offered here, so opening a new position is not available in this copy. Steps that end or protect a position, such as repaying, adding collateral, claiming and withdrawing, do not wait on the Terms. To read and accept version {{version}}, use the main site or a newer copy.",
-      "mismatch": "The Terms text this copy of the app carries does not match version {{version}} as the chain records it, so accepting is not offered here and opening a new position is not available in this copy. Steps that end or protect a position, such as repaying, adding collateral, claiming and withdrawing, do not wait on the Terms."
+      "mismatch": "The Terms text this copy of the app carries does not match version {{version}} as the chain records it, so accepting is not offered here and opening a new position is not available in this copy. Steps that end or protect a position, such as repaying, adding collateral, claiming and withdrawing, do not wait on the Terms.",
+      "chainRecord": "Recorded on {{chain}}",
+      "chainRecordUnread": "The chain’s record could not be read just now.",
+      "chainMatches": "The chain records this version with the same fingerprint, computed again here from the text below.",
+      "chainDiffers": "The chain records this version with a different fingerprint from the text below.",
+      "chainOtherVersion": "The chain records version {{version}} as the one in force; this page shows version {{shown}}."
     },
     "legalGate": {
       "verifying": "Checking whether the terms apply to your wallet…",

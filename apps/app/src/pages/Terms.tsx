@@ -7,9 +7,15 @@
  */
 import { Fragment } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import { usePublicClient } from 'wagmi';
 import { FileText } from 'lucide-react';
 import { copy } from '../content/copy';
 import { BUNDLED_TERMS, newestBundledVersion } from '../chainOnly/copyTerms';
+import { copyTermsVerdict } from '../chainOnly/terms';
+import type { BundledTerms } from '../chainOnly/termsBundle';
+import { useActiveChain } from '../chain/useActiveChain';
+import { DIAMOND_ABI_VIEM } from '../contracts/diamond';
 import { termsBlocks, type TermsSpan } from '../chainOnly/termsMarkdown';
 
 function Spans({ spans }: { spans: TermsSpan[] }) {
@@ -26,6 +32,56 @@ function Spans({ spans }: { spans: TermsSpan[] }) {
           <Fragment key={i}>{s.text}</Fragment>
         ),
       )}
+    </>
+  );
+}
+
+/**
+ * The version and fingerprint the chain records now, read like every other
+ * figure in the copy (through the wallet first), beside the carried text's
+ * own (Security note on #4639). The match is decided by hashing the carried
+ * bytes again here, the same rule the accept step uses.
+ */
+function ChainRecord({ terms }: { terms: BundledTerms }) {
+  const { readChain } = useActiveChain();
+  const publicClient = usePublicClient({ chainId: readChain.chainId });
+  const record = useQuery({
+    queryKey: ['copyTerms', 'chainRecord', readChain.chainId, readChain.diamondAddress],
+    enabled: Boolean(publicClient && readChain.diamondAddress),
+    retry: false,
+    queryFn: async () => {
+      const [version, hash] = (await publicClient!.readContract({
+        address: readChain.diamondAddress,
+        abi: DIAMOND_ABI_VIEM,
+        functionName: 'getCurrentTos',
+      })) as readonly [number, `0x${string}`];
+      return { version: Number(version), hash };
+    },
+  });
+  const t = copy.copyTerms;
+  if (record.isError) {
+    return <p className="legal-gate-body" data-testid="copy-terms-chain">{t.chainRecordUnread}</p>;
+  }
+  if (!record.data) return null;
+  const { version, hash } = record.data;
+  const same = version === terms.version;
+  const matches = same && copyTermsVerdict([terms], record.data).kind === 'match';
+  return (
+    <>
+      <dl className="legal-gate-detail">
+        <div className="legal-gate-row">
+          <dt>{t.chainRecord(readChain.name)}</dt>
+          <dd>
+            {copy.legalGate.currentVersion}: {String(version)}
+            <span className="mono terms-hash" data-testid="copy-terms-chain-hash">
+              {hash}
+            </span>
+          </dd>
+        </div>
+      </dl>
+      <p className="legal-gate-body" data-testid="copy-terms-chain">
+        {!same ? t.chainOtherVersion(String(version), String(terms.version)) : matches ? t.chainMatches : t.chainDiffers}
+      </p>
     </>
   );
 }
@@ -53,6 +109,7 @@ export function Terms() {
               </dd>
             </div>
           </dl>
+          <ChainRecord terms={terms} />
           <p className="legal-gate-body">{copy.copyTerms.carriedNote}</p>
           <div className="terms-text">
             {termsBlocks(terms.text).map((b, i) =>

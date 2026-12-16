@@ -397,6 +397,15 @@ const copySource = {
       'The Terms text this copy of the app carries does not match version {{version}} as the chain records it, so accepting is not offered here and opening a new position is not available in this copy. Steps that end or protect a position, such as repaying, adding collateral, claiming and withdrawing, do not wait on the Terms.',
       ['version'],
     ),
+    // #4431 (Security note on #4639): the chain's record beside the carried fingerprint.
+    chainRecord: tmpl('Recorded on {{chain}}', ['chain']),
+    chainRecordUnread: 'The chain’s record could not be read just now.',
+    chainMatches: 'The chain records this version with the same fingerprint, computed again here from the text below.',
+    chainDiffers: 'The chain records this version with a different fingerprint from the text below.',
+    chainOtherVersion: tmpl(
+      'The chain records version {{version}} as the one in force; this page shows version {{shown}}.',
+      ['version', 'shown'],
+    ),
   },
   legalGate: {
     verifying: 'Checking whether the terms apply to your wallet\u2026',
