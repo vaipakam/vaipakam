@@ -84,9 +84,11 @@ export function WizardStep({ wizard, index, steps, summaryKey, whyKey, children 
   return (
     <section className="wizard-step" id={anchor} aria-labelledby={`${anchor}-title`} data-testid={anchor}>
       <h3 id={`${anchor}-title`} tabIndex={-1} data-testid="wizard-step-title">
-        {wizard.onePage ? text(def.name) : format('wizard.stepOf', { n: String(index + 1), count: String(steps.length), name: text(def.name) })}
+        <span id={`${anchor}-help-label`}>
+          {wizard.onePage ? text(def.name) : format('wizard.stepOf', { n: String(index + 1), count: String(steps.length), name: text(def.name) })}
+        </span>{' '}
+        <WhyLink summaryKey={summaryKey} detailKey={whyKey} contextId={`${anchor}-help-label`} />
       </h3>
-      <WhyLink summaryKey={summaryKey} detailKey={whyKey} />
       {children}
     </section>
   );
