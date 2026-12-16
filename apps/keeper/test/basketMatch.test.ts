@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  BASKET_MATCH_ABI,
   BASKET_MAX_SUBMITS_PER_RUN,
   basketFit,
   mayBeBasket,
@@ -293,6 +294,23 @@ describe('submitBasketMatch', () => {
     const out = await submitBasketMatch(ctx as never, 1n, 2n, preview, Date.now() + 20);
     expect(out).toEqual({ kind: 'deferred' });
     expect(writes).toBe(0);
+  });
+
+  it('decodes a simulated refusal by its error name', async () => {
+    const { BaseError, ContractFunctionRevertedError, encodeErrorResult } = await import('viem');
+    const data = encodeErrorResult({ abi: BASKET_MATCH_ABI, errorName: 'FunctionDoesNotExist' });
+    const ctx = {
+      ...base,
+      client: {
+        simulateContract: async () => {
+          const inner = new ContractFunctionRevertedError({ abi: BASKET_MATCH_ABI, data, functionName: 'matchBasketOffers' });
+          throw new BaseError('simulation reverted', { cause: inner });
+        },
+      },
+      wallet: { account: { address: A }, chain: undefined, writeContract: async () => '0x1' },
+    };
+    const out = await submitBasketMatch(ctx as never, 1n, 2n, preview, Date.now() + 10_000);
+    expect(out).toEqual({ kind: 'refused', reason: 'FunctionDoesNotExist' });
   });
 
   it('reports a simulated refusal and sends nothing', async () => {

@@ -43,11 +43,14 @@ import { revertErrorName } from '@vaipakam/lib/contractRevert';
 import { summarizeFailure } from '@vaipakam/lib/errorDescription';
 
 /** The three basket reads and the send, from the combined Diamond ABI so a
- *  later move of a host cannot leave a call unencodable. */
+ *  later move of a host cannot leave a call unencodable, with every error the
+ *  Diamond declares: a simulated refusal comes from loan creation, several
+ *  facets away, and is named in the log only if its error decodes. */
 export const BASKET_MATCH_ABI: Abi = (DIAMOND_ABI_VIEM as Abi).filter(
   (x) =>
-    x.type === 'function' &&
-    (x.name === 'getOfferCollateral' || x.name === 'previewBasketMatch' || x.name === 'matchBasketOffers'),
+    x.type === 'error' ||
+    (x.type === 'function' &&
+      (x.name === 'getOfferCollateral' || x.name === 'previewBasketMatch' || x.name === 'matchBasketOffers')),
 );
 
 /** `LibVaipakam.CollateralKind.Basket`. */
