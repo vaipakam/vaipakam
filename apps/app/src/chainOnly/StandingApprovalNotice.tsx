@@ -6,7 +6,10 @@
  * rebuilt. For each recorded approval held by the connected account, it
  * reads the allowance from the chain (through the wallet, like every read
  * in the copy) and says what it reads. A zero approval is dropped without
- * a word: there is nothing left standing. Removing it is a step of its
+ * a word: there is nothing left standing. Each record is read under its
+ * own key (the record's number is in it), so only an answer read for this
+ * record can drop it, never a cached one from an earlier record of the
+ * same approval (Codex #4636 r5). Removing it is a step of its
  * own, started by its own click, so it is fenced like any other step.
  * The user may also keep it; the record is then dropped and the approval
  * stays as the chain shows it.

@@ -12,6 +12,13 @@
  */
 
 export interface StandingApproval {
+  /**
+   * This record's own number (Codex #4636 r5). A later record for the same
+   * approval gets a new one, so its notice reads the chain afresh and never
+   * takes an earlier record's cached answer, and a step begun on an earlier
+   * record never drops a later one.
+   */
+  id: number;
   chainId: number;
   token: `0x${string}`;
   owner: `0x${string}`;
@@ -19,6 +26,7 @@ export interface StandingApproval {
 }
 
 let entries: readonly StandingApproval[] = [];
+let nextId = 1;
 const listeners = new Set<() => void>();
 
 const keyOf = (a: StandingApproval) =>
@@ -28,17 +36,24 @@ function changed(): void {
   for (const l of listeners) l();
 }
 
-/** Records an approval a stopped cleanup left in force (once per key). */
-export function noteStandingApproval(a: StandingApproval): void {
-  if (entries.some((e) => keyOf(e) === keyOf(a))) return;
-  entries = [...entries, a];
+/**
+ * Records an approval a stopped cleanup left in force. One record per
+ * approval: a later note replaces an earlier one with a new record, so the
+ * notice reads that approval again.
+ */
+export function noteStandingApproval(a: Omit<StandingApproval, 'id'>): void {
+  const record: StandingApproval = { ...a, id: nextId++ };
+  const k = keyOf(record);
+  entries = [...entries.filter((e) => keyOf(e) !== k), record];
   changed();
 }
 
-/** Drops the record: the approval was removed, read as zero, or kept by the user. */
+/**
+ * Drops this record: the approval was removed, read as zero, or kept by the
+ * user. A later record for the same approval stays.
+ */
 export function clearStandingApproval(a: StandingApproval): void {
-  const k = keyOf(a);
-  const next = entries.filter((e) => keyOf(e) !== k);
+  const next = entries.filter((e) => e.id !== a.id);
   if (next.length === entries.length) return;
   entries = next;
   changed();
@@ -54,4 +69,7 @@ export function subscribeStandingApprovals(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-export { keyOf as standingApprovalKey };
+/** One record's key: the approval plus the record's own number. */
+export function standingApprovalKey(a: StandingApproval): string {
+  return `${keyOf(a)}#${a.id}`;
+}

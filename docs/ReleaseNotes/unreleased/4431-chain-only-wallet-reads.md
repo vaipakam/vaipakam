@@ -51,3 +51,5 @@ network, shows what it stands at, and offers to remove it as a step of its
 own, or to keep it.
 
 A read that was already on its way when the copy started reading again is never handed to a screen after it. The library under the app shares one request among everyone asking the same thing, so a new screen could otherwise take a late answer from the source it had just dropped; the copy now asks such a read again through the current source, and keeps no block-number answer between calls. An approval the copy could not put back is now shown on every screen whenever its cleanup failed, not only when the read-again stopped it, so an outage or a network switch during the cleanup no longer hides it.
+
+An error a public endpoint answered with, such as a contract call that reverted, now counts as a public answer like any other: some screens turn such an error into a figure, so it is disclosed and refuses the send in the same way. A request that got no reply at all is not counted. Each recorded approval is now read under its own record, so a zero read for an earlier record of the same approval can never clear a later one before its own read arrives.
