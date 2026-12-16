@@ -8,6 +8,8 @@ import {BasketAcceptFacet} from "../src/facets/BasketAcceptFacet.sol";
 import {BasketLoanFacet} from "../src/facets/BasketLoanFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
+import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
+import {LibRiskAccess} from "../src/libraries/LibRiskAccess.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../src/libraries/LibLoanCollateral.sol";
 import {LibEncumbrance} from "../src/libraries/LibEncumbrance.sol";
@@ -118,6 +120,65 @@ contract BasketAcceptTest is SetupTest {
             )
         );
         BasketAcceptFacet(address(diamond)).acceptBasketOffer(offerId, b, sig);
+    }
+
+    // ── Risk access per leg (Codex #4563) ────────────────────────────────
+
+    function _mockTier(address asset, uint8 tier) internal {
+        vm.mockCall(
+            address(diamond), abi.encodeWithSelector(OracleFacet.getEffectiveLiquidityTier.selector, asset), abi.encode(tier)
+        );
+    }
+
+    /// @notice With the risk-access gate on, each party's access is asked for
+    ///         the lending asset with EVERY leg the basket opens, before the
+    ///         basket's lien: a leg on a pair the offer's holder may not
+    ///         enter refuses by the gate's own error, naming that party.
+    function test_riskAccessAskedPerLegBeforeTheLien() public {
+        _mockTier(mockERC20, 3);
+        _mockTier(mockCollateralERC20, 3);
+        _mockTier(legC, 0); // the second leg's pair needs the top risk level
+        uint256 offerId = _postLender();
+        vm.prank(owner);
+        ConfigFacet(address(diamond)).setRiskAccessGateEnabled(true);
+        LibBasketAcceptTerms.BasketAcceptTerms memory b = _basket(offerId, _twoLegs());
+        bytes memory sig = _sign(b, borrowerPk);
+        vm.prank(borrower);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibRiskAccess.RiskTierTooLow.selector,
+                lender,
+                uint8(LibVaipakam.RiskAccessLevel.IlliquidCustom),
+                uint8(LibVaipakam.RiskAccessLevel.BlueChipOnly)
+            )
+        );
+        BasketAcceptFacet(address(diamond)).acceptBasketOffer(offerId, b, sig);
+    }
+
+    /// @notice The same basket with every leg's pair at the top tier passes
+    ///         the gate for both parties and reaches the lien.
+    function test_riskAccessPassesWhenEveryLegAdmitted() public {
+        _mockTier(mockERC20, 3);
+        _mockTier(mockCollateralERC20, 3);
+        _mockTier(legC, 3);
+        uint256 offerId = _postLender();
+        vm.prank(owner);
+        ConfigFacet(address(diamond)).setRiskAccessGateEnabled(true);
+        LibBasketAcceptTerms.BasketAcceptTerms memory b = _basket(offerId, _twoLegs());
+        bytes memory sig = _sign(b, borrowerPk);
+        vm.prank(borrower);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibLoanCollateral.BasketNotSupported.selector, LibEncumbrance.CREATE_BASKET_COLLATERAL_LIEN
+            )
+        );
+        BasketAcceptFacet(address(diamond)).acceptBasketOffer(offerId, b, sig);
+    }
+
+    /// @notice The leg read the gate asks is Diamond-only.
+    function test_basketLegAssetsIsDiamondOnly() public {
+        vm.expectRevert(IVaipakamErrors.UnauthorizedCrossFacetCall.selector);
+        BasketLoanFacet(address(diamond)).basketLegAssets(1);
     }
 
     // ── Route refusal ────────────────────────────────────────────────────

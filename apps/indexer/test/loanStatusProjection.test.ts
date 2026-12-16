@@ -158,6 +158,25 @@ describe('processLoanLogs — HF-liquidation status projection (#1293)', () => {
     expect(row).toEqual({ status: 'active', principal: '60', start_time: 1_700_000_000, last_event_block: 150, last_event_log_index: null });
   });
 
+  it('does not let a replayed BasketReduced overwrite a principal recorded at a later block', async () => {
+    const h = createSqliteD1(ALL_MIGRATIONS);
+    seedActiveLoan(h, 10);
+    const principals = new Map<bigint, bigint>([[150n, 60n], [170n, 40n]]);
+    const client = {
+      readContract: async (q: { blockNumber?: bigint }) => ({ principal: principals.get(q.blockNumber!)!, startTime: 1_700_000_000n }),
+    } as never;
+    const env = { DB: h.d1 } as unknown as Env;
+    const times = new Map([[150n, 500], [170n, 520]]);
+    await processLoanLogs([hfLog('BasketReduced', 10, 170)], env, CHAIN, times, client, DIAMOND);
+    const replay = await processLoanLogs([hfLog('BasketReduced', 10, 150)], env, CHAIN, times, client, DIAMOND);
+    expect(replay.entitlementUpdates).toBe(0);
+    const row = h.db.prepare('SELECT principal, last_event_block FROM loans WHERE chain_id = ? AND loan_id = ?').get(CHAIN, 10);
+    expect(row).toEqual({ principal: '40', last_event_block: 170 });
+    // A re-scan of the same block writes the same read again.
+    const again = await processLoanLogs([hfLog('BasketReduced', 10, 170)], env, CHAIN, times, client, DIAMOND);
+    expect(again.entitlementUpdates).toBe(1);
+  });
+
   it('is idempotent on re-scan (guarded on status = active)', async () => {
     const h = createSqliteD1(ALL_MIGRATIONS);
     seedActiveLoan(h, 9);
