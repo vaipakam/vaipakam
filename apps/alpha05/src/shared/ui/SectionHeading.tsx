@@ -1,11 +1,39 @@
-import { useCallback, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 
-/** Land on a linked section when its route or wallet data finishes loading. */
+/** Keep a linked heading in view as earlier sections load, until the reader interacts. */
 export function SectionHeading({ id, children }: { id: string; children: ReactNode }) {
   const { hash } = useLocation();
-  const focusOnArrival = useCallback((heading: HTMLHeadingElement | null) => {
-    if (heading && hash === `#${id}`) heading.focus();
+  const ref = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    const heading = ref.current;
+    if (!heading || hash !== `#${id}`) return;
+
+    heading.focus({ preventScroll: true });
+    heading.scrollIntoView({ block: 'center' });
+
+    const page = heading.closest('main');
+    if (!page) return;
+    const resize = new ResizeObserver(() => {
+      if (document.activeElement !== heading) return;
+      const { top, bottom } = heading.getBoundingClientRect();
+      if (top < 0 || bottom > window.innerHeight) heading.scrollIntoView({ block: 'center' });
+    });
+    resize.observe(page);
+    const stop = () => {
+      resize.disconnect();
+      window.removeEventListener('pointerdown', stop, true);
+      window.removeEventListener('keydown', stop, true);
+      window.removeEventListener('wheel', stop, true);
+      heading.removeEventListener('blur', stop);
+    };
+    window.addEventListener('pointerdown', stop, { capture: true, passive: true });
+    window.addEventListener('keydown', stop, true);
+    window.addEventListener('wheel', stop, { capture: true, passive: true });
+    heading.addEventListener('blur', stop);
+    return stop;
   }, [hash, id]);
-  return <h2 id={id} tabIndex={-1} ref={focusOnArrival}>{children}</h2>;
+
+  return <h2 id={id} tabIndex={-1} ref={ref}>{children}</h2>;
 }
