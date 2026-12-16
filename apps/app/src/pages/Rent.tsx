@@ -117,7 +117,7 @@ function ListNftFlow() {
   const { address, walletChain } = useActiveChain();
   const { data: walletClient } = useWalletClient();
   const publicClient = usePublicClient({ chainId: walletChain?.chainId });
-  const { write } = useDiamondWrite();
+  const { write, checkOpening } = useDiamondWrite();
   const queryClient = useQueryClient();
   const { bps: bufferBps } = useRentalBufferBps();
   const fees = useProtocolFees();
@@ -428,6 +428,11 @@ function ListNftFlow() {
       if (!stillOwns) {
         throw new Error(copy.rent.checkNotOwner);
       }
+      // #4431 rule C — the opening rule before the collection approval, so
+      // the copy never approves the NFT for a listing it would refuse (a
+      // non-curated prepayment token). The write asks again at send time.
+      const payload = toCreateOfferPayload(form, {});
+      await checkOpening('createOffer', [payload, 0n]);
       await ensureNftApproval({ flow,
         publicClient,
         walletClient,
@@ -440,7 +445,6 @@ function ListNftFlow() {
       // approval mined, immediately before the send.
       const validUntil = await readTxValidUntil(publicClient);
       stepper.next('send');
-      const payload = toCreateOfferPayload(form, {});
       const { hash } = await write(flow, 'createOffer', [payload, validUntil]);
       setTxHash(hash);
       setStep('done');

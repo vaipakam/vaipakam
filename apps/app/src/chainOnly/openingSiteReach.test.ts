@@ -55,4 +55,32 @@ describe('the opening rule has one home (#4431 rule C)', () => {
     expect(sendFiles).toBeGreaterThan(3);
     expect(bad).toEqual([]);
   });
+
+  it('a step that asks for an approval or permit before an opening send asks the rule first', () => {
+    const APPROVAL = /\b(ensureAllowance|ensureNftApproval|ensurePermit2Approval|signRefinancePayoffPermit)\(|\bpermit2\.sign\(/;
+    const OPENING_SEND = /['"](createOffer|createOfferWithPermit|acceptOffer|acceptOfferWithPermit)['"]/;
+    // The accept and create reviews re-screen at submit (assertTokenScreenLive,
+    // which refuses in the copy); every other such step asks checkOpening.
+    const ASKS = /\bcheckOpening\(|\bassertTokenScreenLive\(|\buseAcceptTermsSigning\b/;
+    const bad: string[] = [];
+    const matched: string[] = [];
+    for (const f of sources(SRC)) {
+      const rel = path.relative(SRC, f);
+      if (!/^(components|pages)\//.test(rel)) continue;
+      const code = fs.readFileSync(f, 'utf8').split('\n').filter((l) => !/^\s*(\/\/|\*)/.test(l)).join('\n');
+      if (!/\bwrite\(/.test(code) || !APPROVAL.test(code) || !OPENING_SEND.test(code)) continue;
+      matched.push(rel);
+      const firstApproval = code.search(APPROVAL);
+      const firstAsk = code.search(ASKS);
+      if (firstAsk < 0 || firstAsk > firstApproval) bad.push(rel);
+    }
+    expect(matched.sort()).toEqual([
+      'components/BatchRefinancePanel.tsx',
+      'components/OfferFlow.tsx',
+      'components/RefinanceFlow.tsx',
+      'components/desk/OrderTicket.tsx',
+      'pages/Rent.tsx',
+    ]);
+    expect(bad).toEqual([]);
+  });
 });

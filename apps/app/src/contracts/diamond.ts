@@ -435,5 +435,26 @@ export function useDiamondWrite() {
     ],
   );
 
-  return { write, ready: onSupportedChain && Boolean(walletClient) };
+  /**
+   * #4431 rule C — the same opening rule, asked by a step BEFORE its first
+   * wallet prompt (a token or NFT approval, a permit signature), so the
+   * copy never asks for an approval on behalf of an opening it will refuse.
+   * The write asks again at send time; this adds no second rule.
+   */
+  const checkOpening = useCallback(
+    async (functionName: string, args: readonly unknown[]): Promise<void> => {
+      if (!walletChain || !publicClient) throw new Error(copy.errors.noRpcClient);
+      const refusal = await openingRefusal({
+        chainId: walletChain.chainId,
+        diamond: walletChain.diamondAddress,
+        functionName,
+        args,
+        reader: publicClient,
+      });
+      if (refusal !== null) throw new Error(refusal);
+    },
+    [walletChain, publicClient],
+  );
+
+  return { write, checkOpening, ready: onSupportedChain && Boolean(walletClient) };
 }
