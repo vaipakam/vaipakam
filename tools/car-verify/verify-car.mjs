@@ -131,9 +131,15 @@ function walk(root, blocks) {
     const node = dagPb.decode(getBlock(cid));
     const data = UnixFS.unmarshal(node.Data ?? new Uint8Array());
     if (data.type !== 'directory') fail(`expected a directory at ${prefix || '/'}, found ${data.type}`);
+    // Every entry name once per directory, files and directories alike: a
+    // path resolves to ONE link, so two links of one name (two `assets`
+    // directories, say) would leave part of what was verified unreachable.
+    const names = new Set();
     for (const link of node.Links) {
       const name = link.Name ?? fail(`unnamed link in ${prefix || '/'}`);
       if (name === '' || name === '.' || name === '..' || name.includes('/')) fail(`bad name ${JSON.stringify(name)}`);
+      if (names.has(name)) fail(`${prefix ? `${prefix}/` : ''}${name} is named twice in one directory`);
+      names.add(name);
       const path = prefix ? `${prefix}/${name}` : name;
       if (files.has(path)) fail(`${path} appears twice`);
       const child = link.Hash;

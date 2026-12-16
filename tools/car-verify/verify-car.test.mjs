@@ -1,0 +1,92 @@
+/**
+ * #4431 — the archive check's refusals on hand-built archives (run with
+ * `node --test`, after `npm ci` here). A directory holding two entries of one
+ * name is refused even when the merged contents equal the build, because a
+ * path resolves to one link (Codex #4640 r4).
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import * as dagCbor from '@ipld/dag-cbor';
+import * as dagPb from '@ipld/dag-pb';
+import { UnixFS } from 'ipfs-unixfs';
+import { CID } from 'multiformats/cid';
+import { sha256 } from 'multiformats/hashes/sha2';
+import * as raw from 'multiformats/codecs/raw';
+
+const VERIFY = join(dirname(fileURLToPath(import.meta.url)), 'verify-car.mjs');
+
+const varint = (n) => {
+  const o = [];
+  while (n >= 0x80) {
+    o.push((n & 0x7f) | 0x80);
+    n >>>= 7;
+  }
+  o.push(n);
+  return Uint8Array.from(o);
+};
+
+/** A CARv1 of `assets/a.js` and `assets/b.js`, as one directory or as two
+ *  directories both named `assets`. */
+async function buildCar(at, duplicate) {
+  const blocks = [];
+  const put = async (code, bytes) => {
+    const cid = CID.create(1, code, await sha256.digest(bytes));
+    blocks.push([cid, bytes]);
+    return cid;
+  };
+  const enc = new TextEncoder();
+  const a = await put(raw.code, enc.encode('a\n'));
+  const b = await put(raw.code, enc.encode('b\n'));
+  const dirData = new UnixFS({ type: 'directory' }).marshal();
+  const dir = (links) => dagPb.encode(dagPb.prepare({ Data: dirData, Links: links }));
+  let root;
+  if (duplicate) {
+    const d1 = await put(dagPb.code, dir([{ Name: 'a.js', Hash: a, Tsize: 2 }]));
+    const d2 = await put(dagPb.code, dir([{ Name: 'b.js', Hash: b, Tsize: 2 }]));
+    root = await put(dagPb.code, dir([{ Name: 'assets', Hash: d1 }, { Name: 'assets', Hash: d2 }]));
+  } else {
+    const d = await put(
+      dagPb.code,
+      dir([
+        { Name: 'a.js', Hash: a, Tsize: 2 },
+        { Name: 'b.js', Hash: b, Tsize: 2 },
+      ]),
+    );
+    root = await put(dagPb.code, dir([{ Name: 'assets', Hash: d }]));
+  }
+  const header = dagCbor.encode({ version: 1, roots: [root] });
+  const parts = [varint(header.length), header];
+  for (const [cid, bytes] of blocks) parts.push(varint(cid.bytes.length + bytes.length), cid.bytes, bytes);
+  writeFileSync(at, Buffer.concat(parts.map((p) => Buffer.from(p))));
+  return root.toString();
+}
+
+function distWithBothFiles() {
+  const d = mkdtempSync(join(tmpdir(), 'car-verify-'));
+  mkdirSync(join(d, 'dist', 'assets'), { recursive: true });
+  writeFileSync(join(d, 'dist', 'assets', 'a.js'), 'a\n');
+  writeFileSync(join(d, 'dist', 'assets', 'b.js'), 'b\n');
+  return d;
+}
+
+const run = (car, dist, cid) => spawnSync(process.execPath, [VERIFY, car, dist, cid], { encoding: 'utf8' });
+
+test('accepts an archive whose tree equals the build', async () => {
+  const d = distWithBothFiles();
+  const cid = await buildCar(join(d, 'ok.car'), false);
+  const r = run(join(d, 'ok.car'), join(d, 'dist'), cid);
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+});
+
+test('refuses a directory with two entries of one name', async () => {
+  const d = distWithBothFiles();
+  const cid = await buildCar(join(d, 'dup.car'), true);
+  const r = run(join(d, 'dup.car'), join(d, 'dist'), cid);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr + r.stdout, /assets is named twice in one directory/);
+});

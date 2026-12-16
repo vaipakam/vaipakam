@@ -111,6 +111,11 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund --prefix tools/ipfs-car
           npm ci --ignore-scripts --no-audit --no-fund --prefix tools/car-verify
 
+      # The verifier's own refusals on hand-built archives, before it is
+      # trusted with the real ones.
+      - name: Verifier self-tests
+        run: node --test tools/car-verify/verify-car.test.mjs
+
       - name: Address both builds and compare
         id: address
         run: |
