@@ -158,9 +158,18 @@ for (const c of SUPPORTED_CHAINS) {
 const chainsWithEns = chains.some((c) => c.id === mainnet.id)
   ? chains
   : [...chains, mainnet];
+//
+// #4431 — in the chain-only copy the name lookup is a read like any other
+// (Codex #4636 r7): through the wallet when it is on Ethereum, else the
+// public endpoints, counted, so the banner names the endpoint that saw the
+// addresses looked up (`ChainOnlyBanner` resolves its host from the same
+// `ensMainnetRpcEndpoints`, since Ethereum is not a deployed network).
 if (!transports[mainnet.id]) {
+  const ensHttp = httpTransports(ensMainnetRpcEndpoints(import.meta.env));
   transports[mainnet.id] = probeTransport(
-    httpTransports(ensMainnetRpcEndpoints(import.meta.env)),
+    __CHAIN_ONLY__
+      ? generationFenced(fallback([walletFirst(mainnet.id), countedPublic(mainnet.id, ensHttp)]))
+      : ensHttp,
     mainnet.id,
   );
 }

@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient } from '@tanstack/react-query';
-import { assertTokenScreenLive, screenTargets } from './acceptTokenScreen';
+import { assertTokenScreenLive, screenTargets, uncheckableOpeningLegs } from './acceptTokenScreen';
 import { copy } from '../content/copy';
+import { getCanonicalAssetsForChain } from '@vaipakam/lib';
 
 const ZERO = '0x0000000000000000000000000000000000000000';
 const TOKEN_A = '0x1111111111111111111111111111111111111111';
@@ -204,5 +205,37 @@ describe('in the chain-only copy (#4431)', () => {
     ).rejects.toThrow(copy.tokenSecurity.copyGateNotRun(copy.offerFlow.securityLegLoanAsset));
     expect(fetchSpy).not.toHaveBeenCalled();
     fetchSpy.mockRestore();
+  });
+});
+
+describe('uncheckableOpeningLegs: a match holds back what the copy cannot check (#4431, Codex #4636 r7)', () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const offer = (lendingAsset: string, collateralAsset: string) => ({
+    assetType: 0,
+    lendingAsset,
+    collateralAssetType: 0,
+    collateralAsset,
+    prepayAsset: ZERO,
+  });
+
+  it('is empty in the hosted app, whatever the tokens', () => {
+    expect(uncheckableOpeningLegs(MAINNET, [offer(TOKEN_A, TOKEN_B), null])).toEqual([]);
+  });
+
+  it('names every non-curated leg of either offer in the copy', () => {
+    vi.stubEnv('VITE_BUILD_MODE', 'chain-only');
+    const curated = getCanonicalAssetsForChain(TESTNET)[0];
+    expect(curated).toBeDefined();
+    const legs = uncheckableOpeningLegs(TESTNET, [offer(curated, TOKEN_A), offer(curated, TOKEN_B)]);
+    expect(legs).toEqual([
+      { key: 'collateral', address: TOKEN_A },
+      { key: 'collateral', address: TOKEN_B },
+    ]);
+    expect(uncheckableOpeningLegs(TESTNET, [offer(curated, curated), offer(curated, curated)])).toEqual([]);
+  });
+
+  it('refuses the step when an offer could not be found, in the copy', () => {
+    vi.stubEnv('VITE_BUILD_MODE', 'chain-only');
+    expect(uncheckableOpeningLegs(MAINNET, [offer(TOKEN_A, TOKEN_B), null])).toBe('unknown-offer');
   });
 });
