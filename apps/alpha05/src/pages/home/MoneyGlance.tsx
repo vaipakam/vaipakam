@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { useMode } from '../../app/ModeContext';
+import { WhyLink } from '../../shared/help/WhyLink';
 import { useCopy } from '../../shared/copy/useCopy';
 import { GLANCE_FIGURES, type GlanceFigure, type ValuedAsset } from '../../shared/money/glance';
 import type { PositionBookRead } from '../../shared/positions/usePositionBook';
@@ -58,9 +59,13 @@ export function MoneyGlance({ book }: { book: PositionBookRead }) {
         ))}
       </dl>
       {glance.asOf && (
-        <p className="tier-c" data-testid="glance-as-of">
-          {format('glance.asOf', { block: glance.asOf.block.toString(), when: formatUtc(glance.asOf.at) })} {text('glance.sources')} {text('glance.rounding')}
-        </p>
+        <div className="glance-source" data-testid="glance-as-of">
+          <WhyLink
+            summaryKey="glance.asOf"
+            detailKey="glance.asOfWhy"
+            vars={{ block: glance.asOf.block.toString(), when: formatUtc(glance.asOf.at) }}
+          />
+        </div>
       )}
       {glance.failed !== null && (
         <p className="tier-a" data-testid="glance-failed">
