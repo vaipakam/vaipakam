@@ -1,0 +1,155 @@
+name: Chain-only copy
+
+# #4431 part 6 — builds the chain-only copy of the app (the copy published on
+# IPFS, which reads only the chain), checks it, proves the build reproducible,
+# and records its content address.
+#
+# What it does, in order:
+#   1. `pnpm build:copy`: the copy build plus its checks
+#      (`apps/app/scripts/check-chain-only-copy.mjs`): the page policy, the
+#      bundle scan, every route in a browser under the real policy, and no
+#      Cloudflare host files in the output.
+#   2. A second, separate build of the same commit.
+#   3. Packs each build into a CAR (content-addressed archive) with
+#      ipfs-car, pinned to an exact version, with no wrapping directory, so
+#      the root CID is the copy's own folder (index.html at its root). The
+#      two root CIDs must be equal: a difference means the build is not
+#      reproducible, and the job fails rather than name a CID that another
+#      build of the same commit would not give.
+#   4. Uploads the CAR and a provenance record (commit, CID, tool) as the
+#      run's artifact, and writes the CID to the run summary.
+#
+# What it does NOT do: publish. Pinning the CAR with a pin service, the
+# ENS content hash and the DNSLink record are owner steps that need their own
+# accounts and approval (see docs/DesignsAndPlans/IPFSHostingPipelineDesign.md);
+# this job holds no secret and writes nothing outside its own artifact. When a
+# copy is published, its CID from this run goes in the www release notes and
+# on #4460 (the anti-impersonation record), so a reader can check the address.
+#
+# CI policy (owner decision 2026-12-15): runs on PRs into main, main pushes
+# and by hand; never on part-PRs into wave branches.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'apps/app/**'
+      - 'apps/www/src/pages/terms/**'
+      - 'packages/**'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/chain-only-copy.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'apps/app/**'
+      - 'apps/www/src/pages/terms/**'
+      - 'packages/**'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/chain-only-copy.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chain-only-copy-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The tool that computes the content address. Exact version: a different
+  # version may lay files out differently and give another CID for the same
+  # bytes.
+  IPFS_CAR: ipfs-car@3.1.0
+
+jobs:
+  copy:
+    name: build, check and address the copy
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install workspace deps
+        run: pnpm install --frozen-lockfile
+
+      # Same fallback as app-e2e.yml: when apt cannot reach the Ubuntu
+      # mirrors, the browser is installed alone.
+      - name: Install Playwright Chromium
+        run: |
+          pnpm --filter @vaipakam/app exec playwright install --with-deps chromium || {
+            echo "::warning::apt could not install Playwright's system packages; installing the browser alone"
+            pnpm --filter @vaipakam/app exec playwright install chromium
+          }
+
+      - name: Build and check the copy
+        run: pnpm --filter @vaipakam/app run build:copy
+
+      - name: Build the copy again, apart
+        working-directory: apps/app
+        env:
+          VITE_BUILD_MODE: chain-only
+        run: pnpm exec vite build --outDir "$RUNNER_TEMP/copy-again" --emptyOutDir
+
+      - name: Address both builds and compare
+        id: address
+        run: |
+          set -euo pipefail
+          first=$(npx --yes "$IPFS_CAR" pack apps/app/dist-copy --no-wrap --output "$RUNNER_TEMP/chain-only-copy.car")
+          second=$(npx --yes "$IPFS_CAR" pack "$RUNNER_TEMP/copy-again" --no-wrap --output "$RUNNER_TEMP/again.car")
+          echo "first build:  $first"
+          echo "second build: $second"
+          if [ "$first" != "$second" ]; then
+            echo "::error::The two builds of this commit have different content addresses ($first, $second): the copy build is not reproducible."
+            diff -r apps/app/dist-copy "$RUNNER_TEMP/copy-again" | head -40 || true
+            exit 1
+          fi
+          case "$first" in
+            bafy*) ;;
+            *) echo "::error::ipfs-car did not print a CID: $first"; exit 1 ;;
+          esac
+          echo "cid=$first" >> "$GITHUB_OUTPUT"
+          node -e '
+            const fs = require("node:fs");
+            const record = {
+              cid: process.argv[1],
+              commit: process.env.GITHUB_SHA,
+              tool: process.env.IPFS_CAR + " pack --no-wrap",
+              car: "chain-only-copy.car",
+            };
+            fs.writeFileSync(process.argv[2], JSON.stringify(record, null, 2) + "\n");
+          ' "$first" "$RUNNER_TEMP/chain-only-copy.json"
+          cat "$RUNNER_TEMP/chain-only-copy.json"
+
+      - name: Upload the copy
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: chain-only-copy-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/chain-only-copy.car
+            ${{ runner.temp }}/chain-only-copy.json
+          retention-days: 90
+          if-no-files-found: error
+
+      - name: Summary
+        env:
+          CID: ${{ steps.address.outputs.cid }}
+        run: |
+          {
+            echo "### Chain-only copy"
+            echo ""
+            echo "Content address (CID): \`$CID\`"
+            echo ""
+            echo "Two separate builds of \`$GITHUB_SHA\` gave this same address. The CAR and its provenance record are this run's artifact. Nothing was published."
+          } >> "$GITHUB_STEP_SUMMARY"

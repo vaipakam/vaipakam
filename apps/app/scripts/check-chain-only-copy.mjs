@@ -6,7 +6,9 @@
  *
  *   1. The page: one policy, as a `<meta>` that is the first element of
  *      `<head>`, with no 'unsafe-inline', 'unsafe-eval' or wildcard source;
- *      no inline script.
+ *      no inline script; and none of the Cloudflare host's files
+ *      (`_headers`, `_headers.base`, `_redirects`), which a gateway would
+ *      serve as plain files.
  *   2. The bundle: no chunk creates a style element (createElement or
  *      createElementNS) or sets style from a string (setAttribute('style'),
  *      or markup carrying <style>), except
@@ -53,6 +55,9 @@ for (const banned of ["'unsafe-inline'", "'unsafe-eval'", "'unsafe-hashes'", ' *
 }
 for (const d of ["script-src 'self'", "worker-src 'none'", "object-src 'none'", "form-action 'none'", "base-uri 'self'", "img-src 'self' data:"]) {
   if (!policy.includes(d)) fail(`the policy lacks "${d}"`);
+}
+for (const hostFile of ['_headers', '_headers.base', '_redirects']) {
+  if (fs.existsSync(path.join(dist, hostFile))) fail(`the copy carries the host file ${hostFile}`);
 }
 for (const tag of html.match(/<script\b[^>]*>/gi) ?? []) {
   if (!/\bsrc=/.test(tag)) fail(`index.html carries an inline script: ${tag}`);
