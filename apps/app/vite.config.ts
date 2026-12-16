@@ -19,6 +19,7 @@ import {
 } from './src/lib/endpoints.ts';
 import { chainOnlyPolicy, inlineStyles, styleHash, withPolicyMeta } from './src/chainOnly/csp.ts';
 import { chainOnlyHtml } from './src/chainOnly/html.ts';
+import { chainOnlyTermsPlugin } from './src/chainOnly/termsBundle.ts';
 
 // Stamp the commit + build time into the bundle (shown on the Help page)
 // so a tester can always tell which build they're looking at.
@@ -193,6 +194,15 @@ function chainOnly(mode: string): boolean {
 
 // #4431 — the chain-only page: no inline script, and `boot.ts` as the entry
 // (see src/chainOnly/html.ts). Runs before Vite reads the entry.
+/**
+ * #4431 ruling C — `virtual:chain-only-terms`: every registered Terms
+ * version with its frozen text, read from the marketing site's files and
+ * refused at build if any text does not hash to its registered value.
+ */
+function chainOnlyTerms(carry: boolean): Plugin {
+  return chainOnlyTermsPlugin(fileURLToPath(new URL('../www/src/pages/terms', import.meta.url)), carry);
+}
+
 function chainOnlyPage(): Plugin {
   return {
     name: 'vaipakam-chain-only-page',
@@ -239,10 +249,10 @@ export default defineConfig(({ mode, command }) => {
     ? { alias: { connectkit: fileURLToPath(new URL('./src/chainOnly/connectkitStub.ts', import.meta.url)) } }
     : undefined,
   plugins: process.env.APP_E2E
-    ? [e2eDeploymentsBundle(), react(), cspScriptHashes()]
+    ? [e2eDeploymentsBundle(), react(), chainOnlyTerms(false), cspScriptHashes()]
     : isChainOnly
-      ? [chainOnlyPage(), react(), chainOnlyPolicyMeta(mode), buildFilePlugin() as Plugin]
-      : [react(), cloudflare(), cspScriptHashes(), cspConnectSources(mode), serviceWorker(), buildFilePlugin() as Plugin],
+      ? [chainOnlyPage(), chainOnlyTerms(true), react(), chainOnlyPolicyMeta(mode), buildFilePlugin() as Plugin]
+      : [react(), chainOnlyTerms(false), cloudflare(), cspScriptHashes(), cspConnectSources(mode), serviceWorker(), buildFilePlugin() as Plugin],
   build: {
     rollupOptions: {
       output: {
