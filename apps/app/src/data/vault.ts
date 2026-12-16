@@ -153,7 +153,11 @@ export function useVaultAssets(scanWindow: number) {
       // failed read still lands in `unreadable` rather than vanishing.
       let depositoryMore = 0;
       const nftCollections: `0x${string}`[] = [];
-      try {
+      // Every Diamond this build reaches routes the depository list, and
+      // without it a standalone deposit would vanish from the page, so any
+      // failure, a missing route included, leaves the page unavailable
+      // rather than listing less than the vault holds (#4641, Security).
+      {
         const [listed, listedTotal] = (await publicClient!.readContract({
           address: readChain.diamondAddress,
           abi: DIAMOND_ABI_VIEM,
@@ -167,10 +171,6 @@ export function useVaultAssets(scanWindow: number) {
           if (nftFlags[i]) nftCollections.push(a as `0x${string}`);
           else scanTokens.push(a);
         });
-      } catch (err) {
-        // Same rule as VPFI: only a confirmed missing route means the
-        // Diamond predates the depository list; anything else rethrows.
-        if (!isMissingSelectorError(err)) throw err;
       }
       // Counted AFTER the VPFI append (Codex #1265 r3): a VPFI token
       // that sat past the slice but was appended above IS scanned —

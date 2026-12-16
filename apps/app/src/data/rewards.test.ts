@@ -86,11 +86,11 @@ describe('readHeldReward', () => {
     await expect(readHeldReward(client(() => [7n, 9n]), DIAMOND, USER)).resolves.toBe(7n);
   });
 
-  it('a missing route (the view absent on this chain) reads as zero', async () => {
+  it('a missing route (the view absent on this chain) is absent (null), never a zero', async () => {
     const missing = () => {
       throw new Error('execution reverted: FunctionDoesNotExist()');
     };
-    await expect(readHeldReward(client(missing), DIAMOND, USER)).resolves.toBe(0n);
+    await expect(readHeldReward(client(missing), DIAMOND, USER)).resolves.toBeNull();
   });
 
   it('any other revert is unknown and rethrows, never zero (#4641)', async () => {
