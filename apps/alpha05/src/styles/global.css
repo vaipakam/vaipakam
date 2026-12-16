@@ -961,6 +961,10 @@ dd.value-unknown > .icon {
   margin-top: 8px;
 }
 
+.analytics-address {
+  overflow-wrap: anywhere;
+}
+
 /* ── Receipt, finish card, actions, forms, steps ───────────────────── */
 .receipt h2,
 .finish h2 {

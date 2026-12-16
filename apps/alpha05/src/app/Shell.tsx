@@ -298,8 +298,9 @@ export function Shell() {
           <WalletControl />
         </div>
       </header>
-      <div className="notice tier-a" role="status">
-        {text('shell.underConstruction')}
+      <div className="notice tier-a with-icon">
+        <span id="shell-preview-notice" role="status">{text('shell.underConstruction')}</span>
+        <WhyLink summaryKey="shell.underConstruction" detailKey="shell.underConstructionWhy" contextId="shell-preview-notice" />
       </div>
       {(error || indexWarning) && (
         <div className="network-alerts" id="network-alerts" tabIndex={-1}>

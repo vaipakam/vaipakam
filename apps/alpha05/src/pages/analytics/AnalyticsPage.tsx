@@ -78,7 +78,6 @@ export function AnalyticsView({
   return (
     <main className="page analytics" aria-labelledby="analytics-title">
       <h1 id="analytics-title">{text('analytics.title')}</h1>
-      <p className="tier-a">{format('analytics.intro', { chain: chain.name })}</p>
       <FormField label={text('analytics.network')}>
         {({ id }) => (
           <select id={id} value={chain.chainId} onChange={(e) => onPick(Number(e.target.value))} data-testid="analytics-network">
@@ -176,15 +175,14 @@ function Figures({ chain, f, rereadError, nowSec }: { chain: SupportedChain; f: 
           ? format('analytics.since', { block: String(chain.deployBlock), time: formatUtc(f.deployedAt.value) })
           : format('analytics.sinceUnread', { reason: f.deployedAt.reason })}
       </p>
-      <p className="tier-b">
-        {format('analytics.source', { address: shortAddress(chain.diamondAddress) })}{' '}
+      <p className="tier-b" data-testid="analytics-source">
+        <span id="analytics-source">{format('analytics.source', { address: shortAddress(chain.diamondAddress) })}</span>{' '}
         <a href={`${chain.blockExplorer}/address/${chain.diamondAddress}`} target="_blank" rel="noreferrer">
           {text('analytics.explorer')}
         </a>{' '}
-        {text('analytics.noIndexer')}
+        <WhyLink summaryKey="analytics.whySummary" detailKey="analytics.why" contextId="analytics-source" />
       </p>
       <PauseNotice chain={chain} f={f} />
-      <WhyLink summaryKey="analytics.whySummary" detailKey="analytics.why" />
       <Activity f={f} />
       <OpenLoans f={f} />
       <Lifetime f={f} />
@@ -372,7 +370,7 @@ function FeesAndTreasury({ chain, f }: { chain: SupportedChain; f: ProtocolFigur
   const custody = f.custody.ok ? f.custody.value : null;
   const record = (getDeployment(chain.chainId) as { treasury?: string } | undefined)?.treasury ?? null;
   const link = (address: Hex) => (
-    <a href={`${chain.blockExplorer}/address/${address}`} target="_blank" rel="noreferrer">
+    <a className="analytics-address" href={`${chain.blockExplorer}/address/${address}`} target="_blank" rel="noreferrer">
       {address}
     </a>
   );

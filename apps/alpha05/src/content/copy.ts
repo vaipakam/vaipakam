@@ -24,9 +24,8 @@ export const copy = {
       'Basic shows the capabilities most people need. Advanced adds the exit and settlement tools, automation, signed orders, keeper posture and accounting detail. Switching modes never hides a consent, a blocker or a remedy.',
       'advanced-mode',
     ),
-    underConstruction: A(
-      'This version is in development. Pages still in progress link to the current app.',
-    ),
+    underConstruction: A('This version is in development.'),
+    underConstructionWhy: C('Pages still in progress link to their equivalent in the current Vaipakam app.'),
     networkDetails: B('Network details'),
     networkStatus: B('Network status'),
     networkWarning: B('View network warning'),
@@ -9088,7 +9087,6 @@ export const copy = {
   },
   rates: {
     title: B('Observed rates'),
-    intro: A('Averages of loan rates already observed for one asset, by term. They describe the past: they are not advice, a forecast or an offer, and no wallet is needed.'),
     network: B('Network'),
     asset: B('Asset'),
     assetOther: B('Another token (paste its address)'),
@@ -9220,7 +9218,6 @@ export const copy = {
   analytics: {
     title: B('Analytics'),
     toRates: B('See observed loan rates by term'),
-    intro: A('The protocol’s own figures on {{chain}}, read from its contracts. No wallet is needed, and nothing here is anyone’s own position.'),
     network: B('Network'),
     reading: B('Reading the protocol’s figures on {{chain}}.'),
     failed: A('The figures on {{chain}} could not be read, so none is shown ({{reason}}).'),
@@ -9229,9 +9226,8 @@ export const copy = {
     rereadFailed: A('The latest re-read failed ({{reason}}). These are the figures as of the block above, not now.'),
     since: B('Counted since this deployment began at block {{block}}, {{time}}.'),
     sinceUnread: A('When this deployment began could not be read ({{reason}}). Every counter here starts with it.'),
-    source: B('Read from the protocol contract {{address}}.'),
+    source: B('On-chain figures from {{address}}.'),
     explorer: B('View on the explorer'),
-    noIndexer: B('Nothing on this page comes from the app’s indexer database.'),
     paused: A(
       'The protocol is paused on {{chain}}. New positions, claims, liquidations and defaults wait; repayment and adding collateral stay open.',
     ),
@@ -9245,9 +9241,9 @@ export const copy = {
     escapeNone: A('No reopening of withdrawals is scheduled under this pause, so they wait until it ends.'),
     escapeUnread: A('Whether withdrawals have reopened under this pause could not be read ({{reason}}).'),
     escapeVault: B('The Vault page shows the route for your account.'),
-    whySummary: B('Each figure is read at the block above; a figure that failed says so.'),
+    whySummary: B('How the protocol figures are read'),
     why: C(
-      'Every figure on this page is read from the protocol contract on the chosen network, all at one block, so the parts and their totals describe the same moment. A figure that could not be read says so in its place and is never shown as zero. A rate with nothing to divide by, such as the average rate before any loan has opened, says there is none yet. Values in the reference currency use the protocol’s own valuation rule, the one it uses for loan-to-value; an asset it cannot value counts as nothing in a total, and the page names that asset. The counters start with this deployment.',
+      'These figures cover the whole network. Every figure comes directly from the protocol contract at the block shown, so the totals and their parts describe the same moment.\n\nThe counters start when the protocol was deployed on this network. A row says when its figure is unavailable. Value totals include assets the protocol can price, and the page names any assets it leaves out.',
       'analytics-figures',
     ),
     unread: B('Not read: {{reason}}'),

@@ -14,6 +14,11 @@ test('the shell loads with the derived Basic navigation and the under-constructi
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Fixed-rate borrowing and lending');
   await expect(page.getByRole('status').filter({ hasText: 'This version is in development.' })).toBeVisible();
+  const previewHelp = page.locator('.notice').filter({ hasText: 'This version is in development.' }).getByRole('button', { name: 'Why?' });
+  await previewHelp.click();
+  await expect(page.getByRole('dialog', { name: 'This version is in development.' })).toContainText('Pages still in progress');
+  await page.keyboard.press('Escape');
+  await expect(previewHelp).toBeFocused();
   await openMenu(page);
   const nav = page.getByRole('navigation', { name: 'Primary' });
   for (const name of BASIC_NAV) await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
