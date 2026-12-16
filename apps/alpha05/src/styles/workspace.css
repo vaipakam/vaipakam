@@ -511,6 +511,20 @@
   padding: clamp(14px, 3vw, 24px);
 }
 
+.desk-source-status {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.desk-source-status p {
+  margin: 0;
+}
+
+#desk-ladder-title {
+  scroll-margin-block-start: 84px;
+}
+
 .terms-review-layout {
   display: grid;
   gap: 16px;
