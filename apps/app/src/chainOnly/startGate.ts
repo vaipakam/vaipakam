@@ -1,8 +1,8 @@
 /**
  * #4431 — whether the chain-only copy may start where it was opened.
  *
- * The copy keeps state in the browser (remembered ids, the wallet relay
- * session). Browsers separate that state by ORIGIN, so the copy starts only
+ * The copy keeps state in the browser (remembered ids, the connected
+ * wallet). Browsers separate that state by ORIGIN, so the copy starts only
  * where it has an origin of its own, and decides that by a positive rule
  * (Security, 2026-12-16): it never tries to recognise a gateway and never
  * reads the content id.

@@ -7,13 +7,19 @@
  *   1. The page: one policy, as a `<meta>` that is the first element of
  *      `<head>`, with no 'unsafe-inline', 'unsafe-eval' or wildcard source;
  *      no inline script.
- *   2. The bundle: no chunk creates a style element or sets style from a
- *      string (setAttribute('style'), or markup carrying <style>), except
+ *   2. The bundle: no chunk creates a style element (createElement or
+ *      createElementNS) or sets style from a string (setAttribute('style'),
+ *      or markup carrying <style>), except
  *      React's own hoistable-style path in the React vendor chunk, which
  *      runs only for a <style precedence> element (the app's source has
  *      none, and this check refuses one). No address of our services.
+ *      A text scan cannot see a "style" name that minification passed
+ *      through a variable; the backstop for that is step 3, which loads
+ *      every route the copy serves under the real policy, where any such
+ *      write is a policy violation.
  *   3. In a browser, under the copy's real policy, served from its own
- *      origin: the main routes load, the wallet list opens, a mock wallet
+ *      origin: every route in the app's router loads (read from
+ *      src/App.tsx, parameters filled with sample values), the wallet list opens, a mock wallet
  *      announced through EIP-6963 connects, and no policy violation or
  *      policy console error happens. It prints every origin the page
  *      reached.
@@ -55,6 +61,7 @@ for (const tag of html.match(/<script\b[^>]*>/gi) ?? []) {
 // ── 2. The bundle ────────────────────────────────────────────────────────
 const STYLE_WRITES = [
   /createElement\(\s*[`'"]style[`'"]\s*\)/g,
+  /createElementNS\(\s*[^,]{1,80},\s*[`'"]style[`'"]\s*\)/g,
   /setAttribute\(\s*[`'"]style[`'"]/g,
   /(?:innerHTML|outerHTML|insertAdjacentHTML)[^;]{0,200}<style/g,
 ];
@@ -81,7 +88,25 @@ for (const f of walk(srcDir).filter((f) => f.endsWith('.tsx'))) {
 
 // ── 3. In a browser ──────────────────────────────────────────────────────
 const ORIGIN = 'https://bafytest.ipfs.gw.test';
-const ROUTES = ['/', '/#/lookup', '/#/recover', '/#/positions', '/#/claims', '/#/desk', '/#/help'];
+/**
+ * Every route the copy's router serves, read from src/App.tsx, with sample
+ * values for parameters. Catch-alls (`*`, `:locale/*`, `/app/*`) are
+ * covered by the plain routes they fall back to.
+ */
+const SAMPLE = { loanId: '1', address: '0x1111111111111111111111111111111111111111', chainId: '84532', tokenId: '1', offerId: '1', subpage: 'repay' };
+const appSource = fs.readFileSync(fileURLToPath(new URL('../src/App.tsx', import.meta.url)), 'utf8');
+const ROUTES = [
+  ...new Set(
+    [...appSource.matchAll(/\bpath="([^"]+)"/g)]
+      .map((m) => m[1])
+      .filter((p) => p.startsWith('/') && !p.includes('*'))
+      .map((p) => p.replace(/:([A-Za-z]+)/g, (_, k) => {
+        if (!(k in SAMPLE)) throw new Error(`no sample value for route parameter :${k}`);
+        return SAMPLE[k];
+      })),
+  ),
+].map((p) => (p === '/' ? '/' : `/#${p}`));
+if (ROUTES.length < 20) throw new Error(`read only ${ROUTES.length} routes from src/App.tsx`);
 const MOCK_ADDRESS = '0x1111111111111111111111111111111111111111';
 
 async function browserCheck() {
@@ -146,10 +171,20 @@ async function browserCheck() {
     if (/Content Security Policy/i.test(m.text())) consoleCsp.push(m.text().slice(0, 200));
   });
   page.on('pageerror', (e) => consoleCsp.push(`page error: ${e.message.slice(0, 200)}`));
+  // Routes the router sends elsewhere (the old marketing pages): they
+  // leave the copy, so they are listed and the walk comes back.
+  const leaves = [];
   for (const r of ROUTES) {
     await page.goto(ORIGIN + r);
-    await page.waitForTimeout(1500);
+    await page.waitForTimeout(800);
+    if (new URL(page.url()).origin !== ORIGIN) {
+      leaves.push(`${r} -> ${new URL(page.url()).origin}`);
+      continue;
+    }
+    for (const v of await page.evaluate(() => window.__violations.splice(0))) fail(`policy violation on ${r}: ${v}`);
   }
+  await page.goto(ORIGIN + '/');
+  await page.waitForTimeout(800);
   if ((await page.getByTestId('chain-only-banner').count()) === 0) fail('the disclosure line is missing');
   try {
     await page.getByRole('button', { name: /connect wallet/i }).first().click({ timeout: 15_000 });
@@ -165,6 +200,7 @@ async function browserCheck() {
   for (const v of violations) fail(`policy violation: ${v}`);
   for (const c of consoleCsp) fail(`console: ${c}`);
   await browser.close();
+  console.log(`[chain-only] ${ROUTES.length} routes walked; routes that leave the copy:\n  ${leaves.join('\n  ') || '(none)'}`);
   console.log(`[chain-only] origins the page reached:\n  ${[...reached].sort().join('\n  ')}`);
 }
 
