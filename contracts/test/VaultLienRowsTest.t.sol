@@ -407,6 +407,9 @@ contract VaultLienRowsTest is RepayFacetTest {
         t = _statedLoan();
         t.highestRateBps = 900;
         t.earliestTake = 0;
+        // Every figure the row records, as the event states them.
+        vm.expectEmit(true, false, false, true, address(v));
+        emit VaultLedger.CollateralLienTerms(LT.key(LT.COLLATERAL, 42), 1000, 900, 30 days, false, 50, 0, 0);
         v.ledger(abi.encodeCall(VaultLedger.setCollateralTerms, (42, t)));
         vm.stopPrank();
         LT.Lien memory r = _row(borrower, LT.COLLATERAL, 42);
