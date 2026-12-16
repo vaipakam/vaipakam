@@ -29,10 +29,14 @@ build, none extra and none missing.
    wait for it to pass.
 2. **Take the CID from that run's artifact, and nowhere else.** Download
    `chain-only-copy-<commit>` from the run for the tagged commit. The CID is
-   `cid` in `chain-only-copy.json`; check that its `commit` is the tagged
-   commit and its `ref` is the tag.
+   `cid` in `chain-only-copy.json`. Compare its `commit` with the commit
+   the tag points to (`git rev-parse <tag>^{commit}`) and its `ref` with the
+   tag; if either differs, refuse the artifact and stop. A run on any other
+   commit, even one with the same files, is not used.
 3. **Check the CAR again on your own machine before pinning.** From a clean
-   checkout of the tagged commit:
+   checkout of the tagged commit, with the verifier and its lockfile from
+   that same commit (never a newer `tools/car-verify`, and never one
+   installed from anywhere but that commit's lockfile):
 
    ```bash
    pnpm install --frozen-lockfile
