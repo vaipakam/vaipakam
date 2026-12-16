@@ -219,6 +219,10 @@ export function BasketAccept() {
     : copy.fees.borrowerLIF(lifPct);
 
   const consent = useReviewConsent([
+    // The consent belongs to one wallet on one network: a switch of either
+    // clears it (the acceptor the signature binds is the wallet).
+    address ? address.toLowerCase() : null,
+    walletChain?.chainId ?? null,
     reviewed
       ? JSON.stringify(reviewed, (_k, v) => (typeof v === 'bigint' ? v.toString() : v))
       : null,
@@ -235,7 +239,7 @@ export function BasketAccept() {
   // asset in the basket being signed. A token whose name or decimals
   // cannot be read blocks the signature, never a "…" amount signed.
   const rateAckKey = o?.rateWarning
-    ? `${o.interestRateBps}:${o.rateWarning.above}:${o.rateWarning.averageBps}`
+    ? `${address?.toLowerCase() ?? ''}:${walletChain?.chainId ?? ''}:${o.interestRateBps}:${o.rateWarning.above}:${o.rateWarning.averageBps}`
     : null;
   const rateAck = rateAckKey !== null && rateAckOn === rateAckKey;
   const metaReady =
