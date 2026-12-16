@@ -3,7 +3,9 @@
  * key wallet is delegated to a contract its owner has not confirmed in this
  * browser, a tier-A danger notice names the delegate, says what it can do
  * and that the app signs nothing until it is confirmed, and offers "I set
- * this delegation". A confirmed delegate is still named, quietly; an
+ * this delegation". A wallet provider's own smart account delegate
+ * (`chain/knownDelegators.ts`) is named calmly and confirmed once with a
+ * plain button, and a confirmed delegate is still named, quietly; an
  * unreadable code is said to be unread. The read refreshes on the
  * own-state interval, so a delegation set while the page is open shows.
  */
@@ -63,6 +65,23 @@ export function DelegationNotice({ account, chain }: { account: Hex; chain: Supp
       setFailed(e instanceof Error ? e.message : String(e));
     }
   };
+  if (s.kind === 'wallet') {
+    // A wallet provider's own smart account: named calmly, confirmed once.
+    return (
+      <div data-testid="delegation-wallet" data-delegate={s.delegate} data-confirmed={s.confirmed ? 'yes' : 'no'}>
+        <WhyLink summaryKey="delegation.wallet" detailKey="delegation.walletWhy" vars={{ provider: s.provider, delegate: s.delegate, chain: chain.name }} />
+        {!s.confirmed && (
+          <>
+            <p className="tier-b">{text('delegation.walletGate')}</p>
+            <button type="button" className="btn" data-testid="delegation-confirm" onClick={confirm}>
+              {format('delegation.walletConfirm', { provider: s.provider })}
+            </button>
+            {failed !== null && <p className="tier-a">{format('delegation.confirmFailed', { reason: failed })}</p>}
+          </>
+        )}
+      </div>
+    );
+  }
   return (
     <div data-testid="delegation-unknown" data-delegate={s.delegate}>
       <Notice tone="danger" tier="A">

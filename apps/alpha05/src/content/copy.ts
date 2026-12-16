@@ -39,12 +39,19 @@ export const copy = {
     confirm: B('I set this delegation'),
     confirmFailed: A('The confirmation was not kept: {{reason}}'),
     confirmed: B('Delegated to {{delegate}}, which you confirmed.'),
+    wallet: B("This wallet is a {{provider}} smart account on {{chain}}, delegated to {{provider}}'s own contract {{delegate}}."),
+    walletGate: B('Confirm it once in this browser; until then this app asks for no signature from this wallet.'),
+    walletConfirm: B('I use this {{provider}} smart account'),
+    walletWhy: C(
+      "{{provider}} sets this EIP-7702 delegation when you accept its smart account upgrade in the wallet. The contract is listed in {{provider}}'s published deployments for this network and acts only on what this wallet signs. It is still a delegation, so this app asks you to confirm it once per wallet and network before it asks for a signature; a change to another contract asks again with a stronger warning. You can switch back to a plain account in {{provider}}.",
+      'wallet',
+    ),
     unread: A('Whether this wallet is delegated to a contract could not be read on {{chain}}.'),
     refused: A(
       'The wallet {{account}} is delegated to a contract you have not confirmed here ({{delegate}}), so nothing was signed or sent. If you set it up, confirm it in the wallet notice while that wallet is connected.',
     ),
     why: C(
-      'An EIP-7702 delegation makes a key wallet run a contract\'s code. One signature in any app can set it, and the contract can then act for the wallet. This app checks the wallet before every signature and stops for a delegation you have not confirmed. It never asks you to sign a delegation itself.',
+      'An EIP-7702 delegation makes a key wallet run a contract\'s code. One signature in any app can set it, and the contract can then act for the wallet. This app checks the wallet before every signature and stops for a delegation you have not confirmed, and names the wallet provider\'s own smart account contract, published for that network, as such. It never asks you to sign a delegation itself.',
       'wallet',
     ),
   },
