@@ -5085,7 +5085,9 @@
       "back": "Zurück zum Angebotsbuch",
       "doneTitle": "Korbkredit eröffnet",
       "doneBody": "Der Kredit ist eröffnet. Seine Sicherheiten liegen im eigenen Vault des Kreditnehmers, für diesen Kredit gesperrt, bis er endet.",
-      "donePositions": "Ihre Positionen ansehen"
+      "donePositions": "Ihre Positionen ansehen",
+      "lineBelowBound": "Die Liquidationslinie für {{symbol}} liegt jetzt bei {{line}}, unter der niedrigsten vom Kreditnehmer akzeptierten Linie von {{bound}}, daher würde der Kredit jetzt nicht eröffnet.",
+      "rateLinked": "Der Zinssatz dieses Angebots folgt dem Marktreferenzwert, daher ist der angezeigte Satz der, zu dem es jetzt eröffnet würde. Sie unterschreiben ihn als Ihre Grenze: Bewegt sich der Referenzwert vor der Eröffnung gegen Sie, wird der Kredit nicht eröffnet."
     }
   },
   "contractError": {

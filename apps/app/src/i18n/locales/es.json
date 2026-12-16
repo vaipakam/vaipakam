@@ -5085,7 +5085,9 @@
       "back": "Volver al Libro de ofertas",
       "doneTitle": "Préstamo con cesta abierto",
       "doneBody": "El préstamo está abierto. Sus activos de garantía están en la propia bóveda del prestatario, bloqueados para este préstamo hasta que termine.",
-      "donePositions": "Ver tus posiciones"
+      "donePositions": "Ver tus posiciones",
+      "lineBelowBound": "La línea de liquidación de {{symbol}} es {{line}} ahora, por debajo de la línea mínima que acepta el prestatario, {{bound}}, así que el préstamo no se abriría ahora.",
+      "rateLinked": "La tasa de esta oferta sigue la referencia del mercado, así que la tasa mostrada es la que tendría al abrirse ahora. La firmas como tu límite: si la referencia se mueve en tu contra antes de que se abra el préstamo, el préstamo no se abre."
     }
   },
   "contractError": {

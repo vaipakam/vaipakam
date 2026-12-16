@@ -24,6 +24,8 @@ import {
   verdictLegs,
   type OfferBasketLeg,
   type ReviewedBasketAccept,
+  acceptRateFor,
+  legsBelowOfferBound,
 } from './basketAccept';
 
 const A = '0x00000000000000000000000000000000000000a1' as Address;
@@ -270,5 +272,50 @@ describe('#4537 review against the canonical terms', () => {
         legs: movedLegs,
       }),
     ).toEqual(['amount', 'durationDays', 'offerLegs', 'legs']);
+  });
+});
+
+describe('#4537 borrower offer line bounds (Codex #4623 r1)', () => {
+  const A = '0x00000000000000000000000000000000000000a1' as const;
+  const B = '0x00000000000000000000000000000000000000b2' as const;
+  const legs = [
+    { asset: A, amount: 1n, openingCapBps: 0, lenderCapBps: 0, minLineBps: 8000 },
+    { asset: B, amount: 2n, openingCapBps: 0, lenderCapBps: 0, minLineBps: 0 },
+  ];
+  it('lists a leg whose line now is below the borrower bound', () => {
+    expect(legsBelowOfferBound(legs, (a) => (a === A ? 7500 : 5000))).toEqual([
+      { asset: A, lineBps: 7500, boundBps: 8000 },
+    ]);
+  });
+  it('passes a line at the bound, a zero bound, and an unread line', () => {
+    expect(legsBelowOfferBound(legs, () => 8000)).toEqual([]);
+    expect(legsBelowOfferBound(legs, () => null)).toEqual([]);
+  });
+});
+
+describe('#4537 the rate a direct accept opens at (Codex #4623 r1)', () => {
+  const bounds = { loBps: 600n, hiBps: 900n, refusal: 0 };
+  it('an unlinked offer signs its stored role rate', () => {
+    expect(
+      acceptRateFor({ isLenderOffer: true, linkKind: 0, storedRoleRateBps: 500n, bounds: null }),
+    ).toEqual({ rateBps: 500n });
+  });
+  it('a linked offer signs its effective endpoint: lender floor, borrower ceiling', () => {
+    expect(acceptRateFor({ isLenderOffer: true, linkKind: 1, storedRoleRateBps: 500n, bounds })).toEqual({
+      rateBps: 600n,
+    });
+    expect(acceptRateFor({ isLenderOffer: false, linkKind: 1, storedRoleRateBps: 1000n, bounds })).toEqual({
+      rateBps: 900n,
+    });
+  });
+  it('a linked offer whose link refuses cannot be signed', () => {
+    const at = (refusal: number) =>
+      acceptRateFor({ isLenderOffer: true, linkKind: 2, storedRoleRateBps: 500n, bounds: { ...bounds, refusal } });
+    expect(at(1)).toEqual({ refusal: 'rateReferenceUnavailable' });
+    expect(at(2)).toEqual({ refusal: 'rateReferenceUnusual' });
+    expect(at(3)).toEqual({ refusal: 'rateRangeEmpty' });
+  });
+  it('a linked offer with no bounds read yet has no rate', () => {
+    expect(acceptRateFor({ isLenderOffer: true, linkKind: 1, storedRoleRateBps: 500n, bounds: null })).toBeNull();
   });
 });

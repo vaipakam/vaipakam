@@ -59,6 +59,7 @@ import {
   borrowerPickRefusal,
   borrowerSignedLegs,
   lenderCapFor,
+  legsBelowOfferBound,
   lenderSignedLegs,
   parseCapPercent,
   verdictLegs,
@@ -72,6 +73,7 @@ import {
   useLegOpeningFigures,
 } from '../data/basketAcceptReview';
 import { hfText } from '../components/RefinanceCarryCard';
+import { acceptLoanStep } from '../data/networkFeeConfirm';
 
 const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
@@ -175,6 +177,13 @@ export function BasketAccept() {
       : null;
   const verdict = useBasketVerdict(verdictInput, o?.lendingAsset, o?.amount);
 
+  // Accepting a borrower's offer: the borrower's own lowest accepted line
+  // per leg. The verdict above does not check it; the opening refuses a leg
+  // below it, so a leg listed here blocks the signature.
+  const belowBound = acceptorLends ? legsBelowOfferBound(legs, (a) => figuresOf(a)?.lineBps ?? null) : [];
+  const legSymbol = (asset: Address) =>
+    legMeta[legs.findIndex((x) => sameAddress(x.asset, asset))]?.data?.symbol ?? asset;
+
   const screen = useTokenScreen(
     readChain.chainId,
     o ? basketScreenTargets(o.lendingAsset, (signedLegs ?? legs).map((l) => l.asset)) : [],
@@ -229,6 +238,8 @@ export function BasketAccept() {
     o.basketsEnabled &&
     !own &&
     reviewed !== null &&
+    o.rateRefusal === null &&
+    belowBound.length === 0 &&
     verdictClear &&
     screen.ok &&
     fees.ready &&
@@ -346,7 +357,7 @@ export function BasketAccept() {
         BigInt(offerId),
         signed.basket,
         signed.signature,
-      ]);
+      ], { loanStep: acceptLoanStep(signed.basket.terms) });
       setTxHash(hash);
       setStep('done');
       void queryClient.invalidateQueries({ queryKey: ['activeOffers'] });
@@ -427,7 +438,9 @@ export function BasketAccept() {
         ? t.switchedOff
         : own
           ? copy.match.ownOffer
-          : null;
+          : o.rateRefusal !== null
+            ? copy.errors.acceptBlocked[o.rateRefusal]
+            : null;
 
   const lendingSymbol = lendingMeta.data?.symbol ?? '';
   const principalText = lendingMeta.data
@@ -444,7 +457,12 @@ export function BasketAccept() {
       <div className="card" style={{ marginBottom: 16 }}>
         <h2 style={{ marginTop: 0 }}>{t.loanHeading}</h2>
         <p style={{ margin: '4px 0' }}>{t.principal(principalText)}</p>
-        <p style={{ margin: '4px 0' }}>{t.rate(formatBpsAsPercent(Number(o.interestRateBps)))}</p>
+        {o.rateRefusal === null ? (
+          <p style={{ margin: '4px 0' }}>{t.rate(formatBpsAsPercent(Number(o.interestRateBps)))}</p>
+        ) : null}
+        {o.rateLinked ? (
+          <p className="muted" style={{ margin: '4px 0' }}>{t.rateLinked}</p>
+        ) : null}
         <p style={{ margin: '4px 0' }}>{t.term(formatDurationDays(termDays))}</p>
         <p style={{ margin: '4px 0' }}>{t.cadence(cadenceText(o.periodicInterestCadence))}</p>
         <LifecycleTermsList terms={lifecycleFromOffer(o.raw, 0n)} />
@@ -467,6 +485,15 @@ export function BasketAccept() {
                   <p className="muted" style={{ margin: '4px 0' }}>
                     {l.minLineBps === 0 ? t.boundAny : t.boundOffer(formatBpsAsPercent(l.minLineBps))}
                   </p>
+                  {belowBound.some((b) => sameAddress(b.asset, l.asset)) && f?.state === 'read' ? (
+                    <p className="field-hint" role="alert" style={{ margin: '4px 0' }}>
+                      {t.lineBelowBound(
+                        legSymbol(l.asset),
+                        formatBpsAsPercent(f.figures.lineBps),
+                        formatBpsAsPercent(l.minLineBps),
+                      )}
+                    </p>
+                  ) : null}
                   <label htmlFor={`cap-${i}`}>{t.capLabel(symbol)}</label>
                   <input
                     id={`cap-${i}`}

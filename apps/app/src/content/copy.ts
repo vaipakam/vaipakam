@@ -5783,6 +5783,12 @@ const copySource = {
     ),
     boundOffer: tmpl('The borrower’s lowest accepted liquidation line for it: {{pct}}', ['pct']),
     boundAny: 'The borrower accepts any liquidation line for it.',
+    lineBelowBound: tmpl(
+      'The liquidation line for {{symbol}} is {{line}} now, below the borrower’s lowest accepted line of {{bound}}, so the loan would not open now.',
+      ['symbol', 'line', 'bound'],
+    ),
+    rateLinked:
+      'This offer’s rate follows the market reference, so the rate shown is the one it would open at now. You sign it as your limit: if the reference moves against you before the loan opens, the loan does not open.',
     legFiguresPending: 'Reading this asset’s figures…',
     legFiguresFailed: 'This asset’s figures could not be read. Try again before signing.',
     pickTooFew: 'Choose at least two assets.',

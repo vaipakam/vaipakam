@@ -37,6 +37,7 @@ import { txValidUntil } from '@vaipakam/lib/txDeadline';
 import { useActiveChain } from '../chain/useActiveChain';
 import { copy } from '../content/copy';
 import { translateContractError } from '../lib/errors';
+import { formatBpsAsPercent } from '../lib/format';
 import { isAssetIlliquidLive } from './preflights';
 import {
   assertAcceptorCeilingLive,
@@ -54,6 +55,8 @@ import {
 import {
   BASKET_ACCEPT_TERMS_TYPES,
   COLLATERAL_KIND_BASKET,
+  acceptRateFor,
+  legsBelowOfferBound,
   basketReviewMismatches,
   borrowerPickRefusal,
   borrowerSignedLegs,
@@ -97,6 +100,24 @@ export async function readOfferBasket(
       minLineBps: Number(l.minLineBps),
     })),
   };
+}
+
+/** `RateLinkFacet.offerRateBounds(offerId, termDays)`, typed: the offer's
+ *  effective rate bounds for that term now and why its link cannot be used
+ *  (0 = it can, or the offer has none). */
+export async function readOfferRateBounds(
+  publicClient: ChainClient,
+  diamond: Address,
+  offerId: bigint,
+  termDays: bigint,
+): Promise<{ loBps: bigint; hiBps: bigint; refusal: number }> {
+  const [loBps, hiBps, refusal] = (await publicClient.readContract({
+    address: diamond,
+    abi: DIAMOND_ABI_VIEM,
+    functionName: 'offerRateBounds',
+    args: [offerId, termDays],
+  })) as readonly [bigint, bigint, number | bigint];
+  return { loBps: BigInt(loBps), hiBps: BigInt(hiBps), refusal: Number(refusal) };
 }
 
 /** One leg's figures now, from `basketLegOpeningCap`. */
@@ -225,9 +246,24 @@ export function useBasketAcceptSigning() {
       const lendingAsset = o.lendingAsset as Address;
       // Role-correct endpoints, as the single accept binds them.
       const roleAmount = isLender ? (o.amountMax as bigint) : (o.amount as bigint);
-      const roleRate = isLender
-        ? (o.interestRateBps as bigint)
-        : (o.interestRateBpsMax as bigint);
+      // The rate the loan opens at: the stored role rate, or for a
+      // rate-linked offer its effective endpoint for the term now (the
+      // signed rate is then the acceptor's limit, `originationRate`).
+      const linkKind = Number(o.linkKind ?? 0);
+      const rate = acceptRateFor({
+        isLenderOffer: isLender,
+        linkKind,
+        storedRoleRateBps: isLender
+          ? (o.interestRateBps as bigint)
+          : (o.interestRateBpsMax as bigint),
+        bounds:
+          linkKind === 0
+            ? null
+            : await readOfferRateBounds(publicClient, diamond, input.offerId, o.durationDays as bigint),
+      });
+      if (rate === null) throw new Error(copy.match.termsChanged);
+      if ('refusal' in rate) throw new Error(copy.errors.acceptBlocked[rate.refusal]);
+      const roleRate = rate.rateBps;
 
       const [linkedLoanId, riskTermsHash, lendingIlliquid] = await Promise.all([
         publicClient.readContract({
@@ -283,6 +319,27 @@ export function useBasketAcceptSigning() {
         legs = borrowerSignedLegs(collateral.legs, picks, lineOf);
       } else {
         legs = lenderSignedLegs(collateral.legs, caps);
+        // The borrower's own lowest accepted line per leg: the opening's
+        // leg stamp refuses a leg whose line is below it, and the verdict
+        // below does not check it, so read each line now and refuse here.
+        const lines = await Promise.all(
+          collateral.legs.map((l) => readLegOpeningCap(publicClient, diamond, l.asset, 0)),
+        );
+        const below = legsBelowOfferBound(
+          collateral.legs,
+          (asset) =>
+            lines[collateral.legs.findIndex((l) => l.asset.toLowerCase() === asset.toLowerCase())]!
+              .lineBps,
+        );
+        if (below.length > 0) {
+          throw new Error(
+            copy.basketAccept.lineBelowBound(
+              below[0]!.asset,
+              formatBpsAsPercent(below[0]!.lineBps),
+              formatBpsAsPercent(below[0]!.boundBps),
+            ),
+          );
+        }
       }
 
       const terms: AcceptTerms = {

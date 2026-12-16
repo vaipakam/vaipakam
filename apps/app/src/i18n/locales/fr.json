@@ -5085,7 +5085,9 @@
       "back": "Retour au Carnet d'offres",
       "doneTitle": "Prêt avec panier ouvert",
       "doneBody": "Le prêt est ouvert. Ses actifs en garantie sont dans le propre vault de l’emprunteur, bloqués pour ce prêt jusqu’à sa fin.",
-      "donePositions": "Voir vos positions"
+      "donePositions": "Voir vos positions",
+      "lineBelowBound": "La ligne de liquidation de {{symbol}} est de {{line}} maintenant, sous la ligne minimale acceptée par l’emprunteur, {{bound}} ; le prêt ne s’ouvrirait donc pas maintenant.",
+      "rateLinked": "Le taux de cette offre suit la référence du marché : le taux affiché est celui auquel elle s’ouvrirait maintenant. Vous le signez comme votre limite : si la référence évolue en votre défaveur avant l’ouverture du prêt, le prêt ne s’ouvre pas."
     }
   },
   "contractError": {

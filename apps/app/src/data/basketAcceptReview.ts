@@ -19,11 +19,14 @@ import {
   readBasketVerdict,
   readLegOpeningCap,
   readOfferBasket,
+  readOfferRateBounds,
   type BasketVerdict,
   type LegOpeningFigures,
 } from '../contracts/useBasketAcceptTerms';
 import {
   COLLATERAL_KIND_BASKET,
+  acceptRateFor,
+  type RateLinkRefusal,
   type OfferBasketLeg,
   type VerdictLeg,
 } from '../contracts/basketAccept';
@@ -40,9 +43,16 @@ export interface BasketOfferLive {
   /** The principal the acceptance binds: a lender's `amountMax`, a
    *  borrower's `amount`. */
   amount: bigint;
-  /** The rate the acceptance binds: a lender's `interestRateBps`, a
-   *  borrower's `interestRateBpsMax`. */
+  /** The rate the loan would open at now, and the rate the acceptance
+   *  signs: a lender's `interestRateBps`, a borrower's
+   *  `interestRateBpsMax`, or for a rate-linked offer its effective
+   *  endpoint for the term now (`offerRateBounds`). Zero while
+   *  `rateRefusal` is set. */
   interestRateBps: bigint;
+  /** The offer's rate follows the market reference. */
+  rateLinked: boolean;
+  /** Why a rate-linked offer cannot be taken now, or null. */
+  rateRefusal: RateLinkRefusal | null;
   durationDays: bigint;
   prepayAsset: Address;
   useFullTermInterest: boolean;
@@ -93,6 +103,18 @@ export function useBasketOfferLive(offerId: number | undefined) {
         client.getBlock({ blockTag: 'latest' }),
       ]);
       const isLender = Number(raw.offerType) === 0;
+      const linkKind = Number(raw.linkKind ?? 0);
+      const rate = acceptRateFor({
+        isLenderOffer: isLender,
+        linkKind,
+        storedRoleRateBps: isLender
+          ? (raw.interestRateBps as bigint)
+          : (raw.interestRateBpsMax as bigint),
+        bounds:
+          linkKind === 0
+            ? null
+            : await readOfferRateBounds(client, diamond, id, raw.durationDays as bigint),
+      });
       const expiresAt = raw.expiresAt as bigint;
       const open =
         (raw.creator as string).toLowerCase() !== ZERO_ADDRESS &&
@@ -105,9 +127,9 @@ export function useBasketOfferLive(offerId: number | undefined) {
         offerType: Number(raw.offerType),
         lendingAsset: raw.lendingAsset as Address,
         amount: isLender ? (raw.amountMax as bigint) : (raw.amount as bigint),
-        interestRateBps: isLender
-          ? (raw.interestRateBps as bigint)
-          : (raw.interestRateBpsMax as bigint),
+        interestRateBps: rate !== null && 'rateBps' in rate ? rate.rateBps : 0n,
+        rateLinked: linkKind !== 0,
+        rateRefusal: rate !== null && 'refusal' in rate ? rate.refusal : null,
         durationDays: raw.durationDays as bigint,
         prepayAsset: raw.prepayAsset as Address,
         useFullTermInterest: Boolean(raw.useFullTermInterest),

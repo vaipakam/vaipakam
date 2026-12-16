@@ -296,3 +296,57 @@ export function basketReviewMismatches(
   if (!sameLegs) out.push('legs');
   return out;
 }
+
+/**
+ * Accepting a borrower's basket offer: the offer's legs whose liquidation
+ * line now is below the borrower's own lowest accepted line for that leg
+ * (`minLineBps`, 0 = any line). `basketOpeningVerdict` does not check these
+ * bounds; the opening's leg stamp does (`BasketLegLineBelowBound`), so a
+ * leg listed here means the loan would not open now. `lineOf` returns the
+ * line `basketLegOpeningCap` reports for the asset now, or null while it is
+ * not read (such a leg is not listed: the caller blocks on the read itself).
+ */
+export function legsBelowOfferBound(
+  offerLegs: readonly OfferBasketLeg[],
+  lineOf: (asset: Address) => number | null,
+): { asset: Address; lineBps: number; boundBps: number }[] {
+  const out: { asset: Address; lineBps: number; boundBps: number }[] = [];
+  for (const l of offerLegs) {
+    if (l.minLineBps === 0) continue;
+    const line = lineOf(l.asset);
+    if (line !== null && line < l.minLineBps) {
+      out.push({ asset: l.asset, lineBps: line, boundBps: l.minLineBps });
+    }
+  }
+  return out;
+}
+
+/** `RateLinkFacet.offerRateBounds` refusal: the link's reference cannot be
+ *  read for the term (1), the market is unusual for a term over 30 days
+ *  (2), or the linked bound crossed the offer's typed opposite bound (3). */
+export type RateLinkRefusal = 'rateReferenceUnavailable' | 'rateReferenceUnusual' | 'rateRangeEmpty';
+
+/**
+ * The rate a direct accept of the offer opens at, and so the rate the
+ * acceptor signs. An unlinked offer opens at its stored role rate (the
+ * signed rate must equal it exactly, `OfferTermsMismatch(8)`). A rate-linked
+ * offer opens at its effective endpoint for its term now
+ * (`RateLinkFacet.originationRate`): a lender's effective floor, a
+ * borrower's effective ceiling. The signed rate is then the acceptor's
+ * limit, and the opening refuses (`RateBeyondAcceptorLimit`) if the
+ * endpoint moved against the acceptor before the loan opens.
+ */
+export function acceptRateFor(input: {
+  isLenderOffer: boolean;
+  linkKind: number;
+  storedRoleRateBps: bigint;
+  bounds: { loBps: bigint; hiBps: bigint; refusal: number } | null;
+}): { rateBps: bigint } | { refusal: RateLinkRefusal } | null {
+  if (input.linkKind === 0) return { rateBps: input.storedRoleRateBps };
+  if (input.bounds === null) return null;
+  const { loBps, hiBps, refusal } = input.bounds;
+  if (refusal === 3) return { refusal: 'rateRangeEmpty' };
+  if (refusal === 2) return { refusal: 'rateReferenceUnusual' };
+  if (refusal !== 0) return { refusal: 'rateReferenceUnavailable' };
+  return { rateBps: input.isLenderOffer ? loBps : hiBps };
+}
