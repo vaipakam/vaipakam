@@ -1454,6 +1454,14 @@ const copySource = {
       'A step was stopped when the figures were read again, before it could put back its approval of {{token}} for the platform. The approval could not be read just now; check it in your wallet.',
       ['token'],
     ),
+    // Codex #4636 r6 — a zero reading is not proof nothing will land: the
+    // approval's own transaction may not have settled, or the node may lag.
+    // The notice says what it reads and the user dismisses it.
+    standingApprovalZero: tmpl(
+      'A step was stopped when the figures were read again, before it could put back its approval of {{token}} for the platform. That approval reads zero just now, but a transaction that has not settled yet could still set it. Check it in your wallet before you dismiss this.',
+      ['token'],
+    ),
+    standingApprovalDismiss: 'Dismiss',
     standingApprovalSwitch: tmpl('Switch your wallet to {{chain}} to remove it.', ['chain']),
     standingApprovalRemove: 'Remove this approval',
     standingApprovalKeep: 'Keep it',

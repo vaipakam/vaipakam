@@ -5040,6 +5040,8 @@
       "figuresReadAgain": "数値を読み直しました。この手順を最初からやり直してください。",
       "standingApproval": "数値の読み直しにより、ある手順がプラットフォーム向けの {{token}} の承認を元に戻す前に停止しました。その承認は現在 {{amount}} です。",
       "standingApprovalUnread": "数値の読み直しにより、ある手順がプラットフォーム向けの {{token}} の承認を元に戻す前に停止しました。承認を今は読み取れませんでした。ウォレットで確認してください。",
+      "standingApprovalZero": "数値を読み直した際に、プラットフォームへの {{token}} の承認を元に戻す前にステップが止められました。この承認は現在ゼロと読まれていますが、まだ確定していないトランザクションによって設定される可能性があります。閉じる前にウォレットで確認してください。",
+      "standingApprovalDismiss": "閉じる",
       "standingApprovalSwitch": "削除するには、ウォレットを {{chain}} に切り替えてください。",
       "standingApprovalRemove": "この承認を削除",
       "standingApprovalKeep": "そのままにする",

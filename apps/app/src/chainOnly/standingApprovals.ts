@@ -49,8 +49,8 @@ export function noteStandingApproval(a: Omit<StandingApproval, 'id'>): void {
 }
 
 /**
- * Drops this record: the approval was removed, read as zero, or kept by the
- * user. A later record for the same approval stays.
+ * Drops this record: the approval was removed, or the user kept or
+ * dismissed it. A reading alone never drops it (Codex #4636 r6). A later record for the same approval stays.
  */
 export function clearStandingApproval(a: StandingApproval): void {
   const next = entries.filter((e) => e.id !== a.id);

@@ -5040,6 +5040,8 @@
       "figuresReadAgain": "Les chiffres ont été relus ; recommencez cette étape.",
       "standingApproval": "Une étape a été arrêtée quand les chiffres ont été relus, avant de pouvoir rétablir son approbation de {{token}} pour la plateforme. Cette approbation est maintenant de {{amount}}.",
       "standingApprovalUnread": "Une étape a été arrêtée quand les chiffres ont été relus, avant de pouvoir rétablir son approbation de {{token}} pour la plateforme. L'approbation n'a pas pu être lue pour l'instant ; vérifiez-la dans votre portefeuille.",
+      "standingApprovalZero": "Une étape a été arrêtée lors de la nouvelle lecture des chiffres, avant de pouvoir rétablir son approbation de {{token}} pour la plateforme. Cette approbation se lit à zéro pour l’instant, mais une transaction pas encore confirmée pourrait encore la fixer. Vérifiez-la dans votre portefeuille avant de fermer cet avis.",
+      "standingApprovalDismiss": "Fermer",
       "standingApprovalSwitch": "Passez votre portefeuille sur {{chain}} pour la retirer.",
       "standingApprovalRemove": "Retirer cette approbation",
       "standingApprovalKeep": "La conserver",
