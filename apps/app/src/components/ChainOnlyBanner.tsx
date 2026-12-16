@@ -9,8 +9,10 @@ import { Link2Off } from 'lucide-react';
 import { copy } from '../content/copy';
 import { isChainOnlyBuild } from '../lib/endpoints';
 import { useActiveChain } from '../chain/useActiveChain';
+import { chainDisplayName, getSupportedChain } from '../chain/chains';
 import {
   onReadAgain,
+  publicReadChainIds,
   publicReadMethods,
   readAgain,
   subscribeWalletReadSource,
@@ -42,6 +44,21 @@ function ChainOnlyBannerBody() {
     : throughWallet
       ? copy.chainOnlyCopy.readsWallet(readChain.name, host)
       : copy.chainOnlyCopy.readsPublic(readChain.name, host);
+  // Another network a page reads (a position looked up on another chain, a
+  // wallet's positions across networks) goes to that network's public
+  // endpoint unless the wallet is on it; each one that answered is named.
+  const others = publicReadChainIds()
+    .filter((id) => id !== readChain.chainId)
+    .map((id) => {
+      const url = getSupportedChain(id)?.rpcEndpoints[0]?.url;
+      return {
+        id,
+        line: copy.chainOnlyCopy.readsOther(
+          chainDisplayName(id) ?? String(id),
+          url ? new URL(url).host : copy.chainOnlyCopy.figureUnknown,
+        ),
+      };
+    });
   return (
     <div className="banner banner-info" role="note" data-testid="chain-only-banner">
       <Link2Off aria-hidden />
@@ -49,6 +66,11 @@ function ChainOnlyBannerBody() {
         <div className="banner-title">{copy.chainOnlyCopy.title}</div>
         <div>{copy.chainOnlyCopy.body}</div>
         <div data-testid="chain-only-reads">{reads}</div>
+        {others.map((o) => (
+          <div key={o.id} data-testid="chain-only-reads-other">
+            {o.line}
+          </div>
+        ))}
         {mixed ? (
           <button type="button" className="btn btn-secondary btn-sm" onClick={readAgain}>
             {copy.chainOnlyCopy.readAgain}

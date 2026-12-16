@@ -316,8 +316,11 @@ export async function fetchTokenSecurity(
   chainId: number,
   address: string,
 ): Promise<TokenSecurityVerdict> {
-  if (!GOPLUS_CHAINS.has(chainId)) return { kind: 'unsupported' };
+  // The copy runs no check on any network, so it says 'unknown' before the
+  // network exemption: opening with a non-curated token is held back there
+  // whatever the network (#4636 Codex r1).
   if (!tokenCheckRunsHere()) return { kind: 'unknown' };
+  if (!GOPLUS_CHAINS.has(chainId)) return { kind: 'unsupported' };
   try {
     const ctrl = new AbortController();
     const t = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
@@ -392,12 +395,13 @@ export async function fetchTokenSecurityBatch(
 ): Promise<Map<string, TokenSecurityVerdict>> {
   const out = new Map<string, TokenSecurityVerdict>();
   const lower = [...new Set(addresses.map((a) => a.toLowerCase()))];
-  if (!GOPLUS_CHAINS.has(chainId)) {
-    for (const a of lower) out.set(a, { kind: 'unsupported' });
-    return out;
-  }
+  // Copy first, as in `fetchTokenSecurity`: no network exemption there.
   if (!tokenCheckRunsHere()) {
     for (const a of lower) out.set(a, { kind: 'unknown' });
+    return out;
+  }
+  if (!GOPLUS_CHAINS.has(chainId)) {
+    for (const a of lower) out.set(a, { kind: 'unsupported' });
     return out;
   }
   // Chunk conservatively — very long query strings risk proxy/URL

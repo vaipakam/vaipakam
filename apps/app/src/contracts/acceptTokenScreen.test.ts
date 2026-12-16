@@ -190,4 +190,19 @@ describe('in the chain-only copy (#4431)', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
     fetchSpy.mockRestore();
   });
+
+  it('holds an opening step back on a network the hosted screen does not cover, too', async () => {
+    vi.stubEnv('VITE_BUILD_MODE', 'chain-only');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    await expect(
+      assertTokenScreenLive({
+        chainId: TESTNET,
+        targets,
+        reviewed: {},
+        queryClient: new QueryClient(),
+      }),
+    ).rejects.toThrow(copy.tokenSecurity.copyGateNotRun(copy.offerFlow.securityLegLoanAsset));
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+  });
 });

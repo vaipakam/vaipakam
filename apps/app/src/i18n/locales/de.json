@@ -5034,7 +5034,9 @@
       "readsMixed": "Einige Abfragen auf {{chain}} hat ein öffentlicher Endpunkt ({{host}}) beantwortet, weil deine Wallet sie nicht beantworten konnte. Frage sie über deine Wallet erneut ab, bevor du etwas signierst.",
       "readAgain": "Über deine Wallet neu abfragen",
       "walletNotReading": "Verbinde vor dem Signieren deine Wallet in diesem Netzwerk, damit diese Kopie die Werte über sie abfragt.",
-      "figuresFromPublic": "Einige Werte in diesem Netzwerk wurden von einem öffentlichen Endpunkt abgefragt, nicht von deiner Wallet. Nutze oben auf der Seite „Über deine Wallet neu abfragen“, prüfe die Werte und versuche es erneut."
+      "figuresFromPublic": "Einige Werte in diesem Netzwerk wurden von einem öffentlichen Endpunkt abgefragt, nicht von deiner Wallet. Nutze oben auf der Seite „Über deine Wallet neu abfragen“, prüfe die Werte und versuche es erneut.",
+      "formReset": "Die Zahlen wurden über die neue Quelle neu gelesen, daher wurde dieses Formular zurückgesetzt. Prüfen Sie die Zahlen und füllen Sie es erneut aus.",
+      "readsOther": "Lesevorgänge auf {{chain}} für diese Seite gingen an einen öffentlichen Endpunkt ({{host}}), der sieht, was Sie nachschlagen."
     }
   },
   "contractError": {
