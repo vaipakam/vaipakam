@@ -102,7 +102,12 @@ export function countedPublic(chainId: number, transport: Transport): Transport 
     return {
       ...inner,
       request: (async (args: { method: string; params?: unknown }) => {
+        // A request sent before a read-again belongs to the discarded
+        // figures: its answer is not recorded against the new ones
+        // (#4636 Codex r2).
+        const sentIn = generation;
         const result = await inner.request(args as never);
+        if (sentIn !== generation) return result;
         const seen = publicReads.get(chainId) ?? new Set<string>();
         if (!seen.has(args.method)) {
           seen.add(args.method);

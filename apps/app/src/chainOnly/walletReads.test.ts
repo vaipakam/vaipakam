@@ -145,4 +145,19 @@ describe('figures put into a transaction were read through the wallet (#4431, Se
     readAgain();
     expect(() => assertFiguresReadThroughWallet({ chain: { id: 1 } }, CHAIN_ONLY)).not.toThrow();
   });
+
+  it('does not count a public answer to a request sent before the read-again (#4636 Codex r2)', async () => {
+    let answer: (v: string) => void = () => {};
+    const client = createPublicClient({
+      chain: mainnet,
+      transport: countedPublic(1, custom({ request: () => new Promise<string>((r) => (answer = r)) }, { retryCount: 0 })),
+    });
+    const pending = client.getBlockNumber({ cacheTime: 0 });
+    await Promise.resolve();
+    setWalletReadSource({ provider: { request: async () => '0x20' }, chainId: 1 });
+    answer('0x10');
+    await pending;
+    expect(publicReadMethods(1)).toEqual([]);
+    expect(() => assertFiguresReadThroughWallet({ chain: { id: 1 } }, CHAIN_ONLY)).not.toThrow();
+  });
 });
