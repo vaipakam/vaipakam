@@ -29,11 +29,12 @@ export function verdictCopyKey(outcome: FinishCardModel['outcome']) {
   }
 }
 
-export function FinishCard({ card, describeAsset, nowMs }: { card: FinishCardModel } & Omit<ReceiptProps, 'receipt'>) {
+export function FinishCard({ card, describeAsset, nowMs, collapseReceipt = false }: { card: FinishCardModel; collapseReceipt?: boolean } & Omit<ReceiptProps, 'receipt'>) {
   const { text } = useCopy();
   const { outcome } = card;
   const tone = outcome.verdict === 'done' ? 'ok' : outcome.verdict === 'not-done' ? 'danger' : 'warn';
   const verdictKey = verdictCopyKey(outcome);
+  const receipt = <Receipt receipt={card.receipt} describeAsset={describeAsset} nowMs={nowMs} />;
   return (
     <section className="finish" aria-label={text('finish.title')}>
       <Notice tone={tone} tier="A">
@@ -61,7 +62,12 @@ export function FinishCard({ card, describeAsset, nowMs }: { card: FinishCardMod
           )}
         </p>
       )}
-      <Receipt receipt={card.receipt} describeAsset={describeAsset} nowMs={nowMs} />
+      {collapseReceipt ? (
+        <details className="finish-receipt">
+          <summary>{text('finish.receipt')}</summary>
+          {receipt}
+        </details>
+      ) : receipt}
     </section>
   );
 }

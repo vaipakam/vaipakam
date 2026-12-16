@@ -67,6 +67,8 @@ export interface ActionFlowProps {
   /** Rendered under a measured outcome (a "Continue" that resumes a gated
    *  action, a wallet watch-asset offer, next-step links). */
   after?: (outcome: FinishCardModel['outcome']) => ReactNode;
+  /** Optional presentation for the recorded outcome. Review always shows the full receipt. */
+  finishOptions?: { collapseReceipt?: boolean; closeLabel?: string };
   /** Back to idle; the caller closes its panel. `last` is the tracker's
    *  phase just before the reset, for a caller that reports the result
    *  after the panel is gone (#4436: "Lend now" lists each pick's result). */
@@ -85,9 +87,8 @@ export interface ActionFlowProps {
    *  could not preview it): a refusal the reader can act on is never a
    *  dead end. */
   recover?: ReactNode;
-  /** A step that follows this one is still running (the withdrawal a claim
-   *  opened, #3631): the finish card's Close waits for it, said why, so the
-   *  follow-on never loses its screen while it is out. */
+  /** Why an outcome cannot be closed yet, such as an unresolved receipt or
+   *  a follow-on withdrawal still running (#3631). */
   closeHeld?: string | null;
 }
 
@@ -119,6 +120,7 @@ export function ActionFlow({
   explorer,
   next,
   after,
+  finishOptions,
   onClose,
   gate,
   publicQueue,
@@ -354,7 +356,7 @@ export function ActionFlow({
       return (
         <div className="action-flow" data-phase="measured" data-verdict={phase.outcome.verdict}>
           {senderNote}
-          {shownReceipt !== null && <FinishCard card={{ receipt: shownReceipt, outcome: phase.outcome, next }} describeAsset={describeAsset} nowMs={nowMs} />}
+          {shownReceipt !== null && <FinishCard card={{ receipt: shownReceipt, outcome: phase.outcome, next }} describeAsset={describeAsset} nowMs={nowMs} collapseReceipt={finishOptions?.collapseReceipt} />}
           <p className="tier-b">
             {text('flow.transaction')} {txLink(phase.hash)}
           </p>
@@ -362,7 +364,7 @@ export function ActionFlow({
           {closeHeld !== null && <p className="tier-b">{closeHeld}</p>}
           <p className="actions">
             <button type="button" className="btn" onClick={close} disabled={closeHeld !== null}>
-              {text('flow.close')}
+              {finishOptions?.closeLabel ?? text('flow.close')}
             </button>
           </p>
         </div>
@@ -375,11 +377,12 @@ export function ActionFlow({
             {format('flow.receiptUnknown', { reason: phase.message })} {phase.viaAccount ? format('flow.accountId', { id: phase.hash }) : txLink(phase.hash)}
           </Notice>
           {heldNotice}
+          {closeHeld !== null && <p className="tier-b">{closeHeld}</p>}
           <p className="actions">
             <button type="button" className="btn btn-primary" onClick={() => void tx.resume()}>
               {text('flow.checkAgain')}
             </button>
-            <button type="button" className="btn" onClick={close}>
+            <button type="button" className="btn" onClick={close} disabled={closeHeld !== null}>
               {text('flow.close')}
             </button>
           </p>

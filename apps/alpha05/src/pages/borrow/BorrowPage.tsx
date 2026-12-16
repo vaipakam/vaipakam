@@ -243,7 +243,7 @@ export function BorrowPage() {
         <PairPicker key={chain.chainId} role="borrower" chain={chain} meta={meta} lending={pair.lending} collateral={pair.collateral} onChange={setPair} />
       )}
       {requestPair?.standard === 'erc20' && !flowOpen && walletChain && own && forWhom === null && (
-        <PairReadinessHint chain={walletChain} own={own} lending={requestPair.lending} collateral={requestPair.collateral} />
+        <PairReadinessHint chain={walletChain} own={own} lending={requestPair.lending} collateral={requestPair.collateral} meta={meta} />
       )}
       {chain && ready && !flowOpen && connected && walletChain !== null && lendingStandard === 'erc20' && (
         <BorrowFor account={address ?? null} value={forWhom} onChange={setForWhom} />

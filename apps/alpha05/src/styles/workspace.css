@@ -415,6 +415,24 @@
   margin: 0;
 }
 
+.pair-agreement-open {
+  min-block-size: var(--taptarget);
+}
+
+.pair-agreement-dialog .action-flow[data-phase='review'] > .actions {
+  position: static;
+  margin-inline: 0;
+  padding-inline: 0;
+  box-shadow: none;
+}
+
+.finish-receipt > summary {
+  min-block-size: var(--taptarget);
+  align-content: center;
+  color: var(--brand);
+  cursor: pointer;
+}
+
 .pair-picker .notice {
   overflow-wrap: anywhere;
 }
