@@ -59,6 +59,7 @@ import {
   signAndSendAlertRequest,
   type PendingAlertRequest,
 } from './alertRequest';
+import { offChainFetch } from '../lib/offChainNetwork';
 
 /* The four signed messages (link, unlink, save settings, test alert) come from `@vaipakam/lib/alertsMessage`
  * (#2014) — ONE builder per action, imported by both this client and
@@ -145,7 +146,7 @@ export async function fetchPushStatus(): Promise<PushStatus> {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   try {
-    const res = await fetch(`${origin}/push/status`, { signal: ctrl.signal });
+    const res = await offChainFetch(`${origin}/push/status`, { signal: ctrl.signal });
     if (!res.ok) return UNKNOWN_PUSH_STATUS;
     const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
     return { rail: parsePushStatus(data), billing: parsePushBilling(data) };
@@ -760,7 +761,7 @@ export async function fetchAlertPhraseStatus(wallet: string, chainId: number): P
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   try {
-    const res = await fetch(`${origin}/telegram/phrase?wallet=${encodeURIComponent(wallet)}&chainId=${chainId}`, {
+    const res = await offChainFetch(`${origin}/telegram/phrase?wallet=${encodeURIComponent(wallet)}&chainId=${chainId}`, {
       signal: ctrl.signal,
     });
     if (!res.ok) return { kind: 'unknown' };

@@ -18,6 +18,7 @@ import { assertSettled } from './ownReceipt';
 import { useActiveChain } from '../chain/useActiveChain';
 import { publishReceiptInvalidation } from '../chain/receiptSync';
 import { isExitWrite } from './tosWriteGate';
+import { openingRefusal } from './openingRule';
 import { tosQueryKey, isVerdictStale, type TosVerdictData } from './tosGate';
 import { gasLimitFromEstimate } from '@vaipakam/lib/gasLimit';
 import {
@@ -25,6 +26,7 @@ import {
   requestNetworkFeeConfirm,
 } from '../data/networkFeeConfirm';
 import { bestEffortGasLimit, type EncodedMulticallCall, type MulticallResult } from '../data/multicall';
+import { assertFiguresReadThroughWallet, type ReadGeneration } from '../chainOnly/walletReads';
 
 export { DIAMOND_ABI_VIEM };
 
@@ -219,6 +221,8 @@ export function useDiamondWrite() {
 
   const write = useCallback(
     async (
+      /** The read-again generation the user's step started in (`beginFlow`, #4431). */
+      flow: ReadGeneration,
       functionName: string,
       args: readonly unknown[],
       /** `onSubmitted` fires the moment the transaction has a hash,
@@ -252,6 +256,22 @@ export function useDiamondWrite() {
         throw new Error(copy.errors.walletConnectFirst);
       }
       if (!publicClient) throw new Error(copy.errors.noRpcClient);
+      // #4431 rule C — the opening rule, before anything else asks the user
+      // for a step: in a build that runs no token check, a call that opens
+      // a position (or a multicall holding one) is refused unless every
+      // ERC-20 leg it opens is curated, read from the call or the chain.
+      // A call to another contract (`target`) opens nothing.
+      if (!opts?.target) {
+        const refusal = await openingRefusal({
+          chainId: walletChain.chainId,
+          diamond: walletChain.diamondAddress,
+          functionName,
+          args,
+          reader: publicClient,
+          account: address,
+        });
+        if (refusal !== null) throw new Error(refusal);
+      }
       // #1961 review round 2 P1 — the Terms gate ENFORCES here, not at
       // the route. Exempting a route exempts every control on it, and
       // `/vpfi` and `/positions/:loanId` carry deposits and a refinance
@@ -360,6 +380,7 @@ export function useDiamondWrite() {
                 ).result as readonly MulticallResult[],
             })
           : await singleWriteGasLimit();
+      assertFiguresReadThroughWallet(walletClient, flow);
       const hash = await walletClient.writeContract({
         address: opts?.target?.address ?? walletChain.diamondAddress,
         abi: opts?.target?.abi ?? DIAMOND_ABI_VIEM,
@@ -415,5 +436,28 @@ export function useDiamondWrite() {
     ],
   );
 
-  return { write, ready: onSupportedChain && Boolean(walletClient) };
+  /**
+   * #4431 rule C — the same opening rule, asked by a step BEFORE its first
+   * wallet prompt (a token or NFT approval, a permit signature), so the
+   * copy never asks for an approval on behalf of an opening it will refuse.
+   * The write asks again at send time; this adds no second rule.
+   */
+  const checkOpening = useCallback(
+    async (functionName: string, args: readonly unknown[]): Promise<void> => {
+      if (!walletChain || !address) throw new Error(copy.errors.walletConnectFirst);
+      if (!publicClient) throw new Error(copy.errors.noRpcClient);
+      const refusal = await openingRefusal({
+        chainId: walletChain.chainId,
+        diamond: walletChain.diamondAddress,
+        functionName,
+        args,
+        reader: publicClient,
+        account: address,
+      });
+      if (refusal !== null) throw new Error(refusal);
+    },
+    [walletChain, publicClient, address],
+  );
+
+  return { write, checkOpening, ready: onSupportedChain && Boolean(walletClient) };
 }

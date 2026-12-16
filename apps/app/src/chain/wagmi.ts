@@ -11,8 +11,8 @@
  *   - wagmi's `metaMask()` SDK connector is deliberately NOT used
  *     (broken extension detection on desktop) — injected target only.
  */
-import { createConfig, fallback, http, webSocket } from 'wagmi';
-import type { Transport } from 'viem';
+import { createConfig } from 'wagmi';
+import { watchAccount } from 'wagmi/actions';
 import { coinbaseWallet, injected, safe, walletConnect } from 'wagmi/connectors';
 import {
   mainnet,
@@ -27,10 +27,9 @@ import {
 } from 'wagmi/chains';
 import { getDefaultConfig } from 'connectkit';
 import { SUPPORTED_CHAINS } from './chains';
-import { RPC_PROXY_MAX_BATCH } from '@vaipakam/lib/rpcProxyPolicy';
-import { ensMainnetRpcEndpoints, type RpcEndpoint } from '../lib/endpoints';
 import { connectionGeneration } from '../lib/dataRights';
-import { probeTransport } from '../lib/readProbe';
+import { readTransports } from './readTransport';
+import { setWalletReadSource, type ReadProvider } from '../chainOnly/walletReads';
 
 const WC_PROJECT_ID =
   (import.meta.env.VITE_WALLETCONNECT_PROJECT_ID as string | undefined)?.trim() ||
@@ -80,75 +79,17 @@ for (const c of SUPPORTED_CHAINS) {
   }
 }
 
-// `batch: true` folds same-tick eth_calls into one JSON-RPC batch —
-// the per-row token-meta reads on list pages go from hundreds of HTTP
-// requests to a handful, with zero call-site changes.
-//
-// When a chain has a WebSocket RPC configured, wrap it in a `fallback`
-// AHEAD of HTTP: viem's block watcher then uses `eth_subscribe`
-// (newHeads) for push updates that drive the live query-invalidation
-// layer (`LiveChainSync`), and any WS hiccup transparently drops to the
-// HTTP transport (which the block watcher polls instead). No WS URL ⇒
-// plain HTTP, identical to before.
-//
-// Each chain's transport is passed through `probeTransport` (#1672), which
-// returns it untouched unless a live-review driver installed its report
-// before load. Wrapped OUTSIDE the fallback, so a request is reported once,
-// with the outcome the app's code saw after viem's retries and fallbacks.
-//
-// #1724 — a build that reads through the read-only RPC proxy lists two HTTP
-// endpoints per chain (`lib/endpoints.ts` `rpcEndpointsFor`): the proxy's
-// route, then the chain's keyless public default. They go in a `fallback`
-// too, so a proxy that is down, over budget or refusing a call drops the
-// read to the public endpoint rather than failing it. The proxy's batches
-// are capped at `RPC_PROXY_MAX_BATCH` calls, so its transport batches no
-// larger, and it does not retry: a refusal from the proxy (over budget, chain
-// not configured) will not change in the next second, and the public
-// endpoint behind it is the retry. A direct endpoint keeps viem's defaults.
-function httpTransports(endpoints: readonly RpcEndpoint[]): Transport {
-  const list = endpoints.map((e) =>
-    e.viaProxy
-      ? http(e.url, { batch: { batchSize: RPC_PROXY_MAX_BATCH }, retryCount: 0 })
-      : http(e.url, { batch: true }),
-  );
-  return list.length === 1 ? list[0] : fallback(list);
-}
+// The read transports, one per network (and Ethereum, for name lookups),
+// come from the one factory, `readTransport.ts` (#4431, Security's root rule
+// A on #4636): no other module makes a client or a transport.
+const transports = readTransports(__CHAIN_ONLY__);
 
-const transports: Record<number, Transport> = {};
-for (const c of SUPPORTED_CHAINS) {
-  const httpTransport = httpTransports(c.rpcEndpoints);
-  transports[c.chainId] = probeTransport(
-    c.wsUrl ? fallback([webSocket(c.wsUrl), httpTransport]) : httpTransport,
-    c.chainId,
-  );
-}
-
-// ENS-READ-ONLY mainnet client: app doesn't deploy on Ethereum
-// mainnet, but ENS reverse lookups (display sugar) resolve there —
-// without a registered client, useEnsName({chainId: 1}) throws
-// ChainNotConfiguredError and the feature is silently dead. The
-// app's own supported-network gates derive from SUPPORTED_CHAINS
-// (deployments) and are untouched: mainnet is not a working network
-// here, it just backs ENS reads.
-//
-// The transport must be EXPLICIT: `http(undefined)` silently rides
-// viem's built-in default for chain 1 (eth.merkle.io), a free shared
-// endpoint that 429s under the burst a list page's first paint fires
-// (one reverse lookup per distinct counterparty address). Resolve via
-// the same env-overridable plumbing as every other chain
-// (the proxy's chain-1 route, else VITE_ETHEREUM_RPC_URL, else the public
-// default), with a second public endpoint behind it so a throttled primary
-// degrades to the fallback instead of to a dropped name
-// (`ENS_FALLBACK_RPC_URL`, whose choice is recorded in lib/endpoints.ts).
+// ENS reads resolve on Ethereum mainnet, which is not a deployed network
+// here: it is registered with the config only so `useEnsName({chainId: 1})`
+// has a client (see `readTransport.ts` for its transport).
 const chainsWithEns = chains.some((c) => c.id === mainnet.id)
   ? chains
   : [...chains, mainnet];
-if (!transports[mainnet.id]) {
-  transports[mainnet.id] = probeTransport(
-    httpTransports(ensMainnetRpcEndpoints(import.meta.env)),
-    mainnet.id,
-  );
-}
 
 type NonEmptyChains = readonly [Chain, ...Chain[]];
 
@@ -249,12 +190,41 @@ function chainOnlyConfig() {
     chains: chainsWithEns as unknown as NonEmptyChains,
     transports,
     ssr: false,
+    // #4431 (Codex #4636 r4): no block-number answer is kept between calls,
+    // so none read before a read-again is handed to a reader after it.
+    cacheTime: 0,
     multiInjectedProviderDiscovery: true,
     connectors: [],
   });
 }
 
 export const wagmiConfig = __CHAIN_ONLY__ ? chainOnlyConfig() : hostedConfig();
+
+// #4431 — in the copy, keep the wallet read source on the connected
+// wallet's provider and chain. A newer change supersedes a provider lookup
+// still in flight, so a late answer never restores a wallet that left.
+if (__CHAIN_ONLY__) {
+  let generation = 0;
+  watchAccount(wagmiConfig, {
+    onChange(account) {
+      const mine = ++generation;
+      const { connector, chainId, address } = account;
+      if (account.status !== 'connected' || !connector || chainId === undefined || !address) {
+        setWalletReadSource(null);
+        return;
+      }
+      setWalletReadSource(null);
+      void connector.getProvider().then(
+        (provider) => {
+          if (mine === generation) setWalletReadSource({ provider: provider as ReadProvider, chainId, account: address });
+        },
+        () => {
+          if (mine === generation) setWalletReadSource(null);
+        },
+      );
+    },
+  });
+}
 
 // #1862 Part 2 round 16 P2 — the data-rights erasure's reconnect fence is fed
 // from here, and it has to be, because everything inside React has too short a

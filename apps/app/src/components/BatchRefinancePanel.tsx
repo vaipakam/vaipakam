@@ -83,6 +83,7 @@ import { useReviewConsent } from '../hooks/useReviewConsent';
 import { AutoMatchPostureBanner } from './AutoMatchPostureBanner';
 import { ConfirmReceipt } from './ConfirmReceipt';
 import { ConsentWithdrawnNote } from './ConsentWithdrawnNote';
+import { beginFlow } from '../chainOnly/walletReads';
 
 type ReadyPlan = Extract<RefinanceBatchPlan, { kind: 'ready' }>;
 
@@ -126,7 +127,7 @@ export function BatchRefinancePanel({
   const { data: walletClient } = useWalletClient();
   const publicClient = usePublicClient({ chainId: walletChain?.chainId });
   const queryClient = useQueryClient();
-  const { write } = useDiamondWrite();
+  const { write, checkOpening } = useDiamondWrite();
   const termsVerdict = useTermsBlockNonExitWrites();
   // #4240 — the Terms check can wait for a read that has not landed yet;
   // the review and send buttons stay off meanwhile, so a second click
@@ -232,6 +233,7 @@ export function BatchRefinancePanel({
   };
 
   async function confirm(terms: RefinanceTerms, reviewedFees: ReviewedFees, plans: RefinanceBatchPlan[]) {
+    const flow = beginFlow();
     if (!ctx || !walletClient || !walletChain || !address || !consent.given) return;
     const epoch = reviewEpoch.current;
     const blocked = flowDisabled('post-offer') ? copy.killSwitch.disabled : await termsBlocked();
@@ -247,6 +249,14 @@ export function BatchRefinancePanel({
     const reviewed = new Map(
       plans.filter((p): p is ReadyPlan => p.kind === 'ready').map((p) => [p.loanId, p]),
     );
+    // #4431 rule C — the opening rule for every request before the first
+    // prompt of the batch (the approvals, the permits), not only at the send.
+    try {
+      for (const p of reviewed.values()) await checkOpening('createOffer', [p.payload, 0n]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      return;
+    }
     // The late re-check refuses a loan whose bound or spare amount grew,
     // so every loan sent needs at most what these totals checked and
     // approved.
@@ -268,7 +278,7 @@ export function BatchRefinancePanel({
       spender: walletChain.diamondAddress,
     };
     const unwindAll = async (): Promise<boolean> =>
-      (await Promise.all(approvals.map((a) => a.tracker.unwind(unwindClients)))).every(Boolean);
+      (await Promise.all(approvals.map((a) => a.tracker.unwind({ ...unwindClients, flow })))).every(Boolean);
     const outcomes: RefinanceBatchOutcome[] = [];
     let sent = false;
 
@@ -307,7 +317,7 @@ export function BatchRefinancePanel({
         try {
           signed.push({
             offerId: BigInt(o.offerId),
-            permit: await signRefinancePayoffPermit({
+            permit: await signRefinancePayoffPermit({ flow,
               walletClient,
               chainId: walletChain.chainId,
               diamond: walletChain.diamondAddress,
@@ -331,7 +341,7 @@ export function BatchRefinancePanel({
         let mined: Mined;
         try {
           const { receipt } = await write(
-            'multicall',
+            flow, 'multicall',
             [encodeBestEffort(chunk.map((c) => setPayoffPermitCall(c.offerId, c.permit)))],
             { onSubmitted: (hash) => (submitted = hash) },
           );
@@ -369,7 +379,7 @@ export function BatchRefinancePanel({
           symbol: meta.data?.symbol,
         });
         if (permitRoute) {
-          await ensurePermit2Approval({
+          await ensurePermit2Approval({ flow,
             publicClient: ctx.publicClient,
             walletClient,
             owner: address,
@@ -377,7 +387,7 @@ export function BatchRefinancePanel({
             maxAmount: t.bound,
           });
         } else {
-          await ensureAllowance({
+          await ensureAllowance({ flow,
             publicClient: ctx.publicClient,
             walletClient,
             token: t.token,
@@ -425,7 +435,7 @@ export function BatchRefinancePanel({
         let mined: Mined;
         sent = true;
         try {
-          const { receipt } = await write('multicall', [encodeBestEffort(refinanceSendCalls(go, validUntil))], {
+          const { receipt } = await write(flow, 'multicall', [encodeBestEffort(refinanceSendCalls(go, validUntil))], {
             onSubmitted: (hash) => (submitted = hash),
           });
           mined = { block: receipt.blockNumber, logs: receipt.logs };

@@ -13,6 +13,9 @@ import { useActiveChain } from '../chain/useActiveChain';
 import { publishReceiptInvalidationGlobal } from '../chain/receiptSync';
 import { idleAware } from '../lib/idle';
 import { settled } from './ownReceipt';
+import { assertFiguresReadThroughWallet, type ReadGeneration } from '../chainOnly/walletReads';
+import { isChainOnlyBuild } from '../lib/endpoints';
+import { noteStandingApproval } from '../chainOnly/standingApprovals';
 
 export interface TokenMeta {
   address: `0x${string}`;
@@ -216,6 +219,9 @@ export async function readAllowanceNotBefore(
  * the existing allowance already covers the amount.
  */
 export async function ensureAllowance(opts: {
+  /** The read-again generation the user's step started in (`beginFlow`,
+   *  #4431): every send this helper makes is refused once it is stale. */
+  flow: ReadGeneration;
   publicClient: PublicClient;
   walletClient: WalletClient;
   token: `0x${string}`;
@@ -304,6 +310,7 @@ export async function ensureAllowance(opts: {
     // on the zero-first path (Codex #1703 r3). May throw to abort.
     await beforeEachApprove?.();
     onPrompt?.();
+    assertFiguresReadThroughWallet(walletClient, opts.flow);
     const hash = await walletClient.writeContract({
       address: token,
       abi: erc20Abi,
@@ -396,6 +403,34 @@ export async function ensureAllowance(opts: {
 }
 
 /**
+ * Puts an allowance back after a flow; the rules are `restoreAllowanceSteps`'
+ * below. #4431 (Security, #4636 r3; Codex #4636 r4) — in the chain-only
+ * copy, a cleanup that ends in an error while this attempt had written an
+ * allowance may leave that approval in force, whatever stopped it: the
+ * generation fence, or a read (the allowance, the pending check) failing
+ * during an outage or a network switch. The old screen's own warning goes
+ * when a read-again remounts it, so the approval is recorded for every
+ * screen: the notice reads it from the chain, says what it reads (zero
+ * included, which may come before the approval settles, Codex #4636 r6),
+ * and offers its removal as a step of its own. The error is
+ * still thrown to the old step.
+ */
+export async function restoreAllowance(
+  opts: Parameters<typeof restoreAllowanceSteps>[0],
+): ReturnType<typeof restoreAllowanceSteps> {
+  try {
+    return await restoreAllowanceSteps(opts);
+  } catch (err) {
+    const wroteSomething = opts.wrote !== null && opts.wrote !== opts.previous;
+    const chainId = opts.walletClient.chain?.id ?? opts.publicClient.chain?.id;
+    if (wroteSomething && chainId !== undefined && isChainOnlyBuild(import.meta.env)) {
+      noteStandingApproval({ chainId, token: opts.token, owner: opts.owner, spender: opts.spender });
+    }
+    throw err;
+  }
+}
+
+/**
  * Put an allowance BACK to what it was before a flow raised it (#1529
  * review).
  *
@@ -417,7 +452,10 @@ export async function ensureAllowance(opts: {
  * the allowance already sufficient wrote nothing and must restore
  * nothing.
  */
-export async function restoreAllowance(opts: {
+async function restoreAllowanceSteps(opts: {
+  /** The read-again generation the user's step started in (`beginFlow`,
+   *  #4431): every send this helper makes is refused once it is stale. */
+  flow: ReadGeneration;
   publicClient: PublicClient;
   walletClient: WalletClient;
   token: `0x${string}`;
@@ -639,6 +677,7 @@ export async function restoreAllowance(opts: {
     value: bigint,
     what: string,
   ): Promise<{ hash: `0x${string}`; blockNumber: bigint }> => {
+    assertFiguresReadThroughWallet(walletClient, opts.flow);
     const hash = await walletClient.writeContract({
       address: token,
       abi: erc20Abi,
@@ -894,6 +933,8 @@ export function trackApproval() {
       };
     },
     async unwind(opts: {
+      /** The generation the flow being unwound started in (#4431). */
+      flow: ReadGeneration;
       publicClient: PublicClient;
       walletClient: WalletClient;
       owner: `0x${string}`;
@@ -936,6 +977,9 @@ export function trackApproval() {
  * refinance payoff) and are unwinding it.
  */
 export async function revokeAllowance(opts: {
+  /** The read-again generation the user's step started in (`beginFlow`,
+   *  #4431): every send this helper makes is refused once it is stale. */
+  flow: ReadGeneration;
   publicClient: PublicClient;
   walletClient: WalletClient;
   token: `0x${string}`;
@@ -950,6 +994,7 @@ export async function revokeAllowance(opts: {
     args: [owner, spender],
   });
   if (current === 0n) return null;
+  assertFiguresReadThroughWallet(walletClient, opts.flow);
   const hash = await walletClient.writeContract({
     address: token,
     abi: erc20Abi,

@@ -76,6 +76,7 @@ import { SimulationPreview } from './SimulationPreview';
 import type { TxSimInput } from '../contracts/useTxSimulation';
 
 import type { TokenMeta } from '../contracts/erc20';
+import { beginFlow } from '../chainOnly/walletReads';
 
 
 export function EarlyExitFlow({
@@ -233,6 +234,7 @@ export function EarlyExitFlow({
   }
 
   async function submit() {
+    const flow = beginFlow();
     if (
       !address ||
       !walletChain ||
@@ -360,7 +362,7 @@ export function EarlyExitFlow({
       // The transaction deadline (#3412), read from chain time at the send:
       // a sale that waits in a queue past it is refused, never filled late.
       const validUntil = await readTxValidUntil(publicClient);
-      await write('sellLoanViaBuyOffer', [
+      await write(flow, 'sellLoanViaBuyOffer', [
         BigInt(row.loanId),
         BigInt(selected.offerId),
         reviewed.minSellerNet,

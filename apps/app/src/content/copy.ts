@@ -271,6 +271,13 @@ const copySource = {
       `The independent security check for this deal's {{leg}} could not run. Try again in a moment — accepting is held back until the token can be verified.`,
       ['leg'],
     ),
+    // #4431 — the chain-only copy does not run the independent check.
+    copyNotRun:
+      'This copy does not run the independent security check, so this token is not verified here. Curated tokens can still be used here; for other tokens, use the main site when it is back.',
+    copyGateNotRun: tmpl(
+      `This copy does not run the independent security check, so this deal's {{leg}} is not verified here and the deal is held back. Curated tokens can still be used here; for other tokens, use the main site when it is back.`,
+      ['leg'],
+    ),
     gateUnsupported: tmpl(
       `The independent security check does not cover this network (test networks are not indexed), so this deal's {{leg}} was not screened. Extra care: only accept tokens you trust.`,
       ['leg'],
@@ -1378,6 +1385,54 @@ const copySource = {
   chainOnlyCopy: {
     title: 'This copy of the app reads only the chain',
     body: 'It reads through your wallet or public network endpoints, and those endpoints see what you look up. Features that need our services are off here. This copy connects only to wallets in your browser (a desktop extension, or a mobile wallet’s own browser). QR-code connections are not offered here.',
+    // Where this screen's reads go (#4431 ruling A): the wallet first, then a public endpoint.
+    readsWallet: tmpl(
+      'Reads on {{chain}} go to your wallet first. Anything your wallet cannot answer goes to a public endpoint ({{host}}), which sees what you look up.',
+      ['chain', 'host'],
+    ),
+    readsPublic: tmpl(
+      'Reads on {{chain}} go to a public endpoint ({{host}}), which sees what you look up. Connect a wallet on {{chain}} to read through your wallet instead.',
+      ['chain', 'host'],
+    ),
+    readsMixed: tmpl(
+      'Some reads on {{chain}} were answered by a public endpoint ({{host}}) because your wallet could not answer them. Read them again through your wallet before you sign anything.',
+      ['chain', 'host'],
+    ),
+    // A page that reads another network than the line above (#4636 Codex r1).
+    readsOther: tmpl(
+      'Reads on {{chain}} for this page went to a public endpoint ({{host}}), which sees what you look up.',
+      ['chain', 'host'],
+    ),
+    readAgain: 'Read again through your wallet',
+    formReset: 'The figures were read again through the new source, so this form was reset. Check the figures and fill it in again.',
+    // #4431 (Security #4636 r3) — a step stopped by the read-again before it
+    // could put a token approval back. Read from the chain; removal is its own step.
+    standingApproval: tmpl(
+      'A step was stopped when the figures were read again, before it could put back its approval of {{token}} for the platform. That approval now reads {{amount}}.',
+      ['token', 'amount'],
+    ),
+    standingApprovalUnread: tmpl(
+      'A step was stopped when the figures were read again, before it could put back its approval of {{token}} for the platform. The approval could not be read just now; check it in your wallet.',
+      ['token'],
+    ),
+    // Codex #4636 r6 — a zero reading is not proof nothing will land: the
+    // approval's own transaction may not have settled, or the node may lag.
+    // The notice says what it reads and the user dismisses it.
+    standingApprovalZero: tmpl(
+      'A step was stopped when the figures were read again, before it could put back its approval of {{token}} for the platform. That approval reads zero just now, but a transaction that has not settled yet could still set it. Check it in your wallet before you dismiss this.',
+      ['token'],
+    ),
+    standingApprovalDismiss: 'Dismiss',
+    standingApprovalSwitch: tmpl('Switch your wallet to {{chain}} to remove it.', ['chain']),
+    standingApprovalRemove: 'Remove this approval',
+    standingApprovalKeep: 'Keep it',
+    standingApprovalRemoving: 'Removing…',
+    // A step started before the figures were read again (Security, #4636 r3).
+    figuresReadAgain: 'The figures were read again; start this step again.',
+    walletNotReading:
+      'Before you sign, connect your wallet on this network so this copy reads the figures through it.',
+    figuresFromPublic:
+      'Some figures on this network were read from a public endpoint, not your wallet. Use “Read again through your wallet” at the top of the page, check the figures, then try again.',
     // The copy's own wallet picker (ConnectKit's modal cannot run under its page policy).
     walletConnected: 'Wallet connected',
     disconnect: 'Disconnect',

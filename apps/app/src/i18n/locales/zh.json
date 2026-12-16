@@ -240,7 +240,9 @@
       "tierHeld": "其资金池测得为 {{measured}} 级，但平台对该代币的置信上限为 {{confirmed}} 级，因此适用较低的等级。",
       "tierConfidenceHelp": "信任等级：由每小时记录在链上的深度读数获得（在 Ethereum 上，获得后至少每 3 小时一次，gas 极高时每 4 小时一次）。keeper 可以立即将其压低，但永远不能调高。",
       "tierUnread": "暂时无法读取该代币的流动性等级。",
-      "rankLine": "在 {{source}} {{date}} 的列表中按市场规模排名第 {{rank}}。数据来自 {{source}}。"
+      "rankLine": "在 {{source}} {{date}} 的列表中按市场规模排名第 {{rank}}。数据来自 {{source}}。",
+      "copyNotRun": "此副本不运行独立安全检查，因此该代币在这里未经验证。精选代币仍可在这里使用；其他代币请在主站恢复后使用主站。",
+      "copyGateNotRun": "此副本不运行独立安全检查，因此该交易的{{leg}}在这里未经验证，交易已被暂缓。精选代币仍可在这里使用；其他代币请在主站恢复后使用主站。"
     },
     "signing": {
       "intro_zero": "你将在钱包中确认 {{count}} 次，按此顺序:",
@@ -5026,7 +5028,24 @@
       "agreedRates": "期间内达成的利率",
       "noWallets": "在此浏览器中未找到钱包。此副本适用于桌面钱包扩展程序，或在手机上于钱包应用自带的浏览器中使用：复制此链接并在那里打开。",
       "copyLink": "复制此链接",
-      "linkCopied": "链接已复制"
+      "linkCopied": "链接已复制",
+      "readsWallet": "{{chain}} 上的读取会先发送到你的钱包。你的钱包无法回答的内容会发送到公共端点（{{host}}），它能看到你查询的内容。",
+      "readsPublic": "{{chain}} 上的读取会发送到公共端点（{{host}}），它能看到你查询的内容。在 {{chain}} 上连接钱包即可改为通过你的钱包读取。",
+      "readsMixed": "{{chain}} 上的部分读取由公共端点（{{host}}）回答，因为你的钱包无法回答。在签署任何内容之前，请通过你的钱包重新读取。",
+      "readAgain": "通过你的钱包重新读取",
+      "walletNotReading": "签名前，请在此网络上连接你的钱包，让此副本通过它读取数字。",
+      "figuresFromPublic": "此网络上的部分数字是从公共端点读取的，而不是你的钱包。请使用页面顶部的“通过你的钱包重新读取”，核对数字后再试一次。",
+      "formReset": "已通过新的读取来源重新读取数字，因此此表单已重置。请核对数字后重新填写。",
+      "readsOther": "此页面在 {{chain}} 上的读取发往了一个公共端点（{{host}}），该端点能看到你查询的内容。",
+      "figuresReadAgain": "数字已重新读取；请重新开始此步骤。",
+      "standingApproval": "数字重新读取时，一个步骤在恢复其对平台的 {{token}} 授权之前被停止。该授权现在为 {{amount}}。",
+      "standingApprovalUnread": "数字重新读取时，一个步骤在恢复其对平台的 {{token}} 授权之前被停止。目前无法读取该授权；请在你的钱包中查看。",
+      "standingApprovalZero": "重新读取数据时，一个步骤在恢复其对平台的 {{token}} 授权之前被停止。该授权目前读数为零，但尚未确认的交易仍可能设置它。关闭此提示前，请在钱包中核实。",
+      "standingApprovalDismiss": "关闭",
+      "standingApprovalSwitch": "请将钱包切换到 {{chain}} 以移除它。",
+      "standingApprovalRemove": "移除此授权",
+      "standingApprovalKeep": "保留",
+      "standingApprovalRemoving": "正在移除…"
     }
   },
   "contractError": {

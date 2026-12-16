@@ -43,6 +43,7 @@ import {
   useRiskAccess,
   type RiskTier,
 } from '../data/riskAccess';
+import { beginFlow, type ReadGeneration } from '../chainOnly/walletReads';
 
 /** Tier metadata resolves through the copy proxy in render scope — a
  *  module-level read would bake in the import-time language (see
@@ -80,13 +81,15 @@ export function RiskAccess() {
    *  state derive the right wording from what they actually read
    *  (Codex #1517 r6), rather than a caller-side guess off the cached
    *  snapshot. */
-  async function run(fn: () => Promise<string>) {
+  async function run(fn: (flow: ReadGeneration) => Promise<string>) {
+    // The step starts on the click that calls this (#4431).
+    const flow = beginFlow();
     setBusy(true);
     setError(null);
     setDone(null);
     let wrote = false;
     try {
-      setDone(await fn());
+      setDone(await fn(flow));
       wrote = true;
       // AWAIT the refetch: the controls render from query data, so
       // dropping busy before fresh data lands re-enables a control
@@ -118,6 +121,7 @@ export function RiskAccess() {
    *  direction can be wrong by submission time (an expired cooldown
    *  flips a "raise" into an immediate lowering and vice versa). */
   async function submitTierRevalidated(
+    flow: ReadGeneration,
     level: RiskTier,
     opts: { reaffirm: boolean },
   ): Promise<string> {
@@ -155,7 +159,7 @@ export function RiskAccess() {
       await queryClient.invalidateQueries({ queryKey: ['riskAccess'] });
       throw new Error(copy.riskAccess.alreadySelectedAbort);
     }
-    await write('setVaultRiskTier', [level]);
+    await write(flow, 'setVaultRiskTier', [level]);
     if (opts.reaffirm) return copy.riskAccess.reaffirmedMsg;
     // Direction judged against the LIVE effective tier — the same
     // comparison `_applyTier` makes at execution.
@@ -257,8 +261,8 @@ export function RiskAccess() {
                       // Success wording comes from the LIVE effective
                       // tier inside the revalidation (r5/r6) — never a
                       // caller-side guess off the cached snapshot.
-                      void run(() =>
-                        submitTierRevalidated(opt.level, { reaffirm: false }),
+                      void run((flow) =>
+                        submitTierRevalidated(flow, opt.level, { reaffirm: false }),
                       )
                     }
                   >
@@ -307,8 +311,8 @@ export function RiskAccess() {
                   // live risk-terms version (#735) — how a terms-bump
                   // re-lock is cleared without lower-then-raise. Live-
                   // revalidated: only lands while still stale (r4).
-                  void run(() =>
-                    submitTierRevalidated(s.rawTier, { reaffirm: true }),
+                  void run((flow) =>
+                    submitTierRevalidated(flow, s.rawTier, { reaffirm: true }),
                   )
                 }
               >
@@ -388,8 +392,8 @@ export function RiskAccess() {
                   className="btn btn-primary"
                   disabled={busy}
                   onClick={() =>
-                    void run(async () => {
-                      await write('setRiskStrictMode', [false]);
+                    void run(async (flow) => {
+                      await write(flow, 'setRiskStrictMode', [false]);
                       return copy.riskAccess.strict.disabledMsg;
                     })
                   }

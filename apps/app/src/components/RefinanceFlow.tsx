@@ -88,6 +88,7 @@ import { ConfirmReceipt } from './ConfirmReceipt';
 import { useReviewConsent } from '../hooks/useReviewConsent';
 import { ConsentWithdrawnNote } from './ConsentWithdrawnNote';
 import type { TokenMeta } from '../contracts/erc20';
+import { beginFlow } from '../chainOnly/walletReads';
 
 export function RefinanceFlow({
   preSubmitBlock,
@@ -137,7 +138,7 @@ export function RefinanceFlow({
   const { address, walletChain, onSupportedChain } = useActiveChain();
   const { data: walletClient } = useWalletClient();
   const publicClient = usePublicClient({ chainId: walletChain?.chainId });
-  const { write } = useDiamondWrite();
+  const { write, checkOpening } = useDiamondWrite();
   const termsVerdict = useTermsBlockNonExitWrites();
   const queryClient = useQueryClient();
   const fees = useProtocolFees();
@@ -310,6 +311,7 @@ export function RefinanceFlow({
   });
 
   async function submit() {
+    const flow = beginFlow();
     // Page-supplied settlement gate (Codex #1511 r5 P1) — a LIVE
     // accepted-sale re-check immediately before any write that would
     // settle or rewrite the loan under a funded acceptance.
@@ -425,10 +427,13 @@ export function RefinanceFlow({
         void queryClient.invalidateQueries({ queryKey: ['refinancePayoffQuote'] });
         throw new Error(copy.match.termsChanged);
       }
+      // #4431 rule C — the opening rule before the first prompt of the
+      // step (the guardrail write, the approval), not only at the send.
+      await checkOpening('createOffer', [plan.payload, 0n]);
       // Guardrails at the reviewed rate ceiling and end-date window,
       // written only when the existing caps don't already cover them.
       if (plan.caps) {
-        await write('setAutoRefinanceCaps', [
+        await write(flow, 'setAutoRefinanceCaps', [
           BigInt(row.loanId),
           true,
           plan.caps.rateBps,
@@ -480,7 +485,7 @@ export function RefinanceFlow({
         // #1558 — the wallet's approval of Permit2 covers the bound. It
         // moves nothing without the permit signed below, so nothing here
         // is unwound if the sequence stops.
-        await ensurePermit2Approval({
+        await ensurePermit2Approval({ flow,
           publicClient,
           walletClient,
           owner: address,
@@ -490,7 +495,7 @@ export function RefinanceFlow({
       } else {
         // BRIDGE (#3074): a Diamond deployed before #1558 pulls the payoff
         // on a standing approval of the Diamond.
-        await ensureAllowance({
+        await ensureAllowance({ flow,
           publicClient,
           walletClient,
           token: liveLoan.principalAsset,
@@ -530,7 +535,7 @@ export function RefinanceFlow({
       // Distinct from the request's own expiry above: this bounds when the
       // POSTING may land, that bounds how long the request stays fillable.
       const validUntil = await readTxValidUntil(publicClient);
-      const { receipt } = await write('createOffer', [payload, validUntil], {
+      const { receipt } = await write(flow, 'createOffer', [payload, validUntil], {
         onSubmitted: (hash) => {
           createOfferTx = hash;
         },
@@ -562,7 +567,7 @@ export function RefinanceFlow({
         const id = offerId.toString();
         onPermitAttach({ offerId: id, phase: 'signing' });
         try {
-          const attached = await attachRefinancePayoffPermit({
+          const attached = await attachRefinancePayoffPermit({ flow,
             publicClient,
             walletClient,
             write,
@@ -665,7 +670,7 @@ export function RefinanceFlow({
       wroteAllowance = null;
       wroteAllowanceTx = null;
       try {
-        await restoreAllowance({
+        await restoreAllowance({ flow,
           publicClient,
           walletClient,
           token: approvalToken,
