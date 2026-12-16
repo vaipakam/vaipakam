@@ -494,13 +494,65 @@ code {
   background: var(--brand-fill);
   color: var(--text-on-brand);
 }
-.select select {
-  font: inherit;
-  padding: 6px 8px;
-  border-radius: 8px;
+select:not([multiple], [size]) {
+  min-height: var(--taptarget);
+  min-width: 0;
+  max-width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
   border: 1px solid var(--border-strong);
   background: var(--surface-raised);
   color: var(--text-body);
+  font: inherit;
+  cursor: pointer;
+}
+
+select:not([multiple], [size]):disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+/* Keep the native control's keyboard and mobile behavior, with a themed
+   option list where the browser exposes the native picker to CSS. */
+@supports (appearance: base-select) and selector(::picker(select)) {
+  @media (forced-colors: none) {
+    select:not([multiple], [size]),
+    select:not([multiple], [size])::picker(select) {
+      appearance: base-select;
+    }
+
+    select:not([multiple], [size])::picker(select) {
+      max-block-size: min(22rem, 55dvh);
+      padding: 4px;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-md);
+      background: var(--surface-raised);
+      color: var(--text-body);
+      box-shadow: var(--shadow-pop);
+    }
+
+    select:not([multiple], [size])::picker-icon {
+      margin-inline-start: auto;
+      padding-inline-start: 8px;
+      color: var(--text-muted);
+    }
+
+    select:not([multiple], [size]) option {
+      min-block-size: var(--taptarget);
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
+      overflow-wrap: anywhere;
+    }
+
+    select:not([multiple], [size]) option:not(:disabled):is(:hover, :focus-visible) {
+      background: var(--surface-hover);
+    }
+
+    select:not([multiple], [size]) option:checked {
+      background: var(--brand-soft);
+      color: var(--brand-soft-text);
+    }
+  }
 }
 
 .notice {
@@ -511,11 +563,6 @@ code {
   border: 1px solid var(--warn);
   color: var(--text-strong);
 }
-.posture {
-  margin: 8px 16px 0;
-  color: var(--text-muted);
-}
-
 .page {
   max-width: 760px;
   width: 100%;
@@ -683,7 +730,28 @@ h1 {
 .wallet-panel p {
   margin: 0;
 }
+.wallet-panel .btn {
+  min-block-size: var(--taptarget);
+  padding-inline: 10px;
+  border-color: transparent;
+  background: transparent;
+  text-align: start;
+}
+.wallet-panel .btn:not(:disabled):is(:hover, :focus-visible) {
+  background: var(--surface-hover);
+}
+.wallet-panel .wallet-panel-network {
+  padding: 8px 10px 0;
+  border-block-start: 1px solid var(--border);
+  color: var(--text-muted);
+}
+.wallet-panel .wallet-disconnect {
+  color: var(--danger);
+}
 .wallet-full {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
   font-family: var(--font-mono);
   font-size: 0.85rem;
   overflow-wrap: anywhere;
@@ -950,7 +1018,6 @@ dd.value-unknown > .icon {
   margin: 12px 0;
 }
 .field input,
-.field select,
 .field textarea {
   font: inherit;
   padding: 10px 12px;
@@ -1388,14 +1455,7 @@ a.btn {
   color: var(--text-strong);
 }
 .asset-choice > select {
-  font: inherit;
   width: 100%;
-  padding: 10px 12px;
-  border-radius: 10px;
-  border: 1px solid var(--border-strong);
-  background: var(--surface-raised);
-  color: var(--text-body);
-  min-height: var(--taptarget);
 }
 .asset-choice .field input {
   width: 100%;
@@ -2265,7 +2325,6 @@ a.btn {
 }
 .address-entry input,
 .address-book input[type='text'],
-.address-book select,
 .address-book textarea {
   width: 100%;
   min-width: 0;
@@ -2276,6 +2335,9 @@ a.btn {
   background: var(--surface-raised);
   color: var(--text-body);
   font: inherit;
+}
+.address-book select {
+  width: 100%;
 }
 .address-entry input[aria-invalid='true'] {
   border-color: var(--danger, var(--border-strong));

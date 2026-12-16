@@ -28,6 +28,8 @@ export const copy = {
       'This version is in development. Pages still in progress link to the current app.',
     ),
     networkDetails: B('Network details'),
+    networkStatus: B('Network status'),
+    networkWarning: B('View network warning'),
     build: B('Build {{hash}} · {{time}}'),
     serviceReference: B('Reference {{reference}}: quote it if you contact support.'),
   },

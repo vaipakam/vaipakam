@@ -13,12 +13,13 @@ import { expect, test } from '../lib/wallet';
 test('a live index is stamped with its block and age, and push is named unavailable while refused', async ({ launchWallet }) => {
   const { page } = await launchWallet('visitor');
   await page.goto('/');
-  const stamp = page.locator('.stamp-row .stamp');
+  const status = page.getByRole('contentinfo').getByRole('region', { name: 'Network status' });
+  const stamp = status.locator('.stamp-row .stamp');
   await expect(stamp).toContainText(/Index at block \d+, \d+ (s|min) ago\./);
   await expect(stamp).toContainText('Push unavailable, polling.');
   const before = Number(/block (\d+)/.exec((await stamp.textContent()) ?? '')?.[1]);
   await mine(3);
-  await page.locator('.stamp-row').getByRole('button', { name: 'Refresh' }).click();
+  await status.getByRole('button', { name: 'Refresh' }).click();
   await expect(stamp).toContainText(`Index at block ${before + 3},`);
 });
 
@@ -26,10 +27,11 @@ test('an index that has not advanced for half an hour is a tier-A stale notice',
   await setIndexPosture('stale');
   const { page } = await launchWallet('visitor');
   await page.goto('/');
-  const notice = page.locator('.stamp-row').getByText('The index has not advanced for', { exact: false });
+  const notice = page.locator('#network-alerts').getByText('The index has not advanced for', { exact: false });
   await expect(notice).toBeVisible();
   await expect(notice).toContainText('world figures may be behind the chain.');
   await expect(notice).toContainText(/Index at block \d+/);
+  await expect(page.getByRole('contentinfo').getByRole('link', { name: 'View network warning' })).toHaveAttribute('href', '#network-alerts');
 });
 
 test('an index that has stopped scanning says so at once, with its last block', async ({ launchWallet }) => {
