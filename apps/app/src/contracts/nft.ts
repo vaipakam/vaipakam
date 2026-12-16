@@ -12,6 +12,7 @@ import { usePublicClient, useReadContract } from 'wagmi';
 import { useActiveChain } from '../chain/useActiveChain';
 import { AssetType } from '../lib/types';
 import { isAddressLike } from './erc20';
+import { assertFiguresReadThroughWallet } from '../chainOnly/walletReads';
 
 const NFT_ABI = parseAbi([
   'function ownerOf(uint256 tokenId) view returns (address)',
@@ -165,6 +166,7 @@ export async function ensureNftApproval(opts: {
   });
   if (already) return;
   onPrompt?.();
+  assertFiguresReadThroughWallet(walletClient);
   const hash = await walletClient.writeContract({
     address: contract,
     abi: NFT_ABI,

@@ -28,6 +28,7 @@ import { EmptyState } from '../components/EmptyState';
 import { captureTxError } from '../lib/errors';
 import { CopyAddress } from '../components/CopyAddress';
 import { resolveMintSymbol } from '../lib/mintSymbol';
+import { assertFiguresReadThroughWallet } from '../chainOnly/walletReads';
 
 const ERC20_MINT_ABI = [
   {
@@ -251,6 +252,7 @@ export function Faucet() {
       /* keep the hint — a symbol read failure must not block minting */
     }
     try {
+      assertFiguresReadThroughWallet(walletClient);
       const hash = await walletClient.writeContract({
         address: token,
         abi: ERC20_MINT_ABI,
@@ -284,6 +286,7 @@ export function Faucet() {
     watchAttempt.supersede();
     try {
       const tokenId = randomTokenId();
+      assertFiguresReadThroughWallet(walletClient);
       const hash = await walletClient.writeContract({
         address: nft,
         abi: ERC721_MINT_ABI,

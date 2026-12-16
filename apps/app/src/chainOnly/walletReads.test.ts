@@ -2,7 +2,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createPublicClient, custom, fallback } from 'viem';
 import { mainnet } from 'viem/chains';
-import { setWalletReadSource, walletFirst, walletReadChainId } from './walletReads';
+import {
+  assertFiguresReadThroughWallet,
+  countedPublic,
+  FiguresNotFromWalletError,
+  onReadAgain,
+  publicReadMethods,
+  readAgain,
+  setWalletReadSource,
+  walletFirst,
+  walletReadChainId,
+} from './walletReads';
 
 function clientWith(publicAnswer: () => unknown) {
   const publicRequest = vi.fn(async () => publicAnswer());
@@ -62,5 +72,60 @@ describe('the copy reads through the wallet first (#4431)', () => {
     const { client, publicRequest } = clientWith(() => '0x');
     await expect(client.call({ to: '0x0000000000000000000000000000000000000001', data: '0x' })).rejects.toThrow();
     expect(publicRequest).not.toHaveBeenCalled();
+  });
+});
+
+describe('figures put into a transaction were read through the wallet (#4431, Security #4636 r1)', () => {
+  const CHAIN_ONLY = { VITE_BUILD_MODE: 'chain-only' };
+  afterEach(() => setWalletReadSource(null));
+
+  it('passes in the hosted app', () => {
+    expect(() => assertFiguresReadThroughWallet({ chain: { id: 1 } }, {})).not.toThrow();
+  });
+
+  it('refuses while the wallet is not the read source on the signing chain', () => {
+    expect(() => assertFiguresReadThroughWallet({ chain: { id: 1 } }, CHAIN_ONLY)).toThrow(FiguresNotFromWalletError);
+    setWalletReadSource({ provider: { request: async () => '0x1' }, chainId: 8453 });
+    expect(() => assertFiguresReadThroughWallet({ chain: { id: 1 } }, CHAIN_ONLY)).toThrow(FiguresNotFromWalletError);
+  });
+
+  it('a figure read from a public endpoint is dropped when the wallet connects, and read again through it', async () => {
+    const readAgainSeen = vi.fn();
+    const off = onReadAgain(readAgainSeen);
+    // Before the wallet: the public endpoint answers, and is recorded.
+    const publicRequest = vi.fn(async () => '0x10');
+    const client = createPublicClient({
+      chain: mainnet,
+      transport: fallback([walletFirst(1), countedPublic(1, custom({ request: publicRequest }, { retryCount: 0 }))]),
+    });
+    await client.getBlockNumber({ cacheTime: 0 });
+    expect(publicReadMethods(1)).toEqual(['eth_blockNumber']);
+    // The wallet connects: the record clears and the cache is told to re-read.
+    const wallet = { request: vi.fn(async () => '0x20') };
+    setWalletReadSource({ provider: wallet, chainId: 1 });
+    expect(readAgainSeen).toHaveBeenCalled();
+    expect(publicReadMethods(1)).toEqual([]);
+    // The re-read goes through the wallet, and the send may go ahead.
+    expect(await client.getBlockNumber({ cacheTime: 0 })).toBe(32n);
+    expect(wallet.request).toHaveBeenCalledWith({ method: 'eth_blockNumber', params: undefined });
+    expect(() => assertFiguresReadThroughWallet({ chain: { id: 1 } }, CHAIN_ONLY)).not.toThrow();
+    off();
+  });
+
+  it('refuses once a public endpoint answered a read the wallet could not, until read again', async () => {
+    const wallet = {
+      request: vi.fn(async () => {
+        throw Object.assign(new Error('internal error'), { code: -32603 });
+      }),
+    };
+    setWalletReadSource({ provider: wallet, chainId: 1 });
+    const client = createPublicClient({
+      chain: mainnet,
+      transport: fallback([walletFirst(1), countedPublic(1, custom({ request: async () => '0x10' }, { retryCount: 0 }))]),
+    });
+    await client.getBlockNumber({ cacheTime: 0 });
+    expect(() => assertFiguresReadThroughWallet({ chain: { id: 1 } }, CHAIN_ONLY)).toThrow(FiguresNotFromWalletError);
+    readAgain();
+    expect(() => assertFiguresReadThroughWallet({ chain: { id: 1 } }, CHAIN_ONLY)).not.toThrow();
   });
 });

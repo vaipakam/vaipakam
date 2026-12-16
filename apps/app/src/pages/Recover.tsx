@@ -94,6 +94,7 @@ import {
   parseRecoverPrefill,
   type RecoverPrefill,
 } from '../lib/recoverPrefill';
+import { assertFiguresReadThroughWallet } from '../chainOnly/walletReads';
 
 /** EIP-712 shape — must match VaultDepositoryFacet's ADOPTION_TYPEHASH
  *  exactly, or the recovered signer won't equal msg.sender and the
@@ -2319,6 +2320,7 @@ export function Recover() {
 
       let signature: Hex;
       try {
+        assertFiguresReadThroughWallet(walletClient);
         signature = await walletClient.signTypedData({
           account: address,
           domain,
@@ -2374,6 +2376,7 @@ export function Recover() {
       attemptSigned = true;
 
       setStep({ kind: 'submitting' });
+      assertFiguresReadThroughWallet(walletClient);
       const txHash = await walletClient.writeContract({
         address: diamond,
         abi: DIAMOND_ABI_VIEM,

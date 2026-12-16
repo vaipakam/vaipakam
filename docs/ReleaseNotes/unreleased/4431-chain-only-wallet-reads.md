@@ -14,3 +14,10 @@ message that says the copy does not run the check and that curated tokens
 can still be used. Steps that end or protect a position, such as repaying,
 adding collateral, claiming or withdrawing, never ask the check and go
 through as usual. The hosted app is unchanged.
+
+When the wallet connects, leaves or switches network, the copy drops every
+figure it had read and reads it again, so what the screens show came through
+the source the line names. Before any transaction or signature, the copy
+checks that the wallet is reading on that network and that no figure on it
+was answered by a public endpoint since; if one was, it refuses by name and
+offers to read everything again through the wallet.

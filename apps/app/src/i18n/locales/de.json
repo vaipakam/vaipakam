@@ -5030,7 +5030,11 @@
       "copyLink": "Diesen Link kopieren",
       "linkCopied": "Link kopiert",
       "readsWallet": "Abfragen auf {{chain}} gehen zuerst an deine Wallet. Was deine Wallet nicht beantworten kann, geht an einen öffentlichen Endpunkt ({{host}}), der sieht, was du abfragst.",
-      "readsPublic": "Abfragen auf {{chain}} gehen an einen öffentlichen Endpunkt ({{host}}), der sieht, was du abfragst. Verbinde eine Wallet auf {{chain}}, um über deine Wallet abzufragen."
+      "readsPublic": "Abfragen auf {{chain}} gehen an einen öffentlichen Endpunkt ({{host}}), der sieht, was du abfragst. Verbinde eine Wallet auf {{chain}}, um über deine Wallet abzufragen.",
+      "readsMixed": "Einige Abfragen auf {{chain}} hat ein öffentlicher Endpunkt ({{host}}) beantwortet, weil deine Wallet sie nicht beantworten konnte. Frage sie über deine Wallet erneut ab, bevor du etwas signierst.",
+      "readAgain": "Über deine Wallet neu abfragen",
+      "walletNotReading": "Verbinde vor dem Signieren deine Wallet in diesem Netzwerk, damit diese Kopie die Werte über sie abfragt.",
+      "figuresFromPublic": "Einige Werte in diesem Netzwerk wurden von einem öffentlichen Endpunkt abgefragt, nicht von deiner Wallet. Nutze oben auf der Seite „Über deine Wallet neu abfragen“, prüfe die Werte und versuche es erneut."
     }
   },
   "contractError": {

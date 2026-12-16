@@ -25,6 +25,7 @@ import {
   requestNetworkFeeConfirm,
 } from '../data/networkFeeConfirm';
 import { bestEffortGasLimit, type EncodedMulticallCall, type MulticallResult } from '../data/multicall';
+import { assertFiguresReadThroughWallet } from '../chainOnly/walletReads';
 
 export { DIAMOND_ABI_VIEM };
 
@@ -360,6 +361,7 @@ export function useDiamondWrite() {
                 ).result as readonly MulticallResult[],
             })
           : await singleWriteGasLimit();
+      assertFiguresReadThroughWallet(walletClient);
       const hash = await walletClient.writeContract({
         address: opts?.target?.address ?? walletChain.diamondAddress,
         abi: opts?.target?.abi ?? DIAMOND_ABI_VIEM,

@@ -28,6 +28,7 @@ import { usePublicClient, useWalletClient } from 'wagmi';
 import { copy } from '../content/copy';
 import type { Address, Hex } from 'viem';
 import { useActiveChain } from '../chain/useActiveChain';
+import { assertFiguresReadThroughWallet } from '../chainOnly/walletReads';
 
 export const PERMIT2_ADDRESS = '0x000000000022D473030F116dDEE9F6B43aC78BA3' as const;
 const PERMIT_DEADLINE_SECONDS = 30 * 60;
@@ -118,6 +119,7 @@ export function usePermit2Signing() {
         deadline,
       };
 
+      assertFiguresReadThroughWallet(walletClient);
       const signature = await walletClient.signTypedData({
         account: address,
         domain: {

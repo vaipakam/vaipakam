@@ -13,6 +13,7 @@ import { useActiveChain } from '../chain/useActiveChain';
 import { publishReceiptInvalidationGlobal } from '../chain/receiptSync';
 import { idleAware } from '../lib/idle';
 import { settled } from './ownReceipt';
+import { assertFiguresReadThroughWallet } from '../chainOnly/walletReads';
 
 export interface TokenMeta {
   address: `0x${string}`;
@@ -304,6 +305,7 @@ export async function ensureAllowance(opts: {
     // on the zero-first path (Codex #1703 r3). May throw to abort.
     await beforeEachApprove?.();
     onPrompt?.();
+    assertFiguresReadThroughWallet(walletClient);
     const hash = await walletClient.writeContract({
       address: token,
       abi: erc20Abi,
@@ -639,6 +641,7 @@ export async function restoreAllowance(opts: {
     value: bigint,
     what: string,
   ): Promise<{ hash: `0x${string}`; blockNumber: bigint }> => {
+    assertFiguresReadThroughWallet(walletClient);
     const hash = await walletClient.writeContract({
       address: token,
       abi: erc20Abi,
@@ -950,6 +953,7 @@ export async function revokeAllowance(opts: {
     args: [owner, spender],
   });
   if (current === 0n) return null;
+  assertFiguresReadThroughWallet(walletClient);
   const hash = await walletClient.writeContract({
     address: token,
     abi: erc20Abi,

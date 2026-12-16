@@ -62,6 +62,7 @@ import { DisownUntracked } from './DisownUntracked';
 import { FirstDepositProtectionOffer } from './ProtectionOffer';
 import { offerProtectionAtDeposit } from '../data/protectionPrompt';
 import { ASSET_KIND, ownFundingVerdict, ownWithdrawalVerdict, payoutOutcome, useProtectedAccount, type AssetKind } from '../data/protectedAccount';
+import { assertFiguresReadThroughWallet } from '../chainOnly/walletReads';
 
 const NFT_APPROVAL_ABI = [
   {
@@ -333,6 +334,7 @@ export function DepositoryCard({ account }: { account?: `0x${string}` } = {}) {
         args: [address, diamond],
       });
       if (approved.toLowerCase() !== diamond.toLowerCase() && !all) {
+        assertFiguresReadThroughWallet(walletClient);
         const hash = await walletClient.writeContract({
           address: tokenAddr,
           abi: NFT_APPROVAL_ABI,
@@ -352,6 +354,7 @@ export function DepositoryCard({ account }: { account?: `0x${string}` } = {}) {
         args: [address, diamond],
       });
       if (!all) {
+        assertFiguresReadThroughWallet(walletClient);
         const hash = await walletClient.writeContract({
           address: tokenAddr,
           abi: NFT_APPROVAL_ABI,

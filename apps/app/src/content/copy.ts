@@ -1394,6 +1394,15 @@ const copySource = {
       'Reads on {{chain}} go to a public endpoint ({{host}}), which sees what you look up. Connect a wallet on {{chain}} to read through your wallet instead.',
       ['chain', 'host'],
     ),
+    readsMixed: tmpl(
+      'Some reads on {{chain}} were answered by a public endpoint ({{host}}) because your wallet could not answer them. Read them again through your wallet before you sign anything.',
+      ['chain', 'host'],
+    ),
+    readAgain: 'Read again through your wallet',
+    walletNotReading:
+      'Before you sign, connect your wallet on this network so this copy reads the figures through it.',
+    figuresFromPublic:
+      'Some figures on this network were read from a public endpoint, not your wallet. Use “Read again through your wallet” at the top of the page, check the figures, then try again.',
     // The copy's own wallet picker (ConnectKit's modal cannot run under its page policy).
     walletConnected: 'Wallet connected',
     disconnect: 'Disconnect',

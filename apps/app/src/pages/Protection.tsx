@@ -72,6 +72,7 @@ import {
   type PendingPayoutRow,
   type ProtectedAccountSnapshot,
 } from '../data/protectedAccount';
+import { assertFiguresReadThroughWallet } from '../chainOnly/walletReads';
 
 const DAY = 86_400;
 
@@ -1173,6 +1174,7 @@ function RecoveryProofCard() {
       ]);
       const expiry = block.timestamp + BigInt(RECOVERY_PROOF_LIFETIME_SECONDS);
       const req = { chainId: walletChain.chainId, vault, account: creationOwner, diamond, nonce, expiry };
+      assertFiguresReadThroughWallet(walletClient);
       const sig = await walletClient.signTypedData({ account: address, ...recoveryProofTypedData(req) });
       setProofLink({ link: protectionLink(recoveryProofParams({ ...req, recovery: address, sig })), expiry });
     } catch (err) {

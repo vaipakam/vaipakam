@@ -3,12 +3,20 @@
  * only the chain, who sees what the user looks up, that service features
  * are off, and what the wallet relay sees. The hosted app renders nothing.
  */
-import { useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Link2Off } from 'lucide-react';
 import { copy } from '../content/copy';
 import { isChainOnlyBuild } from '../lib/endpoints';
 import { useActiveChain } from '../chain/useActiveChain';
-import { subscribeWalletReadSource, walletReadChainId } from '../chainOnly/walletReads';
+import {
+  onReadAgain,
+  publicReadMethods,
+  readAgain,
+  subscribeWalletReadSource,
+  walletReadChainId,
+  walletReadVersion,
+} from '../chainOnly/walletReads';
 
 export function ChainOnlyBanner() {
   if (!isChainOnlyBuild(import.meta.env)) return null;
@@ -17,11 +25,21 @@ export function ChainOnlyBanner() {
 
 function ChainOnlyBannerBody() {
   const { readChain } = useActiveChain();
-  const walletChainId = useSyncExternalStore(subscribeWalletReadSource, walletReadChainId);
+  const queryClient = useQueryClient();
+  // When the read source changes (a wallet connects, leaves or switches
+  // network), every cached figure is dropped and read again, so what the
+  // screens show was read through the source the line below names
+  // (Security, #4636 r1).
+  useEffect(() => onReadAgain(() => void queryClient.resetQueries()), [queryClient]);
+  useSyncExternalStore(subscribeWalletReadSource, walletReadVersion);
+  const walletChainId = walletReadChainId();
   const publicUrl = readChain.rpcEndpoints[0]?.url;
   const host = publicUrl ? new URL(publicUrl).host : copy.chainOnlyCopy.figureUnknown;
-  const reads =
-    walletChainId === readChain.chainId
+  const throughWallet = walletChainId === readChain.chainId;
+  const mixed = throughWallet && publicReadMethods(readChain.chainId).length > 0;
+  const reads = mixed
+    ? copy.chainOnlyCopy.readsMixed(readChain.name, host)
+    : throughWallet
       ? copy.chainOnlyCopy.readsWallet(readChain.name, host)
       : copy.chainOnlyCopy.readsPublic(readChain.name, host);
   return (
@@ -31,6 +49,11 @@ function ChainOnlyBannerBody() {
         <div className="banner-title">{copy.chainOnlyCopy.title}</div>
         <div>{copy.chainOnlyCopy.body}</div>
         <div data-testid="chain-only-reads">{reads}</div>
+        {mixed ? (
+          <button type="button" className="btn btn-secondary btn-sm" onClick={readAgain}>
+            {copy.chainOnlyCopy.readAgain}
+          </button>
+        ) : null}
       </div>
     </div>
   );

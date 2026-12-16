@@ -51,6 +51,7 @@ import {
 } from './loanLive';
 import { PERMIT2_ADDRESS, randomNonce } from './usePermit2Signing';
 import type { DiamondWriteResult } from './diamond';
+import { assertFiguresReadThroughWallet } from '../chainOnly/walletReads';
 
 /** How a refinance pays off the old loan on this Diamond: through the
  *  request's single-use permit, or (a Diamond deployed before #1558)
@@ -357,6 +358,7 @@ export async function signRefinancePayoffPermit(a: {
   offerId: bigint;
 }): Promise<SignedPayoffPermit> {
   const nonce = randomNonce();
+  assertFiguresReadThroughWallet(a.walletClient);
   const signature = await a.walletClient.signTypedData({
     account: a.owner,
     ...payoffPermitTypedData({

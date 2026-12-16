@@ -14,6 +14,8 @@
  * back on an execution error.
  */
 import { custom, type Transport } from 'viem';
+import { copy } from '../content/copy';
+import { isChainOnlyBuild, type BuildEnv } from '../lib/endpoints';
 
 /** The part of an EIP-1193 provider the copy reads through. */
 export interface ReadProvider {
@@ -26,12 +28,108 @@ interface WalletReadSource {
 }
 
 let current: WalletReadSource | null = null;
+/** Re-render listeners: the source changed, or a public endpoint answered. */
 const listeners = new Set<() => void>();
+/** Read-again listeners: every cached figure must be read afresh. */
+const readAgainListeners = new Set<() => void>();
+/**
+ * Per chain, the methods a PUBLIC endpoint has answered since the last
+ * read-again. Cleared when the read source changes (Security, #4636 r1):
+ * the cache is reset at that moment, so every figure on screen after it
+ * was read through the wallet unless this set says otherwise.
+ */
+const publicReads = new Map<number, Set<string>>();
+/** A snapshot value for `useSyncExternalStore`, bumped on every change. */
+let version = 0;
 
-/** Sets (or clears) the wallet the copy reads through. */
-export function setWalletReadSource(source: WalletReadSource | null): void {
-  current = source;
+function changed(): void {
+  version += 1;
   for (const l of listeners) l();
+}
+
+/** Drops every cached figure: the caches re-read, now through the wallet. */
+export function readAgain(): void {
+  publicReads.clear();
+  changed();
+  for (const l of readAgainListeners) l();
+}
+
+/** Sets (or clears) the wallet the copy reads through, then reads again. */
+export function setWalletReadSource(source: WalletReadSource | null): void {
+  const same = current?.provider === source?.provider && current?.chainId === source?.chainId;
+  current = source;
+  if (same) return;
+  readAgain();
+}
+
+/** Subscribes to read-again moments (the app resets its query cache). */
+export function onReadAgain(listener: () => void): () => void {
+  readAgainListeners.add(listener);
+  return () => readAgainListeners.delete(listener);
+}
+
+/** For `useSyncExternalStore`: a value that changes with every change. */
+export function walletReadVersion(): number {
+  return version;
+}
+
+/** The methods a public endpoint answered on `chainId` since the last read-again. */
+export function publicReadMethods(chainId: number): readonly string[] {
+  return [...(publicReads.get(chainId) ?? [])].sort();
+}
+
+/**
+ * The public endpoint transport, counted: each method it answers on
+ * `chainId` is recorded until the next read-again.
+ */
+export function countedPublic(chainId: number, transport: Transport): Transport {
+  return (config) => {
+    const inner = transport(config);
+    return {
+      ...inner,
+      request: (async (args: { method: string; params?: unknown }) => {
+        const result = await inner.request(args as never);
+        const seen = publicReads.get(chainId) ?? new Set<string>();
+        if (!seen.has(args.method)) {
+          seen.add(args.method);
+          publicReads.set(chainId, seen);
+          changed();
+        }
+        return result;
+      }) as typeof inner.request,
+    };
+  };
+}
+
+/** The refusal of a send or signature whose figures were not all read through the wallet. */
+export class FiguresNotFromWalletError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'FiguresNotFromWalletError';
+  }
+}
+
+/**
+ * #4431 (Security, #4636 r1) — called right before every transaction and
+ * every typed-data signature. In the copy it refuses unless the wallet is
+ * the read source on the signing chain and no figure on that chain was
+ * answered by a public endpoint since the cache was last reset, so a
+ * figure put into a transaction was read through the wallet. The hosted
+ * app passes.
+ */
+export function assertFiguresReadThroughWallet(
+  signer: { chain?: { id: number } | undefined } | undefined,
+  env: BuildEnv = import.meta.env,
+): void {
+  if (!isChainOnlyBuild(env)) return;
+  const chainId = signer?.chain?.id;
+  if (chainId === undefined || current?.chainId !== chainId) {
+    throw new FiguresNotFromWalletError(copy.chainOnlyCopy.walletNotReading);
+  }
+  const methods = publicReadMethods(chainId);
+  if (methods.length > 0) {
+    throw new FiguresNotFromWalletError(copy.chainOnlyCopy.figuresFromPublic);
+  }
 }
 
 /** The chain the connected wallet answers reads for, or null. */
@@ -39,7 +137,7 @@ export function walletReadChainId(): number | null {
   return current?.chainId ?? null;
 }
 
-/** For `useSyncExternalStore`: re-render when the read source changes. */
+/** For `useSyncExternalStore`: re-render when the read source or the public reads change. */
 export function subscribeWalletReadSource(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);

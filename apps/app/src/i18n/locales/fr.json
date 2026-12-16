@@ -5030,7 +5030,11 @@
       "copyLink": "Copier ce lien",
       "linkCopied": "Lien copié",
       "readsWallet": "Les lectures sur {{chain}} passent d’abord par votre portefeuille. Ce à quoi votre portefeuille ne peut pas répondre passe par un point d’accès public ({{host}}), qui voit ce que vous consultez.",
-      "readsPublic": "Les lectures sur {{chain}} passent par un point d’accès public ({{host}}), qui voit ce que vous consultez. Connectez un portefeuille sur {{chain}} pour lire via votre portefeuille."
+      "readsPublic": "Les lectures sur {{chain}} passent par un point d’accès public ({{host}}), qui voit ce que vous consultez. Connectez un portefeuille sur {{chain}} pour lire via votre portefeuille.",
+      "readsMixed": "Certaines lectures sur {{chain}} ont reçu leur réponse d’un point d’accès public ({{host}}), car votre portefeuille n’a pas pu y répondre. Relisez-les via votre portefeuille avant de signer quoi que ce soit.",
+      "readAgain": "Relire via votre portefeuille",
+      "walletNotReading": "Avant de signer, connectez votre portefeuille sur ce réseau pour que cette copie lise les montants à travers lui.",
+      "figuresFromPublic": "Certains montants sur ce réseau ont été lus depuis un point d’accès public, et non depuis votre portefeuille. Utilisez « Relire via votre portefeuille » en haut de la page, vérifiez les montants, puis réessayez."
     }
   },
   "contractError": {

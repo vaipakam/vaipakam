@@ -5030,7 +5030,11 @@
       "copyLink": "Copiar este enlace",
       "linkCopied": "Enlace copiado",
       "readsWallet": "Las lecturas en {{chain}} van primero a tu billetera. Lo que tu billetera no pueda responder va a un punto de acceso público ({{host}}), que ve lo que consultas.",
-      "readsPublic": "Las lecturas en {{chain}} van a un punto de acceso público ({{host}}), que ve lo que consultas. Conecta una billetera en {{chain}} para leer a través de tu billetera."
+      "readsPublic": "Las lecturas en {{chain}} van a un punto de acceso público ({{host}}), que ve lo que consultas. Conecta una billetera en {{chain}} para leer a través de tu billetera.",
+      "readsMixed": "Algunas lecturas en {{chain}} las respondió un punto de acceso público ({{host}}) porque tu billetera no pudo responderlas. Vuelve a leerlas a través de tu billetera antes de firmar nada.",
+      "readAgain": "Volver a leer a través de tu billetera",
+      "walletNotReading": "Antes de firmar, conecta tu billetera en esta red para que esta copia lea las cifras a través de ella.",
+      "figuresFromPublic": "Algunas cifras de esta red se leyeron desde un punto de acceso público, no desde tu billetera. Usa «Volver a leer a través de tu billetera» en la parte superior de la página, revisa las cifras y vuelve a intentarlo."
     }
   },
   "contractError": {
