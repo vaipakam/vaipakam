@@ -110,7 +110,7 @@ export const copy = {
     stale: A('The index has not advanced for {{age}}; world figures may be behind the chain.'),
     unavailable: A('Market data is unavailable.'),
     unavailableWhy: C(
-      'Some market pages use an index of on-chain activity. The most recent index request failed. The index reported {{reason}}. Refresh to check again. Pages that read directly from the chain can still show their own results.',
+      'Some market pages use an index of on-chain activity. Refresh to check the index again. Pages that read directly from the chain use a separate connection. The app reported {{reason}}',
       'data-freshness',
     ),
     unknown: A('Index position unknown: {{reason}}'),

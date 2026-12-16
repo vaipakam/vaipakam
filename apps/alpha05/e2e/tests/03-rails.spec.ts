@@ -56,7 +56,7 @@ test('an unreadable index says world figures are unavailable, not empty', async 
   const info = stamp.getByRole('button', { name: 'Why?' });
   await info.click();
   const explanation = page.getByRole('dialog', { name: 'Market data is unavailable.' });
-  await expect(explanation).toContainText(/The index reported .+\./);
+  await expect(explanation).toContainText(/The app reported .+/);
   await page.keyboard.press('Escape');
   await expect(info).toBeFocused();
   // Recovery is a refresh away: the stamp returns once the index answers.
