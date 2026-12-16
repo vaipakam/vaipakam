@@ -61,38 +61,57 @@ export interface HistoryStatement {
  * `Transfer` differ only in which arguments are indexed), so each topic0 keeps
  * every distinct declaration and a log is decoded by the first that fits it
  * exactly.
+ *
+ * Built on first use, not at module load, and each distinct signature is
+ * hashed once: every facet ABI repeats the shared events, so hashing each
+ * copy at load ran keccak tens of thousands of times and pushed the Worker
+ * past Cloudflare's startup CPU limit (the publish was refused).
  */
-const EVENTS_BY_TOPIC: ReadonlyMap<string, readonly AbiEvent[]> = (() => {
+let eventsByTopic: ReadonlyMap<string, readonly AbiEvent[]> | undefined;
+
+function eventsByTopicMap(): ReadonlyMap<string, readonly AbiEvent[]> {
+  if (eventsByTopic) return eventsByTopic;
   const byTopic = new Map<string, AbiEvent[]>();
+  const topicOfSignature = new Map<string, string | null>();
   const seen = new Set<string>();
   for (const abi of Object.values(ABIS)) {
     if (!Array.isArray(abi)) continue;
     for (const item of abi as Abi) {
       if (item.type !== 'event' || (item as AbiEvent).anonymous) continue;
       const ev = item as AbiEvent;
-      let topic: string;
-      let shape: string;
+      let signature: string;
       try {
-        topic = toEventSelector(toEventSignature(ev)).toLowerCase();
-        shape = `${topic}:${ev.inputs.map((i) => (i.indexed ? 'i' : 'd')).join('')}`;
+        signature = toEventSignature(ev);
       } catch {
         continue;
       }
+      const shape = `${signature}:${ev.inputs.map((i) => (i.indexed ? 'i' : 'd')).join('')}`;
       if (seen.has(shape)) continue;
       seen.add(shape);
+      let topic = topicOfSignature.get(signature);
+      if (topic === undefined) {
+        try {
+          topic = toEventSelector(signature).toLowerCase();
+        } catch {
+          topic = null;
+        }
+        topicOfSignature.set(signature, topic);
+      }
+      if (topic === null) continue;
       const list = byTopic.get(topic);
       if (list) list.push(ev);
       else byTopic.set(topic, [ev]);
     }
   }
+  eventsByTopic = byTopic;
   return byTopic;
-})();
+}
 
 /** The log decoded by the first declaration that fits it exactly, or null when none does. */
 export function decodeWatchedLog(log: { topics: readonly Hex[]; data: Hex }): { eventName: string; args: Record<string, unknown> } | null {
   const topic0 = log.topics[0]?.toLowerCase();
   if (!topic0) return null;
-  for (const ev of EVENTS_BY_TOPIC.get(topic0) ?? []) {
+  for (const ev of eventsByTopicMap().get(topic0) ?? []) {
     try {
       const d = decodeEventLog({ abi: [ev], topics: log.topics as [Hex, ...Hex[]], data: log.data, strict: true });
       return { eventName: d.eventName as string, args: (d.args ?? {}) as Record<string, unknown> };
