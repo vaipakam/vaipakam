@@ -40,6 +40,7 @@ import {BasketOfferFacet} from "../src/facets/BasketOfferFacet.sol";
 import {BasketLoanFacet} from "../src/facets/BasketLoanFacet.sol";
 import {BasketAcceptFacet} from "../src/facets/BasketAcceptFacet.sol";
 import {BasketSignedOfferFacet} from "../src/facets/BasketSignedOfferFacet.sol";
+import {BasketSlotFacet} from "../src/facets/BasketSlotFacet.sol";
 import {BasketSaleFacet} from "../src/facets/BasketSaleFacet.sol";
 import {BasketLiquidationFacet} from "../src/facets/BasketLiquidationFacet.sol";
 import {BasketReduceFacet} from "../src/facets/BasketReduceFacet.sol";
@@ -519,6 +520,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         BasketAcceptFacet basketAcceptFacet = BasketAcceptFacet(ArtifactDeploy.deploy(type(BasketAcceptFacet).name));
         // #4537 A3c — accepting a lender's signed basket offer.
         BasketSignedOfferFacet basketSignedOfferFacet = BasketSignedOfferFacet(ArtifactDeploy.deploy(type(BasketSignedOfferFacet).name));
+        // #4537 A3d — a lender's basket Auto-lend slot.
+        BasketSlotFacet basketSlotFacet = BasketSlotFacet(ArtifactDeploy.deploy(type(BasketSlotFacet).name));
         BasketSaleFacet basketSaleFacet = BasketSaleFacet(ArtifactDeploy.deploy(type(BasketSaleFacet).name));
         BasketLiquidationFacet basketLiquidationFacet =
             BasketLiquidationFacet(ArtifactDeploy.deploy(type(BasketLiquidationFacet).name));
@@ -839,7 +842,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
         // ── Step 3: Build facet cuts ────────────────────────────────────
         // 37 facets (DiamondCutFacet already added by constructor)
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](171);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](172);
 
         cuts[0] = _buildCut(address(loupeFacet), _getLoupeSelectors());
         cuts[1] = _buildCut(address(ownershipFacet), _getOwnershipSelectors());
@@ -1039,12 +1042,14 @@ contract DeployDiamond is Script, ArtifactRootBase {
         cuts[166] = _buildCut(address(basketAcceptFacet), _getBasketAcceptSelectors());
         // #4537 A3c — accepting a lender's signed basket offer.
         cuts[167] = _buildCut(address(basketSignedOfferFacet), _getBasketSignedOfferSelectors());
+        // #4537 A3d — a lender's basket Auto-lend slot.
+        cuts[168] = _buildCut(address(basketSlotFacet), _getBasketSlotSelectors());
         // #4537 part C — the basket close-out sale.
-        cuts[168] = _buildCut(address(basketSaleFacet), _getBasketSaleSelectors());
+        cuts[169] = _buildCut(address(basketSaleFacet), _getBasketSaleSelectors());
         // #4537 part C2 — the one basket liquidation entry and the default.
-        cuts[169] = _buildCut(address(basketLiquidationFacet), _getBasketLiquidationSelectors());
+        cuts[170] = _buildCut(address(basketLiquidationFacet), _getBasketLiquidationSelectors());
         // #4537 part C2b — the reducing form's booking and preview.
-        cuts[170] = _buildCut(address(basketReduceFacet), _getBasketReduceSelectors());
+        cuts[171] = _buildCut(address(basketReduceFacet), _getBasketReduceSelectors());
         cuts[26] = _buildCut(address(rewardReporterFacet), _getRewardReporterSelectors());
         cuts[27] = _buildCut(address(rewardAggregatorFacet), _getRewardAggregatorSelectors());
         cuts[28] = _buildCut(address(configFacet), _getConfigSelectors());
@@ -1776,6 +1781,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writeFacet("basketLoanFacet",         address(basketLoanFacet));
         Deployments.writeFacet("basketAcceptFacet",       address(basketAcceptFacet));
         Deployments.writeFacet("basketSignedOfferFacet",  address(basketSignedOfferFacet));
+        Deployments.writeFacet("basketSlotFacet",         address(basketSlotFacet));
         Deployments.writeFacet("basketSaleFacet",         address(basketSaleFacet));
         Deployments.writeFacet("basketLiquidationFacet",  address(basketLiquidationFacet));
         Deployments.writeFacet("basketReduceFacet",       address(basketReduceFacet));
@@ -2879,6 +2885,15 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s = new bytes4[](2);
         s[0] = BasketSignedOfferFacet.acceptSignedBasketOffer.selector;
         s[1] = BasketSignedOfferFacet.cancelSignedBasketOffer.selector;
+    }
+
+    /// @dev Selectors for `BasketSlotFacet` (#4537 A3d) — setting,
+    ///      cancelling and reading a lender's basket Auto-lend slot.
+    function _getBasketSlotSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](3);
+        s[0] = BasketSlotFacet.setBasketSlot.selector;
+        s[1] = BasketSlotFacet.cancelBasketSlot.selector;
+        s[2] = BasketSlotFacet.getBasketSlot.selector;
     }
 
     /// @dev Selectors for `BasketSaleFacet` (#4537 part C) — the basket

@@ -6,6 +6,7 @@ import {MarketLedgerFacet} from "./MarketLedgerFacet.sol";
 import {OfferPriceGuardFacet} from "./OfferPriceGuardFacet.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
+import {LibBasketSlot} from "../libraries/LibBasketSlot.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibPriceGuard} from "../libraries/LibPriceGuard.sol";
 import {LibTerms} from "../libraries/LibTerms.sol";
@@ -301,6 +302,8 @@ contract LenderIntentFacet is
         LibVaipakam.IntentRateTerms calldata rate,
         uint64 validUntil
     ) external nonReentrant whenNotPaused {
+        // #4537 — a basket slot is set on `BasketSlotFacet.setBasketSlot`.
+        LibBasketSlot.requirePairKey(collateralAsset);
         LibTiming.requireDeadline(validUntil);
         LibVaipakam.assertMayOpenScreen(msg.sender);
         LibProtectedAccount.requireCanOpen(msg.sender);
@@ -310,9 +313,7 @@ contract LenderIntentFacet is
         // (`RiskAndTermsConsentRequired`), captured once for the standing intent.
         if (!riskAndTermsConsent) revert IVaipakamErrors.RiskAndTermsConsentRequired();
 
-        if (lendingAsset == address(0) || collateralAsset == address(0)) {
-            revert LenderIntentZeroAddress();
-        }
+        if (lendingAsset == address(0)) revert LenderIntentZeroAddress();
         // A self-collateralized pair is unfillable: the fill path's `createOffer`
         // rejects `lendingAsset == collateralAsset` (`SelfCollateralizedOffer`),
         // so an intent advertised as active could never produce a loan.
@@ -444,6 +445,7 @@ contract LenderIntentFacet is
         external
         nonReentrant
     {
+        LibBasketSlot.requirePairKey(collateralAsset);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.LenderIntent storage intent =
             s.lenderIntent[msg.sender][lendingAsset][collateralAsset][slot];
@@ -490,6 +492,7 @@ contract LenderIntentFacet is
         external
         nonReentrant
     {
+        LibBasketSlot.requirePairKey(collateralAsset);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         if (enabled) {
             LibPausable.requireNotPaused();
@@ -656,6 +659,9 @@ contract LenderIntentFacet is
         LibTerms.requireNetworkOpen(s);
         LibVaipakam.IntentOrigin memory io = s.intentOrigin[loanId];
         if (io.owner == address(0)) revert LenderIntentLoanNotRollable();
+        // #4537 — a basket slot's loan is not rolled or re-committed in
+        // version 1; it settles through the normal claim.
+        LibBasketSlot.requirePairKey(io.collateralAsset);
 
         // Proceeds are re-committed as new lending money for the owner (Tier-1,
         // same posture as `LendingBalanceFacet.addLendingBalance`); the roller
@@ -875,6 +881,9 @@ contract LenderIntentFacet is
         LibTerms.requireNetworkOpen(s);
         LibVaipakam.IntentOrigin memory io = s.intentOrigin[loanId];
         if (io.owner == address(0)) revert LenderIntentLoanNotRollable();
+        // #4537 — a basket slot's loan is not rolled or re-committed in
+        // version 1; it settles through the normal claim.
+        LibBasketSlot.requirePairKey(io.collateralAsset);
         LibVaipakam.assertMayOpenScreen(io.owner);
         LibVaipakam.assertMayOpenScreen(msg.sender);
         LibVaipakam.Loan storage loan = s.loans[loanId];

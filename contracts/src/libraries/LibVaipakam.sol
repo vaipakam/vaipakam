@@ -2198,6 +2198,26 @@ library LibVaipakam {
         return keccak256(abi.encode(owner, lendingAsset, collateralAsset, slot));
     }
 
+    /**
+     * @notice #4537 — the terms behind one Auto-lend slot key: a pair slot's
+     *         from `lenderIntent`, a basket slot's (collateral key
+     *         `address(0)`) from `basketIntent`.
+     * @dev    The one read of a slot's terms for every walk over the slot
+     *         lists (`ownerIntentKeys`, `assetSlotKeys`, `intentKeyTuple`),
+     *         which hold both kinds of key. A pair entry that takes the
+     *         collateral from its caller refuses `address(0)` by name
+     *         (`LibBasketSlot.requirePairKey`) and may then read
+     *         `lenderIntent` directly; `check-intent-reads.mjs` holds the rule.
+     */
+    function intentAt(Storage storage s, address owner, address lendingAsset, address collateralAsset, uint8 slot)
+        internal
+        view
+        returns (LenderIntent storage intent)
+    {
+        if (collateralAsset == address(0)) intent = s.basketIntent[owner][lendingAsset][slot];
+        else intent = s.lenderIntent[owner][lendingAsset][collateralAsset][slot];
+    }
+
     /// @notice #625 WI-2c — register/deregister an intent-originated loan in the
     ///         `activeIntentLoans` roll-discovery set. Called at the SET site
     ///         (`OfferMatchIntentFacet.matchIntent`, when `intentOrigin` is written) and
@@ -9683,6 +9703,17 @@ library LibVaipakam {
         /// @dev #4537 A2 — each basket loan's leg stamps, in leg order.
         ///      Written only by `BasketFacet.stampBasketLegs`.
         mapping(uint256 => BasketLegStamp[]) loanBasketLegStamps;
+        /// @dev #4537 — each basket Auto-lend slot's terms, keyed
+        ///      (owner, lendingAsset, slot). A basket slot's key is
+        ///      (owner, lendingAsset, address(0), slot): every walk over the
+        ///      slot lists resolves a key through {intentAt}, which reads here
+        ///      for that key. `maxInitLtvBps` is always zero: the legs' own
+        ///      caps replace it. Written only by `BasketSlotFacet`.
+        mapping(address => mapping(address => mapping(uint8 => LenderIntent))) basketIntent;
+        /// @dev #4537 — each basket slot's accepted assets, each with the
+        ///      lender's own cap (`lenderCapBps`, 1 to 10,000), amount and
+        ///      opening cap zero. Written only by `BasketSlotFacet`.
+        mapping(address => mapping(address => mapping(uint8 => BasketLeg[]))) basketIntentLegs;
     }
 
     /// @notice #3865 — when a loan entered the fallback state and the wait,

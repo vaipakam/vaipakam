@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibBasketSlot} from "../libraries/LibBasketSlot.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibPriceCache} from "../libraries/LibPriceCache.sol";
 import {LibAuth} from "../libraries/LibAuth.sol";
@@ -84,6 +85,7 @@ contract OfferMatchIntentFacet is DiamondReentrancyGuard, DiamondPausable {
         uint256 counterpartyOfferId,
         uint256 fillAmount
     ) external nonReentrant whenNotPaused returns (uint256 loanId) {
+        LibBasketSlot.requirePairKey(collateralAsset);
         LibVaipakam.assertMayOpenScreen(msg.sender); // solver = LIF recipient
         LibVaipakam.assertMayOpenScreen(lender);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();

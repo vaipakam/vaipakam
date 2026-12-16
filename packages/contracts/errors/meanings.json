@@ -1701,7 +1701,7 @@
     },
     "BasketNotSupported": {
       "actor": "user",
-      "message": "This loan or offer holds a basket of collateral assets, and this step works only on a single collateral asset."
+      "message": "This loan, offer or Auto-lend slot holds a basket of collateral assets, and this step works only on a single collateral asset."
     },
     "BasketsDisabled": {
       "actor": "user",
@@ -1747,7 +1747,7 @@
     },
     "BasketLegTermsInvalid": {
       "actor": "user",
-      "message": "A basket asset's terms do not fit the offer: a lender names each asset with a limit above zero and no amount, a borrower names each asset with an amount and no limit."
+      "message": "A basket asset's terms do not fit the offer: a lender names each asset with a limit above zero and at most 100% and no amount, a borrower names each asset with an amount and no limit."
     },
     "BasketOfferShapeInvalid": {
       "actor": "user",

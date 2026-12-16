@@ -86,6 +86,8 @@ export interface DeploymentFacets {
   basketAcceptFacet?: HexAddress;
   /** #4537 A3c — accepting a lender's signed basket offer. */
   basketSignedOfferFacet?: HexAddress;
+  /** #4537 A3d — a lender's basket Auto-lend slot. */
+  basketSlotFacet?: HexAddress;
   basketSaleFacet?: HexAddress;
   basketLiquidationFacet?: HexAddress;
   basketReduceFacet?: HexAddress;

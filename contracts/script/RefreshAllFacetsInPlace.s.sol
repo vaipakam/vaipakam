@@ -69,6 +69,7 @@ import {BasketOfferFacet} from "../src/facets/BasketOfferFacet.sol";
 import {BasketLoanFacet} from "../src/facets/BasketLoanFacet.sol";
 import {BasketAcceptFacet} from "../src/facets/BasketAcceptFacet.sol";
 import {BasketSignedOfferFacet} from "../src/facets/BasketSignedOfferFacet.sol";
+import {BasketSlotFacet} from "../src/facets/BasketSlotFacet.sol";
 import {BasketSaleFacet} from "../src/facets/BasketSaleFacet.sol";
 import {BasketLiquidationFacet} from "../src/facets/BasketLiquidationFacet.sol";
 import {BasketReduceFacet} from "../src/facets/BasketReduceFacet.sol";
@@ -492,7 +493,7 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
     // Diamond-only hosts, moved off OfferPreviewFacet for EIP-170 room. Same
     // selectors (Replace onto the new address); refreshed with the creators,
     // the mutator, loan creation and OfferPreviewFacet.
-    uint256 public constant EXPECTED_FACETS = 171;
+    uint256 public constant EXPECTED_FACETS = 172;
 
     /// @notice #1566 slice 3 - the target Diamond predates the fill lock; see
     ///         {_requireSlice3Diamond}.
@@ -1837,18 +1838,22 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
             ArtifactDeploy.deploy(type(BasketSignedOfferFacet).name),
             _getBasketSignedOfferSelectors()
         );
-        // #4537 part C — the basket close-out sale.
+        // #4537 A3d — a lender's basket Auto-lend slot.
         items[168] = Item(
+            "basketSlotFacet", ArtifactDeploy.deploy(type(BasketSlotFacet).name), _getBasketSlotSelectors()
+        );
+        // #4537 part C — the basket close-out sale.
+        items[169] = Item(
             "basketSaleFacet", ArtifactDeploy.deploy(type(BasketSaleFacet).name), _getBasketSaleSelectors()
         );
         // #4537 part C2 — the basket liquidation entry and the default.
-        items[169] = Item(
+        items[170] = Item(
             "basketLiquidationFacet",
             ArtifactDeploy.deploy(type(BasketLiquidationFacet).name),
             _getBasketLiquidationSelectors()
         );
         // #4537 part C2b — the reducing form's booking and preview.
-        items[170] = Item(
+        items[171] = Item(
             "basketReduceFacet", ArtifactDeploy.deploy(type(BasketReduceFacet).name), _getBasketReduceSelectors()
         );
         items[26] = Item("rewardReporterFacet", ArtifactDeploy.deploy(type(RewardReporterFacet).name), _getRewardReporterSelectors());
