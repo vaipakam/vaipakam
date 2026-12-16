@@ -15,6 +15,7 @@ import {LibCarried} from "../libraries/LibCarried.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable, LibPausable} from "../libraries/LibPausable.sol";
 import {BasketMatchFacet} from "./BasketMatchFacet.sol";
+import {BasketSlotFacet} from "./BasketSlotFacet.sol";
 import {OfferMatchIntentFacet} from "./OfferMatchIntentFacet.sol";
 import {OfferPriceGuardFacet} from "./OfferPriceGuardFacet.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
@@ -87,7 +88,10 @@ contract BasketSlotMatchFacet is DiamondReentrancyGuard, DiamondPausable, IVaipa
         if (s.isAggregatorAdapter[lender] && LibVaipakam.cfgAggregatorAdaptersPaused()) {
             revert OfferMatchIntentFacet.AggregatorAdaptersPaused();
         }
-        LibVaipakam.LenderIntent memory intent = s.basketIntent[lender][lendingAsset][slot];
+        // The slot's record through its home ({BasketSlotFacet}), the one
+        // reader of a basket slot's terms and assets outside the walks' route.
+        (LibVaipakam.LenderIntent memory intent, LibVaipakam.BasketLeg[] memory named,) =
+            BasketSlotFacet(address(this)).getBasketSlot(lender, lendingAsset, slot);
         LibIntentFill.requireSlotLive(intent, lender);
         if (intent.requiresKeeperAuth) {
             LibAuth.requireKeeperForPrincipal(LibVaipakam.KEEPER_ACTION_SIGNED_FILL, lender);
@@ -99,7 +103,6 @@ contract BasketSlotMatchFacet is DiamondReentrancyGuard, DiamondPausable, IVaipa
             s, intent, lender, lendingAsset, address(0), slot,
             cp.durationDays, cp.useFullTermInterest, cp.allowsPartialRepay, amount
         );
-        LibVaipakam.BasketLeg[] memory named = s.basketIntentLegs[lender][lendingAsset][slot];
         _requireLegsCalm(s, lender, lendingAsset, slot, named, LibLoanCollateral.legs(cp));
 
         loanId = BasketMatchFacet(address(this)).fillBasketSlot(
@@ -148,14 +151,15 @@ contract BasketSlotMatchFacet is DiamondReentrancyGuard, DiamondPausable, IVaipa
             result.errorCode = LibOfferMatch.MatchError.MatcherDisabled;
             return result;
         }
-        LibVaipakam.LenderIntent memory intent = s.basketIntent[lender][lendingAsset][slot];
+        (LibVaipakam.LenderIntent memory intent, LibVaipakam.BasketLeg[] memory named,) =
+            BasketSlotFacet(address(this)).getBasketSlot(lender, lendingAsset, slot);
         LibVaipakam.Offer storage cp = s.offers[borrowerOfferId];
         if (!intent.active || borrowerOfferId == 0 || cp.id != borrowerOfferId || !LibLoanCollateral.isBasket(cp)) {
             result.errorCode = LibOfferMatch.MatchError.WrongOfferType;
             return result;
         }
         (result,) = LibBasketMatch.preview(
-            _slotSide(lender, lendingAsset, intent, cp), s.basketIntentLegs[lender][lendingAsset][slot], cp
+            _slotSide(lender, lendingAsset, intent, cp), named, cp
         );
         if (result.errorCode == LibOfferMatch.MatchError.Ok && !LibServiceCapacity.fillCovered(s, matcher, initiator)) {
             result.errorCode = LibOfferMatch.MatchError.CapacityExhausted;
