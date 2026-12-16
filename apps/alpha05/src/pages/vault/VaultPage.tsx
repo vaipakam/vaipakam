@@ -1,4 +1,3 @@
-import { AddressActions } from '../../shared/address/AddressActions';
 import { useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useAccount } from 'wagmi';
@@ -145,7 +144,12 @@ export function VaultPage() {
               <section className="home-section" aria-labelledby="vault-address">
                 <h2 id="vault-address">{text('vault.address')}</h2>
                 <p className="vault-address">
-                  <AddressActions address={data.vault} explorer={chain.blockExplorer} full testId="vault-address-value" />
+                  <code data-testid="vault-address-value">{data.vault}</code>
+                </p>
+                <p>
+                  <a href={`${chain.blockExplorer}/address/${data.vault}`} target="_blank" rel="noreferrer">
+                    {text('vault.explorer')}
+                  </a>
                 </p>
                 <p className="tier-a">{text('vault.ownNote')}</p>
               </section>
