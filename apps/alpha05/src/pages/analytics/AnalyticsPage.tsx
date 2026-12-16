@@ -177,7 +177,7 @@ function Figures({ chain, f, rereadError, nowSec }: { chain: SupportedChain; f: 
           ? format('analytics.since', { block: String(chain.deployBlock), time: formatUtc(f.deployedAt.value) })
           : format('analytics.sinceUnread', { reason: f.deployedAt.reason })}
       </p>
-      <p className="tier-b">
+      <p className="tier-b" data-testid="analytics-source">
         {text('analytics.sourceContract')}{' '}
         <AddressActions address={chain.diamondAddress} explorer={chain.blockExplorer} />{' '}
         {text('analytics.noIndexer')}
