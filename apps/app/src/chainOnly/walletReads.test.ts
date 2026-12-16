@@ -9,6 +9,7 @@ import {
   beginFlow,
   countedPublic,
   FiguresNotFromWalletError,
+  generationScoped,
   onReadAgain,
   publicReadMethods,
   readAgain,
@@ -248,5 +249,25 @@ describe('the account is part of the read source (#4431, Security #4636 r3)', ()
     const before = walletReadGeneration();
     setWalletReadSource({ provider, chainId: 1, account: '0x00000000000000000000000000000000000000AA' });
     expect(walletReadGeneration()).toBe(before);
+  });
+});
+
+describe('module state is one value per read-again generation (#4431, Security #4636 rule B)', () => {
+  it('makes the value new after a read-again and drops a write begun before it', () => {
+    const memo = generationScoped(() => new Map<string, number>());
+    const before = walletReadGeneration();
+    expect(memo.write(before, (m) => m.set('a', 1))).toBe(true);
+    expect(memo.get().get('a')).toBe(1);
+
+    const inFlight = walletReadGeneration();
+    readAgain();
+    // Nothing read before the read-again is handed out after it…
+    expect(memo.get().size).toBe(0);
+    // …and an answer from a request that began before it is dropped.
+    expect(memo.write(inFlight, (m) => m.set('late', 2))).toBe(false);
+    expect(memo.get().has('late')).toBe(false);
+
+    expect(memo.write(walletReadGeneration(), (m) => m.set('b', 3))).toBe(true);
+    expect([...memo.get().keys()]).toEqual(['b']);
   });
 });
