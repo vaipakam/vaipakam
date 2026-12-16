@@ -65,21 +65,23 @@ export function ConsoleView({
     <main className="page console" aria-labelledby="console-title">
       <h1 id="console-title">{text('console.title')}</h1>
       <p className="tier-a">{format('console.intro', { chain: chain.name })}</p>
-      <p className="tier-b">
+      <nav className="form-actions" aria-label={text('console.sections')}>
+        <a href="#console-pause-title">{text('console.pause.title')}</a>
+        <a href="#console-switches-title">{text('console.switches.title')}</a>
+        {s && s.source !== 'unknown' && <a href="#console-settings-title">{text('console.settings.title')}</a>}
         <Link to="/governance">{text('console.governanceLink')}</Link>
-      </p>
+      </nav>
+      <PauseSection chain={chain} pause={pause} values={values} known={s !== null} nowSec={nowSec} />
       {settings.state === 'reading' || !s ? (
         <p className="tier-b">{format('console.reading', { chain: chain.name })}</p>
       ) : (
         <Provenance chain={chain} s={s} nowSec={nowSec} refetch={settings.refetch} />
       )}
-      <PauseSection chain={chain} pause={pause} values={values} known={s !== null} nowSec={nowSec} />
       <SwitchesSection values={values} known={s !== null} />
       {s && s.source !== 'unknown' && <SettingsSection chain={chain} s={s} />}
       <p className="tier-a">{text('console.perLoan')}</p>
-      <p className="tier-b">{text('console.runningTotals')}</p>
       <p className="tier-a" data-testid="console-subset">
-        {text('console.subset')}
+        <WhyLink summaryKey="console.subset" detailKey="console.subsetWhy" inline />
       </p>
     </main>
   );
@@ -112,12 +114,12 @@ function Provenance({ chain, s, nowSec, refetch }: { chain: SupportedChain; s: C
   return (
     <div {...attrs} data-block={String(s.block)}>
       <p className="tier-b stamp">
-        {line}{' '}
+        <span id="console-source-line">{line}</span>{' '}
+        <WhyLink summaryKey="console.sourceSummary" detailKey="console.sourceWhy" contextId="console-source-line" />{' '}
         <button type="button" className="link" onClick={refetch}>
           {text('rail.refresh')}
         </button>
       </p>
-      <WhyLink summaryKey="console.sourceSummary" detailKey="console.sourceWhy" />
       {whyLine}
       {age.kind === 'unknown' && (
         <Notice tone="warn" tier="A">
@@ -254,9 +256,12 @@ function PauseSection({
   }
   return (
     <section aria-labelledby="console-pause-title">
-      <h2 id="console-pause-title">{text('console.pause.title')}</h2>
+      <h2 id="console-pause-title" tabIndex={-1}>
+        <span id="console-pause-label">{text('console.pause.title')}</span>{' '}
+        <WhyLink summaryKey="console.pause.whatChanges" detailKey="console.pause.blocks" contextId="console-pause-label" />
+      </h2>
       {state}
-      <p className="tier-a">{text('console.pause.blocks')}</p>
+      {p?.paused && !pause.error && <p className="tier-a">{text('console.pause.blocksSummary')}</p>}
       <NextAutoPause values={values} known={known} nowSec={nowSec} />
     </section>
   );
@@ -291,7 +296,7 @@ function SwitchesSection({ values, known }: { values: SettingValues | null; know
   const { text } = useCopy();
   return (
     <section aria-labelledby="console-switches-title">
-      <h2 id="console-switches-title">{text('console.switches.title')}</h2>
+      <h2 id="console-switches-title" tabIndex={-1}>{text('console.switches.title')}</h2>
       <p className="tier-a">{text('console.switches.intro')}</p>
       <WhyLink summaryKey="console.switches.whySummary" detailKey="console.switches.whyDetail" />
       <ul className="console-switches" data-testid="console-switches">
@@ -331,7 +336,7 @@ function SettingsSection({ chain, s }: { chain: SupportedChain; s: Exclude<Conso
   const unanswered = s.unreported.filter((k) => !(k in s.values));
   return (
     <section aria-labelledby="console-settings-title" data-testid="console-settings">
-      <h2 id="console-settings-title">{text('console.settings.title')}</h2>
+      <h2 id="console-settings-title" tabIndex={-1}>{text('console.settings.title')}</h2>
       {SETTING_GROUPS.filter((g) => byGroup.has(g)).map((g) => (
         <section key={g} aria-labelledby={`console-group-${g}`} className="console-group">
           <h3 id={`console-group-${g}`}>{text(`console.settings.group.${g}`)}</h3>
