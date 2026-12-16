@@ -12,8 +12,8 @@ const ADVANCED_ONLY = ['Protection', 'Desk', 'Console', 'Recover', 'Analytics'];
 test('the shell loads with the derived Basic navigation and the under-construction notice', async ({ launchWallet }) => {
   const { page } = await launchWallet('visitor');
   await page.goto('/');
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Home');
-  await expect(page.getByRole('status').filter({ hasText: 'next version of the Vaipakam app' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Fixed-rate borrowing and lending');
+  await expect(page.getByRole('status').filter({ hasText: 'This version is in development.' })).toBeVisible();
   await openMenu(page);
   const nav = page.getByRole('navigation', { name: 'Primary' });
   for (const name of BASIC_NAV) await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
@@ -32,6 +32,24 @@ test('Advanced mode adds the advanced primary pages and the mode line follows', 
   await page.getByRole('group', { name: 'Mode' }).getByRole('button', { name: 'Basic' }).click();
   for (const name of ADVANCED_ONLY) await expect(nav.getByRole('link', { name, exact: true })).toHaveCount(0);
   await expect(page.locator('footer').getByText('Mode: basic.')).toBeVisible();
+});
+
+test('Advanced reveals extra lending tools and network details without changing pages', async ({ launchWallet }) => {
+  const { page } = await launchWallet('visitor');
+  await page.goto('/lend');
+  const networkDetails = page.getByText('Network details', { exact: true });
+  const waitingRequests = page.getByTestId('lend-now-link');
+  await expect(networkDetails).toHaveCount(0);
+  await expect(waitingRequests).toHaveCount(0);
+  const freshness = page.locator('.stamp-row');
+  await expect(freshness).toBeVisible();
+
+  await openMenu(page);
+  await page.getByRole('group', { name: 'Mode' }).getByRole('button', { name: 'Advanced' }).click();
+  await expect(page).toHaveURL(/\/lend$/);
+  await expect(networkDetails).toBeVisible();
+  await expect(waitingRequests).toHaveAttribute('href', '/lend/now');
+  await expect(freshness).toBeVisible();
 });
 
 test('a page not built yet says so and links the current app for the same job', async ({ launchWallet }) => {
@@ -176,7 +194,7 @@ test('from 720px the navigation is a left column under a one-row header: a rail,
   ] as const) {
     await page.setViewportSize({ width, height: 800 });
     await page.goto('/');
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Home');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Fixed-rate borrowing and lending');
     // One row: brand and wallet only; the column starts where the header ends.
     const h = (await header.boundingBox())!;
     const c = (await column.boundingBox())!;
@@ -276,7 +294,7 @@ test('from 1024px the panel collapses to its icons, reveals itself over the page
   await menu.blur();
   // The choice is remembered.
   await page.reload();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Home');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Fixed-rate borrowing and lending');
   await expect.poll(width).toBeLessThan(80);
   await expect(menu).toHaveAttribute('aria-expanded', 'false');
   // Keyboard: Tab from the menu button reaches the panel, which reveals

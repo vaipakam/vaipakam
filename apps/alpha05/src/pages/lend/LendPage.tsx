@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAccount } from 'wagmi';
+import { useMode } from '../../app/ModeContext';
 import { useOwnStateClient } from '../../chain/ownRail';
 import { getSupportedChain } from '../../chain/chains';
 import { AcceptOffer, LEND_ACCEPT_KEY } from '../../shared/accept/AcceptOffer';
@@ -34,7 +35,7 @@ import type { PostDraft } from '../../shared/post/postReview';
 import { indexerPositionFlowReader } from '../../shared/offers/positionFlow';
 import { LendChoice } from '../../shared/autolend/LendChoice';
 import { useWorldRail } from '../../shared/reads/world/WorldRailContext';
-import { AUTOLEND_KEY, AutoLendForm } from '../../shared/autolend/AutoLendForm';
+import { AUTOLEND_BALANCE_CHOICE_KEY, AUTOLEND_KEY, AutoLendForm } from '../../shared/autolend/AutoLendForm';
 import { lendConsentForm } from '../../shared/autolend/consentForm';
 import { loadRemembered, rememberRuns, type LendPreset } from '../../shared/autolend/preset';
 import { AutoLendSetup } from '../../shared/autolend/AutoLendSetup';
@@ -76,6 +77,7 @@ function initialPair(chainId: number, suggested: readonly { address: Hex }[]): {
  */
 export function LendPage() {
   const { text, format } = useCopy();
+  const { isAdvanced } = useMode();
   const { status, chainId, address } = useAccount();
   const connected = status === 'connected';
   const walletChain = getSupportedChain(chainId);
@@ -109,6 +111,7 @@ export function LendPage() {
   const [pendingAuto, setPendingAuto] = useStoredValue<AutoLendDraft>(`${AUTOLEND_KEY}:pending`);
   const [, setAutoTyped] = useStoredValue<AutoLendInput>(`${AUTOLEND_KEY}:input`);
   const [, setAutoPreset] = useStoredValue<LendPreset>(`${AUTOLEND_KEY}:preset`);
+  const [, setAutoBalanceChoice] = useStoredValue<string>(AUTOLEND_BALANCE_CHOICE_KEY);
   /** #3761 — the form this deployment asks with, and the choice it opens on:
    *  the lender's last one on this device, else Auto-lend (pre-selected), or
    *  nothing in the "choose one" form. */
@@ -245,12 +248,16 @@ export function LendPage() {
 
   return (
     <main className="page lend" aria-labelledby="lend-title">
-      <h1 id="lend-title">{text('lend.title')}</h1>
-      <p className="tier-a">{text('lend.intro')}</p>
-      <WhyLink summaryKey="lend.howSummary" detailKey="lend.howWhy" />
-      <p className="tier-b">
-        <Link to="/lend/now" data-testid="lend-now-link">{text('lend.lendNowLink')}</Link>
-      </p>
+      <header className="workspace-heading">
+        <h1 id="lend-title">{text('lend.title')}</h1>
+        <p className="tier-a">{text('lend.intro')}</p>
+        <WhyLink summaryKey="lend.howSummary" detailKey="lend.howWhy" />
+      </header>
+      {isAdvanced && !flowOpen && (
+        <p className="tier-b">
+          <Link to="/lend/now" data-testid="lend-now-link">{text('lend.lendNowLink')}</Link>
+        </p>
+      )}
       <StepNav label={text('lend.stepsLabel')} steps={[text('lend.stepPair'), text('lend.stepOffer'), text('lend.stepReview'), text('lend.stepSign')]} current={step} />
       {!connected && <p className="tier-b">{text('lend.connect')}</p>}
       {connected && walletChain === null && <p className="tier-b">{text('lend.unsupported')}</p>}
@@ -349,6 +356,7 @@ export function LendPage() {
               if (recorded) {
                 setAutoTyped(null);
                 setAutoPreset(null);
+                setAutoBalanceChoice(null);
                 startAgain.clear();
                 lendChoice.refetch();
               }

@@ -218,9 +218,11 @@ export function BorrowPage() {
 
   return (
     <main className="page borrow" aria-labelledby="borrow-title">
-      <h1 id="borrow-title">{text('borrow.title')}</h1>
-      <p className="tier-a">{text('borrow.intro')}</p>
-      <WhyLink summaryKey="borrow.howSummary" detailKey="borrow.howWhy" />
+      <header className="workspace-heading">
+        <h1 id="borrow-title">{text('borrow.title')}</h1>
+        <p className="tier-a">{text('borrow.intro')}</p>
+        <WhyLink summaryKey="borrow.howSummary" detailKey="borrow.howWhy" />
+      </header>
       <StepNav label={text('borrow.stepsLabel')} steps={[text('borrow.stepPair'), text('borrow.stepOffer'), text('borrow.stepReview'), text('borrow.stepSign')]} current={step} />
       {!connected && <p className="tier-b">{text('borrow.connect')}</p>}
       {connected && walletChain === null && <p className="tier-b">{text('borrow.unsupported')}</p>}

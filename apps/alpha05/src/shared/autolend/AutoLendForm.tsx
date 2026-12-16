@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { Abi } from 'viem';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { SupportedChain } from '../../chain/chains';
 import { useMode } from '../../app/ModeContext';
@@ -11,6 +12,7 @@ import { useStoredValue } from '../tx/txStore';
 import { FormField } from '../ui/FormField';
 import {
   autoLendDraft,
+  BALANCE,
   DEFAULT_AUTOLEND_INPUT,
   FIRST_SLOT,
   localToday,
@@ -29,6 +31,7 @@ type Hex = `0x${string}`;
 /** The store key the Lend page's Auto-lend setup lives under (the typed
  *  form, the draft, the review and its tracker). */
 export const AUTOLEND_KEY = 'lend.autolend';
+export const AUTOLEND_BALANCE_CHOICE_KEY = `${AUTOLEND_KEY}:shared-balance-pair`;
 
 interface AutoLendFormProps {
   chain: SupportedChain;
@@ -83,6 +86,13 @@ export function AutoLendForm({ chain, own, lending, collateral, meta, onReview, 
   const leave = (f: AutoLendField) => setTouched((t) => ({ ...t, [f]: true }));
 
   const diamond = chain.diamondAddress;
+  const [balanceChoice, setBalanceChoice] = useStoredValue<string>(AUTOLEND_BALANCE_CHOICE_KEY);
+  const pairKey = `${chain.chainId}:${own.account}:${lending}:${collateral}`.toLowerCase();
+  const useExisting = !replaces && balanceChoice === pairKey;
+  const shared = useOwnRead(['autolend', 'shared-balance', lending.toLowerCase()], async (c) =>
+    c.readContract({ address: diamond, abi: BALANCE as Abi, functionName: 'getLendingBalance', args: [own.account, lending] }) as Promise<bigint>,
+    { enabled: !replaces },
+  );
   const world = useWorldRail();
   const reads = useOwnRead(['autolend', 'form', lending.toLowerCase()], async (c) => {
     const [maxDays, funds] = await Promise.all([readMaxDurationDays(c, diamond), readWalletFunds(c, lending, own.account, diamond)]);
@@ -100,7 +110,11 @@ export function AutoLendForm({ chain, own, lending, collateral, meta, onReview, 
   const symbol = assetName(lending, meta);
   const maxDays = reads.data?.maxDays ?? null;
   const today = localToday();
-  const parsed = decimals !== null && maxDays !== null ? parseAutoLend(input, decimals, maxDays, isAdvanced, today, replaces) : null;
+  const sharedBalance = shared.state === 'ready' && shared.error === null ? shared.data : null;
+  const sharedAvailable = sharedBalance !== null && sharedBalance > 0n;
+  const parsed = decimals !== null && maxDays !== null && (!useExisting || sharedAvailable)
+    ? parseAutoLend(input, decimals, maxDays, isAdvanced, today, replaces, useExisting ? sharedBalance : null)
+    : null;
   const errors = parsed && !parsed.ok ? parsed.errors : {};
 
   const errorText = (field: AutoLendField, e: AutoLendError | undefined): string | null => {
@@ -172,7 +186,30 @@ export function AutoLendForm({ chain, own, lending, collateral, meta, onReview, 
           {text('autoLend.prefillLead')}
         </p>
       )}
-      {field(
+      {!replaces && (sharedAvailable || useExisting) && (
+        <div className="field field-check">
+          <label>
+            <input type="checkbox" checked={useExisting} onChange={(e) => setBalanceChoice(e.target.checked ? pairKey : null)} />
+            <span>{text('autoLend.useSharedBalance')}</span>
+          </label>
+          {sharedAvailable && (
+            <p className="tier-a field-hint">
+              {format('autoLend.sharedBalanceAvailable', { amount: tokenAmount(sharedBalance, lending, meta, format) })}
+            </p>
+          )}
+          {useExisting && sharedBalance === 0n && <p className="tier-a field-hint">{text('autoLend.sharedBalanceEmpty')}</p>}
+          {useExisting && shared.state === 'reading' && <p className="tier-b field-hint">{text('autoLend.sharedBalanceReading')}</p>}
+        </div>
+      )}
+      {!replaces && shared.error !== null && (
+        <div className="field" role="status">
+          <p className="tier-a field-hint">{text('autoLend.sharedBalanceUnavailable')}</p>
+          <button type="button" className="btn" disabled={shared.refreshing} onClick={shared.refetch}>
+            {text('autoLend.sharedBalanceRetry')}
+          </button>
+        </div>
+      )}
+      {!useExisting && field(
         'amount',
         format(replaces ? 'autoLend.addAmountLabel' : 'autoLend.amountLabel', { symbol }),
         reads.data

@@ -63,7 +63,8 @@ test('a token write and a protocol write each mine with the margin over their es
   expectMargined(minted[0]!);
   await faucet.getByRole('button', { name: 'Close' }).click();
 
-  // A protocol write: turning the fee discount on.
+  // A protocol write: turning the fee discount on from Settings.
+  await page.goto('/settings');
   const section = page.getByRole('region', { name: 'Fee discount' });
   await expect(section).toHaveAttribute('data-consent', 'off', { timeout: 60_000 });
   start = await sc.pub.getBlockNumber();
