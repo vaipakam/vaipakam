@@ -244,11 +244,12 @@ describe('the chain-only build guard (#4431)', () => {
     const problems = chainOnlyConfigProblems({
       ...CHAIN_ONLY,
       VITE_INDEXER_ORIGIN: 'https://i.example',
+      VITE_INDEXER_WS_ORIGIN: 'wss://i.example',
       VITE_AGENT_ORIGIN: 'https://a.example',
       VITE_RPC_PROXY_ORIGIN: 'https://rpc.example',
     });
-    expect(problems).toHaveLength(3);
-    for (const key of ['VITE_INDEXER_ORIGIN', 'VITE_AGENT_ORIGIN', 'VITE_RPC_PROXY_ORIGIN']) {
+    expect(problems).toHaveLength(4);
+    for (const key of ['VITE_INDEXER_ORIGIN', 'VITE_INDEXER_WS_ORIGIN', 'VITE_AGENT_ORIGIN', 'VITE_RPC_PROXY_ORIGIN']) {
       expect(problems.some((p) => p.startsWith(key))).toBe(true);
     }
   });
