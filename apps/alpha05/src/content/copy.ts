@@ -7008,6 +7008,8 @@ export const copy = {
     useSharedBalance: B('Use my existing lending balance'),
     sharedBalanceAvailable: A('{{amount}} is set aside. The same funds can be used by your other Auto-lend pairs.'),
     sharedBalanceUnavailable: A('Your available lending balance could not be confirmed. Check it again or choose to add funds.'),
+    sharedBalanceReading: B('Checking your lending balance…'),
+    sharedBalanceRetry: B('Check lending balance again'),
     sharedBalanceEmpty: A('There is no lending balance available. Uncheck this option to add funds.'),
     sharedBalanceNote: A('This pair uses your shared lending balance. A loan funded on another pair reduces what this pair can lend.'),
     choiceLegend: B('How should this lend run?'),

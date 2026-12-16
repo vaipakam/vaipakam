@@ -35,7 +35,7 @@ import type { PostDraft } from '../../shared/post/postReview';
 import { indexerPositionFlowReader } from '../../shared/offers/positionFlow';
 import { LendChoice } from '../../shared/autolend/LendChoice';
 import { useWorldRail } from '../../shared/reads/world/WorldRailContext';
-import { AUTOLEND_KEY, AutoLendForm } from '../../shared/autolend/AutoLendForm';
+import { AUTOLEND_BALANCE_CHOICE_KEY, AUTOLEND_KEY, AutoLendForm } from '../../shared/autolend/AutoLendForm';
 import { lendConsentForm } from '../../shared/autolend/consentForm';
 import { loadRemembered, rememberRuns, type LendPreset } from '../../shared/autolend/preset';
 import { AutoLendSetup } from '../../shared/autolend/AutoLendSetup';
@@ -111,6 +111,7 @@ export function LendPage() {
   const [pendingAuto, setPendingAuto] = useStoredValue<AutoLendDraft>(`${AUTOLEND_KEY}:pending`);
   const [, setAutoTyped] = useStoredValue<AutoLendInput>(`${AUTOLEND_KEY}:input`);
   const [, setAutoPreset] = useStoredValue<LendPreset>(`${AUTOLEND_KEY}:preset`);
+  const [, setAutoBalanceChoice] = useStoredValue<string>(AUTOLEND_BALANCE_CHOICE_KEY);
   /** #3761 — the form this deployment asks with, and the choice it opens on:
    *  the lender's last one on this device, else Auto-lend (pre-selected), or
    *  nothing in the "choose one" form. */
@@ -355,6 +356,7 @@ export function LendPage() {
               if (recorded) {
                 setAutoTyped(null);
                 setAutoPreset(null);
+                setAutoBalanceChoice(null);
                 startAgain.clear();
                 lendChoice.refetch();
               }
