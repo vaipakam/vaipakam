@@ -8456,6 +8456,7 @@ export const copy = {
     needAck: A('Strict mode is on for your account, so {{pair}} needs your acknowledgement before it can be used.'),
     effectNow: B('It takes effect as soon as the transaction is confirmed.'),
     effectLater: A('It takes effect about {{span}} after it is recorded, so around {{when}}. Until then this pair stays closed to you.'),
+    earlyUnavailable: A('Could not check risk access for this pair.'),
     earlyLevel: A('This pair needs a higher risk level. You can review that step before signing.'),
     earlyLevelWait: A('Your risk level takes effect at {{when}}. You can prepare your terms while you wait.'),
     earlyPair: A('This pair needs its own risk agreement before signing.'),

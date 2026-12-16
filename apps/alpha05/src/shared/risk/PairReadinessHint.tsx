@@ -1,5 +1,6 @@
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { SupportedChain } from '../../chain/chains';
+import { useCopy } from '../copy/useCopy';
 import { WhyLink } from '../help/WhyLink';
 import { useOwnRead } from '../reads/useOwnRead';
 import { formatUtc } from '../ui/format';
@@ -15,6 +16,7 @@ export function PairReadinessHint({ chain, own, lending, collateral }: {
   lending: Hex;
   collateral: Hex;
 }) {
+  const { text } = useCopy();
   const diamond = chain.diamondAddress;
   const pair = erc20Pair(lending, collateral);
   const read = useOwnRead(['pair-readiness', diamond, pairName(pair)], async (client) => {
@@ -31,7 +33,17 @@ export function PairReadinessHint({ chain, own, lending, collateral }: {
     return { risk, agreementAt };
   });
 
-  if (read.state !== 'ready' || read.error !== null || read.data === null) return null;
+  if (read.error !== null) {
+    return (
+      <div className="pair-readiness tier-a" role="status" data-testid="pair-readiness">
+        {text('risk.earlyUnavailable')}{' '}
+        <button type="button" className="link" disabled={read.refreshing} onClick={read.refetch}>
+          {text('consent.retry')}
+        </button>
+      </div>
+    );
+  }
+  if (read.state !== 'ready' || read.data === null) return null;
   const { risk, agreementAt } = read.data;
   if (!risk.gateOn) return null;
 
