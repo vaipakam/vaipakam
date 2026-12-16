@@ -38,6 +38,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getCanonicalAssetsForChain } from '@vaipakam/lib';
 import { GOPLUS_ORIGIN, isChainOnlyBuild, type BuildEnv } from '../lib/endpoints';
 import { copy } from '../content/copy';
+import { offChainFetch } from '../lib/offChainNetwork';
 
 const TIMEOUT_MS = 6_000;
 
@@ -324,7 +325,7 @@ export async function fetchTokenSecurity(
   try {
     const ctrl = new AbortController();
     const t = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
-    const res = await fetch(
+    const res = await offChainFetch(
       `${GOPLUS_ORIGIN}/api/v1/token_security/${chainId}?contract_addresses=${address.toLowerCase()}`,
       { signal: ctrl.signal },
     );
@@ -412,7 +413,7 @@ export async function fetchTokenSecurityBatch(
     try {
       const ctrl = new AbortController();
       const t = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
-      const res = await fetch(
+      const res = await offChainFetch(
         `${GOPLUS_ORIGIN}/api/v1/token_security/${chainId}?contract_addresses=${chunk.join(',')}`,
         { signal: ctrl.signal },
       );
