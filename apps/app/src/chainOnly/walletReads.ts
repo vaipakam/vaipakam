@@ -47,11 +47,25 @@ function changed(): void {
   for (const l of listeners) l();
 }
 
-/** Drops every cached figure: the caches re-read, now through the wallet. */
+/** How many read-agains have happened: the routed screens are keyed on it. */
+let generation = 0;
+
+/** The read-again generation (`ReadSourceRemount` keys the screens on it). */
+export function walletReadGeneration(): number {
+  return generation;
+}
+
+/**
+ * Drops every cached figure and every screen's own state: the caches
+ * re-read, now through the current source, and the routed screens remount
+ * (Security, #4636 r2), so no value read earlier survives in a form.
+ * Listeners run first, while the old screens are still mounted.
+ */
 export function readAgain(): void {
   publicReads.clear();
-  changed();
   for (const l of readAgainListeners) l();
+  generation += 1;
+  changed();
 }
 
 /** Sets (or clears) the wallet the copy reads through, then reads again. */
@@ -171,6 +185,36 @@ export class NoWalletReadSource extends Error {
   }
 }
 
+/**
+ * How long a read may wait on the wallet before it goes to the public
+ * endpoint (#4636 Codex r1): a provider that never answers would otherwise
+ * hold the read, and any screen waiting on it, forever. The public answer
+ * that follows is recorded like any other, so the screen says so and a
+ * send refuses until the figures are read again through the wallet.
+ */
+export const WALLET_READ_TIMEOUT_MS = 15_000;
+
+/** The error that sends an unanswered wallet read on to the public endpoint. */
+export class WalletReadTimeout extends Error {
+  constructor(chainId: number, method: string) {
+    super(`[chain-only] the wallet did not answer ${method} on chain ${chainId} in time; reading from a public endpoint`);
+    this.name = 'WalletReadTimeout';
+  }
+}
+
+function withTimeout<T>(read: Promise<T>, chainId: number, method: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new WalletReadTimeout(chainId, method)), WALLET_READ_TIMEOUT_MS);
+  });
+  return Promise.race([read, late]).finally(() => clearTimeout(timer));
+}
+
+/** The chains on which a public endpoint answered since the last read-again. */
+export function publicReadChainIds(): readonly number[] {
+  return [...publicReads.keys()].sort((x, y) => x - y);
+}
+
 /** A transport that reads through the connected wallet on `chainId` only. */
 export function walletFirst(chainId: number): Transport {
   return custom(
@@ -180,7 +224,7 @@ export function walletFirst(chainId: number): Transport {
         if (!source || source.chainId !== chainId || !WALLET_READ_METHODS.has(method)) {
           throw new NoWalletReadSource(chainId, method);
         }
-        return source.provider.request({ method, params });
+        return withTimeout(source.provider.request({ method, params }), chainId, method);
       },
     },
     { key: 'wallet', name: 'Your wallet', retryCount: 0 },

@@ -12,6 +12,7 @@ import {
   setWalletReadSource,
   walletFirst,
   walletReadChainId,
+  WALLET_READ_TIMEOUT_MS,
 } from './walletReads';
 
 function clientWith(publicAnswer: () => unknown) {
@@ -60,6 +61,22 @@ describe('the copy reads through the wallet first (#4431)', () => {
       client.request({ method: 'eth_sign' as never, params: ['0x0', '0x0'] as never }),
     ).rejects.toThrow();
     expect(wallet.request).not.toHaveBeenCalled();
+  });
+
+  it('reads from the public endpoint when the wallet does not answer in time (#4636 Codex r1)', async () => {
+    vi.useFakeTimers();
+    try {
+      const wallet = { request: vi.fn(() => new Promise<never>(() => {})) };
+      setWalletReadSource({ provider: wallet, chainId: 1 });
+      const { client, publicRequest } = clientWith(() => '0x10');
+      const read = client.getBlockNumber({ cacheTime: 0 });
+      await vi.advanceTimersByTimeAsync(WALLET_READ_TIMEOUT_MS + 1);
+      expect(await read).toBe(16n);
+      expect(wallet.request).toHaveBeenCalled();
+      expect(publicRequest).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("takes the wallet's revert as the answer, without asking the public endpoint", async () => {

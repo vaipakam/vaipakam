@@ -1398,7 +1398,13 @@ const copySource = {
       'Some reads on {{chain}} were answered by a public endpoint ({{host}}) because your wallet could not answer them. Read them again through your wallet before you sign anything.',
       ['chain', 'host'],
     ),
+    // A page that reads another network than the line above (#4636 Codex r1).
+    readsOther: tmpl(
+      'Reads on {{chain}} for this page went to a public endpoint ({{host}}), which sees what you look up.',
+      ['chain', 'host'],
+    ),
     readAgain: 'Read again through your wallet',
+    formReset: 'The figures were read again through the new source, so this form was reset. Check the figures and fill it in again.',
     walletNotReading:
       'Before you sign, connect your wallet on this network so this copy reads the figures through it.',
     figuresFromPublic:

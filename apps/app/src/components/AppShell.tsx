@@ -48,6 +48,7 @@ import { DiagnosticsDrawer } from './DiagnosticsDrawer';
 import { getNetworkFeeConfirm, subscribeNetworkFeeConfirm } from '../data/networkFeeConfirm';
 import { NetworkBanner } from './NetworkBanner';
 import { ChainOnlyBanner } from './ChainOnlyBanner';
+import { ReadSourceRemount } from '../chainOnly/ReadSourceRemount';
 import { DelegationBanner } from './DelegationBanner';
 import { SeoMeta } from './SeoMeta';
 // UX2-008 — SanctionsBanner is the shell's ONLY eager Diamond-ABI
@@ -402,11 +403,15 @@ export function AppShell() {
               were not there. */}
           <div data-route-outlet="" style={{ display: 'contents' }}>
             <ErrorBoundary resetKey={pathname + search}>
-              <LegalGate>
-                <Suspense fallback={<EmptyState icon={LoaderCircle} title={copy.chrome.loading} />}>
-                  <Outlet />
-                </Suspense>
-              </LegalGate>
+              {/* #4431 — in the chain-only copy, a change of read source
+                  remounts the routed screens; the hosted app is unchanged. */}
+              <ReadSourceRemount>
+                <LegalGate>
+                  <Suspense fallback={<EmptyState icon={LoaderCircle} title={copy.chrome.loading} />}>
+                    <Outlet />
+                  </Suspense>
+                </LegalGate>
+              </ReadSourceRemount>
             </ErrorBoundary>
           </div>
         </main>
