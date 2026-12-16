@@ -57,6 +57,7 @@ test('free WETH is withdrawn to this wallet at once: more than is free is refuse
   await page.goto('/vault');
   await connectWallet(page);
   await page.getByTestId(`vault-withdraw-open-${WETH_KEY}`).click({ timeout: 60_000 });
+  await expect(page.getByRole('heading', { name: 'Withdraw to your wallet', exact: true, level: 2 })).toBeFocused();
   const form = page.getByTestId('vault-withdraw-form');
   await expect(form).toContainText('Free to withdraw now: 0.03 WETH', { timeout: 30_000 });
   const amount = page.getByTestId('vault-withdraw-amount');

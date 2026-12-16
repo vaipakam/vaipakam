@@ -2417,13 +2417,10 @@ export const copy = {
     collections: A(
       'Your deposit record also names these NFT collections. It keeps no token ids, so only a token one of your loans or offers names is listed above; others you deposited are not. To withdraw one, name its token id.',
     ),
-    discoveryNote: A(
-      'Listed: every asset you deposited or were paid into the vault, every asset of a loan you were ever party to or hold a position in, every asset of an offer you ever made, and what every standing offer of yours lends, cancelled ones too. An asset sent to the vault by a plain transfer is listed apart, under Unrecognised items.',
-    ),
+    discoveryNote: A('Look under Unrecognised items for assets transferred directly to your vault.'),
     listIncomplete: A('Your deposit record was not read to its end, so an asset you deposited may be missing.'),
     positionsIncomplete: A('Your loans, offers and standing offers were not all read, so an asset one of them put in your vault may be missing.'),
     positionsFailed: A('Your loans and offers could not be read ({{reason}}), so only deposited assets are listed.'),
-    nextSlices: B('For the full Protection page, use the current app until it comes here.'),
     openCurrent: B('Open the current app'),
     createTitle: B('Create your vault'),
     rowOwner: B('Vault for'),
@@ -2443,7 +2440,7 @@ export const copy = {
     legCreated: B('Vault created at {{vault}}'),
     whySummary: B('What your vault is, and what each figure means'),
     why: C(
-      'Your vault is a contract the protocol creates for your wallet alone; nothing in it is pooled with anyone else’s. "In your vault" is what the protocol counts as yours there: the smaller of what the vault holds and what the protocol recorded, so a token sent in by a plain transfer never raises it until you adopt it. "Free to withdraw now" is the protocol’s own answer after everything your loans, offers, claims, reserves, lending intents and queued payouts keep; the app never works it out itself, and a queued payout is not free. "Held by your positions" is the rest, released only by those positions. With protected mode on, a withdrawal waits out your account’s delay in the payout queue.',
+      'Your vault is a contract the protocol creates for your wallet alone; nothing in it is pooled with anyone else’s. "In your vault" is what the protocol counts as yours there: the smaller of what the vault holds and what the protocol recorded, so a token sent in by a plain transfer never raises it until you adopt it. "Free to withdraw now" is the protocol’s own answer after everything your loans, offers, claims, reserves, lending intents and queued payouts keep; the app never works it out itself, and a queued payout is not free. "Held by your positions" is the rest, released only by those positions. With protected mode on, a withdrawal waits out your account’s delay in the payout queue. The app lists assets you deposited or were paid, assets from loans you joined or hold, and assets from offers and Auto-lend, including cancelled ones.',
       'vault-holdings',
     ),
   },
@@ -2453,7 +2450,7 @@ export const copy = {
     cardUnavailable: A('Protected mode is unavailable on this network’s protocol, so there is nothing to turn on here. It is not off; it does not exist.'),
     cardModeUnread: A('Whether protected mode is on could not be read, so no safety control is offered. Do not assume it is off.'),
     cardRetired: A('A replacement retired this wallet. {{address}} manages this account now, so its safety controls are that wallet’s.'),
-    cardMore: B('Payout destinations and your saved addresses are on the Protection page.'),
+    cardMore: B('Manage payout destinations and saved addresses'),
     queueTitle: B('Your payout queue'),
     stateOff: A('Protected mode is off: a withdrawal reaches your wallet at once.'),
     offLead: B('With it on, every payout to your wallet waits a delay you can cancel in.'),
