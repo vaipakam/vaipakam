@@ -1,0 +1,13 @@
+{
+  "name": "vaipakam-tool-car-verify",
+  "private": true,
+  "description": "#4431: checks a CAR of the chain-only copy independently of the packer. Its own CAR reader and block hashing; dag-pb and UnixFS are only decoded. Pinned by the package-lock.json beside this file. Install with `npm ci --ignore-scripts`.",
+  "license": "UNLICENSED",
+  "type": "module",
+  "dependencies": {
+    "@ipld/dag-cbor": "9.2.7",
+    "@ipld/dag-pb": "4.2.0",
+    "ipfs-unixfs": "11.2.5",
+    "multiformats": "13.4.2"
+  }
+}

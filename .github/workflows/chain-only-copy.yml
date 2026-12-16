@@ -1,0 +1,215 @@
+name: Chain-only copy
+
+# #4431 part 6 — builds the chain-only copy of the app (the copy published on
+# IPFS, which reads only the chain), checks it, proves the build reproducible,
+# records its content address and checks the archive independently.
+#
+# What it does, in order:
+#   1. `pnpm build:copy`: the copy build plus its checks
+#      (`apps/app/scripts/check-chain-only-copy.mjs`): the page policy, the
+#      bundle scan, every route in a browser under the real policy, and no
+#      Cloudflare host files in the output.
+#   2. A second, separate build of the same commit.
+#   3. Packs each build into a CAR (content-addressed archive) with the
+#      packer in tools/ipfs-car, whose whole dependency tree is pinned by its
+#      own package-lock.json (installed with `npm ci --ignore-scripts`, apart
+#      from the workspace lockfile), with no wrapping directory, so the root
+#      CID is the copy's own folder. The two root CIDs must be equal.
+#   4. Checks each CAR with tools/car-verify, which does not use the packer:
+#      its own CAR reader hashes every block against its CID, the root must
+#      be the CID the packer printed, and the files in the CAR must equal the
+#      built files by path and sha256, none extra, none missing. A self-check
+#      then alters one built file and requires the verifier to refuse it.
+#   5. Uploads the CAR and a provenance record (CID, commit, tool versions
+#      and lockfile hashes, the CAR's sha256, every file's sha256) as the
+#      run's artifact, and writes the CID to the run summary.
+#
+# What it does NOT do: publish. Pinning, the ENS content hash and the DNSLink
+# record are owner steps, taken by hand from this job's artifact for a tagged
+# commit after re-running the verifier (docs/procedures/ChainOnlyCopyPublish.md);
+# this job holds no secret and writes nothing outside its own artifact.
+#
+# CI policy (owner decision 2026-12-15): runs on PRs into main, main pushes
+# and by hand (the owner runs it by hand on a release tag); never on
+# part-PRs into wave branches. No pull_request_target.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'apps/app/**'
+      - 'apps/www/src/pages/terms/**'
+      - 'packages/**'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/chain-only-copy.yml'
+      - 'tools/ipfs-car/**'
+      - 'tools/car-verify/**'
+  push:
+    branches: [main]
+    paths:
+      - 'apps/app/**'
+      - 'apps/www/src/pages/terms/**'
+      - 'packages/**'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/chain-only-copy.yml'
+      - 'tools/ipfs-car/**'
+      - 'tools/car-verify/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chain-only-copy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  copy:
+    name: build, check and address the copy
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install workspace deps
+        run: pnpm install --frozen-lockfile
+
+      # Same fallback as app-e2e.yml: when apt cannot reach the Ubuntu
+      # mirrors, the browser is installed alone.
+      - name: Install Playwright Chromium
+        run: |
+          pnpm --filter @vaipakam/app exec playwright install --with-deps chromium || {
+            echo "::warning::apt could not install Playwright's system packages; installing the browser alone"
+            pnpm --filter @vaipakam/app exec playwright install chromium
+          }
+
+      - name: Build and check the copy
+        run: pnpm --filter @vaipakam/app run build:copy
+
+      - name: Build the copy again, apart
+        working-directory: apps/app
+        env:
+          VITE_BUILD_MODE: chain-only
+        run: pnpm exec vite build --outDir "$RUNNER_TEMP/copy-again" --emptyOutDir
+
+      # Both tools are installed from their own committed lockfiles, with
+      # no install scripts run.
+      - name: Install the packer and the verifier (pinned)
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund --prefix tools/ipfs-car
+          npm ci --ignore-scripts --no-audit --no-fund --prefix tools/car-verify
+
+      # The verifier's own refusals on hand-built archives, before it is
+      # trusted with the real ones.
+      - name: Verifier self-tests
+        run: node --test tools/car-verify/verify-car.test.mjs
+
+      - name: Address both builds and compare
+        id: address
+        run: |
+          set -euo pipefail
+          pack=tools/ipfs-car/node_modules/.bin/ipfs-car
+          first=$("$pack" pack apps/app/dist-copy --no-wrap --output "$RUNNER_TEMP/chain-only-copy.car")
+          second=$("$pack" pack "$RUNNER_TEMP/copy-again" --no-wrap --output "$RUNNER_TEMP/again.car")
+          echo "first build:  $first"
+          echo "second build: $second"
+          if [ "$first" != "$second" ]; then
+            echo "::error::The two builds of this commit have different content addresses ($first, $second): the copy build is not reproducible."
+            diff -r apps/app/dist-copy "$RUNNER_TEMP/copy-again" | head -40 || true
+            exit 1
+          fi
+          case "$first" in
+            bafy*) ;;
+            *) echo "::error::the packer did not print a CID: $first"; exit 1 ;;
+          esac
+          echo "cid=$first" >> "$GITHUB_OUTPUT"
+
+      - name: Check each CAR independently
+        env:
+          CID: ${{ steps.address.outputs.cid }}
+        run: |
+          set -euo pipefail
+          node tools/car-verify/verify-car.mjs "$RUNNER_TEMP/chain-only-copy.car" apps/app/dist-copy "$CID" --json "$RUNNER_TEMP/files.json"
+          node tools/car-verify/verify-car.mjs "$RUNNER_TEMP/again.car" "$RUNNER_TEMP/copy-again" "$CID"
+
+      # The verifier must refuse a build that differs from the CAR by one
+      # byte, or its OK above proves nothing.
+      - name: Self-check the verifier
+        env:
+          CID: ${{ steps.address.outputs.cid }}
+        run: |
+          set -euo pipefail
+          cp -r apps/app/dist-copy "$RUNNER_TEMP/altered"
+          printf ' ' >> "$RUNNER_TEMP/altered/index.html"
+          if node tools/car-verify/verify-car.mjs "$RUNNER_TEMP/chain-only-copy.car" "$RUNNER_TEMP/altered" "$CID"; then
+            echo "::error::the verifier accepted an altered build"
+            exit 1
+          fi
+
+      - name: Write the provenance record
+        env:
+          CID: ${{ steps.address.outputs.cid }}
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("node:fs");
+            const crypto = require("node:crypto");
+            const sha = (p) => crypto.createHash("sha256").update(fs.readFileSync(p)).digest("hex");
+            const version = (p) => JSON.parse(fs.readFileSync(p, "utf8")).version;
+            const record = {
+              cid: process.env.CID,
+              commit: process.env.GITHUB_SHA,
+              ref: process.env.GITHUB_REF,
+              car: { file: "chain-only-copy.car", sha256: sha(process.env.RUNNER_TEMP + "/chain-only-copy.car") },
+              tools: {
+                node: process.version,
+                packer: {
+                  "ipfs-car": version("tools/ipfs-car/node_modules/ipfs-car/package.json"),
+                  command: "ipfs-car pack <dir> --no-wrap",
+                  lockfileSha256: sha("tools/ipfs-car/package-lock.json"),
+                },
+                verifier: {
+                  script: "tools/car-verify/verify-car.mjs",
+                  scriptSha256: sha("tools/car-verify/verify-car.mjs"),
+                  lockfileSha256: sha("tools/car-verify/package-lock.json"),
+                },
+              },
+              files: JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + "/files.json", "utf8")),
+            };
+            fs.writeFileSync(process.env.RUNNER_TEMP + "/chain-only-copy.json", JSON.stringify(record, null, 2) + "\n");
+          '
+          head -c 1200 "$RUNNER_TEMP/chain-only-copy.json"
+
+      - name: Upload the copy
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: chain-only-copy-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/chain-only-copy.car
+            ${{ runner.temp }}/chain-only-copy.json
+          retention-days: 90
+          if-no-files-found: error
+
+      - name: Summary
+        env:
+          CID: ${{ steps.address.outputs.cid }}
+        run: |
+          {
+            echo "### Chain-only copy"
+            echo ""
+            echo "Content address (CID): \`$CID\`"
+            echo ""
+            echo "Two separate builds of \`$GITHUB_SHA\` gave this same address, and the verifier checked every block and file of the CAR against the build. The CAR and its provenance record are this run's artifact. Nothing was published: publishing follows docs/procedures/ChainOnlyCopyPublish.md."
+          } >> "$GITHUB_STEP_SUMMARY"
