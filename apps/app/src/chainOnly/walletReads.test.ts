@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createPublicClient, custom, fallback } from 'viem';
+import { createPublicClient, custom, fallback, TimeoutError } from 'viem';
 import { mainnet } from 'viem/chains';
 import { QueryClient } from '@tanstack/react-query';
 import { copy } from '../content/copy';
@@ -149,6 +149,38 @@ describe('figures put into a transaction were read through the wallet (#4431, Se
     expect(() => assertFiguresReadThroughWallet({ chain: { id: 1 } }, beginFlow(), CHAIN_ONLY)).toThrow(FiguresNotFromWalletError);
     readAgain();
     expect(() => assertFiguresReadThroughWallet({ chain: { id: 1 } }, beginFlow(), CHAIN_ONLY)).not.toThrow();
+  });
+
+  it('counts a revert the public endpoint answered with, and refuses the send (Codex #4636 r5)', async () => {
+    const wallet = {
+      request: vi.fn(async () => {
+        throw Object.assign(new Error('internal error'), { code: -32603 });
+      }),
+    };
+    setWalletReadSource({ provider: wallet, chainId: 1, account: '0x01' });
+    const revert = Object.assign(new Error('execution reverted'), { code: 3, data: '0x' });
+    const client = createPublicClient({
+      chain: mainnet,
+      transport: fallback([
+        walletFirst(1),
+        countedPublic(1, custom({ request: async () => { throw revert; } }, { retryCount: 0 })),
+      ]),
+    });
+    await expect(client.call({ to: '0x0000000000000000000000000000000000000001', data: '0x' })).rejects.toThrow();
+    expect(publicReadMethods(1)).toEqual(['eth_call']);
+    expect(() => assertFiguresReadThroughWallet({ chain: { id: 1 } }, beginFlow(), CHAIN_ONLY)).toThrow(FiguresNotFromWalletError);
+  });
+
+  it('does not count a public request that got no reply (a timeout)', async () => {
+    const client = createPublicClient({
+      chain: mainnet,
+      transport: countedPublic(
+        1,
+        custom({ request: async () => { throw new TimeoutError({ body: {}, url: 'https://rpc.example' }); } }, { retryCount: 0 }),
+      ),
+    });
+    await expect(client.getBlockNumber({ cacheTime: 0 })).rejects.toThrow();
+    expect(publicReadMethods(1)).toEqual([]);
   });
 
   it('does not count a public answer to a request sent before the read-again (#4636 Codex r2)', async () => {

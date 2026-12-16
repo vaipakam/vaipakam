@@ -17,12 +17,13 @@ const TOKEN = `0x${'03'.repeat(20)}` as const;
 
 /** One token on one chain; an approve takes effect when its receipt is read. */
 const chain = vi.hoisted(() => {
-  const state = { allowance: 0n, pending: null as bigint | null, sent: [] as bigint[], readFails: false };
+  const state = { allowance: 0n, pending: null as bigint | null, sent: [] as bigint[], readFails: false, hold: null as Promise<void> | null };
   const publicClient = {
     readContract: async (call: { functionName: string }) => {
       if (call.functionName === 'symbol') return 'USDC';
       if (call.functionName === 'decimals') return 6;
       if (state.readFails) throw new Error('read failed');
+      if (state.hold) await state.hold;
       return state.allowance;
     },
     getBlockNumber: async () => 100n,
@@ -59,7 +60,7 @@ vi.mock('../chain/receiptSync', () => ({
 import { ensureAllowance, trackApproval } from '../contracts/erc20';
 import { copy } from '../content/copy';
 import { StandingApprovalNotice } from './StandingApprovalNotice';
-import { clearStandingApproval, standingApprovals } from './standingApprovals';
+import { clearStandingApproval, noteStandingApproval, standingApprovals } from './standingApprovals';
 import { beginFlow, readAgain, setWalletReadSource } from './walletReads';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -74,6 +75,7 @@ beforeEach(() => {
   chain.state.allowance = 0n;
   chain.state.sent.length = 0;
   chain.state.readFails = false;
+  chain.state.hold = null;
   for (const a of standingApprovals()) clearStandingApproval(a);
   setWalletReadSource({ provider: { request: async () => '0x1' }, chainId: 1, account: ACCOUNT });
 });
@@ -83,6 +85,41 @@ afterEach(() => {
 });
 
 describe('an approval left by a stopped cleanup stays visible (#4431, Security #4636 r3)', () => {
+  it('a later record is never cleared by an earlier record\'s cached zero (Codex #4636 r5)', async () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <StandingApprovalNotice />
+        </QueryClientProvider>,
+      ),
+    );
+    const target = { chainId: 1, token: TOKEN, owner: ACCOUNT, spender: DIAMOND } as const;
+    // An earlier record reads zero and goes; its zero stays in the cache.
+    await act(async () => noteStandingApproval(target));
+    await settle();
+    expect(standingApprovals()).toHaveLength(0);
+    // A later cleanup fails with the approval in force; its read is held.
+    chain.state.allowance = 1_000_000n;
+    let release: () => void = () => {};
+    chain.state.hold = new Promise<void>((r) => (release = r));
+    await act(async () => noteStandingApproval(target));
+    await settle();
+    expect(standingApprovals()).toHaveLength(1);
+    // Once its own read arrives, the notice says what it reads.
+    await act(async () => release());
+    await settle();
+    expect(standingApprovals()).toHaveLength(1);
+    expect(host.querySelector('[data-testid="chain-only-standing-approval"]')?.textContent).toContain(
+      copy.chainOnlyCopy.standingApproval('USDC', '1 USDC'),
+    );
+    await act(async () => root.unmount());
+    host.remove();
+  });
+
   it('records it, reads it from the chain, and removes it as a new step', async () => {
     const publicClient = chain.publicClient as unknown as PublicClient;
     const walletClient = chain.walletClient as unknown as WalletClient;
