@@ -264,6 +264,7 @@ export function LoanClaim({ loanId, side, chain, own, meta, onClose }: LoanClaim
         </Notice>
       )}
       <ActionFlow
+        finishOptions={{ collapseReceipt: true }}
         tx={tx}
         identity={identity}
         reviewedFor={review?.identity ?? tx.frozen?.identity ?? identity}

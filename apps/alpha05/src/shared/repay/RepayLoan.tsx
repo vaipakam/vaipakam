@@ -332,6 +332,7 @@ export function RepayLoan({ loanId, chain, own, meta, onClose, namedHolder }: Re
         </Notice>
       )}
       <ActionFlow
+        finishOptions={{ collapseReceipt: true }}
         tx={tx}
         publicQueue
         identity={identity}
