@@ -15,6 +15,7 @@ import {
   type BasketMatchIo,
   type BasketSendOutcome,
 } from '../src/basketMatch';
+import { TermsNotCurrent } from '../src/termsRefusal';
 import { offerMatchUnits, partitionByBucket, termsFit, type MatchPreview, type OfferLite } from '../src/matcher';
 
 const ZERO = '0x0000000000000000000000000000000000000000' as const;
@@ -63,12 +64,15 @@ const ok = (amount: bigint, remaining: bigint): MatchPreview => ({
   lenderRemainingPostMatch: remaining,
 });
 
+type WalkIo = Omit<BasketMatchIo, 'termsSide'> & Partial<Pick<BasketMatchIo, 'termsSide'>>;
+
 function walk(
   offers: OfferLite[],
   legs: Map<bigint, Set<string>>,
-  io: BasketMatchIo,
+  io: WalkIo,
   uncertain = new Set<string>(),
   left: { previews: number; submits: number } = { previews: 2000, submits: 25 },
+  notCurrent = new TermsNotCurrent(),
 ) {
   const book = partitionByBucket(offers);
   const lines: string[] = [];
@@ -77,10 +81,11 @@ function walk(
     legs,
     termsFit,
     uncertainBorrowers: uncertain,
+    notCurrent,
     passEndMs: Date.now() + 60_000,
     previewsLeft: left.previews,
     submitsLeft: left.submits,
-    io,
+    io: { termsSide: async () => null, ...io },
     log: (l) => lines.push(l),
   }).then((r) => ({ r, lines }));
 }
@@ -162,7 +167,7 @@ describe('runBasketMatchWalk', () => {
     const L4 = lender(4n, C);
     legs.set(4n, new Set([WETH.toLowerCase()]));
     const sent: string[] = [];
-    const io: BasketMatchIo = {
+    const io: WalkIo = {
       preview: async (L, Bo) => ok(Bo.amount, L.amountMax - L.amountFilled - Bo.amount),
       submit: async (L, Bo) => {
         sent.push(`${L.id}:${Bo.id}`);
@@ -175,7 +180,7 @@ describe('runBasketMatchWalk', () => {
   });
 
   it('logs a simulated refusal by name and sends nothing for it', async () => {
-    const io: BasketMatchIo = {
+    const io: WalkIo = {
       preview: async () => ok(1_000n, 4_000n),
       submit: async (): Promise<BasketSendOutcome> => ({ kind: 'refused', reason: 'BasketOpeningRefused' }),
     };
@@ -186,7 +191,7 @@ describe('runBasketMatchWalk', () => {
 
   it('skips a preview that is not Ok without sending', async () => {
     let submits = 0;
-    const io: BasketMatchIo = {
+    const io: WalkIo = {
       preview: async () => ({ ...ok(0n, 0n), errorCode: 7 }),
       submit: async () => {
         submits += 1;
@@ -199,7 +204,7 @@ describe('runBasketMatchWalk', () => {
   });
 
   it('stops when the keeper capacity is spent', async () => {
-    const io: BasketMatchIo = {
+    const io: WalkIo = {
       preview: async () => ({ ...ok(0n, 0n), errorCode: 18 }),
       submit: async () => ({ kind: 'matched' }),
     };
@@ -209,7 +214,7 @@ describe('runBasketMatchWalk', () => {
   });
 
   it('backs off the lender and the borrower after an uncertain send', async () => {
-    const io: BasketMatchIo = {
+    const io: WalkIo = {
       preview: async () => ok(1_000n, 4_000n),
       submit: async () => ({ kind: 'uncertain' }),
     };
@@ -220,7 +225,7 @@ describe('runBasketMatchWalk', () => {
 
   it('passes over a borrower another step left in flight', async () => {
     let previews = 0;
-    const io: BasketMatchIo = {
+    const io: WalkIo = {
       preview: async () => {
         previews += 1;
         return ok(1_000n, 4_000n);
@@ -232,7 +237,7 @@ describe('runBasketMatchWalk', () => {
   });
 
   it('stops at a deferred send', async () => {
-    const io: BasketMatchIo = {
+    const io: WalkIo = {
       preview: async () => ok(1_000n, 4_000n),
       submit: async () => ({ kind: 'deferred' }),
     };
@@ -251,7 +256,7 @@ describe('runBasketMatchWalk', () => {
       offers.push(borrower(BigInt(200 + i), bc));
       many.set(BigInt(200 + i), new Set([WETH.toLowerCase()]));
     }
-    const io: BasketMatchIo = {
+    const io: WalkIo = {
       preview: async () => ok(1_000n, 1n),
       submit: async () => ({ kind: 'matched' }),
     };
@@ -269,7 +274,7 @@ describe('runBasketMatchWalk', () => {
       many.set(BigInt(300 + i), new Set([WETH.toLowerCase()]));
       many.set(BigInt(400 + i), new Set([WETH.toLowerCase()]));
     }
-    const io: BasketMatchIo = {
+    const io: WalkIo = {
       preview: async () => ok(1_000n, 1n),
       submit: async () => ({ kind: 'matched' }),
     };
@@ -277,6 +282,31 @@ describe('runBasketMatchWalk', () => {
     expect(sends.r.attempts).toBe(2);
     const previews = await walk(offers.map((o) => ({ ...o, amountFilled: 0n })), many, io, new Set(), { previews: 3, submits: 25 });
     expect(previews.r.previews).toBe(3);
+  });
+
+  it('passes over a wallet the Terms rule refused, for the rest of the run', async () => {
+    const notCurrent = new TermsNotCurrent();
+    let previews = 0;
+    const io: WalkIo = {
+      preview: async () => {
+        previews += 1;
+        return ok(1_000n, 4_000n);
+      },
+      submit: async () => ({ kind: 'refused', reason: 'TermsNotAccepted' }),
+      termsSide: async () => ({ side: 'b', block: { wallet: B, version: 4 } }),
+    };
+    const legs2 = new Map<bigint, Set<string>>([
+      [1n, new Set([WETH.toLowerCase()])],
+      [5n, new Set([WETH.toLowerCase()])],
+      [2n, new Set([WETH.toLowerCase()])],
+      [6n, new Set([WETH.toLowerCase()])],
+    ]);
+    // Borrower creator B has two offers; after the first refusal the second is
+    // not previewed.
+    await walk([lender(1n, A), lender(5n, C), borrower(2n, B), borrower(6n, B)], legs2, io, new Set(), undefined, notCurrent);
+    expect(notCurrent.has(B)).toBe(true);
+    expect(previews).toBe(1);
+    expect(notCurrent.summary()).toContain('version 4');
   });
 });
 

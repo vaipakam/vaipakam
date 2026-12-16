@@ -2563,12 +2563,15 @@ async function runOfferMatcherTickForChain(
       legs: basketLegs,
       termsFit,
       uncertainBorrowers,
+      notCurrent,
       passEndMs: passEnd,
       previewsLeft: basketPreviewsLeft,
       submitsLeft: basketSubmitsLeft,
       io: {
         preview: (L, B, deadlineMs) => beforeDeadline(previewBasketMatch(ctx, L.id, B.id), deadlineMs, null),
         submit: (L, B, p, deadlineMs) => submitBasketMatch(ctx, L.id, B.id, p, deadlineMs),
+        termsSide: (L, B, deadlineMs) =>
+          beforeDeadline(termsSideOf(ctx.client, ctx.diamond, L.creator, B.creator), deadlineMs, null),
       },
       log: (line) => console.log(`[matcher] chain=${ctx.chainId} ${line}`),
     });

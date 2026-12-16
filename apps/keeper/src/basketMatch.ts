@@ -41,6 +41,7 @@ import { ownReceipt } from './ownReceipt';
 import { reportSendError } from './submissionQueue';
 import { revertErrorName } from '@vaipakam/lib/contractRevert';
 import { summarizeFailure } from '@vaipakam/lib/errorDescription';
+import { MATCH_ERR_TERMS_NOT_ACCEPTED, TERMS_REFUSAL, TermsNotCurrent, type TermsSide } from './termsRefusal';
 
 /** The three basket reads and the send, from the combined Diamond ABI so a
  *  later move of a host cannot leave a call unencodable, with every error the
@@ -164,6 +165,9 @@ export type BasketSendOutcome =
 export interface BasketMatchIo {
   preview(L: OfferLite, B: OfferLite, deadlineMs: number): Promise<MatchPreview | null>;
   submit(L: OfferLite, B: OfferLite, p: MatchPreview, deadlineMs: number): Promise<BasketSendOutcome>;
+  /** Which side the Terms rule refuses (`openingBlocker`), asked after a
+   *  `TermsNotAccepted` refusal; null when it could not be read. */
+  termsSide(L: OfferLite, B: OfferLite, deadlineMs: number): Promise<TermsSide>;
 }
 
 export interface BasketWalkArgs {
@@ -175,6 +179,10 @@ export interface BasketWalkArgs {
   termsFit(L: OfferLite, B: OfferLite): boolean;
   /** Borrowers another step of this run left in flight. */
   uncertainBorrowers: ReadonlySet<string>;
+  /** The run's wallets not current on the Terms, shared with the ordinary
+   *  walk: their pairs are passed over, and a refusal here is added to it so
+   *  the run's one summary line names the wallet and version. */
+  notCurrent: TermsNotCurrent;
   passEndMs: number;
   /** What is left of the matcher's shared per-run limits after the ordinary
    *  walk; the step takes the lower of these and its own caps. */
@@ -213,6 +221,14 @@ export async function runBasketMatchWalk(args: BasketWalkArgs): Promise<BasketWa
   const uncertain = new Set<string>();
   const maxPreviews = Math.max(0, Math.min(BASKET_MAX_PREVIEWS_PER_RUN, args.previewsLeft));
   const maxSends = Math.max(0, Math.min(BASKET_MAX_SUBMITS_PER_RUN, args.submitsLeft));
+  /** A Terms refusal: learn which side it is and pass over that wallet's
+   *  other pairs for the rest of the run (#3734), as the ordinary walk does. */
+  const noteTerms = async (L: OfferLite, B: OfferLite) => {
+    const t = await args.io.termsSide(L, B, args.passEndMs);
+    if (t === null) return;
+    args.notCurrent.note(t.side === 'a' ? L.creator : B.creator, t.block);
+    if (t.side === 'a') doneLenders.add(L);
+  };
   const res: BasketWalkResult = { previews: 0, submits: 0, attempts: 0, refused: 0, capacitySpent: false, uncertainBorrowers: uncertain };
   const skip = (L: OfferLite, B: OfferLite) => {
     const b = B.id.toString();
@@ -220,6 +236,8 @@ export async function runBasketMatchWalk(args: BasketWalkArgs): Promise<BasketWa
       doneBorrowers.has(b) ||
       uncertain.has(b) ||
       args.uncertainBorrowers.has(b) ||
+      args.notCurrent.has(L.creator) ||
+      args.notCurrent.has(B.creator) ||
       !args.termsFit(L, B) ||
       !basketFit(L, B, args.legs)
     );
@@ -238,11 +256,19 @@ export async function runBasketMatchWalk(args: BasketWalkArgs): Promise<BasketWa
       res.capacitySpent = true;
       break;
     }
+    if (p && p.errorCode === MATCH_ERR_TERMS_NOT_ACCEPTED) {
+      await noteTerms(L, B);
+      continue;
+    }
     if (!p || p.errorCode !== MATCH_ERR_OK) continue;
     if (stop()) break;
     const out = await args.io.submit(L, B, p, args.passEndMs);
     if (out.kind === 'refused') {
       res.refused += 1;
+      if (out.reason === TERMS_REFUSAL) {
+        await noteTerms(L, B);
+        continue;
+      }
       args.log(`basket match lender=${L.id} borrower=${B.id} refused in simulation: ${out.reason}`);
       continue;
     }
