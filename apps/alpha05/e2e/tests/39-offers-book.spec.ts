@@ -107,6 +107,7 @@ test('a borrower takes an offer whole from its page, and the page reads it back 
   await connectWallet(page);
   await expect(page.getByTestId('offer-state')).toHaveText('Open', { timeout: 60_000 });
   await page.getByTestId('offer-page-take').click();
+  await expect(page.getByRole('group', { name: 'Review offer' })).toBeFocused();
 
   const review = page.locator(`.accept-offer[data-offer-id="${id}"]`);
   const receipt = review.locator('.receipt');
@@ -120,6 +121,9 @@ test('a borrower takes an offer whole from its page, and the page reads it back 
   const finish = review.locator('[data-phase="measured"]');
   await expect(finish).toHaveAttribute('data-verdict', 'done', { timeout: 90_000 });
   await expect(finish).toContainText('with you as the borrower');
+  await expect(finish.locator('.finish-receipt')).not.toHaveAttribute('open', '');
+  await finish.getByText('View receipt', { exact: true }).click();
+  await expect(finish.locator('.receipt')).toBeVisible();
   expect(flags.sentTransactions).toBeGreaterThan(sent);
   expect((await sc.read<{ accepted: boolean }>('getOffer', [offerId])).accepted).toBe(true);
   expect(await sc.pub.readContract({ address: tliq, abi: erc20Abi, functionName: 'allowance', args: [borrower, sc.diamond] })).toBe(0n);

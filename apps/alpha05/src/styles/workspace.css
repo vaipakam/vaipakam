@@ -86,7 +86,7 @@
   border-block-start: 1px solid var(--border);
 }
 
-#offers-mine {
+#offers-mine, .offer-review-start {
   scroll-margin-block-start: 84px;
 }
 

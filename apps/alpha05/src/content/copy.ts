@@ -5491,6 +5491,7 @@ export const copy = {
     filledOther: B('This offer was taken and became a loan.'),
     cancelledNote: B('This offer was cancelled; nothing more can happen to it.'),
     actionTitle: B('What you can do'),
+    reviewTitle: B('Review offer'),
     connectTake: B('Connect a wallet to take this offer.'),
     connectCleanUp: B('Connect a wallet to clean up this offer; what it returns goes to its creator.'),
     elsewhereNft: B('Taking an offer with NFT collateral comes to this app later; use the current app for now.'),
