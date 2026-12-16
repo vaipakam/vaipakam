@@ -255,36 +255,32 @@ export function BorrowPage() {
           </Notice>
         </div>
       )}
+      {ready && !flowOpen && connected && walletChain && own && requestPair?.standard === 'erc20' && (
+        <section className="borrow-section" aria-labelledby="borrownow-form-title">
+          <a className="borrow-market-link" href="#borrow-matches">{text('borrow.browseOffers')}</a>
+          <BorrowNowForm chain={walletChain} lending={requestPair.lending} collateral={requestPair.collateral} meta={meta} disabled={takeDisabled} onReview={reviewNow} />
+        </section>
+      )}
       {chain && ready && !flowOpen && connected && walletChain !== null && <MatchingOffers role="borrower" view={view} meta={meta} onTake={take} takeDisabled={takeDisabled} />}
       {chain && ready && !flowOpen && connected && walletChain !== null && (
-        <section className="borrow-section borrow-ways" aria-labelledby="borrow-ways">
-          <h2 id="borrow-ways">{text('borrow.waysTitle')}</h2>
-          <div className="ways">
-            <div className="way" data-way="now">
-              {own && walletChain && requestPair?.standard === 'erc20' && (
-                <BorrowNowForm chain={walletChain} lending={pair.lending!} collateral={pair.collateral!} meta={meta} disabled={takeDisabled} onReview={reviewNow} />
-              )}
-            </div>
-            <div className="way request-open" data-way="own">
-              <h3>{text('borrow.wayOwn')}</h3>
-              <p className="tier-b">{text(requestPair === null || requestPair.standard === 'erc20' ? 'request.openLead' : 'request.openLeadNft')}</p>
-              <StandingLenders diamond={diamond} lending={pair.lending!} collateral={pair.collateral!} meta={meta} account={address ?? null} />
-              {armContext !== null && (
-                <p className="tier-b" data-testid="request-held-for-tariff">
-                  {format('request.heldForTariff', { id: armContext.offerId.toString() })}
-                </p>
-              )}
-              <button
-                type="button"
-                className="btn"
-                disabled={takeDisabled || requestPair === null || armContext !== null}
-                onClick={() => setComposing(true)}
-                data-testid="request-open"
-              >
-                {text('request.open')}
-              </button>
-            </div>
-          </div>
+        <section className="borrow-section request-open" aria-labelledby="borrow-custom-request">
+          <h2 id="borrow-custom-request">{text('borrow.wayOwn')}</h2>
+          <p className="tier-b">{text(requestPair === null || requestPair.standard === 'erc20' ? 'request.openLead' : 'request.openLeadNft')}</p>
+          <StandingLenders diamond={diamond} lending={pair.lending!} collateral={pair.collateral!} meta={meta} account={address ?? null} />
+          {armContext !== null && (
+            <p className="tier-b" data-testid="request-held-for-tariff">
+              {format('request.heldForTariff', { id: armContext.offerId.toString() })}
+            </p>
+          )}
+          <button
+            type="button"
+            className="btn"
+            disabled={takeDisabled || requestPair === null || armContext !== null}
+            onClick={() => setComposing(true)}
+            data-testid="request-open"
+          >
+            {text('request.open')}
+          </button>
         </section>
       )}
       {composing === true && draft === null && choice === null && armContext === null && !termsOpen && walletChain && own && requestPair && (
