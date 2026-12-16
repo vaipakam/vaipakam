@@ -52,6 +52,13 @@ export function Shell() {
   const { preference, resolved, setPreference } = useTheme();
   const { caps, stale, chainId, error } = useCapabilities();
   const world = useWorldRail();
+  const { freshness } = world;
+  const indexWarning = freshness.kind !== 'fresh' || freshness.refreshError !== null || freshness.halted !== null;
+  const marketStatus = (
+    <div className="stamp-row">
+      <FreshnessStamp freshness={freshness} push={world.push.state} onRefresh={world.refresh} sources={world.sources} />
+    </div>
+  );
   // #3734: the page body waits until the connected wallet's Terms are settled.
   const holdPage = useTermsHoldsPage();
   const { text, format } = useCopy();
@@ -71,6 +78,7 @@ export function Shell() {
   const basicNav = nav.filter((e) => e.tier === 'basic');
   const advancedNav = nav.filter((e) => e.tier !== 'basic');
   const advancedLabel = useId();
+  const statusLabel = useId();
   const navLink = (e: (typeof nav)[number]) => (
     <NavLink key={e.path} to={e.path} end={e.path === '/'} onClick={closeMenu}>
       <PlaceIcon place={e.path} />
@@ -282,31 +290,12 @@ export function Shell() {
       <div className="notice tier-a" role="status">
         {text('shell.underConstruction')}
       </div>
-      <div className="posture">
-        <IdentityLine />
-        {error ? (
-          <p className="tier-a">{text('capability.unreadable')}</p>
-        ) : caps === null && (
-          <p className="tier-b">{text('capability.reading')}</p>
-        )}
-        {!error && caps !== null && stale && <p className="tier-b">{text('capability.rereading')}</p>}
-        <div className="stamp-row">
-          <FreshnessStamp freshness={world.freshness} push={world.push.state} onRefresh={world.refresh} sources={world.sources} />
+      {(error || indexWarning) && (
+        <div className="network-alerts" id="network-alerts" tabIndex={-1}>
+          {error && <p className="tier-a">{text('capability.unreadable')}</p>}
+          {indexWarning && marketStatus}
         </div>
-        {isAdvanced && (
-          <details className="network-details">
-            <summary>{text('shell.networkDetails')}</summary>
-            {!error && caps !== null && (
-              <WhyLink
-                summaryKey="capability.routed"
-                detailKey="capability.why"
-                vars={{ chain: String(chainId), count: String(caps.routedSelectors?.size ?? 0) }}
-              />
-            )}
-            <WhyLink summaryKey="rail.source" detailKey="rail.why" />
-          </details>
-        )}
-      </div>
+      )}
       <div id="main">
         <TermsAtConnect />
         <PasskeyConfirm />
@@ -316,6 +305,27 @@ export function Shell() {
         {holdPage ? <TermsHold /> : <Outlet />}
       </div>
       <footer className="foot">
+        <section className="posture" aria-labelledby={statusLabel}>
+          <h2 id={statusLabel}>{text('shell.networkStatus')}</h2>
+          <IdentityLine />
+          {!error && caps === null && <p className="tier-b">{text('capability.reading')}</p>}
+          {!error && caps !== null && stale && <p className="tier-b">{text('capability.rereading')}</p>}
+          {(indexWarning || error) && <a href="#network-alerts">{text('shell.networkWarning')}</a>}
+          {!indexWarning && marketStatus}
+          {isAdvanced && (
+            <details className="network-details">
+              <summary>{text('shell.networkDetails')}</summary>
+              {!error && caps !== null && (
+                <WhyLink
+                  summaryKey="capability.routed"
+                  detailKey="capability.why"
+                  vars={{ chain: String(chainId), count: String(caps.routedSelectors?.size ?? 0) }}
+                />
+              )}
+              <WhyLink summaryKey="rail.source" detailKey="rail.why" />
+            </details>
+          )}
+        </section>
         <WhyLink summaryKey="shell.mode" detailKey="shell.modeWhy" vars={{ mode }} />
         <p className="tier-b">
           <Link to="/governance">{text('governance.footerLink')}</Link>

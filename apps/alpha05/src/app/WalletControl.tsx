@@ -240,7 +240,7 @@ function AccountPanel({
               {text(copied === 'copied' ? 'wallet.copied' : 'wallet.copyFailed')}
             </span>
           )}
-          <p className="tier-b">{format('wallet.network', { chain: chainName })}</p>
+          <p className="tier-b wallet-panel-network">{format('wallet.network', { chain: chainName })}</p>
           {SUPPORTED_CHAINS.filter((c) => c.chainId !== chainId).map((c) => (
             <button key={c.chainId} type="button" className="btn" disabled={switching} onClick={() => void onSwitch(c.chainId).then(() => setOpen(false))}>
               {format('wallet.switchTo', { chain: c.name })}
@@ -248,7 +248,7 @@ function AccountPanel({
           ))}
           <button
             type="button"
-            className="btn"
+            className="btn wallet-disconnect"
             onClick={() => {
               setOpen(false);
               disconnect();

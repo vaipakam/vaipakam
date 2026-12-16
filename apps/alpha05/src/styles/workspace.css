@@ -1,5 +1,5 @@
 /* Shared layout for the main lending journeys and transaction reviews. */
-.shell > .notice, .shell > .posture {
+.shell > .notice, .network-alerts {
   width: min(calc(100% - 32px), var(--content-max));
   margin-inline: auto;
 }
@@ -11,19 +11,25 @@
 }
 
 .posture {
+  flex-basis: 100%;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0 16px;
+  gap: 4px 16px;
+  padding-block-end: 8px;
+  border-block-end: 1px solid var(--border);
+  color: var(--text-muted);
   font-size: 0.8125rem;
 }
 
-.posture > p, .network-details .why {
-  margin-block: 0;
+.posture h2 {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: inherit;
 }
 
-.posture > .tier-a {
-  width: 100%;
+.network-alerts .notice {
+  margin-inline: 0;
 }
 
 .shell > .foot {
@@ -40,7 +46,7 @@
   margin: 0;
 }
 
-.shell > .foot p:last-child {
+.shell > .foot > p:last-child {
   flex-basis: 100%;
   font-size: 0.8125rem;
 }
@@ -309,6 +315,21 @@
 
 .settings-disclosure-body > :first-child {
   margin-block-start: 0;
+}
+
+.settings-disclosure-body .settings-row {
+  min-inline-size: 0;
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+}
+
+.settings-disclosure-body .settings-row legend {
+  padding-inline: 4px;
+  color: var(--text-strong);
+  font-weight: 600;
 }
 
 .pair-picker {

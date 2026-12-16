@@ -80,9 +80,9 @@ function Stamp({ freshness, push, onRefresh }: { freshness: Freshness; push: Pus
   }
   if (freshness.kind === 'unknown') {
     return (
-      <p className="tier-b stamp" role="status">
+      <Notice tone="warn" tier="A">
         {format('rail.unknown', { reason: freshness.reason })} {pushLine} {refresh}
-      </p>
+      </Notice>
     );
   }
   const where = format('rail.at', { block: String(freshness.lastBlock), age: formatAge(freshness.ageSeconds) });
