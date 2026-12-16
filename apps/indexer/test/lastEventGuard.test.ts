@@ -97,6 +97,7 @@ const CLASSIFICATION: Record<string, Classification> = {
   protocol_config: not('a snapshot of the settings read at a block; it records that block (source_block)'),
   collateral_legs: not('a basket loan\'s or offer\'s legs read from the Diamond at a settled block; each row records that block (read_block)'),
   collateral_leg_reads: not('the block each basket holder was last read at and what the read found; it records that block'),
+  basket_leg_stamps: EVENT_ROW,
   recycle_backing_snapshot: not('a snapshot of contract state read at a block; it records that block'),
   asset_issuer_check: not('a check of an asset\'s contracts read at a block; it records that block'),
   asset_issuer_finding: not('a finding of an asset check; it points at its check'),

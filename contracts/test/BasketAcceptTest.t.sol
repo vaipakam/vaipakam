@@ -8,9 +8,11 @@ import {BasketAcceptFacet} from "../src/facets/BasketAcceptFacet.sol";
 import {BasketLoanFacet} from "../src/facets/BasketLoanFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
+import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
+import {LibRiskAccess} from "../src/libraries/LibRiskAccess.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../src/libraries/LibLoanCollateral.sol";
-import {LibBasketValue} from "../src/libraries/LibBasketValue.sol";
+import {LibEncumbrance} from "../src/libraries/LibEncumbrance.sol";
 import {LibAcceptTerms} from "../src/libraries/LibAcceptTerms.sol";
 import {LibBasketAcceptTerms} from "../src/libraries/LibBasketAcceptTerms.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
@@ -19,8 +21,8 @@ import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 /// @notice #4537 A3b — accepting a basket offer: the typed signed legs, the
-///         route refusal by name, and the path up to the basket's opening
-///         limit (part A2's seam, a refusing stub until A2 lands).
+///         route refusal by name, the opening through part A2's rule, and
+///         the borrower's line bound per leg (#4475).
 contract BasketAcceptTest is SetupTest {
     address internal legB;
     address internal legC;
@@ -66,15 +68,15 @@ contract BasketAcceptTest is SetupTest {
         p.creatorRiskAndTermsConsent = true;
         p.prepayAsset = mockERC20;
         p.fillMode = LibVaipakam.FillMode.Partial;
-        p.maxLiqDiscountBps = 10_000;
+        p.maxLiqDiscountBps = 0; // #4475: a basket states its bound per leg
     }
 
     /// @dev A lender's basket offer naming three assets, each with its cap.
     function _postLender() internal returns (uint256 offerId) {
         LibVaipakam.BasketLeg[] memory named = new LibVaipakam.BasketLeg[](3);
-        named[0] = LibVaipakam.BasketLeg(mockCollateralERC20, 0, 0, 6000);
-        named[1] = LibVaipakam.BasketLeg(legB, 0, 0, 5000);
-        named[2] = LibVaipakam.BasketLeg(legC, 0, 0, 4000);
+        named[0] = LibVaipakam.BasketLeg(mockCollateralERC20, 0, 0, 6000, 0);
+        named[1] = LibVaipakam.BasketLeg(legB, 0, 0, 5000, 0);
+        named[2] = LibVaipakam.BasketLeg(legC, 0, 0, 4000, 0);
         vm.prank(lender);
         offerId = BasketOfferFacet(address(diamond)).createBasketOffer(_params(), named, type(uint64).max);
     }
@@ -82,8 +84,8 @@ contract BasketAcceptTest is SetupTest {
     /// @dev The borrower's side: two of the three named assets.
     function _twoLegs() internal view returns (LibBasketAcceptTerms.CollateralLeg[] memory legs) {
         legs = new LibBasketAcceptTerms.CollateralLeg[](2);
-        legs[0] = LibBasketAcceptTerms.CollateralLeg(mockCollateralERC20, 900 ether, 0);
-        legs[1] = LibBasketAcceptTerms.CollateralLeg(legC, 700 ether, 0);
+        legs[0] = LibBasketAcceptTerms.CollateralLeg(mockCollateralERC20, 1_500 ether, 0, 0);
+        legs[1] = LibBasketAcceptTerms.CollateralLeg(legC, 1_300 ether, 0, 0);
     }
 
     function _basket(uint256 offerId, LibBasketAcceptTerms.CollateralLeg[] memory legs)
@@ -91,6 +93,8 @@ contract BasketAcceptTest is SetupTest {
         returns (LibBasketAcceptTerms.BasketAcceptTerms memory b)
     {
         b.terms = LibAcceptTestSigner.buildTerms(address(diamond), borrower, offerId, true, 0);
+        // #4475: a basket's bound is per leg; the single bound fields are 0.
+        b.terms.maxLiqDiscountBps = 0;
         b.legs = legs;
     }
 
@@ -102,17 +106,79 @@ contract BasketAcceptTest is SetupTest {
     // ── The path ─────────────────────────────────────────────────────────
 
     /// @notice A well-formed basket accept runs the whole accept, pulls the
-    ///         borrower's signed legs into its vault and reaches the basket's
-    ///         opening limit, which refuses until part A2 fills it in.
-    function test_basketAcceptReachesTheOpeningLimit() public {
+    ///         borrower's signed legs into its vault, passes part A2's
+    ///         opening rule and the stamps, and reaches the basket's lien,
+    ///         which refuses by name until part B fills it in.
+    function test_basketAcceptReachesTheLien() public {
         uint256 offerId = _postLender();
         LibBasketAcceptTerms.BasketAcceptTerms memory b = _basket(offerId, _twoLegs());
         bytes memory sig = _sign(b, borrowerPk);
         vm.prank(borrower);
         vm.expectRevert(
-            abi.encodeWithSelector(LibLoanCollateral.BasketNotSupported.selector, LibBasketValue.OPENING_CAP)
+            abi.encodeWithSelector(
+                LibLoanCollateral.BasketNotSupported.selector, LibEncumbrance.CREATE_BASKET_COLLATERAL_LIEN
+            )
         );
         BasketAcceptFacet(address(diamond)).acceptBasketOffer(offerId, b, sig);
+    }
+
+    // ── Risk access per leg (Codex #4563) ────────────────────────────────
+
+    function _mockTier(address asset, uint8 tier) internal {
+        vm.mockCall(
+            address(diamond), abi.encodeWithSelector(OracleFacet.getEffectiveLiquidityTier.selector, asset), abi.encode(tier)
+        );
+    }
+
+    /// @notice With the risk-access gate on, each party's access is asked for
+    ///         the lending asset with EVERY leg the basket opens, before the
+    ///         basket's lien: a leg on a pair the offer's holder may not
+    ///         enter refuses by the gate's own error, naming that party.
+    function test_riskAccessAskedPerLegBeforeTheLien() public {
+        _mockTier(mockERC20, 3);
+        _mockTier(mockCollateralERC20, 3);
+        _mockTier(legC, 0); // the second leg's pair needs the top risk level
+        uint256 offerId = _postLender();
+        vm.prank(owner);
+        ConfigFacet(address(diamond)).setRiskAccessGateEnabled(true);
+        LibBasketAcceptTerms.BasketAcceptTerms memory b = _basket(offerId, _twoLegs());
+        bytes memory sig = _sign(b, borrowerPk);
+        vm.prank(borrower);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibRiskAccess.RiskTierTooLow.selector,
+                lender,
+                uint8(LibVaipakam.RiskAccessLevel.IlliquidCustom),
+                uint8(LibVaipakam.RiskAccessLevel.BlueChipOnly)
+            )
+        );
+        BasketAcceptFacet(address(diamond)).acceptBasketOffer(offerId, b, sig);
+    }
+
+    /// @notice The same basket with every leg's pair at the top tier passes
+    ///         the gate for both parties and reaches the lien.
+    function test_riskAccessPassesWhenEveryLegAdmitted() public {
+        _mockTier(mockERC20, 3);
+        _mockTier(mockCollateralERC20, 3);
+        _mockTier(legC, 3);
+        uint256 offerId = _postLender();
+        vm.prank(owner);
+        ConfigFacet(address(diamond)).setRiskAccessGateEnabled(true);
+        LibBasketAcceptTerms.BasketAcceptTerms memory b = _basket(offerId, _twoLegs());
+        bytes memory sig = _sign(b, borrowerPk);
+        vm.prank(borrower);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibLoanCollateral.BasketNotSupported.selector, LibEncumbrance.CREATE_BASKET_COLLATERAL_LIEN
+            )
+        );
+        BasketAcceptFacet(address(diamond)).acceptBasketOffer(offerId, b, sig);
+    }
+
+    /// @notice The leg read the gate asks is Diamond-only.
+    function test_basketLegAssetsIsDiamondOnly() public {
+        vm.expectRevert(IVaipakamErrors.UnauthorizedCrossFacetCall.selector);
+        BasketLoanFacet(address(diamond)).basketLegAssets(1);
     }
 
     // ── Route refusal ────────────────────────────────────────────────────
@@ -154,6 +220,32 @@ contract BasketAcceptTest is SetupTest {
         bytes memory sig = _sign(b, borrowerPk);
         vm.prank(borrower);
         vm.expectRevert(abi.encodeWithSelector(BasketLoanFacet.BasketLegNotOffered.selector, mockCollateralERC20));
+        BasketAcceptFacet(address(diamond)).acceptBasketOffer(offerId, b, sig);
+    }
+
+    /// @notice #4475: the borrower's line bound per leg is checked against
+    ///         the line the leg is stamped with; one leg's line below its
+    ///         bound refuses the whole opening, naming the leg's asset.
+    function test_legLineBelowBorrowerBoundRefused() public {
+        uint256 offerId = _postLender();
+        LibBasketAcceptTerms.CollateralLeg[] memory legs = _twoLegs();
+        legs[1].minLineBps = 10_000;
+        LibBasketAcceptTerms.BasketAcceptTerms memory b = _basket(offerId, legs);
+        bytes memory sig = _sign(b, borrowerPk);
+        vm.prank(borrower);
+        vm.expectPartialRevert(BasketFacet.BasketLegLineBelowBound.selector);
+        BasketAcceptFacet(address(diamond)).acceptBasketOffer(offerId, b, sig);
+    }
+
+    /// @notice #4475: a basket acceptance's single bound fields are zero;
+    ///         the borrower's bound is per leg.
+    function test_singleBoundOnBasketAcceptRefused() public {
+        uint256 offerId = _postLender();
+        LibBasketAcceptTerms.BasketAcceptTerms memory b = _basket(offerId, _twoLegs());
+        b.terms.minLiquidationLtvBps = 7000;
+        bytes memory sig = _sign(b, borrowerPk);
+        vm.prank(borrower);
+        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.OfferTermsMismatch.selector, uint8(5)));
         BasketAcceptFacet(address(diamond)).acceptBasketOffer(offerId, b, sig);
     }
 

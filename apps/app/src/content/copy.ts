@@ -193,6 +193,7 @@ const copySource = {
     // title only; SeoMeta marks all of these noindex.
     positions: { title: 'My positions — Vaipakam' },
     claims: { title: 'Claims — Vaipakam' },
+    basketAccept: { title: 'Accept a basket offer — Vaipakam' },
     vault: { title: 'My vault — Vaipakam' },
     activity: { title: 'Activity — Vaipakam' },
     // #1960 — noindex like the other per-user surfaces. Without a row
@@ -5747,6 +5748,82 @@ const copySource = {
     allWorking: 'Waiting for wallet…',
   },
 
+  basketAccept: {
+    // #4537 part F — the basket accept screen.
+    title: 'Accept a basket offer',
+    ledeBorrow:
+      'This lender accepts a basket as collateral: two or three of the assets below, pledged together for one loan.',
+    ledeLend:
+      'This borrower pledges a basket as collateral: the assets below together back one loan.',
+    loading: 'Reading the offer from the chain…',
+    readFailed: 'The offer could not be read. Try again before deciding.',
+    notFound: 'This offer is not open any more.',
+    notBasket: 'This offer is not a basket offer. Open it from the Offer Book.',
+    switchedOff: 'Basket loans are switched off on this network, so this offer cannot be accepted now.',
+    lendingNotPriced: 'The loan asset has no usable price now, so a basket loan cannot open.',
+    loanHeading: 'The loan',
+    principal: tmpl('Loan amount: {{amount}}', ['amount']),
+    rate: tmpl('Interest: {{pct}} a year', ['pct']),
+    term: tmpl('Term: {{term}}', ['term']),
+    cadence: tmpl('Interest payments: {{cadence}}', ['cadence']),
+    legsHeadingBorrow: 'Choose two or three assets to pledge',
+    legsHeadingLend: 'The basket',
+    pledge: tmpl('Pledge {{symbol}}', ['symbol']),
+    amountLabel: tmpl('Amount of {{symbol}}', ['symbol']),
+    legAmount: tmpl('Pledged: {{amount}}', ['amount']),
+    capLabel: tmpl('Your cap for {{symbol}}, as % of its value (optional)', ['symbol']),
+    capHint: 'Empty: the asset counts at its tier’s cap alone.',
+    capInvalid: 'Enter a percentage above 0 and at most 100, with at most two decimals.',
+    lenderCap: tmpl('The lender’s cap for it: {{pct}} of its value', ['pct']),
+    counts: tmpl('Counts at up to {{pct}} of its value if the loan opens now', ['pct']),
+    line: tmpl('Liquidation line: {{pct}}', ['pct']),
+    boundBorrow: tmpl(
+      'Your lowest accepted liquidation line for it: {{pct}}, the line it opens at now. If the line falls before the loan opens, the loan does not open.',
+      ['pct'],
+    ),
+    boundOffer: tmpl('The borrower’s lowest accepted liquidation line for it: {{pct}}', ['pct']),
+    boundAny: 'The borrower accepts any liquidation line for it.',
+    lineBelowBound: tmpl(
+      'The liquidation line for {{symbol}} is {{line}} now, below the borrower’s lowest accepted line of {{bound}}, so the loan would not open now.',
+      ['symbol', 'line', 'bound'],
+    ),
+    rateFarAbove: tmpl(
+      'This rate, {{pct}} a year, is far above the average for this term ({{average}}). The loan opens only if you accept that.',
+      ['pct', 'average'],
+    ),
+    rateFarBelow: tmpl(
+      'This rate, {{pct}} a year, is far below the average for this term ({{average}}). The loan opens only if you accept that.',
+      ['pct', 'average'],
+    ),
+    rateFarAck: 'I accept this rate as it is.',
+    tokenDetailsFailed:
+      'A token’s name or decimals could not be read, so an amount on this screen cannot be shown. Try again before signing.',
+    rateLinked:
+      'This offer’s rate follows the market reference, so the rate shown is the one it would open at now. You sign it as your limit: if the reference moves against you before the loan opens, the loan does not open.',
+    legFiguresPending: 'Reading this asset’s figures…',
+    legFiguresFailed: 'This asset’s figures could not be read. Try again before signing.',
+    pickTooFew: 'Choose at least two assets.',
+    pickTooMany: 'Choose at most three assets.',
+    pickNoAmount: 'Enter an amount for each asset you pledge.',
+    verdictHeading: 'If the loan opened now',
+    verdictPending: 'Checking whether the loan would open…',
+    verdictFailed: 'The opening check could not be read. Try again before signing.',
+    power: tmpl('Borrowing power: {{value}}', ['value']),
+    health: tmpl('Opening health factor: {{hf}}', ['hf']),
+    refused: tmpl('The loan would not open now: {{reason}}', ['reason']),
+    accessNote:
+      'The access check for each asset runs when the loan opens. This screen cannot check it beforehand; if one asset is blocked for your account, the transaction is refused and nothing moves.',
+    approvalsNote:
+      'Your wallet asks you to sign the terms, then to approve each token the loan takes from your wallet, then to send the transaction.',
+    submit: 'Sign and accept',
+    waiting: 'Checking before your wallet opens…',
+    back: 'Back to the Offer Book',
+    doneTitle: 'Basket loan opened',
+    doneBody:
+      'The loan is open. Its collateral assets are in the borrower’s own vault, locked to this loan until it ends.',
+    donePositions: 'See your positions',
+  },
+
   offers: {
     rentalListing: 'NFT rental',
     dailyFeeLoading: 'daily fee loading…',
@@ -5755,6 +5832,12 @@ const copySource = {
     yearly: 'yearly',
     collateralLabel: 'collateral',
     collateralNone: 'none',
+    // #4537 — a basket offer's collateral is two or three assets, never
+    // "none". A lender's basket offer names the assets it accepts; a
+    // borrower's names what it pledges.
+    collateralBasketAccepts: tmpl('a basket of two or three of {{assets}}', ['assets']),
+    collateralBasketPledges: tmpl('a basket of {{legs}}', ['legs']),
+    collateralBasketNotRead: 'a basket (its assets are not read yet)',
     // UX3-007 — shown only when the record positively flags the collateral
     // illiquid; absence is never presented as "liquid".
     // #2378 r2 — the flag is the offer's creation-time record; acceptance
@@ -7500,6 +7583,13 @@ const copySource = {
       LoanFallbackPending: 'Settlement pending after a failed sale',
       LoanKeeperEnabled: 'Keeper permission updated',
       LoanPartiallyLiquidated: 'Loan partly liquidated',
+      BasketSaleSettled: 'Basket loan closed by a sale',
+      BasketLegSold: 'Basket collateral asset sold',
+      BasketLegReturned: 'Basket collateral asset returned to the vault',
+      BasketLiquidated: 'Basket loan liquidated',
+      BasketDefaulted: 'Basket loan defaulted',
+      BasketReduced: 'Basket loan reduced by a liquidation',
+      BasketReduceSettled: 'Basket loan reduce settled',
       LoanSaleListingTornDown: 'Loan sale listing removed',
       LoanStatusChanged: 'Loan status updated',
       NotificationFeeBilled: 'Notification fee charged',
@@ -7529,6 +7619,7 @@ const copySource = {
       OfferCreatedDetails: 'Offer created',
       BasketLegsOffered: 'Offer collateral basket set',
       BasketLegsOpened: 'Loan collateral basket set',
+      BasketLegsStamped: 'Basket collateral lines recorded',
       OfferCanceledDetails: 'Offer cancelled',
       OfferPriceGuardSet: 'Offer price guard updated',
       UserVaultCreated: 'Vault created',
@@ -8047,6 +8138,7 @@ const copySource = {
     // tokenSecurity.gate*(leg): "The loan asset …" / "The collateral …".
     securityLegLoanAsset: 'loan asset',
     securityLegCollateral: 'collateral',
+    securityLegBasket: tmpl('collateral asset {{n}}', ['n']),
     counterAssetBorrowed: 'Borrowed asset',
     counterAssetCollateral: 'Collateral asset',
     liveFeesLoaded: 'Live fee terms loaded',

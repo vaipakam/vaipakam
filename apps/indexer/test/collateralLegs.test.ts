@@ -84,9 +84,9 @@ const legsAnswer = (n = 2) =>
   [
     1,
     [
-      { asset: WETH.toUpperCase().replace('0X', '0x'), amount: 5n * 10n ** 18n, openingCapBps: 6500, lenderCapBps: 0 },
-      { asset: WBTC, amount: 2n * 10n ** 8n, openingCapBps: 6000, lenderCapBps: 6000 },
-      { asset: '0x' + 'ff'.repeat(20), amount: 7n, openingCapBps: 5000, lenderCapBps: 5500 },
+      { asset: WETH.toUpperCase().replace('0X', '0x'), amount: 5n * 10n ** 18n, openingCapBps: 6500, lenderCapBps: 0, minLineBps: 8000 },
+      { asset: WBTC, amount: 2n * 10n ** 8n, openingCapBps: 6000, lenderCapBps: 6000, minLineBps: 0 },
+      { asset: '0x' + 'ff'.repeat(20), amount: 7n, openingCapBps: 5000, lenderCapBps: 5500, minLineBps: 7500 },
     ].slice(0, n),
   ] as const;
 
@@ -112,7 +112,7 @@ function stubClient(answers: Record<string, unknown | (() => never)>, calls: str
 
 function legRows(h: H) {
   return h.db
-    .prepare('SELECT holder_kind, holder_id, leg_index, asset, amount, opening_cap_bps, lender_cap_bps, read_block FROM collateral_legs ORDER BY holder_kind, holder_id, leg_index')
+    .prepare('SELECT holder_kind, holder_id, leg_index, asset, amount, opening_cap_bps, lender_cap_bps, min_line_bps, read_block FROM collateral_legs ORDER BY holder_kind, holder_id, leg_index')
     .all();
 }
 
@@ -124,8 +124,8 @@ describe('readCollateralLegs', () => {
     expect(r).toEqual({
       kind: 'basket',
       legs: [
-        { asset: WETH, amount: 5n * 10n ** 18n, openingCapBps: 6500, lenderCapBps: 0 },
-        { asset: WBTC, amount: 2n * 10n ** 8n, openingCapBps: 6000, lenderCapBps: 6000 },
+        { asset: WETH, amount: 5n * 10n ** 18n, openingCapBps: 6500, lenderCapBps: 0, minLineBps: 8000 },
+        { asset: WBTC, amount: 2n * 10n ** 8n, openingCapBps: 6000, lenderCapBps: 6000, minLineBps: 0 },
       ],
     });
   });
@@ -160,7 +160,7 @@ describe('the collateral legs lane', () => {
     const n = await refreshCollateralLegs(client, DIAMOND, CHAIN, { DB: h.d1 as D1Database }, createBudget(), 200n, 1_000);
     expect(n).toEqual({ loans: 1, offers: 1 });
     expect(legRows(h)).toHaveLength(5);
-    expect(legRows(h)[0]).toMatchObject({ holder_kind: 'loan', holder_id: 1, leg_index: 0, asset: WETH, amount: '5000000000000000000', opening_cap_bps: 6500, lender_cap_bps: 0, read_block: 200 });
+    expect(legRows(h)[0]).toMatchObject({ holder_kind: 'loan', holder_id: 1, leg_index: 0, asset: WETH, amount: '5000000000000000000', opening_cap_bps: 6500, lender_cap_bps: 0, min_line_bps: 8000, read_block: 200 });
 
     // Nothing touched since: no read.
     calls.length = 0;
@@ -209,8 +209,8 @@ describe('what the routes serve', () => {
       found: 'basket',
       readBlock: 200,
       legs: [
-        { asset: WETH, amount: '5000000000000000000', openingCapBps: 6500, lenderCapBps: 0, readBlock: 200 },
-        { asset: WBTC, amount: '200000000', openingCapBps: 6000, lenderCapBps: 6000, readBlock: 200 },
+        { asset: WETH, amount: '5000000000000000000', openingCapBps: 6500, lenderCapBps: 0, minLineBps: 8000, tierAtOpen: null, lineBpsAtOpen: null, readBlock: 200 },
+        { asset: WBTC, amount: '200000000', openingCapBps: 6000, lenderCapBps: 6000, minLineBps: 0, tierAtOpen: null, lineBpsAtOpen: null, readBlock: 200 },
       ],
     });
 
@@ -233,9 +233,27 @@ describe('what the routes serve', () => {
     // (the state two separate queries could straddle): no leg is served
     // under the block-100 record.
     h.db.prepare(`INSERT INTO collateral_leg_reads VALUES (?, 'loan', 1, 100, 'basket', 1)`).run(CHAIN);
-    h.db.prepare(`INSERT INTO collateral_legs VALUES (?, 'loan', 1, 0, ?, '5', 6500, 0, 200, 1)`).run(CHAIN, WETH);
+    h.db
+      .prepare(
+        `INSERT INTO collateral_legs (chain_id, holder_kind, holder_id, leg_index, asset, amount, opening_cap_bps, lender_cap_bps, read_block, updated_at)
+         VALUES (?, 'loan', 1, 0, ?, '5', 6500, 0, 200, 1)`,
+      )
+      .run(CHAIN, WETH);
     const out = await collateralLegsJson(db, CHAIN, 'loan', [{ id: 1, collateralAsset: ZERO, assetType: 0, collateralAssetType: 0, lastEventBlock: 50 }]);
     expect(out.get(1)).toEqual({ state: 'read', found: 'basket', readBlock: 100, legs: [] });
+  });
+
+  it('serves every bound and stamp as unknown on a database before 0156, never an error', async () => {
+    const h = createSqliteD1(migrations('0156'));
+    h.db.prepare(`INSERT INTO collateral_leg_reads VALUES (?, 'loan', 1, 100, 'basket', 1)`).run(CHAIN);
+    h.db.prepare(`INSERT INTO collateral_legs VALUES (?, 'loan', 1, 0, ?, '5', 6500, 0, 100, 1)`).run(CHAIN, WETH);
+    const out = await collateralLegsJson(h.d1 as D1Database, CHAIN, 'loan', [{ id: 1, collateralAsset: ZERO, assetType: 0, collateralAssetType: 0, lastEventBlock: 50 }]);
+    expect(out.get(1)).toEqual({
+      state: 'read',
+      found: 'basket',
+      readBlock: 100,
+      legs: [{ asset: WETH, amount: '5', openingCapBps: 6500, lenderCapBps: 0, minLineBps: null, tierAtOpen: null, lineBpsAtOpen: null, readBlock: 100 }],
+    });
   });
 
   it('serves not-read on a database before 0152, never an error', async () => {
@@ -257,9 +275,9 @@ describe('what the routes serve', () => {
 });
 
 describe('BasketLegsOffered', () => {
-  const log = (offerId: number, block: bigint, assets: string[], amounts: bigint[], caps: number[]) => ({
+  const log = (offerId: number, block: bigint, assets: string[], amounts: bigint[], caps: number[], lines: number[] = caps.map(() => 0)) => ({
     eventName: 'BasketLegsOffered',
-    args: { offerId: BigInt(offerId), assets, amounts, lenderCapsBps: caps },
+    args: { offerId: BigInt(offerId), assets, amounts, lenderCapsBps: caps, minLinesBps: lines },
     blockNumber: block,
     transactionHash: '0x' + '11'.repeat(32),
     logIndex: 1,
@@ -272,10 +290,20 @@ describe('BasketLegsOffered', () => {
     const client = stubClient({});
     await processOfferLogs([log(9, 100n, [WETH.toUpperCase().replace('0X', '0x'), WBTC], [0n, 0n], [6000, 0])], env, CHAIN, client, DIAMOND);
     expect(legRows(h)).toEqual([
-      { holder_kind: 'offer', holder_id: 9, leg_index: 0, asset: WETH, amount: '0', opening_cap_bps: 0, lender_cap_bps: 6000, read_block: 100 },
-      { holder_kind: 'offer', holder_id: 9, leg_index: 1, asset: WBTC, amount: '0', opening_cap_bps: 0, lender_cap_bps: 0, read_block: 100 },
+      { holder_kind: 'offer', holder_id: 9, leg_index: 0, asset: WETH, amount: '0', opening_cap_bps: 0, lender_cap_bps: 6000, min_line_bps: 0, read_block: 100 },
+      { holder_kind: 'offer', holder_id: 9, leg_index: 1, asset: WBTC, amount: '0', opening_cap_bps: 0, lender_cap_bps: 0, min_line_bps: 0, read_block: 100 },
     ]);
     expect(await selectLegHolders(h.d1 as D1Database, CHAIN, 'offer', 200n)).toEqual([]);
+  });
+
+  it("records a borrower offer's line bound per leg", async () => {
+    const h = createSqliteD1(migrations());
+    seedOffer(h, 9, { offer_type: 1, last_event_block: 100 });
+    const env = { DB: h.d1 as D1Database } as unknown as Env;
+    await processOfferLogs([log(9, 100n, [WETH, WBTC], [5n, 7n], [0, 0], [8000, 0])], env, CHAIN, stubClient({}), DIAMOND);
+    expect((legRows(h) as { min_line_bps: number | null }[]).map((r) => r.min_line_bps)).toEqual([8000, 0]);
+    const out = await collateralLegsJson(h.d1 as D1Database, CHAIN, 'offer', [{ id: 9, collateralAsset: ZERO, assetType: 0, collateralAssetType: 0, lastEventBlock: 100 }]);
+    expect(out.get(9)).toMatchObject({ state: 'read', legs: [{ minLineBps: 8000 }, { minLineBps: 0 }] });
   });
 
   it('a replay of an older range never overwrites a later read', async () => {
@@ -301,7 +329,7 @@ describe('BasketLegsOpened', () => {
     logIndex: 3,
   });
 
-  it('records the loan legs with their opening caps at the event block, so the lane makes no read', async () => {
+  it('records the loan legs with their opening caps at the event block, the bound unknown until the lane reads it', async () => {
     const h = createSqliteD1(migrations());
     seedLoan(h, 4, { last_event_block: 100 });
     const env = { DB: h.d1 as D1Database } as unknown as Env;
@@ -314,12 +342,58 @@ describe('BasketLegsOpened', () => {
       DIAMOND,
     );
     expect(legRows(h)).toEqual([
-      { holder_kind: 'loan', holder_id: 4, leg_index: 0, asset: WETH, amount: '5', opening_cap_bps: 6500, lender_cap_bps: 7000, read_block: 100 },
-      { holder_kind: 'loan', holder_id: 4, leg_index: 1, asset: WBTC, amount: '7', opening_cap_bps: 5000, lender_cap_bps: 0, read_block: 100 },
+      { holder_kind: 'loan', holder_id: 4, leg_index: 0, asset: WETH, amount: '5', opening_cap_bps: 6500, lender_cap_bps: 7000, min_line_bps: null, read_block: 100 },
+      { holder_kind: 'loan', holder_id: 4, leg_index: 1, asset: WBTC, amount: '7', opening_cap_bps: 5000, lender_cap_bps: 0, min_line_bps: null, read_block: 100 },
     ]);
-    expect(await selectLegHolders(h.d1 as D1Database, CHAIN, 'loan', 200n)).toEqual([]);
+    const row = [{ id: 4, collateralAsset: ZERO, assetType: 0, collateralAssetType: 0, lastEventBlock: 100 }];
+    let out = await collateralLegsJson(h.d1 as D1Database, CHAIN, 'loan', row);
+    // The event carries no bound: served as unknown, never as 0.
+    expect(out.get(4)).toMatchObject({ state: 'read', found: 'basket', readBlock: 100, legs: [{ minLineBps: null }, { minLineBps: null }] });
+
+    // So the lane reads the loan's view once, which fills every bound, and
+    // then leaves it alone.
+    expect(await selectLegHolders(h.d1 as D1Database, CHAIN, 'loan', 200n)).toEqual([4]);
+    await refreshCollateralLegs(stubClient({ 'getLoanCollateral:4': legsAnswer(2) }), DIAMOND, CHAIN, env, createBudget(), 200n);
+    out = await collateralLegsJson(h.d1 as D1Database, CHAIN, 'loan', row);
+    expect(out.get(4)).toMatchObject({ state: 'read', readBlock: 200, legs: [{ minLineBps: 8000 }, { minLineBps: 0 }] });
+    expect(await selectLegHolders(h.d1 as D1Database, CHAIN, 'loan', 300n)).toEqual([]);
+  });
+
+  it('records the stamp of each leg at opening and serves it with the loan legs', async () => {
+    const h = createSqliteD1(migrations());
+    seedLoan(h, 4, { last_event_block: 100 });
+    const env = { DB: h.d1 as D1Database } as unknown as Env;
+    const stamped = {
+      eventName: 'BasketLegsStamped',
+      args: { loanId: 4n, tiers: [1, 2], linesBps: [8500, 8000] },
+      blockNumber: 100n,
+      transactionHash: '0x' + '22'.repeat(32),
+      logIndex: 2,
+    };
+    // The stamp comes before the legs in the step; both are written after the
+    // log loop, in either order.
+    await processLoanLogs(
+      [stamped, log(4, 100n, [WETH, WBTC], [5n, 7n], [6500, 5000], [7000, 0])] as never,
+      env,
+      CHAIN,
+      new Map(),
+      stubClient({}) as never,
+      DIAMOND,
+    );
     const out = await collateralLegsJson(h.d1 as D1Database, CHAIN, 'loan', [{ id: 4, collateralAsset: ZERO, assetType: 0, collateralAssetType: 0, lastEventBlock: 100 }]);
-    expect(out.get(4)).toMatchObject({ state: 'read', found: 'basket', readBlock: 100 });
+    expect(out.get(4)).toMatchObject({
+      state: 'read',
+      legs: [
+        { asset: WETH, tierAtOpen: 1, lineBpsAtOpen: 8500 },
+        { asset: WBTC, tierAtOpen: 2, lineBpsAtOpen: 8000 },
+      ],
+    });
+    // A replay writes the same stamps.
+    await processLoanLogs([stamped] as never, env, CHAIN, new Map(), stubClient({}) as never, DIAMOND);
+    expect(h.db.prepare('SELECT leg_index, tier, line_bps, last_event_block, last_event_log_index FROM basket_leg_stamps ORDER BY leg_index').all()).toEqual([
+      { leg_index: 0, tier: 1, line_bps: 8500, last_event_block: 100, last_event_log_index: 2 },
+      { leg_index: 1, tier: 2, line_bps: 8000, last_event_block: 100, last_event_log_index: 2 },
+    ]);
   });
 
   it('a replay of an older range never overwrites a later read', async () => {

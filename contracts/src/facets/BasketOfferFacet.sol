@@ -38,10 +38,14 @@ import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
 contract BasketOfferFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErrors {
     /// @notice Offer `offerId` is a basket with these legs: each asset, and
     ///         for a borrower's offer its amount, for a lender's offer its
-    ///         own cap (basis points). `OfferCreated` is emitted in the same
-    ///         step and names no collateral.
+    ///         own cap (basis points), and for a borrower's offer the lowest
+    ///         liquidation line it accepts per leg (#4475, basis points, 0 =
+    ///         any; always 0 on a lender's offer). `OfferCreated` is emitted
+    ///         in the same step and names no collateral.
     /// @custom:event-category state-change/offer-mutation
-    event BasketLegsOffered(uint256 indexed offerId, address[] assets, uint256[] amounts, uint16[] lenderCapsBps);
+    event BasketLegsOffered(
+        uint256 indexed offerId, address[] assets, uint256[] amounts, uint16[] lenderCapsBps, uint16[] minLinesBps
+    );
 
     /**
      * @notice Post a basket offer.
@@ -54,8 +58,11 @@ contract BasketOfferFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
      * @param params     The offer's terms. Every collateral field must be zero;
      *                   the loan is an ERC-20 loan.
      * @param legs       The legs. A lender's: each asset with its own cap
-     *                   above zero and no amount. A borrower's: each asset
-     *                   with its amount and no caps.
+     *                   above zero, no amount and no line bound. A
+     *                   borrower's: each asset with its amount, no caps, and
+     *                   the lowest liquidation line it accepts for the asset
+     *                   (#4475, 0 = any). The offer's single bound fields
+     *                   must be zero: a basket states its bound per leg.
      * @param validUntil The last second the caller will accept this post
      *                   landing (zero: no deadline).
      * @return offerId The new offer's id.
@@ -134,11 +141,13 @@ contract BasketOfferFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         address[] memory assets = new address[](n);
         uint256[] memory amounts = new uint256[](n);
         uint16[] memory caps = new uint16[](n);
+        uint16[] memory lines = new uint16[](n);
         for (uint256 i; i < n; ++i) {
             assets[i] = legs[i].asset;
             amounts[i] = legs[i].amount;
             caps[i] = legs[i].lenderCapBps;
+            lines[i] = legs[i].minLineBps;
         }
-        emit BasketLegsOffered(offerId, assets, amounts, caps);
+        emit BasketLegsOffered(offerId, assets, amounts, caps, lines);
     }
 }

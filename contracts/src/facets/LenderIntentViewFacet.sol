@@ -57,7 +57,9 @@ contract LenderIntentViewFacet {
     ///         effect, and whether the owner chose it (`chosen`) or it is the
     ///         default (on when the slot has no end date, off when it has one).
     ///         While it is on, anyone may run the roll and the re-commit for the
-    ///         slot's loans; the slot owner always may.
+    ///         slot's loans; the slot owner always may. A basket slot
+    ///         (`collateralAsset` zero, #4537) reads off: its loans are not
+    ///         rolled or re-committed in v1.
     function getRelendReturns(
         address owner,
         address lendingAsset,

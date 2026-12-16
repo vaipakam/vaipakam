@@ -62,6 +62,23 @@
       "flag": "PLEDGE_COUNT_ENABLED",
       "evidence": "apps/keeper/src/pledgeRecordUpkeep.ts"
     },
+    "BasketLiquidationFacet.triggerBasketDefault(uint256,uint256[],struct:LibSwap.AdapterCall[][])": {
+      "class": "gap",
+      "issue": "#4537",
+      "why": "the basket default after grace; the keeper's basket pass is part D of the basket work and ships disarmed"
+    },
+    "BasketLiquidationFacet.triggerBasketLiquidation(uint256,struct:BasketSaleFacet.LegQuotes,struct:BasketSaleFacet.LegQuotes)": {
+      "class": "gap",
+      "issue": "#4537",
+      "why": "the one basket liquidation entry; the keeper's basket pass is part D of the basket work and ships disarmed"
+    },
+    "BasketMatchFacet.matchBasketOffers(uint256,uint256)": {
+      "class": "keeper",
+      "pass": "matcher",
+      "flag": "BASKET_MATCH_ENABLED",
+      "evidence": "apps/keeper/src/basketMatch.ts",
+      "note": "#4537 part D: the matcher's basket step reads each offer's kind (getOfferCollateral), keeps basket offers out of the single walk, previews with previewBasketMatch and simulates the send before it, because the preview does not run loan creation's own checks; ships disarmed"
+    },
     "CollectionOfferFacet.createCollectionOffer(struct:LibVaipakam.CreateOfferParams,struct:LibCollateralSet.SetInput,uint16,uint256[],uint64)": {
       "class": "user",
       "why": "the lender posts its own collection offer, funded from its own wallet"

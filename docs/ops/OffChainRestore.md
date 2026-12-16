@@ -1603,6 +1603,7 @@ DELETE FROM activity_participants_state; \
 DELETE FROM rate_curve_daily; \
 DELETE FROM collateral_legs; \
 DELETE FROM collateral_leg_reads; \
+DELETE FROM basket_leg_stamps; \
 DELETE FROM lender_pair_wait_daily; \
 DELETE FROM auto_lend_share_daily; \
 DELETE FROM loan_principal_at_match; \

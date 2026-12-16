@@ -216,7 +216,7 @@ library LibLoanCollateral {
         // No record (an id nothing holds) has no collateral asset: no leg.
         if (loan.collateralAssetType != LibVaipakam.AssetType.ERC20 || loan.collateralAsset == address(0)) return out;
         out = new LibVaipakam.BasketLeg[](1);
-        out[0] = LibVaipakam.BasketLeg(loan.collateralAsset, loan.collateralAmount, 0, 0);
+        out[0] = LibVaipakam.BasketLeg(loan.collateralAsset, loan.collateralAmount, 0, 0, 0);
     }
 
     // ─── Reads: an offer ─────────────────────────────────────────────────
@@ -391,7 +391,7 @@ library LibLoanCollateral {
         // No record (an id nothing holds) has no collateral asset: no leg.
         if (offer.collateralAssetType != LibVaipakam.AssetType.ERC20 || offer.collateralAsset == address(0)) return out;
         out = new LibVaipakam.BasketLeg[](1);
-        out[0] = LibVaipakam.BasketLeg(offer.collateralAsset, offer.collateralAmount, 0, 0);
+        out[0] = LibVaipakam.BasketLeg(offer.collateralAsset, offer.collateralAmount, 0, 0, 0);
     }
 
     // ─── Reads: the pair index key ───────────────────────────────────────

@@ -70,6 +70,10 @@ import {BasketLoanFacet} from "../src/facets/BasketLoanFacet.sol";
 import {BasketAcceptFacet} from "../src/facets/BasketAcceptFacet.sol";
 import {BasketSignedOfferFacet} from "../src/facets/BasketSignedOfferFacet.sol";
 import {BasketSlotFacet} from "../src/facets/BasketSlotFacet.sol";
+import {BasketMatchFacet} from "../src/facets/BasketMatchFacet.sol";
+import {BasketSaleFacet} from "../src/facets/BasketSaleFacet.sol";
+import {BasketLiquidationFacet} from "../src/facets/BasketLiquidationFacet.sol";
+import {BasketReduceFacet} from "../src/facets/BasketReduceFacet.sol";
 import {OfferMutateFacet} from "../src/facets/OfferMutateFacet.sol";
 import {PrepayListingFacet} from "../src/facets/PrepayListingFacet.sol";
 import {NFTPrepayListingFacet} from "../src/facets/NFTPrepayListingFacet.sol";
@@ -490,7 +494,7 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
     // Diamond-only hosts, moved off OfferPreviewFacet for EIP-170 room. Same
     // selectors (Replace onto the new address); refreshed with the creators,
     // the mutator, loan creation and OfferPreviewFacet.
-    uint256 public constant EXPECTED_FACETS = 169;
+    uint256 public constant EXPECTED_FACETS = 173;
 
     /// @notice #1566 slice 3 - the target Diamond predates the fill lock; see
     ///         {_requireSlice3Diamond}.
@@ -1838,6 +1842,24 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
         // #4537 A3d — a lender's basket Auto-lend slot.
         items[168] = Item(
             "basketSlotFacet", ArtifactDeploy.deploy(type(BasketSlotFacet).name), _getBasketSlotSelectors()
+        );
+        // #4537 part C — the basket close-out sale.
+        items[169] = Item(
+            "basketSaleFacet", ArtifactDeploy.deploy(type(BasketSaleFacet).name), _getBasketSaleSelectors()
+        );
+        // #4537 part C2 — the basket liquidation entry and the default.
+        items[170] = Item(
+            "basketLiquidationFacet",
+            ArtifactDeploy.deploy(type(BasketLiquidationFacet).name),
+            _getBasketLiquidationSelectors()
+        );
+        // #4537 part C2b — the reducing form's booking and preview.
+        items[171] = Item(
+            "basketReduceFacet", ArtifactDeploy.deploy(type(BasketReduceFacet).name), _getBasketReduceSelectors()
+        );
+        // #4537 A3b-2 — the basket match.
+        items[172] = Item(
+            "basketMatchFacet", ArtifactDeploy.deploy(type(BasketMatchFacet).name), _getBasketMatchSelectors()
         );
         items[26] = Item("rewardReporterFacet", ArtifactDeploy.deploy(type(RewardReporterFacet).name), _getRewardReporterSelectors());
         // #1222 M3 B3 — `getChainRecycledLedger` /

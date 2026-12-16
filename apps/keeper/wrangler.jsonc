@@ -360,6 +360,12 @@
   //     into their own intent; pays the keeper nothing. Ships unset. Runs
   //     only for slots that lend again what comes back (`getRelendReturns`,
   //     #3934 K3), like the roll. Arming it is an owner decision.
+  //   - BASKET_MATCH_ENABLED — 'true' arms the matcher's basket match step
+  //     (#4537 part D): a lender's and a borrower's basket offer that fit are
+  //     previewed (`previewBasketMatch`), simulated and matched with
+  //     `matchBasketOffers`. The loan opens from the parties' own vaults; the
+  //     keeper is paid the matcher's slice of the opening fee. Ships unset.
+  //     Arming it is an owner decision.
   //   - AUTO_EXTEND_ENABLED — 'true' arms the open loan-extension pass
   //     (#3934 K3): `extendLoanInPlace(loanId)` for loans whose borrower
   //     turned on automatic extension, at the rule's rate and term. Ships

@@ -52,6 +52,8 @@ export const EXEMPT = {
     'FallbackMatchLegFacet.sol',
     'DefaultedFacet.sol',
     'ForcedSaleFacet.sol',
+    // #4537 C1 — a basket loan's close-out sale (closing kinds only).
+    'BasketSaleFacet.sol',
     // #3268 — the internal match's principal leg (payMatchedLeg) moved here.
     'SettlementLegFacet.sol',
   ],

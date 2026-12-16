@@ -129,6 +129,16 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   ['LoanCuredFromFallback', ['borrower']],
   ['HFLiquidationTriggered', ['liquidator']],
   ['LoanPartiallyLiquidated', ['liquidator']],
+  // #4537 — a basket loan's close-out sale: the keeper paid the one reward,
+  // and the borrower position holder whose vault a leg's remainder returns to.
+  ['BasketSaleSettled', ['keeper']],
+  ['BasketLegReturned', ['to']],
+  // #4537 part C2 — who ran the basket liquidation or default (paid the reward).
+  ['BasketLiquidated', ['liquidator']],
+  ['BasketDefaulted', ['caller']],
+  // #4537 C2b — who ran the basket reduce (paid the reward).
+  ['BasketReduced', ['liquidator']],
+  ['BasketReduceSettled', ['keeper']],
   // `recipient` receives the seized collateral, at the liquidator's choice.
   ['LiquidationDiscounted', ['liquidator', 'recipient']],
   ['NotificationFeeBilled', ['payer']],
@@ -552,6 +562,10 @@ const EXEMPT: ReadonlyMap<string, ExemptGroup> = new Map<string, ExemptGroup>([
       'BaseRewardDeploymentSet',
       // #4537 — the basket switch, naming who turned it on or off.
       'BasketsEnabledSet',
+      // #4537 part C2 — the basket closing line, naming who set it.
+      'BasketClosingLineSet',
+      // #4537 — the weakest leg's share of the basket limit, naming who set it.
+      'BasketWeakestLegShareSet',
       'BuybackRemittanceReceiverSet',
       'CollateralListingExecutorUpdated',
       'CrossChainMessengerSet',

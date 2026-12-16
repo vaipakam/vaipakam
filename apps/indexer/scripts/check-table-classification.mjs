@@ -161,6 +161,7 @@ export const CLASSIFICATION = {
   rate_curve_daily: { class: 'replay-derived', reason: 'daily rate-curve figures, a pure function of loans (#3751)' },
   collateral_legs: { class: 'replay-derived', reason: 'basket loan and offer legs, read from the Diamond at a settled block (#4537)' },
   collateral_leg_reads: { class: 'replay-derived', reason: 'the block each basket holder was last read at (#4537)' },
+  basket_leg_stamps: { class: 'replay-derived', reason: 'each basket loan leg\'s tier and line at opening, from BasketLegsStamped (#4537)' },
   lender_pair_wait_daily: { class: 'replay-derived', reason: 'daily time-to-fill figures per pair, a pure function of offers, signed offers, loans and events (#4145)' },
   loan_principal_at_match: { class: 'replay-derived', reason: 'a loan\'s principal read pinned to each internal-match event\'s block (#4145 part 2b); written by the match handler from the same read #760 makes, so a replay rewrites it' },
   offer_position_token: { class: 'replay-derived', reason: 'each offer\'s position token id, fixed at creation, written by the offer insert and the stub heal and never pruned (#4145 part 2b); a replay rewrites it' },

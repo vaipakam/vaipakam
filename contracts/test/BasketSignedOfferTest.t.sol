@@ -11,7 +11,7 @@ import {RiskAccessFacet} from "../src/facets/RiskAccessFacet.sol";
 import {SignedOfferFacet} from "../src/facets/SignedOfferFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../src/libraries/LibLoanCollateral.sol";
-import {LibBasketValue} from "../src/libraries/LibBasketValue.sol";
+import {LibEncumbrance} from "../src/libraries/LibEncumbrance.sol";
 import {LibAcceptTerms} from "../src/libraries/LibAcceptTerms.sol";
 import {LibBasketAcceptTerms} from "../src/libraries/LibBasketAcceptTerms.sol";
 import {LibBasketSignedOffer} from "../src/libraries/LibBasketSignedOffer.sol";
@@ -88,9 +88,9 @@ contract BasketSignedOfferTest is SetupTest {
     /// @dev The three assets the lender names, each with its cap.
     function _named() internal view returns (LibBasketAcceptTerms.CollateralLeg[] memory legs) {
         legs = new LibBasketAcceptTerms.CollateralLeg[](3);
-        legs[0] = LibBasketAcceptTerms.CollateralLeg(mockCollateralERC20, 0, 6000);
-        legs[1] = LibBasketAcceptTerms.CollateralLeg(legB, 0, 5000);
-        legs[2] = LibBasketAcceptTerms.CollateralLeg(legC, 0, 4000);
+        legs[0] = LibBasketAcceptTerms.CollateralLeg(mockCollateralERC20, 0, 6000, 0);
+        legs[1] = LibBasketAcceptTerms.CollateralLeg(legB, 0, 5000, 0);
+        legs[2] = LibBasketAcceptTerms.CollateralLeg(legC, 0, 4000, 0);
     }
 
     function _domain() internal view returns (bytes32) {
@@ -128,8 +128,8 @@ contract BasketSignedOfferTest is SetupTest {
     /// @dev The borrower's side: two of the three named assets.
     function _twoLegs() internal view returns (LibBasketAcceptTerms.CollateralLeg[] memory legs) {
         legs = new LibBasketAcceptTerms.CollateralLeg[](2);
-        legs[0] = LibBasketAcceptTerms.CollateralLeg(mockCollateralERC20, 900 ether, 0);
-        legs[1] = LibBasketAcceptTerms.CollateralLeg(legC, 700 ether, 0);
+        legs[0] = LibBasketAcceptTerms.CollateralLeg(mockCollateralERC20, 1_500 ether, 0, 0);
+        legs[1] = LibBasketAcceptTerms.CollateralLeg(legC, 1_300 ether, 0, 0);
     }
 
     /// @dev The basket acceptance of order `o`, keyed by the order hash.
@@ -151,7 +151,7 @@ contract BasketSignedOfferTest is SetupTest {
         t.prepayAsset = o.prepayAsset;
         t.periodicInterestCadence = o.periodicInterestCadence;
         t.riskAndTermsConsent = true;
-        t.maxLiqDiscountBps = 10_000;
+        t.maxLiqDiscountBps = 0; // #4475: a basket's bound is per leg
         t.nonce = uint256(orderHash);
         t.deadline = block.timestamp + 1 hours;
         t.riskTermsHash = RiskAccessFacet(address(diamond)).getCurrentRiskTermsHash();
@@ -185,9 +185,10 @@ contract BasketSignedOfferTest is SetupTest {
     // ── The path ─────────────────────────────────────────────────────────
 
     /// @notice A well-formed signed basket order materializes from the
-    ///         lender's vault, runs the whole basket accept and reaches the
-    ///         basket's opening limit, which refuses until part A2 fills it.
-    function test_signedBasketFillReachesTheOpeningLimit() public {
+    ///         lender's vault, runs the whole basket accept, passes part A2's
+    ///         opening rule and the stamps, and reaches the basket's lien,
+    ///         which refuses by name until part B fills it in.
+    function test_signedBasketFillReachesTheLien() public {
         LibSignedOffer.SignedOffer memory o = _order(1);
         LibBasketAcceptTerms.CollateralLeg[] memory named = _named();
         _expectFill(
@@ -195,7 +196,34 @@ contract BasketSignedOfferTest is SetupTest {
             named,
             _signOrder(o, named),
             _twoLegs(),
-            abi.encodeWithSelector(LibLoanCollateral.BasketNotSupported.selector, LibBasketValue.OPENING_CAP)
+            abi.encodeWithSelector(
+                LibLoanCollateral.BasketNotSupported.selector, LibEncumbrance.CREATE_BASKET_COLLATERAL_LIEN
+            )
+        );
+    }
+
+    /// @notice #4475: the borrower's line bound per leg, signed in its
+    ///         acceptance of the order, is checked at the stamps.
+    function test_signedBasketFillHoldsTheBorrowersLineBound() public {
+        LibSignedOffer.SignedOffer memory o = _order(1);
+        LibBasketAcceptTerms.CollateralLeg[] memory named = _named();
+        LibBasketAcceptTerms.CollateralLeg[] memory legs = _twoLegs();
+        legs[0].minLineBps = 10_000;
+        LibBasketAcceptTerms.BasketAcceptTerms memory b = _basket(o, _orderHash(o, named), legs);
+        bytes memory orderSig = _signOrder(o, named);
+        bytes memory acceptSig = _signBasket(b);
+        vm.prank(borrower);
+        vm.expectPartialRevert(BasketFacet.BasketLegLineBelowBound.selector);
+        BasketSignedOfferFacet(address(diamond)).acceptSignedBasketOffer(o, named, orderSig, b, acceptSig, _noAuth());
+    }
+
+    /// @notice #4475: the lender's named legs carry no line bound.
+    function test_lenderNamedLegWithLineBoundRefused() public {
+        LibSignedOffer.SignedOffer memory o = _order(1);
+        LibBasketAcceptTerms.CollateralLeg[] memory named = _named();
+        named[1].minLineBps = 7000;
+        _expectFill(
+            o, named, _signOrder(o, named), _twoLegs(), abi.encodeWithSelector(BasketFacet.BasketLegTermsInvalid.selector, legB)
         );
     }
 

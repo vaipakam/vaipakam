@@ -62,6 +62,8 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   LoanInitiatedDetails: { label: 'Loan started', category: 'loan-open', priority: 10 },
   // #4537 — a basket loan's collateral tokens, stated with its LoanInitiated.
   BasketLegsOpened: { label: 'Loan collateral basket set', category: 'loan-open', priority: 10 },
+  // #4537 — each basket leg's tier and liquidation line, recorded at opening.
+  BasketLegsStamped: { label: 'Basket collateral lines recorded', category: 'loan-open', priority: 10 },
   LoanRepaid: { label: 'Loan repaid', category: 'loan-repay', priority: 90 },
   PartialRepaid: { label: 'Partial repayment', category: 'loan-repay', priority: 70 },
   // The late fee a partial repayment after the due date pays on the
@@ -368,6 +370,15 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   LoanFallbackPending: { label: 'Settlement pending after a failed sale', category: 'loan-default', priority: 87 },
   LoanKeeperEnabled: { label: 'Keeper permission updated', category: 'loan-modify', priority: 40 },
   LoanPartiallyLiquidated: { label: 'Loan partly liquidated', category: 'loan-default', priority: 88 },
+  // #4537 — a basket loan's close-out sale: one row per leg sold or returned,
+  // and the sale's settlement (the debt paid, the one reward).
+  BasketSaleSettled: { label: 'Basket loan closed by a sale', category: 'loan-default', priority: 89 },
+  BasketLegSold: { label: 'Basket collateral asset sold', category: 'loan-default', priority: 60 },
+  BasketLegReturned: { label: 'Basket collateral asset returned to the vault', category: 'loan-default', priority: 60 },
+  BasketLiquidated: { label: 'Basket loan liquidated', category: 'loan-default', priority: 90 },
+  BasketDefaulted: { label: 'Basket loan defaulted', category: 'loan-default', priority: 90 },
+  BasketReduced: { label: 'Basket loan reduced by a liquidation', category: 'loan-default', priority: 88 },
+  BasketReduceSettled: { label: 'Basket loan reduce settled', category: 'loan-default', priority: 87 },
   LoanSaleListingTornDown: { label: 'Loan sale listing removed', category: 'loan-modify', priority: 45 },
   LoanStatusChanged: { label: 'Loan status updated', category: 'other', priority: 20 },
   NotificationFeeBilled: { label: 'Notification fee charged', category: 'other', priority: 30 },

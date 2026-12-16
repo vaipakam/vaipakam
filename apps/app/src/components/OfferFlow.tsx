@@ -23,7 +23,9 @@
  * and on this flow's side of the market.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { offerBasketShape } from '../data/basketLegs';
+import { offerAcceptPath } from '../data/offerLinks';
 import { Search } from 'lucide-react';
 import { usePublicClient, useWalletClient } from 'wagmi';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -450,6 +452,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     offerParam !== null && /^\d+$/.test(offerParam.trim()) && offerParam.trim() !== '';
   const deepLinkId = offerParamValid ? Number(offerParam) : undefined;
   const deepLinkQuery = useOffer(deepLinkId);
+  const navigate = useNavigate();
   useEffect(() => {
     if (offerParam === null || selected || step !== 'details') return;
     const clear = (notice: string) => {
@@ -478,6 +481,13 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     if (row === null || row === undefined) {
       // 404 / pruned / indexer down — getJson collapses them to null.
       clear(copy.match.offerNotFound);
+      return;
+    }
+    // #4537 part F — a basket offer is taken only on the basket screen
+    // (every other accept route is refused on chain), whichever side posted
+    // it, so an old or hand-made link lands there instead of a dead end.
+    if (offerBasketShape(row).kind === 'basket') {
+      navigate(offerAcceptPath(row), { replace: true });
       return;
     }
     const wantedType = side === 'borrower' ? 0 : 1;
@@ -523,6 +533,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     offerParamValid,
     deepLinkQuery.isLoading,
     deepLinkQuery.data,
+    navigate,
     selected,
     step,
     side,

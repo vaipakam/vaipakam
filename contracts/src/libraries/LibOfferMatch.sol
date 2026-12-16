@@ -469,7 +469,7 @@ library LibOfferMatch {
 
     /// @dev #3744 — the owner of the loan side an offer creates: the holder
     ///      of its position token, or its creator when it carries none.
-    function _sideOwner(uint256 token, address creator) private view returns (address h) {
+    function _sideOwner(uint256 token, address creator) internal view returns (address h) {
         if (token != 0) h = LibPositionNFT.core().holderOf(token);
         if (h == address(0)) h = creator;
     }
@@ -931,7 +931,7 @@ library LibOfferMatch {
     function _durationsAgree(
         LibVaipakam.Offer memory L,
         LibVaipakam.Offer memory B
-    ) private pure returns (bool) {
+    ) internal pure returns (bool) {
         uint256 bTerm = B.durationDays;
         if (L.durationDays == bTerm) return true;
         return !L.useFullTermInterest && !B.useFullTermInterest && bTerm < L.durationDays;
@@ -946,7 +946,7 @@ library LibOfferMatch {
     function _lifecycleTermsAgree(
         LibVaipakam.Offer memory L,
         LibVaipakam.Offer memory B
-    ) private pure returns (bool) {
+    ) internal pure returns (bool) {
         uint8 flex = L.lifecycleFlex;
         return L.useFullTermInterest == B.useFullTermInterest
             && (L.allowsPartialRepay == B.allowsPartialRepay
