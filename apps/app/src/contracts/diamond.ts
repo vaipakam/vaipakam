@@ -18,6 +18,7 @@ import { assertSettled } from './ownReceipt';
 import { useActiveChain } from '../chain/useActiveChain';
 import { publishReceiptInvalidation } from '../chain/receiptSync';
 import { isExitWrite } from './tosWriteGate';
+import { openingRefusal } from './openingRule';
 import { tosQueryKey, isVerdictStale, type TosVerdictData } from './tosGate';
 import { gasLimitFromEstimate } from '@vaipakam/lib/gasLimit';
 import {
@@ -255,6 +256,21 @@ export function useDiamondWrite() {
         throw new Error(copy.errors.walletConnectFirst);
       }
       if (!publicClient) throw new Error(copy.errors.noRpcClient);
+      // #4431 rule C — the opening rule, before anything else asks the user
+      // for a step: in a build that runs no token check, a call that opens
+      // a position (or a multicall holding one) is refused unless every
+      // ERC-20 leg it opens is curated, read from the call or the chain.
+      // A call to another contract (`target`) opens nothing.
+      if (!opts?.target) {
+        const refusal = await openingRefusal({
+          chainId: walletChain.chainId,
+          diamond: walletChain.diamondAddress,
+          functionName,
+          args,
+          reader: publicClient,
+        });
+        if (refusal !== null) throw new Error(refusal);
+      }
       // #1961 review round 2 P1 — the Terms gate ENFORCES here, not at
       // the route. Exempting a route exempts every control on it, and
       // `/vpfi` and `/positions/:loanId` carry deposits and a refinance

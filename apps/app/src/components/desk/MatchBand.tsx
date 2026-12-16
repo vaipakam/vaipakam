@@ -48,8 +48,7 @@ import {
   type DeskLadder,
 } from '../../data/desk';
 import { beginFlow } from '../../chainOnly/walletReads';
-import { screenLegLabel, uncheckableOpeningLegs } from '../../contracts/acceptTokenScreen';
-import { gateUnknownText } from '../../data/tokenSecurity';
+import { openingHoldText } from '../../contracts/openingRule';
 
 const text = copy.desk.match;
 
@@ -128,16 +127,12 @@ export function MatchBand({
     ladder.asks.flatMap((l) => l.offers).find((o) => Number(o.offerId) === pair.lenderOfferId) ?? null;
   const borrowerRow =
     ladder.bids.flatMap((l) => l.offers).find((o) => Number(o.offerId) === pair.borrowerOfferId) ?? null;
-  const tokenHold = uncheckableOpeningLegs(walletChain?.chainId ?? readChain.chainId, [
+  // The band's text comes from the one opening rule; the write re-reads both
+  // offers from the chain and refuses with the same text.
+  const tokenHoldText = openingHoldText(walletChain?.chainId ?? readChain.chainId, [
     lenderRow,
     borrowerRow,
   ]);
-  const tokenHoldText =
-    tokenHold === 'unknown-offer'
-      ? copy.tokenSecurity.copyNotRun
-      : tokenHold.length > 0
-        ? gateUnknownText(screenLegLabel(tokenHold[0].key))
-        : null;
   const done = doneKey === pairKey;
   const error =
     errorState !== null && errorState.key === pairKey
@@ -152,9 +147,9 @@ export function MatchBand({
       if (!address || !walletChain || !publicClient) {
         throw new Error(copy.wallet.connectFirst);
       }
-      // The token rule again at the moment of sending, on the rows this
-      // render matched (the button is not rendered while it holds).
-      if (tokenHoldText !== null) throw new Error(tokenHoldText);
+      // The token rule is enforced at the write itself (`useDiamondWrite`
+      // asks `openingRefusal`, re-reading both offers from the chain); the
+      // band only shows its text in place of the button.
       // 1) Screen the MATCHER live (Codex #1145 round-5 P2):
       // `matchOffers` runs `LibVaipakam._assertNotSanctioned(msg.sender)`
       // (OfferMatchFacet.sol:296 — the matcher is the LIF recipient), so
