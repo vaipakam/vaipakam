@@ -4042,6 +4042,8 @@ export const copy = {
       LoanDefaulted: B('A loan defaulted.'),
       LoanExtended: B('A loan was extended.'),
       LoanFallbackPending: B('A loan went into fallback after a failed sale.'),
+      GraceSaleOrderPosted: B('A sale order for a loan’s collateral was posted during its grace period.'),
+      GraceSaleOrderEnded: B('A grace-period sale order for a loan’s collateral ended without a sale; nothing moved.'),
       LoanInitiated: B('A loan started.'),
       LoanInitiatedDetails: B('A new loan’s terms were recorded.'),
       LoanKeeperEnabled: B('A keeper’s permission on a loan changed.'),
