@@ -47,6 +47,7 @@ import {
   usePreviewMatchRiskBlock,
   type DeskLadder,
 } from '../../data/desk';
+import { beginFlow } from '../../chainOnly/walletReads';
 
 const text = copy.desk.match;
 
@@ -124,6 +125,7 @@ export function MatchBand({
       : null;
 
   async function execute() {
+    const flow = beginFlow();
     setBusy(true);
     setErrorState(null);
     try {
@@ -195,7 +197,7 @@ export function MatchBand({
         .flatMap((l) => l.offers)
         .find((o) => Number(o.offerId) === pair!.lenderOfferId);
       await write(
-        'matchOffers',
+        flow, 'matchOffers',
         [BigInt(pair!.lenderOfferId), BigInt(pair!.borrowerOfferId)],
         {
           loanStep: {

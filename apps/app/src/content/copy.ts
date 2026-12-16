@@ -1405,6 +1405,8 @@ const copySource = {
     ),
     readAgain: 'Read again through your wallet',
     formReset: 'The figures were read again through the new source, so this form was reset. Check the figures and fill it in again.',
+    // A step started before the figures were read again (Security, #4636 r3).
+    figuresReadAgain: 'The figures were read again; start this step again.',
     walletNotReading:
       'Before you sign, connect your wallet on this network so this copy reads the figures through it.',
     figuresFromPublic:

@@ -30,6 +30,7 @@ import { formatDateTime } from '../lib/format';
 import { useNowSec } from '../hooks/useNowSec';
 import { termsUrlForVersion } from '../lib/legalUrls';
 import { submitErrorText } from '../lib/errors';
+import { beginFlow } from '../chainOnly/walletReads';
 
 export function TosNoticeBanner() {
   const { address, readChain, onSupportedChain } = useActiveChain();
@@ -57,10 +58,11 @@ export function TosNoticeBanner() {
   if (noticeHiddenByLater(notice, readLater(readChain.chainId, address), nowSec)) return null;
 
   const accept = async () => {
+    const flow = beginFlow();
     setSubmitting(true);
     setError(null);
     try {
-      await write('acceptTerms', [notice.version, notice.hash]);
+      await write(flow, 'acceptTerms', [notice.version, notice.hash]);
       setAcceptedVersion(notice.version);
       await queryClient.invalidateQueries({
         queryKey: tosNoticeQueryKey(readChain.chainId, address),

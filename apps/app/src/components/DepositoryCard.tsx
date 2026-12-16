@@ -62,7 +62,7 @@ import { DisownUntracked } from './DisownUntracked';
 import { FirstDepositProtectionOffer } from './ProtectionOffer';
 import { offerProtectionAtDeposit } from '../data/protectionPrompt';
 import { ASSET_KIND, ownFundingVerdict, ownWithdrawalVerdict, payoutOutcome, useProtectedAccount, type AssetKind } from '../data/protectedAccount';
-import { assertFiguresReadThroughWallet } from '../chainOnly/walletReads';
+import { assertFiguresReadThroughWallet, beginFlow } from '../chainOnly/walletReads';
 
 const NFT_APPROVAL_ABI = [
   {
@@ -304,6 +304,7 @@ export function DepositoryCard({ account }: { account?: `0x${string}` } = {}) {
   }
 
   async function deposit(): Promise<string> {
+    const flow = beginFlow();
     if (!publicClient || !walletClient || !walletChain || !address || !tokenAddr || amt === null) {
       throw new Error(copy.errors.walletConnectFirst);
     }
@@ -319,7 +320,7 @@ export function DepositoryCard({ account }: { account?: `0x${string}` } = {}) {
     // or leaves one standing.
     await assertWalletHolds(publicClient, kind, tokenAddr, id, address, amt);
     if (kind === ASSET_KIND.ERC20) {
-      await ensureAllowance({ publicClient, walletClient, token: tokenAddr, owner: address, spender: diamond, amount: amt });
+      await ensureAllowance({ flow, publicClient, walletClient, token: tokenAddr, owner: address, spender: diamond, amount: amt });
     } else if (kind === ASSET_KIND.ERC721) {
       const approved = await publicClient.readContract({
         address: tokenAddr,
@@ -334,7 +335,7 @@ export function DepositoryCard({ account }: { account?: `0x${string}` } = {}) {
         args: [address, diamond],
       });
       if (approved.toLowerCase() !== diamond.toLowerCase() && !all) {
-        assertFiguresReadThroughWallet(walletClient);
+        assertFiguresReadThroughWallet(walletClient, flow);
         const hash = await walletClient.writeContract({
           address: tokenAddr,
           abi: NFT_APPROVAL_ABI,
@@ -354,7 +355,7 @@ export function DepositoryCard({ account }: { account?: `0x${string}` } = {}) {
         args: [address, diamond],
       });
       if (!all) {
-        assertFiguresReadThroughWallet(walletClient);
+        assertFiguresReadThroughWallet(walletClient, flow);
         const hash = await walletClient.writeContract({
           address: tokenAddr,
           abi: NFT_APPROVAL_ABI,
@@ -367,19 +368,20 @@ export function DepositoryCard({ account }: { account?: `0x${string}` } = {}) {
         await assertSettled(publicClient, hash, 'The NFT approval');
       }
     }
-    await write('depositToVault', [kind, tokenAddr, id, amt]);
+    await write(flow, 'depositToVault', [kind, tokenAddr, id, amt]);
     return d.depositDone;
   }
 
   async function withdraw(): Promise<string> {
+    const flow = beginFlow();
     if (!address || !owner || !tokenAddr || amt === null) throw new Error(copy.errors.walletConnectFirst);
     if (escape) {
-      await write('escapeWithdraw', [kind, tokenAddr, id, amt]);
+      await write(flow, 'escapeWithdraw', [kind, tokenAddr, id, amt]);
       return d.withdrawDone;
     }
     // Paid to the connected wallet: the owner, or the controller of a
     // retired account (always an allowed recipient).
-    const { receipt } = await write('withdrawFromVault', [owner, kind, tokenAddr, id, amt, address]);
+    const { receipt } = await write(flow, 'withdrawFromVault', [owner, kind, tokenAddr, id, amt, address]);
     // The receipt says what happened: paid now, queued behind the delay, or
     // held in the vault. One reading for every withdrawal surface.
     const outcome = payoutOutcome(receipt.logs, owner).kind;

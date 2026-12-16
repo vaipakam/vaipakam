@@ -5036,7 +5036,8 @@
       "walletNotReading": "Antes de firmar, conecta tu billetera en esta red para que esta copia lea las cifras a través de ella.",
       "figuresFromPublic": "Algunas cifras de esta red se leyeron desde un punto de acceso público, no desde tu billetera. Usa «Volver a leer a través de tu billetera» en la parte superior de la página, revisa las cifras y vuelve a intentarlo.",
       "formReset": "Las cifras se leyeron de nuevo a través de la nueva fuente, así que este formulario se restableció. Revisa las cifras y vuelve a rellenarlo.",
-      "readsOther": "Las lecturas en {{chain}} para esta página fueron a un punto de acceso público ({{host}}), que ve lo que consultas."
+      "readsOther": "Las lecturas en {{chain}} para esta página fueron a un punto de acceso público ({{host}}), que ve lo que consultas.",
+      "figuresReadAgain": "Las cifras se leyeron de nuevo; empieza este paso otra vez."
     }
   },
   "contractError": {

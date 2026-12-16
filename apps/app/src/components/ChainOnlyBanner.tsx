@@ -11,7 +11,7 @@ import { isChainOnlyBuild } from '../lib/endpoints';
 import { useActiveChain } from '../chain/useActiveChain';
 import { chainDisplayName, getSupportedChain } from '../chain/chains';
 import {
-  onReadAgain,
+  resetCacheOnReadAgain,
   publicReadChainIds,
   publicReadMethods,
   readAgain,
@@ -32,7 +32,7 @@ function ChainOnlyBannerBody() {
   // network), every cached figure is dropped and read again, so what the
   // screens show was read through the source the line below names
   // (Security, #4636 r1).
-  useEffect(() => onReadAgain(() => void queryClient.resetQueries()), [queryClient]);
+  useEffect(() => resetCacheOnReadAgain(queryClient), [queryClient]);
   useSyncExternalStore(subscribeWalletReadSource, walletReadVersion);
   const walletChainId = walletReadChainId();
   const publicUrl = readChain.rpcEndpoints[0]?.url;

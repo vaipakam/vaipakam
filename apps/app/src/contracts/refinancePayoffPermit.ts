@@ -51,7 +51,7 @@ import {
 } from './loanLive';
 import { PERMIT2_ADDRESS, randomNonce } from './usePermit2Signing';
 import type { DiamondWriteResult } from './diamond';
-import { assertFiguresReadThroughWallet } from '../chainOnly/walletReads';
+import { assertFiguresReadThroughWallet, type ReadGeneration } from '../chainOnly/walletReads';
 
 /** How a refinance pays off the old loan on this Diamond: through the
  *  request's single-use permit, or (a Diamond deployed before #1558)
@@ -347,6 +347,9 @@ export interface SignedPayoffPermit {
  *  `maxAmount`, expiring at `deadline` (pass the request's last fillable
  *  moment, so the permit lapses with the request). One wallet prompt. */
 export async function signRefinancePayoffPermit(a: {
+  /** The read-again generation the user's step started in (`beginFlow`,
+   *  #4431): every send this helper makes is refused once it is stale. */
+  flow: ReadGeneration;
   walletClient: WalletClient;
   chainId: number;
   diamond: `0x${string}`;
@@ -358,7 +361,7 @@ export async function signRefinancePayoffPermit(a: {
   offerId: bigint;
 }): Promise<SignedPayoffPermit> {
   const nonce = randomNonce();
-  assertFiguresReadThroughWallet(a.walletClient);
+  assertFiguresReadThroughWallet(a.walletClient, a.flow);
   const signature = await a.walletClient.signTypedData({
     account: a.owner,
     ...payoffPermitTypedData({
@@ -405,9 +408,12 @@ export function setPayoffPermitCall(
 export type PermitAttachOutcome = 'attached' | 'unknown' | 'notNeeded';
 
 export async function attachRefinancePayoffPermit(a: {
+  /** The read-again generation the user's step started in (`beginFlow`, #4431). */
+  flow: ReadGeneration;
   publicClient: PublicClient;
   walletClient: WalletClient;
   write: (
+    flow: ReadGeneration,
     functionName: string,
     args: readonly unknown[],
     opts?: { onSubmitted?: (hash: `0x${string}`) => void },
@@ -432,7 +438,7 @@ export async function attachRefinancePayoffPermit(a: {
   const call = setPayoffPermitCall(a.offerId, signed);
   let submitted: `0x${string}` | null = null;
   try {
-    await a.write(call.functionName, call.args, { onSubmitted: (hash) => (submitted = hash) });
+    await a.write(a.flow, call.functionName, call.args, { onSubmitted: (hash) => (submitted = hash) });
     return 'attached';
   } catch (err) {
     const settled = await settleFailedSend(a.publicClient, submitted, err);
@@ -456,6 +462,8 @@ export async function attachRefinancePayoffPermit(a: {
  *  acts only while the allowance still reads what this attempt left. A raise
  *  that did land is left alone; it covers the prior requests too. */
 export async function ensurePermit2Approval(a: {
+  /** The read-again generation the user's step started in (`beginFlow`, #4431). */
+  flow: ReadGeneration;
   publicClient: PublicClient;
   walletClient: WalletClient;
   owner: `0x${string}`;
@@ -474,6 +482,7 @@ export async function ensurePermit2Approval(a: {
   } = { previous: null, wrote: null, wroteTxHash: null, confirmed: null };
   try {
     await ensureAllowance({
+      flow: a.flow,
       publicClient: a.publicClient,
       walletClient: a.walletClient,
       token: a.token,
@@ -499,6 +508,7 @@ export async function ensurePermit2Approval(a: {
     if (previous !== null && wrote !== null && wrote < previous) {
       try {
         await restoreAllowance({
+          flow: a.flow,
           publicClient: a.publicClient,
           walletClient: a.walletClient,
           token: a.token,

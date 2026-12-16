@@ -75,6 +75,7 @@ import { publishAcceptancePin } from '../chain/receiptSync';
 import { friendlyContractError } from '@vaipakam/lib';
 import { captureTxError, translateContractError } from '../lib/errors';
 import { copy } from '../content/copy';
+import { beginFlow } from '../chainOnly/walletReads';
 
 const ZERO_HASH = `0x${'0'.repeat(64)}` as const;
 
@@ -352,6 +353,7 @@ export function useTosAcceptance(): TosAcceptanceState {
   }, [queryClient, queryKey]);
 
   const accept = useCallback(async () => {
+    const flow = beginFlow();
     if (!query.data) return;
     setSubmitting(true);
     setWriteError(null);
@@ -476,7 +478,7 @@ export function useTosAcceptance(): TosAcceptanceState {
       // the case, exactly like an expired frame.
       const submittedAt = Date.now();
       const submittedAtMono = monotonicNow();
-      const { receipt } = await write('acceptTerms', [
+      const { receipt } = await write(flow, 'acceptTerms', [
         query.data.version,
         query.data.hash,
       ]);

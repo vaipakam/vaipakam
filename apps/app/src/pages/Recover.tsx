@@ -94,7 +94,7 @@ import {
   parseRecoverPrefill,
   type RecoverPrefill,
 } from '../lib/recoverPrefill';
-import { assertFiguresReadThroughWallet } from '../chainOnly/walletReads';
+import { assertFiguresReadThroughWallet, beginFlow } from '../chainOnly/walletReads';
 
 /** EIP-712 shape — must match VaultDepositoryFacet's ADOPTION_TYPEHASH
  *  exactly, or the recovered signer won't equal msg.sender and the
@@ -1990,6 +1990,7 @@ export function Recover() {
     amountWei <= activeLookup.surplus;
 
   async function signAndSubmit() {
+    const flow = beginFlow();
     // Capture the identity generation at entry (Codex #1547 r3). Every
     // state commit below re-checks it — if the account or chain changed
     // while an await was pending, the reset effect bumped genRef and
@@ -2320,7 +2321,7 @@ export function Recover() {
 
       let signature: Hex;
       try {
-        assertFiguresReadThroughWallet(walletClient);
+        assertFiguresReadThroughWallet(walletClient, flow);
         signature = await walletClient.signTypedData({
           account: address,
           domain,
@@ -2376,7 +2377,7 @@ export function Recover() {
       attemptSigned = true;
 
       setStep({ kind: 'submitting' });
-      assertFiguresReadThroughWallet(walletClient);
+      assertFiguresReadThroughWallet(walletClient, flow);
       const txHash = await walletClient.writeContract({
         address: diamond,
         abi: DIAMOND_ABI_VIEM,

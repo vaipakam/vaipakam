@@ -703,6 +703,7 @@
       "readsOther": "Reads on {{chain}} for this page went to a public endpoint ({{host}}), which sees what you look up.",
       "readAgain": "Read again through your wallet",
       "formReset": "The figures were read again through the new source, so this form was reset. Check the figures and fill it in again.",
+      "figuresReadAgain": "The figures were read again; start this step again.",
       "walletNotReading": "Before you sign, connect your wallet on this network so this copy reads the figures through it.",
       "figuresFromPublic": "Some figures on this network were read from a public endpoint, not your wallet. Use “Read again through your wallet” at the top of the page, check the figures, then try again.",
       "walletConnected": "Wallet connected",

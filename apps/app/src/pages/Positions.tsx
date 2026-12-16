@@ -39,6 +39,7 @@ import {
 } from '../data/batchCloseOut';
 import type { PositionLoan } from '../data/hooks';
 import { useMayCancelOffer } from '../data/offerHolder';
+import { beginFlow } from '../chainOnly/walletReads';
 
 function OfferRow({ offer }: { offer: IndexedOffer }) {
   const isRental = offer.assetType !== AssetType.ERC20;
@@ -65,6 +66,7 @@ function OfferRow({ offer }: { offer: IndexedOffer }) {
     : `${isLending ? copy.positions.offerRow.yourLendingOffer : copy.positions.offerRow.yourBorrowRequest} · ${amount} ${meta.data?.symbol ?? ''}`;
 
   async function cancel() {
+    const flow = beginFlow();
     setBusy(true);
     setError(null);
     try {
@@ -81,7 +83,7 @@ function OfferRow({ offer }: { offer: IndexedOffer }) {
           args: [BigInt(offer.offerId)],
         });
       }
-      await write('cancelOffer', [BigInt(offer.offerId)]);
+      await write(flow, 'cancelOffer', [BigInt(offer.offerId)]);
       void queryClient.invalidateQueries({ queryKey: ['myOffers'] });
       void queryClient.invalidateQueries({ queryKey: ['activeOffers'] });
     } catch (err) {

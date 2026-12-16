@@ -22,17 +22,17 @@ import {
   signedOfferTypedMessage,
   type SignedOrderWire,
 } from '../lib/signedOffer';
-import { assertFiguresReadThroughWallet } from '../chainOnly/walletReads';
+import { assertFiguresReadThroughWallet, type ReadGeneration } from '../chainOnly/walletReads';
 
 export function useSignedOfferSigning() {
   const { address, walletChain } = useActiveChain();
   const { data: walletClient } = useWalletClient();
 
   const sign = useCallback(
-    async (order: SignedOrderWire): Promise<Hex> => {
+    async (flow: ReadGeneration, order: SignedOrderWire): Promise<Hex> => {
       if (!address || !walletChain) throw new Error(copy.errors.walletNotConnected);
       if (!walletClient) throw new Error(copy.errors.walletClientUnavailable);
-      assertFiguresReadThroughWallet(walletClient);
+      assertFiguresReadThroughWallet(walletClient, flow);
       return walletClient.signTypedData({
         account: address,
         domain: {
