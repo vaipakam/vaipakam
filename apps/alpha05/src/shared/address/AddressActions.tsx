@@ -37,7 +37,10 @@ export function AddressActions({ address, explorer, token = false, full = false,
       {explorer ? (
         <a className="address-value" href={`${explorer}/${token ? 'token' : 'address'}/${address}`} target="_blank" rel="noreferrer" title={address}>
           {value}
-          <span aria-hidden="true"> ↗</span>
+          {' '}
+          <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M6 4h6v6M12 4l-8 8" />
+          </svg>
         </a>
       ) : <span className="address-value">{value}</span>}
       <button className="address-copy" type="button" title={text('wallet.copy')} aria-label={text('wallet.copy')} onClick={() => void copy()}>
