@@ -8,7 +8,7 @@
 import { useCallback, useState } from 'react';
 import { ListChecks, LoaderCircle } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { useModal } from 'connectkit';
+import { useWalletModal } from '../chain/walletModal';
 import { useQueryClient } from '@tanstack/react-query';
 import { usePublicClient } from 'wagmi';
 import { copy } from '../content/copy';
@@ -194,7 +194,7 @@ export function Positions() {
   const heldGroups: ReadonlyMap<string, OfferGroup<PositionLoan>> =
     heldBatches.key === listKey ? heldBatches.groups : new Map();
   const { isAdvanced } = useMode();
-  const { setOpen } = useModal();
+  const { setOpen } = useWalletModal();
   const loans = useMyLoansFull();
   const offers = useMyOffersFull();
   // UX-024 — chain-confirmed unclaimed payouts (same query the Claim

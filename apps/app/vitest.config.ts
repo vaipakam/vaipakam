@@ -32,6 +32,8 @@ import { defineConfig } from 'vitest/config';
  * `*.spec.ts` under `e2e/tests/`, so the two runners stay separate.
  */
 export default defineConfig({
+  // #4431 — the hosted build's value of the chain-only constant.
+  define: { __CHAIN_ONLY__: 'false' },
   test: {
     environment: 'node',
     include: [

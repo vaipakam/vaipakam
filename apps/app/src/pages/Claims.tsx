@@ -6,7 +6,7 @@
 import { useState } from 'react';
 import { Gift, LoaderCircle, Sparkles } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { useModal } from 'connectkit';
+import { useWalletModal } from '../chain/walletModal';
 import { usePublicClient } from 'wagmi';
 import { useQueryClient } from '@tanstack/react-query';
 import { copy } from '../content/copy';
@@ -282,7 +282,7 @@ function ClaimRow({ loan }: { loan: ClaimableLoan }) {
 
 export function Claims() {
   const { isConnected, address, readChain } = useActiveChain();
-  const { setOpen } = useModal();
+  const { setOpen } = useWalletModal();
   // On-chain-authoritative (issue #921 item 7 / #958): the hook confirms
   // each candidate loan via `getClaimable`, so a lender's
   // `fallback_pending` loan surfaces without a client-side merge, and a
