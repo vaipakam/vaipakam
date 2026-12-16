@@ -1,6 +1,25 @@
 [
   {
     "type": "function",
+    "name": "basketLegAssets",
+    "inputs": [
+      {
+        "name": "offerId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "assets",
+        "type": "address[]",
+        "internalType": "address[]"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "basketTransactionValue",
     "inputs": [
       {
