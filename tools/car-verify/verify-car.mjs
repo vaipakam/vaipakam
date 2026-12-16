@@ -118,7 +118,19 @@ function walk(root, blocks) {
     if (data.type !== 'file' && data.type !== 'raw') fail(`expected a file at ${cid}, found ${data.type}`);
     const parts = [];
     if (data.data && data.data.length) parts.push(data.data);
-    for (const link of node.Links) parts.push(fileBytes(link.Hash));
+    // One declared size per child, and each child must reassemble to exactly
+    // that size: a file whose children disagree with its own index would
+    // read differently in a gateway that seeks by blockSizes.
+    if (data.blockSizes.length !== node.Links.length) {
+      fail(`file ${cid} lists ${data.blockSizes.length} child sizes for ${node.Links.length} children`);
+    }
+    node.Links.forEach((link, i) => {
+      const child = fileBytes(link.Hash);
+      if (BigInt(data.blockSizes[i]) !== BigInt(child.length)) {
+        fail(`file ${cid} child ${i} declares ${data.blockSizes[i]} bytes, reassembled ${child.length}`);
+      }
+      parts.push(child);
+    });
     const out = Buffer.concat(parts.map((p) => Buffer.from(p)));
     if (BigInt(data.fileSize()) !== BigInt(out.length)) {
       fail(`file ${cid} declares ${data.fileSize()} bytes, reassembled ${out.length}`);

@@ -30,9 +30,12 @@ const varint = (n) => {
   return Uint8Array.from(o);
 };
 
-/** A CARv1 of `assets/a.js` and `assets/b.js`, as one directory or as two
- *  directories both named `assets`. */
-async function buildCar(at, duplicate) {
+/** A CARv1 of `assets/a.js` and `assets/b.js`: as one directory ('ok'), as
+ *  two directories both named `assets` ('dup'), or with `a.js` chunked into
+ *  two one-byte children whose declared child sizes are right ('chunked') or
+ *  wrong while their sum still equals the file size ('badSizes'). */
+async function buildCar(at, mode) {
+  const duplicate = mode === 'dup';
   const blocks = [];
   const put = async (code, bytes) => {
     const cid = CID.create(1, code, await sha256.digest(bytes));
@@ -40,7 +43,19 @@ async function buildCar(at, duplicate) {
     return cid;
   };
   const enc = new TextEncoder();
-  const a = await put(raw.code, enc.encode('a\n'));
+  let a;
+  if (mode !== 'chunked' && mode !== 'badSizes') {
+    a = await put(raw.code, enc.encode('a\n'));
+  } else {
+    const c1 = await put(raw.code, enc.encode('a'));
+    const c2 = await put(raw.code, enc.encode('\n'));
+    const sizes = mode === 'chunked' ? [1n, 1n] : [2n, 0n];
+    const fileData = new UnixFS({ type: 'file', blockSizes: sizes }).marshal();
+    a = await put(
+      dagPb.code,
+      dagPb.encode(dagPb.prepare({ Data: fileData, Links: [{ Hash: c1, Tsize: 1 }, { Hash: c2, Tsize: 1 }] })),
+    );
+  }
   const b = await put(raw.code, enc.encode('b\n'));
   const dirData = new UnixFS({ type: 'directory' }).marshal();
   const dir = (links) => dagPb.encode(dagPb.prepare({ Data: dirData, Links: links }));
@@ -78,15 +93,30 @@ const run = (car, dist, cid) => spawnSync(process.execPath, [VERIFY, car, dist, 
 
 test('accepts an archive whose tree equals the build', async () => {
   const d = distWithBothFiles();
-  const cid = await buildCar(join(d, 'ok.car'), false);
+  const cid = await buildCar(join(d, 'ok.car'), 'ok');
   const r = run(join(d, 'ok.car'), join(d, 'dist'), cid);
   assert.equal(r.status, 0, r.stderr + r.stdout);
 });
 
 test('refuses a directory with two entries of one name', async () => {
   const d = distWithBothFiles();
-  const cid = await buildCar(join(d, 'dup.car'), true);
+  const cid = await buildCar(join(d, 'dup.car'), 'dup');
   const r = run(join(d, 'dup.car'), join(d, 'dist'), cid);
   assert.notEqual(r.status, 0);
   assert.match(r.stderr + r.stdout, /assets is named twice in one directory/);
+});
+
+test('accepts a chunked file whose child sizes match its children', async () => {
+  const d = distWithBothFiles();
+  const cid = await buildCar(join(d, 'chunked.car'), 'chunked');
+  const r = run(join(d, 'chunked.car'), join(d, 'dist'), cid);
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+});
+
+test('refuses a file whose child sizes disagree with its children (Codex #4640 r5)', async () => {
+  const d = distWithBothFiles();
+  const cid = await buildCar(join(d, 'bad.car'), 'badSizes');
+  const r = run(join(d, 'bad.car'), join(d, 'dist'), cid);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr + r.stdout, /child 0 declares 2 bytes, reassembled 1/);
 });
