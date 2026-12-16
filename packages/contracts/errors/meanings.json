@@ -1720,7 +1720,7 @@
       "actor": "user",
       "message": "One asset in your side of the basket does not match the offer: it is not one the offer names, or its amount differs from the offer's. Use the offer's assets and amounts and try again."
     },
-    "BasketLegCapInvalid": {
+    "BasketLegCapInvalid(address,uint16)": {
       "actor": "user",
       "message": "A lending limit for one basket asset is not allowed: it is above 100%, or it is missing where the offer must state one. Change the limit and try again."
     },
@@ -1820,7 +1820,7 @@
       "message": "The amounts given do not match the number of assets in this basket loan. Give one amount for each asset, in the loan's order.",
       "internal": false
     },
-    "BasketLegCapInvalid": {
+    "BasketLegCapInvalid(address,uint256,uint256)": {
       "actor": "user",
       "message": "One asset in the basket would open above the limit allowed for it now (the lower of its market's limit and the lender's own). Lower the amount you borrow or try again.",
       "internal": false
