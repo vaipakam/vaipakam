@@ -25,7 +25,7 @@ import {
   requestNetworkFeeConfirm,
 } from '../data/networkFeeConfirm';
 import { bestEffortGasLimit, type EncodedMulticallCall, type MulticallResult } from '../data/multicall';
-import { assertFiguresReadThroughWallet } from '../chainOnly/walletReads';
+import { assertFiguresReadThroughWallet, type ReadGeneration } from '../chainOnly/walletReads';
 import { assertCopyCarriesTerms } from '../chainOnly/copyTerms';
 
 export { DIAMOND_ABI_VIEM };
@@ -221,6 +221,8 @@ export function useDiamondWrite() {
 
   const write = useCallback(
     async (
+      /** The read-again generation the user's step started in (`beginFlow`, #4431). */
+      flow: ReadGeneration,
       functionName: string,
       args: readonly unknown[],
       /** `onSubmitted` fires the moment the transaction has a hash,
@@ -366,7 +368,7 @@ export function useDiamondWrite() {
                 ).result as readonly MulticallResult[],
             })
           : await singleWriteGasLimit();
-      assertFiguresReadThroughWallet(walletClient);
+      assertFiguresReadThroughWallet(walletClient, flow);
       const hash = await walletClient.writeContract({
         address: opts?.target?.address ?? walletChain.diamondAddress,
         abi: opts?.target?.abi ?? DIAMOND_ABI_VIEM,

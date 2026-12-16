@@ -5036,7 +5036,8 @@
       "walletNotReading": "Avant de signer, connectez votre portefeuille sur ce réseau pour que cette copie lise les montants à travers lui.",
       "figuresFromPublic": "Certains montants sur ce réseau ont été lus depuis un point d’accès public, et non depuis votre portefeuille. Utilisez « Relire via votre portefeuille » en haut de la page, vérifiez les montants, puis réessayez.",
       "formReset": "Les chiffres ont été relus via la nouvelle source, ce formulaire a donc été réinitialisé. Vérifiez les chiffres et remplissez-le à nouveau.",
-      "readsOther": "Les lectures sur {{chain}} pour cette page sont passées par un point d’accès public ({{host}}), qui voit ce que vous consultez."
+      "readsOther": "Les lectures sur {{chain}} pour cette page sont passées par un point d’accès public ({{host}}), qui voit ce que vous consultez.",
+      "figuresReadAgain": "Les chiffres ont été relus ; recommencez cette étape."
     },
     "copyTerms": {
       "pageTitle": "Conditions d’utilisation",

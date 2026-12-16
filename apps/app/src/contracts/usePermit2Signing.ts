@@ -28,7 +28,7 @@ import { usePublicClient, useWalletClient } from 'wagmi';
 import { copy } from '../content/copy';
 import type { Address, Hex } from 'viem';
 import { useActiveChain } from '../chain/useActiveChain';
-import { assertFiguresReadThroughWallet } from '../chainOnly/walletReads';
+import { assertFiguresReadThroughWallet, type ReadGeneration } from '../chainOnly/walletReads';
 
 export const PERMIT2_ADDRESS = '0x000000000022D473030F116dDEE9F6B43aC78BA3' as const;
 const PERMIT_DEADLINE_SECONDS = 30 * 60;
@@ -94,7 +94,7 @@ export function usePermit2Signing() {
   const publicClient = usePublicClient({ chainId: walletChain?.chainId });
 
   const sign = useCallback(
-    async (input: Permit2SignInput): Promise<Permit2Payload> => {
+    async (flow: ReadGeneration, input: Permit2SignInput): Promise<Permit2Payload> => {
       if (!address || !walletChain) throw new Error(copy.errors.walletNotConnected);
       if (!walletClient) throw new Error(copy.errors.walletClientUnavailable);
       if (!publicClient) throw new Error(copy.errors.publicClientUnavailable);
@@ -119,7 +119,7 @@ export function usePermit2Signing() {
         deadline,
       };
 
-      assertFiguresReadThroughWallet(walletClient);
+      assertFiguresReadThroughWallet(walletClient, flow);
       const signature = await walletClient.signTypedData({
         account: address,
         domain: {

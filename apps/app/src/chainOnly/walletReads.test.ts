@@ -2,13 +2,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createPublicClient, custom, fallback } from 'viem';
 import { mainnet } from 'viem/chains';
+import { QueryClient } from '@tanstack/react-query';
 import {
   assertFiguresReadThroughWallet,
+  beginFlow,
   countedPublic,
   FiguresNotFromWalletError,
   onReadAgain,
   publicReadMethods,
   readAgain,
+  resetCacheOnReadAgain,
   setWalletReadSource,
   walletFirst,
   walletReadChainId,
@@ -97,13 +100,13 @@ describe('figures put into a transaction were read through the wallet (#4431, Se
   afterEach(() => setWalletReadSource(null));
 
   it('passes in the hosted app', () => {
-    expect(() => assertFiguresReadThroughWallet({ chain: { id: 1 } }, {})).not.toThrow();
+    expect(() => assertFiguresReadThroughWallet({ chain: { id: 1 } }, beginFlow(), {})).not.toThrow();
   });
 
   it('refuses while the wallet is not the read source on the signing chain', () => {
-    expect(() => assertFiguresReadThroughWallet({ chain: { id: 1 } }, CHAIN_ONLY)).toThrow(FiguresNotFromWalletError);
+    expect(() => assertFiguresReadThroughWallet({ chain: { id: 1 } }, beginFlow(), CHAIN_ONLY)).toThrow(FiguresNotFromWalletError);
     setWalletReadSource({ provider: { request: async () => '0x1' }, chainId: 8453 });
-    expect(() => assertFiguresReadThroughWallet({ chain: { id: 1 } }, CHAIN_ONLY)).toThrow(FiguresNotFromWalletError);
+    expect(() => assertFiguresReadThroughWallet({ chain: { id: 1 } }, beginFlow(), CHAIN_ONLY)).toThrow(FiguresNotFromWalletError);
   });
 
   it('a figure read from a public endpoint is dropped when the wallet connects, and read again through it', async () => {
@@ -125,7 +128,7 @@ describe('figures put into a transaction were read through the wallet (#4431, Se
     // The re-read goes through the wallet, and the send may go ahead.
     expect(await client.getBlockNumber({ cacheTime: 0 })).toBe(32n);
     expect(wallet.request).toHaveBeenCalledWith({ method: 'eth_blockNumber', params: undefined });
-    expect(() => assertFiguresReadThroughWallet({ chain: { id: 1 } }, CHAIN_ONLY)).not.toThrow();
+    expect(() => assertFiguresReadThroughWallet({ chain: { id: 1 } }, beginFlow(), CHAIN_ONLY)).not.toThrow();
     off();
   });
 
@@ -141,8 +144,47 @@ describe('figures put into a transaction were read through the wallet (#4431, Se
       transport: fallback([walletFirst(1), countedPublic(1, custom({ request: async () => '0x10' }, { retryCount: 0 }))]),
     });
     await client.getBlockNumber({ cacheTime: 0 });
-    expect(() => assertFiguresReadThroughWallet({ chain: { id: 1 } }, CHAIN_ONLY)).toThrow(FiguresNotFromWalletError);
+    expect(() => assertFiguresReadThroughWallet({ chain: { id: 1 } }, beginFlow(), CHAIN_ONLY)).toThrow(FiguresNotFromWalletError);
     readAgain();
-    expect(() => assertFiguresReadThroughWallet({ chain: { id: 1 } }, CHAIN_ONLY)).not.toThrow();
+    expect(() => assertFiguresReadThroughWallet({ chain: { id: 1 } }, beginFlow(), CHAIN_ONLY)).not.toThrow();
+  });
+
+  it('does not count a public answer to a request sent before the read-again (#4636 Codex r2)', async () => {
+    let answer: (v: string) => void = () => {};
+    const client = createPublicClient({
+      chain: mainnet,
+      transport: countedPublic(1, custom({ request: () => new Promise<string>((r) => (answer = r)) }, { retryCount: 0 })),
+    });
+    const pending = client.getBlockNumber({ cacheTime: 0 });
+    await Promise.resolve();
+    setWalletReadSource({ provider: { request: async () => '0x20' }, chainId: 1 });
+    answer('0x10');
+    await pending;
+    expect(publicReadMethods(1)).toEqual([]);
+    expect(() => assertFiguresReadThroughWallet({ chain: { id: 1 } }, beginFlow(), CHAIN_ONLY)).not.toThrow();
+  });
+});
+
+describe('late answers never reach the new generation (#4431, Security #4636 r3)', () => {
+  afterEach(() => setWalletReadSource(null));
+
+  it('drops a cached read still in flight at the read-again, and its late answer is not written', async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const off = resetCacheOnReadAgain(queryClient);
+    let answer: (v: string) => void = () => {};
+    const key = ['figure'];
+    const before = queryClient
+      .fetchQuery({ queryKey: key, queryFn: () => new Promise<string>((r) => (answer = r)) })
+      .catch((e: unknown) => e);
+    await Promise.resolve();
+    setWalletReadSource({ provider: { request: async () => '0x1' }, chainId: 1 });
+    answer('read before the read-again');
+    await before;
+    await new Promise((r) => setTimeout(r, 0));
+    expect(queryClient.getQueryData(key)).toBeUndefined();
+    // The next read is the new generation's own.
+    await queryClient.fetchQuery({ queryKey: key, queryFn: async () => 'read through the wallet' });
+    expect(queryClient.getQueryData(key)).toBe('read through the wallet');
+    off();
   });
 });

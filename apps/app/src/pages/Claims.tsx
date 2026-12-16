@@ -26,6 +26,7 @@ import { AssetType } from '../lib/types';
 import { formatDate, formatTokenAmount } from '../lib/format';
 import { captureTxError } from '../lib/errors';
 import { WindowedRowList } from '../lib/visibleWindow';
+import { beginFlow } from '../chainOnly/walletReads';
 
 /** Interaction-reward VPFI, kept visually separate from loan claims
  *  so the source of funds is never confused (Journey C1). */
@@ -72,11 +73,12 @@ function RewardsCard() {
   }
 
   async function claimHeld() {
+    const flow = beginFlow();
     setHeldBusy(true);
     setHeldError(null);
     try {
       await preflight();
-      await write('claimHeldInteractionRewards', [0 /* RewardDelivery.Default */]);
+      await write(flow, 'claimHeldInteractionRewards', [0 /* RewardDelivery.Default */]);
       void queryClient.invalidateQueries({ queryKey: ['interactionRewards'] });
     } catch (err) {
       setHeldError(captureTxError(err));
@@ -159,11 +161,12 @@ function RewardsCard() {
     : null;
 
   async function claim() {
+    const flow = beginFlow();
     setBusy(true);
     setError(null);
     try {
       await preflight();
-      await write('claimInteractionRewards', []);
+      await write(flow, 'claimInteractionRewards', []);
       void queryClient.invalidateQueries({ queryKey: ['interactionRewards'] });
     } catch (err) {
       setError(captureTxError(err));

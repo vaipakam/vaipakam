@@ -87,6 +87,7 @@ import {
 } from '../../lib/signedOffer';
 import { ServiceReference } from '../ServiceReference';
 import { noteReference, referenceOf } from '../../lib/serviceRequest';
+import { beginFlow } from '../../chainOnly/walletReads';
 
 /** LibVaipakam.FillMode (#125): Partial default, Aon, Ioc. */
 const FILL_PARTIAL = 0;
@@ -611,6 +612,7 @@ export function OrderTicket({
 
   // ---- submit — same sequence as OfferFlow.submitPost -----------------
   async function submit() {
+    const flow = beginFlow();
     if (killed) {
       setError(copy.killSwitch.disabled);
       return;
@@ -750,7 +752,7 @@ export function OrderTicket({
         if (freshApprovalNeeded && permit2Funded) {
           let signed: Awaited<ReturnType<typeof permit2.sign>> | null = null;
           try {
-            signed = await permit2.sign({
+            signed = await permit2.sign(flow, {
               token,
               amount: lockedAmount,
               spender: walletChain.diamondAddress,
@@ -768,7 +770,7 @@ export function OrderTicket({
             // Permit2 failure.
             const validUntil = await readTxValidUntil(publicClient);
             try {
-              const { hash } = await write('createOfferWithPermit', [
+              const { hash } = await write(flow, 'createOfferWithPermit', [
                 payload,
                 signed.permit,
                 signed.signature,
@@ -783,7 +785,7 @@ export function OrderTicket({
           }
         }
       }
-      await ensureAllowance({
+      await ensureAllowance({ flow,
         publicClient,
         walletClient,
         token,
@@ -796,7 +798,7 @@ export function OrderTicket({
       await assertExpiryStillValidLive(publicClient, payload.expiresAt);
       // The transaction deadline (#3412), read from chain time at the send.
       const validUntil = await readTxValidUntil(publicClient);
-      const { hash } = await write('createOffer', [payload, validUntil]);
+      const { hash } = await write(flow, 'createOffer', [payload, validUntil]);
       afterPost(hash);
     } catch (err) {
       setError(captureTxError(err));
@@ -822,6 +824,7 @@ export function OrderTicket({
   // free balance at fill time (`createSignedOfferVault`), which is why
   // the balance preflight below WARNS instead of blocking.
   async function submitGasless() {
+    const flow = beginFlow();
     if (killed) {
       setError(copy.killSwitch.disabled);
       return;
@@ -1039,7 +1042,7 @@ export function OrderTicket({
         },
         makerFullIntent,
       );
-      const signature = await signedOffer.sign(order);
+      const signature = await signedOffer.sign(flow, order);
       const res = await postSignedOffer(
         walletChain.chainId,
         order,

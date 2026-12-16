@@ -55,7 +55,7 @@ import { readPositionOwnerOn } from '../contracts/positionNft';
 // One deadline window for every price-exposed transaction (#3412): the
 // signed accept terms, the Permit2 pulls and every `validUntil` share it.
 import { txValidUntil } from '@vaipakam/lib/txDeadline';
-import { assertFiguresReadThroughWallet } from '../chainOnly/walletReads';
+import { assertFiguresReadThroughWallet, type ReadGeneration } from '../chainOnly/walletReads';
 
 
 // EIP-712 type for `AcceptTerms`. Field ORDER + types MUST match
@@ -173,7 +173,9 @@ export function useAcceptTermsSigning() {
   const queryClient = useQueryClient();
 
   const sign = useCallback(
-    async (input: {
+    async (
+      flow: ReadGeneration,
+      input: {
       offerId: bigint;
       /** The single mandatory risk-and-terms consent checkbox. */
       consent: boolean;
@@ -611,7 +613,7 @@ export function useAcceptTermsSigning() {
         chainId: walletChain.chainId,
       });
 
-      assertFiguresReadThroughWallet(walletClient);
+      assertFiguresReadThroughWallet(walletClient, flow);
       const signature = (await walletClient.signTypedData({
         account: address,
         domain: {
@@ -705,7 +707,9 @@ export function useSignedOfferAcceptTermsSigning() {
   const queryClient = useQueryClient();
 
   const sign = useCallback(
-    async (input: {
+    async (
+      flow: ReadGeneration,
+      input: {
       order: SignedOrderWire;
       /** #2725 — every term the fill confirm SHOWED
        *  (`reviewedTermsFromOrder` of the order it displayed). Compared in
@@ -924,7 +928,7 @@ export function useSignedOfferAcceptTermsSigning() {
         queryClient,
       });
 
-      assertFiguresReadThroughWallet(walletClient);
+      assertFiguresReadThroughWallet(walletClient, flow);
       const signature = (await walletClient.signTypedData({
         account: address,
         domain: {

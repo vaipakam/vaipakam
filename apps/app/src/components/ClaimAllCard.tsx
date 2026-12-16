@@ -60,6 +60,7 @@ import {
   ShowMoreButton,
   LIST_WINDOW_PAGE,
 } from '../lib/visibleWindow';
+import { beginFlow } from '../chainOnly/walletReads';
 
 export function ClaimAllCard({ loans }: { loans: ClaimableLoan[] }) {
   const { address, walletChain, onSupportedChain, readChain } = useActiveChain();
@@ -215,6 +216,7 @@ export function ClaimAllCard({ loans }: { loans: ClaimableLoan[] }) {
   }
 
   async function submit() {
+    const flow = beginFlow();
     setBusy(true);
     setError(null);
     setOutcomeNote(null);
@@ -233,7 +235,7 @@ export function ClaimAllCard({ loans }: { loans: ClaimableLoan[] }) {
       const chosen = items.filter((i) => isSelected(i.key));
       if (chosen.length === 0) return;
       const calls = encodeClaimAllCalls(chosen);
-      const { receipt } = await write('multicall', [calls]);
+      const { receipt } = await write(flow, 'multicall', [calls]);
       // Where each payment landed, read from the receipt, never assumed: a
       // leg may have been queued, or kept in the vault once a queue filled.
       // Every leg's outcomes, gathered across the whole receipt and each

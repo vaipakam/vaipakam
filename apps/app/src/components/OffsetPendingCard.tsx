@@ -30,6 +30,7 @@ import type { OffsetPendingState } from '../data/offsetPending';
 import { formatTokenAmountExact } from '../lib/format';
 import type { TokenMeta } from '../contracts/erc20';
 import { readPositionRouteOn } from '../contracts/positionNft';
+import { beginFlow } from '../chainOnly/walletReads';
 
 export function OffsetPendingCard({
   loanId,
@@ -78,11 +79,12 @@ export function OffsetPendingCard({
       : null;
 
   async function cancel() {
+    const flow = beginFlow();
     if (!walletReady || offerId === null || !address || !walletChain) return;
     setBusy(true);
     setError(null);
     try {
-      await write('cancelOffer', [BigInt(offerId)]);
+      await write(flow, 'cancelOffer', [BigInt(offerId)]);
       // NO automatic approval revoke (Codex #1500 r3). The
       // owner→Diamond allowance is ONE shared number per token, and
       // its SIZE cannot identify which commitments rely on it: a
@@ -109,6 +111,7 @@ export function OffsetPendingCard({
   }
 
   async function restoreApproval() {
+    const flow = beginFlow();
     // #1961 review round 8 P1 — RESTORE is not cancellation.
     //
     // I left these cards alone last round on the reasoning that their
@@ -157,7 +160,7 @@ export function OffsetPendingCard({
         void queryClient.invalidateQueries({ queryKey: ['offsetPending'] });
         return;
       }
-      await ensureAllowance({
+      await ensureAllowance({ flow,
         publicClient: publicClient!,
         walletClient: walletClient!,
         token: principalAsset,

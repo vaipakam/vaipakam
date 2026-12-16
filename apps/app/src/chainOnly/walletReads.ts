@@ -82,6 +82,16 @@ export function onReadAgain(listener: () => void): () => void {
   return () => readAgainListeners.delete(listener);
 }
 
+/**
+ * Wires a query cache to the read-again moment: every cached figure is
+ * dropped and read again (Security, #4636 r1). A read still in flight from
+ * before is cancelled with it, so its late answer is never written into
+ * the new generation's cache (#4636 r3). Returns the unsubscribe.
+ */
+export function resetCacheOnReadAgain(cache: { resetQueries(): Promise<unknown> }): () => void {
+  return onReadAgain(() => void cache.resetQueries());
+}
+
 /** For `useSyncExternalStore`: a value that changes with every change. */
 export function walletReadVersion(): number {
   return version;
@@ -102,7 +112,12 @@ export function countedPublic(chainId: number, transport: Transport): Transport 
     return {
       ...inner,
       request: (async (args: { method: string; params?: unknown }) => {
+        // A request sent before a read-again belongs to the discarded
+        // figures: its answer is not recorded against the new ones
+        // (#4636 Codex r2).
+        const sentIn = generation;
         const result = await inner.request(args as never);
+        if (sentIn !== generation) return result;
         const seen = publicReads.get(chainId) ?? new Set<string>();
         if (!seen.has(args.method)) {
           seen.add(args.method);
@@ -124,18 +139,44 @@ export class FiguresNotFromWalletError extends Error {
 }
 
 /**
- * #4431 (Security, #4636 r1) — called right before every transaction and
- * every typed-data signature. In the copy it refuses unless the wallet is
- * the read source on the signing chain and no figure on that chain was
- * answered by a public endpoint since the cache was last reset, so a
- * figure put into a transaction was read through the wallet. The hosted
- * app passes.
+ * The read-again generation a user's step started in (Security, #4636 r3).
+ * A distinct type so it can only come from `beginFlow`, never from a bare
+ * number, and so every guard call and every send helper has to be handed
+ * one: there is no default and no "current generation" fallback.
+ */
+export type ReadGeneration = number & { readonly __readGeneration: unique symbol };
+
+/**
+ * Called once where a user's step STARTS (the click or the submit), before
+ * any await. The value is passed to every send in that step, so a step
+ * whose figures were read before a read-again is refused at its next send
+ * even when it was started on the old screen and continues after it.
+ */
+export function beginFlow(): ReadGeneration {
+  return generation as ReadGeneration;
+}
+
+/**
+ * #4431 (Security, #4636 r1 and r3) — called right before every transaction
+ * and every typed-data signature, with the generation the user's step
+ * started in. In the copy it refuses:
+ *  - a step started before the last read-again (its figures were read
+ *    from the source that was dropped);
+ *  - unless the wallet is the read source on the signing chain;
+ *  - when any figure on that chain was answered by a public endpoint since
+ *    the cache was last reset.
+ * So a figure put into a transaction was read through the wallet, in the
+ * generation the step began in. The hosted app passes.
  */
 export function assertFiguresReadThroughWallet(
   signer: { chain?: { id: number } | undefined } | undefined,
+  flow: ReadGeneration,
   env: BuildEnv = import.meta.env,
 ): void {
   if (!isChainOnlyBuild(env)) return;
+  if (flow !== generation) {
+    throw new FiguresNotFromWalletError(copy.chainOnlyCopy.figuresReadAgain);
+  }
   const chainId = signer?.chain?.id;
   if (chainId === undefined || current?.chainId !== chainId) {
     throw new FiguresNotFromWalletError(copy.chainOnlyCopy.walletNotReading);

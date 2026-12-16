@@ -154,6 +154,7 @@ import {
 } from '../lib/types';
 import { tipAware } from '../chain/railHealth';
 import { PositionApprovalNotice } from '../components/PositionApprovalNotice';
+import { beginFlow } from '../chainOnly/walletReads';
 
 type Action = 'repay' | 'claim-borrower' | 'claim-lender' | null;
 /** The page's inline confirm surfaces — ONE open at a time, so two
@@ -2108,6 +2109,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
   })();
 
   async function run(kind: Exclude<Action, null>) {
+    const flow = beginFlow();
     if (!address || !walletChain || !walletClient || !publicClient) return;
     // #2406 r4 — what the repay's approval did, so a late gate that stops
     // the write after it mined gives it back (`trackApproval`).
@@ -2197,7 +2199,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
             amount: plan.pull.approve,
             symbol: principalMeta.data?.symbol,
           });
-          await ensureAllowance({
+          await ensureAllowance({ flow,
             onPrompt: () => setPhase('approving'),
             publicClient,
             walletClient,
@@ -2218,11 +2220,11 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           const blockedLate = await assertSaleSettlementSafe();
           if (blockedLate) {
             setPhase(null);
-            setError(await withCleanup(approval.unwind(unwindClients), blockedLate));
+            setError(await withCleanup(approval.unwind({ ...unwindClients, flow }), blockedLate));
             return;
           }
         }
-        await write('repayLoan', [BigInt(row.loanId)], { loanStep: feeLoanStep });
+        await write(flow, 'repayLoan', [BigInt(row.loanId)], { loanStep: feeLoanStep });
         setClosedThisSession(true);
         setDoneMessage(
           isRental
@@ -2260,7 +2262,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           }
         }
         setPhase('submitting');
-        const { receipt: claimReceipt } = await write('claimAsBorrower', [BigInt(row.loanId)]);
+        const { receipt: claimReceipt } = await write(flow, 'claimAsBorrower', [BigInt(row.loanId)]);
         setClaimed((c) => ({ ...c, borrower: true }));
         // Where the payment landed, read from the receipt (protection may
         // have queued it or kept it in the vault), never assumed.
@@ -2272,7 +2274,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           address,
         );
         setPhase('submitting');
-        const { receipt: claimReceipt } = await write('claimAsLender', [BigInt(row.loanId)]);
+        const { receipt: claimReceipt } = await write(flow, 'claimAsLender', [BigInt(row.loanId)]);
         setClaimed((c) => ({ ...c, lender: true }));
         setDoneMessage(withPayoutOutcome(copy.claims.claimed, claimReceipt.logs, loan.data?.lender));
       }
@@ -2286,7 +2288,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       void queryClient.invalidateQueries({ queryKey: ['claimables'] });
     } catch (err) {
       // A no-op unless the repay's approval mined (claims approve nothing).
-      setError(await withCleanup(approval.unwind(unwindClients), captureTxError(err)));
+      setError(await withCleanup(approval.unwind({ ...unwindClients, flow }), captureTxError(err)));
     } finally {
       setPhase(null);
     }
@@ -2309,6 +2311,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
     ? `${formatTokenAmountExact(interest, principal.decimals)} ${principal.symbol}`
     : '…';
   async function runAddCollateral() {
+    const flow = beginFlow();
     if (!address || !walletChain || !walletClient || !publicClient || !collateralMeta.data) return;
     // #2390 — the exact amount the receipt showed; never re-parsed here.
     const wei = collateralInputWei;
@@ -2352,7 +2355,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         setError(copy.errors.collateralNotPriced);
         return;
       }
-      await ensureAllowance({
+      await ensureAllowance({ flow,
             onPrompt: () => setPhase('approving'),
         publicClient,
         walletClient,
@@ -2362,7 +2365,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         amount: wei,
       });
       setPhase('submitting');
-      await write('addCollateral', [BigInt(row.loanId), wei], { loanStep: feeLoanStep });
+      await write(flow, 'addCollateral', [BigInt(row.loanId), wei], { loanStep: feeLoanStep });
       setDoneMessage(copy.positions.details.done.collateralAdded);
       setCollateralInput('');
       setConfirmingSurface(null);
@@ -2381,6 +2384,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
    *  that lowers the ceiling between the read and the signature) the
    *  contract refuses at estimate time, before anything is paid. */
   async function runWithdrawCollateral() {
+    const flow = beginFlow();
     if (
       !address ||
       !walletChain ||
@@ -2523,7 +2527,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         return;
       }
       setPhase('submitting');
-      const { receipt: releaseReceipt } = await write('partialWithdrawCollateral', [BigInt(row.loanId), wei], {
+      const { receipt: releaseReceipt } = await write(flow, 'partialWithdrawCollateral', [BigInt(row.loanId), wei], {
         loanStep: feeLoanStep,
       });
       setDoneMessage(withPayoutOutcome(copy.positions.details.done.collateralWithdrawn, releaseReceipt.logs, undefined));
@@ -2541,6 +2545,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
   }
 
   async function runPartialRepay() {
+    const flow = beginFlow();
     if (!address || !walletChain || !walletClient || !publicClient || !principalMeta.data) return;
     // #2406 r4 — what this attempt's approval did, so the late gate (or
     // a failed write) gives it back rather than leaving it standing.
@@ -2693,7 +2698,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         amount: required,
         symbol: principalMeta.data.symbol,
       });
-      await ensureAllowance({
+      await ensureAllowance({ flow,
             onPrompt: () => setPhase('approving'),
         publicClient,
         walletClient,
@@ -2714,11 +2719,11 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         if (blockedLate) {
           setPhase(null);
           // #2406 r4 — the approval above has mined: give it back.
-          setError(await withCleanup(approval.unwind(unwindClients), blockedLate));
+          setError(await withCleanup(approval.unwind({ ...unwindClients, flow }), blockedLate));
           return;
         }
       }
-      await write('repayPartial', [BigInt(row.loanId), wei], { loanStep: feeLoanStep });
+      await write(flow, 'repayPartial', [BigInt(row.loanId), wei], { loanStep: feeLoanStep });
       setDoneMessage(copy.positions.details.done.partialRepaid);
       setPartialInput('');
       setConfirmingSurface(null);
@@ -2732,13 +2737,14 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       void queryClient.invalidateQueries({ queryKey: ['loanRisk'] });
       void queryClient.invalidateQueries({ queryKey: ['myLoans'] });
     } catch (err) {
-      setError(await withCleanup(approval.unwind(unwindClients), captureTxError(err)));
+      setError(await withCleanup(approval.unwind({ ...unwindClients, flow }), captureTxError(err)));
     } finally {
       setPhase(null);
     }
   }
 
   async function runPreclose() {
+    const flow = beginFlow();
     if (!address || !walletChain || !walletClient || !publicClient || !principalMeta.data) return;
     // #2406 r4 — what this attempt's approval did, so the late gate (or
     // a failed write) gives it back rather than leaving it standing.
@@ -2794,7 +2800,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           amount: plan.pull.approve,
           symbol: principalMeta.data.symbol,
         });
-        await ensureAllowance({
+        await ensureAllowance({ flow,
           onPrompt: () => setPhase('approving'),
           publicClient,
           walletClient,
@@ -2816,11 +2822,11 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         if (blockedLate) {
           setPhase(null);
           // #2406 r4 — the approval above has mined: give it back.
-          setError(await withCleanup(approval.unwind(unwindClients), blockedLate));
+          setError(await withCleanup(approval.unwind({ ...unwindClients, flow }), blockedLate));
           return;
         }
       }
-      await write('precloseDirect', [BigInt(row.loanId)], { loanStep: feeLoanStep });
+      await write(flow, 'precloseDirect', [BigInt(row.loanId)], { loanStep: feeLoanStep });
       setClosedThisSession(true);
       setDoneMessage(copy.preclose.done);
       setConfirmingSurface(null);
@@ -2832,7 +2838,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       void queryClient.invalidateQueries({ queryKey: ['myLoans'] });
       void queryClient.invalidateQueries({ queryKey: ['claimables'] });
     } catch (err) {
-      setError(await withCleanup(approval.unwind(unwindClients), captureTxError(err)));
+      setError(await withCleanup(approval.unwind({ ...unwindClients, flow }), captureTxError(err)));
     } finally {
       setPhase(null);
     }

@@ -12,7 +12,7 @@ import { usePublicClient, useReadContract } from 'wagmi';
 import { useActiveChain } from '../chain/useActiveChain';
 import { AssetType } from '../lib/types';
 import { isAddressLike } from './erc20';
-import { assertFiguresReadThroughWallet } from '../chainOnly/walletReads';
+import { assertFiguresReadThroughWallet, type ReadGeneration } from '../chainOnly/walletReads';
 
 const NFT_ABI = parseAbi([
   'function ownerOf(uint256 tokenId) view returns (address)',
@@ -147,6 +147,9 @@ export async function readNftOwnershipLive(opts: {
 /** Grant the Diamond collection-level transfer approval when it
  *  doesn't already have it (both 721 and 1155 use the same surface). */
 export async function ensureNftApproval(opts: {
+  /** The read-again generation the user's step started in (`beginFlow`,
+   *  #4431): every send this helper makes is refused once it is stale. */
+  flow: ReadGeneration;
   publicClient: PublicClient;
   walletClient: WalletClient;
   contract: `0x${string}`;
@@ -166,7 +169,7 @@ export async function ensureNftApproval(opts: {
   });
   if (already) return;
   onPrompt?.();
-  assertFiguresReadThroughWallet(walletClient);
+  assertFiguresReadThroughWallet(walletClient, opts.flow);
   const hash = await walletClient.writeContract({
     address: contract,
     abi: NFT_ABI,

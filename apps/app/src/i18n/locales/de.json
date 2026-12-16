@@ -5036,7 +5036,8 @@
       "walletNotReading": "Verbinde vor dem Signieren deine Wallet in diesem Netzwerk, damit diese Kopie die Werte über sie abfragt.",
       "figuresFromPublic": "Einige Werte in diesem Netzwerk wurden von einem öffentlichen Endpunkt abgefragt, nicht von deiner Wallet. Nutze oben auf der Seite „Über deine Wallet neu abfragen“, prüfe die Werte und versuche es erneut.",
       "formReset": "Die Zahlen wurden über die neue Quelle neu gelesen, daher wurde dieses Formular zurückgesetzt. Prüfen Sie die Zahlen und füllen Sie es erneut aus.",
-      "readsOther": "Lesevorgänge auf {{chain}} für diese Seite gingen an einen öffentlichen Endpunkt ({{host}}), der sieht, was Sie nachschlagen."
+      "readsOther": "Lesevorgänge auf {{chain}} für diese Seite gingen an einen öffentlichen Endpunkt ({{host}}), der sieht, was Sie nachschlagen.",
+      "figuresReadAgain": "Die Zahlen wurden neu gelesen; beginnen Sie diesen Schritt erneut."
     },
     "copyTerms": {
       "pageTitle": "Nutzungsbedingungen",

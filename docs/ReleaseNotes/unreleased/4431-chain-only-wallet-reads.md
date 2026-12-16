@@ -32,3 +32,12 @@ menu is rebuilt, so a form filled from an earlier read is filled again from
 the new one rather than keeping the old figure. If you had typed into the
 form, a one-line notice says the figures were read again and the form was
 reset, so you can check them and fill it in again.
+
+A step that was already under way when the figures were read again cannot
+carry on with them. Each step remembers, from the moment you click, which
+read it started in, and every transaction or signature it would ask for is
+refused if the figures were read again since, with the message "The figures
+were read again; start this step again." A transaction you had already sent
+still finishes, and what it did shows on the new screen only once that
+screen reads it from the network. A figure that arrives late from the
+dropped read is thrown away rather than shown on the new screen.

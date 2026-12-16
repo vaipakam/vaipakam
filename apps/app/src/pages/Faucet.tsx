@@ -28,7 +28,7 @@ import { EmptyState } from '../components/EmptyState';
 import { captureTxError } from '../lib/errors';
 import { CopyAddress } from '../components/CopyAddress';
 import { resolveMintSymbol } from '../lib/mintSymbol';
-import { assertFiguresReadThroughWallet } from '../chainOnly/walletReads';
+import { assertFiguresReadThroughWallet, beginFlow } from '../chainOnly/walletReads';
 
 const ERC20_MINT_ABI = [
   {
@@ -221,6 +221,7 @@ export function Faucet() {
   const canWrite = onSupportedChain && Boolean(walletClient) && Boolean(address);
 
   async function mintErc20(token: Address, units: number, symbolHint: string) {
+    const flow = beginFlow();
     if (!walletClient || !address || !publicClient) return;
     // #1095 (Codex): engage the mint lock BEFORE any await. The on-chain
     // symbol read below is async, and the mint button only disables once
@@ -252,7 +253,7 @@ export function Faucet() {
       /* keep the hint — a symbol read failure must not block minting */
     }
     try {
-      assertFiguresReadThroughWallet(walletClient);
+      assertFiguresReadThroughWallet(walletClient, flow);
       const hash = await walletClient.writeContract({
         address: token,
         abi: ERC20_MINT_ABI,
@@ -277,6 +278,7 @@ export function Faucet() {
   }
 
   async function mintNft(nft: Address) {
+    const flow = beginFlow();
     if (!walletClient || !address || !publicClient) return;
     setBusy(nft);
     setError(null);
@@ -286,7 +288,7 @@ export function Faucet() {
     watchAttempt.supersede();
     try {
       const tokenId = randomTokenId();
-      assertFiguresReadThroughWallet(walletClient);
+      assertFiguresReadThroughWallet(walletClient, flow);
       const hash = await walletClient.writeContract({
         address: nft,
         abi: ERC721_MINT_ABI,
