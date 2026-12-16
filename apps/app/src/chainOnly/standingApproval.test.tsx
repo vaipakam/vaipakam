@@ -17,11 +17,12 @@ const TOKEN = `0x${'03'.repeat(20)}` as const;
 
 /** One token on one chain; an approve takes effect when its receipt is read. */
 const chain = vi.hoisted(() => {
-  const state = { allowance: 0n, pending: null as bigint | null, sent: [] as bigint[] };
+  const state = { allowance: 0n, pending: null as bigint | null, sent: [] as bigint[], readFails: false };
   const publicClient = {
     readContract: async (call: { functionName: string }) => {
       if (call.functionName === 'symbol') return 'USDC';
       if (call.functionName === 'decimals') return 6;
+      if (state.readFails) throw new Error('read failed');
       return state.allowance;
     },
     getBlockNumber: async () => 100n,
@@ -58,7 +59,7 @@ vi.mock('../chain/receiptSync', () => ({
 import { ensureAllowance, trackApproval } from '../contracts/erc20';
 import { copy } from '../content/copy';
 import { StandingApprovalNotice } from './StandingApprovalNotice';
-import { standingApprovals } from './standingApprovals';
+import { clearStandingApproval, standingApprovals } from './standingApprovals';
 import { beginFlow, readAgain, setWalletReadSource } from './walletReads';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -72,6 +73,8 @@ beforeEach(() => {
   vi.stubEnv('VITE_BUILD_MODE', 'chain-only');
   chain.state.allowance = 0n;
   chain.state.sent.length = 0;
+  chain.state.readFails = false;
+  for (const a of standingApprovals()) clearStandingApproval(a);
   setWalletReadSource({ provider: { request: async () => '0x1' }, chainId: 1, account: ACCOUNT });
 });
 afterEach(() => {
@@ -133,5 +136,53 @@ describe('an approval left by a stopped cleanup stays visible (#4431, Security #
     expect(notice()).toBeNull();
     await act(async () => root.unmount());
     host.remove();
+  });
+
+  // Codex #4636 r4: the cleanup can fail before it reaches the fence (its
+  // allowance read fails in an outage or a network switch). The approval
+  // is recorded all the same, so the read-again that remounts the old
+  // screen does not take the only warning with it.
+  it('records it when the cleanup fails on a read, before the fence', async () => {
+    const publicClient = chain.publicClient as unknown as PublicClient;
+    const walletClient = chain.walletClient as unknown as WalletClient;
+    const flow = beginFlow();
+    const approval = trackApproval();
+    await ensureAllowance({
+      flow,
+      publicClient,
+      walletClient,
+      token: TOKEN,
+      owner: ACCOUNT,
+      spender: DIAMOND,
+      amount: 1_000_000n,
+      ...approval.hooks(TOKEN),
+    });
+    chain.state.readFails = true;
+    await expect(approval.unwind({ flow, publicClient, walletClient, owner: ACCOUNT, spender: DIAMOND })).resolves.toBe(
+      false,
+    );
+    expect(chain.state.sent).toEqual([1_000_000n]);
+    expect(standingApprovals()).toHaveLength(1);
+  });
+
+  it('records nothing in the hosted app', async () => {
+    vi.unstubAllEnvs();
+    const publicClient = chain.publicClient as unknown as PublicClient;
+    const walletClient = chain.walletClient as unknown as WalletClient;
+    const flow = beginFlow();
+    const approval = trackApproval();
+    await ensureAllowance({
+      flow,
+      publicClient,
+      walletClient,
+      token: TOKEN,
+      owner: ACCOUNT,
+      spender: DIAMOND,
+      amount: 1_000_000n,
+      ...approval.hooks(TOKEN),
+    });
+    chain.state.readFails = true;
+    await approval.unwind({ flow, publicClient, walletClient, owner: ACCOUNT, spender: DIAMOND });
+    expect(standingApprovals()).toHaveLength(0);
   });
 });

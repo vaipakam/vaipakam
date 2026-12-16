@@ -42,19 +42,23 @@ describe('the Terms the copy carries (#4431 ruling C)', () => {
 
   it('gives no verdict in the hosted app', () => {
     expect(copyTermsVerdictFor({ version: 9, hash: '0x' }, HOSTED)).toBeNull();
-    expect(copyTermsRefusal(null, 9)).toBeNull();
+    expect(copyTermsRefusal(null, 9, 'gate')).toBeNull();
   });
 
   it('says why it offers no accept', () => {
-    expect(copyTermsRefusal({ kind: 'predates', newest: 2 }, 3)).toBe(copy.copyTerms.predates('3', '2'));
-    expect(copyTermsRefusal({ kind: 'mismatch' }, 2)).toBe(copy.copyTerms.mismatch('2'));
-    expect(copyTermsRefusal({ kind: 'match', terms: v1 }, 1)).toBeNull();
+    expect(copyTermsRefusal({ kind: 'predates', newest: 2 }, 3, 'gate')).toBe(copy.copyTerms.predates('3', '2'));
+    expect(copyTermsRefusal({ kind: 'mismatch' }, 2, 'gate')).toBe(copy.copyTerms.mismatch('2'));
+    expect(copyTermsRefusal({ kind: 'match', terms: v1 }, 1, 'gate')).toBeNull();
+    // A notice that does not block never says opening is closed (Codex #4639 r1).
+    expect(copyTermsRefusal({ kind: 'predates', newest: 2 }, 3, 'notice')).toBe(copy.copyTerms.predatesNotice('3', '2'));
+    expect(copyTermsRefusal({ kind: 'mismatch' }, 2, 'notice')).toBe(copy.copyTerms.mismatchNotice('2'));
+    expect(copyTermsRefusal({ kind: 'predates', newest: 2 }, 3, 'notice')).not.toBe(copy.copyTerms.predates('3', '2'));
   });
 
   it('refuses an acceptTerms write for Terms it does not carry, in the copy only', () => {
     expect(() => assertCopyCarriesTerms([2, v2.hash], COPY, [v1, v2])).not.toThrow();
     expect(() => assertCopyCarriesTerms([2, v1.hash], COPY, [v1, v2])).toThrow(CopyTermsNotCarriedError);
-    expect(() => assertCopyCarriesTerms([3, v2.hash], COPY, [v1, v2])).toThrow(copy.copyTerms.predates('3', '2'));
+    expect(() => assertCopyCarriesTerms([3, v2.hash], COPY, [v1, v2])).toThrow(copy.copyTerms.predatesNotice('3', '2'));
     expect(() => assertCopyCarriesTerms([3, v2.hash], HOSTED, [v1, v2])).not.toThrow();
   });
 

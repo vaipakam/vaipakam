@@ -272,7 +272,7 @@ export default defineConfig(({ mode, command }) => {
     ? { alias: { connectkit: fileURLToPath(new URL('./src/chainOnly/connectkitStub.ts', import.meta.url)) } }
     : undefined,
   plugins: process.env.APP_E2E
-    ? [e2eDeploymentsBundle(), react(), cspScriptHashes()]
+    ? [e2eDeploymentsBundle(), react(), chainOnlyTerms(false), cspScriptHashes()]
     : isChainOnly
       ? [chainOnlyPage(), chainOnlyTerms(true), react(), chainOnlyPolicyMeta(mode), buildFilePlugin() as Plugin, chainOnlyDropHostFiles()]
       : [react(), chainOnlyTerms(false), cloudflare(), cspScriptHashes(), cspConnectSources(mode), serviceWorker(), buildFilePlugin() as Plugin],

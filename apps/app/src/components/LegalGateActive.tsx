@@ -111,6 +111,7 @@ export function LegalGateActive({
   const copyRefusal = copyTermsRefusal(
     copyTermsVerdictFor({ version: currentVersion, hash: currentHash }),
     currentVersion,
+    'gate',
   );
 
   return (
