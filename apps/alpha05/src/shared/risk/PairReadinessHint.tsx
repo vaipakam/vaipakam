@@ -5,7 +5,7 @@ import { useCopy } from '../copy/useCopy';
 import { WhyLink } from '../help/WhyLink';
 import type { TokenMetaMap } from '../reads/tokenMeta';
 import { useOwnRead } from '../reads/useOwnRead';
-import { useStoredValue, useTxStore } from '../tx/txStore';
+import { inFlight, useStoredValue, useTxStore } from '../tx/txStore';
 import { reviewIdentity } from '../ui/ActionFlow';
 import { formatUtc, shortAddress } from '../ui/format';
 import { erc20Pair, pairName, readRiskStatus, RISK_ACCESS_ABI } from './riskAccess';
@@ -65,8 +65,8 @@ export function PairReadinessHint({ chain, own, lending, collateral, meta }: {
         aria-label={text('risk.reviewPairAgreement')}
         onCancel={(event) => {
           event.preventDefault();
-          const { kind } = store.get(`${flowKey}.risk`).phase;
-          if (kind !== 'signing' && kind !== 'submitted' && kind !== 'mined') close();
+          const phase = store.get(`${flowKey}.risk`).phase;
+          if (!inFlight(phase) && phase.kind !== 'receipt-unknown') close();
         }}
       >
         <RiskStepFlow

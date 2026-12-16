@@ -225,7 +225,31 @@ for (const [path, role] of [['/borrow', 'borrower'], ['/lend', 'lender']] as con
     await expect(dialog).toHaveCount(0);
     await expect(collateral).toHaveValue(mocks.illiquidToken);
     await open.click();
+    const receiptRpc = /\/rpc\/84532$|^https:\/\/sepolia\.base\.org\/?$/;
+    if (path === '/borrow') {
+      await page.route(receiptRpc, async (route) => {
+        const body = route.request().postDataJSON();
+        const requests: { id: number; method: string }[] = Array.isArray(body) ? body : [body];
+        if (!requests.some((request) => request?.method === 'eth_getTransactionReceipt')) return route.continue();
+        const response = route.request().url().startsWith('http://127.0.0.1:') ? await route.fetch() : null;
+        const received = await response?.json();
+        const replies = Array.isArray(received) ? received : [received];
+        const results = requests.map((request) => request.method !== 'eth_getTransactionReceipt' && response
+          ? replies.find((reply) => reply?.id === request.id)
+          : { jsonrpc: '2.0', id: request.id, error: { code: -32602, message: 'Receipt temporarily unavailable in this test' } });
+        await route.fulfill({ response: response ?? undefined, json: Array.isArray(body) ? results : results[0] });
+      });
+    }
     await dialog.getByRole('button', { name: 'Confirm in wallet' }).click();
+    if (path === '/borrow') {
+      const unknown = dialog.locator('[data-phase="receipt-unknown"]');
+      await expect(unknown).toBeVisible({ timeout: 60_000 });
+      await expect(unknown.getByRole('button', { name: 'Close' })).toBeDisabled();
+      await page.keyboard.press('Escape');
+      await expect(unknown).toBeVisible();
+      await page.unroute(receiptRpc);
+      await unknown.getByRole('button', { name: 'Check again' }).click();
+    }
     const finish = dialog.locator('[data-phase="measured"]');
     await expect(finish).toHaveAttribute('data-verdict', 'done', { timeout: 90_000 });
     await expect(finish).toContainText('Agreement to this pair recorded');

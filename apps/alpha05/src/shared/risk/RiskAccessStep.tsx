@@ -291,6 +291,7 @@ export function RiskStepFlow({ chain, own, need, source, pairLabel, flowKey, ear
         explorer={chain.blockExplorer}
         next={null}
         finishOptions={earlyAgreement ? { collapseReceipt: true, closeLabel: backLabel } : undefined}
+        closeHeld={earlyAgreement && tx.phase.kind === 'receipt-unknown' ? text('risk.waitForAgreementReceipt') : null}
         after={earlyAgreement ? undefined : () => (
           <p className="actions">
             <button type="button" className="btn btn-primary" onClick={back} data-testid="risk-back">

@@ -8464,6 +8464,7 @@ export const copy = {
     reviewPairAgreement: B('Review pair agreement'),
     backToPair: B('Back to pair'),
     earlyPairChanged: A('This pair’s risk status changed. Go back to check what it needs now.'),
+    waitForAgreementReceipt: B('Check the agreement transaction again before closing.'),
     waitTier: A('Your risk level “{{level}}” is recorded and takes effect at {{when}}. Until then this pair stays closed to you.'),
     waitPairUnknown: A("Your step for this pair is recorded but still in the protocol's waiting period. This app cannot read when that period ends, so check back later."),
     met: B('Your risk access now covers this pair; the review is checking again.'),

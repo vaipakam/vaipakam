@@ -87,9 +87,8 @@ export interface ActionFlowProps {
    *  could not preview it): a refusal the reader can act on is never a
    *  dead end. */
   recover?: ReactNode;
-  /** A step that follows this one is still running (the withdrawal a claim
-   *  opened, #3631): the finish card's Close waits for it, said why, so the
-   *  follow-on never loses its screen while it is out. */
+  /** Why an outcome cannot be closed yet, such as an unresolved receipt or
+   *  a follow-on withdrawal still running (#3631). */
   closeHeld?: string | null;
 }
 
@@ -378,11 +377,12 @@ export function ActionFlow({
             {format('flow.receiptUnknown', { reason: phase.message })} {phase.viaAccount ? format('flow.accountId', { id: phase.hash }) : txLink(phase.hash)}
           </Notice>
           {heldNotice}
+          {closeHeld !== null && <p className="tier-b">{closeHeld}</p>}
           <p className="actions">
             <button type="button" className="btn btn-primary" onClick={() => void tx.resume()}>
               {text('flow.checkAgain')}
             </button>
-            <button type="button" className="btn" onClick={close}>
+            <button type="button" className="btn" onClick={close} disabled={closeHeld !== null}>
               {text('flow.close')}
             </button>
           </p>
