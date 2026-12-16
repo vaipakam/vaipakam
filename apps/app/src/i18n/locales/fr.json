@@ -5087,7 +5087,11 @@
       "doneBody": "Le prêt est ouvert. Ses actifs en garantie sont dans le propre vault de l’emprunteur, bloqués pour ce prêt jusqu’à sa fin.",
       "donePositions": "Voir vos positions",
       "lineBelowBound": "La ligne de liquidation de {{symbol}} est de {{line}} maintenant, sous la ligne minimale acceptée par l’emprunteur, {{bound}} ; le prêt ne s’ouvrirait donc pas maintenant.",
-      "rateLinked": "Le taux de cette offre suit la référence du marché : le taux affiché est celui auquel elle s’ouvrirait maintenant. Vous le signez comme votre limite : si la référence évolue en votre défaveur avant l’ouverture du prêt, le prêt ne s’ouvre pas."
+      "rateLinked": "Le taux de cette offre suit la référence du marché : le taux affiché est celui auquel elle s’ouvrirait maintenant. Vous le signez comme votre limite : si la référence évolue en votre défaveur avant l’ouverture du prêt, le prêt ne s’ouvre pas.",
+      "rateFarAbove": "Ce taux, {{pct}} par an, est très au-dessus de la moyenne pour cette durée ({{average}}). Le prêt ne s’ouvre que si vous l’acceptez.",
+      "rateFarBelow": "Ce taux, {{pct}} par an, est très en dessous de la moyenne pour cette durée ({{average}}). Le prêt ne s’ouvre que si vous l’acceptez.",
+      "rateFarAck": "J’accepte ce taux tel quel.",
+      "tokenDetailsFailed": "Le nom ou les décimales d’un jeton n’ont pas pu être lus, donc un montant de cet écran ne peut pas être affiché. Réessayez avant de signer."
     }
   },
   "contractError": {

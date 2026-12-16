@@ -20,6 +20,7 @@ import {
   readLegOpeningCap,
   readOfferBasket,
   readOfferRateBounds,
+  readRateWarning,
   type BasketVerdict,
   type LegOpeningFigures,
 } from '../contracts/useBasketAcceptTerms';
@@ -53,6 +54,9 @@ export interface BasketOfferLive {
   rateLinked: boolean;
   /** Why a rate-linked offer cannot be taken now, or null. */
   rateRefusal: RateLinkRefusal | null;
+  /** The rate is outside the term average's warning band (the accept
+   *  needs the acceptor's acknowledgement), or null when it is inside. */
+  rateWarning: { above: boolean; averageBps: number } | null;
   durationDays: bigint;
   prepayAsset: Address;
   useFullTermInterest: boolean;
@@ -115,6 +119,10 @@ export function useBasketOfferLive(offerId: number | undefined) {
             ? null
             : await readOfferRateBounds(client, diamond, id, raw.durationDays as bigint),
       });
+      const rateWarning =
+        rate !== null && 'rateBps' in rate
+          ? await readRateWarning(client, diamond, raw.lendingAsset as Address, raw.durationDays as bigint, rate.rateBps)
+          : null;
       const expiresAt = raw.expiresAt as bigint;
       const open =
         (raw.creator as string).toLowerCase() !== ZERO_ADDRESS &&
@@ -130,6 +138,7 @@ export function useBasketOfferLive(offerId: number | undefined) {
         interestRateBps: rate !== null && 'rateBps' in rate ? rate.rateBps : 0n,
         rateLinked: linkKind !== 0,
         rateRefusal: rate !== null && 'refusal' in rate ? rate.refusal : null,
+        rateWarning,
         durationDays: raw.durationDays as bigint,
         prepayAsset: raw.prepayAsset as Address,
         useFullTermInterest: Boolean(raw.useFullTermInterest),

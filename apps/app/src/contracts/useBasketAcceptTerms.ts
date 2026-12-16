@@ -120,6 +120,28 @@ export async function readOfferRateBounds(
   return { loBps: BigInt(loBps), hiBps: BigInt(hiBps), refusal: Number(refusal) };
 }
 
+/** `RateLinkFacet.rateWarnings(asset, termDays, rateBps)`, reduced to what
+ *  the acceptance needs: null when the rate is inside the term average's
+ *  warning band (or there is no reference), else which side it is on and
+ *  the term average in basis points. The accept refuses an outside rate
+ *  unless the signed terms acknowledge it (`checkRateWrite`). */
+export async function readRateWarning(
+  publicClient: ChainClient,
+  diamond: Address,
+  asset: Address,
+  termDays: bigint,
+  rateBps: bigint,
+): Promise<{ above: boolean; averageBps: number } | null> {
+  const [warnings, band] = (await publicClient.readContract({
+    address: diamond,
+    abi: DIAMOND_ABI_VIEM,
+    functionName: 'rateWarnings',
+    args: [asset, termDays, rateBps],
+  })) as readonly [number | bigint, { termAverage1e18: bigint; above: boolean }];
+  if (Number(warnings) === 0) return null;
+  return { above: band.above, averageBps: Number(band.termAverage1e18 / 10n ** 14n) };
+}
+
 /** One leg's figures now, from `basketLegOpeningCap`. */
 export interface LegOpeningFigures {
   capBps: number;
@@ -208,6 +230,9 @@ export function useBasketAcceptSigning() {
       expected: ReviewedBasketAccept;
       /** The token-security verdicts the review showed. */
       screen: ReviewedTokenScreen;
+      /** The acceptor ticked the acknowledgement that the rate is outside
+       *  the term average's warning band (only offered when it is). */
+      rateFarAck: boolean;
     }): Promise<BasketAcceptPayload> => {
       if (!address || !walletChain) throw new Error(copy.errors.walletConnectFirst);
       if (!walletClient) throw new Error(copy.errors.walletClientUnavailable);
@@ -264,6 +289,17 @@ export function useBasketAcceptSigning() {
       if (rate === null) throw new Error(copy.match.termsChanged);
       if ('refusal' in rate) throw new Error(copy.errors.acceptBlocked[rate.refusal]);
       const roleRate = rate.rateBps;
+      // The accept refuses a rate outside the term average's warning band
+      // unless the signed terms acknowledge it. An outside rate the
+      // acceptor did not acknowledge is never signed.
+      const rateWarning = await readRateWarning(
+        publicClient,
+        diamond,
+        o.lendingAsset as Address,
+        o.durationDays as bigint,
+        roleRate,
+      );
+      if (rateWarning !== null && !input.rateFarAck) throw new Error(copy.match.termsChanged);
 
       const [linkedLoanId, riskTermsHash, lendingIlliquid] = await Promise.all([
         publicClient.readContract({
@@ -385,7 +421,7 @@ export function useBasketAcceptSigning() {
         acceptorMaxCStar: 0n,
         acceptorAllowFullDowngrade: false,
         integrator: NO_INTEGRATOR,
-        rateFarFromAverageAcknowledged: false,
+        rateFarFromAverageAcknowledged: rateWarning !== null && input.rateFarAck,
         // A basket's bound is per leg; the single bound must be zero.
         minLiquidationLtvBps: 0,
         maxLiqDiscountBps: 0,

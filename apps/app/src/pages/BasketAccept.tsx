@@ -119,6 +119,9 @@ export function BasketAccept() {
   const [progress, setProgress] = useState<SubmitProgress | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [txHash, setTxHash] = useState<`0x${string}` | null>(null);
+  // The rate acknowledgement holds only for the rate and band it was given
+  // on: a moved rate or average voids it.
+  const [rateAckOn, setRateAckOn] = useState<string | null>(null);
   const submitLock = useRef(false);
 
   const parsedCaps = legs.map((_, i) => parseCapPercent(caps[i] ?? ''));
@@ -221,14 +224,34 @@ export function BasketAccept() {
       : null,
     verdict.data ? [verdict.data.powerValue.toString(), verdict.data.healthFactor.toString(), verdict.data.refusal] : null,
     screen.fingerprint,
+    o?.rateWarning ? JSON.stringify(o.rateWarning) : null,
     feeLine,
   ]);
 
   const own = Boolean(address && o && sameAddress(o.creator, address));
   const busy = progress !== null;
   const verdictClear = verdict.data !== undefined && verdict.data.refusal === null && !verdict.isError;
+  // Every amount the user signs must be readable: the loan asset and each
+  // asset in the basket being signed. A token whose name or decimals
+  // cannot be read blocks the signature, never a "…" amount signed.
+  const rateAckKey = o?.rateWarning
+    ? `${o.interestRateBps}:${o.rateWarning.above}:${o.rateWarning.averageBps}`
+    : null;
+  const rateAck = rateAckKey !== null && rateAckOn === rateAckKey;
+  const metaReady =
+    lendingMeta.data !== undefined &&
+    (signedLegs ?? []).every(
+      (l) => legMeta[legs.findIndex((x) => sameAddress(x.asset, l.asset))]?.data !== undefined,
+    );
+  const metaFailed =
+    lendingMeta.isError ||
+    (signedLegs ?? []).some(
+      (l) => legMeta[legs.findIndex((x) => sameAddress(x.asset, l.asset))]?.isError === true,
+    );
   const canSign =
     !killed &&
+    metaReady &&
+    (o?.rateWarning == null || rateAck) &&
     !busy &&
     isConnected &&
     walletChain?.chainId === readChain.chainId &&
@@ -306,6 +329,7 @@ export function BasketAccept() {
           capsBps: acceptorLends ? capsBps : undefined,
           expected: reviewed,
           screen: screen.reviewed,
+          rateFarAck: rateAck,
         });
       } catch (err) {
         if (err instanceof Error && err.message === copy.match.termsChanged) {
@@ -584,7 +608,31 @@ export function BasketAccept() {
         <p className="muted" style={{ margin: '8px 0 0' }}>{t.accessNote}</p>
       </div>
 
+      {o.rateWarning ? (
+        <div className="banner banner-warn" role="alert" style={{ marginBottom: 16 }}>
+          <span className="banner-body">
+            {(o.rateWarning.above ? t.rateFarAbove : t.rateFarBelow)(
+              formatBpsAsPercent(Number(o.interestRateBps)),
+              formatBpsAsPercent(o.rateWarning.averageBps),
+            )}
+            <label className="cluster" style={{ alignItems: 'center', marginTop: 8 }}>
+              <input type="checkbox" checked={rateAck} onChange={(e) => setRateAckOn(e.target.checked ? rateAckKey : null)} />
+              {t.rateFarAck}
+            </label>
+          </span>
+        </div>
+      ) : null}
       <TokenScreenBanner screen={screen} style={{ marginBottom: 16 }} />
+      {metaFailed ? (
+        <div className="banner banner-warn" role="alert" style={{ marginBottom: 16 }}>
+          <span className="banner-body">{t.tokenDetailsFailed}</span>
+        </div>
+      ) : null}
+      {killed ? (
+        <div className="banner banner-warn" role="alert" style={{ marginBottom: 16 }}>
+          <span className="banner-body">{copy.killSwitch.disabled}</span>
+        </div>
+      ) : null}
       <p className="muted">{t.approvalsNote}</p>
       <ReviewFooter
         consent={consent}

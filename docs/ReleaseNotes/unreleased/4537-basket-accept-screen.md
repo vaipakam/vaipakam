@@ -30,6 +30,8 @@ into shared functions both signers call, with no change in behaviour. The
 basket error messages the base branch carried in English only are now
 translated with the new screen's copy.
 
+Before any wallet prompt the screen also refuses what the opening would refuse: a leg whose liquidation line is below a borrower offer's own bound, a market-linked rate whose reference cannot be used now, and a rate far from the term average unless the acceptor ticks that they accept it. A market-linked offer is signed at the rate it opens at now, as the acceptor's limit. It names a token whose details cannot be read instead of showing a blank amount, and states when the operators have switched accepting off. The network-fee card shows before the send, and a basket offer the indexer has not served yet still opens this screen.
+
 Advances #4537. Still to come in part F: the borrow wizard's basket shape,
 the lender's basket offer and Auto-lend slot screens, and the loan view per
 leg.
