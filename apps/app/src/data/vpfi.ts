@@ -29,6 +29,7 @@ import { fetchFreshConfigValues } from './indexer';
 import { readConfigBundleLive } from './protocol';
 import { copy } from '../content/copy';
 import { isMissingSelectorError } from '../contracts/preflights';
+import { walletReadGeneration } from '../chainOnly/walletReads';
 
 export const VPFI_DECIMALS = 18;
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
@@ -211,7 +212,12 @@ export async function readVpfiTokenLive(
  *    ~10× fewer reads than the old per-cycle shape. */
 const VPFI_TOKEN_TTL_MS = 5 * 60_000;
 
-const vpfiTokenCache = new Map<number, { token: `0x${string}`; at: number }>();
+/** Each entry carries the read-again generation it was read in (#4431,
+ *  Codex #4636 r7): in the chain-only copy a read-again moves every figure
+ *  to the wallet, so an address memoized from an earlier source (a public
+ *  endpoint) is never reused after one. The hosted app never reads again,
+ *  so its generation stays 0 and nothing changes there. */
+const vpfiTokenCache = new Map<number, { token: `0x${string}`; at: number; gen: number }>();
 
 export function clearVpfiTokenCache(chainId: number): void {
   vpfiTokenCache.delete(chainId);
@@ -242,15 +248,18 @@ export function useVpfi() {
       // 30s cycle, including for disconnected visitors, where it was
       // the ONLY on-chain call of the whole cycle). Failures are not
       // cached, so a transient RPC blip can't stick.
+      // The generation is taken before the read, so an answer that lands
+      // after a read-again is stored under the old one and never reused.
+      const gen = walletReadGeneration();
       const cached = vpfiTokenCache.get(readChain.chainId);
       let token =
-        cached && Date.now() - cached.at < VPFI_TOKEN_TTL_MS
+        cached && cached.gen === gen && Date.now() - cached.at < VPFI_TOKEN_TTL_MS
           ? cached.token
           : undefined;
       if (token === undefined) {
         token = await read<`0x${string}`>('getVPFIToken');
         if (token.toLowerCase() !== ZERO_ADDRESS) {
-          vpfiTokenCache.set(readChain.chainId, { token, at: Date.now() });
+          vpfiTokenCache.set(readChain.chainId, { token, at: Date.now(), gen });
         }
       }
       const registered = token.toLowerCase() !== ZERO_ADDRESS;

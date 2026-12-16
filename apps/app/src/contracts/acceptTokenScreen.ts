@@ -30,6 +30,7 @@ import {
   fetchTokenSecurity,
   gateUnknownText,
   needsSecurityCheck,
+  tokenCheckRunsHere,
   useTokenSecurity,
   verdictFingerprint,
   type TokenSecurityVerdict,
@@ -86,6 +87,26 @@ export function screenTargets(t: {
     out.push({ key: 'prepay', address: t.prepayAsset });
   }
   return out;
+}
+
+/**
+ * #4431 — the legs a build that runs no token check holds closed, for a step
+ * that opens a position without going through the review half (the desk's
+ * match, which signs no accept terms). Empty in a build that runs the check,
+ * so the hosted app is unchanged. In the chain-only copy every non-curated
+ * ERC-20 leg of every offer the step joins is returned: the copy cannot clear
+ * it, so the step is held back (Codex #4636 r7). An offer the caller could not
+ * find is passed as `null` and refuses the whole step, fail closed.
+ */
+export function uncheckableOpeningLegs(
+  chainId: number | undefined,
+  offers: ReadonlyArray<Parameters<typeof screenTargets>[0] | null>,
+): ScreenTarget[] | 'unknown-offer' {
+  if (tokenCheckRunsHere()) return [];
+  if (offers.some((o) => o === null)) return 'unknown-offer';
+  return offers
+    .flatMap((o) => screenTargets(o!))
+    .filter((t) => needsSecurityCheck(chainId, t.address));
 }
 
 /** One leg as the review shows it. */
