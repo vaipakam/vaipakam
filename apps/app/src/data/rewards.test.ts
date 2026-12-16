@@ -86,14 +86,21 @@ describe('readHeldReward', () => {
     await expect(readHeldReward(client(() => [7n, 9n]), DIAMOND, USER)).resolves.toBe(7n);
   });
 
-  it('a revert (the view absent on this chain) reads as zero', async () => {
+  it('a missing route (the view absent on this chain) reads as zero', async () => {
+    const missing = () => {
+      throw new Error('execution reverted: FunctionDoesNotExist()');
+    };
+    await expect(readHeldReward(client(missing), DIAMOND, USER)).resolves.toBe(0n);
+  });
+
+  it('any other revert is unknown and rethrows, never zero (#4641)', async () => {
     const reverted = () => {
       const inner = new ContractFunctionRevertedError({ abi: [], data: undefined, functionName: 'getSanctionsHeldReward' });
       const err = new BaseError('reverted');
       (err as unknown as { walk: (fn: unknown) => unknown }).walk = () => inner;
       throw err;
     };
-    await expect(readHeldReward(client(reverted), DIAMOND, USER)).resolves.toBe(0n);
+    await expect(readHeldReward(client(reverted), DIAMOND, USER)).rejects.toThrow('reverted');
   });
 
   it('a transport failure throws — never read as "nothing held"', async () => {
@@ -135,7 +142,7 @@ describe('claim window', () => {
     });
   });
 
-  it('reads the window; a revert (a Diamond without it) reads as none; a transport failure throws', async () => {
+  it('reads the window; a missing route reads as none; any other revert or a transport failure throws (#4641)', async () => {
     const read = (fn: () => unknown) => ({ readContract: async () => fn() }) as never;
     await expect(readClaimWindow(read(() => [128n, 256n, 300n, 0n]), DIAMOND, USER)).resolves.toEqual({
       from: 128n,
@@ -148,7 +155,11 @@ describe('claim window', () => {
       (err as unknown as { walk: (fn: unknown) => unknown }).walk = () => inner;
       throw err;
     };
-    await expect(readClaimWindow(read(reverted), DIAMOND, USER)).resolves.toBeNull();
+    await expect(readClaimWindow(read(reverted), DIAMOND, USER)).rejects.toThrow('reverted');
+    const missing = () => {
+      throw new Error('execution reverted: FunctionDoesNotExist()');
+    };
+    await expect(readClaimWindow(read(missing), DIAMOND, USER)).resolves.toBeNull();
     await expect(readClaimWindow(read(() => { throw new Error('fetch failed'); }), DIAMOND, USER)).rejects.toThrow('fetch failed');
   });
 

@@ -13,6 +13,7 @@ import {
   type Address,
   type PublicClient,
 } from 'viem';
+import { isMissingSelectorError } from '../contracts/preflights';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { useActiveChain } from '../chain/useActiveChain';
 import { signalAware } from '../chain/railHealth';
@@ -120,10 +121,13 @@ export async function previewClaimOutcome(
       if (NOTHING_OWED_REVERTS.has(name)) return { paid: 0n, runs: false };
       throw new ClaimPreviewUnavailable(name);
     }
+    // Empty return data is not the Diamond's answer (an unrouted selector
+    // reverts FunctionDoesNotExist), so it says nothing about what is owed:
+    // unknown, never "nothing owed" (#4641).
     const zero =
       err instanceof BaseError &&
       err.walk((e) => e instanceof ContractFunctionZeroDataError) !== null;
-    if (zero) return { paid: 0n, runs: false };
+    if (zero) throw new ClaimPreviewUnavailable('ZeroData');
     throw err;
   }
   // The entry cannot return: it reverts by construction. A return means the
@@ -168,11 +172,9 @@ export async function readHeldReward(
     })) as readonly [bigint, bigint];
     return held;
   } catch (err) {
-    const isRevert =
-      err instanceof BaseError &&
-      (err.walk((e) => e instanceof ContractFunctionRevertedError) !== null ||
-        err.walk((e) => e instanceof ContractFunctionZeroDataError) !== null);
-    if (isRevert) return 0n;
+    // Only a confirmed missing route is "nothing held"; any other failure,
+    // a revert included, is unknown and rethrows (#4641).
+    if (isMissingSelectorError(err)) return 0n;
     throw err;
   }
 }
@@ -198,11 +200,8 @@ export async function readClaimWindow(
     })) as readonly [bigint, bigint, bigint, bigint];
     return { from, to, total };
   } catch (err) {
-    const isRevert =
-      err instanceof BaseError &&
-      (err.walk((e) => e instanceof ContractFunctionRevertedError) !== null ||
-        err.walk((e) => e instanceof ContractFunctionZeroDataError) !== null);
-    if (isRevert) return null;
+    // Only a confirmed missing route means "predates the window" (#4641).
+    if (isMissingSelectorError(err)) return null;
     throw err;
   }
 }
@@ -249,15 +248,12 @@ export function useInteractionRewards() {
           ...windowFields(outcome, window),
         };
       } catch (err) {
-        // Only a REVERT/zero-data means "rewards facet absent on this
-        // chain" → the quiet empty state. A transport failure is NOT
-        // "no rewards" — rethrow so the card shows unavailable instead
-        // of telling a user with claimable VPFI there's nothing.
-        const isRevert =
-          err instanceof BaseError &&
-          (err.walk((e) => e instanceof ContractFunctionRevertedError) !== null ||
-            err.walk((e) => e instanceof ContractFunctionZeroDataError) !== null);
-        if (isRevert) return { pending: 0n, waiting: false, movesOnOnly: false };
+        // Only a confirmed missing route means "rewards facet absent on
+        // this chain" → the quiet empty state. Any other failure, a revert
+        // included (#4641), is NOT "no rewards" — rethrow so the card shows
+        // unavailable instead of telling a user with claimable VPFI there's
+        // nothing.
+        if (isMissingSelectorError(err)) return { pending: 0n, waiting: false, movesOnOnly: false };
         throw err;
       }
     },

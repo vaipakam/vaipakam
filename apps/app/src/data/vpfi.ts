@@ -15,11 +15,6 @@
  * VPFI is 18-decimals on every deploy (OFT-mesh requirement).
  */
 import { useQuery } from '@tanstack/react-query';
-import {
-  BaseError,
-  ContractFunctionRevertedError,
-  ContractFunctionZeroDataError,
-} from 'viem';
 import { usePublicClient } from 'wagmi';
 import type { PublicClient } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
@@ -277,17 +272,14 @@ export function useVpfi() {
           ]),
           read<boolean>('getVPFIDiscountConsent', [address]),
           // VPFI pledged as loan collateral can't be withdrawn. Only a
-          // REVERT/zero-data (selector absent on an older deploy) may
-          // mean "no encumbrance tracking → 0"; a transport failure is
-          // NOT knowledge — treating it as 0 would offer the full
-          // balance as withdrawable and burn gas on
-          // VPFIEncumberedByActiveLoan. Rethrow → snapshot unavailable.
+          // CONFIRMED missing route (the Diamond answers that it has no
+          // such function, on an older deploy) means "no encumbrance
+          // tracking → 0". Any other failure, a revert included (#4641),
+          // is not knowledge: reading it as 0 would offer the full balance
+          // as withdrawable and as Max. Rethrow → snapshot unavailable,
+          // shown as unknown.
           read<bigint>('getEncumbered', [address, token, 0n]).catch((err) => {
-            const isRevert =
-              err instanceof BaseError &&
-              (err.walk((e) => e instanceof ContractFunctionRevertedError) !== null ||
-                err.walk((e) => e instanceof ContractFunctionZeroDataError) !== null);
-            if (isRevert) return 0n;
+            if (isMissingSelectorError(err)) return 0n;
             throw err;
           }),
           // What protected account mode holds back for the owner's queued

@@ -13,11 +13,9 @@
  */
 import { useQuery } from '@tanstack/react-query';
 import {
-  BaseError,
-  ContractFunctionRevertedError,
-  ContractFunctionZeroDataError,
   erc20Abi,
 } from 'viem';
+import { isMissingSelectorError } from '../contracts/preflights';
 import { usePublicClient } from 'wagmi';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { getCanonicalAssetsForChain } from '@vaipakam/lib';
@@ -138,15 +136,12 @@ export function useVaultAssets(scanWindow: number) {
           scanTokens.push(vpfiToken.toLowerCase());
         }
       } catch (err) {
-        // Only a REVERT/zero-data means "VPFI facet absent on this
-        // chain" (skip the token, scan the rest). A transport failure
+        // Only a confirmed missing route means "VPFI facet absent on
+        // this chain" (skip the token, scan the rest); a revert is not
+        // (#4641). A transport failure
         // is not knowledge — swallowing it would render a VPFI-only
         // vault as "empty"; rethrow so the page shows unavailable.
-        const isRevert =
-          err instanceof BaseError &&
-          (err.walk((e) => e instanceof ContractFunctionRevertedError) !== null ||
-            err.walk((e) => e instanceof ContractFunctionZeroDataError) !== null);
-        if (!isRevert) throw err;
+        if (!isMissingSelectorError(err)) throw err;
       }
       // Assets the wallet deposited (or was paid into the vault) that no
       // loan or offer names: the contract lists every asset ever credited
@@ -173,13 +168,9 @@ export function useVaultAssets(scanWindow: number) {
           else scanTokens.push(a);
         });
       } catch (err) {
-        // Same rule as VPFI: only a revert / zero data means the Diamond
-        // predates the depository list; a transport failure is rethrown.
-        const isRevert =
-          err instanceof BaseError &&
-          (err.walk((e) => e instanceof ContractFunctionRevertedError) !== null ||
-            err.walk((e) => e instanceof ContractFunctionZeroDataError) !== null);
-        if (!isRevert) throw err;
+        // Same rule as VPFI: only a confirmed missing route means the
+        // Diamond predates the depository list; anything else rethrows.
+        if (!isMissingSelectorError(err)) throw err;
       }
       // Counted AFTER the VPFI append (Codex #1265 r3): a VPFI token
       // that sat past the slice but was appended above IS scanned —
