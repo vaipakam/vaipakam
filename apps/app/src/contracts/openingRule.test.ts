@@ -75,13 +75,12 @@ const offer = (lendingAsset: string, collateralAsset: string) => ({
   prepayAsset: ZERO,
 });
 
-function reader(offers: Record<string, unknown>, loans: Record<string, unknown> = {}): OpeningReader {
+function reader(offers: Record<string, unknown>): OpeningReader {
   return {
-    readContract: vi.fn(async ({ functionName, args }) => {
+    readContract: vi.fn(async ({ args }) => {
       const id = String(args[0]);
-      const table = functionName === 'getOffer' ? offers : loans;
-      if (!(id in table)) throw new Error('not found');
-      return table[id];
+      if (!(id in offers)) throw new Error('not found');
+      return offers[id];
     }),
   };
 }
@@ -120,12 +119,11 @@ describe('openingRefusal', () => {
       );
     });
 
-    it('refuses when an offer or loan cannot be read', async () => {
+    it('refuses when an offer cannot be read', async () => {
       copyBuild();
       expect(await ask('matchOffers', [1n, 3n], reader({ '1': offer(CURATED, CURATED) }))).toBe(
         copy.tokenSecurity.copyNotRun,
       );
-      expect(await ask('createLoanSaleOffer', [7n], reader({}))).toBe(copy.tokenSecurity.copyNotRun);
     });
 
     it('reads an accept from its terms argument', async () => {
@@ -136,21 +134,31 @@ describe('openingRefusal', () => {
       );
     });
 
-    it('reads a loan-based step from the loan, with an offset naming its own collateral', async () => {
+    it('lets every step that ends or protects a position through, with a non-curated leg', async () => {
       copyBuild();
-      const loan = {
-        assetType: 0,
-        principalAsset: CURATED,
-        collateralAssetType: 0,
-        collateralAsset: CURATED,
-        prepayAsset: ZERO,
-      };
-      const r = reader({}, { '5': loan });
-      expect(await ask('createLoanSaleOffer', [5n], r)).toBeNull();
-      const offset = [5n, 0n, 0n, TOKEN_A, 0n, true, ZERO, false, 0n];
-      expect(await ask('offsetWithNewOffer', offset, r)).toBe(
-        copy.tokenSecurity.copyGateNotRun(copy.offerFlow.securityLegCollateral),
-      );
+      const exempt = Object.entries(OPENING_FUNCTIONS)
+        .filter(([, e]) => 'exempt' in e)
+        .map(([n]) => n)
+        .sort();
+      expect(exempt).toEqual([
+        'createLoanSaleOffer',
+        'extendLoanInPlace',
+        'offsetWithNewOffer',
+        'sellLoanViaBuyOffer',
+        'setExitInstruction',
+        'setStandingInstructions',
+        'transferObligationViaOffer',
+      ]);
+      // Every offer read answers with a non-curated leg: an exempt step
+      // must not even ask.
+      const r = reader({ '1': offer(TOKEN_A, TOKEN_B), '2': offer(TOKEN_A, TOKEN_B) });
+      const abi = DIAMOND_ABI_VIEM as Abi;
+      for (const n of exempt) {
+        expect(await ask(n, [1n, 2n, 0n, TOKEN_A, 0n, true, TOKEN_B, false, 0n], r), n).toBeNull();
+        const fn = abi.find((x) => x.type === 'function' && (x as AbiFunction).name === n) as AbiFunction;
+        expect(fn, n).toBeDefined();
+      }
+      expect(r.readContract).not.toHaveBeenCalled();
     });
 
     it('refuses an entry the table does not resolve', async () => {

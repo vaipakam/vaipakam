@@ -138,7 +138,7 @@ export function RefinanceFlow({
   const { address, walletChain, onSupportedChain } = useActiveChain();
   const { data: walletClient } = useWalletClient();
   const publicClient = usePublicClient({ chainId: walletChain?.chainId });
-  const { write } = useDiamondWrite();
+  const { write, checkOpening } = useDiamondWrite();
   const termsVerdict = useTermsBlockNonExitWrites();
   const queryClient = useQueryClient();
   const fees = useProtocolFees();
@@ -427,6 +427,9 @@ export function RefinanceFlow({
         void queryClient.invalidateQueries({ queryKey: ['refinancePayoffQuote'] });
         throw new Error(copy.match.termsChanged);
       }
+      // #4431 rule C — the opening rule before the first prompt of the
+      // step (the guardrail write, the approval), not only at the send.
+      await checkOpening('createOffer', [plan.payload, 0n]);
       // Guardrails at the reviewed rate ceiling and end-date window,
       // written only when the existing caps don't already cover them.
       if (plan.caps) {

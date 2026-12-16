@@ -14,8 +14,8 @@
  *   - the desk's match band shows {@link openingHoldText}, the same text, so
  *     the band and the write cannot disagree.
  *
- * The legs come from the call's own arguments or from the chain by offer or
- * loan id, never from what a screen showed. A function this table does not
+ * The legs come from the call's own arguments or from the chain by offer
+ * id, never from what a screen showed. A function this table does not
  * resolve is refused in the copy (fail closed), and the test
  * `openingRule.test.ts` derives every opening function from the compiled ABI
  * and the error raisers (each entry that can raise `TermsNotAccepted` or
@@ -32,7 +32,7 @@ import { copy } from '../content/copy';
 import { gateUnknownText, needsSecurityCheck, tokenCheckRunsHere } from '../data/tokenSecurity';
 import { screenLegLabel, screenTargets, type ScreenTarget } from './acceptTokenScreen';
 
-/** The asset fields of an offer, a loan's offer terms, or a signed order. */
+/** The asset fields of an offer, accept terms, or a signed order. */
 export type AssetFields = Parameters<typeof screenTargets>[0];
 
 /** Where an opening function's ERC-20 legs are read from. */
@@ -40,19 +40,20 @@ export type LegSource =
   /** A struct argument carrying the asset fields (terms, params, order). */
   | { from: 'struct'; arg: number }
   /** Offer ids in the arguments, each read from the chain (`getOffer`). */
-  | { from: 'offer'; args: readonly number[] }
-  /** A loan id read from the chain (`getLoanDetails`). Optional address
-   *  arguments REPLACE the loan's collateral or prepayment leg (an offset
-   *  offer names its own). */
-  | { from: 'loan'; arg: number; collateralArg?: number; prepayArg?: number };
+  | { from: 'offer'; args: readonly number[] };
 
 export type OpeningEntry =
   | { legs: readonly LegSource[] }
   /** Refused in the copy, with the reason. */
-  | { refused: 'diamond-only' | 'not-sent-by-this-app' };
+  | { refused: 'diamond-only' | 'not-sent-by-this-app' }
+  /** Never held back by the copy's token rule: the step ends or protects
+   *  the caller's own position (Security, rule C review). The chain's own
+   *  Terms and closing checks still apply to it. */
+  | { exempt: 'ends-or-protects'; reason: string };
 
 const DIAMOND_ONLY = { refused: 'diamond-only' } as const;
 const NOT_SENT = { refused: 'not-sent-by-this-app' } as const;
+const ends = (reason: string) => ({ exempt: 'ends-or-protects', reason }) as const;
 
 /**
  * Every Diamond function that opens a position. Keyed by function name; the
@@ -61,6 +62,8 @@ const NOT_SENT = { refused: 'not-sent-by-this-app' } as const;
  * `diamond-only`: an `address(this)`-gated self-call; a wallet call reverts.
  * `not-sent-by-this-app`: no screen of this app sends it, so the copy has no
  * reviewed resolver for its legs and refuses it rather than guess.
+ * `ends-or-protects`: the step ends or protects the caller's own position,
+ * so the copy never blocks it, whatever its tokens.
  */
 export const OPENING_FUNCTIONS: Readonly<Record<string, OpeningEntry>> = {
   // The accepts: the terms the acceptor signs carry every leg, and the
@@ -73,11 +76,14 @@ export const OPENING_FUNCTIONS: Readonly<Record<string, OpeningEntry>> = {
   createOfferWithPermit: { legs: [{ from: 'struct', arg: 0 }] },
   // The match joins two offers on the book.
   matchOffers: { legs: [{ from: 'offer', args: [0, 1] }] },
-  // A sale or handover opens a position on an existing loan's assets.
-  createLoanSaleOffer: { legs: [{ from: 'loan', arg: 0 }] },
-  sellLoanViaBuyOffer: { legs: [{ from: 'loan', arg: 0 }, { from: 'offer', args: [1] }] },
-  transferObligationViaOffer: { legs: [{ from: 'loan', arg: 0 }, { from: 'offer', args: [1] }] },
-  offsetWithNewOffer: { legs: [{ from: 'loan', arg: 0, collateralArg: 3, prepayArg: 6 }] },
+  // Steps that end or protect the caller's own position: never held back.
+  createLoanSaleOffer: ends('the lender lists their own loan to leave it'),
+  sellLoanViaBuyOffer: ends('the lender sells their own loan to leave it'),
+  transferObligationViaOffer: ends('the borrower hands their obligation over to leave it'),
+  offsetWithNewOffer: ends('the borrower closes their own loan early by offset'),
+  setStandingInstructions: ends('the borrower protects their own loan (top-up, payments)'),
+  setExitInstruction: ends('the borrower protects their own loan (sell and repay before liquidation)'),
+  extendLoanInPlace: ends('an open loan is extended on its own terms'),
 
   acceptSignedOfferWithPermit: NOT_SENT,
   addLendingBalance: NOT_SENT,
@@ -85,7 +91,6 @@ export const OPENING_FUNCTIONS: Readonly<Record<string, OpeningEntry>> = {
   createAggregatorAdapter: NOT_SENT,
   createCollectionOffer: NOT_SENT,
   createTakeoverOffer: NOT_SENT,
-  extendLoanInPlace: NOT_SENT,
   fillCollectionOffer: NOT_SENT,
   fillSignedCollectionOffer: NOT_SENT,
   flashLoan: NOT_SENT,
@@ -97,10 +102,8 @@ export const OPENING_FUNCTIONS: Readonly<Record<string, OpeningEntry>> = {
   sellLoanViaBuyOfferFor: NOT_SENT,
   sellToSlot: NOT_SENT,
   sellToSlotFor: NOT_SENT,
-  setExitInstruction: NOT_SENT,
   setFlashConsent: NOT_SENT,
   setLenderIntent: NOT_SENT,
-  setStandingInstructions: NOT_SENT,
   simulateSellNowFill: NOT_SENT,
   takeAdvance: NOT_SENT,
   takeoverInstant: NOT_SENT,
@@ -178,7 +181,7 @@ function asAssetFields(v: unknown): AssetFields | null {
   if (!v || typeof v !== 'object') return null;
   const o = v as Record<string, unknown>;
   const str = (k: string) => (typeof o[k] === 'string' ? (o[k] as string) : null);
-  const lendingAsset = str('lendingAsset') ?? str('principalAsset');
+  const lendingAsset = str('lendingAsset');
   const collateralAsset = str('collateralAsset');
   const prepayAsset = str('prepayAsset');
   if (
@@ -202,7 +205,6 @@ function asAssetFields(v: unknown): AssetFields | null {
 async function readStruct(
   reader: OpeningReader,
   diamond: `0x${string}`,
-  functionName: 'getOffer' | 'getLoanDetails',
   id: unknown,
 ): Promise<AssetFields | null> {
   try {
@@ -210,7 +212,7 @@ async function readStruct(
     const out = await reader.readContract({
       address: diamond,
       abi: DIAMOND_ABI_VIEM as Abi,
-      functionName,
+      functionName: 'getOffer',
       args: [BigInt(id)],
     });
     return asAssetFields(out);
@@ -229,25 +231,8 @@ async function recordsFor(
   for (const src of entry.legs) {
     if (src.from === 'struct') {
       out.push(asAssetFields(args[src.arg]));
-    } else if (src.from === 'offer') {
-      for (const i of src.args) out.push(await readStruct(reader, diamond, 'getOffer', args[i]));
     } else {
-      const loan = await readStruct(reader, diamond, 'getLoanDetails', args[src.arg]);
-      if (loan === null) {
-        out.push(null);
-        continue;
-      }
-      const pick = (i: number | undefined, fallback: string): string | null => {
-        if (i === undefined) return fallback;
-        return typeof args[i] === 'string' ? (args[i] as string) : null;
-      };
-      const collateralAsset = pick(src.collateralArg, loan.collateralAsset);
-      const prepayAsset = pick(src.prepayArg, loan.prepayAsset);
-      out.push(
-        collateralAsset === null || prepayAsset === null
-          ? null
-          : { ...loan, collateralAsset, prepayAsset },
-      );
+      for (const i of src.args) out.push(await readStruct(reader, diamond, args[i]));
     }
   }
   return out;
@@ -302,6 +287,7 @@ async function refusalFor(
   }
   const entry = OPENING_FUNCTIONS[opts.functionName];
   if (entry === undefined) return null; // not an opening step
+  if ('exempt' in entry) return null;
   if ('refused' in entry) return copy.tokenSecurity.copyNotRun;
   const records = await recordsFor(entry, opts.args, opts.reader, opts.diamond);
   return openingHoldTextFor(uncheckableLegs(opts.chainId, records));
