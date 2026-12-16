@@ -77,4 +77,34 @@ describe('a read sent before a read-again (#4431, Codex #4636 r4)', () => {
     await before;
     expect(publicReadMethods(9102)).toEqual([]);
   });
+
+  it('asks again when the late request failed, so its error stays in the old generation', async () => {
+    const pending: Array<(e: Error) => void> = [];
+    const failing = custom({
+      request: () => new Promise((_, reject) => pending.push(reject)),
+    });
+    const c = client(9103, failing, true);
+    const before = c.getBlockNumber();
+    await vi.waitFor(() => expect(pending).toHaveLength(1));
+    setWalletReadSource({ provider: WALLET, chainId: 9103, account: ACCOUNT });
+    const after = c.getBlockNumber();
+    pending[0](new Error('endpoint down'));
+    await expect(after).resolves.toBe(2n);
+    await expect(before).resolves.toBe(2n);
+  });
+
+  it('never sends a method outside the read list twice', async () => {
+    let calls = 0;
+    const fenced = generationFenced(
+      custom({
+        request: async () => {
+          calls += 1;
+          setWalletReadSource({ provider: WALLET, chainId: 9104, account: `0x${String(calls).padStart(40, '0')}` });
+          return '0xabc';
+        },
+      }),
+    )({ chain: undefined, retryCount: 0 });
+    await expect(fenced.request({ method: 'eth_sendRawTransaction', params: ['0x00'] })).resolves.toBe('0xabc');
+    expect(calls).toBe(1);
+  });
 });
