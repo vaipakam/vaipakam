@@ -210,10 +210,18 @@ contract BasketMatchTest is SetupTest {
     /// @notice The basket entry refuses two offers that are not both
     ///         baskets, by name.
     function test_singleOfferRefusedByBasketMatch() public {
-        uint256 lId = _postLender();
+        LibVaipakam.CreateOfferParams memory p = _params();
+        p.collateralAsset = mockCollateralERC20;
+        p.collateralAmount = 4_000 ether;
+        p.collateralAmountMax = 4_000 ether;
+        ERC20Mock(mockERC20).mint(lender, 2_000 ether);
+        vm.prank(lender);
+        uint256 singleId = OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        _seedBorrower(mockCollateralERC20, 1_000 ether);
+        _aged();
         vm.prank(matcher);
-        vm.expectRevert(abi.encodeWithSelector(LibBasketMatch.BasketMatchNeedsBaskets.selector, lId, uint256(1)));
-        BasketMatchFacet(address(diamond)).matchBasketOffers(lId, 1);
+        vm.expectRevert(abi.encodeWithSelector(LibBasketMatch.BasketMatchNeedsBaskets.selector, singleId, B_OFFER));
+        BasketMatchFacet(address(diamond)).matchBasketOffers(singleId, B_OFFER);
     }
 
     /// @notice The ordinary match refuses a basket offer: its collateral
