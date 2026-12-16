@@ -221,6 +221,8 @@ import LoanOpenRecordFacetABI from './facet/LoanOpenRecordFacet';
 import CadenceAdmissionFacetABI from './facet/CadenceAdmissionFacet';
 import BasketFacetABI from './facet/BasketFacet';
 import BasketOfferFacetABI from './facet/BasketOfferFacet';
+import BasketLoanFacetABI from './facet/BasketLoanFacet';
+import BasketAcceptFacetABI from './facet/BasketAcceptFacet';
 import BasketSaleFacetABI from './facet/BasketSaleFacet';
 import BasketLiquidationFacetABI from './facet/BasketLiquidationFacet';
 import BasketReduceFacetABI from './facet/BasketReduceFacet';
@@ -457,6 +459,8 @@ export {
   CadenceAdmissionFacetABI,
   BasketFacetABI,
   BasketOfferFacetABI,
+  BasketLoanFacetABI,
+  BasketAcceptFacetABI,
   BasketSaleFacetABI,
   BasketLiquidationFacetABI,
   BasketReduceFacetABI,

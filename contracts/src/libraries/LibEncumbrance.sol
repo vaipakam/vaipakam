@@ -1367,7 +1367,7 @@ library LibEncumbrance {
 
     /// @dev The route each stub names in its refusal until B fills it in.
     bytes4 internal constant LIEN_OFFER_BASKET =
-        bytes4(keccak256("lienOfferBasket(uint256,address,(address,uint256,uint16,uint16)[])"));
+        bytes4(keccak256("lienOfferBasket(uint256,address,(address,uint256,uint16,uint16,uint16)[])"));
     bytes4 internal constant RELEASE_OFFER_BASKET = bytes4(keccak256("releaseOfferBasket(uint256)"));
     bytes4 internal constant CREATE_BASKET_COLLATERAL_LIEN = bytes4(keccak256("createBasketCollateralLien(uint256)"));
 

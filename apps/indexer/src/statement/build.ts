@@ -218,6 +218,8 @@ const FEE_UNSTATED_RULES = new Set([
   'LoanInterestPaid.gross',
   'LoanPartiallyLiquidated.interestRepaid',
   'ForcedSaleSettled.lenderPaid',
+  'BasketSaleSettled.lenderPaid',
+  'BasketReduceSettled.interestPaid',
   'LiquidationDiscounted.totalDebt',
   'LoanRepaid.rent',
   'LoanRepaid.lateFee',

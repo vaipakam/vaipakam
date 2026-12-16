@@ -70,8 +70,8 @@ contract BasketLiquidationTest is SetupTest {
         vm.stopPrank();
 
         LibVaipakam.BasketLeg[] memory legs = new LibVaipakam.BasketLeg[](2);
-        legs[0] = LibVaipakam.BasketLeg(mockCollateralERC20, PLEDGED_A, 0, 0);
-        legs[1] = LibVaipakam.BasketLeg(tokB, PLEDGED_B, 0, 0);
+        legs[0] = LibVaipakam.BasketLeg(mockCollateralERC20, PLEDGED_A, 0, 0, 0);
+        legs[1] = LibVaipakam.BasketLeg(tokB, PLEDGED_B, 0, 0, 0);
         BasketSaleTestHost(address(diamond)).convertToBasket(LOAN, legs);
     }
 

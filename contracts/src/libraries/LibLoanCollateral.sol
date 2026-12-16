@@ -216,7 +216,7 @@ library LibLoanCollateral {
         // No record (an id nothing holds) has no collateral asset: no leg.
         if (loan.collateralAssetType != LibVaipakam.AssetType.ERC20 || loan.collateralAsset == address(0)) return out;
         out = new LibVaipakam.BasketLeg[](1);
-        out[0] = LibVaipakam.BasketLeg(loan.collateralAsset, loan.collateralAmount, 0, 0);
+        out[0] = LibVaipakam.BasketLeg(loan.collateralAsset, loan.collateralAmount, 0, 0, 0);
     }
 
     // ─── Reads: an offer ─────────────────────────────────────────────────
@@ -263,6 +263,23 @@ library LibLoanCollateral {
     /// @notice As {singleMem}, for an offer passed as calldata.
     function singleCd(LibVaipakam.Offer calldata offer) internal view returns (Single memory c) {
         _requireSingleOffer(offer.id);
+        c = Single(
+            offer.collateralAsset,
+            offer.collateralAmount,
+            offer.collateralAssetType,
+            offer.collateralTokenId,
+            offer.collateralQuantity
+        );
+    }
+
+    /// @notice #4537 — `offer`'s single collateral fields as they stand, for
+    ///         the one step that copies them onto a new loan record
+    ///         ({LoanFacet.initiateLoan}). It does not refuse a basket: a
+    ///         basket offer's single fields are empty ({openOfferBasket}
+    ///         refuses one whose field is set), so the copy leaves the basket
+    ///         loan's single collateral empty, which {openBasket} requires.
+    ///         Every other read uses {singleCd} and its siblings.
+    function openingFieldsCd(LibVaipakam.Offer calldata offer) internal pure returns (Single memory c) {
         c = Single(
             offer.collateralAsset,
             offer.collateralAmount,
@@ -374,7 +391,7 @@ library LibLoanCollateral {
         // No record (an id nothing holds) has no collateral asset: no leg.
         if (offer.collateralAssetType != LibVaipakam.AssetType.ERC20 || offer.collateralAsset == address(0)) return out;
         out = new LibVaipakam.BasketLeg[](1);
-        out[0] = LibVaipakam.BasketLeg(offer.collateralAsset, offer.collateralAmount, 0, 0);
+        out[0] = LibVaipakam.BasketLeg(offer.collateralAsset, offer.collateralAmount, 0, 0, 0);
     }
 
     // ─── Reads: the pair index key ───────────────────────────────────────

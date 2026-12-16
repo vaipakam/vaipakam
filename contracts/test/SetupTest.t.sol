@@ -21,6 +21,8 @@ import {LoanOpenRecordFacet} from "../src/facets/LoanOpenRecordFacet.sol";
 import {CadenceAdmissionFacet} from "../src/facets/CadenceAdmissionFacet.sol";
 import {BasketFacet} from "../src/facets/BasketFacet.sol";
 import {BasketOfferFacet} from "../src/facets/BasketOfferFacet.sol";
+import {BasketLoanFacet} from "../src/facets/BasketLoanFacet.sol";
+import {BasketAcceptFacet} from "../src/facets/BasketAcceptFacet.sol";
 import {BasketSaleFacet} from "../src/facets/BasketSaleFacet.sol";
 import {BasketLiquidationFacet} from "../src/facets/BasketLiquidationFacet.sol";
 import {BasketReduceFacet} from "../src/facets/BasketReduceFacet.sol";
@@ -743,7 +745,7 @@ contract SetupTest is Test {
         // Preclose / Refinance / EarlyWithdrawal / PartialWithdrawal
         // quartet at slots 24-27 to unblock the PauseGating fold —
         // those slots stay where they are.
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](169);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](171);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(offerCreateFacet),
             action: IDiamondCut.FacetCutAction.Add,
@@ -1538,17 +1540,28 @@ contract SetupTest is Test {
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getBasketOfferFacetSelectors()
         });
+        // #4537 A3b — opening a basket loan's collateral, and the basket accept.
         cuts[166] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(BasketLoanFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getBasketLoanFacetSelectors()
+        });
+        cuts[167] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(BasketAcceptFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getBasketAcceptFacetSelectors()
+        });
+        cuts[168] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(BasketSaleFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getBasketSaleFacetSelectors()
         });
-        cuts[167] = IDiamondCut.FacetCut({
+        cuts[169] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(BasketLiquidationFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getBasketLiquidationFacetSelectors()
         });
-        cuts[168] = IDiamondCut.FacetCut({
+        cuts[170] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(BasketReduceFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getBasketReduceFacetSelectors()

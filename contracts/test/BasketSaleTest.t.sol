@@ -63,6 +63,11 @@ contract BasketSaleTestHost is IBasketLienHost {
         LibReentrancyGuard._exit();
     }
 
+    /// @dev Lower leg `index` through the one leg writer, as a sale does.
+    function reduceLegAt(uint256 loanId, uint256 index, uint256 amount) external {
+        LibLoanCollateral.reduceLeg(LibVaipakam.storageSlot().loans[loanId], index, amount);
+    }
+
     function decrementBasketLegLien(uint256 loanId, uint256 legIndex, uint256 amount) external {
         emit LegLienDrawn(loanId, legIndex, amount);
     }
@@ -113,8 +118,8 @@ contract BasketSaleTest is SetupTest {
         vm.stopPrank();
 
         LibVaipakam.BasketLeg[] memory legs = new LibVaipakam.BasketLeg[](2);
-        legs[0] = LibVaipakam.BasketLeg(mockCollateralERC20, PLEDGED_A, 0, 0);
-        legs[1] = LibVaipakam.BasketLeg(tokB, PLEDGED_B, 0, 0);
+        legs[0] = LibVaipakam.BasketLeg(mockCollateralERC20, PLEDGED_A, 0, 0, 0);
+        legs[1] = LibVaipakam.BasketLeg(tokB, PLEDGED_B, 0, 0, 0);
         BasketSaleTestHost(address(diamond)).convertToBasket(LOAN, legs);
     }
 
@@ -127,11 +132,12 @@ contract BasketSaleTest is SetupTest {
 
     function _cutHost() internal {
         host = new BasketSaleTestHost();
-        bytes4[] memory sel = new bytes4[](4);
+        bytes4[] memory sel = new bytes4[](5);
         sel[0] = BasketSaleTestHost.convertToBasket.selector;
         sel[1] = IBasketLienHost.decrementBasketLegLien.selector;
         sel[2] = IBasketLienHost.returnBasketLegsInKind.selector;
         sel[3] = BasketSaleTestHost.sellUnderGuard.selector;
+        sel[4] = BasketSaleTestHost.reduceLegAt.selector;
         IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](1);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(host), action: IDiamondCut.FacetCutAction.Add, functionSelectors: sel
@@ -296,7 +302,9 @@ contract BasketSaleTest is SetupTest {
         assertEq(legs[0].amount, 0, "leg record holds nothing after the close");
         assertEq(legs[1].amount, 0);
 
-        (uint256 sold, uint256 returned, uint256 drawn, uint256 asked) = _countLegEvents(vm.getRecordedLogs());
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        _assertSettled(logs, out);
+        (uint256 sold, uint256 returned, uint256 drawn, uint256 asked) = _countLegEvents(logs);
         assertEq(sold, 1, "one leg sold");
         assertEq(returned, 2, "both legs' rest returned");
         assertEq(drawn, 1, "one lien draw, for the leg sold");
@@ -426,7 +434,44 @@ contract BasketSaleTest is SetupTest {
         );
     }
 
+    /// @notice A leg index past the basket's legs is refused by name: the
+    ///         one leg writer never reaches past the record.
+    function test_legIndexPastTheBasket_refused() public {
+        vm.expectRevert(abi.encodeWithSelector(LibLoanCollateral.BasketLegOutOfRange.selector, uint256(2)));
+        BasketSaleTestHost(address(diamond)).reduceLegAt(LOAN, 2, 1);
+    }
+
     // ─── Event counting ───────────────────────────────────────────────────
+
+    /// @dev Exactly one `BasketSaleSettled`, for this loan and keeper, whose
+    ///      figures are the sale's outcome: the proceeds, the lender's
+    ///      share, the handling fee, the one reward and the borrower's extra.
+    function _assertSettled(Vm.Log[] memory logs, BasketSaleFacet.BasketSaleOutcome memory out) internal view {
+        uint256 seen;
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].emitter != address(diamond) || logs[i].topics.length == 0) continue;
+            if (logs[i].topics[0] != BasketSaleFacet.BasketSaleSettled.selector) continue;
+            ++seen;
+            assertEq(uint256(logs[i].topics[1]), LOAN, "settled: loan");
+            assertEq(address(uint160(uint256(logs[i].topics[2]))), keeper, "settled: keeper");
+            (
+                uint8 kind,,,
+                uint256 proceeds,
+                uint256 lenderPaid,
+                uint256 handlingFee,
+                uint256 keeperBonus,
+                uint256 borrowerExtra
+            ) = abi.decode(logs[i].data, (uint8, uint256, uint256, uint256, uint256, uint256, uint256, uint256));
+            assertEq(kind, uint8(ForcedSaleFacet.ForcedSaleKind.HealthFactorLiquidation), "settled: kind");
+            assertEq(proceeds, out.proceeds, "settled: proceeds");
+            assertEq(lenderPaid, out.lenderPaid, "settled: lender");
+            assertEq(handlingFee, out.handlingFee, "settled: fee");
+            assertEq(keeperBonus, out.keeperBonus, "settled: reward");
+            assertEq(borrowerExtra, out.borrowerExtra, "settled: borrower extra");
+            assertEq(proceeds, lenderPaid + handlingFee + keeperBonus + borrowerExtra, "settled: every unit stated");
+        }
+        assertEq(seen, 1, "one BasketSaleSettled");
+    }
 
     function _countLegEvents(Vm.Log[] memory logs)
         internal
