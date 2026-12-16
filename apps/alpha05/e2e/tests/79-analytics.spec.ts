@@ -26,7 +26,14 @@ test('with no loan yet the page reads the chain at one block and says there is n
   await expect(page.getByRole('heading', { level: 1, name: 'Analytics' })).toBeVisible();
   await expect(page.getByTestId('analytics-read-at')).toHaveText(/^Read at block \d+, .+ UTC, .+ ago\.$/, { timeout: 60_000 });
   await expect(page.getByTestId('analytics-since')).toContainText('Counted since this deployment began at block');
-  await expect(page.getByText('Nothing on this page comes from the app’s indexer database.')).toBeVisible();
+  const source = page.getByTestId('analytics-source');
+  await expect(source).toContainText('On-chain figures from');
+  const info = source.getByRole('button', { name: 'Why?' });
+  await info.click();
+  const help = page.getByRole('dialog', { name: 'How the protocol figures are read' });
+  await expect(help).toContainText('Every figure comes directly from the protocol contract');
+  await page.keyboard.press('Escape');
+  await expect(info).toBeFocused();
   await expect(page.getByRole('link', { name: 'View on the explorer' }).first()).toHaveAttribute('href', new RegExp(`/address/${sc.diamond}$`, 'i'));
   await expect(page.getByTestId('analytics-network')).toHaveValue(/^\d+$/);
 
