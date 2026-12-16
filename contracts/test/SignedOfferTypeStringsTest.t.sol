@@ -3,10 +3,13 @@ pragma solidity ^0.8.29;
 
 import {Test} from "forge-std/Test.sol";
 import {LibSignedOffer} from "../src/libraries/LibSignedOffer.sol";
+import {LibBasketSignedOffer} from "../src/libraries/LibBasketSignedOffer.sol";
+import {LibBasketAcceptTerms} from "../src/libraries/LibBasketAcceptTerms.sol";
 
-/// @dev The SignedOffer EIP-712 body is written out three times in
-///      `LibSignedOffer`: the offer typehash, the set typehash and the Permit2
-///      witness type string. A wallet signs the one body, so the three must
+/// @dev The SignedOffer EIP-712 body is written out four times: in
+///      `LibSignedOffer` the offer typehash, the set typehash and the Permit2
+///      witness type string, and in `LibBasketSignedOffer` the basket order's
+///      typehash (#4537 A3c). A wallet signs the one body, so the four must
 ///      be byte-identical. Every copy is pinned here to one body; a field
 ///      added to the struct and to one copy only fails this suite.
 contract SignedOfferTypeStringsTest is Test {
@@ -35,6 +38,23 @@ contract SignedOfferTypeStringsTest is Test {
         assertEq(
             LibSignedOffer.SIGNED_OFFER_SET_TYPEHASH,
             keccak256(bytes(string.concat("SignedOfferSet(SignedOffer[] offers)", BODY)))
+        );
+    }
+
+    /// @dev #4537 A3c — the signed basket order: its primary type, then the
+    ///      leg type, then the same body.
+    function test_basketOrderTypehashCarriesTheBody() public pure {
+        assertEq(
+            LibBasketSignedOffer.SIGNED_BASKET_OFFER_TYPEHASH,
+            keccak256(
+                bytes(
+                    string.concat(
+                        "SignedBasketOffer(SignedOffer offer,CollateralLeg[] legs)",
+                        LibBasketAcceptTerms.COLLATERAL_LEG_TYPE,
+                        BODY
+                    )
+                )
+            )
         );
     }
 

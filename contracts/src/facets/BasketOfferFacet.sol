@@ -7,6 +7,11 @@ import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibOfferCreate} from "../libraries/LibOfferCreate.sol";
 import {LibBasketOfferCreate} from "../libraries/LibBasketOfferCreate.sol";
 import {LibUserVault} from "../libraries/LibUserVault.sol";
+import {LibOfferAdmission} from "../libraries/LibOfferAdmission.sol";
+import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
+import {LibDepositoryLedger} from "../libraries/LibDepositoryLedger.sol";
+import {LibReadyBalance} from "../libraries/LibReadyBalance.sol";
+import {OfferMaterializeFacet} from "./OfferMaterializeFacet.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
@@ -79,12 +84,51 @@ contract BasketOfferFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
                 _deposit(msg.sender, legs[i].asset, legs[i].amount);
             }
         }
-        LibBasketOfferCreate.finish(msg.sender, offerId, params, legs);
+        LibBasketOfferCreate.finish(msg.sender, offerId, params, legs, LibOfferAdmission.Route.UserPosted);
         _emitLegs(offerId, legs);
     }
 
     /// @dev Bring `amount` of `asset` from `creator`'s wallet into their
     ///      vault through the vault's own measured deposit.
+    /**
+     * @notice Materialize a lender's signed basket order as a basket offer,
+     *         funded from the lender's own vault (#4537 A3c).
+     * @dev    Callable only by the Diamond itself: the signed basket fill
+     *         ({BasketSignedOfferFacet}) self-calls it after the order's
+     *         signature and fill checks. The offer is built and recorded by
+     *         the same steps as {createBasketOffer}. The principal is the
+     *         lender's free vault balance (not under any lien), drawn from its
+     *         ready balance and its depository record exactly as a single
+     *         vault-backed signed offer's is, then locked as on a posted offer.
+     * @param signer The order's signer, the offer's creator.
+     * @param params The order's terms as offer parameters; a lender's, with
+     *               every collateral field zero.
+     * @param legs   The named assets, each with the lender's cap.
+     * @return offerId The materialized offer's id.
+     */
+    function createSignedBasketOfferVault(
+        address signer,
+        LibVaipakam.CreateOfferParams calldata params,
+        LibVaipakam.BasketLeg[] calldata legs
+    ) external whenNotPaused returns (uint256 offerId) {
+        if (msg.sender != address(this)) revert UnauthorizedCrossFacetCall();
+        if (params.offerType != LibVaipakam.OfferType.Lender) revert OfferMaterializeFacet.SignedOfferUnsupportedShape();
+        LibVaipakam.Offer memory offer = LibBasketOfferCreate.build(signer, params, legs);
+        offerId = LibOfferCreate.rest(signer, offer);
+        LibBasketOfferCreate.recordLegs(offerId, legs, params.lendingAsset);
+        uint256 amount = params.amountMax == 0 ? params.amount : params.amountMax;
+        uint256 free = LibEncumbrance.freeBalance(
+            signer, params.lendingAsset, 0, LibVaipakam.trackedHolding(signer, params.lendingAsset, 0)
+        );
+        if (free < amount) {
+            revert OfferMaterializeFacet.SignedOfferInsufficientFreeBalance(params.lendingAsset, free, amount);
+        }
+        LibDepositoryLedger.spend(signer, params.lendingAsset, 0, amount);
+        LibReadyBalance.spendViaHost(signer, params.lendingAsset, amount);
+        LibBasketOfferCreate.finish(signer, offerId, params, legs, LibOfferAdmission.Route.SignedMaterialize);
+        _emitLegs(offerId, legs);
+    }
+
     function _deposit(address creator, address asset, uint256 amount) private {
         LibFacet.crossFacetCall(
             abi.encodeWithSelector(VaultFactoryFacet.vaultDepositERC20.selector, creator, asset, amount),
