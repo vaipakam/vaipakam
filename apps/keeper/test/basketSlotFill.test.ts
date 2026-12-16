@@ -10,6 +10,7 @@ import {
   basketSlotFill,
   basketSlotKey,
   isBasketSlot,
+  refusalAccount,
   runBasketSlotWalk,
   type BasketSlotIo,
   type BasketSlotSendOutcome,
@@ -292,6 +293,45 @@ describe('runBasketSlotWalk', () => {
     expect(r.refused).toBe(1);
     expect(r.attempts).toBe(0);
     expect(r.lines.some((l) => l.includes('KeeperAccessRequired'))).toBe(true);
+  });
+
+  it('sets the slot aside for an account refusal naming its owner, the borrower otherwise', async () => {
+    const tried: string[] = [];
+    const rOwner = await walk([S1], [borrower(7n, BW), borrower(8n, BW2)], slotLegs, new Map([[7n, legsOf(WETH)], [8n, legsOf(WETH)]]), {
+      preview: async () => ok(1_000n),
+      submit: async (i, o) => {
+        tried.push(`${i.owner}:${o.id}`);
+        return { kind: 'refused', reason: 'ProtectedVaultLocked', account: L1 };
+      },
+    });
+    expect(tried.length).toBe(1);
+    expect(rOwner.refused).toBe(1);
+
+    // The borrower's account: that borrower leaves the walk, the slot stays and
+    // the next slot is not offered the same borrower.
+    tried.length = 0;
+    const r = await walk([S1, S2], [borrower(7n, BW), borrower(8n, BW2)], slotLegs, new Map([[7n, legsOf(WETH)], [8n, legsOf(WETH)]]), {
+      preview: async () => ok(1_000n),
+      submit: async (i, o) => {
+        tried.push(`${i.owner}:${o.id}`);
+        return o.id === 7n ? { kind: 'refused', reason: 'AccountRetired', account: BW } : { kind: 'filled' };
+      },
+    });
+    expect(tried.filter((t) => t.endsWith(':7')).length).toBe(1);
+    expect(r.submits).toBe(1);
+  });
+
+  it('reads the account an account refusal names', () => {
+    const revertOf = (errorName: string, args: unknown[]) => {
+      const inner = { name: 'ContractFunctionRevertedError', data: { errorName, args } };
+      return Object.assign(new Error('reverted'), {
+        walk: (fn: (x: unknown) => boolean) => (fn(inner) ? inner : null),
+      });
+    };
+    expect(refusalAccount(revertOf('AccountRetired', [BW]))).toBe(BW);
+    expect(refusalAccount(revertOf('IntentTermsTooFresh', [L1, 5n]))).toBe(L1);
+    expect(refusalAccount(revertOf('ExposureExceeded', [BW]))).toBeUndefined();
+    expect(refusalAccount(new Error('transport'))).toBeUndefined();
   });
 
   it('keeps a slot after a refusal that is the pair own', async () => {

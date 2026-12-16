@@ -81,10 +81,18 @@ const MATCH_ERR_MATCHER_DISABLED = 21;
 export const SLOT_LEVEL_REFUSALS: ReadonlySet<string> = new Set([
   'KeeperAccessRequired',
   'LenderIntentInactive',
-  'IntentTermsTooFresh',
+  'AggregatorAdaptersPaused',
+]);
+
+/** Simulated refusals that name the account they are about (their first
+ *  argument). Loan creation raises them for either party or the borrower
+ *  offer's token holder (Codex #4637 r1), so they hold for the whole slot
+ *  only when that account is the slot's owner; for any other account they
+ *  hold for the borrower, which is passed over for the run. */
+export const ACCOUNT_REFUSALS: ReadonlySet<string> = new Set([
   'AccountRetired',
   'ProtectedVaultLocked',
-  'AggregatorAdaptersPaused',
+  'IntentTermsTooFresh',
 ]);
 
 /** Per-run caps on the step, as for the basket match step. */
@@ -171,7 +179,13 @@ export function basketSlotFill(
 export type BasketSlotSendOutcome =
   | { kind: 'filled' }
   /** Refused in simulation: nothing was sent. */
-  | { kind: 'refused'; reason: string }
+  | {
+      kind: 'refused';
+      reason: string;
+      /** The account an {@link ACCOUNT_REFUSALS} error names, when it
+       *  decoded. */
+      account?: Address;
+    }
   /** The run's deadline passed before broadcast: nothing was sent, and the
    *  walk stops for this run. */
   | { kind: 'deferred' }
@@ -323,6 +337,10 @@ export async function runBasketSlotWalk(args: BasketSlotWalkArgs): Promise<Baske
         continue;
       }
       if (SLOT_LEVEL_REFUSALS.has(out.reason)) deadSlots.add(slot);
+      else if (ACCOUNT_REFUSALS.has(out.reason) && out.account !== undefined) {
+        if (out.account.toLowerCase() === slot.owner.toLowerCase()) deadSlots.add(slot);
+        else doneBorrowers.add(B.id.toString());
+      }
       args.log(
         `basket slot fill lender=${slot.owner} slot=${slot.slot} borrower=${B.id} refused in simulation: ${out.reason}`,
       );
@@ -341,6 +359,23 @@ export async function runBasketSlotWalk(args: BasketSlotWalkArgs): Promise<Baske
     uncertain.add(B.id.toString());
   }
   return res;
+}
+
+/** The account an {@link ACCOUNT_REFUSALS} revert names (its first
+ *  argument), or undefined when the failure is another error or did not
+ *  decode. */
+export function refusalAccount(err: unknown): Address | undefined {
+  const name = revertErrorName(err);
+  if (name === null || !ACCOUNT_REFUSALS.has(name)) return undefined;
+  const walk = (err as { walk?: (fn: (x: unknown) => boolean) => unknown }).walk;
+  if (typeof walk !== 'function') return undefined;
+  const revert = walk.call(
+    err,
+    (x: unknown) =>
+      typeof x === 'object' && x !== null && (x as { name?: unknown }).name === 'ContractFunctionRevertedError',
+  ) as { data?: { args?: readonly unknown[] } } | null;
+  const first = revert?.data?.args?.[0];
+  return typeof first === 'string' && /^0x[0-9a-fA-F]{40}$/.test(first) ? (first as Address) : undefined;
 }
 
 /** `previewBasketSlot(lender, lendingAsset, slot, borrower, keeper, keeper)`;
@@ -406,7 +441,10 @@ export async function submitBasketSlotFill(
       .simulateContract({ address: ctx.diamond, abi: BASKET_SLOT_ABI, functionName: 'matchBasketSlot', args, account })
       .then(
         () => null,
-        (err: unknown) => revertErrorName(err) ?? summarizeFailure(err, 160),
+        (err: unknown) => ({
+          reason: revertErrorName(err) ?? summarizeFailure(err, 160),
+          account: refusalAccount(err),
+        }),
       ),
     deadlineMs,
   );
@@ -414,7 +452,11 @@ export async function submitBasketSlotFill(
     console.log(`${label} deferred to the next run: the walk's deadline passed before broadcast, so nothing was sent`);
     return { kind: 'deferred' };
   }
-  if (simulated !== null) return { kind: 'refused', reason: simulated };
+  if (simulated !== null) {
+    return simulated.account === undefined
+      ? { kind: 'refused', reason: simulated.reason }
+      : { kind: 'refused', reason: simulated.reason, account: simulated.account };
+  }
   let hash: Hex;
   try {
     hash = await ctx.wallet.writeContract({
