@@ -1,4 +1,3 @@
-import { AddressActions } from '../../shared/address/AddressActions';
 import { Link, useParams } from 'react-router-dom';
 import { useAccount } from 'wagmi';
 import { getSupportedChain, type SupportedChain } from '../../chain/chains';
@@ -7,6 +6,7 @@ import { PAGES, currentAppHref } from '../../routes/pageMap';
 import { AcceptOffer } from '../../shared/accept/AcceptOffer';
 import { storedSource } from '../../shared/accept/acceptSource';
 import { readSaleFacts, saleTopUp } from '../../shared/accept/saleFacts';
+import { AddressActions } from '../../shared/address/AddressActions';
 import { RentAccept } from '../../shared/rent/RentAccept';
 import { TakeRequest } from '../../shared/rent/TakeRequest';
 import { useCopy, type CopyKey } from '../../shared/copy/useCopy';
