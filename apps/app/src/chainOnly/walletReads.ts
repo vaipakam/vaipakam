@@ -13,7 +13,7 @@
  * answer from the wallet, including a revert, is final: viem does not fall
  * back on an execution error.
  */
-import { custom, type Transport } from 'viem';
+import { custom, HttpRequestError, TimeoutError, type Transport } from 'viem';
 import { copy } from '../content/copy';
 import { isChainOnlyBuild, type BuildEnv } from '../lib/endpoints';
 
@@ -113,6 +113,19 @@ export function publicReadMethods(chainId: number): readonly string[] {
 }
 
 /**
+ * Whether a failed request still carried something from the public
+ * endpoint. A timeout, or an HTTP failure with no status (the request never
+ * reached it), carried nothing; anything else (a JSON-RPC error such as a
+ * revert, an HTTP status, an error this copy does not recognise) is counted,
+ * since counting too much only adds to what is disclosed.
+ */
+function publicEndpointReplied(error: unknown): boolean {
+  if (error instanceof TimeoutError) return false;
+  if (error instanceof HttpRequestError) return error.status !== undefined;
+  return true;
+}
+
+/**
  * The public endpoint transport, counted: each method it answers on
  * `chainId` is recorded until the next read-again.
  */
@@ -126,15 +139,26 @@ export function countedPublic(chainId: number, transport: Transport): Transport 
         // figures: its answer is not recorded against the new ones
         // (#4636 Codex r2).
         const sentIn = generation;
-        const result = await inner.request(args as never);
-        if (sentIn !== generation) return result;
-        const seen = publicReads.get(chainId) ?? new Set<string>();
-        if (!seen.has(args.method)) {
+        const record = () => {
+          if (sentIn !== generation) return;
+          const seen = publicReads.get(chainId) ?? new Set<string>();
+          if (seen.has(args.method)) return;
           seen.add(args.method);
           publicReads.set(chainId, seen);
           changed();
+        };
+        try {
+          const result = await inner.request(args as never);
+          record();
+          return result;
+        } catch (error) {
+          // An error the endpoint answered with is an answer too (Codex
+          // #4636 r5): some readers turn a revert into a figure (a zero),
+          // so it counts like a result. Only a request that got no reply
+          // at all is left out.
+          if (publicEndpointReplied(error)) record();
+          throw error;
         }
-        return result;
       }) as typeof inner.request,
     };
   };
