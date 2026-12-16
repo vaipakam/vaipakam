@@ -235,8 +235,17 @@ export function rpcConfigProblems(env: BuildEnv, deployedChainIds: readonly numb
 /** The value of `VITE_BUILD_MODE` that selects the chain-only build. */
 export const CHAIN_ONLY_BUILD_MODE = 'chain-only';
 
-/** Our own service origins, every one of which the chain-only build refuses. */
-const SERVICE_ORIGIN_KEYS = ['VITE_INDEXER_ORIGIN', 'VITE_AGENT_ORIGIN', 'VITE_RPC_PROXY_ORIGIN'] as const;
+/**
+ * Our own service origins, every one of which the chain-only build refuses.
+ * The indexer's socket origin is its own key: set alone, it would still
+ * open the indexer's push socket (Codex #4630 r1).
+ */
+const SERVICE_ORIGIN_KEYS = [
+  'VITE_INDEXER_ORIGIN',
+  'VITE_INDEXER_WS_ORIGIN',
+  'VITE_AGENT_ORIGIN',
+  'VITE_RPC_PROXY_ORIGIN',
+] as const;
 
 /**
  * Whether this is the chain-only build (#4431): the copy of the app

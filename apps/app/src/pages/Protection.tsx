@@ -54,6 +54,7 @@ import { SECOND_READ_DELAY_MS } from '../chain/receiptSync';
 import { useLatestAttempt } from '../lib/useLatestAttempt';
 import { useNowSec } from '../hooks/useNowSec';
 import { EmptyState, UnavailableState } from '../components/EmptyState';
+import { appAbsoluteHref } from '../lib/appHref';
 import {
   ASSET_KIND,
   additionStatus,
@@ -889,7 +890,7 @@ const RECOVERY_WRITE_ABI = [
 
 /** A link to this page carrying `params`. */
 function protectionLink(params: Record<string, string>): string {
-  return `${window.location.origin}/vault/protection?${new URLSearchParams(params).toString()}`;
+  return appAbsoluteHref(`/vault/protection?${new URLSearchParams(params).toString()}`);
 }
 
 /** A read-only link with a copy button. */
