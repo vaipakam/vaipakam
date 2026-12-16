@@ -566,6 +566,7 @@ export function PostOffer({ flowKey, draft, chain, own, meta, terms, onEdit, onC
         />
       ) : (
         <ActionFlow
+          finishOptions={{ collapseReceipt: true }}
           tx={tx}
           publicQueue
           identity={identity}

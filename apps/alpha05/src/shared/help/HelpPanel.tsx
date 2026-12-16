@@ -54,6 +54,7 @@ export function HelpPanel() {
   if (!request) return null;
   const detail = entry(request.detailKey);
   if (detail.tier !== 'C') throw new Error(`HelpPanel: "${request.detailKey}" is tier ${detail.tier}, the panel renders tier C only`);
+  const explanation = request.vars ? format(request.detailKey, request.vars) : detail.text;
   return (
     <div className="help-scrim" onClick={close} data-testid="help-scrim">
       <div
@@ -70,7 +71,9 @@ export function HelpPanel() {
             ×
           </button>
         </div>
-        <p className="tier-c">{request.vars ? format(request.detailKey, request.vars) : detail.text}</p>
+        {explanation.trim().split(/\n[ \t]*\n/).map((paragraph, index) => (
+          <p className="tier-c" key={index}>{paragraph}</p>
+        ))}
         <a className="help-guide" href={guideUrl(mode, detail.guide)} target="_blank" rel="noreferrer">
           {text('help.guideLink')}
         </a>
