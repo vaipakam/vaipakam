@@ -8878,7 +8878,9 @@ export const copy = {
       escapeOpen: A('Its escape route was open at block {{block}}: withdrawals of what is free in each vault go through it.'),
       refreshFailed: A('Whether {{chain}} is paused now is unknown: the latest read failed ({{reason}}). The last read that answered was at block {{block}}.'),
       whatChanges: B('What changes during a pause'),
-      blocksSummary: A('Full repayment, partial repayment and adding collateral stay open. New loans and regular withdrawals pause.'),
+      blocksSummary: A(
+        'Full repayment, partial repayment and adding collateral stay open. New offers, accepts, matches, claims, regular withdrawals, liquidations and defaults pause. The paused time is added to open loans’ due dates and grace periods.',
+      ),
       blocks: C(
         'During a pause, you can repay all or part of a loan or add collateral. New offers, accepts, matches, claims, withdrawals, liquidations, and defaults pause. The time spent paused is added to each open loan’s due date and grace period. A long governance pause can reopen withdrawals of available vault funds through the escape route.',
         'console-switches',
