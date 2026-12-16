@@ -3250,7 +3250,9 @@
         "FlashConsentSet": "Flash-Kredit-Einstellung aktualisiert",
         "FlashLoan": "Flash-Kredit aufgenommen und zurückgezahlt",
         "FlashLoanSource": "Ihr Guthaben wurde in einem Flash-Kredit verliehen",
-        "BasketLegsStamped": "Liquidationsgrenzen der Sicherheitenkorb-Positionen festgehalten"
+        "BasketLegsStamped": "Liquidationsgrenzen der Sicherheitenkorb-Positionen festgehalten",
+        "BasketSlotSet": "Korb-Auto-lend-Slot festgelegt",
+        "BasketSlotCancelled": "Korb-Auto-lend-Slot storniert"
       },
       "unavailableFallback": "Ihre aktuellen Kredite und Vermietungen sind jederzeit verfügbar auf",
       "positionsLink": "Meine Positionen"

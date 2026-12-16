@@ -265,6 +265,10 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   ['SlotFillWaitingSince', ['lender']],
   ['LenderIntentPrioritySet', ['owner']],
   ['LenderIntentCancelled', ['owner']],
+  // #4537 — a basket Auto-lend slot: set (terms, link and the two or three
+  // assets it accepts) and cancelled.
+  ['BasketSlotSet', ['owner']],
+  ['BasketSlotCancelled', ['owner']],
   ['IntentCalmCheckSet', ['owner']],
   ['LenderIntentIntegratorNamed', ['owner']],
   ['IntentMatched', ['lender', 'matcher']],
@@ -483,6 +487,8 @@ const LOCAL_NOT_A_PARTY: ReadonlyMap<string, Readonly<Record<string, string>>> =
   ['BasketLegsOffered', { assets: "the basket's collateral assets" }],
   // #4537 — a basket loan's collateral assets, stated beside LoanInitiated.
   ['BasketLegsOpened', { assets: "the basket's collateral assets" }],
+  // #4537 — the assets a basket Auto-lend slot accepts as collateral.
+  ['BasketSlotSet', { assets: 'the collateral assets the basket slot accepts' }],
   ['LenderIntentIntegratorNamed', { integrator: 'the integrator the owner named' }],
   ['UntrackedAdopted', { declaredSource: 'the address the owner declared sent the asset' }],
   // #3808 — a waiting exit change cancelled at a lock is always cancelled by

@@ -320,6 +320,8 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
   CollateralSwapped:
     '#4191 — the borrower swapped the whole collateral for an asset the lender agreed to through their slot; a lender inbox row is a follow-up (the lender\'s consent was given beforehand), and the swap is surfaced through activity_events',
   SwapInSlotSet: 'own action — a slot owner\'s consent to collateral swaps onto the slot\'s asset (#4191)',
+  BasketSlotSet: 'own action — a lender sets a basket Auto-lend slot: its terms and the assets it accepts (#4537)',
+  BasketSlotCancelled: 'own action — a lender cancels a basket Auto-lend slot (#4537)',
   LoanFallbackPending: 'transient — status stays active through the fallback episode',
   LoanCuredFromFallback: 'transient — pairs with LoanFallbackPending',
   BasketReduced:

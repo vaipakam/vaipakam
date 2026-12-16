@@ -3250,7 +3250,9 @@
         "FlashConsentSet": "플래시 론 설정 업데이트됨",
         "FlashLoan": "플래시 론을 빌리고 상환함",
         "FlashLoanSource": "내 잔액이 플래시 론으로 대여됨",
-        "BasketLegsStamped": "담보 바스켓 기준선 기록됨"
+        "BasketLegsStamped": "담보 바스켓 기준선 기록됨",
+        "BasketSlotSet": "바스켓 Auto-lend 슬롯 설정됨",
+        "BasketSlotCancelled": "바스켓 Auto-lend 슬롯 취소됨"
       },
       "unavailableFallback": "현재 대출과 임대는 항상 다음에서 확인할 수 있습니다",
       "positionsLink": "내 포지션"

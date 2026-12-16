@@ -3250,7 +3250,9 @@
         "FlashConsentSet": "تم تحديث إعداد القروض الفورية",
         "FlashLoan": "تم أخذ قرض فوري وسداده",
         "FlashLoanSource": "تم إقراض رصيدك في قرض فوري",
-        "BasketLegsStamped": "تم تسجيل خطوط ضمان السلة"
+        "BasketLegsStamped": "تم تسجيل خطوط ضمان السلة",
+        "BasketSlotSet": "تم تعيين خانة Auto-lend للسلة",
+        "BasketSlotCancelled": "تم إلغاء خانة Auto-lend للسلة"
       },
       "unavailableFallback": "قروضك وعمليات تأجيرك الحالية متاحة دائمًا في",
       "positionsLink": "مراكزي"

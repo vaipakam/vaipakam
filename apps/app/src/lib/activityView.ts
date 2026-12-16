@@ -510,6 +510,10 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   NotificationFeeConsentSet: { label: 'Paid notification billing consent updated', category: 'other', priority: 40 },
   LenderIntentSet: { label: 'Standing lending intent set', category: 'offer', priority: 50 },
   LenderIntentCancelled: { label: 'Standing lending intent cancelled', category: 'offer', priority: 50 },
+  // #4537 — a basket Auto-lend slot: two or three accepted collateral assets
+  // in place of one. Never shown as a pair.
+  BasketSlotSet: { label: 'Basket Auto-lend slot set', category: 'offer', priority: 50 },
+  BasketSlotCancelled: { label: 'Basket Auto-lend slot cancelled', category: 'offer', priority: 50 },
   LenderIntentPrioritySet: { label: 'Priority routing setting updated', category: 'offer', priority: 30 },
   LendingBalanceAdded: { label: 'Added to Auto-lend balance', category: 'offer', priority: 50 },
   LendingBalanceSet: { label: 'Auto-lend balance updated', category: 'offer', priority: 50 },

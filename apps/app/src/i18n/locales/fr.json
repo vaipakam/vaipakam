@@ -3250,7 +3250,9 @@
         "FlashConsentSet": "Réglage des prêts flash mis à jour",
         "FlashLoan": "Prêt flash pris et remboursé",
         "FlashLoanSource": "Votre solde a été prêté dans un prêt flash",
-        "BasketLegsStamped": "Seuils du panier de garanties enregistrés"
+        "BasketLegsStamped": "Seuils du panier de garanties enregistrés",
+        "BasketSlotSet": "Emplacement Auto-lend à panier défini",
+        "BasketSlotCancelled": "Emplacement Auto-lend à panier annulé"
       },
       "unavailableFallback": "Vos prêts et locations actuels sont toujours disponibles dans",
       "positionsLink": "Mes positions"

@@ -3250,7 +3250,9 @@
         "FlashConsentSet": "フラッシュローンの設定を更新",
         "FlashLoan": "フラッシュローンを借りて返済",
         "FlashLoanSource": "あなたの残高がフラッシュローンで貸し出されました",
-        "BasketLegsStamped": "担保バスケットのラインを記録"
+        "BasketLegsStamped": "担保バスケットのラインを記録",
+        "BasketSlotSet": "バスケットのAuto-lendスロットを設定",
+        "BasketSlotCancelled": "バスケットのAuto-lendスロットを取消"
       },
       "unavailableFallback": "現在のローンとレンタルは常にこちらで利用できます",
       "positionsLink": "自分のポジション"
