@@ -58,7 +58,7 @@ vi.mock('../chain/receiptSync', () => ({
 import { useDiamondWrite } from '../contracts/diamond';
 import { ensureAllowance } from '../contracts/erc20';
 import { copy } from '../content/copy';
-import { beginFlow, FiguresNotFromWalletError, readAgain, setWalletReadSource } from './walletReads';
+import { beginFlow, FlowReadAgainError, readAgain, setWalletReadSource } from './walletReads';
 
 /** A chain with one allowance figure; an approve takes effect when its receipt is awaited. */
 function chain(opts: { holdReceipt?: boolean } = {}) {
@@ -105,7 +105,7 @@ async function mountWrite() {
 beforeEach(() => {
   vi.stubEnv('VITE_BUILD_MODE', 'chain-only');
   wallet.sent.length = 0;
-  setWalletReadSource({ provider: { request: async () => '0x1' }, chainId: 1 });
+  setWalletReadSource({ provider: { request: async () => '0x1' }, chainId: 1, account: '0x01' });
 });
 afterEach(() => {
   setWalletReadSource(null);
@@ -131,7 +131,7 @@ describe('the generation fence (#4431, Security #4636 r3)', () => {
     // The read source changes before the step's second send.
     readAgain();
     await expect(hook.result.current.write(flow, 'repayLoan', [7n])).rejects.toThrow(
-      new FiguresNotFromWalletError(copy.chainOnlyCopy.figuresReadAgain),
+      new FlowReadAgainError(copy.chainOnlyCopy.figuresReadAgain),
     );
     expect(wallet.sent.map((s) => s.functionName)).toEqual(['approve']);
     await hook.unmount();

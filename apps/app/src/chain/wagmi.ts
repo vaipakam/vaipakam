@@ -273,15 +273,15 @@ if (__CHAIN_ONLY__) {
   watchAccount(wagmiConfig, {
     onChange(account) {
       const mine = ++generation;
-      const { connector, chainId } = account;
-      if (account.status !== 'connected' || !connector || chainId === undefined) {
+      const { connector, chainId, address } = account;
+      if (account.status !== 'connected' || !connector || chainId === undefined || !address) {
         setWalletReadSource(null);
         return;
       }
       setWalletReadSource(null);
       void connector.getProvider().then(
         (provider) => {
-          if (mine === generation) setWalletReadSource({ provider: provider as ReadProvider, chainId });
+          if (mine === generation) setWalletReadSource({ provider: provider as ReadProvider, chainId, account: address });
         },
         () => {
           if (mine === generation) setWalletReadSource(null);

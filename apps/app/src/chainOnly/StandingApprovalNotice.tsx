@@ -1,0 +1,140 @@
+/**
+ * #4431 (Security, #4636 r3) — the new screen's view of an approval a
+ * stopped step left in force (`standingApprovals`).
+ *
+ * It sits above the read-again key, so it outlives the screens that were
+ * rebuilt. For each recorded approval held by the connected account, it
+ * reads the allowance from the chain (through the wallet, like every read
+ * in the copy) and says what it reads. A zero approval is dropped without
+ * a word: there is nothing left standing. Removing it is a step of its
+ * own, started by its own click, so it is fenced like any other step.
+ * The user may also keep it; the record is then dropped and the approval
+ * stays as the chain shows it.
+ */
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { erc20Abi } from 'viem';
+import { useAccount, useChains, usePublicClient, useWalletClient } from 'wagmi';
+import { copy } from '../content/copy';
+import { revokeAllowance } from '../contracts/erc20';
+import { formatTokenAmount, shortAddress } from '../lib/format';
+import { captureTxError } from '../lib/errors';
+import { beginFlow } from './walletReads';
+import {
+  clearStandingApproval,
+  standingApprovalKey,
+  standingApprovals,
+  subscribeStandingApprovals,
+  type StandingApproval,
+} from './standingApprovals';
+
+export function StandingApprovalNotice() {
+  const all = useSyncExternalStore(subscribeStandingApprovals, standingApprovals);
+  const { address } = useAccount();
+  if (!address) return null;
+  const mine = all.filter((a) => a.owner.toLowerCase() === address.toLowerCase());
+  if (mine.length === 0) return null;
+  return (
+    <>
+      {mine.map((a) => (
+        <StandingApprovalRow key={standingApprovalKey(a)} approval={a} />
+      ))}
+    </>
+  );
+}
+
+function StandingApprovalRow({ approval }: { approval: StandingApproval }) {
+  const c = copy.chainOnlyCopy;
+  const publicClient = usePublicClient({ chainId: approval.chainId });
+  const { data: walletClient } = useWalletClient();
+  const chains = useChains();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const read = useQuery({
+    queryKey: ['chainOnly', 'standingApproval', standingApprovalKey(approval)],
+    enabled: Boolean(publicClient),
+    queryFn: async () => {
+      const base = { address: approval.token, abi: erc20Abi } as const;
+      const allowance = await publicClient!.readContract({
+        ...base,
+        functionName: 'allowance',
+        args: [approval.owner, approval.spender],
+      });
+      const [symbol, decimals] = await Promise.all([
+        publicClient!.readContract({ ...base, functionName: 'symbol' }).catch(() => null),
+        publicClient!.readContract({ ...base, functionName: 'decimals' }).catch(() => null),
+      ]);
+      return { allowance, symbol, decimals };
+    },
+  });
+
+  // Read as zero: nothing is left standing, so the record goes quietly.
+  const readZero = read.data?.allowance === 0n;
+  useEffect(() => {
+    if (readZero) clearStandingApproval(approval);
+  }, [readZero, approval]);
+  if (readZero) return null;
+
+  const tokenName = read.data?.symbol ?? shortAddress(approval.token);
+  const onChain = walletClient?.chain?.id === approval.chainId;
+  const chainName = chains.find((ch) => ch.id === approval.chainId)?.name ?? String(approval.chainId);
+
+  async function remove() {
+    const flow = beginFlow();
+    if (!walletClient || !publicClient) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await revokeAllowance({
+        flow,
+        publicClient,
+        walletClient,
+        token: approval.token,
+        owner: approval.owner,
+        spender: approval.spender,
+      });
+      clearStandingApproval(approval);
+    } catch (err) {
+      setError(captureTxError(err));
+      void read.refetch();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="banner banner-warn" role="status" data-testid="chain-only-standing-approval">
+      <p>
+        {read.data && read.data.decimals !== null
+          ? c.standingApproval(
+              tokenName,
+              `${formatTokenAmount(read.data.allowance, Number(read.data.decimals))} ${tokenName}`,
+            )
+          : read.isError || (read.data && read.data.decimals === null)
+            ? c.standingApprovalUnread(tokenName)
+            : null}
+      </p>
+      {read.data ? (
+        onChain ? (
+          <p>
+            <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void remove()}>
+              {busy ? c.standingApprovalRemoving : c.standingApprovalRemove}
+            </button>{' '}
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              disabled={busy}
+              onClick={() => clearStandingApproval(approval)}
+            >
+              {c.standingApprovalKeep}
+            </button>
+          </p>
+        ) : (
+          <p>{c.standingApprovalSwitch(chainName)}</p>
+        )
+      ) : null}
+      {error ? <p role="alert">{error}</p> : null}
+    </div>
+  );
+}

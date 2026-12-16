@@ -1,0 +1,137 @@
+// @vitest-environment jsdom
+/**
+ * #4431 (Security, #4636 r3) — a step whose approval cleanup is stopped by
+ * the generation fence leaves that approval visible on the new screen:
+ * the notice reads the allowance from the chain, and removing it is a step
+ * of its own, started by its own click.
+ */
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PublicClient, WalletClient } from 'viem';
+
+const ACCOUNT = `0x${'01'.repeat(20)}` as const;
+const DIAMOND = `0x${'02'.repeat(20)}` as const;
+const TOKEN = `0x${'03'.repeat(20)}` as const;
+
+/** One token on one chain; an approve takes effect when its receipt is read. */
+const chain = vi.hoisted(() => {
+  const state = { allowance: 0n, pending: null as bigint | null, sent: [] as bigint[] };
+  const publicClient = {
+    readContract: async (call: { functionName: string }) => {
+      if (call.functionName === 'symbol') return 'USDC';
+      if (call.functionName === 'decimals') return 6;
+      return state.allowance;
+    },
+    getBlockNumber: async () => 100n,
+    getTransactionCount: async () => 7,
+    getTransaction: async () => ({ nonce: 7 }),
+    waitForTransactionReceipt: async () => {
+      if (state.pending !== null) state.allowance = state.pending;
+      state.pending = null;
+      return { status: 'success' as const, transactionHash: `0x${'ab'.repeat(32)}`, blockNumber: 100n };
+    },
+  };
+  const walletClient = {
+    chain: { id: 1 },
+    writeContract: async (call: { args: readonly unknown[] }) => {
+      state.pending = call.args[1] as bigint;
+      state.sent.push(call.args[1] as bigint);
+      return `0x${'ab'.repeat(32)}` as const;
+    },
+  };
+  return { state, publicClient, walletClient };
+});
+
+vi.mock('wagmi', () => ({
+  useAccount: () => ({ address: `0x${'01'.repeat(20)}` }),
+  useChains: () => [{ id: 1, name: 'Ethereum' }],
+  usePublicClient: () => chain.publicClient,
+  useWalletClient: () => ({ data: chain.walletClient }),
+}));
+vi.mock('../chain/receiptSync', () => ({
+  publishReceiptInvalidation: () => {},
+  publishReceiptInvalidationGlobal: () => {},
+}));
+
+import { ensureAllowance, trackApproval } from '../contracts/erc20';
+import { copy } from '../content/copy';
+import { StandingApprovalNotice } from './StandingApprovalNotice';
+import { standingApprovals } from './standingApprovals';
+import { beginFlow, readAgain, setWalletReadSource } from './walletReads';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const settle = () =>
+  act(async () => {
+    await new Promise((r) => setTimeout(r, 0));
+  });
+
+beforeEach(() => {
+  vi.stubEnv('VITE_BUILD_MODE', 'chain-only');
+  chain.state.allowance = 0n;
+  chain.state.sent.length = 0;
+  setWalletReadSource({ provider: { request: async () => '0x1' }, chainId: 1, account: ACCOUNT });
+});
+afterEach(() => {
+  setWalletReadSource(null);
+  vi.unstubAllEnvs();
+});
+
+describe('an approval left by a stopped cleanup stays visible (#4431, Security #4636 r3)', () => {
+  it('records it, reads it from the chain, and removes it as a new step', async () => {
+    const publicClient = chain.publicClient as unknown as PublicClient;
+    const walletClient = chain.walletClient as unknown as WalletClient;
+    // The old screen's step approves, then has to put the approval back.
+    const flow = beginFlow();
+    const approval = trackApproval();
+    await ensureAllowance({
+      flow,
+      publicClient,
+      walletClient,
+      token: TOKEN,
+      owner: ACCOUNT,
+      spender: DIAMOND,
+      amount: 1_000_000n,
+      ...approval.hooks(TOKEN),
+    });
+    expect(chain.state.allowance).toBe(1_000_000n);
+    readAgain();
+    // Its cleanup is refused by the fence: nothing sent, the approval stands.
+    await expect(approval.unwind({ flow, publicClient, walletClient, owner: ACCOUNT, spender: DIAMOND })).resolves.toBe(
+      false,
+    );
+    expect(chain.state.sent).toEqual([1_000_000n]);
+    expect(standingApprovals()).toHaveLength(1);
+
+    // The new screen reads it from the chain and says what it reads.
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <StandingApprovalNotice />
+        </QueryClientProvider>,
+      ),
+    );
+    await settle();
+    const notice = () => host.querySelector('[data-testid="chain-only-standing-approval"]');
+    expect(notice()?.textContent).toContain(copy.chainOnlyCopy.standingApproval('USDC', '1 USDC'));
+
+    // Removing it is its own step, started by its own click.
+    const remove = [...host.querySelectorAll('button')].find(
+      (b) => b.textContent === copy.chainOnlyCopy.standingApprovalRemove,
+    )!;
+    await act(async () => remove.click());
+    await settle();
+    expect(chain.state.sent).toEqual([1_000_000n, 0n]);
+    expect(chain.state.allowance).toBe(0n);
+    expect(standingApprovals()).toHaveLength(0);
+    expect(notice()).toBeNull();
+    await act(async () => root.unmount());
+    host.remove();
+  });
+});

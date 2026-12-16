@@ -5037,7 +5037,13 @@
       "figuresFromPublic": "이 네트워크의 일부 수치는 지갑이 아닌 공개 엔드포인트에서 읽었습니다. 페이지 상단의 \"지갑을 통해 다시 읽기\"를 사용해 수치를 확인한 뒤 다시 시도하세요.",
       "formReset": "새 읽기 출처를 통해 수치를 다시 읽었으므로 이 양식이 초기화되었습니다. 수치를 확인하고 다시 입력하세요.",
       "readsOther": "이 페이지의 {{chain}} 읽기는 공개 엔드포인트({{host}})로 전송되었으며, 이 엔드포인트는 조회하는 내용을 볼 수 있습니다.",
-      "figuresReadAgain": "수치를 다시 읽었습니다. 이 단계를 다시 시작하세요."
+      "figuresReadAgain": "수치를 다시 읽었습니다. 이 단계를 다시 시작하세요.",
+      "standingApproval": "수치를 다시 읽을 때 한 단계가 플랫폼에 대한 {{token}} 승인을 되돌리기 전에 중지되었습니다. 그 승인은 현재 {{amount}}입니다.",
+      "standingApprovalUnread": "수치를 다시 읽을 때 한 단계가 플랫폼에 대한 {{token}} 승인을 되돌리기 전에 중지되었습니다. 지금은 승인을 읽을 수 없습니다. 지갑에서 확인하세요.",
+      "standingApprovalSwitch": "제거하려면 지갑을 {{chain}}(으)로 전환하세요.",
+      "standingApprovalRemove": "이 승인 제거",
+      "standingApprovalKeep": "유지",
+      "standingApprovalRemoving": "제거 중…"
     }
   },
   "contractError": {

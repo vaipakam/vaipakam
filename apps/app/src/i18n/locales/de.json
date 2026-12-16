@@ -5037,7 +5037,13 @@
       "figuresFromPublic": "Einige Werte in diesem Netzwerk wurden von einem öffentlichen Endpunkt abgefragt, nicht von deiner Wallet. Nutze oben auf der Seite „Über deine Wallet neu abfragen“, prüfe die Werte und versuche es erneut.",
       "formReset": "Die Zahlen wurden über die neue Quelle neu gelesen, daher wurde dieses Formular zurückgesetzt. Prüfen Sie die Zahlen und füllen Sie es erneut aus.",
       "readsOther": "Lesevorgänge auf {{chain}} für diese Seite gingen an einen öffentlichen Endpunkt ({{host}}), der sieht, was Sie nachschlagen.",
-      "figuresReadAgain": "Die Zahlen wurden neu gelesen; beginnen Sie diesen Schritt erneut."
+      "figuresReadAgain": "Die Zahlen wurden neu gelesen; beginnen Sie diesen Schritt erneut.",
+      "standingApproval": "Ein Schritt wurde gestoppt, als die Zahlen neu gelesen wurden, bevor er seine Freigabe von {{token}} für die Plattform zurücksetzen konnte. Diese Freigabe beträgt jetzt {{amount}}.",
+      "standingApprovalUnread": "Ein Schritt wurde gestoppt, als die Zahlen neu gelesen wurden, bevor er seine Freigabe von {{token}} für die Plattform zurücksetzen konnte. Die Freigabe konnte gerade nicht gelesen werden; prüfen Sie sie in Ihrer Wallet.",
+      "standingApprovalSwitch": "Wechseln Sie Ihre Wallet zu {{chain}}, um sie zu entfernen.",
+      "standingApprovalRemove": "Diese Freigabe entfernen",
+      "standingApprovalKeep": "Behalten",
+      "standingApprovalRemoving": "Wird entfernt…"
     }
   },
   "contractError": {

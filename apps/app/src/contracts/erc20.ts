@@ -13,7 +13,8 @@ import { useActiveChain } from '../chain/useActiveChain';
 import { publishReceiptInvalidationGlobal } from '../chain/receiptSync';
 import { idleAware } from '../lib/idle';
 import { settled } from './ownReceipt';
-import { assertFiguresReadThroughWallet, type ReadGeneration } from '../chainOnly/walletReads';
+import { assertFiguresReadThroughWallet, FlowReadAgainError, type ReadGeneration } from '../chainOnly/walletReads';
+import { noteStandingApproval } from '../chainOnly/standingApprovals';
 
 export interface TokenMeta {
   address: `0x${string}`;
@@ -401,6 +402,32 @@ export async function ensureAllowance(opts: {
 }
 
 /**
+ * Puts an allowance back after a flow; the rules are `restoreAllowanceSteps`'
+ * below. #4431 (Security, #4636 r3) — when the generation fence stops this
+ * cleanup (the figures were read again since the step began), the
+ * approval the step wrote may still be in force. It is recorded for the
+ * new screen, which reads it from the chain and offers its removal as a
+ * step of its own; the refusal is still thrown to the old step.
+ */
+export async function restoreAllowance(
+  opts: Parameters<typeof restoreAllowanceSteps>[0],
+): ReturnType<typeof restoreAllowanceSteps> {
+  try {
+    return await restoreAllowanceSteps(opts);
+  } catch (err) {
+    if (err instanceof FlowReadAgainError && opts.walletClient.chain) {
+      noteStandingApproval({
+        chainId: opts.walletClient.chain.id,
+        token: opts.token,
+        owner: opts.owner,
+        spender: opts.spender,
+      });
+    }
+    throw err;
+  }
+}
+
+/**
  * Put an allowance BACK to what it was before a flow raised it (#1529
  * review).
  *
@@ -422,7 +449,7 @@ export async function ensureAllowance(opts: {
  * the allowance already sufficient wrote nothing and must restore
  * nothing.
  */
-export async function restoreAllowance(opts: {
+async function restoreAllowanceSteps(opts: {
   /** The read-again generation the user's step started in (`beginFlow`,
    *  #4431): every send this helper makes is refused once it is stale. */
   flow: ReadGeneration;

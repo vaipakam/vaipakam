@@ -22,9 +22,16 @@ export interface ReadProvider {
   request(args: { method: string; params?: unknown }): Promise<unknown>;
 }
 
+/**
+ * Who the copy reads through: the wallet's provider, its chain and its
+ * account. The account is part of the identity (Security, #4636 r3), so a
+ * change of account alone is a new source and reads again, whatever order
+ * the account watcher reports the change in.
+ */
 interface WalletReadSource {
   provider: ReadProvider;
   chainId: number;
+  account: string;
 }
 
 let current: WalletReadSource | null = null;
@@ -70,7 +77,10 @@ export function readAgain(): void {
 
 /** Sets (or clears) the wallet the copy reads through, then reads again. */
 export function setWalletReadSource(source: WalletReadSource | null): void {
-  const same = current?.provider === source?.provider && current?.chainId === source?.chainId;
+  const same =
+    current?.provider === source?.provider &&
+    current?.chainId === source?.chainId &&
+    current?.account.toLowerCase() === source?.account.toLowerCase();
   current = source;
   if (same) return;
   readAgain();
@@ -139,6 +149,20 @@ export class FiguresNotFromWalletError extends Error {
 }
 
 /**
+ * The refusal for a step started before the last read-again (Security,
+ * #4636 r3). A kind of `FiguresNotFromWalletError`, so every caller that
+ * handles that error handles this one the same way; named apart so the
+ * allowance helpers can tell that a cleanup was stopped by the fence and
+ * leave the approval visible on the new screen (`standingApprovals`).
+ */
+export class FlowReadAgainError extends FiguresNotFromWalletError {
+  constructor(message: string) {
+    super(message);
+    this.name = 'FlowReadAgainError';
+  }
+}
+
+/**
  * The read-again generation a user's step started in (Security, #4636 r3).
  * A distinct type so it can only come from `beginFlow`, never from a bare
  * number, and so every guard call and every send helper has to be handed
@@ -175,7 +199,7 @@ export function assertFiguresReadThroughWallet(
 ): void {
   if (!isChainOnlyBuild(env)) return;
   if (flow !== generation) {
-    throw new FiguresNotFromWalletError(copy.chainOnlyCopy.figuresReadAgain);
+    throw new FlowReadAgainError(copy.chainOnlyCopy.figuresReadAgain);
   }
   const chainId = signer?.chain?.id;
   if (chainId === undefined || current?.chainId !== chainId) {

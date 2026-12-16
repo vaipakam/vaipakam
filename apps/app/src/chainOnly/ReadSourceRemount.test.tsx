@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
+// The stopped-approval notice reads through wagmi; it has its own test.
+vi.mock('./StandingApprovalNotice', () => ({ StandingApprovalNotice: () => null }));
 import { ChainOnlyRemount } from './ReadSourceRemount';
 import { setWalletReadSource } from './walletReads';
 import { copy } from '../content/copy';
@@ -46,7 +48,7 @@ describe('screens remount when the read source changes (#4431, Security #4636 r2
     // The wallet connects on the chain; the next read answers through it.
     lastRead = '20 (wallet)';
     await act(async () => {
-      setWalletReadSource({ provider: { request: async () => '0x' }, chainId: 1 });
+      setWalletReadSource({ provider: { request: async () => '0x' }, chainId: 1, account: '0x01' });
     });
 
     expect(input().value).toBe('20 (wallet)');
@@ -71,7 +73,7 @@ describe('screens remount when the read source changes (#4431, Security #4636 r2
     });
     lastRead = 'b';
     await act(async () => {
-      setWalletReadSource({ provider: { request: async () => '0x' }, chainId: 1 });
+      setWalletReadSource({ provider: { request: async () => '0x' }, chainId: 1, account: '0x01' });
     });
     expect(host.querySelector<HTMLInputElement>('[data-testid="amount"]')!.value).toBe('b');
     expect(host.querySelector('[data-testid="chain-only-form-reset"]')).toBeNull();

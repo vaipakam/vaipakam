@@ -13,6 +13,8 @@ import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
+// The stopped-approval notice reads through wagmi; it has its own test.
+vi.mock('./StandingApprovalNotice', () => ({ StandingApprovalNotice: () => null }));
 import { ChainOnlyRemount } from './ReadSourceRemount';
 import {
   assertFiguresReadThroughWallet,
@@ -77,7 +79,7 @@ describe('a refused continuation leaves nothing on the new screen (#4431, Securi
     vi.stubEnv('VITE_BUILD_MODE', 'chain-only');
     allowance = 0n;
     sent.length = 0;
-    setWalletReadSource({ provider: { request: async () => '0x' }, chainId: 1 });
+    setWalletReadSource({ provider: { request: async () => '0x' }, chainId: 1, account: '0x01' });
   });
   afterEach(() => {
     vi.unstubAllEnvs();

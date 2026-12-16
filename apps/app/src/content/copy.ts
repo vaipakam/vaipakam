@@ -1405,6 +1405,20 @@ const copySource = {
     ),
     readAgain: 'Read again through your wallet',
     formReset: 'The figures were read again through the new source, so this form was reset. Check the figures and fill it in again.',
+    // #4431 (Security #4636 r3) — a step stopped by the read-again before it
+    // could put a token approval back. Read from the chain; removal is its own step.
+    standingApproval: tmpl(
+      'A step was stopped when the figures were read again, before it could put back its approval of {{token}} for the platform. That approval now reads {{amount}}.',
+      ['token', 'amount'],
+    ),
+    standingApprovalUnread: tmpl(
+      'A step was stopped when the figures were read again, before it could put back its approval of {{token}} for the platform. The approval could not be read just now; check it in your wallet.',
+      ['token'],
+    ),
+    standingApprovalSwitch: tmpl('Switch your wallet to {{chain}} to remove it.', ['chain']),
+    standingApprovalRemove: 'Remove this approval',
+    standingApprovalKeep: 'Keep it',
+    standingApprovalRemoving: 'Removing…',
     // A step started before the figures were read again (Security, #4636 r3).
     figuresReadAgain: 'The figures were read again; start this step again.',
     walletNotReading:

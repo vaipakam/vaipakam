@@ -41,3 +41,11 @@ were read again; start this step again." A transaction you had already sent
 still finishes, and what it did shows on the new screen only once that
 screen reads it from the network. A figure that arrives late from the
 dropped read is thrown away rather than shown on the new screen.
+
+The connected account is part of what the copy reads through: switching
+to another account in the same wallet on the same network reads every
+figure again, and a step started under the old account is refused. If a
+step was stopped before it could put back a token approval it had given
+the platform, the new screen says so: it reads that approval from the
+network, shows what it stands at, and offers to remove it as a step of its
+own, or to keep it.

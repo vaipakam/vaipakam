@@ -5037,7 +5037,13 @@
       "figuresFromPublic": "Certains montants sur ce réseau ont été lus depuis un point d’accès public, et non depuis votre portefeuille. Utilisez « Relire via votre portefeuille » en haut de la page, vérifiez les montants, puis réessayez.",
       "formReset": "Les chiffres ont été relus via la nouvelle source, ce formulaire a donc été réinitialisé. Vérifiez les chiffres et remplissez-le à nouveau.",
       "readsOther": "Les lectures sur {{chain}} pour cette page sont passées par un point d’accès public ({{host}}), qui voit ce que vous consultez.",
-      "figuresReadAgain": "Les chiffres ont été relus ; recommencez cette étape."
+      "figuresReadAgain": "Les chiffres ont été relus ; recommencez cette étape.",
+      "standingApproval": "Une étape a été arrêtée quand les chiffres ont été relus, avant de pouvoir rétablir son approbation de {{token}} pour la plateforme. Cette approbation est maintenant de {{amount}}.",
+      "standingApprovalUnread": "Une étape a été arrêtée quand les chiffres ont été relus, avant de pouvoir rétablir son approbation de {{token}} pour la plateforme. L'approbation n'a pas pu être lue pour l'instant ; vérifiez-la dans votre portefeuille.",
+      "standingApprovalSwitch": "Passez votre portefeuille sur {{chain}} pour la retirer.",
+      "standingApprovalRemove": "Retirer cette approbation",
+      "standingApprovalKeep": "La conserver",
+      "standingApprovalRemoving": "Retrait…"
     }
   },
   "contractError": {
