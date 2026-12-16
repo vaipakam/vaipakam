@@ -166,6 +166,9 @@
       },
       "protection": {
         "title": "볼트 보호 — Vaipakam"
+      },
+      "basketAccept": {
+        "title": "바스켓 오퍼 수락 — Vaipakam"
       }
     },
     "home": {
@@ -2180,7 +2183,10 @@
       "staleList": "이 list는 {{age}} 전에 마지막으로 update되어 뒤처질 수 있습니다. 표시되지 않는 새 offers가 있을 수 있습니다. 잠시 후 확인하세요.",
       "unavailable": "지금 오퍼북을 불러올 수 없습니다. 잠시 후 다시 시도해 주세요.",
       "lenderOffer": "대출 오퍼",
-      "borrowerOffer": "차입 요청"
+      "borrowerOffer": "차입 요청",
+      "collateralBasketAccepts": "{{assets}} 중 두세 가지로 된 바스켓",
+      "collateralBasketPledges": "{{legs}}로 된 바스켓",
+      "collateralBasketNotRead": "바스켓(자산을 아직 읽지 않음)"
     },
     "desk": {
       "tenorLiveTitle": "{{tenor}} — book의 live offers",
@@ -3473,7 +3479,8 @@
       "postAnother": "다른 제안 게시",
       "openOfferCapFull": "이미 {{cap}}개의 오퍼가 열려 있으며, 이는 지갑 하나의 최대치입니다. 다른 오퍼를 올리려면 하나를 취소하세요. 만료된 오퍼도 취소할 때까지 집계됩니다.",
       "openOfferCapNear": "지갑 하나가 열어 둘 수 있는 {{cap}}개 중 {{open}}개의 오퍼가 열려 있습니다. 만료된 오퍼도 취소할 때까지 집계됩니다.",
-      "openOfferCapManage": "내 오퍼 보기"
+      "openOfferCapManage": "내 오퍼 보기",
+      "securityLegBasket": "담보 자산 {{n}}"
     },
     "loanRow": {
       "youRent": "회원님이 빌림",
@@ -5030,6 +5037,61 @@
       "autoLendStale": "마켓 원장의 최신 읽기가 하루보다 오래되어 수치를 표시하지 않습니다.",
       "autoLendNotComputed": "이 자산의 Auto-lend 자금 읽기가 아직 없습니다.",
       "autoLendUnsettled": "일부 읽기는 네트워크가 아직 확정하지 않은 블록에서 이루어졌습니다."
+    },
+    "basketAccept": {
+      "title": "바스켓 오퍼 수락",
+      "ledeBorrow": "이 대출자는 바스켓을 담보로 받습니다: 아래 자산 중 두세 가지를 한 건의 대출을 위해 함께 담보로 맡깁니다.",
+      "ledeLend": "이 차입자는 바스켓을 담보로 맡깁니다: 아래 자산들이 함께 한 건의 대출을 뒷받침합니다.",
+      "loading": "체인에서 오퍼를 읽는 중…",
+      "readFailed": "오퍼를 읽을 수 없습니다. 결정하기 전에 다시 시도하세요.",
+      "notFound": "이 오퍼는 더 이상 열려 있지 않습니다.",
+      "notBasket": "이 오퍼는 바스켓 오퍼가 아닙니다. 오퍼북에서 여세요.",
+      "switchedOff": "이 네트워크에서는 바스켓 대출이 꺼져 있어 지금은 이 오퍼를 수락할 수 없습니다.",
+      "lendingNotPriced": "대출 자산에 지금 사용할 수 있는 가격이 없어 바스켓 대출을 열 수 없습니다.",
+      "loanHeading": "대출",
+      "principal": "대출 금액: {{amount}}",
+      "rate": "이자: 연 {{pct}}",
+      "term": "기간: {{term}}",
+      "cadence": "이자 지급: {{cadence}}",
+      "legsHeadingBorrow": "담보로 맡길 자산을 두세 가지 선택하세요",
+      "legsHeadingLend": "바스켓",
+      "pledge": "{{symbol}} 담보로 맡기기",
+      "amountLabel": "{{symbol}} 수량",
+      "legAmount": "담보: {{amount}}",
+      "capLabel": "{{symbol}}에 대한 내 한도, 가치 대비 %(선택)",
+      "capHint": "비워 두면: 자산은 해당 등급의 한도로만 계산됩니다.",
+      "capInvalid": "0보다 크고 100 이하인 비율을 소수점 둘째 자리까지 입력하세요.",
+      "lenderCap": "이 자산에 대한 대출자의 한도: 가치의 {{pct}}",
+      "counts": "지금 대출이 열리면 가치의 최대 {{pct}}까지 계산됩니다",
+      "line": "청산 기준선: {{pct}}",
+      "boundBorrow": "이 자산에 대해 내가 받아들이는 최저 청산 기준선: {{pct}}, 지금 열릴 때의 기준선입니다. 대출이 열리기 전에 기준선이 내려가면 대출은 열리지 않습니다.",
+      "boundOffer": "이 자산에 대해 차입자가 받아들이는 최저 청산 기준선: {{pct}}",
+      "boundAny": "차입자는 이 자산에 대해 어떤 청산 기준선도 받아들입니다.",
+      "legFiguresPending": "이 자산의 수치를 읽는 중…",
+      "legFiguresFailed": "이 자산의 수치를 읽을 수 없습니다. 서명하기 전에 다시 시도하세요.",
+      "pickTooFew": "자산을 두 가지 이상 선택하세요.",
+      "pickTooMany": "자산은 최대 세 가지까지 선택하세요.",
+      "pickNoAmount": "담보로 맡기는 각 자산의 수량을 입력하세요.",
+      "verdictHeading": "지금 대출이 열린다면",
+      "verdictPending": "대출이 열릴 수 있는지 확인하는 중…",
+      "verdictFailed": "개시 확인을 읽을 수 없습니다. 서명하기 전에 다시 시도하세요.",
+      "power": "차입 가능 금액: {{value}}",
+      "health": "개시 시 건강 계수: {{hf}}",
+      "refused": "지금은 대출이 열리지 않습니다: {{reason}}",
+      "accessNote": "각 자산의 접근 확인은 대출이 열릴 때 실행됩니다. 이 화면에서는 미리 확인할 수 없으며, 어느 자산이 내 계정에서 차단되어 있으면 거래가 거부되고 아무것도 움직이지 않습니다.",
+      "approvalsNote": "지갑은 먼저 조건에 서명하도록 요청하고, 다음으로 대출이 지갑에서 가져가는 각 토큰의 승인을, 마지막으로 거래 전송을 요청합니다.",
+      "submit": "서명하고 수락",
+      "waiting": "지갑을 열기 전에 확인하는 중…",
+      "back": "오퍼북으로 돌아가기",
+      "doneTitle": "바스켓 대출이 열렸습니다",
+      "doneBody": "대출이 열렸습니다. 담보 자산은 차입자 자신의 볼트에 있으며, 대출이 끝날 때까지 이 대출에 묶여 있습니다.",
+      "donePositions": "내 포지션 보기",
+      "lineBelowBound": "{{symbol}}의 청산 기준선은 현재 {{line}}로, 차입자가 받아들이는 최저 기준선 {{bound}}보다 낮아 지금은 대출이 시작되지 않습니다.",
+      "rateLinked": "이 오퍼의 금리는 시장 기준금리를 따르므로, 표시된 금리는 지금 시작될 경우의 금리입니다. 이 금리를 귀하의 한도로 서명합니다. 대출이 시작되기 전에 기준금리가 귀하에게 불리하게 움직이면 대출은 시작되지 않습니다.",
+      "rateFarAbove": "이 금리(연 {{pct}})는 이 기간의 평균({{average}})보다 크게 높습니다. 귀하가 수락해야만 대출이 시작됩니다.",
+      "rateFarBelow": "이 금리(연 {{pct}})는 이 기간의 평균({{average}})보다 크게 낮습니다. 귀하가 수락해야만 대출이 시작됩니다.",
+      "rateFarAck": "이 금리를 그대로 수락합니다.",
+      "tokenDetailsFailed": "토큰의 이름이나 소수 자릿수를 읽을 수 없어 이 화면의 금액을 표시할 수 없습니다. 서명하기 전에 다시 시도하세요."
     }
   },
   "contractError": {
@@ -5137,7 +5199,7 @@
     "NotNFTRental": "이 작업은 NFT rental loans에만 적용됩니다.",
     "PartialRepayWorsensHealthFactor": "이 partial repayment는 loan health factor를 개선하지 않고 낮춥니다. partial repay는 HF를 악화시키면 안 됩니다. amount를 조정하고 다시 시도하세요.",
     "PartialSwapWorsensHealthFactor": "이 collateral swap-to-repay는 loan health factor를 개선하지 않고 낮춥니다. HF가 악화되지 않도록 swap을 조정하세요.",
-    "BasketNotSupported": "이 대출 또는 오퍼는 여러 담보 자산으로 된 바스켓을 보유하고 있으며, 이 단계는 단일 담보 자산에서만 작동합니다.",
+    "BasketNotSupported": "이 대출, 오퍼 또는 Auto-lend 슬롯은 여러 담보 자산으로 된 바스켓을 보유하고 있으며, 이 단계는 단일 담보 자산에서만 작동합니다.",
     "NotDefaultedYet": "loan이 아직 defaulted되지 않았습니다. grace period가 끝나지 않았습니다.",
     "LiquidationFailed": "liquidation swap에 실패했습니다. 다시 시도하세요.",
     "InsufficientProceeds": "liquidation proceeds가 loan을 충당하기에 부족했습니다.",
@@ -5187,9 +5249,8 @@
     "FunctionDoesNotExist": "이 contract deployment에서는 function을 사용할 수 없습니다(facet이 cut in되지 않았을 수 있음).",
     "AccessControlUnauthorizedAccount": "이 작업에 필요한 역할이 계정에 없습니다.",
     "InvalidAddress": "유효하지 않은 address",
-    "NotOfferCreator": "이 제안을 만든 사람만 이 작업을 할 수 있습니다.",
     "UpdateNotAllowed": "이 configuration update는 현재 허용되지 않습니다.",
-    "BasketLegTermsInvalid": "바스켓 자산의 조건이 오퍼와 맞지 않습니다. 대출자는 각 자산을 0보다 큰 한도와 수량 없이, 차입자는 각 자산을 수량과 한도 없이 지정합니다.",
+    "BasketLegTermsInvalid": "바스켓 자산의 조건이 오퍼와 맞지 않습니다. 대출자는 각 자산을 0보다 크고 100% 이하인 한도와 수량 없이 지정하고, 차입자는 수량과 한도 없이 지정합니다.",
     "EnforcedPause": "protocol이 maintenance를 위해 현재 paused 상태입니다. 나중에 다시 시도하세요.",
     "ReentrancyGuardReentrantCall": "reentrancy protection으로 transaction이 revert되었습니다. 다시 시도하세요.",
     "CrossFacetCallFailed": "transaction 내부의 cross-facet call이 실패했습니다. diagnostics export를 support에 공유하세요.",
@@ -5219,7 +5280,6 @@
     "SaleNetBelowReviewed": "이 매도는 이제 검토한 최소 금액보다 적게 지급합니다(대출의 일부가 상환되었을 수 있습니다). 아무것도 매도되지 않았습니다. 매도를 다시 검토해 현재 금액을 확인하세요.",
     "SaleHeldAboveReviewed": "매도를 검토한 이후 이 대출에서 대출자를 위해 적립된 금액이 늘었습니다. 아무것도 매도되지 않았습니다. 매도를 다시 검토해 현재 금액을 확인하세요.",
     "InstantSourceRepeated": "이 대출은 같은 출처를 두 번 이상 지정합니다. 각 출처는 한 번만 채울 수 있으므로 아무것도 전송되지 않았습니다. 대출을 검토한 뒤 다시 보내세요.",
-    "IntentCapitalInsufficient": "이 대출을 인수하는 Auto-lend에는 원금을 지급할 만큼의 미대출 자금이 없습니다. 아무것도 전송되지 않았습니다.",
     "AlreadyRegistered(address)": "이 볼트 코드는 이미 볼트 비컨에 버전으로 등록되어 있으므로 다시 등록해도 달라지는 것이 없습니다. 아무 작업도 수행되지 않았습니다.",
     "_internalFault": "플랫폼 내부에서 문제가 발생했습니다. 사용자가 한 일이 아니며 아무 작업도 수행되지 않았습니다. 문제를 신고하고 진단 내보내기를 지원팀과 공유해 주세요.",
     "ExitToleranceOutOfBounds": "매도의 가격 허용폭은 표시된 허용 범위 안에 있어야 합니다. 아무것도 변경되지 않았습니다.",
@@ -5253,7 +5313,6 @@
     "ExitInstructionNotOffered": "이 대출에는 출구 지시가 제공되지 않습니다. 두 자산 모두 가격이 있고 거래 가능한 토큰의 활성 대출이어야 하며, 감축 형식은 부분 상환을 허용하는 대출이어야 합니다. 아무것도 변경되지 않았습니다.",
     "NothingToRun": "이 차입 그룹의 어떤 대출도 이 지시의 실행 시점이 되지 않아 아무것도 실행되지 않았습니다. 아무것도 변경되지 않았습니다.",
     "ExitLevelNotBelowTopUp": "이 대출에는 담보 추가 지시도 있습니다. 담보 추가가 먼저 작동하도록 출구 수준은 담보 추가 트리거보다 필요한 간격만큼 낮아야 합니다. 더 낮은 출구 수준이나 더 높은 담보 추가 트리거를 선택하세요. 아무것도 변경되지 않았습니다.",
-    "BasketLegCapInvalid": "바스켓 자산 하나의 대출 한도가 허용되지 않습니다. 100%를 넘거나, 오퍼가 지정해야 하는 곳에 빠져 있습니다. 한도를 바꾸고 다시 시도하세요.",
     "InterestPaymentNotErc20Loan": "수동 이자 지급은 토큰 대출에 적용됩니다. 대여의 요금은 임차인이 선납한 금액에서 지급됩니다. 아무것도 지급되지 않았습니다.",
     "InterestPaymentBelowFloor": "이자 일부 지급은 이 자산에 표시된 최소 금액 이상이어야 합니다. 최소한 그 금액 또는 미지급 이자 전액을 지급하세요. 아무것도 지급되지 않았습니다.",
     "ExitWindowClosed": "대출이 유예 기간을 지나 출구 지시를 더 이상 실행할 수 없습니다. 이제 대출은 디폴트 경로를 따릅니다. 아무것도 매도되지 않았습니다.",
@@ -5424,6 +5483,21 @@
     "ConfidenceStepCapped": "거버넌스가 이 토큰의 신뢰 등급을 낮췄으므로, 하향 조정이 해제될 때까지 그 수준보다 올라갈 수 없습니다.",
     "VaultAssetNotSellable": "대출의 대출 자산이 아닌 토큰과 0보다 큰 수량을 선택하세요. 대출 자산 자체로 지급하려면 vault에서 직접 상환하세요.",
     "ConfidenceStepPaused": "이 토큰의 최근 판독이 실패하고 있어, 다시 정상이 될 때까지 다음 신뢰 단계를 향한 집계가 일시 중지됩니다.",
-    "SourceRegisterUnreadable": "가격 피드 등록부를 읽을 수 없어 이 토큰의 가격 출처가 아직 등록되어 있는지 알 수 없습니다. 신뢰도 기록은 그대로 둡니다. 등록부가 응답하면 다시 시도하세요."
+    "SourceRegisterUnreadable": "가격 피드 등록부를 읽을 수 없어 이 토큰의 가격 출처가 아직 등록되어 있는지 알 수 없습니다. 신뢰도 기록은 그대로 둡니다. 등록부가 응답하면 다시 시도하세요.",
+    "BasketLoanRequired": "이 조회는 바스켓 대출용인데, 지정한 대출은 단일 담보 자산을 보유하고 있습니다. 단일 자산 조회를 사용하세요.",
+    "BasketLegCountMismatch": "입력한 수량이 이 바스켓 대출의 자산 수와 맞지 않습니다. 대출의 순서대로 자산마다 수량을 하나씩 입력하세요.",
+    "BasketClosingLineOutOfRange": "바스켓 종료 기준선은 건강 계수 1의 0.80에서 0.95 사이여야 합니다.",
+    "BasketCloseQuotesMissing": "이 바스켓 청산은 대출을 줄여서 회복시키지 못해 같은 단계에서 대출을 종료해야 하는데, 종료용 견적이 전송되지 않았습니다. 아무것도 움직이지 않았습니다. 미리보기를 다시 읽고 두 견적 묶음을 모두 보내세요.",
+    "BasketLegCapInvalid(address,uint256,uint256)": "바스켓의 한 자산이 지금 허용된 한도(해당 시장의 한도와 대출자 자신의 한도 중 낮은 쪽)를 넘어 열리게 됩니다. 차입 금액을 줄이거나 다시 시도하세요.",
+    "BasketLegBoundMisplaced": "바스켓의 대출자 쪽에 최저 청산 기준선 설정이 들어 있습니다. 이 설정은 차입자만의 것입니다. 모든 자산에서 0으로 두고 다시 시도하세요.",
+    "BasketLegLineBelowBound": "바스켓의 한 자산이 내가 받아들인 최저선보다 낮은 청산 기준선으로 열리게 됩니다. 아무것도 바뀌지 않았습니다. 새 수치를 검토하고 괜찮다면 다시 서명하세요.",
+    "BasketQuoteCount": "바스켓 종료에는 바스켓의 각 담보 자산마다 견적 하나와 매도 경로 목록 하나가 계획의 순서대로 필요합니다. 계획을 다시 읽고 자산마다 하나씩 보내세요.",
+    "NotABasketLoan": "이 대출은 바스켓이 아니라 단일 담보 자산을 보유하고 있습니다. 단일 자산 단계를 사용하세요.",
+    "BasketLegCapInvalid(address,uint16)": "바스켓의 한 자산이 지금 허용된 한도(해당 시장의 한도와 대출자 자신의 한도 중 낮은 쪽)를 넘어 열리게 됩니다. 차입 금액을 줄이거나 다시 시도하세요.",
+    "BasketSaleNotDue": "이 바스켓 대출에는 갚을 금액이 없으므로 매도할 것이 없습니다.",
+    "BasketLegSaleFailed": "바스켓의 한 담보 자산에 대한 모든 매도 경로가 실패해 종료가 거기서 멈췄고 아무것도 움직이지 않았습니다. 다른 자산이 대신 매도되는 일은 없습니다. 다른 경로로 다시 시도하세요.",
+    "BasketLegQuoteOutOfRange": "바스켓의 한 담보 자산에 대해 견적한 수량이 종료가 지금 그 자산을 매도하는 범위를 벗어났습니다. 아무것도 움직이지 않았습니다. 계획을 다시 읽고 그 범위 안에서 견적하세요.",
+    "BasketBorrowingPowerExceeded": "이 바스켓은 이만큼의 차입을 뒷받침하지 않습니다. 각 자산은 자체 한도로 계산되고, 유동성이 낮은 자산은 유동성이 높은 자산의 일정 비율까지만 계산됩니다. 차입을 줄이거나 유동성이 높은 자산을 추가하세요.",
+    "BasketWeakestLegShareOutOfRange": "유동성이 낮은 바스켓 자산이 유동성이 높은 자산과 함께 계산될 수 있는 비율은 25%에서 75% 사이여야 합니다. 그 범위의 값을 선택하세요."
   }
 }

@@ -166,6 +166,9 @@
       },
       "protection": {
         "title": "Protection du coffre — Vaipakam"
+      },
+      "basketAccept": {
+        "title": "Accepter une offre panier — Vaipakam"
       }
     },
     "home": {
@@ -2180,7 +2183,10 @@
       "staleList": "Cette liste a été mise à jour il y a {{age}} et peut être en retard — de nouvelles offres peuvent exister sans être affichées. Revenez bientôt.",
       "unavailable": "Impossible de charger le carnet d'offres pour le moment. Réessayez dans un instant.",
       "lenderOffer": "Offre de prêt",
-      "borrowerOffer": "Demande d'emprunt"
+      "borrowerOffer": "Demande d'emprunt",
+      "collateralBasketAccepts": "un panier de deux ou trois parmi {{assets}}",
+      "collateralBasketPledges": "un panier de {{legs}}",
+      "collateralBasketNotRead": "un panier (ses actifs ne sont pas encore lus)"
     },
     "desk": {
       "tenorLiveTitle": "{{tenor}} — offres actives dans le carnet",
@@ -3473,7 +3479,8 @@
       "postAnother": "Publier une autre offre",
       "openOfferCapFull": "Vous avez déjà {{cap}} offres ouvertes, le maximum pour un portefeuille. Annulez-en une pour en publier une autre ; une offre expirée compte jusqu’à ce que vous l’annuliez.",
       "openOfferCapNear": "Vous avez {{open}} des {{cap}} offres qu’un portefeuille peut avoir ouvertes. Une offre expirée compte jusqu’à ce que vous l’annuliez.",
-      "openOfferCapManage": "Voir vos offres"
+      "openOfferCapManage": "Voir vos offres",
+      "securityLegBasket": "actif en garantie {{n}}"
     },
     "loanRow": {
       "youRent": "Vous louez",
@@ -5030,6 +5037,61 @@
       "autoLendStale": "Le dernier relevé du registre de marché date de plus d’un jour ; aucun chiffre n’est donc affiché.",
       "autoLendNotComputed": "Pas encore de relevé de l’argent Auto-lend pour cet actif.",
       "autoLendUnsettled": "Certains relevés ont été pris à un bloc que le réseau n’avait pas encore déclaré finalisé."
+    },
+    "basketAccept": {
+      "title": "Accepter une offre panier",
+      "ledeBorrow": "Ce prêteur accepte un panier en garantie : deux ou trois des actifs ci-dessous, engagés ensemble pour un seul prêt.",
+      "ledeLend": "Cet emprunteur engage un panier en garantie : les actifs ci-dessous garantissent ensemble un seul prêt.",
+      "loading": "Lecture de l’offre sur la chaîne…",
+      "readFailed": "L’offre n’a pas pu être lue. Réessayez avant de décider.",
+      "notFound": "Cette offre n’est plus ouverte.",
+      "notBasket": "Cette offre n’est pas une offre panier. Ouvrez-la depuis le Carnet d'offres.",
+      "switchedOff": "Les prêts avec panier sont désactivés sur ce réseau, donc cette offre ne peut pas être acceptée maintenant.",
+      "lendingNotPriced": "L’actif du prêt n’a pas de prix utilisable en ce moment, donc un prêt avec panier ne peut pas s’ouvrir.",
+      "loanHeading": "Le prêt",
+      "principal": "Montant du prêt : {{amount}}",
+      "rate": "Intérêts : {{pct}} par an",
+      "term": "Durée : {{term}}",
+      "cadence": "Paiements d’intérêts : {{cadence}}",
+      "legsHeadingBorrow": "Choisissez deux ou trois actifs à engager",
+      "legsHeadingLend": "Le panier",
+      "pledge": "Engager {{symbol}}",
+      "amountLabel": "Quantité de {{symbol}}",
+      "legAmount": "Engagé : {{amount}}",
+      "capLabel": "Votre plafond pour {{symbol}}, en % de sa valeur (facultatif)",
+      "capHint": "Vide : l’actif compte au seul plafond de son niveau.",
+      "capInvalid": "Saisissez un pourcentage supérieur à 0 et au plus 100, avec au plus deux décimales.",
+      "lenderCap": "Le plafond du prêteur pour cet actif : {{pct}} de sa valeur",
+      "counts": "Compte jusqu’à {{pct}} de sa valeur si le prêt s’ouvre maintenant",
+      "line": "Ligne de liquidation : {{pct}}",
+      "boundBorrow": "Votre ligne de liquidation minimale acceptée pour cet actif : {{pct}}, la ligne à laquelle il s’ouvre maintenant. Si la ligne baisse avant l’ouverture du prêt, le prêt ne s’ouvre pas.",
+      "boundOffer": "La ligne de liquidation minimale acceptée par l’emprunteur pour cet actif : {{pct}}",
+      "boundAny": "L’emprunteur accepte n’importe quelle ligne de liquidation pour cet actif.",
+      "legFiguresPending": "Lecture des chiffres de cet actif…",
+      "legFiguresFailed": "Les chiffres de cet actif n’ont pas pu être lus. Réessayez avant de signer.",
+      "pickTooFew": "Choisissez au moins deux actifs.",
+      "pickTooMany": "Choisissez au plus trois actifs.",
+      "pickNoAmount": "Saisissez une quantité pour chaque actif que vous engagez.",
+      "verdictHeading": "Si le prêt s’ouvrait maintenant",
+      "verdictPending": "Vérification de l’ouverture du prêt…",
+      "verdictFailed": "La vérification d’ouverture n’a pas pu être lue. Réessayez avant de signer.",
+      "power": "Capacité d’emprunt : {{value}}",
+      "health": "Health Factor à l’ouverture : {{hf}}",
+      "refused": "Le prêt ne s’ouvrirait pas maintenant : {{reason}}",
+      "accessNote": "La vérification d’accès de chaque actif a lieu à l’ouverture du prêt. Cet écran ne peut pas la faire à l’avance ; si un actif est bloqué pour votre compte, la transaction est refusée et rien ne bouge.",
+      "approvalsNote": "Votre portefeuille vous demande de signer les conditions, puis d’approuver chaque jeton que le prêt prend dans votre portefeuille, puis d’envoyer la transaction.",
+      "submit": "Signer et accepter",
+      "waiting": "Vérification avant l’ouverture de votre portefeuille…",
+      "back": "Retour au Carnet d'offres",
+      "doneTitle": "Prêt avec panier ouvert",
+      "doneBody": "Le prêt est ouvert. Ses actifs en garantie sont dans le propre vault de l’emprunteur, bloqués pour ce prêt jusqu’à sa fin.",
+      "donePositions": "Voir vos positions",
+      "lineBelowBound": "La ligne de liquidation de {{symbol}} est de {{line}} maintenant, sous la ligne minimale acceptée par l’emprunteur, {{bound}} ; le prêt ne s’ouvrirait donc pas maintenant.",
+      "rateLinked": "Le taux de cette offre suit la référence du marché : le taux affiché est celui auquel elle s’ouvrirait maintenant. Vous le signez comme votre limite : si la référence évolue en votre défaveur avant l’ouverture du prêt, le prêt ne s’ouvre pas.",
+      "rateFarAbove": "Ce taux, {{pct}} par an, est très au-dessus de la moyenne pour cette durée ({{average}}). Le prêt ne s’ouvre que si vous l’acceptez.",
+      "rateFarBelow": "Ce taux, {{pct}} par an, est très en dessous de la moyenne pour cette durée ({{average}}). Le prêt ne s’ouvre que si vous l’acceptez.",
+      "rateFarAck": "J’accepte ce taux tel quel.",
+      "tokenDetailsFailed": "Le nom ou les décimales d’un jeton n’ont pas pu être lus, donc un montant de cet écran ne peut pas être affiché. Réessayez avant de signer."
     }
   },
   "contractError": {
@@ -5137,7 +5199,7 @@
     "NotNFTRental": "Cette action ne s'applique qu'aux prêts de location NFT.",
     "PartialRepayWorsensHealthFactor": "Ce remboursement partiel réduirait le facteur de santé du prêt au lieu de l'améliorer. Un remboursement partiel ne doit pas dégrader le HF — ajustez le montant et réessayez.",
     "PartialSwapWorsensHealthFactor": "Ce swap de garantie pour rembourser réduirait le facteur de santé du prêt au lieu de l'améliorer. Ajustez le swap pour qu'il ne dégrade pas le HF.",
-    "BasketNotSupported": "Ce prêt ou cette offre détient un panier de plusieurs actifs en garantie, et cette étape ne fonctionne qu'avec un seul actif en garantie.",
+    "BasketNotSupported": "Ce prêt, cette offre ou ce créneau Auto-lend détient un panier de plusieurs actifs en garantie, et cette étape ne fonctionne qu'avec un seul actif en garantie.",
     "NotDefaultedYet": "Le prêt n'est pas encore en défaut — le délai de grâce n'a pas expiré.",
     "LiquidationFailed": "Le swap de liquidation a échoué — veuillez réessayer.",
     "InsufficientProceeds": "Le produit de liquidation était insuffisant pour couvrir le prêt.",
@@ -5187,9 +5249,8 @@
     "FunctionDoesNotExist": "Fonction non disponible sur ce déploiement de contrat (la facette n'est peut-être pas intégrée).",
     "AccessControlUnauthorizedAccount": "Votre compte n'a pas le rôle requis pour cette action.",
     "InvalidAddress": "Adresse invalide",
-    "NotOfferCreator": "Seul le créateur de cette offre peut effectuer cette action.",
     "UpdateNotAllowed": "Cette mise à jour de configuration n'est pas actuellement autorisée.",
-    "BasketLegTermsInvalid": "Les conditions d'un actif du panier ne correspondent pas à l'offre : un prêteur indique chaque actif avec une limite supérieure à zéro et sans montant, un emprunteur avec un montant et sans limite.",
+    "BasketLegTermsInvalid": "Les conditions d’un actif du panier ne correspondent pas à l’offre : un prêteur indique chaque actif avec une limite supérieure à zéro et d’au plus 100 % et sans montant, un emprunteur avec un montant et sans limite.",
     "EnforcedPause": "Le protocole est actuellement suspendu pour maintenance. Réessayez plus tard.",
     "ReentrancyGuardReentrantCall": "La transaction a été annulée par la protection contre la réentrance. Veuillez réessayer.",
     "CrossFacetCallFailed": "Un appel entre facettes a échoué dans la transaction. Partagez l'export de diagnostics avec le support.",
@@ -5219,7 +5280,6 @@
     "SaleNetBelowReviewed": "Cette vente vous verserait désormais moins que le minimum que vous avez examiné (une partie du prêt a peut-être été remboursée). Rien n’a été vendu. Examinez à nouveau la vente pour voir le montant actuel.",
     "SaleHeldAboveReviewed": "Davantage a été mis de côté pour le prêteur sur ce prêt depuis que vous avez examiné la vente. Rien n’a été vendu. Examinez à nouveau la vente pour voir les montants actuels.",
     "InstantSourceRepeated": "Cet emprunt cite la même source plus d’une fois. Chaque source ne peut servir qu’une fois, donc rien n’a été envoyé. Vérifiez l’emprunt et renvoyez-le.",
-    "IntentCapitalInsufficient": "L’Auto-lend qui reprend ce prêt ne détient pas assez de fonds non prêtés pour en payer le principal. Rien n’a été envoyé.",
     "AlreadyRegistered(address)": "Ce code de coffre est déjà enregistré comme version auprès du beacon des coffres ; l'enregistrer à nouveau ne change rien. Rien n'a été fait.",
     "_internalFault": "Un problème est survenu au sein de la plateforme. Ce n'est pas de votre fait, et rien n'a été fait. Veuillez le signaler et partager l'export de diagnostic avec le support.",
     "ExitToleranceOutOfBounds": "La tolérance de prix de la vente doit rester dans la plage autorisée affichée. Rien n'a été modifié.",
@@ -5253,7 +5313,6 @@
     "ExitInstructionNotOffered": "Une instruction de sortie n'est pas proposée sur ce prêt. Il faut un prêt actif d'un jeton dont les deux actifs ont un prix et sont négociables, et la forme de réduction exige aussi un prêt qui accepte le remboursement partiel. Rien n'a été modifié.",
     "NothingToRun": "Aucun prêt de ce groupe d'emprunts n'avait cette instruction à échéance, rien ne s'est donc exécuté. Rien n'a été modifié.",
     "ExitLevelNotBelowTopUp": "Ce prêt a aussi une instruction de complément de garantie. Le niveau de sortie doit se situer sous le déclencheur du complément avec la marge requise, pour que le complément agisse en premier. Choisissez un niveau de sortie plus bas ou un déclencheur de complément plus haut. Rien n'a été modifié.",
-    "BasketLegCapInvalid": "Une limite de prêt pour un actif du panier n'est pas autorisée : elle dépasse 100 %, ou elle manque là où l'offre doit en indiquer une. Modifiez la limite et réessayez.",
     "InterestPaymentNotErc20Loan": "Le paiement manuel des intérêts s'applique aux prêts d'un jeton. Les frais d'une location proviennent du montant prépayé par le locataire. Rien n'a été payé.",
     "InterestPaymentBelowFloor": "Un paiement partiel des intérêts doit atteindre au moins le plus petit montant indiqué pour cet actif. Payez au moins ce montant, ou la totalité des intérêts dus. Rien n'a été payé.",
     "ExitWindowClosed": "Le prêt a dépassé son délai de grâce, l'instruction de sortie ne peut donc plus s'exécuter. Le prêt suit désormais la voie du défaut. Rien n'a été vendu.",
@@ -5424,6 +5483,21 @@
     "ConfidenceStepCapped": "La gouvernance a abaissé le niveau de confiance de ce jeton, il ne peut donc pas dépasser ce niveau tant que l’abaissement n’est pas levé.",
     "VaultAssetNotSellable": "Choisissez un jeton autre que l’actif prêté du prêt, et un montant supérieur à zéro. Pour payer dans l’actif prêté lui-même, remboursez directement depuis votre vault.",
     "ConfidenceStepPaused": "Les relevés récents de ce jeton échouent, donc le décompte vers sa prochaine étape de confiance est en pause jusqu’à ce qu’ils redeviennent sans incident.",
-    "SourceRegisterUnreadable": "Le registre des flux de prix n’a pas pu être lu, on ne sait donc pas si la source de prix de ce jeton est toujours enregistrée. Son enregistrement de confiance reste tel quel ; réessayez quand le registre répond."
+    "SourceRegisterUnreadable": "Le registre des flux de prix n’a pas pu être lu, on ne sait donc pas si la source de prix de ce jeton est toujours enregistrée. Son enregistrement de confiance reste tel quel ; réessayez quand le registre répond.",
+    "BasketLoanRequired": "Cette lecture concerne les prêts avec panier, et le prêt indiqué détient un seul actif en garantie. Utilisez la lecture à actif unique pour lui.",
+    "BasketLegCountMismatch": "Les montants fournis ne correspondent pas au nombre d’actifs de ce prêt avec panier. Indiquez un montant par actif, dans l’ordre du prêt.",
+    "BasketClosingLineOutOfRange": "La ligne de clôture du panier doit être comprise entre 0,80 et 0,95 d’un Health Factor de 1.",
+    "BasketCloseQuotesMissing": "Cette liquidation de panier n’a pas pu rétablir le prêt en le réduisant, elle doit donc le clôturer dans la même étape, et aucune cotation pour la clôture n’a été envoyée. Rien n’a bougé. Relisez l’aperçu et envoyez les deux jeux de cotations.",
+    "BasketLegCapInvalid(address,uint256,uint256)": "Un actif du panier s’ouvrirait au-dessus de la limite qui lui est permise maintenant (la plus basse entre la limite de son marché et celle du prêteur). Empruntez moins ou réessayez.",
+    "BasketLegBoundMisplaced": "Le côté prêteur d’un panier comporte un réglage de ligne de liquidation minimale. Ce réglage appartient au seul emprunteur : laissez-le à 0 pour chaque actif et réessayez.",
+    "BasketLegLineBelowBound": "Un actif du panier s’ouvrirait avec une ligne de liquidation inférieure au minimum que vous avez accepté pour lui. Rien n’a changé. Vérifiez les nouveaux chiffres et signez à nouveau s’ils vous conviennent.",
+    "BasketQuoteCount": "Une clôture de panier exige une cotation et une liste de routes de vente pour chaque actif en garantie du panier, dans l’ordre donné par le plan. Relisez le plan et envoyez-en une par actif.",
+    "NotABasketLoan": "Ce prêt détient un seul actif en garantie, pas un panier. Utilisez plutôt l’étape à actif unique.",
+    "BasketLegCapInvalid(address,uint16)": "Un actif du panier s’ouvrirait au-dessus de la limite qui lui est permise maintenant (la plus basse entre la limite de son marché et celle du prêteur). Empruntez moins ou réessayez.",
+    "BasketSaleNotDue": "Rien n’est dû sur ce prêt avec panier, il n’y a donc rien à vendre.",
+    "BasketLegSaleFailed": "Toutes les routes de vente d’un actif en garantie du panier ont échoué, donc la clôture s’est arrêtée là et rien n’a bougé. Aucun autre actif n’est jamais vendu à sa place. Réessayez avec d’autres routes.",
+    "BasketLegQuoteOutOfRange": "Le montant coté pour un actif en garantie du panier sort de ce que la clôture en vend maintenant. Rien n’a bougé. Relisez le plan et cotez dans sa fourchette.",
+    "BasketBorrowingPowerExceeded": "Le panier ne garantit pas autant d’emprunt : chaque actif compte à sa propre limite, et les actifs moins liquides ne comptent que jusqu’à une part des plus liquides. Empruntez moins ou ajoutez des actifs plus liquides.",
+    "BasketWeakestLegShareOutOfRange": "La part que les actifs moins liquides du panier peuvent compter à côté des plus liquides doit être comprise entre 25 % et 75 %. Choisissez une valeur dans cette plage."
   }
 }
