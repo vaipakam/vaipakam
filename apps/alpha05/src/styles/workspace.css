@@ -236,6 +236,25 @@
   box-shadow: var(--shadow-card);
 }
 
+.rent-heading, .rent-post-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.rent-heading h1 {
+  margin-block: 0;
+}
+
+.rent-post-actions[data-form-open='true'] .rent-post-form {
+  flex-basis: 100%;
+}
+
+.rent-post-form h2 {
+  scroll-margin-block-start: 84px;
+}
+
 .request-form {
   padding: clamp(14px, 3vw, 24px);
   background: var(--surface-raised);

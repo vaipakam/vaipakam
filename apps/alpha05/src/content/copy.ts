@@ -8095,10 +8095,8 @@ export const copy = {
     emptyFaucet: B('On this test network you can get a test NFT to list, and test tokens to rent with.'),
     faucetLink: B('Get test assets'),
     listTitle: B('List your NFT for rent'),
-    listLead: B('Your NFT moves into your own vault and stays yours; renters pay up front.'),
     listButton: B('List an NFT for rent'),
     requestTitle: B('Ask to rent an NFT'),
-    requestLead: B('Name the NFT and your terms; the rent waits in your own vault until an owner takes it.'),
     requestButton: B('Post a rental request'),
     whySummary: B('How renting an NFT works'),
     why: C(
