@@ -5037,6 +5037,17 @@
       "figuresFromPublic": "Certains montants sur ce réseau ont été lus depuis un point d’accès public, et non depuis votre portefeuille. Utilisez « Relire via votre portefeuille » en haut de la page, vérifiez les montants, puis réessayez.",
       "formReset": "Les chiffres ont été relus via la nouvelle source, ce formulaire a donc été réinitialisé. Vérifiez les chiffres et remplissez-le à nouveau.",
       "readsOther": "Les lectures sur {{chain}} pour cette page sont passées par un point d’accès public ({{host}}), qui voit ce que vous consultez."
+    },
+    "copyTerms": {
+      "pageTitle": "Conditions d’utilisation",
+      "versionLine": "Version {{version}}, en vigueur depuis le {{effective}}",
+      "carriedNote": "Voici le texte exact que contient cette copie de l’application. L’empreinte ci-dessus est calculée à partir de lui, et c’est celle que la chaîne enregistre pour cette version.",
+      "notCarried": "Cette copie de l’application ne contient pas la version {{version}} des Conditions.",
+      "noneCarried": "Cette copie de l’application ne contient aucun texte des Conditions.",
+      "otherVersions": "Versions contenues dans cette copie",
+      "versionLink": "Version {{version}}",
+      "predates": "La chaîne indique la version {{version}} des Conditions, plus récente que cette copie de l’application (elle contient jusqu’à la version {{newest}}). L’acceptation n’est pas proposée ici, donc l’ouverture d’une nouvelle position n’est pas disponible dans cette copie. Les étapes qui terminent ou protègent une position, comme rembourser, ajouter une garantie, réclamer et retirer, ne dépendent pas des Conditions. Pour lire et accepter la version {{version}}, utilisez le site principal ou une copie plus récente.",
+      "mismatch": "Le texte des Conditions que contient cette copie de l’application ne correspond pas à la version {{version}} telle que la chaîne l’enregistre ; l’acceptation n’est donc pas proposée ici et l’ouverture d’une nouvelle position n’est pas disponible dans cette copie. Les étapes qui terminent ou protègent une position, comme rembourser, ajouter une garantie, réclamer et retirer, ne dépendent pas des Conditions."
     }
   },
   "contractError": {

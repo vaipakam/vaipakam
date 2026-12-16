@@ -1,4 +1,6 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
+import { chainOnlyTermsPlugin } from './src/chainOnly/termsBundle';
 
 /**
  * Unit tests for app's pure logic (#1111). A `node` environment by
@@ -32,6 +34,8 @@ import { defineConfig } from 'vitest/config';
  * `*.spec.ts` under `e2e/tests/`, so the two runners stay separate.
  */
 export default defineConfig({
+  // #4431 — the copy's bundled Terms, from the same frozen files the copy ships.
+  plugins: [chainOnlyTermsPlugin(fileURLToPath(new URL('../www/src/pages/terms', import.meta.url)))],
   // #4431 — the hosted build's value of the chain-only constant.
   define: { __CHAIN_ONLY__: 'false' },
   test: {

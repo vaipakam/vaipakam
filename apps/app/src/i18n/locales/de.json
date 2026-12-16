@@ -5037,6 +5037,17 @@
       "figuresFromPublic": "Einige Werte in diesem Netzwerk wurden von einem öffentlichen Endpunkt abgefragt, nicht von deiner Wallet. Nutze oben auf der Seite „Über deine Wallet neu abfragen“, prüfe die Werte und versuche es erneut.",
       "formReset": "Die Zahlen wurden über die neue Quelle neu gelesen, daher wurde dieses Formular zurückgesetzt. Prüfen Sie die Zahlen und füllen Sie es erneut aus.",
       "readsOther": "Lesevorgänge auf {{chain}} für diese Seite gingen an einen öffentlichen Endpunkt ({{host}}), der sieht, was Sie nachschlagen."
+    },
+    "copyTerms": {
+      "pageTitle": "Nutzungsbedingungen",
+      "versionLine": "Version {{version}}, gültig ab {{effective}}",
+      "carriedNote": "Dies ist der genaue Text, den diese Kopie der App enthält. Der Fingerabdruck oben wird daraus berechnet und ist der, den die Chain für diese Version speichert.",
+      "notCarried": "Diese Kopie der App enthält Version {{version}} der Bedingungen nicht.",
+      "noneCarried": "Diese Kopie der App enthält keinen Text der Bedingungen.",
+      "otherVersions": "Versionen in dieser Kopie",
+      "versionLink": "Version {{version}}",
+      "predates": "Die Chain nennt Version {{version}} der Bedingungen, die neuer ist als diese Kopie der App (sie enthält bis Version {{newest}}). Eine Zustimmung wird hier nicht angeboten, daher ist das Eröffnen einer neuen Position in dieser Kopie nicht verfügbar. Schritte, die eine Position beenden oder schützen, etwa Zurückzahlen, Sicherheiten hinzufügen, Beanspruchen und Abheben, warten nicht auf die Bedingungen. Um Version {{version}} zu lesen und zu akzeptieren, nutzen Sie die Hauptseite oder eine neuere Kopie.",
+      "mismatch": "Der Text der Bedingungen in dieser Kopie der App stimmt nicht mit Version {{version}} überein, wie die Chain sie speichert. Daher wird hier keine Zustimmung angeboten und das Eröffnen einer neuen Position ist in dieser Kopie nicht verfügbar. Schritte, die eine Position beenden oder schützen, etwa Zurückzahlen, Sicherheiten hinzufügen, Beanspruchen und Abheben, warten nicht auf die Bedingungen."
     }
   },
   "contractError": {

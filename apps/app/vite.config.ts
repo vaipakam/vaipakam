@@ -19,7 +19,7 @@ import {
 } from './src/lib/endpoints.ts';
 import { chainOnlyPolicy, inlineStyles, styleHash, withPolicyMeta } from './src/chainOnly/csp.ts';
 import { chainOnlyHtml } from './src/chainOnly/html.ts';
-import { loadBundledTerms } from './src/chainOnly/termsBundle.ts';
+import { chainOnlyTermsPlugin } from './src/chainOnly/termsBundle.ts';
 
 // Stamp the commit + build time into the bundle (shown on the Help page)
 // so a tester can always tell which build they're looking at.
@@ -199,18 +199,8 @@ function chainOnly(mode: string): boolean {
  * version with its frozen text, read from the marketing site's files and
  * refused at build if any text does not hash to its registered value.
  */
-function chainOnlyTerms(): Plugin {
-  const id = 'virtual:chain-only-terms';
-  const termsDir = fileURLToPath(new URL('../www/src/pages/terms', import.meta.url));
-  return {
-    name: 'vaipakam-chain-only-terms',
-    resolveId: (source) => (source === id ? `\0${id}` : null),
-    load(loaded) {
-      if (loaded !== `\0${id}`) return null;
-      this.addWatchFile(path.join(termsDir, 'versions.ts'));
-      return `export default ${JSON.stringify(loadBundledTerms(termsDir))};`;
-    },
-  };
+function chainOnlyTerms(carry: boolean): Plugin {
+  return chainOnlyTermsPlugin(fileURLToPath(new URL('../www/src/pages/terms', import.meta.url)), carry);
 }
 
 function chainOnlyPage(): Plugin {
@@ -261,8 +251,8 @@ export default defineConfig(({ mode, command }) => {
   plugins: process.env.APP_E2E
     ? [e2eDeploymentsBundle(), react(), cspScriptHashes()]
     : isChainOnly
-      ? [chainOnlyPage(), chainOnlyTerms(), react(), chainOnlyPolicyMeta(mode), buildFilePlugin() as Plugin]
-      : [react(), cloudflare(), cspScriptHashes(), cspConnectSources(mode), serviceWorker(), buildFilePlugin() as Plugin],
+      ? [chainOnlyPage(), chainOnlyTerms(true), react(), chainOnlyPolicyMeta(mode), buildFilePlugin() as Plugin]
+      : [react(), chainOnlyTerms(false), cloudflare(), cspScriptHashes(), cspConnectSources(mode), serviceWorker(), buildFilePlugin() as Plugin],
   build: {
     rollupOptions: {
       output: {

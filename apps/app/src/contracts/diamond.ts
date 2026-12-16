@@ -26,6 +26,7 @@ import {
 } from '../data/networkFeeConfirm';
 import { bestEffortGasLimit, type EncodedMulticallCall, type MulticallResult } from '../data/multicall';
 import { assertFiguresReadThroughWallet } from '../chainOnly/walletReads';
+import { assertCopyCarriesTerms } from '../chainOnly/copyTerms';
 
 export { DIAMOND_ABI_VIEM };
 
@@ -291,6 +292,10 @@ export function useDiamondWrite() {
           );
         }
       }
+      // #4431 ruling C — the chain-only copy records acceptance only of
+      // Terms it carries and showed, byte for byte. Both accept controls
+      // (the gate and the notice) send through here.
+      if (functionName === 'acceptTerms') assertCopyCarriesTerms(args);
       // #4321 — after approvals and signatures (the caller's steps before
       // this call) and the Terms gate, so the card estimates the exact
       // transaction the wallet is about to be asked for.

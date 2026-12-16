@@ -379,6 +379,25 @@ const copySource = {
   // #1961 — the Terms-of-Service route gate. The contracts delegate
   // this enforcement to the client, so this copy is the only place a
   // user is ever told a ToS applies to them.
+  // #4431 ruling C — the Terms the chain-only copy carries (`/terms` in the copy).
+  copyTerms: {
+    pageTitle: 'Terms of Service',
+    versionLine: tmpl('Version {{version}}, in effect from {{effective}}', ['version', 'effective']),
+    carriedNote:
+      'This is the exact text this copy of the app carries. The fingerprint above is computed from it, and it is the one the chain records for this version.',
+    notCarried: tmpl('This copy of the app does not carry Terms version {{version}}.', ['version']),
+    noneCarried: 'This copy of the app carries no Terms text.',
+    otherVersions: 'Versions this copy carries',
+    versionLink: tmpl('Version {{version}}', ['version']),
+    predates: tmpl(
+      'The chain names Terms version {{version}}, which is newer than this copy of the app (it carries up to version {{newest}}). Accepting is not offered here, so opening a new position is not available in this copy. Steps that end or protect a position, such as repaying, adding collateral, claiming and withdrawing, do not wait on the Terms. To read and accept version {{version}}, use the main site or a newer copy.',
+      ['version', 'newest'],
+    ),
+    mismatch: tmpl(
+      'The Terms text this copy of the app carries does not match version {{version}} as the chain records it, so accepting is not offered here and opening a new position is not available in this copy. Steps that end or protect a position, such as repaying, adding collateral, claiming and withdrawing, do not wait on the Terms.',
+      ['version'],
+    ),
+  },
   legalGate: {
     verifying: 'Checking whether the terms apply to your wallet\u2026',
     readErrorTitle: 'Couldn\u2019t check the terms',

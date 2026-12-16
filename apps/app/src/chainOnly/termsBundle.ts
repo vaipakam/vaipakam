@@ -12,6 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { keccak256, toBytes } from 'viem';
+import type { Plugin } from 'vite';
 
 export interface BundledTerms {
   version: number;
@@ -42,4 +43,28 @@ export function loadBundledTerms(termsDir: string): BundledTerms[] {
     }
     return { version: r.version, effective: r.effective, hash: hash as `0x${string}`, text };
   });
+}
+
+/** The module id the copy imports its Terms from. */
+export const CHAIN_ONLY_TERMS_ID = 'virtual:chain-only-terms';
+
+/**
+ * Serves `virtual:chain-only-terms` from the frozen Terms files. Both the
+ * app build and the unit tests register it, so the module resolves in every
+ * build and the tests read the same texts the copy ships. The hosted build
+ * passes `carry: false` and gets an empty list: it links the marketing
+ * site and ships no Terms text.
+ */
+export function chainOnlyTermsPlugin(termsDir: string, carry = true): Plugin {
+  const resolved = `\0${CHAIN_ONLY_TERMS_ID}`;
+  return {
+    name: 'vaipakam-chain-only-terms',
+    resolveId: (source) => (source === CHAIN_ONLY_TERMS_ID ? resolved : null),
+    load(id) {
+      if (id !== resolved) return null;
+      if (!carry) return 'export default [];';
+      this.addWatchFile(path.join(termsDir, 'versions.ts'));
+      return `export default ${JSON.stringify(loadBundledTerms(termsDir))};`;
+    },
+  };
 }

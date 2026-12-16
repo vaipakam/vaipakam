@@ -5037,6 +5037,17 @@
       "figuresFromPublic": "Algunas cifras de esta red se leyeron desde un punto de acceso público, no desde tu billetera. Usa «Volver a leer a través de tu billetera» en la parte superior de la página, revisa las cifras y vuelve a intentarlo.",
       "formReset": "Las cifras se leyeron de nuevo a través de la nueva fuente, así que este formulario se restableció. Revisa las cifras y vuelve a rellenarlo.",
       "readsOther": "Las lecturas en {{chain}} para esta página fueron a un punto de acceso público ({{host}}), que ve lo que consultas."
+    },
+    "copyTerms": {
+      "pageTitle": "Términos del servicio",
+      "versionLine": "Versión {{version}}, vigente desde {{effective}}",
+      "carriedNote": "Este es el texto exacto que lleva esta copia de la aplicación. La huella de arriba se calcula a partir de él y es la que registra la cadena para esta versión.",
+      "notCarried": "Esta copia de la aplicación no lleva la versión {{version}} de los Términos.",
+      "noneCarried": "Esta copia de la aplicación no lleva ningún texto de los Términos.",
+      "otherVersions": "Versiones que lleva esta copia",
+      "versionLink": "Versión {{version}}",
+      "predates": "La cadena indica la versión {{version}} de los Términos, más reciente que esta copia de la aplicación (lleva hasta la versión {{newest}}). Aquí no se ofrece aceptar, así que abrir una nueva posición no está disponible en esta copia. Los pasos que cierran o protegen una posición, como devolver, añadir colateral, reclamar y retirar, no dependen de los Términos. Para leer y aceptar la versión {{version}}, usa el sitio principal o una copia más reciente.",
+      "mismatch": "El texto de los Términos que lleva esta copia de la aplicación no coincide con la versión {{version}} tal como la registra la cadena, así que aquí no se ofrece aceptar y abrir una nueva posición no está disponible en esta copia. Los pasos que cierran o protegen una posición, como devolver, añadir colateral, reclamar y retirar, no dependen de los Términos."
     }
   },
   "contractError": {

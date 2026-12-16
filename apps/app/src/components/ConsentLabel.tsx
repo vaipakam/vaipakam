@@ -10,7 +10,7 @@
  * stopPropagation is belt-and-braces for custom handlers up-tree.
  */
 import { copy } from '../content/copy';
-import { LEGAL_URLS } from '../lib/legalUrls';
+import { termsHref } from '../chainOnly/copyTerms';
 import { appPathHref } from '../lib/appHref';
 
 export function ConsentLabel() {
@@ -22,7 +22,7 @@ export function ConsentLabel() {
         {copy.consentParts.risk}
       </a>
       {copy.consentParts.mid}
-      <a href={LEGAL_URLS.terms} target="_blank" rel="noopener noreferrer" onClick={stop}>
+      <a href={termsHref(undefined)} target="_blank" rel="noopener noreferrer" onClick={stop}>
         {copy.consentParts.terms}
       </a>
       {copy.consentParts.suffix}
