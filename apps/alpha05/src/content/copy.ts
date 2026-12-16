@@ -4721,7 +4721,7 @@ export const copy = {
     connectPrompt: B('Connect a wallet to read the token markets and their rate ladders.'),
     unsupportedChain: B('The rate desk shows here once the wallet is on a served network.'),
     completeness: A(
-      'The markets and ladders here come from the protocol’s index, which can lag the chain by a few minutes. The index counts signed orders in a market, and the ladder lists only offers posted on the chain; signed orders are listed below it. An offer’s own page reads it from the chain before anything is offered.',
+      'Market data can lag the chain. The ladder shows on-chain offers and signed orders are listed below it.',
     ),
     marketsTitle: B('Markets'),
     marketsLead: B('Token loans against token collateral on {{chain}}, grouped by both tokens and the term.'),
@@ -4742,7 +4742,7 @@ export const copy = {
     noAsk: B('No lender’s offer'),
     noBid: B('No borrower’s request'),
     openLadder: B('Show its ladder'),
-    shownLadder: B('Ladder shown below'),
+    shownLadder: B('View this ladder'),
     ladderTitle: B('Rate ladder'),
     ladderMarket: B('{{market}} on {{chain}}.'),
     ladderLead: B('Each rate shows how many offers stand at it and their open amounts added up.'),
