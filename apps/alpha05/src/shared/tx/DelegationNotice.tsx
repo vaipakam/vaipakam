@@ -13,6 +13,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { SupportedChain } from '../../chain/chains';
 import { useCopy } from '../copy/useCopy';
 import { useChainRead } from '../reads/chainRead';
+import { AddressActions } from '../address/AddressActions';
 import { WhyLink } from '../help/WhyLink';
 import { Notice } from '../ui/Notice';
 import { confirmDelegate, onDelegationConfirmed, onDelegationRead, readDelegation, type DelegationState } from './delegation';
@@ -64,6 +65,7 @@ export function DelegationNotice({ account, chain, children }: {
           detailKey={wallet ? 'delegation.walletDetails' : 'delegation.confirmedDetails'}
           vars={{ delegate: s.delegate, chain: chain.name, ...(wallet ? { provider: s.provider } : {}) }}
         />
+        <AddressActions address={s.delegate} explorer={chain.blockExplorer} />
       </div>,
     );
   }

@@ -140,7 +140,7 @@ export function SignersSection({ chain, own, facts, book }: Props) {
                     <p className="row-head">
                       {label(s.signer) ?? text('dest.unlabelled')} · <span className="badge">{text('dest.active')}</span>
                     </p>
-                    <FullAddress address={s.signer} />
+                    <FullAddress address={s.signer} explorer={chain.blockExplorer} />
                     {removing && <p className="tier-b">{format(due ? 'signer.removeReady' : 'signer.removeWaits', { at: formatUtc(s.removeAt) })}</p>}
                     <p className="actions">
                       {!removing && (
@@ -191,6 +191,7 @@ export function SignersSection({ chain, own, facts, book }: Props) {
                 <NomineeRow
                   key={p.signer}
                   p={p}
+                  explorer={chain.blockExplorer}
                   label={label(p.signer)}
                   state={m === null || now === null ? null : nomineeState(p, m.delaySeconds, now)}
                   windowEnd={m === null ? null : p.maturesAt + m.delaySeconds}
@@ -215,7 +216,7 @@ export function SignersSection({ chain, own, facts, book }: Props) {
                 </option>
               ))}
             </select>
-            {chosen !== null && <FullAddress address={chosen.address} />}
+            {chosen !== null && <FullAddress address={chosen.address} explorer={chain.blockExplorer} />}
             <p className="actions">
               <button
                 type="button"
@@ -244,6 +245,7 @@ export function SignersSection({ chain, own, facts, book }: Props) {
 
 function NomineeRow({
   p,
+  explorer,
   label,
   state,
   windowEnd,
@@ -251,6 +253,7 @@ function NomineeRow({
   open,
 }: {
   p: PendingSigner;
+  explorer: string;
   label: string | null;
   state: 'waiting' | 'ready' | 'expired' | null;
   windowEnd: number | null;
@@ -262,7 +265,7 @@ function NomineeRow({
   return (
     <li data-testid="signer-pending" data-address={p.signer.toLowerCase()} data-state={state ?? 'unknown'} data-accepted={String(p.accepted)}>
       <p className="row-head">{label ?? text('dest.unlabelled')}</p>
-      <FullAddress address={p.signer} />
+      <FullAddress address={p.signer} explorer={explorer} />
       <p className="tier-b">{text(p.accepted ? 'signer.hasAccepted' : 'signer.notAcceptedYet')}</p>
       {state === 'waiting' && <p className="tier-b">{format('signer.waitsUntil', { at: formatUtc(p.maturesAt) })}</p>}
       {state === 'ready' && windowEnd !== null && (

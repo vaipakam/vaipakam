@@ -1,3 +1,4 @@
+import { AddressActions } from '../../shared/address/AddressActions';
 import type { ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { getDeployment } from '@vaipakam/contracts/deployments';
@@ -17,7 +18,7 @@ import { WhyLink } from '../../shared/help/WhyLink';
 import { useChainRead, useScreenChain, type ChainRead } from '../../shared/reads/chainRead';
 import { assetName, tokenAmount, type TokenMetaMap } from '../../shared/reads/tokens';
 import { FormField } from '../../shared/ui/FormField';
-import { formatAge, formatBps, formatFigureText, formatUtc, shortAddress } from '../../shared/ui/format';
+import { formatAge, formatBps, formatFigureText, formatUtc } from '../../shared/ui/format';
 import { Notice } from '../../shared/ui/Notice';
 import { useNow } from '../../shared/ui/useNow';
 import { VpfiToken } from './VpfiToken';
@@ -177,17 +178,15 @@ function Figures({ chain, f, rereadError, nowSec }: { chain: SupportedChain; f: 
           : format('analytics.sinceUnread', { reason: f.deployedAt.reason })}
       </p>
       <p className="tier-b">
-        {format('analytics.source', { address: shortAddress(chain.diamondAddress) })}{' '}
-        <a href={`${chain.blockExplorer}/address/${chain.diamondAddress}`} target="_blank" rel="noreferrer">
-          {text('analytics.explorer')}
-        </a>{' '}
+        {text('analytics.sourceContract')}{' '}
+        <AddressActions address={chain.diamondAddress} explorer={chain.blockExplorer} />{' '}
         {text('analytics.noIndexer')}
       </p>
       <PauseNotice chain={chain} f={f} />
       <WhyLink summaryKey="analytics.whySummary" detailKey="analytics.why" />
       <Activity f={f} />
       <OpenLoans f={f} />
-      <Lifetime f={f} />
+      <Lifetime chain={chain} f={f} />
       <FeesAndTreasury chain={chain} f={f} />
       <VpfiToken chain={chain} vpfi={f.vpfi} />
     </>
@@ -277,7 +276,7 @@ function OpenLoans({ f }: { f: ProtocolFigures }) {
   );
 }
 
-function Lifetime({ f }: { f: ProtocolFigures }) {
+function Lifetime({ chain, f }: { chain: SupportedChain; f: ProtocolFigures }) {
   const { text, format } = useCopy();
   const unread = useUnread();
   const { unit, value } = useUnit(f);
@@ -308,7 +307,7 @@ function Lifetime({ f }: { f: ProtocolFigures }) {
       ) : (
         <ul className="rows analytics-assets" data-testid="analytics-assets">
           {a.rows.map((r) => (
-            <AssetCard key={r.asset} r={r} meta={a.meta} value={value} />
+            <AssetCard key={r.asset} explorer={chain.blockExplorer} r={r} meta={a.meta} value={value} />
           ))}
         </ul>
       )}
@@ -343,7 +342,7 @@ function Parts({ rows, meta, lent, interest }: { rows: readonly AssetLifetime[];
   );
 }
 
-function AssetCard({ r, meta, value }: { r: AssetLifetime; meta: TokenMetaMap; value: (v: bigint) => string }) {
+function AssetCard({ explorer, r, meta, value }: { explorer: string; r: AssetLifetime; meta: TokenMetaMap; value: (v: bigint) => string }) {
   const { text, format } = useCopy();
   const valued = (v: AssetValue) =>
     v.kind === 'value' ? value(v.value) : v.kind === 'refused' ? text('analytics.assetRefused') : format('analytics.unread', { reason: v.reason });
@@ -358,7 +357,7 @@ function AssetCard({ r, meta, value }: { r: AssetLifetime; meta: TokenMetaMap; v
         <Row label={text('analytics.assetInterest')}>{tokenAmount(r.interestPaid, r.asset, meta, format)}</Row>
         <Row label={text('analytics.assetInterestValue')}>{r.interestPaid === 0n ? text('analytics.nothingPaid') : valued(r.interestValue)}</Row>
       </dl>
-      <p className="tier-b analytics-address">{r.asset}</p>
+      <p className="tier-b"><AddressActions address={r.asset} explorer={explorer} token /></p>
     </li>
   );
 }
@@ -371,11 +370,7 @@ function FeesAndTreasury({ chain, f }: { chain: SupportedChain; f: ProtocolFigur
   const t = f.treasury.ok ? f.treasury.value : null;
   const custody = f.custody.ok ? f.custody.value : null;
   const record = (getDeployment(chain.chainId) as { treasury?: string } | undefined)?.treasury ?? null;
-  const link = (address: Hex) => (
-    <a href={`${chain.blockExplorer}/address/${address}`} target="_blank" rel="noreferrer">
-      {address}
-    </a>
-  );
+  const link = (address: Hex) => <AddressActions address={address} explorer={chain.blockExplorer} full />;
   return (
     <section aria-labelledby="analytics-fees">
       <h2 id="analytics-fees">{text('analytics.feesTitle')}</h2>

@@ -1,3 +1,4 @@
+import { AddressActions } from '../shared/address/AddressActions';
 import { Suspense, lazy, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useAccount, useDisconnect, useSwitchChain } from 'wagmi';
 import { DEFAULT_CHAIN, SUPPORTED_CHAINS, getSupportedChain, supportedChainNames } from '../chain/chains';
@@ -156,7 +157,6 @@ function AccountPanel({
   const { request: helpOpen } = useHelp();
   const { disconnect } = useDisconnect();
   const [open, setOpen] = useState(false);
-  const [copied, setCopied] = useState<'copied' | 'failed' | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const chip = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -205,25 +205,13 @@ function AccountPanel({
     return () => window.removeEventListener('resize', place);
   }, [open]);
 
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(address);
-      setCopied('copied');
-    } catch {
-      setCopied('failed');
-    }
-  };
-
   return (
     <div className="wallet-account" ref={root}>
       <button
         type="button"
         ref={chip}
         className="btn wallet-chip"
-        onClick={() => {
-          setCopied(null);
-          setOpen((o) => !o);
-        }}
+        onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         aria-controls={panelId}
         aria-label={format('wallet.account', { address, chain: chainName })}
@@ -241,15 +229,7 @@ function AccountPanel({
           aria-label={text('wallet.panel')}
           data-testid="wallet-panel"
         >
-          <p className="wallet-full">{address}</p>
-          <button type="button" className="btn" onClick={() => void copy()}>
-            {text('wallet.copy')}
-          </button>
-          {copied && (
-            <span className="tier-b" role="status">
-              {text(copied === 'copied' ? 'wallet.copied' : 'wallet.copyFailed')}
-            </span>
-          )}
+          <p className="wallet-full"><AddressActions address={address} explorer={chain?.blockExplorer} full /></p>
           {delegationDetails}
           <p className="tier-b wallet-panel-network">{format('wallet.network', { chain: chainName })}</p>
           {SUPPORTED_CHAINS.filter((c) => c.chainId !== chainId).map((c) => (
