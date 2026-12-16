@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { useAccount } from 'wagmi';
 import { useOwnStateClient, type OwnStateClient } from '../../chain/ownRail';
 import { getSupportedChain, type SupportedChain } from '../../chain/chains';
-import { pageHandoff, PAGES, currentAppHref } from '../../routes/pageMap';
+import { pageHandoff } from '../../routes/pageMap';
 import { usePlatformToken } from '../../shared/consent/holdDiscount';
 import { readPaused } from '../../shared/claims/sellerClaim';
 import { useCopy } from '../../shared/copy/useCopy';
@@ -66,28 +66,41 @@ export function VaultPage() {
   const create = useCreateVaultHeld();
   const deposit = useDepositHeld();
   const withdraw = useWithdrawHeld();
-  const withdrawRef = useRef<HTMLElement>(null);
+  const depositButton = useRef<HTMLButtonElement>(null);
+  const depositHeading = useRef<HTMLHeadingElement>(null);
+  const withdrawHeading = useRef<HTMLHeadingElement>(null);
   const openWithdraw = (s: WithdrawSubject) => {
     withdraw.open(s);
     // The panel sits above the list: bring it into view on a phone.
-    requestAnimationFrame(() => withdrawRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+    requestAnimationFrame(() => withdrawHeading.current?.focus());
   };
   const paused = useOwnRead(['vault', 'paused', diamond], (c) => readPaused(c, diamond), { enabled: chain !== null, perBlock: true });
   // PLT-071: depositing is never asked for the Terms (#4242). A deposit only
   // moves the wallet's own money into its own vault and opens no position;
   // the Terms are asked at the step that opens one.
-  const openDeposit = () => deposit.setOpen(true);
+  const openDeposit = () => {
+    deposit.setOpen(true);
+    requestAnimationFrame(() => depositHeading.current?.focus());
+  };
+  const closeDeposit = () => {
+    deposit.setOpen(null);
+    requestAnimationFrame(() => depositButton.current?.focus());
+  };
   const [showAll, setShowAll] = useState(false);
   const positionsFailed = book.read.state === 'failed' || offers.state === 'failed';
 
   const decimals = (a: Hex) => meta?.[a.toLowerCase()]?.decimals ?? null;
   const shown = data ? shownRows(data.rows, decimals, showAll) : { rows: [], hidden: 0 };
-  const vaultPage = PAGES.find((p) => p.path === '/vault');
-  const currentVault = vaultPage ? currentAppHref(vaultPage, {}) : null;
-
   return (
     <main className="page vault" aria-labelledby="vault-title">
-      <h1 id="vault-title">{text('vault.title')}</h1>
+      <header className="workspace-heading vault-heading">
+        <h1 id="vault-title">{text('vault.title')}</h1>
+        {served && chain && own && !deposit.held && paused.data !== true && frozen !== 'flagged' && (
+          <button ref={depositButton} type="button" className="btn btn-primary" onClick={openDeposit} data-testid="vault-deposit-open">
+            {text('vaultDeposit.open')}
+          </button>
+        )}
+      </header>
       {!connected && <p className="tier-b">{text('vault.connectPrompt')}</p>}
       {connected && !served && <p className="tier-b">{text('positions.unsupportedChain')}</p>}
       {served && chain && own && (
@@ -120,42 +133,21 @@ export function VaultPage() {
             </section>
           )}
           <EscapeNotice chain={chain} account={own.account} />
-          <section className="home-section" aria-labelledby="vault-deposit" data-testid="vault-deposit">
-            <h2 id="vault-deposit">{text('vaultDeposit.formTitle')}</h2>
-            {deposit.held ? (
-              <DepositVault chain={chain} own={own} onClose={() => deposit.setOpen(null)} />
-            ) : paused.data === true ? (
-              <p className="tier-a" data-testid="vault-deposit-paused">
-                {text('vaultDeposit.paused')}
-              </p>
-            ) : frozen === 'flagged' ? (
-              <p className="tier-a">{text('vaultDeposit.flagged')}</p>
-            ) : (
-              <>
-                <p className="tier-b">{text('vaultDeposit.lead')}</p>
-                <button type="button" className="btn btn-primary" onClick={openDeposit} data-testid="vault-deposit-open">
-                  {text('vaultDeposit.open')}
-                </button>
-              </>
-            )}
-          </section>
+          {deposit.held && (
+            <section className="home-section" aria-labelledby="vault-deposit" data-testid="vault-deposit">
+              <h2 id="vault-deposit" ref={depositHeading} tabIndex={-1}>{text('vaultDeposit.formTitle')}</h2>
+              <DepositVault chain={chain} own={own} onClose={closeDeposit} />
+            </section>
+          )}
+          {!deposit.held && paused.data === true && (
+            <p className="tier-a" data-testid="vault-deposit-paused">{text('vaultDeposit.paused')}</p>
+          )}
+          {!deposit.held && paused.data !== true && frozen === 'flagged' && <p className="tier-a">{text('vaultDeposit.flagged')}</p>}
           {data !== null && data.vault !== null && (
             <>
-              <section className="home-section" aria-labelledby="vault-address">
-                <h2 id="vault-address">{text('vault.address')}</h2>
-                <p className="vault-address">
-                  <code data-testid="vault-address-value">{data.vault}</code>
-                </p>
-                <p>
-                  <a href={`${chain.blockExplorer}/address/${data.vault}`} target="_blank" rel="noreferrer">
-                    {text('vault.explorer')}
-                  </a>
-                </p>
-                <p className="tier-a">{text('vault.ownNote')}</p>
-              </section>
               {withdraw.subject !== null && (
-                <section className="home-section" aria-labelledby="vault-withdraw" data-testid="vault-withdraw" ref={withdrawRef}>
-                  <h2 id="vault-withdraw">{text('vaultWithdraw.formTitle')}</h2>
+                <section className="home-section" aria-labelledby="vault-withdraw" data-testid="vault-withdraw">
+                  <h2 id="vault-withdraw" ref={withdrawHeading} tabIndex={-1}>{text('vaultWithdraw.formTitle')}</h2>
                   <WithdrawVault
                     key={`${withdraw.subject.standard}:${withdraw.subject.asset}:${withdraw.subject.tokenId}`}
                     chain={chain}
@@ -169,7 +161,10 @@ export function VaultPage() {
                 <BalanceLines lines={balanceLines(data.rows, slots.data, { loans: lent, complete: book.loans.data.complete })} meta={meta} slotsError={slots.data === null ? (slots.error ?? '') : null} slotsPartial={slots.data !== null && !slots.data.complete} />
               )}
               <section className="home-section" aria-labelledby="vault-holdings">
-                <h2 id="vault-holdings">{text('vault.holdingsTitle')}</h2>
+                <div className="vault-heading vault-holdings-heading">
+                  <h2 id="vault-holdings">{text('vault.holdingsTitle')}</h2>
+                  <WhyLink summaryKey="vault.whySummary" detailKey="vault.why" contextId="vault-holdings" />
+                </div>
                 {positionsFailed && <p className="tier-a">{format('vault.positionsFailed', { reason: book.read.error ?? offers.error ?? '' })}</p>}
                 {!positionsFailed && !data.positionsComplete && <p className="tier-a">{text('vault.positionsIncomplete')}</p>}
                 {!data.listComplete && <p className="tier-a">{text('vault.listIncomplete')}</p>}
@@ -225,9 +220,18 @@ export function VaultPage() {
                   </div>
                 )}
                 <p className="tier-b">{text('vault.discoveryNote')}</p>
-                <WhyLink summaryKey="vault.whySummary" detailKey="vault.why" />
               </section>
               {data.vault !== null && <UnrecognisedItems chain={chain} account={account} action={(i) => <RecoverLink item={i} />} />}
+              <section className="home-section" aria-labelledby="vault-address">
+                <h2 id="vault-address">{text('vault.address')}</h2>
+                <p className="vault-address">
+                  <code data-testid="vault-address-value">{data.vault}</code>
+                </p>
+                <p className="tier-a">{text('vault.ownNote')}</p>
+                <a href={`${chain.blockExplorer}/address/${data.vault}`} target="_blank" rel="noreferrer">
+                  {text('vault.explorer')}
+                </a>
+              </section>
             </>
           )}
           {/* Read on its own facts, never behind holdings discovery, so a failed
@@ -239,14 +243,6 @@ export function VaultPage() {
           )}
           <SafetyCard own={own} chain={chain} />
           <VaultCodeSection own={own} chain={chain} />
-          {currentVault !== null && (
-            <p className="tier-b" data-testid="vault-next">
-              {text('vault.nextSlices')}{' '}
-              <a href={currentVault} target="_blank" rel="noreferrer">
-                {text('vault.openCurrent')}
-              </a>
-            </p>
-          )}
         </>
       )}
     </main>
