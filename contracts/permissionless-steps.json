@@ -79,6 +79,11 @@
       "evidence": "apps/keeper/src/basketMatch.ts",
       "note": "#4537 part D: the matcher's basket step reads each offer's kind (getOfferCollateral), keeps basket offers out of the single walk, previews with previewBasketMatch and simulates the send before it, because the preview does not run loan creation's own checks; ships disarmed"
     },
+    "BasketSlotMatchFacet.matchBasketSlot(address,address,uint8,uint256)": {
+      "class": "gap",
+      "issue": "#4537",
+      "why": "the fill of a borrower basket offer from a lender's basket slot; the keeper's basket pass is part D of the basket work and ships disarmed"
+    },
     "CollectionOfferFacet.createCollectionOffer(struct:LibVaipakam.CreateOfferParams,struct:LibCollateralSet.SetInput,uint16,uint256[],uint64)": {
       "class": "user",
       "why": "the lender posts its own collection offer, funded from its own wallet"

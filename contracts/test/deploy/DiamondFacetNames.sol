@@ -219,8 +219,9 @@ abstract contract DiamondFacetNames {
     ///      171 → 172 with `BasketReduceFacet` (the reducing form's booking and
     ///      preview, #4537 part C2b).
     ///      172 → 173 with `BasketMatchFacet` (matching two basket offers,
-    ///      #4537 A3b-2).
-    function cutFacetNames() internal pure returns (string[173] memory) {
+    ///      #4537 A3b-2); 173 → 174 with `BasketSlotMatchFacet` (filling a
+    ///      borrower's basket offer from a basket slot, #4537 A3d-2).
+    function cutFacetNames() internal pure returns (string[174] memory) {
         return [
             "AccessControlFacet",
             "AddCollateralFacet",
@@ -257,6 +258,7 @@ abstract contract DiamondFacetNames {
             "BasketLiquidationFacet",
             "BasketReduceFacet",
             "BasketMatchFacet",
+            "BasketSlotMatchFacet",
             "MetricsDashboardFacet",
             "MetricsFacet",
             "OfferAcceptFacet",

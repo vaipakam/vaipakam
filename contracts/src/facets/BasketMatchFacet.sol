@@ -22,6 +22,9 @@ import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
  *         named, and the lender's cap for that asset governs the leg. The
  *         single `matchOffers` refuses a basket offer (its collateral read
  *         refuses one by name), so this is the only match of two baskets.
+ *         It also hosts the one basket fill for a lender's basket slot
+ *         ({fillBasketSlot}, Diamond-only; the entry is
+ *         `BasketSlotMatchFacet.matchBasketSlot`, #4537 A3d-2).
  * @dev    The rule is {LibBasketMatch}. The loan opens through the ordinary
  *         accept of the borrower offer, with the match as the fill, so the
  *         fee charge, delivery, screening, position tokens and loan creation
@@ -30,7 +33,8 @@ import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
  *
  *         **Refreshed together with OfferAcceptFacet, OfferAcceptTermsFacet,
  *         BasketLoanFacet, LoanFacet, LoanOpenRecordFacet and
- *         RateLinkFacet.**
+ *         RateLinkFacet, and with BasketSlotMatchFacet (the slot fill's
+ *         entry, which self-calls {fillBasketSlot}).**
  */
 contract BasketMatchFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErrors {
     /**
@@ -111,5 +115,30 @@ contract BasketMatchFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         if (result.errorCode == LibOfferMatch.MatchError.Ok && !LibServiceCapacity.fillCovered(s, matcher, initiator)) {
             result.errorCode = LibOfferMatch.MatchError.CapacityExhausted;
         }
+    }
+
+    /**
+     * @notice Fill stored borrower basket offer `borrowerOfferId` from a
+     *         basket slot's lender side `L` (#4537 A3d-2), through the one
+     *         basket fill ({LibBasketMatch.matchSlot}).
+     * @dev    Diamond-only: `BasketSlotMatchFacet.matchBasketSlot` self-calls
+     *         it after the slot's own admission, holding the Diamond's guard.
+     *         Hosted here so the basket fill is compiled into one facet.
+     * @param L               The slot's lender side, built as a value (id 0).
+     * @param lenderLegs      The slot's accepted assets with their caps.
+     * @param borrowerOfferId The stored borrower basket offer.
+     * @param matcher         The account paid the matcher's share.
+     * @param slot            The slot, recorded as the loan's source reference.
+     * @return loanId         The loan opened.
+     */
+    function fillBasketSlot(
+        LibVaipakam.Offer memory L,
+        LibVaipakam.BasketLeg[] memory lenderLegs,
+        uint256 borrowerOfferId,
+        address matcher,
+        uint8 slot
+    ) external returns (uint256 loanId) {
+        if (msg.sender != address(this)) revert UnauthorizedCrossFacetCall();
+        loanId = LibBasketMatch.matchSlot(L, lenderLegs, borrowerOfferId, matcher, slot);
     }
 }
