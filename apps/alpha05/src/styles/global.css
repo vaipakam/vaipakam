@@ -748,6 +748,27 @@ h1 {
 .wallet-panel .wallet-disconnect {
   color: var(--danger);
 }
+.wallet-delegation {
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--brand-soft);
+  color: var(--brand-soft-text);
+  font-size: 0.875rem;
+}
+.wallet-delegation .why {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-block-size: var(--taptarget);
+}
+.delegation-warning {
+  flex-basis: 100%;
+  max-inline-size: min(34rem, 100%);
+  overflow-wrap: anywhere;
+}
+.delegation-warning > div {
+  margin: 0;
+}
 .wallet-full {
   padding: 8px 10px;
   border-radius: var(--radius-sm);
@@ -901,6 +922,7 @@ dd.value-unknown > .icon {
   width: 100%;
   max-height: 80dvh;
   overflow: auto;
+  overflow-wrap: anywhere;
   padding: 16px;
 }
 @media (min-width: 720px) {

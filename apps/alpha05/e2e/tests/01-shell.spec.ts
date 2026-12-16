@@ -314,3 +314,39 @@ test('from 1024px the panel collapses to its icons, reveals itself over the page
   await page.emulateMedia({ reducedMotion: 'reduce' });
   expect(await column.evaluate((el) => getComputedStyle(el).transitionDuration)).toBe('0s');
 });
+
+test('the collapsed panel folds on pointer leave after a menu click and preserves keyboard navigation', async ({ launchWallet }, testInfo) => {
+  test.skip(onPhone(testInfo.project.name), 'the panel exists from 1024px only');
+  const { page } = await launchWallet('visitor');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  const shell = page.locator('.shell');
+  const menu = page.getByRole('button', { name: 'Main menu' });
+  const nav = page.getByRole('navigation', { name: 'Primary' });
+  await menu.click();
+  await expect(shell).toHaveAttribute('data-nav-collapsed', 'true');
+
+  for (const [name, path] of [['Borrow', '/borrow'], ['Settings', '/settings']]) {
+    const link = nav.getByRole('link', { name, exact: true });
+    await link.hover();
+    await expect(shell).toHaveAttribute('data-nav-peek', 'true');
+    await link.click();
+    await expect(page).toHaveURL(new RegExp(`${path}$`));
+    await page.mouse.move(1000, 400);
+    await expect(shell).toHaveAttribute('data-nav-peek', 'false');
+    await expect(menu).toBeFocused();
+  }
+
+  const lend = nav.getByRole('link', { name: 'Lend', exact: true });
+  await lend.focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/lend$/);
+  await page.mouse.move(45, 200);
+  await page.mouse.move(1000, 400);
+  await page.waitForTimeout(700);
+  await expect(shell).toHaveAttribute('data-nav-peek', 'true');
+  await expect(lend).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(shell).toHaveAttribute('data-nav-peek', 'false');
+  await expect(menu).toBeFocused();
+});
