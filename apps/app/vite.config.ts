@@ -12,6 +12,7 @@ import { buildFilePlugin } from '@vaipakam/lib/buildFile';
 import { e2eDeploymentsBundlePlugin } from '@vaipakam/lib/e2eDeploymentsBundle';
 import { REPORT_ONLY_HEADER, cspConnectSourcesPlugin } from '@vaipakam/lib/cspConnectSources';
 import { connectSources, isChainOnlyBuild, rpcConfigProblems } from './src/lib/endpoints.ts';
+import { chainOnlyHtml } from './src/chainOnly/html.ts';
 
 // Stamp the commit + build time into the bundle (shown on the Help page)
 // so a tester can always tell which build they're looking at.
@@ -184,6 +185,15 @@ function chainOnly(mode: string): boolean {
   return isChainOnlyBuild(loadEnv(mode, process.cwd(), 'VITE_'));
 }
 
+// #4431 — the chain-only page: no inline script, and `boot.ts` as the entry
+// (see src/chainOnly/html.ts). Runs before Vite reads the entry.
+function chainOnlyPage(): Plugin {
+  return {
+    name: 'vaipakam-chain-only-page',
+    transformIndexHtml: { order: 'pre', handler: (html: string) => chainOnlyHtml(html) },
+  };
+}
+
 export default defineConfig(({ mode, command }) => {
   const isChainOnly = !process.env.APP_E2E && chainOnly(mode);
   if (!isChainOnly) checkIndexerOrigin(mode, command);
@@ -193,7 +203,7 @@ export default defineConfig(({ mode, command }) => {
   plugins: process.env.APP_E2E
     ? [e2eDeploymentsBundle(), react(), cspScriptHashes()]
     : isChainOnly
-      ? [react(), buildFilePlugin() as Plugin]
+      ? [chainOnlyPage(), react(), buildFilePlugin() as Plugin]
       : [react(), cloudflare(), cspScriptHashes(), cspConnectSources(mode), serviceWorker(), buildFilePlugin() as Plugin],
   build: {
     rollupOptions: {

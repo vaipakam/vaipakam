@@ -5008,6 +5008,10 @@
       "autoLendStale": "La última lectura del libro de mercado tiene más de un día, así que no se muestra ninguna cifra.",
       "autoLendNotComputed": "Aún no hay lecturas de dinero de Auto-lend en este activo.",
       "autoLendUnsettled": "Algunas lecturas se tomaron en un bloque que la red aún no había dado por asentado."
+    },
+    "chainOnlyCopy": {
+      "title": "Esta copia de la aplicación solo lee la cadena",
+      "body": "Lee a través de tu billetera o de puntos de acceso públicos de la red, y esos puntos de acceso ven lo que consultas. Las funciones que necesitan nuestros servicios están desactivadas aquí. Si conectas una billetera móvil, su relé ve los datos de conexión, nunca tus claves."
     }
   },
   "contractError": {
