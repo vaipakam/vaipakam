@@ -238,10 +238,19 @@
   box-shadow: var(--shadow-card);
 }
 
-@media (min-width: 760px) {
+.request-form .wizard-nav {
+  container-type: inline-size;
+}
+
+@container (min-width: 610px) {
   .request-form .wizard-steps {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  .request-form .wizard-goto {
+    padding-inline: 8px;
+    font-size: 0.875rem;
   }
 }
 
