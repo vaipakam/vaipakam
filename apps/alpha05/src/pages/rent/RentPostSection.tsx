@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { SupportedChain } from '../../chain/chains';
 import { useCopy } from '../../shared/copy/useCopy';
@@ -18,8 +19,8 @@ type Served = { chain: SupportedChain; own: OwnStateClient } | null;
 export const RENT_POST_KEY: Readonly<Record<RentFormSide, string>> = { list: RENT_LIST_KEY, request: RENT_REQUEST_KEY };
 
 const SECTION_KEYS = {
-  list: { title: 'rentPage.listTitle', lead: 'rentPage.listLead', button: 'rentPage.listButton', asker: 'rentList.title' },
-  request: { title: 'rentPage.requestTitle', lead: 'rentPage.requestLead', button: 'rentPage.requestButton', asker: 'rentRequest.title' },
+  list: { title: 'rentPage.listTitle', button: 'rentPage.listButton', asker: 'rentList.title' },
+  request: { title: 'rentPage.requestTitle', button: 'rentPage.requestButton', asker: 'rentRequest.title' },
 } as const;
 
 /** Whether a side's form or review is open, from the app's store. */
@@ -60,6 +61,12 @@ export function RentPostSection({ side, served, terms, otherOpen }: RentPostSect
   const meta = useTokenMeta(draft ? [draft.nft, draft.payment] : []).data;
   const termsOpen = termsGate.session !== null;
   const open = composing === true || draft !== null;
+  const opener = useRef<HTMLButtonElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const dismiss = () => {
+    setComposing(null);
+    requestAnimationFrame(() => opener.current?.focus());
+  };
 
   const review = (next: ListDraft) => {
     if (terms.data?.kind === 'needed') {
@@ -71,27 +78,38 @@ export function RentPostSection({ side, served, terms, otherOpen }: RentPostSect
   };
   const close = (posted: boolean) => {
     setDraft(null);
-    setComposing(null);
+    dismiss();
     if (posted) setTyped(null);
   };
 
+  if (!served) return null;
+  if (!open) {
+    return (
+      <button
+        ref={opener}
+        type="button"
+        className="btn"
+        disabled={otherOpen || termsOpen || terms.state !== 'ready'}
+        onClick={() => {
+          setComposing(true);
+          requestAnimationFrame(() => {
+            heading.current?.focus({ preventScroll: true });
+            heading.current?.scrollIntoView({ block: 'start' });
+          });
+        }}
+        data-testid={`rent-${side}-open`}
+      >
+        {text(words.button)}
+      </button>
+    );
+  }
   return (
-    <section className="home-section" aria-labelledby={`rent-${side}-title`} data-testid={`rent-${side}`}>
-      <h2 id={`rent-${side}-title`}>{text(words.title)}</h2>
-      {served && !open && (
-        <>
-          <p className="tier-b">{text(words.lead)}</p>
-          <p>
-            <button type="button" className="btn" disabled={otherOpen || termsOpen || terms.state !== 'ready'} onClick={() => setComposing(true)} data-testid={`rent-${side}-open`}>
-              {text(words.button)}
-            </button>
-          </p>
-        </>
+    <section className="home-section rent-post-form" aria-labelledby={`rent-${side}-title`} data-testid={`rent-${side}`}>
+      <h2 id={`rent-${side}-title`} ref={heading} tabIndex={-1}>{text(words.title)}</h2>
+      {composing === true && draft === null && !termsOpen && (
+        <RentListForm side={side} formKey={key} chain={served.chain} own={served.own} onReview={review} onCancel={dismiss} />
       )}
-      {served && composing === true && draft === null && !termsOpen && (
-        <RentListForm side={side} formKey={key} chain={served.chain} own={served.own} onReview={review} onCancel={() => setComposing(null)} />
-      )}
-      {termsOpen && termsGate.session && served && (
+      {termsOpen && termsGate.session && (
         <TermsPrompt
           asker={text(words.asker)}
           gate={termsGate}
@@ -110,7 +128,6 @@ export function RentPostSection({ side, served, terms, otherOpen }: RentPostSect
         />
       )}
       {draft !== null &&
-        served &&
         (side === 'list' ? (
           <ListForRent draft={draft} chain={served.chain} own={served.own} meta={meta} terms={terms.data} onEdit={() => setDraft(null)} onClose={close} />
         ) : (

@@ -49,6 +49,7 @@ interface RepayLoanProps {
   own: OwnStateClient;
   meta: TokenMetaMap | null;
   onClose: () => void;
+  showClaimLink: boolean;
   /** #3769: for a payer who holds neither side, the borrower-position holder
    *  the loan page named (and the payer confirmed where it had moved), or
    *  `null` before that; `undefined` for anyone else. */
@@ -66,7 +67,7 @@ interface RepayLoanProps {
  * outcome is measured from the transaction's own logs: the status its
  * repayment left the loan in, and what left the wallet.
  */
-export function RepayLoan({ loanId, chain, own, meta, onClose, namedHolder }: RepayLoanProps) {
+export function RepayLoan({ loanId, chain, own, meta, onClose, namedHolder, showClaimLink }: RepayLoanProps) {
   const copy = useCopy();
   const { text, format } = copy;
   const config = useConfig();
@@ -340,7 +341,7 @@ export function RepayLoan({ loanId, chain, own, meta, onClose, namedHolder }: Re
         recheck={recheck}
         describeAsset={describeAsset}
         explorer={chain.blockExplorer}
-        next={null}
+        next={showClaimLink ? { to: '/claims', label: text('repay.viewClaims') } : null}
         gate={gate}
         onClose={close}
       />

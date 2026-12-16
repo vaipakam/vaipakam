@@ -2059,6 +2059,43 @@ a.btn {
 .row-badges:empty {
   display: none;
 }
+.offers-heading, .offers-heading-label, .offers-actions, .offer-book-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.offers-heading {
+  justify-content: space-between;
+}
+
+.offers-heading h1, .offers-heading-label h2 {
+  margin: 0;
+}
+
+.offers-heading-label {
+  gap: 0;
+}
+
+.offers > .home-section {
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--border);
+}
+
+#offers-mine, .offer-review-start {
+  scroll-margin-block-start: 84px;
+}
+
+.offer-book-controls .offers-filters {
+  margin: 0;
+}
+
+.offer-book-controls .choice {
+  margin: 0;
+  min-height: var(--taptarget);
+}
+
 /* Offer state filters: pills that wrap on a phone rather than scroll. */
 .offers-filters {
   display: flex;

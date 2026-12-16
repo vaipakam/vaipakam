@@ -46,7 +46,10 @@ export function RentPage() {
 
   return (
     <main className="page rent" aria-labelledby="rent-title">
-      <h1 id="rent-title">{text('rentPage.title')}</h1>
+      <div className="rent-heading">
+        <h1 id="rent-title">{text('rentPage.title')}</h1>
+        <WhyLink summaryKey="rentPage.whySummary" detailKey="rentPage.why" contextId="rent-title" />
+      </div>
       <p className="tier-b">{text('rentPage.lead')}</p>
       <KitNotice action="rent" chain={connected ? chain : null} />
       {!connected && (
@@ -63,6 +66,10 @@ export function RentPage() {
           </button>
         </Notice>
       )}
+      <div className="rent-post-actions" data-form-open={listing || requesting}>
+        <RentPostSection side="list" served={served} terms={terms} otherOpen={requesting} />
+        <RentPostSection side="request" served={served} terms={terms} otherOpen={listing} />
+      </div>
       {served && !listing && !requesting && (
         <OfferBook
           viewer={served.own.account}
@@ -84,9 +91,6 @@ export function RentPage() {
           }
         />
       )}
-      <RentPostSection side="list" served={served} terms={terms} otherOpen={requesting} />
-      <RentPostSection side="request" served={served} terms={terms} otherOpen={listing} />
-      <WhyLink summaryKey="rentPage.whySummary" detailKey="rentPage.why" />
     </main>
   );
 }

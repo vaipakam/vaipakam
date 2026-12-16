@@ -447,6 +447,7 @@ function WithdrawFlow({ chain, own, draft, onChange, onClose, flowKey = WITHDRAW
         </Notice>
       )}
       <ActionFlow
+        finishOptions={{ collapseReceipt: true }}
         tx={tx}
         identity={identity}
         reviewedFor={review?.identity ?? tx.frozen?.identity ?? identity}
