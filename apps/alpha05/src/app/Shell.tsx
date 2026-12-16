@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { Link, NavLink, Outlet } from 'react-router-dom';
 import { useMode } from './ModeContext';
 import { useTheme } from './ThemeContext';
@@ -80,7 +80,7 @@ export function Shell() {
   const advancedLabel = useId();
   const statusLabel = useId();
   const navLink = (e: (typeof nav)[number]) => (
-    <NavLink key={e.path} to={e.path} end={e.path === '/'} onClick={closeMenu}>
+    <NavLink key={e.path} to={e.path} end={e.path === '/'} onClick={selectMenuLink}>
       <PlaceIcon place={e.path} />
       <span>{e.name}</span>
     </NavLink>
@@ -97,15 +97,20 @@ export function Shell() {
   // again. Touch has no hover: the menu button is the way there.
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [peek, setPeek] = useState(false);
+  const pointerSelected = useRef(false);
   const peekTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const focusInside = () => !!sheet.current?.contains(document.activeElement);
   const schedulePeek = (open: boolean) => {
     clearTimeout(peekTimer.current);
-    // The pointer leaving never folds a panel that holds keyboard focus
-    // (folding would hide the focused control); checked again when the
-    // timer fires, since focus may have moved in meanwhile.
-    if (!open && focusInside()) return;
-    peekTimer.current = setTimeout(() => setPeek(open || focusInside()), open ? PEEK_OPEN_MS : PEEK_CLOSE_MS);
+    peekTimer.current = setTimeout(() => {
+      if (!open && focusInside()) {
+        // Keyboard focus keeps the panel open. A clicked link can release
+        // focus to the persistent menu button when the pointer leaves.
+        if (!pointerSelected.current) return;
+        navToggle.current?.focus({ preventScroll: true });
+      }
+      setPeek(open);
+    }, open ? PEEK_OPEN_MS : PEEK_CLOSE_MS);
   };
   useEffect(() => () => clearTimeout(peekTimer.current), []);
   const toggleCollapsed = () => {
@@ -175,6 +180,10 @@ export function Shell() {
     };
   }, []);
   const closeMenu = () => setMenuOpen(false);
+  const selectMenuLink = (event: MouseEvent<HTMLAnchorElement>) => {
+    pointerSelected.current = event.detail > 0;
+    closeMenu();
+  };
   // Opening the sheet moves focus into it: the sheet sits earlier in the
   // document than More, so without this a keyboard user's Tab would leave
   // the page instead of reaching the destinations just revealed.
@@ -237,10 +246,12 @@ export function Shell() {
           onPointerEnter={(e) => collapsed && e.pointerType === 'mouse' && schedulePeek(true)}
           onPointerLeave={(e) => collapsed && e.pointerType === 'mouse' && schedulePeek(false)}
           onFocus={() => {
+            pointerSelected.current = false;
             if (!collapsed) return;
             clearTimeout(peekTimer.current);
             setPeek(true);
           }}
+          onKeyDown={() => { pointerSelected.current = false; }}
           onBlur={(e) => {
             if (collapsed && !e.currentTarget.contains(e.relatedTarget as Node | null)) setPeek(false);
           }}
@@ -258,7 +269,7 @@ export function Shell() {
             {/* Settings is reached from the panel's foot on every width, as
                 apps put their settings: it holds no Basic money action, so
                 it is not a primary destination (rulebook §4). */}
-            <NavLink to="/settings" onClick={closeMenu} data-testid="nav-settings">
+            <NavLink to="/settings" onClick={selectMenuLink} data-testid="nav-settings">
               <PlaceIcon place="/settings" />
               <span>{text('settings.title')}</span>
             </NavLink>
