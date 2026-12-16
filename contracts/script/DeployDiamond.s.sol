@@ -2903,11 +2903,14 @@ contract DeployDiamond is Script, ArtifactRootBase {
     }
 
     /// @dev Selectors for `BasketMatchFacet` (#4537 A3b-2) — the basket
-    ///      match and its preview.
+    ///      match and its preview; the basket slot fill and its preview
+    ///      (A3d-2).
     function _getBasketMatchSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](2);
+        s = new bytes4[](4);
         s[0] = BasketMatchFacet.matchBasketOffers.selector;
         s[1] = BasketMatchFacet.previewBasketMatch.selector;
+        s[2] = BasketMatchFacet.matchBasketSlot.selector;
+        s[3] = BasketMatchFacet.previewBasketSlot.selector;
     }
 
     /// @dev Selectors for `BasketSaleFacet` (#4537 part C) — the basket

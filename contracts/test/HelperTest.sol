@@ -883,9 +883,11 @@ contract HelperTest {
     /// @dev #4537 A3b-2 — `BasketMatchFacet`. Mirrors
     ///      `DeployDiamond._getBasketMatchSelectors`.
     function getBasketMatchFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](2);
+        selectors = new bytes4[](4);
         selectors[0] = BasketMatchFacet.matchBasketOffers.selector;
         selectors[1] = BasketMatchFacet.previewBasketMatch.selector;
+        selectors[2] = BasketMatchFacet.matchBasketSlot.selector;
+        selectors[3] = BasketMatchFacet.previewBasketSlot.selector;
     }
 
     /// @dev #4537 part C2 — `BasketLiquidationFacet`. Mirrors
