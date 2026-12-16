@@ -125,7 +125,7 @@ test('the lender is not offered paying part, and a loan whose terms do not allow
   await l.page.goto(`/positions/${open.loanId}`);
   await connectWallet(l.page);
   const actions = l.page.getByRole('region', { name: 'Actions' });
-  await expect(actions.getByTestId('position-actions-later')).toBeVisible({ timeout: 60_000 });
+  await expect(l.page.getByTestId('position-role')).toBeVisible({ timeout: 60_000 });
   await expect(actions.getByTestId('partial-open')).toHaveCount(0);
   await expect(actions.getByTestId('partial-refusal')).toHaveCount(0);
   await l.ctx.close();

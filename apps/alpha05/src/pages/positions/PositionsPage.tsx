@@ -79,9 +79,6 @@ export function PositionsPage() {
           {emptyAll ? (
             <>
               <p className="tier-b home-empty">{format('positions.empty', { chain: book.chain.name })}</p>
-              {/* Goals are the wallet's own records, kept whether or not it
-                  holds a loan, so an empty loan list never hides them. */}
-              {address && <GoalsSection read={book.loans} meta={meta} chainId={book.chain.chainId} wallet={address} />}
             </>
           ) : (
             <>
@@ -94,8 +91,6 @@ export function PositionsPage() {
               </div>
               {emptyFiltered && <p className="tier-b">{format('positions.emptyFiltered', { chain: book.chain.name })}</p>}
               <PositionsSummary read={loans} meta={meta} />
-              {side !== 'borrowed' && <LadderSection read={book.loans} meta={meta} />}
-              {side !== 'borrowed' && address && <GoalsSection read={book.loans} meta={meta} chainId={book.chain.chainId} wallet={address} />}
               <PayoutsSection read={payouts} />
               <LoansSection read={loans} meta={meta} unit={book.numeraire.data ?? text('home.exposureUnit')} />
               <EndedSection read={ended} meta={meta} payoutKeys={payoutKeys} />
@@ -104,6 +99,12 @@ export function PositionsPage() {
           {/* #3624: shown with or without loans, since a funded Auto-lend
               that has lent nothing yet is still money of the wallet's. */}
           <AutoLendSection />
+          {(emptyAll || side !== 'borrowed') && address && (
+            <section className="position-tools" aria-label={text('positions.lendingTools')}>
+              <LadderSection read={book.loans} meta={meta} />
+              <GoalsSection read={book.loans} meta={meta} chainId={book.chain.chainId} wallet={address} />
+            </section>
+          )}
           <p>
             <Link to="/activity" data-testid="positions-activity-link">
               {text('activity.fromHere')}
