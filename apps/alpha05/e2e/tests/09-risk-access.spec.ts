@@ -65,6 +65,8 @@ test('taking an offer the risk level does not cover: the review raises it in pla
   await page.getByTestId('pick-lending').locator('select').selectOption(WETH);
   await page.getByTestId('pick-collateral').locator('select').selectOption(tliq);
 
+  // The connected wallet sees the requirement as soon as the pair is chosen.
+  await expect(page.getByTestId('pair-readiness')).toContainText('This pair needs a higher risk level.', { timeout: 60_000 });
   // The row says a step is needed and keeps the review one tap away.
   const row = page.locator(`[data-offer-id="${offerId}"]`);
   await expect(row).toHaveAttribute('data-risk-step', 'true', { timeout: 60_000 });

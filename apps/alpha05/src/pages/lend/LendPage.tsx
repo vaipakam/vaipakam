@@ -20,6 +20,7 @@ import { useTerms } from '../../shared/terms/useTerms';
 import { useTermsGate } from '../../shared/terms/useTermsGate';
 import { useStoredValue, useTxEntry } from '../../shared/tx/txStore';
 import { Notice } from '../../shared/ui/Notice';
+import { PairReadinessHint } from '../../shared/risk/PairReadinessHint';
 import { StepNav } from '../../shared/ui/StepNav';
 import { useAssetStandard } from '../../shared/nft/useStandard';
 import { TakeNowChoice } from '../../shared/post/TakeNowChoice';
@@ -277,6 +278,9 @@ export function LendPage() {
       )}
       {chain && connected && walletChain !== null && !flowOpen && (
         <PairPicker key={chain.chainId} role="lender" chain={chain} meta={meta} lending={pair.lending} collateral={pair.collateral} onChange={setPair} />
+      )}
+      {offerPair && !flowOpen && walletChain && own && (
+        <PairReadinessHint chain={walletChain} own={own} lending={offerPair.lending} collateral={offerPair.collateral} />
       )}
       {chain && ready && !flowOpen && connected && walletChain !== null && <MatchingOffers role="lender" view={view} meta={meta} onTake={take} takeDisabled={takeDisabled} />}
       {chain && ready && !flowOpen && connected && walletChain !== null && (
