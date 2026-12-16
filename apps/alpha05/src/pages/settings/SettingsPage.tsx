@@ -58,8 +58,15 @@ export function SettingsPage() {
     <main className="page settings" aria-labelledby="settings-title">
       <h1 id="settings-title">{text('settings.title')}</h1>
 
+      <nav className="settings-jumps" aria-label={text('settings.sections')}>
+        <a href="#settings-display">{text('settings.displayTitle')}</a>
+        {own && chain && <a href="#settings-risk">{text('riskSettings.title')}</a>}
+        <a href="#settings-alerts">{text('settings.alertsTitle')}</a>
+        <a href="#settings-privacy">{text('settings.privacyTitle')}</a>
+      </nav>
+
       <details className="settings-disclosure" open data-testid="settings-display">
-        <summary><h2>{text('settings.displayTitle')}</h2></summary>
+        <summary id="settings-display"><h2>{text('settings.displayTitle')}</h2></summary>
         <div className="settings-disclosure-body">
           <p className="tier-b">{text('settings.displayLead')}</p>
 
@@ -142,7 +149,7 @@ export function SettingsPage() {
       {own && chain && <ViewLinks chain={chain} own={own} />}
 
       <details className="settings-disclosure" data-testid="settings-alerts">
-        <summary><h2>{text('settings.alertsTitle')}</h2></summary>
+        <summary id="settings-alerts"><h2>{text('settings.alertsTitle')}</h2></summary>
         <div className="settings-disclosure-body">
           <p className="tier-b">{text('settings.alertsLead')}</p>
           <Link className="btn" to="/alerts">
@@ -152,7 +159,7 @@ export function SettingsPage() {
       </details>
 
       <details className="settings-disclosure" data-testid="settings-privacy">
-        <summary><h2>{text('settings.privacyTitle')}</h2></summary>
+        <summary id="settings-privacy"><h2>{text('settings.privacyTitle')}</h2></summary>
         <div className="settings-disclosure-body">
           <p className="tier-b" data-testid="settings-diagnostics">
             {text('settings.diagnosticsNone')}

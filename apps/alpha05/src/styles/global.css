@@ -2222,8 +2222,24 @@ a.btn {
   }
 }
 
+.settings-jumps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.settings-jumps a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--taptarget);
+  padding-inline: 10px;
+}
+
 /* Vault (ACC-20, ACC-21): full addresses stay whole and copyable, wrapped
    inside the column instead of running off a phone screen. */
+.vault-guardian-address {
+  overflow-wrap: anywhere;
+}
 .vault-address code {
   display: block;
   padding: 10px 12px;

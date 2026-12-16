@@ -138,6 +138,9 @@ test('with a wallet: the Terms state on this network and the no-holding-discount
   const { page, account } = await launchWallet('freshLender');
   await page.goto('/settings');
   await connectWallet(page);
+  const jumps = page.getByRole('navigation', { name: 'Settings sections' });
+  await jumps.getByRole('link', { name: 'Risk access' }).click();
+  await expect(page.locator('#settings-risk')).toBeFocused();
   const terms = page.getByTestId('settings-terms');
   await expect(terms).toHaveAttribute('data-terms', 'none', { timeout: 30_000 });
   await expect(terms).toContainText('No Terms of Service are in force on');

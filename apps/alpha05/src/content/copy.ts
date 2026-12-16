@@ -2290,14 +2290,16 @@ export const copy = {
   reserve: {
     sectionTitle: B('Extension reserves'),
     reading: B('Looking for borrowings you set a reserve aside for…'),
-    discoveryFailed: A('The borrowings you set a reserve aside for could not be listed ({{reason}}), so none is shown as empty. Look up a running loan by its number below.'),
+    discoveryFailed: A('Extension reserves could not be listed ({{reason}}). Look up a running loan below.'),
     discoveryStale: A(
       'The borrowings you set a reserve aside for could not be listed again ({{reason}}). Shown below is the last list, so a reserve you set aside since may be missing, and none is shown as empty. Look up a running loan by its number below.',
     ),
     discoveryIncomplete: A('Only your most recent reserve history was listed, so an older reserve may be missing. A running loan can be looked up by its number below.'),
     chainReading: B('Reading the position tokens this wallet holds from the chain…'),
-    chainFound: A(
-      'Also read from the chain: the borrowings of the {{read}} position tokens this wallet holds, and {{remembered}} borrowings this browser showed you before. A borrower position you moved to another wallet, a reserve seen only in another browser, or a reserve left on a borrowing whose loans have all ended (the chain names a loan’s borrowing only while it runs) is not found this way, unless this browser showed it to you before. Look up a running loan by its number below.',
+    chainFound: A('Checked {{read}} position tokens and {{remembered}} saved borrowings. Some reserves may be missing.'),
+    chainFoundWhy: C(
+      'The chain can help find reserves from positions in this wallet and loans this browser has seen. Positions moved to another wallet can be missed. Once all loans in a borrowing end, this check may need a record saved by this browser. Look up a running loan by number.',
+      'extension-reserves',
     ),
     chainPartial: A(
       'This wallet holds {{held}} position tokens; {{read}} were read and {{unanswered}} reads gave no answer, so a reserve may be missing. A reserve left on a borrowing whose loans have all ended is not found from the chain either, unless this browser showed it to you before. Look up a running loan by its number below.',
@@ -4558,6 +4560,7 @@ export const copy = {
   },
   settings: {
     title: B('Settings'),
+    sections: B('Settings sections'),
     displayTitle: B('Display'),
     displayLead: B('These settings need no wallet and stay in this browser.'),
     modeTitle: B('Mode'),
@@ -5892,14 +5895,16 @@ export const copy = {
     indexNetwork: B('the index did not answer'),
     indexStatus: B('the index refused the request'),
     indexShape: B('the index answered in a form this app cannot read'),
-    discoveryFailed: A('The loans you sold could not be listed ({{reason}}), so none is shown as empty. Look one up by its number below.'),
+    discoveryFailed: A('Loans you sold could not be listed ({{reason}}). Look up a loan number below.'),
     discoveryStale: A(
       'The loans you sold could not be listed again ({{reason}}). Shown below is the last list, so a loan you sold since may be missing, and none is shown as empty. Look one up by its number below.',
     ),
     discoveryIncomplete: A('Only your most recent seller history was listed, so an older loan you sold may be missing. Look it up by its number below.'),
     chainReading: B('Reading the position tokens this wallet holds from the chain…'),
-    chainFound: A(
-      'Also read from the chain: the {{read}} position tokens this wallet holds, and {{remembered}} loans this browser showed you before. A position you sold and then moved to another wallet, or saw only in another browser, is not found this way. Look it up by its number below.',
+    chainFound: A('Also read from the chain. Checked {{read}} position tokens and {{remembered}} saved loans. Some claims may be missing.'),
+    chainFoundWhy: C(
+      'The app looks at position tokens in this wallet and loans this browser has seen. It can miss sold positions you moved to another wallet or only saw in another browser. Enter the loan number to check its claim directly on the chain.',
+      'seller-interest',
     ),
     chainPartial: A(
       'This wallet holds {{held}} position tokens; {{read}} were read and {{unanswered}} gave no answer, so a loan you sold may be missing. Look it up by its number below.',
