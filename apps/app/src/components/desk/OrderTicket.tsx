@@ -187,7 +187,7 @@ export function OrderTicket({
   const { address, walletChain, readChain, onSupportedChain } = useActiveChain();
   const { data: walletClient } = useWalletClient();
   const publicClient = usePublicClient({ chainId: walletChain?.chainId });
-  const { write } = useDiamondWrite();
+  const { write, checkOpening } = useDiamondWrite();
   const termsVerdict = useTermsBlockNonExitWrites();
   const { setOpen } = useWalletModal();
   const permit2 = usePermit2Signing();
@@ -668,6 +668,9 @@ export function OrderTicket({
             : copy.desk.ticket.expiryInvalid,
         );
       }
+      // #4431 rule C — the opening rule before any prompt: the copy never
+      // asks for an approval or a permit for an offer it would refuse.
+      await checkOpening('createOffer', [payload, 0n]);
       // Re-screen the wallet live before any approval can mine.
       await assertWalletNotSanctionedLive(
         publicClient,

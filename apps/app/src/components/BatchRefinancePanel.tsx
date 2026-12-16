@@ -127,7 +127,7 @@ export function BatchRefinancePanel({
   const { data: walletClient } = useWalletClient();
   const publicClient = usePublicClient({ chainId: walletChain?.chainId });
   const queryClient = useQueryClient();
-  const { write } = useDiamondWrite();
+  const { write, checkOpening } = useDiamondWrite();
   const termsVerdict = useTermsBlockNonExitWrites();
   // #4240 — the Terms check can wait for a read that has not landed yet;
   // the review and send buttons stay off meanwhile, so a second click
@@ -249,6 +249,14 @@ export function BatchRefinancePanel({
     const reviewed = new Map(
       plans.filter((p): p is ReadyPlan => p.kind === 'ready').map((p) => [p.loanId, p]),
     );
+    // #4431 rule C — the opening rule for every request before the first
+    // prompt of the batch (the approvals, the permits), not only at the send.
+    try {
+      for (const p of reviewed.values()) await checkOpening('createOffer', [p.payload, 0n]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      return;
+    }
     // The late re-check refuses a loan whose bound or spare amount grew,
     // so every loan sent needs at most what these totals checked and
     // approved.
