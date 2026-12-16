@@ -7552,7 +7552,7 @@ export const copy = {
       NetworkClosing: A('This network is closing, so no new loan may start on it. Loans already open run to their own end, and repaying, claiming and withdrawing stay open.'),
       TakeoverOffer: A("This request is reserved for taking over a named loan and can't be accepted or matched."),
       ExposureLimitReached: A(
-        'This loan would take the total pledged in its collateral asset past the platform’s limit for that asset now, so it cannot start. The room can come back as other loans in that asset close, or as the asset proves deeper markets.',
+        'This loan would exceed the limit for this collateral. Choose another loan or try again after collateral is released.',
       ),
       PledgeRecordShort: A(
         'New loans against this collateral asset are stopped until the platform’s record of the total pledged in it is corrected, so this loan cannot start now. Loans already open are not affected.',
