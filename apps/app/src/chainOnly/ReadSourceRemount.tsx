@@ -14,6 +14,7 @@
 import { Fragment, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import { copy } from '../content/copy';
+import { StandingApprovalNotice } from './StandingApprovalNotice';
 import { onReadAgain, subscribeWalletReadSource, walletReadGeneration } from './walletReads';
 
 export function ReadSourceRemount({ children }: { children: ReactNode }) {
@@ -60,6 +61,7 @@ export function ChainOnlyRemount({ children }: { children: ReactNode }) {
           {copy.chainOnlyCopy.formReset}
         </div>
       ) : null}
+      <StandingApprovalNotice />
       <Fragment key={generation}>{children}</Fragment>
     </>
   );

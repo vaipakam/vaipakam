@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createPublicClient, custom, fallback } from 'viem';
 import { mainnet } from 'viem/chains';
 import { QueryClient } from '@tanstack/react-query';
+import { copy } from '../content/copy';
 import {
   assertFiguresReadThroughWallet,
   beginFlow,
@@ -15,6 +16,7 @@ import {
   setWalletReadSource,
   walletFirst,
   walletReadChainId,
+  walletReadGeneration,
   WALLET_READ_TIMEOUT_MS,
 } from './walletReads';
 
@@ -38,7 +40,7 @@ describe('the copy reads through the wallet first (#4431)', () => {
 
   it('reads from the wallet when it is on the same chain, and never from the public endpoint', async () => {
     const wallet = { request: vi.fn(async () => '0x20') };
-    setWalletReadSource({ provider: wallet, chainId: 1 });
+    setWalletReadSource({ provider: wallet, chainId: 1, account: '0x01' });
     expect(walletReadChainId()).toBe(1);
     const { client, publicRequest } = clientWith(() => '0x10');
     expect(await client.getBlockNumber({ cacheTime: 0 })).toBe(32n);
@@ -48,7 +50,7 @@ describe('the copy reads through the wallet first (#4431)', () => {
 
   it('reads from the public endpoint when the wallet is on another chain', async () => {
     const wallet = { request: vi.fn(async () => '0x20') };
-    setWalletReadSource({ provider: wallet, chainId: 8453 });
+    setWalletReadSource({ provider: wallet, chainId: 8453, account: '0x01' });
     const { client } = clientWith(() => '0x10');
     expect(await client.getBlockNumber({ cacheTime: 0 })).toBe(16n);
     expect(wallet.request).not.toHaveBeenCalled();
@@ -56,7 +58,7 @@ describe('the copy reads through the wallet first (#4431)', () => {
 
   it('never sends a signing method to the wallet through the read path', async () => {
     const wallet = { request: vi.fn(async () => '0xsig') };
-    setWalletReadSource({ provider: wallet, chainId: 1 });
+    setWalletReadSource({ provider: wallet, chainId: 1, account: '0x01' });
     const { client } = clientWith(() => {
       throw new Error('public refused');
     });
@@ -70,7 +72,7 @@ describe('the copy reads through the wallet first (#4431)', () => {
     vi.useFakeTimers();
     try {
       const wallet = { request: vi.fn(() => new Promise<never>(() => {})) };
-      setWalletReadSource({ provider: wallet, chainId: 1 });
+      setWalletReadSource({ provider: wallet, chainId: 1, account: '0x01' });
       const { client, publicRequest } = clientWith(() => '0x10');
       const read = client.getBlockNumber({ cacheTime: 0 });
       await vi.advanceTimersByTimeAsync(WALLET_READ_TIMEOUT_MS + 1);
@@ -88,7 +90,7 @@ describe('the copy reads through the wallet first (#4431)', () => {
         throw Object.assign(new Error('execution reverted'), { code: 3, data: '0x' });
       }),
     };
-    setWalletReadSource({ provider: wallet, chainId: 1 });
+    setWalletReadSource({ provider: wallet, chainId: 1, account: '0x01' });
     const { client, publicRequest } = clientWith(() => '0x');
     await expect(client.call({ to: '0x0000000000000000000000000000000000000001', data: '0x' })).rejects.toThrow();
     expect(publicRequest).not.toHaveBeenCalled();
@@ -105,7 +107,7 @@ describe('figures put into a transaction were read through the wallet (#4431, Se
 
   it('refuses while the wallet is not the read source on the signing chain', () => {
     expect(() => assertFiguresReadThroughWallet({ chain: { id: 1 } }, beginFlow(), CHAIN_ONLY)).toThrow(FiguresNotFromWalletError);
-    setWalletReadSource({ provider: { request: async () => '0x1' }, chainId: 8453 });
+    setWalletReadSource({ provider: { request: async () => '0x1' }, chainId: 8453, account: '0x01' });
     expect(() => assertFiguresReadThroughWallet({ chain: { id: 1 } }, beginFlow(), CHAIN_ONLY)).toThrow(FiguresNotFromWalletError);
   });
 
@@ -122,7 +124,7 @@ describe('figures put into a transaction were read through the wallet (#4431, Se
     expect(publicReadMethods(1)).toEqual(['eth_blockNumber']);
     // The wallet connects: the record clears and the cache is told to re-read.
     const wallet = { request: vi.fn(async () => '0x20') };
-    setWalletReadSource({ provider: wallet, chainId: 1 });
+    setWalletReadSource({ provider: wallet, chainId: 1, account: '0x01' });
     expect(readAgainSeen).toHaveBeenCalled();
     expect(publicReadMethods(1)).toEqual([]);
     // The re-read goes through the wallet, and the send may go ahead.
@@ -138,7 +140,7 @@ describe('figures put into a transaction were read through the wallet (#4431, Se
         throw Object.assign(new Error('internal error'), { code: -32603 });
       }),
     };
-    setWalletReadSource({ provider: wallet, chainId: 1 });
+    setWalletReadSource({ provider: wallet, chainId: 1, account: '0x01' });
     const client = createPublicClient({
       chain: mainnet,
       transport: fallback([walletFirst(1), countedPublic(1, custom({ request: async () => '0x10' }, { retryCount: 0 }))]),
@@ -157,7 +159,7 @@ describe('figures put into a transaction were read through the wallet (#4431, Se
     });
     const pending = client.getBlockNumber({ cacheTime: 0 });
     await Promise.resolve();
-    setWalletReadSource({ provider: { request: async () => '0x20' }, chainId: 1 });
+    setWalletReadSource({ provider: { request: async () => '0x20' }, chainId: 1, account: '0x01' });
     answer('0x10');
     await pending;
     expect(publicReadMethods(1)).toEqual([]);
@@ -177,7 +179,7 @@ describe('late answers never reach the new generation (#4431, Security #4636 r3)
       .fetchQuery({ queryKey: key, queryFn: () => new Promise<string>((r) => (answer = r)) })
       .catch((e: unknown) => e);
     await Promise.resolve();
-    setWalletReadSource({ provider: { request: async () => '0x1' }, chainId: 1 });
+    setWalletReadSource({ provider: { request: async () => '0x1' }, chainId: 1, account: '0x01' });
     answer('read before the read-again');
     await before;
     await new Promise((r) => setTimeout(r, 0));
@@ -186,5 +188,33 @@ describe('late answers never reach the new generation (#4431, Security #4636 r3)
     await queryClient.fetchQuery({ queryKey: key, queryFn: async () => 'read through the wallet' });
     expect(queryClient.getQueryData(key)).toBe('read through the wallet');
     off();
+  });
+});
+
+describe('the account is part of the read source (#4431, Security #4636 r3)', () => {
+  const CHAIN_ONLY = { VITE_BUILD_MODE: 'chain-only' };
+  afterEach(() => setWalletReadSource(null));
+
+  it('reads again and refuses a started step when only the account changes', () => {
+    const provider = { request: async () => '0x1' };
+    setWalletReadSource({ provider, chainId: 1, account: '0x00000000000000000000000000000000000000aa' });
+    const before = walletReadGeneration();
+    const flow = beginFlow();
+    expect(() => assertFiguresReadThroughWallet({ chain: { id: 1 } }, flow, CHAIN_ONLY)).not.toThrow();
+
+    // The same provider on the same chain, now answering for another account.
+    setWalletReadSource({ provider, chainId: 1, account: '0x00000000000000000000000000000000000000bb' });
+    expect(walletReadGeneration()).toBe(before + 1);
+    expect(() => assertFiguresReadThroughWallet({ chain: { id: 1 } }, flow, CHAIN_ONLY)).toThrow(
+      copy.chainOnlyCopy.figuresReadAgain,
+    );
+  });
+
+  it('keeps the generation when the same account is reported again in another case', () => {
+    const provider = { request: async () => '0x1' };
+    setWalletReadSource({ provider, chainId: 1, account: '0x00000000000000000000000000000000000000aa' });
+    const before = walletReadGeneration();
+    setWalletReadSource({ provider, chainId: 1, account: '0x00000000000000000000000000000000000000AA' });
+    expect(walletReadGeneration()).toBe(before);
   });
 });

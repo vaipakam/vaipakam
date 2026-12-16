@@ -5037,7 +5037,13 @@
       "figuresFromPublic": "此网络上的部分数字是从公共端点读取的，而不是你的钱包。请使用页面顶部的“通过你的钱包重新读取”，核对数字后再试一次。",
       "formReset": "已通过新的读取来源重新读取数字，因此此表单已重置。请核对数字后重新填写。",
       "readsOther": "此页面在 {{chain}} 上的读取发往了一个公共端点（{{host}}），该端点能看到你查询的内容。",
-      "figuresReadAgain": "数字已重新读取；请重新开始此步骤。"
+      "figuresReadAgain": "数字已重新读取；请重新开始此步骤。",
+      "standingApproval": "数字重新读取时，一个步骤在恢复其对平台的 {{token}} 授权之前被停止。该授权现在为 {{amount}}。",
+      "standingApprovalUnread": "数字重新读取时，一个步骤在恢复其对平台的 {{token}} 授权之前被停止。目前无法读取该授权；请在你的钱包中查看。",
+      "standingApprovalSwitch": "请将钱包切换到 {{chain}} 以移除它。",
+      "standingApprovalRemove": "移除此授权",
+      "standingApprovalKeep": "保留",
+      "standingApprovalRemoving": "正在移除…"
     },
     "copyTerms": {
       "pageTitle": "服务条款",
