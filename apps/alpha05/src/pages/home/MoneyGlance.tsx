@@ -63,6 +63,7 @@ export function MoneyGlance({ book }: { book: PositionBookRead }) {
           <WhyLink
             summaryKey="glance.asOf"
             detailKey="glance.asOfWhy"
+            extra={text('glance.sources')}
             vars={{ block: glance.asOf.block.toString(), when: formatUtc(glance.asOf.at) }}
           />
         </div>

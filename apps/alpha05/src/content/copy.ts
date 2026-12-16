@@ -1671,6 +1671,7 @@ export const copy = {
     reading: B('Reading…'),
     loadFailed: A('Your money at a glance could not be loaded. Reload the page to try again.'),
     asOf: B('Valued as of block {{block}} · {{when}}'),
+    sources: B('Balances may be a few blocks apart.'),
     asOfWhy: C(
       'The app values assets and debt using protocol prices at this block. Balances can come from reads a few blocks apart. The app rounds assets down and debt up.',
       'home-start',
