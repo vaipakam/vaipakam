@@ -10,7 +10,9 @@
  * confirmed in this browser stops the step with no prompt
  * (`UnknownDelegation`), and the wallet notice names the delegate. The owner
  * confirms a delegation they set themselves once per wallet, network and
- * delegate; a changed delegate asks again.
+ * delegate; a changed delegate asks again. A delegate listed as a wallet
+ * provider's own smart account on that network (`chain/knownDelegators.ts`,
+ * e.g. MetaMask's) needs no confirmation and does not stop the step.
  *
  * The app never asks for an EIP-7702 authorization itself
  * (`delegation.test.ts` holds that over the source).

@@ -3,7 +3,9 @@
  * key wallet is delegated to a contract its owner has not confirmed in this
  * browser, a tier-A danger notice names the delegate, says what it can do
  * and that the app signs nothing until it is confirmed, and offers "I set
- * this delegation". A confirmed delegate is still named, quietly; an
+ * this delegation". A wallet provider's own smart account delegate
+ * (`chain/knownDelegators.ts`) is named calmly with no confirmation, and a
+ * confirmed delegate is still named, quietly; an
  * unreadable code is said to be unread. The read refreshes on the
  * own-state interval, so a delegation set while the page is open shows.
  */
@@ -46,6 +48,13 @@ export function DelegationNotice({ account, chain }: { account: Hex; chain: Supp
       <p className="tier-a" data-testid="delegation-unread">
         {format('delegation.unread', { chain: chain.name })}
       </p>
+    );
+  }
+  if (s.kind === 'wallet') {
+    return (
+      <div data-testid="delegation-wallet" data-delegate={s.delegate}>
+        <WhyLink summaryKey="delegation.wallet" detailKey="delegation.walletWhy" vars={{ provider: s.provider, delegate: s.delegate, chain: chain.name }} />
+      </div>
     );
   }
   if (s.kind === 'confirmed') {

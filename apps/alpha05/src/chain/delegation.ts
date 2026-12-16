@@ -8,6 +8,7 @@
  * with the same rule in `chain/passkey/provider.ts`.
  */
 import { getAddress } from 'viem';
+import { walletProviderDelegator } from './knownDelegators';
 
 type Hex = `0x${string}`;
 
@@ -68,16 +69,21 @@ export function confirmDelegate(chainId: number, account: Hex, delegate: Hex, st
 }
 
 /** What the wallet's code says about a delegation now. `unread`: the code
- *  could not be read, so nothing is known either way. */
+ *  could not be read, so nothing is known either way. `wallet`: the
+ *  delegate is the wallet provider's own smart account on this network
+ *  (`knownDelegators.ts`), so it needs no confirmation. */
 export type DelegationState =
   | { kind: 'none' }
+  | { kind: 'wallet'; delegate: Hex; provider: string }
   | { kind: 'confirmed'; delegate: Hex }
   | { kind: 'unknown'; delegate: Hex; confirmed: Hex | null }
   | { kind: 'unread' };
 
-export function delegationState(code: Hex | undefined, confirmed: Hex | null): DelegationState {
+export function delegationState(code: Hex | undefined, confirmed: Hex | null, chainId: number): DelegationState {
   const delegate = delegateFromCode(code);
   if (delegate === null) return { kind: 'none' };
+  const provider = walletProviderDelegator(chainId, delegate);
+  if (provider !== null) return { kind: 'wallet', delegate, provider };
   if (confirmed !== null && confirmed.toLowerCase() === delegate.toLowerCase()) return { kind: 'confirmed', delegate };
   return { kind: 'unknown', delegate, confirmed };
 }
@@ -105,7 +111,7 @@ export async function readDelegation(
   let state: DelegationState;
   try {
     const code = await getCode({ address: account });
-    state = delegationState(code, confirmedDelegate(chainId, account, store));
+    state = delegationState(code, confirmedDelegate(chainId, account, store), chainId);
   } catch {
     state = { kind: 'unread' };
   }
