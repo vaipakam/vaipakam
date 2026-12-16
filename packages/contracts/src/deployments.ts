@@ -92,6 +92,7 @@ export interface DeploymentFacets {
   basketLiquidationFacet?: HexAddress;
   basketReduceFacet?: HexAddress;
   basketMatchFacet?: HexAddress;
+  basketSlotMatchFacet?: HexAddress;
   offerCreateFacet?: HexAddress;
   /** Pre-#67 deploys carried a single `offerFacet`; post-#67 deploys
    *  write `offerCreateFacet` + `offerAcceptFacet` instead. Kept so the

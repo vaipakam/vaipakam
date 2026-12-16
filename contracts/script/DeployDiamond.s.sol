@@ -42,6 +42,7 @@ import {BasketAcceptFacet} from "../src/facets/BasketAcceptFacet.sol";
 import {BasketSignedOfferFacet} from "../src/facets/BasketSignedOfferFacet.sol";
 import {BasketSlotFacet} from "../src/facets/BasketSlotFacet.sol";
 import {BasketMatchFacet} from "../src/facets/BasketMatchFacet.sol";
+import {BasketSlotMatchFacet} from "../src/facets/BasketSlotMatchFacet.sol";
 import {BasketSaleFacet} from "../src/facets/BasketSaleFacet.sol";
 import {BasketLiquidationFacet} from "../src/facets/BasketLiquidationFacet.sol";
 import {BasketReduceFacet} from "../src/facets/BasketReduceFacet.sol";
@@ -529,6 +530,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         BasketReduceFacet basketReduceFacet = BasketReduceFacet(ArtifactDeploy.deploy(type(BasketReduceFacet).name));
         // #4537 A3b-2 — matching a lender basket offer with a borrower basket offer.
         BasketMatchFacet basketMatchFacet = BasketMatchFacet(ArtifactDeploy.deploy(type(BasketMatchFacet).name));
+        BasketSlotMatchFacet basketSlotMatchFacet =
+            BasketSlotMatchFacet(ArtifactDeploy.deploy(type(BasketSlotMatchFacet).name));
         RepayFacet repayFacet = RepayFacet(ArtifactDeploy.deploy(type(RepayFacet).name));
         RepayPeriodicFacet repayPeriodicFacet = RepayPeriodicFacet(ArtifactDeploy.deploy(type(RepayPeriodicFacet).name));
         SwapToRepayFacet swapToRepayFacet = SwapToRepayFacet(ArtifactDeploy.deploy(type(SwapToRepayFacet).name));
@@ -845,7 +848,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
         // ── Step 3: Build facet cuts ────────────────────────────────────
         // 37 facets (DiamondCutFacet already added by constructor)
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](173);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](174);
 
         cuts[0] = _buildCut(address(loupeFacet), _getLoupeSelectors());
         cuts[1] = _buildCut(address(ownershipFacet), _getOwnershipSelectors());
@@ -1055,6 +1058,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         cuts[171] = _buildCut(address(basketReduceFacet), _getBasketReduceSelectors());
         // #4537 A3b-2 — the basket match.
         cuts[172] = _buildCut(address(basketMatchFacet), _getBasketMatchSelectors());
+        cuts[173] = _buildCut(address(basketSlotMatchFacet), _getBasketSlotMatchSelectors());
         cuts[26] = _buildCut(address(rewardReporterFacet), _getRewardReporterSelectors());
         cuts[27] = _buildCut(address(rewardAggregatorFacet), _getRewardAggregatorSelectors());
         cuts[28] = _buildCut(address(configFacet), _getConfigSelectors());
@@ -1791,6 +1795,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writeFacet("basketLiquidationFacet",  address(basketLiquidationFacet));
         Deployments.writeFacet("basketReduceFacet",       address(basketReduceFacet));
         Deployments.writeFacet("basketMatchFacet",        address(basketMatchFacet));
+        Deployments.writeFacet("basketSlotMatchFacet",    address(basketSlotMatchFacet));
         Deployments.writeFacet("repayFacet",              address(repayFacet));
         Deployments.writeFacet("repayPeriodicFacet",      address(repayPeriodicFacet));
         Deployments.writeFacet("swapToRepayFacet",        address(swapToRepayFacet));
@@ -2903,14 +2908,21 @@ contract DeployDiamond is Script, ArtifactRootBase {
     }
 
     /// @dev Selectors for `BasketMatchFacet` (#4537 A3b-2) — the basket
-    ///      match and its preview; the basket slot fill and its preview
-    ///      (A3d-2).
+    ///      match and its preview; the Diamond-only host of the basket
+    ///      slot's fill (A3d-2).
     function _getBasketMatchSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](4);
+        s = new bytes4[](3);
         s[0] = BasketMatchFacet.matchBasketOffers.selector;
         s[1] = BasketMatchFacet.previewBasketMatch.selector;
-        s[2] = BasketMatchFacet.matchBasketSlot.selector;
-        s[3] = BasketMatchFacet.previewBasketSlot.selector;
+        s[2] = BasketMatchFacet.fillBasketSlot.selector;
+    }
+
+    /// @dev Selectors for `BasketSlotMatchFacet` (#4537 A3d-2) — the fill of
+    ///      a borrower basket offer from a basket slot, and its preview.
+    function _getBasketSlotMatchSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](2);
+        s[0] = BasketSlotMatchFacet.matchBasketSlot.selector;
+        s[1] = BasketSlotMatchFacet.previewBasketSlot.selector;
     }
 
     /// @dev Selectors for `BasketSaleFacet` (#4537 part C) — the basket

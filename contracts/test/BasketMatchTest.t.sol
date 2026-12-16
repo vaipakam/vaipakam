@@ -5,6 +5,7 @@ import {SetupTest} from "./SetupTest.t.sol";
 import {BasketFacet} from "../src/facets/BasketFacet.sol";
 import {BasketOfferFacet} from "../src/facets/BasketOfferFacet.sol";
 import {BasketMatchFacet} from "../src/facets/BasketMatchFacet.sol";
+import {BasketSlotMatchFacet} from "../src/facets/BasketSlotMatchFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
@@ -24,6 +25,7 @@ import {LibIntentFill} from "../src/libraries/LibIntentFill.sol";
 import {SaleFloorFacet} from "../src/facets/SaleFloorFacet.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
+import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
 
@@ -319,7 +321,7 @@ contract BasketMatchTest is SetupTest {
     }
 
     function _previewSlot() internal view returns (LibOfferMatch.MatchResult memory) {
-        return BasketMatchFacet(address(diamond)).previewBasketSlot(lender, mockERC20, SLOT, B_OFFER, matcher, matcher);
+        return BasketSlotMatchFacet(address(diamond)).previewBasketSlot(lender, mockERC20, SLOT, B_OFFER, matcher, matcher);
     }
 
     /// @notice A slot and a borrower basket that agree preview `Ok` at the
@@ -351,7 +353,7 @@ contract BasketMatchTest is SetupTest {
         vm.expectRevert(
             abi.encodeWithSelector(LibLoanCollateral.BasketNotSupported.selector, LibEncumbrance.RELEASE_OFFER_BASKET)
         );
-        BasketMatchFacet(address(diamond)).matchBasketSlot(lender, mockERC20, SLOT, B_OFFER);
+        BasketSlotMatchFacet(address(diamond)).matchBasketSlot(lender, mockERC20, SLOT, B_OFFER);
     }
 
     /// @notice No slot: refused by the slot rule.
@@ -363,7 +365,7 @@ contract BasketMatchTest is SetupTest {
         assertEq(uint8(_previewSlot().errorCode), uint8(LibOfferMatch.MatchError.WrongOfferType), "preview");
         vm.prank(matcher);
         vm.expectRevert(LibIntentFill.LenderIntentInactive.selector);
-        BasketMatchFacet(address(diamond)).matchBasketSlot(lender, mockERC20, SLOT, B_OFFER);
+        BasketSlotMatchFacet(address(diamond)).matchBasketSlot(lender, mockERC20, SLOT, B_OFFER);
     }
 
     /// @notice A fill past the slot's exposure is refused before any price.
@@ -373,7 +375,7 @@ contract BasketMatchTest is SetupTest {
         _slotAged();
         vm.prank(matcher);
         vm.expectRevert(LibIntentFill.LenderIntentExposureExceeded.selector);
-        BasketMatchFacet(address(diamond)).matchBasketSlot(lender, mockERC20, SLOT, B_OFFER);
+        BasketSlotMatchFacet(address(diamond)).matchBasketSlot(lender, mockERC20, SLOT, B_OFFER);
     }
 
     /// @notice Each accepted leg's pair must be calm: a leg with no hourly
@@ -385,7 +387,7 @@ contract BasketMatchTest is SetupTest {
         _calm(_one(mockCollateralERC20)); // legC has none
         vm.prank(matcher);
         vm.expectRevert(abi.encodeWithSelector(OfferPriceGuardFacet.IntentPairNoCheckpoint.selector, mockERC20, legC));
-        BasketMatchFacet(address(diamond)).matchBasketSlot(lender, mockERC20, SLOT, B_OFFER);
+        BasketSlotMatchFacet(address(diamond)).matchBasketSlot(lender, mockERC20, SLOT, B_OFFER);
     }
 
     /// @notice A borrower leg the slot does not accept refuses the fill.
@@ -399,6 +401,13 @@ contract BasketMatchTest is SetupTest {
         assertEq(uint8(_previewSlot().errorCode), uint8(LibOfferMatch.MatchError.AssetMismatch), "preview");
         vm.prank(matcher);
         vm.expectRevert(LibOfferMatchExecute.AssetMismatch.selector);
-        BasketMatchFacet(address(diamond)).matchBasketSlot(lender, mockERC20, SLOT, B_OFFER);
+        BasketSlotMatchFacet(address(diamond)).matchBasketSlot(lender, mockERC20, SLOT, B_OFFER);
+    }
+
+    /// @notice The basket fill host refuses any caller but the Diamond.
+    function test_fillBasketSlotIsDiamondOnly() public {
+        LibVaipakam.Offer memory L;
+        vm.expectRevert(IVaipakamErrors.UnauthorizedCrossFacetCall.selector);
+        BasketMatchFacet(address(diamond)).fillBasketSlot(L, new LibVaipakam.BasketLeg[](0), B_OFFER, matcher, SLOT);
     }
 }

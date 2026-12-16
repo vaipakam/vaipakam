@@ -77,7 +77,7 @@
       "issue": "#4537",
       "why": "the match of a lender basket offer with a borrower basket offer; the keeper's basket pass is part D of the basket work and ships disarmed"
     },
-    "BasketMatchFacet.matchBasketSlot(address,address,uint8,uint256)": {
+    "BasketSlotMatchFacet.matchBasketSlot(address,address,uint8,uint256)": {
       "class": "gap",
       "issue": "#4537",
       "why": "the fill of a borrower basket offer from a lender's basket slot; the keeper's basket pass is part D of the basket work and ships disarmed"
