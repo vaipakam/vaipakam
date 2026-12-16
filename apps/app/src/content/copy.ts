@@ -271,6 +271,13 @@ const copySource = {
       `The independent security check for this deal's {{leg}} could not run. Try again in a moment — accepting is held back until the token can be verified.`,
       ['leg'],
     ),
+    // #4431 — the chain-only copy does not run the independent check.
+    copyNotRun:
+      'This copy does not run the independent security check, so this token is not verified here. Curated tokens can still be used here; for other tokens, use the main site when it is back.',
+    copyGateNotRun: tmpl(
+      `This copy does not run the independent security check, so this deal's {{leg}} is not verified here and the deal is held back. Curated tokens can still be used here; for other tokens, use the main site when it is back.`,
+      ['leg'],
+    ),
     gateUnsupported: tmpl(
       `The independent security check does not cover this network (test networks are not indexed), so this deal's {{leg}} was not screened. Extra care: only accept tokens you trust.`,
       ['leg'],
@@ -1378,6 +1385,15 @@ const copySource = {
   chainOnlyCopy: {
     title: 'This copy of the app reads only the chain',
     body: 'It reads through your wallet or public network endpoints, and those endpoints see what you look up. Features that need our services are off here. This copy connects only to wallets in your browser (a desktop extension, or a mobile wallet’s own browser). QR-code connections are not offered here.',
+    // Where this screen's reads go (#4431 ruling A): the wallet first, then a public endpoint.
+    readsWallet: tmpl(
+      'Reads on {{chain}} go to your wallet first. Anything your wallet cannot answer goes to a public endpoint ({{host}}), which sees what you look up.',
+      ['chain', 'host'],
+    ),
+    readsPublic: tmpl(
+      'Reads on {{chain}} go to a public endpoint ({{host}}), which sees what you look up. Connect a wallet on {{chain}} to read through your wallet instead.',
+      ['chain', 'host'],
+    ),
     // The copy's own wallet picker (ConnectKit's modal cannot run under its page policy).
     walletConnected: 'Wallet connected',
     disconnect: 'Disconnect',

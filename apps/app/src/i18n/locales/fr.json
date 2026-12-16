@@ -240,7 +240,9 @@
       "tierHeld": "Ses pools mesurent le niveau {{measured}}, mais le plafond de confiance de la plateforme pour ce jeton est le niveau {{confirmed}} : le niveau le plus bas s’applique donc.",
       "tierConfidenceHelp": "Niveau de confiance : acquis grâce à des relevés de profondeur enregistrés on-chain chaque heure (sur Ethereum, au moins toutes les 3 heures une fois acquis, ou toutes les 4 quand le gas est très élevé). Le keeper peut le maintenir plus bas immédiatement, jamais le relever.",
       "tierUnread": "Nous n’avons pas pu lire le niveau de liquidité de ce jeton pour l’instant.",
-      "rankLine": "Classé n° {{rank}} par taille de marché dans la liste {{source}} du {{date}}. Données de {{source}}."
+      "rankLine": "Classé n° {{rank}} par taille de marché dans la liste {{source}} du {{date}}. Données de {{source}}.",
+      "copyNotRun": "Cette copie n’exécute pas la vérification de sécurité indépendante : ce jeton n’est donc pas vérifié ici. Les jetons sélectionnés restent utilisables ici ; pour les autres jetons, utilisez le site principal quand il sera de retour.",
+      "copyGateNotRun": "Cette copie n’exécute pas la vérification de sécurité indépendante : {{leg}} de cette opération n’est donc pas vérifié ici et l’opération est retenue. Les jetons sélectionnés restent utilisables ici ; pour les autres jetons, utilisez le site principal quand il sera de retour."
     },
     "signing": {
       "intro_zero": "Vous confirmerez {{count}} fois dans votre wallet, dans cet ordre :",
@@ -5026,7 +5028,9 @@
       "agreedRates": "Taux convenus sur la période",
       "noWallets": "Aucun portefeuille n’a été trouvé dans ce navigateur. Cette copie fonctionne avec une extension de portefeuille de bureau, ou sur un téléphone dans le navigateur intégré de votre application de portefeuille : copiez ce lien et ouvrez-le là.",
       "copyLink": "Copier ce lien",
-      "linkCopied": "Lien copié"
+      "linkCopied": "Lien copié",
+      "readsWallet": "Les lectures sur {{chain}} passent d’abord par votre portefeuille. Ce à quoi votre portefeuille ne peut pas répondre passe par un point d’accès public ({{host}}), qui voit ce que vous consultez.",
+      "readsPublic": "Les lectures sur {{chain}} passent par un point d’accès public ({{host}}), qui voit ce que vous consultez. Connectez un portefeuille sur {{chain}} pour lire via votre portefeuille."
     }
   },
   "contractError": {

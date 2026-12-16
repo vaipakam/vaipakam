@@ -205,6 +205,8 @@
       "pickerUnsupported": "The independent security check does not cover this network (test networks are not indexed). Extra care: only use tokens you deployed or trust.",
       "gateBlock": "This deal's {{leg}} failed an independent security check: {{reasons}}. Accepting it is disabled — a token like this can be impossible to sell or transfer no matter what the deal terms say.",
       "gateUnknown": "The independent security check for this deal's {{leg}} could not run. Try again in a moment — accepting is held back until the token can be verified.",
+      "copyNotRun": "This copy does not run the independent security check, so this token is not verified here. Curated tokens can still be used here; for other tokens, use the main site when it is back.",
+      "copyGateNotRun": "This copy does not run the independent security check, so this deal's {{leg}} is not verified here and the deal is held back. Curated tokens can still be used here; for other tokens, use the main site when it is back.",
       "gateUnsupported": "The independent security check does not cover this network (test networks are not indexed), so this deal's {{leg}} was not screened. Extra care: only accept tokens you trust.",
       "gateWarn": "Heads up on this deal's {{leg}}: {{reasons}}. Make sure you understand these before you continue.",
       "gateChanged": "The security check on this deal's {{leg}} reports new findings since you reviewed it. Nothing was signed. The review above now shows the update — read it and tick the consent box again if you still want to proceed.",
@@ -695,6 +697,8 @@
     "chainOnlyCopy": {
       "title": "This copy of the app reads only the chain",
       "body": "It reads through your wallet or public network endpoints, and those endpoints see what you look up. Features that need our services are off here. This copy connects only to wallets in your browser (a desktop extension, or a mobile wallet’s own browser). QR-code connections are not offered here.",
+      "readsWallet": "Reads on {{chain}} go to your wallet first. Anything your wallet cannot answer goes to a public endpoint ({{host}}), which sees what you look up.",
+      "readsPublic": "Reads on {{chain}} go to a public endpoint ({{host}}), which sees what you look up. Connect a wallet on {{chain}} to read through your wallet instead.",
       "walletConnected": "Wallet connected",
       "disconnect": "Disconnect",
       "close": "Close",

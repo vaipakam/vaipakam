@@ -240,7 +240,9 @@
       "tierHeld": "Seine Pools messen Stufe {{measured}}, aber die Vertrauensobergrenze der Plattform für diesen Token ist Stufe {{confirmed}}, daher gilt die niedrigere Stufe.",
       "tierConfidenceHelp": "Vertrauensstufe: verdient aus Tiefenmessungen, die stündlich on-chain festgehalten werden (auf Ethereum mindestens alle 3 Stunden, sobald sie verdient ist, bei sehr hohen Gasgebühren alle 4). Der Keeper kann sie sofort niedriger halten, aber nie anheben.",
       "tierUnread": "Wir konnten die Liquiditätsstufe dieses Tokens gerade nicht lesen.",
-      "rankLine": "Platz {{rank}} nach Marktgröße in der {{source}}-Liste vom {{date}}. Daten von {{source}}."
+      "rankLine": "Platz {{rank}} nach Marktgröße in der {{source}}-Liste vom {{date}}. Daten von {{source}}.",
+      "copyNotRun": "Diese Kopie führt die unabhängige Sicherheitsprüfung nicht aus, daher ist dieser Token hier nicht geprüft. Ausgewählte Tokens können hier weiter genutzt werden; für andere Tokens nutze die Hauptseite, sobald sie wieder erreichbar ist.",
+      "copyGateNotRun": "Diese Kopie führt die unabhängige Sicherheitsprüfung nicht aus, daher ist {{leg}} dieses Geschäfts hier nicht geprüft und das Geschäft wird zurückgehalten. Ausgewählte Tokens können hier weiter genutzt werden; für andere Tokens nutze die Hauptseite, sobald sie wieder erreichbar ist."
     },
     "signing": {
       "intro_zero": "Sie bestätigen {{count}} Mal in Ihrer Wallet, in dieser Reihenfolge:",
@@ -5026,7 +5028,9 @@
       "agreedRates": "Vereinbarte Zinssätze im Zeitraum",
       "noWallets": "In diesem Browser wurde keine Wallet gefunden. Diese Kopie funktioniert mit einer Desktop-Wallet-Erweiterung oder auf dem Telefon im eigenen Browser Ihrer Wallet-App: Kopieren Sie diesen Link und öffnen Sie ihn dort.",
       "copyLink": "Diesen Link kopieren",
-      "linkCopied": "Link kopiert"
+      "linkCopied": "Link kopiert",
+      "readsWallet": "Abfragen auf {{chain}} gehen zuerst an deine Wallet. Was deine Wallet nicht beantworten kann, geht an einen öffentlichen Endpunkt ({{host}}), der sieht, was du abfragst.",
+      "readsPublic": "Abfragen auf {{chain}} gehen an einen öffentlichen Endpunkt ({{host}}), der sieht, was du abfragst. Verbinde eine Wallet auf {{chain}}, um über deine Wallet abzufragen."
     }
   },
   "contractError": {

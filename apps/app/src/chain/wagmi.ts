@@ -12,6 +12,7 @@
  *     (broken extension detection on desktop) — injected target only.
  */
 import { createConfig, fallback, http, webSocket } from 'wagmi';
+import { watchAccount } from 'wagmi/actions';
 import type { Transport } from 'viem';
 import { coinbaseWallet, injected, safe, walletConnect } from 'wagmi/connectors';
 import {
@@ -31,6 +32,7 @@ import { RPC_PROXY_MAX_BATCH } from '@vaipakam/lib/rpcProxyPolicy';
 import { ensMainnetRpcEndpoints, type RpcEndpoint } from '../lib/endpoints';
 import { connectionGeneration } from '../lib/dataRights';
 import { probeTransport } from '../lib/readProbe';
+import { setWalletReadSource, walletFirst, type ReadProvider } from '../chainOnly/walletReads';
 
 const WC_PROJECT_ID =
   (import.meta.env.VITE_WALLETCONNECT_PROJECT_ID as string | undefined)?.trim() ||
@@ -114,11 +116,18 @@ function httpTransports(endpoints: readonly RpcEndpoint[]): Transport {
   return list.length === 1 ? list[0] : fallback(list);
 }
 
+// #4431 — the chain-only copy reads through the connected wallet first
+// (`chainOnly/walletReads.ts`), then the public endpoints. It has no
+// socket: the copy build refuses one.
 const transports: Record<number, Transport> = {};
 for (const c of SUPPORTED_CHAINS) {
   const httpTransport = httpTransports(c.rpcEndpoints);
   transports[c.chainId] = probeTransport(
-    c.wsUrl ? fallback([webSocket(c.wsUrl), httpTransport]) : httpTransport,
+    __CHAIN_ONLY__
+      ? fallback([walletFirst(c.chainId), httpTransport])
+      : c.wsUrl
+        ? fallback([webSocket(c.wsUrl), httpTransport])
+        : httpTransport,
     c.chainId,
   );
 }
@@ -255,6 +264,32 @@ function chainOnlyConfig() {
 }
 
 export const wagmiConfig = __CHAIN_ONLY__ ? chainOnlyConfig() : hostedConfig();
+
+// #4431 — in the copy, keep the wallet read source on the connected
+// wallet's provider and chain. A newer change supersedes a provider lookup
+// still in flight, so a late answer never restores a wallet that left.
+if (__CHAIN_ONLY__) {
+  let generation = 0;
+  watchAccount(wagmiConfig, {
+    onChange(account) {
+      const mine = ++generation;
+      const { connector, chainId } = account;
+      if (account.status !== 'connected' || !connector || chainId === undefined) {
+        setWalletReadSource(null);
+        return;
+      }
+      setWalletReadSource(null);
+      void connector.getProvider().then(
+        (provider) => {
+          if (mine === generation) setWalletReadSource({ provider: provider as ReadProvider, chainId });
+        },
+        () => {
+          if (mine === generation) setWalletReadSource(null);
+        },
+      );
+    },
+  });
+}
 
 // #1862 Part 2 round 16 P2 — the data-rights erasure's reconnect fence is fed
 // from here, and it has to be, because everything inside React has too short a
