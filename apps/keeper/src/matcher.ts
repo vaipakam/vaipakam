@@ -2545,7 +2545,18 @@ async function runOfferMatcherTickForChain(
   }
 
   // #4537 part D — the basket match step, disarmed unless BASKET_MATCH_ENABLED.
-  if (basketArmed && basketOffers.length > 0 && !capacitySpent && !overBudget()) {
+  // It shares the matcher's per-run limits: what the ordinary walk spent is
+  // not available to it, and it does not start when either is used up.
+  const basketPreviewsLeft = MAX_PREVIEW_CALLS_PER_TICK - previewCalls;
+  const basketSubmitsLeft = MAX_SUBMITS_PER_TICK - submits;
+  if (
+    basketArmed &&
+    basketOffers.length > 0 &&
+    basketPreviewsLeft > 0 &&
+    basketSubmitsLeft > 0 &&
+    !capacitySpent &&
+    !overBudget()
+  ) {
     const basket = partitionByBucket(basketOffers);
     const bw = await runBasketMatchWalk({
       units: offerMatchUnits(basket.lenders, basket.borrowers, run),
@@ -2553,6 +2564,8 @@ async function runOfferMatcherTickForChain(
       termsFit,
       uncertainBorrowers,
       passEndMs: passEnd,
+      previewsLeft: basketPreviewsLeft,
+      submitsLeft: basketSubmitsLeft,
       io: {
         preview: (L, B, deadlineMs) => beforeDeadline(previewBasketMatch(ctx, L.id, B.id), deadlineMs, null),
         submit: (L, B, p, deadlineMs) => submitBasketMatch(ctx, L.id, B.id, p, deadlineMs),

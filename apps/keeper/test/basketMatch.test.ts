@@ -10,6 +10,7 @@ import {
   mayBeBasket,
   readBasketLegs,
   runBasketMatchWalk,
+  submitBasketMatch,
   type BasketMatchIo,
   type BasketSendOutcome,
 } from '../src/basketMatch';
@@ -61,7 +62,13 @@ const ok = (amount: bigint, remaining: bigint): MatchPreview => ({
   lenderRemainingPostMatch: remaining,
 });
 
-function walk(offers: OfferLite[], legs: Map<bigint, Set<string>>, io: BasketMatchIo, uncertain = new Set<string>()) {
+function walk(
+  offers: OfferLite[],
+  legs: Map<bigint, Set<string>>,
+  io: BasketMatchIo,
+  uncertain = new Set<string>(),
+  left: { previews: number; submits: number } = { previews: 2000, submits: 25 },
+) {
   const book = partitionByBucket(offers);
   const lines: string[] = [];
   return runBasketMatchWalk({
@@ -70,6 +77,8 @@ function walk(offers: OfferLite[], legs: Map<bigint, Set<string>>, io: BasketMat
     termsFit,
     uncertainBorrowers: uncertain,
     passEndMs: Date.now() + 60_000,
+    previewsLeft: left.previews,
+    submitsLeft: left.submits,
     io,
     log: (l) => lines.push(l),
   }).then((r) => ({ r, lines }));
@@ -247,5 +256,54 @@ describe('runBasketMatchWalk', () => {
     };
     const { r } = await walk(offers, many, io);
     expect(r.attempts).toBe(BASKET_MAX_SUBMITS_PER_RUN);
+  });
+
+  it('takes the lower of its own caps and what the shared limits leave', async () => {
+    const offers: OfferLite[] = [];
+    const many = new Map<bigint, Set<string>>();
+    for (let i = 0; i < 6; i++) {
+      const lc = `0x${(300 + i).toString(16).padStart(40, '0')}` as `0x${string}`;
+      const bc = `0x${(400 + i).toString(16).padStart(40, '0')}` as `0x${string}`;
+      offers.push(lender(BigInt(300 + i), lc, { amountMax: 100_000n }), borrower(BigInt(400 + i), bc));
+      many.set(BigInt(300 + i), new Set([WETH.toLowerCase()]));
+      many.set(BigInt(400 + i), new Set([WETH.toLowerCase()]));
+    }
+    const io: BasketMatchIo = {
+      preview: async () => ok(1_000n, 1n),
+      submit: async () => ({ kind: 'matched' }),
+    };
+    const sends = await walk(offers, many, io, new Set(), { previews: 2000, submits: 2 });
+    expect(sends.r.attempts).toBe(2);
+    const previews = await walk(offers.map((o) => ({ ...o, amountFilled: 0n })), many, io, new Set(), { previews: 3, submits: 25 });
+    expect(previews.r.previews).toBe(3);
+  });
+});
+
+describe('submitBasketMatch', () => {
+  const base = { diamond: USDC, chainId: 84532, notAfterMs: Date.now() + 60_000 };
+  const preview = ok(1_000n, 0n);
+
+  it('defers, sending nothing, when the simulation outlasts the walk deadline', async () => {
+    let writes = 0;
+    const ctx = {
+      ...base,
+      client: { simulateContract: () => new Promise(() => {}) },
+      wallet: { account: { address: A }, chain: undefined, writeContract: async () => { writes += 1; return '0x1'; } },
+    };
+    const out = await submitBasketMatch(ctx as never, 1n, 2n, preview, Date.now() + 20);
+    expect(out).toEqual({ kind: 'deferred' });
+    expect(writes).toBe(0);
+  });
+
+  it('reports a simulated refusal and sends nothing', async () => {
+    let writes = 0;
+    const ctx = {
+      ...base,
+      client: { simulateContract: async () => { throw new Error('execution reverted'); } },
+      wallet: { account: { address: A }, chain: undefined, writeContract: async () => { writes += 1; return '0x1'; } },
+    };
+    const out = await submitBasketMatch(ctx as never, 1n, 2n, preview, Date.now() + 10_000);
+    expect(out.kind).toBe('refused');
+    expect(writes).toBe(0);
   });
 });

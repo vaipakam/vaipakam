@@ -173,6 +173,10 @@ export interface BasketWalkArgs {
   /** Borrowers another step of this run left in flight. */
   uncertainBorrowers: ReadonlySet<string>;
   passEndMs: number;
+  /** What is left of the matcher's shared per-run limits after the ordinary
+   *  walk; the step takes the lower of these and its own caps. */
+  previewsLeft: number;
+  submitsLeft: number;
   io: BasketMatchIo;
   log(line: string): void;
   now?: () => number;
@@ -204,6 +208,8 @@ export async function runBasketMatchWalk(args: BasketWalkArgs): Promise<BasketWa
   const doneLenders = new Set<OfferLite>();
   const doneBorrowers = new Set<string>();
   const uncertain = new Set<string>();
+  const maxPreviews = Math.max(0, Math.min(BASKET_MAX_PREVIEWS_PER_RUN, args.previewsLeft));
+  const maxSends = Math.max(0, Math.min(BASKET_MAX_SUBMITS_PER_RUN, args.submitsLeft));
   const res: BasketWalkResult = { previews: 0, submits: 0, attempts: 0, refused: 0, capacitySpent: false, uncertainBorrowers: uncertain };
   const skip = (L: OfferLite, B: OfferLite) => {
     const b = B.id.toString();
@@ -219,9 +225,9 @@ export async function runBasketMatchWalk(args: BasketWalkArgs): Promise<BasketWa
     deadA: (l) => doneLenders.has(l),
     skip,
     stop,
-    maxLive: BASKET_MAX_PREVIEWS_PER_RUN,
+    maxLive: Math.max(1, maxPreviews),
   })) {
-    if (res.previews >= BASKET_MAX_PREVIEWS_PER_RUN || res.attempts >= BASKET_MAX_SUBMITS_PER_RUN || stop()) break;
+    if (res.previews >= maxPreviews || res.attempts >= maxSends || stop()) break;
     res.previews += 1;
     const p = await args.io.preview(L, B, args.passEndMs);
     if (p && p.errorCode === MATCH_ERR_CAPACITY_EXHAUSTED) {
@@ -280,6 +286,21 @@ export async function previewBasketMatch(
   }
 }
 
+const TIMED_OUT = Symbol('timed out');
+
+/** `p`, or {@link TIMED_OUT} once `deadlineMs` passes. */
+async function settleBefore<T>(p: Promise<T>, deadlineMs: number): Promise<T | typeof TIMED_OUT> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<typeof TIMED_OUT>((resolve) => {
+    timer = setTimeout(() => resolve(TIMED_OUT), Math.max(0, deadlineMs - Date.now()));
+  });
+  try {
+    return await Promise.race([p, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Simulate, then send `matchBasketOffers(L, B)` and wait for its receipt. */
 export async function submitBasketMatch(
   ctx: KeeperContext,
@@ -291,17 +312,29 @@ export async function submitBasketMatch(
   const account = ctx.wallet.account;
   if (!account) return { kind: 'refused', reason: 'no keeper account' };
   const label = `[matcher] chain=${ctx.chainId} matchBasketOffers lender=${lenderId} borrower=${borrowerId}`;
-  try {
-    await ctx.client.simulateContract({
-      address: ctx.diamond,
-      abi: BASKET_MATCH_ABI,
-      functionName: 'matchBasketOffers',
-      args: [lenderId, borrowerId],
-      account,
-    });
-  } catch (err) {
-    return { kind: 'refused', reason: revertErrorName(err) ?? summarizeFailure(err, 160) };
+  // The simulation is a read: it is waited for no longer than the walk's
+  // deadline, and the send goes out only while that deadline still stands
+  // (the wallet's queue enforces the run's deadline, not the chain's).
+  const simulated = await settleBefore(
+    ctx.client
+      .simulateContract({
+        address: ctx.diamond,
+        abi: BASKET_MATCH_ABI,
+        functionName: 'matchBasketOffers',
+        args: [lenderId, borrowerId],
+        account,
+      })
+      .then(
+        () => null,
+        (err: unknown) => revertErrorName(err) ?? summarizeFailure(err, 160),
+      ),
+    deadlineMs,
+  );
+  if (simulated === TIMED_OUT || Date.now() >= deadlineMs) {
+    console.log(`${label} deferred to the next run: the walk's deadline passed before broadcast, so nothing was sent`);
+    return { kind: 'deferred' };
   }
+  if (simulated !== null) return { kind: 'refused', reason: simulated };
   let hash: Hex;
   try {
     hash = await ctx.wallet.writeContract({
