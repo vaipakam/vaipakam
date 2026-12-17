@@ -1,3 +1,5 @@
+import { useMarketSelection } from '../../shared/markets/useMarketSelection';
+import { PlaceIcon } from '../../shared/ui/Icon';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAccount } from 'wagmi';
@@ -139,7 +141,9 @@ export function LendPage() {
   // #4100 — "Start again" from a balance card opens on its asset.
   const startAgain = useStartAgain();
   const startPair = chain ? startAgainPair(startAgain.want, chain.chainId, loadLastPair(LEND_PAIR_STORE, chain.chainId)) : null;
-  const pair = chain ? (pairByChain[chain.chainId] ?? startPair ?? kitPair(initialPair(chain.chainId, suggested))) : { lending: null, collateral: null };
+  const selection = useMarketSelection(chain?.chainId, false);
+  const fromMarket = kit.handoff ? undefined : selection;
+  const pair = chain ? (pairByChain[chain.chainId] ?? startPair ?? fromMarket?.pair ?? kitPair(initialPair(chain.chainId, suggested))) : { lending: null, collateral: null };
   const setPair = (next: { lending: Hex | null; collateral: Hex | null }) => {
     if (!chain) return;
     if (startAgain.want !== null) startAgain.clear();
@@ -253,7 +257,7 @@ export function LendPage() {
   return (
     <main className="page lend" aria-labelledby="lend-title">
       <header className="workspace-heading">
-        <h1 id="lend-title">{text('lend.title')}</h1>
+        <h1 id="lend-title"><PlaceIcon place="/lend" size={27} />{text('lend.title')}</h1>
         <p className="tier-a">{text('lend.intro')}</p>
         <WhyLink summaryKey="lend.howSummary" detailKey="lend.howWhy" />
       </header>
@@ -263,7 +267,7 @@ export function LendPage() {
         </p>
       )}
       {chain && !flowOpen && (
-        <PairBrowser pair={pair} key={'markets-' + chain.chainId} chain={chain} borrow={false} viewer={connected ? address : undefined} onPick={setPair}
+        <PairBrowser pair={pair} initialDate={pair === fromMarket?.pair ? fromMarket.date : undefined} key={'markets-' + chain.chainId} chain={chain} borrow={false} viewer={connected ? address : undefined} onPick={setPair}
           applyDate={walletChain && offerPair && own && !prefillPending && !stopped && !takeDisabled && armContext === null && lendChoice.data?.posture === 'on' && !lendChoice.data.has ? (date) => {
             setMarketEnd({ key: marketId, date });
             setAutoTyped((prev) => prev && { ...prev, setPeriod: true, lendUntil: date });

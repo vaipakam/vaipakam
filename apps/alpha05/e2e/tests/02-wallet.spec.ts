@@ -1,3 +1,4 @@
+import { developerDigest } from '../../src/app/developer';
 /**
  * The wallet control (matrix ACC-01, ACC-03): connect, the identity every
  * figure belongs to (address and network, with its "Why?"), and the
@@ -109,9 +110,15 @@ test('a confirmed delegation lives in the wallet menu and a changed delegate bri
 });
 
 test('the capability line states what was read from the protocol contract', async ({ launchWallet }) => {
-  const { page } = await launchWallet('visitor', { advanced: true });
+  const { page, account } = await launchWallet('lender');
   await page.goto('/');
-  await page.getByText('Network details', { exact: true }).click();
+  // The development server installs Vite defines on globalThis. Use this run's
+  // ephemeral account without adding any test wallet to the production build.
+  await page.evaluate(digest => { Object.assign(globalThis, { __DEVELOPER_DIGESTS__: [digest] }); }, developerDigest(account.address));
+  await expect(page.locator('.developer-panel')).toHaveCount(0);
+  await connectWallet(page);
+  await page.getByText('Developer', { exact: true }).click();
+  await expect(page.locator('footer').getByText(/^Build \S+ · /)).toBeVisible();
   // Read through the stand-in proxy route to the fixture Diamond: a count of
   // routed functions, never a guess. The unreadable wording must not appear.
   await expect(page.locator('.posture').getByText(/^Chain 84532: \d+ routed functions read from the protocol contract\./)).toBeVisible({ timeout: 60_000 });

@@ -78,7 +78,7 @@ export function SettingsPage() {
     <main ref={page} className="page settings" aria-labelledby="settings-title">
       <header className="settings-intro">
         <h1 id="settings-title"><PlaceIcon place="/settings" size={28} />{text('settings.title')}</h1>
-        <p>{text('settings.intro')}</p>
+        <p>{text(status === 'connected' ? 'settings.connectedIntro' : 'settings.intro')}</p>
       </header>
 
       <nav className="section-jumps" aria-label={text('settings.sections')}>

@@ -1,3 +1,4 @@
+import { PlaceIcon } from '../../shared/ui/Icon';
 import { useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useAccount } from 'wagmi';
@@ -97,7 +98,7 @@ export function VaultPage() {
   return (
     <main className="page vault" aria-labelledby="vault-title">
       <header className="workspace-heading vault-heading">
-        <h1 id="vault-title">{text('vault.title')}</h1>
+        <h1 id="vault-title"><PlaceIcon place="/vault" size={27} />{text('vault.title')}</h1>
         {served && chain && own && !deposit.held && paused.data !== true && frozen !== 'flagged' && (
           <button ref={depositButton} type="button" className="btn btn-primary" onClick={openDeposit} data-testid="vault-deposit-open">
             {text('vaultDeposit.open')}

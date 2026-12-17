@@ -1,3 +1,4 @@
+import { PlaceIcon } from '../../shared/ui/Icon';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAccount } from 'wagmi';
@@ -47,7 +48,7 @@ export function RentPage() {
   return (
     <main className="page rent" aria-labelledby="rent-title">
       <div className="rent-heading">
-        <h1 id="rent-title">{text('rentPage.title')}</h1>
+        <h1 id="rent-title"><PlaceIcon place="/rent" size={27} />{text('rentPage.title')}</h1>
         <WhyLink summaryKey="rentPage.whySummary" detailKey="rentPage.why" contextId="rent-title" />
       </div>
       <p className="tier-b">{text('rentPage.lead')}</p>

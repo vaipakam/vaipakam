@@ -1,5 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { Link, NavLink, Outlet } from 'react-router-dom';
+import { useAccount } from 'wagmi';
+import { developerVisible } from './developer';
 import { useMode } from './ModeContext';
 import { useTheme } from './ThemeContext';
 import { IdentityLine, WalletControl } from './WalletControl';
@@ -51,6 +53,8 @@ export function Shell() {
   const { mode, setMode, isAdvanced } = useMode();
   const { preference, resolved, setPreference } = useTheme();
   const { caps, stale, chainId, error } = useCapabilities();
+  const { address, status } = useAccount();
+  const developer = developerVisible(address, status, typeof __DEVELOPER_DIGESTS__ === 'undefined' ? [] : __DEVELOPER_DIGESTS__);
   const world = useWorldRail();
   const { freshness } = world;
   const indexWarning = freshness.kind !== 'fresh' || freshness.refreshError !== null || freshness.halted !== null;
@@ -329,6 +333,13 @@ export function Shell() {
           {isAdvanced && (
             <details className="network-details">
               <summary>{text('shell.networkDetails')}</summary>
+              <WhyLink summaryKey="rail.source" detailKey="rail.why" />
+            </details>
+          )}
+          {developer && (
+            <details key={address} className="network-details developer-panel">
+              <summary className="btn">{text('shell.developer')}</summary>
+              <p>{format('shell.build', { hash: import.meta.env.VITE_BUILD_HASH ?? 'unknown', time: import.meta.env.VITE_BUILD_TIME ?? 'unknown' })}</p>
               {!error && caps !== null && (
                 <WhyLink
                   summaryKey="capability.routed"
@@ -336,7 +347,7 @@ export function Shell() {
                   vars={{ chain: String(chainId), count: String(caps.routedSelectors?.size ?? 0) }}
                 />
               )}
-              <WhyLink summaryKey="rail.source" detailKey="rail.why" />
+              <Link to="/console">{text('shell.protocol')}</Link>
             </details>
           )}
         </section>
@@ -350,7 +361,7 @@ export function Shell() {
         <p className="tier-b">
           <Link to="/wallet-keys">{text('walletKeys.footerLink')}</Link>
         </p>
-        <p className="tier-b">{format('shell.build', { hash: import.meta.env.VITE_BUILD_HASH ?? 'unknown', time: import.meta.env.VITE_BUILD_TIME ?? 'unknown' })}</p>
+
       </footer>
       <nav className="bottom-bar" aria-label="Quick access">
         {quick.map((e) => (

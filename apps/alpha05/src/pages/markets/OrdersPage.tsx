@@ -1,3 +1,5 @@
+import { useAccount } from 'wagmi';
+import { PlaceIcon } from '../../shared/ui/Icon';
 import { useState } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useFilters } from './useFilters';
@@ -27,6 +29,9 @@ export function OrdersPage() {
   const world = useWorldRail();
   const index = world.indexerFor(chainId);
   const now = useNow();
+  const { address, status } = useAccount();
+  const owner = status === 'connected' ? address?.toLowerCase() : undefined;
+  const mine = (o: Order) => owner === o.owner.toLowerCase();
   const { q, navigate: set, change: update } = useFilters();
   const [limit, setLimit] = useState(PAGE);
   const param = (key: string) => q.get(key) ?? '';
@@ -34,6 +39,9 @@ export function OrdersPage() {
     setLimit(PAGE);
     update(key, value);
   };
+  const onlyMine = q.has('mine');
+  const activeFilters = ['min', 'max', 'pro', 'partial', 'amount'].filter(key => q.has(key)).length;
+  const [expanded, setExpanded] = useState(false);
   const pair = urlPair(q, chainId);
   const badPair = !pair && (q.has('lending') || q.has('collateral'));
   const side = param('side') === 'lend' ? 'request' : types.find(t => t === param('side')) ?? 'all';
@@ -74,6 +82,7 @@ export function OrdersPage() {
   const minimum = pair && param('amount') && decimals != null ? parseAmount(param('amount'), decimals) : null;
   const badAmount = !!pair && !!param('amount') && (!minimum || invalid(minimum));
   const matches = orders.filter(o => {
+    if (onlyMine && !mine(o)) return false;
     if (badPair || badRate || badAmount || (minimum?.ok && o.amount < minimum.value) || (date && !days)) return false;
     if (side === 'borrow' ? o.kind === 'request' : side !== 'all' && side !== o.kind) return false;
     if (pair && (pair.lending.toLowerCase() !== o.lending.toLowerCase() || pair.collateral.toLowerCase() !== o.collateral.toLowerCase())) return false;
@@ -97,10 +106,10 @@ export function OrdersPage() {
       world.freshness.kind !== 'fresh' || world.freshness.refreshError || world.freshness.halted ||
       links.error || posted.some(o => !links.data || links.data.get(String(o.id)) === 'unread')));
   return <main className="page">
-    <div className="market-bar">
-      <h1>{text('orders.title')}</h1><span className="badge">{chain.name}</span>
-      <Link to="/markets">{text('orders.markets')}</Link>
-      <Link to="/offers">{text('orders.manage')}</Link>
+    <div className="market-bar journey-bar">
+      <h1><PlaceIcon place="/orders" size={27} />{text('orders.title')}</h1><span className="badge">{chain.name}</span>
+      <Link className="btn" to={pair ? '/markets?' + pairQuery(pair,chainId,side !== 'request',date) : '/markets'}>{text('orders.markets')}</Link>
+      <Link className="btn" to="/offers">{text('orders.manage')}</Link>
     </div>
     <div className="pair-browser"><section className="market-panel">
       <p>{text('orders.lead')}</p>
@@ -111,17 +120,28 @@ export function OrdersPage() {
           {types.map(k => <option key={k} value={k}>{text(k === 'borrow' ? 'orders.supply' : `orders.${k}`)}</option>)}
         </select></label>
         <label>{text('orders.date')}<input type="date" value={date} min={dateForDays(now,1)} max={dateForDays(now,WINDOW_MAX)} onChange={e => change('date',e.target.value)} /></label>
-        {(['min','max'] as const).map(k => <label key={k}>{text(`orders.${k}`)}<input inputMode="decimal" value={param(k)} onChange={e => change(k,e.target.value)} /></label>)}
-        {pair && <label>{format('orders.amount', { token: name(pair.lending) })}<input inputMode="decimal" value={param('amount')} onChange={e => change('amount',e.target.value)} /></label>}
         <label>{text('orders.sort')}<select value={param('sort')} onChange={e => change('sort',e.target.value)}>
           <option value="">{text('orders.defaultSort')}</option>
           {(['low','high','short','long'] as const).map(k => <option key={k} value={k}>{text(`orders.${k}`)}</option>)}
         </select></label>
       </div>
-      <div className="market-bar">
+      <div className="market-bar order-tools">
+        <button className="btn" aria-expanded={expanded} aria-controls="extra-filters" onClick={() => setExpanded(!expanded)}>
+          {text('orders.filters')}{activeFilters > 0 && ' (' + activeFilters + ')'}
+        </button>
+        {(owner || onlyMine) && <button className="btn" aria-pressed={onlyMine} onClick={() => change('mine',onlyMine ? '' : '1')}>{text('orders.mine')}</button>}
+        <button className="btn" type="button" onClick={() => {set({}); setLimit(PAGE);}}>{text('orders.clear')}</button>
+        {!loading && <span role="status">{format('orders.shown',{ count: String(rows.length) })}</span>}
+      </div>
+      <div id="extra-filters" hidden={!expanded}>
+        <div className="market-bar order-filters">
+        {(['min','max'] as const).map(k => <label key={k}>{text(`orders.${k}`)}<input inputMode="decimal" value={param(k)} onChange={e => change(k,e.target.value)} /></label>)}
+        {pair && <label>{format('orders.amount', { token: name(pair.lending) })}<input inputMode="decimal" value={param('amount')} onChange={e => change('amount',e.target.value)} /></label>}
+        </div>
+        <div className="market-bar">
         {(['pro','partial'] as const).map(k => <label key={k} className="market-candles">
           <input type="checkbox" checked={q.has(k)} onChange={e => change(k,e.target.checked ? '1' : '')} />{text(`orders.${k}`)}</label>)}
-        <button className="btn" type="button" onClick={() => {set({}); setLimit(PAGE);}}>{text('orders.clear')}</button>
+        </div>
       </div>
       {date && <p>{text(days ? 'orders.dateHint' : 'markets.waitDate')}</p>}
       {badAmount && <p role="alert">{text('orders.badAmount')}</p>}
@@ -129,16 +149,17 @@ export function OrdersPage() {
       {badPair && <p role="alert">{text('orders.invalid')}</p>}
       {showAuto && <p>{text('orders.autoHint')}</p>}
       {loading ? <p role="status">{text('markets.loading')}</p> : partial && <p role="status">{text('markets.partial')}</p>}
-      {!loading && !rows.length && <p>{text('orders.empty')}</p>}
+      {!loading && !rows.length && <p>{text(onlyMine && !owner ? 'orders.connect' : 'orders.empty')}</p>}
       <div className="order-list">
         {rows.map(o => <article className="order-row" key={o.offer ? String(o.offer.id) : [o.owner,o.lending,o.collateral,o.intent?.slot].join(':')}>
-          <div><small>{text(`orders.${o.kind}`)} {o.offer && '#' + o.offer.id}</small>
+          <div><small>{mine(o) && <span className="order-owner">{text('orders.yours')}</span>}{text(`orders.${o.kind}`)} {o.offer && '#' + o.offer.id}</small>
             <Link to={'/markets?' + pairQuery(o,chainId,o.kind !== 'request',date)}><bdi>{name(o.lending)}</bdi> / <bdi>{name(o.collateral)}</bdi></Link>
           </div>
           <div><small>{text(o.intent ? 'orders.stored' : o.kind === 'offer' ? 'orders.min' : 'orders.max')}</small><strong>{formatBps(o.rate)}%</strong></div>
           <div><small>{text(o.intent ? 'orders.limit' : 'orders.remaining')}</small><bdi>{tokenAmount(o.amount,o.lending,meta,format)}</bdi></div>
           <div><small>{text(o.intent ? 'orders.longest' : 'orders.term')}</small>{o.days === 1 ? text('markets.oneDay') : format('markets.dayCount',{ n: String(o.days) })}</div>
-          {o.offer && <Link className="btn" to={'/offers/' + o.offer.id}>{text('orders.inspect')}</Link>}
+          {o.offer ? <Link className="btn" to={'/offers/' + o.offer.id}>{text('orders.inspect')}</Link> :
+            <Link className="btn" to={'/markets?' + pairQuery(o,chainId,true,date)}>{text('orders.openMarket')}</Link>}
           <details><summary>{shortAddress(o.owner)} · {text('orders.details')}</summary>
             <p><bdi>{o.owner}</bdi></p>
             <p><bdi>{o.lending}</bdi> / <bdi>{o.collateral}</bdi></p>

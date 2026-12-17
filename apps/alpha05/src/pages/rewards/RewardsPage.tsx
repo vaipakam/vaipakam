@@ -1,3 +1,4 @@
+import { PlaceIcon } from '../../shared/ui/Icon';
 import { useAccount } from 'wagmi';
 import { getSupportedChain } from '../../chain/chains';
 import { useOwnStateClient } from '../../chain/ownRail';
@@ -34,7 +35,7 @@ export function RewardsPage() {
 
   return (
     <main className="page rewards" aria-labelledby="rewards-page-title">
-      <h1 id="rewards-page-title">{text('rewardsPage.title')}</h1>
+      <h1 id="rewards-page-title"><PlaceIcon place="/rewards" size={27} />{text('rewardsPage.title')}</h1>
       {!connected && (
         <p className="tier-b" data-testid="rewards-connect">
           {text('rewardsPage.connect')}

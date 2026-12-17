@@ -1085,3 +1085,67 @@
 @media (max-width: 620px) {
   .lend-choice fieldset { grid-template-columns: 1fr; }
 }
+
+/* Keep a consistent title and action area across the main journeys. */
+.page h1:has(> .icon-place) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--text-strong);
+  font-size: clamp(1.65rem, 2.6vw, 2.2rem);
+  line-height: 1.2;
+  letter-spacing: -.035em;
+}
+
+.page h1 > .icon-place {
+  color: var(--brand-strong);
+  flex: none;
+}
+
+.journey-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-block: 6px 22px;
+}
+
+.page .journey-bar h1 {
+  margin: 0;
+}
+
+.journey-bar > .btn:first-of-type {
+  margin-inline-start: auto;
+}
+
+.home-explore {
+  margin-bottom: 20px;
+}
+
+.developer-panel > summary {
+  font-size: inherit;
+  min-height: 36px;
+  width: fit-content;
+}
+
+.developer-panel[open] {
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 12px;
+}
+
+.developer-panel[open] summary {
+  margin-block-end: 12px;
+}
+
+.borrow .steps li[data-state='current'], .lend .steps li[data-state='current'] {
+  background: var(--brand-soft);
+  color: var(--brand-soft-text);
+}
+
+@media (max-width: 719px) {
+  .page .journey-bar h1 { flex-basis: 100%; }
+  .page .journey-bar > .btn:first-of-type { margin-inline-start: 0; }
+  .journey-bar > .btn { flex: 1 1 auto; }
+}
