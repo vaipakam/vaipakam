@@ -23,13 +23,13 @@ const shapes = {
 type Topic = keyof typeof shapes;
 
 /** Settings destinations and fields are always identified by their text. */
-export function SettingsTopic({ icon, children }: { icon: Topic; children: ReactNode }) {
+export function SettingsTopic({ icon, children, hint }: { icon: Topic; children: ReactNode; hint?: string }) {
   return (
     <span className="settings-topic">
       <svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
         <path d={shapes[icon]} />
       </svg>
-      <span>{children}</span>
+      <span>{children}{hint && <small>{hint}</small>}</span>
     </span>
   );
 }

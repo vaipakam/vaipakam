@@ -14,6 +14,7 @@ import { readBrowserEraseReport } from '../../shared/dataRights/dataRights';
 import { WhyLink } from '../../shared/help/WhyLink';
 import { countingVersion, fingerprint, PRIVACY_URL, termsUrl } from '../../shared/terms/terms';
 import { useTerms } from '../../shared/terms/useTerms';
+import { PlaceIcon } from '../../shared/ui/Icon';
 import { DisclosureCard } from '../../shared/ui/DisclosureCard';
 import { formatUtc, formatUtcDate } from '../../shared/ui/format';
 import { Approvals } from './Approvals';
@@ -75,7 +76,10 @@ export function SettingsPage() {
 
   return (
     <main ref={page} className="page settings" aria-labelledby="settings-title">
-      <h1 id="settings-title">{text('settings.title')}</h1>
+      <header className="settings-intro">
+        <h1 id="settings-title"><PlaceIcon place="/settings" size={28} />{text('settings.title')}</h1>
+        <p>{text('settings.intro')}</p>
+      </header>
 
       <nav className="section-jumps" aria-label={text('settings.sections')}>
         <Link to="#settings-display">{text('settings.displayTitle')}</Link>
@@ -103,6 +107,7 @@ export function SettingsPage() {
               {text('shell.modeAdvanced')}
             </button>
           </div>
+          <p className="tier-b">{text(mode === 'basic' ? 'settings.modeHint' : 'settings.advancedHint')}</p>
         </section>
 
         <section className="settings-row" aria-labelledby="settings-theme-label" data-testid="settings-theme">
@@ -143,7 +148,7 @@ export function SettingsPage() {
         </section>
       </DisclosureCard>
 
-      <DisclosureCard id="settings-wallet" title={<SettingsTopic icon="wallet">{text('settings.walletTitle')}</SettingsTopic>}>
+      <DisclosureCard id="settings-wallet" title={<SettingsTopic icon="wallet" hint={text(own && chain ? 'settings.walletHint' : 'settings.walletConnectHint')}>{text('settings.walletTitle')}</SettingsTopic>}>
         {own && chain && <RiskSettings chain={chain} own={own} />}
         {own && chain && <Approvals chain={chain} own={own} />}
         <PasskeySettings />
@@ -169,7 +174,7 @@ export function SettingsPage() {
         </section>
       </DisclosureCard>
 
-      <DisclosureCard id="settings-alerts" title={<SettingsTopic icon="alerts">{text('settings.alertsTitle')}</SettingsTopic>}>
+      <DisclosureCard id="settings-alerts" title={<SettingsTopic icon="alerts" hint={text('settings.alertsHint')}>{text('settings.alertsTitle')}</SettingsTopic>}>
         <section className="settings-row" aria-labelledby="settings-alert-preferences">
           <header className="settings-card-heading">
             <h3 id="settings-alert-preferences"><SettingsTopic icon="alerts">{text('settings.alertsPreferences')}</SettingsTopic></h3>
@@ -181,7 +186,7 @@ export function SettingsPage() {
         </section>
       </DisclosureCard>
 
-      <DisclosureCard id="settings-privacy" title={<SettingsTopic icon="privacy">{text('settings.privacyTitle')}</SettingsTopic>} defaultOpen={eraseReport !== null}>
+      <DisclosureCard id="settings-privacy" title={<SettingsTopic icon="privacy" hint={text('settings.privacyHint')}>{text('settings.privacyTitle')}</SettingsTopic>} defaultOpen={eraseReport !== null}>
         <section className="settings-row" aria-labelledby="settings-privacy-browser">
           <header className="settings-card-heading">
             <h3 id="settings-privacy-browser"><SettingsTopic icon="privacy">{text('settings.privacyBrowserTitle')}</SettingsTopic></h3>
@@ -196,7 +201,7 @@ export function SettingsPage() {
       </DisclosureCard>
 
       {own && chain && (
-        <DisclosureCard id="settings-automation" title={<SettingsTopic icon="automation">{text('settings.automationTitle')}</SettingsTopic>}>
+        <DisclosureCard id="settings-automation" title={<SettingsTopic icon="automation" hint={text('settings.automationHint')}>{text('settings.automationTitle')}</SettingsTopic>}>
           <Keepers chain={chain} own={own} />
           <ViewLinks chain={chain} own={own} />
         </DisclosureCard>
@@ -209,7 +214,7 @@ export function SettingsPage() {
 
 /** The Terms state on this network (ACC-15, `Settings › Legal`): none in
  *  force, accepted (with the version and its fingerprint), or not accepted
- *  yet, which is asked at the first action that needs it, never here. A read
+ *  yet. TermsAtConnect handles the review after a wallet connects. A read
  *  that failed says it could not confirm, which is not "not accepted". */
 function TermsStatus({ chainName }: { chainName: string }) {
   const { text, format } = useCopy();

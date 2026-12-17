@@ -21,15 +21,9 @@ import { confirmDelegate, onDelegationConfirmed, onDelegationRead, readDelegatio
 
 type Hex = `0x${string}`;
 
-export function DelegationNotice({ account, chain, noticeHost, onConfirm, children }: {
-  account: Hex;
-  chain: SupportedChain;
-  noticeHost: HTMLDivElement | null;
-  onConfirm: () => void;
-  children: (details: ReactNode) => ReactNode;
-}) {
-  const { text, format } = useCopy();
-  const [failed, setFailed] = useState<string | null>(null);
+/** Both surfaces observe the same wallet/network query and signing checks.
+ * Mount per identity so a previous wallet's last read cannot carry over. */
+export function useDelegation(account: Hex, chain: SupportedChain) {
   const read = useChainRead(['delegation', account.toLowerCase()], (c) => readDelegation((a) => c.getCode(a), chain.chainId, account), { chain });
   const refetch = useRef(read.refetch);
   useEffect(() => {
@@ -49,46 +43,67 @@ export function DelegationNotice({ account, chain, noticeHost, onConfirm, childr
   );
   // A failed read is said as unread, never as no delegation; nothing shows
   // while the first read is out.
-  const s: DelegationState | undefined = latest ?? (read.state === 'failed' ? { kind: 'unread' } : (read.data ?? undefined));
+  return latest ?? (read.state === 'failed' ? { kind: 'unread' as const } : (read.data ?? undefined));
+}
+
+export function DelegationNotice({ account, chain, noticeHost, onConfirm, children }: {
+  account: Hex;
+  chain: SupportedChain;
+  noticeHost: HTMLDivElement | null;
+  onConfirm: () => void;
+  children: (details: ReactNode) => ReactNode;
+}) {
+  const s = useDelegation(account, chain);
   const render = (details: ReactNode, warning?: ReactNode) => <>{children(details)}{noticeHost && warning && createPortal(warning, noticeHost)}</>;
   if (s === undefined || s.kind === 'none') return render(null);
+  if (s.kind === 'unread' || s.kind === 'unknown' || (s.kind === 'wallet' && !s.confirmed)) {
+    return render(null, <DelegationReview account={account} chain={chain} state={s} onConfirm={onConfirm} />);
+  }
+  const wallet = s.kind === 'wallet';
+  return render(
+    <div className="wallet-delegation" data-testid="delegation-confirmed" data-delegate={s.delegate}>
+      <WhyLink
+        summaryKey={wallet ? 'delegation.walletLabel' : 'delegation.confirmed'}
+        detailKey={wallet ? 'delegation.walletDetails' : 'delegation.confirmedDetails'}
+        vars={{ delegate: s.delegate, chain: chain.name, ...(wallet ? { provider: s.provider } : {}) }}
+      />
+      <AddressActions address={s.delegate} explorer={chain.blockExplorer} />
+    </div>,
+  );
+}
+
+export function DelegationReview({ account, chain, state: s, onConfirm }: {
+  account: Hex;
+  chain: SupportedChain;
+  state: Extract<DelegationState, { kind: 'wallet' | 'unknown' | 'unread' }>;
+  onConfirm?: () => void;
+}) {
+  const { text, format } = useCopy();
+  const [failed, setFailed] = useState<string | null>(null);
   if (s.kind === 'unread') {
-    return render(null, (
+    return (
       <div className="delegation-warning" data-testid="delegation-unread">
         <Notice tone="warn" tier="A">{format('delegation.unread', { chain: chain.name })}</Notice>
       </div>
-    ));
-  }
-  if (s.kind === 'confirmed' || (s.kind === 'wallet' && s.confirmed)) {
-    const wallet = s.kind === 'wallet';
-    return render(
-      <div className="wallet-delegation" data-testid="delegation-confirmed" data-delegate={s.delegate}>
-        <WhyLink
-          summaryKey={wallet ? 'delegation.walletLabel' : 'delegation.confirmed'}
-          detailKey={wallet ? 'delegation.walletDetails' : 'delegation.confirmedDetails'}
-          vars={{ delegate: s.delegate, chain: chain.name, ...(wallet ? { provider: s.provider } : {}) }}
-        />
-        <AddressActions address={s.delegate} explorer={chain.blockExplorer} />
-      </div>,
     );
   }
   const confirm = () => {
     setFailed(null);
     try {
       confirmDelegate(chain.chainId, account, s.delegate);
-      onConfirm();
+      onConfirm?.();
     } catch (e) {
       setFailed(e instanceof Error ? e.message : String(e));
     }
   };
   if (s.kind === 'wallet') {
     // A wallet provider's own smart account: named calmly, confirmed once.
-    return render(null, (
+    return (
       <div className="delegation-warning delegation-review" data-testid="delegation-wallet" data-delegate={s.delegate}>
         <Notice tone="info" tier="A">
           <div className="delegation-review-content">
             <WhyLink summaryKey="delegation.walletLabel" detailKey="delegation.walletWhy" vars={{ provider: s.provider, delegate: s.delegate, chain: chain.name }} />
-            <p>{text('delegation.walletGate')}</p>
+            <p>{format('delegation.walletGate', { provider: s.provider })}</p>
             <div className="stamp-row">
               <span>{format('delegation.walletContract', { chain: chain.name })}</span>
               <AddressActions address={s.delegate} explorer={chain.blockExplorer} />
@@ -100,10 +115,10 @@ export function DelegationNotice({ account, chain, noticeHost, onConfirm, childr
           </button>
         </Notice>
       </div>
-    ));
+    );
   }
-  return render(null, (
-    <div className="delegation-warning" data-testid="delegation-unknown" data-delegate={s.delegate}>
+  return (
+    <div className="delegation-warning delegation-review" data-testid="delegation-unknown" data-delegate={s.delegate}>
       <Notice tone="danger" tier="A">
         <WhyLink summaryKey="delegation.unknown" detailKey="delegation.why" vars={{ delegate: s.delegate, chain: chain.name }} />
         {s.confirmed !== null && <p className="tier-a">{format('delegation.changed', { before: s.confirmed, delegate: s.delegate })}</p>}
@@ -114,5 +129,5 @@ export function DelegationNotice({ account, chain, noticeHost, onConfirm, childr
         {failed !== null && <p className="tier-a">{format('delegation.confirmFailed', { reason: failed })}</p>}
       </Notice>
     </div>
-  ));
+  );
 }

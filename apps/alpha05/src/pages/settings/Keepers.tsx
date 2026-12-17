@@ -215,9 +215,11 @@ export function Keepers({ chain, own }: { chain: SupportedChain; own: OwnStateCl
           <p className="tier-a">{text(s.access ? 'keepers.stateOn' : 'keepers.stateOff')}</p>
           <p className="tier-b">{s.keepers.length === 0 ? text('keepers.noneApproved') : format('keepers.countApproved', { count: String(liveKeeperCount(s)), max: String(MAX_KEEPERS) })}</p>
           {stoppedKeepers(s).length > 0 && <p className="tier-b">{format('keepers.countStopped', { count: String(stoppedKeepers(s).length) })}</p>}
-          <p className="tier-a">{text('keepers.inertAlone')}</p>
-          <p className="tier-a">{text('keepers.neverFunds')}</p>
-          <p className="tier-a">{text('keepers.followHolder')}</p>
+          <ul className="keeper-limits">
+            <li>{text('keepers.inertAlone')}</li>
+            <li>{text('keepers.neverFunds')}</li>
+            <li>{text('keepers.followHolder')}</li>
+          </ul>
           {posture.data?.keepersPaused && <p className="tier-a">{text('keepers.keepersPaused')}</p>}
           {status.error !== null && <p className="tier-b">{format('keepers.stale', { reason: status.error })}</p>}
         </div>

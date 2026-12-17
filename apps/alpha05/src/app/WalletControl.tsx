@@ -1,5 +1,5 @@
 import { AddressActions } from '../shared/address/AddressActions';
-import { Suspense, lazy, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { Suspense, lazy, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useAccount, useDisconnect, useSwitchChain } from 'wagmi';
 import { DEFAULT_CHAIN, SUPPORTED_CHAINS, getSupportedChain, supportedChainNames } from '../chain/chains';
 import { useCopy } from '../shared/copy/useCopy';
@@ -8,12 +8,9 @@ import { useHelp } from '../shared/help/HelpContext';
 import { WhyLink } from '../shared/help/WhyLink';
 import { shortAddress } from '../shared/ui/format';
 import { Notice } from '../shared/ui/Notice';
-import { ConnectTerms } from '../shared/terms/ConnectTerms';
-import { PasskeyDialog } from '../shared/passkey/PasskeyDialog';
 import { DelegationNotice } from '../shared/tx/DelegationNotice';
 
-/** The wallet list's module (#4443 part 3): fetched when the Terms open, so
- *  it is usually there by the time the visitor ticks them. */
+/** Load the picker only when the visitor asks to connect. */
 const loadPicker = () => import('./WalletPicker');
 /** A list that could not be fetched (a network drop, or a deploy that
  *  replaced its file) says so, instead of a button that silently does
@@ -36,8 +33,7 @@ function PickerUnavailable() {
  * switch to a served network). The control itself never hides which identity
  * the page's figures belong to.
  *
- * Connect opens the Terms in force first (#3734, `ConnectTerms`); the
- * wallet list opens only once they are ticked. ConnectKit's modal is used to
+ * TermsAtConnect checks the connected wallet on its network. ConnectKit’s modal is used to
  * CONNECT only (its wallet list). Once a wallet
  * is connected, the account surface is this app's own panel (#3476):
  * ConnectKit's connected surfaces (its button renderer, profile page and
@@ -51,17 +47,8 @@ export function WalletControl({ noticeHost }: { noticeHost: HTMLDivElement | nul
   const { address, chainId, status } = useAccount();
   const chip = useRef<HTMLButtonElement>(null);
   const { switchChainAsync, isPending } = useSwitchChain();
-  // Each choice of "a wallet" after the Terms opens the list once more.
   const [pickerRequest, setPickerRequest] = useState(0);
   const [switchError, setSwitchError] = useState<string | null>(null);
-  // #3734: Connect opens the Terms first; the wallet list follows the tick.
-  const [terms, setTerms] = useState(false);
-  // #4203: a passkey account instead of a wallet, after the same Terms.
-  const [passkey, setPasskey] = useState(false);
-  const chooseWallet = useCallback(() => {
-    setTerms(false);
-    setPickerRequest((n) => n + 1);
-  }, []);
   const chain = getSupportedChain(chainId);
 
   const unsupported = status === 'connected' && chain === null;
@@ -97,25 +84,11 @@ export function WalletControl({ noticeHost }: { noticeHost: HTMLDivElement | nul
         <button
           type="button"
           className="btn btn-primary"
-          onClick={() => {
-            void loadPicker().catch(() => undefined);
-            setTerms(true);
-          }}
+          onClick={() => setPickerRequest((n) => n + 1)}
         >
           {connecting ? text('wallet.connecting') : text('wallet.connect')}
         </button>
       )}
-      {terms && (
-        <ConnectTerms
-          onChoose={chooseWallet}
-          onPasskey={() => {
-            setTerms(false);
-            setPasskey(true);
-          }}
-          onClose={() => setTerms(false)}
-        />
-      )}
-      {passkey && <PasskeyDialog onClose={() => setPasskey(false)} />}
       {pickerRequest > 0 && (
         <Suspense fallback={null}>
           <WalletPicker request={pickerRequest} />

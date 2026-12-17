@@ -24,6 +24,24 @@
   overflow-wrap: anywhere;
 }
 
+@container (min-width: 48rem) {
+  .risk-levels {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .risk-levels .risk-card {
+    block-size: 100%;
+    align-content: start;
+    gap: 10px;
+  }
+}
+
+.risk-levels [data-effective='true'] > .risk-card {
+  background: var(--brand-soft);
+  color: var(--brand-soft-text);
+  border-inline-start: 3px solid var(--brand-fill);
+}
+
 button.risk-card {
   cursor: pointer;
 }
@@ -31,10 +49,6 @@ button.risk-card {
 button.risk-card:hover {
   background: var(--surface-hover);
   border-color: var(--border-strong);
-}
-
-.risk-levels [data-effective='true'] > .risk-card {
-  border-inline-start: 3px solid var(--brand-fill);
 }
 
 .risk-card-heading {

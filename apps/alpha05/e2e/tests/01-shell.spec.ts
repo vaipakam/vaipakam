@@ -87,7 +87,7 @@ test('"Why?" opens the help panel on the explanation and closes three ways, retu
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole('heading', { level: 2 })).toHaveText('Mode: basic.');
-  await expect(dialog.getByText('Basic shows the capabilities most people need.', { exact: false })).toBeVisible();
+  await expect(dialog.getByText('Basic shows everyday tools for borrowing and lending.', { exact: false })).toBeVisible();
   // The guide deep link follows the reader's mode and the key's anchor.
   await expect(dialog.getByRole('link', { name: 'Read more in the user guide' })).toHaveAttribute('href', 'https://vaipakam.com/help/basic#advanced-mode');
   await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused();
