@@ -101,8 +101,8 @@ export function ViewLinks({ chain, own, client = AGENT }: { chain: SupportedChai
 
   const now = nowSec();
   return (
-    <section className="settings-panel" aria-labelledby="settings-view-links" data-testid="settings-view-links">
-      <h3 id="settings-view-links" tabIndex={-1}><SettingsTopic icon="sharing">{text('viewLinks.title')}</SettingsTopic></h3>
+    <fieldset className="settings-row" data-testid="settings-view-links">
+      <legend><h3 id="settings-view-links" tabIndex={-1}><SettingsTopic icon="sharing">{text('viewLinks.title')}</SettingsTopic></h3></legend>
       <p className="tier-a">{text('viewLinks.lead')}</p>
       <p className="tier-a" data-testid="view-links-limit">
         {text('viewLinks.limit')}
@@ -198,7 +198,7 @@ export function ViewLinks({ chain, own, client = AGENT }: { chain: SupportedChai
           )}
         </>
       )}
-    </section>
+    </fieldset>
   );
 }
 

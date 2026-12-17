@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { useConfig } from 'wagmi';
 import { sendWrite } from '../tx/send';
 import { useOwnStateClient } from '../../chain/ownRail';
@@ -35,7 +35,7 @@ type Hex = `0x${string}`;
  * platform token installed, no holding discount exists, so the section says
  * fees are charged in full and offers no setting.
  */
-export function FeeDiscountConsent({ heading }: { heading?: ReactNode } = {}) {
+export function FeeDiscountConsent({ embedded = false }: { embedded?: boolean } = {}) {
   const { text, format } = useCopy();
   const config = useConfig();
   const own = useOwnStateClient();
@@ -77,14 +77,17 @@ export function FeeDiscountConsent({ heading }: { heading?: ReactNode } = {}) {
   });
 
   if (!own || !chain) return null;
+  const Panel = embedded ? 'div' : 'section';
+  const heading = !embedded && <h2 id="consent-title">{text('consent.title')}</h2>;
+  const panelProps = embedded ? {} : { className: 'home-section consent', 'aria-labelledby': 'consent-title' };
   if (hold === 'none') {
     return (
-      <section className="home-section consent" aria-labelledby="consent-title" data-consent="no-hold-discount">
-        <h2 id="consent-title">{heading ?? text('consent.title')}</h2>
+      <Panel {...panelProps} data-consent="no-hold-discount">
+        {heading}
         <p className="tier-b" data-testid="consent-no-hold-discount">
           {text('consent.noHoldDiscount')}
         </p>
-      </section>
+      </Panel>
     );
   }
   const chainName = chain.name;
@@ -192,8 +195,8 @@ export function FeeDiscountConsent({ heading }: { heading?: ReactNode } = {}) {
   }
 
   return (
-    <section className="home-section consent" aria-labelledby="consent-title" data-consent={current === null ? 'unknown' : current ? 'on' : 'off'}>
-      <h2 id="consent-title">{heading ?? text('consent.title')}</h2>
+    <Panel {...panelProps} data-consent={current === null ? 'unknown' : current ? 'on' : 'off'}>
+      {heading}
       {consent.state === 'reading' && <p className="tier-b">{text('consent.reading')}</p>}
       {consent.state === 'failed' && (
         <Notice tone="warn" tier="A">
@@ -235,6 +238,6 @@ export function FeeDiscountConsent({ heading }: { heading?: ReactNode } = {}) {
           onClose={close}
         />
       )}
-    </section>
+    </Panel>
   );
 }

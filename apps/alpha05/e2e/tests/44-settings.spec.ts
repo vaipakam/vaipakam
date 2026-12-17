@@ -105,6 +105,7 @@ test('without a wallet: reached from the navigation; mode, theme and language ap
   await expect(page.getByTestId('settings-diagnostics')).toBeHidden();
   await privacy.locator('summary').focus();
   await page.keyboard.press('Enter');
+  await expect(privacy.locator('fieldset > legend').getByRole('heading', { name: 'Browser privacy' })).toBeVisible();
   await expect(page.getByTestId('settings-diagnostics')).toBeVisible();
   await expect(page.getByTestId('settings-diagnostics')).toContainText('sends no error reports or diagnostics to any server');
 
@@ -157,7 +158,8 @@ test('with a wallet: the Terms state on this network and the no-holding-discount
   await connectWallet(page);
   const jumps = page.getByRole('navigation', { name: 'Settings sections' });
   await jumps.getByRole('link', { name: 'Risk access' }).click();
-  await expect(page.locator('#settings-risk')).toBeFocused();
+  const riskHeading = page.getByTestId('settings-risk').locator('legend').getByRole('heading', { name: 'Risk access' });
+  await expect(riskHeading).toBeFocused();
   await expect(page.getByTestId('settings-wallet')).toHaveAttribute('open', '');
   const automation = page.getByTestId('settings-automation');
   await expect(automation).not.toHaveAttribute('open', '');

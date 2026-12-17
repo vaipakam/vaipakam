@@ -149,21 +149,22 @@ export function SettingsPage() {
         <PasskeySettings />
 
         {own && chain && (
-          <div className="settings-panel" id="settings-fees" tabIndex={-1} data-testid="settings-fees">
-            <FeeDiscountConsent heading={<SettingsTopic icon="fees">{text('consent.title')}</SettingsTopic>} />
-          </div>
+          <fieldset className="settings-row" data-testid="settings-fees">
+            <legend><h3 id="settings-fees" tabIndex={-1}><SettingsTopic icon="fees">{text('consent.title')}</SettingsTopic></h3></legend>
+            <FeeDiscountConsent embedded />
+          </fieldset>
         )}
 
-        <section className="settings-panel" aria-labelledby="settings-legal" data-testid="settings-legal">
-          <h3 id="settings-legal" tabIndex={-1}><SettingsTopic icon="terms">{text('settings.legalTitle')}</SettingsTopic></h3>
+        <fieldset className="settings-row" data-testid="settings-legal">
+          <legend><h3 id="settings-legal" tabIndex={-1}><SettingsTopic icon="terms">{text('settings.legalTitle')}</SettingsTopic></h3></legend>
           {status !== 'connected' && <p className="tier-b">{text('settings.legalConnect')}</p>}
           {status === 'connected' && chain === null && <p className="tier-b">{text('settings.unsupportedChain')}</p>}
           {own && chain && <TermsStatus chainName={chain.name} />}
-        </section>
+        </fieldset>
       </DisclosureCard>
 
       <DisclosureCard id="settings-alerts" title={<SettingsTopic icon="alerts">{text('settings.alertsTitle')}</SettingsTopic>}>
-        <div className="settings-panel settings-controls">
+        <div className="settings-controls">
           <Link className="btn" to="/alerts">
             {text('settings.alertsOpen')}
           </Link>
@@ -172,16 +173,16 @@ export function SettingsPage() {
       </DisclosureCard>
 
       <DisclosureCard id="settings-privacy" title={<SettingsTopic icon="privacy">{text('settings.privacyTitle')}</SettingsTopic>} defaultOpen={eraseReport !== null}>
-        <section className="settings-panel" aria-labelledby="settings-privacy-browser">
-          <div className="settings-topic-heading">
+        <fieldset className="settings-row">
+          <legend>
             <h3 id="settings-privacy-browser"><SettingsTopic icon="privacy">{text('settings.privacyBrowserTitle')}</SettingsTopic></h3>
             <WhyLink summaryKey="settings.privacyWhySummary" detailKey="settings.privacyWhy" contextId="settings-privacy-browser" />
-          </div>
+          </legend>
           <p className="tier-b" data-testid="settings-diagnostics">{text('settings.diagnosticsNone')}</p>
           <p className="tier-b">
             <a href={PRIVACY_URL} target="_blank" rel="noreferrer">{text('terms.privacy')}</a>
           </p>
-        </section>
+        </fieldset>
         <DataRights initialReport={eraseReport} />
       </DisclosureCard>
 

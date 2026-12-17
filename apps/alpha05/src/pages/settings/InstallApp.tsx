@@ -22,7 +22,7 @@ export function InstallApp() {
 
   return (
     <DisclosureCard id="settings-install-heading" testId="settings-install" title={<SettingsTopic icon="install">{text('install.title')}</SettingsTopic>}>
-      <div className="settings-panel" data-testid="settings-install-state" data-installed={install.installed || outcome === 'accepted' ? 'yes' : 'no'} data-prompt={install.canPrompt ? 'yes' : 'no'}>
+      <div data-testid="settings-install-state" data-installed={install.installed || outcome === 'accepted' ? 'yes' : 'no'} data-prompt={install.canPrompt ? 'yes' : 'no'}>
         {install.installed && outcome === null && <p className="tier-a">{text('install.installed')}</p>}
         {outcome === 'accepted' && <p className="tier-a">{text('install.installedNow')}</p>}
         {!install.installed && outcome !== 'accepted' && (

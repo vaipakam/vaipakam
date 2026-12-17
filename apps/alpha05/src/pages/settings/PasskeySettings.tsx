@@ -54,8 +54,8 @@ export function PasskeySettings() {
   const added = onChain !== 'checking' && onChain.kind === 'found' ? onChain.added : null;
   const signers = [text('passkey.settingsPasskey'), ...(record.second ? [record.second] : []), ...(added ? [format('passkey.settingsAdded', { owner: added.owner, threshold: String(added.threshold) })] : [])].join(', ');
   return (
-    <section className="settings-panel" aria-labelledby="settings-passkey" data-testid="settings-passkey">
-      <h3 id="settings-passkey" tabIndex={-1}><SettingsTopic icon="passkeys">{text('passkey.settingsTitle')}</SettingsTopic></h3>
+    <fieldset className="settings-row" data-testid="settings-passkey">
+      <legend><h3 id="settings-passkey" tabIndex={-1}><SettingsTopic icon="passkeys">{text('passkey.settingsTitle')}</SettingsTopic></h3></legend>
       <p className="tier-b">{format('passkey.settingsSigners', { signers })}</p>
       {added !== null && <p className="tier-a" data-testid="settings-passkey-added-device">{text('passkey.settingsAddedThisDevice')}</p>}
       {routes.length > 0 ? (
@@ -94,6 +94,6 @@ export function PasskeySettings() {
           {text('passkey.forget')}
         </button>
       </p>
-    </section>
+    </fieldset>
   );
 }

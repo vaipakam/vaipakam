@@ -151,11 +151,11 @@ export function RiskSettings({ chain, own }: { chain: SupportedChain; own: OwnSt
   const s = status.data;
 
   return (
-    <section className="settings-panel" aria-labelledby="settings-risk" data-testid="settings-risk">
-      <div className="settings-topic-heading">
+    <fieldset className="settings-row" data-testid="settings-risk">
+      <legend>
         <h3 id="settings-risk" tabIndex={-1}><SettingsTopic icon="risk">{text('riskSettings.title')}</SettingsTopic></h3>
         <WhyLink summaryKey="risk.whySummary" detailKey="risk.why" contextId="settings-risk" />
-      </div>
+      </legend>
       {s === null && status.state === 'failed' && (
         <Notice tone="warn" tier="A">
           {format('risk.failed', { reason: status.error ?? 'no answer' })}{' '}
@@ -202,7 +202,7 @@ export function RiskSettings({ chain, own }: { chain: SupportedChain; own: OwnSt
           />
         </div>
       )}
-    </section>
+    </fieldset>
   );
 }
 
