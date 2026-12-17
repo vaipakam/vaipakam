@@ -27,6 +27,7 @@ export const copy = {
     underConstruction: A('This version is in development.'),
     underConstructionWhy: C('Pages still in progress link to their equivalent in the current Vaipakam app.'),
     developer: B('Developer'),
+    diagnosticsPolicy: B('Build and contract diagnostics are available only to wallets configured for this deployment.'),
     protocol: B('Protocol settings'),
     networkDetails: B('Network details'),
     openingPage: B('Opening {{page}}…'),

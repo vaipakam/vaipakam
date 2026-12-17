@@ -78,7 +78,7 @@
 }
 @container (max-width: 670px) {
   .order-filters { grid-template-columns: repeat(2,minmax(0,1fr)); }
-  .order-filters label:first-child, .order-filters label:last-child { grid-column: 1 / -1; }
+  #extra-filters .order-filters label:nth-child(3) { grid-column: 1 / -1; }
   .order-filters input, .order-filters select { padding-inline: 6px; }
 }
 @container (max-width: 330px) {
@@ -142,4 +142,27 @@
 @container (min-width: 760px) {
   .order-row { padding: 12px 8px 6px; row-gap: 2px; }
   .order-filters { grid-template-columns: 1.45fr repeat(3,minmax(0,1fr)); }
+}
+
+@media (max-width: 719px) {
+  .page .market-bar.journey-bar {
+    gap: 6px;
+    margin-block: 0 12px;
+  }
+  .page .market-bar.journey-bar h1 { flex: 1 0 45%; }
+  .market-bar.journey-bar .btn, .order-tools .btn {
+    padding-inline: 8px;
+    font-size: .875rem;
+  }
+  .page .market-bar.order-heading {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .market-bar.order-heading .badge { justify-self: end; }
+  .page .market-bar.order-heading .btn { margin: 0; }
+  .market-panel .order-filters { margin-block: 10px; }
+  .market-panel .order-tools { gap: 6px; margin-bottom: 8px; }
+  .market-panel .order-tools .btn { flex: 1 1 auto; }
+  .market-panel:has(.order-list) > p:first-child { margin-top: 0; }
+  .market-panel:has(.order-list) > p { font-size: .84rem; }
 }

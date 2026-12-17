@@ -1149,3 +1149,8 @@
   .page .journey-bar > .btn:first-of-type { margin-inline-start: 0; }
   .journey-bar > .btn { flex: 1 1 auto; }
 }
+
+.diagnostics-policy {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+}

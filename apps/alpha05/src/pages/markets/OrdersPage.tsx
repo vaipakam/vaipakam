@@ -41,7 +41,7 @@ export function OrdersPage() {
   };
   const onlyMine = q.has('mine');
   const activeFilters = ['min', 'max', 'pro', 'partial', 'amount'].filter(key => q.has(key)).length;
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(activeFilters > 0);
   const pair = urlPair(q, chainId);
   const badPair = !pair && (q.has('lending') || q.has('collateral'));
   const side = param('side') === 'lend' ? 'request' : types.find(t => t === param('side')) ?? 'all';
@@ -106,7 +106,7 @@ export function OrdersPage() {
       world.freshness.kind !== 'fresh' || world.freshness.refreshError || world.freshness.halted ||
       links.error || posted.some(o => !links.data || links.data.get(String(o.id)) === 'unread')));
   return <main className="page">
-    <div className="market-bar journey-bar">
+    <div className="market-bar journey-bar order-heading">
       <h1><PlaceIcon place="/orders" size={27} />{text('orders.title')}</h1><span className="badge">{chain.name}</span>
       <Link className="btn" to={pair ? '/markets?' + pairQuery(pair,chainId,side !== 'request',date) : '/markets'}>{text('orders.markets')}</Link>
       <Link className="btn" to="/offers">{text('orders.manage')}</Link>

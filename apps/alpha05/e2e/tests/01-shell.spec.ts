@@ -24,6 +24,7 @@ test('the shell loads with the derived Basic navigation and the under-constructi
   for (const name of BASIC_NAV) await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
   for (const name of ADVANCED_ONLY) await expect(nav.getByRole('link', { name, exact: true })).toHaveCount(0);
   await expect(page.locator('footer').getByText('Developer')).toHaveCount(0);
+  await expect(page.locator('.diagnostics-policy')).toBeVisible();
   await expect(page.locator('footer').getByText(/^Build \S+ · /)).toHaveCount(0);
 });
 

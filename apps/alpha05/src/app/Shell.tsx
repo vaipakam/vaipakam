@@ -336,6 +336,7 @@ export function Shell() {
               <WhyLink summaryKey="rail.source" detailKey="rail.why" />
             </details>
           )}
+          <p className="diagnostics-policy">{text('shell.diagnosticsPolicy')}</p>
           {developer && (
             <details key={address} className="network-details developer-panel">
               <summary className="btn">{text('shell.developer')}</summary>
