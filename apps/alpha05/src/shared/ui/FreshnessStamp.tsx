@@ -1,4 +1,5 @@
 import { useCopy } from '../copy/useCopy';
+import { WhyLink } from '../help/WhyLink';
 import type { Freshness } from '../reads/world/ingestHealth';
 import type { PushState } from '../reads/world/pushRail';
 import type { RailSources } from '../reads/world/WorldRailContext';
@@ -74,7 +75,12 @@ function Stamp({ freshness, push, onRefresh }: { freshness: Freshness; push: Pus
   if (freshness.kind === 'unavailable') {
     return (
       <Notice tone="warn" tier="A">
-        {format('rail.unavailable', { reason: freshness.reason })} {pushLine} {refresh}
+        <WhyLink
+          summaryKey="rail.unavailable"
+          detailKey="rail.unavailableWhy"
+          vars={{ reason: freshness.reason }}
+          inline
+        />{' '}{refresh}
       </Notice>
     );
   }

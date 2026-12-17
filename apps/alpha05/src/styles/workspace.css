@@ -633,3 +633,15 @@
     transition: none;
   }
 }
+
+.orientation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.route-loading {
+  margin: 24px auto;
+  max-width: var(--content-max);
+}

@@ -355,3 +355,26 @@ test('the collapsed panel folds on pointer leave after a menu click and preserve
   await expect(shell).toHaveAttribute('data-nav-peek', 'false');
   await expect(menu).toBeFocused();
 });
+
+
+test('a slow sidebar navigation replaces the previous page with the destination status', async ({ launchWallet }) => {
+  const { page } = await launchWallet('visitor');
+  await page.goto('/');
+  await expect(page.locator('#home-title')).toBeVisible();
+  let release = () => {};
+  const wait = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/src/pages/borrow/BorrowPage.tsx*', async (route) => {
+    await wait;
+    await route.continue();
+  });
+  await openMenu(page);
+  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Borrow' }).click();
+  try {
+    await expect(page.getByTestId('route-loading')).toHaveText('Opening Borrow…');
+    await expect(page.locator('#home-title')).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await expect(page.getByRole('heading', { name: 'Borrow', level: 1 })).toBeVisible();
+  await expect(page.getByTestId('route-loading')).toHaveCount(0);
+});
