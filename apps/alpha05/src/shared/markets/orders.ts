@@ -47,5 +47,6 @@ export function fitsOrder(o: Order, days: number | null, pro: boolean, partial: 
   if ((pro && !o.prorata) || (partial && !o.partial)) return false;
   if (days === null) return true;
   if (o.offer) return fitsWindow(o.offer, days, o.kind === 'offer');
-  return o.days >= days && o.prorata === true;
+  // An instruction caps duration. Shorter full-term requests also fit.
+  return o.days >= days;
 }

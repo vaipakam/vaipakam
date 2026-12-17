@@ -48,6 +48,11 @@ describe('individual listings', () => {
       minFillAmount: 10n, maxExposure: 500n, couldFill: 200n, livePrincipal: 350n, lendUntil: 864000n,
       acceptsProRata: true, minRateBps: 100n };
     expect(autoOrder(slot, 86400n)).toMatchObject({ days: 9, amount: 150n, kind: 'auto' });
+    const full = autoOrder({ ...slot, acceptsProRata: false, lendUntil: 0n }, 86400n)!;
+    expect(fitsOrder(full, 10, false, false)).toBe(true);
+    expect(fitsOrder(full, 10, true, false)).toBe(false);
+    expect(fitsOrder(full, 30, false, false)).toBe(true);
+    expect(fitsOrder(full, 31, false, false)).toBe(false);
     expect(autoOrder(slot, 864000n)).toBeNull();
     expect(autoOrder({ ...slot, couldFill: 9n }, 86400n)).toBeNull();
   });
