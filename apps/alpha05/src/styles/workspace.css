@@ -412,10 +412,14 @@
   margin-block-start: 0;
 }
 
-.settings .disclosure-card-body {
+.settings .disclosure-card[open] {
   background: var(--surface-page);
-  border-end-start-radius: inherit;
-  border-end-end-radius: inherit;
+}
+
+.settings .disclosure-card[open] > summary {
+  background: var(--surface-raised);
+  border-start-start-radius: calc(var(--radius-md) - 1px);
+  border-start-end-radius: calc(var(--radius-md) - 1px);
 }
 
 .disclosure-card-body .settings-row {
