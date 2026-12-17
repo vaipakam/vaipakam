@@ -1,4 +1,6 @@
 import { lazy, Suspense, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { pairQuery } from './orders';
 import { useQuery } from '@tanstack/react-query';
 import type { SupportedChain } from '../../chain/chains';
 import { useCopy } from '../copy/useCopy';
@@ -25,12 +27,15 @@ function ChartUnavailable() {
 type Pair = Pick<Market, 'lending' | 'collateral'>;
 type Term = Pair & Pick<Market, 'durationDays'>;
 
-export function MarketDetail({ pair, chain, viewer, borrow, close, applyDate }: {
+export function MarketDetail({ pair, chain, viewer, borrow, close, applyDate, dateFilter }: {
+  dateFilter?: { value: string; change: (v: string) => void };
   pair: Pair & Pick<PairMarket, 'days'>; chain: SupportedChain; viewer?: `0x${string}`; applyDate?: (date: string) => void; borrow: boolean; close: () => void;
 }) {
   const { text, format } = useCopy();
   const clock = useNow();
-  const [date, setDate] = useState('');
+  const [localDate, setLocalDate] = useState('');
+  const date = dateFilter?.value ?? localDate;
+  const setDate = dateFilter?.change ?? setLocalDate;
   const windowDays = daysInWindow(date, clock);
   const meta = useTokenMeta([pair.lending, pair.collateral]).data;
   const market = { lending: pair.lending, collateral: pair.collateral, durationDays: pair.days[0] ?? 30 };
@@ -49,7 +54,8 @@ export function MarketDetail({ pair, chain, viewer, borrow, close, applyDate }: 
     </div>
     <div className="market-bar">
       <small>{shortAddress(pair.lending)} / {shortAddress(pair.collateral)}</small>
-      {viewer && <a href={borrow ? '#borrownow-form-title' : '#lend-offer-open'}>{text(borrow ? 'markets.toBorrow' : 'markets.toLend')}</a>}
+      <Link to={'/orders?' + pairQuery(pair, chain.chainId, borrow, date)}>{text('orders.individual')}</Link>
+      {viewer && !dateFilter && <a href={borrow ? '#borrownow-form-title' : '#lend-offer-open'}>{text(borrow ? 'markets.toBorrow' : 'markets.toLend')}</a>}
     </div>
     <div className="market-bar market-window">
       <label>{text(borrow ? 'markets.needUntil' : 'markets.dueBy')} <input type="date" data-testid="book-date"

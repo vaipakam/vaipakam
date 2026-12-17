@@ -50,6 +50,8 @@ const RatesPage = page(() => import('../pages/rates/RatesPage'), 'RatesPage');
  *  page map's `built` flags to one another. */
 export const BUILT_PAGES: Readonly<Record<string, ComponentType>> = {
   '/': HomePage,
+  '/markets': page(() => import('../pages/markets/MarketsPage'), 'MarketsPage'),
+  '/orders': page(() => import('../pages/markets/OrdersPage'), 'OrdersPage'),
   '/borrow': BorrowPage,
   '/lend': LendPage,
   '/lend/now': LendNowPage,

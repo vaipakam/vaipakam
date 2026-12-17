@@ -76,6 +76,7 @@ const FIELD_OF: Record<Exclude<keyof BookRow, 'id' | 'kind' | 'moved' | 'makerTe
   quantity: 'amount',
   amount: 'amount',
   amountMax: 'amount',
+  fillMode: 'amount',
   prepayAsset: 'amount',
   amountFilled: 'filled',
   interestRateBps: 'rate',
@@ -107,6 +108,7 @@ export function indexDisagreement(row: BookRow, chain: ChainOffer): BookField[] 
     // a claim either way (#2382).
     if (key === 'collateralAmountMax' && row.collateralAmountMax === null) continue;
     if (key === 'useFullTermInterest' && row.useFullTermInterest === undefined) continue;
+    if (key === 'fillMode' && row.fillMode === undefined) continue;
     if (norm(c[key]) !== norm(row[key])) found.add(FIELD_OF[key]);
   }
   return BOOK_FIELDS.filter((f) => found.has(f));

@@ -56,7 +56,7 @@ export function PairBrowser(props: Props) {
 
 const PAGE = 8;
 
-function Markets({ chain, borrow, viewer, select }: Props & { select: (m: PairMarket) => void }) {
+export function Markets({ chain, borrow, viewer, select }: Pick<Props, 'chain' | 'borrow' | 'viewer'> & { select: (m: PairMarket) => void }) {
   const { text, format } = useCopy();
   const world = useWorldRail();
   const index = world.indexerFor(chain.chainId);
