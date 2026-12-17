@@ -1,3 +1,5 @@
+import { Link } from 'react-router-dom';
+import { PlaceIcon } from '../../shared/ui/Icon';
 import { lazy, Suspense } from 'react';
 import { useAccount } from 'wagmi';
 import { getSupportedChain } from '../../chain/chains';
@@ -49,6 +51,7 @@ export function HomePage() {
       {!connected && (
         <div className="home-welcome">
           <h1 id="home-title">{text('home.headline')}</h1>
+          <Link className="btn home-explore" to="/markets"><PlaceIcon place="/markets" />{text('home.explore')}</Link>
           <IntentChooser showHeading={false} />
           <div className="home-wallet-note">
             <p className="tier-b">{text('home.connectPrompt')}</p>
@@ -58,14 +61,18 @@ export function HomePage() {
       )}
       {connected && !served && (
         <>
-          <h1 id="home-title">{text('home.title')}</h1>
+          <h1 id="home-title"><PlaceIcon place="/" size={27} />{text('home.title')}</h1>
           <p className="tier-b">{text('home.unsupportedChain')}</p>
           <IntentChooser />
         </>
       )}
       {served && (
         <>
-          <header className="workspace-heading"><h1 id="home-title">{text('home.portfolio')}</h1></header>
+          <header className="workspace-heading journey-bar">
+            <h1 id="home-title"><PlaceIcon place="/positions" size={27} />{text('home.portfolio')}</h1>
+            <Link className="btn" to="/orders?mine=1">{text('orders.mine')}</Link>
+            <Link className="btn btn-primary" to="/markets">{text('home.explore')}</Link>
+          </header>
           <VaultCodeBanner />
           <Suspense fallback={<p className="tier-b">{text('glance.reading')}</p>}>
             <MoneyGlance book={positionBook} />

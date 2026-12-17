@@ -27,13 +27,14 @@ function ChartUnavailable() {
 type Pair = Pick<Market, 'lending' | 'collateral'>;
 type Term = Pair & Pick<Market, 'durationDays'>;
 
-export function MarketDetail({ pair, chain, viewer, borrow, close, applyDate, dateFilter }: {
+export function MarketDetail({ pair, chain, viewer, borrow, close, applyDate, dateFilter, initialDate }: {
+  initialDate?: string;
   dateFilter?: { value: string; change: (v: string) => void };
   pair: Pair & Pick<PairMarket, 'days'>; chain: SupportedChain; viewer?: `0x${string}`; applyDate?: (date: string) => void; borrow: boolean; close: () => void;
 }) {
   const { text, format } = useCopy();
   const clock = useNow();
-  const [localDate, setLocalDate] = useState('');
+  const [localDate, setLocalDate] = useState(initialDate ?? '');
   const date = dateFilter?.value ?? localDate;
   const setDate = dateFilter?.change ?? setLocalDate;
   const windowDays = daysInWindow(date, clock);
@@ -55,6 +56,10 @@ export function MarketDetail({ pair, chain, viewer, borrow, close, applyDate, da
     <div className="market-bar">
       <small>{shortAddress(pair.lending)} / {shortAddress(pair.collateral)}</small>
       <Link to={'/orders?' + pairQuery(pair, chain.chainId, borrow, date)}>{text('orders.individual')}</Link>
+      {dateFilter && <Link className="btn btn-primary" to={borrow ? '/borrow' : '/lend'}
+        state={{ market: pairQuery(pair, chain.chainId, borrow, date).toString() }}>
+        {text(borrow ? 'orders.borrow' : 'orders.lend')}
+      </Link>}
       {viewer && !dateFilter && <a href={borrow ? '#borrownow-form-title' : '#lend-offer-open'}>{text(borrow ? 'markets.toBorrow' : 'markets.toLend')}</a>}
     </div>
     <div className="market-bar market-window">

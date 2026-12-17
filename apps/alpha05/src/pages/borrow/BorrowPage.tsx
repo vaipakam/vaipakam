@@ -1,3 +1,6 @@
+import { useFormPair } from '../../shared/markets/useFormPair';
+import { useMarketSelection } from '../../shared/markets/useMarketSelection';
+import { PlaceIcon } from '../../shared/ui/Icon';
 import { useState } from 'react';
 import { useAccount } from 'wagmi';
 import { useOwnStateClient } from '../../chain/ownRail';
@@ -112,7 +115,12 @@ export function BorrowPage() {
   const draftKitLines = useIntegratorLines('borrow', walletChain, draft?.integrator ?? null, address ?? null);
   const kitSeeded = kit.handoff ? kitSeed(kit.handoff.request, null) : null;
   const kitPair = (base: { lending: Hex | null; collateral: Hex | null }) => (kitSeeded?.action === 'borrow' ? kitSeeded.pair(base) : base);
-  const pair = chain ? (pairByChain[chain.chainId] ?? kitPair(initialPair(chain.chainId, suggested))) : { lending: null, collateral: null };
+  const selection = useMarketSelection(chain?.chainId, true);
+  const fromMarket = kit.handoff ? undefined : selection;
+  const requesting = composing === true || draft !== null || choice !== null;
+  const flowOpen = taking !== null || requesting || nowTerms !== null;
+  const selected = chain ? (pairByChain[chain.chainId] ?? fromMarket?.pair ?? kitPair(initialPair(chain.chainId, suggested))) : { lending: null, collateral: null };
+  const pair = useFormPair(PAIR_STORE, chain?.chainId, flowOpen, selected, fromMarket?.pair);
   const setPair = (next: { lending: Hex | null; collateral: Hex | null }) => {
     if (!chain) return;
     setPairByChain((p) => ({ ...p, [chain.chainId]: next }));
@@ -144,8 +152,6 @@ export function BorrowPage() {
   const assets: Hex[] = [...suggested.map((s) => s.address), ...(pair.lending ? [pair.lending] : []), ...(pair.collateral ? [pair.collateral] : [])];
   const meta = useTokenMeta(assets).data;
 
-  const requesting = composing === true || draft !== null || choice !== null;
-  const flowOpen = taking !== null || requesting || nowTerms !== null;
   const termsOpen = termsGate.session !== null;
 
   // OFF-35: taking an offer is new exposure, so an unaccepted Terms version
@@ -221,12 +227,12 @@ export function BorrowPage() {
   return (
     <main className="page borrow" aria-labelledby="borrow-title">
       <header className="workspace-heading">
-        <h1 id="borrow-title">{text('borrow.title')}</h1>
+        <h1 id="borrow-title"><PlaceIcon place="/borrow" size={27} />{text('borrow.title')}</h1>
         <p className="tier-a">{text('borrow.intro')}</p>
         <WhyLink summaryKey="borrow.howSummary" detailKey="borrow.howWhy" />
       </header>
       {chain && !flowOpen && (
-        <PairBrowser pair={pair} key={'markets-' + chain.chainId} chain={chain} borrow={true} viewer={connected ? address : undefined} onPick={setPair}
+        <PairBrowser pair={pair} initialDate={pair === fromMarket?.pair ? fromMarket.date : undefined} key={'markets-' + chain.chainId} chain={chain} borrow={true} viewer={connected ? address : undefined} onPick={setPair}
           applyDate={walletChain && requestPair?.standard === 'erc20' && own ? (date) => {
             const term = dateTerm(date, Date.now());
             if (term) setNowTyped((prev) => ({ ...(prev ?? DEFAULT_BORROW_NOW), ...term, date }));

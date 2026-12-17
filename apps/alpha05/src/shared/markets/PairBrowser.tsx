@@ -19,6 +19,7 @@ interface Props {
   borrow: boolean;
   viewer?: Hex;
   pair: { lending: Hex | null; collateral: Hex | null };
+  initialDate?: string;
   applyDate?: (date: string) => void;
   onPick: (pair: { lending: Hex; collateral: Hex }) => void;
 }
@@ -26,12 +27,14 @@ interface Props {
 export function PairBrowser(props: Props) {
   const { text } = useCopy();
   const [open, setOpen] = useState(false);
-  const [detail, setDetail] = useState<Pick<PairMarket, 'lending' | 'collateral' | 'days'> | null>(null);
   const { lending, collateral } = props.pair;
+  const [detail, setDetail] = useState<Pick<PairMarket, 'lending' | 'collateral' | 'days'> | null>(
+    props.initialDate && lending && collateral ? { lending, collateral, days: [] } : null,
+  );
   const show = !props.viewer || open;
   if (detail && detail.lending === lending && detail.collateral === collateral) {
     return <div className="pair-browser" data-testid="pair-browser">
-      <MarketDetail chain={props.chain} pair={detail} viewer={props.viewer} applyDate={props.applyDate} borrow={props.borrow}
+      <MarketDetail chain={props.chain} pair={detail} initialDate={props.initialDate} viewer={props.viewer} applyDate={props.applyDate} borrow={props.borrow}
         close={() => { setDetail(null); setOpen(true); }} />
     </div>;
   }
@@ -73,7 +76,7 @@ export function Markets({ chain, borrow, viewer, select }: Pick<Props, 'chain' |
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState('rate');
   const [limit, setLimit] = useState(PAGE);
-  const [list, setList] = useState(false);
+  const [list, setList] = useState(true);
   const query = search.trim().toLowerCase();
   const matches = pairs.filter((m) => {
     const value = [assetName(m.lending, meta), assetName(m.collateral, meta), m.key].join(' ').toLowerCase();
@@ -115,7 +118,7 @@ export function Markets({ chain, borrow, viewer, select }: Pick<Props, 'chain' |
               </div>
               <div className="market-rate">
                 <small>{text(borrow ? 'markets.floor' : 'markets.ceiling')}</small>
-                <strong>{rate === null ? '—' : formatBps(rate) + '%'}</strong>
+                <strong className={rate === null ? 'market-unpriced' : undefined}>{rate === null ? text('markets.noPosted') : formatBps(rate) + '%'}</strong>
               </div>
               <div>
                 <span>{format(borrow ? 'markets.offers' : 'markets.requests', { count: String(count(m)) })}</span>

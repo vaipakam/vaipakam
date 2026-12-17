@@ -1,3 +1,4 @@
+import { PlaceIcon } from '../../shared/ui/Icon';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAccount } from 'wagmi';
@@ -78,7 +79,7 @@ export function OffersPage() {
   return (
     <main className="page offers" aria-labelledby="offers-title">
       <header className="offers-heading">
-        <h1 id="offers-title">{text('offers.title')}</h1>
+        <h1 id="offers-title"><PlaceIcon place="/offers" size={27} />{text('offers.title')}</h1>
         {served && own && <a className="btn" href="#offers-mine">{text('offers.mineTitle')}</a>}
       </header>
       {!connected && <p className="tier-b">{text('offers.connectPrompt')}</p>}

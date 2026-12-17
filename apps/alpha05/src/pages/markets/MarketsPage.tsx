@@ -1,3 +1,4 @@
+import { PlaceIcon } from '../../shared/ui/Icon';
 import { useFilters } from './useFilters';
 import { Link } from 'react-router-dom';
 import { useAccount } from 'wagmi';
@@ -15,13 +16,13 @@ export function MarketsPage() {
   const pair = urlPair(q, chain.chainId);
   const borrow = q.get('side') !== 'lend';
   return <main className="page">
-    <div className="market-bar">
-      <h1>{text('orders.markets')}</h1>
+    <div className="market-bar journey-bar">
+      <h1><PlaceIcon place="/markets" size={27} />{text('orders.markets')}</h1>
       <div className="market-modes">
         <button type="button" aria-pressed={borrow} onClick={() => change('side', 'borrow')}>{text('orders.borrow')}</button>
         <button type="button" aria-pressed={!borrow} onClick={() => change('side', 'lend')}>{text('orders.lend')}</button>
       </div>
-      {!pair && <Link to={'/orders?side=' + (borrow ? 'borrow' : 'lend')}>{text('orders.individual')}</Link>}
+      {!pair && <Link className="btn" to={'/orders?side=' + (borrow ? 'borrow' : 'lend')}>{text('orders.individual')}</Link>}
     </div>
     <div className="pair-browser">
       {!pair && (q.has('lending') || q.has('collateral')) && <p role="alert">{text('orders.invalid')}</p>}

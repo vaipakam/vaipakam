@@ -1,3 +1,4 @@
+import { PlaceIcon } from '../../shared/ui/Icon';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAccount } from 'wagmi';
@@ -70,7 +71,7 @@ export function PositionsPage() {
 
   return (
     <main className="page positions" aria-labelledby="positions-title">
-      <h1 id="positions-title">{text('positions.title')}</h1>
+      <h1 id="positions-title"><PlaceIcon place="/positions" size={27} />{text('positions.title')}</h1>
       {!connected && <p className="tier-b">{text('positions.connectPrompt')}</p>}
       {connected && !served && <p className="tier-b">{text('positions.unsupportedChain')}</p>}
       {served && book.chain && (

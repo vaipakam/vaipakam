@@ -841,6 +841,7 @@ h1 {
   margin-top: 0.15em;
 }
 .notice-with-icon > span {
+  overflow-wrap: anywhere;
   min-width: 0;
 }
 .with-icon {
