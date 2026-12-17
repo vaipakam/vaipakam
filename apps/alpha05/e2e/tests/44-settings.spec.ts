@@ -81,7 +81,7 @@ test('without a wallet: reached from the navigation; mode, theme and language ap
   const select = page.getByTestId('settings-language-select');
   await expect(select.locator('option')).toHaveCount(10);
   const language = page.getByTestId('settings-language');
-  await expect(language.locator('legend svg')).toHaveAttribute('aria-hidden', 'true');
+  await expect(language.locator('legend .settings-topic svg')).toHaveAttribute('aria-hidden', 'true');
   await language.locator('legend').getByRole('button', { name: 'Why?' }).click();
   await expect(page.getByRole('dialog', { name: 'Language' })).toContainText('applies across Vaipakam sites');
   await page.keyboard.press('Escape');
