@@ -3,7 +3,7 @@
  * that lists ranked tokens by name or symbol with their full address
  * (RB-ASSET-TRUST). The rule is `trust.ts`; this file only reads and says.
  */
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { erc20Abi, isAddress } from 'viem';
 import { cleanTokenLabel } from '@vaipakam/lib/tokenLabel';
@@ -103,6 +103,7 @@ const TIER_NONE_LINE = { liquid: 'trust.tierNoneLiquidLine', illiquid: 'trust.ti
 /** #4077: the badge, from the protocol's own liquidity and confidence tiers. */
 function TierBadge({ asset, chain, name }: { asset: Hex; chain: SupportedChain; name: string }) {
   const { text, format } = useCopy();
+  const tierId = useId();
   const diamond = chain.diamondAddress;
   const read = useChainRead(['liquidityTrust', diamond, asset.toLowerCase()], (c) => readLiquidityTrust(c, diamond, asset));
   const unit = useChainRead(['numeraireSymbol', diamond], (c) => readNumeraireSymbol(c, diamond));
@@ -149,14 +150,13 @@ function TierBadge({ asset, chain, name }: { asset: Hex; chain: SupportedChain; 
   return (
     <div data-testid="trust-tier" data-tier={t.tier} data-effective={t.effective} data-tiers-enabled={t.tiersEnabled}>
       <p>
-        <span className="badge trust-badge" data-tier={`liquidity${t.tier}`}>
+        <span id={tierId} className="badge trust-badge" data-tier={`liquidity${t.tier}`}>
           {format('trust.tierBadge', vars)}
-        </span>
+        </span>{' '}
+        <WhyLink summaryKey="trust.tierWhySummary" detailKey="trust.tierDetails" vars={vars} contextId={tierId} />
       </p>
-      <p className="tier-b">{format('trust.tierLine', vars)}</p>
-      <p className="tier-b">{format(t.effective < t.tier ? 'trust.confidenceLower' : 'trust.confidenceSame', vars)}</p>
+      {t.tiersEnabled && t.effective < t.tier && <p className="tier-b">{format('trust.loanTier', vars)}</p>}
       {tiersOffNotice}
-      <WhyLink summaryKey="trust.tierWhySummary" detailKey="trust.why" />
     </div>
   );
 }

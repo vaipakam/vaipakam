@@ -389,6 +389,7 @@ export function AutoLendSetup({ draft, chain, own, meta, terms, onEdit, onClose,
         />
       ) : (
         <ActionFlow
+          finishOptions={{ collapseReceipt: true }}
           tx={tx}
           identity={identity}
           reviewedFor={review?.identity ?? tx.frozen?.identity ?? identity}

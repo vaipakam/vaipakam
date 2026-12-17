@@ -14,6 +14,11 @@ test('the shell loads with the derived Basic navigation and the under-constructi
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Fixed-rate borrowing and lending');
   await expect(page.getByRole('status').filter({ hasText: 'This version is in development.' })).toBeVisible();
+  const previewHelp = page.locator('.notice').filter({ hasText: 'This version is in development.' }).getByRole('button', { name: 'Why?' });
+  await previewHelp.click();
+  await expect(page.getByRole('dialog', { name: 'This version is in development.' })).toContainText('Pages still in progress');
+  await page.keyboard.press('Escape');
+  await expect(previewHelp).toBeFocused();
   await openMenu(page);
   const nav = page.getByRole('navigation', { name: 'Primary' });
   for (const name of BASIC_NAV) await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
@@ -349,4 +354,27 @@ test('the collapsed panel folds on pointer leave after a menu click and preserve
   await page.keyboard.press('Escape');
   await expect(shell).toHaveAttribute('data-nav-peek', 'false');
   await expect(menu).toBeFocused();
+});
+
+
+test('a slow sidebar navigation replaces the previous page with the destination status', async ({ launchWallet }) => {
+  const { page } = await launchWallet('visitor');
+  await page.goto('/');
+  await expect(page.locator('#home-title')).toBeVisible();
+  let release = () => {};
+  const wait = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/src/pages/borrow/BorrowPage.tsx*', async (route) => {
+    await wait;
+    await route.continue();
+  });
+  await openMenu(page);
+  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Borrow' }).click();
+  try {
+    await expect(page.getByTestId('route-loading')).toHaveText('Opening Borrow…');
+    await expect(page.locator('#home-title')).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await expect(page.getByRole('heading', { name: 'Borrow', level: 1 })).toBeVisible();
+  await expect(page.getByTestId('route-loading')).toHaveCount(0);
 });

@@ -469,6 +469,7 @@ export function BorrowNowFlow({ terms, chain, own, meta, termsState, onEdit, onR
         />
       ) : (
         <ActionFlow
+          finishOptions={{ collapseReceipt: true }}
           tx={tx}
           identity={identity}
           reviewedFor={review?.identity ?? tx.frozen?.identity ?? identity}

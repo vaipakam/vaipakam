@@ -243,7 +243,7 @@ export function VaultCodeSection({ own, chain }: { own: OwnStateClient; chain: S
       )}
       {f.beacon !== null && <p className="tier-a" data-testid="vault-code-guardian">{text('vaultCode.fixNote')}</p>}
       {f.beacon !== null && (
-        <p className="tier-b" data-testid="vault-code-guardian-who">
+        <p className="tier-b vault-guardian-address" data-testid="vault-code-guardian-who">
           {f.guardian === undefined ? text('vaultCode.guardianUnread') : f.guardian === null ? text('vaultCode.guardianNone') : format('vaultCode.guardianIs', { address: f.guardian })}
         </p>
       )}

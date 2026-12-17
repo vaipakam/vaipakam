@@ -156,8 +156,10 @@ export function TierElsewhere({ chain, own }: { chain: SupportedChain; own: OwnS
 
   const head = (
     <>
-      <h2 id="rewards-elsewhere-title">{text('rewardsElsewhere.title')}</h2>
-      <WhyLink summaryKey="rewardsElsewhere.lead" detailKey="rewardsElsewhere.why" />
+      <div className="with-icon">
+        <h2 id="rewards-elsewhere-title">{text('rewardsElsewhere.title')}</h2>
+        <WhyLink summaryKey="rewardsElsewhere.lead" detailKey="rewardsElsewhere.why" contextId="rewards-elsewhere-title" />
+      </div>
     </>
   );
   const shell = (state: string, body: ReactNode) => (

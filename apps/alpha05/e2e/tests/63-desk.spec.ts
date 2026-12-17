@@ -75,7 +75,9 @@ test('the desk lists the markets from the index, ladders a market by rate with i
   await page.goto(`/desk?market=${short}`);
   await expect(ladder).toHaveAttribute('data-market', short);
   await expect(page.getByTestId('desk-ladder-market')).toContainText('14-day term');
-  await expect(shortRow).toContainText('Ladder shown below');
+  const ladderHeading = page.getByRole('heading', { name: 'Rate ladder' });
+  await shortRow.getByRole('link', { name: 'View this ladder' }).click();
+  await expect(ladderHeading).toBeFocused();
   const asks = page.getByTestId('desk-asks').getByTestId('desk-ask-step');
   await expect(asks).toHaveCount(2, { timeout: 60_000 });
   // Lowest rate first; the two 5% offers stand on one step, their open
@@ -101,12 +103,13 @@ test('the desk lists the markets from the index, ladders a market by rate with i
   await expect(page.getByTestId('desk-middle')).toContainText('Middle rate 4.75%');
   await expect(page.getByTestId('desk-crossed')).toHaveCount(0);
   await expect(page.getByTestId('desk-counted')).toHaveCount(0);
-  await expect(page.getByText('A rate’s total is depth, not one amount')).toBeVisible();
+  await expect(page.getByText('Amounts are totals across offers.')).toBeVisible();
   await fitsWidth(page);
 
   // Another market's ladder opens by its own address.
   await longRow.getByTestId('desk-market-open').click();
   await expect(page).toHaveURL(new RegExp(`market=${long}`));
+  await expect(ladderHeading).toBeFocused();
   await expect(ladder).toHaveAttribute('data-market', long);
   await expect(page.getByTestId('desk-asks').getByTestId('desk-ask-step')).toHaveCount(1, { timeout: 60_000 });
   await expect(page.getByTestId(`desk-offer-${e}`)).toBeVisible();
@@ -168,5 +171,8 @@ test('a Basic reader sees the orientation card, which switches to Advanced or hi
   await page.reload();
   await expect(page.getByTestId('desk-markets-failed')).toContainText('nothing here means no markets', { timeout: 60_000 });
   await expect(page.getByTestId('desk-markets-none')).toHaveCount(0);
+  const markets = page.getByTestId('desk-markets');
+  await expect(markets.getByRole('link', { name: 'Borrow', exact: true })).toHaveAttribute('href', '/borrow');
+  await expect(markets.getByRole('link', { name: 'Lend', exact: true })).toHaveAttribute('href', '/lend');
   await fitsWidth(page);
 });

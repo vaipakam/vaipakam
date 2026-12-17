@@ -142,8 +142,8 @@
   transition: border-color 150ms ease, background-color 150ms ease;
 }
 
-.home .intent:hover {
-  background: var(--surface-hover);
+.home .intent:is(:hover, :focus-visible) {
+  border-color: var(--brand);
 }
 
 .home .intent-icon {
@@ -228,6 +228,29 @@
   color: var(--text-strong);
   font-weight: 650;
   font-size: clamp(1.1rem, 2.5vw, 1.55rem);
+}
+
+.home .glance-source {
+  margin-block-start: 8px;
+}
+
+.home .glance-source .why {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+
+.home .first-run-cards .card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.home .first-run-cards .why {
+  margin: 0;
+  font-weight: 600;
 }
 
 .workspace-heading h1 {
@@ -511,6 +534,20 @@
   padding: clamp(14px, 3vw, 24px);
 }
 
+.desk-source-status {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.desk-source-status p {
+  margin: 0;
+}
+
+#desk-ladder-title {
+  scroll-margin-block-start: 84px;
+}
+
 .terms-review-layout {
   display: grid;
   gap: 16px;
@@ -595,4 +632,16 @@
   .home .intent {
     transition: none;
   }
+}
+
+.orientation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.route-loading {
+  margin: 24px auto;
+  max-width: var(--content-max);
 }

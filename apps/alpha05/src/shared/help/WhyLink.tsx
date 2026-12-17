@@ -18,6 +18,7 @@ export function WhyLink({
   detailKey,
   vars,
   extra,
+  inline = false,
   contextId,
 }: {
   summaryKey: CopyKey;
@@ -26,6 +27,8 @@ export function WhyLink({
   vars?: Readonly<Record<string, string>>;
   /** A sentence appended after the summary (already translated). */
   extra?: string;
+  /** Render inside a line that already supplies its own container. */
+  inline?: boolean;
   /** ID of existing visible text that labels this topic, such as a wizard heading. */
   contextId?: string;
 }) {
@@ -49,13 +52,14 @@ export function WhyLink({
     </button>
   );
   if (contextId) return button;
+  const Line = inline ? 'span' : 'p';
   return (
-    <p className={`why ${summary.tier === 'A' ? 'tier-a' : 'tier-b'}`}>
+    <Line className={`why ${summary.tier === 'A' ? 'tier-a' : 'tier-b'}`}>
       <span id={summaryId}>
         {summary.text}
         {extra ? ` ${extra}` : ''}
       </span>{' '}
       {button}
-    </p>
+    </Line>
   );
 }
