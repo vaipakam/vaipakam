@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { ConnectKitProvider, getDefaultConfig, useModal } from 'connectkit';
 import { APP_ICON, APP_NAME } from '../chain/wagmi';
 import { useTheme } from './ThemeContext';
+import { useCopy } from '../shared/copy/useCopy';
 import { WalletNeeded } from '../shared/wallet/WalletNeeded';
 
 // ConnectKit names the app in its picker from values `getDefaultConfig`
@@ -19,16 +20,30 @@ getDefaultConfig({ appName: APP_NAME, appIcon: APP_ICON, chains: [], connectors:
  * its list. It stays mounted once loaded, so a connection the list started
  * (a phone wallet's link, say) is not cut off when the list closes.
  *
- * `request` counts the times the visitor chose "a wallet" after the Terms
+ * `request` counts the times the visitor asked to connect
  * (#3734); each new count opens the list. The picker carries the
  * self-custody notice (#3671) as its disclaimer, as before.
  */
-export default function WalletPicker({ request }: { request: number }) {
+export default function WalletPicker({ request, onPasskey }: { request: number; onPasskey: () => void }) {
   const { resolved } = useTheme();
   return (
-    <ConnectKitProvider mode={resolved} options={{ hideNoWalletCTA: true, hideQuestionMarkCTA: true, disclaimer: <WalletNeeded testId="picker-wallet-needed" /> }}>
+    <ConnectKitProvider mode={resolved} options={{ hideNoWalletCTA: true, hideQuestionMarkCTA: true, disclaimer: <PickerOptions onPasskey={onPasskey} /> }}>
       <OpenOnRequest request={request} />
     </ConnectKitProvider>
+  );
+}
+
+function PickerOptions({ onPasskey }: { onPasskey: () => void }) {
+  const { text } = useCopy();
+  const { setOpen } = useModal();
+  return (
+    <>
+      <WalletNeeded testId="picker-wallet-needed" />
+      <button type="button" className="btn" data-testid="picker-passkey" onClick={() => {
+        setOpen(false);
+        onPasskey();
+      }}>{text('passkey.entry')}</button>
+    </>
   );
 }
 

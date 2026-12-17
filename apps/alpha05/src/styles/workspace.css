@@ -439,14 +439,104 @@
   margin-block-start: 0;
 }
 
-.settings .disclosure-card[open] {
-  background: var(--surface-sunken);
+.page.settings {
+  max-width: 960px;
+  container-type: inline-size;
 }
 
-.settings .disclosure-card[open] > summary {
-  background: var(--surface-raised);
-  border-start-start-radius: calc(var(--radius-md) - 1px);
-  border-start-end-radius: calc(var(--radius-md) - 1px);
+.settings-intro h1 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 1.875rem;
+  letter-spacing: -0.03em;
+  margin-block-end: 4px;
+}
+
+.settings-intro svg {
+  color: var(--brand);
+}
+
+.settings-intro p {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.settings .section-jumps {
+  margin-block: 14px 18px;
+  gap: 4px 16px;
+  border-block-end: 1px solid var(--border);
+}
+
+.settings .section-jumps a {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-weight: 600;
+}
+
+.settings > .disclosure-card {
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+
+.settings > .disclosure-card > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px clamp(16px, 3cqi, 24px);
+  border-radius: inherit;
+  list-style: none;
+}
+
+.settings > .disclosure-card > summary::-webkit-details-marker {
+  display: none;
+}
+
+.settings > .disclosure-card > summary::after {
+  content: '';
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-inline-end: 6px;
+  border: solid var(--text-muted);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.settings > .disclosure-card[open] > summary {
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.settings > .disclosure-card[open] > summary::after {
+  transform: rotate(225deg);
+}
+
+.settings > .disclosure-card > summary:hover {
+  background: var(--surface-hover);
+}
+
+.settings summary .settings-topic {
+  gap: 14px;
+}
+
+.settings summary .settings-topic svg {
+  width: 40px;
+  height: 40px;
+  padding: 9px;
+  border-radius: var(--radius-md);
+  background: var(--brand-soft);
+  color: var(--brand-soft-text);
+}
+
+.settings-topic small {
+  display: block;
+  margin-block-start: 2px;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  font-weight: 400;
 }
 
 .disclosure-card-body .settings-row {
@@ -459,23 +549,48 @@
   overflow-wrap: anywhere;
 }
 
+/* Separate connected settings from their parent section in both themes. */
+.settings > .disclosure-card > summary:not(#settings-display) + .disclosure-card-body {
+  background: var(--surface-sunken);
+  border-end-start-radius: inherit;
+  border-end-end-radius: inherit;
+}
+
+.settings .settings-row > p,
+.settings .keeper-settings [data-access] > p {
+  margin-block: 8px;
+}
+
+.settings .keeper-limits {
+  display: grid;
+  gap: 8px;
+  padding-inline-start: 20px;
+  margin-block: 12px;
+  color: var(--text-body);
+}
+
+.settings .keeper-limits li::marker {
+  color: var(--brand);
+}
+
 .settings-card-heading {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-block-end: 12px;
+  margin-block-end: 14px;
 }
 
 .settings-card-heading > h3 {
   min-inline-size: 0;
   margin: 0;
   color: var(--text-strong);
-  font-size: 1.0625rem;
+  font-size: 1rem;
   line-height: 1.35;
 }
 
 .settings-card-heading > .why-link {
   flex: none;
+  margin-inline: auto 8px;
 }
 
 .settings-row .segment {
@@ -490,14 +605,16 @@
 
 .settings-row .segment button {
   min-block-size: var(--taptarget);
-  padding: 6px clamp(8px, 2vw, 14px);
+  flex: 1;
+  padding: 6px;
+  overflow-wrap: anywhere;
   border-radius: calc(var(--radius-md) - 3px);
   background: transparent;
 }
 
 .settings-row .segment button[aria-pressed='true'] {
-  background: var(--brand-soft);
-  color: var(--brand-soft-text);
+  background: var(--brand-fill);
+  color: var(--text-on-brand);
   font-weight: 600;
 }
 
@@ -529,6 +646,62 @@
 
 .settings-controls {
   flex-wrap: wrap;
+}
+
+/* Use the space left by the navigation rail, including when it folds. */
+:where(#settings-display) + .disclosure-card-body {
+  gap: 0;
+  padding: 0 clamp(16px, 3cqi, 24px);
+}
+
+:where(#settings-display) + .disclosure-card-body .settings-row {
+  border: 0;
+  border-radius: 0;
+  padding: 18px 0;
+  background: transparent;
+}
+
+:where(#settings-display) + .disclosure-card-body .settings-row + .settings-row {
+  border-block-start: 1px solid var(--border);
+}
+
+.settings-row .segment,
+.settings-row .select select {
+  width: 100%;
+  min-height: 52px;
+}
+
+.settings-row .segment button:not([aria-pressed='true']):hover {
+  background: var(--surface-raised);
+}
+
+:where(#settings-display) + .disclosure-card-body p {
+  margin: 10px 0 0;
+  font-size: 0.875rem;
+}
+
+@container (min-width: 50rem) {
+  :where(#settings-display) + .disclosure-card-body {
+    grid-template-columns: 1fr 1.25fr 1fr;
+    padding-block: 22px;
+  }
+
+  :where(#settings-display) + .disclosure-card-body .settings-row {
+    padding: 0 2cqi;
+  }
+
+  :where(#settings-display) + .disclosure-card-body .settings-row + .settings-row {
+    border-block-start: 0;
+    border-inline-start: 1px solid var(--border);
+  }
+
+  :where(#settings-display) + .disclosure-card-body .settings-row:first-child {
+    padding-inline-start: 0;
+  }
+
+  :where(#settings-display) + .disclosure-card-body .settings-row:last-child {
+    padding-inline-end: 0;
+  }
 }
 
 .portfolio-panel {
@@ -669,6 +842,126 @@
 .terms-prompt--review {
   width: min(920px, calc(100vw - 32px));
   padding: clamp(14px, 3vw, 24px);
+}
+
+/* Only the active dialog can receive focus. Keep the page notice out of
+   sight until the review closes, including when the user cancels. */
+.shell:has(.terms-prompt--review[open]) .wallet-notice-slot {
+  display: none;
+}
+
+.terms-prompt--review {
+  border-radius: 18px;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+
+.terms-prompt--review::backdrop {
+  background: rgb(8 15 28 / 60%);
+  backdrop-filter: blur(4px);
+}
+
+.terms-prompt--review:not([data-stage='terms']) {
+  width: min(510px, calc(100vw - 32px));
+}
+
+.terms-context {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin-bottom: 14px;
+  font-size: 0.875rem;
+  color: var(--text-body);
+}
+
+.terms-context .badge {
+  background: var(--brand-soft);
+  color: var(--brand-soft-text);
+  padding: 4px 10px;
+  border-radius: 12px;
+}
+
+.terms-context bdi {
+  margin-inline-start: auto;
+  font-family: monospace;
+}
+
+.terms-top-close {
+  display: none;
+}
+
+@media (max-width: 759px) {
+  .terms-top-close ~ p {
+    clear: both;
+  }
+
+  .terms-prompt--review .terms-top-close {
+    display: inline-flex;
+    float: inline-end;
+    margin-inline-start: 8px;
+  }
+}
+
+.terms-prompt--review > h2 {
+  font-size: clamp(1.35rem, 3vw, 1.65rem);
+  letter-spacing: -0.02em;
+  outline: none;
+}
+
+.terms-prompt--review > p {
+  margin-block: 6px 12px;
+}
+
+.terms-prompt--review .delegation-review > .notice-info {
+  background: var(--surface-sunken);
+  padding: 16px;
+  border-radius: var(--radius-md);
+}
+
+.terms-prompt--review .delegation-review-content {
+  min-width: 0;
+}
+
+.terms-prompt--review .delegation-review .why {
+  margin-block: 0 6px;
+}
+
+.terms-prompt--review .delegation-review .stamp-row {
+  margin-top: 12px;
+  color: var(--text-body);
+}
+
+.terms-prompt--review .delegation-review .btn,
+.terms-cancel {
+  width: 100%;
+  margin-top: 8px;
+}
+
+.terms-prompt--review .terms-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  padding: 0;
+  list-style: none;
+  font-weight: 600;
+  font-size: 0.9375rem;
+}
+
+.terms-review-risks h3 {
+  margin-block: 12px 4px;
+}
+
+.terms-review-risks p {
+  margin: 0 0 10px;
+}
+
+.terms-review-risks li {
+  margin-bottom: 10px;
+}
+
+.terms-review-risks li::marker {
+  color: var(--brand-strong);
 }
 
 .desk-source-status {

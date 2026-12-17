@@ -2958,19 +2958,17 @@ above. Each resolves here, so a route reviewer needs no private file:
   resumes: a connect the picker started (a phone connection prepares its
   link as the picker opens) can stay pending after the picker closes, and
   must never leave the visitor with a button that cannot be pressed.
-- **RB-TERMS-CONNECT** — The Terms come before the wallet, and the wallet
-  records its own acceptance (#3734, owner decisions 2026-11-18). Connect
-  opens the Terms in force on the network the screen describes: the
-  version, the whole fingerprint, the link pinned to that version, the
-  privacy notice, the key risks and a box to tick, with a plain statement
-  that connecting a wallet means agreeing and that the agreement is
-  recorded on-chain by a transaction the wallet pays for. The wallet list
-  opens only from "Agree and connect" once the box is ticked; "Not now"
-  connects nothing; no Terms in force opens the list at once; a failed read
-  connects nothing. As soon as a wallet is connected on a served network
-  whose Terms it has not accepted (first connection, another network, a new
-  version), the Terms review opens by itself for its own `acceptTerms`
-  transaction. No free signature and no submission by anyone else: the
+- **RB-TERMS-CONNECT** — Connect opens the wallet picker directly.
+  Opening the site or the picker does not imply agreement. Once connected,
+  the app checks the wallet’s acceptance on its current network. A current
+  wallet or a network without Terms in force needs no review. When the
+  wallet needs to accept and has an unconfirmed delegation, show the
+  wallet check first in the same dialog. Confirming the delegate saves a
+  browser preference for that wallet and network. It never signs or
+  accepts Terms. Allow cancellation at either step. In the Terms step,
+  show the version, fingerprint, pinned link,
+  privacy notice, key risks and network fee together in the review for
+  the wallet’s own `acceptTerms` transaction. The
   platform and its keeper never record an acceptance for a wallet. Until the
   acceptance is read back from the chain, every page but the public ones
   shows a hold in place of its body: checking, unreadable with a retry (never
@@ -2985,7 +2983,7 @@ above. Each resolves here, so a route reviewer needs no private file:
   still counts, and the protocol's own verdict decides whether a wallet is
   current; the app never recomputes it. After a small update a current
   wallet sees a quiet line and may accept the new text; it is never asked.
-  During the notice of a material change, Connect shows the date, and a
+  During the notice of a material change, the review shows the date, and a
   current wallet sees what stops on that date unless it accepts, with a
   "Remind me later" that changes nothing before it; a wallet accepting in
   that window accepts both versions in one transaction. The other networks
