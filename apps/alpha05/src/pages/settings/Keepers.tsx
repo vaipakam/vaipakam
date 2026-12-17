@@ -196,11 +196,11 @@ export function Keepers({ chain, own }: { chain: SupportedChain; own: OwnStateCl
   const paused = posture.data?.paused === true;
 
   return (
-    <fieldset className="settings-row keeper-settings" aria-labelledby="settings-keepers" data-testid="settings-keepers">
-      <legend>
+    <section className="settings-row keeper-settings" aria-labelledby="settings-keepers" data-testid="settings-keepers">
+      <header className="settings-card-heading">
         <h3 id="settings-keepers" tabIndex={-1}><SettingsTopic icon="keepers">{text('keepers.title')}</SettingsTopic></h3>
         <WhyLink summaryKey="keepers.whySummary" detailKey="keepers.why" contextId="settings-keepers" />
-      </legend>
+      </header>
       {s === null && status.state === 'failed' && (
         <Notice tone="warn" tier="A">
           {format('keepers.failed', { reason: status.error ?? 'no answer' })}{' '}
@@ -276,7 +276,7 @@ export function Keepers({ chain, own }: { chain: SupportedChain; own: OwnStateCl
           />
         </div>
       )}
-    </fieldset>
+    </section>
   );
 }
 

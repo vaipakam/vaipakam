@@ -56,7 +56,7 @@ test('without a wallet: reached from the navigation; mode, theme and language ap
   await mode.getByRole('button', { name: 'Advanced' }).click();
   await expect(mode.getByRole('button', { name: 'Advanced' })).toHaveAttribute('aria-pressed', 'true');
   await expect(mode).not.toContainText('Advanced adds');
-  const modeHelp = mode.locator('legend').getByRole('button', { name: 'Why?' });
+  const modeHelp = mode.locator('.settings-card-heading').getByRole('button', { name: 'Why?' });
   await modeHelp.click();
   await expect(page.getByRole('dialog')).toContainText('Advanced adds the exit and settlement tools');
   await page.keyboard.press('Escape');
@@ -68,8 +68,17 @@ test('without a wallet: reached from the navigation; mode, theme and language ap
 
   // Theme: a choice stamps the page and is kept; System follows the device.
   await page.emulateMedia({ colorScheme: 'light' });
-  await page.getByTestId('settings-theme-dark').click();
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  const theme = page.getByTestId('settings-theme');
+  for (const choice of ['light', 'dark']) {
+    await page.getByTestId(`settings-theme-${choice}`).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', choice);
+    const headingIsInside = await theme.evaluate((card) => {
+      const title = card.querySelector('h3')!.getBoundingClientRect();
+      const controls = card.querySelector('.segment')!.getBoundingClientRect();
+      return title.top > card.getBoundingClientRect().top && title.bottom < controls.top;
+    });
+    expect(headingIsInside).toBe(true);
+  }
   await expect(page.getByTestId('settings-theme-dark')).toHaveAttribute('aria-pressed', 'true');
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
@@ -81,8 +90,8 @@ test('without a wallet: reached from the navigation; mode, theme and language ap
   const select = page.getByTestId('settings-language-select');
   await expect(select.locator('option')).toHaveCount(10);
   const language = page.getByTestId('settings-language');
-  await expect(language.locator('legend .settings-topic svg')).toHaveAttribute('aria-hidden', 'true');
-  await language.locator('legend').getByRole('button', { name: 'Why?' }).click();
+  await expect(language.locator('.settings-card-heading .settings-topic svg')).toHaveAttribute('aria-hidden', 'true');
+  await language.locator('.settings-card-heading').getByRole('button', { name: 'Why?' }).click();
   await expect(page.getByRole('dialog', { name: 'Language' })).toContainText('applies across Vaipakam sites');
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('settings-language-state')).toHaveCount(0);
@@ -105,7 +114,7 @@ test('without a wallet: reached from the navigation; mode, theme and language ap
   await expect(page.getByTestId('settings-diagnostics')).toBeHidden();
   await privacy.locator('summary').focus();
   await page.keyboard.press('Enter');
-  await expect(privacy.locator('fieldset > legend').getByRole('heading', { name: 'Browser privacy' })).toBeVisible();
+  await expect(privacy.getByRole('heading', { name: 'Browser privacy' })).toBeVisible();
   await expect(page.getByTestId('settings-diagnostics')).toBeVisible();
   await expect(page.getByTestId('settings-diagnostics')).toContainText('sends no error reports or diagnostics to any server');
 
@@ -158,7 +167,7 @@ test('with a wallet: the Terms state on this network and the no-holding-discount
   await connectWallet(page);
   const jumps = page.getByRole('navigation', { name: 'Settings sections' });
   await jumps.getByRole('link', { name: 'Risk access' }).click();
-  const riskHeading = page.getByTestId('settings-risk').locator('legend').getByRole('heading', { name: 'Risk access' });
+  const riskHeading = page.getByTestId('settings-risk').locator('.settings-card-heading').getByRole('heading', { name: 'Risk access' });
   await expect(riskHeading).toBeFocused();
   await expect(page.getByTestId('settings-wallet')).toHaveAttribute('open', '');
   const automation = page.getByTestId('settings-automation');
