@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useConfig } from 'wagmi';
 import { sendWrite } from '../tx/send';
 import { useOwnStateClient } from '../../chain/ownRail';
