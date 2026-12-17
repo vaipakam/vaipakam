@@ -73,16 +73,21 @@ test('a confirmed delegation lives in the wallet menu and a changed delegate bri
   // helper's MetaMask fallback could also match the confirmation under test.
   await expect(page.getByTestId('wallet-chip')).toBeVisible({ timeout: 60_000 });
   const header = page.locator('header.topbar');
-  const warning = header.getByTestId('delegation-wallet');
-  await expect(warning).toContainText(delegate, { timeout: 60_000 });
-  const warningHeight = (await header.boundingBox())!.height;
+  const warning = page.getByTestId('delegation-wallet');
+  await expect(warning).toBeVisible({ timeout: 60_000 });
+  await expect(warning).toContainText('MetaMask smart account');
+  await expect(warning).toContainText('before this app asks for a signature');
+  await expect(warning.getByRole('link')).toHaveAttribute('href', `https://sepolia.basescan.org/address/${delegate}`);
+  await expect(header.getByTestId('delegation-wallet')).toHaveCount(0);
+  const headerHeight = (await header.boundingBox())!.height;
   const sent = flags.sentTransactions;
-  await warning.getByRole('button', { name: 'I use this MetaMask smart account' }).click();
+  const chip = page.getByTestId('wallet-chip');
+  await warning.getByRole('button', { name: 'Confirm smart account' }).click();
   await expect(warning).toHaveCount(0);
-  await expect.poll(async () => (await header.boundingBox())!.height).toBeLessThan(warningHeight);
-  await expect(header.getByText(delegate, { exact: false })).toHaveCount(0);
+  await expect(chip).toBeFocused();
+  expect((await header.boundingBox())!.height).toBe(headerHeight);
 
-  await page.getByTestId('wallet-chip').click();
+  await chip.click();
   const panel = page.getByTestId('wallet-panel');
   const details = panel.getByTestId('delegation-confirmed');
   await expect(details).toContainText('MetaMask smart account');
@@ -97,7 +102,7 @@ test('a confirmed delegation lives in the wallet menu and a changed delegate bri
   const changed = '0x1111111111111111111111111111111111111111';
   await anvilRpc('anvil_setCode', [account.address, `0xef0100${changed.slice(2)}`]);
   await page.reload();
-  const changedWarning = header.getByTestId('delegation-unknown');
+  const changedWarning = page.getByTestId('delegation-unknown');
   await expect(changedWarning).toContainText(`The delegation changed from ${delegate} to ${changed}`, { timeout: 60_000 });
   await expect(changedWarning.getByRole('button', { name: 'I set this delegation' })).toBeVisible();
   expect(flags.sentTransactions).toBe(sent);

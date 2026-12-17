@@ -762,12 +762,7 @@ h1 {
   min-block-size: var(--taptarget);
 }
 .delegation-warning {
-  flex-basis: 100%;
-  max-inline-size: min(34rem, 100%);
   overflow-wrap: anywhere;
-}
-.delegation-warning > div {
-  margin: 0;
 }
 .wallet-full {
   padding: 8px 10px;
@@ -1579,10 +1574,6 @@ a.btn {
 .risk-step {
   animation: risk-in 220ms var(--ease-standard);
 }
-/* Settings › Risk access and Approvals: one card per level or approval;
-   the level that counts is marked by its brand edge, so the order (least
-   to most risk) reads at a glance on a phone as well as a desktop. */
-.risk-levels,
 .approval-rows {
   display: grid;
   gap: 10px;
@@ -1590,7 +1581,6 @@ a.btn {
   padding: 0;
   list-style: none;
 }
-.risk-levels li,
 .approval-rows li {
   display: grid;
   gap: 4px;
@@ -1599,15 +1589,9 @@ a.btn {
   border-radius: var(--radius-md);
   background: var(--surface-raised);
 }
-.risk-levels li[data-choice='current'],
-.risk-levels li[data-choice='waiting'] {
-  border-inline-start: 3px solid var(--brand-fill);
-}
-.risk-levels p,
 .approval-rows p {
   margin: 0;
 }
-.risk-levels .actions .btn,
 .approval-rows .actions .btn {
   min-height: var(--taptarget);
 }

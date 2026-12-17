@@ -1,5 +1,5 @@
 import { AddressActions } from '../shared/address/AddressActions';
-import { Suspense, lazy, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useAccount, useDisconnect, useSwitchChain } from 'wagmi';
 import { DEFAULT_CHAIN, SUPPORTED_CHAINS, getSupportedChain, supportedChainNames } from '../chain/chains';
 import { useCopy } from '../shared/copy/useCopy';
@@ -46,9 +46,10 @@ function PickerUnavailable() {
  * never names, which refuses the page's origin. The app reads nothing on
  * mainnet, so the panel shows the address itself.
  */
-export function WalletControl() {
+export function WalletControl({ noticeHost }: { noticeHost: HTMLDivElement | null }) {
   const { text, format } = useCopy();
   const { address, chainId, status } = useAccount();
+  const chip = useRef<HTMLButtonElement>(null);
   const { switchChainAsync, isPending } = useSwitchChain();
   // Each choice of "a wallet" after the Terms opens the list once more.
   const [pickerRequest, setPickerRequest] = useState(0);
@@ -82,13 +83,13 @@ export function WalletControl() {
   // reopens the picker (#3671).
   const connecting = status === 'reconnecting';
   const accountPanel = (delegationDetails: ReactNode) => address
-    ? <AccountPanel address={address} chainId={chainId} onSwitch={switchTo} switching={isPending} delegationDetails={delegationDetails} />
+    ? <AccountPanel address={address} chainId={chainId} onSwitch={switchTo} switching={isPending} delegationDetails={delegationDetails} chip={chip} />
     : null;
   return (
     <div className="wallet">
       {status === 'connected' && address ? (
         chain ? (
-          <DelegationNotice key={`${chain.chainId}:${address}`} account={address} chain={chain}>
+          <DelegationNotice key={`${chain.chainId}:${address}`} account={address} chain={chain} noticeHost={noticeHost} onConfirm={() => chip.current?.focus()}>
             {accountPanel}
           </DelegationNotice>
         ) : accountPanel(null)
@@ -146,19 +147,20 @@ function AccountPanel({
   onSwitch,
   switching,
   delegationDetails,
+  chip,
 }: {
   address: `0x${string}`;
   chainId: number | undefined;
   onSwitch: (chainId: number) => Promise<void>;
   switching: boolean;
   delegationDetails: ReactNode;
+  chip: RefObject<HTMLButtonElement | null>;
 }) {
   const { text, format } = useCopy();
   const { request: helpOpen } = useHelp();
   const { disconnect } = useDisconnect();
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
-  const chip = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const panelId = useId();
   const chain = getSupportedChain(chainId);
@@ -180,7 +182,7 @@ function AccountPanel({
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('pointerdown', onPointer);
     };
-  }, [open, helpOpen]);
+  }, [open, helpOpen, chip]);
 
   // The panel hangs below the chip, right-aligned to it, but the chip is not
   // always at the window's right edge (an unsupported-network notice wraps
