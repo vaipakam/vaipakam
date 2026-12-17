@@ -2959,6 +2959,10 @@ above. Each resolves here, so a route reviewer needs no private file:
   link as the picker opens) can stay pending after the picker closes, and
   must never leave the visitor with a button that cannot be pressed.
 - **RB-TERMS-CONNECT** — Connect opens the wallet picker directly.
+  Owner decision recorded for PR #4681 (2026-12-17), superseding the
+  pre-Connect display in ProjectDetailsREADME.md lines 401–403 for Alpha05:
+  “show the risks and terms only after connecting to the wallet if not agreed
+  already, not every time while clicking the connect button.”
   Opening the site or the picker does not imply agreement. Once connected,
   the app checks the wallet’s acceptance on its current network. A current
   wallet or a network without Terms in force needs no review. When the

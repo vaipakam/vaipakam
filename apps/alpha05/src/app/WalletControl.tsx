@@ -8,7 +8,6 @@ import { useHelp } from '../shared/help/HelpContext';
 import { WhyLink } from '../shared/help/WhyLink';
 import { shortAddress } from '../shared/ui/format';
 import { Notice } from '../shared/ui/Notice';
-import { PasskeyDialog } from '../shared/passkey/PasskeyDialog';
 import { DelegationNotice } from '../shared/tx/DelegationNotice';
 
 /** Load the picker only when the visitor asks to connect. */
@@ -50,7 +49,6 @@ export function WalletControl({ noticeHost }: { noticeHost: HTMLDivElement | nul
   const { switchChainAsync, isPending } = useSwitchChain();
   const [pickerRequest, setPickerRequest] = useState(0);
   const [switchError, setSwitchError] = useState<string | null>(null);
-  const [passkey, setPasskey] = useState(false);
   const chain = getSupportedChain(chainId);
 
   const unsupported = status === 'connected' && chain === null;
@@ -91,10 +89,9 @@ export function WalletControl({ noticeHost }: { noticeHost: HTMLDivElement | nul
           {connecting ? text('wallet.connecting') : text('wallet.connect')}
         </button>
       )}
-      {passkey && <PasskeyDialog onClose={() => setPasskey(false)} />}
       {pickerRequest > 0 && (
         <Suspense fallback={null}>
-          <WalletPicker request={pickerRequest} onPasskey={() => setPasskey(true)} />
+          <WalletPicker request={pickerRequest} />
         </Suspense>
       )}
       {unsupported && (

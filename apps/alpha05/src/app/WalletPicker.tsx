@@ -1,8 +1,9 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ConnectKitProvider, getDefaultConfig, useModal } from 'connectkit';
 import { APP_ICON, APP_NAME } from '../chain/wagmi';
 import { useTheme } from './ThemeContext';
 import { useCopy } from '../shared/copy/useCopy';
+import { PasskeyDialog } from '../shared/passkey/PasskeyDialog';
 import { WalletNeeded } from '../shared/wallet/WalletNeeded';
 
 // ConnectKit names the app in its picker from values `getDefaultConfig`
@@ -24,12 +25,16 @@ getDefaultConfig({ appName: APP_NAME, appIcon: APP_ICON, chains: [], connectors:
  * (#3734); each new count opens the list. The picker carries the
  * self-custody notice (#3671) as its disclaimer, as before.
  */
-export default function WalletPicker({ request, onPasskey }: { request: number; onPasskey: () => void }) {
+export default function WalletPicker({ request }: { request: number }) {
+  const [passkey, setPasskey] = useState(false);
   const { resolved } = useTheme();
   return (
-    <ConnectKitProvider mode={resolved} options={{ hideNoWalletCTA: true, hideQuestionMarkCTA: true, disclaimer: <PickerOptions onPasskey={onPasskey} /> }}>
-      <OpenOnRequest request={request} />
-    </ConnectKitProvider>
+    <>
+      <ConnectKitProvider mode={resolved} options={{ hideNoWalletCTA: true, hideQuestionMarkCTA: true, disclaimer: <PickerOptions onPasskey={() => setPasskey(true)} /> }}>
+        <OpenOnRequest request={request} />
+      </ConnectKitProvider>
+      {passkey && <PasskeyDialog onClose={() => setPasskey(false)} />}
+    </>
   );
 }
 

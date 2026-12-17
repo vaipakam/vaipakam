@@ -683,11 +683,11 @@
 @container (min-width: 50rem) {
   :where(#settings-display) + .disclosure-card-body {
     grid-template-columns: 1fr 1.25fr 1fr;
-    padding-block: 22px;
+    padding-block: 14px;
   }
 
   :where(#settings-display) + .disclosure-card-body .settings-row {
-    padding: 0 2cqi;
+    padding: 8px 2cqi;
   }
 
   :where(#settings-display) + .disclosure-card-body .settings-row + .settings-row {
