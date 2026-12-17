@@ -2304,6 +2304,18 @@ a.btn {
   word-break: break-all;
   user-select: all;
 }
+.recover-title-line {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.recover-title-line h1 {
+  margin: 0;
+}
+.recover-vault-link {
+  gap: 0.5rem;
+}
+
 .vault-asset-address {
   margin: 2px 0 10px;
 }
