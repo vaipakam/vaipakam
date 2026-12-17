@@ -432,7 +432,7 @@ a meaning on its own. Every icon sits beside the words that say the same
 thing, and is hidden from screen readers, so the text is the whole message
 and a reader who cannot see the icon loses nothing. The one icon that stands
 without a word is the info button below, because the sentence it follows is
-its label. Two families only:
+its label. The icon families are:
 
 - **Meanings** (a closed list; one shape each, never reused for anything
   else): something to act on (the warn tone), something blocked (the danger
@@ -454,6 +454,11 @@ its label. Two families only:
   whether the panel is expanded, and the browser shows that name as a hover
   tip. The tip only names the control, never explains anything, so RB-HELP's
   rule against tooltips for explanations is not touched.
+
+- **Settings topics**: a labelled Settings card or field can show a topic
+  icon beside its heading, such as a bell for Alerts or a monitor for
+  Display. Topic icons are hidden from assistive technology. The label
+  still identifies the topic on its own.
 
 A plain information notice carries no icon, so an icon always means the
 reader should look. A new meaning is a change to this rule, not a local

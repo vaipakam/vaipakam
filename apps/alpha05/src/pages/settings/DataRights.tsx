@@ -3,6 +3,7 @@ import { useConfig } from 'wagmi';
 import { disconnect, getConnections } from 'wagmi/actions';
 import { useCopy } from '../../shared/copy/useCopy';
 import { WhyLink } from '../../shared/help/WhyLink';
+import { SettingsTopic } from './SettingsTopic';
 import {
   browserSources,
   clearCookie,
@@ -127,8 +128,11 @@ export function DataRights({ initialReport }: { initialReport: EraseReport | nul
 
   const count = inv ? itemCount(inv) : null;
   return (
-    <section className="settings-panel" aria-labelledby="settings-data" data-testid="settings-data">
-      <h3 id="settings-data" tabIndex={-1}>{text('settings.dataTitle')}</h3>
+    <fieldset className="settings-row" aria-labelledby="settings-data" data-testid="settings-data">
+      <legend>
+        <h3 id="settings-data" tabIndex={-1}><SettingsTopic icon="data">{text('settings.dataTitle')}</SettingsTopic></h3>
+        <WhyLink summaryKey="settings.dataWhySummary" detailKey="settings.dataWhy" contextId="settings-data" />
+      </legend>
       {report && <EraseOutcome report={report} />}
       {unsaved && (
         <Notice tone="warn" tier="A">
@@ -194,8 +198,7 @@ export function DataRights({ initialReport }: { initialReport: EraseReport | nul
           )}
         </>
       )}
-      <WhyLink summaryKey="settings.dataWhySummary" detailKey="settings.dataWhy" />
-    </section>
+    </fieldset>
   );
 }
 

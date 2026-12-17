@@ -414,44 +414,55 @@
 
 .disclosure-card-body .settings-row {
   min-inline-size: 0;
-  margin: 12px 0 0;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface-sunken);
-}
-
-.disclosure-card-body .settings-row legend {
-  padding-inline: 4px;
-  color: var(--text-strong);
-  font-weight: 600;
-}
-
-.disclosure-card-body > :is(.settings-row, .settings-panel) {
   margin: 0;
-}
-
-.settings-panel {
-  min-inline-size: 0;
-  padding: 12px;
+  padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--surface-sunken);
   overflow-wrap: anywhere;
 }
 
-.settings-panel > h3 {
-  margin: 0 0 8px;
+.settings-row legend {
+  max-inline-size: 100%;
+  padding-inline: 4px;
   color: var(--text-strong);
-  font-size: 1rem;
+  font-weight: 600;
 }
 
-.settings-panel > :first-child {
-  margin-block-start: 0;
+.settings-row legend > h3 {
+  display: inline;
+  margin: 0;
+  font: inherit;
 }
 
-.settings-panel > :last-child {
+.settings-row legend > .why-link {
+  margin-inline-start: 4px;
+}
+
+.settings-row > :last-child {
   margin-block-end: 0;
+}
+
+.settings-topic,
+.settings-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-topic {
+  display: inline-flex;
+  min-inline-size: 0;
+  vertical-align: middle;
+}
+
+.settings-topic svg {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.settings-controls {
+  flex-wrap: wrap;
 }
 
 .portfolio-panel {
