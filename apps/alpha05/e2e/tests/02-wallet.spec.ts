@@ -115,6 +115,12 @@ test('the capability line states what was read from the protocol contract', asyn
   // The development server installs Vite defines on globalThis. Use this run's
   // ephemeral account without adding any test wallet to the production build.
   await page.evaluate(digest => { Object.assign(globalThis, { __DEVELOPER_DIGESTS__: [digest] }); }, developerDigest(account.address));
+  // The injected wallet may reconnect during startup. Check the negative
+  // case after an explicit disconnect, never during that transition.
+  await connectWallet(page);
+  await page.getByTestId('wallet-chip').click();
+  await page.getByTestId('wallet-panel').getByRole('button', { name: 'Disconnect' }).click();
+  await expect(page.locator('.wallet').getByRole('button', { name: 'Connect wallet' })).toBeVisible();
   await expect(page.locator('.developer-panel')).toHaveCount(0);
   await connectWallet(page);
   await page.getByText('Developer', { exact: true }).click();
