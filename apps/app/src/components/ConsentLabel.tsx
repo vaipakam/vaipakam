@@ -11,13 +11,14 @@
  */
 import { copy } from '../content/copy';
 import { LEGAL_URLS } from '../lib/legalUrls';
+import { appPathHref } from '../lib/appHref';
 
 export function ConsentLabel() {
   const stop = (e: React.MouseEvent) => e.stopPropagation();
   return (
     <span style={{ flex: 1 }}>
       {copy.consentParts.prefix}
-      <a href="/help#risks" target="_blank" rel="noopener" onClick={stop}>
+      <a href={appPathHref('/help#risks')} target="_blank" rel="noopener" onClick={stop}>
         {copy.consentParts.risk}
       </a>
       {copy.consentParts.mid}

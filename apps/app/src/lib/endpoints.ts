@@ -198,7 +198,14 @@ export function ensMainnetRpcEndpoints(env: BuildEnv): readonly RpcEndpoint[] {
  *     decision on #1724: the proxy before mainnet, on Workers Paid).
  */
 export function rpcConfigProblems(env: BuildEnv, deployedChainIds: readonly number[]): string[] {
+  if (isChainOnlyBuild(env)) return chainOnlyConfigProblems(env);
   const problems: string[] = [];
+  const mode = configured(env, 'VITE_BUILD_MODE');
+  if (mode !== null) {
+    // A misspelt mode would otherwise build the HOSTED app while its operator
+    // believes they built the chain-only copy (#4431).
+    problems.push(`VITE_BUILD_MODE is '${mode}'; the only mode is '${CHAIN_ONLY_BUILD_MODE}'. Unset it for the hosted app.`);
+  }
   if (rpcProxyOrigin(env) !== null) {
     for (const rpc of Object.values(CHAIN_RPC)) {
       for (const key of [rpc.rpcUrlEnvKey, wsUrlEnvKey(rpc)]) {
@@ -216,6 +223,63 @@ export function rpcConfigProblems(env: BuildEnv, deployedChainIds: readonly numb
         problems.push(
           `chain ${chainId} is a mainnet and VITE_RPC_PROXY_ORIGIN is not set; ` +
             'a mainnet build reads through the RPC proxy so no provider key ships in the bundle (#1724).',
+        );
+      }
+    }
+  }
+  return problems;
+}
+
+// ── The chain-only build (#4431) ─────────────────────────────────────────
+
+/** The value of `VITE_BUILD_MODE` that selects the chain-only build. */
+export const CHAIN_ONLY_BUILD_MODE = 'chain-only';
+
+/**
+ * Our own service origins, every one of which the chain-only build refuses.
+ * The indexer's socket origin is its own key: set alone, it would still
+ * open the indexer's push socket (Codex #4630 r1).
+ */
+const SERVICE_ORIGIN_KEYS = [
+  'VITE_INDEXER_ORIGIN',
+  'VITE_INDEXER_WS_ORIGIN',
+  'VITE_AGENT_ORIGIN',
+  'VITE_RPC_PROXY_ORIGIN',
+] as const;
+
+/**
+ * Whether this is the chain-only build (#4431): the copy of the app
+ * published on IPFS with each release, so users can reach their positions
+ * while our hosting is down. It reads only the chain.
+ */
+export function isChainOnlyBuild(env: BuildEnv): boolean {
+  return configured(env, 'VITE_BUILD_MODE') === CHAIN_ONLY_BUILD_MODE;
+}
+
+/**
+ * Why a chain-only build's configuration must not ship, or `[]`.
+ *
+ *   - None of our own service origins may be set: the copy exists for the
+ *     time they are down, and a set origin would also put our hosts back
+ *     on its critical path.
+ *   - No per-chain RPC or socket URL may be set: the copy is published
+ *     where anyone can read it, so it reads through the public endpoints
+ *     only (`rpcUrlDefault`). This keeps #1724's aim, no provider key in
+ *     the bundle, without the proxy that is one of our services.
+ */
+export function chainOnlyConfigProblems(env: BuildEnv): string[] {
+  const problems: string[] = [];
+  for (const key of SERVICE_ORIGIN_KEYS) {
+    if (configured(env, key) !== null) {
+      problems.push(`${key} is set, but the chain-only build reads only the chain. Unset it.`);
+    }
+  }
+  for (const rpc of Object.values(CHAIN_RPC)) {
+    for (const key of [rpc.rpcUrlEnvKey, wsUrlEnvKey(rpc)]) {
+      if (configured(env, key) !== null) {
+        problems.push(
+          `${key} is set, but the chain-only build reads through public endpoints only, ` +
+            'so no provider URL ships in a bundle anyone can download. Unset it.',
         );
       }
     }

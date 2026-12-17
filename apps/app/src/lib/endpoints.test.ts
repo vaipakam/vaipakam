@@ -35,6 +35,8 @@ import {
   indexerWsOrigin,
   isMainnetChain,
   rpcConfigProblems,
+  chainOnlyConfigProblems,
+  isChainOnlyBuild,
   rpcEndpointsFor,
   rpcProxyOrigin,
   wsUrlFor,
@@ -214,5 +216,51 @@ describe('the committed policy', () => {
     expect(listed[0]).toBe("'self'");
     expect(listed).not.toContain('https:');
     expect(listed).not.toContain('wss:');
+  });
+});
+
+describe('the chain-only build guard (#4431)', () => {
+  const CHAIN_ONLY = { VITE_BUILD_MODE: 'chain-only' };
+
+  it('is selected only by the exact mode value', () => {
+    expect(isChainOnlyBuild(CHAIN_ONLY)).toBe(true);
+    expect(isChainOnlyBuild({ VITE_BUILD_MODE: ' chain-only ' })).toBe(true);
+    expect(isChainOnlyBuild({})).toBe(false);
+    expect(isChainOnlyBuild({ VITE_BUILD_MODE: 'chainonly' })).toBe(false);
+  });
+
+  it('refuses any other mode value rather than building the hosted app under it', () => {
+    const problems = rpcConfigProblems({ VITE_BUILD_MODE: 'chainonly' }, [84532]);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain("'chain-only'");
+  });
+
+  it('passes a mainnet chain-only build with nothing set: it reads the public endpoints, not the proxy', () => {
+    expect(rpcConfigProblems(CHAIN_ONLY, [1, 8453, 42161])).toEqual([]);
+    expect(rpcUrlFor(8453, CHAIN_ONLY)).toBe('https://mainnet.base.org');
+  });
+
+  it('refuses each of our service origins, naming it', () => {
+    const problems = chainOnlyConfigProblems({
+      ...CHAIN_ONLY,
+      VITE_INDEXER_ORIGIN: 'https://i.example',
+      VITE_INDEXER_WS_ORIGIN: 'wss://i.example',
+      VITE_AGENT_ORIGIN: 'https://a.example',
+      VITE_RPC_PROXY_ORIGIN: 'https://rpc.example',
+    });
+    expect(problems).toHaveLength(4);
+    for (const key of ['VITE_INDEXER_ORIGIN', 'VITE_INDEXER_WS_ORIGIN', 'VITE_AGENT_ORIGIN', 'VITE_RPC_PROXY_ORIGIN']) {
+      expect(problems.some((p) => p.startsWith(key))).toBe(true);
+    }
+  });
+
+  it('refuses any provider URL or socket, so no key ships in the published copy', () => {
+    const problems = rpcConfigProblems(
+      { ...CHAIN_ONLY, VITE_BASE_RPC_URL: 'https://k.example/key', VITE_ETHEREUM_WSS_URL: 'wss://k.example/key' },
+      [8453],
+    );
+    expect(problems).toHaveLength(2);
+    expect(problems.join('\n')).toContain('VITE_BASE_RPC_URL');
+    expect(problems.join('\n')).toContain('VITE_ETHEREUM_WSS_URL');
   });
 });
