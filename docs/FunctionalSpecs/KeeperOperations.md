@@ -416,13 +416,11 @@ evidence that the migration has completed.
 
 ### Liquidity-confidence relay
 
-- Promotion to the deepest liquidity tier requires evidence that the asset
-  is enabled as collateral with positive loan-to-value on an Aave v3 or
-  Compound v3 market meeting the configured chain-local liquidity minimum.
-  Market capitalization or trading volume must support that evidence; they
-  cannot replace it. Supply-only or permissionlessly listed markets do not
-  establish this qualification. Turning the collateral-evidence check off
-  permits no such promotion.
+Anyone can record on-chain depth. The keeper records qualifying readings and
+may apply a temporary hold below the earned tier using route or optional
+outside-source evidence. It cannot promote the tier. See the canonical
+[price specification](../CanonicalSpec/price.md) and the
+[confidence and exposure summary](ProjectDetailsREADME.md#settlement-receipts-confidence-and-opening-risk).
 
 ## Reward delivery proofs and acknowledgements
 
@@ -1075,7 +1073,7 @@ evidence that the migration has completed.
   the grace window passes unsold, and the lender takes the NFT in kind at
   default even when a buyer at the floor existed. The keeper makes it.
 - It checks every minute, on every chain it serves, because the shortest
-  grace window is one hour and every minute of it without a floor listing is
+  configured grace window is six hours and every minute of it without a floor listing is
   a minute a buyer cannot take the NFT.
 - It works only loans whose terms allow a prepay listing, whose collateral is
   an NFT and whose principal is a token, and whose borrower has not opted out
@@ -1096,9 +1094,9 @@ evidence that the migration has completed.
   rotate, so a busy chain can take several runs to reach a loan; a minute's
   schedule is not a promise that every eligible NFT is listed that minute.
 
-## Position upkeep: daily rental deductions and backstop fills
+## Position upkeep: daily rental deductions
 
-Two permissionless steps on a single position have a keeper backstop (owner
+The daily rental deduction has a keeper runner (owner
 decision on #3097, November 4), checked every hour on every chain the keeper
 serves. Each ships switched off behind its own flag.
 
@@ -1130,37 +1128,7 @@ serves. Each ships switched off behind its own flag.
   read could not be made. A rental held back on its own record is reported
   with why. The renter, the lender and the treasury are the only parties
   whose balances move; the keeper pays only gas and receives nothing.
-- **Backstop fill.** A borrower may opt an offer into the backstop with an
-  eligibility time. Once that time passes and the offer is still open and
-  unfilled, the protocol's backstop vault is meant to fill it from capital
-  the treasury staged under governance caps. Without a keeper nobody makes
-  the call, and the offer can expire unfilled. The keeper makes it.
-- The keeper finds opted-in offers from the indexer's record of opt-ins, but
-  decides each one from the offer's own on-chain record and the chain's own
-  clock: a borrower offer past its eligibility time, not accepted, not
-  expired, with principal left to fill. The protocol decides the rest: that
-  the backstop and its fill role are switched on, that the collateral is
-  liquid with the oracle coverage governance requires, that the borrower is
-  not sanctioned, and that the backstop's terms and caps admit the fill. An
-  offer filled, cancelled, expired or with its opt-in cleared is finished;
-  only what the chain's finalized state shows moves the record past it.
-- A fill lends treasury capital, so its switch is a separate owner decision
-  from the rental deduction's. The keeper attaches no value and receives
-  nothing: the matcher's share of the loan initiation fee goes to the
-  backstop vault, which is protocol custody. Each fill counts against the
-  keeper's own free-tier service capacity. Each fill is reported with the
-  loan it opened and the principal lent; when the backstop is switched off on
-  a chain, the report says so and the keeper tries no further fill there that
-  run.
-- Every call is simulated on the current state first and sent only when the
-  simulation succeeds; a refusal is reported with the protocol's reason. The
-  two steps have separate shares of each run's sends, so neither can starve
-  the other, and the rental step's reads leave the fill step time for its
-  own. A paused protocol stops the run.
-- The two holder consolidations are not keeper duties, and are meant not to
-  be (owner decision, November 4). The protocol accepts them only from the
-  current position holder, so they are the holder's own step, taken when the
-  holder wants it; nothing else waits on them.
+The treasury-funded fill and fallback buyout are removed on fresh deployments.
 
 ## Tearing down expired listings and intents
 
@@ -1665,7 +1633,7 @@ dependency is never turned into an empty queue or a successful run.
 
 - Multi-slot matching names one of the lender's eight independent intents on
   a pair. Cheapest rate floor is tried first while preserving wallet fairness;
-  eight slots do not count as eight distinct lenders. Backstop and aggregator
+  eight slots do not count as eight distinct lenders. Aggregator
   intent routing remains slot zero. Candidate checks use exact outstanding
   principal, not original principal retained until claim.
 - Ordinary matching respects an offer's either-choice partial-repayment and
@@ -1689,12 +1657,6 @@ dependency is never turned into an empty queue or a successful run.
   Parked treasury release and delayed recovery position movement retain
   separate coverage; an available contract entry does not arm a service.
   The optional recovery claim likewise has no implied keeper automation.
-- The backstop is retired from intended service. Its retained daily-room
-  handler reads each asset's remaining room, takes oldest eligible offers
-  first, and skips an oversized one for a later fitting offer. An unread
-  room still leaves the contract as the final guard. This retained handler
-  is not authorization to arm it: the testnet plan leaves it off, and the
-  fixed vault address remains pending separate retirement work.
 - [Public data and diagnostics](PublicDataAndDiagnostics.md) specifies the
   independent failure service, issuer checks, read coverage, node capability
   measurements, and deployment assurance. Running on the same VM grants the
@@ -1794,8 +1756,7 @@ dependency is never turned into an empty queue or a successful run.
   neither accepts nor writes acceptance on chain.
 - Retryable delivery waits for another run; a daily cap says how many wait.
   A Terms-refused match or slot fill identifies the wallet and required version
-  and skips its other candidate pairs for this run. Backstop and extension
-  refusals are named too, without persisting a guessed acceptance.
+  and skips its other candidate pairs for this run. Extension refusals are named too, without persisting a guessed acceptance.
 
 ## Borrowing gather and protection notices
 
@@ -1877,8 +1838,8 @@ dependency is never turned into an empty queue or a successful run.
 
 ## Current service permissions, price evidence and alerts
 
-- Only in-place extension, standing lender-offer fill, roll/re-commit and
-  protected lock remain grantable. Sale instructions are holder-authorized
+- Standing lender-offer fill and protected lock retain delegated authority.
+  Extension and roll/re-commit use their permissionless rules. Sale instructions are holder-authorized
   permissionless actions, not keeper approvals; dedicated execution passes
   are not established as armed by the contract capability. Expired offsets
   join the disarmed teardown pass. A globally stopped keeper cannot exercise
@@ -1888,21 +1849,12 @@ dependency is never turned into an empty queue or a successful run.
   adapter's own appointed keeper performs its roll and re-commit, subject to
   its authority, value and pause checks and activation; unread ownership or
   keeper identity skips the work.
-- The dedicated private database records confidence evidence. Each run
-  measures enabled routes; no useful answer leaves the tier unchanged.
-  Upgrades need both route and chain evidence for 24 hours per step or seven
-  days for top tier; gaps over 15 minutes do not count, negative evidence
-  resets, downgrades are immediate. Operator waits may only be lengthened.
-  Optional paid outside sources may veto top tier on clear negative evidence,
-  but absence or failure cannot do so. CoinGecko, CoinPaprika and DeFiLlama
-  have independent disabled-by-default source switches and keys shared across
-  passes. Mainnet operation requires the appropriate paid access; test-only
-  configuration can use public access. Off sources age out of rankings;
-  keys are never exposed. A source without a clear answer for seven days is
-  treated as off and reported. Evidence continues while tier writes are off.
-  An independent disabled-by-default alert reports actual tier changes and
-  persistent divergence from route and chain evidence, not attempted sends;
-  no-answer runs do not resolve a discrepancy. Reads and sends are separate.
+- The keeper records route evidence in its private database. The chain
+  alone earns confidence through ended hours of measured depth. Optional
+  outside sources can supply negative evidence for a temporary hold at the
+  top tier. Failed reads are unknown. Source switches and credentials
+  remain separate and off by default. Test-only deployments can use public
+  access where available. Reports distinguish measured changes from sends.
 - The feed-registry service runs daily beside the keeper on its own authority,
   proposing only reviewed eligible low/medium price bindings vetted against
   the source directory, with public delay and veto. Open-loan changes or
@@ -1996,9 +1948,45 @@ dependency is never turned into an empty queue or a successful run.
 Additional sources: [November 19](../ReleaseNotes/ReleaseNotes-2026-11-19.md)
 (matching, held receipts, fee and instruction boundaries), and
 [November 22](../ReleaseNotes/ReleaseNotes-2026-11-22.md)
-(closing mode, daily backstop limits, lease isolation, diagnostics, and restore).
+(closing mode, lease isolation, diagnostics, and restore).
 
 Additional sources: [December 1](../ReleaseNotes/ReleaseNotes-2026-12-01.md)
 and [December 2](../ReleaseNotes/ReleaseNotes-2026-12-02.md). The
 [source map](README.md#release-note-consolidation-november-22-through-december-3-2026)
 records the full continuation; a built pass is not an armed pass.
+
+## Current automation permissions and monitoring
+
+- Anyone can run a due extension using the loan's recorded limits. The
+  protocol keeps its current rate if both sides allow it and otherwise uses
+  the midpoint of the common range rounded down. No overlap refuses. The
+  borrower's continuation term is seven or 30 days (30 if unset), cut in
+  whole days to the earliest applicable cap including the holding slot's
+  end date. A borrower holder may run while the automatic switch is off.
+  Other callers require it on and an unlocked, current borrower account.
+  An extension needs no keeper delegation or capacity charge. Its keeper
+  pass ships separately disarmed and rechecks the actual plan and funding.
+- Rolls and held-payment re-commitment follow the slot's re-lending choice,
+  without a keeper delegation or keeper pause check. Retained grant names
+  do not authorize these open steps. The keeper skips a slot once it
+  refuses and retains the separate value and re-commit checks.
+- The price monitor observes active loan assets (rate-priced tokens through
+  their underlying binding), records only changes in silent or divergent
+  cross-checks and tells operators. It ships disarmed. The depth recorder
+  also ships disarmed. Depth is normally recorded hourly, with separate
+  Ethereum timing once a tier is earned (three hours, up to four at very
+  high gas). Route checks run each minute. Holds cannot confer a tier.
+  Separate disarmed upkeep passes notify and count short pledged records.
+- The auto-pause watcher has its own isolated key, lease and private state.
+  A verified unapproved code change or persistent accounting shortfall can
+  trigger a timed pause. Price distrust and depleted asset withdrawal room
+  alert only at this cutoff. Missing anchors, changes predating the first
+  read, authorized changes and observation gaps are reported separately.
+  Role mismatch permits observation only. The watcher ships disabled and
+  disarmed. A timed pause names when it ends and a persistent incident
+  needs the Pauser Safe's action.
+- Pass posture is public per network, with pass, reported state, time and
+  keeper build only. A report expires after 15 minutes or three pass
+  intervals, whichever is longer. Missing, stale or inconsistent evidence
+  is unknown. Only a current keeper report can establish off. Both the
+  writer and indexer read must be deployed to establish activity.

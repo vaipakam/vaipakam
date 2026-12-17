@@ -707,47 +707,10 @@ Testing requirements beyond §9:
 
 ## 5. Yield Fee
 
-> **Fee levels (#3649, owner decision 2026-11-15; design
-> [`FeeLevelsDesign.md`](../DesignsAndPlans/FeeLevelsDesign.md)).** This
-> supersedes the list rates of the freeze below. The **yield fee is `10%`**
-> of the interest lenders earn. The **Loan Initiation Fee depends on the
-> loan's agreed term**: `0.2%` up to 30 days, rising in a straight line to
-> `1%` at 365 days, then `1%` for each year of term in proportion to its
-> days (owner decision 2026-11-17). Both are fixed on the loan when it opens. Every figure derived from
-> the initiation fee (previews, the matcher share, the discount, a signed
-> order's fee cap) reads the loan's term rate; the paid fee tariff's `C*`
-> reads the base rate because it already scales with the term. Discount
-> percentages apply to these bases unchanged.
->
-> **Treasury floor (#3649 stage 3).** From the initiation fee the treasury
-> keeps `0.1%` of the principal, and from its share of an ERC-20 loan's
-> interest `1%` of the interest; the part of each above that floor is the
-> shortfall reserve's. A discount therefore reduces the reserve's part
-> first, and the §5a matcher share is sized on the part above the floor.
-> An extension's added fee is the reserve's whole; every other fee stays
-> the treasury's. Until a reserve exists both parts go to the treasury,
-> reported separately and counted per asset.
-
-> **Fee freeze — M2 PR-1 supersession (recycling completion plan §M2; D1
-> decided (b) 2026-07-18; source of intent:
-> [`VpfiAbsorptionDistributionFormulaRedesign.md`](../DesignsAndPlans/VpfiAbsorptionDistributionFormulaRedesign.md)
-> rev 15).** The intended **list yield fee is `2%`** (frozen), not `1%` —
-> the package that also freezes the list Loan-Initiation Fee at `0.2%`
-> (§6/§6b) doubles both list rates as the launch baseline. Only the **list
-> yield-fee rate** `1%` is the legacy figure superseded here → `2%`; the
-> `1%` in **§5a (the LIF matcher-share default)** is a *different*
-> parameter, unrelated to the yield-fee freeze, and stays `1%`.
-> **Grandfather resolver
-> (intent):** a fee-rate change must **never reprice an already-open
-> loan**. A loan resolves its settlement yield fee from the rate in force
-> **at its origination** — the platform snapshots the initiation-time fee
-> BPS per loan, and a loan whose snapshot predates the freeze keeps
-> resolving to the legacy `1%` (100 bps) at settlement, never repriced by a
-> later default/sentinel flip to `2%`. New loans originated after the
-> freeze resolve to `2%`. (Pre-live sequencing note: no live mainnet loans
-> exist today, so on a fresh deploy the `2%` default is simply in force
-> from genesis; the snapshot-at-init discipline is retained as
-> forward-protection for any post-launch retune — see umbrella #1349.)
+The opening fee and its fixed slices follow the current
+[opening-fee rules](ProjectDetailsREADME.md#treasury-fees).
+The interest fee remains separate from the opening charge. Its default is
+10% of lender interest and the loan retains its rate at origination.
 
 The protocol charges a **Yield Fee** on interest **and late fees** accrued by lenders — both are lender yield economically, so both are in the fee base at settlement. The list rate is `10%` (#3649, owner decision 2026-11-17; `2%` under the frozen package above, legacy `1%`).
 
@@ -765,24 +728,10 @@ priority, sanctions holds, and the four-open-claim limit follow the
 
 ### 5a. Loan Initiation Fee Matcher Share
 
-For ERC-20 loans, the borrower-facing `Loan Initiation Fee` is charged in the lending asset at acceptance, as documented in §6b. On loan initiation, a configurable share of the treasury-directed LIF flow is paid to the **recorded `matcher`**, and the remainder flows to treasury. The share is paid on **every** initiation path, not only permissionless Range Orders matches. The recorded `matcher` is the **immediate caller of the match** (the calling account at the match-execution step), which resolves as follows:
-
-- `matchOffers` — the relayer / bot that submitted the match transaction;
-- a direct `acceptOffer` or a signed-offer fill — the EOA caller (the calling account) that submitted the fill;
-- a **contract-routed** fill — the routing contract itself, NOT the EOA that triggered it. In particular a Role-A `backstopFill` runs through `BackstopVaultImplementation.executeFill`, which calls `matchIntent` as the backstop vault, so the recorded `matcher` is the **backstop vault** and the share accrues to the vault (and thus, economically, to the backstop / treasury) rather than to the operator EOA that called `backstopFill`.
-
-This is deliberate — the share rewards whoever brings the fill on-chain (measured as the recorded match caller), and the treasury always receives the complementary majority (default `99%`). Bot / operator tooling that displays "expected matcher earnings" must read the recorded `matcher`, not assume it is the submitting EOA on contract-routed paths. (Owner decision 2026-07-11, spec-review item L-a: the code's "share to the recorded match caller on all paths" behaviour is the intended design.)
-
-Rules:
-
-- the default matcher share is `1%` of the LIF amount that would otherwise flow to treasury; the complementary `99%` (default) always flows to treasury regardless of which path initiated the loan
-- governance may tune the matcher share through live protocol config (the configured matcher share of the initiation fee / the governance setting for the matcher’s initiation-fee share), with zero meaning "use the default"
-- the setter should enforce the 50% maximum fee bound (50%) so a bad governance or admin action cannot accidentally starve Treasury
-- the matcher share is a slice of the lending-asset LIF and is paid at initiation. The borrower LIF is never held in VPFI custody, so no part of the share waits for a later settlement or forfeiture (the VPFI-custody LIF path that once deferred it was removed in #1980)
-- the frontend and bot should read the live matcher-fee BPS from the live protocol configuration where they display economics or compute expected match outcomes
-- this incentive is intentionally compatible with permissionless matching: community bots can compete to find valid pairs, while protocol logic still determines terms and protects both offer creators
-
----
+The eligible third-party matcher receives its configured share of the actual
+opening fee. An offer holder or funding party cannot receive it. Missing or
+refused slices remain in the treasury and reserve remainder. The statement
+records the measured matcher receipt.
 
 ## 6. Fee Discounts and VPFI Utility
 
@@ -1621,7 +1570,7 @@ Founder and contributor compensation:
   Unpinning follows the current version. No separate
   treasury setter or protocol-registry entry bypasses this authority.
 - The platform's treasury ledger counts only assets actually received there.
-  Its conversion, payroll, and backstop funding or withdrawal routes require
+  Its conversion and payroll routes require
   the current code's treasury to be the platform itself. Earlier treasury
   assets do not disappear merely because a later version names another payee.
   An unset destination refuses fees; it never pays an empty address.
@@ -2077,3 +2026,12 @@ to treasury and is not interest or a shortfall reserve contribution. See
 [Lending Balances](LendingBalances.md#single-transaction-lending). Public copy
 uses interest fee for the platform's share of lender interest and does not
 promise returns.
+
+## Tracked VPFI and keeper reward limits
+
+Fee tier, dashboard and movement records use the smaller of accounted and
+held vault VPFI. A plain transfer earns no discount or withdrawal right
+until adoption. Keeper rewards use base fee plus a bounded priority fee
+(2 gwei by default), subject to a governed per-call quantity cap (50 VPFI
+by default). A zero network base fee leaves only the priority fee. The
+receipt discloses the sizing price and whether the cap reduced it.

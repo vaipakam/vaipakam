@@ -570,7 +570,6 @@ Current connected-app surface expectations:
 - The offer form explains when interest is paid: at repayment, monthly, quarterly, every six months, or yearly. Available choices and each refusal come from the protocol admission preview for the entered terms. When only payment at repayment is available, the form says why. In Basic mode a choice appears only when needed because payment at repayment is unavailable; Advanced mode exposes the available choices. A loading, failed, or unsupported preview is named and permits only payment at repayment. A selected schedule later refused by changed terms blocks continuing until the user chooses again.
 - The review names the selected schedule and missed-checkpoint consequence. A loan over one year requires at least annual payments only while periodic settlement is enabled and both assets are liquid. Every loan opening, including a match, refinance, or offset acceptance, rechecks admission against the principal actually funded and current inputs; a lender-position sale inherits the existing schedule. The Rate Desk order ticket remains payable at repayment until its book can disclose schedules to takers.
 - For borrower ERC-20 offers that are intended to refinance an existing active loan, `Create Offer` should expose an optional refinance-target loan id field. When present, the UI should force all-or-nothing fill mode, explain that per-loan refinance caps must already permit the terms, warn that tagging the offer does not guarantee a timely match, and pass the target loan id through the create-offer payload so the contract can enforce caps at both create and accept time. Standard offers should send an empty / zero target. Review copy should explain that accepting a refinance-tagged offer atomically creates the replacement loan and closes the old loan — every refinance completes that way (#3042).
-- For borrower ERC-20 offers that opt into treasury backstop funding, `Create Offer` should expose the backstop deadline only when the backstop Role-A feature is readable and enabled for the selected market. The review should explain that the deadline must be after the configured minimum wait and before offer expiry, ordinary lenders retain priority until the deadline, and the backstop can fund only governance-approved liquid collateral within live capacity and oracle-coverage requirements.
 - `Loan Details` should be wallet-gated inside the connected app; after connection it should show the live loan state, role-gated actions, a chronological on-chain timeline, claimable-state action bar, and precise event breakdowns for settlement splits, fallback collateral allocations, partial repayments, and swap retries
 - Money-moving Loan Details actions must be gated by live on-chain loan status, not only the indexed row. If a loan has already moved to a terminal state while the indexer is still catching up, the page should suppress live actions such as Repay, update badges and receipts toward the more-settled state, and explain that the lists are catching up. The repay submit path should re-check status before approvals or wallet prompts and stop with a clear message when the loan is no longer repayable.
 - for an active ERC-20 loan whose COLLATERAL settles in-kind (NFT collateral, or an illiquid / no-oracle collateral asset), `Loan Details` should keep the in-kind settlement risk visible for the life of the loan, not only at offer time: alongside the existing risk explainer it should show a prominent warning that on default the lender receives the raw collateral asset itself — not the lending asset, and regardless of market value — with no DEX swap and no LTV-based liquidation, so the downside is impossible to miss after the position is opened. The gate is collateral-driven (the default path routes on the collateral's liquidity), so an illiquid principal whose collateral is liquid does NOT trigger it
@@ -616,7 +615,6 @@ Current connected-app surface expectations:
 - The app must show signs of life immediately on a cold load, even on a slow connection: a lightweight branded loading state paints from the initial HTML before the application code runs, and is replaced once the app is ready — a blank white screen during startup is a defect. Screens beyond the common entry points may load on demand behind an in-shell loading state. The startup splash must not strand the user indefinitely when the application code fails to load at all (a dropped bundle chunk, a stalled network): after a bounded wait it stops implying progress and offers a plain-language "taking longer than expected — check your connection and reload" hint with a reload action. This pre-app fallback is distinct from the post-load recovery card, which can only appear once the application has already booted.
 - Once a loan is past due, Loan Details must show the concrete deadline the borrower is racing: a prominent warning with the remaining grace window counted down in plain time units, switching to grace-expired wording (collateral can be taken / can be claimed, per role) once the window closes. Protocol jargon shown at high-stakes moments — grace period, liquidation, unpriced assets, health factor, loan-to-value — carries a one-clause plain-language definition where it appears, including the loan's actual grace length when the protocol configuration is readable.
 - Claim Center and Loan Details should surface fallback-pending internal-match rescue when it is available. The user should see that a lender claim may first attempt a fresh safe route or a protocol-internal match before falling back to in-kind collateral, and any successful rescue should be reflected in the timeline and claim lanes.
-- For fallback-pending loans where the backstop Role-B cash exit is enabled, `Loan Details` should let the current lender-position holder opt into the backstop buyout only as an additional exit choice. The UI should show the ordinary in-kind claim remains available, the backstop first attempts market rescue, the buyout can execute only within treasury capacity and oracle-coverage constraints, and borrower top-up cases route to ordinary claim handling instead.
 - borrower-side Dashboard and Loan Details rows should show an amber near-match warning when current LTV approaches the loan's snapshotted internal-match liquidation threshold but has not crossed it yet. The warning should link to repayment and add-collateral actions rather than presenting itself as an immediate liquidation state.
 - public `/vpfi` is the marketing / education surface for VPFI; connected `/app/vpfi-vault` is the wallet-gated home for depositing externally acquired VPFI, withdrawing free vaulted balance, viewing fee-discount status, and checking chain-level VPFI transparency
 - user-facing connected-app copy should call the personal vault experience `Vaipakam Vaults` generally and `Your Vaipakam Vault` for the connected user's own balance surfaces. Solidity / TypeScript identifiers, code-fenced names, diagnostics, and existing route paths may continue to use `vault`.
@@ -716,7 +714,7 @@ Keeper-bot reference UX / ops requirements:
 - the internal-matcher pass should keep fallback-pending positions in its candidate set so a pre-claim internal-match rescue can occur between a keeper tick and the lender's final fallback claim
 - the bot may also include a Range Orders matcher detector: page active offers, bucket compatible lender / borrower candidates, call match preview, submit `matchOffers` for valid pairs, respect per-tick preview / submit caps, and keep polling quietly while the partial-fill master flag is off
 - keeper / solver documentation should cover signed-offer matching and standing-intent filling: materialize only the signed slice being filled, enforce min-slice / all-or-nothing / no-dust-remainder constraints before submitting, reuse the ordinary matching safety checks, and respect per-user solver permissions for permissioned standing intents.
-- keeper / solver documentation should cover intent auto-roll and backstop execution separately from ordinary matching. Auto-roll requires the lender's dedicated permission and must refuse sold lender positions or non-clean terminal outcomes; backstop Role-A and Role-B keepers must observe treasury capacity, collateral allowlists, oracle-coverage requirements, and the independent feature switches.
+- The keeper runs re-lending for eligible slots whose owners allow it, subject to deployment posture and its own checks.
 - the protocol-operated keeper runs matching, liquidation watching and its
   other armed duties on a separate always-on Oracle Cloud VM, using a dedicated
   Cloudflare database for operational state. This states the intended move,
@@ -1240,8 +1238,7 @@ Keeper UX requirements:
 - offer-list rows should not carry a separate `Manage keepers` shortcut once the detail page exposes the per-offer controls; list rows should direct users into the relevant offer detail when position-specific management is needed
 - keeper surfaces should warn when the global master switch is off, because per-offer or per-loan toggles alone do not authorize execution
 - future keeper settings should allow users to choose which operation classes each keeper may perform, with scopes at the global user level, per keeper address, per offer, and per loan
-- auto-extend should appear as its own keeper action class once supported. Granting an `all actions` style permission should clearly include extension only after the protocol's action mask includes that bit.
-- auto-extension retains its narrow keeper permission and bounds. Lender sale instructions fix price and time and can be executed by anyone; listing belongs to the holder alone. Borrower direct early close, obligation handover, and offset initiation belong to the current holder or authorized replacement manager; keeper flags do not authorize them, and offset completion has no separate recovery action
+- auto-extension follows the loan’s recorded limits and automation switch. Lender sale instructions fix price and time and can be executed by anyone; listing belongs to the holder alone. Borrower direct early close, obligation handover, and offset initiation belong to the current holder or authorized replacement manager; keeper flags do not authorize them, and offset completion has no separate recovery action
 
 Strategic-flow transfer-lock UX requirements:
 
@@ -1495,3 +1492,24 @@ continues the earlier consolidation. The release notes remain unchanged.
   Each translation has its own title and share description; help-search results
   are not indexed, unknown paths return real not-found status, and approved
   brand assets retain readable headings and theme-appropriate logos.
+
+## Support, incident and deployment disclosures
+
+The public lead line is “Fixed Rate. Fixed Term. Your Own Vault.” Each
+phrase stays readable on narrow screens. The official contacts page lists
+helpdesk@vaipakam.com as the published support address, and
+security@vaipakam.com for security reports. Support does not solicit keys
+or recovery phrases and cannot reverse transactions or move funds. The
+incident page explains global and asset pauses, continuing repayment and
+collateral additions, clock treatment and long-pause escape. Automatic
+pauses end at their deadline. Mainnet restart requires the applicable
+timelock delay of at least 48 hours. The current test-network admin can
+restart immediately. Incident reports follow resolution. These pages are
+English at this cutoff, with a translation notice elsewhere.
+
+Guides share one published text across help surfaces. The site states the
+six-hour configured launch grace for loans under seven days and identifies
+compiled defaults separately. Confidence copy describes earned on-chain
+tiers and downward holds. The website carries the approved position
+artwork by side and status, without individual token details. Marketplace
+and wallet images use the deployment's separate copies.

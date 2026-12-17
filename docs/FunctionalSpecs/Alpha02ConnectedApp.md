@@ -67,7 +67,7 @@ ownership, and safety rules follow the platform and vault specifications.
   [Vault Operations](VaultOperations.md). Unsupported recovery controls must
   remain labelled unavailable rather than imply equivalent authority.
 - Closing mode and global pause are distinct and have different rescue paths,
-  as defined in the [platform specification](ProjectDetailsREADME.md#closing-mode-and-backstop-exposure).
+  as defined in the [platform specification](ProjectDetailsREADME.md#closing-mode-and-retirement-of-treasury-lending).
   A feature being hidden or not yet reflected by app controls cannot bypass
   an on-chain refusal or establish that a keeper is running.
 - Public records, history completeness, issuer-power evidence, cleaned token
@@ -301,7 +301,7 @@ including people who never will.
   prices both while the sequencer is down and for the hour after it
   returns.
 - Every published mutable setting announces its previous and new value on
-  chain, including chain-level oracle inputs and the backstop switches.
+  chain, including chain-level oracle inputs.
   The indexer's configuration snapshot refreshes on these announcements.
   An older deployment without a relevant announcement can lag until its
   scheduled refresh; the console discloses that limitation beside the value.
@@ -5636,7 +5636,7 @@ and authority changes do not by themselves establish app feature parity.
   seconds; refusal disables Continue, cancellation sends nothing. It covers
   loan changes and opening, not funding or taking back a payment reserve.
   This is an estimate and is not a live mainnet deployment claim.
-- The connected app offers only in-place extension in its keeper settings;
+- The connected app previously offered only in-place extension in keeper settings. Extension now follows loan rules without a grant.
   the protocol's other live grants are described in Keeper Operations. Old
   sale and early-close grants are retired. A current holder's own sale,
   listing and standing sale instruction have separate authority.
