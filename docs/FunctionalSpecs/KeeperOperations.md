@@ -1640,8 +1640,8 @@ dependency is never turned into an empty queue or a successful run.
   prepayment-listing terms, exact NFT identifiers and multi-token quantities.
   Collection-offer matching is a separate follow-up, not a capability inferred
   from its ordinary matching support.
-- Recommitting open-loan held payments requires the holder's roll authority,
-  an active intent inside its end window, unpaused assets, and no seller
+- The keeper re-commits held payments only while the active slot permits
+  re-lending, inside its end window, with unpaused assets and no seller
   interest still owed. The held-payment recommit duty ships off. Final roll
   includes still-held receipts but obeys all its own eligibility checks.
 - Closing mode refuses both recommit and roll. Opening passes stand down on
@@ -1846,8 +1846,8 @@ dependency is never turned into an empty queue or a successful run.
   keeper authority or receive new grants, including through an adapter.
   The pauser may stop it; only governance admin restores it. Stopped grants
   stay visible but do not occupy the five usable keeper slots. A lender
-  adapter's own appointed keeper performs its roll and re-commit, subject to
-  its authority, value and pause checks and activation; unread ownership or
+  adapter's own appointed keeper follows the adapter's route where applicable,
+  with its separate checks and activation; unread ownership or
   keeper identity skips the work.
 - The keeper records route evidence in its private database. The chain
   alone earns confidence through ended hours of measured depth. Optional
