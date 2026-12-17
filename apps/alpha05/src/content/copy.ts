@@ -606,6 +606,7 @@ export const copy = {
   // #4207 — the owner's read-only links, on Settings.
   viewLinks: {
     title: B('Read-only links'),
+    why: C('Share a live view of this wallet with someone who needs to follow it, such as an accountant. Set when the link expires or turn it off early.', 'settings'),
     lead: A('A read-only link shows this address on one network to whoever opens it: loans, offers and vault holdings. The page it opens cannot sign or move anything.'),
     limit: A('This account’s activity is public on the chain anyway. Withdrawing a link stops it at once, but cannot make a person forget an address they have already seen.'),
     private: A('The alert service keeps each link’s label and dates, never the link itself. Making, listing and withdrawing links are signed messages, not transactions, and cost no gas.'),
@@ -1432,6 +1433,7 @@ export const copy = {
     ownerUnreadable: B('That address could not be checked on this network, so nothing was changed.'),
     ownerProofRefused: B('The wallet’s signature did not prove it holds that address, so nothing was changed.'),
     settingsTitle: B('Passkey account'),
+    settingsWhy: C('A passkey lets you use your device’s unlock method to approve wallet actions. Check which signers this account requires before changing a device or passkey.', 'settings'),
     settingsSigners: B('Signers: {{signers}}'),
     settingsPasskey: B('the passkey on this device'),
     settingsRelay: B('Relays in use: {{relays}}'),
@@ -4581,6 +4583,7 @@ export const copy = {
     languageWhy: C('Your choice is saved in this browser and applies across Vaipakam sites. The app shows English while a translation is unfinished.', 'settings'),
     languageEnglish: A('This app is not translated into that language yet, so it shows English until it is.'),
     legalTitle: B('Terms of Service'),
+    legalWhy: C('Check which Terms are in force on this network and which version your wallet accepted. Use the link to read the full Terms.', 'settings'),
     legalConnect: B('Connect a wallet to see which Terms it has accepted.'),
     unsupportedChain: B('Your wallet is on a network Vaipakam does not run on.'),
     legalReading: B('Reading your Terms acceptance on {{chain}}…'),
@@ -4598,6 +4601,7 @@ export const copy = {
     alertsTitle: B('Alerts'),
     alertsWhy: C('Open Alerts to choose Telegram or browser push, set warning levels, or manage paid push alerts.', 'settings'),
     alertsOpen: B('Open Alerts'),
+    alertsPreferences: B('Alert preferences'),
     privacyTitle: B('Privacy and your data'),
     diagnosticsNone: B('This app sends no error reports or diagnostics to any server.'),
     dataTitle: B('Your data in this browser'),
@@ -8524,6 +8528,7 @@ export const copy = {
   },
   install: {
     title: B('Install the app'),
+    settingsTopic: B('App installation'),
     installed: A('You are using the installed app.'),
     installedNow: A('Installed; it is with your other apps now.'),
     button: B('Install the app'),

@@ -207,7 +207,9 @@ export function FeeDiscountConsent({ embedded = false }: { embedded?: boolean } 
         </Notice>
       )}
       {current !== null && (
-        <WhyLink summaryKey={current ? 'consent.on' : 'consent.off'} detailKey="consent.why" vars={{ chain: chainName }} />
+        embedded
+          ? <p className="tier-b">{format(current ? 'consent.on' : 'consent.off', { chain: chainName })}</p>
+          : <WhyLink summaryKey={current ? 'consent.on' : 'consent.off'} detailKey="consent.why" vars={{ chain: chainName }} />
       )}
       {consent.error !== null && current !== null && <p className="tier-b">{text('consent.stale')}</p>}
       {!termsOpen && !flowOpen && action}

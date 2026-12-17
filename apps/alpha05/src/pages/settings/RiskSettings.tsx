@@ -151,7 +151,7 @@ export function RiskSettings({ chain, own }: { chain: SupportedChain; own: OwnSt
   const s = status.data;
 
   return (
-    <fieldset className="settings-row" data-testid="settings-risk">
+    <fieldset className="settings-row" aria-labelledby="settings-risk" data-testid="settings-risk">
       <legend>
         <h3 id="settings-risk" tabIndex={-1}><SettingsTopic icon="risk">{text('riskSettings.title')}</SettingsTopic></h3>
         <WhyLink summaryKey="risk.whySummary" detailKey="risk.why" contextId="settings-risk" />

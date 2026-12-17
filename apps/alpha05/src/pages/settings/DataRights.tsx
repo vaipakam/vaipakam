@@ -128,7 +128,7 @@ export function DataRights({ initialReport }: { initialReport: EraseReport | nul
 
   const count = inv ? itemCount(inv) : null;
   return (
-    <fieldset className="settings-row" data-testid="settings-data">
+    <fieldset className="settings-row" aria-labelledby="settings-data" data-testid="settings-data">
       <legend>
         <h3 id="settings-data" tabIndex={-1}><SettingsTopic icon="data">{text('settings.dataTitle')}</SettingsTopic></h3>
         <WhyLink summaryKey="settings.dataWhySummary" detailKey="settings.dataWhy" contextId="settings-data" />

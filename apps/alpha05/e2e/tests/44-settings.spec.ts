@@ -56,7 +56,7 @@ test('without a wallet: reached from the navigation; mode, theme and language ap
   await mode.getByRole('button', { name: 'Advanced' }).click();
   await expect(mode.getByRole('button', { name: 'Advanced' })).toHaveAttribute('aria-pressed', 'true');
   await expect(mode).not.toContainText('Advanced adds');
-  const modeHelp = mode.getByRole('button', { name: 'Why?' });
+  const modeHelp = mode.locator('legend').getByRole('button', { name: 'Why?' });
   await modeHelp.click();
   await expect(page.getByRole('dialog')).toContainText('Advanced adds the exit and settlement tools');
   await page.keyboard.press('Escape');
@@ -82,7 +82,7 @@ test('without a wallet: reached from the navigation; mode, theme and language ap
   await expect(select.locator('option')).toHaveCount(10);
   const language = page.getByTestId('settings-language');
   await expect(language.locator('legend svg')).toHaveAttribute('aria-hidden', 'true');
-  await language.getByRole('button', { name: 'Why?' }).click();
+  await language.locator('legend').getByRole('button', { name: 'Why?' }).click();
   await expect(page.getByRole('dialog', { name: 'Language' })).toContainText('applies across Vaipakam sites');
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('settings-language-state')).toHaveCount(0);

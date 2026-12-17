@@ -196,7 +196,7 @@ export function Keepers({ chain, own }: { chain: SupportedChain; own: OwnStateCl
   const paused = posture.data?.paused === true;
 
   return (
-    <fieldset className="settings-row keeper-settings" data-testid="settings-keepers">
+    <fieldset className="settings-row keeper-settings" aria-labelledby="settings-keepers" data-testid="settings-keepers">
       <legend>
         <h3 id="settings-keepers" tabIndex={-1}><SettingsTopic icon="keepers">{text('keepers.title')}</SettingsTopic></h3>
         <WhyLink summaryKey="keepers.whySummary" detailKey="keepers.why" contextId="settings-keepers" />

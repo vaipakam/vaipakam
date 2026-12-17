@@ -1,3 +1,4 @@
+import { WhyLink } from '../../shared/help/WhyLink';
 import { SettingsTopic } from './SettingsTopic';
 import { useEffect, useState } from 'react';
 import type { PublicClient } from 'viem';
@@ -54,8 +55,11 @@ export function PasskeySettings() {
   const added = onChain !== 'checking' && onChain.kind === 'found' ? onChain.added : null;
   const signers = [text('passkey.settingsPasskey'), ...(record.second ? [record.second] : []), ...(added ? [format('passkey.settingsAdded', { owner: added.owner, threshold: String(added.threshold) })] : [])].join(', ');
   return (
-    <fieldset className="settings-row" data-testid="settings-passkey">
-      <legend><h3 id="settings-passkey" tabIndex={-1}><SettingsTopic icon="passkeys">{text('passkey.settingsTitle')}</SettingsTopic></h3></legend>
+    <fieldset className="settings-row" aria-labelledby="settings-passkey" data-testid="settings-passkey">
+      <legend>
+        <h3 id="settings-passkey" tabIndex={-1}><SettingsTopic icon="passkeys">{text('passkey.settingsTitle')}</SettingsTopic></h3>
+        <WhyLink summaryKey="passkey.settingsTitle" detailKey="passkey.settingsWhy" contextId="settings-passkey" />
+      </legend>
       <p className="tier-b">{format('passkey.settingsSigners', { signers })}</p>
       {added !== null && <p className="tier-a" data-testid="settings-passkey-added-device">{text('passkey.settingsAddedThisDevice')}</p>}
       {routes.length > 0 ? (

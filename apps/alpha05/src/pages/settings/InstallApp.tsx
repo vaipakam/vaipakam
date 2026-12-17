@@ -21,8 +21,12 @@ export function InstallApp() {
   const worker = install.worker;
 
   return (
-    <DisclosureCard id="settings-install-heading" testId="settings-install" title={<SettingsTopic icon="install">{text('install.title')}</SettingsTopic>}>
-      <div data-testid="settings-install-state" data-installed={install.installed || outcome === 'accepted' ? 'yes' : 'no'} data-prompt={install.canPrompt ? 'yes' : 'no'}>
+    <DisclosureCard testId="settings-install" title={<SettingsTopic icon="install">{text('install.title')}</SettingsTopic>}>
+      <fieldset className="settings-row" aria-labelledby="settings-install-topic" data-testid="settings-install-state" data-installed={install.installed || outcome === 'accepted' ? 'yes' : 'no'} data-prompt={install.canPrompt ? 'yes' : 'no'}>
+        <legend>
+          <h3 id="settings-install-topic"><SettingsTopic icon="install">{text('install.settingsTopic')}</SettingsTopic></h3>
+          <WhyLink summaryKey="install.whySummary" detailKey="install.why" contextId="settings-install-topic" />
+        </legend>
         {install.installed && outcome === null && <p className="tier-a">{text('install.installed')}</p>}
         {outcome === 'accepted' && <p className="tier-a">{text('install.installedNow')}</p>}
         {!install.installed && outcome !== 'accepted' && (
@@ -51,8 +55,7 @@ export function InstallApp() {
           </Notice>
         )}
         {worker.kind === 'unsupported' && <p className="tier-b">{text('install.workerUnsupported')}</p>}
-        <WhyLink summaryKey="install.whySummary" detailKey="install.why" contextId="settings-install-heading" />
-      </div>
+      </fieldset>
     </DisclosureCard>
   );
 }
