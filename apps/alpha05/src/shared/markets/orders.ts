@@ -50,3 +50,12 @@ export function fitsOrder(o: Order, days: number | null, pro: boolean, partial: 
   // An instruction caps duration. Shorter full-term requests also fit.
   return o.days >= days;
 }
+
+/** The creator remains the funding address after an offer token moves.
+ * Only a current inventory read can establish that this wallet holds it. */
+export function personalRole(order: Order, account: string | undefined, held: ReadonlySet<bigint>) {
+  if (!account) return null;
+  if (order.offer && held.has(order.offer.id)) return 'held';
+  if (account.toLowerCase() !== order.owner.toLowerCase()) return null;
+  return order.offer ? 'created' : 'yours';
+}

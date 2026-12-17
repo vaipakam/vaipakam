@@ -1,3 +1,7 @@
+import { useOwnStateClient } from '../../chain/ownRail';
+import { readMyOffers } from '../../shared/offers/myOffers';
+import { useOwnRead } from '../../shared/reads/useOwnRead';
+import { OwnStamp } from '../../shared/ui/OwnStamp';
 import { useAccount } from 'wagmi';
 import { PlaceIcon } from '../../shared/ui/Icon';
 import { useState } from 'react';
@@ -5,7 +9,7 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import { useFilters } from './useFilters';
 import { Link } from 'react-router-dom';
 import { useCopy } from '../../shared/copy/useCopy';
-import { autoOrder, fitsOrder, pairQuery, postedOrder, urlPair, type Order } from '../../shared/markets/orders';
+import { personalRole, autoOrder, fitsOrder, pairQuery, postedOrder, urlPair, type Order } from '../../shared/markets/orders';
 import { dateForDays, daysInWindow, WINDOW_MAX } from '../../shared/markets/window';
 import { readBookPage } from '../../shared/offers/book';
 import { listedInBook, useBookLinks } from '../../shared/offers/bookLinks';
@@ -31,7 +35,7 @@ export function OrdersPage() {
   const now = useNow();
   const { address, status } = useAccount();
   const owner = status === 'connected' ? address?.toLowerCase() : undefined;
-  const mine = (o: Order) => owner === o.owner.toLowerCase();
+  const own = useOwnStateClient();
   const { q, navigate: set, change: update } = useFilters();
   const [limit, setLimit] = useState(PAGE);
   const param = (key: string) => q.get(key) ?? '';
@@ -45,6 +49,14 @@ export function OrdersPage() {
   const pair = urlPair(q, chainId);
   const badPair = !pair && (q.has('lending') || q.has('collateral'));
   const side = param('side') === 'lend' ? 'request' : types.find(t => t === param('side')) ?? 'all';
+  const checkHeld = onlyMine && !!owner && side !== 'auto';
+  const sameWallet = own?.chainId === chainId && own.account.toLowerCase() === owner;
+  const inventory = useOwnRead(['offers', 'mine', chain.diamondAddress],
+    client => readMyOffers(client, chain.diamondAddress, own!.account),
+    { enabled: checkHeld && sameWallet });
+  const current = checkHeld && sameWallet && inventory.error === null ? inventory.data : null;
+  const held = new Set(current?.rows.filter(row => row.held && row.state === 'open').map(row => row.id));
+  const role = (o: Order) => personalRole(o, owner, held);
   const date = param('date');
   const days = daysInWindow(date, now);
   const book = useInfiniteQuery({
@@ -82,7 +94,7 @@ export function OrdersPage() {
   const minimum = pair && param('amount') && decimals != null ? parseAmount(param('amount'), decimals) : null;
   const badAmount = !!pair && !!param('amount') && (!minimum || invalid(minimum));
   const matches = orders.filter(o => {
-    if (onlyMine && !mine(o)) return false;
+    if (onlyMine && !role(o)) return false;
     if (badPair || badRate || badAmount || (minimum?.ok && o.amount < minimum.value) || (date && !days)) return false;
     if (side === 'borrow' ? o.kind === 'request' : side !== 'all' && side !== o.kind) return false;
     if (pair && (pair.lending.toLowerCase() !== o.lending.toLowerCase() || pair.collateral.toLowerCase() !== o.collateral.toLowerCase())) return false;
@@ -100,7 +112,8 @@ export function OrdersPage() {
   const posted = visible.flatMap(o => o.offer ? [o.offer] : []);
   const links = useBookLinks(chain, posted);
   const rows = visible.filter(o => !o.offer || listedInBook(links.data?.get(String(o.offer.id))));
-  const loading = (side !== 'auto' && index.origin && book.isPending) || (showAuto && read.state === 'reading');
+  const checking = checkHeld && sameWallet && inventory.state === 'reading';
+  const loading = checking || (side !== 'auto' && index.origin && book.isPending) || (showAuto && read.state === 'reading');
   const partial = (showAuto && (!fund || BigInt(fund.scanned) < fund.total)) ||
     (side !== 'auto' && (!index.origin || book.isError || book.data?.pages.some(p => p.unread) ||
       world.freshness.kind !== 'fresh' || world.freshness.refreshError || world.freshness.halted ||
@@ -143,6 +156,8 @@ export function OrdersPage() {
           <input type="checkbox" checked={q.has(k)} onChange={e => change(k,e.target.checked ? '1' : '')} />{text(`orders.${k}`)}</label>)}
         </div>
       </div>
+      {checkHeld && sameWallet && <OwnStamp reads={[inventory]} />}
+      {checkHeld && !checking && !current?.complete && <p role="status">{text('orders.ownershipUnknown')}</p>}
       {date && <p>{text(days ? 'orders.dateHint' : 'markets.waitDate')}</p>}
       {badAmount && <p role="alert">{text('orders.badAmount')}</p>}
       {badRate && <p role="alert">{text('orders.badRate')}</p>}
@@ -152,7 +167,7 @@ export function OrdersPage() {
       {!loading && !rows.length && <p>{text(onlyMine && !owner ? 'orders.connect' : 'orders.empty')}</p>}
       <div className="order-list">
         {rows.map(o => <article className="order-row" key={o.offer ? String(o.offer.id) : [o.owner,o.lending,o.collateral,o.intent?.slot].join(':')}>
-          <div><small>{mine(o) && <span className="order-owner">{text('orders.yours')}</span>}{text(`orders.${o.kind}`)} {o.offer && '#' + o.offer.id}</small>
+          <div><small>{role(o) && <span className="order-owner">{text(`orders.${role(o)!}`)}</span>}{text(`orders.${o.kind}`)} {o.offer && '#' + o.offer.id}</small>
             <Link to={'/markets?' + pairQuery(o,chainId,o.kind !== 'request',date)}><bdi>{name(o.lending)}</bdi> / <bdi>{name(o.collateral)}</bdi></Link>
           </div>
           <div><small>{text(o.intent ? 'orders.stored' : o.kind === 'offer' ? 'orders.min' : 'orders.max')}</small><strong>{formatBps(o.rate)}%</strong></div>
@@ -161,7 +176,7 @@ export function OrdersPage() {
           {o.offer ? <Link className="btn" to={'/offers/' + o.offer.id}>{text('orders.inspect')}</Link> :
             <Link className="btn" to={'/markets?' + pairQuery(o,chainId,true,date)}>{text('orders.openMarket')}</Link>}
           <details><summary>{shortAddress(o.owner)} · {text('orders.details')}</summary>
-            <p><bdi>{o.owner}</bdi></p>
+            <p><bdi>{o.offer ? format('orders.creator', { address: o.owner }) : o.owner}</bdi></p>
             <p><bdi>{o.lending}</bdi> / <bdi>{o.collateral}</bdi></p>
             <p>{text(o.prorata === undefined ? 'orders.unknown' : o.prorata ? 'orders.pro' : 'orders.full')}</p>
             {o.offer && <p>{text(o.partial === undefined ? 'orders.fillUnknown' : o.partial ? 'orders.partial' : 'orders.single')}</p>}

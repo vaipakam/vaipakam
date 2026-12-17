@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { IntentSummary } from '../offers/intents';
 import type { BookRow } from '../offers/book';
-import { autoOrder, fitsOrder, pairQuery, postedOrder, urlPair } from './orders';
+import { personalRole, autoOrder, fitsOrder, pairQuery, postedOrder, urlPair } from './orders';
 
 const lending = '0x1111111111111111111111111111111111111111';
 const collateral = '0x2222222222222222222222222222222222222222';
@@ -15,6 +15,14 @@ const offer: BookRow = {
 };
 
 describe('individual listings', () => {
+  it('includes transferred offers and distinguishes the current holder from the creator', () => {
+    const row = postedOrder(offer, 100)!;
+    expect(personalRole(row, collateral, new Set([offer.id]))).toBe('held');
+    expect(personalRole(row, lending, new Set())).toBe('created');
+    expect(personalRole(row, collateral, new Set([2n]))).toBeNull();
+    expect(personalRole(row, undefined, new Set([offer.id]))).toBeNull();
+  });
+
   it('keeps pair links scoped to a specific network and rejects invalid pairs', () => {
     const q = pairQuery({ lending, collateral }, 84532, false, '2027-01-02');
     expect(q.get('date')).toBe('2027-01-02');
