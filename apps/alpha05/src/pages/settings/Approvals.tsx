@@ -15,6 +15,7 @@ import { simulateCall } from '../../shared/tx/simulate';
 import { holdsFlow, useStoredValue } from '../../shared/tx/txStore';
 import { useMounted } from '../../shared/tx/useReviewRefresh';
 import { useTrackedTx } from '../../shared/tx/useTrackedTx';
+import { SectionHeading } from '../../shared/ui/SectionHeading';
 import { ActionFlow, reviewIdentity, type Recheck } from '../../shared/ui/ActionFlow';
 import { Notice } from '../../shared/ui/Notice';
 
@@ -164,7 +165,7 @@ export function Approvals({ chain, own }: { chain: SupportedChain; own: OwnState
 
   return (
     <section className="home-section" aria-labelledby="settings-approvals" data-testid="settings-approvals">
-      <h2 id="settings-approvals">{text('approvals.title')}</h2>
+      <SectionHeading id="settings-approvals">{text('approvals.title')}</SectionHeading>
       <p className="tier-b">{format('approvals.lead', { chain: chain.name })}</p>
       {s === null && scan.state === 'failed' && (
         <Notice tone="warn" tier="A">

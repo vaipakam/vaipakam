@@ -17,6 +17,7 @@ import { FullAddress } from '../address/AddressEntry';
 import { useCopy } from '../copy/useCopy';
 import { WhyLink } from '../help/WhyLink';
 import type { OwnRead } from '../reads/useOwnRead';
+import { SectionHeading } from '../ui/SectionHeading';
 import { formatUtc } from '../ui/format';
 import { useNow } from '../ui/useNow';
 import { SIGNER_KEY, SignerActionFlow, useSignerHeld, type SignerChoice } from './SignerAction';
@@ -234,7 +235,7 @@ export function SignersSection({ chain, own, facts, book }: Props) {
   }
   return (
     <section className="home-section signers" aria-labelledby="signer-title" data-testid="signers">
-      <h2 id="signer-title">{text('signer.title')}</h2>
+      <SectionHeading id="signer-title">{text('signer.title')}</SectionHeading>
       <p className="tier-b">{text('signer.lead')}</p>
       {body}
       <WhyLink summaryKey="signer.whySummary" detailKey="signer.why" />
