@@ -412,31 +412,62 @@
   margin-block-start: 0;
 }
 
+.settings .disclosure-card-body {
+  background: var(--surface-page);
+  border-end-start-radius: inherit;
+  border-end-end-radius: inherit;
+}
+
 .disclosure-card-body .settings-row {
   min-inline-size: 0;
   margin: 0;
-  padding: 10px 12px;
+  padding: clamp(14px, 3vw, 20px);
   border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface-sunken);
+  border-radius: var(--radius-lg);
+  background: var(--surface-raised);
   overflow-wrap: anywhere;
 }
 
-.settings-row legend {
-  max-inline-size: 100%;
-  padding-inline: 4px;
-  color: var(--text-strong);
-  font-weight: 600;
+.settings-card-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-block-end: 12px;
 }
 
-.settings-row legend > h3 {
-  display: inline;
+.settings-card-heading > h3 {
+  min-inline-size: 0;
   margin: 0;
-  font: inherit;
+  color: var(--text-strong);
+  font-size: 1.0625rem;
+  line-height: 1.35;
 }
 
-.settings-row legend > .why-link {
-  margin-inline-start: 4px;
+.settings-card-heading > .why-link {
+  flex: none;
+}
+
+.settings-row .segment {
+  gap: 3px;
+  max-inline-size: 100%;
+  padding: 3px;
+  border-color: transparent;
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+  overflow: visible;
+}
+
+.settings-row .segment button {
+  min-block-size: var(--taptarget);
+  padding: 6px clamp(8px, 2vw, 14px);
+  border-radius: calc(var(--radius-md) - 3px);
+  background: transparent;
+}
+
+.settings-row .segment button[aria-pressed='true'] {
+  background: var(--brand-soft);
+  color: var(--brand-soft-text);
+  font-weight: 600;
 }
 
 .settings-row > :last-child {
@@ -459,6 +490,10 @@
 .settings-topic svg {
   flex: none;
   color: var(--text-muted);
+}
+
+.settings-card-heading .settings-topic svg {
+  color: var(--brand);
 }
 
 .settings-controls {

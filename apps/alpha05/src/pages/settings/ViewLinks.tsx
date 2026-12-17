@@ -101,11 +101,11 @@ export function ViewLinks({ chain, own, client = AGENT }: { chain: SupportedChai
 
   const now = nowSec();
   return (
-    <fieldset className="settings-row" aria-labelledby="settings-view-links" data-testid="settings-view-links">
-      <legend>
+    <section className="settings-row" aria-labelledby="settings-view-links" data-testid="settings-view-links">
+      <header className="settings-card-heading">
         <h3 id="settings-view-links" tabIndex={-1}><SettingsTopic icon="sharing">{text('viewLinks.title')}</SettingsTopic></h3>
         <WhyLink summaryKey="viewLinks.title" detailKey="viewLinks.why" contextId="settings-view-links" />
-      </legend>
+      </header>
       <p className="tier-a">{text('viewLinks.lead')}</p>
       <p className="tier-a" data-testid="view-links-limit">
         {text('viewLinks.limit')}
@@ -201,7 +201,7 @@ export function ViewLinks({ chain, own, client = AGENT }: { chain: SupportedChai
           )}
         </>
       )}
-    </fieldset>
+    </section>
   );
 }
 

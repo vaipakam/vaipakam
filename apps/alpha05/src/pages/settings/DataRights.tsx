@@ -128,11 +128,11 @@ export function DataRights({ initialReport }: { initialReport: EraseReport | nul
 
   const count = inv ? itemCount(inv) : null;
   return (
-    <fieldset className="settings-row" aria-labelledby="settings-data" data-testid="settings-data">
-      <legend>
+    <section className="settings-row" aria-labelledby="settings-data" data-testid="settings-data">
+      <header className="settings-card-heading">
         <h3 id="settings-data" tabIndex={-1}><SettingsTopic icon="data">{text('settings.dataTitle')}</SettingsTopic></h3>
         <WhyLink summaryKey="settings.dataWhySummary" detailKey="settings.dataWhy" contextId="settings-data" />
-      </legend>
+      </header>
       {report && <EraseOutcome report={report} />}
       {unsaved && (
         <Notice tone="warn" tier="A">
@@ -198,7 +198,7 @@ export function DataRights({ initialReport }: { initialReport: EraseReport | nul
           )}
         </>
       )}
-    </fieldset>
+    </section>
   );
 }
 
