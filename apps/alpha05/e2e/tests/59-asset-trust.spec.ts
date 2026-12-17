@@ -49,6 +49,13 @@ test('a chosen token shows the platform’s own liquidity tier; an outside rank 
   const tier = lendingTrust(page).getByTestId('trust-tier');
   await expect(tier).toHaveAttribute('data-tier', /^[0-3]$/, { timeout: 30_000 });
   await expect(tier).toContainText(/Liquidity tier [1-3] of 3|No liquidity tier/);
+  if ((await tier.getAttribute('data-tier')) !== '0') {
+    await expect(tier).not.toContainText('A simulated sale of');
+    await tier.getByRole('button', { name: 'Why?' }).click();
+    await expect(page.getByRole('dialog', { name: 'How this badge is measured' })).toContainText('A simulated sale of');
+    await page.keyboard.press('Escape');
+    await expect(tier.getByRole('button', { name: 'Why?' })).toBeFocused();
+  }
   await expect(lendingTrust(page)).toContainText('Base Sepolia is a test network');
   await expect(lendingTrust(page).getByTestId('trust-rank-line')).toHaveCount(0);
   await expect(lendingTrust(page)).not.toContainText('not in the top 500');
