@@ -9230,7 +9230,6 @@ export const copy = {
     since: B('Counted since this deployment began at block {{block}}, {{time}}.'),
     sinceUnread: A('When this deployment began could not be read ({{reason}}). Every counter here starts with it.'),
     source: B('Read from the protocol contract {{address}}.'),
-    sourceContract: B('Protocol contract'),
     explorer: B('View on the explorer'),
     noIndexer: B('Nothing on this page comes from the app’s indexer database.'),
     paused: A(

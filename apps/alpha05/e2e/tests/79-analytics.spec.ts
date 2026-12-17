@@ -27,9 +27,7 @@ test('with no loan yet the page reads the chain at one block and says there is n
   await expect(page.getByTestId('analytics-read-at')).toHaveText(/^Read at block \d+, .+ UTC, .+ ago\.$/, { timeout: 60_000 });
   await expect(page.getByTestId('analytics-since')).toContainText('Counted since this deployment began at block');
   await expect(page.getByText('Nothing on this page comes from the app’s indexer database.')).toBeVisible();
-  const source = page.getByTestId('analytics-source');
-  await expect(source.getByRole('link')).toHaveAttribute('href', new RegExp(`/address/${sc.diamond}$`, 'i'));
-  await expect(source.getByRole('button', { name: 'Copy address' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'View on the explorer' }).first()).toHaveAttribute('href', new RegExp(`/address/${sc.diamond}$`, 'i'));
   await expect(page.getByTestId('analytics-network')).toHaveValue(/^\d+$/);
 
   await expect(page.getByTestId('analytics-loans-opened')).toHaveText('0');
