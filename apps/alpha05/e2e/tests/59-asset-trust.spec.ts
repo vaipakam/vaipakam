@@ -134,6 +134,7 @@ test('token search lists ranked tokens with their full address and fills the one
   await expect(hits.first()).toContainText('USDC · USD Coin', { timeout: 30_000 });
   await expect(hits.first()).toContainText('Top 100, #5');
   await expect(hits.first()).toContainText(USDC);
+  await expect(hits.first().getByRole('link', { name: USDC })).toHaveAttribute('href', `https://sepolia.basescan.org/token/${USDC}`);
 
   // A suggested test token is found by its symbol, with its label.
   await search.fill(tliqSymbol.slice(0, 3));
@@ -143,7 +144,7 @@ test('token search lists ranked tokens with their full address and fills the one
   // By name, then picked: the address fills in and its tier is read.
   await search.fill('wrapped');
   await expect(hits.first()).toContainText(weth);
-  await hits.first().click();
+  await hits.first().locator('.token-hit-select').click();
   await expect(search).toHaveValue(weth);
   await expect(leg.getByTestId('token-search')).toHaveCount(0);
   await expect(lendingTrust(page).getByTestId('trust-rank-line')).toContainText('#2 by market value', { timeout: 30_000 });

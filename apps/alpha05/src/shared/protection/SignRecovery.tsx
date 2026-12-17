@@ -138,7 +138,7 @@ export function SignRecovery({ request }: { request: RecoveryRequest | null }) {
       {request !== null && chain !== null && (
         <>
           <p className="tier-a">{format('recovery.signLead', { account: request.account, recovery: request.recovery, chain: chain.name })}</p>
-          <FullAddress address={request.account} testId="recovery-sign-account" />
+          <FullAddress address={request.account} explorer={chain.blockExplorer} testId="recovery-sign-account" />
           <p className="tier-b">{text('recovery.signFree')}</p>
         </>
       )}

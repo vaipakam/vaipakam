@@ -9240,7 +9240,7 @@ export const copy = {
     rereadFailed: A('The latest re-read failed ({{reason}}). These are the figures as of the block above, not now.'),
     since: B('Counted since this deployment began at block {{block}}, {{time}}.'),
     sinceUnread: A('When this deployment began could not be read ({{reason}}). Every counter here starts with it.'),
-    source: B('On-chain figures from {{address}}.'),
+    source: B('On-chain figures from'),
     explorer: B('View on the explorer'),
     paused: A(
       'The protocol is paused on {{chain}}. New positions, claims, liquidations and defaults wait; repayment and adding collateral stay open.',

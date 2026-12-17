@@ -4,6 +4,7 @@ import { useAccount } from 'wagmi';
 import { useOwnStateClient, type OwnStateClient } from '../../chain/ownRail';
 import { getSupportedChain, type SupportedChain } from '../../chain/chains';
 import { pageHandoff } from '../../routes/pageMap';
+import { AddressActions } from '../../shared/address/AddressActions';
 import { usePlatformToken } from '../../shared/consent/holdDiscount';
 import { readPaused } from '../../shared/claims/sellerClaim';
 import { useCopy } from '../../shared/copy/useCopy';
@@ -225,12 +226,9 @@ export function VaultPage() {
               <section className="home-section" aria-labelledby="vault-address">
                 <h2 id="vault-address">{text('vault.address')}</h2>
                 <p className="vault-address">
-                  <code data-testid="vault-address-value">{data.vault}</code>
+                  <AddressActions address={data.vault} explorer={chain.blockExplorer} full testId="vault-address-value" />
                 </p>
                 <p className="tier-a">{text('vault.ownNote')}</p>
-                <a href={`${chain.blockExplorer}/address/${data.vault}`} target="_blank" rel="noreferrer">
-                  {text('vault.explorer')}
-                </a>
               </section>
             </>
           )}

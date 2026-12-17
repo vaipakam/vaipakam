@@ -35,7 +35,8 @@ test('with no loan yet the page reads the chain at one block and says there is n
   expect(await page.evaluate(() => document.documentElement.scrollWidth === document.documentElement.clientWidth)).toBe(true);
   await page.keyboard.press('Escape');
   await expect(info).toBeFocused();
-  await expect(page.getByRole('link', { name: 'View on the explorer' }).first()).toHaveAttribute('href', new RegExp(`/address/${sc.diamond}$`, 'i'));
+  await expect(source.getByRole('link')).toHaveAttribute('href', new RegExp(`/address/${sc.diamond}$`, 'i'));
+  await expect(source.getByRole('button', { name: 'Copy address' })).toBeVisible();
   await expect(page.getByTestId('analytics-network')).toHaveValue(/^\d+$/);
 
   await expect(page.getByTestId('analytics-loans-opened')).toHaveText('0');
