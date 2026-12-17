@@ -151,7 +151,7 @@ export function RiskSettings({ chain, own }: { chain: SupportedChain; own: OwnSt
 
   return (
     <section className="home-section" aria-labelledby="settings-risk" data-testid="settings-risk">
-      <h2 id="settings-risk">{text('riskSettings.title')}</h2>
+      <h2 id="settings-risk" tabIndex={-1}>{text('riskSettings.title')}</h2>
       {s === null && status.state === 'failed' && (
         <Notice tone="warn" tier="A">
           {format('risk.failed', { reason: status.error ?? 'no answer' })}{' '}

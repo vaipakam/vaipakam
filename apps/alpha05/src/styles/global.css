@@ -1625,9 +1625,14 @@ a.btn {
   color: var(--text-body);
   font: inherit;
 }
-/* Settings › Keepers: one row per action, the checkbox at a tap target. */
+/* Keeper addresses and permission labels can be wider than a phone. */
+.keeper-settings {
+  overflow-wrap: anywhere;
+}
 .keeper-actions {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-inline-size: 0;
   gap: 6px;
   margin: 8px 0 0;
   padding: 0;
@@ -1640,6 +1645,9 @@ a.btn {
   min-height: var(--taptarget);
   padding: 6px 0;
   cursor: pointer;
+}
+.keeper-action > span {
+  min-inline-size: 0;
 }
 .keeper-action input {
   flex: none;
@@ -2268,8 +2276,24 @@ a.btn {
   }
 }
 
+.settings-jumps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.settings-jumps a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--taptarget);
+  padding-inline: 10px;
+}
+
 /* Vault (ACC-20, ACC-21): full addresses stay whole and copyable, wrapped
    inside the column instead of running off a phone screen. */
+.vault-guardian-address {
+  overflow-wrap: anywhere;
+}
 .vault-address code {
   display: block;
   padding: 10px 12px;
