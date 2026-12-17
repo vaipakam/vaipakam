@@ -5,7 +5,7 @@
  * failure (the table missing before migration 0154) answered 503 uncached.
  */
 import { describe, expect, it } from 'vitest';
-import { handleKeeperHealth, readKeeperHealth, staleAfterSeconds } from '../src/keeperHealth';
+import { handleKeeperSteps, handleKeeperHealth, readKeeperHealth, staleAfterSeconds } from '../src/keeperHealth';
 
 type Row = Record<string, unknown>;
 
@@ -96,5 +96,23 @@ describe('keeper health', () => {
     );
     expect(res.status).toBe(503);
     expect(res.headers.get('Cache-Control')).toBe('no-store');
+  });
+});
+
+describe('matcher roll scan status', () => {
+  const req = new Request('https://indexer.example/keeper/steps?chainId=84532');
+  it('reports only fresh armed observations and never caches a call', async () => {
+    const db = fakeDb([[100,1], [99,1], [999,0], [1001,1]].map(([observed_at, armed]) =>
+      ({ chain_id: 84532, pass: 'matcher', step: 'roll', diamond: '0xabc', observed_at, armed })));
+    const response = await handleKeeperSteps(req, db, 1000);
+    expect(response.headers.get('Cache-Control')).toBe('no-store');
+    const body = await response.json() as { steps: {running: boolean}[] };
+    expect(body.steps.map((s) => s.running)).toEqual([true, false, false, false]);
+    expect(db.seen[0]!.binds).toEqual([84532]);
+    expect(db.seen[0]!.sql).toContain('reset_pending = 0');
+  });
+  it('distinguishes unavailable data and invalid chain ids', async () => {
+    expect((await handleKeeperSteps(req, fakeDb(new Error('missing table')))).status).toBe(503);
+    expect((await handleKeeperSteps(new Request('https://example.com/keeper/steps'), fakeDb([]))).status).toBe(400);
   });
 });

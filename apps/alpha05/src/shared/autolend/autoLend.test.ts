@@ -15,6 +15,7 @@ import {
   INTENT,
   ltvCapBlock,
   lendUntilSeconds,
+  daysUntil,
   localToday,
   parseAutoLend,
   resolvedMinFill,
@@ -488,5 +489,39 @@ describe('the Auto-lend cards on Positions', () => {
     ]);
     // With nothing listed (the last setting stopped, money kept set aside).
     expect(balanceOnly([], balances, active).map((b) => b.lendingAsset)).toEqual([USDC, ME, WETH]);
+  });
+});
+
+it('bounds the longest new loan by the local end date and the network cap', () => {
+  const now = new Date(2027, 0, 1, 12).getTime();
+  expect(daysUntil('2027-01-10', now, 30)).toBe('9');
+  expect(daysUntil('2027-01-10', now, 7)).toBe('7');
+  expect(daysUntil('2027-01-01', now, 7)).toBe('');
+  expect(daysUntil('', now, 7)).toBe('');
+});
+
+describe('Auto-lend pricing', () => {
+  it('encodes a term average and a signed adjustment without changing the absolute floor', () => {
+    const draft = autoLendDraft(USDC, WETH, parsed({ pricingMode: 'market', margin: '-0.75', rate: '4.5' }));
+    const call = setupCall(draft, E6, 99n, null, true);
+    expect(call.args[4]).toBe(450n);
+    expect(call.args[12]).toEqual({ linkKind: 2, linkMarginBps: -75, rateFarFromAverageAcknowledged: false });
+    expect(() => setupCall(draft, E6, 99n, null)).not.toThrow();
+  });
+
+  it('only removes an existing link on an explicit switch to fixed pricing', () => {
+    const base = { ...RECORD, linkKind: 2, linkMarginBps: 125 };
+    const settings = (pricingMode: AutoLendInput['pricingMode']) =>
+      setupCall(autoLendDraft(USDC, WETH, parsed({ pricingMode, margin: '+1.50' }), true), E6, 99n, base, true).args[12];
+    expect(settings('keep')).toMatchObject({ linkKind: 2, linkMarginBps: 125 });
+    expect(settings('fixed')).toMatchObject({ linkKind: 0, linkMarginBps: 0 });
+    expect(settings('market')).toMatchObject({ linkKind: 2, linkMarginBps: 150 });
+  });
+
+  it('refuses invalid margins and ignores the hidden adjustment in fixed mode', () => {
+    for (const margin of ['', '-100.01', '100.01', '0.005', '--2', '1e2']) {
+      expect(parse({ pricingMode: 'market', margin })).toMatchObject({ ok: false, errors: { margin: 'invalid' } });
+      expect(parse({ pricingMode: 'fixed', margin }).ok).toBe(true);
+    }
   });
 });

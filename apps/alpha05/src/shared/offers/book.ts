@@ -28,6 +28,7 @@ export const BOOK_PAGE = 50;
 export type BookKind = 'plain' | 'refinance' | 'refinance-unknown' | 'loan-sale' | 'offset';
 
 export interface BookRow extends OfferLineFields {
+  useFullTermInterest?: boolean;
   creator: Hex;
   collateralAssetType: number;
   collateralAsset: Hex;
@@ -117,6 +118,7 @@ export function bookRowFrom(o: Json): BookRow {
   const offerType = Number(big(o.offerType));
   return {
     id: big(o.offerId),
+    useFullTermInterest: typeof o.useFullTermInterest === 'boolean' ? o.useFullTermInterest : undefined,
     creator: addr(o.creator),
     offerType,
     assetType: Number(big(o.assetType)),

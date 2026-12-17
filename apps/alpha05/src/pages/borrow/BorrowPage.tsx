@@ -18,6 +18,7 @@ import { StepNav } from '../../shared/ui/StepNav';
 import { AcceptOffer, ACCEPT_KEY } from '../../shared/accept/AcceptOffer';
 import { storedSource } from '../../shared/accept/acceptSource';
 import { MatchingOffers, type MatchesView } from '../../shared/offers/MatchingOffers';
+import { PairBrowser } from '../../shared/markets/PairBrowser';
 import { PairPicker } from '../../shared/offers/PairPicker';
 import { StandingLenders } from '../../shared/offers/StandingLenders';
 import { readMatches } from '../../shared/offers/matches';
@@ -33,7 +34,7 @@ import { indexerPositionFlowReader } from '../../shared/offers/positionFlow';
 import { useWorldRail } from '../../shared/reads/world/WorldRailContext';
 import { BorrowNowForm, BORROW_NOW_KEY } from '../../shared/instant/BorrowNowForm';
 import { BorrowNowFlow, type BorrowNowRest } from '../../shared/instant/BorrowNowFlow';
-import { restRequestInput, type BorrowNowTerms } from '../../shared/instant/borrowNow';
+import { DEFAULT_BORROW_NOW, dateTerm, type BorrowNowInput, restRequestInput, type BorrowNowTerms } from '../../shared/instant/borrowNow';
 import { ReceiptAddendum } from '../../shared/receipt/addendum';
 import { KitNotice, useIntegratorLines, useKitUse } from '../../shared/kit/KitNotice';
 import { kitSeed } from '../../shared/kit/kit';
@@ -94,7 +95,7 @@ export function BorrowPage() {
    *  acceptance was asked for. */
   const [nowTerms, setNowTerms] = useStoredValue<BorrowNowTerms>(`${BORROW_NOW_KEY}:terms`);
   const [pendingNow, setPendingNow] = useStoredValue<BorrowNowTerms>(`${BORROW_NOW_KEY}:pending`);
-  const [, setNowTyped] = useStoredValue<unknown>(`${BORROW_NOW_KEY}:input`);
+  const [, setNowTyped] = useStoredValue<BorrowNowInput>(`${BORROW_NOW_KEY}:input`);
   /** OFF-22: the Full tariff step for a request just posted, kept apart from
    *  the request's review so it outlives that card. */
   const [armContext, setArmContext] = useStoredValue<ArmContext>(TARIFF_CONTEXT_KEY);
@@ -224,7 +225,14 @@ export function BorrowPage() {
         <p className="tier-a">{text('borrow.intro')}</p>
         <WhyLink summaryKey="borrow.howSummary" detailKey="borrow.howWhy" />
       </header>
-      <StepNav label={text('borrow.stepsLabel')} steps={[text('borrow.stepPair'), text('borrow.stepOffer'), text('borrow.stepReview'), text('borrow.stepSign')]} current={step} />
+      {chain && !flowOpen && (
+        <PairBrowser pair={pair} key={'markets-' + chain.chainId} chain={chain} borrow={true} viewer={connected ? address : undefined} onPick={setPair}
+          applyDate={walletChain && requestPair?.standard === 'erc20' && own ? (date) => {
+            const term = dateTerm(date, Date.now());
+            if (term) setNowTyped((prev) => ({ ...(prev ?? DEFAULT_BORROW_NOW), ...term, date }));
+          } : undefined} />
+      )}
+      {connected && <StepNav label={text('borrow.stepsLabel')} steps={[text('borrow.stepPair'), text('borrow.stepOffer'), text('borrow.stepReview'), text('borrow.stepSign')]} current={step} />}
       {!connected && <p className="tier-b">{text('borrow.connect')}</p>}
       {connected && walletChain === null && <p className="tier-b">{text('borrow.unsupported')}</p>}
       {termsUnknown && (

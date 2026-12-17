@@ -67,6 +67,9 @@ importers:
       i18next-browser-languagedetector:
         specifier: ^8.2.1
         version: 8.2.1
+      lightweight-charts:
+        specifier: ^5
+        version: 5.2.0
       ox:
         specifier: 0.14.20
         version: 0.14.20(typescript@6.0.3)(zod@4.4.3)

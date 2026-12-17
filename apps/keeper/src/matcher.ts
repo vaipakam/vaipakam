@@ -89,6 +89,7 @@ import { reportSendError } from './submissionQueue';
 import { MATCH_ERR_TERMS_NOT_ACCEPTED, TermsNotCurrent, termsSideOf, type TermsSide } from './termsRefusal';
 import { summarizeFailure, redactedError } from '@vaipakam/lib/errorDescription';
 import { revertErrorName } from '@vaipakam/lib/contractRevert';
+import { reportRollScan } from './rollStatus';
 import { ROLL_MIN_VALUE_TO_GAS, judgeRollValue } from './rollGasFloor';
 import { estimateTxFeeWei, txFeeUnpricedReason } from './txFee';
 
@@ -1083,6 +1084,7 @@ async function walkRegistry<T>(
   window: RegistryReadWindow,
   lift: (row: Record<string, unknown>) => T,
   onPage?: (page: T[]) => Promise<void>,
+  onScan?: () => void,
 ): Promise<T[]> {
   const out: T[] = [];
   const closed = () => window.overBudget() || Date.now() >= window.deadlineMs;
@@ -1107,6 +1109,7 @@ async function walkRegistry<T>(
       );
       return null;
     }
+    if (size === 0n || limit > 0n) onScan?.();
     out.push(...page);
     if (onPage && page.length > 0) await onPage(page);
     return size;
@@ -1786,8 +1789,9 @@ async function listRollableLoans(
   ctx: KeeperContext,
   window: RegistryReadWindow,
   run = 0,
+  onScan?: () => void,
 ): Promise<RollableIntentLoan[]> {
-  return walkRegistry(ctx, 'getRollableIntentLoans', ROLL_SCAN_PAGE, run, window, liftRollable);
+  return walkRegistry(ctx, 'getRollableIntentLoans', ROLL_SCAN_PAGE, run, window, liftRollable, undefined, onScan);
 }
 
 /** The `rollIntentLoan` refusals that say the loan settles through its
@@ -1935,11 +1939,12 @@ async function runIntentRollPass(
   run = 0,
   recommitArmed = false,
   passEndMs = Number.POSITIVE_INFINITY,
+  onScan?: () => void,
 ): Promise<void> {
   if (overBudget() || submitsUsed >= MAX_SUBMITS_PER_TICK) return;
   if (!ctx.wallet.account) return;
 
-  const rollable = await listRollableLoans(ctx, registryReadWindow(ctx, overBudget, passEndMs), run);
+  const rollable = await listRollableLoans(ctx, registryReadWindow(ctx, overBudget, passEndMs), run, onScan);
   if (rollable.length === 0) return;
   // #2760 item 3 — a chain whose fee the keeper cannot value gets no rolls at
   // all: say it once and leave the loans to their owners.
@@ -2353,6 +2358,7 @@ async function runOfferMatcherTickForChain(
   run: number,
   share: number,
   recommitArmed = false,
+  onScan?: () => void,
 ): Promise<void> {
   // Codex #176 round-2 P2 — bound the chain's wall-time so a congested
   // chain can't starve later chains in the same cron tick. Each call
@@ -2372,7 +2378,7 @@ async function runOfferMatcherTickForChain(
   if (listed === 0) {
     // No open offers to match/fill, but there may still be fully-repaid intent
     // loans to AUTO-ROLL (independent of the offer book) — #625 WI-2c part 2b.
-    if (!overBudget()) await runIntentRollPass(ctx, overBudget, 0, run, recommitArmed, chainEnd);
+    if (!overBudget()) await runIntentRollPass(ctx, overBudget, 0, run, recommitArmed, chainEnd, onScan);
     return;
   }
   const { lenders, borrowers } = partitionByBucket(offers);
@@ -2470,7 +2476,7 @@ async function runOfferMatcherTickForChain(
   // #625 WI-2c part 2b — auto-roll fully-repaid intent loans, sharing the
   // per-tick submit + wall-time budget carried through the match + fill passes.
   if (!overBudget()) {
-    await runIntentRollPass(ctx, overBudget, submits, run, recommitArmed, chainEnd);
+    await runIntentRollPass(ctx, overBudget, submits, run, recommitArmed, chainEnd, onScan);
   }
 
   if (overBudget()) {
@@ -2503,7 +2509,13 @@ export async function runMatcher(env: Env, tick: PassTick): Promise<void> {
         const publicClient = createPublicClient({ transport: http(chain.rpc) });
         const ctx = buildKeeperContext(env, chain, publicClient, { notAfterMs: tick.deadlineMs });
         if (!ctx) return;
-        await runOfferMatcherTickForChain(ctx, run, share, recommitArmed);
+        // Observe a real registry read, including a successful empty scan.
+        // Report after the pass so a slow database never consumes its send budget.
+        let observedAt = 0;
+        await runOfferMatcherTickForChain(ctx, run, share, recommitArmed, () => {
+          observedAt = Math.floor(Date.now() / 1000);
+        });
+        if (observedAt) await reportRollScan(env.DB, ctx.chainId, ctx.diamond, observedAt, !txFeeUnpricedReason(ctx.chainId));
       } catch (err) {
         console.error(
           `[matcher] chain=${chain.id} (${chain.name}) tick failed: ${summarizeFailure(err, 250)}`,

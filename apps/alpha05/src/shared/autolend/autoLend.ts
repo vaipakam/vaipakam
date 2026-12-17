@@ -35,6 +35,7 @@ import { CONFIG, RISK_PREVIEW } from '../offers/reads';
 import { readIntentGates, type IntentGate } from '../offers/intents';
 import { batchCall, type BatchStep } from '../tx/batch';
 import type { SetLenderIntentArgs } from '../abi/contractStructs';
+import { parseMargin, pricingFor, TERM_AVERAGE, type Pricing } from './pricing';
 import { parseAmount, parseDays, parseRateBps, type ParseError } from '../post/postModel';
 import { presetSteps, type EffectivePreset, type LendPreset } from './preset';
 
@@ -67,9 +68,12 @@ export const DEFAULT_SPLIT = 10n;
 export interface AutoLendInput {
   amount: string;
   rate: string;
+  pricingMode?: 'fixed' | 'market' | 'keep';
+  margin?: string;
   ltv: string;
   days: string;
   setPeriod: boolean;
+  byDateOnly?: boolean;
   lendUntil: string;
   proRata: boolean;
   exposure: string;
@@ -96,6 +100,7 @@ export interface ParsedAutoLend {
   fund: bigint;
   /** The most the instruction may have lent out at once; null = `fund`. */
   maxExposure: bigint | null;
+  pricing?: Pricing;
   minRateBps: bigint;
   maxInitLtvBps: number;
   maxDurationDays: number;
@@ -106,7 +111,7 @@ export interface ParsedAutoLend {
   acceptsProRata: boolean;
 }
 
-export type AutoLendField = 'amount' | 'rate' | 'ltv' | 'days' | 'lendUntil' | 'exposure' | 'minFill';
+export type AutoLendField = 'amount' | 'margin' | 'rate' | 'ltv' | 'days' | 'lendUntil' | 'exposure' | 'minFill';
 export type AutoLendError = ParseError | 'high' | 'date' | 'past' | 'aboveExposure';
 
 /** Parses every field; `errors` names each field that does not parse.
@@ -132,6 +137,8 @@ export function parseAutoLend(
   const typedRate = parseRateBps(input.rate);
   const rate: typeof typedRate = !typedRate.ok && typedRate.error === 'zero' ? { ok: true, value: 0n } : typedRate;
   if (!rate.ok) errors.rate = rate.error;
+  const margin = input.pricingMode === 'market' ? parseMargin(input.margin ?? '0') : 0;
+  if (margin === null) errors.margin = 'invalid';
   const ltv = parseRateBps(input.ltv);
   if (!ltv.ok) errors.ltv = ltv.error;
   const days = parseDays(input.days, maxDays);
@@ -167,6 +174,9 @@ export function parseAutoLend(
     parsed: {
       fund: amount.value,
       maxExposure,
+      ...(input.pricingMode === 'market' || input.pricingMode === 'fixed' ? {
+        pricing: { linkKind: input.pricingMode === 'market' ? TERM_AVERAGE : 0, linkMarginBps: margin ?? 0 },
+      } : {}),
       minRateBps: rate.value,
       maxInitLtvBps: Number(ltv.value),
       maxDurationDays: days.value,
@@ -188,6 +198,14 @@ export function localToday(now: Date = new Date()): string {
 export function lendUntilSeconds(date: string): bigint {
   const [y, m, d] = date.split('-').map(Number) as [number, number, number];
   return BigInt(Math.floor(new Date(y, m - 1, d, 23, 59, 59).getTime() / 1000));
+}
+
+/** A new date-only slot can run for any whole term that fits. The on-chain
+ * end date also constrains later matches as the window shrinks. */
+export function daysUntil(date: string, now: number, maxDays: number): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return '';
+  const remaining = Math.floor((Number(lendUntilSeconds(date)) * 1000 - now) / 86400000);
+  return remaining > 0 ? String(Math.min(maxDays, remaining)) : '';
 }
 
 /** The confirmed setup the review opens on. */
@@ -289,13 +307,7 @@ export function setupSteps(
         draft.lendUntil,
         p.acceptsProRata,
         consent,
-        // #3635 A / #3713 — this app sets no NEW market link, but a change
-        // keeps the one recorded (set by an integrator or on-chain): sending
-        // zeros would silently drop the slot's market-relative floor while its
-        // money set aside stays. It does not ask for the far-from-average
-        // confirmation yet: a floor outside the band is refused by name, a
-        // re-set of the same floor needs none.
-        { linkKind: base?.linkKind ?? 0, linkMarginBps: base?.linkMarginBps ?? 0, rateFarFromAverageAcknowledged: false },
+        { ...pricingFor(p, base), rateFarFromAverageAcknowledged: false },
         validUntil,
       ] satisfies SetLenderIntentArgs,
     },
@@ -437,6 +449,7 @@ export function earliestLendUntil(chainNow: bigint, minTermsAgeSec: bigint): big
 /** Why the setup cannot be sent as it stands, before any dry run: each a
  *  fact the reader can act on. Ordered as the protocol checks them. */
 export type SetupBlock =
+  | { kind: 'noReference' }
   | { kind: 'exists' }
   /** A change, but the pair carries no Auto-lend to change. */
   | { kind: 'missing' }

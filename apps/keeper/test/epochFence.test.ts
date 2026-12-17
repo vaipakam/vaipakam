@@ -11,6 +11,7 @@ import { AlertDelivery } from '../src/alertDelivery';
 import type { ChainConfig, Env } from '../src/env';
 import { EpochFenceRefusal, assertEpochsHold, disarmEpochFence } from '../src/epochFence';
 import { putNotifyState } from '../src/db';
+import { reportRollScan } from '../src/rollStatus';
 import { resetSubmissionQueues, withSubmissionSlot } from '../src/submissionQueue';
 
 /** A run deadline no test reaches. */
@@ -168,6 +169,7 @@ describe('the write seam — the guard inside the statement', () => {
     // and its route refuses a request naming another Diamond instead.)
     // (#4201: the fee relayer's display copy and its queue marks join them.)
     expect([...written].sort()).toEqual([
+      'keeper_step_status',
       'notifications',
       'notify_state',
       'oracle_snapshot_state',
@@ -198,4 +200,21 @@ describe('the tick arms the fence for the process', () => {
       expect(s, `${f} does not reach a channel itself`).not.toMatch(/from '\.\/(telegram|push)'/);
     }
   });
+});
+
+it('reports roll scans only for the settled deployment and never overwrites newer observations', async () => {
+  const shared = createSharedD1();
+  const db = shared.d1 as D1Database;
+  const report = (at: number) => reportRollScan(db, 84532, OLD, at, true);
+  const read = () => shared.db.prepare('SELECT diamond, observed_at, armed FROM keeper_step_status').all();
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  armHeldFence([CHAIN]);
+  settleIndexer(shared, 84532, NEW);
+  await report(100);
+  expect(read()).toEqual([]);
+  settleIndexer(shared, 84532, OLD);
+  await report(101);
+  await report(103);
+  await report(102);
+  expect(read()).toEqual([{ diamond: OLD, observed_at: 103, armed: 1 }]);
 });
