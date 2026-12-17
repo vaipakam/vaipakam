@@ -172,8 +172,10 @@ test('with a wallet: the Terms state on this network and the no-holding-discount
   await expect(terms).toContainText('No Terms of Service are in force on');
   // The fixture installs no platform token, so the fee section says no
   // holding discount applies and offers no discount setting.
-  await expect(page.getByTestId('settings-fees').getByTestId('consent-no-hold-discount')).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId('settings-fees').getByTestId('consent-toggle')).toHaveCount(0);
+  const fees = page.getByTestId('settings-fees').getByRole('region', { name: 'Fee discount', exact: true });
+  await expect(fees).toHaveAttribute('data-consent', 'no-hold-discount', { timeout: 30_000 });
+  await expect(fees.getByTestId('consent-no-hold-discount')).toBeVisible();
+  await expect(fees.getByTestId('consent-toggle')).toHaveCount(0);
 
   await sc.diamondWrite('admin', 'publishTos', [1, keccak256(toHex('alpha05 e2e Terms v1'))]);
   await page.reload();

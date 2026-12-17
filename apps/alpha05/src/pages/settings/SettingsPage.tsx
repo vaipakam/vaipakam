@@ -154,7 +154,7 @@ export function SettingsPage() {
               <h3 id="settings-fees" tabIndex={-1}><SettingsTopic icon="fees">{text('consent.title')}</SettingsTopic></h3>
               <WhyLink summaryKey="consent.title" detailKey="consent.why" contextId="settings-fees" />
             </legend>
-            <FeeDiscountConsent embedded />
+            <FeeDiscountConsent headingId="settings-fees" />
           </fieldset>
         )}
 

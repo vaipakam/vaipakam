@@ -35,7 +35,7 @@ type Hex = `0x${string}`;
  * platform token installed, no holding discount exists, so the section says
  * fees are charged in full and offers no setting.
  */
-export function FeeDiscountConsent({ embedded = false }: { embedded?: boolean } = {}) {
+export function FeeDiscountConsent({ headingId }: { headingId?: string } = {}) {
   const { text, format } = useCopy();
   const config = useConfig();
   const own = useOwnStateClient();
@@ -77,17 +77,17 @@ export function FeeDiscountConsent({ embedded = false }: { embedded?: boolean } 
   });
 
   if (!own || !chain) return null;
-  const Panel = embedded ? 'div' : 'section';
+  const embedded = headingId !== undefined;
   const heading = !embedded && <h2 id="consent-title">{text('consent.title')}</h2>;
-  const panelProps = embedded ? {} : { className: 'home-section consent', 'aria-labelledby': 'consent-title' };
+  const panelProps = { className: embedded ? undefined : 'home-section consent', 'aria-labelledby': headingId ?? 'consent-title' };
   if (hold === 'none') {
     return (
-      <Panel {...panelProps} data-consent="no-hold-discount">
+      <section {...panelProps} data-consent="no-hold-discount">
         {heading}
         <p className="tier-b" data-testid="consent-no-hold-discount">
           {text('consent.noHoldDiscount')}
         </p>
-      </Panel>
+      </section>
     );
   }
   const chainName = chain.name;
@@ -195,7 +195,7 @@ export function FeeDiscountConsent({ embedded = false }: { embedded?: boolean } 
   }
 
   return (
-    <Panel {...panelProps} data-consent={current === null ? 'unknown' : current ? 'on' : 'off'}>
+    <section {...panelProps} data-consent={current === null ? 'unknown' : current ? 'on' : 'off'}>
       {heading}
       {consent.state === 'reading' && <p className="tier-b">{text('consent.reading')}</p>}
       {consent.state === 'failed' && (
@@ -240,6 +240,6 @@ export function FeeDiscountConsent({ embedded = false }: { embedded?: boolean } 
           onClose={close}
         />
       )}
-    </Panel>
+    </section>
   );
 }
