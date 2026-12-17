@@ -1056,8 +1056,8 @@ keeper activation. Unsupported contract capabilities are stated as unavailable.
   app never asks to authorize delegation. New passkey-account creation has
   a separate operator switch, absent meaning on, unread or invalid off;
   existing accounts, recovery and signing remain available under their own rules.
-- Keeper settings offer only the four live permissions. Old retired grants are
-  shown as doing nothing and cleared when saving. Cash-out concepts follow
+- Keeper settings identify stopped or retired grants and allow their removal.
+  Extension and re-lending follow the loan and slot choices without a grant. Cash-out concepts follow
   [Lender cash access](ProjectDetailsREADME.md#lender-cash-access-and-current-position-worth);
   availability of a read does not establish every action is wired in this app.
   Re-commit of held payments from an open Auto-lend loan moves all held

@@ -1973,10 +1973,15 @@ records the full continuation; a built pass is not an armed pass.
 - The price monitor observes active loan assets (rate-priced tokens through
   their underlying binding), records only changes in silent or divergent
   cross-checks and tells operators. It ships disarmed. The depth recorder
-  also ships disarmed. Depth is normally recorded hourly, with separate
-  Ethereum timing once a tier is earned (three hours, up to four at very
-  high gas). Route checks run each minute. Holds cannot confer a tier.
-  Separate disarmed upkeep passes notify and count short pledged records.
+  also ships disarmed. The canonical rule requires at least two keeper
+  readings per hour at unpredictable times for each covered asset. Only
+  those readings establish hourly verdicts and maintain confidence. Other
+  readers can publish observations. Record before launch and while paused,
+  disclose omissions and alert when confidence evidence ages out. Route
+  checks run each minute and can support a downward hold. The slower
+  schedule in the December 14 disclosure falls short of the canonical
+  reading requirement. Separate disarmed upkeep passes notify and count
+  short pledged records.
 - The auto-pause watcher has its own isolated key, lease and private state.
   A verified unapproved code change or persistent accounting shortfall can
   trigger a timed pause. Price distrust and depleted asset withdrawal room
