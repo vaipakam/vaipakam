@@ -1,5 +1,5 @@
 /* Shared layout for the main lending journeys and transaction reviews. */
-.shell > .notice, .network-alerts {
+.shell > .notice, .network-alerts, .wallet-notice-slot {
   width: min(calc(100% - 32px), var(--content-max));
   margin-inline: auto;
 }
@@ -8,6 +8,33 @@
   padding: 8px 12px;
   border-color: var(--border);
   font-size: 0.875rem;
+}
+
+.delegation-review > .notice-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  background: var(--surface-raised);
+  border-color: var(--border);
+}
+
+.delegation-review-content {
+  flex: 1 1 22rem;
+}
+
+.delegation-review-content > p {
+  margin: 4px 0;
+}
+
+.delegation-review .why {
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+.delegation-review .stamp-row {
+  font-size: 0.875rem;
+  color: var(--text-muted);
 }
 
 .posture {
@@ -413,7 +440,7 @@
 }
 
 .settings .disclosure-card[open] {
-  background: var(--surface-page);
+  background: var(--surface-sunken);
 }
 
 .settings .disclosure-card[open] > summary {

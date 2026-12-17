@@ -762,12 +762,7 @@ h1 {
   min-block-size: var(--taptarget);
 }
 .delegation-warning {
-  flex-basis: 100%;
-  max-inline-size: min(34rem, 100%);
   overflow-wrap: anywhere;
-}
-.delegation-warning > div {
-  margin: 0;
 }
 .wallet-full {
   padding: 8px 10px;

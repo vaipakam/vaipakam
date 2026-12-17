@@ -89,6 +89,7 @@ export function Shell() {
   const menuButton = useRef<HTMLButtonElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
   const header = useRef<HTMLElement>(null);
+  const [walletNoticeHost, setWalletNoticeHost] = useState<HTMLDivElement | null>(null);
   const navToggle = useRef<HTMLButtonElement>(null);
   // From 1024px the panel can be collapsed to its icons (the main-menu
   // button at the left of the header; the choice remembered). While collapsed, resting a mouse on it, or
@@ -295,9 +296,10 @@ export function Shell() {
         </div>
         <InboxBell />
         <div className="wallet-slot">
-          <WalletControl />
+          <WalletControl noticeHost={walletNoticeHost} />
         </div>
       </header>
+      <div className="wallet-notice-slot" ref={setWalletNoticeHost} />
       <div className="notice tier-a with-icon">
         <span id="shell-preview-notice" role="status">{text('shell.underConstruction')}</span>
         <WhyLink summaryKey="shell.underConstruction" detailKey="shell.underConstructionWhy" contextId="shell-preview-notice" />

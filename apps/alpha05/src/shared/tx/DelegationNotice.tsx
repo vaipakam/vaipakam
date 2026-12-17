@@ -10,6 +10,7 @@
  * own-state interval, so a delegation set while the page is open shows.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import type { SupportedChain } from '../../chain/chains';
 import { useCopy } from '../copy/useCopy';
 import { useChainRead } from '../reads/chainRead';
@@ -20,9 +21,11 @@ import { confirmDelegate, onDelegationConfirmed, onDelegationRead, readDelegatio
 
 type Hex = `0x${string}`;
 
-export function DelegationNotice({ account, chain, children }: {
+export function DelegationNotice({ account, chain, noticeHost, onConfirm, children }: {
   account: Hex;
   chain: SupportedChain;
+  noticeHost: HTMLDivElement | null;
+  onConfirm: () => void;
   children: (details: ReactNode) => ReactNode;
 }) {
   const { text, format } = useCopy();
@@ -47,7 +50,7 @@ export function DelegationNotice({ account, chain, children }: {
   // A failed read is said as unread, never as no delegation; nothing shows
   // while the first read is out.
   const s: DelegationState | undefined = latest ?? (read.state === 'failed' ? { kind: 'unread' } : (read.data ?? undefined));
-  const render = (details: ReactNode, warning?: ReactNode) => <>{children(details)}{warning}</>;
+  const render = (details: ReactNode, warning?: ReactNode) => <>{children(details)}{noticeHost && warning && createPortal(warning, noticeHost)}</>;
   if (s === undefined || s.kind === 'none') return render(null);
   if (s.kind === 'unread') {
     return render(null, (
@@ -73,6 +76,7 @@ export function DelegationNotice({ account, chain, children }: {
     setFailed(null);
     try {
       confirmDelegate(chain.chainId, account, s.delegate);
+      onConfirm();
     } catch (e) {
       setFailed(e instanceof Error ? e.message : String(e));
     }
@@ -80,14 +84,20 @@ export function DelegationNotice({ account, chain, children }: {
   if (s.kind === 'wallet') {
     // A wallet provider's own smart account: named calmly, confirmed once.
     return render(null, (
-      <div className="delegation-warning" data-testid="delegation-wallet" data-delegate={s.delegate} data-confirmed="no">
+      <div className="delegation-warning delegation-review" data-testid="delegation-wallet" data-delegate={s.delegate}>
         <Notice tone="info" tier="A">
-          <WhyLink summaryKey="delegation.wallet" detailKey="delegation.walletWhy" vars={{ provider: s.provider, delegate: s.delegate, chain: chain.name }} />
-          <p className="tier-a">{text('delegation.walletGate')}</p>
-          <button type="button" className="btn" data-testid="delegation-confirm" onClick={confirm}>
-            {format('delegation.walletConfirm', { provider: s.provider })}
+          <div className="delegation-review-content">
+            <WhyLink summaryKey="delegation.walletLabel" detailKey="delegation.walletWhy" vars={{ provider: s.provider, delegate: s.delegate, chain: chain.name }} />
+            <p>{text('delegation.walletGate')}</p>
+            <div className="stamp-row">
+              <span>{format('delegation.walletContract', { chain: chain.name })}</span>
+              <AddressActions address={s.delegate} explorer={chain.blockExplorer} />
+            </div>
+            {failed !== null && <p role="alert">{format('delegation.confirmFailed', { reason: failed })}</p>}
+          </div>
+          <button type="button" className="btn btn-primary" data-testid="delegation-confirm" onClick={confirm}>
+            {text('delegation.walletConfirm')}
           </button>
-          {failed !== null && <p className="tier-a">{format('delegation.confirmFailed', { reason: failed })}</p>}
         </Notice>
       </div>
     ));
