@@ -2464,9 +2464,14 @@ operator incident.
   settings in force then. The app shows the inviter before the user chooses
   to bind, and the read gives the inviter and expiry. The receipt states the
   reduction and actual allocation. There is no inviter claim balance.
-- A registered integrator keeps its identity, payout account and operating
-  addresses. The borrower supplies attribution through its own offer or
-  acceptance. Lender-side attribution earns no share. A disabled, flagged
+- A registered integrator keeps its identity, payout account and declared
+  operating addresses. Governance adds, changes and restores entries only
+  after the Timelock delay, and may remove an entry immediately. The
+  guardian may suspend an entry at once. The public roster retains the
+  suspended name and state. A name is one to 32 printable characters,
+  unique ignoring case, and follows the same delayed change. Registration
+  establishes fee attribution, without an endorsement. The borrower supplies
+  attribution through its own offer or acceptance. Lender-side attribution earns no share. A disabled, flagged
   or participating integrator is ineligible, including a registered address
   holding or funding a side. Eligible delivery reaches its payout vault.
   Each opening reports the amount delivered or reason a slice remained in
