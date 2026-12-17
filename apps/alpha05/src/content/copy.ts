@@ -8829,9 +8829,8 @@ export const copy = {
   },
   console: {
     title: B('Protocol console'),
-    intro: A(
-      "The protocol's settings and switches on {{chain}}, read-only and public. Nothing can be changed from this page: every change goes through the queued governance changes first.",
-    ),
+    intro: A('Public, read-only settings for {{chain}}.'),
+    sections: B('Console sections'),
     governanceLink: B('Queued governance changes'),
     reading: B('Reading the protocol’s settings on {{chain}}.'),
     sourceSnapshot: B('From the index’s snapshot of block {{block}}, recorded {{time}}, {{age}} ago.'),
@@ -8839,7 +8838,7 @@ export const copy = {
     sourceChainUndated: B('Read from the chain at block {{block}}, {{time}}.'),
     sourceSummary: B('Where these settings come from.'),
     sourceWhy: C(
-      "The index keeps a snapshot of these settings and refreshes it when it sees a governance change. The page shows that snapshot only while it is dated, less than a day old, not behind a change the index has seen, labelled by name, and complete, listing any setting the protocol did not answer. Otherwise it reads every setting from the chain at one block and says why. A chain answer older than the snapshot counts as failed, and with no usable answer the settings are unknown, never unset.",
+      'The index keeps a copy of these settings and refreshes it when governance changes them. The app uses that copy when it is dated, less than a day old, up to date with known governance changes, and can identify which settings have readable values.\n\nOtherwise the app checks the chain directly at one block. If the chain answer is older than the copy, or there is no usable answer, the settings are shown as unknown.',
       'console-source',
     ),
     noReason: B('no reason given'),
@@ -8886,8 +8885,13 @@ export const copy = {
       escapeDue: B('Its escape route is due to open at {{time}}; the page is reading it again.'),
       escapeOpen: A('Its escape route was open at block {{block}}: withdrawals of what is free in each vault go through it.'),
       refreshFailed: A('Whether {{chain}} is paused now is unknown: the latest read failed ({{reason}}). The last read that answered was at block {{block}}.'),
-      blocks: A(
-        "While paused, new offers, accepts and matches, claims, withdrawals, liquidations and defaults stop. Full repayment, partial repayment and adding collateral stay open, and the paused time is added to every open loan's due date and grace end. A governance pause that runs long opens an escape route, which reopens withdrawals of what is free in each vault.",
+      whatChanges: B('What changes during a pause'),
+      blocksSummary: A(
+        'Full repayment, partial repayment and adding collateral stay open. New offers, accepts, matches, claims, regular withdrawals, liquidations and defaults pause. The paused time is added to open loans’ due dates and grace periods.',
+      ),
+      blocks: C(
+        'During a pause, you can repay all or part of a loan or add collateral. New offers, accepts, matches, claims, withdrawals, liquidations, and defaults pause. The time spent paused is added to each open loan’s due date and grace period. A long governance pause can reopen withdrawals of available vault funds through the escape route.',
+        'console-switches',
       ),
       nextAt: B('An automatic pause could start from {{time}}: {{left}} from now by this device’s clock.'),
       nextNever: B('An automatic pause could start at any time; none has frozen the protocol yet.'),
@@ -8987,9 +8991,10 @@ export const copy = {
       ethPerVpfi: B('{{amount}} ETH per VPFI'),
     },
     perLoan: A('Each loan keeps the fees and terms it opened with, so a change here never reprices an open loan.'),
-    runningTotals: B('Running totals, such as fees billed, are not settings and are not listed.'),
-    subset: A(
-      "This page shows a subset of the protocol's settings. Not shown yet: tier-push spacing, the expected source chains, each lapse schedule version's window and gap, the reward custody cutover, the discounted-liquidation switch, the protocol's fixed constants, and keeper posture.",
+    subset: A('Some settings are not shown.'),
+    subsetWhy: C(
+      'Not shown yet: tier update timing, expected source chains, each lapse schedule’s window and gap, the reward custody cutover, the discounted liquidation switch, fixed protocol constants, and keeper posture. Running totals such as fees billed are also left out.',
+      'console-source',
     ),
     setting: {
       treasuryFeeBps: B('Treasury share of interest'),
