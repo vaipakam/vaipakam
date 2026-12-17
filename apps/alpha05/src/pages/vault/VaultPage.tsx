@@ -14,6 +14,8 @@ import { usePositionBook } from '../../shared/positions/usePositionBook';
 import { assetName, tokenAmount, useTokenMeta, type TokenMetaMap } from '../../shared/reads/tokens';
 import { useOwnRead } from '../../shared/reads/useOwnRead';
 import { FrozenNotice, useFrozenState } from '../../shared/sanctions/FrozenNotice';
+import { DisclosureCard } from '../../shared/ui/DisclosureCard';
+import { SectionHeading } from '../../shared/ui/SectionHeading';
 import { OwnStamp } from '../../shared/ui/OwnStamp';
 import { SafetyCard } from '../../shared/protection/SafetyCard';
 import { ProtectionReminder } from '../../shared/protection/ProtectionOffer';
@@ -108,6 +110,10 @@ export function VaultPage() {
         <>
           <FrozenNotice state={frozen} />
           <OwnStamp reads={[holdings, book.read, offers]} />
+          <nav className="section-jumps" aria-label={text('vault.sectionLinks')}>
+            {data && data.vault !== null && <Link to="#vault-holdings">{text('vault.holdingsTitle')}</Link>}
+            <Link to="#vault-safety">{text('safety.cardTitle')}</Link>
+          </nav>
           {data === null && holdings.state !== 'failed' && <p className="tier-b">{text('vault.reading')}</p>}
           {holdings.state === 'failed' && data === null && (
             <p className="tier-a" data-testid="vault-failed">
@@ -158,12 +164,9 @@ export function VaultPage() {
                   />
                 </section>
               )}
-              {book.loans.data !== null && (slots.data !== null || slots.state === 'failed') && (
-                <BalanceLines lines={balanceLines(data.rows, slots.data, { loans: lent, complete: book.loans.data.complete })} meta={meta} slotsError={slots.data === null ? (slots.error ?? '') : null} slotsPartial={slots.data !== null && !slots.data.complete} />
-              )}
-              <section className="home-section" aria-labelledby="vault-holdings">
+              <section className="home-section portfolio-panel" aria-labelledby="vault-holdings">
                 <div className="vault-heading vault-holdings-heading">
-                  <h2 id="vault-holdings">{text('vault.holdingsTitle')}</h2>
+                  <SectionHeading id="vault-holdings">{text('vault.holdingsTitle')}</SectionHeading>
                   <WhyLink summaryKey="vault.whySummary" detailKey="vault.why" contextId="vault-holdings" />
                 </div>
                 {positionsFailed && <p className="tier-a">{format('vault.positionsFailed', { reason: book.read.error ?? offers.error ?? '' })}</p>}
@@ -222,14 +225,16 @@ export function VaultPage() {
                 )}
                 <p className="tier-b">{text('vault.discoveryNote')}</p>
               </section>
-              {data.vault !== null && <UnrecognisedItems chain={chain} account={account} action={(i) => <RecoverLink item={i} />} />}
-              <section className="home-section" aria-labelledby="vault-address">
-                <h2 id="vault-address">{text('vault.address')}</h2>
+              {book.loans.data !== null && (slots.data !== null || slots.state === 'failed') && (
+                <BalanceLines lines={balanceLines(data.rows, slots.data, { loans: lent, complete: book.loans.data.complete })} meta={meta} slotsError={slots.data === null ? (slots.error ?? '') : null} slotsPartial={slots.data !== null && !slots.data.complete} />
+              )}
+              <DisclosureCard id="vault-address" title={text('vault.address')}>
                 <p className="vault-address">
                   <AddressActions address={data.vault} explorer={chain.blockExplorer} full testId="vault-address-value" />
                 </p>
-                <p className="tier-a">{text('vault.ownNote')}</p>
-              </section>
+              </DisclosureCard>
+              <p className="tier-a">{text('vault.ownNote')}</p>
+              <UnrecognisedItems chain={chain} account={account} action={(i) => <RecoverLink item={i} />} />
             </>
           )}
           {/* Read on its own facts, never behind holdings discovery, so a failed
@@ -360,9 +365,8 @@ function BalanceLines({
 }) {
   const { text, format } = useCopy();
   if (lines.length === 0 && slotsError === null) return null;
-  return (
-    <section className="home-section" aria-labelledby="vault-balances" data-testid="vault-balances">
-      <h2 id="vault-balances">{text('vault.balancesTitle')}</h2>
+  const body = (
+    <>
       <p className="tier-b">{text('vault.balancesLead')}</p>
       {slotsError !== null && <p className="tier-a">{format('vault.balancesSlotsFailed', { reason: slotsError })}</p>}
       {slotsPartial && <p className="tier-a">{text('vault.balancesSlotsPartial')}</p>}
@@ -395,6 +399,18 @@ function BalanceLines({
           );
         })}
       </ul>
+    </>
+  );
+  const title = text('vault.balancesTitle');
+  const needsAttention = slotsError !== null || slotsPartial ||
+    lines.some((line) => line.free === null || line.waiting === null || line.waiting > 0n || line.inLoansPartial);
+  if (!needsAttention) {
+    return <DisclosureCard id="vault-balances" title={title}>{body}</DisclosureCard>;
+  }
+  return (
+    <section className="home-section portfolio-panel" aria-labelledby="vault-balances" data-testid="vault-balances">
+      <h2 id="vault-balances">{title}</h2>
+      {body}
     </section>
   );
 }

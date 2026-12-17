@@ -120,7 +120,7 @@ export function SafetyCard({ own, chain }: { own: OwnStateClient; chain: Support
   })();
 
   return (
-    <section className="home-section" aria-labelledby="vault-safety" data-testid="vault-safety">
+    <section className="home-section portfolio-panel" aria-labelledby="vault-safety" data-testid="vault-safety">
       <SectionHeading id="vault-safety">{text('safety.cardTitle')}</SectionHeading>
       {answered && (answer === null || (f && !answerFitsHere && !answerControlled.checking)) && (
         <Notice tone="warn" tier="A">

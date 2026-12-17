@@ -254,6 +254,7 @@ export const copy = {
     empty: B('No loan positions on {{chain}} yet.'),
     emptyFiltered: B('None of your positions on {{chain}} match this choice.'),
     endedTitle: B('Ended loans'),
+    historyTitle: B('Loan history'),
     endedHead: B('Loan #{{id}}: you were the {{side}}'),
     statusRepaid: B('Repaid.'),
     statusDefaulted: B('Defaulted: closed out after the grace period or by liquidation.'),
@@ -2382,6 +2383,7 @@ export const copy = {
   },
   vault: {
     title: B('Your vault'),
+    sectionLinks: B('Vault sections'),
     connectPrompt: B('Connect a wallet to see what your vault holds.'),
     reading: B('Reading your vault…'),
     failed: A('Your vault could not be read ({{reason}}), so nothing is shown as held or as empty.'),
@@ -9291,6 +9293,7 @@ export const copy = {
     utilization: B('Debt against collateral'),
     utilizationNone: B('None: no priced collateral on open loans'),
     lifetimeTitle: B('Lending since the start'),
+    assetBreakdown: B('Lifetime by asset'),
     lifetimeValuedNow: A('Valued now in {{unit}}, not when each loan opened. An asset the protocol cannot value now counts as nothing in these totals.'),
     lifetimeLent: B('Amount lent, valued now'),
     lifetimeInterest: B('Interest paid, valued now'),

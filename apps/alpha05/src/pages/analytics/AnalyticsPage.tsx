@@ -17,6 +17,7 @@ import { useCopy, type CopyKey } from '../../shared/copy/useCopy';
 import { WhyLink } from '../../shared/help/WhyLink';
 import { useChainRead, useScreenChain, type ChainRead } from '../../shared/reads/chainRead';
 import { assetName, tokenAmount, type TokenMetaMap } from '../../shared/reads/tokens';
+import { DisclosureCard } from '../../shared/ui/DisclosureCard';
 import { FormField } from '../../shared/ui/FormField';
 import { formatAge, formatBps, formatFigureText, formatUtc } from '../../shared/ui/format';
 import { Notice } from '../../shared/ui/Notice';
@@ -280,36 +281,45 @@ function Lifetime({ chain, f }: { chain: SupportedChain; f: ProtocolFigures }) {
   const { unit, value } = useUnit(f);
   const s = f.stats.ok ? f.stats.value : null;
   const a = f.assets.ok ? f.assets.value : null;
+  const assetRows = a !== null && a.rows.length > 0 ? (
+    <ul className="rows analytics-assets" data-testid="analytics-assets">
+      {a.rows.map((r) => <AssetCard key={r.asset} explorer={chain.blockExplorer} r={r} meta={a.meta} value={value} />)}
+    </ul>
+  ) : null;
+  const collapseAssets = a?.rows.every((row) =>
+    row.lentValue.kind === 'value' && (row.interestPaid === 0n || row.interestValue.kind === 'value'),
+  );
   return (
-    <section aria-labelledby="analytics-lifetime">
-      <h2 id="analytics-lifetime">{text('analytics.lifetimeTitle')}</h2>
-      <p className="tier-a">{format('analytics.lifetimeValuedNow', { unit })}</p>
-      <dl className="facts" data-testid="analytics-lifetime">
-        <Row label={text('analytics.lifetimeLent')} testId="analytics-lifetime-lent">
-          {s ? value(s.volumeLent) : unread(f.stats)}
-        </Row>
-        <Row label={text('analytics.lifetimeInterest')} testId="analytics-lifetime-interest">
-          {s ? value(s.interestPaid) : unread(f.stats)}
-        </Row>
-      </dl>
-      {s && a && <Parts rows={a.rows} meta={a.meta} lent={s.volumeLent} interest={s.interestPaid} />}
-      <p className="tier-a">{text('analytics.inKind')}</p>
-      {a === null ? (
-        <Notice tone="warn" tier="A">
-          {format('analytics.assetsUnread', { reason: f.assets.ok ? '' : f.assets.reason })}
-        </Notice>
-      ) : a.rows.length === 0 ? (
-        <p className="tier-b" data-testid="analytics-no-assets">
-          {text('analytics.noAssets')}
-        </p>
-      ) : (
-        <ul className="rows analytics-assets" data-testid="analytics-assets">
-          {a.rows.map((r) => (
-            <AssetCard key={r.asset} explorer={chain.blockExplorer} r={r} meta={a.meta} value={value} />
-          ))}
-        </ul>
+    <>
+      <section aria-labelledby="analytics-lifetime">
+        <h2 id="analytics-lifetime">{text('analytics.lifetimeTitle')}</h2>
+        <p className="tier-a">{format('analytics.lifetimeValuedNow', { unit })}</p>
+        <dl className="facts" data-testid="analytics-lifetime">
+          <Row label={text('analytics.lifetimeLent')} testId="analytics-lifetime-lent">
+            {s ? value(s.volumeLent) : unread(f.stats)}
+          </Row>
+          <Row label={text('analytics.lifetimeInterest')} testId="analytics-lifetime-interest">
+            {s ? value(s.interestPaid) : unread(f.stats)}
+          </Row>
+        </dl>
+        {s && a && <Parts rows={a.rows} meta={a.meta} lent={s.volumeLent} interest={s.interestPaid} />}
+        <p className="tier-a">{text('analytics.inKind')}</p>
+        {a === null ? (
+          <Notice tone="warn" tier="A">
+            {format('analytics.assetsUnread', { reason: f.assets.ok ? '' : f.assets.reason })}
+          </Notice>
+        ) : a.rows.length === 0 ? (
+          <p className="tier-b" data-testid="analytics-no-assets">
+            {text('analytics.noAssets')}
+          </p>
+        ) : null}
+      </section>
+      {assetRows && (
+        collapseAssets
+          ? <DisclosureCard id="analytics-asset-breakdown" title={text('analytics.assetBreakdown')}>{assetRows}</DisclosureCard>
+          : assetRows
       )}
-    </section>
+    </>
   );
 }
 

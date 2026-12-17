@@ -86,8 +86,13 @@ test('an opened loan moves the counters, and each figure matches the protocol at
   const lent = formatFigureText(stats[4]!, 18).replace(/[.*+?^$()|[\]\\]/g, '\\$&');
   await expect(page.getByTestId('analytics-lifetime-lent')).toHaveText(new RegExp(`^${lent} `));
 
+  const breakdown = page.getByTestId('analytics-asset-breakdown');
   const assets = page.getByTestId('analytics-asset');
   await expect(assets).toHaveCount(1);
+  await expect(breakdown).not.toHaveAttribute('open', '');
+  await expect(assets.first()).toBeHidden();
+  await breakdown.locator('summary').click();
+  await expect(page.getByTestId('analytics-lifetime-lent')).toBeVisible();
   await expect(assets.first().getByRole('heading', { level: 3 })).toHaveText('WETH');
   await expect(assets.first()).toContainText('0.3 WETH');
   await noOverflow(page);

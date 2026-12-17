@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { normalizeToSupportedLocale } from '@vaipakam/i18n/createI18n';
 import { Link, useLocation } from 'react-router-dom';
@@ -14,6 +14,7 @@ import { readBrowserEraseReport } from '../../shared/dataRights/dataRights';
 import { WhyLink } from '../../shared/help/WhyLink';
 import { countingVersion, fingerprint, PRIVACY_URL, termsUrl } from '../../shared/terms/terms';
 import { useTerms } from '../../shared/terms/useTerms';
+import { DisclosureCard } from '../../shared/ui/DisclosureCard';
 import { formatUtc, formatUtcDate } from '../../shared/ui/format';
 import { Approvals } from './Approvals';
 import { InstallApp } from './InstallApp';
@@ -60,7 +61,7 @@ export function SettingsPage() {
     if (!hash) return;
     const target = document.getElementById(hash.slice(1));
     if (!target || !page.current?.contains(target)) return;
-    const disclosure = target.closest<HTMLDetailsElement>('details.settings-disclosure');
+    const disclosure = target.closest<HTMLDetailsElement>('details.disclosure-card');
     if (!disclosure) return;
     disclosure.open = true;
     target.focus({ preventScroll: true });
@@ -75,7 +76,7 @@ export function SettingsPage() {
     <main ref={page} className="page settings" aria-labelledby="settings-title">
       <h1 id="settings-title">{text('settings.title')}</h1>
 
-      <nav className="settings-jumps" aria-label={text('settings.sections')}>
+      <nav className="section-jumps" aria-label={text('settings.sections')}>
         <Link to="#settings-display">{text('settings.displayTitle')}</Link>
         {own && chain ? (
           <Link to="#settings-risk">{text('riskSettings.title')}</Link>
@@ -87,7 +88,7 @@ export function SettingsPage() {
         {own && chain && <Link to="#settings-automation">{text('settings.automationTitle')}</Link>}
       </nav>
 
-      <SettingsCard id="settings-display" title={text('settings.displayTitle')} defaultOpen>
+      <DisclosureCard id="settings-display" title={text('settings.displayTitle')} defaultOpen>
         <p className="tier-b">{text('settings.displayLead')}</p>
 
         <fieldset className="settings-row" data-testid="settings-mode">
@@ -137,9 +138,9 @@ export function SettingsPage() {
           </p>
           <p className="tier-b">{text('settings.languageStored')}</p>
         </fieldset>
-      </SettingsCard>
+      </DisclosureCard>
 
-      <SettingsCard id="settings-wallet" title={text('settings.walletTitle')}>
+      <DisclosureCard id="settings-wallet" title={text('settings.walletTitle')}>
         {own && chain && <RiskSettings chain={chain} own={own} />}
         {own && chain && <Approvals chain={chain} own={own} />}
         <PasskeySettings />
@@ -156,18 +157,18 @@ export function SettingsPage() {
           {status === 'connected' && chain === null && <p className="tier-b">{text('settings.unsupportedChain')}</p>}
           {own && chain && <TermsStatus chainName={chain.name} />}
         </section>
-      </SettingsCard>
+      </DisclosureCard>
 
-      <SettingsCard id="settings-alerts" title={text('settings.alertsTitle')}>
+      <DisclosureCard id="settings-alerts" title={text('settings.alertsTitle')}>
         <div className="settings-panel">
           <p className="tier-b">{text('settings.alertsLead')}</p>
           <Link className="btn" to="/alerts">
             {text('settings.alertsOpen')}
           </Link>
         </div>
-      </SettingsCard>
+      </DisclosureCard>
 
-      <SettingsCard id="settings-privacy" title={text('settings.privacyTitle')} defaultOpen={eraseReport !== null}>
+      <DisclosureCard id="settings-privacy" title={text('settings.privacyTitle')} defaultOpen={eraseReport !== null}>
         <section className="settings-panel" aria-labelledby="settings-privacy-browser">
           <h3 id="settings-privacy-browser">{text('settings.privacyBrowserTitle')}</h3>
           <p className="tier-b" data-testid="settings-diagnostics">{text('settings.diagnosticsNone')}</p>
@@ -178,26 +179,17 @@ export function SettingsPage() {
           </p>
         </section>
         <DataRights initialReport={eraseReport} />
-      </SettingsCard>
+      </DisclosureCard>
 
       {own && chain && (
-        <SettingsCard id="settings-automation" title={text('settings.automationTitle')}>
+        <DisclosureCard id="settings-automation" title={text('settings.automationTitle')}>
           <Keepers chain={chain} own={own} />
           <ViewLinks chain={chain} own={own} />
-        </SettingsCard>
+        </DisclosureCard>
       )}
 
       {mode === 'advanced' && <InstallApp />}
     </main>
-  );
-}
-
-function SettingsCard({ id, title, defaultOpen, children }: { id: string; title: string; defaultOpen?: boolean; children: ReactNode }) {
-  return (
-    <details className="settings-disclosure" open={defaultOpen} data-testid={id}>
-      <summary id={id}><h2>{title}</h2></summary>
-      <div className="settings-disclosure-body">{children}</div>
-    </details>
   );
 }
 

@@ -377,42 +377,42 @@
   color: var(--brand-soft-text);
 }
 
-.settings-disclosure {
+.disclosure-card {
   margin-block-start: 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--surface-raised);
 }
 
-.settings-disclosure > summary {
+.disclosure-card > summary {
   min-height: var(--taptarget);
   padding: 12px 16px;
   cursor: pointer;
   color: var(--text-strong);
 }
 
-.settings-disclosure > summary h2 {
+.disclosure-card > summary :is(h2, h3) {
   display: inline;
   margin: 0;
   font-size: 1.05rem;
 }
 
-.settings-disclosure[open] > summary {
+.disclosure-card[open] > summary {
   border-block-end: 1px solid var(--border);
 }
 
-.settings-disclosure-body {
+.disclosure-card-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   padding: 12px 16px 16px;
 }
 
-.settings-disclosure-body > :first-child {
+.disclosure-card-body > :first-child {
   margin-block-start: 0;
 }
 
-.settings-disclosure-body .settings-row {
+.disclosure-card-body .settings-row {
   min-inline-size: 0;
   margin: 12px 0 0;
   padding: 10px 12px;
@@ -421,13 +421,13 @@
   background: var(--surface-sunken);
 }
 
-.settings-disclosure-body .settings-row legend {
+.disclosure-card-body .settings-row legend {
   padding-inline: 4px;
   color: var(--text-strong);
   font-weight: 600;
 }
 
-.settings-disclosure-body > :is(.settings-row, .settings-panel) {
+.disclosure-card-body > :is(.settings-row, .settings-panel) {
   margin: 0;
 }
 
@@ -452,6 +452,36 @@
 
 .settings-panel > :last-child {
   margin-block-end: 0;
+}
+
+.portfolio-panel {
+  padding: clamp(12px, 3vw, 18px);
+  min-inline-size: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+}
+
+.portfolio-panel > :last-child {
+  margin-block-end: 0;
+}
+
+.vault-address .address-value {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.vault-address .address-value code {
+  min-inline-size: 0;
+}
+
+.vault-address .address-value svg {
+  flex-shrink: 0;
+}
+
+.disclosure-card-body > .rows:first-child {
+  margin-block-start: 0;
 }
 
 .pair-picker {
