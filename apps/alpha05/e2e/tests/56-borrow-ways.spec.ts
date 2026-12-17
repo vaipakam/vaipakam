@@ -131,7 +131,7 @@ test('Advanced adds a loan-to-value limit, and the standing lenders are stated w
   // The request form states the same lenders under its heading.
   await ways.getByTestId('request-open').click();
   await expect(page.getByRole('heading', { level: 2, name: 'Your borrow request' })).toBeVisible();
-  await expect(page.getByTestId('standing-ready')).toContainText(/ready for this pair/, { timeout: 60_000 });
+  await expect(page.getByTestId('standing-ready')).toContainText(/Linked rates and availability are unconfirmed/, { timeout: 60_000 });
   // Pro-rata interest no lender here opted into (#3619) says so instead of a likely fill.
   await (await formField(page, 'request-prorata')).check();
   await expect(page.getByTestId('standing-blocked')).toContainText('none of the lenders here has opted in to that');
@@ -189,7 +189,7 @@ test('with every keeper paused, the matching service is said to fill none and ot
   const { page } = await launchWallet('borrower');
   await openPair(page, tliq);
   const ways = page.getByRole('region', { name: 'Set your own rate' });
-  await expect(ways.getByTestId('standing-ready')).toContainText(/ready for this pair/, { timeout: 60_000 });
+  await expect(ways.getByTestId('standing-ready')).toContainText(/Linked rates and availability are unconfirmed/, { timeout: 60_000 });
   await expect(ways.getByTestId('standing-paused')).toContainText('The protocol has paused every keeper on this network, its matching service included');
   await expect(ways.getByTestId('standing-paused')).toContainText('A lender can still fill a request from its own standing offer');
   await expect(ways).not.toContainText('a fill is likely');
