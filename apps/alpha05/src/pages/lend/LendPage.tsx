@@ -1,3 +1,4 @@
+import { useFormPair } from '../../shared/markets/useFormPair';
 import { useMarketSelection } from '../../shared/markets/useMarketSelection';
 import { PlaceIcon } from '../../shared/ui/Icon';
 import { useState } from 'react';
@@ -143,7 +144,11 @@ export function LendPage() {
   const startPair = chain ? startAgainPair(startAgain.want, chain.chainId, loadLastPair(LEND_PAIR_STORE, chain.chainId)) : null;
   const selection = useMarketSelection(chain?.chainId, false);
   const fromMarket = kit.handoff ? undefined : selection;
-  const pair = chain ? (pairByChain[chain.chainId] ?? startPair ?? fromMarket?.pair ?? kitPair(initialPair(chain.chainId, suggested))) : { lending: null, collateral: null };
+  const autoOpen = autoComposing === true || autoDraft !== null;
+  const offering = composing === true || draft !== null || choice !== null || autoOpen;
+  const flowOpen = taking !== null || offering;
+  const selected = chain ? (pairByChain[chain.chainId] ?? startPair ?? fromMarket?.pair ?? kitPair(initialPair(chain.chainId, suggested))) : { lending: null, collateral: null };
+  const pair = useFormPair(LEND_PAIR_STORE, chain?.chainId, flowOpen, selected, fromMarket?.pair);
   const setPair = (next: { lending: Hex | null; collateral: Hex | null }) => {
     if (!chain) return;
     if (startAgain.want !== null) startAgain.clear();
@@ -175,9 +180,6 @@ export function LendPage() {
   const meta = metaRead.data;
 
   const termsOpen = termsGate.session !== null;
-  const autoOpen = autoComposing === true || autoDraft !== null;
-  const offering = composing === true || draft !== null || choice !== null || autoOpen;
-  const flowOpen = taking !== null || offering;
   // #3624: whether Auto-lend can run on this network and whether the wallet
   // already has one on this pair, read before the choice is offered.
   const lendChoice = useOwnRead<LendChoiceFacts>(

@@ -1,3 +1,4 @@
+import { useFormPair } from '../../shared/markets/useFormPair';
 import { useMarketSelection } from '../../shared/markets/useMarketSelection';
 import { PlaceIcon } from '../../shared/ui/Icon';
 import { useState } from 'react';
@@ -116,7 +117,10 @@ export function BorrowPage() {
   const kitPair = (base: { lending: Hex | null; collateral: Hex | null }) => (kitSeeded?.action === 'borrow' ? kitSeeded.pair(base) : base);
   const selection = useMarketSelection(chain?.chainId, true);
   const fromMarket = kit.handoff ? undefined : selection;
-  const pair = chain ? (pairByChain[chain.chainId] ?? fromMarket?.pair ?? kitPair(initialPair(chain.chainId, suggested))) : { lending: null, collateral: null };
+  const requesting = composing === true || draft !== null || choice !== null;
+  const flowOpen = taking !== null || requesting || nowTerms !== null;
+  const selected = chain ? (pairByChain[chain.chainId] ?? fromMarket?.pair ?? kitPair(initialPair(chain.chainId, suggested))) : { lending: null, collateral: null };
+  const pair = useFormPair(PAIR_STORE, chain?.chainId, flowOpen, selected, fromMarket?.pair);
   const setPair = (next: { lending: Hex | null; collateral: Hex | null }) => {
     if (!chain) return;
     setPairByChain((p) => ({ ...p, [chain.chainId]: next }));
@@ -148,8 +152,6 @@ export function BorrowPage() {
   const assets: Hex[] = [...suggested.map((s) => s.address), ...(pair.lending ? [pair.lending] : []), ...(pair.collateral ? [pair.collateral] : [])];
   const meta = useTokenMeta(assets).data;
 
-  const requesting = composing === true || draft !== null || choice !== null;
-  const flowOpen = taking !== null || requesting || nowTerms !== null;
   const termsOpen = termsGate.session !== null;
 
   // OFF-35: taking an offer is new exposure, so an unaccepted Terms version
