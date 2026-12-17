@@ -214,17 +214,13 @@ keeper activation. Unsupported contract capabilities are stated as unavailable.
   with one link to a one-time offer instead; a deployment may instead ask
   the lender to choose between "Lend continuously (recommended)" and "Lend
   once" with neither selected. The device remembers the last choice per
-  wallet and network. The form pre-selects, each as its own switch:
-  re-lending repayments through the platform's keeper (the roll action only,
-  added to what that keeper already holds), interest by time, and the
-  instant market's fills, renewal and takeover consents. A switch the
-  contracts would refuse is off and greyed with its reason: the instant
-  consents need interest by time, the market on for the network and an
-  eligible pair (an unreadable answer is "not known", never a guess);
-  re-lending is never offered for the platform token, is stated as given
-  where it already is, and is not pre-selected where keeper access is off
-  with other keepers approved, where switching it on lists every keeper and
-  the actions it would regain and needs that list confirmed. Rate auction
+  wallet and network. Re-lending follows the slot choice and reports its
+  default and whether the owner set it. This setting allows anyone to
+  re-lend eligible returns without a keeper grant. Interest by time and
+  instant-market fills, renewal and takeover consents keep their independent
+  switches. Instant-market consents need interest by time, an enabled market
+  and an eligible pair. An unreadable answer is unknown. VPFI returns stay
+  on their own claim route. Rate auction
   bids, advances and buying existing loans stay visible and off. The slot's
   terms, funding and every chosen consent go in one transaction with every
   step required, and the review states each choice as sent, what a slot
