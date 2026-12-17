@@ -99,8 +99,8 @@ export function ViewLinks({ chain, own, client = AGENT }: { chain: SupportedChai
 
   const now = nowSec();
   return (
-    <section className="home-section" aria-labelledby="settings-view-links" data-testid="settings-view-links">
-      <h2 id="settings-view-links">{text('viewLinks.title')}</h2>
+    <section className="settings-panel" aria-labelledby="settings-view-links" data-testid="settings-view-links">
+      <h3 id="settings-view-links" tabIndex={-1}>{text('viewLinks.title')}</h3>
       <p className="tier-a">{text('viewLinks.lead')}</p>
       <p className="tier-a" data-testid="view-links-limit">
         {text('viewLinks.limit')}

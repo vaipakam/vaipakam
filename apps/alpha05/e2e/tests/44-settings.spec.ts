@@ -89,6 +89,8 @@ test('without a wallet: reached from the navigation; mode, theme and language ap
   await expect(page.getByTestId('settings-fees')).toHaveCount(0);
   const privacy = page.getByTestId('settings-privacy');
   await expect(page.getByTestId('settings-display')).toHaveAttribute('open', '');
+  await expect(page.getByTestId('settings-wallet')).not.toHaveAttribute('open', '');
+  await expect(page.getByTestId('settings-install')).toHaveCount(0);
   await expect(page.getByTestId('settings-diagnostics')).toBeHidden();
   await privacy.locator('summary').focus();
   await page.keyboard.press('Enter');
@@ -99,6 +101,7 @@ test('without a wallet: reached from the navigation; mode, theme and language ap
   // the reload every preference is back to its default and the report stays.
   await page.getByTestId('settings-theme-dark').click();
   await mode.getByRole('button', { name: 'Advanced' }).click();
+  await expect(page.getByTestId('settings-install')).toBeVisible();
   const body = await download(page);
   expect(body.records['app.theme']).toBe('dark');
   expect(body.records['app.mode']).toBe('advanced');
@@ -108,6 +111,8 @@ test('without a wallet: reached from the navigation; mode, theme and language ap
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await expect(page.getByTestId('settings-theme-state')).toContainText('Following your device');
   await expect(page.getByTestId('settings-mode').getByRole('button', { name: 'Basic' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(privacy).toHaveAttribute('open', '');
+  await expect(page.getByTestId('settings-data-report')).toBeVisible();
   expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('app.')))).toEqual([]);
   await fitsWidth(page);
 });
@@ -124,6 +129,7 @@ test('when the browser will not keep the report for the reload, the page stays a
       return set.call(this, k, v);
     };
   }, 'alpha05.dataRights.report');
+  await page.getByRole('link', { name: 'Privacy and your data' }).click();
   await erase(page);
   await expect(page.getByTestId('settings-data-unsaved')).toContainText('would not keep the report through a reload, so the page did not reload');
   await page.getByTestId('settings-data-reload').click();
@@ -141,6 +147,13 @@ test('with a wallet: the Terms state on this network and the no-holding-discount
   const jumps = page.getByRole('navigation', { name: 'Settings sections' });
   await jumps.getByRole('link', { name: 'Risk access' }).click();
   await expect(page.locator('#settings-risk')).toBeFocused();
+  await expect(page.getByTestId('settings-wallet')).toHaveAttribute('open', '');
+  const automation = page.getByTestId('settings-automation');
+  await expect(automation).not.toHaveAttribute('open', '');
+  await jumps.getByRole('link', { name: 'Automation and sharing' }).click();
+  await expect(automation.getByTestId('settings-keepers')).toBeVisible();
+  await expect(automation.getByTestId('settings-view-links')).toBeVisible();
+  await jumps.getByRole('link', { name: 'Risk access' }).click();
   const terms = page.getByTestId('settings-terms');
   await expect(terms).toHaveAttribute('data-terms', 'none', { timeout: 30_000 });
   await expect(terms).toContainText('No Terms of Service are in force on');
@@ -160,6 +173,7 @@ test('with a wallet: the Terms state on this network and the no-holding-discount
 
   // The download names the connected wallet and leaves the wallet
   // connection's own items out; erasure ends the connection.
+  await jumps.getByRole('link', { name: 'Privacy and your data' }).click();
   const body = await download(page);
   expect(body.walletAddresses).toContain(account.address.toLowerCase());
   expect(Number(body.notIncluded.walletConnectionItems)).toBeGreaterThan(0);

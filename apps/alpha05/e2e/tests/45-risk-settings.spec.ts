@@ -33,7 +33,7 @@ async function sign(page: Page, receiptText: string[], outcomeText: string): Pro
 test('a network that does not enforce levels: the level is stated, Basic points to Advanced, and a raise is only saved', async ({ launchWallet }) => {
   test.setTimeout(180_000);
   const { page, flags } = await launchWallet('freshBorrower');
-  await page.goto('/settings');
+  await page.goto('/settings#settings-risk');
   await connectWallet(page);
   const risk = page.getByTestId('settings-risk');
   const state = risk.getByTestId('settings-risk-state');
@@ -63,7 +63,7 @@ test('with the check on and a waiting period: a raise waits and is not offered t
   await sc.diamondWrite('admin', 'setRiskAccessGateEnabled', [true]);
   await sc.diamondWrite('admin', 'setRiskAccessUnlockCooldown', [3600n]);
   const { page } = await launchWallet('freshBorrower');
-  await page.goto('/settings');
+  await page.goto('/settings#settings-risk');
   await page.getByTestId('settings-mode').getByRole('button', { name: 'Advanced' }).click();
   await connectWallet(page);
   const risk = page.getByTestId('settings-risk');

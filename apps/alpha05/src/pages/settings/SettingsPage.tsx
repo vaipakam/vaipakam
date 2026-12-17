@@ -1,6 +1,7 @@
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { normalizeToSupportedLocale } from '@vaipakam/i18n/createI18n';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useAccount } from 'wagmi';
 import { LOCALE_DISPLAY_CONFIG, TRANSLATED_LOCALES } from '../../i18n/localeConfig';
 import { useMode } from '../../app/ModeContext';
@@ -9,6 +10,7 @@ import { useOwnStateClient } from '../../chain/ownRail';
 import { getSupportedChain } from '../../chain/chains';
 import { FeeDiscountConsent } from '../../shared/consent/FeeDiscountConsent';
 import { useCopy } from '../../shared/copy/useCopy';
+import { readBrowserEraseReport } from '../../shared/dataRights/dataRights';
 import { WhyLink } from '../../shared/help/WhyLink';
 import { countingVersion, fingerprint, PRIVACY_URL, termsUrl } from '../../shared/terms/terms';
 import { useTerms } from '../../shared/terms/useTerms';
@@ -49,128 +51,153 @@ export function SettingsPage() {
   const { status } = useAccount();
   const own = useOwnStateClient();
   const chain = getSupportedChain(own?.chainId);
+  const { hash, key } = useLocation();
+  const page = useRef<HTMLElement>(null);
+  const [eraseReport] = useState(readBrowserEraseReport);
+
+  // A settings shortcut or a link from Checkup can point inside a closed card.
+  useLayoutEffect(() => {
+    if (!hash) return;
+    const target = document.getElementById(hash.slice(1));
+    if (!target || !page.current?.contains(target)) return;
+    const disclosure = target.closest<HTMLDetailsElement>('details.settings-disclosure');
+    if (!disclosure) return;
+    disclosure.open = true;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: 'center' });
+  }, [hash, key, chain]);
   // The reader's choice, not the language the text renders in: a choice not
   // translated yet renders English (and keeps `<html lang="en">`).
   const current = normalizeToSupportedLocale(i18n.language);
   const translated = TRANSLATED_LOCALES.includes(current);
 
   return (
-    <main className="page settings" aria-labelledby="settings-title">
+    <main ref={page} className="page settings" aria-labelledby="settings-title">
       <h1 id="settings-title">{text('settings.title')}</h1>
 
       <nav className="settings-jumps" aria-label={text('settings.sections')}>
-        <a href="#settings-display">{text('settings.displayTitle')}</a>
-        {own && chain && <a href="#settings-risk">{text('riskSettings.title')}</a>}
-        <a href="#settings-alerts">{text('settings.alertsTitle')}</a>
-        <a href="#settings-privacy">{text('settings.privacyTitle')}</a>
+        <Link to="#settings-display">{text('settings.displayTitle')}</Link>
+        {own && chain ? (
+          <Link to="#settings-risk">{text('riskSettings.title')}</Link>
+        ) : (
+          <Link to="#settings-wallet">{text('settings.walletTitle')}</Link>
+        )}
+        <Link to="#settings-alerts">{text('settings.alertsTitle')}</Link>
+        <Link to="#settings-privacy">{text('settings.privacyTitle')}</Link>
+        {own && chain && <Link to="#settings-automation">{text('settings.automationTitle')}</Link>}
       </nav>
 
-      <details className="settings-disclosure" open data-testid="settings-display">
-        <summary id="settings-display"><h2>{text('settings.displayTitle')}</h2></summary>
-        <div className="settings-disclosure-body">
-          <p className="tier-b">{text('settings.displayLead')}</p>
+      <SettingsCard id="settings-display" title={text('settings.displayTitle')} defaultOpen>
+        <p className="tier-b">{text('settings.displayLead')}</p>
 
-          <fieldset className="settings-row" data-testid="settings-mode">
-            <legend>{text('settings.modeTitle')}</legend>
-            <div className="segment" role="group" aria-label={text('settings.modeTitle')}>
-              <button type="button" aria-pressed={mode === 'basic'} onClick={() => setMode('basic')}>
-                {text('shell.modeBasic')}
-              </button>
-              <button type="button" aria-pressed={mode === 'advanced'} onClick={() => setMode('advanced')}>
-                {text('shell.modeAdvanced')}
-              </button>
-            </div>
-            <p className="tier-b">{text(mode === 'advanced' ? 'settings.modeAdvanced' : 'settings.modeBasic')}</p>
-            <WhyLink summaryKey="settings.modeWhySummary" detailKey="shell.modeWhy" />
-          </fieldset>
+        <fieldset className="settings-row" data-testid="settings-mode">
+          <legend>{text('settings.modeTitle')}</legend>
+          <div className="segment" role="group" aria-label={text('settings.modeTitle')}>
+            <button type="button" aria-pressed={mode === 'basic'} onClick={() => setMode('basic')}>
+              {text('shell.modeBasic')}
+            </button>
+            <button type="button" aria-pressed={mode === 'advanced'} onClick={() => setMode('advanced')}>
+              {text('shell.modeAdvanced')}
+            </button>
+          </div>
+          <p className="tier-b">{text(mode === 'advanced' ? 'settings.modeAdvanced' : 'settings.modeBasic')}</p>
+          <WhyLink summaryKey="settings.modeWhySummary" detailKey="shell.modeWhy" />
+        </fieldset>
 
-          <fieldset className="settings-row" data-testid="settings-theme">
-            <legend>{text('settings.themeTitle')}</legend>
-            <div className="segment" role="group" aria-label={text('settings.themeTitle')}>
-              {THEMES.map((t) => (
-                <button key={t} type="button" aria-pressed={preference === t} onClick={() => setPreference(t)} data-testid={`settings-theme-${t}`}>
-                  {text(THEME_KEY[t])}
-                </button>
+        <fieldset className="settings-row" data-testid="settings-theme">
+          <legend>{text('settings.themeTitle')}</legend>
+          <div className="segment" role="group" aria-label={text('settings.themeTitle')}>
+            {THEMES.map((t) => (
+              <button key={t} type="button" aria-pressed={preference === t} onClick={() => setPreference(t)} data-testid={`settings-theme-${t}`}>
+                {text(THEME_KEY[t])}
+              </button>
+            ))}
+          </div>
+          <p className="tier-b" data-testid="settings-theme-state">
+            {preference === 'system'
+              ? format('settings.themeFollows', { theme: text(THEME_KEY[resolved]) })
+              : format('settings.themeChosen', { theme: text(THEME_KEY[preference]) })}
+          </p>
+        </fieldset>
+
+        <fieldset className="settings-row" data-testid="settings-language">
+          <legend>{text('settings.languageTitle')}</legend>
+          <label className="select">
+            <span className="sr-only">{text('settings.languageTitle')}</span>
+            <select value={current} onChange={(e) => void i18n.changeLanguage(e.target.value)} data-testid="settings-language-select">
+              {LANGUAGES.map((l) => (
+                <option key={l.code} value={l.code} lang={l.code}>
+                  {l.label}
+                </option>
               ))}
-            </div>
-            <p className="tier-b" data-testid="settings-theme-state">
-              {preference === 'system'
-                ? format('settings.themeFollows', { theme: text(THEME_KEY[resolved]) })
-                : format('settings.themeChosen', { theme: text(THEME_KEY[preference]) })}
-            </p>
-          </fieldset>
+            </select>
+          </label>
+          <p className="tier-b" data-testid="settings-language-state">
+            {text(translated ? 'settings.languageTranslated' : 'settings.languageEnglish')}
+          </p>
+          <p className="tier-b">{text('settings.languageStored')}</p>
+        </fieldset>
+      </SettingsCard>
 
-          <fieldset className="settings-row" data-testid="settings-language">
-            <legend>{text('settings.languageTitle')}</legend>
-            <label className="select">
-              <span className="sr-only">{text('settings.languageTitle')}</span>
-              <select value={current} onChange={(e) => void i18n.changeLanguage(e.target.value)} data-testid="settings-language-select">
-                {LANGUAGES.map((l) => (
-                  <option key={l.code} value={l.code} lang={l.code}>
-                    {l.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <p className="tier-b" data-testid="settings-language-state">
-              {text(translated ? 'settings.languageTranslated' : 'settings.languageEnglish')}
-            </p>
-            <p className="tier-b">{text('settings.languageStored')}</p>
-          </fieldset>
-        </div>
-      </details>
+      <SettingsCard id="settings-wallet" title={text('settings.walletTitle')}>
+        {own && chain && <RiskSettings chain={chain} own={own} />}
+        {own && chain && <Approvals chain={chain} own={own} />}
+        <PasskeySettings />
 
-      {mode === 'advanced' && <InstallApp />}
+        {own && chain && (
+          <div className="settings-panel" id="settings-fees" tabIndex={-1} data-testid="settings-fees">
+            <FeeDiscountConsent />
+          </div>
+        )}
 
-      <section className="home-section" aria-labelledby="settings-legal" data-testid="settings-legal">
-        <h2 id="settings-legal">{text('settings.legalTitle')}</h2>
-        {status !== 'connected' && <p className="tier-b">{text('settings.legalConnect')}</p>}
-        {status === 'connected' && chain === null && <p className="tier-b">{text('settings.unsupportedChain')}</p>}
-        {own && chain && <TermsStatus chainName={chain.name} />}
-        <p className="tier-b">
-          <a href={PRIVACY_URL} target="_blank" rel="noreferrer">
-            {text('terms.privacy')}
-          </a>
-        </p>
-      </section>
-
-      {own && chain && (
-        <section className="home-section" aria-labelledby="settings-fees" data-testid="settings-fees">
-          <h2 id="settings-fees">{text('settings.feesTitle')}</h2>
-          <FeeDiscountConsent />
+        <section className="settings-panel" aria-labelledby="settings-legal" data-testid="settings-legal">
+          <h3 id="settings-legal" tabIndex={-1}>{text('settings.legalTitle')}</h3>
+          {status !== 'connected' && <p className="tier-b">{text('settings.legalConnect')}</p>}
+          {status === 'connected' && chain === null && <p className="tier-b">{text('settings.unsupportedChain')}</p>}
+          {own && chain && <TermsStatus chainName={chain.name} />}
         </section>
-      )}
+      </SettingsCard>
 
-      <PasskeySettings />
-      {own && chain && <RiskSettings chain={chain} own={own} />}
-
-      {own && chain && <Approvals chain={chain} own={own} />}
-      {own && chain && <Keepers chain={chain} own={own} />}
-      {own && chain && <ViewLinks chain={chain} own={own} />}
-
-      <details className="settings-disclosure" data-testid="settings-alerts">
-        <summary id="settings-alerts"><h2>{text('settings.alertsTitle')}</h2></summary>
-        <div className="settings-disclosure-body">
+      <SettingsCard id="settings-alerts" title={text('settings.alertsTitle')}>
+        <div className="settings-panel">
           <p className="tier-b">{text('settings.alertsLead')}</p>
           <Link className="btn" to="/alerts">
             {text('settings.alertsOpen')}
           </Link>
         </div>
-      </details>
+      </SettingsCard>
 
-      <details className="settings-disclosure" data-testid="settings-privacy">
-        <summary id="settings-privacy"><h2>{text('settings.privacyTitle')}</h2></summary>
-        <div className="settings-disclosure-body">
-          <p className="tier-b" data-testid="settings-diagnostics">
-            {text('settings.diagnosticsNone')}
-          </p>
+      <SettingsCard id="settings-privacy" title={text('settings.privacyTitle')} defaultOpen={eraseReport !== null}>
+        <section className="settings-panel" aria-labelledby="settings-privacy-browser">
+          <h3 id="settings-privacy-browser">{text('settings.privacyBrowserTitle')}</h3>
+          <p className="tier-b" data-testid="settings-diagnostics">{text('settings.diagnosticsNone')}</p>
           <p className="tier-b">{text('settings.storedHere')}</p>
           <WhyLink summaryKey="settings.privacyWhySummary" detailKey="settings.privacyWhy" />
-        </div>
-      </details>
+          <p className="tier-b">
+            <a href={PRIVACY_URL} target="_blank" rel="noreferrer">{text('terms.privacy')}</a>
+          </p>
+        </section>
+        <DataRights initialReport={eraseReport} />
+      </SettingsCard>
 
-      <DataRights />
+      {own && chain && (
+        <SettingsCard id="settings-automation" title={text('settings.automationTitle')}>
+          <Keepers chain={chain} own={own} />
+          <ViewLinks chain={chain} own={own} />
+        </SettingsCard>
+      )}
+
+      {mode === 'advanced' && <InstallApp />}
     </main>
+  );
+}
+
+function SettingsCard({ id, title, defaultOpen, children }: { id: string; title: string; defaultOpen?: boolean; children: ReactNode }) {
+  return (
+    <details className="settings-disclosure" open={defaultOpen} data-testid={id}>
+      <summary id={id}><h2>{title}</h2></summary>
+      <div className="settings-disclosure-body">{children}</div>
+    </details>
   );
 }
 

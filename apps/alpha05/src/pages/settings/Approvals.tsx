@@ -164,8 +164,8 @@ export function Approvals({ chain, own }: { chain: SupportedChain; own: OwnState
   const flowOpen = tx.phase.kind === 'review' || holdsFlow(tx.phase);
 
   return (
-    <section className="home-section" aria-labelledby="settings-approvals" data-testid="settings-approvals">
-      <SectionHeading id="settings-approvals">{text('approvals.title')}</SectionHeading>
+    <section className="settings-panel" aria-labelledby="settings-approvals" data-testid="settings-approvals">
+      <SectionHeading id="settings-approvals" as="h3">{text('approvals.title')}</SectionHeading>
       <p className="tier-b">{format('approvals.lead', { chain: chain.name })}</p>
       {s === null && scan.state === 'failed' && (
         <Notice tone="warn" tier="A">
