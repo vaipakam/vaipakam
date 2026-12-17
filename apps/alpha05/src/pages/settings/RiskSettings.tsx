@@ -13,7 +13,7 @@ import { SettingsTopic } from './SettingsTopic';
 import { useOwnRead } from '../../shared/reads/useOwnRead';
 import { PLAN_SIGNATURES, RISK_ACCESS_ABI, STRICT_SIGNATURE, readRiskSettings, type RiskSettings as Settings } from '../../shared/risk/riskAccess';
 import { levelName } from '../../shared/risk/riskReceipt';
-import { changeCall, changeMoved, changeOffered, changeReceipt, levelChoices, strictState, type LevelChoice, type RiskChange } from '../../shared/risk/riskSettings';
+import { changeCall, changeMoved, changeOffered, changeReceipt, levelChoices, strictState, type LevelChoice, type RiskChange, type StrictState } from '../../shared/risk/riskSettings';
 import { simulateCall } from '../../shared/tx/simulate';
 import { holdsFlow, useStoredValue } from '../../shared/tx/txStore';
 import { useMounted } from '../../shared/tx/useReviewRefresh';
@@ -22,6 +22,7 @@ import type { LegOutcome } from '../../shared/tx/outcome';
 import { ActionFlow, reviewIdentity, type Recheck } from '../../shared/ui/ActionFlow';
 import { Notice } from '../../shared/ui/Notice';
 import { formatUtc } from '../../shared/ui/format';
+import './riskChoices.css';
 
 const LEVEL_HELP = ['riskSettings.helpBlueChip', 'riskSettings.helpLiquid', 'riskSettings.helpAny'] as const;
 const CHOICE_BUTTON = { raise: 'riskSettings.chooseRaise', lower: 'riskSettings.chooseLower', reaffirm: 'risk.reaffirm' } as const;
@@ -165,7 +166,7 @@ export function RiskSettings({ chain, own }: { chain: SupportedChain; own: OwnSt
         </Notice>
       )}
       {s === null && status.state !== 'failed' && <p className="tier-b">{text('risk.reading')}</p>}
-      {s !== null && <RiskState s={s} chainName={chain.name} />}
+      {s !== null && <RiskState s={s} chainName={chain.name} showStrict={!isAdvanced || flowOpen} />}
       {s !== null && status.error !== null && <p className="tier-b">{format('riskSettings.stale', { reason: status.error })}</p>}
 
       {s !== null && !flowOpen && (
@@ -208,23 +209,19 @@ export function RiskSettings({ chain, own }: { chain: SupportedChain; own: OwnSt
 
 /** The level that counts, why it differs from the choice, whether this
  *  network enforces it, and strict mode, from one block's reads. */
-function RiskState({ s, chainName }: { s: Settings; chainName: string }) {
+function RiskState({ s, chainName, showStrict }: { s: Settings; chainName: string; showStrict: boolean }) {
   const copy = useCopy();
-  const { text, format } = copy;
+  const { format } = copy;
   const strict = strictState(s);
   return (
-    <div data-testid="settings-risk-state" data-effective={s.effective} data-held={s.held} data-stale={s.stale ? 'yes' : 'no'} data-strict={strict.kind} data-gate={s.gateOn ? 'on' : 'off'}>
+    <div className="risk-state" data-testid="settings-risk-state" data-effective={s.effective} data-held={s.held} data-stale={s.stale ? 'yes' : 'no'} data-strict={strict.kind} data-gate={s.gateOn ? 'on' : 'off'}>
       <p className="tier-a">{format('riskSettings.levelNow', { chain: chainName, level: levelName(s.effective, copy) })}</p>
       {s.stale && <p className="tier-a">{format('risk.needStale', { held: levelName(s.held, copy), base: levelName(0, copy) })}</p>}
       {!s.stale && s.held > s.effective && s.unlockAt > s.chainNow && (
         <p className="tier-a">{format('riskSettings.levelWaiting', { held: levelName(s.held, copy), when: formatUtc(Number(s.unlockAt)) })}</p>
       )}
       <p className="tier-b">{format(s.gateOn ? 'riskSettings.gateOn' : 'riskSettings.gateOff', { chain: chainName })}</p>
-      <p className="tier-b" data-testid="settings-risk-strict">
-        {strict.kind === 'on' && text('riskSettings.strictOn')}
-        {strict.kind === 'off' && text('riskSettings.strictOff')}
-        {strict.kind === 'lingering' && format('riskSettings.strictLingering', { when: formatUtc(Number(strict.until)) })}
-      </p>
+      {showStrict && <p className="tier-b" data-testid="settings-risk-strict">{strictDescription(strict, copy)}</p>}
     </div>
   );
 }
@@ -233,7 +230,7 @@ function RiskState({ s, chainName }: { s: Settings; chainName: string }) {
  *  in either mode; changing the level or strict mode is Advanced. */
 function RiskChoices({ s, advanced, onChoose }: { s: Settings; advanced: boolean; onChoose: (c: RiskChange) => void }) {
   const copy = useCopy();
-  const { text, format } = copy;
+  const { text } = copy;
   const choices = levelChoices(s);
   const reaffirm = choices.find((c) => c.choice.kind === 'reaffirm');
   if (!advanced) {
@@ -255,41 +252,84 @@ function RiskChoices({ s, advanced, onChoose }: { s: Settings; advanced: boolean
     <>
       <ul className="risk-levels" data-testid="settings-risk-levels">
         {choices.map(({ level, choice }) => (
-          <li key={level} data-level={level} data-choice={choice.kind}>
-            <p className="tier-a">{levelName(level, copy)}</p>
-            <p className="tier-b">{text(LEVEL_HELP[level] ?? LEVEL_HELP[2])}</p>
-            <ChoiceLine level={level} choice={choice} onChoose={onChoose} />
+          <li key={level} data-level={level} data-choice={choice.kind} data-effective={level === s.effective}>
+            <LevelCard level={level} choice={choice} effective={level === s.effective} onChoose={onChoose} />
           </li>
         ))}
       </ul>
-      <div className="settings-row" data-testid="settings-risk-strict-row">
-        <p className="tier-b">{text('riskSettings.strictWhat')}</p>
-        <p className="actions">
-          <button
-            type="button"
-            className="btn"
-            onClick={() => onChoose({ kind: 'strict', on: !s.strict })}
-            data-testid="settings-risk-strict-toggle"
-          >
-            {text(s.strict ? 'riskSettings.strictTurnOff' : 'riskSettings.strictTurnOn')}
-          </button>
-        </p>
-        {s.strict && <p className="tier-b">{text('riskSettings.strictOffWarn')}</p>}
-        {strict.kind === 'lingering' && <p className="tier-b">{format('riskSettings.strictOnAgain', { when: formatUtc(Number(strict.until)) })}</p>}
+      <div className="risk-strict" data-testid="settings-risk-strict-row">
+        <button
+          type="button"
+          className="risk-card"
+          aria-labelledby="settings-strict-title settings-strict-action"
+          aria-describedby="settings-strict-state settings-risk-strict"
+          onClick={() => onChoose({ kind: 'strict', on: !s.strict })}
+          data-testid="settings-risk-strict-toggle"
+        >
+          <span className="risk-card-heading">
+            <strong id="settings-strict-title">{text('riskSettings.rowStrict')}</strong>
+            <span className="risk-strict-control">
+              <span id="settings-strict-state">{text(s.strict ? 'riskSettings.strictTurnsOn' : 'riskSettings.strictTurnsOff')}</span>
+              <span className="risk-switch" data-on={s.strict} aria-hidden="true" />
+              <span className="sr-only" id="settings-strict-action">{text(s.strict ? 'riskSettings.strictTurnOff' : 'riskSettings.strictTurnOn')}</span>
+            </span>
+          </span>
+          <span className="tier-b" id="settings-risk-strict" data-testid="settings-risk-strict">{strictDescription(strict, copy, true)}</span>
+        </button>
+        {s.strict && <p className="tier-a">{text('riskSettings.strictOffWarn')}</p>}
+        {strict.kind === 'lingering' && <p className="tier-b">{text('riskSettings.strictOnAgain')}</p>}
       </div>
     </>
   );
 }
 
-function ChoiceLine({ level, choice, onChoose }: { level: number; choice: LevelChoice; onChoose: (c: RiskChange) => void }) {
-  const { text, format } = useCopy();
-  if (choice.kind === 'current') return <p className="tier-b">{text('riskSettings.isCurrent')}</p>;
-  if (choice.kind === 'waiting') return <p className="tier-b">{format('riskSettings.isWaiting', { when: formatUtc(Number(choice.until)) })}</p>;
+function strictDescription(strict: StrictState, copy: ReturnType<typeof useCopy>, compact = false) {
+  if (strict.kind === 'lingering') return copy.format('riskSettings.strictLingering', { when: formatUtc(Number(strict.until)) });
+  if (compact) return copy.text('riskSettings.strictWhat');
+  return copy.text(strict.kind === 'on' ? 'riskSettings.strictOn' : 'riskSettings.strictOff');
+}
+
+function LevelCard({ level, choice, effective, onChoose }: { level: number; choice: LevelChoice; effective: boolean; onChoose: (c: RiskChange) => void }) {
+  const copy = useCopy();
+  const { text, format } = copy;
+  const titleId = `risk-level-${level}-title`;
+  const detailId = `risk-level-${level}-detail`;
+  const actionId = `risk-level-${level}-action`;
+  const action = choice.kind === 'current' || choice.kind === 'waiting' ? null : text(CHOICE_BUTTON[choice.kind]);
+  const content = (
+    <>
+      <span className="risk-card-heading">
+        <strong id={titleId}>{levelName(level, copy)}</strong>
+        <span className="risk-level-marks">
+          {effective && (
+            <>
+              <span className="risk-current-mark" aria-hidden="true" />
+              <span className="sr-only" id={`${titleId}-state`}>{text('riskSettings.isCurrent')}</span>
+            </>
+          )}
+          {action !== null && (
+            <>
+              <span className="risk-card-chevron" aria-hidden="true" />
+              <span className="sr-only" id={actionId}>{action}</span>
+            </>
+          )}
+        </span>
+      </span>
+      <span className={level === 2 ? 'tier-a' : 'tier-b'} id={detailId}>{text(LEVEL_HELP[level] ?? LEVEL_HELP[2])}</span>
+      {choice.kind === 'waiting' && <span className="tier-a risk-level-wait">{format('riskSettings.isWaiting', { when: formatUtc(Number(choice.until)) })}</span>}
+    </>
+  );
+  if (action === null) return <div className="risk-card">{content}</div>;
   return (
-    <p className="actions">
-      <button type="button" className="btn" onClick={() => onChoose({ kind: 'level', level })} data-testid={`settings-risk-choose-${level}`}>
-        {text(CHOICE_BUTTON[choice.kind])}
-      </button>
-    </p>
+    <button
+      type="button"
+      className="risk-card"
+      aria-labelledby={`${titleId} ${actionId}`}
+      aria-describedby={effective ? `${detailId} ${titleId}-state` : detailId}
+      onClick={() => onChoose({ kind: 'level', level })}
+      data-testid={`settings-risk-choose-${level}`}
+    >
+      {content}
+    </button>
   );
 }
