@@ -37,11 +37,20 @@ test('each side sees its live loan and its repaid loan, in the order payouts, li
     await expect(card).toContainText('0.4 WETH at 5.5% a year, on a 30-day term.');
     await expect(card).toContainText(/Repayment due .* UTC\./);
     await expect(card.getByRole('link', { name: `Open loan #${live}` })).toHaveAttribute('href', `/positions/${live}`);
+    if (role === 'lender') {
+      const ladder = page.getByTestId('positions-ladder');
+      await expect(ladder).not.toHaveAttribute('open', '');
+      await expect(ladder.getByRole('table')).toBeHidden();
+      await ladder.locator('summary').click();
+      await expect(ladder.getByRole('table')).toBeVisible();
+      await expect(card.getByRole('link', { name: `Open loan #${live}` })).toBeVisible();
+    }
 
     // The repaid loan is not live: it is listed under Ended with its status,
     // and points at Claims while its payout waits there.
     const ended = page.getByRole('region', { name: 'Ended loans' });
     const done = ended.locator(`[data-loan-id="${repaid}"]`);
+    await expect(done).toBeVisible();
     await expect(done).toHaveAttribute('data-status', 'repaid');
     await expect(done.getByRole('heading')).toHaveText(`Loan #${repaid}: you were the ${role}`);
     await expect(done).toContainText('Repaid.');
@@ -100,7 +109,14 @@ test('a position received on an ended loan is stated apart under Ready to collec
   await connectWallet(page);
   const payouts = page.getByRole('region', { name: 'Ready to collect' });
   await expect(payouts).toContainText(/received from another wallet: \d+\. Claims shows whether they pay\./, { timeout: 60_000 });
-  await expect(page.getByRole('region', { name: 'Ended loans' }).locator(`[data-loan-id="${loanId}"]`)).toBeVisible();
+  const history = page.getByTestId('positions-history');
+  const loan = history.locator(`[data-loan-id="${loanId}"]`);
+  await expect(history).toBeVisible();
+  await expect(history).not.toHaveAttribute('open', '');
+  await expect(loan).toBeHidden();
+  await history.locator('summary').click();
+  await expect(loan).toBeVisible();
+  await expect(payouts).toBeVisible();
 
   // Every position the visitor received is a lender one, so "Borrowed"
   // leaves nothing: not the loan, and not the unverified payout either.

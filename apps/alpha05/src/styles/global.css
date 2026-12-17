@@ -2282,13 +2282,13 @@ a.btn {
   }
 }
 
-.settings-jumps {
+.section-jumps {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
 
-.settings-jumps a {
+.section-jumps a {
   display: inline-flex;
   align-items: center;
   min-height: var(--taptarget);
@@ -2300,7 +2300,7 @@ a.btn {
   text-decoration: none;
 }
 
-.settings-jumps a:hover {
+.section-jumps a:hover {
   text-decoration: underline;
 }
 
