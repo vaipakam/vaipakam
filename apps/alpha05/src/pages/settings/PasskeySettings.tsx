@@ -53,8 +53,8 @@ export function PasskeySettings() {
   const added = onChain !== 'checking' && onChain.kind === 'found' ? onChain.added : null;
   const signers = [text('passkey.settingsPasskey'), ...(record.second ? [record.second] : []), ...(added ? [format('passkey.settingsAdded', { owner: added.owner, threshold: String(added.threshold) })] : [])].join(', ');
   return (
-    <section className="home-section" aria-labelledby="settings-passkey" data-testid="settings-passkey">
-      <h2 id="settings-passkey">{text('passkey.settingsTitle')}</h2>
+    <section className="settings-panel" aria-labelledby="settings-passkey" data-testid="settings-passkey">
+      <h3 id="settings-passkey" tabIndex={-1}>{text('passkey.settingsTitle')}</h3>
       <p className="tier-b">{format('passkey.settingsSigners', { signers })}</p>
       {added !== null && <p className="tier-a" data-testid="settings-passkey-added-device">{text('passkey.settingsAddedThisDevice')}</p>}
       {routes.length > 0 ? (

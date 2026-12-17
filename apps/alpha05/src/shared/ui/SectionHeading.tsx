@@ -2,7 +2,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 
 /** Keep a linked heading in view as earlier sections load, until the reader interacts. */
-export function SectionHeading({ id, children }: { id: string; children: ReactNode }) {
+export function SectionHeading({ id, children, as: Heading = 'h2' }: { id: string; children: ReactNode; as?: 'h2' | 'h3' }) {
   const { hash } = useLocation();
   const ref = useRef<HTMLHeadingElement>(null);
 
@@ -35,5 +35,5 @@ export function SectionHeading({ id, children }: { id: string; children: ReactNo
     return stop;
   }, [hash, id]);
 
-  return <h2 id={id} tabIndex={-1} ref={ref}>{children}</h2>;
+  return <Heading id={id} tabIndex={-1} ref={ref}>{children}</Heading>;
 }

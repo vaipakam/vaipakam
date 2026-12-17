@@ -22,7 +22,7 @@ export function InstallApp() {
     <details className="settings-disclosure" data-testid="settings-install">
       <summary><h2>{text('install.title')}</h2></summary>
       <div className="settings-disclosure-body">
-        <div data-testid="settings-install-state" data-installed={install.installed || outcome === 'accepted' ? 'yes' : 'no'} data-prompt={install.canPrompt ? 'yes' : 'no'}>
+        <div className="settings-panel" data-testid="settings-install-state" data-installed={install.installed || outcome === 'accepted' ? 'yes' : 'no'} data-prompt={install.canPrompt ? 'yes' : 'no'}>
           {install.installed && outcome === null && <p className="tier-a">{text('install.installed')}</p>}
           {outcome === 'accepted' && <p className="tier-a">{text('install.installedNow')}</p>}
           {!install.installed && outcome !== 'accepted' && (
@@ -44,16 +44,16 @@ export function InstallApp() {
               {!install.canPrompt && outcome === null && <p className="tier-a">{text(install.ios ? 'install.ios' : 'install.notOffered')}</p>}
             </>
           )}
+          <p className="tier-a">{text('install.files')}</p>
+          <p className="tier-a">{text('install.fresh')}</p>
+          {worker.kind === 'failed' && (
+            <Notice tone="warn" tier="B">
+              {format('install.workerFailed', { reason: worker.reason })}
+            </Notice>
+          )}
+          {worker.kind === 'unsupported' && <p className="tier-b">{text('install.workerUnsupported')}</p>}
+          <WhyLink summaryKey="install.whySummary" detailKey="install.why" />
         </div>
-        <p className="tier-a">{text('install.files')}</p>
-        <p className="tier-a">{text('install.fresh')}</p>
-        {worker.kind === 'failed' && (
-          <Notice tone="warn" tier="B">
-            {format('install.workerFailed', { reason: worker.reason })}
-          </Notice>
-        )}
-        {worker.kind === 'unsupported' && <p className="tier-b">{text('install.workerUnsupported')}</p>}
-        <WhyLink summaryKey="install.whySummary" detailKey="install.why" />
       </div>
     </details>
   );

@@ -92,7 +92,7 @@ test('the fee discount turns on and off with a measured outcome; with no Terms i
   await installPlatformToken(sc);
   await sc.diamondWrite('lender', 'setVPFIDiscountConsent', [false]);
   const { page, flags } = await launchWallet('lender');
-  await page.goto('/settings');
+  await page.goto('/settings#settings-fees');
   await connectWallet(page);
   const section = page.getByTestId('settings-fees').getByRole('region', { name: 'Fee discount', exact: true });
   await expect(section).toHaveAttribute('data-consent', 'off', { timeout: 60_000 });
@@ -130,7 +130,7 @@ test('with Terms in force, turning the discount on asks for them first; turning 
   const hash = keccak256(toHex('alpha05 e2e Terms v1'));
   await sc.diamondWrite('admin', 'publishTos', [1, hash]);
   const { page } = await launchWallet('borrower');
-  await page.goto('/settings');
+  await page.goto('/settings#settings-fees');
   await connectWallet(page);
   // Declined at Connect: the wallet keeps only its close-out actions, and
   // every action that takes on more keeps its own Terms gate.
@@ -178,7 +178,7 @@ test('a paused protocol closes the toggle in both directions and names the pause
   await sc.diamondWrite('admin', 'pause');
   try {
     const { page, flags } = await launchWallet('lender');
-    await page.goto('/settings');
+    await page.goto('/settings#settings-fees');
     await connectWallet(page);
     const section = page.getByTestId('settings-fees').getByRole('region', { name: 'Fee discount', exact: true });
     await expect(section).toContainText('The protocol is paused, so this setting cannot be changed in either direction', { timeout: 60_000 });

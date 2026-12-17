@@ -2285,14 +2285,23 @@ a.btn {
 .settings-jumps {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 8px;
+  gap: 6px;
 }
 
 .settings-jumps a {
   display: inline-flex;
   align-items: center;
   min-height: var(--taptarget);
-  padding-inline: 10px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  font-size: 0.875rem;
+  text-decoration: none;
+}
+
+.settings-jumps a:hover {
+  text-decoration: underline;
 }
 
 /* Vault (ACC-20, ACC-21): full addresses stay whole and copyable, wrapped

@@ -195,8 +195,8 @@ export function Keepers({ chain, own }: { chain: SupportedChain; own: OwnStateCl
   const paused = posture.data?.paused === true;
 
   return (
-    <section className="home-section keeper-settings" aria-labelledby="settings-keepers" data-testid="settings-keepers">
-      <h2 id="settings-keepers">{text('keepers.title')}</h2>
+    <section className="settings-panel keeper-settings" aria-labelledby="settings-keepers" data-testid="settings-keepers">
+      <h3 id="settings-keepers" tabIndex={-1}>{text('keepers.title')}</h3>
       {s === null && status.state === 'failed' && (
         <Notice tone="warn" tier="A">
           {format('keepers.failed', { reason: status.error ?? 'no answer' })}{' '}
