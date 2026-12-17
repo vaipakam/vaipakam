@@ -164,9 +164,6 @@ export function VaultPage() {
                   />
                 </section>
               )}
-              {book.loans.data !== null && (slots.data !== null || slots.state === 'failed') && (
-                <BalanceLines lines={balanceLines(data.rows, slots.data, { loans: lent, complete: book.loans.data.complete })} meta={meta} slotsError={slots.data === null ? (slots.error ?? '') : null} slotsPartial={slots.data !== null && !slots.data.complete} />
-              )}
               <section className="home-section portfolio-panel" aria-labelledby="vault-holdings">
                 <div className="vault-heading vault-holdings-heading">
                   <SectionHeading id="vault-holdings">{text('vault.holdingsTitle')}</SectionHeading>
@@ -228,6 +225,9 @@ export function VaultPage() {
                 )}
                 <p className="tier-b">{text('vault.discoveryNote')}</p>
               </section>
+              {book.loans.data !== null && (slots.data !== null || slots.state === 'failed') && (
+                <BalanceLines lines={balanceLines(data.rows, slots.data, { loans: lent, complete: book.loans.data.complete })} meta={meta} slotsError={slots.data === null ? (slots.error ?? '') : null} slotsPartial={slots.data !== null && !slots.data.complete} />
+              )}
               <DisclosureCard id="vault-address" title={text('vault.address')}>
                 <p className="vault-address">
                   <AddressActions address={data.vault} explorer={chain.blockExplorer} full testId="vault-address-value" />
@@ -365,9 +365,8 @@ function BalanceLines({
 }) {
   const { text, format } = useCopy();
   if (lines.length === 0 && slotsError === null) return null;
-  return (
-    <section className="home-section portfolio-panel" aria-labelledby="vault-balances" data-testid="vault-balances">
-      <h2 id="vault-balances">{text('vault.balancesTitle')}</h2>
+  const body = (
+    <>
       <p className="tier-b">{text('vault.balancesLead')}</p>
       {slotsError !== null && <p className="tier-a">{format('vault.balancesSlotsFailed', { reason: slotsError })}</p>}
       {slotsPartial && <p className="tier-a">{text('vault.balancesSlotsPartial')}</p>}
@@ -400,6 +399,18 @@ function BalanceLines({
           );
         })}
       </ul>
+    </>
+  );
+  const title = text('vault.balancesTitle');
+  const needsAttention = slotsError !== null || slotsPartial ||
+    lines.some((line) => line.free === null || line.waiting === null || line.waiting > 0n || line.inLoansPartial);
+  if (!needsAttention) {
+    return <DisclosureCard id="vault-balances" title={title}>{body}</DisclosureCard>;
+  }
+  return (
+    <section className="home-section portfolio-panel" aria-labelledby="vault-balances" data-testid="vault-balances">
+      <h2 id="vault-balances">{title}</h2>
+      {body}
     </section>
   );
 }

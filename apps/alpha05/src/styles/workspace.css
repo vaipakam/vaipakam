@@ -466,6 +466,20 @@
   margin-block-end: 0;
 }
 
+.vault-address .address-value {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.vault-address .address-value code {
+  min-inline-size: 0;
+}
+
+.vault-address .address-value svg {
+  flex-shrink: 0;
+}
+
 .disclosure-card-body > .rows:first-child {
   margin-block-start: 0;
 }

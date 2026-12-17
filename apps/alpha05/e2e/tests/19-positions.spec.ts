@@ -109,14 +109,8 @@ test('a position received on an ended loan is stated apart under Ready to collec
   await connectWallet(page);
   const payouts = page.getByRole('region', { name: 'Ready to collect' });
   await expect(payouts).toContainText(/received from another wallet: \d+\. Claims shows whether they pay\./, { timeout: 60_000 });
-  const history = page.getByTestId('positions-history');
-  const loan = history.locator(`[data-loan-id="${loanId}"]`);
-  await expect(history).toBeVisible();
-  await expect(history).not.toHaveAttribute('open', '');
-  await expect(loan).toBeHidden();
-  await history.locator('summary').click();
-  await expect(loan).toBeVisible();
-  await expect(payouts).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Ended loans' }).locator(`[data-loan-id="${loanId}"]`)).toBeVisible();
+  await expect(page.getByTestId('positions-history')).toHaveCount(0);
 
   // Every position the visitor received is a lender one, so "Borrowed"
   // leaves nothing: not the loan, and not the unverified payout either.

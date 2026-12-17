@@ -97,6 +97,11 @@ test('the holdings show the protocol’s figures: counted, free, held by a loan,
   await expect(page.getByTestId('vault-address-value')).toBeHidden();
   await expect(page.getByTestId('vault-deposit-open')).toBeVisible();
   await expect(row.getByRole('button', { name: 'Withdraw' })).toBeVisible();
+  const balances = page.getByTestId('vault-balances');
+  await expect(balances).toBeVisible();
+  await expect(balances).not.toHaveAttribute('open', '');
+  await balances.locator('summary').click();
+  await expect(balances.getByTestId(`vault-free-${WETH.toLowerCase()}`)).toHaveText('0.02 WETH');
   await address.locator('summary').focus();
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('vault-address-value')).toBeVisible();
