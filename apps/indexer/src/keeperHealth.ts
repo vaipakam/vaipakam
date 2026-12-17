@@ -138,3 +138,26 @@ export async function handleKeeperHealth(
     });
   }
 }
+
+/** A recent matcher scan is stronger evidence than the pass switch.
+ * Filter on the current deployment even while a reset is pending. */
+export async function handleKeeperSteps(req: Request, db: D1Like, now = Math.floor(Date.now() / 1000)): Promise<Response> {
+  const chainId = parseTokenChainId(new URL(req.url).searchParams.get('chainId'));
+  const headers = { ...HEADERS, 'Cache-Control': 'no-store' };
+  if (chainId === null) return Response.json({ error: 'Invalid chainId' }, { status: 400, headers });
+  try {
+    const { results } = await db.prepare(
+      `SELECT s.pass, s.step, s.diamond, s.observed_at, s.armed
+       FROM keeper_step_status s JOIN indexer_deployment d ON d.chain_id = s.chain_id
+       WHERE s.chain_id = ? AND d.reset_pending = 0 AND lower(d.diamond) = s.diamond
+         AND s.pass = 'matcher' AND s.step = 'roll'`
+    ).bind(chainId).all<{ pass: string; step: string; diamond: string; observed_at: number; armed: number }>();
+    const steps = (results ?? []).map(({ pass, step, diamond, observed_at: observedAt, armed }) => ({
+      pass, step, diamond, observedAt, armed: armed === 1,
+      running: armed === 1 && Number.isSafeInteger(observedAt) && observedAt <= now && now - observedAt <= KEEPER_POSTURE_MIN_STALE_SEC,
+    }));
+    return Response.json({ chainId, staleAfterSeconds: KEEPER_POSTURE_MIN_STALE_SEC, steps }, { headers });
+  } catch {
+    return Response.json({ error: 'unavailable' }, { status: 503, headers });
+  }
+}

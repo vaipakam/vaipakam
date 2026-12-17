@@ -11,6 +11,7 @@ import { WhyLink } from '../../shared/help/WhyLink';
 import { loadLastPair, saveLastPair, suggestedAssets } from '../../shared/offers/assets';
 import { readMatches } from '../../shared/offers/matches';
 import { MatchingOffers, type MatchesView } from '../../shared/offers/MatchingOffers';
+import { PairBrowser } from '../../shared/markets/PairBrowser';
 import { PairPicker } from '../../shared/offers/PairPicker';
 import { useScreenChain } from '../../shared/reads/chainRead';
 import { useTokenMeta } from '../../shared/reads/tokens';
@@ -110,6 +111,7 @@ export function LendPage() {
   const [autoComposing, setAutoComposing] = useStoredValue<boolean>(`${AUTOLEND_KEY}:composing`);
   const [autoDraft, setAutoDraft] = useStoredValue<AutoLendDraft>(`${AUTOLEND_KEY}:draft`);
   const [pendingAuto, setPendingAuto] = useStoredValue<AutoLendDraft>(`${AUTOLEND_KEY}:pending`);
+  const [marketEnd, setMarketEnd] = useState<{ key: string; date: string } | null>(null);
   const [, setAutoTyped] = useStoredValue<AutoLendInput>(`${AUTOLEND_KEY}:input`);
   const [, setAutoPreset] = useStoredValue<LendPreset>(`${AUTOLEND_KEY}:preset`);
   const [, setAutoBalanceChoice] = useStoredValue<string>(AUTOLEND_BALANCE_CHOICE_KEY);
@@ -222,6 +224,7 @@ export function LendPage() {
   // the defaults (the review still reads the record it replaces).
   const prefillPending = lendChoice.state === 'reading' || (stopped !== null && lendingDecimals === null && !decimalsUnread);
 
+  const marketId = [chain?.chainId, address, pair.lending, pair.collateral].join(':');
   const termsUnknown = connected && walletChain !== null && terms.state === 'failed';
   const takeDisabled = !connected || walletChain === null || terms.state !== 'ready' || termsOpen;
   // Auto-lend is new exposure too (OFF-35): Terms are accepted first.
@@ -259,7 +262,16 @@ export function LendPage() {
           <Link to="/lend/now" data-testid="lend-now-link">{text('lend.lendNowLink')}</Link>
         </p>
       )}
-      <StepNav label={text('lend.stepsLabel')} steps={[text('lend.stepPair'), text('lend.stepOffer'), text('lend.stepReview'), text('lend.stepSign')]} current={step} />
+      {chain && !flowOpen && (
+        <PairBrowser pair={pair} key={'markets-' + chain.chainId} chain={chain} borrow={false} viewer={connected ? address : undefined} onPick={setPair}
+          applyDate={walletChain && offerPair && own && !prefillPending && !stopped && !takeDisabled && armContext === null && lendChoice.data?.posture === 'on' && !lendChoice.data.has ? (date) => {
+            setMarketEnd({ key: marketId, date });
+            setAutoTyped((prev) => prev && { ...prev, setPeriod: true, lendUntil: date });
+            chooseRuns('keep');
+            setAutoComposing(true);
+          } : undefined} />
+      )}
+      {connected && <StepNav label={text('lend.stepsLabel')} steps={[text('lend.stepPair'), text('lend.stepOffer'), text('lend.stepReview'), text('lend.stepSign')]} current={step} />}
       {!connected && <p className="tier-b">{text('lend.connect')}</p>}
       {connected && walletChain === null && <p className="tier-b">{text('lend.unsupported')}</p>}
       {termsUnknown && (
@@ -328,12 +340,14 @@ export function LendPage() {
               lending={offerPair.lending}
               collateral={offerPair.collateral}
               meta={meta}
+              initialEnd={marketEnd?.key === marketId ? marketEnd.date : undefined}
               prefill={stoppedPrefill ?? undefined}
               prefillSolverOnly={stopped?.requiresKeeperAuth === true}
               onReview={reviewAuto}
-              onCancel={() => setAutoComposing(null)}
+              onCancel={() => { setMarketEnd(null); setAutoComposing(null); }}
               onOneTime={() => {
                 setAutoComposing(null);
+                setMarketEnd(null);
                 chooseRuns('once');
                 setComposing(true);
               }}
@@ -357,6 +371,7 @@ export function LendPage() {
             onClose={(recorded) => {
               setAutoDraft(null);
               setAutoComposing(null);
+              setMarketEnd(null);
               if (recorded) {
                 setAutoTyped(null);
                 setAutoPreset(null);

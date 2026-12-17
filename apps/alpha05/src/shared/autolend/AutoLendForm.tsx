@@ -9,6 +9,7 @@ import { readWalletFunds } from '../offers/reads';
 import { assetName, tokenAmount, type TokenMetaMap } from '../reads/tokens';
 import { useOwnRead } from '../reads/useOwnRead';
 import { useStoredValue } from '../tx/txStore';
+import { useNow } from '../ui/useNow';
 import { FormField } from '../ui/FormField';
 import {
   autoLendDraft,
@@ -16,6 +17,7 @@ import {
   DEFAULT_AUTOLEND_INPUT,
   FIRST_SLOT,
   localToday,
+  daysUntil,
   parseAutoLend,
   type AutoLendDraft,
   type AutoLendError,
@@ -24,6 +26,9 @@ import {
 } from './autoLend';
 import { loadRemembered, openingPreset, readPresetFacts, readRollRunner, saveRemembered, type LendPreset } from './preset';
 import { useWorldRail } from '../reads/world/WorldRailContext';
+import { parseDays, parseRateBps } from '../post/postModel';
+import { formatBps } from '../ui/format';
+import { linkedFloor, parseMargin, readTermRates } from './pricing';
 import { PresetChoices } from './PresetChoices';
 
 type Hex = `0x${string}`;
@@ -50,6 +55,7 @@ interface AutoLendFormProps {
    *  the protocol still records for it, which the form opens on (the money
    *  is never prefilled). */
   prefill?: AutoLendInput;
+  initialEnd?: string;
   /** #4100 — the stopped record a start again restores keeps fills to the
    *  services the lender allowed: the instant market's switches are off. */
   prefillSolverOnly?: boolean;
@@ -66,7 +72,7 @@ interface AutoLendFormProps {
  * is checked against the network's live maximum. The typed form is kept,
  * so a navigation away or a review closed to change a figure keeps it.
  */
-export function AutoLendForm({ chain, own, lending, collateral, meta, onReview, onCancel, flowKey = AUTOLEND_KEY, change, prefill, prefillSolverOnly = false, onOneTime }: AutoLendFormProps) {
+export function AutoLendForm({ chain, own, lending, collateral, meta, onReview, onCancel, flowKey = AUTOLEND_KEY, change, prefill, initialEnd, prefillSolverOnly = false, onOneTime }: AutoLendFormProps) {
   const { text, format } = useCopy();
   const { isAdvanced } = useMode();
   const isChange = change !== undefined;
@@ -78,7 +84,7 @@ export function AutoLendForm({ chain, own, lending, collateral, meta, onReview, 
   // record in place: money may be added or not, and a limit left empty keeps
   // the recorded one (the review reads that record as its base).
   const replaces = isChange || opening !== undefined;
-  const input = stored ?? change?.initial ?? opening ?? { ...DEFAULT_AUTOLEND_INPUT, proRata: remembered?.preset.proRata ?? DEFAULT_AUTOLEND_INPUT.proRata };
+  const input = stored ?? change?.initial ?? opening ?? { ...DEFAULT_AUTOLEND_INPUT, ...(initialEnd && { setPeriod: true, lendUntil: initialEnd, byDateOnly: true }), proRata: remembered?.preset.proRata ?? DEFAULT_AUTOLEND_INPUT.proRata };
   const set = (patch: Partial<AutoLendInput>) => setStored({ ...input, ...patch });
   const [touched, setTouched] = useState<Partial<Record<AutoLendField, boolean>>>({});
   const [asked, setAsked] = useState(false);
@@ -109,16 +115,30 @@ export function AutoLendForm({ chain, own, lending, collateral, meta, onReview, 
   const decimals = meta?.[lending.toLowerCase()]?.decimals ?? null;
   const symbol = assetName(lending, meta);
   const maxDays = reads.data?.maxDays ?? null;
-  const today = localToday();
+  const now = useNow();
+  const today = localToday(new Date(now));
+  const dateOnly = input.setPeriod && input.byDateOnly && !replaces;
+  const days = dateOnly ? daysUntil(input.lendUntil, now, maxDays ?? 0) : input.days;
   const sharedBalance = shared.state === 'ready' && shared.error === null ? shared.data : null;
   const sharedAvailable = sharedBalance !== null && sharedBalance > 0n;
   const parsed = decimals !== null && maxDays !== null && (!useExisting || sharedAvailable)
-    ? parseAutoLend(input, decimals, maxDays, isAdvanced, today, replaces, useExisting ? sharedBalance : null)
+    ? parseAutoLend({ ...input, days }, decimals, maxDays, isAdvanced, today, replaces, useExisting ? sharedBalance : null)
     : null;
+  const mode = input.pricingMode ?? (replaces ? 'keep' : 'fixed');
+  const term = parseDays(days, maxDays ?? 0);
+  const duration = term.ok ? term.value : 0;
+  const margin = parseMargin(input.margin ?? '0');
+  const minimum = parseRateBps(input.rate);
+  const floor = minimum.ok ? minimum.value : minimum.error === 'zero' ? 0n : null;
+  const rates = useOwnRead(['autolend', 'termRates', lending, duration],
+    c => readTermRates(c, diamond, lending, duration), { enabled: mode === 'market' && duration > 0 });
+  const unavailable = mode === 'market' && duration > 0 &&
+    (rates.error !== null || !rates.data?.some(r => r.bps !== null));
   const errors = parsed && !parsed.ok ? parsed.errors : {};
 
   const errorText = (field: AutoLendField, e: AutoLendError | undefined): string | null => {
     if (e === undefined || !show(field)) return null;
+    if (field === 'margin') return text('autoLend.marginError');
     const percent = field === 'rate' || field === 'ltv';
     switch (e) {
       case 'empty':
@@ -142,7 +162,7 @@ export function AutoLendForm({ chain, own, lending, collateral, meta, onReview, 
 
   const confirm = () => {
     setAsked(true);
-    if (!parsed || !parsed.ok) return;
+    if (!parsed || !parsed.ok || unavailable) return;
     if (isChange) {
       onReview(autoLendDraft(lending, collateral, parsed.parsed, true, change.slot));
       return;
@@ -218,12 +238,33 @@ export function AutoLendForm({ chain, own, lending, collateral, meta, onReview, 
         input.amount,
         (v) => set({ amount: v }),
       )}
-      {field('rate', text('autoLend.rateLabel'), text('autoLend.rateHint'), input.rate, (v) => set({ rate: v }))}
+      <div className="field">
+        <label htmlFor="autolend-pricing">{text('autoLend.pricing')}</label>
+        <select id="autolend-pricing" data-testid="autolend-pricing" value={mode}
+          onChange={e => set({ pricingMode: e.target.value as AutoLendInput['pricingMode'] })}>
+          {replaces && <option value="keep">{text('autoLend.keepPricing')}</option>}
+          <option value="fixed">{text('autoLend.fixedPricing')}</option>
+          <option value="market">{text('autoLend.marketPricing')}</option>
+        </select>
+      </div>
+      {field('rate', text('autoLend.rateLabel'), text(mode === 'market' ? 'autoLend.marketHint' : mode === 'keep' ? 'autoLend.keepHint' : 'autoLend.rateHint'), input.rate, (v) => set({ rate: v }))}
+      {mode === 'market' && <>
+        {field('margin', text('autoLend.marginLabel'), text('autoLend.marginHint'), input.margin ?? '0', v => set({ margin: v }))}
+        <div className="field" role="status" data-testid="autolend-reference">
+          <strong>{text('autoLend.referenceTitle')}</strong>
+          {duration > 0 && (rates.error ? <p>{text('autoLend.readFailed')}</p> : !rates.data ? <p>{text('autoLend.readingRates')}</p> :
+            rates.data.map(({ term, bps }) => <p key={term}>
+              {format('autoLend.termQuote', { days: String(term), rate: bps === null ? text('autoLend.noRate') : formatBps(bps) + '%' })}
+              {bps !== null && margin !== null && floor !== null && ' · ' + format('autoLend.todayFloor', { rate: formatBps(linkedFloor(bps, margin, floor)) })}
+            </p>))}
+          <small>{text('autoLend.marketWait')}</small>
+          {unavailable && rates.state !== 'reading' && <p>{text('autoLend.pickFixed')}</p>}
+        </div>
+      </>}
       {field('ltv', text('autoLend.ltvLabel'), text('autoLend.ltvHint'), input.ltv, (v) => set({ ltv: v }))}
-      {field('days', text('autoLend.daysLabel'), format('autoLend.daysHint', { max: String(maxDays ?? '…') }), input.days, (v) => set({ days: v }), 'numeric')}
       <div className="field field-check">
         <label>
-          <input type="checkbox" checked={input.setPeriod} onChange={(e) => set({ setPeriod: e.target.checked })} data-testid="autolend-setPeriod" />
+          <input type="checkbox" checked={input.setPeriod} onChange={(e) => set({ setPeriod: e.target.checked, byDateOnly: !replaces && !isAdvanced && input.days === DEFAULT_AUTOLEND_INPUT.days })} data-testid="autolend-setPeriod" />
           <span>{text('autoLend.setPeriodLabel')}</span>
         </label>
         <p className="tier-a field-hint" data-testid="autolend-setPeriod-hint">
@@ -231,7 +272,7 @@ export function AutoLendForm({ chain, own, lending, collateral, meta, onReview, 
         </p>
       </div>
       {input.setPeriod && (
-        <FormField label={text('autoLend.untilLabel')} hint={text('autoLend.untilHint')} error={errorText('lendUntil', errors.lendUntil)}>
+        <FormField label={text('autoLend.untilLabel')} hint={text('autoLend.untilHint')} error={errorText('lendUntil', errors.lendUntil) ?? (dateOnly && input.lendUntil && maxDays && !days ? text('autoLend.tooSoon') : null)}>
           {({ id, describedBy, invalid }) => (
             <input
               id={id}
@@ -246,6 +287,14 @@ export function AutoLendForm({ chain, own, lending, collateral, meta, onReview, 
             />
           )}
         </FormField>
+      )}
+      {dateOnly ? (
+        <div className="field">
+          {days && <p className="tier-a">{format('autoLend.window', { days })}</p>}
+          <button type="button" className="btn" onClick={() => set({ byDateOnly: false, days: days || input.days })}>{text('autoLend.capTerm')}</button>
+        </div>
+      ) : (
+        field('days', text('autoLend.daysLabel'), format('autoLend.daysHint', { max: String(maxDays ?? '…') }), input.days, (v) => set({ days: v }), 'numeric')
       )}
       {isChange ? (
         <div className="field field-check">
@@ -280,7 +329,7 @@ export function AutoLendForm({ chain, own, lending, collateral, meta, onReview, 
       )}
       {reads.error !== null && reads.data === null && <p className="tier-a">{format('flow.unreadable', { reason: reads.error })}</p>}
       <p className="actions">
-        <button type="submit" className="btn btn-primary" disabled={parsed === null} data-testid="autolend-review">
+        <button type="submit" className="btn btn-primary" disabled={parsed === null || unavailable} data-testid="autolend-review">
           {text('autoLend.review')}
         </button>
         <button type="button" className="btn" onClick={onCancel}>

@@ -69,6 +69,8 @@ export function chainBookRow(o: StoredOffer): BookRow {
     collateralAmount: o.collateralAmount,
     collateralAmountMax: o.offerType === OFFER_TYPE_LENDER ? o.collateralAmount : o.collateralAmountMax,
     durationDays: o.durationDays,
+    useFullTermInterest: o.useFullTermInterest,
+    fillMode: o.fillMode,
     tokenId: o.tokenId,
     quantity: o.quantity,
     collateralTokenId: o.collateralTokenId,

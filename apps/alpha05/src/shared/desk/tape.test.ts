@@ -208,3 +208,11 @@ describe('your open offers on the ladder (OFF-75)', () => {
     expect(ownOrders(l, LENDER)).toEqual([]);
   });
 });
+
+it('requests daily opening rates for short chart ranges without widening the window', async () => {
+  const ix = indexer([{ buckets: [], unplaced: UNPLACED, truncated: false }]);
+  const history = await readCandles(ix, 84532, MARKET, '7d', true);
+  expect(ix.paths[0]).toContain('interval=1d');
+  expect(ix.paths[0]).toContain('range=7d');
+  expect(history.stepSec).toBe(86400);
+});

@@ -1075,3 +1075,13 @@
   margin: 24px auto;
   max-width: var(--content-max);
 }
+
+.lend-choice fieldset small {
+  display: block;
+  margin-top: 4px;
+  font-size: .875rem;
+  font-weight: 400;
+}
+@media (max-width: 620px) {
+  .lend-choice fieldset { grid-template-columns: 1fr; }
+}

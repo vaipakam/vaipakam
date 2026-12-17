@@ -81,7 +81,7 @@ import { handleFlashFees } from './statement/flashFeesRoute';
 import { handleIngestHealth } from './healthRoutes';
 import { handleFailedTxHealth, handleFailedTxState, handleFailedTxWrite, pruneOldFailedTx } from './failedTx';
 import { handleAssetRankings } from './assetRankings';
-import { handleKeeperHealth } from './keeperHealth';
+import { handleKeeperHealth, handleKeeperSteps } from './keeperHealth';
 import { handleAssetIssuerPowers } from './issuerPowers';
 import { handlePublicFeed, handlePublicFeedPreflight, isPublicFeedPath } from './publicFeed';
 import {
@@ -710,6 +710,11 @@ const worker = {
     // #4584 — whether each keeper pass is on, as the keeper last reported it
     // (keeper_pass_posture). D1 only, before `resolveEnv`, like the other
     // health reads.
+    if (url.pathname === '/keeper/steps') {
+      if (req.method === 'OPTIONS') return handleOffersPreflight();
+      if (req.method === 'GET') return handleKeeperSteps(req, earlyRouteEnv(env).DB);
+      return new Response('Not found', { status: 404 });
+    }
     if (url.pathname === '/health/keeper') {
       if (req.method === 'OPTIONS') return handleOffersPreflight();
       if (req.method === 'GET') return handleKeeperHealth(req, earlyRouteEnv(env).DB);
