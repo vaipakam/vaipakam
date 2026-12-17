@@ -440,10 +440,41 @@
   overflow-wrap: anywhere;
 }
 
-.settings-panel > h3 {
-  margin: 0 0 8px;
+.settings-topic,
+.settings-topic-heading,
+.settings-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-topic {
+  display: inline-flex;
+  min-inline-size: 0;
+}
+
+.settings-topic svg {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.settings-topic-heading,
+.settings-controls {
+  flex-wrap: wrap;
+}
+
+.settings-topic-heading > :is(h3, h2) {
+  margin: 0;
+}
+
+.settings-panel > h3,
+.settings-panel > .settings-topic-heading > h3 {
   color: var(--text-strong);
   font-size: 1rem;
+}
+
+.settings-panel > h3 {
+  margin: 0 0 8px;
 }
 
 .settings-panel > :first-child {

@@ -54,27 +54,38 @@ test('without a wallet: reached from the navigation; mode, theme and language ap
   // Mode: the page's switch and the reader's choice agree after a reload.
   const mode = page.getByTestId('settings-mode');
   await mode.getByRole('button', { name: 'Advanced' }).click();
-  await expect(mode).toContainText('Advanced adds exit and settlement tools');
+  await expect(mode.getByRole('button', { name: 'Advanced' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(mode).not.toContainText('Advanced adds');
+  const modeHelp = mode.getByRole('button', { name: 'Why?' });
+  await modeHelp.click();
+  await expect(page.getByRole('dialog')).toContainText('Advanced adds the exit and settlement tools');
+  await page.keyboard.press('Escape');
+  await expect(modeHelp).toBeFocused();
   await page.reload();
   await expect(mode.getByRole('button', { name: 'Advanced' })).toHaveAttribute('aria-pressed', 'true');
   await mode.getByRole('button', { name: 'Basic' }).click();
-  await expect(mode).toContainText('Basic shows what most people need');
+  await expect(mode.getByRole('button', { name: 'Basic' })).toHaveAttribute('aria-pressed', 'true');
 
   // Theme: a choice stamps the page and is kept; System follows the device.
   await page.emulateMedia({ colorScheme: 'light' });
   await page.getByTestId('settings-theme-dark').click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await expect(page.getByTestId('settings-theme-state')).toContainText('Dark, chosen here');
+  await expect(page.getByTestId('settings-theme-dark')).toHaveAttribute('aria-pressed', 'true');
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await page.getByTestId('settings-theme-system').click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-  await expect(page.getByTestId('settings-theme-state')).toContainText('Following your device, which is in Light mode now.');
+  await expect(page.getByTestId('settings-theme-state')).toContainText('Using your device theme (Light).');
 
   // Language: ten offered; one not translated yet says it shows English.
   const select = page.getByTestId('settings-language-select');
   await expect(select.locator('option')).toHaveCount(10);
-  await expect(page.getByTestId('settings-language-state')).toContainText('This app is translated into the language chosen.');
+  const language = page.getByTestId('settings-language');
+  await expect(language.locator('legend svg')).toHaveAttribute('aria-hidden', 'true');
+  await language.getByRole('button', { name: 'Why?' }).click();
+  await expect(page.getByRole('dialog', { name: 'Language' })).toContainText('applies across Vaipakam sites');
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('settings-language-state')).toHaveCount(0);
   await select.selectOption('es');
   await expect(page.getByTestId('settings-language-state')).toContainText('not translated into that language yet, so it shows English');
   // The page declares the language its text is in, which is still English.
@@ -82,7 +93,7 @@ test('without a wallet: reached from the navigation; mode, theme and language ap
   await page.reload();
   await expect(page.getByTestId('settings-language-select')).toHaveValue('es');
   await page.getByTestId('settings-language-select').selectOption('en');
-  await expect(page.getByTestId('settings-language-state')).toContainText('This app is translated into the language chosen.');
+  await expect(page.getByTestId('settings-language-state')).toHaveCount(0);
 
   // Without a wallet: no Terms read, no fee setting; privacy said plainly.
   await expect(page.getByTestId('settings-legal')).toContainText('Connect a wallet to see which Terms it has accepted.');
@@ -109,7 +120,7 @@ test('without a wallet: reached from the navigation; mode, theme and language ap
   expect(Object.keys(body.records).every((k) => k.startsWith('app.') || k.startsWith('alpha05.') || k.startsWith('vaipakam:language'))).toBe(true);
   await erase(page);
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-  await expect(page.getByTestId('settings-theme-state')).toContainText('Following your device');
+  await expect(page.getByTestId('settings-theme-state')).toContainText('Using your device theme');
   await expect(page.getByTestId('settings-mode').getByRole('button', { name: 'Basic' })).toHaveAttribute('aria-pressed', 'true');
   await expect(privacy).toHaveAttribute('open', '');
   await expect(page.getByTestId('settings-data-report')).toBeVisible();

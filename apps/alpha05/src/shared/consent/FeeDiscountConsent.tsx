@@ -35,7 +35,7 @@ type Hex = `0x${string}`;
  * platform token installed, no holding discount exists, so the section says
  * fees are charged in full and offers no setting.
  */
-export function FeeDiscountConsent() {
+export function FeeDiscountConsent({ heading }: { heading?: ReactNode } = {}) {
   const { text, format } = useCopy();
   const config = useConfig();
   const own = useOwnStateClient();
@@ -80,7 +80,7 @@ export function FeeDiscountConsent() {
   if (hold === 'none') {
     return (
       <section className="home-section consent" aria-labelledby="consent-title" data-consent="no-hold-discount">
-        <h2 id="consent-title">{text('consent.title')}</h2>
+        <h2 id="consent-title">{heading ?? text('consent.title')}</h2>
         <p className="tier-b" data-testid="consent-no-hold-discount">
           {text('consent.noHoldDiscount')}
         </p>
@@ -193,7 +193,7 @@ export function FeeDiscountConsent() {
 
   return (
     <section className="home-section consent" aria-labelledby="consent-title" data-consent={current === null ? 'unknown' : current ? 'on' : 'off'}>
-      <h2 id="consent-title">{text('consent.title')}</h2>
+      <h2 id="consent-title">{heading ?? text('consent.title')}</h2>
       {consent.state === 'reading' && <p className="tier-b">{text('consent.reading')}</p>}
       {consent.state === 'failed' && (
         <Notice tone="warn" tier="A">

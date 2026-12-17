@@ -9,6 +9,7 @@ import { selectorOf, useCapabilities } from '../../shared/capability/CapabilityC
 import { useCopy } from '../../shared/copy/useCopy';
 import { refusalFromError } from '../../shared/eligibility/refusal';
 import { WhyLink } from '../../shared/help/WhyLink';
+import { SettingsTopic } from './SettingsTopic';
 import { useOwnRead } from '../../shared/reads/useOwnRead';
 import { PLAN_SIGNATURES, RISK_ACCESS_ABI, STRICT_SIGNATURE, readRiskSettings, type RiskSettings as Settings } from '../../shared/risk/riskAccess';
 import { levelName } from '../../shared/risk/riskReceipt';
@@ -151,7 +152,10 @@ export function RiskSettings({ chain, own }: { chain: SupportedChain; own: OwnSt
 
   return (
     <section className="settings-panel" aria-labelledby="settings-risk" data-testid="settings-risk">
-      <h3 id="settings-risk" tabIndex={-1}>{text('riskSettings.title')}</h3>
+      <div className="settings-topic-heading">
+        <h3 id="settings-risk" tabIndex={-1}><SettingsTopic icon="risk">{text('riskSettings.title')}</SettingsTopic></h3>
+        <WhyLink summaryKey="risk.whySummary" detailKey="risk.why" contextId="settings-risk" />
+      </div>
       {s === null && status.state === 'failed' && (
         <Notice tone="warn" tier="A">
           {format('risk.failed', { reason: status.error ?? 'no answer' })}{' '}
@@ -198,7 +202,6 @@ export function RiskSettings({ chain, own }: { chain: SupportedChain; own: OwnSt
           />
         </div>
       )}
-      <WhyLink summaryKey="risk.whySummary" detailKey="risk.why" />
     </section>
   );
 }

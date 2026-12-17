@@ -4,6 +4,7 @@ import { WhyLink } from '../../shared/help/WhyLink';
 import { promptInstall, useInstall } from '../../shared/install/install';
 import { DisclosureCard } from '../../shared/ui/DisclosureCard';
 import { Notice } from '../../shared/ui/Notice';
+import { SettingsTopic } from './SettingsTopic';
 
 /**
  * Settings › Install the app (ACC-11, RB-INSTALL). The browser's own install
@@ -20,13 +21,12 @@ export function InstallApp() {
   const worker = install.worker;
 
   return (
-    <DisclosureCard testId="settings-install" title={text('install.title')}>
+    <DisclosureCard id="settings-install-heading" testId="settings-install" title={<SettingsTopic icon="install">{text('install.title')}</SettingsTopic>}>
       <div className="settings-panel" data-testid="settings-install-state" data-installed={install.installed || outcome === 'accepted' ? 'yes' : 'no'} data-prompt={install.canPrompt ? 'yes' : 'no'}>
         {install.installed && outcome === null && <p className="tier-a">{text('install.installed')}</p>}
         {outcome === 'accepted' && <p className="tier-a">{text('install.installedNow')}</p>}
         {!install.installed && outcome !== 'accepted' && (
           <>
-            <p className="tier-b">{text('install.lead')}</p>
             {install.canPrompt && (
               <p className="actions">
                 <button
@@ -51,7 +51,7 @@ export function InstallApp() {
           </Notice>
         )}
         {worker.kind === 'unsupported' && <p className="tier-b">{text('install.workerUnsupported')}</p>}
-        <WhyLink summaryKey="install.whySummary" detailKey="install.why" />
+        <WhyLink summaryKey="install.whySummary" detailKey="install.why" contextId="settings-install-heading" />
       </div>
     </DisclosureCard>
   );

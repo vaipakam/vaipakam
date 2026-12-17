@@ -8,6 +8,7 @@ import { revokeReceipt, rowAsset, rowReach } from '../../shared/approvals/approv
 import { useCopy } from '../../shared/copy/useCopy';
 import { refusalFromError } from '../../shared/eligibility/refusal';
 import { WhyLink } from '../../shared/help/WhyLink';
+import { SettingsTopic } from './SettingsTopic';
 import { parsePasted } from '../../shared/offers/assets';
 import { useOwnRead } from '../../shared/reads/useOwnRead';
 import { useTokenMeta } from '../../shared/reads/tokens';
@@ -165,7 +166,10 @@ export function Approvals({ chain, own }: { chain: SupportedChain; own: OwnState
 
   return (
     <section className="settings-panel" aria-labelledby="settings-approvals" data-testid="settings-approvals">
-      <SectionHeading id="settings-approvals" as="h3">{text('approvals.title')}</SectionHeading>
+      <div className="settings-topic-heading">
+        <SectionHeading id="settings-approvals" as="h3"><SettingsTopic icon="approvals">{text('approvals.title')}</SettingsTopic></SectionHeading>
+        <WhyLink summaryKey="approvals.whySummary" detailKey="approvals.why" contextId="settings-approvals" />
+      </div>
       <p className="tier-b">{format('approvals.lead', { chain: chain.name })}</p>
       {s === null && scan.state === 'failed' && (
         <Notice tone="warn" tier="A">
@@ -260,7 +264,6 @@ export function Approvals({ chain, own }: { chain: SupportedChain; own: OwnState
           />
         </div>
       )}
-      <WhyLink summaryKey="approvals.whySummary" detailKey="approvals.why" />
     </section>
   );
 }

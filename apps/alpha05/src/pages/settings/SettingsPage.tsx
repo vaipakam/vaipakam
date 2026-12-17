@@ -23,6 +23,7 @@ import { DataRights } from './DataRights';
 import { RiskSettings } from './RiskSettings';
 import { PasskeySettings } from './PasskeySettings';
 import { ViewLinks } from './ViewLinks';
+import { SettingsTopic } from './SettingsTopic';
 
 const THEMES: readonly ThemePreference[] = ['system', 'light', 'dark'];
 const THEME_KEY = { system: 'settings.themeSystem', light: 'settings.themeLight', dark: 'settings.themeDark' } as const;
@@ -88,92 +89,95 @@ export function SettingsPage() {
         {own && chain && <Link to="#settings-automation">{text('settings.automationTitle')}</Link>}
       </nav>
 
-      <DisclosureCard id="settings-display" title={text('settings.displayTitle')} defaultOpen>
-        <p className="tier-b">{text('settings.displayLead')}</p>
-
+      <DisclosureCard id="settings-display" title={<SettingsTopic icon="display">{text('settings.displayTitle')}</SettingsTopic>} defaultOpen>
         <fieldset className="settings-row" data-testid="settings-mode">
-          <legend>{text('settings.modeTitle')}</legend>
-          <div className="segment" role="group" aria-label={text('settings.modeTitle')}>
-            <button type="button" aria-pressed={mode === 'basic'} onClick={() => setMode('basic')}>
-              {text('shell.modeBasic')}
-            </button>
-            <button type="button" aria-pressed={mode === 'advanced'} onClick={() => setMode('advanced')}>
-              {text('shell.modeAdvanced')}
-            </button>
+          <legend id="settings-mode-label"><SettingsTopic icon="mode">{text('settings.modeTitle')}</SettingsTopic></legend>
+          <div className="settings-controls">
+            <div className="segment" role="group" aria-label={text('settings.modeTitle')}>
+              <button type="button" aria-pressed={mode === 'basic'} onClick={() => setMode('basic')}>
+                {text('shell.modeBasic')}
+              </button>
+              <button type="button" aria-pressed={mode === 'advanced'} onClick={() => setMode('advanced')}>
+                {text('shell.modeAdvanced')}
+              </button>
+            </div>
+            <WhyLink summaryKey="settings.modeWhySummary" detailKey="shell.modeWhy" contextId="settings-mode-label" />
           </div>
-          <p className="tier-b">{text(mode === 'advanced' ? 'settings.modeAdvanced' : 'settings.modeBasic')}</p>
-          <WhyLink summaryKey="settings.modeWhySummary" detailKey="shell.modeWhy" />
         </fieldset>
 
         <fieldset className="settings-row" data-testid="settings-theme">
-          <legend>{text('settings.themeTitle')}</legend>
-          <div className="segment" role="group" aria-label={text('settings.themeTitle')}>
-            {THEMES.map((t) => (
-              <button key={t} type="button" aria-pressed={preference === t} onClick={() => setPreference(t)} data-testid={`settings-theme-${t}`}>
-                {text(THEME_KEY[t])}
-              </button>
-            ))}
+          <legend id="settings-theme-label"><SettingsTopic icon="theme">{text('settings.themeTitle')}</SettingsTopic></legend>
+          <div className="settings-controls">
+            <div className="segment" role="group" aria-label={text('settings.themeTitle')}>
+              {THEMES.map((t) => (
+                <button key={t} type="button" aria-pressed={preference === t} onClick={() => setPreference(t)} data-testid={`settings-theme-${t}`}>
+                  {text(THEME_KEY[t])}
+                </button>
+              ))}
+            </div>
+            <WhyLink summaryKey="settings.themeTitle" detailKey="settings.themeWhy" contextId="settings-theme-label" />
           </div>
-          <p className="tier-b" data-testid="settings-theme-state">
-            {preference === 'system'
-              ? format('settings.themeFollows', { theme: text(THEME_KEY[resolved]) })
-              : format('settings.themeChosen', { theme: text(THEME_KEY[preference]) })}
-          </p>
+          {preference === 'system' && (
+            <p className="tier-b" data-testid="settings-theme-state">
+              {format('settings.themeFollows', { theme: text(THEME_KEY[resolved]) })}
+            </p>
+          )}
         </fieldset>
 
         <fieldset className="settings-row" data-testid="settings-language">
-          <legend>{text('settings.languageTitle')}</legend>
-          <label className="select">
-            <span className="sr-only">{text('settings.languageTitle')}</span>
-            <select value={current} onChange={(e) => void i18n.changeLanguage(e.target.value)} data-testid="settings-language-select">
-              {LANGUAGES.map((l) => (
-                <option key={l.code} value={l.code} lang={l.code}>
-                  {l.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <p className="tier-b" data-testid="settings-language-state">
-            {text(translated ? 'settings.languageTranslated' : 'settings.languageEnglish')}
-          </p>
-          <p className="tier-b">{text('settings.languageStored')}</p>
+          <legend id="settings-language-label"><SettingsTopic icon="language">{text('settings.languageTitle')}</SettingsTopic></legend>
+          <div className="settings-controls">
+            <label className="select">
+              <span className="sr-only">{text('settings.languageTitle')}</span>
+              <select value={current} onChange={(e) => void i18n.changeLanguage(e.target.value)} data-testid="settings-language-select">
+                {LANGUAGES.map((l) => (
+                  <option key={l.code} value={l.code} lang={l.code}>
+                    {l.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <WhyLink summaryKey="settings.languageTitle" detailKey="settings.languageWhy" contextId="settings-language-label" />
+          </div>
+          {!translated && <p className="tier-a" data-testid="settings-language-state">{text('settings.languageEnglish')}</p>}
         </fieldset>
       </DisclosureCard>
 
-      <DisclosureCard id="settings-wallet" title={text('settings.walletTitle')}>
+      <DisclosureCard id="settings-wallet" title={<SettingsTopic icon="wallet">{text('settings.walletTitle')}</SettingsTopic>}>
         {own && chain && <RiskSettings chain={chain} own={own} />}
         {own && chain && <Approvals chain={chain} own={own} />}
         <PasskeySettings />
 
         {own && chain && (
           <div className="settings-panel" id="settings-fees" tabIndex={-1} data-testid="settings-fees">
-            <FeeDiscountConsent />
+            <FeeDiscountConsent heading={<SettingsTopic icon="fees">{text('consent.title')}</SettingsTopic>} />
           </div>
         )}
 
         <section className="settings-panel" aria-labelledby="settings-legal" data-testid="settings-legal">
-          <h3 id="settings-legal" tabIndex={-1}>{text('settings.legalTitle')}</h3>
+          <h3 id="settings-legal" tabIndex={-1}><SettingsTopic icon="terms">{text('settings.legalTitle')}</SettingsTopic></h3>
           {status !== 'connected' && <p className="tier-b">{text('settings.legalConnect')}</p>}
           {status === 'connected' && chain === null && <p className="tier-b">{text('settings.unsupportedChain')}</p>}
           {own && chain && <TermsStatus chainName={chain.name} />}
         </section>
       </DisclosureCard>
 
-      <DisclosureCard id="settings-alerts" title={text('settings.alertsTitle')}>
-        <div className="settings-panel">
-          <p className="tier-b">{text('settings.alertsLead')}</p>
+      <DisclosureCard id="settings-alerts" title={<SettingsTopic icon="alerts">{text('settings.alertsTitle')}</SettingsTopic>}>
+        <div className="settings-panel settings-controls">
           <Link className="btn" to="/alerts">
             {text('settings.alertsOpen')}
           </Link>
+          <WhyLink summaryKey="settings.alertsTitle" detailKey="settings.alertsWhy" contextId="settings-alerts" />
         </div>
       </DisclosureCard>
 
-      <DisclosureCard id="settings-privacy" title={text('settings.privacyTitle')} defaultOpen={eraseReport !== null}>
+      <DisclosureCard id="settings-privacy" title={<SettingsTopic icon="privacy">{text('settings.privacyTitle')}</SettingsTopic>} defaultOpen={eraseReport !== null}>
         <section className="settings-panel" aria-labelledby="settings-privacy-browser">
-          <h3 id="settings-privacy-browser">{text('settings.privacyBrowserTitle')}</h3>
+          <div className="settings-topic-heading">
+            <h3 id="settings-privacy-browser"><SettingsTopic icon="privacy">{text('settings.privacyBrowserTitle')}</SettingsTopic></h3>
+            <WhyLink summaryKey="settings.privacyWhySummary" detailKey="settings.privacyWhy" contextId="settings-privacy-browser" />
+          </div>
           <p className="tier-b" data-testid="settings-diagnostics">{text('settings.diagnosticsNone')}</p>
-          <p className="tier-b">{text('settings.storedHere')}</p>
-          <WhyLink summaryKey="settings.privacyWhySummary" detailKey="settings.privacyWhy" />
           <p className="tier-b">
             <a href={PRIVACY_URL} target="_blank" rel="noreferrer">{text('terms.privacy')}</a>
           </p>
@@ -182,7 +186,7 @@ export function SettingsPage() {
       </DisclosureCard>
 
       {own && chain && (
-        <DisclosureCard id="settings-automation" title={text('settings.automationTitle')}>
+        <DisclosureCard id="settings-automation" title={<SettingsTopic icon="automation">{text('settings.automationTitle')}</SettingsTopic>}>
           <Keepers chain={chain} own={own} />
           <ViewLinks chain={chain} own={own} />
         </DisclosureCard>

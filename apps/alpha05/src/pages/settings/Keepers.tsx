@@ -9,6 +9,7 @@ import { selectorOf, useCapabilities } from '../../shared/capability/CapabilityC
 import { useCopy } from '../../shared/copy/useCopy';
 import { refusalFromError } from '../../shared/eligibility/refusal';
 import { WhyLink } from '../../shared/help/WhyLink';
+import { SettingsTopic } from './SettingsTopic';
 import { actionsLine, keeperName, keeperReceipt, retiredList } from '../../shared/keepers/keeperReceipt';
 import {
   ALL_ACTIONS,
@@ -196,7 +197,10 @@ export function Keepers({ chain, own }: { chain: SupportedChain; own: OwnStateCl
 
   return (
     <section className="settings-panel keeper-settings" aria-labelledby="settings-keepers" data-testid="settings-keepers">
-      <h3 id="settings-keepers" tabIndex={-1}>{text('keepers.title')}</h3>
+      <div className="settings-topic-heading">
+        <h3 id="settings-keepers" tabIndex={-1}><SettingsTopic icon="keepers">{text('keepers.title')}</SettingsTopic></h3>
+        <WhyLink summaryKey="keepers.whySummary" detailKey="keepers.why" contextId="settings-keepers" />
+      </div>
       {s === null && status.state === 'failed' && (
         <Notice tone="warn" tier="A">
           {format('keepers.failed', { reason: status.error ?? 'no answer' })}{' '}
@@ -272,7 +276,6 @@ export function Keepers({ chain, own }: { chain: SupportedChain; own: OwnStateCl
           />
         </div>
       )}
-      <WhyLink summaryKey="keepers.whySummary" detailKey="keepers.why" />
     </section>
   );
 }

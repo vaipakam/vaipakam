@@ -9,7 +9,7 @@ export function DisclosureCard({
   as: Heading = 'h2',
   children,
 }: {
-  title: string;
+  title: ReactNode;
   id?: string;
   testId?: string;
   defaultOpen?: boolean;
