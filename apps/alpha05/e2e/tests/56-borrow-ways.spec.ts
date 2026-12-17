@@ -114,8 +114,8 @@ test('Advanced adds a loan-to-value limit, and the standing lenders are stated w
 
   const ways = page.getByRole('region', { name: 'Set your own rate' });
   const standing = ways.getByTestId('standing-ready');
-  await expect(standing).toContainText(/stands? ready for this pair: up to [\d.]+ \S+/, { timeout: 60_000 });
-  await expect(standing).toContainText(/at rates from [\d.]+%/);
+  await expect(standing).toContainText(/Auto-lenders? lists? up to [\d.]+ \S+/, { timeout: 60_000 });
+  await expect(standing).toContainText(/[Ss]tored minimum [\d.]+%/);
   await expect(ways).toContainText('a fill is likely but neither instant nor guaranteed');
   await expect(ways).toContainText(/Their limits reach \d+ days and [\d.]+% loan-to-value at most, end dates counted as read now\./);
 

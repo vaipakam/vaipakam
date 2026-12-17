@@ -67,7 +67,7 @@ function Markets({ chain, borrow, viewer, select }: Props & { select: (m: PairMa
     refetchInterval: 60_000, staleTime: 30_000, retry: 1,
   });
   const read = useChainRead(['marketFunding'], (client) => readLenderIntents(client, chain.diamondAddress), { chain, enabled: borrow });
-  const funding = read.data && intentMatching(read.data) === 'on' ? read.data : null;
+  const funding = read.error === null && read.data && intentMatching(read.data) === 'on' ? read.data : null;
   const pairs = pairMarkets(book.data?.markets ?? [], borrow ? funding : null, viewer);
   const meta = useTokenMeta(pairs.flatMap((m) => [m.lending, m.collateral])).data;
   const [search, setSearch] = useState('');
@@ -84,7 +84,7 @@ function Markets({ chain, borrow, viewer, select }: Props & { select: (m: PairMa
   const loading = (index.origin !== null && book.isPending) || (borrow && read.state === 'reading');
   const incomplete = index.origin === null || book.isError || book.data?.truncated || book.data?.unread ||
     world.freshness.kind !== 'fresh' || world.freshness.refreshError !== null || world.freshness.halted !== null ||
-    (borrow && (read.state === 'failed' || !funding || BigInt(funding.scanned) < funding.total));
+    (borrow && (read.error !== null || read.state === 'failed' || !funding || BigInt(funding.scanned) < funding.total));
   return (
     <div className="market-panel">
       <div className="market-bar">

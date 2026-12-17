@@ -148,7 +148,7 @@ function Depth({ chain, market, windowDays, borrow, viewer }: {
   const links = useBookLinks(chain, rows);
   const ladder = data && deskLadder(rows, market, now / 1000, links.data, () => true);
   const funding = useChainRead(['marketFunding'], (c) => readLenderIntents(c, chain.diamondAddress), { chain, enabled: borrow });
-  const fund = funding.data;
+  const fund = funding.error === null ? funding.data : null;
   const at = BigInt(Math.floor(now / 1000));
   const standing = fund && intentMatching(fund) === 'on' ?
     standingReady(fund.intents.filter((i) => i.acceptsProRata && intentTermDays(i, at > fund.at ? at : fund.at) >= (windowDays ?? 1)),
@@ -179,7 +179,7 @@ function Depth({ chain, market, windowDays, borrow, viewer }: {
     </>}
     {borrow && <div><h4>{text('markets.auto')}</h4>
         {standing && <p>{format('markets.standing', { count: String(standing.lenders), amount: tokenAmount(standing.largest, market.lending, meta, format) })}</p>}
-        {standing && <strong>{text('markets.floor')} {formatBps(standing.minRateBps)}%</strong>}
+        {standing && <small>{text('markets.unpriced')}</small>}
         {!fund || intentMatching(fund) !== 'on' || funding.error || BigInt(fund.scanned) < fund.total ?
           <small>{text('markets.partial')}</small> : !standing && <small>{text('markets.noWindow')}</small>}
       </div>}

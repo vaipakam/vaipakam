@@ -26,7 +26,10 @@ describe('one market per directed pair', () => {
     const funding = { at: 100n, pausedOwners: [], intents: [intent, { ...intent, slot: 1 }, { ...intent, slot: 2, requiresKeeperAuth: true, minRateBps: 1n }] };
     const [row] = pairMarkets([market], funding);
     expect(row!.standing).toMatchObject({ lenders: 1, largest: 700n });
-    expect(headline(row!, true)).toBe(400n);
+    expect(headline(row!, true)).toBe(600n);
+    const only = pairMarkets([], { ...funding, intents: [{ ...intent, minRateBps: 0n }] })[0]!;
+    expect(headline(only, true)).toBeNull();
+    expect(byRate(row!, only, true)).toBeLessThan(0);
     expect(headline(row!, false)).toBe(450n);
     expect(pairMarkets([], funding, owner)).toEqual([]);
     expect(pairMarkets([], { ...funding, pausedOwners: [owner] })).toEqual([]);

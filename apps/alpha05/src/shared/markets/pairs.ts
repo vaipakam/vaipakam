@@ -51,9 +51,9 @@ export function pairMarkets(markets: readonly Market[], funded: Pick<IntentsRead
 }
 
 export function headline(m: PairMarket, borrow: boolean): bigint | null {
-  if (!borrow) return m.bid;
-  const floor = m.standing?.minRateBps;
-  return floor !== undefined && (m.ask === null || floor < m.ask) ? floor : m.ask;
+  // Slot summaries omit market links. A stored minimum cannot price a loan
+  // or establish that its reference is available for the requested term.
+  return borrow ? m.ask : m.bid;
 }
 
 export function byRate(a: PairMarket, b: PairMarket, borrow: boolean): number {
