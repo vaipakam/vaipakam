@@ -3,6 +3,38 @@ const titles: Record<string, string> = {
   OfferCanceled: 'Order canceled',
   OfferMatched: 'Order matched',
   OfferAccepted: 'Order accepted',
+  LoanExtended: 'Loan renewed',
+  LoanCuredFromFallback: 'Loan restored from fallback',
+  LoanFallbackPending: 'Fallback pending',
+  LoanPartiallyLiquidated: 'Loan partially liquidated',
+  LoanObligationTransferred: 'Borrower obligation transferred',
+  LoanPreclosedDirect: 'Loan closed early',
+  LoanSaleCompleted: 'Loan sale completed',
+  LoanSold: 'Loan sold',
+  LoanSoldToSlot: 'Loan sold to auto-lend',
+  LoanSettled: 'Loan settled',
+  LoanInterestPaid: 'Interest paid',
+  LoanInterestUndelivered: 'Interest delivery pending',
+  PaymentCreditedToVault: 'Payment credited to vault',
+  InterestPaidFromWallet: 'Interest paid from wallet',
+  BorrowerSurplusClaimed: 'Borrower surplus claimed',
+  PartialCollateralWithdrawn: 'Collateral withdrawn',
+  CollateralSwapped: 'Collateral converted',
+  SettlementLegParked: 'Settlement payment held',
+  SettlementLegReleased: 'Settlement payment released',
+  OfferModified: 'Order updated',
+  OfferClosed: 'Order closed',
+  OfferRefundHeld: 'Order refund held',
+  OfferRefundCollected: 'Order refund collected',
+  LenderIntentSet: 'Auto-lend configured',
+  LenderIntentCancelled: 'Auto-lend canceled',
+  LendingBalanceAdded: 'Lending balance funded',
+  LendingBalanceWithdrawn: 'Lending balance withdrawn',
+  RefinancePayoffPermitSet: 'Refinance payoff authorized',
+  RefinancePayoffPermitCleared: 'Refinance payoff permission removed',
+  AutoExtendBorrowerCapsChanged: 'Borrower renewal limits updated',
+  AutoExtendLenderCapsChanged: 'Lender renewal limits updated',
+  AutoRefinanceCapsChanged: 'Refinance limits updated',
   LoanInitiated: 'Loan opened',
   LoanDefaulted: 'Loan defaulted',
   FallbackFinishedInKind: 'Default settled in collateral',
@@ -93,16 +125,46 @@ export function transactions(entries: ReturnType<typeof personalEvents>) {
     else groups.set(entry.hash, [entry])
   }
   return [...groups.values()].map((events) => {
-    const primary =
-      events.find((e) => e.kind === 'FallbackFinishedInKind') ??
-      events.find((e) => e.kind === 'LoanDefaulted') ??
-      events.find((e) => e.kind === 'HFLiquidationTriggered') ??
-      events.find((e) => e.kind === 'LiquidationFallback') ??
-      events.find((e) => e.kind === 'StandingInstructionAttemptFailed') ??
-      events.find((e) => e.kind === 'LoanRefinanced') ??
-      events.find((e) => e.kind === 'LoanRepaid') ??
-      events.find((e) => e.kind === 'OfferMatched') ??
-      events[0]
+    const primary = events.reduce((best, event) => (priority(event.kind) < priority(best.kind) ? event : best))
     return { ...primary, events }
   })
+}
+
+// Keep the outcome ahead of companion logs irrespective of their log order.
+const headlineOrder = [
+  'FallbackFinishedInKind',
+  'LoanDefaulted',
+  'HFLiquidationTriggered',
+  'LoanPartiallyLiquidated',
+  'LoanCuredFromFallback',
+  'LiquidationFallback',
+  'LoanFallbackPending',
+  'StandingInstructionAttemptFailed',
+  'LoanRefinanced',
+  'LoanExtended',
+  'LoanPreclosedDirect',
+  'LoanSaleCompleted',
+  'LoanSoldToSlot',
+  'LoanSold',
+  'LoanObligationTransferred',
+  'DueRepaymentRun',
+  'LoanRepaid',
+  'PartialRepaid',
+  'OfferMatched',
+  'LoanInitiated',
+  'OfferAccepted',
+  'StandingInstructionSkipped',
+  'CollateralTopUpRun',
+  'InterestPaidFromReserve',
+  'InterestPaidFromWallet',
+  'BorrowerFundsClaimed',
+  'LenderFundsClaimed',
+  'OfferCanceled',
+  'OfferCreated',
+  'LenderIntentCancelled',
+  'LenderIntentSet',
+]
+function priority(kind: string) {
+  const rank = headlineOrder.indexOf(kind)
+  return rank === -1 ? headlineOrder.length : rank
 }

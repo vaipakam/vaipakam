@@ -93,3 +93,23 @@ test('a terminal default heads the transaction even when another log appears fir
     assert.equal(rows[0].events.length, 2)
   }
 })
+test('renewal and recovery take precedence over secondary events in either order', () => {
+  for (const [kind, title] of [
+    ['LoanExtended', 'Loan renewed'],
+    ['LoanCuredFromFallback', 'Loan restored from fallback'],
+  ]) {
+    const events = ['CollateralAdded', kind].map((kind, logIndex) => ({
+      kind,
+      logIndex,
+      loanId: 18,
+      offerId: null,
+      chainId: 84532,
+      blockAt: 55,
+      txHash: '0x' + 'c'.repeat(64),
+    }))
+    const page: WalletPage = { wallet: '0xABC', chainId: 84532, events, walletComplete: true, nextBefore: null }
+    const entries = personalEvents(page, page.wallet)
+    assert.equal(transactions(entries)[0].title, title)
+    assert.equal(transactions(entries.reverse())[0].title, title)
+  }
+})
