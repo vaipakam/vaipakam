@@ -4,6 +4,8 @@ const titles: Record<string, string> = {
   OfferMatched: 'Order matched',
   OfferAccepted: 'Order accepted',
   LoanInitiated: 'Loan opened',
+  LoanDefaulted: 'Loan defaulted',
+  FallbackFinishedInKind: 'Default settled in collateral',
   LoanRepaid: 'Loan repaid',
   LoanRefinanced: 'Loan refinanced',
   HFLiquidationTriggered: 'Liquidation triggered',
@@ -64,7 +66,16 @@ export function personalEvents(page: WalletPage, account: string) {
     }
     if (!title) return []
     const subject = event.loanId ? 'Loan #' + event.loanId : event.offerId ? 'Order #' + event.offerId : 'Wallet'
-    return [{ title, subject, at: event.blockAt, hash: event.txHash, key: event.txHash + '-' + event.logIndex }]
+    return [
+      {
+        kind: event.kind,
+        title,
+        subject,
+        at: event.blockAt,
+        hash: event.txHash,
+        key: event.txHash + '-' + event.logIndex,
+      },
+    ]
   })
 }
 
@@ -83,9 +94,14 @@ export function transactions(entries: ReturnType<typeof personalEvents>) {
   }
   return [...groups.values()].map((events) => {
     const primary =
-      events.find((e) => e.title.endsWith(' failed')) ??
-      events.find((e) => e.title === 'Loan refinanced') ??
-      events.find((e) => e.title === 'Order matched') ??
+      events.find((e) => e.kind === 'FallbackFinishedInKind') ??
+      events.find((e) => e.kind === 'LoanDefaulted') ??
+      events.find((e) => e.kind === 'HFLiquidationTriggered') ??
+      events.find((e) => e.kind === 'LiquidationFallback') ??
+      events.find((e) => e.kind === 'StandingInstructionAttemptFailed') ??
+      events.find((e) => e.kind === 'LoanRefinanced') ??
+      events.find((e) => e.kind === 'LoanRepaid') ??
+      events.find((e) => e.kind === 'OfferMatched') ??
       events[0]
     return { ...primary, events }
   })

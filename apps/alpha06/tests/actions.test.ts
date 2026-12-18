@@ -73,3 +73,23 @@ test('a receipt spanning pages appears once, failure history does not contribute
   assert.throws(() => personalEvents(page, '0xdef'))
   assert.throws(() => personalEvents({ ...page, chainId: 1 }, page.wallet))
 })
+test('a terminal default heads the transaction even when another log appears first', () => {
+  for (const [kind, title] of [
+    ['LoanDefaulted', 'Loan defaulted'],
+    ['FallbackFinishedInKind', 'Default settled in collateral'],
+  ]) {
+    const events = ['LenderPaymentHeld', kind].map((kind, logIndex) => ({
+      kind,
+      logIndex,
+      loanId: 12,
+      offerId: null,
+      chainId: 84532,
+      blockAt: 55,
+      txHash: '0x' + 'b'.repeat(64),
+    }))
+    const page: WalletPage = { wallet: '0xABC', chainId: 84532, events, walletComplete: true, nextBefore: null }
+    const rows = transactions(personalEvents(page, page.wallet))
+    assert.equal(rows[0].title, title)
+    assert.equal(rows[0].events.length, 2)
+  }
+})
