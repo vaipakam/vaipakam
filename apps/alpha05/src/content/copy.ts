@@ -6243,6 +6243,8 @@ export const copy = {
     guidedBorrow: B('Find funding and more options'),
     capacity: B('Shared collateral capacity'),
     capacityInfo: A('Shared across priced loans using this collateral. Room can change before funding. Repaid loans may still count until borrowers collect collateral. Other limits apply.'),
+    capacityStopped: A('New loans adding {{asset}} collateral are stopped until the protocol corrects the pledged amount. Existing loans and repayments are unaffected.'),
+    capacityRefreshFailed: A('The last check showed a stop. We could not refresh it.'),
     capacityUnknown: B('Capacity unavailable'),
     capacityFull: A('No room for additional priced collateral.'),
     capacityLeft: A('{{amount}} available'),

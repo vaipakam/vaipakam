@@ -245,3 +245,7 @@
   .market-detail:has(.market-ticket) > .market-bar .badge { margin-inline-start: auto; }
   .market-detail:has(.market-ticket) > .market-bar a { font-size: .87rem; margin: 0; }
 }
+.market-stop { background: var(--warn-soft); padding: 12px; border-radius: 8px; font-size: .9rem; }
+@media (max-width: 719px) {
+  .market-ticket .thumb-action, .market-ticket .action-flow[data-phase='review'] > .actions { margin-inline: 0; }
+}

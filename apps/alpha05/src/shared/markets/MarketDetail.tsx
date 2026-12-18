@@ -2,6 +2,7 @@ import { CollateralConcentrationFacetABI } from '@vaipakam/contracts/abis';
 import type { Abi } from 'viem';
 import { type ReactNode, lazy, Suspense, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { collateralRoom, type Exposure } from './capacity';
 import { pairQuery } from './orders';
 import { useQuery } from '@tanstack/react-query';
 import type { SupportedChain } from '../../chain/chains';
@@ -108,8 +109,12 @@ function Capacity({ chain, collateral }: { chain: SupportedChain; collateral: Pa
   const read = useChainRead(['marketExposure', collateral], c => c.readContract({
     address: chain.diamondAddress, abi: CollateralConcentrationFacetABI as Abi,
     functionName: 'getExposure', args: [collateral],
-  }) as Promise<{ priced: boolean; short: boolean; roomAmount: bigint }>, { chain });
-  const room = !read.error && read.data?.priced && !read.data.short ? read.data.roomAmount : null;
+  }) as Promise<Exposure>, { chain });
+  const room = collateralRoom(read.data, read.error !== null);
+  if (room === 'stopped') return <div className="market-stop" role="alert">
+    <strong>{format('markets.capacityStopped', { asset: assetName(collateral, meta) })}</strong>
+    {read.error !== null && <p>{text('markets.capacityRefreshFailed')}</p>}
+  </div>;
   return <details className="market-capacity">
     <summary>{text('markets.capacity')} ⓘ
       <strong>{room === null ? text('markets.capacityUnknown') : room === 0n ? text('markets.capacityFull') :
