@@ -1,0 +1,84 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { scan, cache } from '../feed.mjs'
+import { parse, exact, fees, weighted, quote, assets } from '../src/model.ts'
+
+test('500 concurrent visitors share a scan including subsequent pages', async () => {
+  let calls = 0
+  const request = async (url: string) => {
+    calls++
+    const before = Number(new URL(url).searchParams.get('before') || 801)
+    return Response.json({
+      chainId: 84532,
+      offers: Array.from({ length: 200 }, (_, i) => ({ offerId: before - 1 - i })),
+      nextBefore: before > 201 ? before - 200 : null,
+    })
+  }
+  const get = cache(async () => ({ offers: await scan('offers/active', 'offers', request) }))
+  const users = await Promise.all(Array.from({ length: 500 }, get))
+  assert.equal(calls, 4)
+  assert.ok(users.every((x) => x.offers.length === 800 && x.offers.at(-1).offerId === 1))
+  assert.equal((await get()).offers.length, 800)
+  assert.equal(calls, 4)
+})
+test('a page failure cannot publish a partial market and the next read can recover', async () => {
+  let fail = true
+  const get = cache(async () => ({
+    offers: await scan('offers/active', 'offers', async (url) =>
+      url.includes('before') && fail
+        ? new Response(null, { status: 503 })
+        : Response.json({ chainId: 84532, offers: [{ offerId: 1 }], nextBefore: fail ? 1 : null }),
+    ),
+  }))
+  await assert.rejects(get())
+  fail = false
+  assert.equal((await get()).offers.length, 1)
+})
+test('amounts are exact including test stablecoins and invalid precision is refused', () => {
+  assert.equal(parse('1.23'), 1230000000000000000n)
+  assert.equal(exact(1000000000000000001n), '1.000000000000000001')
+  for (const bad of ['1.234', '1e2', '0x1', '-2', '1,25']) assert.equal(parse(bad, 2), 0n)
+})
+test('opening fees use the initial period and annual excess', () => {
+  const f = [20n, 30n, 80n]
+  assert.equal(fees(300000n, 15, f), 300n)
+  assert.equal(fees(300000n, 395, f), 3000n)
+})
+test('weight by original principal and distinguish empty history', () => {
+  assert.equal(weighted([]), null)
+  assert.equal(
+    weighted([
+      { initPrincipal: '100', initRateBps: 200 },
+      { initPrincipal: '300', initRateBps: 400 },
+    ]),
+    350,
+  )
+})
+test('direct principal uses role-specific endpoint, excludes stale and unrelated listings', () => {
+  const row = {
+    chainId: 84532,
+    offerId: 1,
+    assetType: 0,
+    collateralAssetType: 0,
+    lendingAsset: assets.mWETH,
+    collateralAsset: assets.mUSDC,
+    offerType: 0,
+    status: 'active',
+    amount: '3',
+    amountMax: '9',
+    amountFilled: '0',
+    collateralAmount: '15',
+    makerTerms: { state: 'current' },
+  }
+  assert.equal(quote(row, 10)?.direct, 9n)
+  assert.equal(quote({ ...row, offerType: 1 }, 10)?.direct, 3n)
+  for (const extra of [
+    { makerTerms: null },
+    { expiresAt: 9 },
+    { chainId: 1 },
+    { amountFilled: '9' },
+    { takeoverLoanId: 7 },
+    { assetType: 1 },
+  ])
+    assert.equal(quote({ ...row, ...extra }, 10), undefined)
+})

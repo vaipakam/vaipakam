@@ -1,0 +1,241 @@
+import { useEffect, useState } from 'react'
+import { ArrowRight, CheckCircle2, ExternalLink, ShieldCheck } from 'lucide-react'
+import { type Address, type Hex } from 'viem'
+import { type Pair, type Quote, assets, exact, number, units, fees, parse, pct, short } from './model.ts'
+import { Dialog, Token, Identity } from './ui.tsx'
+import { diamond, explorer, prepare, execute, type Review, type Trade } from './protocol.ts'
+
+function approx(n: bigint) {
+  const text = number(units(n))
+  return (text.replaceAll(',', '') === exact(n) ? '' : '≈ ') + text
+}
+function problem(error: unknown) {
+  if (
+    error instanceof Error &&
+    error.constructor === Error &&
+    error.message.length < 150 &&
+    !error.message.includes('http')
+  )
+    return error.message
+  return 'The wallet declined or the protocol could not verify this action. Check the network, order, balance and allowance.'
+}
+export function ReviewDialog({
+  trade,
+  account,
+  close,
+  refresh,
+}: {
+  trade: Trade
+  account: Address
+  close: () => void
+  refresh: () => void
+}) {
+  const [data, set] = useState<Review>(),
+    [message, status] = useState('Checking on Base Sepolia…'),
+    [error, fail] = useState(''),
+    [busy, pending] = useState(false),
+    [done, finish] = useState(false),
+    [hash, tx] = useState<Hex>(),
+    [ok, agree] = useState(false)
+  const [attempt, retry] = useState(0)
+  const { pair, amount, collateral, days, rate, take, lend } = trade
+  useEffect(() => {
+    let live = true
+    const provider = window.ethereum
+    if (provider)
+      prepare(trade, account, provider)
+        .then(({ review }) => {
+          if (live) {
+            set(review)
+            status('')
+          }
+        })
+        .catch((e) => {
+          if (live) {
+            fail(problem(e))
+            status('')
+          }
+        })
+    else fail('Reconnect your wallet.')
+    return () => {
+      live = false
+    }
+  }, [attempt, trade, account])
+  function reset() {
+    set(undefined)
+    fail('')
+    status('Rechecking…')
+    retry((x) => x + 1)
+    agree(false)
+    finish(false)
+    tx(undefined)
+  }
+  async function run(revoke: boolean) {
+    if (!data || busy) return
+    pending(true)
+    status('Rechecking terms…')
+    fail('')
+    tx(undefined)
+    try {
+      const result = await execute(
+        data,
+        (s, h) => {
+          status(s)
+          if (h) tx(h)
+        },
+        revoke,
+      )
+      tx(result)
+      finish(true)
+      refresh()
+      status(
+        revoke
+          ? 'Allowance reset.'
+          : data.setup
+            ? data.setup + ' recorded. A protocol delay may apply.'
+            : take
+              ? 'Loan transaction confirmed. Check your portfolio after indexing.'
+              : 'Order posted. The index may take a few minutes to update.',
+      )
+    } catch (e) {
+      fail(problem(e))
+      status('Check receipts before retrying. A token approval may remain. Recheck to reset it.')
+    } finally {
+      pending(false)
+    }
+  }
+  const fee = data ? fees(amount, days, data.fee) : 0n,
+    interest = (amount * BigInt(rate * days)) / 3650000n
+  const resetNeeded = data && data.allowance !== 0n && data.allowance !== data.stake
+  return (
+    <Dialog
+      title={
+        done
+          ? 'Confirmed'
+          : (data?.setup ?? (take ? 'Take order #' + take.id : 'Review ' + (lend ? 'offer' : 'request')))
+      }
+      close={busy ? undefined : close}
+    >
+      <p>Base Sepolia · {short(account)}</p>
+      <Identity pair={pair} />
+      {data && !done && (
+        <>
+          <dl>
+            {[
+              [lend ? 'You lend' : 'You borrow', exact(amount) + ' ' + pair.coin],
+              ['Collateral', exact(collateral) + ' ' + pair.pledge],
+              [
+                'Loan-to-value / opening limit',
+                data.ltv === undefined ? 'Unavailable' : pct(Number(data.ltv)) + ' / ' + pct(Number(data.cap)),
+              ],
+              ['Annual rate · term', pct(rate) + ' · ' + days + ' days'],
+              ['Borrower opening fee', approx(fee) + ' ' + pair.coin],
+              ['Borrower receives in vault', approx(amount - fee) + ' ' + pair.coin],
+              ['Interest at maturity', approx(interest) + ' ' + pair.coin],
+              ['Protocol share of interest', pct(Number(data.share))],
+              ['Shared collateral room', data.room === undefined ? 'Unknown' : approx(data.room) + ' ' + pair.pledge],
+              ['Your wallet', approx(data.balance) + ' ' + (lend ? pair.coin : pair.pledge)],
+              ['Allowance', exact(data.allowance) + ' ' + (lend ? pair.coin : pair.pledge)],
+            ].map(([k, v]) => (
+              <div key={k}>
+                <dt>{k}</dt>
+                <dd>{v}</dd>
+              </div>
+            ))}
+          </dl>
+          <p>
+            Estimates at current list fees, before discounts, delays and gas. Fees can change before funding.{' '}
+            {take?.pro === false ? 'Full interest applies even if repaid early.' : 'Early repayment reduces interest.'}{' '}
+            {take && !take.partial ? 'No partial repayments.' : 'Partial repayment allowed.'}
+          </p>
+          <details>
+            <summary>Exact estimates and contracts</summary>
+            <p>
+              Opening fee {exact(fee)} {pair.coin} · Net proceeds {exact(amount - fee)} {pair.coin} · Interest{' '}
+              {exact(interest)} {pair.coin}
+            </p>
+            {[diamond, assets[pair.coin], assets[pair.pledge]].map((a, i) => (
+              <p key={a}>
+                {['Protocol', pair.coin, pair.pledge][i]}{' '}
+                <a href={explorer + '/address/' + a} target="_blank" rel="noreferrer">
+                  {a}
+                </a>
+              </p>
+            ))}
+          </details>
+          {data.warning && <p role="alert">{data.warning}</p>}
+          {data.stop ? (
+            <p role="alert">{data.stop}</p>
+          ) : data.setup === 'Terms' ? (
+            <p>
+              Read the{' '}
+              <a href="https://vaipakam.com/terms" target="_blank" rel="noreferrer">
+                Vaipakam terms
+              </a>
+              . This transaction only accepts version 1 for this wallet.
+            </p>
+          ) : data.setup === 'Risk level' ? (
+            <p>
+              This changes your entire vault to level {data.risk?.level} (
+              {data.risk?.level === 2 ? 'all assets including illiquid tokens' : 'liquid assets'}), across all markets.
+              It may expand existing trading permissions after a delay. No funds move in this step.
+            </p>
+          ) : data.setup ? (
+            <p>
+              This grants standing high-risk consent for this pair. Collateral may be difficult to sell and can be worth
+              less than the debt. No funds move in this step.
+            </p>
+          ) : (
+            <p>
+              {take
+                ? 'Signing binds these terms for up to ten minutes.'
+                : 'This binding order locks funds now for up to 7 days while waiting. A fill starts a new loan.'}{' '}
+              Approve exactly {exact(data.stake)} {lend ? pair.coin : pair.pledge} if needed, then confirm. A failed
+              transaction can leave an approval.
+            </p>
+          )}
+          <p className="risk">
+            Collateral can be liquidated. You can lose all your funds. Transactions cannot be reversed.
+          </p>
+          {!data.stop && !error && !busy && (
+            <>
+              <label className="check">
+                <input type="checkbox" checked={ok} onChange={(e) => agree(e.target.checked)} />
+                {data.setup === 'Terms'
+                  ? 'I accept the terms and risks.'
+                  : data.setup === 'Risk level'
+                    ? 'I accept this account-wide risk level.'
+                    : data.setup
+                      ? 'I agree to this pair and its risks.'
+                      : 'I agree to these amounts, terms and risks.'}
+              </label>
+              <button className="primary" disabled={!ok || (!data.setup && resetNeeded)} onClick={() => run(false)}>
+                <ShieldCheck />
+                Confirm {data.setup ?? (take ? 'loan' : 'order')}
+              </button>
+            </>
+          )}
+          {!busy && !error && data.allowance > 0n && (
+            <button onClick={() => run(true)}>Reset token allowance to zero</button>
+          )}
+        </>
+      )}
+      {message && (
+        <p role="status">
+          {done && <CheckCircle2 />} {message}
+        </p>
+      )}
+      {hash && (
+        <a href={explorer + '/tx/' + hash} target="_blank" rel="noreferrer">
+          View transaction <ExternalLink />
+        </a>
+      )}
+      {error && <p role="alert">{error}</p>}
+      {!busy && (error || data?.stop || done) && (
+        <button onClick={done && !data?.setup && !resetNeeded ? close : reset}>
+          {done && !data?.setup && !resetNeeded ? 'Close' : 'Recheck'}
+        </button>
+      )}
+    </Dialog>
+  )
+}
