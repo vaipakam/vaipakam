@@ -1304,3 +1304,34 @@ dialog .switch {
 .loanActions button {
   white-space: normal;
 }
+.automation {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.automation h3,
+.automation p {
+  margin: 0;
+  line-height: 1.55;
+}
+.automation h3 {
+  margin-top: 8px;
+}
+.automation .input {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.automation .input input {
+  min-width: 90px;
+  flex: 1;
+  width: 0;
+  text-align: right;
+}
+.automation .switch {
+  flex-wrap: wrap;
+}
+.automation .panel {
+  display: grid;
+  gap: 14px;
+}

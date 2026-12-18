@@ -406,19 +406,20 @@ export async function execute(
 }
 
 export type Progress = (s: string, hash?: Hex) => void
-function sender(
+export function sender(
   account: Address,
   provider: EIP1193Provider,
   progress: Progress,
   setup = false,
   onReceipt?: (logs: TransactionReceipt['logs']) => void,
+  contractAbi: Abi = abi,
 ) {
   const { client, wallet, guard } = clients(provider, account)
   async function send(functionName: string, args: unknown[], address: Address = diamond) {
     await guard()
     const { request } = await client.simulateContract({
       address,
-      abi: (address === diamond ? abi : erc20Abi) as Abi,
+      abi: (address === diamond ? contractAbi : erc20Abi) as Abi,
       functionName,
       args,
       account,
@@ -464,7 +465,7 @@ function sender(
   return send
 }
 
-type LiveLoan = {
+export type LiveLoan = {
   offerId: bigint
   liquidationLtvBpsAtInit: number
   id: bigint

@@ -1,3 +1,4 @@
+import { Automation, ReserveLookup } from './Automation.tsx'
 import { loanOutcome } from './receipt.ts'
 import { Earnings } from './Earnings.tsx'
 import { projectedHealth, type Purpose, type Source } from './loanTools.ts'
@@ -60,12 +61,13 @@ export function Portfolio({ feed, account, compact = false }: { compact?: boolea
     }
   }, [account, nonce])
   const [target, select] = useState<Holding | HeldOffer>()
+  const [automation, automate] = useState<Holding>()
   const alerts = error ? (
     <p role="status">
       Wallet alerts unavailable. <button onClick={() => reload((x) => x + 1)}>Retry</button>
     </p>
   ) : items ? (
-    <Alerts account={account} items={items} feed={feed} compact={compact} />
+    <Alerts account={account} items={items} feed={feed} compact={compact} select={select} />
   ) : null
   if (compact) return alerts
   return (
@@ -75,6 +77,16 @@ export function Portfolio({ feed, account, compact = false }: { compact?: boolea
         <button onClick={() => reload((x) => x + 1)}>Refresh portfolio</button>
       </div>
       {alerts}
+      <ReserveLookup account={account} refresh={() => reload((n) => n + 1)} />
+      {automation && (
+        <Automation
+          source={automation}
+          close={() => {
+            automate(undefined)
+            reload((n) => n + 1)
+          }}
+        />
+      )}
       {!error && items && <Insights items={items} />}
       <Earnings account={account} loans={error ? undefined : items?.loans} refresh={nonce} />
       <Balances account={account} refresh={nonce} changed={() => reload((x) => x + 1)} />
@@ -107,6 +119,9 @@ export function Portfolio({ feed, account, compact = false }: { compact?: boolea
                             ? 'Fallback pending'
                             : 'Other settlement'}
                       <Health l={l} />
+                      {l.status === 0 && (
+                        <button onClick={() => automate(l)}>{l.borrower ? 'Automate' : 'Renewal'}</button>
+                      )}
                       <button onClick={() => select(l)}>Manage {l.borrower ? 'borrowing' : 'lending'}</button>
                     </div>
                   ))
