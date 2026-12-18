@@ -76,13 +76,16 @@ export function Portfolio({ feed, account, compact = false }: { compact?: boolea
   if (compact) return alerts
   return (
     <>
-      <div className="between">
+      <div className="between portfolioBar">
         <p>{short(account)} · Base Sepolia</p>
         <button onClick={() => reload((x) => x + 1)}>Refresh portfolio</button>
         <ProtectionCenter account={account} refresh={() => reload((n) => n + 1)} />
       </div>
       {alerts}
-      <RefinanceLookup account={account} refresh={() => reload((n) => n + 1)} />
+      <div className="portfolioLookups">
+        <RefinanceLookup account={account} refresh={() => reload((n) => n + 1)} />
+        <ReserveLookup account={account} refresh={() => reload((n) => n + 1)} />
+      </div>
       {options && (
         <Alternatives
           p={options}
@@ -92,7 +95,6 @@ export function Portfolio({ feed, account, compact = false }: { compact?: boolea
           }}
         />
       )}
-      <ReserveLookup account={account} refresh={() => reload((n) => n + 1)} />
       {automation && (
         <Automation
           source={automation}

@@ -1,3 +1,5 @@
+import { Vault } from 'lucide-react'
+import { NumberLookup } from './PortfolioPanel.tsx'
 import { actions, steps, observation } from './keeperScans.ts'
 import { useEffect, useState } from 'react'
 import { zeroAddress, type Address, type Hex } from 'viem'
@@ -12,21 +14,16 @@ export function ReserveLookup({ account, refresh }: { account: Address; refresh:
   const [id, set] = useState(''),
     [source, open] = useState<Source>()
   return (
-    <details className="panel">
-      <summary>Find unused loan reserves</summary>
-      <p>
-        Even after a loan closes, you can release leftover funds to your vault. Use the borrowing number shown under
-        Automate.
-      </p>
-      <label className="input">
-        Borrowing #<input inputMode="numeric" value={id} onChange={(e) => set(e.target.value)} />
-      </label>
-      <button
-        disabled={!parse(id, 0)}
-        onClick={() => open({ account, provider: window.ethereum!, groupId: parse(id, 0) })}
-      >
-        View reserves
-      </button>
+    <NumberLookup
+      icon={Vault}
+      title="Find unused loan reserves"
+      help="Use the borrowing number from Automate to find funds you can return to your vault after a loan closes."
+      label="Borrowing number"
+      value={id}
+      change={set}
+      submit={() => open({ account, provider: window.ethereum!, groupId: parse(id, 0) })}
+      action="View reserves"
+    >
       {source && (
         <Automation
           source={source}
@@ -36,7 +33,7 @@ export function ReserveLookup({ account, refresh }: { account: Address; refresh:
           }}
         />
       )}
-    </details>
+    </NumberLookup>
   )
 }
 export function Automation({ source, close }: { source: Source; close: () => void }) {

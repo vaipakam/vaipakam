@@ -1357,3 +1357,205 @@ dialog .switch {
 .automation details button {
   margin: 6px 0;
 }
+
+.portfolioPanel {
+  --inset: clamp(14px, 2vw, 22px);
+  margin: 14px 0;
+}
+.portfolioPanel > summary,
+.alertRow,
+.alertSettings,
+.alertMeta,
+.lookupBody > form {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.portfolioPanel > summary {
+  padding: 16px var(--inset);
+  border-radius: inherit;
+  list-style: none;
+  font-size: 16px;
+}
+.portfolioPanel > summary:hover {
+  background: var(--wash);
+}
+.portfolioPanel > summary::-webkit-details-marker {
+  display: none;
+}
+.portfolioPanel > summary svg {
+  margin: 0;
+}
+.panelIcon,
+.alertCount {
+  display: grid;
+  place-items: center;
+  color: var(--green);
+  background: var(--tint);
+  flex-shrink: 0;
+}
+.panelIcon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+}
+.alertCount {
+  font-size: 13px;
+  min-width: 24px;
+  padding: 2px 7px;
+  border-radius: 20px;
+  font-weight: 650;
+}
+.portfolioPanel > summary .panelArrow {
+  margin-left: auto;
+  color: var(--muted);
+}
+.portfolioPanel[open] > summary .panelArrow {
+  transform: rotate(180deg);
+}
+.alertRow,
+.alertSettings,
+.alertMeta,
+.alertNote,
+.portfolioPanel > footer {
+  padding: 14px var(--inset);
+  border-top: 1px solid var(--line);
+  margin: 0;
+}
+.alertRow > div,
+.alertSettings > div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.alertRow span,
+.alertSettings div span {
+  display: block;
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.alertRow .attention {
+  color: #f4be72;
+}
+.light .alertRow .attention {
+  color: #985309;
+}
+.alertRow .matched {
+  color: var(--green);
+}
+.alertRow button {
+  color: var(--green);
+  gap: 6px;
+  padding: 6px 10px;
+}
+.alertSettings button {
+  width: 44px;
+  min-height: 26px;
+  border-radius: 20px;
+  padding: 3px;
+  justify-content: flex-start;
+  background: var(--wash);
+}
+.alertSettings button span {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.alertSettings button[aria-checked='true'] {
+  background: var(--accent);
+  justify-content: flex-end;
+}
+.alertSettings button[aria-checked='true'] span {
+  background: #092119;
+}
+.alertMeta {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  padding-block: 10px;
+}
+.lookupBody {
+  padding: 0 var(--inset) 20px;
+}
+.lookupBody > p {
+  margin: 0 0 14px;
+}
+.lookupBody > [role='status'] {
+  margin: 12px 0 0;
+}
+.lookupBody > form .input {
+  flex: 1;
+  max-width: 320px;
+  min-width: 0;
+  margin: 0;
+  color: var(--muted);
+}
+.lookupBody > form .input,
+.lookupBody > form button {
+  min-height: 44px;
+}
+.lookupBody > form .input input {
+  font-size: 16px;
+  color: var(--ink);
+}
+.lookupBody > form input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+@media (max-width: 520px) {
+  .lookupBody > form {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .lookupBody > form .input {
+    max-width: none;
+  }
+  .alertRow button svg {
+    display: none;
+  }
+  .alertRow {
+    gap: 8px;
+  }
+  .portfolioPanel > summary {
+    font-size: 15px;
+    gap: 9px;
+  }
+}
+.portfolioBar > p {
+  margin-right: auto;
+}
+.portfolioLookups {
+  display: grid;
+  gap: 14px;
+  margin: 14px 0;
+  align-items: start;
+}
+.portfolioLookups .portfolioPanel {
+  margin: 0;
+}
+@media (min-width: 940px) {
+  .portfolioLookups {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .lookupBody > p:first-child {
+    min-height: 3em;
+  }
+  .lookupBody > form .input {
+    max-width: none;
+  }
+}
+@media (max-width: 560px) {
+  .portfolioBar > p {
+    width: 100%;
+    margin-block: 0;
+  }
+  .portfolioBar > button {
+    flex: 1;
+    padding-inline: 8px;
+  }
+}

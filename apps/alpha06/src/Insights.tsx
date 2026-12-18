@@ -1,6 +1,7 @@
 import { alertChanges } from './rules.ts'
 import { useState, useEffect } from 'react'
-import { Bell } from 'lucide-react'
+import { PanelHeading } from './PortfolioPanel.tsx'
+import { Bell, CircleCheck, CalendarClock, CircleAlert, ArrowRight } from 'lucide-react'
 import { exact, compactBalance, names, pct, type Feed } from './model.ts'
 import { deadline, health, upcoming, outstanding } from './planning.ts'
 import type { Holding, HeldOffer, inventory } from './protocol.ts'
@@ -20,7 +21,14 @@ export function Alerts({
   compact: boolean
   select: (item: Holding | HeldOffer) => void
 }) {
-  const messages: { text: string; target?: Holding | HeldOffer; key: string }[] = []
+  const messages: {
+    title: string
+    detail: string
+    icon: typeof Bell
+    text: string
+    target?: Holding | HeldOffer
+    key: string
+  }[] = []
   const store = 'alpha06:alerts:' + account.toLowerCase()
   const [enabled, enable] = useState(() => {
     try {
@@ -72,8 +80,15 @@ export function Alerts({
     }
   })
   for (const l of items.loans) {
-    const add = (text: string, reason = text) =>
-      messages.push({ target: l, key: l.id + '-' + l.borrower + '-' + reason, text: 'Loan #' + l.id + ' · ' + text })
+    const add = (text: string, reason = text, at?: bigint) =>
+      messages.push({
+        title: text,
+        detail: 'Loan #' + l.id + (at ? ' · ' + date(at) : ''),
+        icon: at ? CalendarClock : CircleAlert,
+        target: l,
+        key: l.id + '-' + l.borrower + '-' + reason,
+        text: 'Loan #' + l.id + ' · ' + text + (at ? ' · ' + date(at) : ''),
+      })
     if (l.pending === undefined) add('Claim status unavailable')
     if (l.pending) add('Claim pending · check settlement')
     if (!outstanding(l.status)) continue
@@ -84,13 +99,20 @@ export function Alerts({
       add(health(l.hf), l.hf === undefined ? 'unknown' : l.hf < 10n ** 18n ? 'critical' : 'low')
     const at = upcoming(l),
       notice = deadline(at, items.time)
-    if (notice) add(notice + (at ? ' · ' + date(at) : ''))
+    if (notice) add(notice, notice + (at ? ' · ' + date(at) : ''), at)
     if (!l.borrower && l.held === undefined) add('Payment status unavailable')
     if (!l.borrower && l.held) add(l.collect ? 'Payment ready to collect' : 'Payment held')
   }
   for (const o of items.orders)
     if (o.expired)
-      messages.push({ target: o, key: 'expired' + o.id, text: 'Order #' + o.id + ' expired · review cancellation' })
+      messages.push({
+        title: 'Order expired',
+        detail: 'Order #' + o.id + ' · Review cancellation',
+        icon: CalendarClock,
+        target: o,
+        key: 'expired' + o.id,
+        text: 'Order #' + o.id + ' expired · review cancellation',
+      })
   const recent =
     feed?.loans.filter(
       (l) =>
@@ -100,6 +122,9 @@ export function Alerts({
     ) ?? []
   for (const l of recent)
     messages.push({
+      title: 'Order matched',
+      detail: 'Loan #' + l.loanId + ' opened · ' + l.pair + ' · ' + date(BigInt(l.startTime)),
+      icon: CircleCheck,
       key: 'match' + l.loanId,
       target: items.loans.find((x) => String(x.id) === String(l.loanId)),
       text: 'Order matched · Loan #' + l.loanId + ' opened · ' + l.pair + ' · ' + date(BigInt(l.startTime)),
@@ -112,30 +137,48 @@ export function Alerts({
       </a>
     ) : null
   return (
-    <details className="alerts" open={!!messages.length}>
-      <summary>
-        <Bell /> Alerts · {messages.length}
-      </summary>
-      <p>
-        Wallet snapshot · {date(items.time)}. New loans cover the last day within the latest 200 indexed loans. Alerts
-        update while connected here.
-      </p>
-      {!feed && <p>New loan alerts unavailable.</p>}
-      <button onClick={toggle}>{enabled ? 'Turn off' : 'Enable'} browser alerts</button>
-      <p>Only while connected with this tab visible. Notifications hide amounts and wallet details.</p>
-      {notice && <p role="status">{notice}</p>}
+    <details className="panel portfolioPanel" open={!!messages.length}>
+      <PanelHeading icon={Bell} title="Alerts" count={messages.length} />
+      {!feed && <p className="alertNote">New loan alerts unavailable.</p>}
+      {!messages.length && <p className="alertNote">No current alerts.</p>}
       <Pages
         rows={messages}
         size={5}
         render={(page) =>
           page.map((m) => (
-            <div className="between pad" key={m.key}>
-              {m.text}
-              {m.target && <button onClick={() => select(m.target!)}>Review</button>}
+            <div className="alertRow" key={m.key}>
+              <m.icon aria-hidden size={19} className={m.icon === CircleCheck ? 'matched' : 'attention'} />
+              <div>
+                <strong>{m.title}</strong>
+                <span>{m.detail}</span>
+              </div>
+              {m.target && (
+                <button aria-label={'Review ' + m.text} onClick={() => select(m.target!)}>
+                  Review <ArrowRight aria-hidden size={14} />
+                </button>
+              )}
             </div>
           ))
         }
       />
+      <div className="alertSettings">
+        <div>
+          <strong>Browser alerts</strong>
+          <span>Only while connected with this tab visible. Amounts and wallet details stay hidden.</span>
+        </div>
+        <button role="switch" aria-label="Browser alerts" aria-checked={enabled} onClick={toggle}>
+          <span />
+        </button>
+      </div>
+      {notice && (
+        <p className="alertNote" role="status">
+          {notice}
+        </p>
+      )}
+      <div className="alertMeta">
+        <span>Updated {date(items.time)}</span>
+        <span>New loans · Last 24 hours, up to 200 indexed loans</span>
+      </div>
     </details>
   )
 }
