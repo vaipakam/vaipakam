@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import {
   ArrowDownUp,
   ArrowLeft,
@@ -22,6 +22,7 @@ import {
   units,
   short,
   weighted,
+  confirmed,
   assets,
 } from './model.ts'
 import { History, Identity, Pages, Wave } from './ui.tsx'
@@ -199,16 +200,16 @@ export function Markets({ feed }: { feed: Feed }) {
 }
 
 function Chart({ loans }: { loans: Loan[] }) {
-  const data = loans.slice(0, 30).reverse(),
+  const data = loans.filter(confirmed).slice(0, 30).reverse(),
     avg = weighted(data)
-  if (avg === null) return <p className="empty">No recent loans for this pair yet.</p>
+  if (avg === null) return <p className="empty">No confirmed opening rates for this pair yet.</p>
   const max = Math.max(1, ...data.map((l) => l.initRateBps))
   return (
     <div className="chart">
       <div>
         <small>Volume-weighted opening APR</small>
         <h2>{pct(avg)}</h2>
-        <small>Last {data.length} loans · oldest first</small>
+        <small>Last {data.length} confirmed loans · oldest first</small>
       </div>
       <div className="bars">
         {data.map((l) => (
@@ -300,8 +301,8 @@ export function Book({ rows, account, review }: { rows: Quote[]; account?: strin
                       {number(units(o.direct))} {pair.coin}
                       <small>Direct take</small>
                     </span>
-                    <button disabled={mine || o.open < o.direct} onClick={() => review(direct(pair, o))}>
-                      {mine ? 'Yours' : o.open < o.direct ? 'Partial' : o.lender ? 'Borrow' : 'Lend'}
+                    <button disabled={mine || o.filled} onClick={() => review(direct(pair, o))}>
+                      {mine ? 'Yours' : o.filled ? 'Partial' : o.lender ? 'Borrow' : 'Lend'}
                     </button>
                   </div>
                 )

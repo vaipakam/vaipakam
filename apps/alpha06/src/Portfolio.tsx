@@ -1,8 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { Address, Hex } from 'viem'
-import { type Feed, type Quote, pairs, exact, parse, pct, short } from './model.ts'
+import { assets, type Feed, exact, parse, pct, short } from './model.ts'
 import { Dialog, History, Identity, Pages } from './ui.tsx'
 import {
+  allowances,
+  inventory,
+  type HeldOffer,
   inspect,
   pay,
   resetAllowance,
@@ -12,79 +15,107 @@ import {
   type Position,
   type Progress,
 } from './protocol.ts'
-export function Portfolio({ feed, account }: { feed: Feed; account: Address }) {
+export function Portfolio({ feed, account }: { feed?: Feed; account: Address }) {
   const own = (a: string) => !!a && a.toLowerCase() === account.toLowerCase()
-  const loans = feed.loans.filter((l) => [l.lender, l.borrower, l.lenderCurrentOwner, l.borrowerCurrentOwner].some(own))
-  const active = loans.filter((l) => own(l.borrowerCurrentOwner) || own(l.lenderCurrentOwner))
-  const [target, select] = useState<Position | Quote>()
+  const loans = (feed?.loans ?? []).filter((l) =>
+    [l.lender, l.borrower, l.lenderCurrentOwner, l.borrowerCurrentOwner].some(own),
+  )
+  const [items, update] = useState<Awaited<ReturnType<typeof inventory>>>()
+  const [error, fail] = useState(false),
+    [nonce, reload] = useState(0)
+  useEffect(() => {
+    let live = true
+    fail(false)
+    const provider = window.ethereum
+    if (provider)
+      inventory(account, provider)
+        .then((next) => {
+          if (live) update(next)
+        })
+        .catch(() => {
+          if (live) fail(true)
+        })
+    else fail(true)
+    return () => {
+      live = false
+    }
+  }, [account, nonce, feed?.time])
+  const [target, select] = useState<Position | HeldOffer>()
   return (
     <>
-      <p>Indexed activity for {short(account)} · Positions are verified in your wallet before acting.</p>
-      <h2 className="section">Current positions</h2>
-      <section className="panel">
-        {!active.length ? (
-          <p className="empty">No current positions found in the index.</p>
-        ) : (
-          <Pages
-            rows={active}
-            render={(list) =>
-              list.map((l) => {
-                const pair = pairs.find((p) => p.id === l.pair)!
-                return (
-                  <div className="between pad" key={l.loanId}>
-                    <Identity pair={pair} /> Loan #{l.loanId} · {l.status}
-                    {[true, false].map(
-                      (borrower) =>
-                        own(borrower ? l.borrowerCurrentOwner : l.lenderCurrentOwner) && (
-                          <button
-                            key={String(borrower)}
-                            onClick={() =>
-                              select({ account, pair, id: l.loanId, borrower, provider: window.ethereum! })
-                            }
-                          >
-                            Manage {borrower ? 'borrowing' : 'lending'}
-                          </button>
-                        ),
-                    )}
-                  </div>
-                )
-              })
-            }
-          />
-        )}
-      </section>
-      <h2 className="section">Orders you posted</h2>
-      <section className="panel">
-        {!feed.orders.some((o) => own(o.owner)) ? (
-          <p className="empty">No open orders found.</p>
-        ) : (
-          <Pages
-            rows={feed.orders.filter((o) => own(o.owner))}
-            render={(rows) =>
-              rows.map((o) => (
-                <div key={o.id} className="between pad">
-                  <Identity pair={pairs.find((p) => p.id === o.pair)!} />
-                  <span>
-                    #{o.id} · {o.lender ? 'Lend' : 'Borrow'} {exact(o.open)} {o.pair.split('-')[0]}
-                  </span>
-                  {pct(o.rate)} · {o.days} days
-                  <button onClick={() => select(o)}>Cancel order</button>
-                </div>
-              ))
-            }
-          />
-        )}
-      </section>
+      <p>
+        Holdings for {short(account)} · Current position tokens on Base Sepolia. Loan history is indexed separately.
+      </p>
+      <Approvals account={account} />
+      <div className="between section">
+        <h2>Current positions</h2>
+        <button onClick={() => reload((x) => x + 1)}>Refresh holdings</button>
+      </div>
+      {error ? (
+        <p role="alert">Could not verify your positions. Refresh your holdings.</p>
+      ) : !items ? (
+        <p>Reading position tokens…</p>
+      ) : (
+        <>
+          <section className="panel">
+            {!items.loans.length ? (
+              <p className="empty">No supported loan positions found.</p>
+            ) : (
+              <Pages
+                rows={items.loans}
+                render={(rows) =>
+                  rows.map((l) => (
+                    <div className="between pad" key={l.id + String(l.borrower)}>
+                      <Identity pair={l.pair} /> Loan #{l.id} ·{' '}
+                      {l.status === 0 ? 'Active' : l.status === 1 ? 'Repaid' : 'Other settlement'}
+                      <button onClick={() => select(l)}>Manage {l.borrower ? 'borrowing' : 'lending'}</button>
+                    </div>
+                  ))
+                }
+              />
+            )}
+          </section>
+          <h2 className="section">Orders you hold</h2>
+          <section className="panel">
+            {!items.orders.length ? (
+              <p className="empty">No supported open orders found.</p>
+            ) : (
+              <Pages
+                rows={items.orders}
+                render={(rows) =>
+                  rows.map((o) => (
+                    <div key={o.id} className="between pad">
+                      <Identity pair={o.pair} />
+                      <span>
+                        #{o.id} · {o.lender ? 'Lend' : 'Borrow'} {exact(o.open)} {o.pair.coin}
+                      </span>
+                      {o.expired ? 'Expired · Cancel to release funds' : 'Unfilled balance'}
+                      <button onClick={() => select(o)}>Cancel order</button>
+                    </div>
+                  ))
+                }
+              />
+            )}
+          </section>
+        </>
+      )}
       <h2 className="section">Loan history</h2>
-      <section className="panel">
-        <History loans={loans} />
-      </section>
-      {target && <Manage account={account} target={target} close={() => select(undefined)} />}
+      <section className="panel">{feed ? <History loans={loans} /> : <p>History is unavailable.</p>}</section>
+      {target && (
+        <Manage
+          account={account}
+          target={target}
+          close={() => {
+            select(undefined)
+            reload((x) => x + 1)
+          }}
+        />
+      )}
     </>
   )
 }
 
-function Manage({ target, account, close }: { target: Position | Quote; account: Address; close: () => void }) {
+function Manage({ target, account, close }: { target: Position | HeldOffer; account: Address; close: () => void }) {
   const [part, input] = useState(''),
     [r, quote] = useState<Payment>(),
     [busy, pending] = useState(false),
@@ -109,7 +140,7 @@ function Manage({ target, account, close }: { target: Position | Quote; account:
         return
       }
       const receipt =
-        'owner' in target
+        'open' in target
           ? await cancelOrder(target, account, window.ethereum!, progress)
           : action === 'reset'
             ? await resetAllowance(account, target.provider, r!.token, progress)
@@ -134,11 +165,11 @@ function Manage({ target, account, close }: { target: Position | Quote; account:
   }
   return (
     <Dialog title={(position ? 'Loan #' : 'Cancel order #') + target.id} close={busy ? undefined : close}>
-      {!position && 'owner' in target && !done && (
+      {!position && 'open' in target && !done && (
         <>
           <p>
-            Cancel the unfilled part of your {target.pair} order for {exact(target.open)} {target.pair.split('-')[0]}?
-            Any existing loans continue. Refunds may be held by the protocol.
+            Cancel the unfilled part of your {target.pair.id} order for {exact(target.open)} {target.pair.coin}? Any
+            existing loans continue. Refunds may be held by the protocol.
           </p>
           <button disabled={busy} onClick={() => run('confirm')}>
             Confirm cancellation
@@ -190,6 +221,24 @@ function Manage({ target, account, close }: { target: Position | Quote; account:
               <p>
                 {part ? 'Partial' : 'Full'} repayment now · {exact(r.due)} {position.pair.coin}
               </p>
+              {r.held && (
+                <>
+                  <p>
+                    Payments held for you · {exact(r.held[1])} {position.pair.coin}
+                  </p>
+                  {r.held[1] > 0n &&
+                    (r.held[3] ? (
+                      <>
+                        <p>Claim to your vault. The remaining loan stays open.</p>
+                        <button disabled={busy} onClick={() => run('confirm')}>
+                          Collect held payment
+                        </button>
+                      </>
+                    ) : (
+                      <p>This payment is currently frozen.</p>
+                    ))}
+                </>
+              )}
               {position.borrower && (
                 <>
                   <p>
@@ -219,5 +268,60 @@ function Manage({ target, account, close }: { target: Position | Quote; account:
         <button onClick={() => run('reset')}>Reset {r.p.pair.coin} allowance to zero</button>
       )}
     </Dialog>
+  )
+}
+
+function Approvals({ account }: { account: Address }) {
+  const [rows, set] = useState<Awaited<ReturnType<typeof allowances>>>()
+  const [busy, pending] = useState(false),
+    [message, status] = useState(''),
+    [hash, tx] = useState<Hex>()
+  async function check(coin?: keyof typeof assets) {
+    const provider = window.ethereum
+    if (!provider || busy) return
+    pending(true)
+    status('Reading wallet…')
+    tx(undefined)
+    try {
+      if (coin)
+        await resetAllowance(account, provider, assets[coin], (s, h) => {
+          status(s)
+          if (h) tx(h)
+        })
+      const result = await allowances(account, provider)
+      set(result)
+      status(result.length ? '' : 'No remaining approvals for these three tokens.')
+    } catch {
+      set(undefined)
+      status('Could not verify approvals. Check the network and your wallet.')
+    } finally {
+      pending(false)
+    }
+  }
+  return (
+    <details className="panel pad">
+      <summary>Check token approvals</summary>
+      <p>
+        After a failed trade or a repayment, your wallet may still allow the protocol to spend tokens. Reset unused
+        approvals here.
+      </p>
+      <button disabled={busy} onClick={() => check()}>
+        Check wallet
+      </button>
+      {rows?.map(({ coin, amount }) => (
+        <p key={coin}>
+          {exact(amount)} {coin}{' '}
+          <button disabled={busy} onClick={() => check(coin)}>
+            Reset {coin} allowance to zero
+          </button>
+        </p>
+      ))}
+      <span role="status">{message}</span>{' '}
+      {hash && (
+        <a target="_blank" rel="noreferrer" href={explorer + '/tx/' + hash}>
+          View receipt
+        </a>
+      )}
+    </details>
   )
 }

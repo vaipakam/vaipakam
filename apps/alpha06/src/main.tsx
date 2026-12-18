@@ -150,7 +150,12 @@ function App() {
             <button onClick={refresh}>Retry</button>
           </p>
         )}
-        {!content ? (
+        {page === 'portfolio' && account ? (
+          <>
+            <h1>Portfolio</h1>
+            <Portfolio key={account} account={account} feed={content} />
+          </>
+        ) : !content ? (
           !error && <p className="empty">Reading Base Sepolia markets…</p>
         ) : page === 'markets' ? (
           pair ? (
@@ -169,7 +174,7 @@ function App() {
         ) : page === 'activity' ? (
           <>
             <h1>Activity</h1>
-            <p>Recent loans across supported markets, including loans that have been settled.</p>
+            <p>Supported markets within the latest 200 network loans, including settled loans.</p>
             <section className="panel">
               <History loans={content.loans} />
             </section>
@@ -177,18 +182,15 @@ function App() {
         ) : (
           <>
             <h1>Portfolio</h1>
-            {!account ? (
-              <section className="panel empty">
-                <BriefcaseBusiness />
-                <h2>See your orders and loans</h2>
-                <p>Connect your Base Sepolia wallet to view your activity.</p>
-                <button className="primary" onClick={connect}>
-                  Connect wallet
-                </button>
-              </section>
-            ) : (
-              <Portfolio key={account} account={account} feed={content} />
-            )}
+
+            <section className="panel empty">
+              <BriefcaseBusiness />
+              <h2>See your orders and loans</h2>
+              <p>Connect your Base Sepolia wallet to view your activity.</p>
+              <button className="primary" onClick={connect}>
+                Connect wallet
+              </button>
+            </section>
           </>
         )}
         {feed && (

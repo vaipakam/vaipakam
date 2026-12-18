@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react'
-import { ArrowRight, CheckCircle2, ExternalLink, ShieldCheck } from 'lucide-react'
-import { type Address, type Hex } from 'viem'
-import { type Pair, type Quote, assets, exact, number, units, fees, parse, pct, short } from './model.ts'
-import { Dialog, Token, Identity } from './ui.tsx'
+import { useState } from 'react'
+import { ArrowRight } from 'lucide-react'
+import { type Address } from 'viem'
+import { type Pair, type Quote, exact, number, units, parse } from './model.ts'
+import { Token } from './ui.tsx'
 import { type Trade } from './protocol.ts'
 
 function approx(n: bigint) {
@@ -36,7 +36,18 @@ export function Ticket({
     <aside className="panel ticket">
       <div className="switch">
         {[true, false].map((l) => (
-          <button key={String(l)} aria-pressed={lend === l} onClick={() => set(l)}>
+          <button
+            key={String(l)}
+            aria-pressed={lend === l}
+            onClick={() => {
+              if (l !== lend) {
+                amount('')
+                lock('')
+                rate('')
+                set(l)
+              }
+            }}
+          >
             {l ? 'Lend' : 'Borrow'}
           </button>
         ))}

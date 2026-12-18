@@ -27,6 +27,7 @@ export type Quote = {
   pair: string
   lender: boolean
   owner: string
+  filled: boolean
   open: bigint
   direct: bigint
   collateral: bigint
@@ -44,9 +45,9 @@ export type Loan = {
   lenderCurrentOwner: string
   borrowerCurrentOwner: string
   status: string
-  initRateBps: number
-  initDurationDays: number
-  initPrincipal: string
+  initRateBps: number | null
+  initDurationDays: number | null
+  initPrincipal: string | null
   startTime: number
 }
 export type Feed = { orders: Quote[]; loans: Loan[]; time: number }
@@ -103,6 +104,7 @@ export function quote(o: Listing, now: number): Quote | undefined {
     id: o.offerId,
     owner: o.creator,
     lender,
+    filled: BigInt(o.amountFilled) > 0n,
     open,
     direct: BigInt(lender ? o.amountMax : o.amount),
     collateral: BigInt(o.collateralAmount),
@@ -120,7 +122,7 @@ export async function load(): Promise<Feed> {
   const orders: Quote[] = book.offers.flatMap((o: Listing) => quote(o, Date.now() / 1000) ?? [])
   const loans: Loan[] = book.loans.flatMap((l: Entry & Loan) => {
     const pair = pairOf(l)
-    return pair && l.initPrincipal && l.initRateBps != null && l.initDurationDays ? [{ ...l, pair }] : []
+    return pair ? [{ ...l, pair }] : []
   })
   return { orders, loans, time: book.time }
 }
@@ -131,7 +133,13 @@ export function fees(amount: bigint, days: number, settings: bigint[]) {
     ? (amount * initial * d) / (period * 10000n)
     : (amount * (initial * 365n + annual * (d - period))) / 3650000n
 }
-export function weighted(loans: Loan[]) {
+export function confirmed(
+  l: Loan,
+): l is Loan & { initPrincipal: string; initRateBps: number; initDurationDays: number } {
+  return !!l.initPrincipal && l.initRateBps != null && !!l.initDurationDays
+}
+export function weighted(history: Loan[]) {
+  const loans = history.filter(confirmed)
   const total = loans.reduce((a, l) => a + BigInt(l.initPrincipal), 0n)
   return total ? Number(loans.reduce((a, l) => a + BigInt(l.initPrincipal) * BigInt(l.initRateBps), 0n) / total) : null
 }

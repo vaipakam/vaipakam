@@ -14,7 +14,7 @@ export async function scan(path, key, request = fetch) {
       if (!Number.isSafeInteger(id)) throw Error('Invalid ID')
       if (!rows.has(id)) rows.set(id, item)
     }
-    if (!body.nextBefore) return [...rows.values()]
+    if (key === 'loans' || !body.nextBefore) return [...rows.values()]
     if (!Number.isSafeInteger(Number(body.nextBefore))) throw Error('Invalid cursor')
     before = '&before=' + body.nextBefore
   }
@@ -36,13 +36,15 @@ const get = cache(async () => {
   const [offers, loans] = await Promise.all([scan('offers/active', 'offers'), scan('loans/recent', 'loans')])
   return { offers, loans }
 })
+const encoded = new WeakMap()
 export function register(server) {
   server.middlewares.use('/api/market', async (req, res) => {
     res.setHeader('Content-Type', 'application/json')
     try {
       const snapshot = await get()
       res.setHeader('Cache-Control', 'public,max-age=5')
-      res.end(JSON.stringify(snapshot))
+      if (!encoded.has(snapshot)) encoded.set(snapshot, Buffer.from(JSON.stringify(snapshot)))
+      res.end(encoded.get(snapshot))
     } catch {
       res.statusCode = 503
       res.end('{}')

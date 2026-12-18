@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, CheckCircle2, ExternalLink, ShieldCheck } from 'lucide-react'
+import { CheckCircle2, ExternalLink, ShieldCheck } from 'lucide-react'
 import { type Address, type Hex } from 'viem'
-import { type Pair, type Quote, assets, exact, number, units, fees, parse, pct, short } from './model.ts'
-import { Dialog, Token, Identity } from './ui.tsx'
+import { assets, exact, number, units, fees, parse, pct, short } from './model.ts'
+import { Dialog, Identity } from './ui.tsx'
 import { diamond, explorer, prepare, execute, type Review, type Trade } from './protocol.ts'
 
 function approx(n: bigint) {
@@ -37,6 +37,7 @@ export function ReviewDialog({
     [done, finish] = useState(false),
     [hash, tx] = useState<Hex>(),
     [ok, agree] = useState(false)
+  const [ack, acknowledge] = useState(false)
   const [attempt, retry] = useState(0)
   const { pair, amount, collateral, days, rate, take, lend } = trade
   useEffect(() => {
@@ -67,6 +68,7 @@ export function ReviewDialog({
     status('Rechecking…')
     retry((x) => x + 1)
     agree(false)
+    acknowledge(false)
     finish(false)
     tx(undefined)
   }
@@ -84,6 +86,7 @@ export function ReviewDialog({
           if (h) tx(h)
         },
         revoke,
+        ack,
       )
       tx(result)
       finish(true)
@@ -99,7 +102,7 @@ export function ReviewDialog({
       )
     } catch (e) {
       fail(problem(e))
-      status('Check receipts before retrying. A token approval may remain. Recheck to reset it.')
+      status('Check receipts before retrying. A token approval may remain. Check token approvals in Portfolio.')
     } finally {
       pending(false)
     }
@@ -180,6 +183,11 @@ export function ReviewDialog({
               {data.risk?.level === 2 ? 'all assets including illiquid tokens' : 'liquid assets'}), across all markets.
               It may expand existing trading permissions after a delay. No funds move in this step.
             </p>
+          ) : data.setup === 'Strict pair acknowledgement' ? (
+            <p>
+              Your strict mode requires acknowledgement for this specific pair. A waiting period can apply. This does
+              not move funds.
+            </p>
           ) : data.setup ? (
             <p>
               This grants standing high-risk consent for this pair. Collateral may be difficult to sell and can be worth
@@ -189,16 +197,32 @@ export function ReviewDialog({
             <p>
               {take
                 ? 'Signing binds these terms for up to ten minutes.'
-                : 'This binding order locks funds now for up to 7 days while waiting. A fill starts a new loan.'}{' '}
+                : 'This order locks funds now. It expires after seven days. Cancel an unfilled order in Portfolio to recover funds, even after expiry. A fill starts a new loan.'}{' '}
               Approve exactly {exact(data.stake)} {lend ? pair.coin : pair.pledge} if needed, then confirm. A failed
               transaction can leave an approval.
             </p>
           )}
           <p className="risk">
-            Collateral can be liquidated. You can lose all your funds. Transactions cannot be reversed.
+            Collateral can be liquidated. If a sale is unsafe, the lender may get collateral instead of the loan token.
+            If pricing fails or liquidity disappears, all collateral may transfer regardless of its value. The lender
+            may recover much less than the amount lent. You can lose all your funds. Transactions cannot be reversed.
           </p>
+          {!data.setup && (
+            <p>
+              {data.band.available
+                ? 'Term average ' + pct(Number(data.band.termAverage1e18) / 1e14) + ' APR'
+                : 'No term average available for comparison.'}
+            </p>
+          )}
           {!data.stop && !error && !busy && (
             <>
+              {!data.setup && data.band.outside && (
+                <label className="check risk">
+                  <input type="checkbox" checked={ack} onChange={(e) => acknowledge(e.target.checked)} />I accept{' '}
+                  {pct(rate)} APR, outside the usual range and {String(data.band.distanceBps)} basis points{' '}
+                  {data.band.above ? 'above' : 'below'} the term average.
+                </label>
+              )}
               <label className="check">
                 <input type="checkbox" checked={ok} onChange={(e) => agree(e.target.checked)} />
                 {data.setup === 'Terms'
@@ -209,7 +233,11 @@ export function ReviewDialog({
                       ? 'I agree to this pair and its risks.'
                       : 'I agree to these amounts, terms and risks.'}
               </label>
-              <button className="primary" disabled={!ok || (!data.setup && resetNeeded)} onClick={() => run(false)}>
+              <button
+                className="primary"
+                disabled={!ok || (!data.setup && (resetNeeded || (data.band.outside && !ack)))}
+                onClick={() => run(false)}
+              >
                 <ShieldCheck />
                 Confirm {data.setup ?? (take ? 'loan' : 'order')}
               </button>

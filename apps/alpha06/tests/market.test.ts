@@ -48,8 +48,8 @@ test('weight by original principal and distinguish empty history', () => {
   assert.equal(weighted([]), null)
   assert.equal(
     weighted([
-      { initPrincipal: '100', initRateBps: 200 },
-      { initPrincipal: '300', initRateBps: 400 },
+      { initPrincipal: '100', initDurationDays: 3, initRateBps: 200 },
+      { initPrincipal: '300', initDurationDays: 3, initRateBps: 400 },
     ]),
     350,
   )
@@ -81,4 +81,25 @@ test('direct principal uses role-specific endpoint, excludes stale and unrelated
     { assetType: 1 },
   ])
     assert.equal(quote({ ...row, ...extra }, 10), undefined)
+})
+
+test('unconfirmed openings cannot dilute the chart', () => {
+  assert.equal(weighted([{ initPrincipal: null, initDurationDays: 7, initRateBps: 100 }]), null)
+  assert.equal(
+    weighted([
+      { initPrincipal: '3', initRateBps: null, initDurationDays: 7 },
+      { initPrincipal: '1', initRateBps: 450, initDurationDays: 14 },
+    ]),
+    450,
+  )
+})
+
+test('history stays bounded as settled loans accumulate', async () => {
+  let calls = 0
+  const loans = await scan('loans/recent', 'loans', async () => {
+    calls++
+    return Response.json({ chainId: 84532, loans: [{ loanId: 5001 }], nextBefore: 5001 })
+  })
+  assert.equal(calls, 1)
+  assert.equal(loans[0].loanId, 5001)
 })

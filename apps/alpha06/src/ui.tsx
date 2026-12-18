@@ -137,9 +137,9 @@ export function History({ loans }: { loans: Loan[] }) {
                       <Identity pair={pairs.find((x) => x.id === l.pair)!} />
                     </a>
                   </td>
-                  <td>{number(units(BigInt(l.initPrincipal)))}</td>
-                  <td>{pct(l.initRateBps)}</td>
-                  <td>{l.initDurationDays}d</td>
+                  <td>{l.initPrincipal ? number(units(BigInt(l.initPrincipal))) : 'Unknown'}</td>
+                  <td>{l.initRateBps == null ? 'Unknown' : pct(l.initRateBps)}</td>
+                  <td>{l.initDurationDays ? l.initDurationDays + 'd' : 'Unknown'}</td>
                   <td>{new Date(l.startTime * 1000).toLocaleDateString()}</td>
                   <td>
                     #{l.loanId} · {l.status}
