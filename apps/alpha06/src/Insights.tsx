@@ -93,9 +93,14 @@ export function Alerts({
       {badge &&
         !!(count || unknown.length) &&
         createPortal(
-          <span className="bellBadge" title={count + ' actions' + (unknown.length ? ' · Some checks unavailable' : '')}>
+          <span
+            className="bellBadge"
+            title={
+              count + (count === 1 ? ' action' : ' actions') + (unknown.length ? ' · Some checks unavailable' : '')
+            }
+          >
             {count ? (count > 99 ? '99+' : count) : '!'}
-            <span className="bellLabel"> actions</span>
+            <span className="bellLabel">{count === 1 ? ' action' : ' actions'}</span>
           </span>,
           badge,
         )}
@@ -134,6 +139,11 @@ export function Alerts({
                   target.pair.id +
                   ' · ' +
                   ((loan ? target.borrower : !target.lender) ? 'Borrowing' : 'Lending') +
+                  (loan && priority === 3 && target.held && target.collect
+                    ? ' · ' + compactBalance(target.held) + ' ' + target.pair.coin + ' held'
+                    : loan && outstanding(target.status)
+                      ? ' · ' + compactBalance(target.principal) + ' ' + target.pair.coin + ' outstanding'
+                      : '') +
                   (at ? ' · ' + date(at) : '')
                 const Icon = priority === 3 ? CircleCheck : at ? CalendarClock : CircleAlert
                 return (

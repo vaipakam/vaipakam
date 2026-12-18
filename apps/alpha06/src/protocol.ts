@@ -1,3 +1,4 @@
+import { confirmed, confirmations } from './confirmations.ts'
 import borrowing from '@vaipakam/contracts/abis/BorrowingFacet.json'
 import instructionsPlan from '@vaipakam/contracts/abis/StandingInstructionPlanFacet.json'
 import { paymentState, type Plan } from './actions.ts'
@@ -140,7 +141,19 @@ export function clients(provider: EIP1193Provider, account: Address) {
     if (id !== chain.id || current?.toLowerCase() !== account.toLowerCase() || window.ethereum !== provider)
       throw Error('Wallet or network changed. Reconnect on Base Sepolia.')
   }
-  return { client, wallet, guard }
+  async function latest() {
+    const minimum = confirmations(account)?.[0].block ?? 0n
+    let block = await client.getBlock({ blockTag: 'latest' })
+    for (const delay of [500, 1500, 3000]) {
+      if (block.number >= minimum) break
+      await new Promise((resolve) => setTimeout(resolve, delay))
+      await guard()
+      block = await client.getBlock({ blockTag: 'latest' })
+    }
+    if (block.number < minimum) throw Error('Wallet is behind the confirmed transaction.')
+    return block
+  }
+  return { client, wallet, guard, latest }
 }
 function pairId({ pair }: { pair: Pair }) {
   return [assets[pair.coin], 0, 0n, assets[pair.pledge], 0, 0n, zeroAddress]
@@ -504,6 +517,7 @@ export function sender(
       throw Error('Wallet transaction replaced. Check the new receipt and balances before retrying.')
     }
     if (result.status !== 'success') throw Error('The transaction reverted. Check the receipt and token allowance.')
+    if (address === diamond) confirmed(account, diamond, hash, result, functionName, args[0])
     if (address === diamond) onReceipt?.(result.logs)
     return hash
   }
@@ -796,9 +810,9 @@ export type Holding = Position & {
   collect?: boolean
 }
 export async function inventory(account: Address, provider: EIP1193Provider) {
-  const { client, guard } = clients(provider, account)
+  const { client, guard, latest } = clients(provider, account)
   await guard()
-  const block = await client.getBlock({ blockTag: 'latest' })
+  const block = await latest()
   const read = <T>(functionName: string, ...args: unknown[]) =>
     client.readContract({ address: diamond, abi, functionName, args, blockNumber: block.number }) as Promise<T>
   const orders: HeldOffer[] = [],

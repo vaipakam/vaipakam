@@ -1,3 +1,4 @@
+import { confirmed } from './confirmations.ts'
 import { outcome } from './receipt.ts'
 import { erc20Abi, parseAbi, isAddressEqual, type Abi, type Address, type EIP1193Provider } from 'viem'
 import depository from '@vaipakam/contracts/abis/VaultDepositoryFacet.json'
@@ -19,9 +20,9 @@ type Row = {
 export type Funds = { account: Address; provider: EIP1193Provider; coin: SymbolName; amount: bigint; id?: bigint }
 
 export async function balances(account: Address, provider: EIP1193Provider) {
-  const { client, guard } = clients(provider, account)
+  const { client, latest, guard } = clients(provider, account)
   await guard()
-  const { number: blockNumber, timestamp } = await client.getBlock({ blockTag: 'latest' })
+  const { number: blockNumber, timestamp } = await latest()
   const read = <T>(functionName: string, ...args: unknown[]) =>
     client.readContract({ address: diamond, abi, blockNumber, functionName, args }) as Promise<T>
   const [tokens, ids] = await Promise.all([
@@ -94,6 +95,8 @@ export async function move(f: Funds, expected: bigint, progress: Progress) {
   const hash = await next.wallet.writeContract(next.request)
   progress('Waiting for confirmation', hash)
   const receipt = await next.client.waitForTransactionReceipt({ hash, timeout: 120000 })
+  if (receipt.transactionHash !== hash) return 'Wallet transaction replaced. Check the replacement before retrying.'
+  confirmed(f.account, diamond, hash, receipt, next.request.functionName)
   if (receipt.status !== 'success') return 'Transaction reverted. Close and refresh your balances.'
   return outcome(f, receipt.logs, diamond)
 }

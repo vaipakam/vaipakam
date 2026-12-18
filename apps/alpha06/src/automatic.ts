@@ -1,3 +1,4 @@
+import { confirmed } from './confirmations.ts'
 import { parseAbi, isAddressEqual } from 'viem'
 import { takeOutcome } from './receipt.ts'
 import { ownerRoute } from './planning.ts'
@@ -70,9 +71,9 @@ export type Plan = {
 const json = (x: unknown) => JSON.stringify(x, (_, v) => (typeof v === 'bigint' ? String(v) : v))
 async function snapshot(key: Key) {
   const { account, provider, coin } = key
-  const { client, guard, wallet } = clients(provider, account)
+  const { client, latest, guard, wallet } = clients(provider, account)
   await guard()
-  const { number: blockNumber, timestamp } = await client.getBlock({ blockTag: 'latest' })
+  const { number: blockNumber, timestamp } = await latest()
   const read = <T>(functionName: string, ...args: unknown[]) =>
     client.readContract({ address: diamond, abi, functionName, args, blockNumber }) as Promise<T>
   const asset = assets[coin]
@@ -367,6 +368,8 @@ export async function sendAuto(
   const hash = await wallet.writeContract(request)
   progress('Waiting for confirmation', hash)
   const receipt = await client.waitForTransactionReceipt({ hash, timeout: 120000 })
+  if (receipt.transactionHash !== hash) return 'Wallet transaction replaced. Check the replacement before retrying.'
+  confirmed(d.account, diamond, hash, receipt, request.functionName)
   if (receipt.status !== 'success') return 'Transaction reverted. Check the receipt.'
   if (a.kind === 'Take back' && review.vault)
     return takeOutcome(receipt.logs, diamond, d.account, review.vault, assets[d.coin], a.amount)

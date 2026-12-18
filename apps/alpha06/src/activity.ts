@@ -45,6 +45,8 @@ const titles: Record<string, string> = {
   PartialRepaid: 'Partial repayment',
   InterestPaymentBooked: 'Interest payment recorded',
   LenderPaymentHeld: 'Lender payment held',
+  HeldRecommittedToIntent: 'Payment returned to Auto-lend',
+  IntentLoanRolled: 'Loan proceeds returned to Auto-lend',
   CollateralAdded: 'Collateral added',
   BorrowerFundsClaimed: 'Borrower funds claimed',
   LenderFundsClaimed: 'Lender funds claimed',
