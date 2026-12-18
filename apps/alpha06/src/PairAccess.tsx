@@ -138,8 +138,8 @@ export function PairAccess({
         </button>
       ) : null}
       {!review && result && !ready && <small role="status">{result}</small>}
-      {!review && hash && (
-        <a href={explorer + '/tx/' + hash} target="_blank" rel="noreferrer">
+      {!review && (a?.pending || hash) && (
+        <a href={explorer + '/tx/' + (a?.pending || hash)} target="_blank" rel="noreferrer">
           View receipt
         </a>
       )}

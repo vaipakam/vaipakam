@@ -240,7 +240,12 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
   else if (Number(liquidA) || Number(liquidB) || !exp.priced)
     review.stop = 'This version supports priced token pairs only. Pricing is unavailable.'
   else if (collateral > exp.roomAmount) review.stop = 'The collateral exceeds the remaining shared capacity.'
-  else Object.assign(review, await accessAt(pair, account, read, block.timestamp, current, gate))
+  else
+    Object.assign(
+      review,
+      (await checkPending(account, provider, block.number)) ??
+        (await accessAt(pair, account, read, block.timestamp, current, gate)),
+    )
   if (!review.stop) {
     const [ltv, [cap], concentration] = await Promise.all([
       read<bigint>('calculateLTV', assets[pair.coin], amount, assets[pair.pledge], collateral),
@@ -344,7 +349,7 @@ export async function execute(
     return result
   }
   const { review, offer } = await check()
-  if (r.setup) return sendSetup(r, trade.pair, send)
+  if (r.setup) return sendSetup(r, trade.pair, sender(account, provider, progress, true))
   if (acknowledge !== r.band.outside) throw Error('Confirm the unusual annual rate before continuing.')
   if (review.allowance !== r.allowance) throw Error('Allowance changed. Review again.')
   if (review.allowance !== stake) {
@@ -389,7 +394,7 @@ export async function execute(
 }
 
 export type Progress = (s: string, hash?: Hex) => void
-function sender(account: Address, provider: EIP1193Provider, progress: Progress) {
+function sender(account: Address, provider: EIP1193Provider, progress: Progress, setup = false) {
   const { client, wallet, guard } = clients(provider, account)
   async function send(functionName: string, args: unknown[], address: Address = diamond) {
     await guard()
@@ -402,7 +407,20 @@ function sender(account: Address, provider: EIP1193Provider, progress: Progress)
     })
     await guard()
     progress('Confirm ' + functionName + ' in your wallet')
+    if (setup && pendingAccess(account)) throw Error('An access transaction is pending.')
     const hash = await wallet.writeContract(request)
+    if (setup) {
+      saveAccess(account, { hash })
+      // Capture the nonce before a replacement drops the original from the pool.
+      void client
+        .getTransaction({ hash })
+        .then(async (tx) => {
+          await guard()
+          if (tx.from.toLowerCase() === account.toLowerCase() && pendingAccess(account)?.hash === hash)
+            saveAccess(account, { hash, nonce: tx.nonce })
+        })
+        .catch(() => {})
+    }
     progress('Waiting for confirmation', hash)
     const result = await client.waitForTransactionReceipt({ hash, timeout: 120000 })
     if (result.status !== 'success') throw Error('The transaction reverted. Check the receipt and token allowance.')
@@ -714,8 +732,76 @@ type Access = Pick<Review, 'setup' | 'stop' | 'risk'> & {
   need?: number
   held?: number
   version?: bigint
+  pending?: Hex
   unlock?: bigint
 }
+// Serialize access writes for this vault across market and direct-order reviews.
+// Re-sending a pair acknowledgement resets its waiting period. A timeout is
+// therefore not a reason to release the lock.
+function accessKey(account: Address) {
+  return ['access', chain.id, diamond, account.toLowerCase()].join(':')
+}
+type PendingAccess = { hash: Hex; nonce?: number }
+const accessMemory = new Map<string, PendingAccess>()
+function pendingAccess(account: Address): PendingAccess | undefined {
+  const key = accessKey(account)
+  try {
+    const stored = localStorage.getItem(key)
+    if (stored) {
+      const value = JSON.parse(stored)
+      if (/^0x[a-f0-9]{64}$/i.test(value.hash)) return value
+    }
+  } catch {
+    /* Storage disabled in this browser. */
+  }
+  return accessMemory.get(key)
+}
+function saveAccess(account: Address, value?: PendingAccess) {
+  const key = accessKey(account)
+  try {
+    if (value) localStorage.setItem(key, JSON.stringify(value))
+    else localStorage.removeItem(key)
+    accessMemory.delete(key)
+  } catch {
+    if (value) accessMemory.set(key, value)
+    else accessMemory.delete(key)
+  }
+}
+async function checkPending(
+  account: Address,
+  provider: EIP1193Provider,
+  blockNumber: bigint,
+): Promise<Access | undefined> {
+  const pending = pendingAccess(account)
+  if (!pending) return
+  const { client, guard } = clients(provider, account)
+  const { hash } = pending
+  const stop = {
+    pending: hash,
+    stop: 'An access transaction is still unconfirmed. Waiting for its receipt or a confirmed replacement.',
+  }
+  try {
+    await guard()
+    const receipt = await client.getTransactionReceipt({ hash }).catch(() => undefined)
+    if (!receipt) {
+      // Only a mined transaction using this sender nonce can displace the original.
+      if (pending.nonce === undefined) {
+        const tx = await client.getTransaction({ hash })
+        if (tx.from.toLowerCase() !== account.toLowerCase()) return stop
+        await guard()
+        pending.nonce = tx.nonce
+        if (pendingAccess(account)?.hash === hash) saveAccess(account, pending)
+      }
+      if ((await client.getTransactionCount({ address: account, blockNumber })) <= pending.nonce) return stop
+    } else if (receipt.blockNumber > blockNumber) return stop
+    await guard()
+    if (pendingAccess(account)?.hash !== hash) return stop
+    saveAccess(account)
+  } catch {
+    return stop
+  }
+}
+
 async function accessAt(
   pair: Pair,
   account: Address,
@@ -792,7 +878,9 @@ export async function marketAccess(pair: Pair, account: Address, provider: EIP11
     balance(assets[pair.pledge]),
     read<[boolean, bigint]>('getMinOfferAmount', assets[pair.coin]),
   ])
-  const access = await accessAt(pair, account, read, block.timestamp, current, gate)
+  const access =
+    (await checkPending(account, provider, block.number)) ??
+    (await accessAt(pair, account, read, block.timestamp, current, gate))
   await guard()
   return { account, pair, provider, gate, access, coin, pledge, minimum: binds ? minimum : 0n }
 }
@@ -802,7 +890,7 @@ export async function enableAccess(snapshot: AccessSnapshot, progress: Progress)
   const current = await marketAccess(pair, account, provider)
   if (current.gate !== snapshot.gate || !access.setup || access.stop || json(access) !== json(current.access))
     throw Error('Access changed. Check again.')
-  return sendSetup(access, pair, sender(account, provider, progress))
+  return sendSetup(access, pair, sender(account, provider, progress, true))
 }
 function sendSetup(r: Access, pair: Pair, send: ReturnType<typeof sender>) {
   if (r.setup === 'Risk level' && r.risk)

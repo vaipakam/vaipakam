@@ -326,20 +326,26 @@ function NewRule({ data, choose, market }: { market?: MarketChoice; data: Data; 
                   />
                 </span>
               </label>
-              <Slider
-                label={['Unlent balance', 'Loan cap', 'APR', 'Loan to value'][i]}
-                max={[data.available, parse(cap), 10000n, BigInt(limit || 0)][i]}
-                min={i < 2 ? data.minimum || 1n : 1n}
-                unit={i >= 2 ? '%' : 'tokens'}
-                value={fields[i]}
-                set={(s) => update(fields.map((v, k) => (k === i ? s : v)))}
-              />
+              {(i >= 2 || data.minimum !== undefined) && (
+                <Slider
+                  label={['Unlent balance', 'Loan cap', 'APR', 'Loan to value'][i]}
+                  max={[data.available, parse(cap), 10000n, BigInt(limit || 0)][i]}
+                  min={i < 2 ? data.minimum || 1n : 1n}
+                  unit={i >= 2 ? '%' : 'tokens'}
+                  value={fields[i]}
+                  set={(s) => update(fields.map((v, k) => (k === i ? s : v)))}
+                />
+              )}
             </div>
           ),
         )}
       </div>
       <p>
-        {!!data.minimum && (
+        {data.minimum === undefined ? (
+          <span role="alert">Minimum loan size unavailable. Refresh before creating a rule. </span>
+        ) : data.minimum === 0n ? (
+          'No protocol minimum. '
+        ) : (
           <>
             Current minimum per loan · {exact(data.minimum)} {data.coin}.{' '}
           </>
@@ -355,7 +361,8 @@ function NewRule({ data, choose, market }: { market?: MarketChoice; data: Data; 
           !data.enabled ||
           !plan ||
           !plan.min ||
-          plan.min < (data.minimum ?? 0n) ||
+          data.minimum === undefined ||
+          plan.min < data.minimum ||
           plan.min > plan.cap ||
           !plan.rate ||
           plan.rate > 10000 ||

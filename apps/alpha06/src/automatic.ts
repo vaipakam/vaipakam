@@ -189,6 +189,8 @@ async function check(data: Data, action: Action) {
   if ('plan' in action) {
     fee = await read<bigint>('getTreasuryFeeBps')
     const { pair, days, cap, min, until, ltv, rate } = action.plan
+    if (now.minimum === undefined || now.minimum !== data.minimum || min < now.minimum)
+      throw Error('Minimum loan size unavailable or changed. Refresh your rules.')
     const other = assets[pair.pledge]
     const used = now.rules.filter((x) => x.collateralAsset.toLowerCase() === other.toLowerCase()).map((x) => x.slot)
     let slot = openSlot(used)
