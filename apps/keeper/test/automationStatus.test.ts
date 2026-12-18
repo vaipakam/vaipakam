@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { toFunctionSelector, toHex } from 'viem';
+import { encodeAbiParameters, parseAbiParameters, zeroAddress, toFunctionSelector, toHex } from 'viem';
 import { runStandingInstructions } from '../src/standingInstructions';
 import { runAutoLifecycle } from '../src/autoLifecycle';
 import { getChainConfigs, type Env } from '../src/env';
@@ -28,6 +28,9 @@ it('observes empty scans, independent switches, protocol pause and wrong RPC cha
   let paused = false,
     extend = true,
     served = chain.id;
+  let candidate = false,
+    broken = '',
+    fundingReads = 0;
   vi.stubGlobal('fetch', async (req: Request, init?: RequestInit) => {
     const { id, method, params } = (await new Request(req, init).json()) as {
       id: number;
@@ -40,7 +43,43 @@ it('observes empty scans, independent switches, protocol pause and wrong RPC cha
       const data = params[0].data;
       if (data === toFunctionSelector('paused()')) return reply(toHex(Number(paused), { size: 32 }));
       if (data === toFunctionSelector('getAutoExtendEnabled()')) return reply(toHex(Number(extend), { size: 32 }));
-      if (data === toFunctionSelector('getActiveLoansCount()')) return reply(toHex(0, { size: 32 }));
+      if (data === toFunctionSelector('getActiveLoansCount()')) return reply(toHex(Number(candidate), { size: 32 }));
+      const call = (signature: string) => data.startsWith(toFunctionSelector(signature));
+      if (call('getActiveLoansPaginated(uint256,uint256)'))
+        return reply(encodeAbiParameters(parseAbiParameters('uint256[]'), [[7n]]));
+      if (call('getAutoExtendBorrowerCaps(uint256)') || call('getAutoExtendLenderCaps(uint256)'))
+        return reply(
+          encodeAbiParameters(parseAbiParameters('bool,uint16,uint16,uint64,address,uint256'), [
+            true,
+            1,
+            500,
+            4000000000n,
+            zeroAddress,
+            0n,
+          ]),
+        );
+      if (call('previewExtension(uint256,address)'))
+        return reply(encodeAbiParameters(parseAbiParameters('uint16,uint256,bytes'), [300, 30n, '0x']));
+      if (call('getAutoExtendWindow(uint256)'))
+        return reply(
+          broken === 'window'
+            ? '0x'
+            : encodeAbiParameters(parseAbiParameters('uint64,uint64,address'), [1n, 4000000000n, zeroAddress]),
+        );
+      if (call('getExtendFunding(uint256,address)')) {
+        fundingReads++;
+        return reply(
+          broken === 'funding'
+            ? '0x'
+            : encodeAbiParameters(parseAbiParameters('address,uint256,uint256,uint256,uint256'), [
+                zeroAddress,
+                0n,
+                0n,
+                20n,
+                25n,
+              ]),
+        );
+      }
     }
     throw Error('unexpected RPC method ' + method);
   });
@@ -56,6 +95,16 @@ it('observes empty scans, independent switches, protocol pause and wrong RPC cha
     { pass: 'standingInstructions', step: 'topUp', armed: topUp },
   ];
   expect(await scan()).toEqual(states(1, 1, 1));
+  candidate = true;
+  // A well-read but underfunded loan completed its scan. A failed view did not.
+  expect(await scan()).toEqual(states(1, 1, 1));
+  expect(fundingReads).toBe(1);
+  broken = 'funding';
+  expect(await scan()).toEqual(states(0, 1, 1));
+  broken = 'window';
+  expect(await scan()).toEqual(states(0, 1, 1));
+  expect(fundingReads).toBe(2);
+  candidate = false;
   extend = false;
   env.STANDING_PAYMENTS_ENABLED = 'false';
   expect(await scan()).toEqual(states(0, 0, 1));

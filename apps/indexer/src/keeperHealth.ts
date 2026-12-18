@@ -36,12 +36,6 @@ export const KEEPER_POSTURE_MIN_STALE_SEC = 15 * 60;
 /** How many of a pass's own intervals may pass before its row is stale. */
 export const KEEPER_POSTURE_INTERVALS = 3;
 
-const CURRENT_STEPS = `FROM keeper_step_status s JOIN indexer_deployment d ON d.chain_id = s.chain_id
-       WHERE s.chain_id = ? AND d.reset_pending = 0 AND lower(d.diamond) = s.diamond
-         AND ((s.pass = 'matcher' AND s.step = 'roll')
-           OR (s.pass = 'standingInstructions' AND s.step IN ('topUp', 'payments'))
-           OR (s.pass = 'autoLifecycle' AND s.step = 'extend'))`;
-
 interface PostureRow {
   pass: string;
   armed: unknown;
@@ -70,7 +64,11 @@ export async function readKeeperHealth(db: D1Like, chainId: number, now: number)
        CASE WHEN MIN(s.armed) = 1 AND MIN(s.observed_at) = MAX(s.observed_at)
          AND (s.pass != 'standingInstructions' OR COUNT(*) = 2)
        THEN 'present' ELSE 'unknown' END AS armed
-       ${CURRENT_STEPS}
+       FROM keeper_step_status s JOIN indexer_deployment d ON d.chain_id = s.chain_id
+       WHERE s.chain_id = ? AND d.reset_pending = 0 AND lower(d.diamond) = s.diamond
+         AND ((s.pass = 'matcher' AND s.step = 'roll')
+           OR (s.pass = 'standingInstructions' AND s.step IN ('topUp', 'payments'))
+           OR (s.pass = 'autoLifecycle' AND s.step = 'extend'))
        GROUP BY s.pass ORDER BY s.pass`)
     .bind(chainId)
     .all<PostureRow>();
@@ -133,7 +131,11 @@ export async function handleKeeperSteps(req: Request, db: D1Like, now = Math.flo
   try {
     const { results } = await db.prepare(
       `SELECT s.pass, s.step, s.diamond, s.observed_at, s.armed
-       ${CURRENT_STEPS}
+       FROM keeper_step_status s JOIN indexer_deployment d ON d.chain_id = s.chain_id
+       WHERE s.chain_id = ? AND d.reset_pending = 0 AND lower(d.diamond) = s.diamond
+         AND ((s.pass = 'matcher' AND s.step = 'roll')
+           OR (s.pass = 'standingInstructions' AND s.step IN ('topUp', 'payments'))
+           OR (s.pass = 'autoLifecycle' AND s.step = 'extend'))
        ORDER BY s.pass, s.step`
     ).bind(chainId).all<{ pass: string; step: string; diamond: string; observed_at: number; armed: number }>();
     const steps = (results ?? []).map(({ pass, step, diamond, observed_at: observedAt, armed }) => ({

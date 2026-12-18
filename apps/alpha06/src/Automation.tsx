@@ -1,3 +1,4 @@
+import { actions, steps, observation } from './keeperScans.ts'
 import { useEffect, useState } from 'react'
 import { zeroAddress, type Address, type Hex } from 'viem'
 import { Dialog } from './ui.tsx'
@@ -134,6 +135,7 @@ export function Automation({ source, close }: { source: Source; close: () => voi
                   : 'Protocol pause status unavailable.'}
               </p>
             )}
+            {s.loan && <KeeperScans borrower={s.borrower} />}
             {change ? (
               <section className="panel">
                 <h3>Review change</h3>
@@ -153,12 +155,7 @@ export function Automation({ source, close }: { source: Source; close: () => voi
               </section>
             ) : (
               <>
-                {s.loan && (
-                  <p>
-                    Due {stamp(s.loan.due)}. Anyone can run eligible instructions. Keeper coverage is unverified.
-                    Monitor the loan and act manually if needed.
-                  </p>
-                )}
+                {s.loan && <p>Due {stamp(s.loan.due)}. Monitor the loan and act manually if needed.</p>}
                 {s.loan && s.borrower && (
                   <div className="switch">
                     {['Protection', 'Reserves', 'Renewal'].map((t) => (
@@ -548,5 +545,57 @@ function Renewal({ s, review }: Props) {
         </>
       )}
     </>
+  )
+}
+
+function KeeperScans({ borrower }: { borrower: boolean }) {
+  const [result, set] = useState<unknown>()
+  useEffect(() => {
+    const controller = new AbortController()
+    let timer: number
+    async function read() {
+      let data: unknown
+      try {
+        const response = await fetch('https://indexer.vaipakam.com/keeper/steps?chainId=84532', {
+          cache: 'no-store',
+          credentials: 'omit',
+          referrerPolicy: 'no-referrer',
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]),
+        })
+        if (response.ok) data = await response.json()
+      } catch {
+        /* Missing coverage is shown explicitly. */
+      }
+      if (!controller.signal.aborted) {
+        set(data)
+        timer = window.setTimeout(read, 60000)
+      }
+    }
+    void read()
+    return () => {
+      controller.abort()
+      window.clearTimeout(timer)
+    }
+  }, [])
+  return (
+    <section className="panel">
+      <strong>Keeper checks</strong>
+      {steps
+        .filter((step) => borrower || step === 'extend')
+        .map((step) => {
+          const info = observation(result, diamond, step, Math.floor(Date.now() / 1000))
+          return (
+            <div className="between" key={step}>
+              {actions[step]}
+              <span>
+                {info
+                  ? (info.scanned ? 'Scanned' : 'Unavailable') + ' · ' + new Date(info.at * 1000).toLocaleTimeString()
+                  : 'Unverified'}
+              </span>
+            </div>
+          )
+        })}
+      <p>Checks cover the network. They don’t guarantee action on your loan. Monitor health and deadlines.</p>
+    </section>
   )
 }
