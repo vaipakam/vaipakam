@@ -49,7 +49,11 @@ test('the borrower pays part: the amount checked against the protocol bounds, ex
   await expect(form).toContainText(/less than the 0\.3 WETH still owed\./);
   await expect(form).toContainText('The interest accrued so far is added on top.');
   const amount = form.getByTestId('partial-amount');
+  await form.getByRole('button', { name: '50%', exact: true }).click();
+  await expect(amount).toHaveValue('0.15');
+  await expect(form.locator('.partial-remaining')).toContainText('0.15 WETH');
   await amount.fill('0.3');
+  await expect(form.locator('.partial-remaining')).toHaveCount(0);
   await expect(form).toContainText('That is the whole 0.3 WETH still owed: use Repay in full instead.');
   await amount.fill('0.1');
   await expect(form.locator('.field-error')).toHaveCount(0);

@@ -1154,3 +1154,36 @@
   flex-basis: 100%;
   overflow-wrap: anywhere;
 }
+
+.partial-fractions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+.partial-fractions .btn {
+  padding-inline: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.partial-fractions .btn[aria-pressed='true'], .repay-collect {
+  background: var(--brand-soft);
+  color: var(--brand-soft-text);
+}
+.partial-remaining, .repay-collect {
+  padding: 12px;
+  border-radius: var(--radius-md);
+  overflow-wrap: anywhere;
+}
+.partial-remaining {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  background: var(--surface-page);
+  font-size: .9rem;
+}
+.partial-remaining strong {
+  color: var(--text-strong);
+  font-variant-numeric: tabular-nums;
+}
