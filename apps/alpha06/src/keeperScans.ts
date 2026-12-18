@@ -6,7 +6,7 @@ export const actions = {
 type Step = keyof typeof actions
 export const steps = Object.keys(actions) as Step[]
 
-export function observation(data: unknown, diamond: string, step: Step, now: number) {
+export function observation(data: unknown, diamond: string, step: Step | 'owner alerts', now: number) {
   if (
     !data ||
     typeof data !== 'object' ||
@@ -16,7 +16,8 @@ export function observation(data: unknown, diamond: string, step: Step, now: num
     !Array.isArray(data.steps)
   )
     return
-  const pass = step === 'extend' ? 'autoLifecycle' : 'standingInstructions'
+  const pass =
+    step === 'owner alerts' ? 'protectedAccount' : step === 'extend' ? 'autoLifecycle' : 'standingInstructions'
   const matches = data.steps.filter((row) => row?.pass === pass && row.step === step)
   if (matches.length !== 1) return
   const row = matches[0]

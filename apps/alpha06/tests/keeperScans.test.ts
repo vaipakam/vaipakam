@@ -29,3 +29,17 @@ test('only a single recent matching deployment and exact step may report a scan'
   assert.equal(read([]), undefined)
   assert.equal(observation(null, '0xabc', 'extend', 1000), undefined)
 })
+test('payment checks do not imply recovery alert coverage', () => {
+  const row = {
+    pass: 'protectedAccount',
+    step: 'owner alerts',
+    observedAt: 100,
+    diamond: '0xABC',
+    armed: true,
+    running: true,
+  }
+  const read = (steps: unknown[]) => observation({ steps, chainId: 84532 }, '0xabc', 'owner alerts', 1000)
+  assert.equal(read([{ ...row, pass: 'standingInstructions', step: 'payments' }]), undefined)
+  assert.deepEqual(read([row]), { scanned: true, at: 100 })
+  assert.equal(read([{ ...row, observedAt: 99 }]), undefined)
+})

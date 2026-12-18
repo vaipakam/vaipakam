@@ -1,3 +1,6 @@
+import payoffAbi from '@vaipakam/contracts/abis/RefinancePayoffFacet.json'
+import refinanceAbi from '@vaipakam/contracts/abis/RefinanceFacet.json'
+import { permit2, type Payoff, readyPermit } from './conversion.ts'
 import depository from '@vaipakam/contracts/abis/VaultDepositoryFacet.json'
 import outflow from '@vaipakam/contracts/abis/VaultOutflowFacet.json'
 import vaultPay from '@vaipakam/contracts/abis/VaultRepayFacet.json'
@@ -57,6 +60,7 @@ declare global {
 export const diamond = deployments['84532'].diamond as Address
 export const explorer = 'https://sepolia.basescan.org'
 export type Trade = {
+  refinance?: bigint
   pair: Pair
   lend: boolean
   amount: bigint
@@ -89,6 +93,8 @@ export type Review = {
   provider: EIP1193Provider
 }
 const abi = [
+  ...payoffAbi,
+  ...refinanceAbi,
   ...depository,
   ...outflow,
   ...vaultPay,
@@ -136,7 +142,9 @@ export function clients(provider: EIP1193Provider, account: Address) {
 function pairId({ pair }: { pair: Pair }) {
   return [assets[pair.coin], 0, 0n, assets[pair.pledge], 0, 0n, zeroAddress]
 }
-type Offer = {
+export type Offer = {
+  refinanceCarryOver: boolean
+  fillMode: number
   positionTokenId: bigint
   creator: Address
   id: bigint
@@ -209,7 +217,7 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
       o.periodicInterestCadence ||
       o.allowsParallelSale ||
       o.allowsPrepayListing ||
-      o.refinanceTargetLoanId ||
+      o.refinanceTargetLoanId !== (trade.refinance ?? 0n) ||
       o.linkKind ||
       o.lendingAsset.toLowerCase() !== assets[pair.coin].toLowerCase() ||
       o.collateralAsset.toLowerCase() !== assets[pair.pledge].toLowerCase() ||
@@ -223,6 +231,30 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
       (await read<bigint>('getOfferLinkedLoanId', o.id)) !== 0n
     )
       throw Error('This order changed or uses special terms. Refresh and choose another order.')
+  }
+  if (trade.refinance) {
+    if (
+      !offer ||
+      !lend ||
+      !offer.refinanceCarryOver ||
+      offer.fillMode !== 1 ||
+      offer.amountMax !== amount ||
+      offer.interestRateBps !== BigInt(rate)
+    )
+      throw Error('Only fixed, single-fill refinance requests with existing collateral are supported.')
+    await read('checkRefinanceRequest', trade.refinance, offer.id)
+    const payment = await read<Payoff>('getRefinancePayoff', trade.refinance, offer.id, offer.expiresAt)
+    if (!readyPermit(payment, offer.creator, block.timestamp))
+      throw Error('The borrower must authorize the payoff first.')
+    if (payment[3]) {
+      const args = { address: token, abi: erc20Abi, blockNumber: block.number }
+      const [allowed, available] = await Promise.all([
+        client.readContract({ ...args, functionName: 'allowance', args: [offer.creator, permit2] }),
+        client.readContract({ ...args, functionName: 'balanceOf', args: [offer.creator] }),
+      ])
+      if (allowed < payment[3] || available < payment[3])
+        throw Error('The borrower needs more payoff funds or approval.')
+    }
   }
   const [mask, band] = await read<[number, Review['band']]>(
     'rateWarnings',
@@ -248,10 +280,20 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
     band,
     room: exp.priced ? exp.roomAmount : undefined,
   }
-  if (exp.short) review.stop = 'New loans adding this collateral are stopped until the pledged amount is corrected.'
+  const [admitted, , short] =
+    trade.refinance && offer
+      ? await read<[boolean, bigint, boolean]>(
+          'previewOpeningExposure',
+          offer.id,
+          assets[pair.coin],
+          assets[pair.pledge],
+          collateral,
+        )
+      : [collateral <= exp.roomAmount, exp.roomAmount, exp.short]
+  if (short) review.stop = 'New loans adding this collateral are stopped until the pledged amount is corrected.'
   else if (Number(liquidA) || Number(liquidB) || !exp.priced)
     review.stop = 'This version supports priced token pairs only. Pricing is unavailable.'
-  else if (collateral > exp.roomAmount) review.stop = 'The collateral exceeds the remaining shared capacity.'
+  else if (!admitted) review.stop = 'The collateral exceeds the remaining shared capacity.'
   else
     Object.assign(
       review,
@@ -415,11 +457,11 @@ export function sender(
   contractAbi: Abi = abi,
 ) {
   const { client, wallet, guard } = clients(provider, account)
-  async function send(functionName: string, args: unknown[], address: Address = diamond) {
+  async function send(functionName: string, args: unknown[], address: Address = diamond, targetAbi?: Abi) {
     await guard()
     const { request } = await client.simulateContract({
       address,
-      abi: (address === diamond ? contractAbi : erc20Abi) as Abi,
+      abi: targetAbi ?? ((address === diamond ? contractAbi : erc20Abi) as Abi),
       functionName,
       args,
       account,
@@ -641,10 +683,18 @@ export async function pay(r: Payment, progress: Progress, onReceipt: (logs: Tran
   if (approved.allowance !== r.cap) throw Error('Approval changed. Review again.')
   return send(call.functionName, call.args)
 }
-export function resetAllowance(account: Address, provider: EIP1193Provider, token: Address, progress: Progress) {
-  return sender(account, provider, progress)('approve', [diamond, 0n], token)
+export function resetAllowance(
+  account: Address,
+  provider: EIP1193Provider,
+  token: Address,
+  progress: Progress,
+  shared = false,
+) {
+  return sender(account, provider, progress)('approve', [shared ? permit2 : diamond, 0n], token)
 }
-export async function cancelOrder(q: HeldOffer, account: Address, provider: EIP1193Provider, progress: Progress) {
+// The paginated OfferView omits the refinance target. Read the full order
+// only when reviewing a cancellation, then verify it again before sending.
+export async function inspectCancellation(q: HeldOffer, account: Address, provider: EIP1193Provider) {
   const { client, guard } = clients(provider, account)
   await guard()
   const id = BigInt(q.id)
@@ -666,7 +716,6 @@ export async function cancelOrder(q: HeldOffer, account: Address, provider: EIP1
   if (
     holder.toLowerCase() !== account.toLowerCase() ||
     o.positionTokenId !== q.tokenId ||
-    o.refinanceTargetLoanId !== 0n ||
     o.lendingAsset.toLowerCase() !== assets[q.pair.coin].toLowerCase() ||
     o.collateralAsset.toLowerCase() !== assets[q.pair.pledge].toLowerCase() ||
     o.id !== id ||
@@ -675,28 +724,49 @@ export async function cancelOrder(q: HeldOffer, account: Address, provider: EIP1
     o.offerType !== (q.lender ? 0 : 1)
   )
     throw Error('Order changed. Refresh the listing first.')
-  return sender(account, provider, progress)('cancelOffer', [id])
+  return o.refinanceTargetLoanId
+}
+export async function cancelOrder(
+  q: HeldOffer,
+  account: Address,
+  provider: EIP1193Provider,
+  progress: Progress,
+  reviewed: bigint | undefined,
+) {
+  if (reviewed === undefined || (await inspectCancellation(q, account, provider)) !== reviewed)
+    throw Error('Review the updated order.')
+  return sender(account, provider, progress)('cancelOffer', [BigInt(q.id)])
 }
 
 export async function allowances(account: Address, provider: EIP1193Provider) {
   const { client, guard } = clients(provider, account)
   await guard()
   const result = await Promise.all(
-    names.map(async (coin) => ({
-      coin,
-      amount: await client.readContract({
-        address: assets[coin],
-        abi: erc20Abi,
-        functionName: 'allowance',
-        args: [account, diamond],
-      }),
-    })),
+    names.flatMap((coin) =>
+      [false, true].map(async (shared) => ({
+        shared,
+        coin,
+        amount: await client.readContract({
+          address: assets[coin],
+          abi: erc20Abi,
+          functionName: 'allowance',
+          args: [account, shared ? permit2 : diamond],
+        }),
+      })),
+    ),
   )
   await guard()
   return result.filter((x) => x.amount > 0n)
 }
 
-export type HeldOffer = { id: number; tokenId: bigint; pair: Pair; open: bigint; lender: boolean; expired: boolean }
+export type HeldOffer = {
+  id: number
+  tokenId: bigint
+  pair: Pair
+  open: bigint
+  lender: boolean
+  expired: boolean
+}
 function supported(a: Address, b: Address) {
   return pairs.find((x) => x.coin === symbol(a) && x.pledge === symbol(b))
 }
@@ -737,7 +807,7 @@ export async function inventory(account: Address, provider: EIP1193Provider) {
       read<Page>('getUserPositionLoansPaginated', account, start, limit),
     ])
     const [items, views] = await Promise.all([
-      ids.length ? read<Offer[]>('getOffersWithState', ids) : [],
+      ids.length ? read<Omit<Offer, 'refinanceTargetLoanId' | 'refinanceCarryOver'>[]>('getOffersWithState', ids) : [],
       loanIds.length ? read<{ loan: LiveLoan }[]>('getLoansBatch', loanIds) : [],
     ])
     for (const [i, o] of items.entries()) {

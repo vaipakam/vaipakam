@@ -1335,3 +1335,25 @@ dialog .switch {
   display: grid;
   gap: 14px;
 }
+.automation textarea,
+.automation input.input {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  margin: 8px 0;
+  padding: 10px;
+}
+.automation textarea {
+  min-height: 76px;
+  color: var(--ink);
+  background: var(--input);
+  border-radius: 10px;
+}
+.automation details {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.automation details button {
+  margin: 6px 0;
+}
