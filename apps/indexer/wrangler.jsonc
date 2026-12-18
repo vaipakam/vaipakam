@@ -54,7 +54,7 @@
   // strength of it, and check the live budget in
   // `docs/ops/CloudflareCronSlots.md` rather than any count written
   // into a comment, this one included (#1977).
-  // The single trigger runs Base Sepolia ingest each minute. Other DO
+  // Scheduled ticks scan Base Sepolia each minute. Other DO
   // chains and maintenance keep the five-minute cadence. Inline rollback
   // still round-robins every minute. See src/cronRouting.ts.
   "triggers": {
