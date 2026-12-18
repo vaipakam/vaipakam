@@ -31,6 +31,7 @@ export function Alerts({
     icon: typeof CircleCheck
     text: string
     target?: Holding | HeldOffer
+    notificationKey?: string
     key: string
   }[] = []
   const store = 'alpha06:alerts:' + account.toLowerCase()
@@ -62,7 +63,7 @@ export function Alerts({
     try {
       if (localStorage.getItem(store) !== 'on') return
       const old: string[] = JSON.parse(localStorage.getItem(store + ':seen') || '[]')
-      const keys = messages.map((m) => m.key)
+      const keys = messages.map((m) => m.notificationKey ?? m.key)
       const changes = alertChanges(old, keys, !!feed)
       if (!changes.notify) {
         localStorage.setItem(store + ':seen', JSON.stringify(changes.keys))
@@ -129,12 +130,13 @@ export function Alerts({
       title: 'Order matched',
       detail: 'Loan #' + l.loanId + ' opened · ' + l.pair + ' · ' + date(BigInt(l.startTime)),
       icon: CircleCheck,
-      key: 'match' + l.loanId,
+      notificationKey: 'match' + l.loanId,
+      key: 'match:' + l.loanId + ':' + l.startTime,
       target: items.loans.find((x) => String(x.id) === String(l.loanId)),
       text: 'Order matched · Loan #' + l.loanId + ' opened · ' + l.pair + ' · ' + date(BigInt(l.startTime)),
     })
   const ids = messages.map((m) => m.key)
-  const { read, mark, temporary } = useAlertReads(store + ':read:84532:' + diamond, ids, Number(items.time), !!feed)
+  const { read, mark, temporary } = useAlertReads(store + ':read:84532:' + diamond, ids, Number(items.time))
   const unread = ids.filter((id) => !read.has(id))
   const attention = messages.filter((m) => !m.key.startsWith('match'))
   const matches = messages.filter((m) => m.key.startsWith('match'))

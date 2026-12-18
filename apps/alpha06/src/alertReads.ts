@@ -16,17 +16,14 @@ export function decodeReads(raw: string | null): Reads {
   return { time: 0, ids: [] }
 }
 
-export function reconcileReads(
-  previous: Reads,
-  active: string[],
-  time: number,
-  hasFeed: boolean,
-  mark: string[] = [],
-): Reads {
+export function reconcileReads(previous: Reads, active: string[], time: number, mark: string[] = []): Reads {
   const current = new Set(active)
+  // Market data refreshes independently. Absence from another tab's feed
+  // cannot invalidate a match before its 24-hour window ends.
   // Never clear another tab's newer acknowledgements from an older snapshot.
   const retained = previous.ids.filter(
-    (id) => time < previous.time || current.has(id) || (!hasFeed && id.startsWith('match')),
+    (id) =>
+      time < previous.time || current.has(id) || (id.startsWith('match:') && Number(id.split(':')[2]) + 86400 > time),
   )
   const ids = [...new Set([...retained, ...mark.filter((id) => current.has(id))])]
   return { time: Math.max(time, previous.time), ids }

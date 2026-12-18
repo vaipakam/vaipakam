@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { decodeReads, reconcileReads } from './alertReads.ts'
 
 // The surrounding Portfolio is keyed by wallet, including when an account changes.
-export function useAlertReads(store: string, ids: string[], time: number, hasFeed: boolean) {
+export function useAlertReads(store: string, ids: string[], time: number) {
   const [reads, set] = useState(() => {
     try {
       return decodeReads(localStorage.getItem(store))
@@ -29,7 +29,7 @@ export function useAlertReads(store: string, ids: string[], time: number, hasFee
 
   useEffect(() => {
     if (!reads.ids.length) return
-    const next = reconcileReads(reads, JSON.parse(keys), time, hasFeed)
+    const next = reconcileReads(reads, JSON.parse(keys), time)
     if (next.ids.length === reads.ids.length) return
     set(next)
     try {
@@ -38,7 +38,7 @@ export function useAlertReads(store: string, ids: string[], time: number, hasFee
     } catch {
       warn(true)
     }
-  }, [keys, time, hasFeed, reads, store])
+  }, [keys, time, reads, store])
 
   function mark(idsToRead: string[]) {
     let previous = reads
@@ -47,7 +47,7 @@ export function useAlertReads(store: string, ids: string[], time: number, hasFee
     } catch {
       warn(true)
     }
-    const next = reconcileReads(previous, ids, time, hasFeed, idsToRead)
+    const next = reconcileReads(previous, ids, time, idsToRead)
     set(next)
     try {
       localStorage.setItem(store, JSON.stringify(next))
