@@ -3,7 +3,7 @@ import { erc20Abi, parseAbi, isAddressEqual, type Abi, type Address, type EIP119
 import depository from '@vaipakam/contracts/abis/VaultDepositoryFacet.json'
 import payouts from '@vaipakam/contracts/abis/VaultPayoutFacet.json'
 import { clients, diamond, type Progress } from './protocol.ts'
-import { assets, names, symbol, type SymbolName } from './model.ts'
+import { assets, names, symbol, matchesPreview, type SymbolName } from './model.ts'
 
 const abi = [...depository, ...payouts, ...parseAbi(['function paused() view returns (bool)'])] as Abi
 type Row = {
@@ -57,14 +57,16 @@ function own(row: Row, account: Address) {
 async function check({ account, provider, coin, amount, id }: Funds) {
   const { client, guard, wallet } = clients(provider, account)
   await guard()
+  const { number: blockNumber } = await client.getBlock({ blockTag: 'latest' })
   const asset = assets[coin]
-  if (amount <= 0n || (await client.readContract({ address: diamond, abi, functionName: 'paused' })))
+  if (amount <= 0n || (await client.readContract({ address: diamond, abi, blockNumber, functionName: 'paused' })))
     throw Error('Unavailable')
   const release = id !== undefined
   if (release) {
     const row = (await client.readContract({
       address: diamond,
       abi,
+      blockNumber,
       functionName: 'getPendingPayout',
       args: [id],
     })) as Row
@@ -74,6 +76,7 @@ async function check({ account, provider, coin, amount, id }: Funds) {
     address: diamond,
     abi,
     account,
+    blockNumber,
     functionName: release ? 'releasePayout' : 'withdrawFromVault',
     args: release ? [id] : [account, 0, asset, 0n, amount, account],
   })
@@ -86,7 +89,7 @@ export async function estimate(f: Funds) {
 }
 export async function move(f: Funds, expected: bigint, progress: Progress) {
   const next = await check(f)
-  if (next.expected !== expected) throw Error('Preview changed')
+  if (!matchesPreview(f.id, f.amount, expected, next.expected)) throw Error('Preview changed')
   progress('Confirm in your wallet')
   const hash = await next.wallet.writeContract(next.request)
   progress('Waiting for confirmation', hash)

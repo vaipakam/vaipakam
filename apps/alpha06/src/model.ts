@@ -152,3 +152,10 @@ export function compactBalance(amount: bigint) {
   if (amount < 1000000000000n) return '<0.000001'
   return '≈ ' + whole + ('.' + fraction.slice(0, 6)).replace(/0+$/, '').replace(/\.$/, '')
 }
+
+// A release pays as much as the current limits permit. Its queue row and
+// destination must be revalidated separately at the simulation block.
+export function matchesPreview(id: bigint | undefined, amount: bigint, reviewed: bigint, current: bigint) {
+  if (id === undefined) return reviewed === current && (current === 0n || current === amount)
+  return reviewed > 0n && current >= reviewed && current <= amount
+}

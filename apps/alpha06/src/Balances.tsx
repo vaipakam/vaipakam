@@ -14,6 +14,7 @@ export function Balances({ account, refresh, changed }: { account: Address; refr
     [choice, choose] = useState<Funds>()
   useEffect(() => {
     let live = true
+    set(undefined)
     fail(false)
     balances(account, window.ethereum!)
       .then((v) => {
@@ -43,9 +44,13 @@ export function Balances({ account, refresh, changed }: { account: Address; refr
       {error ? (
         <p role="alert">Could not read balances. Check Base Sepolia and refresh.</p>
       ) : !data ? (
-        <p>Reading balances…</p>
+        <p role="status">Refreshing balances and pending payouts…</p>
       ) : (
         <>
+          <small role="status">
+            As of {new Date(Number(data.timestamp) * 1000).toLocaleString()} · Refresh portfolio for current balances
+            and release times.
+          </small>
           <section className="funds">
             {data.tokens.map(({ coin, wallet, free }) => (
               <article className="panel pad" key={coin}>
@@ -200,6 +205,7 @@ function Transfer({ funds, close }: { funds: Funds; close: () => void }) {
                   ? 'Expected now · ' + exact(expected) + ' ' + coin
                   : 'Expected to queue. Return here to release after the delay.'}
               </p>
+              {release && <p>The amount may increase up to the queued balance as withdrawal limits reset.</p>}
               <p>
                 Limits and protection can delay payment. A release may be partial. If an emergency exit opens, the
                 protocol may direct funds to a recovery address.

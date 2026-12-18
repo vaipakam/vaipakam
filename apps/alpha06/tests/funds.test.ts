@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { encodeEventTopics, encodeAbiParameters, parseAbiParameters, type TransactionReceipt } from 'viem'
-import { assets, compactBalance } from '../src/model.ts'
+import { assets, compactBalance, matchesPreview } from '../src/model.ts'
 import { events, outcome } from '../src/receipt.ts'
 
 const account = assets.mUSDC,
@@ -49,4 +49,12 @@ test('a partial release reports remaining funds only for the reviewed payout', (
   ] as TransactionReceipt['logs']
   assert.match(outcome({ ...f, id: 12n }, logs, diamond), /0.5 tLIQ delivered.*0.5 still queued/)
   assert.match(outcome({ ...f, id: 13n }, logs, diamond), /Verify/)
+})
+
+test('a refill may increase a release up to the verified queue balance', () => {
+  for (const now of [4n, 5n, 10n]) assert.ok(matchesPreview(12n, 10n, 4n, now))
+  for (const now of [0n, 3n, 11n]) assert.ok(!matchesPreview(12n, 10n, 4n, now))
+  assert.ok(!matchesPreview(undefined, 10n, 0n, 10n))
+  assert.ok(!matchesPreview(undefined, 10n, 10n, 0n))
+  assert.ok(matchesPreview(undefined, 10n, 10n, 10n))
 })
