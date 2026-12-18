@@ -1,3 +1,5 @@
+import { useAlertReads } from './useAlertReads.ts'
+import { diamond } from './protocol.ts'
 import { alertChanges } from './rules.ts'
 import { useState, useEffect } from 'react'
 import { createPortal } from 'react-dom'
@@ -29,6 +31,7 @@ export function Alerts({
     icon: typeof CircleCheck
     text: string
     target?: Holding | HeldOffer
+    notificationKey?: string
     key: string
   }[] = []
   const store = 'alpha06:alerts:' + account.toLowerCase()
@@ -60,14 +63,14 @@ export function Alerts({
     try {
       if (localStorage.getItem(store) !== 'on') return
       const old: string[] = JSON.parse(localStorage.getItem(store + ':seen') || '[]')
-      const keys = messages.map((m) => m.key)
+      const keys = messages.map((m) => m.notificationKey ?? m.key)
       const changes = alertChanges(old, keys, !!feed)
       if (!changes.notify) {
         localStorage.setItem(store + ':seen', JSON.stringify(changes.keys))
         return
       }
       const notification = new Notification('Vaipakam', {
-        body: 'New portfolio alerts. Open your portfolio to review.',
+        body: 'You have new wallet alerts. Open My alerts to review.',
         tag: 'vaipakam',
       })
       notification.onclick = () => {
@@ -101,7 +104,7 @@ export function Alerts({
       add(health(l.hf), l.hf === undefined ? 'unknown' : l.hf < 10n ** 18n ? 'critical' : 'low')
     const at = upcoming(l),
       notice = deadline(at, items.time)
-    if (notice) add(notice, notice + (at ? ' · ' + date(at) : ''), at)
+    if (notice) add(notice, notice + '-' + at, at)
     if (!l.borrower && l.held === undefined) add('Payment status unavailable')
     if (!l.borrower && l.held) add(l.collect ? 'Payment ready to collect' : 'Payment held')
   }
@@ -127,39 +130,88 @@ export function Alerts({
       title: 'Order matched',
       detail: 'Loan #' + l.loanId + ' opened · ' + l.pair + ' · ' + date(BigInt(l.startTime)),
       icon: CircleCheck,
-      key: 'match' + l.loanId,
+      notificationKey: 'match' + l.loanId,
+      key: 'match:' + l.loanId + ':' + l.startTime,
       target: items.loans.find((x) => String(x.id) === String(l.loanId)),
       text: 'Order matched · Loan #' + l.loanId + ' opened · ' + l.pair + ' · ' + date(BigInt(l.startTime)),
     })
-  return (
-    <>
-      {badge &&
-        messages.length > 0 &&
-        createPortal(<span className="bellBadge">{messages.length > 99 ? '99+' : messages.length}</span>, badge)}
-      {visible && (
-        <section className="panel portfolioPanel inbox" aria-label="Wallet alerts">
-          {!feed && <p className="alertNote">New loan alerts unavailable.</p>}
-          {!messages.length && <p className="alertNote">No current alerts.</p>}
-          <Pages
-            rows={messages}
-            size={5}
-            render={(page) =>
-              page.map((m) => (
-                <div className="alertRow" key={m.key}>
+  const ids = messages.map((m) => m.key)
+  const { read, mark, temporary } = useAlertReads(store + ':read:84532:' + diamond, ids, Number(items.time))
+  const unread = ids.filter((id) => !read.has(id))
+  const attention = messages.filter((m) => !m.key.startsWith('match'))
+  const matches = messages.filter((m) => m.key.startsWith('match'))
+  function group(title: string, rows: typeof messages) {
+    if (!rows.length) return null
+    return (
+      <section key={title} aria-label={title} className="alertGroup">
+        <h2>
+          {title} <span>{rows.length}</span>
+        </h2>
+        <Pages
+          rows={rows}
+          size={5}
+          render={(page) =>
+            page.map((m) => {
+              const seen = read.has(m.key)
+              return (
+                <div className="alertRow" key={m.key} data-unread={!seen}>
                   <m.icon aria-hidden size={19} className={m.icon === CircleCheck ? 'matched' : 'attention'} />
                   <div>
                     <strong>{m.title}</strong>
                     <span>{m.detail}</span>
                   </div>
+                  {seen ? (
+                    <small className="readStatus">Read</small>
+                  ) : (
+                    <button
+                      className="readAction"
+                      aria-label={'Mark as read · ' + m.text}
+                      onClick={() => mark([m.key])}
+                    >
+                      Mark as read
+                    </button>
+                  )}
                   {m.target && (
                     <button aria-label={'Review ' + m.text} onClick={() => select(m.target!)}>
                       Review <ArrowRight aria-hidden size={14} />
                     </button>
                   )}
                 </div>
-              ))
-            }
-          />
+              )
+            })
+          }
+        />
+      </section>
+    )
+  }
+  return (
+    <>
+      {badge &&
+        unread.length > 0 &&
+        createPortal(
+          <span className="bellBadge" title={unread.length + ' unread alerts'}>
+            {unread.length > 99 ? '99+' : unread.length}
+            <span className="bellLabel"> unread</span>
+          </span>,
+          badge,
+        )}
+      {visible && (
+        <section className="panel portfolioPanel inbox" aria-label="Wallet alerts">
+          <div className="inboxToolbar">
+            <strong role="status">{unread.length} unread</strong>
+            <button disabled={!unread.length} onClick={() => mark(unread)}>
+              Mark all as read
+            </button>
+          </div>
+          {temporary && (
+            <p className="alertNote" role="status">
+              Read status could not be saved on this device.
+            </p>
+          )}
+          {!feed && <p className="alertNote">New loan alerts unavailable.</p>}
+          {!messages.length && <p className="alertNote">No current alerts.</p>}
+          {group('Needs attention', attention)}
+          {group('Recent matches', matches)}
           <div className="alertSettings">
             <div>
               <strong>Browser alerts</strong>
@@ -175,7 +227,7 @@ export function Alerts({
             </p>
           )}
           <div className="alertMeta">
-            <span>Updated {date(items.time)}</span>
+            <span>Updated {date(items.time)} · Read status is saved in this browser per wallet.</span>
             <span>New loans · Last 24 hours, up to 200 indexed loans</span>
           </div>
         </section>

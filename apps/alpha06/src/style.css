@@ -1619,3 +1619,64 @@ dialog .switch {
     width: 28px;
   }
 }
+
+.inboxToolbar,
+.alertGroup h2,
+.alertGroup footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0;
+  padding: 12px var(--inset);
+}
+.alertGroup h2,
+.alertGroup footer {
+  border-top: 1px solid var(--line);
+}
+.alertGroup h2 {
+  font-size: 14px;
+  background: var(--input);
+  justify-content: flex-start;
+  gap: 8px;
+}
+.alertGroup h2 span,
+.readStatus {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+.alertRow[data-unread='true'] strong::before {
+  content: '';
+  display: inline-block;
+  border-radius: 50%;
+  width: 7px;
+  height: 7px;
+  background: var(--green);
+  margin: 0 8px 2px 0;
+}
+.alertRow .readAction {
+  color: var(--blue);
+  border-color: transparent;
+}
+.readStatus {
+  padding: 0 10px;
+}
+@media (max-width: 600px) {
+  .inbox .alertRow {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    gap: 6px 8px;
+  }
+  .inbox .alertRow > div {
+    grid-column: 2/-1;
+  }
+  .inbox .readStatus,
+  .inbox .readAction {
+    grid-column: 2;
+    justify-self: start;
+    padding-inline: 0;
+  }
+  .inbox .alertRow button {
+    font-size: 13px;
+  }
+}
