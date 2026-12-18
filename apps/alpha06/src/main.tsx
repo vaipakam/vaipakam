@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   Activity,
+  Bell,
   BriefcaseBusiness,
   CircleHelp,
   LayoutGrid,
@@ -38,6 +39,7 @@ function App() {
     [trade, review] = useState<Trade>(),
     [light, theme] = useState(localStorage.theme === 'light'),
     [loading, spin] = useState(false)
+  const [badge, slot] = useState<HTMLSpanElement | null>(null)
   const [request, ask] = useState(0)
   const [revision, bump] = useState(0)
   const updated = useCallback(() => bump((x) => x + 1), [])
@@ -101,6 +103,7 @@ function App() {
   const page = tabs.find((t) => t[0] === path)?.[0] ?? 'markets',
     pair = pairs.find((x) => x.id === id)
 
+  const inbox = page === 'activity' && id === 'alerts'
   const orders = feed?.orders.filter((o) => !o.expiry || o.expiry > Date.now() / 1000) ?? []
   const start = (t: Trade) => (account ? review(t) : show('Connect to review'))
   const content = feed && { ...feed, orders }
@@ -109,7 +112,7 @@ function App() {
       <header>
         <div className="wrap between">
           <div className="row">
-            <a className="brand" href="#/markets">
+            <a className="brand" aria-label="Vaipakam markets" href="#/markets">
               <img src="/mark.svg" alt="" />
               Vaipakam
             </a>
@@ -127,6 +130,16 @@ function App() {
               <i />
               Base Sepolia
             </span>
+            <a
+              className="icon alertBell"
+              href="#/activity/alerts"
+              title="My alerts"
+              aria-current={inbox ? 'page' : undefined}
+            >
+              <Bell aria-hidden />
+              <span className="bellLabel">My alerts</span>
+              <span ref={slot} />
+            </a>
             <button className="icon" aria-label="How it works" onClick={() => show('How it works')}>
               <CircleHelp />
             </button>
@@ -155,12 +168,41 @@ function App() {
             <button onClick={refresh}>Retry</button>
           </p>
         )}
-        {account && page !== 'portfolio' && <Portfolio compact key={account} account={account} feed={content} />}
-        {page === 'portfolio' && account ? (
+        {page === 'activity' && (
           <>
-            <h1>Portfolio</h1>
-            <Portfolio key={account} account={account} feed={content} />
+            <h1>Activity</h1>
+            <div className="activityLinks">
+              <a href="#/activity" aria-current={!inbox ? 'page' : undefined}>
+                Market activity
+              </a>
+              <a href="#/activity/alerts" aria-current={inbox ? 'page' : undefined}>
+                My alerts
+              </a>
+            </div>
+            {inbox && account && <p>Loan reminders, expired orders and recent matches for {short(account)}.</p>}
           </>
+        )}
+        {page === 'portfolio' && account && <h1>Portfolio</h1>}
+        {account && (
+          <Portfolio
+            badge={badge}
+            key={account}
+            account={account}
+            feed={content}
+            view={inbox ? 'alerts' : page === 'portfolio' ? 'portfolio' : 'background'}
+          />
+        )}
+        {page === 'portfolio' && account ? null : inbox ? (
+          !account && (
+            <section className="panel empty">
+              <Bell />
+              <h2>See your alerts</h2>
+              <p>Connect your wallet to check loan reminders, expired orders and recent matches.</p>
+              <button className="primary" onClick={connect}>
+                Connect wallet
+              </button>
+            </section>
+          )
         ) : !content ? (
           !error && <p className="empty">Reading Base Sepolia markets…</p>
         ) : page === 'markets' ? (
@@ -179,7 +221,6 @@ function App() {
           </>
         ) : page === 'activity' ? (
           <>
-            <h1>Activity</h1>
             <p>Supported markets within the latest 200 network loans, including settled loans.</p>
             <section className="panel">
               <History loans={content.loans} />
