@@ -708,7 +708,7 @@ const worker = {
 
     // ─── /health/keeper ─────────────────────────────────────────
     // #4584 — whether each keeper pass is on, as the keeper last reported it
-    // (keeper_pass_posture). D1 only, before `resolveEnv`, like the other
+    // (keeper_step_status). D1 only, before `resolveEnv`, like the other
     // health reads.
     if (url.pathname === '/keeper/steps') {
       if (req.method === 'OPTIONS') return handleOffersPreflight();

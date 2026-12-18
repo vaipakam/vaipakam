@@ -89,7 +89,7 @@ import { reportSendError } from './submissionQueue';
 import { MATCH_ERR_TERMS_NOT_ACCEPTED, TermsNotCurrent, termsSideOf, type TermsSide } from './termsRefusal';
 import { summarizeFailure, redactedError } from '@vaipakam/lib/errorDescription';
 import { revertErrorName } from '@vaipakam/lib/contractRevert';
-import { reportRollScan } from './rollStatus';
+import { reportScan } from './stepStatus';
 import { ROLL_MIN_VALUE_TO_GAS, judgeRollValue } from './rollGasFloor';
 import { estimateTxFeeWei, txFeeUnpricedReason } from './txFee';
 
@@ -2515,7 +2515,7 @@ export async function runMatcher(env: Env, tick: PassTick): Promise<void> {
         await runOfferMatcherTickForChain(ctx, run, share, recommitArmed, () => {
           observedAt = Math.floor(Date.now() / 1000);
         });
-        if (observedAt) await reportRollScan(env.DB, ctx.chainId, ctx.diamond, observedAt, !txFeeUnpricedReason(ctx.chainId));
+        if (observedAt) await reportScan(env.DB, ctx.chainId, ctx.diamond, 'roll', observedAt, !txFeeUnpricedReason(ctx.chainId));
       } catch (err) {
         console.error(
           `[matcher] chain=${chain.id} (${chain.name}) tick failed: ${summarizeFailure(err, 250)}`,
