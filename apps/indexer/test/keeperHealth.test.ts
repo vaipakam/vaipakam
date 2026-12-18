@@ -2,8 +2,10 @@
  * #4584 — `GET /health/keeper`: the keeper's per-pass posture, with the
  * staleness rule applied here (a row older than max(15 min, 3 x interval)
  * reads `unknown`), an unrecognised value read as `unknown`, and a read
- * failure (the table missing before migration 0154) answered 503 uncached.
+ * failure (the table missing before migration 0159) answered 503 uncached.
  */
+import { readFileSync } from 'node:fs';
+import { createSqliteD1 } from './helpers/sqliteD1';
 import { describe, expect, it } from 'vitest';
 import { handleKeeperSteps, handleKeeperHealth, readKeeperHealth, staleAfterSeconds } from '../src/keeperHealth';
 
@@ -61,7 +63,7 @@ describe('keeper health', () => {
     expect(by.periodicSettle.armed).toBe('present');
     expect(by.periodicSettle.build).toBeNull();
     expect(by.graceDefault.armed).toBe('unknown');
-    expect(by.autoLifecycle.armed).toBe('present');
+    expect(by.autoLifecycle.armed).toBe('unknown');
     expect(by.broken).toBeUndefined();
     expect(h.rows).toHaveLength(6);
   });
@@ -91,7 +93,7 @@ describe('keeper health', () => {
   it('answers 503, uncached, when the table cannot be read', async () => {
     const res = await handleKeeperHealth(
       new Request('https://x/health/keeper?chainId=8453'),
-      fakeDb(new Error('no such table: keeper_pass_posture')),
+      fakeDb(new Error('no such table: keeper_step_status')),
       () => NOW,
     );
     expect(res.status).toBe(503);
@@ -115,4 +117,30 @@ describe('matcher roll scan status', () => {
     expect((await handleKeeperSteps(req, fakeDb(new Error('missing table')))).status).toBe(503);
     expect((await handleKeeperSteps(new Request('https://example.com/keeper/steps'), fakeDb([]))).status).toBe(400);
   });
+});
+
+it('reports independent loan scans and only rolls up complete evidence for the settled deployment', async () => {
+  const h = createSqliteD1(['0063_indexer_deployment', '0159_keeper_step_status'].map((name) =>
+    readFileSync(new URL(`../migrations/${name}.sql`, import.meta.url), 'utf8')));
+  h.db.prepare("INSERT INTO indexer_deployment VALUES (84532, '0xABC', 1, 1, 0, 0)").run();
+  const put = h.db.prepare('INSERT OR REPLACE INTO keeper_step_status VALUES (84532, ?, ?, ?, ?, ?)');
+  put.run('matcher', 'roll', '0xabc', NOW, 1);
+  put.run('standingInstructions', 'payments', '0xabc', NOW, 1);
+  put.run('autoLifecycle', 'extend', '0xabc', NOW, 0);
+  put.run('matcher', 'extend', '0xabc', NOW, 1);
+  put.run('standingInstructions', 'topUp', '0xold', NOW, 1);
+  const steps = async () => (await (await handleKeeperSteps(
+    new Request('https://x/keeper/steps?chainId=84532'), h.d1, NOW,
+  )).json() as { steps: {step: string; running: boolean}[] }).steps.map(x => [x.step, x.running]);
+  const posture = async () => (await readKeeperHealth(h.d1, 84532, NOW)).rows.find(r => r.pass === 'standingInstructions')?.armed;
+  expect(await steps()).toEqual([['extend', false], ['roll', true], ['payments', true]]);
+  expect(await posture()).toBe('unknown');
+  put.run('standingInstructions', 'topUp', '0xabc', NOW - 901, 1);
+  expect((await steps()).at(-1)).toEqual(['topUp', false]);
+  expect(await posture()).toBe('unknown');
+  put.run('standingInstructions', 'topUp', '0xabc', NOW, 1);
+  expect(await posture()).toBe('present');
+  h.db.prepare('UPDATE indexer_deployment SET reset_pending = 1').run();
+  expect(await steps()).toEqual([]);
+  expect(await posture()).toBeUndefined();
 });

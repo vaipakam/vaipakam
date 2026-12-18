@@ -73,6 +73,7 @@
  * switch read below.
  */
 
+import { reportScan } from './stepStatus';
 import {
   createPublicClient,
   http,
@@ -174,29 +175,40 @@ interface ExtendCaps {
 }
 
 export async function runAutoLifecycle(env: Env, tick: PassTick): Promise<void> {
-  if (!passIsArmed(env, 'autoLifecycle', 'AUTO_EXTEND_ENABLED')) return;
+  const armed = passIsArmed(env, 'autoLifecycle', 'AUTO_EXTEND_ENABLED');
   const chains = getChainConfigs(env);
   // Chains side by side, loans from a moving start (#2572 r5/r7, `runWindow.ts`).
   const run = runIndex(tick, 60_000);
   await Promise.all(
     chains.map(async (chain) => {
+      if (!chain.diamond) return;
+      const observedAt = Math.floor(Date.now() / 1000);
+      let scanned = false;
       try {
-        await processChain(env, chain, tick.deadlineMs, run);
+        scanned = armed && await processChain(env, chain, tick.deadlineMs, run);
       } catch (err) {
         console.error(
           `[keeper] autoLifecycle chain=${chain.id} failed:`,
           redactedError(err),
         );
+      } finally {
+        await reportScan(env.DB, chain.id, chain.diamond, 'extend', observedAt, scanned);
       }
     }),
   );
 }
 
-async function processChain(env: Env, chain: ChainConfig, deadlineMs: number, run: number): Promise<void> {
-  if (!chain.diamond) return;
+async function processChain(env: Env, chain: ChainConfig, deadlineMs: number, run: number): Promise<boolean> {
+  if (!chain.diamond) return false;
   const publicClient = createPublicClient({
     transport: http(chain.rpc),
   }) as PublicClient;
+
+  if (await publicClient.getChainId() !== chain.id) throw new Error('wrong RPC chain');
+  if (await publicClient.readContract({ address: chain.diamond as Address, abi: ADMIN_ABI, functionName: 'paused' })) {
+    console.log(`[keeper] autoLifecycle chain=${chain.id} skipped: platform paused`);
+    return false;
+  }
 
   // Admin kill switch.
   const adminEnabled = (await publicClient.readContract({
@@ -206,7 +218,7 @@ async function processChain(env: Env, chain: ChainConfig, deadlineMs: number, ru
   })) as boolean;
   if (!adminEnabled) {
     console.log(`[keeper] autoLifecycle chain=${chain.id} skipped: kill switch off`);
-    return;
+    return false;
   }
 
   // Enumerate active loans.
@@ -215,10 +227,10 @@ async function processChain(env: Env, chain: ChainConfig, deadlineMs: number, ru
     abi: METRICS_ABI,
     functionName: 'getActiveLoansCount',
   })) as bigint;
-  if (total === 0n) return;
+  if (total === 0n) return true;
 
   const ctx = buildKeeperContext(env, chain, publicClient, { notAfterMs: deadlineMs });
-  if (!ctx) return;
+  if (!ctx) return false;
 
   // Read a page, act on it, read the next (#2572 r5): the scan never spends
   // the window before the first extension. The walk starts at a loan that
@@ -258,6 +270,7 @@ async function processChain(env: Env, chain: ChainConfig, deadlineMs: number, ru
   console.log(
     `[keeper] autoLifecycle chain=${chain.id} scanned=${scanned} extended=${submitted}`,
   );
+  return scanned > 0;
 }
 
 async function tryExtend(

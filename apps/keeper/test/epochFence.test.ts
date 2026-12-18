@@ -11,7 +11,7 @@ import { AlertDelivery } from '../src/alertDelivery';
 import type { ChainConfig, Env } from '../src/env';
 import { EpochFenceRefusal, assertEpochsHold, disarmEpochFence } from '../src/epochFence';
 import { putNotifyState } from '../src/db';
-import { reportRollScan } from '../src/rollStatus';
+import { reportScan } from '../src/stepStatus';
 import { resetSubmissionQueues, withSubmissionSlot } from '../src/submissionQueue';
 
 /** A run deadline no test reaches. */
@@ -205,7 +205,7 @@ describe('the tick arms the fence for the process', () => {
 it('reports roll scans only for the settled deployment and never overwrites newer observations', async () => {
   const shared = createSharedD1();
   const db = shared.d1 as D1Database;
-  const report = (at: number) => reportRollScan(db, 84532, OLD, at, true);
+  const report = (at: number) => reportScan(db, 84532, OLD, 'roll', at, true);
   const read = () => shared.db.prepare('SELECT diamond, observed_at, armed FROM keeper_step_status').all();
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   armHeldFence([CHAIN]);

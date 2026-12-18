@@ -1,32 +1,8 @@
 /**
- * `GET /health/keeper?chainId=N`: whether each keeper pass is on, as the
- * keeper machine last reported it (#4584, for alpha05 #4583).
- *
- * WHY THIS EXISTS. The connected apps say whether an automatic runner (the
- * standing-instruction runner, the exit runner, the periodic settle, ...) is
- * on for a network. The keeper's own run record lives in its PRIVATE
- * database, which nothing outside the keeper may read, so the keeper writes
- * a posture row per pass per chain into the shared table
- * `keeper_pass_posture` (shared migration 0154) and this route serves it.
- *
- * WHAT IT REPORTS. One row per pass the keeper reported on this chain:
- *  - `pass`: the pass's name in the permissionless-steps ledger.
- *  - `armed`: `present` (the pass is on), `absent` (the keeper reported it
- *    off), or `unknown`. A row the keeper has not refreshed within
- *    max(15 minutes, 3 x the pass's own interval) reads `unknown`: the
- *    keeper may have stopped, so a stale "on" is never repeated as "on".
- *    A stored value this route does not recognise also reads `unknown`.
- *  - `reportedAt`: when the keeper wrote the row (unix seconds).
- *  - `build`: the keeper build that wrote it, or null.
- * `reportedAt` at the top is the newest row's, or null when none.
- *
- * A pass with NO row is not listed, and the caller reads it as `unknown`,
- * never `absent`: only the keeper's own report says a pass is off.
- *
- * Posture only: no keys, wallets, addresses, figures or flag values. D1
- * only, dispatched before `resolveEnv` like the other health reads. A read
- * failure (including the table not existing yet, before migration 0154)
- * answers 503, never cached: the posture cannot be stated then.
+ * GET /health/keeper rolls up the same deployment-bound observations as
+ * GET /keeper/steps. Only a complete set of positive observations from
+ * one scan establishes coverage. A failed or disabled step does not prove
+ * the whole pass is switched off. Unobserved passes remain unknown.
  */
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import { parseTokenChainId } from './assetRankings';
@@ -60,6 +36,12 @@ export const KEEPER_POSTURE_MIN_STALE_SEC = 15 * 60;
 /** How many of a pass's own intervals may pass before its row is stale. */
 export const KEEPER_POSTURE_INTERVALS = 3;
 
+const CURRENT_STEPS = `FROM keeper_step_status s JOIN indexer_deployment d ON d.chain_id = s.chain_id
+       WHERE s.chain_id = ? AND d.reset_pending = 0 AND lower(d.diamond) = s.diamond
+         AND ((s.pass = 'matcher' AND s.step = 'roll')
+           OR (s.pass = 'standingInstructions' AND s.step IN ('topUp', 'payments'))
+           OR (s.pass = 'autoLifecycle' AND s.step = 'extend'))`;
+
 interface PostureRow {
   pass: string;
   armed: unknown;
@@ -84,7 +66,12 @@ function storedArmed(v: unknown): KeeperArmed {
 /** Read one chain's keeper posture. Throws when the table cannot be read. */
 export async function readKeeperHealth(db: D1Like, chainId: number, now: number): Promise<KeeperHealth> {
   const res = await db
-    .prepare('SELECT pass, armed, interval_sec, reported_at, build FROM keeper_pass_posture WHERE chain_id = ? ORDER BY pass')
+    .prepare(`SELECT s.pass, MAX(s.observed_at) AS reported_at, 60 AS interval_sec, NULL AS build,
+       CASE WHEN MIN(s.armed) = 1 AND MIN(s.observed_at) = MAX(s.observed_at)
+         AND (s.pass != 'standingInstructions' OR COUNT(*) = 2)
+       THEN 'present' ELSE 'unknown' END AS armed
+       ${CURRENT_STEPS}
+       GROUP BY s.pass ORDER BY s.pass`)
     .bind(chainId)
     .all<PostureRow>();
   const rows: KeeperPassRow[] = [];
@@ -93,9 +80,7 @@ export async function readKeeperHealth(db: D1Like, chainId: number, now: number)
     if (typeof r.pass !== 'string' || r.pass === '') continue;
     const reportedAt = typeof r.reported_at === 'number' && Number.isSafeInteger(r.reported_at) ? r.reported_at : null;
     if (reportedAt === null) continue;
-    // A row stamped ahead of this Worker's clock is fresh by age; a negative
-    // age is not treated as staleness.
-    const stale = now - reportedAt > staleAfterSeconds(r.interval_sec);
+    const stale = reportedAt > now || now - reportedAt > staleAfterSeconds(r.interval_sec);
     rows.push({
       pass: r.pass,
       armed: stale ? 'unknown' : storedArmed(r.armed),
@@ -139,7 +124,7 @@ export async function handleKeeperHealth(
   }
 }
 
-/** A recent matcher scan is stronger evidence than the pass switch.
+/** A recent step scan is stronger evidence than the pass switch.
  * Filter on the current deployment even while a reset is pending. */
 export async function handleKeeperSteps(req: Request, db: D1Like, now = Math.floor(Date.now() / 1000)): Promise<Response> {
   const chainId = parseTokenChainId(new URL(req.url).searchParams.get('chainId'));
@@ -148,9 +133,8 @@ export async function handleKeeperSteps(req: Request, db: D1Like, now = Math.flo
   try {
     const { results } = await db.prepare(
       `SELECT s.pass, s.step, s.diamond, s.observed_at, s.armed
-       FROM keeper_step_status s JOIN indexer_deployment d ON d.chain_id = s.chain_id
-       WHERE s.chain_id = ? AND d.reset_pending = 0 AND lower(d.diamond) = s.diamond
-         AND s.pass = 'matcher' AND s.step = 'roll'`
+       ${CURRENT_STEPS}
+       ORDER BY s.pass, s.step`
     ).bind(chainId).all<{ pass: string; step: string; diamond: string; observed_at: number; armed: number }>();
     const steps = (results ?? []).map(({ pass, step, diamond, observed_at: observedAt, armed }) => ({
       pass, step, diamond, observedAt, armed: armed === 1,
