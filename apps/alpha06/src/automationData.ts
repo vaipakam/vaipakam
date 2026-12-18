@@ -1,0 +1,192 @@
+import settings from '@vaipakam/contracts/abis/AutoLifecycleSettingsFacet.json'
+import lifecycle from '@vaipakam/contracts/abis/AutoLifecycleFacet.json'
+import borrowing from '@vaipakam/contracts/abis/BorrowingFacet.json'
+import instructions from '@vaipakam/contracts/abis/StandingInstructionFacet.json'
+import plan from '@vaipakam/contracts/abis/StandingInstructionPlanFacet.json'
+import loans from '@vaipakam/contracts/abis/LoanFacet.json'
+import clock from '@vaipakam/contracts/abis/LoanClockFacet.json'
+import deployments from '@vaipakam/contracts/deployments.json'
+import { parseAbi, erc20Abi, erc721Abi, isAddressEqual, type Abi, type Address, type EIP1193Provider } from 'viem'
+import { assets, pairs } from './model.ts'
+import { clients, diamond, sender, type Position, type Progress, type LiveLoan } from './protocol.ts'
+import type { Rules, Bounds, Caps } from './rules.ts'
+const abi = [
+  ...parseAbi(['function paused() view returns (bool)', 'function getAutoExtendEnabled() view returns (bool)']),
+  ...settings,
+  ...lifecycle,
+  ...borrowing,
+  ...instructions,
+  ...plan,
+  ...loans,
+  ...clock,
+] as Abi
+type Group = {
+  owner: Address
+  countedLoans: bigint[]
+  settingsVersion: bigint
+  instructions: Rules
+  extendCapsPendingAt: bigint
+  extendCapsPending: Caps
+}
+type Reserve = {
+  paymentAsset: Address
+  collateralAsset: Address
+  paymentReserve: bigint
+  collateralReserve: bigint
+  accountSkipNow: number
+  paymentsNow: unknown[]
+  topUpsNow: unknown[]
+  paymentSkipsNow: unknown[]
+  topUpSkipsNow: unknown[]
+}
+export type Source = { account: Address; provider: EIP1193Provider; groupId: bigint } | Position
+export async function snapshot(source: Source) {
+  const { account, provider } = source,
+    { client, guard } = clients(provider, account)
+  await guard()
+  const block = await client.getBlock({ blockTag: 'latest' }),
+    blockNumber = block.number
+  const read = <T>(functionName: string, ...args: unknown[]) =>
+    client.readContract({ address: diamond, abi, functionName, args, blockNumber }) as Promise<T>
+  const p = 'id' in source ? source : undefined,
+    id = BigInt(p?.id ?? 0)
+  const b = 'groupId' in source ? source.groupId : await read<bigint>('borrowingOf', id)
+  const borrower = p?.borrower ?? true
+  const [paused, automated, group, reserve, config, term] = await Promise.all([
+    read<boolean>('paused').catch(() => undefined),
+    read<boolean>('getAutoExtendEnabled').catch(() => undefined),
+    b ? read<Group>('getBorrowing', b) : undefined,
+    b && borrower ? read<Reserve>('getBorrowingReserve', b, account) : undefined,
+    read<Bounds>('getStandingInstructionConfig'),
+    b ? read<[number, boolean]>('getTermAfterContinuing', b) : ([30, true] as const),
+  ])
+  const pair = reserve
+    ? pairs.find(
+        (x) =>
+          isAddressEqual(assets[x.coin], reserve.paymentAsset) &&
+          isAddressEqual(assets[x.pledge], reserve.collateralAsset),
+      )
+    : p?.pair
+  if (
+    !pair ||
+    (group && borrower && (!isAddressEqual(group.owner, account) || (p && !group.countedLoans.includes(id))))
+  )
+    throw Error()
+  const tokens = [assets[pair.coin], assets[pair.pledge]]
+  const funds = await Promise.all(
+    (borrower ? tokens : []).map(async (address) => {
+      const [balance, allowance] = await Promise.all([
+        client.readContract({ address, abi: erc20Abi, functionName: 'balanceOf', args: [account], blockNumber }),
+        client.readContract({
+          address,
+          abi: erc20Abi,
+          functionName: 'allowance',
+          args: [account, diamond],
+          blockNumber,
+        }),
+      ])
+      return { balance, allowance }
+    }),
+  )
+  async function active() {
+    const l = await read<
+      LiveLoan & { principalLiquidity: number; collateralLiquidity: number; periodicInterestCadence: number }
+    >('getLoanDetails', id)
+    if (
+      !pair ||
+      l.status !== 0 ||
+      l.id !== id ||
+      l.assetType ||
+      l.collateralAssetType ||
+      !isAddressEqual(l.principalAsset, tokens[0]) ||
+      !isAddressEqual(l.collateralAsset, tokens[1])
+    )
+      throw Error()
+    const [owner, bc, lc, deadlines, window, bound, funding, preview] = await Promise.all([
+      client.readContract({
+        address: deployments['84532'].positionNFT as Address,
+        abi: erc721Abi,
+        functionName: 'ownerOf',
+        args: [borrower ? l.borrowerTokenId : l.lenderTokenId],
+        blockNumber,
+      }),
+      read<Caps>('getAutoExtendBorrowerCaps', id),
+      read<Caps>('getAutoExtendLenderCaps', id),
+      read<bigint[]>('getLoanDeadlines', id),
+      read<[bigint, bigint, Address]>('getAutoExtendWindow', id).catch(() => undefined),
+      read<bigint>('getAutoExtendLendUntil', id),
+      borrower ? read<[Address, bigint, bigint, bigint, bigint]>('getExtendFunding', id, account) : undefined,
+      read<[number, bigint, string]>('previewExtension', id, account).catch(() => undefined),
+    ])
+    if (!isAddressEqual(owner, account)) throw Error()
+    return { l, bc, lc, due: deadlines[2], window, bound, funding, preview }
+  }
+  return {
+    source,
+    paused,
+    automated,
+    group,
+    reserve,
+    b,
+    config,
+    term,
+    borrower,
+    pair,
+    tokens,
+    funds,
+    id,
+    loan: p ? await active() : undefined,
+    time: block.timestamp,
+  }
+}
+export type State = Awaited<ReturnType<typeof snapshot>>
+export type Change = {
+  name: string
+  args: unknown[]
+  label: string
+  deposit?: { kind: number; amount: bigint }
+  token?: Address
+}
+function fingerprint(s: State) {
+  const { loan, group, b, config, term, reserve } = s
+  return JSON.stringify(
+    [
+      b,
+      s.paused,
+      s.automated,
+      group,
+      config,
+      term,
+      reserve?.paymentReserve,
+      reserve?.collateralReserve,
+      loan?.l,
+      loan?.due,
+      loan?.lc,
+      loan?.bc,
+      loan?.bound,
+      loan?.window,
+    ],
+    (_, v) => (typeof v === 'bigint' ? String(v) : v),
+  )
+}
+export async function submit(s: State, c: Change, progress: Progress) {
+  const { account, provider } = s.source
+  const send = sender(account, provider, progress, false, undefined, abi)
+  async function check() {
+    const next = await snapshot(s.source)
+    if (fingerprint(next) !== fingerprint(s)) throw Error()
+    return next
+  }
+  const next = await check()
+  if (c.deposit) {
+    const { kind, amount } = c.deposit,
+      { balance, allowance } = next.funds[kind]
+    if (balance < amount || allowance !== s.funds[kind].allowance) throw Error()
+    if (!allowance) {
+      await send('approve', [diamond, amount], s.tokens[kind])
+      const updated = (await check()).funds[kind]
+      if (updated.balance < amount || updated.allowance !== amount) throw Error()
+    } else if (allowance !== amount) throw Error()
+  }
+  return send(c.name, c.args, c.token)
+}

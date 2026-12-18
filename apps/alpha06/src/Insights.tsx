@@ -1,7 +1,9 @@
+import { alertChanges } from './rules.ts'
+import { useState, useEffect } from 'react'
 import { Bell } from 'lucide-react'
 import { exact, compactBalance, names, pct, type Feed } from './model.ts'
 import { deadline, health, upcoming, outstanding } from './planning.ts'
-import type { Holding, inventory } from './protocol.ts'
+import type { Holding, HeldOffer, inventory } from './protocol.ts'
 import { Pages } from './ui.tsx'
 type Snapshot = Awaited<ReturnType<typeof inventory>>
 const date = (at: bigint) => new Date(Number(at) * 1000).toLocaleString()
@@ -10,29 +12,85 @@ export function Alerts({
   feed,
   account,
   compact,
+  select,
 }: {
   items: Snapshot
   feed?: Feed
   account: string
   compact: boolean
+  select: (item: Holding | HeldOffer) => void
 }) {
-  const messages: string[] = []
+  const messages: { text: string; target?: Holding | HeldOffer; key: string }[] = []
+  const store = 'alpha06:alerts:' + account.toLowerCase()
+  const [enabled, enable] = useState(() => {
+    try {
+      return localStorage.getItem(store) === 'on' && Notification.permission === 'granted'
+    } catch {
+      return false
+    }
+  })
+  const [notice, report] = useState('')
+  async function toggle() {
+    try {
+      if (enabled) {
+        localStorage.removeItem(store)
+        enable(false)
+        return
+      }
+      if (!('Notification' in window) || (await Notification.requestPermission()) !== 'granted') throw Error()
+      localStorage.setItem(store, 'on')
+      enable(true)
+      report('')
+    } catch {
+      report('Browser alerts unavailable. Check site permissions.')
+    }
+  }
+  useEffect(() => {
+    if (!enabled) return
+    try {
+      if (localStorage.getItem(store) !== 'on') return
+      const old: string[] = JSON.parse(localStorage.getItem(store + ':seen') || '[]')
+      const keys = messages.map((m) => m.key)
+      const changes = alertChanges(old, keys, !!feed)
+      if (!changes.notify) {
+        localStorage.setItem(store + ':seen', JSON.stringify(changes.keys))
+        return
+      }
+      const notification = new Notification('Vaipakam', {
+        body: 'New portfolio alerts. Open your portfolio to review.',
+        tag: 'vaipakam',
+      })
+      notification.onclick = () => {
+        window.focus()
+        window.location.hash = '/portfolio'
+        notification.close()
+      }
+      localStorage.setItem(store + ':seen', JSON.stringify(changes.keys))
+    } catch {
+      enable(false)
+      report('Browser alerts unavailable on this device.')
+    }
+  })
   for (const l of items.loans) {
-    const add = (text: string) => messages.push('Loan #' + l.id + ' · ' + text)
+    const add = (text: string, reason = text) =>
+      messages.push({ target: l, key: l.id + '-' + l.borrower + '-' + reason, text: 'Loan #' + l.id + ' · ' + text })
     if (l.pending === undefined) add('Claim status unavailable')
     if (l.pending) add('Claim pending · check settlement')
     if (!outstanding(l.status)) continue
     if (l.status === 4) add('Fallback pending · debt remains open. Check full repayment now.')
     if (l.checkpoint === undefined) add('Interest checkpoint unavailable')
     if (!l.due && l.checkpoint) add('Maturity unavailable')
-    if (l.hf === undefined || l.hf < 12n * 10n ** 17n) add(health(l.hf))
+    if (l.hf === undefined || l.hf < 12n * 10n ** 17n)
+      add(health(l.hf), l.hf === undefined ? 'unknown' : l.hf < 10n ** 18n ? 'critical' : 'low')
     const at = upcoming(l),
       notice = deadline(at, items.time)
     if (notice) add(notice + (at ? ' · ' + date(at) : ''))
     if (!l.borrower && l.held === undefined) add('Payment status unavailable')
     if (!l.borrower && l.held) add(l.collect ? 'Payment ready to collect' : 'Payment held')
   }
-  for (const o of items.orders) if (o.expired) messages.push('Order #' + o.id + ' expired · review cancellation')
+  for (const o of items.orders)
+    if (o.expired)
+      messages.push({ target: o, key: 'expired' + o.id, text: 'Order #' + o.id + ' expired · review cancellation' })
   const recent =
     feed?.loans.filter(
       (l) =>
@@ -41,12 +99,16 @@ export function Alerts({
         l.startTime <= Number(items.time),
     ) ?? []
   for (const l of recent)
-    messages.push('Order matched · Loan #' + l.loanId + ' opened · ' + l.pair + ' · ' + date(BigInt(l.startTime)))
+    messages.push({
+      key: 'match' + l.loanId,
+      target: items.loans.find((x) => String(x.id) === String(l.loanId)),
+      text: 'Order matched · Loan #' + l.loanId + ' opened · ' + l.pair + ' · ' + date(BigInt(l.startTime)),
+    })
   if (compact)
     return messages.length ? (
       <a role="status" className="alerts between" href="#/portfolio">
         <Bell />
-        {messages.length} portfolio alerts · {messages[0]} · {date(items.time)} →
+        {messages.length} portfolio alerts · {messages[0].text} · {date(items.time)} →
       </a>
     ) : null
   return (
@@ -59,7 +121,21 @@ export function Alerts({
         update while connected here.
       </p>
       {!feed && <p>New loan alerts unavailable.</p>}
-      <Pages rows={messages} size={5} render={(page) => page.map((m) => <p key={m}>{m}</p>)} />
+      <button onClick={toggle}>{enabled ? 'Turn off' : 'Enable'} browser alerts</button>
+      <p>Only while connected with this tab visible. Notifications hide amounts and wallet details.</p>
+      {notice && <p role="status">{notice}</p>}
+      <Pages
+        rows={messages}
+        size={5}
+        render={(page) =>
+          page.map((m) => (
+            <div className="between pad" key={m.key}>
+              {m.text}
+              {m.target && <button onClick={() => select(m.target!)}>Review</button>}
+            </div>
+          ))
+        }
+      />
     </details>
   )
 }
