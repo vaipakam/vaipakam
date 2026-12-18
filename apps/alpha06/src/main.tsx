@@ -1,3 +1,4 @@
+import { Welcome, TermsContext } from './Welcome.tsx'
 import { lazy, Suspense } from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -37,6 +38,9 @@ function App() {
     [trade, review] = useState<Trade>(),
     [light, theme] = useState(localStorage.theme === 'light'),
     [loading, spin] = useState(false)
+  const [request, ask] = useState(0)
+  const [revision, bump] = useState(0)
+  const updated = useCallback(() => bump((x) => x + 1), [])
   const running = useRef(false)
   const refresh = useCallback(async () => {
     if (running.current) return
@@ -100,7 +104,7 @@ function App() {
   const orders = feed?.orders.filter((o) => !o.expiry || o.expiry > Date.now() / 1000) ?? []
   const start = (t: Trade) => (account ? review(t) : show('Connect to review'))
   const content = feed && { ...feed, orders }
-  return (
+  const layout = (
     <div className={'app' + (light ? ' light' : '')}>
       <header>
         <div className="wrap between">
@@ -144,6 +148,7 @@ function App() {
         </div>
       </header>
       <main className="wrap">
+        {account && <Welcome key={account} account={account} request={request} updated={updated} />}
         {error && (
           <p role="alert">
             Market data could not refresh. {feed ? 'Showing an older snapshot. Verify orders before signing.' : ''}{' '}
@@ -254,6 +259,7 @@ function App() {
       )}
     </div>
   )
+  return <TermsContext.Provider value={{ open: () => ask((x) => x + 1), revision }}>{layout}</TermsContext.Provider>
 }
 createRoot(document.getElementById('root')!).render(
   <Suspense fallback={<p style={{ color: 'white' }}>Loading wallet tools…</p>}>

@@ -1254,3 +1254,32 @@ summary svg {
 .slider small {
   font-size: 11px;
 }
+.welcome .row {
+  color: var(--green);
+  margin-top: 14px;
+  font-weight: 600;
+}
+.welcome ul {
+  padding: 14px 16px 14px 32px;
+  background: var(--input);
+  border-radius: 12px;
+  font-size: 13px;
+}
+.welcome li + li {
+  margin-top: 9px;
+}
+.welcome li::marker {
+  color: var(--green);
+}
+.welcome .check {
+  align-items: flex-start;
+  margin-top: 14px;
+  cursor: pointer;
+}
+.welcome .check input {
+  flex: none;
+  margin: 2px 0;
+}
+.welcome a {
+  color: var(--blue);
+}
