@@ -63,3 +63,44 @@ test('lender income excludes principal, borrower payments and reinvestments', ()
   assert.equal(rolls[0].amount, 94n)
   assert.equal(rolls[0].coin, 'mUSDC')
 })
+
+import { interestTotal } from '../src/earnings.ts'
+test('former-holder receipts stay on their stated basis, uncertain amounts suppress the affected total', () => {
+  const row = {
+    chainId: 84532,
+    loanId: 12,
+    asset: assets.mUSDC,
+    kind: 'Seller interest received',
+    side: 'lender',
+    direction: 'in',
+    amount: '12',
+    txHash: '0x' + 'cd'.repeat(32),
+    at: 40,
+  }
+  const page: Statement = {
+    address: 'abc',
+    chainId: 84532,
+    readThroughBlock: 33,
+    marks: [],
+    from: 1,
+    to: 41,
+    nextAfter: null,
+    rows: [
+      { ...row, rule: 'SellerInterestPaid.gross' },
+      { ...row, rule: 'SellerInterestClaimClosed.paid', amount: '8' },
+    ],
+  }
+  const { rows } = earnings([page], 'abc', 1, 41)
+  assert.equal(interestTotal(rows, 'mUSDC', 'gross'), 12n)
+  assert.equal(interestTotal(rows, 'mUSDC', 'sellerNet'), 8n)
+  for (const mark of ['seller-share-open', 'holder-uncertain']) {
+    const changed = earnings(
+      [{ ...page, rows: [...page.rows, { ...row, kind: 'Interest received', markCodes: [mark] }] }],
+      'abc',
+      1,
+      41,
+    )
+    assert.equal(interestTotal(changed.rows, 'mUSDC', 'gross'), undefined)
+    assert.equal(interestTotal(changed.rows, 'mUSDC', 'sellerNet'), 8n)
+  }
+})

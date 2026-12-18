@@ -1,6 +1,7 @@
 import { symbol, type SymbolName } from './model.ts'
 
 type Row = {
+  rule?: string
   side: string
   direction: string
   kind: string
@@ -34,6 +35,8 @@ type Roll = {
 }
 export type Activity = { chainId: number; wallet: string; events: Roll[]; walletComplete: boolean }
 export type Entry = {
+  basis?: 'gross' | 'sellerNet'
+  uncertain?: boolean
   coin?: SymbolName
   amount: bigint
   loan: number
@@ -81,18 +84,33 @@ export function earnings(pages: Statement[], wallet: string, from: number, to: n
       const coin = row.asset && symbol(row.asset)
       if (!coin) continue
       if (['Principal lent', 'Principal returned', 'Interest received'].includes(row.kind)) loans.set(row.loanId, coin)
-      if (row.kind !== 'Interest received' || row.direction !== 'in') continue
-      rows.push(
-        entry(
-          coin,
-          row.amount,
-          row.loanId,
-          row.at,
-          row.txHash,
-          'Gross interest',
-          [row.note, row.feeReason, ...(row.markCodes ?? [])].filter(Boolean).join(' · '),
-        ),
+      const seller = row.kind === 'Seller interest received'
+      const reversal = row.kind === 'Interest reversed (arrived short)' && row.direction === 'out'
+      if (!reversal && ((!seller && row.kind !== 'Interest received') || row.direction !== 'in')) continue
+      const net = seller && row.rule === 'SellerInterestClaimClosed.paid'
+      if (seller && !net && row.rule !== 'SellerInterestPaid.gross') throw Error('Unknown seller claim basis')
+      const uncertain = row.markCodes?.some((code) => code !== 'holder-derived') ?? false
+      const event = entry(
+        coin,
+        row.amount,
+        row.loanId,
+        row.at,
+        row.txHash,
+        reversal
+          ? 'Interest reversal'
+          : net
+            ? 'Former holder · net'
+            : seller
+              ? 'Former holder · gross'
+              : 'Gross interest',
+        [row.note, row.feeReason, ...(row.markCodes ?? [])].filter(Boolean).join(' · '),
       )
+      rows.push({
+        ...event,
+        basis: net ? 'sellerNet' : 'gross',
+        uncertain,
+        amount: reversal ? -event.amount : event.amount,
+      })
     }
   }
   if (!pages.length || pages.at(-1)?.nextAfter !== null) throw Error('Incomplete statement')
@@ -115,4 +133,10 @@ export function reinvestments(activity: Activity, wallet: string, loans: Map<num
       ),
     ]
   })
+}
+
+export function interestTotal(rows: Entry[], coin: SymbolName, basis: 'gross' | 'sellerNet') {
+  const included = rows.filter((r) => r.coin === coin && r.basis === basis)
+  if (included.some((r) => r.uncertain)) return
+  return included.reduce((n, r) => n + r.amount, 0n)
 }

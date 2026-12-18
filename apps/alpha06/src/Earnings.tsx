@@ -3,7 +3,7 @@ import type { Address } from 'viem'
 import balances from '@vaipakam/contracts/abis/LendingBalanceFacet.json'
 import { assets, names, exact } from './model.ts'
 import { clients, diamond, explorer, type Holding } from './protocol.ts'
-import { earnings, reinvestments, type Statement, type Activity, type Entry } from './earnings.ts'
+import { interestTotal, earnings, reinvestments, type Statement, type Activity, type Entry } from './earnings.ts'
 import { Pages } from './ui.tsx'
 import { outstanding } from './planning.ts'
 
@@ -84,24 +84,30 @@ export function Earnings({ account, loans, refresh }: { account: Address; loans?
     <section className="section">
       <h2>Lending earnings</h2>
       <p>
-        Gross interest covers the last 30 days before fees and includes held payments. Current accrual excludes past
-        payments. A dash means unavailable.
+        30-day gross interest includes held payments, gross former-holder interest and any bundled late fees, before
+        fees and transfer losses. Net former-holder settlements are separate. Current accrual excludes past payments. A
+        dash means unavailable.
       </p>
       <div className="funds">
         {names.map((coin, i) => {
           const active = loans?.filter((l) => !l.borrower && outstanding(l.status) && l.pair.coin === coin)
-          const paid = report?.rows.filter((r) => r.coin === coin).reduce((n, r) => n + r.amount, 0n)
+          const paid = report && interestTotal(report.rows, coin, 'gross')
+          const seller = report && interestTotal(report.rows, coin, 'sellerNet')
           const gross = active?.every((l) => l.gross !== undefined)
             ? active.reduce((n, l) => n + l.gross!, 0n)
             : undefined
-          const format = (n?: bigint) => (n === undefined ? '—' : exact(n))
+          const format = (n?: bigint | null) => (n == null ? '—' : n < 0n ? '−' + exact(-n) : exact(n))
           return (
             <div className="panel pad" key={coin}>
               <b>{coin}</b>
               <dl>
                 <div>
-                  <dt>Gross received</dt>
-                  <dd>{format(paid)}</dd>
+                  <dt>Gross interest booked</dt>
+                  <dd>{report && paid === undefined ? 'Uncertain' : format(paid)}</dd>
+                </div>
+                <div>
+                  <dt>Former holder · net</dt>
+                  <dd>{report && seller === undefined ? 'Uncertain' : format(seller)}</dd>
                 </div>
                 <div>
                   <dt>Accrued on open loans</dt>
@@ -132,6 +138,11 @@ export function Earnings({ account, loans, refresh }: { account: Address; loans?
             Statement through block {report.block} · Requested through {new Date(report.to * 1000).toLocaleString()}.
             Indexing can lag. Reinvestments include returned principal and are shown separately from income.
           </p>
+          {report.rows.some((r) => r.uncertain) && (
+            <p role="alert">
+              Uncertain totals are hidden because the index cannot verify a payment or its allocation between holders.
+            </p>
+          )}
           <details className="match">
             <summary>Interest and reinvestment history</summary>
             <p>
@@ -154,7 +165,13 @@ export function Earnings({ account, loans, refresh }: { account: Address; loans?
                         <b>
                           {r.kind} · #{r.loan}
                         </b>
-                        <span>{r.coin ? exact(r.amount) + ' ' + r.coin : 'Asset unavailable'}</span>
+                        <span>
+                          {r.uncertain
+                            ? 'Uncertain allocation'
+                            : r.coin
+                              ? (r.amount < 0n ? '−' + exact(-r.amount) : exact(r.amount)) + ' ' + r.coin
+                              : 'Asset unavailable'}
+                        </span>
                       </div>
                       <a href={explorer + '/tx/' + r.hash} target="_blank" rel="noreferrer">
                         {new Date(r.at * 1000).toLocaleString()} ↗

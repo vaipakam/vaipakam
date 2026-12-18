@@ -1,3 +1,4 @@
+import depository from '@vaipakam/contracts/abis/VaultDepositoryFacet.json'
 import outflow from '@vaipakam/contracts/abis/VaultOutflowFacet.json'
 import vaultPay from '@vaipakam/contracts/abis/VaultRepayFacet.json'
 import collateralAdd from '@vaipakam/contracts/abis/AddCollateralFacet.json'
@@ -88,6 +89,7 @@ export type Review = {
   provider: EIP1193Provider
 }
 const abi = [
+  ...depository,
   ...outflow,
   ...vaultPay,
   ...collateralAdd,
@@ -564,7 +566,7 @@ export async function inspect(p: Position, part = 0n, purpose: Purpose = 'Full r
           )
         if (code) throw Error('Vault repayments are locked. Try your wallet instead.')
       }
-      available = await read<bigint>('readySpendable', account, token)
+      available = await ownFunds(client, account, token, block.number)
       if (available < due) throw Error('Spendable vault balance is too low. Try the wallet or a smaller amount.')
       await client
         .simulateContract({ address: diamond, abi, account, ...call, blockNumber: block.number })
@@ -1032,18 +1034,27 @@ export async function signTerms(snapshot: Extract<WalletTerms, { kind: 'required
   return sender(account, provider, progress, true)('acceptTerms', [1, termsHash])
 }
 
+async function ownFunds(
+  client: ReturnType<typeof clients>['client'],
+  account: Address,
+  token: Address,
+  blockNumber: bigint,
+) {
+  const read = (functionName: string, args: unknown[]) =>
+    client.readContract({ address: diamond, abi, functionName, args, blockNumber }) as Promise<bigint>
+  const [ready, owned] = await Promise.all([
+    read('readySpendable', [account, token]),
+    read('getDepositoryHolding', [account, token, 0n]),
+  ])
+  return ready < owned ? ready : owned
+}
 export async function paymentFunds(p: Position, source: Source, token: Address) {
   const { client, guard } = clients(p.provider, p.account)
   await guard()
   const value =
     source === 'Wallet'
       ? await client.readContract({ address: token, abi: erc20Abi, functionName: 'balanceOf', args: [p.account] })
-      : ((await client.readContract({
-          address: diamond,
-          abi,
-          functionName: 'readySpendable',
-          args: [p.account, token],
-        })) as bigint)
+      : await ownFunds(client, p.account, token, await client.getBlockNumber())
   await guard()
   return value
 }
