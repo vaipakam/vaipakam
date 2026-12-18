@@ -764,8 +764,9 @@ journalctl -u vaipakam-keeper -f
    `PRICE_CHECKPOINT_ENABLED` (`priceCheckpoint`, at :11 and :41: writes
    each UTC hour's price checkpoint for the assets of active ERC-20 loans,
    which the #3359 forced-sale floor reads, and of open offers carrying a
-   #3358 price-move guard; while it is unarmed every forced sale uses the
-   full slippage cap and a guarded offer cannot be filled),
+   #3358 price-move guard, plus both assets of funded Auto-lend rules
+   with available capacity and a calm check. Missing samples can block
+   matches and leave forced sales on the full slippage cap),
    `RATE_REFERENCE_UPDATE_ENABLED` (`rateReferenceUpdate`, every minute:
    calls `RateReference.update` for each asset whose series would pass its
    interval before the next run; while it is unarmed every series goes stale
@@ -943,7 +944,19 @@ second signer alongside the VM.
    or an unsupported gas model cannot report running. A busy matcher can
    exhaust its tick before it reaches the roll scan. The separate
    `/health/keeper` pass report does not establish roll readiness.
-4. For a new Auto-lend rule with an end date, verify **Re-lend repayments
+4. For guarded Auto-lend, check that `PRICE_CHECKPOINT_ENABLED=true` in
+   the running host configuration alongside the master switch. Restart
+   the service after editing the environment. At :11 and :41 UTC look for
+   `priceCheckpoint`, `auto-lend-assets` and any unread or skipped counts
+   in the private journal. Discovery reads the funded registry directly
+   even when the pair has no open orders or active loans. It still requires
+   a healthy host tick. Check `getHourlyPriceCheckpoint(asset, hour)` on
+   the current Diamond for **both** assets for the two previous UTC hours
+   (hour = floor(block timestamp / 3600)). A missing hour cannot be filled
+   later. After a gap, collect two consecutive hours and check
+   `intentCalmStatus` in the following hour. Check price movement, loan
+   terms and the collateral floor before relying on a successful match.
+5. For a new Auto-lend rule with an end date, verify **Re-lend repayments
    for me** in the review and check the resulting `getRelendReturns`
    setting. A dated rule defaults off at contract level. Test with an
    eligible loan retained by its originating lender. Leave at least a full
