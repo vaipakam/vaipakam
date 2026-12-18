@@ -406,23 +406,36 @@ function sender(account: Address, provider: EIP1193Provider, progress: Progress,
       account,
     })
     await guard()
-    progress('Confirm ' + functionName + ' in your wallet')
-    if (setup && pendingAccess(account)) throw Error('An access transaction is pending.')
-    const hash = await wallet.writeContract(request)
+    // Bind the setup request to a nonce before submission. The wallet may
+    // replace it before the first transaction lookup can see the original.
+    let nonce: number | undefined
     if (setup) {
-      saveAccess(account, { hash })
-      // Capture the nonce before a replacement drops the original from the pool.
-      void client
-        .getTransaction({ hash })
-        .then(async (tx) => {
-          await guard()
-          if (tx.from.toLowerCase() === account.toLowerCase() && pendingAccess(account)?.hash === hash)
-            saveAccess(account, { hash, nonce: tx.nonce })
-        })
-        .catch(() => {})
+      const [latest, pending] = await Promise.all([
+        client.getTransactionCount({ address: account, blockTag: 'latest' }),
+        client.getTransactionCount({ address: account, blockTag: 'pending' }),
+      ])
+      if (latest !== pending) throw Error('Wait for pending wallet transactions before changing access.')
+      nonce = pending
+      await guard()
+      if (pendingAccess(account)) throw Error('An access transaction is pending.')
     }
+    progress('Confirm ' + functionName + ' in your wallet')
+    const hash = await wallet.writeContract(nonce === undefined ? request : { ...request, nonce })
+    if (nonce !== undefined) saveAccess(account, { hash, nonce })
     progress('Waiting for confirmation', hash)
-    const result = await client.waitForTransactionReceipt({ hash, timeout: 120000 })
+    const result = await client.waitForTransactionReceipt({
+      hash,
+      timeout: 120000,
+      onReplaced: setup
+        ? ({ transaction, transactionReceipt }) => {
+            if (transaction.from.toLowerCase() === account.toLowerCase() && pendingAccess(account)?.hash === hash) {
+              saveAccess(account, { hash: transactionReceipt.transactionHash, nonce: transaction.nonce })
+              progress('Wallet transaction replaced. Verifying access.', transactionReceipt.transactionHash)
+            }
+          }
+        : undefined,
+    })
+    if (setup && result.transactionHash !== hash) throw Error('Wallet transaction replaced. Check access again.')
     if (result.status !== 'success') throw Error('The transaction reverted. Check the receipt and token allowance.')
     return hash
   }
@@ -785,13 +798,17 @@ async function checkPending(
     const receipt = await client.getTransactionReceipt({ hash }).catch(() => undefined)
     if (!receipt) {
       // Only a mined transaction using this sender nonce can displace the original.
-      if (pending.nonce === undefined) {
-        const tx = await client.getTransaction({ hash })
+      // Prefer the actual transaction nonce if a wallet changed it.
+      const tx = await client.getTransaction({ hash }).catch(() => undefined)
+      if (tx) {
         if (tx.from.toLowerCase() !== account.toLowerCase()) return stop
         await guard()
-        pending.nonce = tx.nonce
-        if (pendingAccess(account)?.hash === hash) saveAccess(account, pending)
+        if (pending.nonce !== tx.nonce) {
+          pending.nonce = tx.nonce
+          if (pendingAccess(account)?.hash === hash) saveAccess(account, pending)
+        }
       }
+      if (pending.nonce === undefined) return stop
       if ((await client.getTransactionCount({ address: account, blockNumber })) <= pending.nonce) return stop
     } else if (receipt.blockNumber > blockNumber) return stop
     await guard()
