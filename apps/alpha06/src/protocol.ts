@@ -1,3 +1,5 @@
+import { outstanding } from './planning.ts'
+import fallback from '@vaipakam/contracts/abis/FallbackCustodyFacet.json'
 import {
   createPublicClient,
   createWalletClient,
@@ -14,6 +16,8 @@ import {
 } from 'viem'
 import { baseSepolia as chain } from 'viem/chains'
 import deployments from '@vaipakam/contracts/deployments.json'
+import healthView from '@vaipakam/contracts/abis/RiskFacet.json'
+import ledger from '@vaipakam/contracts/abis/SellerClaimFacet.json'
 import repay from '@vaipakam/contracts/abis/RepayFacet.json'
 import periodic from '@vaipakam/contracts/abis/RepayPeriodicFacet.json'
 import loan from '@vaipakam/contracts/abis/LoanFacet.json'
@@ -75,6 +79,9 @@ export type Review = {
   provider: EIP1193Provider
 }
 const abi = [
+  ...fallback,
+  ...healthView,
+  ...ledger,
   ...repay,
   ...periodic,
   ...loan,
@@ -438,6 +445,8 @@ function sender(account: Address, provider: EIP1193Provider, progress: Progress)
 }
 
 type LiveLoan = {
+  offerId: bigint
+  liquidationLtvBpsAtInit: number
   id: bigint
   status: number
   assetType: number
@@ -468,7 +477,7 @@ export async function inspect(p: Position, part = 0n) {
     l.collateralAssetType ||
     l.principalAsset.toLowerCase() !== token.toLowerCase() ||
     l.collateralAsset.toLowerCase() !== assets[pair.pledge].toLowerCase() ||
-    l.status > 1
+    (l.status > 1 && l.status !== 4)
   )
     throw Error('This position is closed or needs a different settlement flow.')
   const holder = await client.readContract({
@@ -496,6 +505,11 @@ export async function inspect(p: Position, part = 0n) {
   })
   let due = 0n,
     maturity = 0n
+  if (l.status === 4) {
+    if (part) throw Error('Only full repayment is available during fallback.')
+    due = await read<bigint>('calculateRepaymentAmount', id)
+    if (!due) throw Error('No valid cure quote was returned.')
+  }
   if (l.status === 0) {
     const deadlines = await read<bigint[]>('getLoanDeadlines', id)
     maturity = deadlines[2]
@@ -597,6 +611,24 @@ function supported(a: Address, b: Address) {
 }
 // Enumerate current holdings at one block. This deliberately ignores the
 // public index's expiry, maker Terms and opening-history filters.
+export type Holding = Position & {
+  status: number
+  offerId: number
+  principal: bigint
+  collateral: bigint
+  rate: number
+  threshold: number
+  pending?: boolean
+  hf?: bigint
+  ltv?: bigint
+  due?: bigint
+  fallbackEnd?: bigint
+  checkpoint?: bigint
+  payoff?: bigint
+  gross?: bigint
+  held?: bigint
+  collect?: boolean
+}
 export async function inventory(account: Address, provider: EIP1193Provider) {
   const { client, guard } = clients(provider, account)
   await guard()
@@ -604,7 +636,7 @@ export async function inventory(account: Address, provider: EIP1193Provider) {
   const read = <T>(functionName: string, ...args: unknown[]) =>
     client.readContract({ address: diamond, abi, functionName, args, blockNumber: block.number }) as Promise<T>
   const orders: HeldOffer[] = [],
-    loans: (Position & { status: number })[] = []
+    loans: Holding[] = []
   const limit = 40n
   for (let start = 0n; ; start += limit) {
     type Page = [bigint[], bigint[], bigint]
@@ -649,11 +681,61 @@ export async function inventory(account: Address, provider: EIP1193Provider) {
           id: Number(l.id),
           borrower: l.borrowerTokenId === loanTokens[i],
           status: l.status,
+          offerId: Number(l.offerId),
+          principal: l.principal,
+          collateral: l.collateralAmount,
+          rate: Number(l.interestRateBps),
+          threshold: l.liquidationLtvBpsAtInit,
           provider,
         })
     }
     if (start + limit >= total) break
   }
+  // Bound each wallet request and keep missing price reads distinct from zero.
+  for (let start = 0; start < loans.length; start += 10) {
+    const slice = loans.slice(start, start + 10)
+    const pending = await read<boolean[]>(
+      'getClaimPendingBatch',
+      slice.map((l) => BigInt(l.id)),
+      slice.map((l) => l.borrower),
+    ).catch(() => undefined)
+    slice.forEach((l, i) => (l.pending = pending?.[i]))
+    const active = slice.filter((l) => outstanding(l.status))
+    if (!active.length) continue
+    const methods = [
+      'calculateHealthFactor',
+      'calculateLTV',
+      'getLoanDeadlines',
+      'nextPeriodCheckpoint',
+      'calculateRepaymentAmount',
+      'getInterestLedger',
+      'getHeldForLender',
+      'getFallbackEnd',
+    ]
+    const result = await client
+      .multicall({
+        blockNumber: block.number,
+        contracts: active.flatMap((l) =>
+          methods.map((functionName) => ({ address: diamond, abi, functionName, args: [BigInt(l.id)] })),
+        ),
+      })
+      .catch(() => [])
+    active.forEach((l, i) => {
+      const value = <T>(k: number) => result[i * methods.length + k]?.result as T | undefined
+      l.hf = value<bigint>(0)
+      l.ltv = value<bigint>(1)
+      l.due = value<bigint[]>(2)?.[2]
+      l.checkpoint = value<bigint>(3)
+      if (l.status === 4) l.fallbackEnd = value<[bigint, bigint, bigint, boolean]>(7)?.[2]
+      l.payoff = value<bigint>(4)
+      l.gross = value<bigint[]>(5)?.[0]
+      const held = value<[Address, bigint, Address, boolean]>(6)
+      if (held && (!held[1] || symbol(held[0]) === l.pair.coin)) {
+        l.held = held[1]
+        l.collect = held[3]
+      }
+    })
+  }
   await guard()
-  return { loans, orders }
+  return { loans, orders, time: block.timestamp }
 }

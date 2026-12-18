@@ -1,3 +1,5 @@
+import { Auto } from './Auto.tsx'
+import { Alerts, Insights, Health } from './Insights.tsx'
 import { Balances } from './Balances.tsx'
 import { useEffect, useState } from 'react'
 import type { Address, Hex } from 'viem'
@@ -16,7 +18,7 @@ import {
   type Position,
   type Progress,
 } from './protocol.ts'
-export function Portfolio({ feed, account }: { feed?: Feed; account: Address }) {
+export function Portfolio({ feed, account, compact = false }: { compact?: boolean; feed?: Feed; account: Address }) {
   const own = (a: string) => !!a && a.toLowerCase() === account.toLowerCase()
   const loans = (feed?.loans ?? []).filter((l) =>
     [l.lender, l.borrower, l.lenderCurrentOwner, l.borrowerCurrentOwner].some(own),
@@ -26,29 +28,50 @@ export function Portfolio({ feed, account }: { feed?: Feed; account: Address }) 
     [nonce, reload] = useState(0)
   useEffect(() => {
     let live = true
-    fail(false)
-    const provider = window.ethereum
-    if (provider)
-      inventory(account, provider)
-        .then((next) => {
-          if (live) update(next)
-        })
-        .catch(() => {
-          if (live) fail(true)
-        })
-    else fail(true)
+    let timer: number | undefined
+    async function read() {
+      try {
+        if (!window.ethereum) throw Error()
+        const next = await inventory(account, window.ethereum)
+        if (live) {
+          update(next)
+          fail(false)
+        }
+      } catch {
+        if (live) fail(true)
+      } finally {
+        if (live) timer = window.setTimeout(tick, 45000 + Math.random() * 5000)
+      }
+    }
+    function tick() {
+      if (document.hidden) timer = window.setTimeout(tick, 10000)
+      else void read()
+    }
+    void read()
     return () => {
       live = false
+      window.clearTimeout(timer)
     }
-  }, [account, nonce, feed?.time])
+  }, [account, nonce])
   const [target, select] = useState<Position | HeldOffer>()
+  const alerts = error ? (
+    <p role="status">
+      Wallet alerts unavailable. <button onClick={() => reload((x) => x + 1)}>Retry</button>
+    </p>
+  ) : items ? (
+    <Alerts account={account} items={items} feed={feed} compact={compact} />
+  ) : null
+  if (compact) return alerts
   return (
     <>
       <div className="between">
         <p>{short(account)} · Base Sepolia</p>
         <button onClick={() => reload((x) => x + 1)}>Refresh portfolio</button>
       </div>
+      {alerts}
+      {!error && items && <Insights items={items} />}
       <Balances account={account} refresh={nonce} changed={() => reload((x) => x + 1)} />
+      <Auto account={account} refresh={nonce} changed={() => reload((x) => x + 1)} />
       <Approvals account={account} />
       <div className="between section">
         <h2>Current positions</h2>
@@ -69,7 +92,14 @@ export function Portfolio({ feed, account }: { feed?: Feed; account: Address }) 
                   rows.map((l) => (
                     <div className="between pad" key={l.id + String(l.borrower)}>
                       <Identity pair={l.pair} /> Loan #{l.id} ·{' '}
-                      {l.status === 0 ? 'Active' : l.status === 1 ? 'Repaid' : 'Other settlement'}
+                      {l.status === 0
+                        ? 'Active'
+                        : l.status === 1
+                          ? 'Repaid'
+                          : l.status === 4
+                            ? 'Fallback pending'
+                            : 'Other settlement'}
+                      <Health l={l} />
                       <button onClick={() => select(l)}>Manage {l.borrower ? 'borrowing' : 'lending'}</button>
                     </div>
                   ))
@@ -214,8 +244,10 @@ function Manage({ target, account, close }: { target: Position | HeldOffer; acco
           ) : (
             <>
               <p>
-                Principal {exact(r.l.principal)} {position.pair.coin} · Due{' '}
-                {new Date(Number(r.maturity) * 1000).toLocaleString()}
+                Principal {exact(r.l.principal)} {position.pair.coin}
+                {r.l.status === 4
+                  ? ' · Fallback pending. Full repayment may stop settlement only if it confirms before the lender claim.'
+                  : ' · Due ' + new Date(Number(r.maturity) * 1000).toLocaleString()}
               </p>
               <p>
                 Collateral {exact(r.l.collateralAmount)} {position.pair.pledge} · {pct(Number(r.l.interestRateBps))} APR
@@ -266,7 +298,7 @@ function Manage({ target, account, close }: { target: Position | HeldOffer; acco
           View transaction
         </a>
       )}
-      {r?.p.borrower && r.l.status === 0 && !busy && (
+      {r?.p.borrower && (r.l.status === 0 || r.l.status === 4) && !busy && (
         <button onClick={() => run('reset')}>Reset {r.p.pair.coin} allowance to zero</button>
       )}
     </Dialog>

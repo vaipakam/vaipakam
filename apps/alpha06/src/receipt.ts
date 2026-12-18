@@ -36,3 +36,42 @@ export function outcome(
   }
   return 'Transaction confirmed. Verify the outcome in your receipt and refreshed balances.'
 }
+
+export const takeEvents = parseAbi([
+  'event PayoutQueued(address indexed account,uint256 indexed id,address indexed asset,uint8 kind,uint256 tokenId,uint256 amount,address recipient,uint256 releaseAt)',
+  'event PayoutHeldInVault(address indexed account,address indexed asset,uint256 tokenId,uint256 amount)',
+  'event Transfer(address indexed from,address indexed to,uint256 value)',
+])
+export function takeOutcome(
+  logs: TransactionReceipt['logs'],
+  diamond: Address,
+  account: Address,
+  vault: Address,
+  asset: Address,
+  amount: bigint,
+) {
+  for (const e of parseEventLogs({ abi: takeEvents, logs })) {
+    if (e.eventName === 'Transfer') {
+      if (isAddressEqual(e.address, asset) && isAddressEqual(e.args.from, vault) && e.args.value === amount)
+        return 'Transferred ' + exact(amount) + ' tokens to ' + e.args.to
+    } else if (
+      isAddressEqual(e.address, diamond) &&
+      isAddressEqual(e.args.account, account) &&
+      isAddressEqual(e.args.asset, asset) &&
+      e.args.amount === amount &&
+      e.args.tokenId === 0n
+    ) {
+      if (e.eventName === 'PayoutHeldInVault') return 'Held in your vault. No wallet payment yet.'
+      if (e.args.kind === 0)
+        return (
+          'Queued payout #' +
+          e.args.id +
+          ' to ' +
+          e.args.recipient +
+          ' · Earliest release ' +
+          new Date(Number(e.args.releaseAt) * 1000).toLocaleString()
+        )
+    }
+  }
+  return 'Confirmed. Delivery could not be verified. Check the receipt and refreshed balances.'
+}

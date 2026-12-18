@@ -1007,3 +1007,47 @@ dd {
     grid-template-columns: 1fr;
   }
 }
+.match {
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+  margin-top: 12px;
+}
+.alerts {
+  display: block;
+  color: var(--green);
+  border-radius: 12px;
+  padding: 14px 18px;
+  background: var(--tint);
+  margin: 16px 0;
+  overflow-wrap: anywhere;
+}
+.alerts svg,
+summary svg {
+  vertical-align: middle;
+  margin-right: 7px;
+}
+.loanInfo {
+  display: grid;
+  gap: 5px;
+  font-size: 13px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.loanInfo b {
+  color: var(--ink);
+}
+#auto {
+  scroll-margin: 90px;
+  overflow-wrap: anywhere;
+  margin-bottom: 14px;
+}
+#auto .input {
+  max-width: 100%;
+}
+#auto label {
+  min-width: 0;
+}
+#auto select {
+  color: var(--ink);
+}
