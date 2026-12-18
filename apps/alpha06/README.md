@@ -13,3 +13,9 @@ Use Find matches in a market to compare individual pro-rata orders with partial 
 Portfolio reads active positions and shows gross holder interest, current borrowing costs above principal, deadlines and risk. Alerts are in-app while connected. New opening alerts cover the previous day within the latest 200 indexed loans. Network time and oracle availability matter. The early warning at 1.2 is a UI threshold.
 
 Portfolio → Auto-lend lets the connected lender manage fixed APR floors, shared funding, rule cancellation and optional reinvestment. Each new rule has a UTC maturity cutoff and allows open matching. Pauses, grace and defaults can delay return. Reinvestment lets runners recommit eligible payments across the shared asset balance. The browser does not run the keeper. Price-guarded fills require checkpoints for both assets in each of the two preceding UTC hours. A runner must submit eligible matches and returns. Never add operator credentials to the browser.
+
+### Cloudflare Workers Builds
+
+Use the existing Worker named `vaipakam-alpha06` with root `apps/alpha06`, Node 24 and the workspace pnpm version. Leave the dashboard build command empty. Wrangler runs the build from `wrangler.jsonc`. Use `pnpm exec wrangler deploy` on main and `pnpm exec wrangler versions upload` for previews. Run `pnpm exec wrangler deploy --dry-run` locally to check packaging. No wallet, RPC or keeper secrets belong on this Worker.
+
+Static assets come from dist. The Worker serves GET /api/market from the public indexer and reuses completed snapshots for 30 seconds per isolate. Check the home page and that the endpoint returns JSON with offers, loans and time after deployment.
