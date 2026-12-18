@@ -126,11 +126,11 @@ export function Balances({ account, refresh, changed }: { account: Address; refr
     </>
   )
 }
-function Transfer({ funds, close }: { funds: Funds; close: () => void }) {
+export function Transfer({ funds, close, preview }: { funds: Funds; close: () => void; preview?: bigint }) {
   const { account, coin, id, amount: max } = funds,
     release = id !== undefined
-  const [input, set] = useState(release ? exact(max) : ''),
-    [expected, review] = useState<bigint>(),
+  const [input, set] = useState(release || preview !== undefined ? exact(max) : ''),
+    [expected, review] = useState<bigint | undefined>(preview),
     [busy, wait] = useState(false),
     [msg, status] = useState(''),
     [hash, track] = useState<Hex>()
@@ -174,7 +174,7 @@ function Transfer({ funds, close }: { funds: Funds; close: () => void }) {
           {expected === undefined && !release ? (
             <>
               <p>
-                Available · {exact(max)} {coin}
+                {preview === undefined ? 'Available' : 'From this claim'} · {exact(max)} {coin}
               </p>
               <label htmlFor="withdraw">Amount to withdraw</label>
               <div className="input">

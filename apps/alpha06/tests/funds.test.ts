@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { encodeEventTopics, encodeAbiParameters, parseAbiParameters, type TransactionReceipt } from 'viem'
 import { assets, compactBalance, matchesPreview } from '../src/model.ts'
-import { events, outcome } from '../src/receipt.ts'
+import { events, outcome, claimedFunds, claimEvents } from '../src/receipt.ts'
 
 const account = assets.mUSDC,
   asset = assets.tLIQ,
@@ -125,4 +125,39 @@ test('withdrawal receipt only uses the release time of the matching queue event'
     outcome(f, [{ ...queue, address: asset }, withdrawal] as TransactionReceipt['logs'], diamond),
     /Earliest release/,
   )
+})
+test('claim shortcut scopes the withdrawal to the verified position and holder', () => {
+  const logs = [
+    {
+      address: diamond,
+      topics: encodeEventTopics({
+        abi: claimEvents,
+        eventName: 'BorrowerFundsClaimed',
+        args: { loanId: 18n, claimant: account },
+      }),
+      data: encodeAbiParameters(parseAbiParameters('address,uint256,bool'), [asset, f.amount, true]),
+    },
+  ] as TransactionReceipt['logs']
+  assert.deepEqual(claimedFunds(logs, diamond, account, 18n, true), [{ coin: f.coin, amount: f.amount }])
+  assert.deepEqual(claimedFunds(logs, asset, account, 18n, true), [])
+  assert.deepEqual(claimedFunds(logs, diamond, asset, 18n, true), [])
+  assert.deepEqual(claimedFunds(logs, diamond, account, 17n, true), [])
+  assert.deepEqual(claimedFunds(logs, diamond, account, 18n, false), [])
+})
+test('lender payment and borrower surplus stay separate', () => {
+  const args = { loanId: 18n, claimant: account }
+  const logs = [
+    {
+      address: diamond,
+      topics: encodeEventTopics({ abi: claimEvents, eventName: 'LenderFundsClaimed', args }),
+      data: encodeAbiParameters(parseAbiParameters('address,uint256,bool'), [asset, f.amount, false]),
+    },
+    {
+      address: diamond,
+      topics: encodeEventTopics({ abi: claimEvents, eventName: 'BorrowerSurplusClaimed', args }),
+      data: encodeAbiParameters(parseAbiParameters('address,uint256'), [account, 42n]),
+    },
+  ] as TransactionReceipt['logs']
+  assert.deepEqual(claimedFunds(logs, diamond, account, 18n, false), [{ coin: f.coin, amount: f.amount }])
+  assert.deepEqual(claimedFunds(logs, diamond, account, 18n, true), [{ coin: 'mUSDC', amount: 42n }])
 })

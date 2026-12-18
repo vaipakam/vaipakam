@@ -2,13 +2,14 @@ import { createPortal } from 'react-dom'
 import { ProtectionCenter } from './Security.tsx'
 import { Alternatives, RefinanceLookup } from './Advanced.tsx'
 import { Automation, ReserveLookup } from './Automation.tsx'
-import { loanOutcome } from './receipt.ts'
+import { claimedFunds, loanOutcome } from './receipt.ts'
 import { Earnings } from './Earnings.tsx'
 import { projectedHealth, type Purpose, type Source } from './loanTools.ts'
 import { Slider } from './Slider.tsx'
 import { Auto } from './Auto.tsx'
 import { Alerts, Insights, Health } from './Insights.tsx'
-import { Balances } from './Balances.tsx'
+import { estimate, type Funds } from './funds.ts'
+import { Balances, Transfer } from './Balances.tsx'
 import { subscribe, confirmations } from './confirmations.ts'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import type { Address, Hex } from 'viem'
@@ -266,6 +267,8 @@ function healthText(h?: bigint) {
   return h === undefined ? 'Unavailable' : exact((h / 10n ** 15n) * 10n ** 15n)
 }
 function Manage({ target, account, close }: { target: Holding | HeldOffer; account: Address; close: () => void }) {
+  const [credits, credit] = useState<ReturnType<typeof claimedFunds>>([])
+  const [withdraw, choose] = useState<{ funds: Funds; preview: bigint }>()
   const [part, input] = useState(''),
     [r, quote] = useState<Payment>(),
     [busy, pending] = useState(false),
@@ -291,6 +294,28 @@ function Manage({ target, account, close }: { target: Holding | HeldOffer; accou
       live = false
     }
   }, [position, source, token, purpose])
+  useEffect(() => {
+    if (position?.status !== 1 || !position.pending) return
+    let live = true
+    pending(true)
+    status('Checking your claim…')
+    inspect(position, 0n)
+      .then((next) => {
+        if (!live) return
+        if (next.l.status !== 1) throw Error()
+        quote(next)
+        status('')
+      })
+      .catch(() => {
+        if (live) status('Could not verify this claim. Check the current position again.')
+      })
+      .finally(() => {
+        if (live) pending(false)
+      })
+    return () => {
+      live = false
+    }
+  }, [position])
   const [refinance, reviewTarget] = useState<bigint>()
   useEffect(() => {
     if (!('open' in target)) return
@@ -331,6 +356,7 @@ function Manage({ target, account, close }: { target: Holding | HeldOffer; accou
           : action === 'reset'
             ? await resetAllowance(account, target.provider, r!.token, progress)
             : await pay(r!, progress, (logs) => {
+                if (r?.l.status === 1) credit(claimedFunds(logs, diamond, account, r.id, r.p.borrower))
                 if (r?.p.borrower && r.l.status !== 1)
                   detail = loanOutcome(logs, diamond, account, r.id, token, r.source)
               })
@@ -353,6 +379,20 @@ function Manage({ target, account, close }: { target: Holding | HeldOffer; accou
       pending(false)
     }
   }
+  async function reviewWithdrawal(item: (typeof credits)[number]) {
+    if (busy || !position) return
+    const funds = { ...item, provider: position.provider, account }
+    pending(true)
+    try {
+      const preview = await estimate(funds)
+      choose({ funds, preview })
+    } catch {
+      status('Claim confirmed. Check available funds and withdrawal limits in your vault.')
+    } finally {
+      pending(false)
+    }
+  }
+  if (withdraw) return <Transfer funds={withdraw.funds} preview={withdraw.preview} close={close} />
   return (
     <Dialog title={(position ? 'Loan #' : 'Cancel order #') + target.id} close={busy ? undefined : close}>
       {!position && 'open' in target && !done && (
@@ -584,9 +624,16 @@ function Manage({ target, account, close }: { target: Holding | HeldOffer; accou
         </>
       )}
       {msg && <p role="status">{msg}</p>}
+      {done &&
+        r?.l.status === 1 &&
+        credits.map((item) => (
+          <button key={item.coin} className="primary" disabled={busy} onClick={() => reviewWithdrawal(item)}>
+            Review withdrawal · {exact(item.amount)} {item.coin}
+          </button>
+        ))}
       {done && r?.l.status === 1 && (
         <button
-          className="primary"
+          disabled={busy}
           onClick={() => {
             close()
             if (location.hash === '#/portfolio/funds') document.getElementById('vault-funds')?.scrollIntoView()
