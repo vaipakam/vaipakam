@@ -1,0 +1,291 @@
+import priceGuard from '@vaipakam/contracts/abis/OfferPriceGuardFacet.json'
+import oracle from '@vaipakam/contracts/abis/OracleFacet.json'
+import exposure from '@vaipakam/contracts/abis/CollateralConcentrationFacet.json'
+import healthView from '@vaipakam/contracts/abis/RiskFacet.json'
+import config from '@vaipakam/contracts/abis/ConfigFacet.json'
+import { erc20Abi, type Address, type Abi, type EIP1193Provider, zeroAddress } from 'viem'
+import intents from '@vaipakam/contracts/abis/LenderIntentFacet.json'
+import views from '@vaipakam/contracts/abis/LenderIntentViewFacet.json'
+import balances from '@vaipakam/contracts/abis/LendingBalanceFacet.json'
+import ready from '@vaipakam/contracts/abis/ReadyBalanceFacet.json'
+import warnings from '@vaipakam/contracts/abis/RateLinkFacet.json'
+import legal from '@vaipakam/contracts/abis/LegalFacet.json'
+import risk from '@vaipakam/contracts/abis/RiskAccessFacet.json'
+import { clients, diamond, type Progress } from './protocol.ts'
+import { assets, type Pair, type SymbolName } from './model.ts'
+import { openSlot, openingLimit } from './planning.ts'
+
+const abi = [
+  ...priceGuard,
+  ...oracle,
+  ...exposure,
+  ...healthView,
+  ...config,
+  ...intents,
+  ...views,
+  ...balances,
+  ...ready,
+  ...warnings,
+  ...legal,
+  ...risk,
+] as Abi
+type RuleDetail = { termsSetAt: bigint; linkKind: number; linkMarginBps: number }
+type Summary = {
+  collateralAsset: Address
+  slot: number
+  maxExposure: bigint
+  livePrincipal: bigint
+  minRateBps: bigint
+  minFillAmount: bigint
+  maxInitLtvBps: number
+  maxDurationDays: number
+  lendUntil: bigint
+  acceptsProRata: boolean
+  requiresKeeperAuth: boolean
+}
+type Key = { account: Address; provider: EIP1193Provider; coin: SymbolName }
+export type Plan = { pair: Pair; cap: bigint; min: bigint; days: number; until: bigint; ltv: number; rate: number }
+const json = (x: unknown) => JSON.stringify(x, (_, v) => (typeof v === 'bigint' ? String(v) : v))
+async function snapshot(key: Key) {
+  const { account, provider, coin } = key
+  const { client, guard, wallet } = clients(provider, account)
+  await guard()
+  const { number: blockNumber, timestamp } = await client.getBlock({ blockTag: 'latest' })
+  const read = <T>(functionName: string, ...args: unknown[]) =>
+    client.readContract({ address: diamond, abi, functionName, args, blockNumber }) as Promise<T>
+  const asset = assets[coin]
+  const [available, master, list, matching] = await Promise.all([
+    read<bigint>('getLendingBalance', account, asset),
+    read<boolean>('isLenderIntentEnabled'),
+    read<Summary[]>('getOwnerAssetSlots', account, asset),
+    read<boolean>('getPartialFillEnabled'),
+  ])
+  const enabled = master && matching
+  // One pinned multicall per small group, including the actual fill guard.
+  const rules = [] as (Summary & { again: boolean; chosen: boolean; calm?: number; detail: RuleDetail })[]
+  for (let i = 0; i < list.length; i += 6) {
+    const group = list.slice(i, i + 6)
+    const results = await client.multicall({
+      blockNumber,
+      contracts: group.flatMap((s) =>
+        ['getLenderIntent', 'getRelendReturns', 'intentCalmStatus'].map((functionName) => ({
+          address: diamond,
+          abi,
+          functionName,
+          args: [account, asset, s.collateralAsset, s.slot],
+        })),
+      ),
+    })
+    for (const [j, s] of group.entries()) {
+      const detail = results[j * 3].result as RuleDetail
+      const setting = results[j * 3 + 1].result as [boolean, boolean]
+      if (!detail || !setting) throw Error('Rule details unavailable')
+      rules.push({
+        ...s,
+        detail,
+        again: setting[0],
+        chosen: setting[1],
+        calm: results[j * 3 + 2].result as number | undefined,
+      })
+    }
+  }
+  const limits: Record<string, number> = {}
+  const otherAssets = [
+    ...new Set([...Object.values(assets).filter((a) => a !== asset), ...list.map((s) => s.collateralAsset)]),
+  ]
+  await Promise.all(
+    otherAssets.map(async (other) => {
+      try {
+        const [[cap], tier, thresholds, tiered, hf] = await Promise.all([
+          read<[bigint]>('newLoanInitLtvCapBps', other),
+          read<number>('getEffectiveLiquidityTier', other),
+          read<bigint[]>('getTierLiquidationLtvBps'),
+          read<boolean>('getDepthTieredLtvEnabled'),
+          read<bigint>('getMinHealthFactor'),
+        ])
+        limits[other.toLowerCase()] = openingLimit(cap, tier, thresholds, tiered, hf)
+      } catch {
+        /* Keep wind-down available when an oracle cannot quote the pair. */
+      }
+    }),
+  )
+  await guard()
+  return {
+    data: { ...key, available, enabled, rules, timestamp, limits },
+    read,
+    client,
+    wallet,
+    guard,
+    blockNumber,
+    asset,
+  }
+}
+export async function automatic(key: Key) {
+  return (await snapshot(key)).data
+}
+export type Data = Awaited<ReturnType<typeof automatic>>
+export type Rule = Data['rules'][number]
+export type Action =
+  | { kind: 'Create rule'; plan: Plan }
+  | { kind: 'Add funds' | 'Take back'; amount: bigint }
+  | { kind: 'Stop rule' | 'Reinvest' | 'Stop reinvesting'; rule: Rule }
+async function check(data: Data, action: Action) {
+  const { account, coin } = data
+  const { data: now, read, client, wallet, guard, blockNumber, asset } = await snapshot(data)
+  if (json([now.rules, now.available, now.enabled]) !== json([data.rules, data.available, data.enabled]))
+    throw Error('Refresh your rules and balance before continuing.')
+  let functionName: string,
+    args: unknown[],
+    token = false,
+    warning = '',
+    extra = '',
+    debit = 0n
+  if ('plan' in action) {
+    const { pair, days, cap, min, until, ltv, rate } = action.plan
+    const other = assets[pair.pledge]
+    const used = now.rules.filter((x) => x.collateralAsset.toLowerCase() === other.toLowerCase()).map((x) => x.slot)
+    let slot = openSlot(used)
+    while (slot !== undefined && (await read<bigint>('getLenderIntentLivePrincipal', account, asset, other, slot))) {
+      used.push(slot)
+      slot = openSlot(used)
+    }
+    if (slot === undefined) throw Error('All eight rules for this pair are in use.')
+    if (
+      !now.enabled ||
+      pair.coin !== coin ||
+      min <= 0n ||
+      cap < min ||
+      until < now.timestamp + 86400n ||
+      days < 1 ||
+      days > 365 ||
+      ltv < 1 ||
+      ltv > 10000 ||
+      rate < 1 ||
+      rate > 10000
+    )
+      throw Error('Check your limits, switch and end date. Allow more than one day.')
+    const limit = now.limits[other.toLowerCase()]
+    if (!limit || ltv > limit)
+      throw Error(
+        limit
+          ? 'Lower the loan to value limit to ' + limit / 100 + '% or less.'
+          : 'No opening limit available for this collateral.',
+      )
+    const key = [account, asset, other, slot]
+    if (
+      (await read<{ active: boolean }>('getLenderIntent', ...key)).active ||
+      (await read<bigint>('getLenderIntentLivePrincipal', ...key))
+    )
+      throw Error('This slot is still in use. Wait until its loans close.')
+    if (!(await read<boolean>('isTermsCurrent', account)))
+      throw Error('Review the current terms from a market ticket first.')
+    if (await read<boolean>('getRiskAccessGateEnabled')) {
+      try {
+        await read('requireActorMayTransact', account, [asset, 0, 0n, other, 0, 0n, zeroAddress])
+      } catch {
+        throw Error('Complete the risk and pair checks from a market ticket first.')
+      }
+    }
+    const [mask, band] = await read<[number, { termAverage1e18: bigint; above: boolean; distanceBps: bigint }]>(
+      'rateWarnings',
+      asset,
+      BigInt(days),
+      BigInt(rate),
+    )
+    if (mask)
+      warning =
+        'Your minimum APR is unusually ' +
+        (band.above ? 'high' : 'low') +
+        ' for this term (' +
+        band.distanceBps +
+        ' basis points from the reference).'
+    extra = json([slot, mask, band])
+    functionName = 'setLenderIntent'
+    args = [
+      asset,
+      other,
+      slot,
+      cap,
+      BigInt(rate),
+      ltv,
+      days,
+      min,
+      false,
+      until,
+      true,
+      true,
+      [0, 0, !!mask],
+      now.timestamp + 600n,
+    ]
+  } else if ('rule' in action) {
+    const r = action.rule
+    if (!now.rules.some((x) => json(x) === json(r))) throw Error('Rule changed.')
+    functionName = action.kind === 'Stop rule' ? 'cancelLenderIntent' : 'setRelendReturns'
+    args = [asset, r.collateralAsset, r.slot]
+    if (action.kind !== 'Stop rule') args.push(action.kind === 'Reinvest')
+  } else {
+    const amount = action.amount
+    if (amount <= 0n) throw Error('Enter an amount.')
+    if (action.kind === 'Take back') {
+      functionName = 'withdrawLendingBalance'
+      args = [account, asset, amount]
+    } else {
+      if (!now.enabled || !(await read<boolean>('isTermsCurrent', account)))
+        throw Error('Check matching availability and accept the current terms first.')
+      const usable = await read<bigint>('readySpendable', account, asset)
+      const allowance = await client.readContract({
+        address: asset,
+        abi: erc20Abi,
+        blockNumber,
+        functionName: 'allowance',
+        args: [account, diamond],
+      })
+      debit = amount > usable ? amount - usable : 0n
+      if (allowance && allowance !== debit) throw Error('Reset the existing token approval in Portfolio first.')
+      if (
+        debit > 0n &&
+        (await client.readContract({
+          address: asset,
+          abi: erc20Abi,
+          blockNumber,
+          functionName: 'balanceOf',
+          args: [account],
+        })) < debit
+      )
+        throw Error('Insufficient wallet balance for this deposit.')
+      token = !!debit && !allowance
+      functionName = token ? 'approve' : 'addLendingBalance'
+      args = token ? [diamond, debit] : [asset, amount]
+    }
+  }
+  const { request } = await client.simulateContract({
+    account,
+    blockNumber,
+    address: token ? asset : diamond,
+    abi: token ? (erc20Abi as Abi) : abi,
+    functionName,
+    args,
+  })
+  await guard()
+  return { wallet, client, request, review: { warning, extra, debit, token } }
+}
+export async function previewAuto(d: Data, a: Action) {
+  return (await check(d, a)).review
+}
+export async function sendAuto(
+  d: Data,
+  a: Action,
+  expected: Awaited<ReturnType<typeof previewAuto>>,
+  progress: Progress,
+) {
+  const { wallet, client, request, review } = await check(d, a)
+  if (json(review) !== json(expected)) throw Error('The preview changed. Review again.')
+  progress('Confirm in your wallet')
+  const hash = await wallet.writeContract(request)
+  progress('Waiting for confirmation', hash)
+  const receipt = await client.waitForTransactionReceipt({ hash, timeout: 120000 })
+  if (receipt.status !== 'success') return 'Transaction reverted. Check the receipt.'
+  return review.token
+    ? 'Approval confirmed. Review Add funds again for the deposit, or reset unused approval in Portfolio.'
+    : 'Confirmed. Close to refresh balances and rules.'
+}

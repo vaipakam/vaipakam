@@ -375,7 +375,7 @@ export function Market({ pair, feed, account, review, connect }: Props & { pair:
             )}
           </section>
         </div>
-        <Ticket initial={false} pair={pair} account={account} connect={connect} review={review} />
+        <Ticket orders={orders} initial={false} pair={pair} account={account} connect={connect} review={review} />
       </div>
     </>
   )

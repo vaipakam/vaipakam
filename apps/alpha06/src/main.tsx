@@ -150,6 +150,7 @@ function App() {
             <button onClick={refresh}>Retry</button>
           </p>
         )}
+        {account && page !== 'portfolio' && <Portfolio compact key={account} account={account} feed={content} />}
         {page === 'portfolio' && account ? (
           <>
             <h1>Portfolio</h1>
