@@ -54,18 +54,9 @@
   // strength of it, and check the live budget in
   // `docs/ops/CloudflareCronSlots.md` rather than any count written
   // into a comment, this one included (#1977).
-  // scheduled() routes each tick by its SCHEDULED TIME
-  // (src/cronRouting.ts): the legacy inline fallback (incident
-  // rollback; round-robins ONE chain per invocation) acts every
-  // minute, while the DO ingest path acts only on minutes divisible
-  // by 5 (free-plan DO rows_written diet) — there the cron is only
-  // the time-driven BACKSTOP; webhooks trigger immediate scans, so
-  // event latency does not ride this cadence, and each ping costs DO
-  // storage writes per chain. A skipped minute-tick returns without
-  // doing any work (one Worker request, zero DO writes).
-  // EXPECTED_SCAN_CADENCE_SEC (chainIngestDO.ts) MUST match the DO
-  // path's effective 5-minute cadence — clients size rail-health
-  // windows from the value the DO reports.
+  // The single trigger runs Base Sepolia ingest each minute. Other DO
+  // chains and maintenance keep the five-minute cadence. Inline rollback
+  // still round-robins every minute. See src/cronRouting.ts.
   "triggers": {
     "crons": ["* * * * *"],
   },
