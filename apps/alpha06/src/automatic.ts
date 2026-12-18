@@ -15,8 +15,8 @@ import warnings from '@vaipakam/contracts/abis/RateLinkFacet.json'
 import legal from '@vaipakam/contracts/abis/LegalFacet.json'
 import risk from '@vaipakam/contracts/abis/RiskAccessFacet.json'
 import { clients, diamond, type Progress } from './protocol.ts'
-import { assets, type Pair, type SymbolName } from './model.ts'
-import { openSlot, openingLimit } from './planning.ts'
+import { assets, symbol, type Pair, type SymbolName } from './model.ts'
+import { stopNotice, openSlot, openingLimit } from './planning.ts'
 
 const protection = parseAbi([
   'function protectionCore() view returns (bool,bool,uint32,address,bool)',
@@ -102,11 +102,18 @@ async function snapshot(key: Key) {
     }
   }
   const limits: Record<string, number> = {}
+  const stops: Record<string, string> = {}
   const otherAssets = [
     ...new Set([...Object.values(assets).filter((a) => a !== asset), ...list.map((s) => s.collateralAsset)]),
   ]
   await Promise.all(
     otherAssets.map(async (other) => {
+      const exposure = await read<{ short: boolean }>('getExposure', other).catch(() => undefined)
+      const stop = stopNotice(symbol(other) ?? other, exposure?.short)
+      if (stop) {
+        stops[other.toLowerCase()] = stop
+        return
+      }
       try {
         const [[cap], tier, thresholds, tiered, hf] = await Promise.all([
           read<[bigint]>('newLoanInitLtvCapBps', other),
@@ -123,7 +130,7 @@ async function snapshot(key: Key) {
   )
   await guard()
   return {
-    data: { ...key, available, enabled, rules, timestamp, limits },
+    data: { ...key, available, enabled, rules, timestamp, limits, stops },
     read,
     client,
     wallet,
@@ -146,6 +153,16 @@ async function check(data: Data, action: Action) {
   const { data: now, read, client, wallet, guard, blockNumber, asset } = await snapshot(data)
   if (json([now.rules, now.available, now.enabled]) !== json([data.rules, data.available, data.enabled]))
     throw Error('Refresh your rules and balance before continuing.')
+  const affected =
+    'plan' in action
+      ? [assets[action.plan.pair.pledge]]
+      : action.kind === 'Reinvest'
+        ? [action.rule.collateralAsset]
+        : action.kind === 'Add funds'
+          ? now.rules.map((r) => r.collateralAsset)
+          : []
+  const stop = affected.map((a) => now.stops[a.toLowerCase()]).find(Boolean)
+  if (stop) throw Error(stop)
   let functionName: string,
     args: unknown[],
     token = false,

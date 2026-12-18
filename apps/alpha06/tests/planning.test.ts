@@ -92,3 +92,9 @@ test('protected payout queues unless full or locked', () => {
   assert.equal(ownerRoute(true, true, 0), 'vault')
   assert.equal(ownerRoute(false, false, 0), 'wallet')
 })
+import { stopNotice } from '../src/planning.ts'
+test('collateral stops name the asset and missing records are never treated as clear', () => {
+  assert.match(stopNotice('tLIQ', true), /tLIQ.*stopped until/)
+  assert.match(stopNotice('mUSDC', undefined), /unavailable for mUSDC/)
+  assert.equal(stopNotice('tLIQ', false), '')
+})

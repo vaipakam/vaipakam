@@ -64,3 +64,11 @@ export function ownerRoute(protectedMode: boolean, locked: boolean, rows: number
   if (!protectedMode) return 'wallet'
   return locked || rows >= 16 ? 'vault' : 'queue'
 }
+
+export function stopNotice(name: string, short: boolean | undefined) {
+  return short === undefined
+    ? 'Exposure check unavailable for ' + name + '.'
+    : short
+      ? 'New loans adding ' + name + ' collateral are stopped until the pledged amount is corrected.'
+      : ''
+}

@@ -6,6 +6,18 @@ import { exact, names, pairs, parse, pct, symbol, type SymbolName } from './mode
 import { Dialog, Token } from './ui.tsx'
 import { assets } from './model.ts'
 import { explorer } from './protocol.ts'
+function Stops({ data }: { data: Data }) {
+  const notices = [...new Set(data.rules.map((r) => data.stops[r.collateralAsset.toLowerCase()]).filter(Boolean))]
+  return (
+    <>
+      {notices.map((text) => (
+        <p role="alert" key={text}>
+          {text}
+        </p>
+      ))}
+    </>
+  )
+}
 function terms(r: Rule) {
   return (
     <>
@@ -104,6 +116,7 @@ function Asset({
         All {data.rules.length} active rules for {coin} share this money. Add funds separately. Stopping one rule leaves
         the balance available to others.
       </p>
+      <Stops data={data} />
       {!data.enabled && <p role="alert">Automatic matching is disabled on this network.</p>}
       <div className="between">
         <label>
@@ -126,10 +139,17 @@ function Asset({
           <summary>
             {symbol(rule.collateralAsset) ?? rule.collateralAsset} · Rule {rule.slot + 1} ·{' '}
             {pct(Number(rule.minRateBps))} floor · Reinvest {rule.again ? 'on' : 'off'}
-            {rule.calm === 4 ? ' · Waiting for prices' : ''}
+            {data.stops[rule.collateralAsset.toLowerCase()]
+              ? ' · Check exposure'
+              : rule.calm === 4
+                ? ' · Waiting for prices'
+                : ''}
             {rule.lendUntil && rule.lendUntil < data.timestamp + 86400n ? ' · Closing window reached' : ''}
           </summary>
           {terms(rule)}
+          {data.stops[rule.collateralAsset.toLowerCase()] && (
+            <p role="alert">{data.stops[rule.collateralAsset.toLowerCase()]}</p>
+          )}
           <p>
             {rule.calm === 2
               ? 'Price check passed.'
@@ -196,9 +216,10 @@ function NewRule({ data, choose }: { data: Data; choose: (a: Action) => void }) 
         </select>
       </label>
       <p>
-        {limit
-          ? 'Current opening limit · ' + pct(limit) + '. Choose this or lower.'
-          : 'Opening limit unavailable for this collateral.'}
+        {data.stops[assets[pair.pledge].toLowerCase()] ??
+          (limit
+            ? 'Current opening limit · ' + pct(limit) + '. Choose this or lower.'
+            : 'Opening limit unavailable for this collateral.')}
       </p>
       <div className="funds">
         {[
@@ -228,7 +249,14 @@ function NewRule({ data, choose }: { data: Data; choose: (a: Action) => void }) 
       </p>
       <button
         disabled={
-          !data.enabled || !plan.until || !plan.min || plan.min > plan.cap || !plan.rate || !plan.days || !plan.ltv
+          !limit ||
+          !data.enabled ||
+          !plan.until ||
+          !plan.min ||
+          plan.min > plan.cap ||
+          !plan.rate ||
+          !plan.days ||
+          !plan.ltv
         }
         onClick={() => choose({ kind: 'Create rule', plan })}
       >
@@ -283,6 +311,7 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
     <Dialog title={action.kind + ' · ' + data.coin} close={busy ? undefined : close}>
       {!hash && (
         <>
+          <Stops data={data} />
           {'amount' in action && (
             <p>
               {exact(action.amount)} {data.coin} ·{' '}
