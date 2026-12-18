@@ -1013,16 +1013,6 @@ dd {
   overflow-wrap: anywhere;
   margin-top: 12px;
 }
-.alerts {
-  display: block;
-  color: var(--green);
-  border-radius: 12px;
-  padding: 14px 18px;
-  background: var(--tint);
-  margin: 16px 0;
-  overflow-wrap: anywhere;
-}
-.alerts svg,
 summary svg {
   vertical-align: middle;
   margin-right: 7px;
@@ -1557,5 +1547,75 @@ dialog .switch {
   .portfolioBar > button {
     flex: 1;
     padding-inline: 8px;
+  }
+}
+
+.alertBell {
+  position: relative;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  min-height: 40px;
+  min-width: 36px;
+}
+.alertBell[aria-current],
+.alertBell:hover {
+  color: var(--green);
+  background: var(--tint);
+}
+.bellLabel {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.bellBadge {
+  position: absolute;
+  top: 0;
+  right: -4px;
+  min-width: 18px;
+  padding: 0 4px;
+  border-radius: 20px;
+  background: var(--accent);
+  color: #092119;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+  line-height: 18px;
+}
+.activityLinks {
+  display: flex;
+  gap: 22px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 20px;
+}
+.activityLinks a {
+  padding: 10px 0;
+  color: var(--muted);
+  font-weight: 600;
+  border-bottom: 2px solid transparent;
+}
+.activityLinks a[aria-current],
+.activityLinks a:hover {
+  color: var(--green);
+  border-color: currentColor;
+}
+.inbox > :first-child {
+  border-top: 0;
+}
+@media (max-width: 1120px) {
+  header .network {
+    display: none;
+  }
+}
+@media (max-width: 380px) {
+  header .brand {
+    font-size: 0;
+    gap: 0;
+    margin: 0;
+  }
+  header .brand img {
+    width: 28px;
   }
 }

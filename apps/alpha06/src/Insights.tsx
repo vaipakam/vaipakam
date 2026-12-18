@@ -1,7 +1,7 @@
 import { alertChanges } from './rules.ts'
 import { useState, useEffect } from 'react'
-import { PanelHeading } from './PortfolioPanel.tsx'
-import { Bell, CircleCheck, CalendarClock, CircleAlert, ArrowRight } from 'lucide-react'
+import { createPortal } from 'react-dom'
+import { CircleCheck, CalendarClock, CircleAlert, ArrowRight } from 'lucide-react'
 import { exact, compactBalance, names, pct, type Feed } from './model.ts'
 import { deadline, health, upcoming, outstanding } from './planning.ts'
 import type { Holding, HeldOffer, inventory } from './protocol.ts'
@@ -12,19 +12,21 @@ export function Alerts({
   items,
   feed,
   account,
-  compact,
+  visible,
+  badge,
   select,
 }: {
   items: Snapshot
   feed?: Feed
   account: string
-  compact: boolean
+  visible: boolean
+  badge: HTMLSpanElement | null
   select: (item: Holding | HeldOffer) => void
 }) {
   const messages: {
     title: string
     detail: string
-    icon: typeof Bell
+    icon: typeof CircleCheck
     text: string
     target?: Holding | HeldOffer
     key: string
@@ -70,7 +72,7 @@ export function Alerts({
       })
       notification.onclick = () => {
         window.focus()
-        window.location.hash = '/portfolio'
+        window.location.hash = '/activity/alerts'
         notification.close()
       }
       localStorage.setItem(store + ':seen', JSON.stringify(changes.keys))
@@ -129,57 +131,56 @@ export function Alerts({
       target: items.loans.find((x) => String(x.id) === String(l.loanId)),
       text: 'Order matched · Loan #' + l.loanId + ' opened · ' + l.pair + ' · ' + date(BigInt(l.startTime)),
     })
-  if (compact)
-    return messages.length ? (
-      <a role="status" className="alerts between" href="#/portfolio">
-        <Bell />
-        {messages.length} portfolio alerts · {messages[0].text} · {date(items.time)} →
-      </a>
-    ) : null
   return (
-    <details className="panel portfolioPanel" open={!!messages.length}>
-      <PanelHeading icon={Bell} title="Alerts" count={messages.length} />
-      {!feed && <p className="alertNote">New loan alerts unavailable.</p>}
-      {!messages.length && <p className="alertNote">No current alerts.</p>}
-      <Pages
-        rows={messages}
-        size={5}
-        render={(page) =>
-          page.map((m) => (
-            <div className="alertRow" key={m.key}>
-              <m.icon aria-hidden size={19} className={m.icon === CircleCheck ? 'matched' : 'attention'} />
-              <div>
-                <strong>{m.title}</strong>
-                <span>{m.detail}</span>
-              </div>
-              {m.target && (
-                <button aria-label={'Review ' + m.text} onClick={() => select(m.target!)}>
-                  Review <ArrowRight aria-hidden size={14} />
-                </button>
-              )}
+    <>
+      {badge &&
+        messages.length > 0 &&
+        createPortal(<span className="bellBadge">{messages.length > 99 ? '99+' : messages.length}</span>, badge)}
+      {visible && (
+        <section className="panel portfolioPanel inbox" aria-label="Wallet alerts">
+          {!feed && <p className="alertNote">New loan alerts unavailable.</p>}
+          {!messages.length && <p className="alertNote">No current alerts.</p>}
+          <Pages
+            rows={messages}
+            size={5}
+            render={(page) =>
+              page.map((m) => (
+                <div className="alertRow" key={m.key}>
+                  <m.icon aria-hidden size={19} className={m.icon === CircleCheck ? 'matched' : 'attention'} />
+                  <div>
+                    <strong>{m.title}</strong>
+                    <span>{m.detail}</span>
+                  </div>
+                  {m.target && (
+                    <button aria-label={'Review ' + m.text} onClick={() => select(m.target!)}>
+                      Review <ArrowRight aria-hidden size={14} />
+                    </button>
+                  )}
+                </div>
+              ))
+            }
+          />
+          <div className="alertSettings">
+            <div>
+              <strong>Browser alerts</strong>
+              <span>Only while connected with this tab visible. Amounts and wallet details stay hidden.</span>
             </div>
-          ))
-        }
-      />
-      <div className="alertSettings">
-        <div>
-          <strong>Browser alerts</strong>
-          <span>Only while connected with this tab visible. Amounts and wallet details stay hidden.</span>
-        </div>
-        <button role="switch" aria-label="Browser alerts" aria-checked={enabled} onClick={toggle}>
-          <span />
-        </button>
-      </div>
-      {notice && (
-        <p className="alertNote" role="status">
-          {notice}
-        </p>
+            <button role="switch" aria-label="Browser alerts" aria-checked={enabled} onClick={toggle}>
+              <span />
+            </button>
+          </div>
+          {notice && (
+            <p className="alertNote" role="status">
+              {notice}
+            </p>
+          )}
+          <div className="alertMeta">
+            <span>Updated {date(items.time)}</span>
+            <span>New loans · Last 24 hours, up to 200 indexed loans</span>
+          </div>
+        </section>
       )}
-      <div className="alertMeta">
-        <span>Updated {date(items.time)}</span>
-        <span>New loans · Last 24 hours, up to 200 indexed loans</span>
-      </div>
-    </details>
+    </>
   )
 }
 export function Insights({ items }: { items: Snapshot }) {

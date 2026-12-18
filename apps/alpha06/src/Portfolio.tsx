@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { ProtectionCenter } from './Security.tsx'
 import { Alternatives, RefinanceLookup } from './Advanced.tsx'
 import { Automation, ReserveLookup } from './Automation.tsx'
@@ -28,7 +29,17 @@ import {
   type Holding,
   type Progress,
 } from './protocol.ts'
-export function Portfolio({ feed, account, compact = false }: { compact?: boolean; feed?: Feed; account: Address }) {
+export function Portfolio({
+  feed,
+  account,
+  badge,
+  view,
+}: {
+  badge: HTMLSpanElement | null
+  view: 'alerts' | 'portfolio' | 'background'
+  feed?: Feed
+  account: Address
+}) {
   const own = (a: string) => !!a && a.toLowerCase() === account.toLowerCase()
   const loans = (feed?.loans ?? []).filter((l) =>
     [l.lender, l.borrower, l.lenderCurrentOwner, l.borrowerCurrentOwner].some(own),
@@ -66,114 +77,136 @@ export function Portfolio({ feed, account, compact = false }: { compact?: boolea
   const [target, select] = useState<Holding | HeldOffer>()
   const [options, open] = useState<Holding>()
   const [automation, automate] = useState<Holding>()
+  useEffect(() => {
+    select(undefined)
+    open(undefined)
+    automate(undefined)
+  }, [view])
   const alerts = error ? (
-    <p role="status">
-      Wallet alerts unavailable. <button onClick={() => reload((x) => x + 1)}>Retry</button>
-    </p>
+    <>
+      {badge &&
+        createPortal(
+          <span className="bellBadge" title="Wallet alerts unavailable">
+            !
+          </span>,
+          badge,
+        )}
+      {view !== 'background' && (
+        <p role="status">
+          Wallet alerts unavailable. <button onClick={() => reload((x) => x + 1)}>Retry</button>
+        </p>
+      )}
+    </>
   ) : items ? (
-    <Alerts account={account} items={items} feed={feed} compact={compact} select={select} />
+    <Alerts account={account} items={items} feed={feed} badge={badge} visible={view === 'alerts'} select={select} />
   ) : null
-  if (compact) return alerts
   return (
     <>
-      <div className="between portfolioBar">
-        <p>{short(account)} · Base Sepolia</p>
-        <button onClick={() => reload((x) => x + 1)}>Refresh portfolio</button>
-        <ProtectionCenter account={account} refresh={() => reload((n) => n + 1)} />
-      </div>
       {alerts}
-      <div className="portfolioLookups">
-        <RefinanceLookup account={account} refresh={() => reload((n) => n + 1)} />
-        <ReserveLookup account={account} refresh={() => reload((n) => n + 1)} />
-      </div>
-      {options && (
-        <Alternatives
-          p={options}
-          close={() => {
-            open(undefined)
-            reload((n) => n + 1)
-          }}
-        />
-      )}
-      {automation && (
-        <Automation
-          source={automation}
-          close={() => {
-            automate(undefined)
-            reload((n) => n + 1)
-          }}
-        />
-      )}
-      {!error && items && <Insights items={items} />}
-      <Earnings account={account} loans={error ? undefined : items?.loans} refresh={nonce} />
-      <Balances account={account} refresh={nonce} changed={() => reload((x) => x + 1)} />
-      <Auto account={account} refresh={nonce} changed={() => reload((x) => x + 1)} />
-      <Approvals account={account} />
-      <div className="between section">
-        <h2>Current positions</h2>
-      </div>
-      {error ? (
-        <p role="alert">Could not verify your positions. Refresh your portfolio.</p>
-      ) : !items ? (
-        <p>Reading position tokens…</p>
-      ) : (
+      {view === 'alerts' && !items && !error && <p role="status">Checking wallet alerts…</p>}
+      {view === 'portfolio' && (
         <>
-          <section className="panel">
-            {!items.loans.length ? (
-              <p className="empty">No supported loan positions found.</p>
-            ) : (
-              <Pages
-                rows={items.loans}
-                render={(rows) =>
-                  rows.map((l) => (
-                    <div className="between pad" key={l.id + String(l.borrower)}>
-                      <Identity pair={l.pair} /> Loan #{l.id} ·{' '}
-                      {l.status === 0
-                        ? 'Active'
-                        : l.status === 1
-                          ? 'Repaid'
-                          : l.status === 4
-                            ? 'Fallback pending'
-                            : 'Other settlement'}
-                      <Health l={l} />
-                      {l.status === 0 && (
-                        <button onClick={() => automate(l)}>{l.borrower ? 'Automate' : 'Renewal'}</button>
-                      )}
-                      {l.status === 0 && l.borrower && <button onClick={() => open(l)}>Convert or refinance</button>}
-                      <button onClick={() => select(l)}>Manage {l.borrower ? 'borrowing' : 'lending'}</button>
-                    </div>
-                  ))
-                }
-              />
-            )}
-          </section>
-          <h2 className="section">Orders you hold</h2>
-          <section className="panel">
-            {!items.orders.length ? (
-              <p className="empty">No supported open orders found.</p>
-            ) : (
-              <Pages
-                rows={items.orders}
-                render={(rows) =>
-                  rows.map((o) => (
-                    <div key={o.id} className="between pad">
-                      <Identity pair={o.pair} />
-                      <span>
-                        #{o.id} · {o.lender ? 'Lend' : 'Borrow'} {exact(o.open)} {o.pair.coin}
-                      </span>
-                      {o.expired ? 'Expired · Cancel to release funds' : 'Unfilled balance'}
-                      <button onClick={() => select(o)}>Cancel order</button>
-                    </div>
-                  ))
-                }
-              />
-            )}
-          </section>
+          <div className="between portfolioBar">
+            <p>{short(account)} · Base Sepolia</p>
+            <button onClick={() => reload((x) => x + 1)}>Refresh portfolio</button>
+            <ProtectionCenter account={account} refresh={() => reload((n) => n + 1)} />
+          </div>
+          <div className="portfolioLookups">
+            <RefinanceLookup account={account} refresh={() => reload((n) => n + 1)} />
+            <ReserveLookup account={account} refresh={() => reload((n) => n + 1)} />
+          </div>
+          {options && (
+            <Alternatives
+              p={options}
+              close={() => {
+                open(undefined)
+                reload((n) => n + 1)
+              }}
+            />
+          )}
+          {automation && (
+            <Automation
+              source={automation}
+              close={() => {
+                automate(undefined)
+                reload((n) => n + 1)
+              }}
+            />
+          )}
+          {!error && items && <Insights items={items} />}
+          <Earnings account={account} loans={error ? undefined : items?.loans} refresh={nonce} />
+          <Balances account={account} refresh={nonce} changed={() => reload((x) => x + 1)} />
+          <Auto account={account} refresh={nonce} changed={() => reload((x) => x + 1)} />
+          <Approvals account={account} />
+          <div className="between section">
+            <h2>Current positions</h2>
+          </div>
+          {error ? (
+            <p role="alert">Could not verify your positions. Refresh your portfolio.</p>
+          ) : !items ? (
+            <p>Reading position tokens…</p>
+          ) : (
+            <>
+              <section className="panel">
+                {!items.loans.length ? (
+                  <p className="empty">No supported loan positions found.</p>
+                ) : (
+                  <Pages
+                    rows={items.loans}
+                    render={(rows) =>
+                      rows.map((l) => (
+                        <div className="between pad" key={l.id + String(l.borrower)}>
+                          <Identity pair={l.pair} /> Loan #{l.id} ·{' '}
+                          {l.status === 0
+                            ? 'Active'
+                            : l.status === 1
+                              ? 'Repaid'
+                              : l.status === 4
+                                ? 'Fallback pending'
+                                : 'Other settlement'}
+                          <Health l={l} />
+                          {l.status === 0 && (
+                            <button onClick={() => automate(l)}>{l.borrower ? 'Automate' : 'Renewal'}</button>
+                          )}
+                          {l.status === 0 && l.borrower && (
+                            <button onClick={() => open(l)}>Convert or refinance</button>
+                          )}
+                          <button onClick={() => select(l)}>Manage {l.borrower ? 'borrowing' : 'lending'}</button>
+                        </div>
+                      ))
+                    }
+                  />
+                )}
+              </section>
+              <h2 className="section">Orders you hold</h2>
+              <section className="panel">
+                {!items.orders.length ? (
+                  <p className="empty">No supported open orders found.</p>
+                ) : (
+                  <Pages
+                    rows={items.orders}
+                    render={(rows) =>
+                      rows.map((o) => (
+                        <div key={o.id} className="between pad">
+                          <Identity pair={o.pair} />
+                          <span>
+                            #{o.id} · {o.lender ? 'Lend' : 'Borrow'} {exact(o.open)} {o.pair.coin}
+                          </span>
+                          {o.expired ? 'Expired · Cancel to release funds' : 'Unfilled balance'}
+                          <button onClick={() => select(o)}>Cancel order</button>
+                        </div>
+                      ))
+                    }
+                  />
+                )}
+              </section>
+            </>
+          )}
+          <h2 className="section">Loan history</h2>
+          <section className="panel">{feed ? <History loans={loans} /> : <p>History is unavailable.</p>}</section>
         </>
       )}
-      <h2 className="section">Loan history</h2>
-      <section className="panel">{feed ? <History loans={loans} /> : <p>History is unavailable.</p>}</section>
-      {target && (
+      {view !== 'background' && target && (
         <Manage
           account={account}
           target={target}
