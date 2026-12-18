@@ -101,7 +101,7 @@ const termsType = accept
   .find((x) => x.name === 'acceptOffer')!
   .inputs[1].components!.map(({ name, type }) => ({ name, type }))
 const json = (v: unknown) => JSON.stringify(v, (_, x) => (typeof x === 'bigint' ? x.toString() : x))
-function clients(provider: EIP1193Provider, account: Address) {
+export function clients(provider: EIP1193Provider, account: Address) {
   const transport = custom(provider, { retryCount: 0 })
   const client = createPublicClient({ chain, transport })
   const wallet = createWalletClient({ chain, transport, account })
