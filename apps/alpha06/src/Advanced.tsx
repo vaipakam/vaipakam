@@ -1,3 +1,5 @@
+import { ArrowLeftRight } from 'lucide-react'
+import { NumberLookup } from './PortfolioPanel.tsx'
 import { useEffect, useState, type ReactNode } from 'react'
 import { zeroAddress, type Address, type Hex } from 'viem'
 import { exact, parse, names, pct, type SymbolName } from './model.ts'
@@ -108,15 +110,16 @@ export function RefinanceLookup({ account, refresh }: { account: Address; refres
     }
   }
   return (
-    <details className="panel">
-      <summary>Fund a refinance request</summary>
-      <p>Enter the order number shared by a borrower. You’ll see the rate and collateral before you lend.</p>
-      <label className="input">
-        Request #<input inputMode="numeric" value={id} onChange={(e) => set(e.target.value)} />
-      </label>
-      <button onClick={check} disabled={!parse(id, 0)}>
-        Check request
-      </button>
+    <NumberLookup
+      icon={ArrowLeftRight}
+      title="Fund a refinance request"
+      help="Enter the request number shared by the borrower to review the rate and collateral before lending."
+      label="Request number"
+      value={id}
+      change={set}
+      submit={check}
+      action="Check request"
+    >
       {msg && <p role="status">{msg}</p>}
       {trade && (
         <ReviewDialog
@@ -129,7 +132,7 @@ export function RefinanceLookup({ account, refresh }: { account: Address; refres
           refresh={refresh}
         />
       )}
-    </details>
+    </NumberLookup>
   )
 }
 type Props = { d: Details; review: (t: Task) => void }
