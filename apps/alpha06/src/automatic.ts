@@ -26,6 +26,7 @@ const abi = [
   ...parseAbi([
     'function getProtection(address) view returns(address,bool,uint64)',
     'function getPendingPayoutIds(address) view returns(uint256[])',
+    'function getAmountForNumeraireValue(address,uint256,bool) view returns(uint256)',
     'function paused() view returns(bool)',
   ]),
   ...priceGuard,
@@ -110,6 +111,9 @@ async function snapshot(key: Key) {
       })
     }
   }
+  const minimum = await read<bigint>('getMinIntentFillNumeraire')
+    .then((value) => read<bigint>('getAmountForNumeraireValue', asset, value, true))
+    .catch(() => undefined)
   const limits: Record<string, number> = {}
   const stops: Record<string, string> = {}
   const otherAssets = [
@@ -139,7 +143,7 @@ async function snapshot(key: Key) {
   )
   await guard()
   return {
-    data: { ...key, available, enabled, rules, timestamp, limits, stops },
+    data: { ...key, minimum, available, enabled, rules, timestamp, limits, stops },
     read,
     client,
     wallet,
@@ -180,10 +184,13 @@ async function check(data: Data, action: Action) {
     debit = 0n,
     fee: bigint | undefined,
     route: string | undefined,
+    gate: boolean | undefined,
     vault: Address | undefined
   if ('plan' in action) {
     fee = await read<bigint>('getTreasuryFeeBps')
     const { pair, days, cap, min, until, ltv, rate } = action.plan
+    if (now.minimum === undefined || now.minimum !== data.minimum || min < now.minimum)
+      throw Error('Minimum loan size unavailable or changed. Refresh your rules.')
     const other = assets[pair.pledge]
     const used = now.rules.filter((x) => x.collateralAsset.toLowerCase() === other.toLowerCase()).map((x) => x.slot)
     let slot = openSlot(used)
@@ -222,7 +229,8 @@ async function check(data: Data, action: Action) {
       throw Error('This slot is still in use. Wait until its loans close.')
     if (!(await read<boolean>('isTermsCurrent', account)))
       throw Error('Review the current terms from a market ticket first.')
-    if (await read<boolean>('getRiskAccessGateEnabled')) {
+    gate = await read<boolean>('getRiskAccessGateEnabled')
+    if (gate) {
       try {
         await read('requireActorMayTransact', account, [asset, 0, 0n, other, 0, 0n, zeroAddress])
       } catch {
@@ -342,7 +350,7 @@ async function check(data: Data, action: Action) {
     args,
   })
   await guard()
-  return { wallet, client, request, review: { warning, extra, debit, token, fee, route, vault } }
+  return { wallet, client, request, review: { gate, warning, extra, debit, token, fee, route, vault } }
 }
 export async function previewAuto(d: Data, a: Action) {
   return (await check(d, a)).review

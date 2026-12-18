@@ -1,3 +1,4 @@
+import { Slider } from './Slider.tsx'
 import { useEffect, useState } from 'react'
 import { Wallet, ArrowUpRight } from 'lucide-react'
 import type { Address, Hex } from 'viem'
@@ -184,6 +185,16 @@ function Transfer({ funds, close }: { funds: Funds; close: () => void }) {
                   Max
                 </button>
               </div>
+              <Slider
+                label={coin + ' available'}
+                value={input}
+                set={(v) => {
+                  set(v)
+                  status('')
+                }}
+                max={max}
+                disabled={busy}
+              />
               {input && invalid && (
                 <p role="alert">Enter a positive amount within your available balance, up to 18 decimals.</p>
               )}

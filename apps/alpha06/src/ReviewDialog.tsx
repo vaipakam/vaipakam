@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { CheckCircle2, ExternalLink, ShieldCheck } from 'lucide-react'
 import { type Address, type Hex } from 'viem'
 import { assets, exact, number, units, fees, parse, pct, short } from './model.ts'
-import { Dialog, Identity } from './ui.tsx'
+import { GateNotice, Dialog, Identity } from './ui.tsx'
 import { diamond, explorer, prepare, execute, type Review, type Trade } from './protocol.ts'
 
 function approx(n: bigint) {
@@ -148,6 +148,7 @@ export function ReviewDialog({
               </div>
             ))}
           </dl>
+          {!data.gate && <GateNotice />}
           <p>
             Estimates at current list fees, before discounts, delays and gas. Fees can change before funding.{' '}
             {take?.pro === false ? 'Full interest applies even if repaid early.' : 'Early repayment reduces interest.'}{' '}

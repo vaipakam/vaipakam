@@ -1,3 +1,4 @@
+import { Slider } from './Slider.tsx'
 import { Auto } from './Auto.tsx'
 import { Alerts, Insights, Health } from './Insights.tsx'
 import { Balances } from './Balances.tsx'
@@ -15,7 +16,7 @@ import {
   explorer,
   cancelOrder,
   type Payment,
-  type Position,
+  type Holding,
   type Progress,
 } from './protocol.ts'
 export function Portfolio({ feed, account, compact = false }: { compact?: boolean; feed?: Feed; account: Address }) {
@@ -53,7 +54,7 @@ export function Portfolio({ feed, account, compact = false }: { compact?: boolea
       window.clearTimeout(timer)
     }
   }, [account, nonce])
-  const [target, select] = useState<Position | HeldOffer>()
+  const [target, select] = useState<Holding | HeldOffer>()
   const alerts = error ? (
     <p role="status">
       Wallet alerts unavailable. <button onClick={() => reload((x) => x + 1)}>Retry</button>
@@ -147,7 +148,7 @@ export function Portfolio({ feed, account, compact = false }: { compact?: boolea
   )
 }
 
-function Manage({ target, account, close }: { target: Position | HeldOffer; account: Address; close: () => void }) {
+function Manage({ target, account, close }: { target: Holding | HeldOffer; account: Address; close: () => void }) {
   const [part, input] = useState(''),
     [r, quote] = useState<Payment>(),
     [busy, pending] = useState(false),
@@ -213,19 +214,34 @@ function Manage({ target, account, close }: { target: Position | HeldOffer; acco
           <Identity pair={position.pair} />
           {!r ? (
             <>
-              {position.borrower && (
-                <label>
-                  Optional principal to repay ({position.pair.coin})
-                  <span className="input">
-                    <input
-                      inputMode="decimal"
-                      disabled={busy}
-                      value={part}
-                      placeholder="Leave blank for full repayment"
-                      onChange={(e) => input(e.target.value)}
-                    />
-                  </span>
-                </label>
+              {position.borrower && position.status === 0 && position.allowsPartialRepay && (
+                <>
+                  <label>
+                    Optional principal to repay ({position.pair.coin})
+                    <span className="input">
+                      <input
+                        inputMode="decimal"
+                        disabled={busy}
+                        value={part}
+                        placeholder="Leave blank for full repayment"
+                        onChange={(e) => input(e.target.value)}
+                      />
+                    </span>
+                  </label>
+                  <Slider
+                    label="Outstanding principal"
+                    value={part}
+                    set={input}
+                    max={position.principal}
+                    disabled={busy}
+                    partial
+                  />
+                  {part && (
+                    <button disabled={busy} onClick={() => input('')}>
+                      Use full repayment
+                    </button>
+                  )}
+                </>
               )}
               <button disabled={busy} onClick={() => run('inspect')}>
                 Check current position

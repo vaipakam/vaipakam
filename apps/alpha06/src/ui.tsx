@@ -153,3 +153,12 @@ export function History({ loans }: { loans: Loan[] }) {
     />
   )
 }
+
+export function GateNotice() {
+  return (
+    <p role="alert" className="risk">
+      Risk checks are off on this deployment. The protocol skips vault risk tiers, strict pair acknowledgements and
+      high-risk pair consent.
+    </p>
+  )
+}

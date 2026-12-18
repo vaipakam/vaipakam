@@ -1,3 +1,5 @@
+import { Slider } from './Slider.tsx'
+import { PairAccess, useAccess } from './PairAccess.tsx'
 import { useState } from 'react'
 import { ArrowRight } from 'lucide-react'
 import { type Address } from 'viem'
@@ -35,6 +37,7 @@ export function Ticket({
   connect: () => void
   review: (trade: Trade) => void
 }) {
+  const access = useAccess(pair, account)
   const [find, mode] = useState(true)
   const [auto, automate] = useState(false)
   const [principal, amount] = useState(''),
@@ -43,7 +46,8 @@ export function Ticket({
   const a = parse(principal),
     c = parse(security),
     r = Number(parse(apr, 2))
-  const ok = a > 0n && c > 0n && r > 0 && r <= 10000 && Number.isInteger(d) && d > 0 && d <= 365
+  const floor = access.data?.minimum ?? 0n
+  const ok = a >= floor && a > 0n && c > 0n && r > 0 && r <= 10000 && Number.isInteger(d) && d > 0 && d <= 365
   const valid =
     (!principal || a > 0n) &&
     (!security || c > 0n) &&
@@ -80,10 +84,12 @@ export function Ticket({
           </button>
         ))}
       </div>
+      <PairAccess key={pair.id + account} state={access} account={account} connect={connect} />
       <div className="switch section">
         {[true, false].map((x) => (
           <button
             key={String(x)}
+            disabled={!x && !access.ready}
             aria-pressed={!auto && x === find}
             onClick={() => {
               automate(false)
@@ -94,14 +100,14 @@ export function Ticket({
           </button>
         ))}
         {lend && (
-          <button aria-pressed={auto} onClick={() => automate(true)}>
+          <button disabled={!access.ready} aria-pressed={auto} onClick={() => automate(true)}>
             Auto-lend
           </button>
         )}
       </div>
       {auto ? (
         account ? (
-          <MarketAuto key={account} account={account} pair={pair} date={date} setDate={setDate} />
+          <MarketAuto ready={access.ready} key={account} account={account} pair={pair} date={date} setDate={setDate} />
         ) : (
           <>
             <p>One balance can fund multiple requests up to your deadline.</p>
@@ -120,7 +126,7 @@ export function Ticket({
               e.preventDefault()
               if (find) return
               if (!account) connect()
-              else if (ok) review({ pair, lend, amount: a, collateral: c, rate: r, days: d })
+              else if (ok && access.ready) review({ pair, lend, amount: a, collateral: c, rate: r, days: d })
             }}
           >
             <EndDate
@@ -142,6 +148,20 @@ export function Ticket({
                 {pair.coin}
               </span>
             </label>
+            {!find && !!floor && (
+              <small>
+                Minimum order · {exact(floor)} {pair.coin}
+              </small>
+            )}
+            {lend && access.data && (
+              <Slider
+                label={pair.coin + ' wallet balance'}
+                value={principal}
+                set={amount}
+                min={!find && floor ? floor : 1n}
+                max={access.data.coin}
+              />
+            )}
             <label>
               {find ? (lend ? 'Minimum collateral' : 'Maximum collateral') : 'Collateral'}{' '}
               {!find && (lend ? 'required' : 'to lock')}
@@ -151,12 +171,16 @@ export function Ticket({
                 {pair.pledge}
               </span>
             </label>
+            {!lend && access.data && (
+              <Slider label={pair.pledge + ' wallet balance'} value={security} set={lock} max={access.data.pledge} />
+            )}
             <label>
               {find ? (lend ? 'Min APR' : 'Max APR') : 'Annual rate'}
               <span className="input">
                 <input inputMode="decimal" placeholder="0.00" value={apr} onChange={(e) => rate(e.target.value)} />%
               </span>
             </label>
+            <Slider label="Annual rate" value={apr} set={rate} max={10000n} unit="%" />
             {find ? (
               <>
                 <p>
@@ -208,7 +232,7 @@ export function Ticket({
                   <b>{ok ? approx((a * BigInt(r * d)) / 3650000n) + ' ' + pair.coin : '—'}</b>
                 </div>
                 <p>One full fill · Open for 7 days · Partial repayment allowed. Interest runs only while borrowed.</p>
-                <button className="primary" disabled={!!account && !ok}>
+                <button className="primary" disabled={!access.ready || !ok}>
                   {!account ? 'Connect wallet' : lend ? 'Review offer' : 'Review request'}
                   <ArrowRight />
                 </button>

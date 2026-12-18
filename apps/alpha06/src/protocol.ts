@@ -58,6 +58,7 @@ export type Trade = {
   take?: Quote
 }
 export type Review = {
+  gate: boolean
   trade: Trade
   account: Address
   fee: bigint[]
@@ -67,6 +68,7 @@ export type Review = {
   token: Address
   stake: bigint
   time: bigint
+  version?: bigint
   setup?: 'Terms' | 'Pair consent' | 'Risk level' | 'Strict pair acknowledgement'
   band: { available: boolean; outside: boolean; above: boolean; termAverage1e18: bigint; distanceBps: bigint }
   risk?: { level: number; nonce: bigint; version: bigint }
@@ -119,7 +121,7 @@ export function clients(provider: EIP1193Provider, account: Address) {
   }
   return { client, wallet, guard }
 }
-function pairId({ pair }: Trade) {
+function pairId({ pair }: { pair: Pair }) {
   return [assets[pair.coin], 0, 0n, assets[pair.pledge], 0, 0n, zeroAddress]
 }
 type Offer = {
@@ -157,7 +159,6 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
   const { pair, lend, amount, collateral, take, rate, days } = trade
   const token = assets[lend ? pair.coin : pair.pledge],
     stake = lend ? amount : collateral
-  const pid = pairId(trade)
   const [fee, share, balance, allowance, current, gate, exp, liquidA, liquidB, offer] = await Promise.all([
     read<bigint[]>('getLoanInitiationFee'),
     read<bigint>('getTreasuryFeeBps'),
@@ -220,6 +221,7 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
   if (Boolean(mask) !== band.outside) throw Error('Rate warning unavailable.')
   const digest = json([offer, fee, share, liquidA, liquidB, mask, band])
   const review: Review = {
+    gate,
     trade,
     provider,
     account,
@@ -238,39 +240,12 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
   else if (Number(liquidA) || Number(liquidB) || !exp.priced)
     review.stop = 'This version supports priced token pairs only. Pricing is unavailable.'
   else if (collateral > exp.roomAmount) review.stop = 'The collateral exceeds the remaining shared capacity.'
-  else if (!current) {
-    const [version, hash] = await read<[number, Hex]>('getCurrentTos')
-    if (version !== 1 || hash !== termsHash) review.stop = 'New terms are available. This release cannot verify them.'
-    else review.setup = 'Terms'
-  } else if (gate) {
-    const [need, held] = await Promise.all([
-      read<number>('pairRequiredRiskLevel', pid),
-      read<number>('getEffectiveRiskTier', account),
-    ])
-    if (held < need) {
-      const [level, unlock, nonce, version, accepted] = await Promise.all([
-        read<number>('getVaultRiskTier', account),
-        read<bigint>('getRiskTierUnlockAt', account),
-        read<bigint>('getRiskTierMutationNonce', account),
-        read<bigint>('getCurrentRiskTermsVersion'),
-        read<bigint>('getVaultRiskTierVersion', account),
-      ])
-      if (level >= need && unlock > block.timestamp && accepted === version)
-        review.stop = 'Your risk level is waiting for the protocol delay. Try again later.'
-      else {
-        review.setup = 'Risk level'
-        review.risk = { level: need, nonce, version }
-      }
-    } else if (need === 1 && (await read<boolean>('midTierStrictBlocked', account, pid))) {
-      if (await read<boolean>('isMidTierAckPending', account, pid))
-        review.stop = 'Strict pair acknowledgement is pending. Wait for the protocol delay.'
-      else review.setup = 'Strict pair acknowledgement'
-    } else if (need === 2 && !(await read<boolean>('hasIlliquidPairConsent', account, pid))) {
-      if (await read<boolean>('isPairConsentPending', account, pid))
-        review.stop = 'Pair consent is waiting for the protocol delay. Try again later.'
-      else review.setup = 'Pair consent'
-    }
-  }
+  else
+    Object.assign(
+      review,
+      (await checkPending(account, provider, block.number)) ??
+        (await accessAt(pair, account, read, block.timestamp, current, gate)),
+    )
   if (!review.stop) {
     const [ltv, [cap], concentration] = await Promise.all([
       read<bigint>('calculateLTV', assets[pair.coin], amount, assets[pair.pledge], collateral),
@@ -290,7 +265,6 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
     const [binds, minimum] = await read<[boolean, bigint]>('getMinOfferAmount', assets[pair.coin])
     if (binds && amount < minimum) review.stop = 'The minimum order is ' + exact(minimum) + ' ' + pair.coin + '.'
   }
-  if (!review.setup && !review.stop && gate) await read('requireActorMayTransact', account, pid)
   if (!review.setup && !review.stop && take) {
     const result = await read<{
       errorCode: number
@@ -362,6 +336,8 @@ export async function execute(
       r.stop ||
       result.review.stop ||
       result.review.setup !== r.setup ||
+      result.review.gate !== r.gate ||
+      result.review.version !== r.version ||
       json(result.review.risk) !== json(r.risk) ||
       result.review.digest !== r.digest ||
       result.review.ltv !== r.ltv ||
@@ -373,11 +349,7 @@ export async function execute(
     return result
   }
   const { review, offer } = await check()
-  if (r.setup === 'Risk level' && r.risk)
-    return send('setVaultRiskTierChecked', [r.risk.level, r.risk.nonce, r.risk.version])
-  if (r.setup === 'Terms') return send('acceptTerms', [1, termsHash])
-  if (r.setup === 'Pair consent') return send('setIlliquidPairConsent', [pairId(trade), true])
-  if (r.setup === 'Strict pair acknowledgement') return send('setMidTierPairAck', [pairId(trade)])
+  if (r.setup) return sendSetup(r, trade.pair, sender(account, provider, progress, true))
   if (acknowledge !== r.band.outside) throw Error('Confirm the unusual annual rate before continuing.')
   if (review.allowance !== r.allowance) throw Error('Allowance changed. Review again.')
   if (review.allowance !== stake) {
@@ -422,7 +394,7 @@ export async function execute(
 }
 
 export type Progress = (s: string, hash?: Hex) => void
-function sender(account: Address, provider: EIP1193Provider, progress: Progress) {
+function sender(account: Address, provider: EIP1193Provider, progress: Progress, setup = false) {
   const { client, wallet, guard } = clients(provider, account)
   async function send(functionName: string, args: unknown[], address: Address = diamond) {
     await guard()
@@ -434,10 +406,36 @@ function sender(account: Address, provider: EIP1193Provider, progress: Progress)
       account,
     })
     await guard()
+    // Bind the setup request to a nonce before submission. The wallet may
+    // replace it before the first transaction lookup can see the original.
+    let nonce: number | undefined
+    if (setup) {
+      const [latest, pending] = await Promise.all([
+        client.getTransactionCount({ address: account, blockTag: 'latest' }),
+        client.getTransactionCount({ address: account, blockTag: 'pending' }),
+      ])
+      if (latest !== pending) throw Error('Wait for pending wallet transactions before changing access.')
+      nonce = pending
+      await guard()
+      if (pendingAccess(account)) throw Error('An access transaction is pending.')
+    }
     progress('Confirm ' + functionName + ' in your wallet')
-    const hash = await wallet.writeContract(request)
+    const hash = await wallet.writeContract(nonce === undefined ? request : { ...request, nonce })
+    if (nonce !== undefined) saveAccess(account, { hash, nonce })
     progress('Waiting for confirmation', hash)
-    const result = await client.waitForTransactionReceipt({ hash, timeout: 120000 })
+    const result = await client.waitForTransactionReceipt({
+      hash,
+      timeout: 120000,
+      onReplaced: setup
+        ? ({ transaction, transactionReceipt }) => {
+            if (transaction.from.toLowerCase() === account.toLowerCase() && pendingAccess(account)?.hash === hash) {
+              saveAccess(account, { hash: transactionReceipt.transactionHash, nonce: transaction.nonce })
+              progress('Wallet transaction replaced. Verifying access.', transactionReceipt.transactionHash)
+            }
+          }
+        : undefined,
+    })
+    if (setup && result.transactionHash !== hash) throw Error('Wallet transaction replaced. Check access again.')
     if (result.status !== 'success') throw Error('The transaction reverted. Check the receipt and token allowance.')
     return hash
   }
@@ -612,6 +610,7 @@ function supported(a: Address, b: Address) {
 // Enumerate current holdings at one block. This deliberately ignores the
 // public index's expiry, maker Terms and opening-history filters.
 export type Holding = Position & {
+  allowsPartialRepay?: boolean
   status: number
   offerId: number
   principal: bigint
@@ -683,6 +682,7 @@ export async function inventory(account: Address, provider: EIP1193Provider) {
           status: l.status,
           offerId: Number(l.offerId),
           principal: l.principal,
+          allowsPartialRepay: l.allowsPartialRepay,
           collateral: l.collateralAmount,
           rate: Number(l.interestRateBps),
           threshold: l.liquidationLtvBpsAtInit,
@@ -738,4 +738,182 @@ export async function inventory(account: Address, provider: EIP1193Provider) {
   }
   await guard()
   return { loans, orders, time: block.timestamp }
+}
+
+type Reader = <T>(name: string, ...args: unknown[]) => Promise<T>
+type Access = Pick<Review, 'setup' | 'stop' | 'risk'> & {
+  need?: number
+  held?: number
+  version?: bigint
+  pending?: Hex
+  unlock?: bigint
+}
+// Serialize access writes for this vault across market and direct-order reviews.
+// Re-sending a pair acknowledgement resets its waiting period. A timeout is
+// therefore not a reason to release the lock.
+function accessKey(account: Address) {
+  return ['access', chain.id, diamond, account.toLowerCase()].join(':')
+}
+type PendingAccess = { hash: Hex; nonce?: number }
+const accessMemory = new Map<string, PendingAccess>()
+function pendingAccess(account: Address): PendingAccess | undefined {
+  const key = accessKey(account)
+  try {
+    const stored = localStorage.getItem(key)
+    if (stored) {
+      const value = JSON.parse(stored)
+      if (/^0x[a-f0-9]{64}$/i.test(value.hash)) return value
+    }
+  } catch {
+    /* Storage disabled in this browser. */
+  }
+  return accessMemory.get(key)
+}
+function saveAccess(account: Address, value?: PendingAccess) {
+  const key = accessKey(account)
+  try {
+    if (value) localStorage.setItem(key, JSON.stringify(value))
+    else localStorage.removeItem(key)
+    accessMemory.delete(key)
+  } catch {
+    if (value) accessMemory.set(key, value)
+    else accessMemory.delete(key)
+  }
+}
+async function checkPending(
+  account: Address,
+  provider: EIP1193Provider,
+  blockNumber: bigint,
+): Promise<Access | undefined> {
+  const pending = pendingAccess(account)
+  if (!pending) return
+  const { client, guard } = clients(provider, account)
+  const { hash } = pending
+  const stop = {
+    pending: hash,
+    stop: 'An access transaction is still unconfirmed. Waiting for its receipt or a confirmed replacement.',
+  }
+  try {
+    await guard()
+    const receipt = await client.getTransactionReceipt({ hash }).catch(() => undefined)
+    if (!receipt) {
+      // Only a mined transaction using this sender nonce can displace the original.
+      // Prefer the actual transaction nonce if a wallet changed it.
+      const tx = await client.getTransaction({ hash }).catch(() => undefined)
+      if (tx) {
+        if (tx.from.toLowerCase() !== account.toLowerCase()) return stop
+        await guard()
+        if (pending.nonce !== tx.nonce) {
+          pending.nonce = tx.nonce
+          if (pendingAccess(account)?.hash === hash) saveAccess(account, pending)
+        }
+      }
+      if (pending.nonce === undefined) return stop
+      if ((await client.getTransactionCount({ address: account, blockNumber })) <= pending.nonce) return stop
+    } else if (receipt.blockNumber > blockNumber) return stop
+    await guard()
+    if (pendingAccess(account)?.hash !== hash) return stop
+    saveAccess(account)
+  } catch {
+    return stop
+  }
+}
+
+async function accessAt(
+  pair: Pair,
+  account: Address,
+  read: Reader,
+  time: bigint,
+  current: boolean,
+  gate: boolean,
+): Promise<Access> {
+  if (!current) {
+    const [version, hash] = await read<[number, Hex]>('getCurrentTos')
+    return version === 1 && hash === termsHash
+      ? { setup: 'Terms' }
+      : { stop: 'This release cannot verify the latest terms.' }
+  }
+  if (!gate) return {}
+  const pid = pairId({ pair })
+  const [need, held, version] = await Promise.all([
+    read<number>('pairRequiredRiskLevel', pid),
+    read<number>('getEffectiveRiskTier', account),
+    read<bigint>('getCurrentRiskTermsVersion'),
+  ])
+  const state = { need, held, version }
+  if (held < need) {
+    const [level, unlock, nonce, accepted] = await Promise.all([
+      read<number>('getVaultRiskTier', account),
+      read<bigint>('getRiskTierUnlockAt', account),
+      read<bigint>('getRiskTierMutationNonce', account),
+      read<bigint>('getVaultRiskTierVersion', account),
+    ])
+    if (level >= need && unlock > time && accepted >= version)
+      return { ...state, unlock, stop: 'Your risk level is waiting for the protocol delay.' }
+    return { ...state, setup: 'Risk level', risk: { level: need, nonce, version } }
+  }
+  if (need === 1 && (await read<boolean>('midTierStrictBlocked', account, pid))) {
+    if (await read<boolean>('isMidTierAckPending', account, pid))
+      return {
+        ...state,
+        stop: 'Strict pair acknowledgement is pending.',
+        unlock: await read<bigint>('getMidTierAckUnlockAt', account, pid),
+      }
+    return { ...state, setup: 'Strict pair acknowledgement' }
+  }
+  if (need === 2 && !(await read<boolean>('hasIlliquidPairConsent', account, pid))) {
+    if (await read<boolean>('isPairConsentPending', account, pid))
+      return {
+        ...state,
+        stop: 'Pair consent is pending.',
+        unlock: await read<bigint>('getPairConsentUnlockAt', account, pid),
+      }
+    return { ...state, setup: 'Pair consent' }
+  }
+  await read('requireActorMayTransact', account, pid)
+  return state
+}
+
+export async function marketAccess(pair: Pair, account: Address, provider: EIP1193Provider) {
+  const { client, guard } = clients(provider, account)
+  await guard()
+  const block = await client.getBlock({ blockTag: 'latest' })
+  const read: Reader = <T>(functionName: string, ...args: unknown[]) =>
+    client.readContract({ address: diamond, abi, functionName, args, blockNumber: block.number }) as Promise<T>
+  const balance = (address: Address) =>
+    client.readContract({
+      address,
+      abi: erc20Abi,
+      functionName: 'balanceOf',
+      args: [account],
+      blockNumber: block.number,
+    })
+  const [current, gate, coin, pledge, [binds, minimum]] = await Promise.all([
+    read<boolean>('isTermsCurrent', account),
+    read<boolean>('getRiskAccessGateEnabled'),
+    balance(assets[pair.coin]),
+    balance(assets[pair.pledge]),
+    read<[boolean, bigint]>('getMinOfferAmount', assets[pair.coin]),
+  ])
+  const access =
+    (await checkPending(account, provider, block.number)) ??
+    (await accessAt(pair, account, read, block.timestamp, current, gate))
+  await guard()
+  return { account, pair, provider, gate, access, coin, pledge, minimum: binds ? minimum : 0n }
+}
+export type AccessSnapshot = Awaited<ReturnType<typeof marketAccess>>
+export async function enableAccess(snapshot: AccessSnapshot, progress: Progress) {
+  const { pair, account, provider, access } = snapshot
+  const current = await marketAccess(pair, account, provider)
+  if (current.gate !== snapshot.gate || !access.setup || access.stop || json(access) !== json(current.access))
+    throw Error('Access changed. Check again.')
+  return sendSetup(access, pair, sender(account, provider, progress, true))
+}
+function sendSetup(r: Access, pair: Pair, send: ReturnType<typeof sender>) {
+  if (r.setup === 'Risk level' && r.risk)
+    return send('setVaultRiskTierChecked', [r.risk.level, r.risk.nonce, r.risk.version])
+  if (r.setup === 'Terms') return send('acceptTerms', [1, termsHash])
+  if (r.setup === 'Pair consent') return send('setIlliquidPairConsent', [pairId({ pair }), true])
+  if (r.setup === 'Strict pair acknowledgement') return send('setMidTierPairAck', [pairId({ pair })])
+  throw Error('No pending access action.')
 }
