@@ -52,6 +52,21 @@ describe('putting an allowance back', () => {
     expect(sent).toEqual([0n]);
     expect(back.status).toBe('done');
   });
+  it('keeps the residual amount without exposing raw wallet request details', async () => {
+    allowance = 500n;
+    const { writeContract } = await import('wagmi/actions');
+    vi.mocked(writeContract).mockRejectedValueOnce(new Error('RPC request data'));
+    const clean = approvalFlow({
+      own, config: {} as Config, chainId: 1, diamond: DIAMOND,
+      copy: { text: (k: string) => k, format: (_k: string, vars: unknown) => JSON.stringify(vars) } as never,
+      exactAmount: (_t, v) => String(v), setStep: () => {},
+    });
+    const result = await clean.putBack(TOKEN, 0n, 500n, 20n);
+    expect(result.status).toBe('not-done');
+    expect(result.sentence).toContain('500');
+    expect(result.sentence).toContain('approval.restoreRefused');
+    expect(result.sentence).not.toContain('RPC request data');
+  });
   it('without a known block reads the latest state', async () => {
     allowance = 0n;
     await flow().putBack(TOKEN, 0n, 500n, null);

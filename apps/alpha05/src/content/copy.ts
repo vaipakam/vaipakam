@@ -836,6 +836,7 @@ export const copy = {
   },
   repay: {
     viewClaims: B('View Claims'),
+    collectNext: B('Collect your collateral in Claims to release it to your vault.'),
     action: B('Repay in full'),
     title: B('Repay loan #{{id}} in full'),
     unknown: A('Whether this loan can be repaid now could not be read, so repaying is not offered yet.'),
@@ -858,6 +859,7 @@ export const copy = {
     changedPayoff: B('The payoff'),
     changedFunds: B('Your balance or approval'),
     changedVerdict: B('Whether you can repay'),
+    abovePrincipal: B('Amount above principal, included in today’s payoff'),
     rowNow: B('You pay, if it confirms now'),
     rowBy: B('At most, if it confirms by {{time}}'),
     rowPrincipal: B('Principal still owed'),
@@ -931,7 +933,11 @@ export const copy = {
     changedPeriod: B('The interest period'),
     formTitle: B('How much of the principal to pay'),
     amountLabel: B('Principal to pay ({{symbol}})'),
+    fraction: B('{{percent}}%'),
+    fractionLabel: B('Share of outstanding principal'),
+    remainingPreview: B('Principal left after payment'),
     amountHint: B('At least {{min}}, and less than the {{principal}} still owed.'),
+    amountHintUnit: B('Enter more than zero and less than the {{principal}} still owed.'),
     amountHintNoFloor: B('Less than the {{principal}} still owed.'),
     interestHint: B('The interest accrued so far is added on top.'),
     review: B('Review'),
@@ -7745,7 +7751,7 @@ export const copy = {
       NetworkClosing: A('This network is closing, so no new loan may start on it. Loans already open run to their own end, and repaying, claiming and withdrawing stay open.'),
       TakeoverOffer: A("This request is reserved for taking over a named loan and can't be accepted or matched."),
       ExposureLimitReached: A(
-        'This loan would exceed the limit for this collateral. Choose another loan or try again after collateral is released.',
+        'This loan would exceed the limit for this collateral. Choose another asset or try again after borrowers collect their collateral.',
       ),
       PledgeRecordShort: A(
         'New loans against this collateral asset are stopped until the platform’s record of the total pledged in it is corrected, so this loan cannot start now. Loans already open are not affected.',
@@ -8964,6 +8970,7 @@ export const copy = {
     restoreUnverified: A(
       'Whether the approval was put back could not be confirmed ({{why}}), and what it allows now could not be read. Check it in your wallet and lower it there if it is still set.',
     ),
+    restoreRefused: B('the approval reset could not be sent'),
     restoreNotLanded: B('the reset did not land on the chain'),
     legBack: B('Approval put back to {{amount}}, since the transaction did not go through'),
   },

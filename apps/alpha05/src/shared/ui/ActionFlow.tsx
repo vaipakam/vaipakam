@@ -76,7 +76,7 @@ export interface ActionFlowProps {
   /** What the review needs from the reader before the wallet may open (a
    *  consent checkbox, a blocker stated in place), rendered under the
    *  receipt; confirming is withheld until `ready`. */
-  gate?: { node: ReactNode; ready: boolean };
+  gate?: { node: ReactNode; ready: boolean; blockers?: ReactNode };
   /** The write is one a watcher of a public queue could act on first
    *  (posting, taking or cancelling an offer, repaying, adding collateral;
    *  #3357, RB-PUBLIC-QUEUE): on a network that holds sent transactions in
@@ -258,6 +258,7 @@ export function ActionFlow({
       const blocked = found?.kind === 'refused' || moved;
       return (
         <div className="action-flow" data-phase="review">
+          {receipt !== null && gate?.blockers}
           {receipt === null ? <p className="tier-b">{text('flow.reading')}</p> : <Receipt receipt={receipt} describeAsset={describeAsset} nowMs={nowMs} />}
           {found?.kind === 'changed' && (
             <Notice tone="warn" tier="A">

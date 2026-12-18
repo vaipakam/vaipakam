@@ -549,13 +549,11 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, compactO
   const gate = review
     ? {
         ready: consented && blockers.length === 0,
+        blockers: blockers.map((b) => (
+          <Notice key={b} tone="danger" tier="A">{b}</Notice>
+        )),
         node: (
           <div className="accept-gate">
-            {blockers.map((b) => (
-              <Notice key={b} tone="danger" tier="A">
-                {b}
-              </Notice>
-            ))}
             {riskNeed !== null && (
               <RiskGate chain={chain} own={own} need={riskNeed} source={riskSource} pairLabel={pairLabel} onOpen={() => setRiskOpen(riskNeed)} />
             )}

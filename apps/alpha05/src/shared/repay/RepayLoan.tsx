@@ -342,6 +342,9 @@ export function RepayLoan({ loanId, chain, own, meta, onClose, namedHolder, show
         recheck={recheck}
         describeAsset={describeAsset}
         explorer={chain.blockExplorer}
+        after={(outcome) => showClaimLink && outcome.verdict === 'done' ? (
+          <p className="repay-collect">{text('repay.collectNext')}</p>
+        ) : null}
         next={showClaimLink ? { to: '/claims', label: text('repay.viewClaims') } : null}
         gate={gate}
         onClose={close}
