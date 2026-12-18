@@ -1,6 +1,6 @@
 import { parseAbi, parseEventLogs, isAddressEqual, type Address, type TransactionReceipt } from 'viem'
 import { localTime } from './waitTime.ts'
-import { assets, exact, type SymbolName } from './model.ts'
+import { assets, exact, symbol, type SymbolName } from './model.ts'
 export const events = parseAbi([
   'event VaultWithdrawRequested(address indexed account,address indexed asset,uint8 kind,uint256 tokenId,uint256 amount,address recipient,bool queued)',
   'event PayoutReleased(address indexed account,uint256 indexed id,address indexed asset,uint256 amount,uint256 delivered,address recipient)',
@@ -130,4 +130,35 @@ export function loanOutcome(
     (amount ? source + ' debit · ' + exact(amount) + ' ' + coin + '.' : 'Debit unavailable. Check the receipt.') +
     (parked ? ' Some funds remain reserved in the vault for delivery.' : '')
   )
+}
+
+export const claimEvents = parseAbi([
+  'event LenderFundsClaimed(uint256 indexed loanId,address indexed claimant,address asset,uint256 amount,bool newBothClaimed)',
+  'event BorrowerFundsClaimed(uint256 indexed loanId,address indexed claimant,address asset,uint256 amount,bool newBothClaimed)',
+  'event BorrowerSurplusClaimed(uint256 indexed loanId,address indexed claimant,address asset,uint256 amount)',
+])
+
+// A withdrawal shortcut can only propose an amount evidenced by this
+// position's receipt. Never substitute the user's whole vault balance.
+export function claimedFunds(
+  logs: TransactionReceipt['logs'],
+  diamond: Address,
+  account: Address,
+  id: bigint,
+  borrower: boolean,
+) {
+  const amounts = new Map<SymbolName, bigint>()
+  for (const e of parseEventLogs({ abi: claimEvents, logs })) {
+    if (
+      !isAddressEqual(e.address, diamond) ||
+      e.args.loanId !== id ||
+      !isAddressEqual(e.args.claimant, account) ||
+      !e.args.amount
+    )
+      continue
+    if (borrower ? e.eventName === 'LenderFundsClaimed' : e.eventName !== 'LenderFundsClaimed') continue
+    const coin = symbol(e.args.asset)
+    if (coin) amounts.set(coin, (amounts.get(coin) ?? 0n) + e.args.amount)
+  }
+  return [...amounts].map(([coin, amount]) => ({ coin, amount }))
 }

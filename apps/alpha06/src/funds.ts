@@ -56,9 +56,9 @@ function own(row: Row, account: Address) {
   )
 }
 async function check({ account, provider, coin, amount, id }: Funds) {
-  const { client, guard, wallet } = clients(provider, account)
+  const { client, guard, wallet, latest } = clients(provider, account)
   await guard()
-  const { number: blockNumber } = await client.getBlock({ blockTag: 'latest' })
+  const { number: blockNumber } = await latest()
   const asset = assets[coin]
   if (amount <= 0n || (await client.readContract({ address: diamond, abi, blockNumber, functionName: 'paused' })))
     throw Error('Unavailable')
