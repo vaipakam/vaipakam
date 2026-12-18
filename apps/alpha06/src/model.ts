@@ -1,0 +1,145 @@
+export const assets = {
+  mWETH: '0x5FdB0ffA8C5E3Af967e3219aD95c8BA7c929DC10',
+  tLIQ: '0x6d5eE82873Af0365067033447f1ccF75F34A38D5',
+  mUSDC: '0x757e1Bc32f82fBd172a7ACC800dC0f6A2a4f7B14',
+} as const
+export type SymbolName = keyof typeof assets
+export const names = Object.keys(assets) as SymbolName[]
+export type Pair = { id: string; coin: SymbolName; pledge: SymbolName }
+export const pairs = names.flatMap((coin) =>
+  names.filter((x) => x !== coin).map((pledge) => ({ coin, pledge, id: coin + '-' + pledge })),
+)
+export const symbol = (address: string) => names.find((x) => assets[x].toLowerCase() === address?.toLowerCase())
+export const units = (n: bigint) => Number(n) / 1e18
+export const number = (n: number) => n.toLocaleString('en-US', { maximumSignificantDigits: 6 })
+export const pct = (bps: number) => (bps / 100).toFixed(2) + '%'
+export const short = (a: string) => a.slice(0, 6) + '…' + a.slice(-4)
+export function parse(value: string, places = 18) {
+  if (!/^\d{1,36}(\.\d+)?$/.test(value)) return 0n
+  const [a, b = ''] = value.split('.')
+  return b.length > places ? 0n : BigInt(a + b.padEnd(places, '0'))
+}
+export function exact(n: bigint) {
+  return String(n / 10n ** 18n) + ('.' + String(n % 10n ** 18n).padStart(18, '0')).replace(/0+$/, '').replace(/\.$/, '')
+}
+export type Quote = {
+  id: number
+  pair: string
+  lender: boolean
+  owner: string
+  filled: boolean
+  open: bigint
+  direct: bigint
+  collateral: bigint
+  rate: number
+  days: number
+  expiry: number
+  pro: boolean
+  partial: boolean
+}
+export type Loan = {
+  loanId: number
+  pair: string
+  lender: string
+  borrower: string
+  lenderCurrentOwner: string
+  borrowerCurrentOwner: string
+  status: string
+  initRateBps: number | null
+  initDurationDays: number | null
+  initPrincipal: string | null
+  startTime: number
+}
+export type Feed = { orders: Quote[]; loans: Loan[]; time: number }
+type Entry = {
+  lendingAsset: string
+  collateralAsset: string
+  assetType: number
+  collateralAssetType: number
+  isSaleVehicle: boolean
+  chainId: number
+}
+function pairOf(o: Entry) {
+  if (o.chainId !== 84532 || o.assetType !== 0 || o.collateralAssetType !== 0 || o.isSaleVehicle) return
+  return pairs.find((p) => p.coin === symbol(o.lendingAsset) && p.pledge === symbol(o.collateralAsset))?.id
+}
+type Listing = Entry & {
+  offerId: number
+  creator: string
+  status: string
+  offerType: number
+  durationDays: number
+  amount: string
+  amountMax: string
+  amountFilled: string
+  collateralAmount: string
+  interestRateBps: number
+  interestRateBpsMax: number
+  allowsPartialRepay: boolean
+  useFullTermInterest: boolean
+  expiresAt: number
+  isOffsetVehicle: boolean
+  takeoverLoanId: number | null
+  refinanceTargetLoanId: number
+  makerTerms?: { state: string }
+}
+export function quote(o: Listing, now: number): Quote | undefined {
+  const pair = pairOf(o)
+  if (
+    !pair ||
+    o.status !== 'active' ||
+    o.isOffsetVehicle ||
+    o.refinanceTargetLoanId ||
+    o.takeoverLoanId ||
+    o.makerTerms?.state !== 'current' ||
+    (o.expiresAt && o.expiresAt <= now) ||
+    ![0, 1].includes(o.offerType)
+  )
+    return
+  const open = BigInt(o.amountMax) - BigInt(o.amountFilled)
+  if (open <= 0n) return
+  const lender = o.offerType === 0
+  return {
+    pair,
+    id: o.offerId,
+    owner: o.creator,
+    lender,
+    filled: BigInt(o.amountFilled) > 0n,
+    open,
+    direct: BigInt(lender ? o.amountMax : o.amount),
+    collateral: BigInt(o.collateralAmount),
+    rate: lender ? o.interestRateBps : o.interestRateBpsMax,
+    days: o.durationDays,
+    expiry: o.expiresAt,
+    pro: o.useFullTermInterest === false,
+    partial: o.allowsPartialRepay,
+  }
+}
+export async function load(): Promise<Feed> {
+  const response = await fetch('/api/market', { signal: AbortSignal.timeout(30000) })
+  if (!response.ok) throw Error()
+  const book = await response.json()
+  const orders: Quote[] = book.offers.flatMap((o: Listing) => quote(o, Date.now() / 1000) ?? [])
+  const loans: Loan[] = book.loans.flatMap((l: Entry & Loan) => {
+    const pair = pairOf(l)
+    return pair ? [{ ...l, pair }] : []
+  })
+  return { orders, loans, time: book.time }
+}
+export function fees(amount: bigint, days: number, settings: bigint[]) {
+  const [initial, period, annual] = settings,
+    d = BigInt(days)
+  return d <= period
+    ? (amount * initial * d) / (period * 10000n)
+    : (amount * (initial * 365n + annual * (d - period))) / 3650000n
+}
+export function confirmed(
+  l: Loan,
+): l is Loan & { initPrincipal: string; initRateBps: number; initDurationDays: number } {
+  return !!l.initPrincipal && l.initRateBps != null && !!l.initDurationDays
+}
+export function weighted(history: Loan[]) {
+  const loans = history.filter(confirmed)
+  const total = loans.reduce((a, l) => a + BigInt(l.initPrincipal), 0n)
+  return total ? Number(loans.reduce((a, l) => a + BigInt(l.initPrincipal) * BigInt(l.initRateBps), 0n) / total) : null
+}

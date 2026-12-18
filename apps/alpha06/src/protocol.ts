@@ -1,0 +1,659 @@
+import {
+  createPublicClient,
+  createWalletClient,
+  custom,
+  erc20Abi,
+  keccak256,
+  toHex,
+  zeroAddress,
+  zeroHash,
+  type Abi,
+  type Address,
+  type EIP1193Provider,
+  type Hex,
+} from 'viem'
+import { baseSepolia as chain } from 'viem/chains'
+import deployments from '@vaipakam/contracts/deployments.json'
+import repay from '@vaipakam/contracts/abis/RepayFacet.json'
+import periodic from '@vaipakam/contracts/abis/RepayPeriodicFacet.json'
+import loan from '@vaipakam/contracts/abis/LoanFacet.json'
+import claim from '@vaipakam/contracts/abis/ClaimFacet.json'
+import clock from '@vaipakam/contracts/abis/LoanClockFacet.json'
+import rateLink from '@vaipakam/contracts/abis/RateLinkFacet.json'
+import claimView from '@vaipakam/contracts/abis/ClaimViewFacet.json'
+import positions from '@vaipakam/contracts/abis/PositionNFT.json'
+import metrics from '@vaipakam/contracts/abis/MetricsFacet.json'
+import dashboard from '@vaipakam/contracts/abis/MetricsDashboardFacet.json'
+import offerBook from '@vaipakam/contracts/abis/OfferBookFacet.json'
+import preview from '@vaipakam/contracts/abis/OfferPreviewFacet.json'
+import create from '@vaipakam/contracts/abis/OfferCreateFacet.json'
+import accept from '@vaipakam/contracts/abis/OfferAcceptFacet.json'
+import cancel from '@vaipakam/contracts/abis/OfferCancelFacet.json'
+import legal from '@vaipakam/contracts/abis/LegalFacet.json'
+import risk from '@vaipakam/contracts/abis/RiskAccessFacet.json'
+import config from '@vaipakam/contracts/abis/ConfigFacet.json'
+import levels from '@vaipakam/contracts/abis/FeeLevelsFacet.json'
+import exposure from '@vaipakam/contracts/abis/CollateralConcentrationFacet.json'
+import oracle from '@vaipakam/contracts/abis/OracleFacet.json'
+import { assets, exact, names, pairs, symbol, type Pair, type Quote } from './model.ts'
+
+declare global {
+  interface Window {
+    ethereum?: EIP1193Provider
+  }
+}
+export const diamond = deployments['84532'].diamond as Address
+export const explorer = 'https://sepolia.basescan.org'
+export type Trade = {
+  pair: Pair
+  lend: boolean
+  amount: bigint
+  collateral: bigint
+  rate: number
+  days: number
+  take?: Quote
+}
+export type Review = {
+  trade: Trade
+  account: Address
+  fee: bigint[]
+  share: bigint
+  balance: bigint
+  allowance: bigint
+  token: Address
+  stake: bigint
+  time: bigint
+  setup?: 'Terms' | 'Pair consent' | 'Risk level' | 'Strict pair acknowledgement'
+  band: { available: boolean; outside: boolean; above: boolean; termAverage1e18: bigint; distanceBps: bigint }
+  risk?: { level: number; nonce: bigint; version: bigint }
+  warning?: string
+  ltv?: bigint
+  cap?: bigint
+  stop?: string
+  room?: bigint
+  digest: string
+  provider: EIP1193Provider
+}
+const abi = [
+  ...repay,
+  ...periodic,
+  ...loan,
+  ...claim,
+  ...clock,
+  ...create,
+  ...preview,
+  ...offerBook,
+  ...rateLink,
+  ...claimView,
+  ...metrics,
+  ...dashboard,
+  ...accept,
+  ...cancel,
+  ...legal,
+  ...risk,
+  ...config,
+  ...levels,
+  ...exposure,
+  ...oracle,
+] as Abi
+const termsHash = '0xc532127269b264af1f4c6549739a7c5687e7f8a8a56f2c8aff30a8f3242e405a'
+const termsType = accept
+  .find((x) => x.name === 'acceptOffer')!
+  .inputs[1].components!.map(({ name, type }) => ({ name, type }))
+const json = (v: unknown) => JSON.stringify(v, (_, x) => (typeof x === 'bigint' ? x.toString() : x))
+function clients(provider: EIP1193Provider, account: Address) {
+  const transport = custom(provider, { retryCount: 0 })
+  const client = createPublicClient({ chain, transport })
+  const wallet = createWalletClient({ chain, transport, account })
+  async function guard() {
+    const [id, [current]] = await Promise.all([client.getChainId(), provider.request({ method: 'eth_accounts' })])
+    if (id !== chain.id || current?.toLowerCase() !== account.toLowerCase() || window.ethereum !== provider)
+      throw Error('Wallet or network changed. Reconnect on Base Sepolia.')
+  }
+  return { client, wallet, guard }
+}
+function pairId({ pair }: Trade) {
+  return [assets[pair.coin], 0, 0n, assets[pair.pledge], 0, 0n, zeroAddress]
+}
+type Offer = {
+  positionTokenId: bigint
+  creator: Address
+  id: bigint
+  accepted: boolean
+  offerType: number
+  amountFilled: bigint
+  amount: bigint
+  amountMax: bigint
+  interestRateBps: bigint
+  interestRateBpsMax: bigint
+  durationDays: bigint
+  collateralAmount: bigint
+  lendingAsset: Address
+  collateralAsset: Address
+  allowsPartialRepay: boolean
+  useFullTermInterest: boolean
+  expiresAt: bigint
+  periodicInterestCadence: number
+  assetType: number
+  collateralAssetType: number
+  allowsParallelSale: boolean
+  allowsPrepayListing: boolean
+  refinanceTargetLoanId: bigint
+  linkKind: number
+}
+export async function prepare(trade: Trade, account: Address, provider: EIP1193Provider) {
+  const { client, guard } = clients(provider, account)
+  await guard()
+  const block = await client.getBlock({ blockTag: 'latest' })
+  const read = <T>(functionName: string, ...args: unknown[]) =>
+    client.readContract({ address: diamond, abi, functionName, args, blockNumber: block.number }) as Promise<T>
+  const { pair, lend, amount, collateral, take, rate, days } = trade
+  const token = assets[lend ? pair.coin : pair.pledge],
+    stake = lend ? amount : collateral
+  const pid = pairId(trade)
+  const [fee, share, balance, allowance, current, gate, exp, liquidA, liquidB, offer] = await Promise.all([
+    read<bigint[]>('getLoanInitiationFee'),
+    read<bigint>('getTreasuryFeeBps'),
+    client.readContract({
+      address: token,
+      abi: erc20Abi,
+      functionName: 'balanceOf',
+      args: [account],
+      blockNumber: block.number,
+    }),
+    client.readContract({
+      address: token,
+      abi: erc20Abi,
+      functionName: 'allowance',
+      args: [account, diamond],
+      blockNumber: block.number,
+    }),
+    read<boolean>('isTermsCurrent', account),
+    read<boolean>('getRiskAccessGateEnabled'),
+    read<{ short: boolean; roomAmount: bigint; priced: boolean }>('getExposure', assets[pair.pledge]),
+    read<number>('checkLiquidityOnActiveNetwork', assets[pair.coin]),
+    read<number>('checkLiquidityOnActiveNetwork', assets[pair.pledge]),
+    take ? read<Offer>('getOfferDetails', BigInt(take.id)) : undefined,
+  ])
+  if (offer && take) {
+    const o = offer
+    if (
+      o.id !== BigInt(take.id) ||
+      o.accepted ||
+      o.creator.toLowerCase() !== take.owner.toLowerCase() ||
+      o.creator.toLowerCase() === account.toLowerCase() ||
+      o.offerType !== (lend ? 1 : 0) ||
+      o.amountFilled !== 0n ||
+      o.assetType ||
+      o.collateralAssetType ||
+      o.periodicInterestCadence ||
+      o.allowsParallelSale ||
+      o.allowsPrepayListing ||
+      o.refinanceTargetLoanId ||
+      o.linkKind ||
+      o.lendingAsset.toLowerCase() !== assets[pair.coin].toLowerCase() ||
+      o.collateralAsset.toLowerCase() !== assets[pair.pledge].toLowerCase() ||
+      (lend ? o.amount : o.amountMax) !== amount ||
+      o.collateralAmount !== collateral ||
+      (lend ? o.interestRateBpsMax : o.interestRateBps) !== BigInt(rate) ||
+      o.durationDays !== BigInt(days) ||
+      o.allowsPartialRepay !== take.partial ||
+      o.useFullTermInterest === take.pro ||
+      (o.expiresAt !== 0n && o.expiresAt <= block.timestamp) ||
+      (await read<bigint>('getOfferLinkedLoanId', o.id)) !== 0n
+    )
+      throw Error('This order changed or uses special terms. Refresh and choose another order.')
+  }
+  const [mask, band] = await read<[number, Review['band']]>(
+    'rateWarnings',
+    assets[pair.coin],
+    BigInt(days),
+    BigInt(rate),
+  )
+  if (Boolean(mask) !== band.outside) throw Error('Rate warning unavailable.')
+  const digest = json([offer, fee, share, liquidA, liquidB, mask, band])
+  const review: Review = {
+    trade,
+    provider,
+    account,
+    fee,
+    share,
+    allowance,
+    token,
+    balance,
+    stake,
+    time: block.timestamp,
+    digest,
+    band,
+    room: exp.priced ? exp.roomAmount : undefined,
+  }
+  if (exp.short) review.stop = 'New loans adding this collateral are stopped until the pledged amount is corrected.'
+  else if (Number(liquidA) || Number(liquidB) || !exp.priced)
+    review.stop = 'This version supports priced token pairs only. Pricing is unavailable.'
+  else if (collateral > exp.roomAmount) review.stop = 'The collateral exceeds the remaining shared capacity.'
+  else if (!current) {
+    const [version, hash] = await read<[number, Hex]>('getCurrentTos')
+    if (version !== 1 || hash !== termsHash) review.stop = 'New terms are available. This release cannot verify them.'
+    else review.setup = 'Terms'
+  } else if (gate) {
+    const [need, held] = await Promise.all([
+      read<number>('pairRequiredRiskLevel', pid),
+      read<number>('getEffectiveRiskTier', account),
+    ])
+    if (held < need) {
+      const [level, unlock, nonce, version, accepted] = await Promise.all([
+        read<number>('getVaultRiskTier', account),
+        read<bigint>('getRiskTierUnlockAt', account),
+        read<bigint>('getRiskTierMutationNonce', account),
+        read<bigint>('getCurrentRiskTermsVersion'),
+        read<bigint>('getVaultRiskTierVersion', account),
+      ])
+      if (level >= need && unlock > block.timestamp && accepted === version)
+        review.stop = 'Your risk level is waiting for the protocol delay. Try again later.'
+      else {
+        review.setup = 'Risk level'
+        review.risk = { level: need, nonce, version }
+      }
+    } else if (need === 1 && (await read<boolean>('midTierStrictBlocked', account, pid))) {
+      if (await read<boolean>('isMidTierAckPending', account, pid))
+        review.stop = 'Strict pair acknowledgement is pending. Wait for the protocol delay.'
+      else review.setup = 'Strict pair acknowledgement'
+    } else if (need === 2 && !(await read<boolean>('hasIlliquidPairConsent', account, pid))) {
+      if (await read<boolean>('isPairConsentPending', account, pid))
+        review.stop = 'Pair consent is waiting for the protocol delay. Try again later.'
+      else review.setup = 'Pair consent'
+    }
+  }
+  if (!review.stop) {
+    const [ltv, [cap], concentration] = await Promise.all([
+      read<bigint>('calculateLTV', assets[pair.coin], amount, assets[pair.pledge], collateral),
+      read<[bigint, number, number, boolean]>('newLoanInitLtvCapBps', assets[pair.pledge]),
+      read<{ level: number; ratioX100: bigint }>('getConcentration', assets[pair.pledge]),
+    ])
+    review.ltv = ltv
+    review.cap = cap
+    if (concentration.level)
+      review.warning =
+        'Elevated collateral concentration. Pledged value is ' +
+        Number(concentration.ratioX100) / 100 +
+        '× the depth reference. Opening limits may tighten.'
+    if (ltv > cap) review.stop = 'The loan exceeds the opening limit. Increase collateral or reduce the amount.'
+  }
+  if (!review.stop && !take) {
+    const [binds, minimum] = await read<[boolean, bigint]>('getMinOfferAmount', assets[pair.coin])
+    if (binds && amount < minimum) review.stop = 'The minimum order is ' + exact(minimum) + ' ' + pair.coin + '.'
+  }
+  if (!review.setup && !review.stop && gate) await read('requireActorMayTransact', account, pid)
+  if (!review.setup && !review.stop && take) {
+    const result = await read<{
+      errorCode: number
+      effectivePrincipal: bigint
+      collateralAmount: bigint
+      interestRateBps: bigint
+    }>('previewAccept', BigInt(take.id), account)
+    if (
+      result.errorCode ||
+      result.effectivePrincipal !== amount ||
+      result.collateralAmount !== collateral ||
+      result.interestRateBps !== BigInt(rate)
+    )
+      review.stop = 'The protocol cannot fill this order on these terms. Refresh or select a different order.'
+  }
+  if (!review.setup && !review.stop && balance < stake)
+    review.stop = 'Your wallet balance is below the required amount.'
+  return { review, offer }
+}
+export function post(trade: Trade, time: bigint, acknowledge = false) {
+  const { pair, lend, amount, collateral, days, rate } = trade
+  return {
+    offerType: lend ? 0 : 1,
+    lendingAsset: assets[pair.coin],
+    amount,
+    interestRateBps: BigInt(rate),
+    collateralAsset: assets[pair.pledge],
+    collateralAmount: collateral,
+    durationDays: BigInt(days),
+    assetType: 0,
+    tokenId: 0n,
+    quantity: 1n,
+    creatorRiskAndTermsConsent: true,
+    prepayAsset: zeroAddress,
+    collateralAssetType: 0,
+    collateralTokenId: 0n,
+    collateralQuantity: 0n,
+    allowsPartialRepay: true,
+    amountMax: amount,
+    interestRateBpsMax: BigInt(rate),
+    collateralAmountMax: collateral,
+    periodicInterestCadence: 0,
+    expiresAt: time + 604800n,
+    fillMode: 1,
+    allowsPrepayListing: false,
+    allowsParallelSale: false,
+    refinanceTargetLoanId: 0n,
+    useFullTermInterest: false,
+    lifecycleFlex: 0,
+    integrator: zeroAddress,
+    linkKind: 0,
+    linkMarginBps: 0,
+    rateFarFromAverageAcknowledged: acknowledge,
+  }
+}
+export async function execute(
+  r: Review,
+  progress: (s: string, hash?: Hex) => void,
+  revoke = false,
+  acknowledge = false,
+) {
+  const { trade, account, provider, stake, token } = r
+  const { client, wallet, guard } = clients(provider, account)
+  const send = sender(account, provider, progress)
+  if (revoke) return send('approve', [diamond, 0n], token)
+  const check = async () => {
+    const result = await prepare(trade, account, provider)
+    if (
+      r.stop ||
+      result.review.stop ||
+      result.review.setup !== r.setup ||
+      json(result.review.risk) !== json(r.risk) ||
+      result.review.digest !== r.digest ||
+      result.review.ltv !== r.ltv ||
+      result.review.cap !== r.cap ||
+      result.review.warning !== r.warning ||
+      result.review.time > r.time + 600n
+    )
+      throw Error('Terms or eligibility changed. Review again.')
+    return result
+  }
+  const { review, offer } = await check()
+  if (r.setup === 'Risk level' && r.risk)
+    return send('setVaultRiskTierChecked', [r.risk.level, r.risk.nonce, r.risk.version])
+  if (r.setup === 'Terms') return send('acceptTerms', [1, termsHash])
+  if (r.setup === 'Pair consent') return send('setIlliquidPairConsent', [pairId(trade), true])
+  if (r.setup === 'Strict pair acknowledgement') return send('setMidTierPairAck', [pairId(trade)])
+  if (acknowledge !== r.band.outside) throw Error('Confirm the unusual annual rate before continuing.')
+  if (review.allowance !== r.allowance) throw Error('Allowance changed. Review again.')
+  if (review.allowance !== stake) {
+    if (review.allowance !== 0n) throw Error('Reset the existing allowance before trading.')
+    await send('approve', [diamond, stake], token)
+    await check()
+  }
+  const deadline = r.time + 600n
+  if (!offer) return send('createOffer', [post(trade, r.time, acknowledge), deadline])
+  const values: Record<string, unknown> = {
+    ...offer,
+    acceptor: account,
+    offerCreator: offer.creator,
+    offerKey: keccak256(toHex(offer.id, { size: 32 })),
+    amount: trade.amount,
+    interestRateBps: BigInt(trade.rate),
+    linkedLoanId: 0n,
+    parallelSaleOrderHash: zeroHash,
+    riskAndTermsConsent: true,
+    acknowledgedIlliquidLendingAsset: zeroAddress,
+    acknowledgedIlliquidCollateralAsset: zeroAddress,
+    nonce: BigInt(toHex(crypto.getRandomValues(new Uint8Array(32)))),
+    deadline,
+    riskTermsHash: await client.readContract({ address: diamond, abi, functionName: 'getCurrentRiskTermsHash' }),
+    acceptorFull: false,
+    acceptorMaxCStar: 0n,
+    acceptorAllowFullDowngrade: false,
+    integrator: zeroAddress,
+    rateFarFromAverageAcknowledged: acknowledge,
+  }
+  await guard()
+  progress('Sign the exact loan terms in your wallet')
+  const message = Object.fromEntries(termsType.map(({ name }) => [name, values[name]]))
+  const signature = await wallet.signTypedData({
+    domain: { name: 'Vaipakam AcceptOffer', version: '1', chainId: chain.id, verifyingContract: diamond },
+    primaryType: 'AcceptTerms',
+    types: { AcceptTerms: termsType },
+    message,
+  })
+  await check()
+  return send('acceptOffer', [offer.id, message, signature])
+}
+
+export type Progress = (s: string, hash?: Hex) => void
+function sender(account: Address, provider: EIP1193Provider, progress: Progress) {
+  const { client, wallet, guard } = clients(provider, account)
+  async function send(functionName: string, args: unknown[], address: Address = diamond) {
+    await guard()
+    const { request } = await client.simulateContract({
+      address,
+      abi: (address === diamond ? abi : erc20Abi) as Abi,
+      functionName,
+      args,
+      account,
+    })
+    await guard()
+    progress('Confirm ' + functionName + ' in your wallet')
+    const hash = await wallet.writeContract(request)
+    progress('Waiting for confirmation', hash)
+    const result = await client.waitForTransactionReceipt({ hash, timeout: 120000 })
+    if (result.status !== 'success') throw Error('The transaction reverted. Check the receipt and token allowance.')
+    return hash
+  }
+  return send
+}
+
+type LiveLoan = {
+  id: bigint
+  status: number
+  assetType: number
+  collateralAssetType: number
+  principalAsset: Address
+  collateralAsset: Address
+  principal: bigint
+  collateralAmount: bigint
+  interestRateBps: bigint
+  allowsPartialRepay: boolean
+  borrowerTokenId: bigint
+  lenderTokenId: bigint
+}
+export type Position = { account: Address; pair: Pair; id: number; borrower: boolean; provider: EIP1193Provider }
+export async function inspect(p: Position, part = 0n) {
+  const { account, provider, pair } = p
+  const { client, guard } = clients(provider, account)
+  await guard()
+  const block = await client.getBlock({ blockTag: 'latest' })
+  const id = BigInt(p.id)
+  const read = <T>(functionName: string, ...args: unknown[]) =>
+    client.readContract({ address: diamond, abi, functionName, args, blockNumber: block.number }) as Promise<T>
+  const l = await read<LiveLoan>('getLoanDetails', id)
+  const token = assets[pair.coin]
+  if (
+    l.id !== id ||
+    l.assetType ||
+    l.collateralAssetType ||
+    l.principalAsset.toLowerCase() !== token.toLowerCase() ||
+    l.collateralAsset.toLowerCase() !== assets[pair.pledge].toLowerCase() ||
+    l.status > 1
+  )
+    throw Error('This position is closed or needs a different settlement flow.')
+  const holder = await client.readContract({
+    address: deployments['84532'].positionNFT as Address,
+    abi: [
+      {
+        type: 'function',
+        name: 'ownerOf',
+        stateMutability: 'view',
+        inputs: [{ type: 'uint256' }],
+        outputs: [{ type: 'address' }],
+      },
+    ],
+    functionName: 'ownerOf',
+    args: [p.borrower ? l.borrowerTokenId : l.lenderTokenId],
+    blockNumber: block.number,
+  })
+  if (holder.toLowerCase() !== account.toLowerCase()) throw Error('This wallet no longer holds the position.')
+  const allowance = await client.readContract({
+    address: token,
+    abi: erc20Abi,
+    functionName: 'allowance',
+    args: [account, diamond],
+    blockNumber: block.number,
+  })
+  let due = 0n,
+    maturity = 0n
+  if (l.status === 0) {
+    const deadlines = await read<bigint[]>('getLoanDeadlines', id)
+    maturity = deadlines[2]
+    if (part > 0n) {
+      const preview = await read<{ refusal: Hex; payerTotal: bigint }>('previewPartialRepay', id, part)
+      if (!l.allowsPartialRepay || preview.refusal !== '0x' || part >= l.principal)
+        throw Error('This partial amount is not permitted. Check the remaining balance or use full repayment.')
+      due = preview.payerTotal
+    } else due = await read<bigint>('calculateRepaymentAmount', id)
+    if (due <= 0n) throw Error('No valid payoff quote was returned.')
+  }
+  const cap = due ? due + (l.principal * l.interestRateBps * 600n) / 315360000000n + 1n : 0n
+  const held =
+    !p.borrower && l.status === 0 ? await read<[Address, bigint, Address, boolean]>('getHeldForLender', id) : undefined
+  return { p, l, token, id, part, allowance, cap, due, maturity, held, at: block.timestamp }
+}
+export type Payment = Awaited<ReturnType<typeof inspect>>
+export async function pay(r: Payment, progress: Progress) {
+  const { account, provider, borrower } = r.p
+  const send = sender(account, provider, progress)
+  async function check() {
+    const next = await inspect(r.p, r.part)
+    if (next.l.status !== r.l.status || next.l.principal !== r.l.principal || next.due > r.cap || next.at > r.at + 600n)
+      throw Error('The position or quote changed. Check again.')
+    return next
+  }
+  const current = await check()
+  if (current.l.status === 1) return send(borrower ? 'claimAsBorrower' : 'claimAsLender', [r.id])
+  if (!borrower) {
+    const held = current.held
+    if (!held || held[0].toLowerCase() !== r.token.toLowerCase() || !held[1] || !held[3] || json(held) !== json(r.held))
+      throw Error('The held payment changed. Check it again.')
+    return send('claimHeldForLender', [r.id])
+  }
+  if (current.allowance !== r.allowance || r.allowance !== 0n)
+    throw Error('Check ownership and reset the token allowance first.')
+  await send('approve', [diamond, r.cap], r.token)
+  await check()
+  return r.part ? send('repayPartial', [r.id, r.part]) : send('repayLoan', [r.id])
+}
+export function resetAllowance(account: Address, provider: EIP1193Provider, token: Address, progress: Progress) {
+  return sender(account, provider, progress)('approve', [diamond, 0n], token)
+}
+export async function cancelOrder(q: HeldOffer, account: Address, provider: EIP1193Provider, progress: Progress) {
+  const { client, guard } = clients(provider, account)
+  await guard()
+  const id = BigInt(q.id)
+  const blockNumber = await client.getBlockNumber()
+  const o = (await client.readContract({
+    address: diamond,
+    abi,
+    functionName: 'getOfferDetails',
+    args: [id],
+    blockNumber,
+  })) as Offer
+  const holder = (await client.readContract({
+    address: deployments['84532'].positionNFT as Address,
+    abi: positions as Abi,
+    functionName: 'holderOf',
+    args: [o.positionTokenId],
+    blockNumber,
+  })) as Address
+  if (
+    holder.toLowerCase() !== account.toLowerCase() ||
+    o.positionTokenId !== q.tokenId ||
+    o.refinanceTargetLoanId !== 0n ||
+    o.lendingAsset.toLowerCase() !== assets[q.pair.coin].toLowerCase() ||
+    o.collateralAsset.toLowerCase() !== assets[q.pair.pledge].toLowerCase() ||
+    o.id !== id ||
+    o.accepted ||
+    o.amountMax - o.amountFilled !== q.open ||
+    o.offerType !== (q.lender ? 0 : 1)
+  )
+    throw Error('Order changed. Refresh the listing first.')
+  return sender(account, provider, progress)('cancelOffer', [id])
+}
+
+export async function allowances(account: Address, provider: EIP1193Provider) {
+  const { client, guard } = clients(provider, account)
+  await guard()
+  const result = await Promise.all(
+    names.map(async (coin) => ({
+      coin,
+      amount: await client.readContract({
+        address: assets[coin],
+        abi: erc20Abi,
+        functionName: 'allowance',
+        args: [account, diamond],
+      }),
+    })),
+  )
+  await guard()
+  return result.filter((x) => x.amount > 0n)
+}
+
+export type HeldOffer = { id: number; tokenId: bigint; pair: Pair; open: bigint; lender: boolean; expired: boolean }
+function supported(a: Address, b: Address) {
+  return pairs.find((x) => x.coin === symbol(a) && x.pledge === symbol(b))
+}
+// Enumerate current holdings at one block. This deliberately ignores the
+// public index's expiry, maker Terms and opening-history filters.
+export async function inventory(account: Address, provider: EIP1193Provider) {
+  const { client, guard } = clients(provider, account)
+  await guard()
+  const block = await client.getBlock({ blockTag: 'latest' })
+  const read = <T>(functionName: string, ...args: unknown[]) =>
+    client.readContract({ address: diamond, abi, functionName, args, blockNumber: block.number }) as Promise<T>
+  const orders: HeldOffer[] = [],
+    loans: (Position & { status: number })[] = []
+  const limit = 40n
+  for (let start = 0n; ; start += limit) {
+    type Page = [bigint[], bigint[], bigint]
+    const [[ids, tokens, total], [loanIds, loanTokens]] = await Promise.all([
+      read<Page>('getUserPositionOffersPaginated', account, start, limit),
+      read<Page>('getUserPositionLoansPaginated', account, start, limit),
+    ])
+    const [items, views] = await Promise.all([
+      ids.length ? read<Offer[]>('getOffersWithState', ids) : [],
+      loanIds.length ? read<{ loan: LiveLoan }[]>('getLoansBatch', loanIds) : [],
+    ])
+    for (const [i, o] of items.entries()) {
+      const pair = supported(o.lendingAsset, o.collateralAsset)
+      if (
+        pair &&
+        !o.accepted &&
+        !o.assetType &&
+        !o.collateralAssetType &&
+        o.positionTokenId === tokens[i] &&
+        o.amountMax > o.amountFilled
+      )
+        orders.push({
+          pair,
+          id: Number(o.id),
+          tokenId: tokens[i],
+          open: o.amountMax - o.amountFilled,
+          lender: o.offerType === 0,
+          expired: !!o.expiresAt && o.expiresAt <= block.timestamp,
+        })
+    }
+    for (const [i, { loan: l }] of views.entries()) {
+      const pair = supported(l.principalAsset, l.collateralAsset)
+      if (
+        pair &&
+        !l.assetType &&
+        !l.collateralAssetType &&
+        (l.borrowerTokenId === loanTokens[i] || l.lenderTokenId === loanTokens[i])
+      )
+        loans.push({
+          account,
+          pair,
+          id: Number(l.id),
+          borrower: l.borrowerTokenId === loanTokens[i],
+          status: l.status,
+          provider,
+        })
+    }
+    if (start + limit >= total) break
+  }
+  await guard()
+  return { loans, orders }
+}
