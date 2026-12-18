@@ -1,5 +1,8 @@
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { CollateralConcentrationFacetABI } from '@vaipakam/contracts/abis';
+import type { Abi } from 'viem';
+import { type ReactNode, lazy, Suspense, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { collateralRoom, type Exposure } from './capacity';
 import { pairQuery } from './orders';
 import { useQuery } from '@tanstack/react-query';
 import type { SupportedChain } from '../../chain/chains';
@@ -27,7 +30,8 @@ function ChartUnavailable() {
 type Pair = Pick<Market, 'lending' | 'collateral'>;
 type Term = Pair & Pick<Market, 'durationDays'>;
 
-export function MarketDetail({ pair, chain, viewer, borrow, close, applyDate, dateFilter, initialDate }: {
+export function MarketDetail({ pair, chain, viewer, borrow, close, applyDate, dateFilter, initialDate, ticket }: {
+  ticket?: { sides: ReactNode; render: (days: number | null) => ReactNode };
   initialDate?: string;
   dateFilter?: { value: string; change: (v: string) => void };
   pair: Pair & Pick<PairMarket, 'days'>; chain: SupportedChain; viewer?: `0x${string}`; applyDate?: (date: string) => void; borrow: boolean; close: () => void;
@@ -56,32 +60,68 @@ export function MarketDetail({ pair, chain, viewer, borrow, close, applyDate, da
     <div className="market-bar">
       <small>{shortAddress(pair.lending)} / {shortAddress(pair.collateral)}</small>
       <Link to={'/orders?' + pairQuery(pair, chain.chainId, borrow, date)}>{text('orders.individual')}</Link>
-      {dateFilter && <Link className="btn btn-primary" to={borrow ? '/borrow' : '/lend'}
-        state={{ market: pairQuery(pair, chain.chainId, borrow, date).toString() }}>
-        {text(borrow ? 'orders.borrow' : 'orders.lend')}
-      </Link>}
+      {ticket && <a className="market-jump" href="#market-rates">{text('markets.agreedApr')}</a>}
       {viewer && !dateFilter && <a href={borrow ? '#borrownow-form-title' : '#lend-offer-open'}>{text(borrow ? 'markets.toBorrow' : 'markets.toLend')}</a>}
     </div>
-    <div className="market-bar market-window">
-      <label>{text(borrow ? 'markets.needUntil' : 'markets.dueBy')} <input type="date" data-testid="book-date"
-        min={dateForDays(clock, 1)} max={dateForDays(clock, WINDOW_MAX)} value={date} onChange={(e) => setDate(e.target.value)} /></label>
-      {date && <button type="button" className="btn" onClick={() => setDate('')}>{text('markets.clearDate')}</button>}
-      {windowDays && applyDate && <button className="btn btn-primary" type="button" onClick={() => {
-        applyDate(date);
-        requestAnimationFrame(() => document.getElementById(borrow ? 'borrownow-form-title' : 'autolend-form-title')?.scrollIntoView());
-      }}>{text(borrow ? 'markets.applyBorrow' : 'markets.applyLend')}</button>}
-    </div>
-    <p role="status">{!date ? text('markets.viewOnly') : windowDays ?
-      format(borrow ? 'markets.borrowWindow' : 'markets.lendWindow', { days: windowDays === 1 ? text('markets.oneDay') : format('markets.dayCount', { n: String(windowDays) }) }) : text('markets.waitDate')}</p>
-    {stale && <p role="status">{text('markets.partial')}</p>}
-    <div className="market-columns">
-      <div className="market-chart">
-        <History market={pair} windowDays={windowDays} />
+    <div className={ticket ? 'market-workspace' : 'market-stack'}>
+      <div className={ticket ? 'market-ticket' : 'market-stack'}>
+        {ticket?.sides}
+        <div className="market-bar market-window">
+          <label>{text(ticket ? 'markets.orderTerm' : borrow ? 'markets.needUntil' : 'markets.dueBy')} <input type="date" data-testid="book-date"
+            min={dateForDays(clock, 1)} max={dateForDays(clock, WINDOW_MAX)} value={date} onChange={(e) => setDate(e.target.value)} /></label>
+          {date && <button type="button" className="btn" onClick={() => setDate('')}>{text('markets.clearDate')}</button>}
+          {windowDays && applyDate && <button className="btn btn-primary" type="button" onClick={() => {
+            applyDate(date);
+            requestAnimationFrame(() => document.getElementById(borrow ? 'borrownow-form-title' : 'autolend-form-title')?.scrollIntoView());
+          }}>{text(borrow ? 'markets.applyBorrow' : 'markets.applyLend')}</button>}
+        </div>
+        <p role="status">{!date ? text(ticket ? 'markets.pickDate' : 'markets.viewOnly') : windowDays ?
+          format(borrow ? 'markets.borrowWindow' : 'markets.lendWindow', { days: windowDays === 1 ? text('markets.oneDay') : format('markets.dayCount', { n: String(windowDays) }) }) : text('markets.waitDate')}</p>
+        {ticket && <>
+          {windowDays && <div className="market-term">
+            <strong>{text('markets.duration')} · {windowDays === 1 ? text('markets.oneDay') : format('markets.dayCount', { n: String(windowDays) })}</strong>
+            <small>{text('markets.durationHintDate')}</small>
+          </div>}
+          <Capacity chain={chain} collateral={pair.collateral} />
+          {ticket.render(windowDays)}
+          <Link to={borrow ? '/borrow' : '/lend'} state={{ market: pairQuery(pair, chain.chainId, borrow, date).toString() }}>
+            {text(borrow ? 'markets.guidedBorrow' : 'markets.guidedLend')}
+          </Link>
+        </>}
       </div>
-      {date && !windowDays ? null :
-        <Depth chain={chain} market={market} windowDays={windowDays} borrow={borrow} viewer={viewer} />}
+      <div className="market-stack" id={ticket ? 'market-rates' : undefined}>
+        {stale && <p role="status">{text('markets.partial')}</p>}
+        <div className="market-columns">
+          <div className="market-chart">
+            <History market={pair} windowDays={windowDays} />
+          </div>
+          {date && !windowDays ? null :
+            <Depth chain={chain} market={market} windowDays={windowDays} borrow={borrow} viewer={viewer} />}
+        </div>
+      </div>
     </div>
   </section>;
+}
+
+function Capacity({ chain, collateral }: { chain: SupportedChain; collateral: Pair['collateral'] }) {
+  const { text, format } = useCopy();
+  const meta = useTokenMeta([collateral]).data;
+  const read = useChainRead(['marketExposure', collateral], c => c.readContract({
+    address: chain.diamondAddress, abi: CollateralConcentrationFacetABI as Abi,
+    functionName: 'getExposure', args: [collateral],
+  }) as Promise<Exposure>, { chain });
+  const room = collateralRoom(read.data, read.error !== null);
+  if (room === 'stopped') return <div className="market-stop" role="alert">
+    <strong>{format('markets.capacityStopped', { asset: assetName(collateral, meta) })}</strong>
+    {read.error !== null && <p>{text('markets.capacityRefreshFailed')}</p>}
+  </div>;
+  return <details className="market-capacity">
+    <summary>{text('markets.capacity')} ⓘ
+      <strong>{room === null ? text('markets.capacityUnknown') : room === 0n ? text('markets.capacityFull') :
+        format('markets.capacityLeft', { amount: tokenAmount(room, collateral, meta, format, true) })}</strong>
+    </summary>
+    <p>{text('markets.capacityInfo')}</p>
+  </details>;
 }
 
 function History({ market, windowDays }: { market: Pair; windowDays: number | null }) {
