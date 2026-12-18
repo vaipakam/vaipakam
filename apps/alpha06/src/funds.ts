@@ -1,0 +1,96 @@
+import { outcome } from './receipt.ts'
+import { erc20Abi, parseAbi, isAddressEqual, type Abi, type Address, type EIP1193Provider } from 'viem'
+import depository from '@vaipakam/contracts/abis/VaultDepositoryFacet.json'
+import payouts from '@vaipakam/contracts/abis/VaultPayoutFacet.json'
+import { clients, diamond, type Progress } from './protocol.ts'
+import { assets, names, symbol, type SymbolName } from './model.ts'
+
+const abi = [...depository, ...payouts, ...parseAbi(['function paused() view returns (bool)'])] as Abi
+type Row = {
+  user: Address
+  recipient: Address
+  asset: Address
+  state: number
+  kind: number
+  tokenId: bigint
+  amount: bigint
+  releaseAt: bigint
+}
+export type Funds = { account: Address; provider: EIP1193Provider; coin: SymbolName; amount: bigint; id?: bigint }
+
+export async function balances(account: Address, provider: EIP1193Provider) {
+  const { client, guard } = clients(provider, account)
+  await guard()
+  const { number: blockNumber, timestamp } = await client.getBlock({ blockTag: 'latest' })
+  const read = <T>(functionName: string, ...args: unknown[]) =>
+    client.readContract({ address: diamond, abi, blockNumber, functionName, args }) as Promise<T>
+  const [tokens, ids] = await Promise.all([
+    Promise.all(
+      names.map(async (coin) => {
+        const address = assets[coin]
+        const [wallet, free] = await Promise.all([
+          client.readContract({ address, abi: erc20Abi, blockNumber, functionName: 'balanceOf', args: [account] }),
+          read<bigint>('withdrawableNow', account, 0, address, 0n),
+        ])
+        return { coin, wallet, free }
+      }),
+    ),
+    read<bigint[]>('getPendingPayoutIds', account),
+  ])
+  const rows = await Promise.all(ids.map((id) => read<Row>('getPendingPayout', id)))
+  const queue = rows.flatMap((row, i) => {
+    const coin = symbol(row.asset)
+    return coin && own(row, account) ? [{ id: ids[i], coin, amount: row.amount, releaseAt: row.releaseAt }] : []
+  })
+  await guard()
+  return { tokens, queue, timestamp, provider, other: ids.length - queue.length }
+}
+function own(row: Row, account: Address) {
+  return (
+    row.state === 1 &&
+    row.kind === 0 &&
+    row.tokenId === 0n &&
+    isAddressEqual(row.user, account) &&
+    isAddressEqual(row.recipient, account)
+  )
+}
+async function check({ account, provider, coin, amount, id }: Funds) {
+  const { client, guard, wallet } = clients(provider, account)
+  await guard()
+  const asset = assets[coin]
+  if (amount <= 0n || (await client.readContract({ address: diamond, abi, functionName: 'paused' })))
+    throw Error('Unavailable')
+  const release = id !== undefined
+  if (release) {
+    const row = (await client.readContract({
+      address: diamond,
+      abi,
+      functionName: 'getPendingPayout',
+      args: [id],
+    })) as Row
+    if (!own(row, account) || !isAddressEqual(row.asset, asset) || row.amount !== amount) throw Error('Payout changed')
+  }
+  const { request, result } = await client.simulateContract({
+    address: diamond,
+    abi,
+    account,
+    functionName: release ? 'releasePayout' : 'withdrawFromVault',
+    args: release ? [id] : [account, 0, asset, 0n, amount, account],
+  })
+  await guard()
+  if (typeof result !== 'bigint' || (release && (result <= 0n || result > amount))) throw Error('Unavailable')
+  return { client, wallet, request, expected: release ? result : result === 0n ? amount : 0n }
+}
+export async function estimate(f: Funds) {
+  return (await check(f)).expected
+}
+export async function move(f: Funds, expected: bigint, progress: Progress) {
+  const next = await check(f)
+  if (next.expected !== expected) throw Error('Preview changed')
+  progress('Confirm in your wallet')
+  const hash = await next.wallet.writeContract(next.request)
+  progress('Waiting for confirmation', hash)
+  const receipt = await next.client.waitForTransactionReceipt({ hash, timeout: 120000 })
+  if (receipt.status !== 'success') return 'Transaction reverted. Close and refresh your balances.'
+  return outcome(f, receipt.logs, diamond)
+}

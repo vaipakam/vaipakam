@@ -1,3 +1,4 @@
+import { Balances } from './Balances.tsx'
 import { useEffect, useState } from 'react'
 import type { Address, Hex } from 'viem'
 import { assets, type Feed, exact, parse, pct, short } from './model.ts'
@@ -43,16 +44,17 @@ export function Portfolio({ feed, account }: { feed?: Feed; account: Address }) 
   const [target, select] = useState<Position | HeldOffer>()
   return (
     <>
-      <p>
-        Holdings for {short(account)} · Current position tokens on Base Sepolia. Loan history is indexed separately.
-      </p>
+      <div className="between">
+        <p>{short(account)} · Base Sepolia</p>
+        <button onClick={() => reload((x) => x + 1)}>Refresh portfolio</button>
+      </div>
+      <Balances account={account} refresh={nonce} changed={() => reload((x) => x + 1)} />
       <Approvals account={account} />
       <div className="between section">
         <h2>Current positions</h2>
-        <button onClick={() => reload((x) => x + 1)}>Refresh holdings</button>
       </div>
       {error ? (
-        <p role="alert">Could not verify your positions. Refresh your holdings.</p>
+        <p role="alert">Could not verify your positions. Refresh your portfolio.</p>
       ) : !items ? (
         <p>Reading position tokens…</p>
       ) : (
@@ -150,7 +152,7 @@ function Manage({ target, account, close }: { target: Position | HeldOffer; acco
       status(
         action === 'reset'
           ? 'Allowance reset. Close and reopen to continue.'
-          : 'Confirmed. The index may take a few minutes to catch up.',
+          : 'Confirmed. Close to refresh your positions and vault balances.',
       )
       if (action === 'reset') quote(undefined)
     } catch (e) {
@@ -169,7 +171,7 @@ function Manage({ target, account, close }: { target: Position | HeldOffer; acco
         <>
           <p>
             Cancel the unfilled part of your {target.pair.id} order for {exact(target.open)} {target.pair.coin}? Any
-            existing loans continue. Refunds may be held by the protocol.
+            existing loans continue. Check your vault for released funds after cancellation.
           </p>
           <button disabled={busy} onClick={() => run('confirm')}>
             Confirm cancellation

@@ -143,3 +143,12 @@ export function weighted(history: Loan[]) {
   const total = loans.reduce((a, l) => a + BigInt(l.initPrincipal), 0n)
   return total ? Number(loans.reduce((a, l) => a + BigInt(l.initPrincipal) * BigInt(l.initRateBps), 0n) / total) : null
 }
+
+// Never round spendable balances up. Transaction inputs always use exact().
+export function compactBalance(amount: bigint) {
+  const value = exact(amount)
+  const [whole, fraction = ''] = value.split('.')
+  if (fraction.length <= 6) return value
+  if (amount < 1000000000000n) return '<0.000001'
+  return '≈ ' + whole + ('.' + fraction.slice(0, 6)).replace(/0+$/, '').replace(/\.$/, '')
+}

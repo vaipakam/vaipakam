@@ -976,3 +976,34 @@ dd {
     display: none;
   }
 }
+.funds {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin: 18px 0;
+}
+.funds strong {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 17px;
+}
+.funds dl {
+  margin: 18px 0 0;
+}
+.funds dl > div {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.funds dd,
+.destination {
+  overflow-wrap: anywhere;
+}
+.funds dl > div:first-child dd {
+  color: var(--green);
+}
+@media (max-width: 1000px) {
+  .funds {
+    grid-template-columns: 1fr;
+  }
+}

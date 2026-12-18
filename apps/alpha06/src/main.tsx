@@ -223,8 +223,8 @@ function App() {
                 funds arrive in the protocol vault.
               </p>
               <p>
-                Use Portfolio to repay, collect payouts or cancel an order. Claims go to your vault. Withdrawals require
-                separate vault access.
+                Use Portfolio to repay, collect payouts or cancel an order. Claims go to your vault. Withdraw available
+                tokens from Your funds in Portfolio.
               </p>
             </>
           ) : dialog === 'Wallet' ? (

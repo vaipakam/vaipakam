@@ -1,0 +1,52 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { encodeEventTopics, encodeAbiParameters, parseAbiParameters, type TransactionReceipt } from 'viem'
+import { assets, compactBalance } from '../src/model.ts'
+import { events, outcome } from '../src/receipt.ts'
+
+const account = assets.mUSDC,
+  asset = assets.tLIQ,
+  diamond = assets.mWETH
+const f = { account, coin: 'tLIQ', amount: 10n ** 18n } as const
+test('display truncates without promising an extra unit', () => {
+  assert.equal(compactBalance(0n), '0')
+  assert.equal(compactBalance(1n), '<0.000001')
+  assert.equal(compactBalance(1999999999999999999n), '≈ 1.999999')
+  assert.equal(compactBalance(200604000000000000000n), '200.604')
+})
+test('only a matching vault event confirms a withdrawal or queue entry', () => {
+  const logs = (queued: boolean) =>
+    [
+      {
+        address: diamond,
+        topics: encodeEventTopics({ abi: events, eventName: 'VaultWithdrawRequested', args: { account, asset } }),
+        data: encodeAbiParameters(parseAbiParameters('uint8,uint256,uint256,address,bool'), [
+          0,
+          0n,
+          f.amount,
+          account,
+          queued,
+        ]),
+      },
+    ] as TransactionReceipt['logs']
+  assert.match(outcome(f, logs(true), diamond), /Queued/)
+  assert.match(outcome(f, logs(false), diamond), /processed/)
+  assert.match(outcome(f, logs(false), asset), /Verify/)
+  assert.match(outcome({ ...f, amount: 1n }, logs(true), diamond), /Verify/)
+})
+test('a partial release reports remaining funds only for the reviewed payout', () => {
+  const logs = [
+    {
+      address: diamond,
+      topics: encodeEventTopics({ abi: events, eventName: 'PayoutPartlyReleased', args: { account, id: 12n, asset } }),
+      data: encodeAbiParameters(parseAbiParameters('uint256,uint256,uint256,address'), [
+        f.amount / 2n,
+        f.amount / 2n,
+        f.amount / 2n,
+        account,
+      ]),
+    },
+  ] as TransactionReceipt['logs']
+  assert.match(outcome({ ...f, id: 12n }, logs, diamond), /0.5 tLIQ delivered.*0.5 still queued/)
+  assert.match(outcome({ ...f, id: 13n }, logs, diamond), /Verify/)
+})
