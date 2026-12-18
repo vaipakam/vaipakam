@@ -1,3 +1,4 @@
+import { Slider } from './Slider.tsx'
 import { useEffect, useState } from 'react'
 import { Repeat2 } from 'lucide-react'
 import type { Address, Hex } from 'viem'
@@ -5,7 +6,8 @@ import { automatic, previewAuto, sendAuto, type Data, type Action, type Rule } f
 import { exact, names, pairs, parse, pct, symbol, type SymbolName } from './model.ts'
 import { Dialog, Token } from './ui.tsx'
 import { EndDate, type DateChoice } from './EndDate.tsx'
-import { lendingWindow } from './planning.ts'
+import { PairAccess, useAccess } from './PairAccess.tsx'
+import { lendingWindow, termDays } from './planning.ts'
 import { assets, type Pair } from './model.ts'
 import { explorer } from './protocol.ts'
 function Stops({ data }: { data: Data }) {
@@ -73,7 +75,7 @@ export function Auto({ account, refresh, changed }: { account: Address; refresh:
     </details>
   )
 }
-type MarketChoice = DateChoice & { pair: Pair }
+type MarketChoice = DateChoice & { pair: Pair; ready: boolean }
 export function MarketAuto({ account, ...market }: MarketChoice & { account: Address }) {
   const [refresh, bump] = useState(0)
   return (
@@ -157,6 +159,7 @@ function Asset({
           Take back
         </button>
       </div>
+      <Slider label={coin + ' unlent'} max={data.available} value={input} set={value} />
       <NewRule data={data} choose={choose} market={market} />
       {market && (
         <p>
@@ -222,6 +225,8 @@ function NewRule({ data, choose, market }: { market?: MarketChoice; data: Data; 
     [shorter, shorten] = useState(''),
     [continuous, repeat] = useState(false)
   const [cap, min, rate, ltv] = fields
+  const [expanded, expand] = useState(false)
+  const local = useAccess(pair, !market && expanded ? data.account : undefined)
   const until = market?.date ?? custom
   const term = lendingWindow(continuous, until, shorter, Number(data.timestamp) * 1000)
   const full = data.rules.filter((r) => symbol(r.collateralAsset) === pair.pledge).length >= 8
@@ -235,7 +240,7 @@ function NewRule({ data, choose, market }: { market?: MarketChoice; data: Data; 
     ltv: Number(parse(ltv, 2)),
   }
   return (
-    <details className="match" open={market && !full}>
+    <details className="match" onToggle={(e) => expand(e.currentTarget.open)} open={market && !full}>
       <summary>New Auto-lend rule</summary>
       <p>
         Use a priced collateral asset. The loan to value limit caps how much someone can borrow against their
@@ -253,6 +258,7 @@ function NewRule({ data, choose, market }: { market?: MarketChoice; data: Data; 
           </select>
         </label>
       )}
+      {!market && expanded && <PairAccess key={pair.id} state={local} account={data.account} />}
       {full && <p role="alert">All eight rules are in use for this pair. Manage your existing rules below.</p>}
       <div className="switch section">
         {[false, true].map((on) => (
@@ -289,6 +295,13 @@ function NewRule({ data, choose, market }: { market?: MarketChoice; data: Data; 
           />
         </span>
       </label>
+      <Slider
+        label="Loan length"
+        unit="days"
+        max={BigInt(continuous ? 365 : termDays(until, Number(data.timestamp) * 1000) || 0)}
+        value={shorter}
+        set={shorten}
+      />
       {shorter && !term && (
         <p role="alert">{continuous ? 'Choose 1–365 whole days.' : 'Use whole days within the selected window.'}</p>
       )}
@@ -301,33 +314,52 @@ function NewRule({ data, choose, market }: { market?: MarketChoice; data: Data; 
       <div className="funds">
         {['Maximum lent at once', 'Minimum per loan', 'Minimum APR (%)', 'Maximum loan to value (%)'].map(
           (title, i) => (
-            <label key={title}>
-              {title}
-              <span className="input">
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={fields[i]}
-                  onChange={(e) => update(fields.map((v, k) => (k === i ? e.target.value : v)))}
-                />
-              </span>
-            </label>
+            <div key={title}>
+              <label>
+                {title}
+                <span className="input">
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={fields[i]}
+                    onChange={(e) => update(fields.map((v, k) => (k === i ? e.target.value : v)))}
+                  />
+                </span>
+              </label>
+              <Slider
+                label={['Unlent balance', 'Loan cap', 'APR', 'Loan to value'][i]}
+                max={[data.available, parse(cap), 10000n, BigInt(limit || 0)][i]}
+                min={i < 2 ? data.minimum || 1n : 1n}
+                unit={i >= 2 ? '%' : 'tokens'}
+                value={fields[i]}
+                set={(s) => update(fields.map((v, k) => (k === i ? s : v)))}
+              />
+            </div>
           ),
         )}
       </div>
       <p>
+        {!!data.minimum && (
+          <>
+            Current minimum per loan · {exact(data.minimum)} {data.coin}.{' '}
+          </>
+        )}{' '}
         Set a minimum below your cap to allow smaller loans. Borrowers can repay in parts. Interest can cover the full
         term or only the time borrowed.
       </p>
       <button
         disabled={
+          !(market?.ready ?? local.ready) ||
           full ||
           !limit ||
           !data.enabled ||
           !plan ||
           !plan.min ||
+          plan.min < (data.minimum ?? 0n) ||
           plan.min > plan.cap ||
           !plan.rate ||
+          plan.rate > 10000 ||
+          plan.ltv > limit ||
           !plan.days ||
           !plan.ltv
         }

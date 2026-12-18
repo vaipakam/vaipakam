@@ -26,6 +26,7 @@ const abi = [
   ...parseAbi([
     'function getProtection(address) view returns(address,bool,uint64)',
     'function getPendingPayoutIds(address) view returns(uint256[])',
+    'function getAmountForNumeraireValue(address,uint256,bool) view returns(uint256)',
     'function paused() view returns(bool)',
   ]),
   ...priceGuard,
@@ -110,6 +111,9 @@ async function snapshot(key: Key) {
       })
     }
   }
+  const minimum = await read<bigint>('getMinIntentFillNumeraire')
+    .then((value) => read<bigint>('getAmountForNumeraireValue', asset, value, true))
+    .catch(() => undefined)
   const limits: Record<string, number> = {}
   const stops: Record<string, string> = {}
   const otherAssets = [
@@ -139,7 +143,7 @@ async function snapshot(key: Key) {
   )
   await guard()
   return {
-    data: { ...key, available, enabled, rules, timestamp, limits, stops },
+    data: { ...key, minimum, available, enabled, rules, timestamp, limits, stops },
     read,
     client,
     wallet,
