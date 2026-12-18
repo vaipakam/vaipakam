@@ -484,8 +484,9 @@ function Manage({ target, account, close }: { target: Holding | HeldOffer; accou
           ) : r.l.status === 1 ? (
             <>
               <p>
-                Repaid. Claim your {position.borrower ? 'remaining funds' : 'payout'} into your vault. This closes your
-                position and burns its token. Withdrawal is separate.
+                Loan repaid. Funds are reserved for the holder of this position NFT. Claiming releases the funds to your
+                vault and retires the NFT. You can keep them there or withdraw to your wallet. Account protection can
+                delay withdrawal.
               </p>
               <button disabled={busy} onClick={() => run('confirm')}>
                 Claim to vault
@@ -583,6 +584,18 @@ function Manage({ target, account, close }: { target: Holding | HeldOffer; accou
         </>
       )}
       {msg && <p role="status">{msg}</p>}
+      {done && r?.l.status === 1 && (
+        <button
+          className="primary"
+          onClick={() => {
+            close()
+            if (location.hash === '#/portfolio/funds') document.getElementById('vault-funds')?.scrollIntoView()
+            else location.hash = '#/portfolio/funds'
+          }}
+        >
+          View vault funds
+        </button>
+      )}
       {done && (
         <p>
           <a href="#/activity/mine" onClick={close}>

@@ -1,3 +1,4 @@
+import { localTime } from './waitTime.ts'
 import { checkedQuote, type Change, type Snapshot } from './marketChanges.ts'
 import { confirmed, confirmations } from './confirmations.ts'
 import borrowing from '@vaipakam/contracts/abis/BorrowingFacet.json'
@@ -95,6 +96,7 @@ export type Review = {
   ltv?: bigint
   cap?: bigint
   stop?: string
+  unlock?: bigint
   room?: bigint
   digest: string
   provider: EIP1193Provider
@@ -635,11 +637,7 @@ export async function inspect(p: Position, part = 0n, purpose: Purpose = 'Full r
       if (!adding) {
         const [code, opens] = await read<[number, bigint]>('holderStepBlocker', id, account)
         if (code === 2)
-          throw Error(
-            'Vault repayments unlock ' +
-              new Date(Number(opens) * 1000).toLocaleString() +
-              '. You can pay from your wallet now.',
-          )
+          throw Error('Vault repayments unlock ' + localTime(opens) + '. You can pay from your wallet now.')
         if (code) throw Error('Vault repayments are locked. Try your wallet instead.')
       }
       available = await ownFunds(client, account, token, block.number)
@@ -1041,7 +1039,7 @@ async function checkPending(
   }
 }
 
-async function accessAt(
+export async function accessAt(
   pair: Pair,
   account: Address,
   read: Reader,
@@ -1069,7 +1067,7 @@ async function accessAt(
       read<bigint>('getVaultRiskTierVersion', account),
     ])
     if (level >= need && unlock > time && accepted >= version)
-      return { ...state, unlock, stop: 'Your risk level is waiting for the protocol delay.' }
+      return { ...state, unlock, stop: 'Your higher risk tier is pending.' }
     return { ...state, setup: 'Risk level', risk: { level: need, nonce, version } }
   }
   if (need === 1 && (await read<boolean>('midTierStrictBlocked', account, pid))) {
@@ -1095,9 +1093,9 @@ async function accessAt(
 }
 
 export async function marketAccess(pair: Pair, account: Address, provider: EIP1193Provider) {
-  const { client, guard } = clients(provider, account)
+  const { client, guard, latest } = clients(provider, account)
   await guard()
-  const block = await client.getBlock({ blockTag: 'latest' })
+  const block = await latest()
   const read: Reader = <T>(functionName: string, ...args: unknown[]) =>
     client.readContract({ address: diamond, abi, functionName, args, blockNumber: block.number }) as Promise<T>
   const balance = (address: Address) =>
