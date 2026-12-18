@@ -1066,12 +1066,6 @@ summary svg {
 .endDate .input {
   margin-bottom: 4px;
 }
-.endDate input[type='range'] {
-  accent-color: var(--green);
-  width: 100%;
-  margin: 6px 0;
-  cursor: pointer;
-}
 .endDate .between button {
   min-height: 24px;
   padding: 0;
@@ -1084,6 +1078,9 @@ summary svg {
   grid-template-columns: repeat(3, 1fr);
   gap: 4px;
   margin-top: 10px;
+}
+.milestones:has(> :nth-child(4):last-child) {
+  grid-template-columns: repeat(2, 1fr);
 }
 .milestones small {
   font-size: 10px;
@@ -1213,7 +1210,4 @@ summary svg {
 }
 .ticket .match {
   margin-top: 6px;
-}
-.endDate input[type='range'] {
-  min-height: 26px;
 }

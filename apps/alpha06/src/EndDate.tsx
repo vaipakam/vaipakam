@@ -4,9 +4,8 @@ export type DateChoice = { date: string; setDate: (date: string) => void }
 export function EndDate({ date, setDate, label }: DateChoice & { label: string }) {
   const now = Date.now()
   const dates = settlementDates(now)
-  const index = dates.findIndex((v) => v.date === date) + 1
   const days = termDays(date, now)
-  const caption = index ? dates[index - 1].label : date ? 'Custom date' : 'No date selected'
+  const caption = dates.find((v) => v.date === date)?.label ?? (date ? 'Custom date' : 'Common dates')
   const short = (day: string) =>
     new Date(day).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
   return (
@@ -32,18 +31,7 @@ export function EndDate({ date, setDate, label }: DateChoice & { label: string }
           </button>
         )}
       </div>
-      <input
-        type="range"
-        min={0}
-        max={dates.length}
-        step={1}
-        value={index}
-        aria-label="Common repayment dates"
-        aria-valuetext={caption + ' ' + date}
-        onChange={(e) => setDate(dates[Number(e.target.value) - 1]?.date ?? '')}
-      />
-
-      <div className="milestones">
+      <div className="milestones" role="group" aria-label="Common repayment dates">
         {dates.map((v) => (
           <button
             type="button"
