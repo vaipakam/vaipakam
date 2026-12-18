@@ -1,7 +1,12 @@
 import { settlementDates, termDays, utcDate } from './planning.ts'
 
 export type DateChoice = { date: string; setDate: (date: string) => void }
-export function EndDate({ date, setDate, label }: DateChoice & { label: string }) {
+export function EndDate({
+  date,
+  setDate,
+  label,
+  optional = false,
+}: DateChoice & { label: string; optional?: boolean }) {
   const now = Date.now()
   const dates = settlementDates(now)
   const days = termDays(date, now)
@@ -25,9 +30,9 @@ export function EndDate({ date, setDate, label }: DateChoice & { label: string }
       </label>
       <div className="between">
         <small>{caption}</small>
-        {date && (
-          <button type="button" onClick={() => setDate('')}>
-            Clear
+        {(date || optional) && (
+          <button type="button" aria-pressed={optional ? !date : undefined} onClick={() => setDate('')}>
+            {optional ? 'Any term' : 'Clear'}
           </button>
         )}
       </div>

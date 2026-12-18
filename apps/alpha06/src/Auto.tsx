@@ -5,7 +5,7 @@ import { automatic, previewAuto, sendAuto, type Data, type Action, type Rule } f
 import { exact, names, pairs, parse, pct, symbol, type SymbolName } from './model.ts'
 import { Dialog, Token } from './ui.tsx'
 import { EndDate, type DateChoice } from './EndDate.tsx'
-import { termDays } from './planning.ts'
+import { lendingWindow } from './planning.ts'
 import { assets, type Pair } from './model.ts'
 import { explorer } from './protocol.ts'
 function Stops({ data }: { data: Data }) {
@@ -219,21 +219,20 @@ function NewRule({ data, choose, market }: { market?: MarketChoice; data: Data; 
   const [pair, set] = useState(market?.pair ?? options[0]),
     [fields, update] = useState(['', '', '', '45']),
     [custom, change] = useState(''),
-    [shorter, shorten] = useState('')
+    [shorter, shorten] = useState(''),
+    [continuous, repeat] = useState(false)
   const [cap, min, rate, ltv] = fields
   const until = market?.date ?? custom
-  const windowDays = termDays(until, Number(data.timestamp) * 1000)
-  const days = shorter ? Math.min(windowDays, Number(parse(shorter, 0))) : windowDays
+  const term = lendingWindow(continuous, until, shorter, Number(data.timestamp) * 1000)
   const full = data.rules.filter((r) => symbol(r.collateralAsset) === pair.pledge).length >= 8
   const limit = data.limits[assets[pair.pledge].toLowerCase()]
-  const plan = {
+  const plan = term && {
+    ...term,
     pair,
     cap: parse(cap),
     min: parse(min),
     rate: Number(parse(rate, 2)),
     ltv: Number(parse(ltv, 2)),
-    days,
-    until: BigInt(Math.floor(Date.parse(until + 'T23:59:59Z') / 1000) || 0),
   }
   return (
     <details className="match" open={market && !full}>
@@ -255,7 +254,44 @@ function NewRule({ data, choose, market }: { market?: MarketChoice; data: Data; 
         </label>
       )}
       {full && <p role="alert">All eight rules are in use for this pair. Manage your existing rules below.</p>}
-      <EndDate label="Latest agreed maturity" date={until} setDate={market?.setDate ?? change} />
+      <div className="switch section">
+        {[false, true].map((on) => (
+          <button
+            key={String(on)}
+            aria-pressed={continuous === on}
+            onClick={() => {
+              if (on === continuous) return
+              repeat(on)
+              shorten('')
+              if (on) (market?.setDate ?? change)('')
+            }}
+          >
+            {on ? 'No end date' : 'End by date'}
+          </button>
+        ))}
+      </div>
+      {continuous ? (
+        <p>
+          Keep matching until you stop the rule. Eligible returns can be lent again automatically. You can take back
+          only unlent funds.
+        </p>
+      ) : (
+        <EndDate label="Latest agreed maturity" date={until} setDate={market?.setDate ?? change} />
+      )}
+      <label>
+        {continuous ? 'Longest loan (days)' : 'Optional shorter limit (days)'}
+        <span className="input">
+          <input
+            inputMode="numeric"
+            placeholder={continuous ? '1–365' : 'Use full window'}
+            value={shorter}
+            onChange={(e) => shorten(e.target.value)}
+          />
+        </span>
+      </label>
+      {shorter && !term && (
+        <p role="alert">{continuous ? 'Choose 1–365 whole days.' : 'Use whole days within the selected window.'}</p>
+      )}
       <p>
         {data.stops[assets[pair.pledge].toLowerCase()] ??
           (limit
@@ -279,38 +315,23 @@ function NewRule({ data, choose, market }: { market?: MarketChoice; data: Data; 
           ),
         )}
       </div>
-      <label>
-        Optional shorter limit (days)
-        <span className="input">
-          <input
-            inputMode="numeric"
-            placeholder="Use full window"
-            value={shorter}
-            onChange={(e) => shorten(e.target.value)}
-          />
-        </span>
-      </label>
       <p>
-        Shorter loans qualify until the end date. Set a minimum per loan to allow smaller fills. Your minimum must fit
-        the cap and protocol minimum.
+        Set a minimum below your cap to allow smaller loans. Borrowers can repay in parts. Interest can cover the full
+        term or only the time borrowed.
       </p>
-      {shorter && (!days || Number(shorter) > windowDays) && (
-        <p role="alert">Use whole days within the selected window.</p>
-      )}
       <button
         disabled={
           full ||
           !limit ||
           !data.enabled ||
-          !plan.until ||
+          !plan ||
           !plan.min ||
           plan.min > plan.cap ||
           !plan.rate ||
           !plan.days ||
-          Number(shorter) > windowDays ||
           !plan.ltv
         }
-        onClick={() => choose({ kind: 'Create rule', plan })}
+        onClick={() => plan && choose({ kind: 'Create rule', plan })}
       >
         Review rule
       </button>
@@ -323,7 +344,8 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
     [busy, wait] = useState(false),
     [hash, track] = useState<Hex>(),
     [agree, accept] = useState(false),
-    [ack, check] = useState(false)
+    [ack, check] = useState(false),
+    [recycle, consent] = useState(false)
   const p = 'plan' in action ? action.plan : undefined
   async function run() {
     if (busy || hash) return
@@ -348,6 +370,7 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
       set(undefined)
       accept(false)
       check(false)
+      consent(false)
       status(
         sent
           ? 'Check the receipt before trying again.'
@@ -390,12 +413,15 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
                 Lend up to {exact(p.cap)} {data.coin} · At least {exact(p.min)} per loan · {p.pair.pledge} collateral
               </p>
               <p>
-                {pct(p.rate)} minimum gross APR · {pct(p.ltv)} max loan to value · Up to {p.days} days · Agreed maturity
-                by {new Date(Number(p.until) * 1000).toUTCString()}
+                {pct(p.rate)} minimum gross APR · {pct(p.ltv)} max loan to value · Up to {p.days} days per loan ·{' '}
+                {p.continuous ? 'No end date' : 'Agreed maturity by ' + new Date(Number(p.until) * 1000).toUTCString()}
               </p>
               <p>
                 Anyone can match this rule against your shared balance after the waiting period. Allows full-term and
-                pro-rata interest and partial repayment. Reinvestment starts off. Turn it on separately.
+                pro-rata interest and partial repayment.{' '}
+                {p.continuous
+                  ? 'Reinvestment starts on. You can turn it off separately. Stopping the rule leaves existing loans in place.'
+                  : 'Reinvestment starts off. Turn it on separately.'}
               </p>
             </>
           )}
@@ -416,6 +442,12 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
           )}
           {preview && (
             <>
+              {p?.continuous && (
+                <label className="check">
+                  <input type="checkbox" checked={recycle} onChange={(e) => consent(e.target.checked)} />I allow ongoing
+                  matching and reinvestment of eligible returns into my shared balance.
+                </label>
+              )}
               {preview.warning && (
                 <label className="check">
                   <input type="checkbox" checked={ack} onChange={(e) => check(e.target.checked)} />
@@ -430,7 +462,7 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
           )}
           <button
             className="primary"
-            disabled={busy || (!!preview && (!agree || (!!preview.warning && !ack)))}
+            disabled={busy || (!!preview && (!agree || (!!preview.warning && !ack) || (!!p?.continuous && !recycle)))}
             onClick={run}
           >
             {!preview

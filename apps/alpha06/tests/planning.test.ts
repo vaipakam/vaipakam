@@ -175,3 +175,16 @@ test('Sunday is strictly in the future and does not repeat a milestone', () => {
   assert.deepEqual(same[0], { date: '2027-01-31', label: 'Month-end' })
   assert.equal(same.filter((s) => s.date === '2027-01-31').length, 1)
 })
+
+import { lendingWindow } from '../src/planning.ts'
+test('a missing or expired date cannot turn on continuous lending', () => {
+  const now = Date.parse('2027-01-01T16:00Z')
+  for (const bad of ['', '2027-01-01', '2026-12-31', '2027-02-30'])
+    assert.equal(lendingWindow(false, bad, '5', now), undefined)
+  const until = BigInt(Date.parse('2027-01-15T23:59:59Z') / 1000)
+  assert.deepEqual(lendingWindow(false, '2027-01-15', '', now), { continuous: false, days: 14, until })
+  assert.deepEqual(lendingWindow(false, '2027-01-15', '7', now), { continuous: false, days: 7, until })
+  assert.equal(lendingWindow(false, '2027-01-15', '15', now), undefined)
+  for (const bad of ['', '0', '-1', '1.2', '1e2', '366']) assert.equal(lendingWindow(true, '', bad, now), undefined)
+  assert.deepEqual(lendingWindow(true, '', '365', now), { continuous: true, days: 365, until: 0n })
+})

@@ -135,3 +135,11 @@ export function settlementDates(now: number) {
   if (!stops.some((s) => s.date === sunday)) stops.push({ date: sunday, label: 'Weekend' })
   return stops.sort((a, b) => a.date.localeCompare(b.date))
 }
+
+// Only an explicit continuous rule can send the zero cutoff to the contract.
+export function lendingWindow(continuous: boolean, date: string, maximum: string, now: number) {
+  const limit = continuous ? 365 : termDays(date, now)
+  const days = maximum ? (/^[1-9]\d{0,2}$/.test(maximum) ? Number(maximum) : 0) : continuous ? 0 : limit
+  if (!(days >= 1 && days <= limit)) return
+  return { continuous, days, until: continuous ? 0n : BigInt(Date.parse(date + 'T23:59:59Z') / 1000) }
+}

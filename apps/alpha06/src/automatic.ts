@@ -56,7 +56,16 @@ type Summary = {
   requiresKeeperAuth: boolean
 }
 type Key = { account: Address; provider: EIP1193Provider; coin: SymbolName }
-export type Plan = { pair: Pair; cap: bigint; min: bigint; days: number; until: bigint; ltv: number; rate: number }
+export type Plan = {
+  continuous: boolean
+  pair: Pair
+  cap: bigint
+  min: bigint
+  days: number
+  until: bigint
+  ltv: number
+  rate: number
+}
 const json = (x: unknown) => JSON.stringify(x, (_, v) => (typeof v === 'bigint' ? String(v) : v))
 async function snapshot(key: Key) {
   const { account, provider, coin } = key
@@ -188,7 +197,8 @@ async function check(data: Data, action: Action) {
       pair.coin !== coin ||
       min <= 0n ||
       cap < min ||
-      until < now.timestamp + 86400n ||
+      (action.plan.continuous ? until !== 0n : until < now.timestamp + 86400n) ||
+      !Number.isInteger(days) ||
       days < 1 ||
       days > 365 ||
       ltv < 1 ||

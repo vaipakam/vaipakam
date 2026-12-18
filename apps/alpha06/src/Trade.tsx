@@ -124,6 +124,7 @@ export function Ticket({
             }}
           >
             <EndDate
+              optional={find}
               date={date}
               setDate={setDate}
               label={find ? (lend ? 'Funds due by' : 'Borrow until at least') : 'Target repayment date'}
@@ -160,8 +161,9 @@ export function Ticket({
               <>
                 <p>
                   Amount, collateral and APR filter this list only.{' '}
-                  {lend ? 'Shorter requests qualify.' : 'Longer offers qualify. Repay early to save interest.'} Each
-                  match uses the full order and its actual term starting at funding.
+                  {lend
+                    ? 'Accept a full request within your limit.'
+                    : 'Repay early to save interest. Each loan has a due date, even when you search any term.'}
                 </p>
                 {!valid ? (
                   <p role="alert">Check amounts, APR (up to 100%) and term (1–365 days).</p>
