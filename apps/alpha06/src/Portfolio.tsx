@@ -23,6 +23,7 @@ import {
   resetAllowance,
   explorer,
   cancelOrder,
+  inspectCancellation,
   type Payment,
   type Holding,
   type Progress,
@@ -158,7 +159,6 @@ export function Portfolio({ feed, account, compact = false }: { compact?: boolea
                       <span>
                         #{o.id} · {o.lender ? 'Lend' : 'Borrow'} {exact(o.open)} {o.pair.coin}
                       </span>
-                      {!!o.refinance && 'Refinance #' + o.refinance + ' · '}
                       {o.expired ? 'Expired · Cancel to release funds' : 'Unfilled balance'}
                       <button onClick={() => select(o)}>Cancel order</button>
                     </div>
@@ -214,6 +214,22 @@ function Manage({ target, account, close }: { target: Holding | HeldOffer; accou
       live = false
     }
   }, [position, source, token, purpose])
+  const [refinance, reviewTarget] = useState<bigint>()
+  useEffect(() => {
+    if (!('open' in target)) return
+    let live = true
+    reviewTarget(undefined)
+    inspectCancellation(target, account, window.ethereum!)
+      .then((id) => {
+        if (live) reviewTarget(id)
+      })
+      .catch(() => {
+        if (live) status('Could not verify order. Refresh and try again.')
+      })
+    return () => {
+      live = false
+    }
+  }, [target, account])
   const available = funds?.token === token && funds.source === source ? funds.amount : undefined
   const progress: Progress = (s, h) => {
     status(s)
@@ -234,7 +250,7 @@ function Manage({ target, account, close }: { target: Holding | HeldOffer; accou
       let detail = ''
       const receipt =
         'open' in target
-          ? await cancelOrder(target, account, window.ethereum!, progress)
+          ? await cancelOrder(target, account, window.ethereum!, progress, refinance)
           : action === 'reset'
             ? await resetAllowance(account, target.provider, r!.token, progress)
             : await pay(r!, progress, (logs) => {
@@ -266,14 +282,15 @@ function Manage({ target, account, close }: { target: Holding | HeldOffer; accou
         <>
           <p>
             Cancel the unfilled part of your {target.pair.id} order for {exact(target.open)} {target.pair.coin}? Any
-            existing loans continue. Check your vault for released funds after cancellation.
-            {target.refinance
+            existing loans continue. Check your vault for released funds after cancellation. New unfilled orders
+            normally have a five-minute cancellation delay.
+            {refinance
               ? ' This cancels the refinance request for loan #' +
-                target.refinance +
+                refinance +
                 '. Check any remaining Permit2 approval separately.'
               : ''}
           </p>
-          <button disabled={busy} onClick={() => run('confirm')}>
+          <button disabled={busy || refinance === undefined} onClick={() => run('confirm')}>
             Confirm cancellation
           </button>
         </>

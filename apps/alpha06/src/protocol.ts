@@ -692,7 +692,9 @@ export function resetAllowance(
 ) {
   return sender(account, provider, progress)('approve', [shared ? permit2 : diamond, 0n], token)
 }
-export async function cancelOrder(q: HeldOffer, account: Address, provider: EIP1193Provider, progress: Progress) {
+// The paginated OfferView omits the refinance target. Read the full order
+// only when reviewing a cancellation, then verify it again before sending.
+export async function inspectCancellation(q: HeldOffer, account: Address, provider: EIP1193Provider) {
   const { client, guard } = clients(provider, account)
   await guard()
   const id = BigInt(q.id)
@@ -714,7 +716,6 @@ export async function cancelOrder(q: HeldOffer, account: Address, provider: EIP1
   if (
     holder.toLowerCase() !== account.toLowerCase() ||
     o.positionTokenId !== q.tokenId ||
-    o.refinanceTargetLoanId !== (q.refinance ?? 0n) ||
     o.lendingAsset.toLowerCase() !== assets[q.pair.coin].toLowerCase() ||
     o.collateralAsset.toLowerCase() !== assets[q.pair.pledge].toLowerCase() ||
     o.id !== id ||
@@ -723,7 +724,18 @@ export async function cancelOrder(q: HeldOffer, account: Address, provider: EIP1
     o.offerType !== (q.lender ? 0 : 1)
   )
     throw Error('Order changed. Refresh the listing first.')
-  return sender(account, provider, progress)('cancelOffer', [id])
+  return o.refinanceTargetLoanId
+}
+export async function cancelOrder(
+  q: HeldOffer,
+  account: Address,
+  provider: EIP1193Provider,
+  progress: Progress,
+  reviewed: bigint | undefined,
+) {
+  if (reviewed === undefined || (await inspectCancellation(q, account, provider)) !== reviewed)
+    throw Error('Review the updated order.')
+  return sender(account, provider, progress)('cancelOffer', [BigInt(q.id)])
 }
 
 export async function allowances(account: Address, provider: EIP1193Provider) {
@@ -748,7 +760,6 @@ export async function allowances(account: Address, provider: EIP1193Provider) {
 }
 
 export type HeldOffer = {
-  refinance?: bigint
   id: number
   tokenId: bigint
   pair: Pair
@@ -796,7 +807,7 @@ export async function inventory(account: Address, provider: EIP1193Provider) {
       read<Page>('getUserPositionLoansPaginated', account, start, limit),
     ])
     const [items, views] = await Promise.all([
-      ids.length ? read<Offer[]>('getOffersWithState', ids) : [],
+      ids.length ? read<Omit<Offer, 'refinanceTargetLoanId' | 'refinanceCarryOver'>[]>('getOffersWithState', ids) : [],
       loanIds.length ? read<{ loan: LiveLoan }[]>('getLoansBatch', loanIds) : [],
     ])
     for (const [i, o] of items.entries()) {
@@ -813,7 +824,6 @@ export async function inventory(account: Address, provider: EIP1193Provider) {
           pair,
           id: Number(o.id),
           tokenId: tokens[i],
-          refinance: o.refinanceTargetLoanId,
           open: o.amountMax - o.amountFilled,
           lender: o.offerType === 0,
           expired: !!o.expiresAt && o.expiresAt <= block.timestamp,
