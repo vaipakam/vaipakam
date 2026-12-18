@@ -1,0 +1,55 @@
+import { useSyncExternalStore, useState, useEffect } from 'react'
+import type { Address } from 'viem'
+import { confirmations, subscribe } from './confirmations.ts'
+import { changedRows, mergeMarket, type Snapshot } from './marketChanges.ts'
+import type { Feed } from './model.ts'
+
+export function useWalletMarket(account: Address | undefined, feed: Feed | undefined) {
+  const recent = useSyncExternalStore(subscribe, () => (account ? confirmations(account) : undefined))
+  const [result, set] = useState<{ recent: typeof recent; feed: typeof feed; data?: Snapshot; failed?: boolean }>()
+  useEffect(() => {
+    if (!recent || !account) return
+    let live = true,
+      busy = false,
+      timer: number
+    async function read() {
+      if (!live || busy || document.hidden || !recent || !account) return
+      window.clearTimeout(timer)
+      const changes = changedRows(recent, Date.now())
+      if (!changes.length) {
+        set(undefined)
+        return
+      }
+      busy = true
+      try {
+        const { marketSnapshot } = await import('./protocol.ts')
+        if (!window.ethereum || !live) throw Error()
+        const data = await marketSnapshot(account, window.ethereum, changes)
+        if (live) set({ recent, feed, data })
+      } catch {
+        if (live) set({ recent, feed, failed: true })
+      } finally {
+        busy = false
+        if (live) timer = window.setTimeout(read, 30000)
+      }
+    }
+    void read()
+    document.addEventListener('visibilitychange', read)
+    return () => {
+      live = false
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', read)
+    }
+  }, [recent, account, feed])
+  const changes = changedRows(recent ?? [], Date.now())
+  if (!feed || !changes.length) return { market: feed }
+  const current = result?.recent === recent && result?.feed === feed ? result : undefined
+  return {
+    market: mergeMarket(feed, changes, current?.data),
+    note: current?.failed
+      ? 'Wallet refresh unavailable. Recent orders are hidden until verified.'
+      : current?.data
+        ? 'Recent changes checked with your wallet at block ' + current.data.block + '. Market history may lag.'
+        : 'Checking recent changes with your wallet…',
+  }
+}

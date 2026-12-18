@@ -1,3 +1,4 @@
+import { checkedQuote, type Change, type Snapshot } from './marketChanges.ts'
 import { confirmed, confirmations } from './confirmations.ts'
 import borrowing from '@vaipakam/contracts/abis/BorrowingFacet.json'
 import instructionsPlan from '@vaipakam/contracts/abis/StandingInstructionPlanFacet.json'
@@ -15,6 +16,8 @@ import { termsHash, supportedTerms } from './terms.ts'
 import { outstanding } from './planning.ts'
 import fallback from '@vaipakam/contracts/abis/FallbackCustodyFacet.json'
 import {
+  parseEventLogs,
+  parseAbi,
   createPublicClient,
   createWalletClient,
   custom,
@@ -517,7 +520,20 @@ export function sender(
       throw Error('Wallet transaction replaced. Check the new receipt and balances before retrying.')
     }
     if (result.status !== 'success') throw Error('The transaction reverted. Check the receipt and token allowance.')
-    if (address === diamond) confirmed(account, diamond, hash, result, functionName, args[0])
+    if (address === diamond) {
+      const id =
+        functionName === 'createOffer'
+          ? parseEventLogs({
+              abi: parseAbi(['event OfferCreated(uint256 indexed offerId,address indexed creator,uint8 offerType)']),
+              logs: result.logs,
+            }).find(
+              (e) =>
+                e.address.toLowerCase() === diamond.toLowerCase() &&
+                e.args.creator.toLowerCase() === account.toLowerCase(),
+            )?.args.offerId
+          : args[0]
+      confirmed(account, diamond, hash, result, functionName, id)
+    }
     if (address === diamond) onReceipt?.(result.logs)
     return hash
   }
@@ -1171,4 +1187,39 @@ export async function paymentFunds(p: Position, source: Source, token: Address) 
       : await ownFunds(client, p.account, token, await client.getBlockNumber())
   await guard()
   return value
+}
+
+export async function marketSnapshot(
+  account: Address,
+  provider: EIP1193Provider,
+  changes: Change[],
+): Promise<Snapshot> {
+  const { client, guard, latest } = clients(provider, account)
+  await guard()
+  const block = await latest()
+  const read = <T>(functionName: string, arg: bigint | Address) =>
+    client.readContract({ address: diamond, abi, functionName, args: [arg], blockNumber: block.number }) as Promise<T>
+  const snapshot: Snapshot = { block: block.number, orders: new Map(), statuses: new Map() }
+  await Promise.all(
+    changes.map(async ({ kind, id }) => {
+      if (kind === 'loan') {
+        const loan = await read<LiveLoan>('getLoanDetails', id)
+        const status = ['active', 'repaid', 'defaulted', 'settled', 'fallback pending', 'internally matched'][
+          loan.status
+        ]
+        if (loan.id === id && status) snapshot.statuses.set(Number(id), status)
+        return
+      }
+      const o = await read<Offer>('getOfferDetails', id)
+      if (o.id !== id || o.accepted || o.amountFilled >= o.amountMax) return
+      const [current, linked, takeover] = await Promise.all([
+        read<boolean>('isTermsCurrent', o.creator),
+        read<bigint>('getOfferLinkedLoanId', id),
+        read<bigint>('getTakeoverOfferLoan', id),
+      ])
+      snapshot.orders.set(Number(id), checkedQuote(id, o, current, linked || takeover, block.timestamp))
+    }),
+  )
+  await guard()
+  return snapshot
 }

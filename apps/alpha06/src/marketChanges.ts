@@ -1,0 +1,69 @@
+import type { Offer } from './protocol.ts'
+import { quote, type Feed, type Quote } from './model.ts'
+
+export type Change = { kind: 'order' | 'loan'; id: bigint }
+export type Snapshot = { orders: Map<number, Quote | undefined>; statuses: Map<number, string>; block: bigint }
+
+export function changedRows(rows: { at: number; change?: Change }[], now: number) {
+  const unique = new Map<string, Change>()
+  for (const { at, change } of rows) {
+    if (change && now - at < 600000 && change.id > 0n && change.id <= BigInt(Number.MAX_SAFE_INTEGER))
+      unique.set(change.kind + change.id, change)
+  }
+  return [...unique.values()]
+}
+
+// Only plain Alpha06 orders are eligible. Special vehicles and stale
+// maker consents must not be revived while waiting for the shared index.
+export function checkedQuote(id: bigint, o: Offer, current: boolean, linked: bigint, time: bigint) {
+  if (
+    o.id !== id ||
+    !current ||
+    linked ||
+    o.accepted ||
+    o.linkKind ||
+    o.refinanceTargetLoanId ||
+    o.refinanceCarryOver ||
+    o.periodicInterestCadence ||
+    o.allowsParallelSale ||
+    o.allowsPrepayListing
+  )
+    return
+  return quote(
+    {
+      ...o,
+      chainId: 84532,
+      status: 'active',
+      offerId: Number(id),
+      isSaleVehicle: false,
+      isOffsetVehicle: false,
+      takeoverLoanId: null,
+      refinanceTargetLoanId: 0,
+      makerTerms: { state: 'current' },
+      durationDays: Number(o.durationDays),
+      amount: String(o.amount),
+      amountMax: String(o.amountMax),
+      amountFilled: String(o.amountFilled),
+      collateralAmount: String(o.collateralAmount),
+      interestRateBps: Number(o.interestRateBps),
+      interestRateBpsMax: Number(o.interestRateBpsMax),
+      expiresAt: Number(o.expiresAt),
+    },
+    Number(time),
+  )
+}
+export function mergeMarket(feed: Feed, changes: Change[], snapshot?: Snapshot): Feed {
+  const touched = new Set(changes.filter((x) => x.kind === 'order').map((x) => Number(x.id)))
+  const orders = feed.orders.filter((o) => !touched.has(o.id))
+  for (const [id, o] of snapshot?.orders ?? []) if (o && touched.has(id)) orders.unshift(o)
+  return {
+    ...feed,
+    orders,
+    loans: feed.loans.map((l) => {
+      const status = changes.some((x) => x.kind === 'loan' && Number(x.id) === l.loanId)
+        ? snapshot?.statuses.get(l.loanId)
+        : undefined
+      return status ? { ...l, status } : l
+    }),
+  }
+}
