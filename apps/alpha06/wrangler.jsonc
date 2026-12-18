@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "vaipakam",
+  "name": "vaipakam-alpha06",
   "main": "worker.mjs",
   "compatibility_date": "2026-04-23",
   "keep_vars": true,

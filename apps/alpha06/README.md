@@ -16,6 +16,6 @@ Portfolio → Auto-lend lets the connected lender manage fixed APR floors, share
 
 ### Cloudflare Workers Builds
 
-Use the existing Worker named `vaipakam` with root `apps/alpha06`, Node 24 and the workspace pnpm version. Leave the dashboard build command empty. Wrangler runs the build from `wrangler.jsonc`. Use `pnpm exec wrangler deploy` on main and `pnpm exec wrangler versions upload` for previews. Run `pnpm exec wrangler deploy --dry-run` locally to check packaging. No wallet, RPC or keeper secrets belong on this Worker.
+Use the existing Worker named `vaipakam-alpha06` with root `apps/alpha06`, Node 24 and the workspace pnpm version. Leave the dashboard build command empty. Wrangler runs the build from `wrangler.jsonc`. Use `pnpm exec wrangler deploy` on main and `pnpm exec wrangler versions upload` for previews. Run `pnpm exec wrangler deploy --dry-run` locally to check packaging. No wallet, RPC or keeper secrets belong on this Worker.
 
 Static assets come from dist. The Worker serves GET /api/market from the public indexer and reuses completed snapshots for 30 seconds per isolate. Check the home page and that the endpoint returns JSON with offers, loans and time after deployment.
