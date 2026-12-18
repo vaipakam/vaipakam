@@ -104,7 +104,8 @@ import { depth, settlementDates, termDays, utcDate } from '../src/planning.ts'
 test('one calendar of distinct UTC dates includes leap day and skips expired stops', () => {
   const now = Date.parse('2028-02-15T23:59:59Z')
   const stops = settlementDates(now)
-  assert.equal(stops[0].date, '2028-02-29')
+  assert.equal(stops[0].date, '2028-02-20')
+  assert.equal(stops[1].date, '2028-02-29')
   assert.equal(stops.filter((s) => s.date === '2028-12-31').length, 1)
   assert.equal(stops.find((s) => s.date === '2028-06-30')?.label, 'Half-year')
   assert.equal(termDays('2028-02-29', now), 14)
@@ -146,10 +147,18 @@ test('depth combines compatible terms only, using full direct amounts at each ra
   assert.equal(depth(rows, base.pair, true, 30, 50).length, 0)
 })
 
-test('only the next mid-month and month-end plus distinct quarterly dates appear', () => {
+test('only the next Sunday, mid-month and month-end plus distinct quarterly dates appear', () => {
   const dates = (now: string) => settlementDates(Date.parse(now)).map((s) => s.date)
-  assert.deepEqual(dates('2026-12-18'), ['2026-12-31', '2027-01-15', '2027-03-31', '2027-06-30', '2027-09-30'])
+  assert.deepEqual(dates('2026-12-18'), [
+    '2026-12-20',
+    '2026-12-31',
+    '2027-01-15',
+    '2027-03-31',
+    '2027-06-30',
+    '2027-09-30',
+  ])
   assert.deepEqual(dates('2027-01-01'), [
+    '2027-01-03',
     '2027-01-15',
     '2027-01-31',
     '2027-03-31',
@@ -157,4 +166,12 @@ test('only the next mid-month and month-end plus distinct quarterly dates appear
     '2027-09-30',
     '2027-12-31',
   ])
+})
+
+test('Sunday is strictly in the future and does not repeat a milestone', () => {
+  const weekend = settlementDates(Date.parse('2026-12-20T00:00:00Z'))
+  assert.deepEqual(weekend[0], { date: '2026-12-27', label: 'Weekend' })
+  const same = settlementDates(Date.parse('2027-01-30T23:58:00Z'))
+  assert.deepEqual(same[0], { date: '2027-01-31', label: 'Month-end' })
+  assert.equal(same.filter((s) => s.date === '2027-01-31').length, 1)
 })

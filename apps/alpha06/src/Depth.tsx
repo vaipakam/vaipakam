@@ -1,3 +1,5 @@
+import type { Address } from 'viem'
+import { matchingEnabled } from './automatic.ts'
 import { useEffect, useState } from 'react'
 import { ChevronDown, Repeat2 } from 'lucide-react'
 import { assets, compactBalance, exact, pct, type Pair, type Quote } from './model.ts'
@@ -9,11 +11,13 @@ import type { Trade } from './protocol.ts'
 type Level = { rateBps: number; atLeast: boolean; amount: string }
 type Capacity = { total: string; lenders: number; levels: Level[]; judgedAt: number }
 
-function AutoDepth({ pair, days }: { pair: Pair; days: number }) {
+function AutoDepth({ pair, days, account }: { pair: Pair; days: number; account?: Address }) {
+  const [enabled, setEnabled] = useState<boolean>()
   const [result, show] = useState<Capacity | null>()
   useEffect(() => {
     let controller: AbortController | undefined
     async function read() {
+      setEnabled(undefined)
       if (document.hidden) {
         controller?.abort()
         show(undefined)
@@ -22,6 +26,15 @@ function AutoDepth({ pair, days }: { pair: Pair; days: number }) {
       controller?.abort()
       controller = new AbortController()
       const { signal } = controller
+      if (account && window.ethereum) {
+        matchingEnabled(account, window.ethereum)
+          .then((state) => {
+            if (!signal.aborted) setEnabled(state)
+          })
+          .catch(() => {
+            /* Leave the switches unknown until the next tick. */
+          })
+      }
       const query = new URLSearchParams({
         chainId: '84532',
         lendingAsset: assets[pair.coin],
@@ -64,7 +77,7 @@ function AutoDepth({ pair, days }: { pair: Pair; days: number }) {
       document.removeEventListener('visibilitychange', read)
       controller?.abort()
     }
-  }, [pair, days])
+  }, [pair, days, account])
   return (
     <section className="autoDepth">
       <div className="between">
@@ -77,6 +90,15 @@ function AutoDepth({ pair, days }: { pair: Pair; days: number }) {
           </b>
         )}
       </div>
+      <p role="status">
+        {enabled === false
+          ? 'Auto-lend matching is paused or disabled. These funds cannot fill a request now.'
+          : enabled === true
+            ? 'Matching enabled. A posted request locks collateral and may go unfilled.'
+            : 'Matching status unknown. ' +
+              (account ? 'Check your Base Sepolia connection.' : 'Connect a wallet to check.') +
+              ' Posting locks collateral.'}
+      </p>
       {!result ? (
         <small>{result === null ? 'Fresh Auto-lend data unavailable.' : 'Checking shared balances…'}</small>
       ) : !result.levels.length ? (
@@ -100,8 +122,8 @@ function AutoDepth({ pair, days }: { pair: Pair; days: number }) {
             }
           />
           <small>
-            {result.lenders} {result.lenders === 1 ? 'lender' : 'lenders'} · Each shared balance counted once here. Post
-            a request to seek a match. Funding can be used elsewhere. Price checks, collateral, minimums and other rules
+            {result.lenders} {result.lenders === 1 ? 'lender' : 'lenders'} · Each shared balance counted once here.
+            Includes your own rules. Funding can be used elsewhere. Price checks, collateral, minimums and other rules
             apply.
           </small>
         </>
@@ -121,7 +143,7 @@ export function Depth({
   pair: Pair
   rows: Quote[]
   days: number
-  account?: string
+  account?: Address
   review: (t: Trade) => void
   lend: boolean
 }) {
@@ -134,7 +156,9 @@ export function Depth({
         {days ? ' Dates assume funding today (UTC).' : ' Select a date to narrow both sides.'}
       </p>
       {!lend && !days && <p className="note">Choose a borrowing date to see shared Auto-lend funds.</p>}
-      {!lend && days > 0 && <AutoDepth key={pair.id + days} pair={pair} days={days} />}
+      {!lend && days > 0 && (
+        <AutoDepth key={[pair.id, days, account].join('/')} account={account} pair={pair} days={days} />
+      )}
       {[lend, !lend].map((giving) => {
         const levels = depth(rows, pair.id, giving, days, now / 1000, account)
         const highest = levels.reduce((m, l) => (l.total > m ? l.total : m), 1n)

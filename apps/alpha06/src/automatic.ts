@@ -356,3 +356,18 @@ export async function sendAuto(
     ? 'Approval confirmed. Review Add funds again for the deposit, or reset unused approval in Portfolio.'
     : 'Confirmed. Close to refresh balances and rules.'
 }
+
+// The index records lending capacity independently of the network switches.
+export async function matchingEnabled(account: Address, provider: EIP1193Provider) {
+  const { client, guard } = clients(provider, account)
+  await guard()
+  const { number: blockNumber, timestamp } = await client.getBlock({ blockTag: 'latest' })
+  const [paused, partial, intent] = await Promise.all(
+    ['paused', 'getPartialFillEnabled', 'isLenderIntentEnabled'].map((functionName) =>
+      client.readContract({ address: diamond, abi, functionName, blockNumber }),
+    ),
+  )
+  await guard()
+  if (Math.abs(Date.now() / 1000 - Number(timestamp)) > 120) throw Error('Stale network read')
+  return paused === false && partial === true && intent === true
+}

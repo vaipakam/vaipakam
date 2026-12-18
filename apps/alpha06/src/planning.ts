@@ -130,5 +130,8 @@ export function settlementDates(now: number) {
   }
   const nextMid = dates.find((d) => d.label === 'Mid-month')
   const nextEnd = dates.find((d) => d.label !== 'Mid-month')
-  return dates.filter((d) => d === nextMid || d === nextEnd || !['Mid-month', 'Month-end'].includes(d.label))
+  const stops = dates.filter((d) => d === nextMid || d === nextEnd || !['Mid-month', 'Month-end'].includes(d.label))
+  const sunday = utcDate(now, 7 - start.getUTCDay())
+  if (!stops.some((s) => s.date === sunday)) stops.push({ date: sunday, label: 'Weekend' })
+  return stops.sort((a, b) => a.date.localeCompare(b.date))
 }
