@@ -9,7 +9,8 @@ import { Slider } from './Slider.tsx'
 import { Auto } from './Auto.tsx'
 import { Alerts, Insights, Health } from './Insights.tsx'
 import { Balances } from './Balances.tsx'
-import { useEffect, useState } from 'react'
+import { subscribe, confirmations } from './confirmations.ts'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import type { Address, Hex } from 'viem'
 import { assets, type Feed, exact, parse, pct, short } from './model.ts'
 import { Dialog, History, Identity, Pages } from './ui.tsx'
@@ -36,7 +37,7 @@ export function Portfolio({
   view,
 }: {
   badge: HTMLSpanElement | null
-  view: 'alerts' | 'portfolio' | 'background'
+  view: 'alerts' | 'mine' | 'portfolio' | 'background'
   feed?: Feed
   account: Address
 }) {
@@ -44,13 +45,19 @@ export function Portfolio({
   const loans = (feed?.loans ?? []).filter((l) =>
     [l.lender, l.borrower, l.lenderCurrentOwner, l.borrowerCurrentOwner].some(own),
   )
+  const recent = useSyncExternalStore(subscribe, () => confirmations(account))
   const [items, update] = useState<Awaited<ReturnType<typeof inventory>>>()
   const [error, fail] = useState(false),
     [nonce, reload] = useState(0)
+  const refreshKey = nonce + (recent?.[0].hash ?? '')
   useEffect(() => {
     let live = true
     let timer: number | undefined
+    let busy = false
     async function read() {
+      if (busy) return
+      busy = true
+      window.clearTimeout(timer)
       try {
         if (!window.ethereum) throw Error()
         const next = await inventory(account, window.ethereum)
@@ -61,19 +68,22 @@ export function Portfolio({
       } catch {
         if (live) fail(true)
       } finally {
+        busy = false
         if (live) timer = window.setTimeout(tick, 45000 + Math.random() * 5000)
       }
     }
     function tick() {
-      if (document.hidden) timer = window.setTimeout(tick, 10000)
-      else void read()
+      if (document.hidden) return
+      void read()
     }
     void read()
+    document.addEventListener('visibilitychange', tick)
     return () => {
+      document.removeEventListener('visibilitychange', tick)
       live = false
       window.clearTimeout(timer)
     }
-  }, [account, nonce])
+  }, [account, nonce, recent, view])
   const [target, select] = useState<Holding | HeldOffer>()
   const [options, open] = useState<Holding>()
   const [automation, automate] = useState<Holding>()
@@ -110,6 +120,30 @@ export function Portfolio({
   return (
     <>
       {alerts}
+      {view === 'mine' && !error && items && items.loans.length > 0 && (
+        <details className="panel pad">
+          <summary>
+            On-chain positions · {items.loans.length} · {new Date(Number(items.time) * 1000).toLocaleTimeString()}
+          </summary>
+          <Pages
+            rows={items.loans}
+            size={5}
+            render={(rows) =>
+              rows.map((l) => (
+                <div className="between pad" key={l.id + String(l.borrower)}>
+                  Loan #{l.id} · {l.borrower ? 'Borrowing' : 'Lending'} ·{' '}
+                  {l.status === 0 || l.status === 4
+                    ? exact(l.principal) + ' ' + l.pair.coin + ' outstanding'
+                    : (['Active', 'Repaid', 'Defaulted', 'Settled', 'Fallback pending', 'Internally matched'][
+                        l.status
+                      ] ?? 'Check status')}
+                  <button onClick={() => select(l)}>Review</button>
+                </div>
+              ))
+            }
+          />
+        </details>
+      )}
       {view === 'alerts' && !items && !error && <p role="status">Checking wallet actions…</p>}
       {view === 'portfolio' && (
         <>
@@ -133,8 +167,8 @@ export function Portfolio({
           )}
 
           {!error && items && <Insights items={items} />}
-          <Earnings account={account} loans={error ? undefined : items?.loans} refresh={nonce} />
-          <Balances account={account} refresh={nonce} changed={() => reload((x) => x + 1)} />
+          <Earnings account={account} loans={error ? undefined : items?.loans} refresh={refreshKey} />
+          <Balances account={account} refresh={refreshKey} changed={() => reload((x) => x + 1)} />
           <Auto account={account} refresh={nonce} changed={() => reload((x) => x + 1)} />
           <Approvals account={account} />
           <div className="between section">
@@ -300,13 +334,13 @@ function Manage({ target, account, close }: { target: Holding | HeldOffer; accou
                 if (r?.p.borrower && r.l.status !== 1)
                   detail = loanOutcome(logs, diamond, account, r.id, token, r.source)
               })
+      if (action === 'confirm' && r?.l.status === 1)
+        detail = r.p.borrower
+          ? 'Borrower funds claimed. Check your vault for the proceeds.'
+          : 'Payout claimed. Check your vault for the proceeds.'
       tx(receipt)
       finish(true)
-      status(
-        action === 'reset'
-          ? 'Allowance reset. Close and reopen to continue.'
-          : 'Confirmed. ' + detail + ' Close to refresh your positions and vault balances.',
-      )
+      status(action === 'reset' ? 'Allowance reset. Close and reopen to continue.' : 'Confirmed. ' + detail)
       if (action === 'reset') quote(undefined)
     } catch (e) {
       if (action === 'confirm' && r) quote(undefined)
@@ -450,7 +484,7 @@ function Manage({ target, account, close }: { target: Holding | HeldOffer; accou
           ) : r.l.status === 1 ? (
             <>
               <p>
-                Repaid. Claim your {position.borrower ? 'collateral' : 'payout'} into your vault. This closes your
+                Repaid. Claim your {position.borrower ? 'remaining funds' : 'payout'} into your vault. This closes your
                 position and burns its token. Withdrawal is separate.
               </p>
               <button disabled={busy} onClick={() => run('confirm')}>
@@ -549,6 +583,13 @@ function Manage({ target, account, close }: { target: Holding | HeldOffer; accou
         </>
       )}
       {msg && <p role="status">{msg}</p>}
+      {done && (
+        <p>
+          <a href="#/activity/mine" onClick={close}>
+            My activity
+          </a>
+        </p>
+      )}
       {hash && (
         <a target="_blank" rel="noreferrer" href={explorer + '/tx/' + hash}>
           View transaction

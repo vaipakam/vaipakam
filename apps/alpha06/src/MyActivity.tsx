@@ -1,11 +1,13 @@
-import { useEffect, useState } from 'react'
-import { ArrowUpRight, History } from 'lucide-react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
+import { subscribe, confirmations, unindexed } from './confirmations.ts'
+import { ArrowUpRight, History, CircleCheck } from 'lucide-react'
 import { transactions, personalEvents, type WalletPage } from './activity.ts'
 import { explorer } from './protocol.ts'
 import { Pages } from './ui.tsx'
 import { short } from './model.ts'
 
 export function MyActivity({ account }: { account: string }) {
+  const recent = useSyncExternalStore(subscribe, () => confirmations(account))
   const [cursor, go] = useState(''),
     [retry, reload] = useState(0)
   const [entries, set] = useState<ReturnType<typeof personalEvents>>([])
@@ -14,6 +16,8 @@ export function MyActivity({ account }: { account: string }) {
     [state, status] = useState('loading')
   useEffect(() => {
     const controller = new AbortController()
+    let timer: number | undefined
+    let busy = false
     const load = async () => {
       const url = new URL('https://indexer.vaipakam.com/activity')
       url.search = new URLSearchParams({
@@ -35,17 +39,37 @@ export function MyActivity({ account }: { account: string }) {
       more(page.nextBefore)
       status('ready')
     }
+    function refresh() {
+      if (busy) return
+      busy = true
+      window.clearTimeout(timer)
+      load()
+        .catch(() => {
+          if (!controller.signal.aborted) status('error')
+        })
+        .finally(() => {
+          busy = false
+          if (!cursor && !controller.signal.aborted) timer = window.setTimeout(visible, 45000 + Math.random() * 5000)
+        })
+    }
+    function visible() {
+      if (!document.hidden && !cursor) refresh()
+    }
     status('loading')
-    load().catch(() => {
-      if (!controller.signal.aborted) status('error')
-    })
-    return () => controller.abort()
+    refresh()
+    document.addEventListener('visibilitychange', visible)
+    return () => {
+      controller.abort()
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', visible)
+    }
   }, [account, cursor, retry])
+  const receipts = unindexed(recent, entries, Date.now())
   return (
     <>
       <p>
         Orders, loans and payments linked to {short(account)}. This includes actions by other parties on your loans.
-        Indexing can lag.
+        History can take a few minutes to update.
       </p>
       <section className="panel portfolioPanel inbox">
         <div className="inboxToolbar">
@@ -60,6 +84,23 @@ export function MyActivity({ account }: { account: string }) {
             Refresh
           </button>
         </div>
+        {receipts.map((row) => (
+          <div className="alertRow" key={row.hash}>
+            <CircleCheck className="matched" aria-hidden />
+            <div>
+              <strong>{row.title}</strong>
+              <span>Confirmed on-chain · Block {String(row.block)} · From this tab</span>
+            </div>
+            <a
+              href={explorer + '/tx/' + row.hash}
+              target="_blank"
+              rel="noreferrer"
+              aria-label={'View receipt for ' + row.title}
+            >
+              Receipt <ArrowUpRight aria-hidden />
+            </a>
+          </div>
+        ))}
         {!complete && <p className="alertNote">The indexer reports incomplete wallet coverage.</p>}
         <Pages
           key={retry}
@@ -107,7 +148,9 @@ export function MyActivity({ account }: { account: string }) {
           </p>
         ) : (
           <>
-            {!entries.length && <p className="alertNote">No supported events found in this range.</p>}
+            {!receipts.length && !entries.length && (
+              <p className="alertNote">No supported events found in this range.</p>
+            )}
             {next && (
               <div className="alertNote">
                 <button onClick={() => go(next)}>Load older activity</button>{' '}

@@ -1,5 +1,6 @@
 import { Welcome, TermsContext } from './Welcome.tsx'
 import { lazy, Suspense } from 'react'
+import { subscribe } from './confirmations.ts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
@@ -68,6 +69,7 @@ function App() {
       if (!document.hidden) refresh()
     }
     refresh()
+    const unsubscribe = subscribe(visible)
     const timer = setInterval(visible, 45000 + Math.random() * 5000)
     window.addEventListener('hashchange', change)
     document.addEventListener('visibilitychange', visible)
@@ -79,6 +81,7 @@ function App() {
     provider?.on?.('accountsChanged', reset)
     provider?.on?.('chainChanged', reset)
     return () => {
+      unsubscribe()
       clearInterval(timer)
       window.removeEventListener('hashchange', change)
       document.removeEventListener('visibilitychange', visible)
@@ -163,7 +166,7 @@ function App() {
         </div>
       </header>
       <main className="wrap">
-        {account && <Welcome key={account} account={account} request={request} updated={updated} />}
+        {account && <Welcome key={'welcome-' + account} account={account} request={request} updated={updated} />}
         {error && (
           <p role="alert">
             Market data could not refresh. {feed ? 'Showing an older snapshot. Verify orders before signing.' : ''}{' '}
@@ -193,16 +196,16 @@ function App() {
         {account && (
           <Portfolio
             badge={badge}
-            key={account}
+            key={'positions-' + account}
             account={account}
             feed={content}
-            view={inbox ? 'alerts' : page === 'portfolio' ? 'portfolio' : 'background'}
+            view={inbox ? 'alerts' : personal ? 'mine' : page === 'portfolio' ? 'portfolio' : 'background'}
           />
         )}
         {page === 'portfolio' && account ? null : inbox || personal ? (
           account ? (
             personal ? (
-              <MyActivity key={account} account={account} />
+              <MyActivity key={'history-' + account} account={account} />
             ) : null
           ) : (
             <section className="panel empty">

@@ -52,7 +52,8 @@ export function walletActions(loans: Holding[], orders: HeldOffer[], now: bigint
     const add = (title: string, priority: number, at?: bigint, automation = false) =>
       actions.push({ title, priority, at, automation, target: l, key: [l.id, l.borrower, title, at].join('-') })
     if (l.pending === undefined) missing.push('claim')
-    if (l.pending) add('Check pending claim', 3)
+    if (l.pending)
+      add(l.status === 1 ? (l.borrower ? 'Claim borrower funds' : 'Claim loan payout') : 'Check pending claim', 3)
     if (outstanding(l.status)) {
       if (l.status === 4) {
         add(

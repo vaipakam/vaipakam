@@ -34,7 +34,7 @@ test('urgent actions come before claims and expired orders, missing data never a
   )
   assert.deepEqual(
     result.actions.map((a) => a.title),
-    ['Liquidation risk', 'Check pending claim', 'Expired order · review cancellation'],
+    ['Liquidation risk', 'Claim borrower funds', 'Expired order · review cancellation'],
   )
   assert.equal(result.unknown.length, 1)
 })
@@ -112,4 +112,14 @@ test('renewal and recovery take precedence over secondary events in either order
     assert.equal(transactions(entries)[0].title, title)
     assert.equal(transactions(entries.reverse())[0].title, title)
   }
+})
+
+test('a partial payment adds a lender action until collected, then repayment replaces the reminder', () => {
+  const lender = { ...loan, borrower: false, held: 10n, collect: true }
+  const titles = (position: Holding) => walletActions([position], [], 250000n).actions.map((a) => a.title)
+  assert.deepEqual(titles(lender), [...titles(loan), 'Collect held payment'])
+  assert.deepEqual(titles({ ...lender, held: 0n }), titles(loan))
+  assert.deepEqual(titles({ ...lender, status: 1, pending: true }), ['Claim loan payout'])
+  assert.deepEqual(titles({ ...loan, status: 1, pending: true }), ['Claim borrower funds'])
+  assert.deepEqual(titles({ ...loan, status: 1 }), [])
 })

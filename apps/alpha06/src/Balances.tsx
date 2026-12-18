@@ -7,7 +7,7 @@ import { exact, parse, compactBalance } from './model.ts'
 import { explorer } from './protocol.ts'
 import { Dialog, Token } from './ui.tsx'
 
-export function Balances({ account, refresh, changed }: { account: Address; refresh: number; changed: () => void }) {
+export function Balances({ account, refresh, changed }: { account: Address; refresh: string; changed: () => void }) {
   const [precise, toggle] = useState(false)
   const format = precise ? exact : compactBalance
   const [data, set] = useState<Awaited<ReturnType<typeof balances>>>(),
