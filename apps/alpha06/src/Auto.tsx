@@ -4,7 +4,7 @@ import { Repeat2 } from 'lucide-react'
 import type { Address, Hex } from 'viem'
 import { automatic, previewAuto, sendAuto, type Data, type Action, type Rule } from './automatic.ts'
 import { exact, names, pairs, parse, pct, symbol, type SymbolName } from './model.ts'
-import { Dialog, Token } from './ui.tsx'
+import { GateNotice, Dialog, Token } from './ui.tsx'
 import { EndDate, type DateChoice } from './EndDate.tsx'
 import { PairAccess, useAccess } from './PairAccess.tsx'
 import { lendingWindow, termDays } from './planning.ts'
@@ -457,6 +457,7 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
               </p>
             </>
           )}
+          {preview?.gate === false && <GateNotice />}
           {preview?.fee !== undefined && (
             <p>
               Current protocol share · {pct(Number(preview.fee))} of interest. Each loan uses the fee in effect when it

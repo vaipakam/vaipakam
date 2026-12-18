@@ -3,7 +3,7 @@ import { ShieldCheck, Clock3 } from 'lucide-react'
 import type { Address, Hex } from 'viem'
 import { type Pair, short } from './model.ts'
 import { enableAccess, marketAccess, explorer, type AccessSnapshot } from './protocol.ts'
-import { Dialog } from './ui.tsx'
+import { GateNotice, Dialog } from './ui.tsx'
 
 export function useAccess(pair: Pair, account?: Address) {
   const [snapshot, update] = useState<AccessSnapshot>()
@@ -96,11 +96,17 @@ export function PairAccess({
       </button>
     )
   return (
-    <section className={'access ' + (ready ? 'ready' : '')}>
+    <section className={'access ' + (ready && data?.gate ? 'ready' : '')}>
       <div className="between">
         <b>
           {a?.unlock ? <Clock3 /> : <ShieldCheck />}{' '}
-          {ready ? 'Market access ready' : a?.unlock ? 'Waiting for access' : 'Market access'}
+          {ready
+            ? data?.gate
+              ? 'Market access ready'
+              : 'Risk checks off'
+            : a?.unlock
+              ? 'Waiting for access'
+              : 'Market access'}
         </b>
         {a?.need !== undefined && (
           <small>
@@ -108,6 +114,7 @@ export function PairAccess({
           </small>
         )}
       </div>
+      {data?.gate === false && <GateNotice />}
       {!data ? (
         failed ? (
           <button onClick={refresh}>Check access again</button>
@@ -141,6 +148,7 @@ export function PairAccess({
           <p>
             Base Sepolia · {short(account)} · {review.pair.coin} / {review.pair.pledge}
           </p>
+          {!review.gate && <GateNotice />}
           {step === 'Terms' ? (
             <p>
               Review the{' '}

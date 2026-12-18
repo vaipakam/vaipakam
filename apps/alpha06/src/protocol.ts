@@ -58,6 +58,7 @@ export type Trade = {
   take?: Quote
 }
 export type Review = {
+  gate: boolean
   trade: Trade
   account: Address
   fee: bigint[]
@@ -220,6 +221,7 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
   if (Boolean(mask) !== band.outside) throw Error('Rate warning unavailable.')
   const digest = json([offer, fee, share, liquidA, liquidB, mask, band])
   const review: Review = {
+    gate,
     trade,
     provider,
     account,
@@ -329,6 +331,7 @@ export async function execute(
       r.stop ||
       result.review.stop ||
       result.review.setup !== r.setup ||
+      result.review.gate !== r.gate ||
       result.review.version !== r.version ||
       json(result.review.risk) !== json(r.risk) ||
       result.review.digest !== r.digest ||
@@ -791,13 +794,14 @@ export async function marketAccess(pair: Pair, account: Address, provider: EIP11
   ])
   const access = await accessAt(pair, account, read, block.timestamp, current, gate)
   await guard()
-  return { account, pair, provider, access, coin, pledge, minimum: binds ? minimum : 0n }
+  return { account, pair, provider, gate, access, coin, pledge, minimum: binds ? minimum : 0n }
 }
 export type AccessSnapshot = Awaited<ReturnType<typeof marketAccess>>
 export async function enableAccess(snapshot: AccessSnapshot, progress: Progress) {
   const { pair, account, provider, access } = snapshot
   const current = await marketAccess(pair, account, provider)
-  if (!access.setup || access.stop || json(access) !== json(current.access)) throw Error('Access changed. Check again.')
+  if (current.gate !== snapshot.gate || !access.setup || access.stop || json(access) !== json(current.access))
+    throw Error('Access changed. Check again.')
   return sendSetup(access, pair, sender(account, provider, progress))
 }
 function sendSetup(r: Access, pair: Pair, send: ReturnType<typeof sender>) {

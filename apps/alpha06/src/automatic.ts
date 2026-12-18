@@ -184,6 +184,7 @@ async function check(data: Data, action: Action) {
     debit = 0n,
     fee: bigint | undefined,
     route: string | undefined,
+    gate: boolean | undefined,
     vault: Address | undefined
   if ('plan' in action) {
     fee = await read<bigint>('getTreasuryFeeBps')
@@ -226,7 +227,8 @@ async function check(data: Data, action: Action) {
       throw Error('This slot is still in use. Wait until its loans close.')
     if (!(await read<boolean>('isTermsCurrent', account)))
       throw Error('Review the current terms from a market ticket first.')
-    if (await read<boolean>('getRiskAccessGateEnabled')) {
+    gate = await read<boolean>('getRiskAccessGateEnabled')
+    if (gate) {
       try {
         await read('requireActorMayTransact', account, [asset, 0, 0n, other, 0, 0n, zeroAddress])
       } catch {
@@ -346,7 +348,7 @@ async function check(data: Data, action: Action) {
     args,
   })
   await guard()
-  return { wallet, client, request, review: { warning, extra, debit, token, fee, route, vault } }
+  return { wallet, client, request, review: { gate, warning, extra, debit, token, fee, route, vault } }
 }
 export async function previewAuto(d: Data, a: Action) {
   return (await check(d, a)).review
