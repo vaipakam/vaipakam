@@ -146,3 +146,9 @@ Any schema change — even for a table only keeper or agent writes — lands as 
 - `apps/agent` — proactive-notifications Worker; reads from this indexer for stats.
 - `apps/keeper` — signing Worker; doesn't read from this surface (uses RPC direct).
 - `packages/contracts` — ABI / deployment source.
+
+### Base Sepolia indexing latency
+
+The existing one-minute Cloudflare trigger scans Base Sepolia through its serialized ingest Durable Object. Every fifth minute the same tick also runs the other configured chains and maintenance. This adds up to 1,152 scheduled Base scans per day. Monitor Durable Object writes, D1 and RPC usage. To restore the five-minute backstop for all chains, return the shared cadence for Base Sepolia in `scanCadenceSec`. No extra cron slot or second cursor writer is needed.
+
+Compare the Base Sepolia cursor at `/health/ingest` with the RPC safe block. Scan age measures cursor updates, not the delay from transaction inclusion. Safe blocks can lag the tip even with healthy scans. Webhooks and catch-up alarms can trigger additional scans.

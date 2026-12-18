@@ -15,7 +15,7 @@ import {
   shouldRearmForBacklog,
   type AlarmStorage,
 } from '../src/chainIngestDO';
-import { shouldRunCronTick } from '../src/cronRouting';
+import { scanCadenceSec, shouldRunCronTick } from '../src/cronRouting';
 
 /** Map-backed fake that counts billed operations. */
 function fakeStorage(seed: Record<string, unknown> = {}) {
@@ -137,7 +137,12 @@ describe('shouldRunCronTick (scheduled-time routing — single trigger, 5-per-ac
   const AT_05 = Date.UTC(2026, 6, 19, 3, 5, 0);
   const AT_07 = Date.UTC(2026, 6, 19, 3, 7, 0);
 
-  it('DO path acts only on minutes divisible by 5', () => {
+  it('only Base Sepolia receives intermediate scans', () => {
+    expect(scanCadenceSec(84532)).toBe(60);
+    for (const id of [97, 421614, 8453]) expect(scanCadenceSec(id)).toBe(300);
+  });
+
+  it('full DO path acts only on minutes divisible by 5', () => {
     expect(shouldRunCronTick(AT_05, true)).toBe(true);
     expect(shouldRunCronTick(AT_07, true)).toBe(false);
     // Scheduled time, not run time: a late-firing :05 tick still acts.
