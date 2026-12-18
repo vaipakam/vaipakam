@@ -1,13 +1,10 @@
 import { Bell } from 'lucide-react'
 import { exact, compactBalance, names, pct, type Feed } from './model.ts'
-import { deadline, health } from './planning.ts'
+import { deadline, health, upcoming, outstanding } from './planning.ts'
 import type { Holding, inventory } from './protocol.ts'
 import { Pages } from './ui.tsx'
 type Snapshot = Awaited<ReturnType<typeof inventory>>
 const date = (at: bigint) => new Date(Number(at) * 1000).toLocaleString()
-function next(l: Holding) {
-  return l.checkpoint && l.due && l.checkpoint < l.due ? l.checkpoint : (l.due ?? 0n)
-}
 export function Alerts({
   items,
   feed,
@@ -24,9 +21,12 @@ export function Alerts({
     const add = (text: string) => messages.push('Loan #' + l.id + ' · ' + text)
     if (l.pending === undefined) add('Claim status unavailable')
     if (l.pending) add('Claim pending · check settlement')
-    if (l.status !== 0) continue
+    if (!outstanding(l.status)) continue
+    if (l.status === 4) add('Fallback pending · debt remains open. Check full repayment now.')
+    if (l.checkpoint === undefined) add('Interest checkpoint unavailable')
+    if (!l.due && l.checkpoint) add('Maturity unavailable')
     if (l.hf === undefined || l.hf < 12n * 10n ** 17n) add(health(l.hf))
-    const at = next(l),
+    const at = upcoming(l),
       notice = deadline(at, items.time)
     if (notice) add(notice + (at ? ' · ' + date(at) : ''))
     if (!l.borrower && l.held === undefined) add('Payment status unavailable')
@@ -64,7 +64,7 @@ export function Alerts({
   )
 }
 export function Insights({ items }: { items: Snapshot }) {
-  const active = items.loans.filter((l) => l.status === 0)
+  const active = items.loans.filter((l) => outstanding(l.status))
   if (!active.length) return null
   return (
     <>
@@ -115,10 +115,19 @@ export function Insights({ items }: { items: Snapshot }) {
   )
 }
 export function Health({ l }: { l: Holding }) {
-  if (l.status !== 0) return null
-  const at = next(l)
+  if (!outstanding(l.status)) return null
   return (
     <div className="loanInfo">
+      {l.status === 4 && (
+        <>
+          <b>Fallback pending · debt remains open</b>
+          <span>
+            Full cure quote · {l.payoff === undefined ? 'Unavailable' : exact(l.payoff) + ' ' + l.pair.coin} · In-kind
+            settlement date · {l.fallbackEnd ? date(l.fallbackEnd) : 'Unavailable'}
+          </span>
+        </>
+      )}
+      {l.checkpoint === undefined && <span>Interest checkpoint unavailable</span>}
       <b>
         {health(l.hf)} {l.hf !== undefined && '· ' + compactBalance(l.hf)}
       </b>
@@ -131,7 +140,7 @@ export function Health({ l }: { l: Holding }) {
       </span>
       <span>
         Maturity · {l.due ? date(l.due) : 'Unavailable'}
-        {at && at !== l.due ? ' · Interest checkpoint ' + date(at) : ''}
+        {l.checkpoint ? ' · Interest checkpoint ' + date(l.checkpoint) : ''}
       </span>
     </div>
   )

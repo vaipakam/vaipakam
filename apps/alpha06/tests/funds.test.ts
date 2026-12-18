@@ -58,3 +58,22 @@ test('a refill may increase a release up to the verified queue balance', () => {
   assert.ok(!matchesPreview(undefined, 10n, 10n, 0n))
   assert.ok(matchesPreview(undefined, 10n, 10n, 10n))
 })
+
+import { takeEvents, takeOutcome } from '../src/receipt.ts'
+test('take-back requires matching transfer or queue evidence', () => {
+  const logs = [
+    {
+      address: diamond,
+      topics: encodeEventTopics({ abi: takeEvents, eventName: 'PayoutQueued', args: { account, id: 7n, asset } }),
+      data: encodeAbiParameters(parseAbiParameters('uint8,uint256,uint256,address,uint256'), [
+        0,
+        0n,
+        f.amount,
+        account,
+        123456n,
+      ]),
+    },
+  ] as TransactionReceipt['logs']
+  assert.match(takeOutcome(logs, diamond, account, diamond, asset, f.amount), /Queued payout #7/)
+  assert.match(takeOutcome(logs, diamond, account, diamond, asset, 1n), /could not be verified/)
+})

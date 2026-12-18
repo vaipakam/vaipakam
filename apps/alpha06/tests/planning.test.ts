@@ -75,3 +75,20 @@ test('opening limits reflect the tighter health or exposure ceiling', () => {
   assert.equal(openingLimit(6000n, 1, tier, true, min), 6000)
   assert.equal(openingLimit(6000n, 0, tier, true, min), 0)
 })
+
+import { outstanding, upcoming, ownerRoute } from '../src/planning.ts'
+test('fallback remains debt until settlement', () => {
+  assert.deepEqual([0, 1, 2, 3, 4].filter(outstanding), [0, 4])
+})
+test('keep known deadlines even if one view failed', () => {
+  assert.equal(upcoming({ checkpoint: 30n }), 30n)
+  assert.equal(upcoming({ checkpoint: 0n, due: 60n }), 60n)
+  assert.equal(upcoming({ due: 60n }), 60n)
+  assert.equal(upcoming({ checkpoint: 90n, due: 60n }), 60n)
+})
+test('protected payout queues unless full or locked', () => {
+  assert.equal(ownerRoute(true, false, 15), 'queue')
+  assert.equal(ownerRoute(true, false, 16), 'vault')
+  assert.equal(ownerRoute(true, true, 0), 'vault')
+  assert.equal(ownerRoute(false, false, 0), 'wallet')
+})

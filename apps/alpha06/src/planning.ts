@@ -56,3 +56,11 @@ export function openingLimit(cap: bigint, tier: number, thresholds: bigint[], ti
   const healthCap = (thresholds[Math.max(0, tier - 1)] * 10n ** 18n) / hf
   return Number(cap < healthCap ? cap : healthCap)
 }
+export const outstanding = (status: number) => status === 0 || status === 4
+export function upcoming({ due, checkpoint }: { due?: bigint; checkpoint?: bigint }) {
+  return checkpoint && (!due || checkpoint < due) ? checkpoint : (due ?? 0n)
+}
+export function ownerRoute(protectedMode: boolean, locked: boolean, rows: number) {
+  if (!protectedMode) return 'wallet'
+  return locked || rows >= 16 ? 'vault' : 'queue'
+}

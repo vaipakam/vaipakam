@@ -1,3 +1,6 @@
+import { parseAbi, isAddressEqual } from 'viem'
+import { takeOutcome } from './receipt.ts'
+import { ownerRoute } from './planning.ts'
 import priceGuard from '@vaipakam/contracts/abis/OfferPriceGuardFacet.json'
 import oracle from '@vaipakam/contracts/abis/OracleFacet.json'
 import exposure from '@vaipakam/contracts/abis/CollateralConcentrationFacet.json'
@@ -15,7 +18,16 @@ import { clients, diamond, type Progress } from './protocol.ts'
 import { assets, type Pair, type SymbolName } from './model.ts'
 import { openSlot, openingLimit } from './planning.ts'
 
+const protection = parseAbi([
+  'function protectionCore() view returns (bool,bool,uint32,address,bool)',
+  'function protectionRecovery() view returns (address,address,uint64,bool,uint64)',
+])
 const abi = [
+  ...parseAbi([
+    'function getProtection(address) view returns(address,bool,uint64)',
+    'function getPendingPayoutIds(address) view returns(uint256[])',
+    'function paused() view returns(bool)',
+  ]),
   ...priceGuard,
   ...oracle,
   ...exposure,
@@ -139,8 +151,12 @@ async function check(data: Data, action: Action) {
     token = false,
     warning = '',
     extra = '',
-    debit = 0n
+    debit = 0n,
+    fee: bigint | undefined,
+    route: string | undefined,
+    vault: Address | undefined
   if ('plan' in action) {
+    fee = await read<bigint>('getTreasuryFeeBps')
     const { pair, days, cap, min, until, ltv, rate } = action.plan
     const other = assets[pair.pledge]
     const used = now.rules.filter((x) => x.collateralAsset.toLowerCase() === other.toLowerCase()).map((x) => x.slot)
@@ -227,6 +243,38 @@ async function check(data: Data, action: Action) {
     const amount = action.amount
     if (amount <= 0n) throw Error('Enter an amount.')
     if (action.kind === 'Take back') {
+      const [[proxy, cosign], ids, paused] = await Promise.all([
+        read<[Address, boolean, bigint]>('getProtection', account),
+        read<bigint[]>('getPendingPayoutIds', account),
+        read<boolean>('paused'),
+      ])
+      if (paused)
+        throw Error(
+          'During a pause this action may use the emergency recovery address. Normal take-back is unavailable.',
+        )
+      vault = proxy
+      const [[enabled, locked, delay, owner, retired], recovery] = await Promise.all([
+        client.readContract({ address: proxy, abi: protection, blockNumber, functionName: 'protectionCore' }),
+        client.readContract({ address: proxy, abi: protection, blockNumber, functionName: 'protectionRecovery' }),
+      ])
+      if (!isAddressEqual(account, owner) || retired || recovery[3])
+        throw Error('Replaced or recovered accounts require the recovery flow.')
+      const path = ownerRoute(enabled, locked, ids.length)
+      extra = json([proxy, cosign, enabled, locked, delay, owner, recovery, path])
+      route =
+        path === 'wallet'
+          ? 'Protection off · Immediate wallet transfer to ' + owner
+          : path === 'queue'
+            ? 'Protected payout to ' +
+              owner +
+              ' · Minimum delay ' +
+              delay +
+              ' seconds' +
+              (cosign ? ' · Co-signature required' : '')
+            : 'Protected account · Funds stay in vault ' +
+              proxy +
+              (locked ? ' while locked.' : ' because the queue is full.')
+      if (recovery[0] !== zeroAddress) route += ' · Emergency recovery destination ' + recovery[0]
       functionName = 'withdrawLendingBalance'
       args = [account, asset, amount]
     } else {
@@ -267,7 +315,7 @@ async function check(data: Data, action: Action) {
     args,
   })
   await guard()
-  return { wallet, client, request, review: { warning, extra, debit, token } }
+  return { wallet, client, request, review: { warning, extra, debit, token, fee, route, vault } }
 }
 export async function previewAuto(d: Data, a: Action) {
   return (await check(d, a)).review
@@ -285,6 +333,8 @@ export async function sendAuto(
   progress('Waiting for confirmation', hash)
   const receipt = await client.waitForTransactionReceipt({ hash, timeout: 120000 })
   if (receipt.status !== 'success') return 'Transaction reverted. Check the receipt.'
+  if (a.kind === 'Take back' && review.vault)
+    return takeOutcome(receipt.logs, diamond, d.account, review.vault, assets[d.coin], a.amount)
   return review.token
     ? 'Approval confirmed. Review Add funds again for the deposit, or reset unused approval in Portfolio.'
     : 'Confirmed. Close to refresh balances and rules.'

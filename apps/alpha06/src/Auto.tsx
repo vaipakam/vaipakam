@@ -13,7 +13,7 @@ function terms(r: Rule) {
         {symbol(r.collateralAsset) ?? r.collateralAsset} collateral · Rule {r.slot + 1}
       </b>
       <p>
-        {pct(Number(r.minRateBps))} minimum APR {r.detail.linkKind ? '· Linked rate may be higher' : ''} · Up to{' '}
+        {pct(Number(r.minRateBps))} minimum gross APR {r.detail.linkKind ? '· Linked rate may be higher' : ''} · Up to{' '}
         {r.maxDurationDays} days · {pct(r.maxInitLtvBps)} max loan to value
       </p>
       <p>
@@ -309,8 +309,8 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
                 Lend up to {exact(p.cap)} {data.coin} · At least {exact(p.min)} per loan · {p.pair.pledge} collateral
               </p>
               <p>
-                {pct(p.rate)} minimum APR · {pct(p.ltv)} max loan to value · Up to {p.days} days · Agreed maturity by{' '}
-                {new Date(Number(p.until) * 1000).toUTCString()}
+                {pct(p.rate)} minimum gross APR · {pct(p.ltv)} max loan to value · Up to {p.days} days · Agreed maturity
+                by {new Date(Number(p.until) * 1000).toUTCString()}
               </p>
               <p>
                 Anyone can match this rule against your shared balance after the waiting period. Allows full-term and
@@ -318,6 +318,13 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
               </p>
             </>
           )}
+          {preview?.fee !== undefined && (
+            <p>
+              Current protocol share · {pct(Number(preview.fee))} of interest. Each loan uses the fee in effect when it
+              opens. Your net return can be lower than the gross APR.
+            </p>
+          )}
+          {preview?.route && <p className="destination">Expected route · {preview.route}</p>}
           {preview && action.kind === 'Add funds' && (
             <p>
               Wallet contribution up to {exact(preview.debit)} {data.coin}.{' '}
@@ -353,7 +360,9 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
           </button>
         </>
       )}
-      <p role="status">{message}</p>
+      <p className="destination" role="status">
+        {message}
+      </p>
       {hash && (
         <a href={explorer + '/tx/' + hash} target="_blank" rel="noreferrer">
           View receipt
