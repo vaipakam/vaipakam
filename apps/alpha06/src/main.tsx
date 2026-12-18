@@ -1,3 +1,4 @@
+import { useWalletMarket } from './useWalletMarket.ts'
 import { Welcome, TermsContext } from './Welcome.tsx'
 import { lazy, Suspense } from 'react'
 import { subscribe } from './confirmations.ts'
@@ -109,9 +110,10 @@ function App() {
 
   const inbox = page === 'activity' && id === 'alerts',
     personal = page === 'activity' && id === 'mine'
-  const orders = feed?.orders.filter((o) => !o.expiry || o.expiry > Date.now() / 1000) ?? []
+  const { market, note } = useWalletMarket(account, feed)
+  const orders = market?.orders.filter((o) => !o.expiry || o.expiry > Date.now() / 1000) ?? []
   const start = (t: Trade) => (account ? review(t) : show('Connect to review'))
-  const content = feed && { ...feed, orders }
+  const content = market && { ...market, orders }
   const layout = (
     <div className={'app' + (light ? ' light' : '')}>
       <header>
@@ -166,6 +168,11 @@ function App() {
         </div>
       </header>
       <main className="wrap">
+        {note && (page === 'markets' || page === 'orders') && (
+          <p role="status" className="alertNote">
+            {note}
+          </p>
+        )}
         {account && <Welcome key={'welcome-' + account} account={account} request={request} updated={updated} />}
         {error && (
           <p role="alert">

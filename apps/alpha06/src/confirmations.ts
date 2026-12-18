@@ -1,7 +1,8 @@
+import type { Change } from './marketChanges.ts'
 import type { TransactionReceipt } from 'viem'
 
 type Receipt = Pick<TransactionReceipt, 'transactionHash' | 'blockNumber' | 'from' | 'to' | 'status'>
-type Confirmation = { hash: string; block: bigint; title: string; at: number }
+type Confirmation = { hash: string; block: bigint; title: string; at: number; change?: Change }
 const names: Record<string, string> = {
   repayPartial: 'Partial repayment',
   repayPartialFromVault: 'Partial repayment',
@@ -10,6 +11,7 @@ const names: Record<string, string> = {
   claimAsBorrower: 'Borrower funds claimed',
   claimAsLender: 'Lender funds claimed',
   createOffer: 'Order posted',
+  acceptOffer: 'Order accepted',
   cancelOffer: 'Order canceled',
   addCollateral: 'Collateral added',
   addCollateralFromVault: 'Collateral added',
@@ -38,11 +40,22 @@ export function confirmed(account: string, contract: string, hash: string, r: Re
     r.to?.toLowerCase() !== contract.toLowerCase()
   )
     return
+  const order = ['acceptOffer', 'cancelOffer', 'createOffer'].includes(method)
+  const loan = [
+    'repayLoan',
+    'repayLoanFromVault',
+    'repayPartial',
+    'repayPartialFromVault',
+    'claimAsBorrower',
+    'claimAsLender',
+  ].includes(method)
+  const change: Change | undefined =
+    typeof id === 'bigint' && (order || loan) ? { kind: order ? 'order' : 'loan', id } : undefined
   const title = Object.hasOwn(names, method)
-    ? names[method] + (typeof id === 'bigint' && method !== 'cancelOffer' ? ' · Loan #' + id : '')
+    ? names[method] + (typeof id === 'bigint' ? (order ? ' · Order #' : ' · Loan #') + id : '')
     : 'Protocol transaction'
   const rows = [
-    { hash, block: r.blockNumber, title, at: Date.now() },
+    { hash, block: r.blockNumber, title, change, at: Date.now() },
     ...(recent.get(key) ?? []).filter((x) => x.hash !== hash),
   ]
   recent.set(key, rows.sort((a, b) => Number(b.block - a.block)).slice(0, 12))
