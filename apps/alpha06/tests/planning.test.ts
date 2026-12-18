@@ -98,3 +98,93 @@ test('collateral stops name the asset and missing records are never treated as c
   assert.match(stopNotice('mUSDC', undefined), /unavailable for mUSDC/)
   assert.equal(stopNotice('tLIQ', false), '')
 })
+
+import { depth, settlementDates, termDays, utcDate } from '../src/planning.ts'
+
+test('one calendar of distinct UTC dates includes leap day and skips expired stops', () => {
+  const now = Date.parse('2028-02-15T23:59:59Z')
+  const stops = settlementDates(now)
+  assert.equal(stops[0].date, '2028-02-20')
+  assert.equal(stops[1].date, '2028-02-29')
+  assert.equal(stops.filter((s) => s.date === '2028-12-31').length, 1)
+  assert.equal(stops.find((s) => s.date === '2028-06-30')?.label, 'Half-year')
+  assert.equal(termDays('2028-02-29', now), 14)
+  assert.equal(termDays('', now), 0)
+  for (const date of ['2028-02-30', '2028-02-15', utcDate(now, 366)]) assert.ok(Number.isNaN(termDays(date, now)))
+  assert.equal(termDays(utcDate(now, 365), now), 365)
+  assert.ok(stops.every((s, i) => termDays(s.date, now) > 0 && (!i || stops[i - 1].date < s.date)))
+})
+
+test('depth combines compatible terms only, using full direct amounts at each rate', () => {
+  const posted = Array.from({ length: 600 }, (_, i) => ({
+    ...base,
+    id: i + 1,
+    days: (i % 3) + 29,
+    open: 10n,
+    rate: i % 2 ? 400 : 300,
+  }))
+  const requests = posted.map((o) => ({ ...o, id: o.id + 600, lender: false }))
+  const rows = [...posted, ...requests, { ...base, owner: 'def' }, { ...base, partial: false }]
+  const borrow = depth(rows, base.pair, false, 30, 10, 'DEF')
+  assert.deepEqual(
+    borrow.map((l) => [l.rate, l.total]),
+    [
+      [300, 1000n],
+      [400, 1000n],
+    ],
+  )
+  assert.ok(borrow.every((l) => l.orders.every((o) => o.days >= 30 && o.lender)))
+  const lend = depth(rows, base.pair, true, 30, 10)
+  assert.deepEqual(
+    lend.map((l) => [l.rate, l.total]),
+    [
+      [400, 1000n],
+      [300, 1000n],
+    ],
+  )
+  assert.ok(lend.every((l) => l.orders.every((o) => o.days <= 30 && !o.lender)))
+  assert.equal(depth(rows, base.pair, true, 0, 10)[0].orders.length, 300)
+  assert.equal(depth(rows, base.pair, true, 30, 50).length, 0)
+})
+
+test('only the next Sunday, mid-month and month-end plus distinct quarterly dates appear', () => {
+  const dates = (now: string) => settlementDates(Date.parse(now)).map((s) => s.date)
+  assert.deepEqual(dates('2026-12-18'), [
+    '2026-12-20',
+    '2026-12-31',
+    '2027-01-15',
+    '2027-03-31',
+    '2027-06-30',
+    '2027-09-30',
+  ])
+  assert.deepEqual(dates('2027-01-01'), [
+    '2027-01-03',
+    '2027-01-15',
+    '2027-01-31',
+    '2027-03-31',
+    '2027-06-30',
+    '2027-09-30',
+    '2027-12-31',
+  ])
+})
+
+test('Sunday is strictly in the future and does not repeat a milestone', () => {
+  const weekend = settlementDates(Date.parse('2026-12-20T00:00:00Z'))
+  assert.deepEqual(weekend[0], { date: '2026-12-27', label: 'Weekend' })
+  const same = settlementDates(Date.parse('2027-01-30T23:58:00Z'))
+  assert.deepEqual(same[0], { date: '2027-01-31', label: 'Month-end' })
+  assert.equal(same.filter((s) => s.date === '2027-01-31').length, 1)
+})
+
+import { lendingWindow } from '../src/planning.ts'
+test('a missing or expired date cannot turn on continuous lending', () => {
+  const now = Date.parse('2027-01-01T16:00Z')
+  for (const bad of ['', '2027-01-01', '2026-12-31', '2027-02-30'])
+    assert.equal(lendingWindow(false, bad, '5', now), undefined)
+  const until = BigInt(Date.parse('2027-01-15T23:59:59Z') / 1000)
+  assert.deepEqual(lendingWindow(false, '2027-01-15', '', now), { continuous: false, days: 14, until })
+  assert.deepEqual(lendingWindow(false, '2027-01-15', '7', now), { continuous: false, days: 7, until })
+  assert.equal(lendingWindow(false, '2027-01-15', '15', now), undefined)
+  for (const bad of ['', '0', '-1', '1.2', '1e2', '366']) assert.equal(lendingWindow(true, '', bad, now), undefined)
+  assert.deepEqual(lendingWindow(true, '', '365', now), { continuous: true, days: 365, until: 0n })
+})

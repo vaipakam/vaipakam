@@ -1051,3 +1051,163 @@ summary svg {
 #auto select {
   color: var(--ink);
 }
+
+.ticket .switch {
+  gap: 3px;
+}
+.ticket .switch button {
+  padding-inline: 5px;
+  font-size: 13px;
+}
+.endDate {
+  margin-block: 14px;
+  max-width: 100%;
+}
+.endDate .input {
+  margin-bottom: 4px;
+}
+.endDate .between button {
+  min-height: 24px;
+  padding: 0;
+  border: none;
+  font-size: 12px;
+  color: var(--green);
+}
+.milestones {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  margin-top: 10px;
+}
+.milestones:has(> :nth-child(4):last-child) {
+  grid-template-columns: repeat(2, 1fr);
+}
+.milestones small {
+  font-size: 10px;
+  display: block;
+}
+.milestones button {
+  display: block;
+  min-height: 44px;
+  padding: 3px;
+  font-size: 12px;
+  background: var(--input);
+}
+.milestones [aria-pressed='true'] {
+  background: var(--tint);
+  color: var(--green);
+  border-color: var(--green);
+}
+.autoDepth {
+  margin: 0 18px 15px;
+  padding: 16px;
+  background: var(--input);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.autoDepth b {
+  color: var(--blue);
+}
+.autoDepth .between {
+  margin-bottom: 8px;
+}
+.autoDepth small,
+.leg small {
+  display: block;
+  line-height: 1.55;
+}
+.levels {
+  --side: var(--blue);
+  border-top: 1px solid var(--line);
+}
+.levels.supply {
+  --side: var(--green);
+}
+.levels > .between {
+  padding: 14px 20px;
+}
+.levels > .between b,
+.level summary b {
+  color: var(--side);
+}
+.level > summary {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.5fr 18px;
+  gap: 8px;
+  padding: 12px 20px;
+  align-items: center;
+  isolation: isolate;
+  position: relative;
+  border-top: 1px solid var(--line);
+}
+.level summary::-webkit-details-marker {
+  display: none;
+}
+.level summary strong {
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.level summary span {
+  color: var(--muted);
+}
+.level[open] summary svg {
+  transform: rotate(180deg);
+}
+.level summary i {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--side);
+  opacity: 0.09;
+}
+.level summary:hover i,
+.level[open] summary i {
+  opacity: 0.17;
+}
+.leg {
+  padding: 12px 20px;
+  background: var(--input);
+  overflow-wrap: anywhere;
+}
+.marketAuto {
+  overflow-wrap: anywhere;
+}
+.marketAuto .funds {
+  display: block;
+}
+.marketAuto .input {
+  max-width: 100%;
+}
+.marketAuto .between label {
+  flex-basis: 100%;
+}
+@media (max-width: 600px) {
+  .level > summary {
+    font-size: 12px;
+    padding: 12px 10px;
+    gap: 4px;
+    grid-template-columns: 1.2fr 1fr 1.6fr 16px;
+  }
+  .desk .tabs {
+    flex-wrap: wrap;
+    gap: 3px;
+  }
+  .desk .tabs button {
+    font-size: 12px;
+    padding-inline: 6px;
+  }
+  .ticket {
+    padding: 15px;
+  }
+  .ticket .switch button {
+    font-size: 12px;
+    padding-inline: 3px;
+  }
+}
+
+.ticket .section {
+  margin-top: 12px;
+}
+.ticket .match {
+  margin-top: 6px;
+}

@@ -72,3 +72,74 @@ export function stopNotice(name: string, short: boolean | undefined) {
       ? 'New loans adding ' + name + ' collateral are stopped until the pledged amount is corrected.'
       : ''
 }
+
+// A UTC calendar date expresses whole days from today. Direct trades retain
+// the actual maker duration, starting when the transaction is mined.
+export function utcDate(now: number, offset = 0) {
+  return new Date(now + offset * 86400000).toISOString().slice(0, 10)
+}
+export function termDays(date: string, now: number) {
+  if (!date) return 0
+  const end = Date.parse(date + 'T00:00:00Z')
+  const days = (end - Date.parse(utcDate(now) + 'T00:00:00Z')) / 86400000
+  return days >= 1 && days <= 365 && utcDate(end) === date ? days : NaN
+}
+
+export function depth(rows: Quote[], pair: string, lend: boolean, days: number, now: number, account?: string) {
+  const book = matches(
+    rows,
+    {
+      pair,
+      lend,
+      account,
+      amount: 0n,
+      collateral: 0n,
+      apr: 0,
+      days: days === 0 ? (lend ? Infinity : 0) : days,
+    },
+    now,
+  )
+  const levels = new Map<number, { rate: number; total: bigint; orders: Quote[] }>()
+  for (const order of book) {
+    const level = levels.get(order.rate) ?? { rate: order.rate, total: 0n, orders: [] }
+    level.total += order.direct
+    level.orders.push(order)
+    levels.set(order.rate, level)
+  }
+  return [...levels.values()]
+}
+
+export function settlementDates(now: number) {
+  const today = utcDate(now)
+  const end = utcDate(now, 365)
+  const start = new Date(now)
+  const dates: { date: string; label: string }[] = []
+  for (let offset = 0; offset <= 12; offset++) {
+    const month = start.getUTCMonth() + offset
+    const year = start.getUTCFullYear()
+    const mid = utcDate(Date.UTC(year, month, 15))
+    const last = utcDate(Date.UTC(year, month + 1, 0))
+    if (mid > today && mid <= end) dates.push({ date: mid, label: 'Mid-month' })
+    if (last > today && last <= end) {
+      const m = (month % 12) + 1
+      dates.push({
+        date: last,
+        label: m === 12 ? 'Year-end' : m === 6 ? 'Half-year' : m % 3 === 0 ? 'Quarter-end' : 'Month-end',
+      })
+    }
+  }
+  const nextMid = dates.find((d) => d.label === 'Mid-month')
+  const nextEnd = dates.find((d) => d.label !== 'Mid-month')
+  const stops = dates.filter((d) => d === nextMid || d === nextEnd || !['Mid-month', 'Month-end'].includes(d.label))
+  const sunday = utcDate(now, 7 - start.getUTCDay())
+  if (!stops.some((s) => s.date === sunday)) stops.push({ date: sunday, label: 'Weekend' })
+  return stops.sort((a, b) => a.date.localeCompare(b.date))
+}
+
+// Only an explicit continuous rule can send the zero cutoff to the contract.
+export function lendingWindow(continuous: boolean, date: string, maximum: string, now: number) {
+  const limit = continuous ? 365 : termDays(date, now)
+  const days = maximum ? (/^[1-9]\d{0,2}$/.test(maximum) ? Number(maximum) : 0) : continuous ? 0 : limit
+  if (!(days >= 1 && days <= limit)) return
+  return { continuous, days, until: continuous ? 0n : BigInt(Date.parse(date + 'T23:59:59Z') / 1000) }
+}

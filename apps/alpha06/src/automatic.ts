@@ -56,7 +56,16 @@ type Summary = {
   requiresKeeperAuth: boolean
 }
 type Key = { account: Address; provider: EIP1193Provider; coin: SymbolName }
-export type Plan = { pair: Pair; cap: bigint; min: bigint; days: number; until: bigint; ltv: number; rate: number }
+export type Plan = {
+  continuous: boolean
+  pair: Pair
+  cap: bigint
+  min: bigint
+  days: number
+  until: bigint
+  ltv: number
+  rate: number
+}
 const json = (x: unknown) => JSON.stringify(x, (_, v) => (typeof v === 'bigint' ? String(v) : v))
 async function snapshot(key: Key) {
   const { account, provider, coin } = key
@@ -188,7 +197,8 @@ async function check(data: Data, action: Action) {
       pair.coin !== coin ||
       min <= 0n ||
       cap < min ||
-      until < now.timestamp + 86400n ||
+      (action.plan.continuous ? until !== 0n : until < now.timestamp + 86400n) ||
+      !Number.isInteger(days) ||
       days < 1 ||
       days > 365 ||
       ltv < 1 ||
@@ -355,4 +365,19 @@ export async function sendAuto(
   return review.token
     ? 'Approval confirmed. Review Add funds again for the deposit, or reset unused approval in Portfolio.'
     : 'Confirmed. Close to refresh balances and rules.'
+}
+
+// The index records lending capacity independently of the network switches.
+export async function matchingEnabled(account: Address, provider: EIP1193Provider) {
+  const { client, guard } = clients(provider, account)
+  await guard()
+  const { number: blockNumber, timestamp } = await client.getBlock({ blockTag: 'latest' })
+  const [paused, partial, intent] = await Promise.all(
+    ['paused', 'getPartialFillEnabled', 'isLenderIntentEnabled'].map((functionName) =>
+      client.readContract({ address: diamond, abi, functionName, blockNumber }),
+    ),
+  )
+  await guard()
+  if (Math.abs(Date.now() / 1000 - Number(timestamp)) > 120) throw Error('Stale network read')
+  return paused === false && partial === true && intent === true
 }
