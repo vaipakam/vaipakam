@@ -1,3 +1,4 @@
+import { utcDate } from './planning.ts'
 import { useEffect, useState } from 'react'
 import { CheckCircle2, ExternalLink, ShieldCheck } from 'lucide-react'
 import { type Address, type Hex } from 'viem'
@@ -132,6 +133,7 @@ export function ReviewDialog({
                 data.ltv === undefined ? 'Unavailable' : pct(Number(data.ltv)) + ' / ' + pct(Number(data.cap)),
               ],
               ['Annual rate · term', pct(rate) + ' · ' + days + ' days'],
+              ['Due if funded today (UTC)', utcDate(Number(data.time) * 1000, days)],
               ['Borrower opening fee', approx(fee) + ' ' + pair.coin],
               ['Borrower receives in vault', approx(amount - fee) + ' ' + pair.coin],
               ['Interest at maturity', approx(interest) + ' ' + pair.coin],
@@ -197,7 +199,7 @@ export function ReviewDialog({
             <p>
               {take
                 ? 'Signing binds these terms for up to ten minutes.'
-                : 'This order locks funds now. It expires after seven days. Cancel an unfilled order in Portfolio to recover funds, even after expiry. A fill starts a new loan.'}{' '}
+                : 'This order locks funds now. It expires after seven days. Cancel an unfilled order in Portfolio to recover funds, even after expiry. The term starts at funding. A later fill can move the due date past your target.'}{' '}
               Approve exactly {exact(data.stake)} {lend ? pair.coin : pair.pledge} if needed, then confirm. A failed
               transaction can leave an approval.
             </p>

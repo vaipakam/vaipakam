@@ -4,7 +4,9 @@ import type { Address, Hex } from 'viem'
 import { automatic, previewAuto, sendAuto, type Data, type Action, type Rule } from './automatic.ts'
 import { exact, names, pairs, parse, pct, symbol, type SymbolName } from './model.ts'
 import { Dialog, Token } from './ui.tsx'
-import { assets } from './model.ts'
+import { EndDate, type DateChoice } from './EndDate.tsx'
+import { termDays } from './planning.ts'
+import { assets, type Pair } from './model.ts'
 import { explorer } from './protocol.ts'
 function Stops({ data }: { data: Data }) {
   const notices = [...new Set(data.rules.map((r) => data.stops[r.collateralAsset.toLowerCase()]).filter(Boolean))]
@@ -71,12 +73,34 @@ export function Auto({ account, refresh, changed }: { account: Address; refresh:
     </details>
   )
 }
+type MarketChoice = DateChoice & { pair: Pair }
+export function MarketAuto({ account, ...market }: MarketChoice & { account: Address }) {
+  const [refresh, bump] = useState(0)
+  return (
+    <div className="marketAuto">
+      <p>
+        Let matching services lend across shorter terms without a new signature. Grace, pauses and defaults can delay
+        returns.
+      </p>
+      <Asset
+        account={account}
+        coin={market.pair.coin}
+        refresh={refresh}
+        changed={() => bump(refresh + 1)}
+        market={market}
+      />
+    </div>
+  )
+}
+
 function Asset({
+  market,
   account,
   coin,
   refresh,
   changed,
 }: {
+  market?: MarketChoice
   account: Address
   coin: SymbolName
   refresh: number
@@ -133,43 +157,50 @@ function Asset({
           Take back
         </button>
       </div>
-      <NewRule data={data} choose={choose} />
-      {data.rules.map((rule) => (
-        <details className="match" key={rule.collateralAsset + rule.slot}>
-          <summary>
-            {symbol(rule.collateralAsset) ?? rule.collateralAsset} · Rule {rule.slot + 1} ·{' '}
-            {pct(Number(rule.minRateBps))} floor · Reinvest {rule.again ? 'on' : 'off'}
-            {data.stops[rule.collateralAsset.toLowerCase()]
-              ? ' · Check exposure'
-              : rule.calm === 4
-                ? ' · Waiting for prices'
-                : ''}
-            {rule.lendUntil && rule.lendUntil < data.timestamp + 86400n ? ' · Closing window reached' : ''}
-          </summary>
-          {terms(rule)}
-          {data.stops[rule.collateralAsset.toLowerCase()] && (
-            <p role="alert">{data.stops[rule.collateralAsset.toLowerCase()]}</p>
-          )}
-          <p>
-            {rule.calm === 2
-              ? 'Price check passed.'
-              : rule.calm === 4
-                ? 'Waiting for price records for both assets from the previous two UTC hours.'
-                : rule.calm === 0
-                  ? 'Price protection off.'
-                  : 'Price check unavailable or blocking new loans.'}
-          </p>
-          {(data.limits[rule.collateralAsset.toLowerCase()] ?? 0) < rule.maxInitLtvBps && (
-            <p>Opening limit unavailable or below this rule. New matches may fail.</p>
-          )}
-          <div className="between">
-            <button onClick={() => choose({ kind: rule.again ? 'Stop reinvesting' : 'Reinvest', rule })}>
-              {rule.again ? 'Stop reinvesting' : 'Reinvest returns'}
-            </button>
-            <button onClick={() => choose({ kind: 'Stop rule', rule })}>Stop rule</button>
-          </div>
-        </details>
-      ))}
+      <NewRule data={data} choose={choose} market={market} />
+      {market && (
+        <p>
+          Rules below apply to this pair. <a href="#/portfolio/auto">See all shared rules</a>
+        </p>
+      )}
+      {data.rules
+        .filter((r) => !market || symbol(r.collateralAsset) === market.pair.pledge)
+        .map((rule) => (
+          <details className="match" key={rule.collateralAsset + rule.slot}>
+            <summary>
+              {symbol(rule.collateralAsset) ?? rule.collateralAsset} · Rule {rule.slot + 1} ·{' '}
+              {pct(Number(rule.minRateBps))} floor · Reinvest {rule.again ? 'on' : 'off'}
+              {data.stops[rule.collateralAsset.toLowerCase()]
+                ? ' · Check exposure'
+                : rule.calm === 4
+                  ? ' · Waiting for prices'
+                  : ''}
+              {rule.lendUntil && rule.lendUntil < data.timestamp + 86400n ? ' · Closing window reached' : ''}
+            </summary>
+            {terms(rule)}
+            {data.stops[rule.collateralAsset.toLowerCase()] && (
+              <p role="alert">{data.stops[rule.collateralAsset.toLowerCase()]}</p>
+            )}
+            <p>
+              {rule.calm === 2
+                ? 'Price check passed.'
+                : rule.calm === 4
+                  ? 'Waiting for price records for both assets from the previous two UTC hours.'
+                  : rule.calm === 0
+                    ? 'Price protection off.'
+                    : 'Price check unavailable or blocking new loans.'}
+            </p>
+            {(data.limits[rule.collateralAsset.toLowerCase()] ?? 0) < rule.maxInitLtvBps && (
+              <p>Opening limit unavailable or below this rule. New matches may fail.</p>
+            )}
+            <div className="between">
+              <button onClick={() => choose({ kind: rule.again ? 'Stop reinvesting' : 'Reinvest', rule })}>
+                {rule.again ? 'Stop reinvesting' : 'Reinvest returns'}
+              </button>
+              <button onClick={() => choose({ kind: 'Stop rule', rule })}>Stop rule</button>
+            </div>
+          </details>
+        ))}
       {action && (
         <Confirm
           data={data}
@@ -183,11 +214,17 @@ function Asset({
     </>
   )
 }
-function NewRule({ data, choose }: { data: Data; choose: (a: Action) => void }) {
+function NewRule({ data, choose, market }: { market?: MarketChoice; data: Data; choose: (a: Action) => void }) {
   const options = pairs.filter((p) => p.coin === data.coin)
-  const [pair, set] = useState(options[0]),
-    [fields, update] = useState(['', '', '', '45', '30', ''])
-  const [cap, min, rate, ltv, days, until] = fields
+  const [pair, set] = useState(market?.pair ?? options[0]),
+    [fields, update] = useState(['', '', '', '45']),
+    [custom, change] = useState(''),
+    [shorter, shorten] = useState('')
+  const [cap, min, rate, ltv] = fields
+  const until = market?.date ?? custom
+  const windowDays = termDays(until, Number(data.timestamp) * 1000)
+  const days = shorter ? Math.min(windowDays, Number(parse(shorter, 0))) : windowDays
+  const full = data.rules.filter((r) => symbol(r.collateralAsset) === pair.pledge).length >= 8
   const limit = data.limits[assets[pair.pledge].toLowerCase()]
   const plan = {
     pair,
@@ -195,26 +232,30 @@ function NewRule({ data, choose }: { data: Data; choose: (a: Action) => void }) 
     min: parse(min),
     rate: Number(parse(rate, 2)),
     ltv: Number(parse(ltv, 2)),
-    days: Number(parse(days, 0)),
+    days,
     until: BigInt(Math.floor(Date.parse(until + 'T23:59:59Z') / 1000) || 0),
   }
   return (
-    <details className="match">
+    <details className="match" open={market && !full}>
       <summary>New Auto-lend rule</summary>
       <p>
         Use a priced collateral asset. The loan to value limit caps how much someone can borrow against their
         collateral. A lower percentage requires more collateral.
       </p>
-      <label>
-        Collateral{' '}
-        <select value={pair.id} onChange={(e) => set(options.find((p) => p.id === e.target.value)!)}>
-          {options.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.pledge}
-            </option>
-          ))}
-        </select>
-      </label>
+      {!market && (
+        <label>
+          Collateral{' '}
+          <select value={pair.id} onChange={(e) => set(options.find((p) => p.id === e.target.value)!)}>
+            {options.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.pledge}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {full && <p role="alert">All eight rules are in use for this pair. Manage your existing rules below.</p>}
+      <EndDate label="Latest agreed maturity" date={until} setDate={market?.setDate ?? change} />
       <p>
         {data.stops[assets[pair.pledge].toLowerCase()] ??
           (limit
@@ -222,33 +263,43 @@ function NewRule({ data, choose }: { data: Data; choose: (a: Action) => void }) 
             : 'Opening limit unavailable for this collateral.')}
       </p>
       <div className="funds">
-        {[
-          'Maximum lent at once',
-          'Minimum per loan',
-          'Minimum APR (%)',
-          'Maximum loan to value (%)',
-          'Longest loan (days)',
-          'Maturity by (UTC)',
-        ].map((title, i) => (
-          <label key={title}>
-            {title}
-            <span className="input">
-              <input
-                type={i === 5 ? 'date' : 'text'}
-                inputMode={i === 5 ? undefined : 'decimal'}
-                value={fields[i]}
-                onChange={(e) => update(fields.map((v, k) => (k === i ? e.target.value : v)))}
-              />
-            </span>
-          </label>
-        ))}
+        {['Maximum lent at once', 'Minimum per loan', 'Minimum APR (%)', 'Maximum loan to value (%)'].map(
+          (title, i) => (
+            <label key={title}>
+              {title}
+              <span className="input">
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={fields[i]}
+                  onChange={(e) => update(fields.map((v, k) => (k === i ? e.target.value : v)))}
+                />
+              </span>
+            </label>
+          ),
+        )}
       </div>
+      <label>
+        Optional shorter limit (days)
+        <span className="input">
+          <input
+            inputMode="numeric"
+            placeholder="Use full window"
+            value={shorter}
+            onChange={(e) => shorten(e.target.value)}
+          />
+        </span>
+      </label>
       <p>
-        Use 1–365 days, positive rates up to 100% and an end date more than one day away. The minimum loan must fit your
-        cap and the protocol minimum.
+        Shorter loans qualify until the end date. Set a minimum per loan to allow smaller fills. Your minimum must fit
+        the cap and protocol minimum.
       </p>
+      {shorter && (!days || Number(shorter) > windowDays) && (
+        <p role="alert">Use whole days within the selected window.</p>
+      )}
       <button
         disabled={
+          full ||
           !limit ||
           !data.enabled ||
           !plan.until ||
@@ -256,6 +307,7 @@ function NewRule({ data, choose }: { data: Data; choose: (a: Action) => void }) 
           plan.min > plan.cap ||
           !plan.rate ||
           !plan.days ||
+          Number(shorter) > windowDays ||
           !plan.ltv
         }
         onClick={() => choose({ kind: 'Create rule', plan })}

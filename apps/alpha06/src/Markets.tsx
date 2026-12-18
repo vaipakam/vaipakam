@@ -26,6 +26,8 @@ import {
   assets,
 } from './model.ts'
 import { History, Identity, Pages, Wave } from './ui.tsx'
+import { Depth } from './Depth.tsx'
+import { termDays } from './planning.ts'
 import { Ticket, direct } from './Trade.tsx'
 import type { Trade } from './protocol.ts'
 import type { Address } from 'viem'
@@ -181,7 +183,8 @@ export function Markets({ feed }: { feed: Feed }) {
         )}
       </section>
       <p className="note">
-        Posted orders only. Rates are indicative until checked on-chain. Auto-lend and signed orders are separate.
+        Posted orders only. Rates are indicative until checked on-chain. Select a market and borrowing date to check
+        Auto-lend. Signed orders are excluded.
       </p>
       <div className="between section">
         <h2>
@@ -322,7 +325,10 @@ export function Book({ rows, account, review }: { rows: Quote[]; account?: strin
 export function Market({ pair, feed, account, review, connect }: Props & { pair: Pair }) {
   const orders = feed.orders.filter((x) => x.pair === pair.id),
     loans = feed.loans.filter((l) => l.pair === pair.id)
-  const [tab, choose] = useState('Order book')
+  const [tab, choose] = useState('Market depth')
+  const [date, setDate] = useState('')
+  const [lend, setLend] = useState(false)
+  const days = termDays(date, Date.now())
   return (
     <>
       <a href="#/markets" className="back">
@@ -341,14 +347,16 @@ export function Market({ pair, feed, account, review, connect }: Props & { pair:
             <Chart loans={loans} />
           </section>
           <div className="tabs section">
-            {['Order book', 'Loan history', 'Risk'].map((t) => (
+            {['Market depth', 'Orders', 'Loan history', 'Risk'].map((t) => (
               <button aria-pressed={tab === t} key={t} onClick={() => choose(t)}>
                 {t}
               </button>
             ))}
           </div>
           <section className="panel">
-            {tab === 'Order book' ? (
+            {tab === 'Market depth' ? (
+              <Depth pair={pair} rows={orders} account={account} days={days} lend={lend} review={review} />
+            ) : tab === 'Orders' ? (
               <Book rows={orders} account={account} review={review} />
             ) : tab === 'Loan history' ? (
               <History loans={loans} />
@@ -375,7 +383,18 @@ export function Market({ pair, feed, account, review, connect }: Props & { pair:
             )}
           </section>
         </div>
-        <Ticket orders={orders} initial={false} pair={pair} account={account} connect={connect} review={review} />
+        <Ticket
+          orders={orders}
+          lend={lend}
+          set={setLend}
+          date={date}
+          setDate={setDate}
+          days={days}
+          pair={pair}
+          account={account}
+          connect={connect}
+          review={review}
+        />
       </div>
     </>
   )
