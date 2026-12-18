@@ -93,17 +93,24 @@ export function Portfolio({
         )}
       {view !== 'background' && (
         <p role="status">
-          Wallet alerts unavailable. <button onClick={() => reload((x) => x + 1)}>Retry</button>
+          Cannot check wallet actions. <button onClick={() => reload((x) => x + 1)}>Retry</button>
         </p>
       )}
     </>
   ) : items ? (
-    <Alerts account={account} items={items} feed={feed} badge={badge} visible={view === 'alerts'} select={select} />
+    <Alerts
+      account={account}
+      items={items}
+      automate={automate}
+      badge={badge}
+      visible={view === 'alerts'}
+      select={select}
+    />
   ) : null
   return (
     <>
       {alerts}
-      {view === 'alerts' && !items && !error && <p role="status">Checking wallet alerts…</p>}
+      {view === 'alerts' && !items && !error && <p role="status">Checking wallet actions…</p>}
       {view === 'portfolio' && (
         <>
           <div className="between portfolioBar">
@@ -124,15 +131,7 @@ export function Portfolio({
               }}
             />
           )}
-          {automation && (
-            <Automation
-              source={automation}
-              close={() => {
-                automate(undefined)
-                reload((n) => n + 1)
-              }}
-            />
-          )}
+
           {!error && items && <Insights items={items} />}
           <Earnings account={account} loans={error ? undefined : items?.loans} refresh={nonce} />
           <Balances account={account} refresh={nonce} changed={() => reload((x) => x + 1)} />
@@ -205,6 +204,15 @@ export function Portfolio({
           <h2 className="section">Loan history</h2>
           <section className="panel">{feed ? <History loans={loans} /> : <p>History is unavailable.</p>}</section>
         </>
+      )}
+      {automation && (
+        <Automation
+          source={automation}
+          close={() => {
+            automate(undefined)
+            reload((n) => n + 1)
+          }}
+        />
       )}
       {view !== 'background' && target && (
         <Manage

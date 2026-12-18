@@ -1620,63 +1620,42 @@ dialog .switch {
   }
 }
 
-.inboxToolbar,
-.alertGroup h2,
-.alertGroup footer {
+.inboxToolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin: 0;
-  padding: 12px var(--inset);
-}
-.alertGroup h2,
-.alertGroup footer {
-  border-top: 1px solid var(--line);
-}
-.alertGroup h2 {
-  font-size: 14px;
-  background: var(--input);
-  justify-content: flex-start;
   gap: 8px;
+  flex-wrap: wrap;
+  padding: 14px var(--inset);
 }
-.alertGroup h2 span,
-.readStatus {
+.inboxToolbar span {
+  font-size: 12px;
   color: var(--muted);
-  font-size: 13px;
-  font-weight: 500;
 }
-.alertRow[data-unread='true'] strong::before {
-  content: '';
-  display: inline-block;
-  border-radius: 50%;
-  width: 7px;
-  height: 7px;
-  background: var(--green);
-  margin: 0 8px 2px 0;
+.alertRow .urgent {
+  color: #ff9292;
 }
-.alertRow .readAction {
-  color: var(--blue);
-  border-color: transparent;
+.light .alertRow .urgent {
+  color: #b32830;
 }
-.readStatus {
-  padding: 0 10px;
+.activityLinks a {
+  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
-@media (max-width: 600px) {
-  .inbox .alertRow {
-    display: grid;
-    grid-template-columns: auto 1fr auto;
-    gap: 6px 8px;
-  }
-  .inbox .alertRow > div {
-    grid-column: 2/-1;
-  }
-  .inbox .readStatus,
-  .inbox .readAction {
-    grid-column: 2;
-    justify-self: start;
-    padding-inline: 0;
-  }
-  .inbox .alertRow button {
+@media (max-width: 520px) {
+  .activityLinks {
+    gap: 8px;
+    justify-content: space-between;
     font-size: 13px;
   }
+  .activityLinks a {
+    flex: 1;
+  }
+}
+.txDetails {
+  color: var(--green);
+  font-size: 13px;
+  margin-top: 4px;
 }

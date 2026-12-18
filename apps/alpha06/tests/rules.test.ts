@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { alertChanges, validate, limits } from '../src/rules.ts'
+import { validate, limits } from '../src/rules.ts'
 test('only one maturity action, bounded lead and separated health levels', () => {
   const c = { triggerMinHf: 105n, triggerMaxHf: 145n, minMarginHf: 5n, targetMaxHf: 200n, topUpIntervalSeconds: 3600 }
   const r = { topUpTriggerHf: 105n, topUpTargetHf: 110n, repayAtDue: true, repayLeadSeconds: 86400, payInterest: false }
@@ -34,11 +34,4 @@ test('renewals preserve zero consent, exact fee and UTC end date', () => {
     ['0.001', '2', '0'],
   ])
     assert.equal(limits(a, b, d, f, 0n), undefined)
-})
-test('alerts rearm on recovery without duplicating a match after a feed outage', () => {
-  const old = ['match2', 'low']
-  assert.equal(alertChanges(old, old, true).notify, false)
-  const recovered = alertChanges(old, [], false)
-  assert.deepEqual(recovered, { keys: ['match2'], notify: false })
-  assert.equal(alertChanges(recovered.keys, old, true).notify, true)
 })

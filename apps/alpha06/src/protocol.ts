@@ -1,3 +1,6 @@
+import borrowing from '@vaipakam/contracts/abis/BorrowingFacet.json'
+import instructionsPlan from '@vaipakam/contracts/abis/StandingInstructionPlanFacet.json'
+import { paymentState, type Plan } from './actions.ts'
 import payoffAbi from '@vaipakam/contracts/abis/RefinancePayoffFacet.json'
 import refinanceAbi from '@vaipakam/contracts/abis/RefinanceFacet.json'
 import { permit2, type Payoff, readyPermit } from './conversion.ts'
@@ -789,6 +792,7 @@ export type Holding = Position & {
   payoff?: bigint
   gross?: bigint
   held?: bigint
+  paymentState?: string | null
   collect?: boolean
 }
 export async function inventory(account: Address, provider: EIP1193Provider) {
@@ -874,17 +878,29 @@ export async function inventory(account: Address, provider: EIP1193Provider) {
       'getInterestLedger',
       'getHeldForLender',
       'getFallbackEnd',
+      'borrowingOf',
     ]
     const result = await client
       .multicall({
         blockNumber: block.number,
         contracts: active.flatMap((l) =>
-          methods.map((functionName) => ({ address: diamond, abi, functionName, args: [BigInt(l.id)] })),
+          methods.map((functionName) => ({
+            address: diamond,
+            abi: functionName === 'borrowingOf' ? (borrowing as Abi) : abi,
+            functionName,
+            args: [BigInt(l.id)],
+          })),
         ),
       })
       .catch(() => [])
+    const groups = new Map<bigint, Holding[]>()
     active.forEach((l, i) => {
       const value = <T>(k: number) => result[i * methods.length + k]?.result as T | undefined
+      if (l.borrower && l.status === 0) {
+        const group = value<bigint>(8)
+        if (group === 0n) l.paymentState = null
+        else if (group !== undefined) groups.set(group, [...(groups.get(group) ?? []), l])
+      }
       l.hf = value<bigint>(0)
       l.ltv = value<bigint>(1)
       l.due = value<bigint[]>(2)?.[2]
@@ -898,6 +914,19 @@ export async function inventory(account: Address, provider: EIP1193Provider) {
         l.collect = held[3]
       }
     })
+    if (groups.size) {
+      const requests = [...groups.keys()].map((group) => ({
+        address: diamond,
+        abi: instructionsPlan as Abi,
+        functionName: 'previewPayments',
+        args: [group],
+      }))
+      const plans = await client.multicall({ blockNumber: block.number, contracts: requests }).catch(() => [])
+      ;[...groups.values()].forEach((members, i) => {
+        const plan = plans[i]?.result as Plan | undefined
+        if (plan) for (const loan of members) loan.paymentState = paymentState(plan, BigInt(loan.id))
+      })
+    }
   }
   await guard()
   return { loans, orders, time: block.timestamp }

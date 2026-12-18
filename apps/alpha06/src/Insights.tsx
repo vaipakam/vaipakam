@@ -1,39 +1,32 @@
-import { useAlertReads } from './useAlertReads.ts'
+import { walletActions } from './actions.ts'
 import { diamond } from './protocol.ts'
-import { alertChanges } from './rules.ts'
+
 import { useState, useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { CircleCheck, CalendarClock, CircleAlert, ArrowRight } from 'lucide-react'
-import { exact, compactBalance, names, pct, type Feed } from './model.ts'
-import { deadline, health, upcoming, outstanding } from './planning.ts'
+import { exact, compactBalance, names, pct } from './model.ts'
+import { health, outstanding } from './planning.ts'
 import type { Holding, HeldOffer, inventory } from './protocol.ts'
 import { Pages } from './ui.tsx'
 type Snapshot = Awaited<ReturnType<typeof inventory>>
 const date = (at: bigint) => new Date(Number(at) * 1000).toLocaleString()
 export function Alerts({
   items,
-  feed,
+  automate,
   account,
   visible,
   badge,
   select,
 }: {
   items: Snapshot
-  feed?: Feed
+  automate: (l: Holding) => void
   account: string
   visible: boolean
   badge: HTMLSpanElement | null
   select: (item: Holding | HeldOffer) => void
 }) {
-  const messages: {
-    title: string
-    detail: string
-    icon: typeof CircleCheck
-    text: string
-    target?: Holding | HeldOffer
-    notificationKey?: string
-    key: string
-  }[] = []
+  const { actions, unknown } = walletActions(items.loans, items.orders, items.time)
+  const keys = JSON.stringify(actions.map((a) => a.key))
   const store = 'alpha06:alerts:' + account.toLowerCase()
   const [enabled, enable] = useState(() => {
     try {
@@ -47,6 +40,7 @@ export function Alerts({
     try {
       if (enabled) {
         localStorage.removeItem(store)
+        localStorage.removeItem(store + ':delivered:' + diamond)
         enable(false)
         return
       }
@@ -59,159 +53,110 @@ export function Alerts({
     }
   }
   useEffect(() => {
+    // Retire the old per-wallet inbox. Browser notification preferences remain optional.
+    try {
+      localStorage.removeItem(store + ':read:84532:' + diamond)
+      localStorage.removeItem(store + ':seen')
+    } catch {
+      /* Storage can be disabled. */
+    }
+  }, [store])
+  useEffect(() => {
     if (!enabled) return
+    const delivered = store + ':delivered:' + diamond
     try {
       if (localStorage.getItem(store) !== 'on') return
-      const old: string[] = JSON.parse(localStorage.getItem(store + ':seen') || '[]')
-      const keys = messages.map((m) => m.notificationKey ?? m.key)
-      const changes = alertChanges(old, keys, !!feed)
-      if (!changes.notify) {
-        localStorage.setItem(store + ':seen', JSON.stringify(changes.keys))
-        return
+      const previous = new Set<string>(JSON.parse(localStorage.getItem(delivered) || '[]'))
+      const active: string[] = JSON.parse(keys)
+      if (document.hidden) return
+      if (active.some((key) => !previous.has(key))) {
+        const notification = new Notification('Vaipakam', {
+          body: 'Your wallet needs attention. Open Activity to review.',
+          tag: 'vaipakam',
+        })
+        notification.onclick = () => {
+          window.focus()
+          window.location.hash = '/activity/alerts'
+          notification.close()
+        }
       }
-      const notification = new Notification('Vaipakam', {
-        body: 'You have new wallet alerts. Open My alerts to review.',
-        tag: 'vaipakam',
-      })
-      notification.onclick = () => {
-        window.focus()
-        window.location.hash = '/activity/alerts'
-        notification.close()
-      }
-      localStorage.setItem(store + ':seen', JSON.stringify(changes.keys))
+      // A partial read does not prove that an action cleared.
+      localStorage.setItem(delivered, unknown.length ? JSON.stringify([...new Set([...previous, ...active])]) : keys)
     } catch {
       enable(false)
       report('Browser alerts unavailable on this device.')
     }
-  })
-  for (const l of items.loans) {
-    const add = (text: string, reason = text, at?: bigint) =>
-      messages.push({
-        title: text,
-        detail: 'Loan #' + l.id + (at ? ' · ' + date(at) : ''),
-        icon: at ? CalendarClock : CircleAlert,
-        target: l,
-        key: l.id + '-' + l.borrower + '-' + reason,
-        text: 'Loan #' + l.id + ' · ' + text + (at ? ' · ' + date(at) : ''),
-      })
-    if (l.pending === undefined) add('Claim status unavailable')
-    if (l.pending) add('Claim pending · check settlement')
-    if (!outstanding(l.status)) continue
-    if (l.status === 4) add('Fallback pending · debt remains open. Check full repayment now.')
-    if (l.checkpoint === undefined) add('Interest checkpoint unavailable')
-    if (!l.due && l.checkpoint) add('Maturity unavailable')
-    if (l.hf === undefined || l.hf < 12n * 10n ** 17n)
-      add(health(l.hf), l.hf === undefined ? 'unknown' : l.hf < 10n ** 18n ? 'critical' : 'low')
-    const at = upcoming(l),
-      notice = deadline(at, items.time)
-    if (notice) add(notice, notice + '-' + at, at)
-    if (!l.borrower && l.held === undefined) add('Payment status unavailable')
-    if (!l.borrower && l.held) add(l.collect ? 'Payment ready to collect' : 'Payment held')
-  }
-  for (const o of items.orders)
-    if (o.expired)
-      messages.push({
-        title: 'Order expired',
-        detail: 'Order #' + o.id + ' · Review cancellation',
-        icon: CalendarClock,
-        target: o,
-        key: 'expired' + o.id,
-        text: 'Order #' + o.id + ' expired · review cancellation',
-      })
-  const recent =
-    feed?.loans.filter(
-      (l) =>
-        [l.lender, l.borrower].some((a) => a?.toLowerCase() === account.toLowerCase()) &&
-        l.startTime > Number(items.time) - 86400 &&
-        l.startTime <= Number(items.time),
-    ) ?? []
-  for (const l of recent)
-    messages.push({
-      title: 'Order matched',
-      detail: 'Loan #' + l.loanId + ' opened · ' + l.pair + ' · ' + date(BigInt(l.startTime)),
-      icon: CircleCheck,
-      notificationKey: 'match' + l.loanId,
-      key: 'match:' + l.loanId + ':' + l.startTime,
-      target: items.loans.find((x) => String(x.id) === String(l.loanId)),
-      text: 'Order matched · Loan #' + l.loanId + ' opened · ' + l.pair + ' · ' + date(BigInt(l.startTime)),
-    })
-  const ids = messages.map((m) => m.key)
-  const { read, mark, temporary } = useAlertReads(store + ':read:84532:' + diamond, ids, Number(items.time))
-  const unread = ids.filter((id) => !read.has(id))
-  const attention = messages.filter((m) => !m.key.startsWith('match'))
-  const matches = messages.filter((m) => m.key.startsWith('match'))
-  function group(title: string, rows: typeof messages) {
-    if (!rows.length) return null
-    return (
-      <section key={title} aria-label={title} className="alertGroup">
-        <h2>
-          {title} <span>{rows.length}</span>
-        </h2>
-        <Pages
-          rows={rows}
-          size={5}
-          render={(page) =>
-            page.map((m) => {
-              const seen = read.has(m.key)
-              return (
-                <div className="alertRow" key={m.key} data-unread={!seen}>
-                  <m.icon aria-hidden size={19} className={m.icon === CircleCheck ? 'matched' : 'attention'} />
-                  <div>
-                    <strong>{m.title}</strong>
-                    <span>{m.detail}</span>
-                  </div>
-                  {seen ? (
-                    <small className="readStatus">Read</small>
-                  ) : (
-                    <button
-                      className="readAction"
-                      aria-label={'Mark as read · ' + m.text}
-                      onClick={() => mark([m.key])}
-                    >
-                      Mark as read
-                    </button>
-                  )}
-                  {m.target && (
-                    <button aria-label={'Review ' + m.text} onClick={() => select(m.target!)}>
-                      Review <ArrowRight aria-hidden size={14} />
-                    </button>
-                  )}
-                </div>
-              )
-            })
-          }
-        />
-      </section>
-    )
-  }
+  }, [enabled, keys, store, unknown.length, items.time])
+  const count = actions.length
   return (
     <>
       {badge &&
-        unread.length > 0 &&
+        !!(count || unknown.length) &&
         createPortal(
-          <span className="bellBadge" title={unread.length + ' unread alerts'}>
-            {unread.length > 99 ? '99+' : unread.length}
-            <span className="bellLabel"> unread</span>
+          <span className="bellBadge" title={count + ' actions' + (unknown.length ? ' · Some checks unavailable' : '')}>
+            {count ? (count > 99 ? '99+' : count) : '!'}
+            <span className="bellLabel"> actions</span>
           </span>,
           badge,
         )}
       {visible && (
-        <section className="panel portfolioPanel inbox" aria-label="Wallet alerts">
+        <section className="panel portfolioPanel inbox" aria-label="Wallet actions">
           <div className="inboxToolbar">
-            <strong role="status">{unread.length} unread</strong>
-            <button disabled={!unread.length} onClick={() => mark(unread)}>
-              Mark all as read
-            </button>
+            <strong role="status">
+              {count
+                ? count + (count === 1 ? ' action' : ' actions')
+                : unknown.length
+                  ? 'Some checks unavailable'
+                  : 'No actions needed'}
+            </strong>
+            <span>Updated {date(items.time)}</span>
           </div>
-          {temporary && (
-            <p className="alertNote" role="status">
-              Read status could not be saved on this device.
-            </p>
+          {unknown.length > 0 && (
+            <details className="alertNote">
+              <summary>Incomplete checks or held funds ({unknown.length})</summary>
+              {unknown.map((text, i) => (
+                <p key={i}>{text}</p>
+              ))}
+              <a href="#/portfolio">Check Portfolio</a>
+            </details>
           )}
-          {!feed && <p className="alertNote">New loan alerts unavailable.</p>}
-          {!messages.length && <p className="alertNote">No current alerts.</p>}
-          {group('Needs attention', attention)}
-          {group('Recent matches', matches)}
+          <Pages
+            rows={actions}
+            size={8}
+            render={(page) =>
+              page.map(({ key, title, priority, at, target, automation }) => {
+                const loan = 'borrower' in target
+                const detail =
+                  (loan ? 'Loan' : 'Order') +
+                  ' #' +
+                  target.id +
+                  ' · ' +
+                  target.pair.id +
+                  ' · ' +
+                  ((loan ? target.borrower : !target.lender) ? 'Borrowing' : 'Lending') +
+                  (at ? ' · ' + date(at) : '')
+                const Icon = priority === 3 ? CircleCheck : at ? CalendarClock : CircleAlert
+                return (
+                  <div className="alertRow" key={key}>
+                    <Icon
+                      aria-hidden
+                      className={priority === 0 ? 'urgent' : priority === 3 ? 'matched' : 'attention'}
+                    />
+                    <div>
+                      <strong>{title}</strong>
+                      <span>{detail}</span>
+                    </div>
+                    <button
+                      aria-label={'Review ' + title + ' · ' + detail}
+                      onClick={() => (automation && loan ? automate(target) : select(target))}
+                    >
+                      Review <ArrowRight aria-hidden size={14} />
+                    </button>
+                  </div>
+                )
+              })
+            }
+          />
           <div className="alertSettings">
             <div>
               <strong>Browser alerts</strong>
@@ -226,10 +171,6 @@ export function Alerts({
               {notice}
             </p>
           )}
-          <div className="alertMeta">
-            <span>Updated {date(items.time)} · Read status is saved in this browser per wallet.</span>
-            <span>New loans · Last 24 hours, up to 200 indexed loans</span>
-          </div>
         </section>
       )}
     </>

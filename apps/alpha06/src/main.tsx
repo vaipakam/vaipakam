@@ -18,6 +18,7 @@ import { type Address } from 'viem'
 import { load, pairs, short, type Feed } from './model.ts'
 import { Book, Market, Markets } from './Markets.tsx'
 import { Dialog, History } from './ui.tsx'
+const MyActivity = lazy(() => import('./MyActivity.tsx').then((m) => ({ default: m.MyActivity })))
 const Portfolio = lazy(() => import('./Portfolio.tsx').then((m) => ({ default: m.Portfolio })))
 const ReviewDialog = lazy(() => import('./ReviewDialog.tsx').then((m) => ({ default: m.ReviewDialog })))
 import type { Trade } from './protocol.ts'
@@ -103,7 +104,8 @@ function App() {
   const page = tabs.find((t) => t[0] === path)?.[0] ?? 'markets',
     pair = pairs.find((x) => x.id === id)
 
-  const inbox = page === 'activity' && id === 'alerts'
+  const inbox = page === 'activity' && id === 'alerts',
+    personal = page === 'activity' && id === 'mine'
   const orders = feed?.orders.filter((o) => !o.expiry || o.expiry > Date.now() / 1000) ?? []
   const start = (t: Trade) => (account ? review(t) : show('Connect to review'))
   const content = feed && { ...feed, orders }
@@ -133,11 +135,11 @@ function App() {
             <a
               className="icon alertBell"
               href="#/activity/alerts"
-              title="My alerts"
+              title="Needs attention"
               aria-current={inbox ? 'page' : undefined}
             >
               <Bell aria-hidden />
-              <span className="bellLabel">My alerts</span>
+              <span className="bellLabel">Needs attention</span>
               <span ref={slot} />
             </a>
             <button className="icon" aria-label="How it works" onClick={() => show('How it works')}>
@@ -172,14 +174,19 @@ function App() {
           <>
             <h1>Activity</h1>
             <div className="activityLinks">
-              <a href="#/activity" aria-current={!inbox ? 'page' : undefined}>
+              <a href="#/activity" aria-current={!inbox && !personal ? 'page' : undefined}>
                 Market activity
               </a>
+              <a href="#/activity/mine" aria-current={personal ? 'page' : undefined}>
+                My activity
+              </a>
               <a href="#/activity/alerts" aria-current={inbox ? 'page' : undefined}>
-                My alerts
+                Needs attention
               </a>
             </div>
-            {inbox && account && <p>Loan reminders, expired orders and recent matches for {short(account)}.</p>}
+            {inbox && account && (
+              <p>Open actions for {short(account)}. Each clears when the underlying condition resolves.</p>
+            )}
           </>
         )}
         {page === 'portfolio' && account && <h1>Portfolio</h1>}
@@ -192,12 +199,19 @@ function App() {
             view={inbox ? 'alerts' : page === 'portfolio' ? 'portfolio' : 'background'}
           />
         )}
-        {page === 'portfolio' && account ? null : inbox ? (
-          !account && (
+        {page === 'portfolio' && account ? null : inbox || personal ? (
+          account ? (
+            personal ? (
+              <MyActivity key={account} account={account} />
+            ) : null
+          ) : (
             <section className="panel empty">
               <Bell />
-              <h2>See your alerts</h2>
-              <p>Connect your wallet to check loan reminders, expired orders and recent matches.</p>
+              <h2>{personal ? 'See your activity' : 'Check your wallet'}</h2>
+              <p>
+                Connect your wallet to see{' '}
+                {personal ? 'your transaction history' : 'loan reminders, expired orders and available claims'}.
+              </p>
               <button className="primary" onClick={connect}>
                 Connect wallet
               </button>
