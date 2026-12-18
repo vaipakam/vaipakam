@@ -136,6 +136,7 @@ export async function snapshot(source: Source) {
     funds,
     id,
     loan: p ? await active() : undefined,
+    blockNumber,
     time: block.timestamp,
   }
 }

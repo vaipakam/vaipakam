@@ -125,6 +125,12 @@ export function ReviewDialog({
     >
       <p>Base Sepolia · {short(account)}</p>
       <Identity pair={pair} />
+      {trade.refinance !== undefined && (
+        <p>
+          Refinance loan #{String(trade.refinance)}. This opens a new loan with the existing collateral. Proceeds settle
+          the previous lender. The borrower covers any shortfall.
+        </p>
+      )}
       {data && !done && (
         <>
           <dl>
@@ -138,7 +144,10 @@ export function ReviewDialog({
               ['Annual rate · term', pct(rate) + ' · ' + days + ' days'],
               ['Due if funded today (UTC)', utcDate(Number(data.time) * 1000, days)],
               ['Borrower opening fee', approx(fee) + ' ' + pair.coin],
-              ['Borrower receives in vault', approx(amount - fee) + ' ' + pair.coin],
+              [
+                trade.refinance ? 'Applied toward payoff (estimate)' : 'Borrower receives in vault',
+                approx(amount - fee) + ' ' + pair.coin,
+              ],
               ['Interest at maturity', approx(interest) + ' ' + pair.coin],
               ['Protocol share of interest', pct(Number(data.share))],
               ['Shared collateral room', data.room === undefined ? 'Unknown' : approx(data.room) + ' ' + pair.pledge],

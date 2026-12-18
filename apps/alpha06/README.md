@@ -35,3 +35,11 @@ Lending earnings reads the connected account’s current loan and unlent balance
 Use Automate on an active borrowing. Record the borrowing number to find leftover reserves after settlement. Funding requires wallet tokens and an exact approval. Release returns funds to the vault. Payment and collateral rules replace the whole instruction set for every loan in the borrowing. A collateral reserve does not improve health until applied. A short payment reserve can leave debt unpaid.
 
 Renewal requires both sides to opt in. Lenders set limits per loan. Borrowers set shared limits including a per-renewal fee cap, separate from interest. Renewal can use free vault funds. Disable full repayment before consenting to renewal. A protected account may delay changes. A successful transaction confirms the submitted change, not future execution. Keep checking deadlines and health manually. Settings and group membership are rechecked before submission and can still change before mining.
+
+### Advanced Portfolio controls on Base Sepolia
+
+Borrowers can open **Convert or refinance** on an active loan. Full conversion uses the registered mock adapter, subject to the holder delay, pricing and protocol checks. Collateral sales have a capped input. Vault sales require enough proceeds for full repayment.
+
+For refinancing, set the rate and final date limits, post a fixed single-fill request, then authorize any payoff shortfall. Keep funds available until filled. Share the request number with a lender who can use **Fund a refinance request**. Check token approvals after settlement, including Permit2 shared with other applications.
+
+Under **Account protection**, use a separate wallet to sign a short-lived backup proof. Verify the full address before requesting registration. Protection and lost-wallet claims are separate settings. Permanent recovery locks the original account. The recovery inventory here covers mUSDC, mWETH and tLIQ only.

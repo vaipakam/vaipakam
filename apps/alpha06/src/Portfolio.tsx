@@ -1,3 +1,5 @@
+import { ProtectionCenter } from './Security.tsx'
+import { Alternatives, RefinanceLookup } from './Advanced.tsx'
 import { Automation, ReserveLookup } from './Automation.tsx'
 import { loanOutcome } from './receipt.ts'
 import { Earnings } from './Earnings.tsx'
@@ -61,6 +63,7 @@ export function Portfolio({ feed, account, compact = false }: { compact?: boolea
     }
   }, [account, nonce])
   const [target, select] = useState<Holding | HeldOffer>()
+  const [options, open] = useState<Holding>()
   const [automation, automate] = useState<Holding>()
   const alerts = error ? (
     <p role="status">
@@ -75,8 +78,19 @@ export function Portfolio({ feed, account, compact = false }: { compact?: boolea
       <div className="between">
         <p>{short(account)} · Base Sepolia</p>
         <button onClick={() => reload((x) => x + 1)}>Refresh portfolio</button>
+        <ProtectionCenter account={account} refresh={() => reload((n) => n + 1)} />
       </div>
       {alerts}
+      <RefinanceLookup account={account} refresh={() => reload((n) => n + 1)} />
+      {options && (
+        <Alternatives
+          p={options}
+          close={() => {
+            open(undefined)
+            reload((n) => n + 1)
+          }}
+        />
+      )}
       <ReserveLookup account={account} refresh={() => reload((n) => n + 1)} />
       {automation && (
         <Automation
@@ -122,6 +136,7 @@ export function Portfolio({ feed, account, compact = false }: { compact?: boolea
                       {l.status === 0 && (
                         <button onClick={() => automate(l)}>{l.borrower ? 'Automate' : 'Renewal'}</button>
                       )}
+                      {l.status === 0 && l.borrower && <button onClick={() => open(l)}>Convert or refinance</button>}
                       <button onClick={() => select(l)}>Manage {l.borrower ? 'borrowing' : 'lending'}</button>
                     </div>
                   ))
@@ -485,7 +500,17 @@ function Approvals({ account }: { account: Address }) {
   const [busy, pending] = useState(false),
     [message, status] = useState(''),
     [hash, tx] = useState<Hex>()
-  async function check(coin?: keyof typeof assets) {
+  async function check(coin?: keyof typeof assets, shared = false) {
+    if (
+      coin &&
+      shared &&
+      !window.confirm(
+        'Reset the entire ' +
+          coin +
+          ' approval for Permit2? This can interrupt refinance requests and trades in other apps.',
+      )
+    )
+      return
     const provider = window.ethereum
     if (!provider || busy) return
     pending(true)
@@ -493,10 +518,16 @@ function Approvals({ account }: { account: Address }) {
     tx(undefined)
     try {
       if (coin)
-        await resetAllowance(account, provider, assets[coin], (s, h) => {
-          status(s)
-          if (h) tx(h)
-        })
+        await resetAllowance(
+          account,
+          provider,
+          assets[coin],
+          (s, h) => {
+            status(s)
+            if (h) tx(h)
+          },
+          shared,
+        )
       const result = await allowances(account, provider)
       set(result)
       status(result.length ? '' : 'No remaining approvals for these three tokens.')
@@ -517,10 +548,10 @@ function Approvals({ account }: { account: Address }) {
       <button disabled={busy} onClick={() => check()}>
         Check wallet
       </button>
-      {rows?.map(({ coin, amount }) => (
-        <p key={coin}>
-          {exact(amount)} {coin}{' '}
-          <button disabled={busy} onClick={() => check(coin)}>
+      {rows?.map(({ coin, amount, shared }) => (
+        <p key={coin + shared}>
+          {shared ? 'Permit2 (shared across apps)' : 'Vaipakam'} · {exact(amount)} {coin}{' '}
+          <button disabled={busy} onClick={() => check(coin, shared)}>
             Reset {coin} allowance to zero
           </button>
         </p>
