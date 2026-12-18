@@ -34,7 +34,7 @@ test('urgent actions come before claims and expired orders, missing data never a
   )
   assert.deepEqual(
     result.actions.map((a) => a.title),
-    ['Liquidation risk', 'Claim returned collateral', 'Expired order · review cancellation'],
+    ['Liquidation risk', 'Claim borrower funds', 'Expired order · review cancellation'],
   )
   assert.equal(result.unknown.length, 1)
 })
@@ -120,6 +120,6 @@ test('a partial payment adds a lender action until collected, then repayment rep
   assert.deepEqual(titles(lender), [...titles(loan), 'Collect held payment'])
   assert.deepEqual(titles({ ...lender, held: 0n }), titles(loan))
   assert.deepEqual(titles({ ...lender, status: 1, pending: true }), ['Claim loan payout'])
-  assert.deepEqual(titles({ ...loan, status: 1, pending: true }), ['Claim returned collateral'])
+  assert.deepEqual(titles({ ...loan, status: 1, pending: true }), ['Claim borrower funds'])
   assert.deepEqual(titles({ ...loan, status: 1 }), [])
 })

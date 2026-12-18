@@ -134,8 +134,9 @@ export function Portfolio({
                   Loan #{l.id} · {l.borrower ? 'Borrowing' : 'Lending'} ·{' '}
                   {l.status === 0 || l.status === 4
                     ? exact(l.principal) + ' ' + l.pair.coin + ' outstanding'
-                    : (['Active', 'Repaid', 'Defaulted', 'Settled', 'Fallback pending', 'Liquidated'][l.status] ??
-                      'Check status')}
+                    : (['Active', 'Repaid', 'Defaulted', 'Settled', 'Fallback pending', 'Internally matched'][
+                        l.status
+                      ] ?? 'Check status')}
                   <button onClick={() => select(l)}>Review</button>
                 </div>
               ))
@@ -335,7 +336,7 @@ function Manage({ target, account, close }: { target: Holding | HeldOffer; accou
               })
       if (action === 'confirm' && r?.l.status === 1)
         detail = r.p.borrower
-          ? 'Collateral claimed. Check your vault for the returned funds.'
+          ? 'Borrower funds claimed. Check your vault for the proceeds.'
           : 'Payout claimed. Check your vault for the proceeds.'
       tx(receipt)
       finish(true)
@@ -483,7 +484,7 @@ function Manage({ target, account, close }: { target: Holding | HeldOffer; accou
           ) : r.l.status === 1 ? (
             <>
               <p>
-                Repaid. Claim your {position.borrower ? 'collateral' : 'payout'} into your vault. This closes your
+                Repaid. Claim your {position.borrower ? 'remaining funds' : 'payout'} into your vault. This closes your
                 position and burns its token. Withdrawal is separate.
               </p>
               <button disabled={busy} onClick={() => run('confirm')}>
