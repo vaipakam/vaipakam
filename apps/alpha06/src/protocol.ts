@@ -1,3 +1,9 @@
+import depository from '@vaipakam/contracts/abis/VaultDepositoryFacet.json'
+import outflow from '@vaipakam/contracts/abis/VaultOutflowFacet.json'
+import vaultPay from '@vaipakam/contracts/abis/VaultRepayFacet.json'
+import collateralAdd from '@vaipakam/contracts/abis/AddCollateralFacet.json'
+import ready from '@vaipakam/contracts/abis/ReadyBalanceFacet.json'
+import { loanCall, type Purpose, type Source } from './loanTools.ts'
 import { termsHash, supportedTerms } from './terms.ts'
 import { outstanding } from './planning.ts'
 import fallback from '@vaipakam/contracts/abis/FallbackCustodyFacet.json'
@@ -10,6 +16,7 @@ import {
   toHex,
   zeroAddress,
   zeroHash,
+  type TransactionReceipt,
   type Abi,
   type Address,
   type EIP1193Provider,
@@ -82,6 +89,11 @@ export type Review = {
   provider: EIP1193Provider
 }
 const abi = [
+  ...depository,
+  ...outflow,
+  ...vaultPay,
+  ...collateralAdd,
+  ...ready,
   ...fallback,
   ...healthView,
   ...ledger,
@@ -394,7 +406,13 @@ export async function execute(
 }
 
 export type Progress = (s: string, hash?: Hex) => void
-function sender(account: Address, provider: EIP1193Provider, progress: Progress, setup = false) {
+function sender(
+  account: Address,
+  provider: EIP1193Provider,
+  progress: Progress,
+  setup = false,
+  onReceipt?: (logs: TransactionReceipt['logs']) => void,
+) {
   const { client, wallet, guard } = clients(provider, account)
   async function send(functionName: string, args: unknown[], address: Address = diamond) {
     await guard()
@@ -435,8 +453,12 @@ function sender(account: Address, provider: EIP1193Provider, progress: Progress,
           }
         : undefined,
     })
-    if (setup && result.transactionHash !== hash) throw Error('Wallet transaction replaced. Check access again.')
+    if (result.transactionHash !== hash) {
+      progress('Wallet transaction replaced.', result.transactionHash)
+      throw Error('Wallet transaction replaced. Check the new receipt and balances before retrying.')
+    }
     if (result.status !== 'success') throw Error('The transaction reverted. Check the receipt and token allowance.')
+    if (address === diamond) onReceipt?.(result.logs)
     return hash
   }
   return send
@@ -459,7 +481,7 @@ type LiveLoan = {
   lenderTokenId: bigint
 }
 export type Position = { account: Address; pair: Pair; id: number; borrower: boolean; provider: EIP1193Provider }
-export async function inspect(p: Position, part = 0n) {
+export async function inspect(p: Position, part = 0n, purpose: Purpose = 'Full repayment', source: Source = 'Wallet') {
   const { account, provider, pair } = p
   const { client, guard } = clients(provider, account)
   await guard()
@@ -468,12 +490,19 @@ export async function inspect(p: Position, part = 0n) {
   const read = <T>(functionName: string, ...args: unknown[]) =>
     client.readContract({ address: diamond, abi, functionName, args, blockNumber: block.number }) as Promise<T>
   const l = await read<LiveLoan>('getLoanDetails', id)
-  const token = assets[pair.coin]
+  const adding = purpose === 'Add collateral',
+    interest = purpose === 'Interest only'
+  const token = assets[adding ? pair.pledge : pair.coin]
+  if (
+    (purpose === 'Full repayment' ? part !== 0n : part <= 0n) ||
+    ((!p.borrower || l.status !== 0) && purpose !== 'Full repayment')
+  )
+    throw Error('Check the current loan and action.')
   if (
     l.id !== id ||
     l.assetType ||
     l.collateralAssetType ||
-    l.principalAsset.toLowerCase() !== token.toLowerCase() ||
+    l.principalAsset.toLowerCase() !== assets[pair.coin].toLowerCase() ||
     l.collateralAsset.toLowerCase() !== assets[pair.pledge].toLowerCase() ||
     (l.status > 1 && l.status !== 4)
   )
@@ -511,7 +540,8 @@ export async function inspect(p: Position, part = 0n) {
   if (l.status === 0) {
     const deadlines = await read<bigint[]>('getLoanDeadlines', id)
     maturity = deadlines[2]
-    if (part > 0n) {
+    if (adding || interest) due = part
+    else if (part > 0n) {
       const preview = await read<{ refusal: Hex; payerTotal: bigint }>('previewPartialRepay', id, part)
       if (!l.allowsPartialRepay || preview.refusal !== '0x' || part >= l.principal)
         throw Error('This partial amount is not permitted. Check the remaining balance or use full repayment.')
@@ -519,18 +549,77 @@ export async function inspect(p: Position, part = 0n) {
     } else due = await read<bigint>('calculateRepaymentAmount', id)
     if (due <= 0n) throw Error('No valid payoff quote was returned.')
   }
-  const cap = due ? due + (l.principal * l.interestRateBps * 600n) / 315360000000n + 1n : 0n
+  const cap = adding || interest ? part : due ? due + (l.principal * l.interestRateBps * 600n) / 315360000000n + 1n : 0n
   const held =
     !p.borrower && l.status === 0 ? await read<[Address, bigint, Address, boolean]>('getHeldForLender', id) : undefined
-  return { p, l, token, id, part, allowance, cap, due, maturity, held, at: block.timestamp }
+  let available: bigint | undefined, hf: bigint | undefined
+  if (p.borrower && l.status !== 1) {
+    const call = loanCall(purpose, source, id, part)
+    if (source === 'Vault') {
+      if (!adding) {
+        const [code, opens] = await read<[number, bigint]>('holderStepBlocker', id, account)
+        if (code === 2)
+          throw Error(
+            'Vault repayments unlock ' +
+              new Date(Number(opens) * 1000).toLocaleString() +
+              '. You can pay from your wallet now.',
+          )
+        if (code) throw Error('Vault repayments are locked. Try your wallet instead.')
+      }
+      available = await ownFunds(client, account, token, block.number)
+      if (available < due) throw Error('Spendable vault balance is too low. Try the wallet or a smaller amount.')
+      await client
+        .simulateContract({ address: diamond, abi, account, ...call, blockNumber: block.number })
+        .catch(() => {
+          throw Error(
+            'Vault payment unavailable. Check the holder delay, protection settings and loan limits, or try the wallet.',
+          )
+        })
+    } else {
+      available = await client.readContract({
+        address: token,
+        abi: erc20Abi,
+        functionName: 'balanceOf',
+        args: [account],
+        blockNumber: block.number,
+      })
+    }
+    if (adding) hf = await read<bigint>('calculateHealthFactor', id).catch(() => undefined)
+  }
+  await guard()
+  return {
+    p,
+    l,
+    token,
+    id,
+    part,
+    allowance,
+    cap,
+    due,
+    maturity,
+    held,
+    at: block.timestamp,
+    purpose,
+    source,
+    available,
+    hf,
+  }
 }
 export type Payment = Awaited<ReturnType<typeof inspect>>
-export async function pay(r: Payment, progress: Progress) {
+export async function pay(r: Payment, progress: Progress, onReceipt: (logs: TransactionReceipt['logs']) => void) {
   const { account, provider, borrower } = r.p
-  const send = sender(account, provider, progress)
+  const send = sender(account, provider, progress, false, onReceipt)
   async function check() {
-    const next = await inspect(r.p, r.part)
-    if (next.l.status !== r.l.status || next.l.principal !== r.l.principal || next.due > r.cap || next.at > r.at + 600n)
+    const next = await inspect(r.p, r.part, r.purpose, r.source)
+    if (
+      next.l.collateralAmount !== r.l.collateralAmount ||
+      next.l.interestRateBps !== r.l.interestRateBps ||
+      next.maturity !== r.maturity ||
+      next.l.status !== r.l.status ||
+      next.l.principal !== r.l.principal ||
+      next.due > r.cap ||
+      next.at > r.at + 600n
+    )
       throw Error('The position or quote changed. Check again.')
     return next
   }
@@ -542,11 +631,14 @@ export async function pay(r: Payment, progress: Progress) {
       throw Error('The held payment changed. Check it again.')
     return send('claimHeldForLender', [r.id])
   }
-  if (current.allowance !== r.allowance || r.allowance !== 0n)
-    throw Error('Check ownership and reset the token allowance first.')
+  const call = loanCall(r.purpose, r.source, r.id, r.part)
+  if (r.source === 'Vault') return send(call.functionName, call.args)
+  if (!current.available || current.available < current.due) throw Error('Insufficient wallet balance.')
+  if (current.allowance !== 0n || r.allowance !== 0n) throw Error('Reset the token allowance first.')
   await send('approve', [diamond, r.cap], r.token)
-  await check()
-  return r.part ? send('repayPartial', [r.id, r.part]) : send('repayLoan', [r.id])
+  const approved = await check()
+  if (approved.allowance !== r.cap) throw Error('Approval changed. Review again.')
+  return send(call.functionName, call.args)
 }
 export function resetAllowance(account: Address, provider: EIP1193Provider, token: Address, progress: Progress) {
   return sender(account, provider, progress)('approve', [diamond, 0n], token)
@@ -940,4 +1032,29 @@ export async function signTerms(snapshot: Extract<WalletTerms, { kind: 'required
   const next = await walletTerms(account, provider)
   if (next.kind !== 'required' || code !== next.code) throw Error('Wallet or terms changed.')
   return sender(account, provider, progress, true)('acceptTerms', [1, termsHash])
+}
+
+async function ownFunds(
+  client: ReturnType<typeof clients>['client'],
+  account: Address,
+  token: Address,
+  blockNumber: bigint,
+) {
+  const read = (functionName: string, args: unknown[]) =>
+    client.readContract({ address: diamond, abi, functionName, args, blockNumber }) as Promise<bigint>
+  const [ready, owned] = await Promise.all([
+    read('readySpendable', [account, token]),
+    read('getDepositoryHolding', [account, token, 0n]),
+  ])
+  return ready < owned ? ready : owned
+}
+export async function paymentFunds(p: Position, source: Source, token: Address) {
+  const { client, guard } = clients(p.provider, p.account)
+  await guard()
+  const value =
+    source === 'Wallet'
+      ? await client.readContract({ address: token, abi: erc20Abi, functionName: 'balanceOf', args: [p.account] })
+      : await ownFunds(client, p.account, token, await client.getBlockNumber())
+  await guard()
+  return value
 }

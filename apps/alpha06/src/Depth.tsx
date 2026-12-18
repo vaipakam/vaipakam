@@ -8,10 +8,11 @@ import { Pages } from './ui.tsx'
 import { direct } from './Trade.tsx'
 import type { Trade } from './protocol.ts'
 
+type Budget = { apr: number; amount: bigint }
 type Level = { rateBps: number; atLeast: boolean; amount: string }
 type Capacity = { total: string; lenders: number; levels: Level[]; judgedAt: number }
 
-function AutoDepth({ pair, days, account }: { pair: Pair; days: number; account?: Address }) {
+function AutoDepth({ pair, days, account, budget }: { budget: Budget; pair: Pair; days: number; account?: Address }) {
   const [enabled, setEnabled] = useState<boolean>()
   const [result, show] = useState<Capacity | null>()
   useEffect(() => {
@@ -78,13 +79,14 @@ function AutoDepth({ pair, days, account }: { pair: Pair; days: number; account?
       controller?.abort()
     }
   }, [pair, days, account])
+  const within = result?.levels.filter((l) => l.rateBps <= budget.apr).reduce((sum, l) => sum + BigInt(l.amount), 0n)
   return (
     <section className="autoDepth">
       <div className="between">
         <b>
           <Repeat2 /> Auto-lend · {days} {days === 1 ? 'day' : 'days'}
         </b>
-        {result && (
+        {enabled === true && result && (
           <b>
             {compactBalance(BigInt(result.total))} {pair.coin}
           </b>
@@ -99,7 +101,18 @@ function AutoDepth({ pair, days, account }: { pair: Pair; days: number; account?
               (account ? 'Check your Base Sepolia connection.' : 'Connect a wallet to check.') +
               ' Posting locks collateral.'}
       </p>
-      {!result ? (
+      {enabled === true && budget.apr > 0 && within !== undefined && (
+        <p className="match">
+          {compactBalance(within)} {pair.coin} across rate floors at or below {pct(budget.apr)}.
+          {within === 0n
+            ? ' No listed floor fits your rate.'
+            : budget.amount > within
+              ? ' Your amount exceeds this indexed total.'
+              : ' One lender must cover the full request.'}{' '}
+          Linked rates may rise.
+        </p>
+      )}
+      {enabled === false ? null : !result ? (
         <small>{result === null ? 'Fresh Auto-lend data unavailable.' : 'Checking shared balances…'}</small>
       ) : !result.levels.length ? (
         <small>No indexed funding for this term.</small>
@@ -133,6 +146,7 @@ function AutoDepth({ pair, days, account }: { pair: Pair; days: number; account?
 }
 
 export function Depth({
+  budget,
   pair,
   rows,
   days,
@@ -140,6 +154,7 @@ export function Depth({
   review,
   lend,
 }: {
+  budget: Budget
   pair: Pair
   rows: Quote[]
   days: number
@@ -157,7 +172,7 @@ export function Depth({
       </p>
       {!lend && !days && <p className="note">Choose a borrowing date to see shared Auto-lend funds.</p>}
       {!lend && days > 0 && (
-        <AutoDepth key={[pair.id, days, account].join('/')} account={account} pair={pair} days={days} />
+        <AutoDepth budget={budget} key={[pair.id, days, account].join('/')} account={account} pair={pair} days={days} />
       )}
       {[lend, !lend].map((giving) => {
         const levels = depth(rows, pair.id, giving, days, now / 1000, account)

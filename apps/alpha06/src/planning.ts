@@ -8,25 +8,23 @@ type Search = {
   days: number
   account?: string
 }
+export function exclusion(o: Quote, q: Search, now: number) {
+  if (o.pair !== q.pair || o.lender === q.lend) return 'Other side or market'
+  if (o.filled || (o.expiry && o.expiry <= now) || o.direct <= 0n || o.direct > o.open || o.collateral <= 0n)
+    return 'Unavailable for a full fill'
+  if (o.owner.toLowerCase() === q.account?.toLowerCase()) return 'Your own order'
+  if (!o.pro || !o.partial) return 'Different early repayment terms'
+  if (q.lend ? o.days > q.days : o.days < q.days) return q.lend ? 'Due after your date' : 'Term too short'
+  if (q.amount && (q.lend ? o.direct > q.amount : o.direct !== q.amount))
+    return q.lend ? 'Above your lending limit' : 'Different loan amount'
+  if (q.apr && (q.lend ? o.rate < q.apr : o.rate > q.apr))
+    return q.lend ? 'Below your minimum APR' : 'Above your maximum APR'
+  if (q.collateral && (q.lend ? o.collateral < q.collateral : o.collateral > q.collateral))
+    return q.lend ? 'Too little collateral' : 'Requires more collateral'
+}
 export function matches(rows: Quote[], q: Search, now: number) {
   return rows
-    .filter(
-      (o) =>
-        o.pair === q.pair &&
-        o.lender !== q.lend &&
-        !o.filled &&
-        o.owner.toLowerCase() !== q.account?.toLowerCase() &&
-        (!o.expiry || o.expiry > now) &&
-        o.direct > 0n &&
-        o.direct <= o.open &&
-        o.collateral > 0n &&
-        o.pro &&
-        o.partial &&
-        (q.lend ? o.days <= q.days : o.days >= q.days) &&
-        (!q.amount || (q.lend ? o.direct <= q.amount : o.direct === q.amount)) &&
-        (!q.apr || (q.lend ? o.rate >= q.apr : o.rate <= q.apr)) &&
-        (!q.collateral || (q.lend ? o.collateral >= q.collateral : o.collateral <= q.collateral)),
-    )
+    .filter((o) => !exclusion(o, q, now))
     .sort(
       (a, b) =>
         (q.lend ? b.rate - a.rate : a.rate - b.rate) ||

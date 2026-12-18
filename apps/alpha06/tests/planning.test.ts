@@ -188,3 +188,12 @@ test('a missing or expired date cannot turn on continuous lending', () => {
   for (const bad of ['', '0', '-1', '1.2', '1e2', '366']) assert.equal(lendingWindow(true, '', bad, now), undefined)
   assert.deepEqual(lendingWindow(true, '', '365', now), { continuous: true, days: 365, until: 0n })
 })
+
+import { exclusion } from '../src/planning.ts'
+test('the first mismatch explains the same filters as the order list', () => {
+  assert.equal(exclusion(base, prefs, 10), undefined)
+  assert.equal(exclusion({ ...base, days: 29, rate: 999 }, prefs, 10), 'Term too short')
+  assert.equal(exclusion({ ...base, rate: 401 }, prefs, 10), 'Above your maximum APR')
+  assert.equal(exclusion({ ...base, collateral: 11n }, prefs, 10), 'Requires more collateral')
+  assert.equal(exclusion({ ...base, owner: 'def' }, prefs, 10), 'Your own order')
+})

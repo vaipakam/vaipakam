@@ -77,3 +77,19 @@ test('take-back requires matching transfer or queue evidence', () => {
   assert.match(takeOutcome(logs, diamond, account, diamond, asset, f.amount), /Queued payout #7/)
   assert.match(takeOutcome(logs, diamond, account, diamond, asset, 1n), /could not be verified/)
 })
+
+import { loanOutcome } from '../src/receipt.ts'
+import { parseAbi } from 'viem'
+test('vault debit comes from the matching loan, source and account', () => {
+  const abi = parseAbi(['event CollateralAddedFromVault(uint256 indexed loanId,address indexed payer,uint256 amount)'])
+  const logs = [
+    {
+      address: diamond,
+      topics: encodeEventTopics({ abi, eventName: 'CollateralAddedFromVault', args: { loanId: 11n, payer: account } }),
+      data: encodeAbiParameters(parseAbiParameters('uint256'), [10n ** 18n]),
+    },
+  ] as TransactionReceipt['logs']
+  assert.match(loanOutcome(logs, diamond, account, 11n, 'tLIQ', 'Vault'), /1 tLIQ/)
+  assert.match(loanOutcome(logs, diamond, account, 12n, 'tLIQ', 'Vault'), /unavailable/)
+  assert.match(loanOutcome(logs, diamond, account, 11n, 'tLIQ', 'Wallet'), /unavailable/)
+})

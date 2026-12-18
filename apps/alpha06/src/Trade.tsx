@@ -1,12 +1,12 @@
 import { Slider } from './Slider.tsx'
 import { PairAccess, useAccess } from './PairAccess.tsx'
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { ArrowRight } from 'lucide-react'
 import { type Address } from 'viem'
 import { type Pair, type Quote, exact, number, units, parse } from './model.ts'
 import { MarketAuto } from './Auto.tsx'
 import { EndDate } from './EndDate.tsx'
-import { matches } from './planning.ts'
+import { matches, exclusion } from './planning.ts'
 import { Token, Pages } from './ui.tsx'
 import { type Trade } from './protocol.ts'
 
@@ -15,6 +15,7 @@ function approx(n: bigint) {
   return (text.replaceAll(',', '') === exact(n) ? '' : '≈ ') + text
 }
 export function Ticket({
+  setBudget,
   pair,
   lend,
   set,
@@ -26,6 +27,7 @@ export function Ticket({
   connect,
   review,
 }: {
+  setBudget: (x: { apr: number; amount: bigint }) => void
   pair: Pair
   lend: boolean
   set: (value: boolean) => void
@@ -55,14 +57,19 @@ export function Ticket({
     Number.isInteger(d) &&
     d >= 0 &&
     d <= 365
-  const list =
-    find && valid
-      ? matches(
-          orders,
-          { lend, pair: pair.id, account, amount: a, collateral: c, apr: r, days: d || (lend ? Infinity : 0) },
-          Date.now() / 1000,
-        )
-      : []
+  useEffect(() => {
+    setBudget({ apr: valid && !lend ? r : 0, amount: valid && !lend ? a : 0n })
+  }, [r, a, valid, lend, setBudget])
+  const query = { lend, pair: pair.id, account, amount: a, collateral: c, apr: r, days: d || (lend ? Infinity : 0) }
+  const now = Date.now() / 1000
+  const list = find && valid ? matches(orders, query, now) : []
+  const reasons = new Map<string, number>()
+  if (find && valid)
+    for (const o of orders) {
+      if (o.lender === lend || o.pair !== pair.id) continue
+      const why = exclusion(o, query, now)
+      if (why) reasons.set(why, (reasons.get(why) ?? 0) + 1)
+    }
   return (
     <aside className="panel ticket">
       <div className="switch">
@@ -189,6 +196,37 @@ export function Ticket({
                     ? 'Accept a full request within your limit.'
                     : 'Repay early to save interest. Each loan has a due date, even when you search any term.'}
                 </p>
+                {reasons.size > 0 && (
+                  <details className="match" open={!list.length}>
+                    <summary>Why some orders don’t match</summary>
+                    <small>First difference per order · based on the current index</small>
+                    <dl>
+                      {[...reasons].map(([label, count]) => (
+                        <div key={label}>
+                          <dt>{label}</dt>
+                          <dd>{count}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        amount('')
+                        lock('')
+                        rate('')
+                        setDate('')
+                      }}
+                    >
+                      Clear limits and date
+                    </button>
+                  </details>
+                )}
+                {!lend && valid && d > 0 && (
+                  <p>
+                    Check Auto-lend in Market depth for {d}-day funding. Post a request to reach those lenders. A match
+                    is not guaranteed.
+                  </p>
+                )}
                 {!valid ? (
                   <p role="alert">Check amounts, APR (up to 100%) and term (1–365 days).</p>
                 ) : !list.length ? (

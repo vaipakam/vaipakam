@@ -23,3 +23,9 @@ Static assets come from dist. The Worker serves GET /api/market from the public 
 Market depth groups compatible full orders by APR, with direct amounts and individual terms available on expansion. Choose the next Sunday, next 15th, next month-end, or a quarter-end within 365 days. Dates that coincide appear once. Any other day in that window is available in the calendar. Dates use UTC and assume funding today. A posted order fixes duration from funding, so later fills can mature later. Auto-lend sets an actual agreed maturity cutoff and supports shorter loans. Late payments can still delay returns.
 
 For borrowers with a selected date, the public indexer's /market/lend-book termDays view shows indicative Auto-lend capacity separately. An owner's shared lending balance is allocated only once for the requested term. This view can include your own funds. Price checks, funding changes, collateral rules and matching conditions can prevent a fill. The order ticket still checks individual orders on chain.
+
+## Managing a loan
+
+In Portfolio, select Manage borrowing. Active token loans support wallet payments, vault payments when eligible, and collateral deposits. Interest-only payments use a wallet ceiling and leave principal unchanged. A vault repayment has no on-chain debit ceiling. The estimate can change until mining. The holder delay applies to vault repayments. The health estimate scales the latest factor with pledged collateral at unchanged prices.
+
+Lending earnings reads the connected account’s current loan and unlent balances through its provider. Loading history sends the address to the public indexer for a 30-day statement and up to 200 wallet events. Gross interest includes held amounts and excludes principal. Reinvestment activity counts money returned to Auto-lend separately. It does not guarantee a later match.
