@@ -327,6 +327,7 @@ export function Market({ pair, feed, account, review, connect }: Props & { pair:
     loans = feed.loans.filter((l) => l.pair === pair.id)
   const [tab, choose] = useState('Market depth')
   const [date, setDate] = useState('')
+  const [budget, setBudget] = useState({ apr: 0, amount: 0n })
   const [lend, setLend] = useState(false)
   const days = termDays(date, Date.now())
   return (
@@ -355,7 +356,15 @@ export function Market({ pair, feed, account, review, connect }: Props & { pair:
           </div>
           <section className="panel">
             {tab === 'Market depth' ? (
-              <Depth pair={pair} rows={orders} account={account} days={days} lend={lend} review={review} />
+              <Depth
+                budget={budget}
+                pair={pair}
+                rows={orders}
+                account={account}
+                days={days}
+                lend={lend}
+                review={review}
+              />
             ) : tab === 'Orders' ? (
               <Book rows={orders} account={account} review={review} />
             ) : tab === 'Loan history' ? (
@@ -384,6 +393,7 @@ export function Market({ pair, feed, account, review, connect }: Props & { pair:
           </section>
         </div>
         <Ticket
+          setBudget={setBudget}
           orders={orders}
           lend={lend}
           set={setLend}

@@ -75,3 +75,43 @@ export function takeOutcome(
   }
   return 'Confirmed. Delivery could not be verified. Check the receipt and refreshed balances.'
 }
+
+const loanEvents = parseAbi([
+  'event Transfer(address indexed from,address indexed to,uint256 value)',
+  'event RepaymentPaidFromVault(uint256 indexed loanId,address indexed payer,address asset,uint256 amount,uint256 treasuryShare,bool fullRepayment,bool treasuryParked,bool lenderParked)',
+  'event CollateralAddedFromVault(uint256 indexed loanId,address indexed payer,uint256 amount)',
+])
+export function loanOutcome(
+  logs: TransactionReceipt['logs'],
+  diamond: Address,
+  account: Address,
+  loan: bigint,
+  coin: SymbolName,
+  source: 'Wallet' | 'Vault',
+) {
+  let amount = 0n,
+    parked = false
+  for (const e of parseEventLogs({ abi: loanEvents, logs })) {
+    if (e.eventName === 'Transfer') {
+      if (source === 'Wallet' && isAddressEqual(e.address, assets[coin]) && isAddressEqual(e.args.from, account))
+        amount += e.args.value
+      continue
+    }
+    if (
+      source !== 'Vault' ||
+      !isAddressEqual(e.address, diamond) ||
+      e.args.loanId !== loan ||
+      !isAddressEqual(e.args.payer, account)
+    )
+      continue
+    if (e.eventName === 'RepaymentPaidFromVault') {
+      if (!isAddressEqual(e.args.asset, assets[coin])) continue
+      parked ||= e.args.lenderParked || e.args.treasuryParked
+    }
+    amount += e.args.amount
+  }
+  return (
+    (amount ? source + ' debit · ' + exact(amount) + ' ' + coin + '.' : 'Debit unavailable. Check the receipt.') +
+    (parked ? ' Some funds remain reserved in the vault for delivery.' : '')
+  )
+}
