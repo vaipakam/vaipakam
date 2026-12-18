@@ -1,3 +1,4 @@
+import { observation } from './keeperScans.ts'
 import protection from '@vaipakam/contracts/abis/ProtectedAccountFacet.json'
 import factory from '@vaipakam/contracts/abis/VaultFactoryFacet.json'
 import vaultAbi from '@vaipakam/contracts/abis/VaipakamVaultImplementation.json'
@@ -18,6 +19,24 @@ import { assets, names } from './model.ts'
 import type { Task } from './replaceLoan.ts'
 const abi = [...protection, ...factory, ...clawback] as Abi
 const inventory = names.map((name) => ({ kind: 0, asset: assets[name], tokenId: 0n }))
+async function alertCoverage() {
+  const result = await fetch('https://indexer.vaipakam.com/keeper/steps?chainId=84532', {
+    cache: 'no-store',
+    signal: AbortSignal.timeout(3500),
+  }).catch(() => undefined)
+  const scan = result?.ok
+    ? observation(await result.json().catch(() => undefined), diamond, 'owner alerts', Math.floor(Date.now() / 1000))
+    : undefined
+  return (
+    'Base Sepolia recovery claim alerts · ' +
+    (!scan
+      ? 'coverage unknown.'
+      : scan.scanned
+        ? 'owner alerts running for subscribed users. Delivery is not guaranteed.'
+        : 'owner alerts off.') +
+    ' Alpha06 browser alerts do not cover claims. Check this screen regularly so you can cancel an unexpected claim.'
+  )
+}
 export async function security(owner: Address, account: Address, provider: EIP1193Provider) {
   const { client, guard } = clients(provider, account)
   await guard()
@@ -59,6 +78,7 @@ export async function security(owner: Address, account: Address, provider: EIP11
     typeof v === 'bigint' ? String(v) : v,
   )
   return {
+    alerts: await alertCoverage(),
     owner,
     account,
     provider,
@@ -93,13 +113,20 @@ export function setting(
   return {
     label:
       label +
+      (name === 'setRecoveryClaim' || name === 'requestRecoveryClaim' ? ' ' + s.alerts : '') +
       ' Account ' +
       s.owner +
       '.' +
       (s.claim[5] && s.account === s.owner ? ' An owner action can cancel the open recovery claim.' : ''),
     run: async (report) => {
       const next = await security(s.owner, s.account, s.provider)
-      if (!next || next.key !== s.key || next.now > s.now + 300n) throw Error()
+      if (
+        !next ||
+        next.key !== s.key ||
+        (name === 'setRecoveryClaim' && args[0] && next.alerts !== s.alerts) ||
+        next.now > s.now + 300n
+      )
+        throw Error()
       const auth = { key: s.account, expiry: 0n, sig: '0x' }
       const send = sender(s.account, s.provider, report, false, undefined, abi)
       if (name === 'sweepRecovered') return send(name, [s.owner, inventory])

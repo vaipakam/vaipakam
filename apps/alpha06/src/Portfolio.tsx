@@ -158,6 +158,7 @@ export function Portfolio({ feed, account, compact = false }: { compact?: boolea
                       <span>
                         #{o.id} · {o.lender ? 'Lend' : 'Borrow'} {exact(o.open)} {o.pair.coin}
                       </span>
+                      {!!o.refinance && 'Refinance #' + o.refinance + ' · '}
                       {o.expired ? 'Expired · Cancel to release funds' : 'Unfilled balance'}
                       <button onClick={() => select(o)}>Cancel order</button>
                     </div>
@@ -266,6 +267,11 @@ function Manage({ target, account, close }: { target: Holding | HeldOffer; accou
           <p>
             Cancel the unfilled part of your {target.pair.id} order for {exact(target.open)} {target.pair.coin}? Any
             existing loans continue. Check your vault for released funds after cancellation.
+            {target.refinance
+              ? ' This cancels the refinance request for loan #' +
+                target.refinance +
+                '. Check any remaining Permit2 approval separately.'
+              : ''}
           </p>
           <button disabled={busy} onClick={() => run('confirm')}>
             Confirm cancellation

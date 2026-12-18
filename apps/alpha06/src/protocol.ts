@@ -280,10 +280,20 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
     band,
     room: exp.priced ? exp.roomAmount : undefined,
   }
-  if (exp.short) review.stop = 'New loans adding this collateral are stopped until the pledged amount is corrected.'
+  const [admitted, , short] =
+    trade.refinance && offer
+      ? await read<[boolean, bigint, boolean]>(
+          'previewOpeningExposure',
+          offer.id,
+          assets[pair.coin],
+          assets[pair.pledge],
+          collateral,
+        )
+      : [collateral <= exp.roomAmount, exp.roomAmount, exp.short]
+  if (short) review.stop = 'New loans adding this collateral are stopped until the pledged amount is corrected.'
   else if (Number(liquidA) || Number(liquidB) || !exp.priced)
     review.stop = 'This version supports priced token pairs only. Pricing is unavailable.'
-  else if (collateral > exp.roomAmount) review.stop = 'The collateral exceeds the remaining shared capacity.'
+  else if (!admitted) review.stop = 'The collateral exceeds the remaining shared capacity.'
   else
     Object.assign(
       review,
@@ -704,7 +714,7 @@ export async function cancelOrder(q: HeldOffer, account: Address, provider: EIP1
   if (
     holder.toLowerCase() !== account.toLowerCase() ||
     o.positionTokenId !== q.tokenId ||
-    o.refinanceTargetLoanId !== 0n ||
+    o.refinanceTargetLoanId !== (q.refinance ?? 0n) ||
     o.lendingAsset.toLowerCase() !== assets[q.pair.coin].toLowerCase() ||
     o.collateralAsset.toLowerCase() !== assets[q.pair.pledge].toLowerCase() ||
     o.id !== id ||
@@ -737,7 +747,15 @@ export async function allowances(account: Address, provider: EIP1193Provider) {
   return result.filter((x) => x.amount > 0n)
 }
 
-export type HeldOffer = { id: number; tokenId: bigint; pair: Pair; open: bigint; lender: boolean; expired: boolean }
+export type HeldOffer = {
+  refinance?: bigint
+  id: number
+  tokenId: bigint
+  pair: Pair
+  open: bigint
+  lender: boolean
+  expired: boolean
+}
 function supported(a: Address, b: Address) {
   return pairs.find((x) => x.coin === symbol(a) && x.pledge === symbol(b))
 }
@@ -795,6 +813,7 @@ export async function inventory(account: Address, provider: EIP1193Provider) {
           pair,
           id: Number(o.id),
           tokenId: tokens[i],
+          refinance: o.refinanceTargetLoanId,
           open: o.amountMax - o.amountFilled,
           lender: o.offerType === 0,
           expired: !!o.expiresAt && o.expiresAt <= block.timestamp,

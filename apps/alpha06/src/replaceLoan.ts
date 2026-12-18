@@ -1,3 +1,4 @@
+import rateLink from '@vaipakam/contracts/abis/RateLinkFacet.json'
 import { erc20Abi, isAddressEqual, toHex, zeroAddress, type Abi, type Address, type EIP1193Provider } from 'viem'
 import deployments from '@vaipakam/contracts/deployments.json'
 import settings from '@vaipakam/contracts/abis/AutoLifecycleSettingsFacet.json'
@@ -11,10 +12,21 @@ import offerBook from '@vaipakam/contracts/abis/OfferCancelFacet.json'
 import create from '@vaipakam/contracts/abis/OfferCreateFacet.json'
 import clock from '@vaipakam/contracts/abis/LoanClockFacet.json'
 import { assets, pairs, type SymbolName, exact } from './model.ts'
-import { clients, diamond, post, sender, type Offer, type Trade, type Position, type Progress } from './protocol.ts'
+import {
+  clients,
+  diamond,
+  post,
+  sender,
+  type Review,
+  type Offer,
+  type Trade,
+  type Position,
+  type Progress,
+} from './protocol.ts'
 import { snapshot } from './automationData.ts'
-import { permit2, permitTypes, type Payoff } from './conversion.ts'
+import { currentRequest, permit2, permitTypes, type Payoff } from './conversion.ts'
 const abi = [
+  ...rateLink,
   ...settings,
   ...refinance,
   ...payoff,
@@ -28,7 +40,7 @@ const abi = [
 ] as Abi
 type Options = { enabled: boolean; maxRateBps: number; maxNewExpiry: bigint }
 type Call = { name: string; args: unknown[] }
-export type Task = { label: string; run: (report: Progress) => Promise<unknown> }
+export type Task = { warning?: string; label: string; run: (report: Progress) => Promise<unknown> }
 export async function findRequest(id: bigint, account: Address, provider: EIP1193Provider): Promise<Trade> {
   const { client, guard } = clients(provider, account)
   await guard()
@@ -81,7 +93,7 @@ export async function details(p: Position) {
     token = s.tokens[0]
   const read = <T>(functionName: string, ...args: unknown[]) =>
     client.readContract({ address: diamond, abi, functionName, args, blockNumber: s.blockNumber }) as Promise<T>
-  const [caps, [offerId, live], auto, deadlines, adapters, hold, approval] = await Promise.all([
+  const [caps, [pointer, live], auto, deadlines, adapters, hold, approval] = await Promise.all([
     read<Options>('getAutoRefinanceCaps', id),
     read<[bigint, boolean]>('getRefinanceRequest', id),
     read<boolean>('getAutoRefinanceEnabled'),
@@ -101,7 +113,11 @@ export async function details(p: Position) {
   const routes =
     index < 0 || (await read<boolean>('isSwapAdapterDisabled', mock)) ? [] : [{ adapterIdx: index, data: '0x' }]
   const old = s.loan!.l,
-    offer = offerId ? await read<Offer>('getOfferDetails', offerId) : undefined
+    { offerId, offer } = currentRequest(
+      pointer,
+      live,
+      pointer ? await read<Offer>('getOfferDetails', pointer) : undefined,
+    )
   const expiry = offer?.expiresAt ?? (now + 172800n < deadlines[3] ? now + 172800n : deadlines[3])
   const [payment, sale] = await Promise.all([
     read<Payoff>('getRefinancePayoff', id, offerId, expiry),
@@ -146,14 +162,55 @@ export function action(d: Details, label: string, call: Call, token?: Address): 
       const { p } = d,
         next = await details(p)
       if (next.key !== d.key || next.approval !== d.approval || next.now > d.now + 300n) throw Error()
-      if (call.name === 'createOffer' && next.s.funds[1].allowance) throw Error()
       return sender(p.account, p.provider, report, false, undefined, abi)(call.name, call.args, token)
     },
   }
 }
-export function createRequest(d: Details, rate: number, days: number, expiresAt: bigint) {
+async function warning(d: Details, rate: number, days: number) {
+  const [mask, band] = await d.read<[number, Review['band']]>('rateWarnings', d.s.tokens[0], BigInt(days), BigInt(rate))
+  if (Boolean(mask) !== band.outside) throw Error()
+  if (band.outside)
+    return (
+      'I understand this APR is outside the usual range, ' +
+      band.distanceBps +
+      ' basis points ' +
+      (band.above ? 'above' : 'below') +
+      ' the term average of ' +
+      Number(band.termAverage1e18) / 1e16 +
+      '%.'
+    )
+}
+export async function createRequest(
+  d: Details,
+  rate: number,
+  days: number,
+  expiresAt: bigint,
+  label: string,
+): Promise<Task> {
+  const consent = await warning(d, rate, days)
   const t = { pair: d.p.pair, lend: false, amount: d.old.principal, collateral: d.old.collateralAmount, days, rate }
-  return { name: 'createOffer', args: [{ ...post(t, d.now), expiresAt, refinanceTargetLoanId: d.s.id }, d.now + 300n] }
+  return {
+    label,
+    warning: consent,
+    run: async (report) => {
+      const next = await details(d.p)
+      if (
+        next.key !== d.key ||
+        next.now > d.now + 300n ||
+        next.s.funds[1].allowance ||
+        (await warning(next, rate, days)) !== consent
+      )
+        throw Error()
+      return sender(
+        d.p.account,
+        d.p.provider,
+        report,
+        false,
+        undefined,
+        abi,
+      )('createOffer', [{ ...post(t, d.now, !!consent), expiresAt, refinanceTargetLoanId: d.s.id }, d.now + 300n])
+    },
+  }
 }
 export function permitTask(d: Details): Task {
   const { p, s, offerId, offer, payment } = d,

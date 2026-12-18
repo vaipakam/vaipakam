@@ -293,6 +293,7 @@ function Settings({ s, review }: { s: Security; review: Review }) {
                 )}
               </details>
               <h3>Lost-wallet recovery</h3>
+              <p>{s.alerts}</p>
               <p>
                 {allowed ? 'Your backup can claim after ' + seconds / 86400 + ' days.' : 'Claims are off.'}{' '}
                 {pendingAt ? 'Pending wait of ' + pendingWait / 86400 + ' days from ' + stamp(pendingAt) : ''}
@@ -338,7 +339,9 @@ function Settings({ s, review }: { s: Security; review: Review }) {
             disabled={!allowed || changing || pause > s.now}
             onClick={() =>
               edit(
-                'Start a lost-wallet claim with a ' + seconds / 86400 + ' day wait. The owner can cancel.',
+                'Start a lost-wallet claim with a ' +
+                  seconds / 86400 +
+                  ' day wait. The owner can cancel. Run the claim within its original window or it lapses.',
                 'requestRecoveryClaim',
               )
             }

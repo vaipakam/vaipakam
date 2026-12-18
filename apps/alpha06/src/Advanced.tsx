@@ -25,13 +25,14 @@ export function Workflow({
   close: () => void
   children: (review: (t: Task) => void) => ReactNode
 }) {
-  const [task, set] = useState<Task>(),
+  const [ack, accept] = useState(false),
+    [task, set] = useState<Task>(),
     [busy, lock] = useState(false),
     [msg, status] = useState(''),
     [hash, link] = useState<Hex>(),
     [nonce, reload] = useState(0)
   async function confirm() {
-    if (!task || busy) return
+    if (!task || busy || (task.warning && !ack)) return
     lock(true)
     status('Checking the latest state…')
     link(undefined)
@@ -66,7 +67,12 @@ export function Workflow({
           <>
             <h3>Review on Base Sepolia</h3>
             <p>{task.label}</p>
-            <button className="primary" disabled={busy} onClick={confirm}>
+            {task.warning && (
+              <label>
+                <input type="checkbox" checked={ack} onChange={(e) => accept(e.target.checked)} /> {task.warning}
+              </label>
+            )}
+            <button className="primary" disabled={busy || (!!task.warning && !ack)} onClick={confirm}>
               Confirm in wallet
             </button>
             <button disabled={busy} onClick={() => set(undefined)}>
@@ -76,6 +82,7 @@ export function Workflow({
         ) : (
           <div key={nonce} className="automation">
             {children((t) => {
+              accept(false)
               set(t)
               status('')
               link(undefined)
@@ -268,7 +275,9 @@ function Sale({ d, review }: Props) {
 function Refinance({ d, review }: Props) {
   const { s, p, old, caps, offerId, live, offer, payment, approval } = d,
     coin = p.pair.coin
-  const [rate, set] = useState(String(Number(old.interestRateBps) / 100)),
+  const [checking, check] = useState(false),
+    [failed, fail] = useState(false),
+    [rate, set] = useState(String(Number(old.interestRateBps) / 100)),
     [term, days] = useState(''),
     [end, date] = useState('')
   const expiry = Date.parse(end + 'T23:59:59Z'),
@@ -397,33 +406,39 @@ function Refinance({ d, review }: Props) {
               </p>
               <button
                 className="primary"
-                disabled={!valid || bps > caps.maxRateBps || !until || !!s.funds[1].allowance}
-                onClick={() =>
-                  review(
-                    action(
-                      d,
-                      'Post a single-fill refinance request for ' +
-                        exact(old.principal) +
-                        ' ' +
-                        coin +
-                        ' at ' +
-                        pct(bps) +
-                        ' APR for ' +
-                        term +
-                        ' days using ' +
-                        exact(old.collateralAmount) +
-                        ' ' +
-                        p.pair.pledge +
-                        '. Pro-rata interest and partial repayment allowed. Expires ' +
-                        stamp(until!) +
-                        '. Payoff permission may still be required. An open request blocks renewal.',
-                      createRequest(d, bps, Number(term), until!),
-                    ),
+                disabled={checking || !valid || bps > caps.maxRateBps || !until || !!s.funds[1].allowance}
+                onClick={() => {
+                  check(true)
+                  fail(false)
+                  createRequest(
+                    d,
+                    bps,
+                    Number(term),
+                    until!,
+                    'Post a single-fill refinance request for ' +
+                      exact(old.principal) +
+                      ' ' +
+                      coin +
+                      ' at ' +
+                      pct(bps) +
+                      ' APR for ' +
+                      term +
+                      ' days using ' +
+                      exact(old.collateralAmount) +
+                      ' ' +
+                      p.pair.pledge +
+                      '. Pro-rata interest and partial repayment allowed. Expires ' +
+                      stamp(until!) +
+                      '. Payoff permission may still be required. An open request blocks renewal.',
                   )
-                }
+                    .then(review)
+                    .catch(() => fail(true))
+                    .finally(() => check(false))
+                }}
               >
-                Review request
+                {checking ? 'Checking rate…' : 'Review request'}
               </button>
+              {failed && <p role="alert">Unable to verify the rate. Refresh the loan and try again.</p>}
               {!!s.funds[1].allowance && <p>Reset the protocol collateral approval in Portfolio first.</p>}
               <button
                 onClick={() =>

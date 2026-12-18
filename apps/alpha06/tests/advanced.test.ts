@@ -42,3 +42,11 @@ test('the Permit2 signature binds the replacement request and original loan', ()
   assert.notEqual(digest(1n, 2n), digest(2n, 2n))
   assert.notEqual(digest(1n, 2n), digest(1n, 3n))
 })
+
+import { currentRequest } from '../src/conversion.ts'
+test('deleted requests allow replacement but expired records still need cancellation', () => {
+  assert.deepEqual(currentRequest(35n, false, { id: 0n }), { offerId: 0n, offer: undefined })
+  assert.equal(currentRequest(35n, false, { id: 35n }).offerId, 35n)
+  assert.throws(() => currentRequest(35n, true, { id: 0n }))
+  assert.throws(() => currentRequest(35n, false, { id: 36n }))
+})

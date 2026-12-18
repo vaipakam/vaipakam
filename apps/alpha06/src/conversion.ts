@@ -35,3 +35,10 @@ export const permitTypes = {
     { name: 'offerId', type: 'uint256' },
   ],
 } as const
+
+// A cancellation deletes the offer but can leave the loan's request pointer behind.
+export function currentRequest<T extends { id: bigint }>(pointer: bigint, live: boolean, stored: T | undefined) {
+  if (!live && !stored?.id) return { offerId: 0n, offer: undefined }
+  if (!pointer || stored?.id !== pointer) throw Error('Request changed')
+  return { offerId: pointer, offer: stored }
+}
