@@ -1,3 +1,4 @@
+import { termsHash, supportedTerms } from './terms.ts'
 import { outstanding } from './planning.ts'
 import fallback from '@vaipakam/contracts/abis/FallbackCustodyFacet.json'
 import {
@@ -105,7 +106,6 @@ const abi = [
   ...exposure,
   ...oracle,
 ] as Abi
-const termsHash = '0xc532127269b264af1f4c6549739a7c5687e7f8a8a56f2c8aff30a8f3242e405a'
 const termsType = accept
   .find((x) => x.name === 'acceptOffer')!
   .inputs[1].components!.map(({ name, type }) => ({ name, type }))
@@ -829,9 +829,7 @@ async function accessAt(
 ): Promise<Access> {
   if (!current) {
     const [version, hash] = await read<[number, Hex]>('getCurrentTos')
-    return version === 1 && hash === termsHash
-      ? { setup: 'Terms' }
-      : { stop: 'This release cannot verify the latest terms.' }
+    return supportedTerms(version, hash) ? { setup: 'Terms' } : { stop: 'This release cannot verify the latest terms.' }
   }
   if (!gate) return {}
   const pid = pairId({ pair })
@@ -912,8 +910,34 @@ export async function enableAccess(snapshot: AccessSnapshot, progress: Progress)
 function sendSetup(r: Access, pair: Pair, send: ReturnType<typeof sender>) {
   if (r.setup === 'Risk level' && r.risk)
     return send('setVaultRiskTierChecked', [r.risk.level, r.risk.nonce, r.risk.version])
-  if (r.setup === 'Terms') return send('acceptTerms', [1, termsHash])
+
   if (r.setup === 'Pair consent') return send('setIlliquidPairConsent', [pairId({ pair }), true])
   if (r.setup === 'Strict pair acknowledgement') return send('setMidTierPairAck', [pairId({ pair })])
   throw Error('No pending access action.')
+}
+
+export async function walletTerms(account: Address, provider: EIP1193Provider) {
+  const { client, guard } = clients(provider, account)
+  await guard()
+  const { number: blockNumber } = await client.getBlock({ blockTag: 'latest' })
+  const read = (functionName: string, args: unknown[] = []) =>
+    client.readContract({ address: diamond, abi, functionName, args, blockNumber })
+  const current = await read('isTermsCurrent', [account])
+  await guard()
+  if (current === true) return { kind: 'current' } as const
+  if (current !== false) throw Error('Unable to verify acceptance.')
+  const pending = await checkPending(account, provider, blockNumber)
+  if (pending?.pending) return { kind: 'pending', hash: pending.pending } as const
+  const [version, hash] = (await read('getCurrentTos')) as [number, Hex]
+  if (!supportedTerms(version, hash)) return { kind: 'unsupported' } as const
+  const code = (await client.getCode({ address: account, blockNumber })) ?? '0x'
+  await guard()
+  return { kind: 'required', account, provider, code } as const
+}
+export type WalletTerms = Awaited<ReturnType<typeof walletTerms>>
+export async function signTerms(snapshot: Extract<WalletTerms, { kind: 'required' }>, progress: Progress) {
+  const { account, provider, code } = snapshot
+  const next = await walletTerms(account, provider)
+  if (next.kind !== 'required' || code !== next.code) throw Error('Wallet or terms changed.')
+  return sender(account, provider, progress, true)('acceptTerms', [1, termsHash])
 }

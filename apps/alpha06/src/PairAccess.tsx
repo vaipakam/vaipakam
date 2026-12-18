@@ -1,3 +1,5 @@
+import { useContext } from 'react'
+import { TermsContext } from './Welcome.tsx'
 import { useEffect, useState } from 'react'
 import { ShieldCheck, Clock3 } from 'lucide-react'
 import type { Address, Hex } from 'viem'
@@ -6,6 +8,7 @@ import { enableAccess, marketAccess, explorer, type AccessSnapshot } from './pro
 import { GateNotice, Dialog } from './ui.tsx'
 
 export function useAccess(pair: Pair, account?: Address) {
+  const { revision } = useContext(TermsContext)
   const [snapshot, update] = useState<AccessSnapshot>()
   const [failed, fail] = useState(false)
   const [tick, retry] = useState(0)
@@ -44,7 +47,7 @@ export function useAccess(pair: Pair, account?: Address) {
       live = false
       clearInterval(timer)
     }
-  }, [pair, account, tick])
+  }, [pair, account, tick, revision])
   const data =
     snapshot?.account === account && snapshot?.pair.id === pair.id && snapshot.provider === window.ethereum
       ? snapshot
@@ -61,6 +64,7 @@ export function PairAccess({
   account?: Address
   connect?: () => void
 }) {
+  const terms = useContext(TermsContext)
   const { data, ready, failed, refresh } = state
   const [review, select] = useState<AccessSnapshot>()
   const [result, status] = useState('')
@@ -128,6 +132,7 @@ export function PairAccess({
       ) : a?.setup ? (
         <button
           onClick={() => {
+            if (a.setup === 'Terms') return terms.open()
             accept(false)
             track(undefined)
             status('')
@@ -149,15 +154,7 @@ export function PairAccess({
             Base Sepolia · {short(account)} · {review.pair.coin} / {review.pair.pledge}
           </p>
           {!review.gate && <GateNotice />}
-          {step === 'Terms' ? (
-            <p>
-              Review the{' '}
-              <a href="https://vaipakam.com/terms" target="_blank" rel="noreferrer">
-                Vaipakam terms
-              </a>
-              . This accepts version 1 for your wallet.
-            </p>
-          ) : step === 'Risk level' ? (
+          {step === 'Risk level' ? (
             <p>
               This changes your entire vault to tier {review.access.risk?.level} across all markets.{' '}
               {review.access.risk?.level === 2

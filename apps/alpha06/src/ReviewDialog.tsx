@@ -1,3 +1,5 @@
+import { useContext } from 'react'
+import { TermsContext } from './Welcome.tsx'
 import { utcDate } from './planning.ts'
 import { useEffect, useState } from 'react'
 import { CheckCircle2, ExternalLink, ShieldCheck } from 'lucide-react'
@@ -31,6 +33,7 @@ export function ReviewDialog({
   close: () => void
   refresh: () => void
 }) {
+  const terms = useContext(TermsContext)
   const [data, set] = useState<Review>(),
     [message, status] = useState('Checking on Base Sepolia…'),
     [error, fail] = useState(''),
@@ -173,13 +176,14 @@ export function ReviewDialog({
           {data.stop ? (
             <p role="alert">{data.stop}</p>
           ) : data.setup === 'Terms' ? (
-            <p>
-              Read the{' '}
-              <a href="https://vaipakam.com/terms" target="_blank" rel="noreferrer">
-                Vaipakam terms
-              </a>
-              . This transaction only accepts version 1 for this wallet.
-            </p>
+            <button
+              onClick={() => {
+                close()
+                terms.open()
+              }}
+            >
+              Review risks and terms
+            </button>
           ) : data.setup === 'Risk level' ? (
             <p>
               This changes your entire vault to level {data.risk?.level} (
@@ -217,7 +221,7 @@ export function ReviewDialog({
                 : 'No term average available for comparison.'}
             </p>
           )}
-          {!data.stop && !error && !busy && (
+          {!data.stop && data.setup !== 'Terms' && !error && !busy && (
             <>
               {!data.setup && data.band.outside && (
                 <label className="check risk">
@@ -228,13 +232,11 @@ export function ReviewDialog({
               )}
               <label className="check">
                 <input type="checkbox" checked={ok} onChange={(e) => agree(e.target.checked)} />
-                {data.setup === 'Terms'
-                  ? 'I accept the terms and risks.'
-                  : data.setup === 'Risk level'
-                    ? 'I accept this account-wide risk level.'
-                    : data.setup
-                      ? 'I agree to this pair and its risks.'
-                      : 'I agree to these amounts, terms and risks.'}
+                {data.setup === 'Risk level'
+                  ? 'I accept this account-wide risk level.'
+                  : data.setup
+                    ? 'I agree to this pair and its risks.'
+                    : 'I agree to these amounts, terms and risks.'}
               </label>
               <button
                 className="primary"
