@@ -113,11 +113,16 @@ export async function details(p: Position) {
   const routes =
     index < 0 || (await read<boolean>('isSwapAdapterDisabled', mock)) ? [] : [{ adapterIdx: index, data: '0x' }]
   const old = s.loan!.l,
-    { offerId, offer } = currentRequest(
-      pointer,
-      live,
-      pointer ? await read<Offer>('getOfferDetails', pointer) : undefined,
-    )
+    stored = pointer ? await read<Offer>('getOfferDetails', pointer) : undefined
+  // Match blockingRecord even if a position transferred away and back.
+  // An expired, unmoved request still blocks a new one until canceled.
+  const nonblocking =
+    !live &&
+    !!stored?.id &&
+    (stored.accepted ||
+      !isAddressEqual(stored.creator, p.account) ||
+      (await read<boolean>('isOfferRouteDead', pointer)))
+  const { offerId, offer } = currentRequest(pointer, live, stored, nonblocking)
   const expiry = offer?.expiresAt ?? (now + 172800n < deadlines[3] ? now + 172800n : deadlines[3])
   const [payment, sale] = await Promise.all([
     read<Payoff>('getRefinancePayoff', id, offerId, expiry),

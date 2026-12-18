@@ -50,3 +50,9 @@ test('deleted requests allow replacement but expired records still need cancella
   assert.throws(() => currentRequest(35n, true, { id: 0n }))
   assert.throws(() => currentRequest(35n, false, { id: 36n }))
 })
+test('an inactive request on a moved position no longer blocks replacement', () => {
+  const stored = { id: 35n }
+  assert.deepEqual(currentRequest(35n, false, stored, true), { offerId: 0n, offer: undefined })
+  assert.equal(currentRequest(35n, false, stored, false).offer, stored)
+  assert.equal(currentRequest(35n, true, stored, true).offer, stored)
+})
