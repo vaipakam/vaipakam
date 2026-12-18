@@ -1,0 +1,92 @@
+const titles: Record<string, string> = {
+  OfferCreated: 'Order posted',
+  OfferCanceled: 'Order canceled',
+  OfferMatched: 'Order matched',
+  OfferAccepted: 'Order accepted',
+  LoanInitiated: 'Loan opened',
+  LoanRepaid: 'Loan repaid',
+  LoanRefinanced: 'Loan refinanced',
+  HFLiquidationTriggered: 'Liquidation triggered',
+  LiquidationFallback: 'Fallback started',
+  PartialRepaid: 'Partial repayment',
+  InterestPaymentBooked: 'Interest payment recorded',
+  LenderPaymentHeld: 'Lender payment held',
+  CollateralAdded: 'Collateral added',
+  BorrowerFundsClaimed: 'Borrower funds claimed',
+  LenderFundsClaimed: 'Lender funds claimed',
+  BorrowingReserveFunded: 'Reserve funded',
+  BorrowingReserveWithdrawn: 'Reserve released',
+  StandingInstructionsSet: 'Automation updated',
+  StandingInstructionsCleared: 'Automation turned off',
+  DueRepaymentRun: 'Automatic repayment',
+  InterestPaidFromReserve: 'Interest paid from reserve',
+  CollateralTopUpRun: 'Automatic collateral top-up',
+}
+type Event = {
+  kind: string
+  chainId: number
+  loanId: number | null
+  offerId: number | null
+  blockAt: number
+  logIndex: number
+  txHash: string
+  args?: { instruction?: number | string }
+}
+export type WalletPage = {
+  chainId: number
+  wallet: string
+  events: Event[]
+  walletComplete: boolean
+  nextBefore: string | null
+}
+export function personalEvents(page: WalletPage, account: string) {
+  if (
+    page.chainId !== 84532 ||
+    page.wallet.toLowerCase() !== account.toLowerCase() ||
+    !Array.isArray(page.events) ||
+    (page.nextBefore !== null && !/^\d+:\d+$/.test(page.nextBefore))
+  )
+    throw Error('Invalid wallet history')
+  return page.events.flatMap((event) => {
+    if (
+      event.chainId !== 84532 ||
+      !Number.isSafeInteger(event.logIndex) ||
+      !Number.isSafeInteger(event.blockAt) ||
+      !/^0x[0-9a-f]{64}$/i.test(event.txHash)
+    )
+      throw Error('Invalid event')
+    let title = Object.hasOwn(titles, event.kind) ? titles[event.kind] : undefined
+    if (event.kind === 'StandingInstructionSkipped' || event.kind === 'StandingInstructionAttemptFailed') {
+      const kind = Number(event.args?.instruction)
+      title =
+        (kind === 1 ? 'Automatic top-up' : kind === 2 || kind === 3 ? 'Automatic payment' : 'Automatic action') +
+        (event.kind === 'StandingInstructionSkipped' ? ' skipped' : ' failed')
+    }
+    if (!title) return []
+    const subject = event.loanId ? 'Loan #' + event.loanId : event.offerId ? 'Order #' + event.offerId : 'Wallet'
+    return [{ title, subject, at: event.blockAt, hash: event.txHash, key: event.txHash + '-' + event.logIndex }]
+  })
+}
+
+// A single transaction can open a loan, fill an order and settle an old loan.
+// Group after joining cursor pages because a page boundary can split the receipt.
+export function transactions(entries: ReturnType<typeof personalEvents>) {
+  type Entry = (typeof entries)[number]
+  const groups = new Map<string, Entry[]>()
+  const seen = new Set<string>()
+  for (const entry of entries) {
+    if (seen.has(entry.key)) continue
+    seen.add(entry.key)
+    const rows = groups.get(entry.hash)
+    if (rows) rows.push(entry)
+    else groups.set(entry.hash, [entry])
+  }
+  return [...groups.values()].map((events) => {
+    const primary =
+      events.find((e) => e.title.endsWith(' failed')) ??
+      events.find((e) => e.title === 'Loan refinanced') ??
+      events.find((e) => e.title === 'Order matched') ??
+      events[0]
+    return { ...primary, events }
+  })
+}
