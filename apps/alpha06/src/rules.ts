@@ -69,3 +69,12 @@ export const describe = (r: Rules) =>
     r.repayAtDue ? 'Repay in full starting ' + r.repayLeadSeconds + ' seconds before maturity' : 'Full repayment off',
     r.topUpTriggerHf ? 'Top up below ' + exact(r.topUpTriggerHf) + ' toward ' + exact(r.topUpTargetHf) : 'Top-ups off',
   ].join(' · ')
+
+// A missing feed says nothing about the resolution of a match.
+// Health and payment alerts re-arm after the condition clears.
+export function alertChanges(previous: string[], current: string[], hasFeed: boolean) {
+  const active = new Set(current)
+  if (!hasFeed) for (const k of previous) if (k.startsWith('match')) active.add(k)
+  const seen = new Set(previous)
+  return { keys: [...active], notify: current.some((k) => !seen.has(k)) }
+}

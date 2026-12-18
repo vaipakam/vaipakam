@@ -121,9 +121,17 @@ export function Automation({ source, close }: { source: Source; close: () => voi
                     ' · ' +
                     (s.group?.countedLoans.length
                       ? 'Applies to loans ' + s.group.countedLoans.map((x) => '#' + x).join(', ')
-                      : 'No active members')
+                      : 'No active members') +
+                    '.'
                   : 'First change opens a borrowing for this loan.'}{' '}
                 Reserves and borrower settings are shared by all loans in this borrowing, including future members.
+              </p>
+            )}
+            {s.paused !== false && (
+              <p role="alert">
+                {s.paused
+                  ? 'Protocol paused. Some changes and automated actions cannot run.'
+                  : 'Protocol pause status unavailable.'}
               </p>
             )}
             {change ? (
@@ -341,6 +349,7 @@ function Protection({ s, review }: Props) {
           seconds
         </label>
       )}
+      {due && <p>Up to one day early (86,400 seconds). Zero starts at maturity.</p>}
       <h3>Collateral protection</h3>
       <p>
         Reserved · {exact(v?.collateralReserve ?? 0n)} {s.pair.pledge}. The lowest health gets priority. Funds become
@@ -415,6 +424,11 @@ function Renewal({ s, review }: Props) {
       label: enable
         ? 'Allow repeated renewals · ' +
           summary(caps!, s.borrower ? s.pair.coin : undefined) +
+          (s.automated === true
+            ? ''
+            : s.automated === false
+              ? '. Automated renewal is switched off. Consent can still allow direct renewal and future automation.'
+              : '. Automated renewal status is unknown.') +
           (s.borrower
             ? '. Interest is extra. Your vault can be charged beyond the reserve.'
             : '. Your funds can stay lent until the agreed end.')
@@ -425,8 +439,8 @@ function Renewal({ s, review }: Props) {
     <>
       <h3>Renew with the same lender</h3>
       <p>
-        Both sides must agree. The protocol picks an APR within both ranges. Each renewal adds up to {s.term[0]} days,
-        limited by the earlier end date.
+        Both sides must agree. The protocol picks an APR within both ranges. The new term runs up to {s.term[0]} days
+        from renewal, limited by the earlier end date.
       </p>
       <p>
         Borrower · {summary(bc, s.pair.coin)}
@@ -439,6 +453,16 @@ function Renewal({ s, review }: Props) {
         </p>
       )}
       {!!bound && <p>Auto-lend ends {stamp(bound)}</p>}
+      {s.automated === true ? (
+        <p>The protocol allows automated renewal. A keeper must still qualify and submit it.</p>
+      ) : (
+        <p role="alert">
+          {s.automated === false
+            ? 'Automated renewals are switched off by the protocol.'
+            : 'Automated renewal status unavailable.'}
+        </p>
+      )}
+      {!window && <p>Renewal window unavailable.</p>}
       {window && (
         <p>
           Window · {stamp(window[0])} – {stamp(window[1])}
@@ -446,16 +470,22 @@ function Renewal({ s, review }: Props) {
         </p>
       )}
       <p>
-        {preview?.[2] === '0x'
-          ? 'Eligible now · ' + pct(preview[0]) + ' for ' + preview[1] + ' days'
-          : preview
-            ? 'Cannot renew right now.'
-            : 'Eligibility unavailable.'}
+        {s.paused !== false
+          ? 'Renewal availability unconfirmed.'
+          : preview?.[2] === '0x' && preview[1] > 0n
+            ? (s.borrower ? 'Direct borrower preview only · ' : 'Preview for your wallet · ') +
+              pct(preview[0]) +
+              ' for ' +
+              preview[1] +
+              ' days'
+            : preview
+              ? 'Your wallet cannot renew right now.'
+              : 'Eligibility unavailable.'}
       </p>
       {funding && (
         <p>
-          Usable reserve · {exact(funding[1])} {s.pair.coin}. Renewal can also use up to {exact(funding[2])} from your
-          free vault balance.{' '}
+          Usable for this renewal · {exact(funding[1])} {s.pair.coin}. Renewal can also use up to {exact(funding[2])}{' '}
+          from your free vault balance.{' '}
           {bc.enabled &&
             lc.enabled &&
             !!funding[4] &&

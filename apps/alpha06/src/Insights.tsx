@@ -1,3 +1,4 @@
+import { alertChanges } from './rules.ts'
 import { useState, useEffect } from 'react'
 import { Bell } from 'lucide-react'
 import { exact, compactBalance, names, pct, type Feed } from './model.ts'
@@ -45,12 +46,16 @@ export function Alerts({
     }
   }
   useEffect(() => {
-    if (!enabled || !messages.length) return
+    if (!enabled) return
     try {
       if (localStorage.getItem(store) !== 'on') return
       const old: string[] = JSON.parse(localStorage.getItem(store + ':seen') || '[]')
       const keys = messages.map((m) => m.key)
-      if (!keys.some((k) => !old.includes(k))) return
+      const changes = alertChanges(old, keys, !!feed)
+      if (!changes.notify) {
+        localStorage.setItem(store + ':seen', JSON.stringify(changes.keys))
+        return
+      }
       const notification = new Notification('Vaipakam', {
         body: 'New portfolio alerts. Open your portfolio to review.',
         tag: 'vaipakam',
@@ -60,7 +65,7 @@ export function Alerts({
         window.location.hash = '/portfolio'
         notification.close()
       }
-      localStorage.setItem(store + ':seen', JSON.stringify([...new Set([...keys, ...old])].slice(0, 1000)))
+      localStorage.setItem(store + ':seen', JSON.stringify(changes.keys))
     } catch {
       enable(false)
       report('Browser alerts unavailable on this device.')

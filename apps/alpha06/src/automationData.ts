@@ -6,11 +6,20 @@ import plan from '@vaipakam/contracts/abis/StandingInstructionPlanFacet.json'
 import loans from '@vaipakam/contracts/abis/LoanFacet.json'
 import clock from '@vaipakam/contracts/abis/LoanClockFacet.json'
 import deployments from '@vaipakam/contracts/deployments.json'
-import { erc20Abi, erc721Abi, isAddressEqual, type Abi, type Address, type EIP1193Provider } from 'viem'
+import { parseAbi, erc20Abi, erc721Abi, isAddressEqual, type Abi, type Address, type EIP1193Provider } from 'viem'
 import { assets, pairs } from './model.ts'
 import { clients, diamond, sender, type Position, type Progress, type LiveLoan } from './protocol.ts'
 import type { Rules, Bounds, Caps } from './rules.ts'
-const abi = [...settings, ...lifecycle, ...borrowing, ...instructions, ...plan, ...loans, ...clock] as Abi
+const abi = [
+  ...parseAbi(['function paused() view returns (bool)', 'function getAutoExtendEnabled() view returns (bool)']),
+  ...settings,
+  ...lifecycle,
+  ...borrowing,
+  ...instructions,
+  ...plan,
+  ...loans,
+  ...clock,
+] as Abi
 type Group = {
   owner: Address
   countedLoans: bigint[]
@@ -43,7 +52,9 @@ export async function snapshot(source: Source) {
     id = BigInt(p?.id ?? 0)
   const b = 'groupId' in source ? source.groupId : await read<bigint>('borrowingOf', id)
   const borrower = p?.borrower ?? true
-  const [group, reserve, config, term] = await Promise.all([
+  const [paused, automated, group, reserve, config, term] = await Promise.all([
+    read<boolean>('paused').catch(() => undefined),
+    read<boolean>('getAutoExtendEnabled').catch(() => undefined),
     b ? read<Group>('getBorrowing', b) : undefined,
     b && borrower ? read<Reserve>('getBorrowingReserve', b, account) : undefined,
     read<Bounds>('getStandingInstructionConfig'),
@@ -112,6 +123,8 @@ export async function snapshot(source: Source) {
   }
   return {
     source,
+    paused,
+    automated,
     group,
     reserve,
     b,
@@ -139,6 +152,8 @@ function fingerprint(s: State) {
   return JSON.stringify(
     [
       b,
+      s.paused,
+      s.automated,
       group,
       config,
       term,
