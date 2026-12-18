@@ -1,3 +1,4 @@
+import { UnlockTime } from './UnlockTime.tsx'
 import { useContext } from 'react'
 import { TermsContext } from './Welcome.tsx'
 import { utcDate } from './planning.ts'
@@ -6,7 +7,7 @@ import { CheckCircle2, ExternalLink, ShieldCheck } from 'lucide-react'
 import { type Address, type Hex } from 'viem'
 import { assets, exact, number, units, fees, parse, pct, short } from './model.ts'
 import { GateNotice, Dialog, Identity } from './ui.tsx'
-import { diamond, explorer, prepare, execute, type Review, type Trade } from './protocol.ts'
+import { diamond, explorer, marketAccess, prepare, execute, type Review, type Trade } from './protocol.ts'
 
 function approx(n: bigint) {
   const text = number(units(n))
@@ -42,6 +43,7 @@ export function ReviewDialog({
     [hash, tx] = useState<Hex>(),
     [ok, agree] = useState(false)
   const [ack, acknowledge] = useState(false)
+  const [recordedUntil, record] = useState<bigint>()
   const [attempt, retry] = useState(0)
   const { pair, amount, collateral, days, rate, take, lend } = trade
   useEffect(() => {
@@ -67,6 +69,7 @@ export function ReviewDialog({
     }
   }, [attempt, trade, account])
   function reset() {
+    record(undefined)
     set(undefined)
     fail('')
     status('Rechecking…')
@@ -95,14 +98,19 @@ export function ReviewDialog({
       tx(result)
       finish(true)
       refresh()
+      if (data.setup && !revoke) {
+        status('Access change confirmed. Checking the waiting period…')
+        const next = await marketAccess(pair, account, data.provider).catch(() => undefined)
+        record(next?.access.unlock)
+        status(data.setup + ' recorded. ' + (next?.access.unlock ? '' : 'Recheck access before continuing.'))
+        return
+      }
       status(
         revoke
           ? 'Allowance reset.'
-          : data.setup
-            ? data.setup + ' recorded. A protocol delay may apply.'
-            : take
-              ? 'Loan transaction confirmed. Check your portfolio after indexing.'
-              : 'Order posted. The index may take a few minutes to update.',
+          : take
+            ? 'Loan transaction confirmed. Check your portfolio after indexing.'
+            : 'Order posted. The index may take a few minutes to update.',
       )
     } catch (e) {
       fail(problem(e))
@@ -183,7 +191,10 @@ export function ReviewDialog({
           </details>
           {data.warning && <p role="alert">{data.warning}</p>}
           {data.stop ? (
-            <p role="alert">{data.stop}</p>
+            <p role="alert">
+              {data.stop}
+              {data.unlock ? <UnlockTime at={data.unlock} /> : null}
+            </p>
           ) : data.setup === 'Terms' ? (
             <button
               onClick={() => {
@@ -267,6 +278,7 @@ export function ReviewDialog({
           {done && <CheckCircle2 />} {message}
         </p>
       )}
+      {done && recordedUntil ? <UnlockTime at={recordedUntil} /> : null}
       {hash && (
         <a href={explorer + '/tx/' + hash} target="_blank" rel="noreferrer">
           View transaction <ExternalLink />

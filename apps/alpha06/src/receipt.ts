@@ -1,4 +1,5 @@
 import { parseAbi, parseEventLogs, isAddressEqual, type Address, type TransactionReceipt } from 'viem'
+import { localTime } from './waitTime.ts'
 import { assets, exact, type SymbolName } from './model.ts'
 export const events = parseAbi([
   'event VaultWithdrawRequested(address indexed account,address indexed asset,uint8 kind,uint256 tokenId,uint256 amount,address recipient,bool queued)',
@@ -20,8 +21,23 @@ export function outcome(
     if (!isAddressEqual(e.args.asset, assets[coin])) continue
     if (e.eventName === 'VaultWithdrawRequested') {
       if (id !== undefined || e.args.amount !== amount || e.args.kind !== 0 || e.args.tokenId !== 0n) continue
-      if (e.args.queued)
-        return 'Queued. No tokens have reached your wallet yet. Return to Pending payouts to release them.'
+      if (e.args.queued) {
+        const queue = parseEventLogs({ abi: takeEvents, logs, eventName: 'PayoutQueued' }).find(
+          (q) =>
+            isAddressEqual(q.address, diamond) &&
+            isAddressEqual(q.args.account, account) &&
+            isAddressEqual(q.args.asset, assets[coin]) &&
+            q.args.kind === 0 &&
+            q.args.tokenId === 0n &&
+            q.args.amount === amount &&
+            isAddressEqual(q.args.recipient, e.args.recipient),
+        )
+        return (
+          (queue
+            ? 'Queued payout #' + queue.args.id + ' · Earliest release ' + localTime(queue.args.releaseAt) + '.'
+            : 'Queued.') + ' No tokens have reached your wallet yet. Return to Pending payouts to release them.'
+        )
+      }
       return 'Withdrawal processed. Destination · ' + e.args.recipient
     }
     if (e.args.id === id)
@@ -69,7 +85,7 @@ export function takeOutcome(
           ' to ' +
           e.args.recipient +
           ' · Earliest release ' +
-          new Date(Number(e.args.releaseAt) * 1000).toLocaleString()
+          localTime(e.args.releaseAt)
         )
     }
   }

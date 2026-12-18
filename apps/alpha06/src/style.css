@@ -1659,3 +1659,23 @@ dialog .switch {
   font-size: 13px;
   margin-top: 4px;
 }
+
+.unlockTime {
+  display: grid;
+  gap: 5px;
+  margin-top: 10px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.unlockTime strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.unlockTime time {
+  font-size: 14px;
+  font-weight: 600;
+}
+#vault-funds {
+  scroll-margin-top: 96px;
+}

@@ -1,3 +1,4 @@
+import { UnlockTime } from './UnlockTime.tsx'
 import { useContext } from 'react'
 import { TermsContext } from './Welcome.tsx'
 import { useEffect, useState } from 'react'
@@ -127,7 +128,7 @@ export function PairAccess({
         )
       ) : a?.stop ? (
         <p role="status">
-          {a.stop} {a.unlock ? 'Unlocks ' + new Date(Number(a.unlock) * 1000).toLocaleString() + '.' : ''}
+          {a.stop} {a.unlock ? <UnlockTime at={a.unlock} /> : null}
         </p>
       ) : a?.setup ? (
         <button

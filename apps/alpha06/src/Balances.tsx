@@ -1,3 +1,4 @@
+import { localTime } from './waitTime.ts'
 import { Slider } from './Slider.tsx'
 import { useEffect, useState } from 'react'
 import { Wallet, ArrowUpRight } from 'lucide-react'
@@ -9,6 +10,13 @@ import { Dialog, Token } from './ui.tsx'
 
 export function Balances({ account, refresh, changed }: { account: Address; refresh: string; changed: () => void }) {
   const [precise, toggle] = useState(false)
+  useEffect(() => {
+    if (location.hash === '#/portfolio/funds') {
+      const heading = document.getElementById('vault-funds')
+      heading?.focus()
+      heading?.scrollIntoView()
+    }
+  }, [location.hash])
   const format = precise ? exact : compactBalance
   const [data, set] = useState<Awaited<ReturnType<typeof balances>>>(),
     [error, fail] = useState(false),
@@ -31,7 +39,7 @@ export function Balances({ account, refresh, changed }: { account: Address; refr
   return (
     <>
       <div className="between section">
-        <h2>
+        <h2 id="vault-funds" tabIndex={-1}>
           <Wallet /> Your funds
         </h2>
         <button aria-pressed={precise} onClick={() => toggle(!precise)}>
@@ -89,7 +97,7 @@ export function Balances({ account, refresh, changed }: { account: Address; refr
                     <strong>
                       #{String(row.id)} · {exact(row.amount)} {row.coin}
                     </strong>
-                    <span>Earliest release · {new Date(Number(row.releaseAt) * 1000).toLocaleString()}</span>
+                    <span>Earliest release · {localTime(row.releaseAt)}</span>
                     <button
                       disabled={row.releaseAt > data.timestamp}
                       onClick={() => choose({ ...row, account, provider: data.provider })}

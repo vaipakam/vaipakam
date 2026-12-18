@@ -15,7 +15,8 @@ import ready from '@vaipakam/contracts/abis/ReadyBalanceFacet.json'
 import warnings from '@vaipakam/contracts/abis/RateLinkFacet.json'
 import legal from '@vaipakam/contracts/abis/LegalFacet.json'
 import risk from '@vaipakam/contracts/abis/RiskAccessFacet.json'
-import { clients, diamond, type Progress } from './protocol.ts'
+import { localTime } from './waitTime.ts'
+import { accessAt, clients, diamond, type Progress } from './protocol.ts'
 import { assets, symbol, type Pair, type SymbolName } from './model.ts'
 import { stopNotice, openSlot, openingLimit } from './planning.ts'
 
@@ -232,11 +233,10 @@ async function check(data: Data, action: Action) {
       throw Error('Review the current terms from a market ticket first.')
     gate = await read<boolean>('getRiskAccessGateEnabled')
     if (gate) {
-      try {
-        await read('requireActorMayTransact', account, [asset, 0, 0n, other, 0, 0n, zeroAddress])
-      } catch {
+      const access = await accessAt(pair, account, read, now.timestamp, true, true).catch(() => undefined)
+      if (access?.unlock) throw Error(access.stop + ' Earliest access · ' + localTime(access.unlock))
+      if (!access || access.stop || access.setup)
         throw Error('Complete the risk and pair checks from a market ticket first.')
-      }
     }
     const [mask, band] = await read<[number, { termAverage1e18: bigint; above: boolean; distanceBps: bigint }]>(
       'rateWarnings',

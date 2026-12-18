@@ -236,7 +236,7 @@ function Settings({ s, review }: { s: Security; review: Review }) {
             <>
               {locked ? (
                 s.pending[2] ? (
-                  <p>Unlock requested. See Manage protection.</p>
+                  <p>Unlock requested. Earliest unlock · {stamp(s.pending[2])}.</p>
                 ) : (
                   <button onClick={() => edit('Request unlock after the current delay.', 'requestUnlock')}>
                     Review unlock

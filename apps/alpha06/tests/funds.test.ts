@@ -93,3 +93,36 @@ test('vault debit comes from the matching loan, source and account', () => {
   assert.match(loanOutcome(logs, diamond, account, 12n, 'tLIQ', 'Vault'), /unavailable/)
   assert.match(loanOutcome(logs, diamond, account, 11n, 'tLIQ', 'Wallet'), /unavailable/)
 })
+
+test('withdrawal receipt only uses the release time of the matching queue event', () => {
+  const withdrawal = {
+    address: diamond,
+    topics: encodeEventTopics({ abi: events, eventName: 'VaultWithdrawRequested', args: { account, asset } }),
+    data: encodeAbiParameters(parseAbiParameters('uint8,uint256,uint256,address,bool'), [
+      0,
+      0n,
+      f.amount,
+      account,
+      true,
+    ]),
+  }
+  const queue = {
+    address: diamond,
+    topics: encodeEventTopics({ abi: takeEvents, eventName: 'PayoutQueued', args: { account, id: 17n, asset } }),
+    data: encodeAbiParameters(parseAbiParameters('uint8,uint256,uint256,address,uint256'), [
+      0,
+      0n,
+      f.amount,
+      account,
+      1797613260n,
+    ]),
+  }
+  assert.match(
+    outcome(f, [queue, withdrawal] as TransactionReceipt['logs'], diamond),
+    /Queued payout #17.*Earliest release.*2026/,
+  )
+  assert.doesNotMatch(
+    outcome(f, [{ ...queue, address: asset }, withdrawal] as TransactionReceipt['logs'], diamond),
+    /Earliest release/,
+  )
+})
