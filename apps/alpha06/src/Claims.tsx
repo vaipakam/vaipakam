@@ -85,7 +85,9 @@ export function Claims({ loans, first, close }: { loans: Holding[]; first?: Hold
                               disabled={busy || (!checked && selected.length >= maxBatch)}
                               onChange={() => {
                                 set(checked ? selected.filter((x) => x !== l) : [...selected, l])
-                                change('vault')
+                                const current = preference(account, 'vault')
+                                change(current.mode)
+                                persist(current.remember)
                                 target('')
                                 edit('')
                                 status('')

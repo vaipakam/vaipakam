@@ -113,3 +113,4 @@ Reserve scenarios exercise empty, partial, full and disabled protection in rules
 - The browser rehearsal checks the cutoff and the individual claim estimate, including the destination control. The release workflow publishes a verification record only after a successful main-branch rehearsal. Confirm its commit against the proposed deployment. A test-site build alone does not qualify for promotion.
 
 On a disposable fork advance past the funding cutoff and open Renew remaining request. Verify only the unfilled amount carries over and the new order is disabled. Verify the shared reserve shortfall prefill moves no tokens. A 10% price illustration must omit unavailable or sentinel health readings.
+Change the batch selection after remembering Withdraw. Verify that the destination and checkbox match a freshly opened batch. Without storage, changing positions resets to the vault and clears collateral inputs.

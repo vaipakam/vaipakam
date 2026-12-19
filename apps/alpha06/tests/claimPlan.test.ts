@@ -76,6 +76,9 @@ test('destination preference is optional and account scoped', () => {
     })
     preference('A', 'vault', 'wallet')
     assert.equal(preference('a', 'vault').mode, 'wallet')
+    assert.deepEqual(preference('A', 'vault'), { mode: 'wallet', remember: true })
+    preference('A', 'vault', 'vault')
+    assert.deepEqual(preference('A', 'vault'), { mode: 'vault', remember: true })
     assert.equal(preference('B', 'vault').remember, false)
     assert.equal(preference('A', 'vault', 'forget').mode, 'vault')
   } finally {
