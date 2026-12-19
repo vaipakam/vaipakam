@@ -42,6 +42,7 @@ function App() {
     [trade, review] = useState<Trade>(),
     [light, theme] = useState(localStorage.theme === 'light'),
     [loading, spin] = useState(false)
+  const [dock, setDock] = useState<HTMLDivElement | null>(null)
   const [badge, slot] = useState<HTMLSpanElement | null>(null)
   const [request, ask] = useState(0)
   const [revision, bump] = useState(0)
@@ -203,6 +204,8 @@ function App() {
         {account && (
           <Portfolio
             badge={badge}
+            market={page === 'markets' ? pair : undefined}
+            dock={dock}
             key={'positions-' + account}
             account={account}
             feed={content}
@@ -231,7 +234,15 @@ function App() {
           !error && <p className="empty">Reading Base Sepolia markets…</p>
         ) : page === 'markets' ? (
           pair ? (
-            <Market key={id} pair={pair} feed={content} account={account} connect={connect} review={start} />
+            <Market
+              dock={setDock}
+              key={id}
+              pair={pair}
+              feed={content}
+              account={account}
+              connect={connect}
+              review={start}
+            />
           ) : (
             <Markets feed={content} />
           )

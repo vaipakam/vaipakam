@@ -1,3 +1,4 @@
+import { orderBounds } from './orderBook.ts'
 import { UnlockTime } from './UnlockTime.tsx'
 import { useContext } from 'react'
 import { TermsContext } from './Welcome.tsx'
@@ -141,15 +142,39 @@ export function ReviewDialog({
       )}
       {data && !done && (
         <>
+          {trade.limit && (
+            <p>
+              Matching can improve your rate within {lend ? pct(rate) + '–100%' : '0%–' + pct(rate)}. A direct take uses
+              your stated rate. {lend ? 'Matching can also shorten the term. ' : ''}Figures below assume a single fill
+              at your limit for the full term.
+            </p>
+          )}
+          {trade.minimum && (
+            <p className="risk">
+              You may {lend ? 'lend' : 'borrow'} less than requested. Each fill opens a separate loan with its own fee,
+              collateral and due date. A remainder below your minimum can close unfilled.{' '}
+              {lend
+                ? 'A direct borrower takes the full amount.'
+                : 'A direct lender can fund only the minimum, using ' +
+                  exact(orderBounds(trade).collateralAmount) +
+                  ' ' +
+                  pair.pledge +
+                  ' collateral, and close the order. Matched loans can use more collateral up to your posted total.'}
+            </p>
+          )}
           <dl>
             {[
-              [lend ? 'You lend' : 'You borrow', exact(amount) + ' ' + pair.coin],
-              ['Collateral', exact(collateral) + ' ' + pair.pledge],
+              ...(trade.minimum ? [['Minimum per fill', exact(trade.minimum) + ' ' + pair.coin]] : []),
+              [trade.minimum ? 'Maximum principal' : lend ? 'You lend' : 'You borrow', exact(amount) + ' ' + pair.coin],
+              [trade.minimum ? 'Collateral at full size' : 'Collateral', exact(collateral) + ' ' + pair.pledge],
               [
                 'Loan-to-value / opening limit',
                 data.ltv === undefined ? 'Unavailable' : pct(Number(data.ltv)) + ' / ' + pct(Number(data.cap)),
               ],
-              ['Annual rate · term', pct(rate) + ' · ' + days + ' days'],
+              [
+                trade.limit ? (lend ? 'Minimum APR · max term' : 'Maximum APR · term') : 'Annual rate · term',
+                pct(rate) + ' · ' + days + ' days',
+              ],
               ['Due if funded today (UTC)', utcDate(Number(data.time) * 1000, days)],
               ['Borrower opening fee', approx(fee) + ' ' + pair.coin],
               [

@@ -1,3 +1,4 @@
+import { orderBounds } from './orderBook.ts'
 import { creditsFor, type Credit } from './claimPlan.ts'
 import { localTime } from './waitTime.ts'
 import { checkedQuote, type Change, type Snapshot } from './marketChanges.ts'
@@ -69,6 +70,8 @@ declare global {
 export const diamond = deployments['84532'].diamond as Address
 export const explorer = 'https://sepolia.basescan.org'
 export type Trade = {
+  minimum?: bigint
+  limit?: boolean
   refinance?: bigint
   pair: Pair
   lend: boolean
@@ -339,7 +342,10 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
   }
   if (!review.stop && !take) {
     const [binds, minimum] = await read<[boolean, bigint]>('getMinOfferAmount', assets[pair.coin])
-    if (binds && amount < minimum) review.stop = 'The minimum order is ' + exact(minimum) + ' ' + pair.coin + '.'
+    const bounds = orderBounds(trade)
+    if (bounds.fillMode === 0 && !(await read<boolean>('getPartialFillEnabled')))
+      review.stop = 'Partial matching is disabled. Require the full amount or try again later.'
+    if (binds && bounds.amount < minimum) review.stop = 'The minimum order is ' + exact(minimum) + ' ' + pair.coin + '.'
   }
   if (!review.setup && !review.stop && take) {
     const result = await read<{
@@ -361,14 +367,12 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
   return { review, offer }
 }
 export function post(trade: Trade, time: bigint, acknowledge = false) {
-  const { pair, lend, amount, collateral, days, rate } = trade
+  const { pair, lend, days } = trade
   return {
     offerType: lend ? 0 : 1,
     lendingAsset: assets[pair.coin],
-    amount,
-    interestRateBps: BigInt(rate),
+    ...orderBounds(trade),
     collateralAsset: assets[pair.pledge],
-    collateralAmount: collateral,
     durationDays: BigInt(days),
     assetType: 0,
     tokenId: 0n,
@@ -379,12 +383,8 @@ export function post(trade: Trade, time: bigint, acknowledge = false) {
     collateralTokenId: 0n,
     collateralQuantity: 0n,
     allowsPartialRepay: true,
-    amountMax: amount,
-    interestRateBpsMax: BigInt(rate),
-    collateralAmountMax: collateral,
     periodicInterestCadence: 0,
     expiresAt: time + 604800n,
-    fillMode: 1,
     allowsPrepayListing: false,
     allowsParallelSale: false,
     refinanceTargetLoanId: 0n,
@@ -1128,18 +1128,19 @@ export async function marketAccess(pair: Pair, account: Address, provider: EIP11
       args: [account],
       blockNumber: block.number,
     })
-  const [current, gate, coin, pledge, [binds, minimum]] = await Promise.all([
+  const [current, gate, coin, pledge, [binds, minimum], split] = await Promise.all([
     read<boolean>('isTermsCurrent', account),
     read<boolean>('getRiskAccessGateEnabled'),
     balance(assets[pair.coin]),
     balance(assets[pair.pledge]),
     read<[boolean, bigint]>('getMinOfferAmount', assets[pair.coin]),
+    read<boolean>('getPartialFillEnabled').catch(() => undefined),
   ])
   const access =
     (await checkPending(account, provider, block.number)) ??
     (await accessAt(pair, account, read, block.timestamp, current, gate))
   await guard()
-  return { account, pair, provider, gate, access, coin, pledge, minimum: binds ? minimum : 0n }
+  return { account, pair, provider, gate, access, coin, pledge, split, minimum: binds ? minimum : 0n }
 }
 export type AccessSnapshot = Awaited<ReturnType<typeof marketAccess>>
 export async function enableAccess(snapshot: AccessSnapshot, progress: Progress) {

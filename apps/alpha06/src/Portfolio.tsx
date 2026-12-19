@@ -15,7 +15,7 @@ import { Balances, Transfer } from './Balances.tsx'
 import { subscribe, confirmations } from './confirmations.ts'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import type { Address, Hex } from 'viem'
-import { assets, type Feed, exact, parse, pct, short } from './model.ts'
+import { assets, type Feed, type Pair, exact, parse, pct, short } from './model.ts'
 import { Dialog, History, Identity, Pages } from './ui.tsx'
 import {
   diamond,
@@ -34,11 +34,15 @@ import {
   type Progress,
 } from './protocol.ts'
 export function Portfolio({
+  market,
+  dock,
   feed,
   account,
   badge,
   view,
 }: {
+  market?: Pair
+  dock: HTMLDivElement | null
   badge: HTMLSpanElement | null
   view: 'alerts' | 'mine' | 'portfolio' | 'background'
   feed?: Feed
@@ -96,7 +100,7 @@ export function Portfolio({
     select(undefined)
     open(undefined)
     automate(undefined)
-  }, [view])
+  }, [view, market])
   const alerts = error ? (
     <>
       {badge &&
@@ -125,6 +129,9 @@ export function Portfolio({
   return (
     <>
       {alerts}
+      {dock &&
+        market &&
+        createPortal(<MarketWallet key={market.id} pair={market} items={items} error={error} select={select} />, dock)}
       {view === 'mine' && !error && items && items.loans.length > 0 && (
         <details className="panel pad">
           <summary>
@@ -263,7 +270,7 @@ export function Portfolio({
           }}
         />
       )}
-      {view !== 'background' && batch && (
+      {(view !== 'background' || market) && batch && (
         <Claims
           {...batch}
           close={() => {
@@ -273,7 +280,7 @@ export function Portfolio({
           }}
         />
       )}
-      {view !== 'background' && !batch && target && (
+      {(view !== 'background' || market) && !batch && target && (
         <Manage
           combine={
             'borrower' in target && eligible(target)
@@ -774,5 +781,73 @@ function Approvals({ account }: { account: Address }) {
         </a>
       )}
     </details>
+  )
+}
+
+function MarketWallet({
+  pair,
+  items,
+  error,
+  select,
+}: {
+  pair: Pair
+  items?: Awaited<ReturnType<typeof inventory>>
+  error: boolean
+  select: (p: Holding | HeldOffer) => void
+}) {
+  const [orders, switchTab] = useState(false)
+  const positions = items?.loans.filter((l) => l.pair.id === pair.id) ?? []
+  const open = items?.orders.filter((l) => l.pair.id === pair.id) ?? []
+  const rows: (Holding | HeldOffer)[] = orders ? open : positions
+  return (
+    <section className="panel marketWallet">
+      <div className="between">
+        <div className="tabs">
+          <button aria-pressed={!orders} onClick={() => switchTab(false)}>
+            My positions {items && !error && positions.length}
+          </button>
+          <button aria-pressed={orders} onClick={() => switchTab(true)}>
+            My orders {items && !error && open.length}
+          </button>
+        </div>
+        <a href="#/activity/mine">My activity ↗</a>
+      </div>
+      {error ? (
+        <p role="alert">Could not verify your positions.</p>
+      ) : !items ? (
+        <p>Checking wallet…</p>
+      ) : !rows.length ? (
+        <p>No {orders ? 'orders' : 'positions'} for this pair.</p>
+      ) : (
+        <Pages
+          key={String(orders)}
+          rows={rows}
+          size={5}
+          render={(page) =>
+            page.map((l) => (
+              <div key={l.id + ('borrower' in l ? String(l.borrower) : 'order')} className="between leg">
+                {'borrower' in l ? (
+                  <span>
+                    Loan #{l.id} · {l.borrower ? 'Borrow' : 'Lend'} ·{' '}
+                    {l.status === 0
+                      ? exact(l.principal) + ' ' + pair.coin + ' at ' + pct(l.rate)
+                      : l.status === 1
+                        ? 'Repaid'
+                        : 'Check settlement'}
+                  </span>
+                ) : (
+                  <span>
+                    #{l.id} · {l.lender ? 'Lend' : 'Borrow'} · {exact(l.open)} {pair.coin}{' '}
+                    {l.expired ? 'expired' : 'unfilled'}
+                  </span>
+                )}
+                <button onClick={() => select(l)}>{'borrower' in l ? 'Manage' : 'Cancel order'}</button>
+              </div>
+            ))
+          }
+        />
+      )}
+      <a href="#/portfolio/auto">Manage Auto-lend ↗</a>
+    </section>
   )
 }
