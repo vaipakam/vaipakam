@@ -79,3 +79,30 @@ export function routeStep(pair: Pair, orders: Quote[], index: number): Trade {
     route: { orders, index },
   }
 }
+
+export type Acceptance = {
+  errorCode: number
+  effectivePrincipal: bigint
+  collateralAmount: bigint
+  interestRateBps: bigint
+}
+export function routeBlocker(remaining: Quote[], previews: Acceptance[], limits?: { balance: bigint; room: bigint }) {
+  if (
+    remaining.some((o, i) => {
+      const preview = previews[i]
+      return (
+        !preview ||
+        preview.errorCode !== 0 ||
+        preview.effectivePrincipal !== o.direct ||
+        preview.collateralAmount !== o.collateral ||
+        preview.interestRateBps !== BigInt(o.rate)
+      )
+    })
+  )
+    return 'The protocol cannot fill every selected order on these terms. Refresh or select a different order.'
+  if (limits) {
+    const required = remaining.reduce((sum, o) => sum + o.collateral, 0n)
+    if (limits.balance < required) return 'Your wallet needs enough collateral for all remaining loans.'
+    if (limits.room < required) return 'The remaining loans exceed shared collateral capacity. Choose a smaller amount.'
+  }
+}

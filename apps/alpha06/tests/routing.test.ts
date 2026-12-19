@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { allocate, routeStep, summarize } from '../src/routing.ts'
+import { allocate, routeStep, summarize, routeBlocker } from '../src/routing.ts'
 import { pairs } from '../src/model.ts'
 const query = {
   lend: false,
@@ -79,4 +79,25 @@ test('compares total cost including longer terms and aggregates current principa
     ]),
     { amount: 5n, apr: 530, collateral: 6n },
   )
+})
+test('blocks the first take for a later refusal, changed terms or a combined collateral shortfall', () => {
+  const previews = [a, b].map((o) => ({
+    errorCode: 0,
+    effectivePrincipal: o.direct,
+    collateralAmount: o.collateral,
+    interestRateBps: BigInt(o.rate),
+  }))
+  const limits = { room: 30n, balance: 30n }
+  assert.equal(routeBlocker([a, b], previews, limits), undefined)
+  assert.match(routeBlocker([a, b], previews, { ...limits, room: 29n })!, /capacity/)
+  assert.match(routeBlocker([a, b], previews, { ...limits, balance: 29n })!, /wallet/)
+  for (const patch of [
+    { errorCode: 1 },
+    { effectivePrincipal: 1n },
+    { collateralAmount: 1n },
+    { interestRateBps: 0n },
+  ]) {
+    assert.match(routeBlocker([a, b], [previews[0], { ...previews[1], ...patch }], limits)!, /cannot fill/)
+  }
+  assert.equal(routeBlocker([b], [previews[1]], { room: 18n, balance: 18n }), undefined)
 })

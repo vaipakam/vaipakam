@@ -1,3 +1,4 @@
+import { routeBlocker, type Acceptance } from './routing.ts'
 import { orderBounds } from './orderBook.ts'
 import { creditsFor, type Credit } from './claimPlan.ts'
 import { localTime } from './waitTime.ts'
@@ -349,27 +350,15 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
     if (binds && bounds.amount < minimum) review.stop = 'The minimum order is ' + exact(minimum) + ' ' + pair.coin + '.'
   }
   if (!review.setup && !review.stop && take) {
-    const result = await read<{
-      errorCode: number
-      effectivePrincipal: bigint
-      collateralAmount: bigint
-      interestRateBps: bigint
-    }>('previewAccept', BigInt(take.id), account)
-    if (
-      result.errorCode ||
-      result.effectivePrincipal !== amount ||
-      result.collateralAmount !== collateral ||
-      result.interestRateBps !== BigInt(rate)
-    )
-      review.stop = 'The protocol cannot fill this order on these terms. Refresh or select a different order.'
+    const remaining = trade.route ? trade.route.orders.slice(trade.route.index) : [take]
+    const previews = await Promise.all(remaining.map((o) => read<Acceptance>('previewAccept', BigInt(o.id), account)))
+    review.stop = routeBlocker(remaining, previews, trade.route ? { balance, room: exp.roomAmount } : undefined)
   }
   if (!review.setup && !review.stop && balance < stake)
     review.stop = 'Your wallet balance is below the required amount.'
   if (trade.route && !review.stop && !review.setup) {
     const remaining = trade.route.orders.slice(trade.route.index)
-    const required = remaining.reduce((sum, o) => sum + o.collateral, 0n)
-    if (balance < required) review.stop = 'Your wallet needs enough collateral for all remaining loans.'
-    else if (remaining.some((o) => o.expiry && BigInt(o.expiry) <= block.timestamp))
+    if (remaining.some((o) => o.expiry && BigInt(o.expiry) <= block.timestamp))
       review.stop = 'A remaining offer expired. Check the order book again.'
     else if (remaining.length > 1) {
       // Don't originate the first loan against an already stale later order.
