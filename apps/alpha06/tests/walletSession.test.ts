@@ -66,3 +66,17 @@ test('late connector resolution cannot undo a disconnect or replace another sele
     assert.deepEqual(methods, [])
   }
 })
+
+test('only a verified Safe gets the app disconnect menu, cleared when the session ends', async () => {
+  const session = createWalletSession()
+  const { connection } = fixture()
+  const safe = { ...connection, connector: { ...connection.connector, id: 'safe' } }
+  await session.select({ ...safe, chainId: 1 })
+  assert.ok(!session.snapshot().safe)
+  await session.select(safe)
+  assert.equal(session.snapshot().safe, true)
+  await session.select()
+  assert.ok(!session.snapshot().safe)
+  await session.select(connection)
+  assert.equal(session.snapshot().safe, false)
+})

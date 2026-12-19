@@ -4,11 +4,12 @@ import { baseSepolia } from 'viem/chains'
 type Connection = {
   address: Address
   chainId: number
-  connector: { uid: string; getProvider(): Promise<unknown> }
+  connector: { uid: string; id?: string; getProvider(): Promise<unknown> }
 }
 type Session = {
   generation: number
   status: 'idle' | 'switch' | 'checking' | 'failed' | 'ready'
+  safe?: boolean
   account?: Address
   provider?: EIP1193Provider
 }
@@ -46,7 +47,7 @@ export function createWalletSession() {
         on: raw.on?.bind(raw),
         removeListener: raw.removeListener?.bind(raw),
       }
-      publish({ generation, status: 'ready', account: connection.address, provider })
+      publish({ generation, status: 'ready', safe: connection.connector.id === 'safe', account: connection.address, provider })
     } catch {
       if (current === pending) publish({ generation, status: 'failed' })
     }

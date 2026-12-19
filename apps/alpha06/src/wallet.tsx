@@ -1,3 +1,4 @@
+import { requireWalletSelection } from './explicitWallet.ts'
 import { WalletContext } from './walletContext.ts'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ConnectKitProvider, getDefaultConfig, useModal } from 'connectkit'
@@ -51,6 +52,7 @@ const config = createConfig(
     ],
   }),
 )
+requireWalletSelection(config)
 const queryClient = new QueryClient()
 const session = createWalletSession()
 function selectWallet(account = getAccount(config)) {
@@ -101,7 +103,7 @@ export function WalletPicker({ light, children }: { light: boolean; children: Re
 }
 
 export function useWallet() {
-  const { account, status } = useSyncExternalStore(session.subscribe, session.snapshot)
+  const { account, status, safe } = useSyncExternalStore(session.subscribe, session.snapshot)
   const { setOpen } = useModal()
   const { disconnect } = useDisconnect()
   const { switchChain, isPending, error } = useSwitchChain()
@@ -111,5 +113,5 @@ export function useWallet() {
     else if (status === 'failed') selectWallet()
     else setOpen(true)
   }
-  return { account, status, connect, disconnect, isPending, error }
+  return { account, status, safe, connect, disconnect, isPending, error }
 }

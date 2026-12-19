@@ -44,10 +44,11 @@ function Root() {
   )
 }
 function App({ light, theme }: { light: boolean; theme: (value: boolean) => void }) {
-  const { account, connect, disconnect, status, isPending, error: switchError } = useWallet()
+  const { account, safe, connect, disconnect, status, isPending, error: switchError } = useWallet()
   const [[path, id], go] = useState(route),
     [feed, data] = useState<Feed>(),
     [error, fail] = useState(false)
+  const [safeMenu, showSafeMenu] = useState(false)
   const [help, showHelp] = useState(false),
     [trade, review] = useState<Trade>(),
     [loading, spin] = useState(false)
@@ -146,7 +147,11 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
             >
               {light ? <Moon /> : <Sun />}
             </button>
-            <button className="primary" onClick={connect} disabled={status === 'checking' || isPending}>
+            <button
+              className="primary"
+              onClick={safe ? () => showSafeMenu(true) : connect}
+              disabled={status === 'checking' || isPending}
+            >
               <Wallet />
               {account
                 ? short(account)
@@ -304,6 +309,12 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
             refresh={refresh}
           />
         )
+      )}
+      {safe && safeMenu && (
+        <Dialog title="Safe wallet" close={() => showSafeMenu(false)}>
+          <p>{account}</p>
+          <button onClick={() => disconnect()}>Disconnect</button>
+        </Dialog>
       )}
       {help && (
         <Dialog title="How it works" close={() => showHelp(false)}>

@@ -1,0 +1,53 @@
+import { requireWalletSelection } from '../src/explicitWallet.ts'
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { createConfig, http } from 'wagmi'
+import { connect, disconnect, getAccount } from 'wagmi/actions'
+import { baseSepolia } from 'wagmi/chains'
+import { injected } from 'wagmi/connectors'
+
+const first = '0x1111111111111111111111111111111111111111'
+const second = '0x2222222222222222222222222222222222222222'
+
+function extension(id: string) {
+  const provider = {
+    on() {},
+    removeListener() {},
+    async request({ method }: { method: string }) {
+      if (method === 'eth_chainId') return '0x14a34'
+      if (method === 'eth_accounts' || method === 'eth_requestAccounts') return [first]
+      throw Error(method)
+    },
+  }
+  return injected({ target: { id, name: id, provider }, shimDisconnect: false })
+}
+
+test('only explicit picker connections can activate an extension, including after disconnect', async (t) => {
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: {} })
+  t.after(() => Reflect.deleteProperty(globalThis, 'window'))
+  const config = createConfig({
+    chains: [baseSepolia],
+    connectors: [extension('chosen'), extension('other')],
+    transports: { [baseSepolia.id]: http() },
+    storage: null,
+    multiInjectedProviderDiscovery: false,
+  })
+  requireWalletSelection(config)
+  const [chosen, other] = config.connectors
+  const unsolicited = () => other.emitter.emit('connect', { accounts: [second], chainId: baseSepolia.id })
+  unsolicited()
+  assert.equal(getAccount(config).status, 'disconnected')
+  await connect(config, { connector: chosen })
+  unsolicited()
+  assert.equal(getAccount(config).connector?.uid, chosen.uid)
+  chosen.emitter.emit('change', { accounts: [second] })
+  assert.equal(getAccount(config).address, second)
+  await disconnect(config)
+  chosen.emitter.emit('connect', { accounts: [first], chainId: baseSepolia.id })
+  assert.equal(getAccount(config).status, 'disconnected')
+  await connect(config, { connector: other })
+  assert.equal(getAccount(config).connector?.uid, other.uid)
+  other.emitter.emit('disconnect')
+  unsolicited()
+  assert.equal(getAccount(config).status, 'disconnected')
+})
