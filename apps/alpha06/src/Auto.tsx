@@ -1,3 +1,4 @@
+import { InstantRule } from './Instant.tsx'
 import { Slider } from './Slider.tsx'
 import { useEffect, useState } from 'react'
 import { Repeat2 } from 'lucide-react'
@@ -181,6 +182,7 @@ function Asset({
               {rule.lendUntil && rule.lendUntil < data.timestamp + 86400n ? ' · Closing window reached' : ''}
             </summary>
             {terms(rule)}
+            <InstantRule data={data} rule={rule} changed={changed} />
             {data.stops[rule.collateralAsset.toLowerCase()] && (
               <p role="alert">{data.stops[rule.collateralAsset.toLowerCase()]}</p>
             )}

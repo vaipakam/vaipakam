@@ -5,8 +5,13 @@ import { type Pair, type SymbolName, type Loan, number, pct, units, pairs } from
 export function Token({ coin }: { coin: SymbolName }) {
   return (
     <svg className="token" viewBox="0 0 36 36" aria-hidden>
-      <circle cx="18" cy="18" r="18" fill={{ mWETH: '#687ee9', tLIQ: '#137d72', mUSDC: '#2675cf' }[coin]} />
-      {coin === 'mWETH' ? (
+      <circle
+        cx="18"
+        cy="18"
+        r="18"
+        fill={{ WETH: '#383a55', mWETH: '#687ee9', tLIQ: '#137d72', mUSDC: '#2675cf' }[coin]}
+      />
+      {coin === 'mWETH' || coin === 'WETH' ? (
         <>
           <path fill="white" d="M18 4 10 18l8 5 8-5zM10 20l8 12 8-12-8 5z" />
           <path opacity=".28" d="M18 4v19l8-5zM18 25v7l8-12z" />

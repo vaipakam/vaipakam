@@ -143,7 +143,7 @@ export function recoverTask(s: Security, asBackup: boolean) {
   const name = s.backup[3] ? 'sweepRecovered' : asBackup ? 'runRecoveryClaim' : 'clawback'
   return setting(
     s,
-    'Transfer all available mUSDC, mWETH and tLIQ at execution to ' +
+    'Transfer all available mUSDC, mWETH, WETH and tLIQ at execution to ' +
       s.backup[0] +
       '. ' +
       (s.backup[3]

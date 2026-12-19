@@ -1,3 +1,4 @@
+import { InstantBorrow } from './Instant.tsx'
 import { Allocation } from './Allocation.tsx'
 import { allocate } from './routing.ts'
 import { suggestedFill, type PickRate } from './orderBook.ts'
@@ -121,7 +122,6 @@ export function Ticket({
         {[true, false].map((x) => (
           <button
             key={String(x)}
-
             aria-pressed={!auto && x === find}
             onClick={() => {
               automate(false)
@@ -153,6 +153,9 @@ export function Ticket({
           <h2>
             {find ? 'Find a ' + (lend ? 'borrower' : 'lender') : lend ? 'New lending offer' : 'New borrow request'}
           </h2>
+          {(pair.pledge === 'WETH' || pair.coin === 'WETH') && (
+            <small>WETH is wrapped Base Sepolia ETH. Mock mWETH is a separate token.</small>
+          )}
           <form
             onSubmit={(e) => {
               e.preventDefault()
@@ -244,6 +247,14 @@ export function Ticket({
                         : 'Checking fees for combined offers…'}
                     </small>
                   ))}
+                {!lend && account && (
+                  <InstantBorrow
+                    key={account + pair.id}
+                    access={access.data}
+                    ready={access.ready && valid}
+                    terms={{ pair, days: d, amount: a, collateral: c, apr: r }}
+                  />
+                )}
                 {reasons.size > 0 && (
                   <details className="match">
                     <summary>Why some orders don’t match individually</summary>

@@ -283,7 +283,7 @@ function App() {
               <RefreshCw className={loading ? 'spin' : ''} /> Index snapshot fetched{' '}
               {new Date(feed.time).toLocaleTimeString()}
             </button>
-            <span>Base Sepolia · Three test tokens · Indexing can lag</span>
+            <span>Base Sepolia · Four test tokens · Indexing can lag</span>
           </footer>
         )}
       </main>

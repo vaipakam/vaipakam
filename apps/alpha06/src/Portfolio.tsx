@@ -749,7 +749,7 @@ function Approvals({ account }: { account: Address }) {
         )
       const result = await allowances(account, provider)
       set(result)
-      status(result.length ? '' : 'No remaining approvals for these three tokens.')
+      status(result.length ? '' : 'No remaining approvals for supported tokens.')
     } catch {
       set(undefined)
       status('Could not verify approvals. Check the network and your wallet.')

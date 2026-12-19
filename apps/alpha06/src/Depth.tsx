@@ -218,7 +218,7 @@ export function Depth({
                             <span>
                               Auto-lend · {exact(BigInt(f.amount))} {pair.coin}
                               <small>
-                                {pct(f.rateBps)} minimum{f.atLeast ? ' · Linked rate can rise' : ''} · Requires matching
+                                {pct(f.rateBps)} minimum{f.atLeast ? ' · Linked rate can rise' : ''} · Estimated
                               </small>
                             </span>
                             <button disabled={!f.rateBps} onClick={() => pick({ lend: false, rate: f.rateBps })}>
@@ -263,7 +263,7 @@ export function Depth({
                     )}
                     <small>
                       Shared funds counted once here, including your rules. Rates can rise. Posting locks collateral. A
-                      keeper must match your request, subject to funding, prices and minimum fills.
+                      posted request needs matching. Check Best match separately for instant access.
                     </small>
                   </>
                 )}

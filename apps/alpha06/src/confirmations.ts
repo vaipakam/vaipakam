@@ -12,6 +12,8 @@ const names: Record<string, string> = {
   claimAsBorrower: 'Borrower funds claimed',
   claimAsLender: 'Lender funds claimed',
   createOffer: 'Order posted',
+  borrowInstant: 'Instant loan opened',
+  setInstantSlot: 'Instant lending updated',
   atomicBorrow: 'All loans opened',
   acceptOffer: 'Order accepted',
   cancelOffer: 'Order canceled',
@@ -44,6 +46,7 @@ export function confirmed(account: string, contract: string, hash: string, r: Re
     return
   const order = ['acceptOffer', 'cancelOffer', 'createOffer'].includes(method)
   const loan = [
+    'borrowInstant',
     'repayLoan',
     'repayLoanFromVault',
     'repayPartial',

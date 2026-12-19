@@ -2,6 +2,7 @@ export const assets = {
   mWETH: '0x5FdB0ffA8C5E3Af967e3219aD95c8BA7c929DC10',
   tLIQ: '0x6d5eE82873Af0365067033447f1ccF75F34A38D5',
   mUSDC: '0x757e1Bc32f82fBd172a7ACC800dC0f6A2a4f7B14',
+  WETH: '0x4200000000000000000000000000000000000006',
 } as const
 export type SymbolName = keyof typeof assets
 export const names = Object.keys(assets) as SymbolName[]
