@@ -1,0 +1,162 @@
+import assert from 'node:assert/strict'
+import { toFunctionSelector, toHex, parseEther, parseAbi, type Address, type EIP1193Provider } from 'viem'
+import { assets, type Pair, type Quote } from '../src/model.ts'
+import {
+  prepare,
+  execute,
+  marketAccess,
+  enableAccess,
+  signTerms,
+  walletTerms,
+  sender,
+  recentOffers,
+  inventory,
+} from '../src/protocol.ts'
+import { previewAtomic, borrowAtomic } from '../src/atomic.ts'
+import { routeStep } from '../src/routing.ts'
+import { action, createRequest, details, findRequest, permitTask } from '../src/replaceLoan.ts'
+import { requestWindow } from '../src/conversion.ts'
+import { register, signProof, security, setting } from '../src/protection.ts'
+import { balances, estimate, move } from '../src/funds.ts'
+import type { Position } from '../src/protocol.ts'
+type Session = { account: Address; provider: EIP1193Provider; pair: Pair }
+export async function direct(accounts: Address[], connect: (account: Address) => Promise<Session>) {
+  const [a, b, user] = accounts
+  const amount = parseEther('100'),
+    collateral = parseEther('0.08')
+  const mint = parseAbi(['function mint(address,uint256)'])
+  async function setup(account: Address) {
+    const k = await connect(account)
+    const terms = await walletTerms(account, k.provider)
+    assert.equal(terms.kind, 'required')
+    await signTerms(terms, console.log)
+    const access = await marketAccess(k.pair, account, k.provider)
+    assert.ok(!access.access.stop, access.access.stop)
+    if (access.access.setup) await enableAccess(access, console.log)
+    await sender(account, k.provider, console.log)('mint', [account, parseEther('500')], assets.mUSDC, mint)
+    return k
+  }
+  const lenders = [await setup(a), await setup(b)]
+  const borrower = await setup(user)
+  await borrower.provider.request({
+    method: 'eth_sendTransaction',
+    params: [{ from: user, to: assets.WETH, value: toHex(collateral * 2n), data: '0xd0e30db0', gas: '0x20000' }],
+  })
+  for (const [index, k] of lenders.entries()) {
+    const { pair, account, provider } = await connect(k.account)
+    const { review } = await prepare(
+      { pair, lend: true, amount, collateral, rate: 500 + index * 50, days: 3 },
+      account,
+      provider,
+    )
+    assert.ok(!review.stop && !review.setup, review.stop || review.setup)
+    await execute(review, console.log, false, review.band.outside)
+  }
+  const { pair, provider } = await connect(user)
+  // Let both offers pass the contract's minimum terms age.
+  await provider.request({ method: 'anvil_mine', params: ['0x4', '0xa'] } as never)
+  const { snapshot } = await recentOffers(user, provider, pair, [])
+  const orders = [...snapshot.orders.values()].filter(
+    (o): o is Quote => !!o && [a, b].some((x) => x.toLowerCase() === o.owner.toLowerCase()),
+  )
+  assert.equal(new Set(orders.map((o) => o.owner.toLowerCase())).size, 2)
+  assert.equal(orders.length, 2)
+  const trade = routeStep(pair, orders, 0)
+  trade.route!.atomic = true
+  const plan = await previewAtomic(trade, user, provider)
+  assert.equal(plan.apr, 525)
+  assert.equal(plan.stake, collateral * 2n)
+  assert.equal(plan.amount, amount * 2n)
+  const ids = await borrowAtomic(
+    plan,
+    console.log,
+    plan.legs.some((l) => l.r.band.outside),
+  )
+  assert.equal(ids.length, 2)
+  const rows = (await inventory(user, provider)).loans
+  for (const [index, id] of ids.entries()) {
+    const row = rows.find((r) => r.id === Number(id))
+    assert.ok(row?.borrower && row.status === 0)
+    assert.equal(row.offerId, orders[index].id)
+    assert.equal(row.principal, amount)
+    assert.equal(row.collateral, collateral)
+    assert.equal(row.rate, orders[index].rate)
+  }
+  await assert.rejects(previewAtomic(trade, user, provider), /order changed/i)
+  console.log('Atomic loans verified', ids)
+  const id = Number(ids[0])
+  await refinance(
+    { account: user, provider, pair, id, borrower: true },
+    orders[0].owner.toLowerCase() === a.toLowerCase() ? b : a,
+    connect,
+  )
+  const backup = await connect(a)
+  const challenge = await security(user, a, backup.provider)
+  assert.ok(challenge)
+  const proof = await signProof(challenge)
+  const owner = await connect(user)
+  const current = await security(user, user, owner.provider)
+  assert.ok(current)
+  await (await register(current, a, proof)).run(console.log)
+  await protectedWithdrawal(owner)
+}
+
+async function refinance(p: Position, other: Address, connect: (account: Address) => Promise<Session>) {
+  const d = await details(p)
+  await action(d, 'Enable refinancing', {
+    name: 'setAutoRefinanceCaps',
+    args: [d.s.id, true, 500, d.now + 864000n],
+  }).run(console.log)
+  const allowed = await details(p)
+  const expiry = requestWindow('5', allowed.caps.maxNewExpiry, allowed.now, allowed.grace)
+  assert.ok(expiry)
+  await (await createRequest(allowed, 450, 5, expiry, 'Refinance')).run(console.log)
+  const posted = await details(p)
+  assert.ok(posted.offerId && posted.live && posted.offer?.refinanceCarryOver)
+  await permitTask(posted).run(console.log)
+  const k = await connect(other)
+  const request = await findRequest(posted.offerId, other, k.provider)
+  const { review } = await prepare(request, other, k.provider)
+  assert.ok(!review.stop && !review.setup, review.stop || review.setup)
+  await execute(review, console.log, false, review.band.outside)
+  const { provider } = await connect(p.account)
+  const rows = (await inventory(p.account, provider)).loans
+
+  assert.ok(rows.some((r) => r.id === p.id && r.status === 1))
+  const replacement = rows.find((r) => r.offerId === Number(posted.offerId) && r.status === 0)
+  assert.ok(replacement?.borrower)
+  assert.equal(replacement.principal, d.old.principal)
+  assert.equal(replacement.collateral, d.old.collateralAmount)
+  assert.equal(replacement.rate, 450)
+  console.log('Refinancing verified')
+}
+async function protectedWithdrawal({ account, provider }: Session) {
+  const s = await security(account, account, provider)
+  assert.ok(s)
+  const delay = Number(s.bounds[0])
+  await setting(s, 'Protect vault', 'enable', [delay]).run(console.log)
+  const f = { account, provider, coin: 'mUSDC' as const, amount: parseEther('10') }
+  const read = () => balances(account, provider)
+  const initial = await read()
+  const wallet = (s: Awaited<ReturnType<typeof read>>) => s.tokens.find((x) => x.coin === f.coin)!.wallet
+  assert.equal(await estimate(f), 0n)
+  await move(f, 0n, console.log)
+  const queued = await read()
+  assert.equal(wallet(queued), wallet(initial))
+  const row = queued.queue.find((r) => r.amount === f.amount && r.coin === f.coin)
+  assert.ok(row && row.releaseAt >= initial.timestamp + BigInt(delay))
+  const release = { ...f, id: row.id }
+  await assert.rejects(
+    estimate(release),
+    new RegExp(toFunctionSelector('PayoutNotDue(uint256,uint256)') + '|PayoutNotDue'),
+  )
+  await provider.request({ method: 'evm_setNextBlockTimestamp', params: [Number(row.releaseAt)] } as never)
+  await provider.request({ method: 'evm_mine' } as never)
+  assert.equal(await estimate(release), f.amount)
+  await move(release, f.amount, console.log)
+  const after = await read()
+  assert.equal(wallet(after), wallet(initial) + f.amount)
+  assert.ok(!after.queue.some((r) => r.id === row.id))
+  await assert.rejects(estimate(release), /Payout changed/)
+  console.log('Protected withdrawal verified')
+}
