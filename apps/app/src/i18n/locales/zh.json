@@ -5049,6 +5049,7 @@
     },
     "copyTerms": {
       "pageTitle": "服务条款",
+      "versionShown": "显示的版本",
       "versionLine": "第 {{version}} 版，自 {{effective}} 起生效",
       "carriedNote": "这是此应用副本所载的确切文本，上方的指纹即由它计算得出。链上是否为此版本记录了相同的指纹，见下方。",
       "notCarried": "此应用副本不包含第 {{version}} 版条款。",

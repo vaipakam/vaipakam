@@ -5049,6 +5049,7 @@
     },
     "copyTerms": {
       "pageTitle": "Conditions d’utilisation",
+      "versionShown": "Version affichée",
       "versionLine": "Version {{version}}, en vigueur depuis le {{effective}}",
       "carriedNote": "Voici le texte exact que contient cette copie de l'application, et l'empreinte ci-dessus est calculée à partir de lui. Ci-dessous, vous voyez si la chaîne enregistre la même empreinte pour cette version.",
       "notCarried": "Cette copie de l’application ne contient pas la version {{version}} des Conditions.",

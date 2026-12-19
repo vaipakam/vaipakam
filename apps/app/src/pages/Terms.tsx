@@ -104,7 +104,9 @@ export function Terms() {
         <div className="card" data-testid="copy-terms">
           <dl className="legal-gate-detail">
             <div className="legal-gate-row">
-              <dt>{copy.legalGate.currentVersion}</dt>
+              {/* The carried text's version, not the one in force: only the
+                  chain record below says that (Codex #4639 r12). */}
+              <dt>{copy.copyTerms.versionShown}</dt>
               <dd>{copy.copyTerms.versionLine(String(terms.version), terms.effective)}</dd>
             </div>
             <div className="legal-gate-row">

@@ -5049,6 +5049,7 @@
     },
     "copyTerms": {
       "pageTitle": "Nutzungsbedingungen",
+      "versionShown": "Angezeigte Version",
       "versionLine": "Version {{version}}, gültig ab {{effective}}",
       "carriedNote": "Dies ist der genaue Text, den diese Kopie der App enthält, und der Fingerabdruck oben wird daraus berechnet. Ob die Chain für diese Version denselben Fingerabdruck speichert, steht unten.",
       "notCarried": "Diese Kopie der App enthält Version {{version}} der Bedingungen nicht.",
