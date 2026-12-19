@@ -76,6 +76,7 @@ Repeat critical flows with real wallet prompts, both themes and target devices. 
 Record the branch, block, transaction links, observed amounts, remaining allowances and open positions. Never put credentials or authenticated RPC URLs in fixtures or logs.
 
 ### Automatic vault claims
+After compiling ClaimFacet in contracts with Forge, run `node scripts/anvil.mjs --upgrade`. This checks real grants and revocation under the disposable fork router without deploying to the testnet.
 Manage a direct token loan. Check permission per side. The pinned fork must refuse an unknown selector. After a reviewed Diamond upgrade, exercise both grants, revocation and manual fallback with ClaimFacetTest. Verify the executor separately before advertising availability.
 ## Release approval
 

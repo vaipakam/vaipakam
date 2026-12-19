@@ -5,7 +5,7 @@ import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { build } from 'vite'
-import { cp, mkdtemp, rm } from 'node:fs/promises'
+import { cp, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -124,7 +124,14 @@ try {
       await cp('dist', bundle, { recursive: true })
       visit = (await import('./browser.mjs')).visit.bind(null, bundle)
     }
-    await run(url, visit)
+    const code = process.argv.includes("--upgrade") ? {} : undefined
+    if (code) {
+      for (const name of ["ClaimFacet"]) {
+        const artifact = JSON.parse(await readFile("../../contracts/out/" + name + ".sol/" + name + ".json", "utf8"))
+        code[name] = artifact.deployedBytecode.object
+      }
+    }
+    await run(url, visit, code)
   } finally {
     globalThis.fetch = archiveFetch
   }

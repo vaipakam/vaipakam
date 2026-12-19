@@ -48,7 +48,7 @@ export async function runGrants(chainId: number, diamond: Address, deps: Standin
     ledger: deps.ledger,
     cursors: deps.cursors,
     chainId,
-    kinds: ['LoanRepaid'],
+    kinds: ['LoanRepaid', 'LoanPreclosedDirect', 'SwapToRepayExecuted'],
     floorItem: 'claim-floor',
     nextItem: 'claim-next',
     limit: 50,
@@ -65,7 +65,7 @@ export async function runGrants(chainId: number, diamond: Address, deps: Standin
       args: [id, borrower],
     })),
     'vault permissions',
-    await deps.client.getBlockNumber(),
+    await reader.call('claim block', c => c.getBlockNumber()),
   );
   for (const j of attemptOrder(work.length, deps.visit)) {
     if (sender.stopped || sender.budgetReached.has('claim')) break;
