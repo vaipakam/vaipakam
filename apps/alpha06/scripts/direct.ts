@@ -4,6 +4,8 @@ import assert from 'node:assert/strict'
 import { toFunctionSelector, toHex, parseEther, parseAbi, type Address, type EIP1193Provider } from 'viem'
 import { assets, type Pair, type Quote } from '../src/model.ts'
 import {
+  portfolioAbi,
+  type Offer,
   prepare,
   diamond,
   inspect,
@@ -71,7 +73,6 @@ export async function direct(
     assert.ok(!review.stop && !review.setup, review.stop || review.setup)
     await execute(review, console.log, false, review.band.outside)
   }
-  globalThis.window.ethereum = borrower.provider
   const { pair, provider } = borrower
   await visit('request', borrower, {
     onPosted: async () => {
@@ -79,6 +80,17 @@ export async function direct(
       assert.equal(orders.length, 1)
       assert.ok(!orders[0].lender && orders[0].pair.id === pair.id)
       assert.equal(orders[0].open, amount)
+      const { client, latest } = clients(provider, user)
+      const now = (await latest()).timestamp
+      const posted = (await client.readContract({
+        address: diamond,
+        abi: portfolioAbi,
+        functionName: 'getOfferDetails',
+        args: [BigInt(orders[0].id)],
+        blockTag: 'latest',
+      })) as Offer
+      assert.equal(posted.expiresAt, (now / 86400n + 1n) * 86400n)
+      assert.equal(Number(posted.durationDays), 3)
     },
   })
   // Let both offers pass the contract's minimum terms age.
@@ -130,7 +142,6 @@ export async function direct(
       )
     await claim()
     await assert.rejects(claim())
-    globalThis.window.ethereum = provider
     const [, , claimed] = await clients(provider, user).client.readContract({
       address: diamond,
       abi: parseAbi(['function getClaimableAmount(uint256,bool) view returns (address,uint256,bool)']),
@@ -142,7 +153,6 @@ export async function direct(
   }
   const id = Number(ids[0])
   await visit('lender', await connect(orders[0].owner.toLowerCase() === a.toLowerCase() ? a : b), { id })
-  globalThis.window.ethereum = provider
   await visit('reserves', borrower, { id })
   await visit('limits', borrower, { id })
   await visit('positions', borrower, { id })

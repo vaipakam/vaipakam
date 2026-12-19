@@ -74,6 +74,7 @@ import {
   VaultProtectionABI,
 } from '@vaipakam/contracts/abis';
 import type { ChainConfig, Env } from './env';
+import { reportScan } from './stepStatus';
 import { getChainConfigs } from './env';
 import { buildKeeperContext, passIsArmed, subStepArmed, type KeeperContext } from './keeper';
 import { AlertDelivery, type Alert, type DeliveryOutcome } from './alertDelivery';
@@ -311,6 +312,7 @@ export interface ProtectedDeps {
   telegram?: {
     lock: boolean;
     alerts: boolean;
+    onAlertScan?: () => void;
     /** This chain's store: its Diamond is in every request to the agent. */
     store: ProtectedStore;
     notify: (alert: Alert) => Promise<DeliveryOutcome>;
@@ -345,7 +347,12 @@ export interface ProtectedReport {
 }
 
 export async function runProtectedAccount(env: Env, tick: PassTick): Promise<void> {
-  if (!passIsArmed(env, 'protectedAccount', 'PROTECTED_ACCOUNT_ENABLED')) return;
+  const observedAt = Math.floor(Date.now() / 1000);
+  const chains = getChainConfigs(env).filter((c) => c.diamond);
+  if (!passIsArmed(env, 'protectedAccount', 'PROTECTED_ACCOUNT_ENABLED')) {
+    await Promise.all(chains.map(c => reportScan(env.DB, c.id, c.diamond!, 'owner alerts', observedAt, false)));
+    return;
+  }
   const alertsOn = subStepArmed(env, 'protectedAccount', 'owner alerts', 'PROTECTED_ALERTS_ENABLED');
   const agent = agentClientOf(env);
   const unconfigured = agentUnconfiguredReason(env);
@@ -362,10 +369,10 @@ export async function runProtectedAccount(env: Env, tick: PassTick): Promise<voi
   const sendDeadline = tick.deadlineMs;
   const visit = runIndex(tick, PASS_CADENCE_SEC * 1000);
   const ledger = d1EventLedger(env.DB);
-  const chains = getChainConfigs(env).filter((c) => c.diamond);
   // Chains side by side (runWindow.ts, rule 1): each has its own nonce lane.
   await Promise.all(
     chains.map(async (chain: ChainConfig) => {
+      let scanned = false;
       try {
         const plain = createPublicClient({ transport: http(chain.rpc) }) as PublicClient;
         const client = deadlineClient(plain, sendDeadline);
@@ -380,6 +387,7 @@ export async function runProtectedAccount(env: Env, tick: PassTick): Promise<voi
           telegram: {
             lock,
             alerts: alertsOn,
+            onAlertScan: () => { scanned = true; },
             store: protectedStoreOf(agent, env.DB, chain.diamond as Address, unconfigured ?? undefined),
             notify: (a) => delivery.deliver(a),
             appOrigin,
@@ -388,6 +396,9 @@ export async function runProtectedAccount(env: Env, tick: PassTick): Promise<voi
         console.log(describeReport(report));
       } catch (err) {
         console.error(`[keeper] protectedAccount chain=${chain.id} failed: ${shortErr(err)}`);
+      } finally {
+        // Keep failed ledger reads unknown. Release and lock scans alone do not count.
+        if (scanned || !alertsOn) await reportScan(env.DB, chain.id, chain.diamond!, 'owner alerts', observedAt, scanned);
       }
     }),
   );
@@ -496,6 +507,7 @@ export async function protectedOnce(chainId: number, diamond: Address, deps: Pro
           chainId,
           diamond,
           notify: tg.notify,
+          onAlertScan: tg.onAlertScan,
           canSign: () => deps.context() !== null,
           lockOn: tg.lock === true,
           appOrigin: tg.appOrigin,

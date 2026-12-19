@@ -1,3 +1,4 @@
+import { useWalletProvider } from './walletContext.ts'
 import { ArrowLeftRight } from 'lucide-react'
 import { NumberLookup } from './PortfolioPanel.tsx'
 import { useEffect, useState, type ReactNode } from 'react'
@@ -97,13 +98,14 @@ export function Workflow({
   )
 }
 export function RefinanceLookup({ account, refresh }: { account: Address; refresh: () => void }) {
+  const selectedProvider = useWalletProvider()
   const [id, set] = useState(''),
     [trade, open] = useState<Trade>(),
     [msg, say] = useState('')
   async function check() {
     say('Checking request…')
     try {
-      open(await findRequest(parse(id, 0), account, window.ethereum!))
+      open(await findRequest(parse(id, 0), account, selectedProvider!))
       say('')
     } catch {
       say('No supported refinance request found. Check the order number and network.')

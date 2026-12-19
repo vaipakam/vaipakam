@@ -1,3 +1,4 @@
+import { useWalletProvider } from './walletContext.ts'
 import { AutoClaim } from "./AutoClaim.tsx"
 import { summarize } from './routing.ts'
 import { Claims } from './Claims.tsx'
@@ -50,6 +51,7 @@ export function Portfolio({
   feed?: Feed
   account: Address
 }) {
+  const selectedProvider = useWalletProvider()
   const own = (a: string) => !!a && a.toLowerCase() === account.toLowerCase()
   const loans = (feed?.loans ?? []).filter((l) =>
     [l.lender, l.borrower, l.lenderCurrentOwner, l.borrowerCurrentOwner].some(own),
@@ -68,8 +70,8 @@ export function Portfolio({
       busy = true
       window.clearTimeout(timer)
       try {
-        if (!window.ethereum) throw Error()
-        const next = await inventory(account, window.ethereum)
+        if (!selectedProvider) throw Error()
+        const next = await inventory(account, selectedProvider)
         if (live) {
           update(next)
           fail(false)
@@ -92,7 +94,7 @@ export function Portfolio({
       live = false
       window.clearTimeout(timer)
     }
-  }, [account, nonce, recent, view])
+  }, [account, nonce, recent, view, selectedProvider])
   const [batch, collect] = useState<{ loans: Holding[]; first?: Holding }>()
   const [target, select] = useState<Holding | HeldOffer>()
   const [options, open] = useState<Holding>()
@@ -315,6 +317,7 @@ function Manage({
   account: Address
   close: () => void
 }) {
+  const selectedProvider = useWalletProvider()
   const [credits, credit] = useState<ReturnType<typeof claimedFunds>>([])
   const [withdraw, choose] = useState<{ funds: Funds; preview: bigint }>()
   const [part, input] = useState(''),
@@ -369,7 +372,7 @@ function Manage({
     if (!('open' in target)) return
     let live = true
     reviewTarget(undefined)
-    inspectCancellation(target, account, window.ethereum!)
+    inspectCancellation(target, account, selectedProvider!)
       .then((id) => {
         if (live) reviewTarget(id)
       })
@@ -379,7 +382,7 @@ function Manage({
     return () => {
       live = false
     }
-  }, [target, account])
+  }, [target, account, selectedProvider])
   const available = funds?.token === token && funds.source === source ? funds.amount : undefined
   const progress: Progress = (s, h) => {
     status(s)
@@ -400,7 +403,7 @@ function Manage({
       let detail = ''
       const receipt =
         'open' in target
-          ? await cancelOrder(target, account, window.ethereum!, progress, refinance)
+          ? await cancelOrder(target, account, selectedProvider!, progress, refinance)
           : action === 'reset'
             ? await resetAllowance(account, target.provider, r!.token, progress)
             : await pay(r!, progress, (logs) => {
@@ -717,6 +720,7 @@ function Manage({
 }
 
 function Approvals({ account }: { account: Address }) {
+  const selectedProvider = useWalletProvider()
   const [rows, set] = useState<Awaited<ReturnType<typeof allowances>>>()
   const [busy, pending] = useState(false),
     [message, status] = useState(''),
@@ -732,7 +736,7 @@ function Approvals({ account }: { account: Address }) {
       )
     )
       return
-    const provider = window.ethereum
+    const provider = selectedProvider
     if (!provider || busy) return
     pending(true)
     status('Reading wallet…')
