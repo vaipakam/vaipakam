@@ -1,3 +1,4 @@
+import type { Renewal } from './planning.ts'
 import { useWalletProvider } from './walletContext.ts'
 import type { PickRate } from './orderBook.ts'
 import { confirmations, subscribe } from './confirmations.ts'
@@ -327,13 +328,14 @@ export function Book({ rows, account, review }: { rows: Quote[]; account?: strin
 }
 
 export function Market({
+  draft,
   pair,
   feed,
   account,
   review,
   connect,
   dock,
-}: Props & { pair: Pair; dock: (node: HTMLDivElement | null) => void }) {
+}: Props & { draft?: Renewal; pair: Pair; dock: (node: HTMLDivElement | null) => void }) {
   const selectedProvider = useWalletProvider()
   const recent = useSyncExternalStore(subscribe, () => (account ? confirmations(account) : undefined))
   const [extra, setExtra] = useState<{
@@ -475,6 +477,7 @@ export function Market({
           )}
         </div>
         <Ticket
+          draft={draft}
           picked={picked}
           setBudget={setBudget}
           orders={orders}

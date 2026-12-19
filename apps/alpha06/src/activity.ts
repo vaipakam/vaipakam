@@ -58,6 +58,7 @@ const titles: Record<string, string> = {
   BorrowerFundsClaimed: 'Borrower funds claimed',
   LenderFundsClaimed: 'Lender funds claimed',
   BorrowingReserveFunded: 'Reserve funded',
+  RepaymentLegsFromReserve: 'Repayment from reserve',
   BorrowingReserveWithdrawn: 'Reserve released',
   StandingInstructionsSet: 'Automation updated',
   StandingInstructionsCleared: 'Automation turned off',

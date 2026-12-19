@@ -126,9 +126,40 @@ test('a partial payment adds a lender action until collected, then repayment rep
 
 test('include wallet-only terms and withdrawal requests without claiming delivery', () => {
   const events = ['TermsAccepted', 'VaultWithdrawRequested', 'VaultOutflow', 'Unknown'].map((kind, logIndex) => ({
-    kind, logIndex, loanId: null, offerId: null, chainId: 84532, blockAt: 55, txHash: '0x' + 'a'.repeat(64),
+    kind,
+    logIndex,
+    loanId: null,
+    offerId: null,
+    chainId: 84532,
+    blockAt: 55,
+    txHash: '0x' + 'a'.repeat(64),
   }))
   const page = { wallet: '0xabc', chainId: 84532, events, walletComplete: true, nextBefore: null }
-  assert.deepEqual(personalEvents(page, page.wallet).map((e) => e.title), ['Terms accepted', 'Vault withdrawal requested', 'Vault balance updated'])
+  assert.deepEqual(
+    personalEvents(page, page.wallet).map((e) => e.title),
+    ['Terms accepted', 'Vault withdrawal requested', 'Vault balance updated'],
+  )
   assert.throws(() => personalEvents(page, '0xdef'))
+})
+
+test('reserve warning routes to automation and resolves after funding', () => {
+  const group = { ...loan, reserveGroup: 3n, reserveLow: true }
+  assert.ok(walletActions([group], [], 1n).actions[0].automation)
+  assert.equal(walletActions([{ ...group, reserveLow: false }], [], 1n).actions.length, 0)
+})
+
+test('reserve repayments remain visible with other settlement events', () => {
+  const events = ['RepaymentLegsFromReserve', 'LoanRepaid'].map((kind, logIndex) => ({
+    kind,
+    logIndex,
+    loanId: 1,
+    offerId: null,
+    chainId: 84532,
+    blockAt: 55,
+    txHash: '0x' + 'a'.repeat(64),
+  }))
+  const page = { wallet: '0xabc', chainId: 84532, events, walletComplete: true, nextBefore: null }
+  const rows = transactions(personalEvents(page, page.wallet))
+  assert.equal(rows.length, 1)
+  assert.ok(rows[0].events.some((e) => e.title === 'Repayment from reserve'))
 })

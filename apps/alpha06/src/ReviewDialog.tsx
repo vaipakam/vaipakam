@@ -141,6 +141,23 @@ export function ReviewDialog({
     >
       <p>Base Sepolia · {short(account)}</p>
       <Identity pair={pair} />
+      {data && !done && (
+        <>
+          {data.setup === 'Risk level' && <strong>Applies to your entire vault · no funds move yet</strong>}
+          {data.stake > data.balance && (
+            <p className="risk">
+              Wallet short by {exact(data.stake - data.balance)} {lend ? pair.coin : pair.pledge}. Obtain Base Sepolia
+              test tokens before continuing.
+            </p>
+          )}
+          {!lend && !trade.refinance && (
+            <p>
+              Estimated for one full fill · Receive {approx(amount - fee)} {pair.coin} in your vault · Repay ≈{' '}
+              {exact(amount + interest)} {pair.coin} at maturity without early payments.
+            </p>
+          )}
+        </>
+      )}
       {trade.route && trade.route.orders.length > 1 && (
         <p className="risk">
           Loan {trade.route.index + 1} of {trade.route.orders.length}. Each confirmation opens a separate loan. Closing
@@ -288,7 +305,7 @@ export function ReviewDialog({
                 : 'No term average available for comparison.'}
             </p>
           )}
-          {!data.stop && data.setup !== 'Terms' && !error && !busy && (
+          {!data.stop && data.balance >= data.stake && data.setup !== 'Terms' && !error && !busy && (
             <>
               {!data.setup && data.band.outside && (
                 <label className="check risk">

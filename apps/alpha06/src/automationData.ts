@@ -9,6 +9,7 @@ import deployments from '@vaipakam/contracts/deployments.json'
 import { parseAbi, erc20Abi, erc721Abi, isAddressEqual, type Abi, type Address, type EIP1193Provider } from 'viem'
 import { assets, pairs } from './model.ts'
 import { clients, diamond, sender, type Position, type Progress, type LiveLoan } from './protocol.ts'
+import { cushion } from './rules.ts'
 import type { Rules, Bounds, Caps } from './rules.ts'
 const abi = [
   ...parseAbi(['function paused() view returns (bool)', 'function getAutoExtendEnabled() view returns (bool)']),
@@ -121,7 +122,19 @@ export async function snapshot(source: Source) {
     if (!isAddressEqual(owner, account)) throw Error()
     return { l, bc, lc, due: deadlines[2], window, bound, funding, preview }
   }
+  async function scenario() {
+    if (!group?.instructions.topUpTriggerHf || !reserve || !p || group.countedLoans.length > 32) return
+    const members = await Promise.all(group.countedLoans.map((n) => read<LiveLoan>('getLoanDetails', n)))
+    if (members.some((m) => m.status !== 0 || m.collateralAssetType || !isAddressEqual(m.collateralAsset, tokens[1])))
+      return
+    return cushion(
+      members.map((m) => m.collateralAmount),
+      group.instructions,
+      reserve.collateralReserve,
+    )
+  }
   return {
+    cushion: await scenario().catch(() => undefined),
     source,
     paused,
     automated,
@@ -158,6 +171,7 @@ function fingerprint(s: State) {
       group,
       config,
       term,
+      s.cushion,
       reserve?.paymentReserve,
       reserve?.collateralReserve,
       loan?.l,

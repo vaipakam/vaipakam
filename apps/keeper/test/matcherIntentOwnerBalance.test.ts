@@ -137,3 +137,14 @@ describe('same-wallet Auto-lend priorities', () => {
     expect(order(1, 100n)).toEqual([1n, 2n, 3n, 4n]);
   });
 });
+
+it('uses a live funding deadline only to break a same-wallet fill tie on alternating runs', () => {
+  const now = BigInt(Math.floor(Date.now() / 1000));
+  const rows = [0n, -30n, 3600n, 300n, 200000n].map((offset, i) => ({
+    ...borrower(BigInt(i + 1), 30n, 100n), creator: borrower(1n, 30n, 100n).creator, expiresAt: offset ? now + offset : 0n,
+  }));
+  const order = (run: number) => [...intentFillUnits([slot(0, 200n)] as never, rows as never, run,
+    new Map([[`${OWNER.toLowerCase()}|${LEND.toLowerCase()}`, 100n]]))][0].bs.map(b => b.id);
+  expect(order(0)).toEqual([4n, 3n, 1n, 2n, 5n]);
+  expect(order(1)).toEqual([1n, 2n, 3n, 4n, 5n]);
+});

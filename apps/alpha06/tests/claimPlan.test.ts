@@ -53,3 +53,36 @@ test('separate surplus, claimed and held amounts', () => {
   payload[6] = 1n
   assert.equal(creditsFor(payload), undefined)
 })
+
+import { payoutSummary, preference } from '../src/claimPlan.ts'
+test('payout summaries separate tokens and exclude unverifiable and collected positions', () => {
+  assert.deepEqual(
+    payoutSummary([
+      row,
+      { ...row, credits: [{ coin: 'mUSDC', amount: 2n }] },
+      { ...row, credits: undefined },
+      { ...row, pending: false },
+    ]),
+    { count: 2, amounts: [...row.credits!, { coin: 'mUSDC', amount: 2n }], missing: 1 },
+  )
+})
+test('destination preference is optional and account scoped', () => {
+  const map = new Map()
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  try {
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: { getItem: map.get.bind(map), setItem: map.set.bind(map), removeItem: map.delete.bind(map) },
+    })
+    preference('A', 'vault', 'wallet')
+    assert.equal(preference('a', 'vault').mode, 'wallet')
+    assert.deepEqual(preference('A', 'vault'), { mode: 'wallet', remember: true })
+    preference('A', 'vault', 'vault')
+    assert.deepEqual(preference('A', 'vault'), { mode: 'vault', remember: true })
+    assert.equal(preference('B', 'vault').remember, false)
+    assert.equal(preference('A', 'vault', 'forget').mode, 'vault')
+  } finally {
+    if (descriptor) Object.defineProperty(globalThis, 'localStorage', descriptor)
+    else Reflect.deleteProperty(globalThis, 'localStorage')
+  }
+})

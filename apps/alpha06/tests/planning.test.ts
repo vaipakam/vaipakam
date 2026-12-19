@@ -197,3 +197,13 @@ test('the first mismatch explains the same filters as the order list', () => {
   assert.equal(exclusion({ ...base, collateral: 11n }, prefs, 10), 'Requires more collateral')
   assert.equal(exclusion({ ...base, owner: 'def' }, prefs, 10), 'Your own order')
 })
+
+import { alternatives } from '../src/planning.ts'
+test('date alternatives group smaller offers, exclude own and expired liquidity', () => {
+  const rows = [base, { ...base, id: 2, rate: 250 }, { ...base, id: 3, days: 29 }, { ...base, id: 4, owner: 'def' }]
+  assert.deepEqual(alternatives(rows, { ...prefs, amount: 20n }, 10), [
+    { days: 30, total: 10n, best: 250 },
+    { days: 29, total: 5n, best: 300 },
+  ])
+  assert.deepEqual(alternatives(rows, prefs, 50), [])
+})

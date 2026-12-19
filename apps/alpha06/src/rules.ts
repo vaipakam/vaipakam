@@ -69,3 +69,18 @@ export const describe = (r: Rules) =>
     r.repayAtDue ? 'Repay in full starting ' + r.repayLeadSeconds + ' seconds before maturity' : 'Full repayment off',
     r.topUpTriggerHf ? 'Top up below ' + exact(r.topUpTriggerHf) + ' toward ' + exact(r.topUpTargetHf) : 'Top-ups off',
   ].join(' · ')
+
+// One simultaneous top-up per active loan, at the configured trigger.
+// Assume unchanged debt and linear collateral value. Round up each loan.
+export function cushion(amounts: bigint[], rule: Pick<Rules, 'topUpTriggerHf' | 'topUpTargetHf'>, reserved: bigint) {
+  const { topUpTriggerHf: t, topUpTargetHf: h } = rule
+  if (!amounts.length || amounts.some((x) => x <= 0n) || !t || h <= t) return
+  const target = amounts.reduce((sum, x) => sum + (x * (h - t) + t - 1n) / t, 0n)
+  return { target, gap: target > reserved ? target - reserved : 0n }
+}
+
+// Hold debt and the liquidation threshold constant for a price illustration.
+export function stressedHealth(hf?: bigint) {
+  if (hf === undefined || hf < 0n || hf > 100n * 10n ** 18n) return
+  return (hf * 9n) / 10n
+}
