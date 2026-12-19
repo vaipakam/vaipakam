@@ -1,0 +1,513 @@
+import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
+import { chromium } from 'playwright'
+
+const origin = 'https://alpha06.test'
+export async function visit(
+  bundle,
+  stage,
+  { account, provider, pair },
+  { orders = [], id, other, proof, onPosted } = {},
+) {
+  const request = (method, params = []) => provider.request({ method, params })
+  const block = await request('eth_getBlockByNumber', ['latest', false])
+  const now = Number(block.timestamp) * 1000
+  const browser = await chromium.launch({
+    executablePath:
+      process.env.CHROMIUM_PATH || (!existsSync(chromium.executablePath()) ? '/usr/bin/chromium' : undefined),
+    env: { PATH: process.env.PATH, HOME: process.env.HOME },
+  })
+  const errors = []
+  try {
+    const page = await browser.newPage({ serviceWorkers: 'block', locale: 'en-US', timezoneId: 'UTC' })
+    page.setDefaultTimeout(60000)
+    page.on('pageerror', (e) => errors.push(e.message))
+    const btn = (name, scope = page) => scope.getByRole('button', { name, exact: true })
+    const click = async (name, scope) => btn(name, scope).click()
+    const see = async (text, scope = page) => scope.getByText(text).first().waitFor({ timeout: 600000 })
+    const dialog = page.locator('dialog[open]')
+    const close = () => btn('Close', dialog).first().click()
+    const link = async (route) =>
+      page
+        .locator('a[href="#/' + route + '"]')
+        .first()
+        .click()
+    const ticket = page.locator('aside.ticket')
+    const width = async () =>
+      assert.ok(
+        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+        'Horizontal overflow during ' + stage,
+      )
+    let offline = stage === 'welcome',
+      reject = false
+    const tx = []
+    await page.clock.setFixedTime(new Date(now))
+    await page.routeWebSocket('**/*', (ws) => ws.close())
+    await page.route('**/*', async (route) => {
+      const u = new URL(route.request().url())
+      if (u.origin !== origin) return route.abort()
+      if (u.pathname === '/api/market') {
+        if (offline) return route.fulfill({ status: 503 })
+        const offers = orders.map((o) => ({
+          chainId: 84532,
+          lendingAsset: '0x757e1Bc32f82fBd172a7ACC800dC0f6A2a4f7B14',
+          collateralAsset: '0x4200000000000000000000000000000000000006',
+          assetType: 0,
+          collateralAssetType: 0,
+          offerId: o.id,
+          creator: o.owner,
+          status: 'active',
+          makerTerms: { state: 'current' },
+          offerType: 0,
+          amount: String(o.direct),
+          amountMax: String(o.direct),
+          amountFilled: '0',
+          durationDays: o.days,
+          collateralAmount: String(o.collateral),
+          interestRateBps: o.rate,
+          interestRateBpsMax: o.rate,
+          expiresAt: o.expiry,
+          allowsPartialRepay: true,
+          useFullTermInterest: false,
+        }))
+        return route.fulfill({ json: { offers, loans: [], time: now } })
+      }
+      if (!/^\/(?:assets\/[\w.-]+\.(?:js|css)|mark\.svg)?$/.test(u.pathname)) return route.abort()
+      return route.fulfill({ path: bundle + (u.pathname === '/' ? '/index.html' : u.pathname) })
+    })
+    await page.exposeBinding('walletRPC', async ({ frame }, { method, params }) => {
+      if (frame !== page.mainFrame() || new URL(frame.url()).origin !== origin) throw Error('Unexpected wallet origin')
+      if (method === 'eth_requestAccounts' || method === 'eth_accounts') return [account]
+      if (method === 'eth_sendTransaction' || method === 'eth_signTypedData_v4') {
+        assert.equal((params[0].from ?? params[0]).toLowerCase(), account.toLowerCase())
+        if (reject === method) {
+          reject = false
+          return null
+        }
+      } else if (
+        !/^eth_(chainId|call|estimateGas|gasPrice|blockNumber|maxPriorityFeePerGas|feeHistory|get(BlockByNumber|BlockByHash|TransactionCount|Code|Balance|TransactionReceipt|TransactionByHash|Logs))$/.test(
+          method,
+        )
+      ) {
+        errors.push('Unexpected method ' + method)
+        throw Error('Unexpected wallet method')
+      }
+      const result = await request(method, params)
+      if (method === 'eth_sendTransaction') tx.push(result)
+      return result
+    })
+    await page.addInitScript(() => {
+      const events = new Map()
+      window.ethereum = {
+        on(event, fn) {
+          if (!events.has(event)) events.set(event, new Set())
+          events.get(event).add(fn)
+        },
+        removeListener: (event, fn) => events.get(event)?.delete(fn),
+        emit: (event, value) => events.get(event)?.forEach((fn) => fn(value)),
+        request: async (payload) => {
+          // The injected connector tries permissions first. Exercise the
+          // legacy eth_requestAccounts path without forwarding wallet methods.
+          if (payload.method === 'wallet_requestPermissions' || payload.method === 'wallet_revokePermissions')
+            throw Object.assign(Error('Unsupported wallet method'), { code: 4200 })
+          const result = await window.walletRPC(payload)
+          if (result === null && ['eth_sendTransaction', 'eth_signTypedData_v4'].includes(payload.method))
+            throw Object.assign(Error('User rejected request'), { code: 4001 })
+          return result
+        },
+      }
+    })
+    const fill = async (amount, collateral, apr = '6') => {
+      await ticket.locator('input[type=date]').fill(new Date(now + 3 * 86400000).toISOString().slice(0, 10))
+      const boxes = ticket.getByPlaceholder('0.00')
+      for (const [i, value] of [amount, collateral, apr].entries()) await boxes.nth(i).fill(value)
+    }
+    const loanRow = () => page.locator('.between.pad').filter({ hasText: new RegExp('Loan #' + id + '\\b') })
+    const agree = async (name) => {
+      await btn(name, dialog).waitFor()
+      assert.ok(await btn(name, dialog).isDisabled())
+      for (const box of await dialog.getByRole('checkbox').all()) await box.check()
+      await click(name, dialog)
+    }
+    // Each scenario starts on an isolated branch of the runner's fork.
+    const scenarios = {
+      async backup() {
+        await click('Account protection')
+        await click('I’m a backup')
+        await dialog.getByLabel('Original account address').fill(account)
+        assert.ok(await btn('Check original account').isDisabled())
+        await dialog.getByLabel('Original account address').fill(other)
+        await click('Check original account')
+        await click('Sign backup proof')
+        await see(/Copy this proof/)
+        assert.match(await dialog.getByLabel('Backup proof').inputValue(), /^\d+\.0x[0-9a-f]+$/i)
+        assert.equal(tx.length, 0)
+      },
+      async recovery() {
+        await click('Account protection')
+        await dialog.getByText('Set up a recovery address').click()
+        await dialog.getByLabel('Backup wallet address').fill(other)
+        await dialog.getByLabel('Signed proof').fill('invalid')
+        await click('Verify and review')
+        await see('Check the backup address, signature and expiration.')
+        await dialog.getByLabel('Signed proof').fill(proof)
+        await click('Verify and review')
+        await see(/The first address waits/)
+        await click('Confirm in wallet')
+        await see('Confirmed. Check the updated details below.')
+        assert.equal(tx.length, 1)
+      },
+      async limits() {
+        await click('Convert or refinance', loanRow())
+        await click('Refinance', dialog)
+        const limit = btn('Review rate and date limits', dialog)
+        await limit.waitFor()
+        assert.ok(await limit.isDisabled())
+        await dialog.getByLabel('Latest new end').fill(new Date(now + 35 * 86400000).toISOString().slice(0, 10))
+        await limit.click()
+        await click('Confirm in wallet')
+        await see('Confirmed. Check the updated details below.')
+        await see(/Current limit/)
+        assert.equal(tx.length, 1)
+      },
+      async reserves() {
+        await click('Automate', loanRow())
+        await click('Reserves', dialog)
+        const amount = dialog.locator('input[inputmode=decimal]')
+        await amount.fill('10000')
+        assert.ok(await btn('Review deposit', dialog).isDisabled())
+        await amount.fill('10')
+        await click('Review deposit')
+        await click('Confirm in wallet')
+        await see(/Transaction confirmed/)
+        await see(/Payment · 10 mUSDC/)
+        await click('Release', dialog)
+        await amount.fill('10')
+        await click('Review release', dialog)
+        await click('Confirm in wallet')
+        await see(/Payment · 0 mUSDC/)
+        assert.equal(tx.length, 3)
+      },
+      async request() {
+        await click('Borrow', ticket)
+        await click('Set rate', ticket)
+        await fill('100', '0.08')
+        await click('Review request')
+        await agree('Confirm order')
+        await see(/Order posted\./)
+        await close()
+        await link('portfolio')
+        await onPosted()
+        await click('Cancel order')
+        await see(/five-minute cancellation delay/)
+        // Only the runner can advance Anvil. The page has no mining methods.
+        await request('anvil_mine', ['0x20', '0xa'])
+        await click('Confirm cancellation')
+        await see(/Confirmed\./, dialog)
+        assert.equal(tx.length, 3)
+      },
+      async createRule() {
+        await click('Lend', ticket)
+        await click('No end date')
+        const days = ticket.getByPlaceholder('1–365')
+        await days.fill('366')
+        await see(/Choose 1–365 whole days/)
+        await days.fill('3')
+        await ticket.getByLabel('Maximum lent at once', { exact: true }).fill('100')
+        await ticket.getByLabel('Minimum per loan', { exact: true }).fill('100')
+        await ticket.getByLabel('Minimum APR (%)', { exact: true }).fill('5.5')
+        await click('Review rule')
+        await click('Check availability')
+        await agree('Confirm create rule')
+        await see(/Confirmed. Close to refresh/)
+        assert.equal(tx.length, 1)
+      },
+      async lender() {
+        const row = loanRow()
+        await click('Manage lending', row)
+        await click('Check current position')
+        await see(/Payments held for you|outstanding|Principal/i, dialog)
+        await close()
+        await click('Renewal', row)
+        await see('Renew with the same lender')
+        await dialog.getByLabel('Minimum APR').fill('4')
+        await dialog.getByLabel('Maximum APR').fill('6')
+        await dialog.getByLabel('Latest end').fill(new Date(now + 35 * 86400000).toISOString().slice(0, 10))
+        await click('Review renewal')
+        await click('Confirm in wallet')
+        await see(/Transaction confirmed/)
+        assert.equal(tx.length, 1)
+      },
+      async payoff() {
+        const row = loanRow()
+        await click('Manage borrowing', row)
+        await click('Full repayment')
+        await click('Review full repayment')
+        await click('Approve and confirm')
+        await see(/Confirmed\. Wallet debit/)
+        await close()
+        await see(new RegExp('Loan #' + id + ' · Repaid'))
+        await link('activity/alerts')
+        await link('activity/mine')
+        await see('Loan repaid')
+        assert.equal(tx.length, 2)
+      },
+      async positions() {
+        await mobile()
+        await click('Exact amounts')
+        await click('Short amounts')
+        await page.getByText('Check token approvals').click()
+        await click('Check wallet')
+        await see(/No remaining approvals/)
+        await click('Account protection')
+        await see('Set up a recovery address')
+        await close()
+        await page.getByText('Find unused loan reserves').click()
+        await page.getByLabel('Borrowing number').fill('999999')
+        await click('View reserves')
+        await see(/Could not verify this position/)
+        await close()
+        const row = loanRow()
+        await click('Convert or refinance', row)
+        await click('Convert & repay', dialog)
+        await see(/Preview vault sale/)
+        await click('Refinance', dialog)
+        await see(/Payoff now/)
+        await close()
+        await click('Automate', row)
+        await see('Collateral protection')
+        await click('Reserves', dialog)
+        await click('Collateral', dialog)
+        await click('Renewal', dialog)
+        await click('Protection', dialog)
+        await dialog.getByLabel('Add collateral when health falls').check()
+        await click('Review protection')
+        await click('Confirm in wallet')
+        await see(/Transaction confirmed/)
+        await close()
+        await link('activity/alerts')
+        await see(/Open actions for/)
+        await link('activity/mine')
+        await see(/Confirmed on-chain/)
+        await see('Could not load activity.')
+        assert.equal(tx.length, 1)
+        await width()
+      },
+      async refinance() {
+        await page.getByText('Fund a refinance request').click()
+        const input = page.getByLabel('Request number')
+        await input.fill('999999')
+        await click('Check request')
+        await see(/No supported refinance request found/)
+        await input.fill(String(id))
+        await click('Check request')
+        await agree('Confirm loan')
+        await see(/Loan transaction confirmed/)
+        assert.equal(tx.length, 2)
+      },
+      async vault() {
+        await click('Withdraw', page.locator('.funds article').filter({ hasText: 'mUSDC' }))
+        await page.getByLabel('Amount to withdraw').fill('1000000')
+        await see(/Enter a positive amount/)
+        await page.getByLabel('Amount to withdraw').fill('10')
+        await click('Check and review')
+        await see(/Expected to queue/)
+        await click('Confirm withdrawal')
+        await see(/Queued payout #/)
+        assert.equal(tx.length, 1)
+      },
+      async release() {
+        await click('Review release')
+        await click('Check and review')
+        await see(/Expected now/)
+        await click('Confirm release')
+        await see(/10 mUSDC delivered to/)
+        assert.equal(tx.length, 1)
+      },
+      async rules() {
+        await click('Lend', ticket)
+        await ticket.getByText(/WETH · Rule 8/).click()
+        await click('Instant lending settings')
+        await click('Enable instant fills')
+        await see(/Instant fills enabled. Earliest access/)
+        assert.equal(tx.length, 1)
+      },
+      async returns() {
+        await click('Lend', ticket)
+        const rule = ticket.locator('details.match').filter({ hasText: /WETH · Rule 8/ })
+        await rule.locator('summary').click()
+        await rule.getByRole('button', { name: /Reinvest returns|Stop reinvesting/i }).click()
+        await click('Check availability')
+        await agree(/Confirm .*reinvest/i)
+        await see(/Confirmed. Close to refresh/)
+        assert.equal(tx.length, 1)
+      },
+      async repay() {
+        const row = loanRow()
+        await click('Manage borrowing', row)
+        await click('Interest only')
+        await click('Add collateral')
+        await click('Partial repayment')
+        await dialog.getByPlaceholder('0.00').fill('20')
+        await click('Review partial repayment')
+        await click('Approve and confirm')
+        await see(/Confirmed\. Wallet debit/)
+        await close()
+        await link('activity/alerts')
+        await link('activity/mine')
+        await see('Partial repayment')
+        await see(/Confirmed on-chain/)
+        assert.equal(tx.length, 2)
+      },
+      async claim() {
+        await link('activity/alerts')
+        await see(/Open actions for/)
+        await page
+          .getByRole('button', { name: new RegExp('Review .*#' + id + '\\b') })
+          .first()
+          .click()
+        await click('Review withdrawal or collateral options')
+        await click('Withdraw', dialog)
+        await click('Review transaction')
+        await click('Claim and withdraw')
+        await see(/Claim confirmed/)
+        assert.equal(tx.length, 1)
+      },
+      async post() {
+        await click('Lend', ticket)
+        await click('One-time', ticket)
+        await fill('100', '0.08', '5')
+        await click('Review offer')
+        reject = 'eth_sendTransaction'
+        await agree('Confirm order')
+        await see(/Check receipts before retrying/)
+        assert.equal(tx.length, 0)
+        await click('Recheck', dialog)
+        await agree('Confirm order')
+        await see(/Order posted\./)
+        await close()
+        await see(/Recent changes checked with your wallet/)
+        await link('orders')
+        await see(/5.00%/)
+        await link('portfolio')
+        await see(/Refresh portfolio/)
+        assert.equal(tx.length, 2)
+      },
+      async atomic() {
+        await link('orders')
+        await page.getByPlaceholder('Pair, #ID or address').fill('#' + orders[0].id)
+        await see('#' + orders[0].id)
+        await page.getByLabel('Order side').selectOption({ index: 1 })
+        await link('markets')
+        await link(market)
+        for (const name of ['Rates', 'Loan history', 'Risk', 'Orders', 'Order book'])
+          await click(name, page.locator('.marketTabs'))
+        await click('Check recent orders')
+        await see(/Checked .*market orders/)
+        await click('Borrow', ticket)
+        await fill('200', '0.16')
+        await see(/5.25%/)
+        await click('Review separately')
+        await btn('Confirm loan').waitFor()
+        await close()
+        await click('Review all or nothing')
+        await agree('Confirm all loans')
+        await see(/Opened loans #\d+ and #\d+/)
+        assert.equal(tx.length, 2)
+      },
+      async instant() {
+        await mobile()
+        await click('Borrow', ticket)
+        await click('Set rate', ticket)
+        await fill('100', '0.08')
+        await click('Review request')
+        await btn('Confirm order').waitFor()
+        await close()
+        await click('Best match', ticket)
+        await fill('100', '0.08', '5')
+        await click('Check instant rate')
+        await see(/No full instant quote/)
+        await close()
+        await fill('100', '0.08')
+        await click('Check instant rate')
+        await see('5.50%', dialog)
+        await agree('Borrow now')
+        await see(/Loan #\d+ opened at/)
+        assert.equal(tx.length, 2)
+        await width()
+      },
+    }
+
+    const market = 'markets/' + pair.id
+    const connect = async () => {
+      await click('Connect wallet', page.locator('header'))
+      await page.getByText('Browser Wallet', { exact: true }).click({ timeout: 10000 })
+      await page.locator('header button.primary').filter({ hasText: /0x/ }).waitFor({ timeout: 15000 })
+    }
+    const mobile = async () => {
+      await page.setViewportSize({ width: 390, height: 844 })
+      await width()
+    }
+    try {
+      await page.goto(
+        origin +
+          '/#/' +
+          (stage === 'welcome'
+            ? 'markets'
+            : ['post', 'request', 'createRule', 'atomic', 'rules', 'instant', 'returns'].includes(stage)
+              ? market
+              : 'portfolio'),
+      )
+      if (stage === 'welcome') {
+        await see('Market data could not refresh.')
+        offline = false
+        await click('Retry')
+        await click('All pairs')
+        await page.getByPlaceholder('Search markets').fill('mUSDC')
+        await click('Watch ' + pair.id)
+        await click('Watchlist')
+        await click('Switch theme')
+        await mobile()
+        await click('How it works')
+        await close()
+        await link(market)
+        await ticket.waitFor()
+        await width()
+        await connect()
+        await click('Browse for now')
+        await click('Review risks and terms')
+        const sign = btn('Sign and accept in wallet')
+        assert.ok(await sign.isDisabled())
+        await dialog.getByRole('checkbox').last().check()
+        await sign.click()
+        await see(/Terms accepted for/)
+        await page.locator('header button.primary').click()
+        const disconnect = page.getByText('Disconnect', { exact: true })
+        await disconnect.waitFor({ timeout: 10000 })
+        await page.evaluate(() => window.ethereum.emit('accountsChanged', []))
+        await disconnect.waitFor({ state: 'hidden', timeout: 3000 })
+        await btn('Connect wallet', page.locator('header')).waitFor({ timeout: 3000 })
+        await connect()
+        await link('portfolio')
+        await see(/Refresh portfolio/)
+        assert.equal(await dialog.count(), 0)
+        await page.evaluate(() => window.ethereum.emit('chainChanged', '0x1'))
+        await btn('Switch network', page.locator('header')).waitFor({ timeout: 3000 })
+        await click('Disconnect')
+        await btn('Connect wallet', page.locator('header')).waitFor()
+        assert.equal(tx.length, 1)
+      } else {
+        await connect()
+        assert.ok(Object.hasOwn(scenarios, stage), 'Missing browser scenario')
+        await scenarios[stage]()
+      }
+      for (const hash of tx) assert.equal((await request('eth_getTransactionReceipt', [hash])).status, '0x1')
+      assert.deepEqual(errors, [])
+      console.log('Browser passed', stage, tx.length)
+    } catch (cause) {
+      throw new Error('Browser journey failed: ' + stage, { cause })
+    }
+  } finally {
+    await browser.close()
+  }
+}

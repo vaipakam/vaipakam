@@ -1,8 +1,9 @@
+import { verified } from './verify.ts'
 import views from '@vaipakam/contracts/abis/LenderIntentViewFacet.json'
 import type { Abi } from 'viem'
 import { topUp } from './reserve.ts'
 import assert from 'node:assert/strict'
-import { direct } from './direct.ts'
+import { direct, type Visit } from './direct.ts'
 import { createPublicClient, http, parseEther, parseAbi, erc20Abi, type Address, type EIP1193Provider } from 'viem'
 import { baseSepolia } from 'viem/chains'
 import { assets, pairs } from '../src/model.ts'
@@ -10,7 +11,7 @@ import { automatic, previewAuto, sendAuto } from '../src/automatic.ts'
 import { previewClaims, submitClaims } from '../src/claimBatch.ts'
 import { diamond, inventory, inspect, pay, sender } from '../src/protocol.ts'
 import { availability, permission, changePermission, quoteInstant, executeInstant } from '../src/instant.ts'
-export async function run(url: string) {
+export async function run(url: string, browser?: Visit) {
   // A cold gas estimate can require hundreds of sequential archive reads.
   // Keep a finite deadline on the local fork without retrying submissions.
   const c = createPublicClient({ chain: baseSepolia, transport: http(url, { retryCount: 0, timeout: 600000 }) })
@@ -49,8 +50,18 @@ export async function run(url: string) {
   const before = await call('evm_snapshot')
   // Keep interest accrual and activation independent of archive response latency.
   await call('anvil_setBlockTimestampInterval', [10])
+  // Browser transactions run on a branch and never become fixtures for later tests.
+  const visit: Visit = async (stage, session, fixture) => {
+    if (!browser) return
+    const saved = await call('evm_snapshot')
+    try {
+      await verified(browser, stage, session, fixture)
+    } finally {
+      assert.ok(await call('evm_revert', [saved]))
+    }
+  }
   const fresh = await call('evm_snapshot')
-  await direct(accounts, connect)
+  await direct(accounts, connect, visit)
   if (!(await call('evm_revert', [fresh]))) throw Error('Restore failed')
 
   const weth = () =>
@@ -78,6 +89,7 @@ export async function run(url: string) {
   const p = await permission(l, 7)
   if (p.consent.fills || p.reason) throw Error('Unexpected lender setup')
   console.log('Initial eligibility and opt-in verified')
+  await visit('rules', l)
   await changePermission(l, p, console.log)
   await call('evm_mine')
   const b = await connect(borrower)
@@ -99,6 +111,7 @@ export async function run(url: string) {
   const q = await quoteInstant(b, t)
   console.log('Preview', q.rate, q.wallet, q.vault, q.unusual)
   if (q.rate !== 550 || q.wallet !== t.collateral || q.source.slot !== 7) throw Error('Quote mismatch')
+  await visit('instant', b)
   const loan = await executeInstant(q, q.unusual, console.log)
   if (loan.amount !== t.amount || loan.collateral !== t.collateral || loan.rateBps !== 550n)
     throw Error('Receipt mismatch')
@@ -108,6 +121,7 @@ export async function run(url: string) {
   if (rules.rules.find((r) => r.slot === 7)?.livePrincipal !== t.amount) throw Error('Lender exposure mismatch')
   await changePermission(lenderSession, await permission(lenderSession, 7), console.log)
   if ((await permission(lenderSession, 7)).consent.fills) throw Error('Revocation failed')
+  await visit('returns', lenderSession)
   const reinvest = { kind: 'Reinvest' as const, rule: rules.rules.find((r) => r.slot === 7)! }
   await sendAuto(rules, reinvest, await previewAuto(rules, reinvest), console.log)
   assert.ok((await automatic({ ...lenderSession, coin: 'mUSDC' })).rules.find((r) => r.slot === 7)?.again)
@@ -115,6 +129,8 @@ export async function run(url: string) {
   const mint = parseAbi(['function mint(address,uint256)'])
   await send('mint', [borrower, parseEther('101')], assets.mUSDC, mint)
   const position = { ...b, id: Number(loan.loanId), borrower: true }
+  await visit('repay', b, { id: position.id })
+  await visit('payoff', b, { id: position.id })
   const branch = await call('evm_snapshot')
   await topUp(position)
   const tip = await c.getBlock({ blockTag: 'latest' })
@@ -154,6 +170,7 @@ export async function run(url: string) {
   const rolled = await automatic({ ...(await connect(lender)), coin: 'mUSDC' })
   assert.ok(rolled.available >= rules.available + t.amount)
   console.log('Reinvestment verified')
+  await visit('claim', b, { id: position.id })
   const claims = await previewClaims([row], 'wallet')
   console.log(await submitClaims(claims, console.log))
   if ((await weth()) !== t.collateral + original) throw Error('Check collateral release')

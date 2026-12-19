@@ -92,6 +92,7 @@ export function WalletPicker({ light, children }: { light: boolean; children: Re
   const { generation, provider } = useSyncExternalStore(session.subscribe, session.snapshot)
   return (
     <ConnectKitProvider
+      key={generation}
       mode={light ? 'light' : 'dark'}
       options={{
         initialChainId: baseSepolia.id,
@@ -102,7 +103,7 @@ export function WalletPicker({ light, children }: { light: boolean; children: Re
         ),
       }}
     >
-      <WalletContext.Provider key={generation} value={provider}>
+      <WalletContext.Provider value={provider}>
         {children}
       </WalletContext.Provider>
     </ConnectKitProvider>

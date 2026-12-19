@@ -5,7 +5,7 @@ import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { build } from 'vite'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { cp, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -117,7 +117,14 @@ try {
     return archiveFetch(input, init)
   }
   try {
-    await run(url)
+    let visit
+    if (process.argv.includes('--browser')) {
+      // Keep lazy chunks from the same build even if dist is rebuilt during a long rehearsal.
+      const bundle = join(tmp, 'dist')
+      await cp('dist', bundle, { recursive: true })
+      visit = (await import('./browser.mjs')).visit.bind(null, bundle)
+    }
+    await run(url, visit)
   } finally {
     globalThis.fetch = archiveFetch
   }

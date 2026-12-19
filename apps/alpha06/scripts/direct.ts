@@ -20,13 +20,19 @@ import { register, signProof, security, setting } from '../src/protection.ts'
 import { balances, estimate, move } from '../src/funds.ts'
 import type { Position } from '../src/protocol.ts'
 type Session = { account: Address; provider: EIP1193Provider; pair: Pair }
-export async function direct(accounts: Address[], connect: (account: Address) => Promise<Session>) {
+export type Visit = (
+  stage: string,
+  session: Session,
+  fixture?: { orders?: Quote[]; id?: number; other?: Address; proof?: string; onPosted?: () => Promise<void> },
+) => Promise<void>
+export async function direct(accounts: Address[], connect: (account: Address) => Promise<Session>, visit: Visit) {
   const [a, b, user] = accounts
   const amount = parseEther('100'),
     collateral = parseEther('0.08')
   const mint = parseAbi(['function mint(address,uint256)'])
   async function setup(account: Address) {
     const k = await connect(account)
+    if (account === a) await visit('welcome', k)
     const terms = await walletTerms(account, k.provider)
     assert.equal(terms.kind, 'required')
     await signTerms(terms, console.log)
@@ -44,6 +50,8 @@ export async function direct(accounts: Address[], connect: (account: Address) =>
   })
   for (const [index, k] of lenders.entries()) {
     const { pair, account, provider } = await connect(k.account)
+    if (index === 0) await visit('post', { pair, account, provider })
+    if (index === 0) await visit('createRule', { pair, account, provider })
     const { review } = await prepare(
       { pair, lend: true, amount, collateral, rate: 500 + index * 50, days: 3 },
       account,
@@ -52,7 +60,15 @@ export async function direct(accounts: Address[], connect: (account: Address) =>
     assert.ok(!review.stop && !review.setup, review.stop || review.setup)
     await execute(review, console.log, false, review.band.outside)
   }
-  const { pair, provider } = await connect(user)
+  const { pair, provider } = borrower
+  await visit('request', borrower, {
+    onPosted: async () => {
+      const { orders } = await inventory(user, provider)
+      assert.equal(orders.length, 1)
+      assert.ok(!orders[0].lender && orders[0].pair.id === pair.id)
+      assert.equal(orders[0].open, amount)
+    },
+  })
   // Let both offers pass the contract's minimum terms age.
   await provider.request({ method: 'anvil_mine', params: ['0x4', '0xa'] } as never)
   const { snapshot } = await recentOffers(user, provider, pair, [])
@@ -61,6 +77,7 @@ export async function direct(accounts: Address[], connect: (account: Address) =>
   )
   assert.equal(new Set(orders.map((o) => o.owner.toLowerCase())).size, 2)
   assert.equal(orders.length, 2)
+  await visit('atomic', borrower, { orders })
   const trade = routeStep(pair, orders, 0)
   trade.route!.atomic = true
   const plan = await previewAtomic(trade, user, provider)
@@ -85,23 +102,30 @@ export async function direct(accounts: Address[], connect: (account: Address) =>
   await assert.rejects(previewAtomic(trade, user, provider), /order changed/i)
   console.log('Atomic loans verified', ids)
   const id = Number(ids[0])
+  await visit('lender', await connect(orders[0].owner.toLowerCase() === a.toLowerCase() ? a : b), { id })
+  await visit('reserves', borrower, { id })
+  await visit('limits', borrower, { id })
+  await visit('positions', borrower, { id })
   await refinance(
     { account: user, provider, pair, id, borrower: true },
     orders[0].owner.toLowerCase() === a.toLowerCase() ? b : a,
     connect,
+    visit,
   )
   const backup = await connect(a)
+  await visit('backup', backup, { other: user })
   const challenge = await security(user, a, backup.provider)
   assert.ok(challenge)
   const proof = await signProof(challenge)
   const owner = await connect(user)
+  await visit('recovery', owner, { other: a, proof })
   const current = await security(user, user, owner.provider)
   assert.ok(current)
   await (await register(current, a, proof)).run(console.log)
-  await protectedWithdrawal(owner)
+  await protectedWithdrawal(owner, visit)
 }
 
-async function refinance(p: Position, other: Address, connect: (account: Address) => Promise<Session>) {
+async function refinance(p: Position, other: Address, connect: (account: Address) => Promise<Session>, visit: Visit) {
   const d = await details(p)
   await action(d, 'Enable refinancing', {
     name: 'setAutoRefinanceCaps',
@@ -115,6 +139,7 @@ async function refinance(p: Position, other: Address, connect: (account: Address
   assert.ok(posted.offerId && posted.live && posted.offer?.refinanceCarryOver)
   await permitTask(posted).run(console.log)
   const k = await connect(other)
+  await visit('refinance', k, { id: Number(posted.offerId) })
   const request = await findRequest(posted.offerId, other, k.provider)
   const { review } = await prepare(request, other, k.provider)
   assert.ok(!review.stop && !review.setup, review.stop || review.setup)
@@ -130,11 +155,12 @@ async function refinance(p: Position, other: Address, connect: (account: Address
   assert.equal(replacement.rate, 450)
   console.log('Refinancing verified')
 }
-async function protectedWithdrawal({ account, provider }: Session) {
+async function protectedWithdrawal({ account, provider, pair }: Session, visit: Visit) {
   const s = await security(account, account, provider)
   assert.ok(s)
   const delay = Number(s.bounds[0])
   await setting(s, 'Protect vault', 'enable', [delay]).run(console.log)
+  await visit('vault', { account, provider, pair })
   const f = { account, provider, coin: 'mUSDC' as const, amount: parseEther('10') }
   const read = () => balances(account, provider)
   const initial = await read()
@@ -152,6 +178,7 @@ async function protectedWithdrawal({ account, provider }: Session) {
   )
   await provider.request({ method: 'evm_setNextBlockTimestamp', params: [Number(row.releaseAt)] } as never)
   await provider.request({ method: 'evm_mine' } as never)
+  await visit('release', { account, provider, pair })
   assert.equal(await estimate(release), f.amount)
   await move(release, f.amount, console.log)
   const after = await read()
