@@ -3234,7 +3234,10 @@
         "SignedOfferCancelFloorRaised": "Ältere signierte Angebote storniert",
         "FlashConsentSet": "Flash-Kredit-Einstellung aktualisiert",
         "FlashLoan": "Flash-Kredit aufgenommen und zurückgezahlt",
-        "FlashLoanSource": "Ihr Guthaben wurde in einem Flash-Kredit verliehen"
+        "FlashLoanSource": "Ihr Guthaben wurde in einem Flash-Kredit verliehen",
+        "AutoClaimChanged": "Einstellungen für den automatischen Abruf geändert",
+        "RefillChanged": "Einstellungen zum Auffüllen der Reserve geändert",
+        "ReserveRefilled": "Sicherheitenreserve aufgefüllt"
       },
       "unavailableFallback": "Ihre aktuellen Kredite und Vermietungen sind jederzeit verfügbar auf",
       "positionsLink": "Meine Positionen"
@@ -5389,6 +5392,8 @@
     "ConfidenceStepCapped": "Die Governance hat die Vertrauensstufe dieses Tokens herabgesetzt, daher kann er nicht über diese Stufe steigen, bis die Herabsetzung aufgehoben ist.",
     "VaultAssetNotSellable": "Wählen Sie einen anderen Token als das Kredit-Asset des Kredits und einen Betrag über null. Um im Kredit-Asset selbst zu zahlen, zahlen Sie direkt aus Ihrem Vault zurück.",
     "ConfidenceStepPaused": "Die jüngsten Ablesungen dieses Tokens schlagen fehl, daher ist die Zählung für seinen nächsten Vertrauensschritt pausiert, bis sie wieder sauber sind.",
-    "SourceRegisterUnreadable": "Das Register der Preisfeeds konnte nicht gelesen werden, daher ist unbekannt, ob die Preisquelle dieses Tokens noch registriert ist. Sein Vertrauensdatensatz bleibt unverändert; versuchen Sie es erneut, sobald das Register antwortet."
+    "SourceRegisterUnreadable": "Das Register der Preisfeeds konnte nicht gelesen werden, daher ist unbekannt, ob die Preisquelle dieses Tokens noch registriert ist. Sein Vertrauensdatensatz bleibt unverändert; versuchen Sie es erneut, sobald das Register antwortet.",
+    "AutoClaimUnavailable": "Für diese Position ist kein automatischer Abruf möglich. Prüfe den Kreditstatus und deine Berechtigungen oder rufe die Mittel manuell ab, sobald sie verfügbar sind.",
+    "RefillUnavailable": "Diese Reserve kann derzeit nicht automatisch aufgefüllt werden. Prüfe das verfügbare Guthaben im Tresor, die Nachfüllgrenzen und die Gültigkeit der Berechtigung."
   }
 }

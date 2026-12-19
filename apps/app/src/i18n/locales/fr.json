@@ -3234,7 +3234,10 @@
         "SignedOfferCancelFloorRaised": "Anciennes offres signées annulées",
         "FlashConsentSet": "Réglage des prêts flash mis à jour",
         "FlashLoan": "Prêt flash pris et remboursé",
-        "FlashLoanSource": "Votre solde a été prêté dans un prêt flash"
+        "FlashLoanSource": "Votre solde a été prêté dans un prêt flash",
+        "AutoClaimChanged": "Paramètres de récupération automatique modifiés",
+        "RefillChanged": "Paramètres de réapprovisionnement de la réserve modifiés",
+        "ReserveRefilled": "Réserve de garantie réapprovisionnée"
       },
       "unavailableFallback": "Vos prêts et locations actuels sont toujours disponibles dans",
       "positionsLink": "Mes positions"
@@ -5389,6 +5392,8 @@
     "ConfidenceStepCapped": "La gouvernance a abaissé le niveau de confiance de ce jeton, il ne peut donc pas dépasser ce niveau tant que l’abaissement n’est pas levé.",
     "VaultAssetNotSellable": "Choisissez un jeton autre que l’actif prêté du prêt, et un montant supérieur à zéro. Pour payer dans l’actif prêté lui-même, remboursez directement depuis votre vault.",
     "ConfidenceStepPaused": "Les relevés récents de ce jeton échouent, donc le décompte vers sa prochaine étape de confiance est en pause jusqu’à ce qu’ils redeviennent sans incident.",
-    "SourceRegisterUnreadable": "Le registre des flux de prix n’a pas pu être lu, on ne sait donc pas si la source de prix de ce jeton est toujours enregistrée. Son enregistrement de confiance reste tel quel ; réessayez quand le registre répond."
+    "SourceRegisterUnreadable": "Le registre des flux de prix n’a pas pu être lu, on ne sait donc pas si la source de prix de ce jeton est toujours enregistrée. Son enregistrement de confiance reste tel quel ; réessayez quand le registre répond.",
+    "AutoClaimUnavailable": "La récupération automatique est indisponible pour cette position. Vérifiez le statut du prêt et vos autorisations ou récupérez les fonds manuellement dès leur disponibilité.",
+    "RefillUnavailable": "Le réapprovisionnement automatique de cette réserve est actuellement impossible. Vérifiez le solde disponible du coffre, les limites de réapprovisionnement et la date d’expiration de l’autorisation."
   }
 }
