@@ -26,6 +26,28 @@ export interface StandingApproval {
 }
 
 let entries: readonly StandingApproval[] = [];
+/**
+ * The token approvals each step has sent, by the step's own object
+ * (`beginFlow`, Codex #4636 r10). Weak, so a step that ends is forgotten;
+ * a step refused at a later send by the read-again fence has them recorded
+ * (`flowRefused`), since its own warning went with the old screen.
+ */
+const writtenByFlow = new WeakMap<object, Array<Omit<StandingApproval, 'id'>>>();
+
+/** Called as soon as a step's approve is submitted with a non-zero value. */
+export function noteFlowApproval(flow: object, a: Omit<StandingApproval, 'id'>): void {
+  const list = writtenByFlow.get(flow) ?? [];
+  list.push(a);
+  writtenByFlow.set(flow, list);
+}
+
+/** Called when the fence refuses a step: its approvals are recorded as standing. */
+export function flowRefused(flow: object): void {
+  const list = writtenByFlow.get(flow);
+  if (!list) return;
+  writtenByFlow.delete(flow);
+  for (const a of list) noteStandingApproval(a);
+}
 let nextId = 1;
 const listeners = new Set<() => void>();
 

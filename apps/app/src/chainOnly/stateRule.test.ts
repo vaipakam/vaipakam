@@ -30,6 +30,7 @@ const NOT_CHAIN_STATE: Readonly<Record<string, string>> = {
   'apps/app/src/chain/wagmi.ts#generation': "the wallet watcher's own fence, so a late provider lookup never restores a wallet that left",
   'apps/app/src/chainOnly/standingApprovals.ts#entries': 'approvals a stopped cleanup left in force (#4636 r3): addresses only, no amount, and the notice reads the chain afresh; it must outlive the read-again that stopped the cleanup',
   'apps/app/src/chainOnly/standingApprovals.ts#nextId': 'approvals a stopped cleanup left in force (#4636 r3): addresses only, no amount, and the notice reads the chain afresh; it must outlive the read-again that stopped the cleanup',
+  'apps/app/src/chainOnly/standingApprovals.ts#writtenByFlow': 'approvals each step sent, keyed weakly by the step (#4636 r10): addresses only, no amount; a refused step must still be found after the read-again that refused it',
   'apps/app/src/chainOnly/standingApprovals.ts#listeners': 'approvals a stopped cleanup left in force (#4636 r3): addresses only, no amount, and the notice reads the chain afresh; it must outlive the read-again that stopped the cleanup',
   'apps/app/src/chainOnly/walletReads.ts#current': 'the wallet-read module itself: the read source, the generation and the public-read record the banner discloses',
   'apps/app/src/chainOnly/walletReads.ts#listeners': 'the wallet-read module itself: the read source, the generation and the public-read record the banner discloses',

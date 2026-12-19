@@ -16,6 +16,7 @@
 import { custom, HttpRequestError, TimeoutError, type Transport } from 'viem';
 import { copy } from '../content/copy';
 import { isChainOnlyBuild, type BuildEnv } from '../lib/endpoints';
+import { flowRefused } from './standingApprovals';
 
 /** The part of an EIP-1193 provider the copy reads through. */
 export interface ReadProvider {
@@ -236,6 +237,21 @@ export class StaleGenerationRead extends Error {
  */
 const STALE_READ_RETRIES = 3;
 
+/**
+ * The stop signal a wallet attempt raises when it fails after a read-again
+ * (Codex #4636 r10). It carries code 4001 for one reason only: viem's
+ * `fallback` treats that code as final and does not try the next transport,
+ * so a discarded attempt never reaches the public endpoint. It never leaves
+ * `generationFenced`, which sees the generation moved and asks again.
+ */
+export class StaleWalletAttempt extends Error {
+  readonly code = 4001;
+  constructor(method: string) {
+    super(`[chain-only] ${method} through the dropped wallet source; reading it again`);
+    this.name = 'StaleWalletAttempt';
+  }
+}
+
 export function generationFenced(transport: Transport): Transport {
   return (config) => {
     const inner = transport(config);
@@ -257,6 +273,9 @@ export function generationFenced(transport: Transport): Transport {
           // generation (Security P3 on #4636): either is asked again.
           if (sentIn === generation) {
             if (outcome.ok) return outcome.value;
+            // Cannot happen (the signal means the generation moved), but it
+            // must never reach a caller as a user rejection.
+            if (outcome.error instanceof StaleWalletAttempt) throw new StaleGenerationRead(args.method);
             throw outcome.error;
           }
           if (attempt >= STALE_READ_RETRIES) throw new StaleGenerationRead(args.method);
@@ -294,7 +313,7 @@ export class FlowReadAgainError extends FiguresNotFromWalletError {
  * number, and so every guard call and every send helper has to be handed
  * one: there is no default and no "current generation" fallback.
  */
-export type ReadGeneration = number & { readonly __readGeneration: unique symbol };
+export type ReadGeneration = { readonly generation: number; readonly __readGeneration: unique symbol };
 
 /**
  * Called once where a user's step STARTS (the click or the submit), before
@@ -303,7 +322,9 @@ export type ReadGeneration = number & { readonly __readGeneration: unique symbol
  * even when it was started on the old screen and continues after it.
  */
 export function beginFlow(): ReadGeneration {
-  return generation as ReadGeneration;
+  // A fresh object per step (Codex #4636 r10): its identity is the step's,
+  // so the approvals a step wrote can be found again when it is refused.
+  return Object.freeze({ generation }) as ReadGeneration;
 }
 
 /**
@@ -324,7 +345,11 @@ export function assertFiguresReadThroughWallet(
   env: BuildEnv = import.meta.env,
 ): void {
   if (!isChainOnlyBuild(env)) return;
-  if (flow !== generation) {
+  if (flow.generation !== generation) {
+    // The approvals this step wrote are left in force by the refusal: they
+    // are recorded for the new screen, which reads them from the chain and
+    // offers their removal (Codex #4636 r10).
+    flowRefused(flow);
     throw new FlowReadAgainError(copy.chainOnlyCopy.figuresReadAgain);
   }
   const chainId = signer?.chain?.id;
@@ -415,7 +440,17 @@ export function walletFirst(chainId: number): Transport {
         if (!source || source.chainId !== chainId || !WALLET_READ_METHODS.has(method)) {
           throw new NoWalletReadSource(chainId, method);
         }
-        return withTimeout(source.provider.request({ method, params }), chainId, method);
+        const startedIn = generation;
+        try {
+          return await withTimeout(source.provider.request({ method, params }), chainId, method);
+        } catch (error) {
+          // A wallet attempt that fails after a read-again belongs to the
+          // dropped source: it must not go on to the public endpoint, whose
+          // answer would be counted against the new generation (Codex #4636
+          // r10). The fence above asks again through the current source.
+          if (startedIn !== generation) throw new StaleWalletAttempt(method);
+          throw error;
+        }
       },
     },
     { key: 'wallet', name: 'Your wallet', retryCount: 0 },

@@ -61,7 +61,13 @@ import { ensureAllowance, trackApproval } from '../contracts/erc20';
 import { copy } from '../content/copy';
 import { StandingApprovalNotice } from './StandingApprovalNotice';
 import { clearStandingApproval, noteStandingApproval, standingApprovals } from './standingApprovals';
-import { beginFlow, readAgain, setWalletReadSource } from './walletReads';
+import {
+  assertFiguresReadThroughWallet,
+  beginFlow,
+  FlowReadAgainError,
+  readAgain,
+  setWalletReadSource,
+} from './walletReads';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -259,5 +265,20 @@ describe('an approval left by a stopped cleanup stays visible (#4431, Security #
     chain.state.readFails = true;
     await approval.unwind({ flow, publicClient, walletClient, owner: ACCOUNT, spender: DIAMOND });
     expect(standingApprovals()).toHaveLength(0);
+  });
+
+  it('an approval a step sent is recorded when the fence refuses its next send (Codex #4636 r10)', async () => {
+    const publicClient = chain.publicClient as unknown as PublicClient;
+    const walletClient = chain.walletClient as unknown as WalletClient;
+    const flow = beginFlow();
+    // No tracking of its own (the VPFI deposit's shape): approve, then write.
+    await ensureAllowance({ flow, publicClient, walletClient, token: TOKEN, owner: ACCOUNT, spender: DIAMOND, amount: 5n });
+    // A step that finished in the same generation leaves nothing behind.
+    const other = beginFlow();
+    await ensureAllowance({ flow: other, publicClient, walletClient, token: `0x${'04'.repeat(20)}`, owner: ACCOUNT, spender: DIAMOND, amount: 5n });
+    readAgain();
+    expect(standingApprovals()).toHaveLength(0);
+    expect(() => assertFiguresReadThroughWallet(walletClient, flow)).toThrow(FlowReadAgainError);
+    expect(standingApprovals().map((a) => a.token)).toEqual([TOKEN]);
   });
 });

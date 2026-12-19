@@ -48,7 +48,13 @@ figure again, and a step started under the old account is refused. If a
 step was stopped before it could put back a token approval it had given
 the platform, the new screen says so: it reads that approval from the
 network, shows what it stands at, and offers to remove it as a step of its
-own, or to keep it.
+own, or to keep it. This holds for any approval a step gave before it was
+refused, not only one it was putting back: a deposit or an offer that asked
+for an approval and was then stopped before its own transaction shows that
+approval on the new screen the same way. A wallet read that fails after the
+copy started reading again is asked again through the current wallet, and is
+never passed on to a public endpoint, so it cannot mark the new figures as
+publicly read.
 
 A read that was already on its way when the copy started reading again is never handed to a screen after it. The library under the app shares one request among everyone asking the same thing, so a new screen could otherwise take a late answer from the source it had just dropped; the copy now asks such a read again through the current source, and keeps no block-number answer between calls. An approval the copy could not put back is now shown on every screen whenever its cleanup failed, not only when the read-again stopped it, so an outage or a network switch during the cleanup no longer hides it.
 

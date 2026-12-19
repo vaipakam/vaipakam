@@ -15,7 +15,7 @@ import { idleAware } from '../lib/idle';
 import { settled } from './ownReceipt';
 import { assertFiguresReadThroughWallet, type ReadGeneration } from '../chainOnly/walletReads';
 import { isChainOnlyBuild } from '../lib/endpoints';
-import { noteStandingApproval } from '../chainOnly/standingApprovals';
+import { noteFlowApproval, noteStandingApproval } from '../chainOnly/standingApprovals';
 
 export interface TokenMeta {
   address: `0x${string}`;
@@ -319,6 +319,13 @@ export async function ensureAllowance(opts: {
       account: owner,
       chain: walletClient.chain,
     });
+    // #4431 (Codex #4636 r10) — in the copy, remember this approval against
+    // the step: if the fence refuses the step's next send, the approval is
+    // left in force and the new screen must say so.
+    if (value > 0n && isChainOnlyBuild(import.meta.env)) {
+      const chainId = walletClient.chain?.id ?? publicClient.chain?.id;
+      if (chainId !== undefined) noteFlowApproval(opts.flow, { chainId, token, owner, spender });
+    }
     // Report BEFORE waiting — see onWrote's contract. The hash goes with
     // it so an unwind can tell "this has not landed YET" from "someone
     // else moved it", which an allowance read alone cannot distinguish.
