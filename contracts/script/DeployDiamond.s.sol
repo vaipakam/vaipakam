@@ -3831,13 +3831,16 @@ contract DeployDiamond is Script, ArtifactRootBase {
     }
 
     function _getClaimSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](5);
+        s = new bytes4[](8);
         s[0] = ClaimFacet.claimAsLender.selector;
         s[1] = ClaimFacet.claimAsBorrower.selector;
         s[2] = ClaimFacet.claimAsLenderWithRetry.selector;
         // #3629 — the mid-loan claims of held payments.
         s[3] = ClaimFacet.claimHeldForLender.selector;
         s[4] = ClaimFacet.claimHeldForBorrower.selector;
+        s[5] = ClaimFacet.autoClaimState.selector;
+        s[6] = ClaimFacet.setAutoClaim.selector;
+        s[7] = ClaimFacet.runAutoClaim.selector;
     }
 
     /// @dev The claim reads, split off ClaimFacet along its read / write seam.

@@ -183,3 +183,7 @@ A scan does not guarantee execution. Top-ups need eligible collateral,
 a breached health trigger and reserve funds. Full payment requires the
 whole amount and the repayment window. Extension requires both consents,
 the protocol switch, the renewal window and sufficient funding.
+
+### Optional vault claim executor
+
+Leave AUTO_CLAIM_ENABLED unset until the Diamond has all three claim permission selectors, a functioning sanctions oracle and indexed LoanRepaid events. Enable only on a keeper whose configured chains meet these requirements. The standing instructions pass rotates over repayment events and checks each side separately. It can submit at most two additional claims per pass per chain. The executor spends gas only. A missing event or a failed check can delay collection, so manual claims remain available. Turning the flag off stops this executor. Owners revoke the on-chain grant separately.

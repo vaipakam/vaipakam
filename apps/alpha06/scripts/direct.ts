@@ -1,3 +1,4 @@
+import { claimPermission } from "../src/autoClaim.ts"
 import assert from 'node:assert/strict'
 import { toFunctionSelector, toHex, parseEther, parseAbi, type Address, type EIP1193Provider } from 'viem'
 import { assets, type Pair, type Quote } from '../src/model.ts'
@@ -95,6 +96,8 @@ export async function direct(accounts: Address[], connect: (account: Address) =>
   for (const [index, id] of ids.entries()) {
     const row = rows.find((r) => r.id === Number(id))
     assert.ok(row?.borrower && row.status === 0)
+    // The pinned deployment predates the opt-in. Never sign on an unknown permission.
+    await assert.rejects(claimPermission(row))
     assert.equal(row.offerId, orders[index].id)
     assert.equal(row.principal, amount)
     assert.equal(row.collateral, collateral)

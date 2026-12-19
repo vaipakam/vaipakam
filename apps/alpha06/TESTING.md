@@ -74,3 +74,6 @@ Repeat critical flows with real wallet prompts, both themes and target devices. 
 | Network failures | Disconnect during review, change chain, reject approval, delay the indexer and replace a transaction. Require a verified receipt before displaying success. |
 
 Record the branch, block, transaction links, observed amounts, remaining allowances and open positions. Never put credentials or authenticated RPC URLs in fixtures or logs.
+
+### Automatic vault claims
+Manage a direct token loan. Check permission per side. The pinned fork must refuse an unknown selector. After a reviewed Diamond upgrade, exercise both grants, revocation and manual fallback with ClaimFacetTest. Verify the executor separately before advertising availability.

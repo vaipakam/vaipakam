@@ -53,3 +53,11 @@ test('separate surplus, claimed and held amounts', () => {
   payload[6] = 1n
   assert.equal(creditsFor(payload), undefined)
 })
+
+import { claimMode } from '../src/claimMode.ts'
+test('one vault grant requires current ownership and eligibility', () => {
+  assert.equal(claimMode('A', ['a', true, true]), 'enabled')
+  assert.equal(claimMode('A', ['a', true, false]), 'off')
+  assert.equal(claimMode('A', ['a', false, true]), 'manual')
+  assert.equal(claimMode('A', ['b', true, true]), 'manual')
+})

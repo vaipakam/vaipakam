@@ -175,7 +175,7 @@ export const LENIENT_SITES = [
     reason: "A collection of what a loan owes.",
   },
   {
-    site: "src/facets/ClaimFacet.sol:ClaimFacet.claimAsBorrower",
+    site: "src/facets/ClaimFacet.sol:ClaimFacet._claimAsBorrowerImpl",
     uses: 1,
     reason: "A collection of what a loan owes.",
   },

@@ -1,3 +1,4 @@
+import { AutoClaim } from "./AutoClaim.tsx"
 import { summarize } from './routing.ts'
 import { Claims } from './Claims.tsx'
 import { eligible } from './claimPlan.ts'
@@ -462,6 +463,7 @@ function Manage({
       {position && !done && (
         <>
           <Identity pair={position.pair} />
+          {position.status === 0 && !r && <AutoClaim position={position} disabled={busy} lock={pending} />}
           {!r ? (
             <>
               {position.borrower && position.status === 0 && (

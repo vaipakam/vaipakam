@@ -2056,12 +2056,15 @@ contract HelperTest {
         returns (bytes4[] memory selectors)
     {
         // The claim reads live on ClaimViewFacet ({getClaimViewFacetSelectors}).
-        selectors = new bytes4[](5);
+        selectors = new bytes4[](8);
         selectors[0] = ClaimFacet.claimAsLender.selector;
         selectors[1] = ClaimFacet.claimAsBorrower.selector;
         selectors[2] = ClaimFacet.claimAsLenderWithRetry.selector;
         selectors[3] = ClaimFacet.claimHeldForLender.selector; // #3629
         selectors[4] = ClaimFacet.claimHeldForBorrower.selector; // #3629
+        selectors[5] = ClaimFacet.autoClaimState.selector;
+        selectors[6] = ClaimFacet.setAutoClaim.selector;
+        selectors[7] = ClaimFacet.runAutoClaim.selector;
         return selectors;
     }
 

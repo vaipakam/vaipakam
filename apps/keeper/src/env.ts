@@ -352,6 +352,7 @@ interface BaseEnv {
    *  step (in addition to KEEPER_ENABLED): `runCollateralTopUp(borrowingId)`
    *  when the borrowing's own plan has a loan to top up from the owner's
    *  collateral reserve. The caller chooses nothing and pays only gas. */
+  AUTO_CLAIM_ENABLED?: string;
   STANDING_TOPUP_ENABLED?: string;
   /** #3681 / Borrowing A — arms the standing-instructions pass's payment
    *  step: `runPayments(borrowingId)`, the one walk over the borrowing's
@@ -736,6 +737,7 @@ export const PLAIN_VAR_KEYS = [
   'SEQUENCER_RECORD_ENABLED',
   'CROSS_CHECK_READING_ENABLED',
   'EXIT_RUNNER_ENABLED',
+  'AUTO_CLAIM_ENABLED',
   'STANDING_TOPUP_ENABLED',
   'STANDING_PAYMENTS_ENABLED',
   'FALLBACK_END_ENABLED',
@@ -973,6 +975,7 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     SEQUENCER_RECORD_ENABLED: raw.SEQUENCER_RECORD_ENABLED,
     CROSS_CHECK_READING_ENABLED: raw.CROSS_CHECK_READING_ENABLED,
     EXIT_RUNNER_ENABLED: raw.EXIT_RUNNER_ENABLED,
+    AUTO_CLAIM_ENABLED: raw.AUTO_CLAIM_ENABLED,
     STANDING_TOPUP_ENABLED: raw.STANDING_TOPUP_ENABLED,
     STANDING_PAYMENTS_ENABLED: raw.STANDING_PAYMENTS_ENABLED,
     FALLBACK_END_ENABLED: raw.FALLBACK_END_ENABLED,

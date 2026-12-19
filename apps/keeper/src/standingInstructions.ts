@@ -1,3 +1,4 @@
+import { runGrants } from "./vaultGrants";
 // apps/keeper/src/standingInstructions.ts
 //
 // #3681 / Borrowing A — the STANDING INSTRUCTIONS pass: runs the walks a
@@ -259,10 +260,11 @@ export interface StandingInstructionsReport {
 
 export async function runStandingInstructions(env: Env, tick: PassTick): Promise<void> {
   const enabled = passIsArmed(env, 'standingInstructions');
+  const claims = enabled && subStepArmed(env, "standingInstructions", "vault claims", "AUTO_CLAIM_ENABLED");
   const armed = new Set<Step>();
   if (enabled && subStepArmed(env, 'standingInstructions', 'collateral top-up', 'STANDING_TOPUP_ENABLED')) armed.add('topUp');
   if (enabled && subStepArmed(env, 'standingInstructions', 'payments', 'STANDING_PAYMENTS_ENABLED')) armed.add('payments');
-  if (armed.size === 0) {
+  if (!claims && armed.size === 0) {
     console.log('[keeper] standingInstructions: no instruction step is armed, so nothing runs');
   }
   const chains = getChainConfigs(env).filter((c) => c.diamond);
@@ -275,10 +277,10 @@ export async function runStandingInstructions(env: Env, tick: PassTick): Promise
       const observedAt = Math.floor(Date.now() / 1000);
       let scanned = false;
       try {
-        if (!armed.size) return;
+        if (!claims && !armed.size) return;
         const plain = createPublicClient({ transport: http(chain.rpc) }) as PublicClient;
         const client = deadlineClient(plain, sendDeadline);
-        const report = await standingInstructionsOnce(chain.id, chain.diamond as Address, {
+        const deps: StandingInstructionsDeps = {
           client,
           readClient: plain,
           context: () => buildKeeperContext(env, chain, client, { notAfterMs: sendDeadline }),
@@ -287,9 +289,13 @@ export async function runStandingInstructions(env: Env, tick: PassTick): Promise
           ledger,
           visit,
           armed,
-        });
-        scanned = !report.skipped && !report.paused && !report.stopped && !report.unread.size;
-        console.log(describeReport(report));
+        };
+        if (armed.size) {
+          const report = await standingInstructionsOnce(chain.id, chain.diamond as Address, deps);
+          scanned = !report.skipped && !report.paused && !report.stopped && !report.unread.size;
+          console.log(describeReport(report));
+        }
+        if (claims) await runGrants(chain.id, chain.diamond as Address, deps);
       } catch (err) {
         console.error(`[keeper] standingInstructions chain=${chain.id} failed: ${shortErr(err)}`);
       } finally {
