@@ -89,7 +89,7 @@ function StandingApprovalRow({ approval }: { approval: StandingApproval }) {
     setBusy(true);
     setError(null);
     try {
-      await revokeAllowance({
+      const sent = await revokeAllowance({
         flow,
         publicClient,
         walletClient,
@@ -97,7 +97,13 @@ function StandingApprovalRow({ approval }: { approval: StandingApproval }) {
         owner: approval.owner,
         spender: approval.spender,
       });
-      clearStandingApproval(approval);
+      // Only a removal that was sent and confirmed drops the record (Codex
+      // #4636 r11). When the helper's own read gave zero it sends nothing,
+      // and that zero is no more proof than the notice's own (it may come
+      // before the approval settles, or from a lagging node): read again
+      // and show the zero reading with its Dismiss, as any other zero.
+      if (sent === null) void read.refetch();
+      else clearStandingApproval(approval);
     } catch (err) {
       setError(captureTxError(err));
       void read.refetch();
