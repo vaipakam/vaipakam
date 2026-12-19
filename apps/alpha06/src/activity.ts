@@ -1,7 +1,7 @@
 const titles: Record<string, string> = {
   TermsAccepted: 'Terms accepted',
   VaultWithdrawRequested: 'Vault withdrawal requested',
-  VaultOutflow: 'Funds left vault',
+  VaultOutflow: 'Vault balance updated',
   InstantLoanOpened: 'Instant loan opened',
   InstantSlotSet: 'Instant lending updated',
   IlliquidPairConsentSet: 'Pair consent updated',
