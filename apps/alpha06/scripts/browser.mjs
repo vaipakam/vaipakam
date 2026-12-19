@@ -417,6 +417,8 @@ export async function visit(
         assert.equal(tx.length, 2)
       },
       async claim() {
+        await page.locator('header .bellBadge').waitFor()
+        await checkIcons()
         await click(/Review (all claims|first )/)
         await dialog.locator('.claimRow input:checked').first().waitFor()
         const selected = await dialog.locator('.claimRow input:checked').count()
@@ -518,6 +520,16 @@ export async function visit(
       await page.getByText(/^Browser Wallet/).click({ timeout: 10000 })
       await page.locator('header button.primary').filter({ hasText: /0x/ }).waitFor({ timeout: 15000 })
     }
+    const checkIcons = async () => {
+      const centers = await page.locator('header .icon svg').evaluateAll((icons) =>
+        icons.map((icon) => {
+          const rect = icon.getBoundingClientRect()
+          return rect.top + rect.height / 2
+        }),
+      )
+      assert.equal(centers.length, 3)
+      assert.ok(Math.max(...centers) - Math.min(...centers) < 1, 'Header icons must share a center line')
+    }
     const mobile = async () => {
       await page.setViewportSize({ width: 390, height: 844 })
       await width()
@@ -548,6 +560,7 @@ export async function visit(
           )
         }
         await checkLogo('logo-dark.svg')
+        await checkIcons()
         for (const width of [851, 1051, 1121, 1201]) {
           await page.setViewportSize({ width, height: 844 })
           assert.ok(
@@ -579,6 +592,7 @@ export async function visit(
         await checkLogo('mark.svg')
         await click('Switch theme')
         await checkLogo('icon-dark.svg')
+        await checkIcons()
         await mobile()
         await click('Switch theme')
         await click('How it works')

@@ -1571,8 +1571,9 @@ dialog .switch {
 
 .alertBell {
   position: relative;
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   border-radius: 10px;
   min-height: 40px;
   min-width: 36px;
