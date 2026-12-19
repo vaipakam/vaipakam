@@ -80,6 +80,7 @@ After compiling ClaimFacet in contracts with Forge, run `node scripts/anvil.mjs 
 Manage a direct token loan. Check permission per side. The pinned fork must refuse an unknown selector. After a reviewed Diamond upgrade, exercise both grants, revocation and manual fallback with ClaimFacetTest. Verify the executor separately before advertising availability.
 
 ### Reserve refill
+Save a device-only low reserve reminder. Verify one action across the borrowing, resolution on refill or closure, removal and wallet isolation.
 For the upgraded fork, compile StandingInstructionFacet and StandingInstructionPlanFacet alongside ClaimFacet. Run `node scripts/anvil.mjs --upgrade` and verify the refill grant, no spend at the trigger and revocation.
 Protection → Automatic collateral reserve refill. Exercise shared limits, expiry and the free vault floor. On the pinned fork a missing preview must leave only manual funding. On upgraded contracts verify the deposit ledger, reserve lien, cooldown, duplicate call and revocation with StandingInstructionTest.
 ## Release approval

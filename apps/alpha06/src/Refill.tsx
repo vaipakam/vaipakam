@@ -12,6 +12,39 @@ const fields = {
 }
 const date = (seconds: bigint) => new Date(Number(seconds) * 1000).toLocaleString()
 
+import { watchKey, watchThreshold } from './reserveWatch.ts'
+import { diamond } from './protocol.ts'
+
+export function ReserveReminder({ s }: { s: State }) {
+  const key = watchKey(s.source.account, diamond, s.b)
+  const [value, edit] = useState(() => exact(watchThreshold(key)))
+  const [notice, show] = useState('')
+  function save(amount: bigint) {
+    try {
+      if (amount) localStorage.setItem(key, String(amount))
+      else localStorage.removeItem(key)
+      show(amount ? 'Saved on this device. Check the bell after the next portfolio refresh.' : 'Reminder removed.')
+      edit(exact(amount))
+    } catch {
+      show('Could not save this reminder on this device.')
+    }
+  }
+  return (
+    <details>
+      <summary>Low reserve reminder</summary>
+      <p>Watch this borrowing while connected here. No spending permission required.</p>
+      <label>
+        Notify below ({s.pair.pledge})<input inputMode="decimal" value={value} onChange={(e) => edit(e.target.value)} />
+      </label>
+      <button disabled={!parse(value)} onClick={() => save(parse(value))}>
+        Save reminder
+      </button>
+      <button onClick={() => save(0n)}>Remove reminder</button>
+      <p role="status">{notice}</p>
+    </details>
+  )
+}
+
 export function Refill({ s, review }: { s: State; review: (c: Change) => void }) {
   const v = s.refill,
     token = s.pair.pledge

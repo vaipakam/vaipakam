@@ -123,3 +123,12 @@ test('a partial payment adds a lender action until collected, then repayment rep
   assert.deepEqual(titles({ ...loan, status: 1, pending: true }), ['Claim borrower funds'])
   assert.deepEqual(titles({ ...loan, status: 1 }), [])
 })
+
+import { watchKey } from '../src/reserveWatch.ts'
+test('reserve reminders are wallet and group scoped and resolve on closure', () => {
+  assert.notEqual(watchKey('a', 'd', 1n), watchKey('b', 'd', 1n))
+  assert.notEqual(watchKey('a', 'd', 1n), watchKey('a', 'd', 2n))
+  const watched = { ...loan, reserveWatch: 'low' as const }
+  assert.equal(walletActions([watched], [], 1n).actions[0].automation, true)
+  assert.equal(walletActions([{ ...watched, status: 1 }], [], 1n).actions.length, 0)
+})
