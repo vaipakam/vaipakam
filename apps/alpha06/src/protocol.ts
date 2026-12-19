@@ -1,3 +1,4 @@
+import { encodeFunctionData } from 'viem'
 import valuation from '@vaipakam/contracts/abis/NumeraireValueFacet.json'
 import riskPreview from '@vaipakam/contracts/abis/RiskPreviewFacet.json'
 import { projectedCap, type Concentration, permittedOpening, routeBlocker, type Acceptance } from './routing.ts'
@@ -73,7 +74,7 @@ declare global {
 export const diamond = deployments['84532'].diamond as Address
 export const explorer = 'https://sepolia.basescan.org'
 export type Trade = {
-  route?: { orders: Quote[]; index: number }
+  route?: { orders: Quote[]; index: number; atomic?: boolean }
   minimum?: bigint
   limit?: boolean
   refinance?: bigint
@@ -468,7 +469,7 @@ export async function execute(
   acknowledge = false,
 ) {
   const { trade, account, provider, stake, token } = r
-  const { client, wallet, guard } = clients(provider, account)
+  if (trade.route?.atomic) throw Error('Use the all-or-nothing review.')
   const send = sender(account, provider, progress)
   if (revoke) return send('approve', [diamond, 0n], token)
   const check = async () => {
@@ -500,6 +501,15 @@ export async function execute(
   }
   const deadline = r.time + 600n
   if (!offer) return send('createOffer', [post(trade, r.time, acknowledge), deadline])
+  const args = await signAcceptance(r, offer, deadline, progress)
+  await check()
+  return send('acceptOffer', args)
+}
+
+export async function signAcceptance(r: Review, offer: Offer, deadline: bigint, progress: Progress) {
+  const { account, provider, trade } = r
+  const { client, wallet, guard } = clients(provider, account)
+  const acknowledge = r.band.outside
   const values: Record<string, unknown> = {
     ...offer,
     acceptor: account,
@@ -530,8 +540,11 @@ export async function execute(
     types: { AcceptTerms: termsType },
     message,
   })
-  await check()
-  return send('acceptOffer', [offer.id, message, signature])
+  return [offer.id, message, signature]
+}
+
+export function acceptanceData(args: unknown[]) {
+  return encodeFunctionData({ abi, functionName: 'acceptOffer', args })
 }
 
 export type Progress = (s: string, hash?: Hex) => void

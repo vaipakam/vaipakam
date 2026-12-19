@@ -2,7 +2,7 @@ import type { Change } from './marketChanges.ts'
 import type { TransactionReceipt } from 'viem'
 
 type Receipt = Pick<TransactionReceipt, 'transactionHash' | 'blockNumber' | 'from' | 'to' | 'status'>
-type Confirmation = { hash: string; block: bigint; title: string; at: number; change?: Change }
+type Confirmation = { hash: string; block: bigint; title: string; at: number; change?: Change; changes?: Change[] }
 const names: Record<string, string> = {
   repayPartial: 'Partial repayment',
   repayPartialFromVault: 'Partial repayment',
@@ -12,6 +12,7 @@ const names: Record<string, string> = {
   claimAsBorrower: 'Borrower funds claimed',
   claimAsLender: 'Lender funds claimed',
   createOffer: 'Order posted',
+  atomicBorrow: 'All loans opened',
   acceptOffer: 'Order accepted',
   cancelOffer: 'Order canceled',
   addCollateral: 'Collateral added',
@@ -55,8 +56,10 @@ export function confirmed(account: string, contract: string, hash: string, r: Re
   const title = Object.hasOwn(names, method)
     ? names[method] + (typeof id === 'bigint' ? (order ? ' · Order #' : ' · Loan #') + id : '')
     : 'Protocol transaction'
+  const changes: Change[] =
+    method === 'atomicBorrow' && Array.isArray(id) ? id.map((id) => ({ kind: 'order', id })) : []
   const rows = [
-    { hash, block: r.blockNumber, title, change, at: Date.now() },
+    { hash, block: r.blockNumber, title, change, changes, at: Date.now() },
     ...(recent.get(key) ?? []).filter((x) => x.hash !== hash),
   ]
   recent.set(key, rows.sort((a, b) => Number(b.block - a.block)).slice(0, 12))

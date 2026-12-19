@@ -4,11 +4,12 @@ import { quote, type Feed, type Quote } from './model.ts'
 export type Change = { kind: 'order' | 'loan'; id: bigint }
 export type Snapshot = { orders: Map<number, Quote | undefined>; statuses: Map<number, string>; block: bigint }
 
-export function changedRows(rows: { at: number; change?: Change }[], now: number) {
+export function changedRows(rows: { at: number; change?: Change; changes?: Change[] }[], now: number) {
   const unique = new Map<string, Change>()
-  for (const { at, change } of rows) {
-    if (change && now - at < 600000 && change.id > 0n && change.id <= BigInt(Number.MAX_SAFE_INTEGER))
-      unique.set(change.kind + change.id, change)
+  for (const { at, change: single, changes } of rows) {
+    for (const change of single ? [single] : (changes ?? []))
+      if (change && now - at < 600000 && change.id > 0n && change.id <= BigInt(Number.MAX_SAFE_INTEGER))
+        unique.set(change.kind + change.id, change)
   }
   return [...unique.values()]
 }
