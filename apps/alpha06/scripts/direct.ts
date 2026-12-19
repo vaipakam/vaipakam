@@ -60,7 +60,8 @@ export async function direct(accounts: Address[], connect: (account: Address) =>
     assert.ok(!review.stop && !review.setup, review.stop || review.setup)
     await execute(review, console.log, false, review.band.outside)
   }
-  const { pair, provider } = await connect(user)
+  globalThis.window.ethereum = borrower.provider
+  const { pair, provider } = borrower
   await visit('request', borrower, {
     onPosted: async () => {
       const { orders } = await inventory(user, provider)
@@ -77,7 +78,7 @@ export async function direct(accounts: Address[], connect: (account: Address) =>
   )
   assert.equal(new Set(orders.map((o) => o.owner.toLowerCase())).size, 2)
   assert.equal(orders.length, 2)
-  await visit('atomic', { pair, account: user, provider }, { orders })
+  await visit('atomic', borrower, { orders })
   const trade = routeStep(pair, orders, 0)
   trade.route!.atomic = true
   const plan = await previewAtomic(trade, user, provider)
@@ -106,7 +107,7 @@ export async function direct(accounts: Address[], connect: (account: Address) =>
   globalThis.window.ethereum = provider
   await visit('reserves', borrower, { id })
   await visit('limits', borrower, { id })
-  await visit('positions', { pair, account: user, provider }, { id })
+  await visit('positions', borrower, { id })
   await refinance(
     { account: user, provider, pair, id, borrower: true },
     orders[0].owner.toLowerCase() === a.toLowerCase() ? b : a,
