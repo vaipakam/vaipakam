@@ -14,9 +14,20 @@ library LibAutoClaim {
         bytes32 epoch;
     }
 
-    function grant(uint256 id, bool borrower) internal pure returns (Grant storage g) {
-        bytes32 slot = keccak256(abi.encode("vaipakam.autoClaim.v1", id, borrower));
-        assembly ("memory-safe") { g.slot := slot }
+    bytes32 internal constant SLOT = keccak256("vaipakam.storage.AutoClaim.v1");
+
+    /// Append-only. The storage guard records both mapping keys and value layouts.
+    struct Layout {
+        mapping(uint256 => mapping(bool => Grant)) grants;
+    }
+
+    function layout() private pure returns (Layout storage l) {
+        bytes32 position = SLOT;
+        assembly ("memory-safe") { l.slot := position }
+    }
+
+    function grant(uint256 id, bool borrower) internal view returns (Grant storage g) {
+        return layout().grants[id][borrower];
     }
 
     function inspect(uint256 id, bool borrower) internal view returns (address owner, bytes32 epoch, bool enabled) {

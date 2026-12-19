@@ -34,14 +34,25 @@ library LibRefill {
         Spend[24] history;
     }
 
-    function policy(uint256 id) internal pure returns (Policy storage p) {
-        bytes32 slot = keccak256(abi.encode("vaipakam.refill.policy.v1", id));
-        assembly ("memory-safe") { p.slot := slot }
+    bytes32 internal constant SLOT = keccak256("vaipakam.storage.Refill.v1");
+
+    /// Append-only. The storage guard records both mapping keys and value layouts.
+    struct Layout {
+        mapping(uint256 => Policy) policies;
+        mapping(address => mapping(address => Budget)) budgets;
     }
 
-    function budget(address owner, address token) internal pure returns (Budget storage b) {
-        bytes32 slot = keccak256(abi.encode("vaipakam.refill.budget.v1", owner, token));
-        assembly ("memory-safe") { b.slot := slot }
+    function layout() private pure returns (Layout storage l) {
+        bytes32 position = SLOT;
+        assembly ("memory-safe") { l.slot := position }
+    }
+
+    function policy(uint256 id) internal view returns (Policy storage p) {
+        return layout().policies[id];
+    }
+
+    function budget(address owner, address token) internal view returns (Budget storage b) {
+        return layout().budgets[owner][token];
     }
 
     function usage(Budget storage b) internal view returns (uint256 spent, uint64 earliest, bool full) {
