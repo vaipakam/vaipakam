@@ -1,7 +1,9 @@
 import type { Change } from './marketChanges.ts'
 import type { TransactionReceipt } from 'viem'
 
-type Receipt = Pick<TransactionReceipt, 'transactionHash' | 'blockNumber' | 'from' | 'to' | 'status'>
+type Receipt = Pick<TransactionReceipt, 'transactionHash' | 'blockNumber' | 'from' | 'to' | 'status'> & {
+  logs?: { transactionHash: string | null }[]
+}
 type Confirmation = { hash: string; block: bigint; title: string; at: number; change?: Change; changes?: Change[] }
 const names: Record<string, string> = {
   repayPartial: 'Partial repayment',
@@ -61,6 +63,9 @@ export function confirmed(account: string, contract: string, hash: string, r: Re
     : 'Protocol transaction'
   const changes: Change[] =
     method === 'atomicBorrow' && Array.isArray(id) ? id.map((id) => ({ kind: 'order', id })) : []
+  // SafeAppProvider keeps the chain hash on logs even when the receipt
+  // itself is keyed by the Safe proposal. Indexers use the chain hash.
+  hash = r.logs?.[0]?.transactionHash ?? hash
   const rows = [
     { hash, block: r.blockNumber, title, change, changes, at: Date.now() },
     ...(recent.get(key) ?? []).filter((x) => x.hash !== hash),

@@ -1,3 +1,4 @@
+import { useWalletProvider } from './walletContext.ts'
 import { useEffect, useState } from 'react'
 import { isAddress, isAddressEqual, zeroAddress, type Address } from 'viem'
 import { ShieldCheck } from 'lucide-react'
@@ -75,11 +76,12 @@ function Center({ account, review }: { account: Address; review: Review }) {
   )
 }
 function RecordView({ account, owner, review }: { account: Address; owner: Address; review: Review }) {
+  const selectedProvider = useWalletProvider()
   const [s, set] = useState<Security | null>(),
     [error, fail] = useState(false)
   useEffect(() => {
     let live = true
-    security(owner, account, window.ethereum!)
+    security(owner, account, selectedProvider!)
       .then((x) => {
         if (live) set(x)
       })
@@ -89,7 +91,7 @@ function RecordView({ account, owner, review }: { account: Address; owner: Addre
     return () => {
       live = false
     }
-  }, [owner, account])
+  }, [owner, account, selectedProvider])
   if (error)
     return (
       <p role="alert">
@@ -100,7 +102,7 @@ function RecordView({ account, owner, review }: { account: Address; owner: Addre
   if (s === undefined) return <p>Checking vault…</p>
   if (!s)
     return owner === account ? (
-      <button onClick={() => review(createVault(account, window.ethereum!))}>Review creating a vault first</button>
+      <button onClick={() => review(createVault(account, selectedProvider!))}>Review creating a vault first</button>
     ) : (
       <p>This account has no vault yet.</p>
     )

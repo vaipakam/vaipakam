@@ -1,3 +1,4 @@
+import { useWalletProvider } from './walletContext.ts'
 import { displayTime } from './calendar.ts'
 import { orderBounds } from './orderBook.ts'
 import { UnlockTime } from './UnlockTime.tsx'
@@ -38,6 +39,7 @@ export function ReviewDialog({
   close: () => void
   refresh: () => void
 }) {
+  const selectedProvider = useWalletProvider()
   const terms = useContext(TermsContext)
   const [data, set] = useState<Review>(),
     [message, status] = useState('Checking on Base Sepolia…'),
@@ -53,7 +55,7 @@ export function ReviewDialog({
   const { pair, amount, collateral, days, rate, take, lend } = trade
   useEffect(() => {
     let live = true
-    const provider = window.ethereum
+    const provider = selectedProvider
     if (provider)
       prepare(trade, account, provider)
         .then(({ review }) => {
@@ -72,7 +74,7 @@ export function ReviewDialog({
     return () => {
       live = false
     }
-  }, [attempt, trade, account])
+  }, [attempt, trade, account, selectedProvider])
   function reset() {
     record(undefined)
     set(undefined)

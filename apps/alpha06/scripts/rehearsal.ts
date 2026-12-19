@@ -1,3 +1,4 @@
+import { exerciseSafe } from './safe.ts'
 import { verified } from './verify.ts'
 import views from '@vaipakam/contracts/abis/LenderIntentViewFacet.json'
 import type { Abi } from 'viem'
@@ -12,7 +13,9 @@ import { previewClaims, submitClaims } from '../src/claimBatch.ts'
 import { diamond, inventory, inspect, pay, sender } from '../src/protocol.ts'
 import { availability, permission, changePermission, quoteInstant, executeInstant } from '../src/instant.ts'
 export async function run(url: string, browser?: Visit) {
-  const c = createPublicClient({ chain: baseSepolia, transport: http(url, { retryCount: 0, timeout: 120000 }) })
+  // A cold gas estimate can require hundreds of sequential archive reads.
+  // Keep a finite deadline on the local fork without retrying submissions.
+  const c = createPublicClient({ chain: baseSepolia, transport: http(url, { retryCount: 0, timeout: 600000 }) })
   const call = (method: string, params: unknown[] = []) => c.request({ method, params } as never)
   if (
     !/^http:\/\/127\.0\.0\.1:\d+$/.test(url) ||
@@ -43,10 +46,12 @@ export async function run(url: string, browser?: Visit) {
         return call(method, params ?? [])
       },
     } as EIP1193Provider
-    globalThis.window = { ethereum: provider } as any
     return { account, provider, pair }
   }
   const before = await call('evm_snapshot')
+  const safeBranch = await call('evm_snapshot')
+  await exerciseSafe(call, accounts[0])
+  assert.ok(await call('evm_revert', [safeBranch]))
   // Keep interest accrual and activation independent of archive response latency.
   await call('anvil_setBlockTimestampInterval', [10])
   // Browser transactions run on a branch and never become fixtures for later tests.
@@ -124,7 +129,6 @@ export async function run(url: string, browser?: Visit) {
   const reinvest = { kind: 'Reinvest' as const, rule: rules.rules.find((r) => r.slot === 7)! }
   await sendAuto(rules, reinvest, await previewAuto(rules, reinvest), console.log)
   assert.ok((await automatic({ ...lenderSession, coin: 'mUSDC' })).rules.find((r) => r.slot === 7)?.again)
-  globalThis.window.ethereum = b.provider
   const send = sender(borrower, b.provider, console.log)
   const mint = parseAbi(['function mint(address,uint256)'])
   await send('mint', [borrower, parseEther('101')], assets.mUSDC, mint)
@@ -170,7 +174,6 @@ export async function run(url: string, browser?: Visit) {
   const rolled = await automatic({ ...(await connect(lender)), coin: 'mUSDC' })
   assert.ok(rolled.available >= rules.available + t.amount)
   console.log('Reinvestment verified')
-  globalThis.window.ethereum = b.provider
   await visit('claim', b, { id: position.id })
   const claims = await previewClaims([row], 'wallet')
   console.log(await submitClaims(claims, console.log))

@@ -1,3 +1,4 @@
+import { useWalletProvider } from './walletContext.ts'
 import { useEffect, useState } from 'react'
 import type { Address, Hex } from 'viem'
 import { previewAtomic, borrowAtomic, type Batch } from './atomic.ts'
@@ -27,6 +28,7 @@ export function AtomicDialog({
   close: () => void
   refresh: () => void
 }) {
+  const selectedProvider = useWalletProvider()
   const [plan, set] = useState<Batch>(),
     [busy, pending] = useState(false),
     [error, fail] = useState(''),
@@ -41,8 +43,8 @@ export function AtomicDialog({
     token = ' ' + pair.pledge
   useEffect(() => {
     let live = true
-    if (window.ethereum)
-      previewAtomic(trade, account, window.ethereum)
+    if (selectedProvider)
+      previewAtomic(trade, account, selectedProvider)
         .then((p) => {
           if (live) {
             set(p)
@@ -62,7 +64,7 @@ export function AtomicDialog({
     return () => {
       live = false
     }
-  }, [trade, account, attempt])
+  }, [trade, account, attempt, selectedProvider])
   const reset = plan && plan.allowance !== 0n && plan.allowance !== plan.stake
   const unusual = plan?.legs.filter((l) => l.r.band.outside) ?? []
   function recheck() {

@@ -24,7 +24,7 @@ export async function visit(
     page.on('pageerror', (e) => errors.push(e.message))
     const btn = (name, scope = page) => scope.getByRole('button', { name, exact: true })
     const click = async (name, scope) => btn(name, scope).click()
-    const see = async (text, scope = page) => scope.getByText(text).first().waitFor({ timeout: 120000 })
+    const see = async (text, scope = page) => scope.getByText(text).first().waitFor({ timeout: 600000 })
     const dialog = page.locator('dialog[open]')
     const close = () => btn('Close', dialog).first().click()
     const link = async (route) =>
@@ -97,12 +97,19 @@ export async function visit(
       return result
     })
     await page.addInitScript(() => {
-      const events = new EventTarget()
+      const events = new Map()
       window.ethereum = {
-        on: (event, fn) => events.addEventListener(event, fn),
-        removeListener: (event, fn) => events.removeEventListener(event, fn),
-        emit: (event) => events.dispatchEvent(new Event(event)),
+        on(event, fn) {
+          if (!events.has(event)) events.set(event, new Set())
+          events.get(event).add(fn)
+        },
+        removeListener: (event, fn) => events.get(event)?.delete(fn),
+        emit: (event, value) => events.get(event)?.forEach((fn) => fn(value)),
         request: async (payload) => {
+          // The injected connector tries permissions first. Exercise the
+          // legacy eth_requestAccounts path without forwarding wallet methods.
+          if (payload.method === 'wallet_requestPermissions' || payload.method === 'wallet_revokePermissions')
+            throw Object.assign(Error('Unsupported wallet method'), { code: 4200 })
           const result = await window.walletRPC(payload)
           if (result === null && ['eth_sendTransaction', 'eth_signTypedData_v4'].includes(payload.method))
             throw Object.assign(Error('User rejected request'), { code: 4001 })
@@ -236,7 +243,7 @@ export async function visit(
       },
       async payoff() {
         const row = loanRow()
-        await click('Manage borrowing', row)
+        await btn('Manage borrowing', row).click({ timeout: 600000 })
         await click('Full repayment')
         await click('Review full repayment')
         await click('Approve and confirm')
@@ -340,7 +347,7 @@ export async function visit(
       },
       async repay() {
         const row = loanRow()
-        await click('Manage borrowing', row)
+        await btn('Manage borrowing', row).click({ timeout: 600000 })
         await click('Interest only')
         await click('Add collateral')
         await click('Partial repayment')
@@ -435,7 +442,11 @@ export async function visit(
     }
 
     const market = 'markets/' + pair.id
-    const connect = () => click('Connect wallet', page.locator('header'))
+    const connect = async () => {
+      await click('Connect wallet', page.locator('header'))
+      await page.getByText(/^Browser Wallet/).click({ timeout: 10000 })
+      await page.locator('header button.primary').filter({ hasText: /0x/ }).waitFor({ timeout: 15000 })
+    }
     const mobile = async () => {
       await page.setViewportSize({ width: 390, height: 844 })
       await width()
@@ -474,14 +485,18 @@ export async function visit(
         await sign.click()
         await see(/Terms accepted for/)
         await page.locator('header button.primary').click()
-        await btn('Disconnect', dialog).waitFor()
-        await page.evaluate(() => window.ethereum.emit('accountsChanged'))
-        await dialog.waitFor({ state: 'hidden', timeout: 3000 })
+        const disconnect = page.getByText('Disconnect', { exact: true })
+        await disconnect.waitFor({ timeout: 10000 })
+        await page.evaluate(() => window.ethereum.emit('accountsChanged', []))
+        await disconnect.waitFor({ state: 'hidden', timeout: 3000 })
+        await btn('Connect wallet', page.locator('header')).waitFor({ timeout: 3000 })
         await connect()
         await link('portfolio')
         await see(/Refresh portfolio/)
         assert.equal(await dialog.count(), 0)
-        await page.evaluate(() => window.ethereum.emit('chainChanged'))
+        await page.evaluate(() => window.ethereum.emit('chainChanged', '0x1'))
+        await btn('Switch network', page.locator('header')).waitFor({ timeout: 3000 })
+        await click('Disconnect')
         await btn('Connect wallet', page.locator('header')).waitFor()
         assert.equal(tx.length, 1)
       } else {

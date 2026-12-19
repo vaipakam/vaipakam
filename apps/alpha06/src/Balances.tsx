@@ -1,3 +1,4 @@
+import { useWalletProvider } from './walletContext.ts'
 import { totals } from './claimPlan.ts'
 import type { Holding } from './protocol.ts'
 import { localTime } from './waitTime.ts'
@@ -21,6 +22,7 @@ export function Balances({
   refresh: string
   changed: () => void
 }) {
+  const selectedProvider = useWalletProvider()
   const positions = loans?.filter((l) => l.status === 1 && l.pending !== false)
   const unclaimed = positions?.every((l) => l.credits !== undefined)
     ? totals(positions.flatMap((l) => l.credits!))
@@ -41,7 +43,7 @@ export function Balances({
     let live = true
     set(undefined)
     fail(false)
-    balances(account, window.ethereum!)
+    balances(account, selectedProvider!)
       .then((v) => {
         if (live) set(v)
       })
@@ -51,7 +53,7 @@ export function Balances({
     return () => {
       live = false
     }
-  }, [account, refresh])
+  }, [account, refresh, selectedProvider])
   return (
     <>
       <div className="between section">

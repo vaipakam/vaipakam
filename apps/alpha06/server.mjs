@@ -15,13 +15,18 @@ createServer(async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff')
   res.setHeader('Referrer-Policy', 'no-referrer')
   if (path === '/api/market') return market(req, res)
+  res.setHeader('Content-Security-Policy', 'frame-ancestors https://app.safe.global')
+  if (path === '/manifest.json' || path === '/mark.svg') {
+    res.setHeader('Access-Control-Allow-Origin', 'https://app.safe.global')
+    res.setHeader('Vary', 'Origin')
+  }
   const file = path === '/' ? '/index.html' : path
-  if (/^\/(index\.html|mark\.svg|assets\/[\w.-]+\.(js|css))$/.test(file)) {
+  if (/^\/(index\.html|manifest\.json|mark\.svg|assets\/[\w.-]+\.(js|css))$/.test(file)) {
     try {
       const body = await readFile(new URL('./dist' + file, import.meta.url))
       res.setHeader(
         'Content-Type',
-        { html: 'text/html', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml' }[file.split('.').pop()],
+        { html: 'text/html', json: 'application/json', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml' }[file.split('.').pop()],
       )
       res.end(body)
       return

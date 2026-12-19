@@ -25,7 +25,7 @@ For every regression, add the smallest failing example under tests, then fix it.
 
 Install Foundry Anvil on PATH (tested with 1.7.1). Supply BASE_SEPOLIA_RPC_URL through the process environment using a provider with historical state at block 73702120. Run `npm run test:anvil`. A cold run may take several minutes and consume archive RPC quota. This is an opt-in integration test. It needs no wallet keys, live keeper or indexer.
 
-The runner starts a loopback-only Anvil. Three temporary accounts sign the direct trading and recovery flows. The instant scenario uses two historical wallets and a mock feed owner impersonated locally. The archive relay only forwards chain reads. The application runs without its live indexer. Never send the impersonation calls to a shared node.
+The runner starts a loopback-only Anvil. Allow up to ten minutes per local RPC call on a cold fork. Individual upstream reads retain their 30-second deadline. Three temporary accounts sign the direct trading and recovery flows. The instant scenario uses two historical wallets and a mock feed owner impersonated locally. The archive relay only forwards chain reads. The application runs without its live indexer. Never send the impersonation calls to a shared node.
 
 | Fork journey | What must happen |
 |---|---|
@@ -46,7 +46,7 @@ Each browser journey starts in a fresh Chromium profile on a snapshot of the sam
 
 | Browser journey | Checks |
 |---|---|
-| welcome | Retry a failed feed, search, watch a market, switch theme, open mobile help, defer and accept terms, switch accounts inside Wallet and reconnect, reset on chain change. |
+| welcome | Retry a failed feed, search, watch a market, switch theme, open mobile help, defer and accept terms, select Browser Wallet through ConnectKit, clear the account menu when the wallet disconnects, reconnect, then verify wrong-network recovery and disconnect. |
 | post, request | Reject an approval and retry a one-time offer. Check wallet refresh. Post a Due on request, verify the exclusive UTC cutoff and term on chain and cancel after the delay. |
 | atomic | Filter orders, open market tabs, refresh wallet orders, compare separate review with a 5.25% combined route and verify both loan IDs. |
 | createRule, rules, instant, returns | Reject 366 days, create a continuous rule, enable instant lending, reject a low APR cap on mobile, borrow at 5.5% and enable reinvestment. |
@@ -78,6 +78,21 @@ Repeat critical flows with real wallet prompts, both themes and target devices. 
 | Network failures | Disconnect during review, change chain, reject approval, delay the indexer and replace a transaction. Require a verified receipt before displaying success. |
 
 Record the branch, block, transaction links, observed amounts, remaining allowances and open positions. Never put credentials or authenticated RPC URLs in fixtures or logs.
+
+### Wallet picker regression checks
+
+- Build without a WalletConnect project ID. In a clean browser, open Connect wallet from the header and from an order review. Check the missing pairing notice, wallet setup help and dismissal without losing form inputs.
+- Build with an allowed project ID. Check WalletConnect on desktop and a mobile device. Pair on Base Sepolia and dismiss the picker without signing. Verify the active address and disconnect through the account menu.
+- With two extensions, select the one that does not own the default injected provider. Check Portfolio reads and review prompts on that provider. Change theme and verify the connection stays active.
+- Switch accounts or leave Base Sepolia during review. The old review must disappear. Reject the network switch and verify retry and disconnect remain available. Return to Base Sepolia and verify a fresh read. Disconnect and reload to check that no previous account is displayed.
+- Start with two authorized extensions. Before choosing one, emit connect and account events from either extension. Stay disconnected. After choosing one, ignore the other extension's events but follow changes from the chosen wallet. Repeat after disconnect, including an extension announced after page load.
+- Add the Alpha06 origin as a custom Safe app. Verify the manifest and icon load and the official frame connects its Base Sepolia account without a phone prompt. Select the address and disconnect from the Safe wallet dialog. Verify the portfolio closes and a later event or reload cannot silently reconnect. Outside a Safe session the regular ConnectKit menu remains available.
+- In a Safe frame with storage blocked, verify the browser storage guidance appears before wallet initialization. With storage available, Connect wallet must request the host Safe account directly without showing a phone QR code. An unrelated parent must never supply a Safe account.
+
+### Safe receipts
+
+- The access suite checks indexed and legacy Safe execution events, wrong Safe or proposal, failed execution, reverted outer calls, direct injected receipts and activity reconciliation by chain hash.
+- The fork suite runs a disposable single-owner Safe 1.4.1 approval through the app sender. It checks the executed token allowance and receipt participants, then restores the snapshot. The provider emulates Safe Apps hash mapping. Live multisig coordination still needs an actual Safe.
 
 ## Release approval
 

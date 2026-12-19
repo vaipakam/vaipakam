@@ -64,7 +64,6 @@ export async function direct(accounts: Address[], connect: (account: Address) =>
     assert.ok(!review.stop && !review.setup, review.stop || review.setup)
     await execute(review, console.log, false, review.band.outside)
   }
-  globalThis.window.ethereum = borrower.provider
   const { pair, provider } = borrower
   await visit('request', borrower, {
     onPosted: async () => {
@@ -119,7 +118,6 @@ export async function direct(accounts: Address[], connect: (account: Address) =>
   console.log('Atomic loans verified', ids)
   const id = Number(ids[0])
   await visit('lender', await connect(orders[0].owner.toLowerCase() === a.toLowerCase() ? a : b), { id })
-  globalThis.window.ethereum = provider
   await visit('reserves', borrower, { id })
   await visit('limits', borrower, { id })
   await visit('positions', borrower, { id })

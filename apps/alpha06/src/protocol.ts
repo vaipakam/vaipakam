@@ -67,11 +67,6 @@ import exposure from '@vaipakam/contracts/abis/CollateralConcentrationFacet.json
 import oracle from '@vaipakam/contracts/abis/OracleFacet.json'
 import { assets, exact, names, pairs, symbol, type Pair, type Quote } from './model.ts'
 
-declare global {
-  interface Window {
-    ethereum?: EIP1193Provider
-  }
-}
 export const diamond = deployments['84532'].diamond as Address
 export const explorer = 'https://sepolia.basescan.org'
 export type Trade = {
@@ -156,7 +151,7 @@ export function clients(provider: EIP1193Provider, account: Address) {
   const wallet = createWalletClient({ chain, transport, account })
   async function guard() {
     const [id, [current]] = await Promise.all([client.getChainId(), provider.request({ method: 'eth_accounts' })])
-    if (id !== chain.id || current?.toLowerCase() !== account.toLowerCase() || window.ethereum !== provider)
+    if (id !== chain.id || current?.toLowerCase() !== account.toLowerCase())
       throw Error('Wallet or network changed. Reconnect on Base Sepolia.')
   }
   async function latest() {

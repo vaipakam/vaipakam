@@ -1,3 +1,4 @@
+import { useWalletProvider } from './walletContext.ts'
 import { createContext, useState, useEffect } from 'react'
 import { ShieldCheck, ExternalLink } from 'lucide-react'
 import type { Address, Hex } from 'viem'
@@ -8,6 +9,7 @@ import { walletTerms, signTerms, explorer, type WalletTerms } from './protocol.t
 
 export const TermsContext = createContext<{ open: () => void; revision: number }>({ open: () => {}, revision: 0 })
 export function Welcome({ account, request, updated }: { account: Address; request: number; updated: () => void }) {
+  const selectedProvider = useWalletProvider()
   const [state, set] = useState<WalletTerms>()
   const [opened, show] = useState(false)
   const [failure, fail] = useState(false)
@@ -22,8 +24,8 @@ export function Welcome({ account, request, updated }: { account: Address; reque
     let timer: number | undefined
     async function check() {
       try {
-        if (!window.ethereum) throw Error()
-        const next = await walletTerms(account, window.ethereum)
+        if (!selectedProvider) throw Error()
+        const next = await walletTerms(account, selectedProvider)
         if (!live) return
         fail(false)
         set(next)
@@ -48,7 +50,7 @@ export function Welcome({ account, request, updated }: { account: Address; reque
       live = false
       clearTimeout(timer)
     }
-  }, [account, request, attempt, updated])
+  }, [account, request, attempt, updated, selectedProvider])
   const hash = state?.kind === 'pending' ? state.hash : receipt
   const link = hash && (
     <a href={explorer + '/tx/' + hash} target="_blank" rel="noreferrer">
