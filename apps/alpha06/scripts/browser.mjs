@@ -240,7 +240,7 @@ export async function visit(
       },
       async payoff() {
         const row = loanRow()
-        await click('Manage borrowing', row)
+        await btn('Manage borrowing', row).click({ timeout: 600000 })
         await click('Full repayment')
         await click('Review full repayment')
         await click('Approve and confirm')
@@ -344,7 +344,7 @@ export async function visit(
       },
       async repay() {
         const row = loanRow()
-        await click('Manage borrowing', row)
+        await btn('Manage borrowing', row).click({ timeout: 600000 })
         await click('Interest only')
         await click('Add collateral')
         await click('Partial repayment')

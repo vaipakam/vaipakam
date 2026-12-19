@@ -59,6 +59,10 @@ Each browser journey starts in a fresh Chromium profile on a snapshot of the sam
 
 To extend the suite, add a named visit in the fork rehearsal when its prerequisites are ready. Keep selectors tied to visible labels and scope them to the relevant order or loan. Assert an observable result after confirmation and check the expected write count. Add a branch check in scripts/verify.ts for the resulting chain state. Use a separate visit for mutually exclusive outcomes. No browser step should prepare state for a later one.
 
+## Live alert checks
+
+Compare the bell to Needs attention on both sides. Grant browser permission in an isolated profile, verify one generic notification for outstanding actions and none for an empty inbox. Compare My activity receipt blocks to the wallet RPC, including a terms-only wallet. Check /health/ingest and /keeper/steps on the indexer. Only a recent owner alert ledger scan indicates coverage. Browser notifications, subscription and actual remote delivery are separate checks.
+
 ## Additional device and deployment checks
 
 Repeat critical flows with real wallet prompts, both themes and target devices. The browser harness does not run a wallet extension, real price service, keeper, notification delivery or production indexer.
@@ -89,3 +93,9 @@ Record the branch, block, transaction links, observed amounts, remaining allowan
 
 - The access suite checks indexed and legacy Safe execution events, wrong Safe or proposal, failed execution, reverted outer calls, direct injected receipts and activity reconciliation by chain hash.
 - The fork suite runs a disposable single-owner Safe 1.4.1 approval through the app sender. It checks the executed token allowance and receipt participants, then restores the snapshot. The provider emulates Safe Apps hash mapping. Live multisig coordination still needs an actual Safe.
+
+## Release approval
+
+The existing workspace CI runs the offline suite and production build. Alpha06 checks also compares the PR head to its merge base. UI or service changes must include TESTING.md and a changed or new regression case. Reviewers must check that the test actually exercises the changed journey. A file check cannot determine relevance.
+
+For a release, run **Actions → Alpha06 checks → Run workflow** on main. Configure the alpha06-release environment for protected main only and provide its read-only BASE_SEPOLIA_RPC_URL secret. Record the green commit from the workflow summary. Promote only that commit. Run again after any change. PR jobs never need archive secrets. Cloudflare automatic builds run independently, so use manual promotion for production to enforce this process.

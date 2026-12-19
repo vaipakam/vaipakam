@@ -123,3 +123,12 @@ test('a partial payment adds a lender action until collected, then repayment rep
   assert.deepEqual(titles({ ...loan, status: 1, pending: true }), ['Claim borrower funds'])
   assert.deepEqual(titles({ ...loan, status: 1 }), [])
 })
+
+test('include wallet-only terms and withdrawal requests without claiming delivery', () => {
+  const events = ['TermsAccepted', 'VaultWithdrawRequested', 'VaultOutflow', 'Unknown'].map((kind, logIndex) => ({
+    kind, logIndex, loanId: null, offerId: null, chainId: 84532, blockAt: 55, txHash: '0x' + 'a'.repeat(64),
+  }))
+  const page = { wallet: '0xabc', chainId: 84532, events, walletComplete: true, nextBefore: null }
+  assert.deepEqual(personalEvents(page, page.wallet).map((e) => e.title), ['Terms accepted', 'Vault withdrawal requested', 'Vault balance updated'])
+  assert.throws(() => personalEvents(page, '0xdef'))
+})

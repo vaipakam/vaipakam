@@ -1,6 +1,7 @@
 import { assertGuardedWriteLanded, epochWriteGuard } from './epochFence';
 
 const passes = {
+  'owner alerts': 'protectedAccount',
   roll: 'matcher',
   topUp: 'standingInstructions',
   payments: 'standingInstructions',
