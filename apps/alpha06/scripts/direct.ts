@@ -20,7 +20,11 @@ import { register, signProof, security, setting } from '../src/protection.ts'
 import { balances, estimate, move } from '../src/funds.ts'
 import type { Position } from '../src/protocol.ts'
 type Session = { account: Address; provider: EIP1193Provider; pair: Pair }
-export type Visit = (stage: string, session: Session, fixture?: { orders?: Quote[]; id?: number }) => Promise<void>
+export type Visit = (
+  stage: string,
+  session: Session,
+  fixture?: { orders?: Quote[]; id?: number; other?: Address; proof?: string; onPosted?: () => Promise<void> },
+) => Promise<void>
 export async function direct(accounts: Address[], connect: (account: Address) => Promise<Session>, visit: Visit) {
   const [a, b, user] = accounts
   const amount = parseEther('100'),
@@ -57,7 +61,14 @@ export async function direct(accounts: Address[], connect: (account: Address) =>
     await execute(review, console.log, false, review.band.outside)
   }
   const { pair, provider } = await connect(user)
-  await visit('request', { pair, account: user, provider })
+  await visit('request', borrower, {
+    onPosted: async () => {
+      const { orders } = await inventory(user, provider)
+      assert.equal(orders.length, 1)
+      assert.ok(!orders[0].lender && orders[0].pair.id === pair.id)
+      assert.equal(orders[0].open, amount)
+    },
+  })
   // Let both offers pass the contract's minimum terms age.
   await provider.request({ method: 'anvil_mine', params: ['0x4', '0xa'] } as never)
   const { snapshot } = await recentOffers(user, provider, pair, [])
@@ -93,6 +104,8 @@ export async function direct(accounts: Address[], connect: (account: Address) =>
   const id = Number(ids[0])
   await visit('lender', await connect(orders[0].owner.toLowerCase() === a.toLowerCase() ? a : b), { id })
   globalThis.window.ethereum = provider
+  await visit('reserves', borrower, { id })
+  await visit('limits', borrower, { id })
   await visit('positions', { pair, account: user, provider }, { id })
   await refinance(
     { account: user, provider, pair, id, borrower: true },
@@ -101,10 +114,12 @@ export async function direct(accounts: Address[], connect: (account: Address) =>
     visit,
   )
   const backup = await connect(a)
+  await visit('backup', backup, { other: user })
   const challenge = await security(user, a, backup.provider)
   assert.ok(challenge)
   const proof = await signProof(challenge)
   const owner = await connect(user)
+  await visit('recovery', owner, { other: a, proof })
   const current = await security(user, user, owner.provider)
   assert.ok(current)
   await (await register(current, a, proof)).run(console.log)

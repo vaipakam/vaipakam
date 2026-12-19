@@ -3,7 +3,12 @@ import { existsSync } from 'node:fs'
 import { chromium } from 'playwright'
 
 const origin = 'https://alpha06.test'
-export async function visit(stage, { account, provider, pair }, { orders = [], id } = {}) {
+export async function visit(
+  bundle,
+  stage,
+  { account, provider, pair },
+  { orders = [], id, other, proof, onPosted } = {},
+) {
   const request = (method, params = []) => provider.request({ method, params })
   const block = await request('eth_getBlockByNumber', ['latest', false])
   const now = Number(block.timestamp) * 1000
@@ -68,7 +73,7 @@ export async function visit(stage, { account, provider, pair }, { orders = [], i
         return route.fulfill({ json: { offers, loans: [], time: now } })
       }
       if (!/^\/(?:assets\/[\w.-]+\.(?:js|css)|mark\.svg)?$/.test(u.pathname)) return route.abort()
-      return route.fulfill({ path: 'dist' + (u.pathname === '/' ? '/index.html' : u.pathname) })
+      return route.fulfill({ path: bundle + (u.pathname === '/' ? '/index.html' : u.pathname) })
     })
     await page.exposeBinding('walletRPC', async ({ frame }, { method, params }) => {
       if (frame !== page.mainFrame() || new URL(frame.url()).origin !== origin) throw Error('Unexpected wallet origin')
@@ -119,6 +124,63 @@ export async function visit(stage, { account, provider, pair }, { orders = [], i
     }
     // Each scenario starts on an isolated branch of the runner's fork.
     const scenarios = {
+      async backup() {
+        await click('Account protection')
+        await click('I’m a backup')
+        await dialog.getByLabel('Original account address').fill(account)
+        assert.ok(await btn('Check original account').isDisabled())
+        await dialog.getByLabel('Original account address').fill(other)
+        await click('Check original account')
+        await click('Sign backup proof')
+        await see(/Copy this proof/)
+        assert.match(await dialog.getByLabel('Backup proof').inputValue(), /^\d+\.0x[0-9a-f]+$/i)
+        assert.equal(tx.length, 0)
+      },
+      async recovery() {
+        await click('Account protection')
+        await dialog.getByText('Set up a recovery address').click()
+        await dialog.getByLabel('Backup wallet address').fill(other)
+        await dialog.getByLabel('Signed proof').fill('invalid')
+        await click('Verify and review')
+        await see('Check the backup address, signature and expiration.')
+        await dialog.getByLabel('Signed proof').fill(proof)
+        await click('Verify and review')
+        await see(/The first address waits/)
+        await click('Confirm in wallet')
+        await see('Confirmed. Check the updated details below.')
+        assert.equal(tx.length, 1)
+      },
+      async limits() {
+        await click('Convert or refinance', loanRow())
+        await click('Refinance', dialog)
+        const limit = btn('Review rate and date limits', dialog)
+        await limit.waitFor()
+        assert.ok(await limit.isDisabled())
+        await dialog.getByLabel('Latest new end').fill(new Date(now + 35 * 86400000).toISOString().slice(0, 10))
+        await limit.click()
+        await click('Confirm in wallet')
+        await see('Confirmed. Check the updated details below.')
+        await see(/Current limit/)
+        assert.equal(tx.length, 1)
+      },
+      async reserves() {
+        await click('Automate', loanRow())
+        await click('Reserves', dialog)
+        const amount = dialog.locator('input[inputmode=decimal]')
+        await amount.fill('10000')
+        assert.ok(await btn('Review deposit', dialog).isDisabled())
+        await amount.fill('10')
+        await click('Review deposit')
+        await click('Confirm in wallet')
+        await see(/Transaction confirmed/)
+        await see(/Payment · 10 mUSDC/)
+        await click('Release', dialog)
+        await amount.fill('10')
+        await click('Review release', dialog)
+        await click('Confirm in wallet')
+        await see(/Payment · 0 mUSDC/)
+        assert.equal(tx.length, 3)
+      },
       async request() {
         await click('Borrow', ticket)
         await click('Set rate', ticket)
@@ -128,6 +190,7 @@ export async function visit(stage, { account, provider, pair }, { orders = [], i
         await see(/Order posted\./)
         await close()
         await link('portfolio')
+        await onPosted()
         await click('Cancel order')
         await see(/five-minute cancellation delay/)
         // Only the runner can advance Anvil. The page has no mining methods.

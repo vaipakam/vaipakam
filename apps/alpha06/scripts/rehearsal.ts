@@ -1,3 +1,4 @@
+import { verified } from './verify.ts'
 import views from '@vaipakam/contracts/abis/LenderIntentViewFacet.json'
 import type { Abi } from 'viem'
 import { topUp } from './reserve.ts'
@@ -53,7 +54,7 @@ export async function run(url: string, browser?: Visit) {
     if (!browser) return
     const saved = await call('evm_snapshot')
     try {
-      await browser(stage, session, fixture)
+      await verified(browser, stage, session, fixture)
     } finally {
       assert.ok(await call('evm_revert', [saved]))
     }

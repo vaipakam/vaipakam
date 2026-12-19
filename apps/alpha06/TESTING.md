@@ -42,7 +42,7 @@ Keep the pinned block when reproducing a regression. Add a separate fixture when
 
 From this directory install Chromium once with `pnpm exec playwright install chromium`. The runner also accepts CHROMIUM_PATH or a system installation at /usr/bin/chromium. Use the same Anvil and archive setup as above. Run `npm run test:browser` for the production build and combined rehearsal, or `npm run test:release` to include offline regressions.
 
-Each browser journey starts in a fresh Chromium profile on a snapshot of the same fork. Playwright serves dist at a test origin, fixes the UI clock to fork time and injects a wallet for one account. The wallet sends signatures, simulations and writes to Anvil. Only the runner can advance blocks. The market endpoint uses local fixtures including offers read from the fork. External requests are blocked. This lets us test missing index data and pending updates without a live service. The runner checks successful receipts and uncaught page errors and restores the snapshot even on failure.
+Each browser journey starts in a fresh Chromium profile on a snapshot of the same fork. Playwright serves an isolated copy of dist at a test origin, fixes the UI clock to fork time and injects a wallet for one account. The wallet sends signatures, simulations and writes to Anvil. Only the runner can advance blocks. The market endpoint uses local fixtures including offers read from the fork. External requests are blocked. This lets us test missing index data and pending updates without a live service. The runner checks successful receipts, reads the resulting configuration, loan or balance back from the browser branch in scripts/verify.ts, checks for uncaught page errors and restores the snapshot even on failure.
 
 | Browser journey | Checks |
 |---|---|
@@ -51,11 +51,13 @@ Each browser journey starts in a fresh Chromium profile on a snapshot of the sam
 | atomic | Filter orders, open market tabs, refresh wallet orders, compare separate review with a 5.25% combined route and verify both loan IDs. |
 | createRule, rules, instant, returns | Reject 366 days, create a continuous rule, enable instant lending, reject a low APR cap on mobile, borrow at 5.5% and enable reinvestment. |
 | positions, lender | Check approvals, recovery setup screen, invalid reserve lookup, conversion and refinance screens, collateral protection, lender renewal, alerts and local confirmations with the indexer offline. |
+| reserves, limits | Reject excess deposits, fund and release a payment reserve, require an end date and confirm a refinance limit. |
+| backup, recovery | Reject the same account and an invalid proof. Sign as a backup, then register a valid proof from the fork setup as the owner. |
 | refinance | Reject an unknown request and fund the real replacement loan. |
 | repay, payoff, claim | Explore interest and collateral controls, pay part or all from the wallet, check activity and claim through the alert into the wallet. |
 | vault, release | Reject excess funds, queue a protected payout and confirm delivery after the delay. |
 
-To extend the suite, add a named visit in the fork rehearsal when its prerequisites are ready. Keep selectors tied to visible labels and scope them to the relevant order or loan. Assert an observable result after confirmation and check the expected write count. Use a separate visit for mutually exclusive outcomes. No browser step should prepare state for a later one.
+To extend the suite, add a named visit in the fork rehearsal when its prerequisites are ready. Keep selectors tied to visible labels and scope them to the relevant order or loan. Assert an observable result after confirmation and check the expected write count. Add a branch check in scripts/verify.ts for the resulting chain state. Use a separate visit for mutually exclusive outcomes. No browser step should prepare state for a later one.
 
 ## Additional device and deployment checks
 
