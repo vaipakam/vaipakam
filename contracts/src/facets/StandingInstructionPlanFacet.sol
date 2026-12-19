@@ -462,7 +462,7 @@ contract StandingInstructionPlanFacet {
         bool full;
         (v.spent, earliest, full) = LibRefill.usage(b);
         v.next = p.next;
-        if ((full || v.spent >= v.limits.daily) && earliest > v.next) v.next = earliest;
+        if ((full || (v.limits.daily != 0 && v.spent >= v.limits.daily)) && earliest > v.next) v.next = earliest;
         LibProtectedAccount.Core memory c = LibProtectedAccount.core(br.owner);
         if (p.limits.expires <= block.timestamp || p.version != br.settingsVersion || c.locked || c.retired ||
             p.vault != c.vault || p.lockCount != c.lockCount || br.instructions.topUpTriggerHf == 0 ||

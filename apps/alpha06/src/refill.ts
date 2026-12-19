@@ -1,12 +1,3 @@
-import { parseAbi } from 'viem'
-
-export const refillAbi = parseAbi([
-  'struct Limits {uint128 trigger; uint128 target; uint128 keep; uint128 maximum; uint128 daily; uint64 expires;}',
-  'struct RefillView {Limits limits; uint256 spendable; uint256 reserved; uint256 spent; uint256 amount; uint64 next; bool live; uint128 sharedDaily; uint128 sharedKeep;}',
-  'function previewRefill(uint256) view returns (RefillView)',
-  'function setRefill(uint256,Limits)',
-  'function revokeRefill(uint256)',
-])
 export type Limits = { trigger: bigint; target: bigint; keep: bigint; maximum: bigint; daily: bigint; expires: bigint }
 export type RefillView = {
   limits: Limits
@@ -33,5 +24,5 @@ export function preview(l: Limits, v: RefillView, now: bigint) {
     return null
   const amounts = [l.target - v.reserved, l.maximum, v.spendable - l.keep, l.daily - v.spent]
   const smallest = amounts.reduce((a, b) => (a < b ? a : b))
-  return v.reserved >= l.trigger || smallest <= 0n ? 0n : smallest
+  return v.next > now || v.reserved >= l.trigger || smallest <= 0n ? 0n : smallest
 }

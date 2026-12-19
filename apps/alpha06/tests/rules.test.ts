@@ -51,6 +51,7 @@ test('refills respect free funds, outstanding daily usage, expiry and the shared
     sharedKeep: 4n,
   }
   assert.equal(previewRefill(l, v, 10n), 3n)
+  assert.equal(previewRefill(l, { ...v, next: 20n }, 10n), 0n)
   assert.equal(previewRefill(l, { ...v, spent: 6n }, 10n), 0n)
   assert.equal(previewRefill(l, { ...v, spendable: 4n }, 10n), 0n)
   assert.equal(previewRefill(l, v, 99n), null)

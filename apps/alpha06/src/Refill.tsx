@@ -69,6 +69,7 @@ export function Refill({ s, review }: { s: State; review: (c: Change) => void })
   }
   const amount = preview(limits, v, s.time)
   const enabled = !!v.limits.expires
+  const cooling = v.next > s.time
   const describe = (l: typeof limits) =>
     'Borrowing #' +
     s.b +
@@ -122,6 +123,7 @@ export function Refill({ s, review }: { s: State; review: (c: Change) => void })
       ) : (
         <>
           <p>
+            {cooling && <>A previous refill limits spending until {date(v.next)}. </>}
             The minimum free balance and daily cap apply to all your {token} refill rules. At most one refill per
             borrowing per hour, 24 per asset per day. Revoke existing rules before changing shared limits.
           </p>

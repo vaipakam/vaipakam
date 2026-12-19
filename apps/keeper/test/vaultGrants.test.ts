@@ -16,3 +16,23 @@ test('refills require live permission and a positive on-chain amount', () => {
   expect(refillDue({ live: true, amount: 1n })).toBe(true);
   for (const x of [null, { live: true, amount: 0n }, { live: false, amount: 1n }]) expect(refillDue(x)).toBe(false);
 });
+
+import { runGrants } from '../src/vaultGrants';
+test('the sender budget permits both executor modes to reach the pause check', async () => {
+  for (const refill of [false, true]) {
+    let read = false;
+    const client = {
+      readContract: async () => {
+        read = true;
+        return true;
+      },
+    };
+    await runGrants(
+      84532,
+      '0x0000000000000000000000000000000000000001',
+      { client, readClient: client, sendDeadline: Date.now() + 600000 } as unknown as Parameters<typeof runGrants>[2],
+      refill,
+    );
+    expect(read).toBe(true);
+  }
+});

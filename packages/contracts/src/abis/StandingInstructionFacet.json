@@ -217,6 +217,19 @@
   },
   {
     "type": "function",
+    "name": "revokeRefill",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "runCollateralTopUp",
     "inputs": [
       {
@@ -236,6 +249,69 @@
         "name": "borrowingId",
         "type": "uint256",
         "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "runRefill",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "setRefill",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "limits",
+        "type": "tuple",
+        "internalType": "struct LibRefill.Limits",
+        "components": [
+          {
+            "name": "trigger",
+            "type": "uint128",
+            "internalType": "uint128"
+          },
+          {
+            "name": "target",
+            "type": "uint128",
+            "internalType": "uint128"
+          },
+          {
+            "name": "keep",
+            "type": "uint128",
+            "internalType": "uint128"
+          },
+          {
+            "name": "maximum",
+            "type": "uint128",
+            "internalType": "uint128"
+          },
+          {
+            "name": "daily",
+            "type": "uint128",
+            "internalType": "uint128"
+          },
+          {
+            "name": "expires",
+            "type": "uint64",
+            "internalType": "uint64"
+          }
+        ]
       }
     ],
     "outputs": [],

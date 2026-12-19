@@ -1,4 +1,4 @@
-import { refillAbi, type RefillView } from "./refill.ts"
+import type { RefillView } from "./refill.ts"
 import settings from '@vaipakam/contracts/abis/AutoLifecycleSettingsFacet.json'
 import lifecycle from '@vaipakam/contracts/abis/AutoLifecycleFacet.json'
 import borrowing from '@vaipakam/contracts/abis/BorrowingFacet.json'
@@ -12,7 +12,6 @@ import { assets, pairs } from './model.ts'
 import { clients, diamond, sender, type Position, type Progress, type LiveLoan } from './protocol.ts'
 import type { Rules, Bounds, Caps } from './rules.ts'
 const abi = [
-  ...refillAbi,
   ...parseAbi(['function paused() view returns (bool)', 'function getAutoExtendEnabled() view returns (bool)']),
   ...settings,
   ...lifecycle,

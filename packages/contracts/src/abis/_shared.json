@@ -2060,5 +2060,10 @@
 {"type":"error","name":"RateRangeEmpty","inputs":[{"name":"floorBps","type":"uint256","internalType":"uint256"},{"name":"ceilingBps","type":"uint256","internalType":"uint256"}]},
 {"type":"error","name":"FlashLoanInProgress","inputs":[]},
 {"type":"error","name":"FunctionDoesNotExist","inputs":[]},
-{"type":"error","name":"NativeCoinRefused","inputs":[{"name":"from","type":"address","internalType":"address"},{"name":"amount","type":"uint256","internalType":"uint256"}]}
+{"type":"error","name":"NativeCoinRefused","inputs":[{"name":"from","type":"address","internalType":"address"},{"name":"amount","type":"uint256","internalType":"uint256"}]},
+{"type":"event","name":"AutoClaimChanged","inputs":[{"name":"loanId","type":"uint256","indexed":true,"internalType":"uint256"},{"name":"borrower","type":"bool","indexed":true,"internalType":"bool"},{"name":"owner","type":"address","indexed":true,"internalType":"address"},{"name":"enabled","type":"bool","indexed":false,"internalType":"bool"}],"anonymous":false},
+{"type":"error","name":"AutoClaimUnavailable","inputs":[]},
+{"type":"event","name":"RefillChanged","inputs":[{"name":"borrowingId","type":"uint256","indexed":true,"internalType":"uint256"},{"name":"owner","type":"address","indexed":true,"internalType":"address"},{"name":"enabled","type":"bool","indexed":false,"internalType":"bool"}],"anonymous":false},
+{"type":"event","name":"ReserveRefilled","inputs":[{"name":"borrowingId","type":"uint256","indexed":true,"internalType":"uint256"},{"name":"owner","type":"address","indexed":true,"internalType":"address"},{"name":"asset","type":"address","indexed":true,"internalType":"address"},{"name":"amount","type":"uint256","indexed":false,"internalType":"uint256"},{"name":"balance","type":"uint256","indexed":false,"internalType":"uint256"}],"anonymous":false},
+{"type":"error","name":"RefillUnavailable","inputs":[]}
 ]
