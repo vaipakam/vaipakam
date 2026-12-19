@@ -2,9 +2,9 @@ import { requireWalletSelection } from './explicitWallet.ts'
 import { WalletContext } from './walletContext.ts'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ConnectKitProvider, getDefaultConfig, useModal } from 'connectkit'
-import { useSyncExternalStore, type ReactNode } from 'react'
-import { createConfig, http, useConnect, useDisconnect, useSwitchChain, WagmiProvider } from 'wagmi'
-import { getAccount, watchAccount } from 'wagmi/actions'
+import { useEffect, useSyncExternalStore, type ReactNode } from 'react'
+import { createConfig, http, useAccount, useConnect, useDisconnect, useSwitchChain, WagmiProvider } from 'wagmi'
+import { getAccount, reconnect, watchAccount } from 'wagmi/actions'
 import { baseSepolia } from 'wagmi/chains'
 import { coinbaseWallet, injected, safe, walletConnect } from 'wagmi/connectors'
 import { createWalletSession } from './walletSession.ts'
@@ -54,6 +54,7 @@ const config = createConfig(
   }),
 )
 requireWalletSelection(config)
+const host = framed ? config.connectors.find((connector) => connector.type === 'safe') : undefined
 const queryClient = new QueryClient()
 const session = createWalletSession()
 function selectWallet(account = getAccount(config)) {
@@ -83,6 +84,11 @@ export function WalletRoot({ children }: { children: ReactNode }) {
 }
 
 export function WalletPicker({ light, children }: { light: boolean; children: ReactNode }) {
+  // Only the official Safe parent can answer the SDK handshake. Reconnect
+  // checks Safe's disconnect shim and never probes an extension here.
+  useEffect(() => {
+    if (host) void reconnect(config, { connectors: [host] })
+  }, [])
   const { generation, provider } = useSyncExternalStore(session.subscribe, session.snapshot)
   return (
     <ConnectKitProvider
@@ -107,17 +113,18 @@ export function useWallet() {
   const { account, status, safe } = useSyncExternalStore(session.subscribe, session.snapshot)
   const { setOpen } = useModal()
   const { disconnect } = useDisconnect()
-  const { connect: choose, connectors, isPending: opening, error: openError } = useConnect()
+  const { isConnecting, isReconnecting } = useAccount()
+  const joiningHost = !!host && (isConnecting || isReconnecting)
+  const { connect: choose, isPending: opening, error: openError } = useConnect()
   // ConnectKit's Safe tile starts mobile pairing. Inside Safe the user
   // explicitly connects the host account through the origin-checked SDK.
-  const host = framed ? connectors.find((connector) => connector.type === 'safe') : undefined
   const { switchChain, isPending, error } = useSwitchChain()
   function connect() {
-    if (isPending || opening || status === 'checking') return
+    if (isPending || opening || joiningHost || status === 'checking') return
     if (status === 'switch') switchChain({ chainId: baseSepolia.id })
     else if (status === 'failed') selectWallet()
     else if (host && !account) choose({ connector: host })
     else setOpen(true)
   }
-  return { account, status, safe, connect, disconnect, isPending: isPending || opening, error, openError }
+  return { account, status, safe, connect, disconnect, isPending: isPending || opening || joiningHost, error, openError }
 }

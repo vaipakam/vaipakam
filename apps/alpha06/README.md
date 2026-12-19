@@ -18,7 +18,7 @@ Portfolio → Auto-lend lets the connected lender manage fixed APR floors, share
 
 ### Wallet connection
 
-Alpha06 uses the ConnectKit picker and wagmi connectors from apps/app, restricted to Base Sepolia. Select a wallet explicitly on each visit. Inside Safe, Connect wallet requests the host Safe account directly. Allow site storage in the frame to load the wallet tools. The selected provider handles protocol reads and signature requests. Switching the account, connector or chain clears open reviews. Select the connected address to disconnect.
+Alpha06 uses the ConnectKit picker and wagmi connectors from apps/app, restricted to Base Sepolia. In a normal browser, select a wallet explicitly on each visit. The official Safe app can load the custom app manifest and connect its host account automatically. After disconnecting, select Connect wallet to rejoin. Allow site storage in the frame to load the wallet tools. The selected provider handles protocol reads and signature requests. Switching the account, connector or chain clears open reviews. Select the connected address to disconnect.
 
 To enable WalletConnect QR codes and mobile links, set the public build variable `VITE_WALLETCONNECT_PROJECT_ID` in the Alpha06 Workers Builds environment or a local `.env.local`. Allow the deployment origin (including `https://alpha06.vaipakam.com`) in the WalletConnect project and rebuild. A Worker runtime binding alone does not configure the browser bundle. Without an ID the picker explains the limitation and still offers available extensions and Coinbase Wallet. Safe is available inside the official Safe app frame.
 
