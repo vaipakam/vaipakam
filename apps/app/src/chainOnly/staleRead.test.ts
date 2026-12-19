@@ -107,4 +107,26 @@ describe('a read sent before a read-again (#4431, Codex #4636 r4)', () => {
     await expect(fenced.request({ method: 'eth_sendRawTransaction', params: ['0x00'] })).resolves.toBe('0xabc');
     expect(calls).toBe(1);
   });
+
+  it('a wallet attempt that fails after a read-again never reaches the public endpoint (Codex #4636 r10)', async () => {
+    let publicCalls = 0;
+    const pub = custom({
+      request: async () => {
+        publicCalls += 1;
+        return '0x9';
+      },
+    });
+    const c = client(9105, pub, true);
+    // The old wallet holds the read, then rejects it after the account changes.
+    const held: Array<(e: Error) => void> = [];
+    const oldWallet = { request: () => new Promise((_, reject) => held.push(reject)) };
+    setWalletReadSource({ provider: oldWallet, chainId: 9105, account: ACCOUNT });
+    const before = c.getBlockNumber();
+    await vi.waitFor(() => expect(held).toHaveLength(1));
+    setWalletReadSource({ provider: WALLET, chainId: 9105, account: `0x${'02'.repeat(20)}` });
+    held[0](new Error('wallet gone'));
+    await expect(before).resolves.toBe(2n);
+    expect(publicCalls).toBe(0);
+    expect(publicReadMethods(9105)).toEqual([]);
+  });
 });
