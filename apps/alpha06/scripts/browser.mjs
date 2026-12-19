@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
+import { toFunctionSelector } from 'viem'
 import { chromium } from 'playwright'
 
 const origin = 'https://alpha06.test'
@@ -41,6 +42,8 @@ export async function visit(
     let offline = stage === 'welcome',
       reject = false
     const tx = []
+    const ageSelector = toFunctionSelector('getMinTermsAgeSec()')
+    let refuseAgeRead = false
     await page.clock.setFixedTime(new Date(now))
     await page.routeWebSocket('**/*', (ws) => ws.close())
     await page.route('**/*', async (route) => {
@@ -94,6 +97,10 @@ export async function visit(
         errors.push('Unexpected method ' + method)
         throw Error('Unexpected wallet method')
       }
+      // Exercise recovery before any signature. Only the isolated page can
+      // encounter this failure. Recheck must read the actual fork value.
+      if (refuseAgeRead && method === 'eth_call' && params[0].data === ageSelector)
+        throw Error('Test funding window read unavailable')
       const result = await request(method, params)
       if (method === 'eth_sendTransaction') tx.push(result)
       return result
@@ -191,15 +198,37 @@ export async function visit(
         assert.equal(tx.length, 3)
       },
       async request() {
+        // The wallet header connects before the ticket finishes checking
+        // permissions and inserts the minimum-fill and collateral controls.
+        await ticket
+          .getByText('Market access ready', { exact: true })
+          .or(ticket.getByText('Risk checks off', { exact: true }))
+          .waitFor()
         await click('Borrow', ticket)
         await click('Set rate', ticket)
         await fill('100', '0.08')
-        await click('Due on',ticket)
-        await see(/min left/,ticket)
+        await click('Due on', ticket)
+        await ticket.getByText(/min left/).waitFor()
         await width()
-        await see(/Funding today only/)
-        await click('Review request')
-        await see(/Funding must arrive before/,dialog)
+        await ticket.getByText(/Funding today only/).waitFor()
+        refuseAgeRead = true
+        await click('Review request', ticket)
+        const review = page.getByRole('dialog', { name: 'Review request', exact: true })
+        await review.waitFor()
+        const recheck = btn('Recheck', review)
+        await recheck.waitFor()
+        assert.ok(await review.getByRole('alert').isVisible())
+        assert.equal(await btn('Confirm order', review).count(), 0)
+        assert.equal(tx.length, 0)
+        refuseAgeRead = false
+        await recheck.click()
+        const confirm = btn('Confirm order', review)
+        await confirm.or(recheck).waitFor()
+        assert.ok(await confirm.isVisible(), 'Request review blocked after rechecking the funding window')
+        const midnight = new Date(now)
+        midnight.setUTCHours(24, 0, 0, 0)
+        const cutoff = midnight.toISOString().slice(0, 16).replace('T', ' ') + ' UTC'
+        assert.ok(await review.getByText('Funding must arrive before ' + cutoff).isVisible())
         await agree('Confirm order')
         await see(/Order posted\./)
         await close()
