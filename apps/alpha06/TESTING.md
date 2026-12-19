@@ -103,3 +103,5 @@ For a release, run **Actions → Alpha06 checks → Run workflow** on main. Conf
 Date discovery checks grouped direct amounts, expiry and self exclusion in planning.test.ts. Check the UTC countdown, an expired borrower draft, funding shortfall and keyboard focus return in review.
 
 Claims tests cover payout totals, unavailable estimates, collected positions and account-local destination preferences. Verify a protected queue and a separate review for remaining positions beyond eight.
+
+Reserve scenarios exercise empty, partial, full and disabled protection in rules.test.ts. Check the automation action clears after funding in actions.test.ts. Review deposits separately from free vault collateral.

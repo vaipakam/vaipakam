@@ -198,6 +198,31 @@ function Reserves({ s, review }: Props) {
         <br />
         Collateral · {exact(s.reserve?.collateralReserve ?? 0n)} {s.pair.pledge}
       </p>
+      {s.cushion && (
+        <section className="panel pad">
+          <strong>Shared collateral reserve · {s.cushion.gap ? 'Below estimate' : 'Covers estimate'}</strong>
+          <p>
+            Estimated {exact(s.cushion.target)} {s.pair.pledge} for one top-up per loan from trigger to target at
+            unchanged debt. A larger price drop or delays can still cause liquidation.
+          </p>
+          {s.cushion.gap > 0n && (
+            <>
+              <p>
+                Short by {exact(s.cushion.gap)} {s.pair.pledge}. Wallet · {exact(s.funds[1].balance)} {s.pair.pledge}
+              </p>
+              <button
+                onClick={() => {
+                  pick(1)
+                  toggle(false)
+                  set(exact(s.cushion!.gap))
+                }}
+              >
+                Use estimated shortfall
+              </button>
+            </>
+          )}
+        </section>
+      )}
       <div className="switch">
         {['Payment', 'Collateral'].map((t, i) => (
           <button
@@ -347,6 +372,12 @@ function Protection({ s, review }: Props) {
       )}
       {due && <p>Up to one day early (86,400 seconds). Zero starts at maturity.</p>}
       <h3>Collateral protection</h3>
+      {!!old?.topUpTriggerHf &&
+        (s.cushion ? (
+          s.cushion.gap > 0n && <p className="risk">Reserve below estimate. Open Reserves to review a refill.</p>
+        ) : (
+          <p>Shared reserve estimate unavailable.</p>
+        ))}
       <p>
         Reserved · {exact(v?.collateralReserve ?? 0n)} {s.pair.pledge}. The lowest health gets priority. Funds become
         collateral only when applied and can be liquidated.

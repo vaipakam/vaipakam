@@ -35,3 +35,12 @@ test('renewals preserve zero consent, exact fee and UTC end date', () => {
   ])
     assert.equal(limits(a, b, d, f, 0n), undefined)
 })
+
+import { cushion } from '../src/rules.ts'
+test('one reserve covers all members with per-loan rounding', () => {
+  const rule = { topUpTriggerHf: 120n, topUpTargetHf: 150n }
+  assert.deepEqual(cushion([5n, 5n], rule, 1n), { target: 4n, gap: 3n })
+  assert.equal(cushion([5n, 5n], rule, 4n)?.gap, 0n)
+  assert.equal(cushion([5n], rule, 0n)?.gap, 2n)
+  assert.equal(cushion([5n], { ...rule, topUpTriggerHf: 0n }, 0n), undefined)
+})

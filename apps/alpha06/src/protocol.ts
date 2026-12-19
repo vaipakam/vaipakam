@@ -1,3 +1,4 @@
+import { cushion, type Rules } from './rules.ts'
 import { usable, type Schedule } from './calendar.ts'
 import { encodeFunctionData } from 'viem'
 import valuation from '@vaipakam/contracts/abis/NumeraireValueFacet.json'
@@ -907,6 +908,8 @@ export type Holding = Position & {
   payoff?: bigint
   gross?: bigint
   held?: bigint
+  reserveGroup?: bigint
+  reserveLow?: boolean
   paymentState?: string | null
   collect?: boolean
 }
@@ -982,6 +985,7 @@ export async function inventory(account: Address, provider: EIP1193Provider) {
     }
     if (start + limit >= total) break
   }
+  const protectedLoans = new Map<bigint, Holding[]>()
   // Bound each wallet request and keep missing price reads distinct from zero.
   for (let start = 0; start < loans.length; start += 10) {
     const slice = loans.slice(start, start + 10)
@@ -1034,7 +1038,10 @@ export async function inventory(account: Address, provider: EIP1193Provider) {
       if (l.borrower && l.status === 0) {
         const group = value<bigint>(8)
         if (group === 0n) l.paymentState = null
-        else if (group !== undefined) groups.set(group, [...(groups.get(group) ?? []), l])
+        else if (group !== undefined) {
+          groups.set(group, [...(groups.get(group) ?? []), l])
+          protectedLoans.set(group, [...(protectedLoans.get(group) ?? []), l])
+        }
       }
       l.hf = value<bigint>(0)
       l.ltv = value<bigint>(1)
@@ -1062,6 +1069,38 @@ export async function inventory(account: Address, provider: EIP1193Provider) {
         if (plan) for (const loan of members) loan.paymentState = paymentState(plan, BigInt(loan.id))
       })
     }
+  }
+  const entries = [...protectedLoans]
+  for (let start = 0; start < entries.length; start += 10) {
+    const groups = entries.slice(start, start + 10)
+    const result = await client
+      .multicall({
+        blockNumber: block.number,
+        contracts: groups.map(([group]) => ({
+          address: diamond,
+          abi: instructionsPlan as Abi,
+          functionName: 'getBorrowingReserve',
+          args: [group, account],
+        })),
+      })
+      .catch(() => [])
+    groups.forEach(([group, members], i) => {
+      const v = result[i]?.result as
+        { owner: Address; collateralAsset: Address; collateralReserve: bigint; instructions: Rules } | undefined
+      const first = members[0]
+      first.reserveGroup = group
+      if (
+        !v ||
+        v.owner.toLowerCase() !== account.toLowerCase() ||
+        members.some((m) => symbol(v.collateralAsset) !== m.pair.pledge)
+      )
+        return
+      first.reserveLow = !!cushion(
+        members.map((m) => m.collateral),
+        v.instructions,
+        v.collateralReserve,
+      )?.gap
+    })
   }
   await guard()
   return { loans, orders, time: block.timestamp }

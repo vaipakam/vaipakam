@@ -70,6 +70,8 @@ export function walletActions(loans: Holding[], orders: HeldOffer[], now: bigint
           notice = at && deadline(at, now)
         if (notice) add((at === l.checkpoint ? 'Interest · ' : 'Loan · ') + notice, at <= now ? 0 : 2, at)
         if (l.borrower) {
+          if (l.reserveGroup && l.reserveLow === undefined) missing.push('collateral reserve')
+          if (l.reserveLow) add('Shared collateral reserve below estimate', 1, undefined, true)
           if (l.paymentState === undefined) missing.push('automatic payment')
           else if (l.paymentState) add(l.paymentState, 1, undefined, true)
         }

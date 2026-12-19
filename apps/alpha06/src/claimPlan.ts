@@ -86,7 +86,11 @@ export function payoutSummary(rows: ClaimRow[]) {
   }
 }
 
-export function preference(account: string, fallback: 'vault' | 'wallet', save?: 'vault' | 'wallet' | 'forget') {
+export function preference(
+  account: string,
+  fallback: 'vault' | 'wallet',
+  save?: 'vault' | 'wallet' | 'forget',
+): { mode: 'wallet' | 'vault'; remember: boolean } {
   const key = 'alpha06.claim.84532.' + account.toLowerCase()
   try {
     if (save === 'forget') localStorage.removeItem(key)
