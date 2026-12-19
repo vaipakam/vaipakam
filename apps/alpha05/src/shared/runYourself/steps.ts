@@ -89,6 +89,9 @@ export const ON_PLAN: Readonly<Record<OnPlanStep, { signature: string; pass: str
  *  anyone, so it belongs on the loan's page; until that part builds its
  *  due time and preview, it is listed here rather than offered. */
 export const LATER: Readonly<Record<string, string>> = {
+  // Dedicated permission reviews and previews are currently provided in Alpha06.
+  'StandingInstructionFacet.runRefill(uint256)': 'standingInstructions',
+  'ClaimFacet.runAutoClaim(uint256,bool)': 'standingInstructions',
   'AutoLifecycleFacet.extendLoanInPlace(uint256)': 'autoLifecycle',
 };
 

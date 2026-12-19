@@ -3866,6 +3866,14 @@ export const copy = {
         yes: B('The automation default for new loans was switched on.'),
         no: B('The automation default for new loans was switched off.'),
       },
+      AutoClaimChanged: {
+        yes: B('Automatic claims to the vault were enabled for a position.'),
+        no: B('Automatic claims to the vault were disabled for a position.'),
+      },
+      RefillChanged: {
+        yes: B('Automatic reserve refills were enabled.'),
+        no: B('Automatic reserve refills were disabled.'),
+      },
       ClaimRetryExecuted: {
         yes: B('A retried sale of a loan’s collateral went through; the proceeds go to the parties.'),
         no: B('A retried sale of a loan’s collateral did not go through; the collateral is settled as it is.'),
@@ -4253,6 +4261,9 @@ export const copy = {
       StandingInstructionAttemptFailed: B('A standing instruction was tried on a loan and did not go through; that loan was skipped.'),
       StandingInstructionSkipped: B('A standing instruction on a loan could not run this time.'),
       StandingInstructionsCleared: B('A loan’s standing instructions were removed.'),
+      AutoClaimChanged: B('The automatic claim settings changed.'),
+      RefillChanged: B('The reserve refill settings changed.'),
+      ReserveRefilled: B('Vault funds replenished the collateral reserve.'),
       StandingInstructionsSet: B('A loan’s standing instructions were set.'),
       SwapAdapterAttempted: B('A sale route was tried.'),
       SwapAdapterSucceeded: B('A sale route succeeded.'),
