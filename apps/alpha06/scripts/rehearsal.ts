@@ -27,6 +27,11 @@ export async function run(url: string) {
     const provider = {
       request: async ({ method, params }: any) => {
         if (method === 'eth_accounts') return [account]
+        // Emulate wallet gas headroom for calls without an explicit gas limit.
+        if (method === 'eth_sendTransaction' && !params[0].gas) {
+          const estimate = BigInt(await call('eth_estimateGas', params))
+          params[0].gas = '0x' + (estimate * 12n / 10n + 20000n).toString(16)
+        }
         return call(method, params ?? [])
       },
     } as EIP1193Provider
@@ -34,6 +39,8 @@ export async function run(url: string) {
     return { account, provider, pair }
   }
   const before = await call('evm_snapshot')
+  // Keep interest accrual and activation independent of archive response latency.
+  await call('anvil_setBlockTimestampInterval', [10])
   const weth = () =>
     c.readContract({ address: assets.WETH, abi: erc20Abi, functionName: 'balanceOf', args: [borrower] })
   const original = await weth()
@@ -60,7 +67,6 @@ export async function run(url: string) {
   if (p.consent.fills || p.reason) throw Error('Unexpected lender setup')
   console.log('Initial eligibility and opt-in verified')
   await changePermission(l, p, console.log)
-  await call('evm_increaseTime', [10])
   await call('evm_mine')
   const b = await connect(borrower)
   const hash = await call('eth_sendTransaction', [
