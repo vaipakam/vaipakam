@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibAutoClaim} from "../libraries/LibAutoClaim.sol";
+import {LibTerms} from "../libraries/LibTerms.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLenderSide} from "../libraries/LibLenderSide.sol";
@@ -19,7 +21,7 @@ import {LenderIntentFacet} from "./LenderIntentFacet.sol";
 import {InteractionRewardsFacet} from "./InteractionRewardsFacet.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
-import {DiamondPausable} from "../libraries/LibPausable.sol";
+import {DiamondPausable, LibPausable} from "../libraries/LibPausable.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {VaipakamNFTFacet} from "./VaipakamNFTFacet.sol";
 import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
@@ -179,7 +181,7 @@ contract ClaimFacet is
         // distributed as recorded by the original liquidation. Phase
         // 7a default behaviour for lenders who don't bring quotes.
         LibSwap.AdapterCall[] memory empty = new LibSwap.AdapterCall[](0);
-        _claimAsLenderImpl(loanId, empty);
+        _claimAsLenderImpl(loanId, empty, msg.sender);
     }
 
     /**
@@ -218,7 +220,7 @@ contract ClaimFacet is
                 data: retryCalls[i].data
             });
         }
-        _claimAsLenderImpl(loanId, copied);
+        _claimAsLenderImpl(loanId, copied, msg.sender);
     }
 
     // ─── #3629 — mid-loan claims of held payments ────────────────────────────
@@ -290,20 +292,21 @@ contract ClaimFacet is
 
     function _claimAsLenderImpl(
         uint256 loanId,
-        LibSwap.AdapterCall[] memory retryCalls
+        LibSwap.AdapterCall[] memory retryCalls,
+        address claimant
     ) internal {
-        // Tier-1 sanctions gate. Funds flow OUT to msg.sender on
+        // Tier-1 sanctions gate. Funds flow OUT to claimant on
         // claim — bright-line OFAC violation if the recipient is
         // sanctioned. See `LibVaipakam.isSanctionedAddress` policy
         // block for the full Tier-1/Tier-2 split. No-op when the
         // oracle is unset.
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam._assertNotSanctioned(claimant);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
 
         // #821 — the FREEZE is enforced by the position-NFT transfer restriction
         // (a flagged wallet can't move a position in or out of itself) plus the
-        // `msg.sender` screen above (a flagged holder can't call claim). No
+        // `claimant` screen above (a flagged holder can't call claim). No
         // stored-`loan.lender` screen here: for NFT-rental loans the close-out
         // does NOT consolidate the stored field (`_isExcludedLive` skips
         // non-ERC-20), so a stale `loan.lender` left by a LEGITIMATE pre-flag
@@ -341,7 +344,7 @@ contract ClaimFacet is
         // If this lender side was frozen at close-out because the intended
         // recipient (the current holder then) was affirmatively sanctions-flagged,
         // the release must pass a FAIL-CLOSED screen on the RECORDED frozen
-        // claimant — not merely the fail-open `msg.sender` screen above. This
+        // claimant — not merely the fail-open `claimant` screen above. This
         // keeps a confirmed freeze from silently lifting during a sanctions-oracle
         // outage AND defeats the transfer-during-outage laundering vector (the
         // funds unlock only once the recorded party is proven de-listed, whoever
@@ -377,13 +380,13 @@ contract ClaimFacet is
         // EC-007 — verify lender position-NFT ownership BEFORE the
         // claim-time fallback resolution. `_resolveFallbackIfActive`
         // runs the internal-match auto-dispatch, which pays the 1%
-        // matcher bonus to `msg.sender`. Gating ownership here keeps
+        // matcher bonus to `claimant`. Gating ownership here keeps
         // `claimAsLender` / `claimAsLenderWithRetry` lender-owner-only,
         // so a third party cannot call the claim entry point purely to
         // trigger the match and skim the matcher incentive. (Without
         // this, the `fullyResolved` early-return path below would
         // bypass the post-resolution ownership check entirely.)
-        LibAuth.requireLenderNftOwner(loan);
+        LibAuth.requirePositionManager(loan.lenderTokenId, claimant);
 
         // README §7 lines 147–151: if this loan fell back to the claim-time
         // settlement path, attempt one more liquidation before paying the
@@ -395,7 +398,7 @@ contract ClaimFacet is
             // discarded. A full claim-time internal match now RECORDS the
             // matched proceeds as a lender claim (it no longer deletes the
             // record), so we always fall through to the standard payout
-            // below, which pays `msg.sender` (the verified NFT owner /
+            // below, which pays `claimant` (the verified NFT owner /
             // matcher), burns the lender NFT, and settles. The old early
             // `return` existed only to dodge a `NothingToClaim()` revert on
             // the then-deleted record — no longer a risk. The status-gated
@@ -674,7 +677,7 @@ contract ClaimFacet is
 
         emit LenderFundsClaimed(
             loanId,
-            msg.sender,
+            claimant,
             claim.asset,
             claim.amount,
             // §3.11 — newBothClaimed signals "loan is about to settle and
@@ -726,14 +729,18 @@ contract ClaimFacet is
     function claimAsBorrower(
         uint256 loanId
     ) external nonReentrant whenNotPaused {
+        _claimAsBorrowerImpl(loanId, msg.sender);
+    }
+
+    function _claimAsBorrowerImpl(uint256 loanId, address claimant) private {
         // Tier-1 sanctions gate. Same reasoning as claimAsLender —
-        // funds flow OUT to msg.sender; sanctioned recipient blocked.
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        // funds flow OUT to claimant; sanctioned recipient blocked.
+        LibVaipakam._assertNotSanctioned(claimant);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
 
         // #821 — the FREEZE is the position-NFT transfer restriction plus the
-        // `msg.sender` screen below (a flagged wallet can't hold/claim a borrower
+        // `claimant` screen below (a flagged wallet can't hold/claim a borrower
         // position). No stored-`loan.borrower` screen: for NFT-rental / non-ERC-20
         // loans the close-out doesn't consolidate the stored field, so a stale
         // `loan.borrower` from a LEGITIMATE pre-flag transfer would wrongly freeze
@@ -802,7 +809,7 @@ contract ClaimFacet is
         uint256 surplusAmt = surplusClaim.claimed ? 0 : surplusClaim.amount;
 
         // Verify caller owns the borrower's Vaipakam position NFT
-        LibAuth.requireBorrowerNftOwner(loan);
+        LibAuth.requirePositionManager(loan.borrowerTokenId, claimant);
 
         // Mark claimed before transfer to prevent re-entrancy
         claim.claimed = true;
@@ -895,7 +902,7 @@ contract ClaimFacet is
 
         // #954 (Codex #981 P2) — pay out the frozen swap-surplus principal. It was
         // parked in `loan.borrower`'s vault for the current holder because the
-        // holder was sanctioned when `swapToRepayFull` closed; `msg.sender` is the
+        // holder was sanctioned when `swapToRepayFull` closed; `claimant` is the
         // now-delisted, sanctions-screened current NFT holder. Marked claimed
         // BEFORE the withdraw (reentrancy) and run inside the move-out exemption
         // armed above; its VPFI reservation (if any) was released at
@@ -908,7 +915,7 @@ contract ClaimFacet is
             // from the collateral `BorrowerFundsClaimed` below (a claim can owe
             // BOTH lanes in different assets).
             emit BorrowerSurplusClaimed(
-                loanId, msg.sender, surplusClaim.asset, surplusAmt
+                loanId, claimant, surplusClaim.asset, surplusAmt
             );
         }
 
@@ -950,7 +957,7 @@ contract ClaimFacet is
         // in InternalMatched.
         emit BorrowerFundsClaimed(
             loanId,
-            msg.sender,
+            claimant,
             claim.asset,
             payCollateral ? claim.amount : 0,
             // §3.11 — newBothClaimed signals "loan is about to settle"
@@ -1182,4 +1189,51 @@ contract ClaimFacet is
             RewardHookCallFailed.selector
         );
     }
+    /// @custom:event-category state-change/claim-mutation
+    event AutoClaimChanged(uint256 indexed loanId, bool indexed borrower, address indexed owner, bool enabled);
+    error AutoClaimUnavailable();
+
+    function autoClaimState(uint256 id, bool borrower) external view returns (address owner, bool eligible, bool enabled) {
+        bytes32 epoch;
+        (owner, epoch, enabled) = LibAutoClaim.inspect(id, borrower);
+        eligible = epoch != 0;
+    }
+
+    /// @notice Permit a single vault claim. Revocation stays open during a pause or ownership change.
+    /// @custom:preview autoClaimState
+    function setAutoClaim(uint256 id, bool borrower, bool enable) external nonReentrant {
+        LibAutoClaim.Grant storage g = LibAutoClaim.grant(id, borrower);
+        if (enable) {
+            LibPausable.requireNotPaused();
+            (address owner, bytes32 epoch,) = LibAutoClaim.inspect(id, borrower);
+            if (msg.sender != owner || epoch == 0) revert AutoClaimUnavailable();
+            LibTerms.requireCurrentTerms(owner);
+            LibVaipakam.assertNotSanctionedFailClosed(owner);
+            g.owner = owner;
+            g.epoch = epoch;
+        } else {
+            if (g.owner != msg.sender) revert AutoClaimUnavailable();
+            delete g.owner;
+            delete g.epoch;
+        }
+        emit AutoClaimChanged(id, borrower, msg.sender, enable);
+    }
+
+    /// @notice Anyone may pay gas. No recipient, swap, withdrawal or arbitrary calldata.
+    /// @custom:preview autoClaimState
+    function runAutoClaim(uint256 id, bool borrower) external nonReentrant whenNotPaused {
+        (address owner,, bool enabled) = LibAutoClaim.inspect(id, borrower);
+        if (!enabled || LibVaipakam.storageSlot().loans[id].status != LibVaipakam.LoanStatus.Repaid) {
+            revert AutoClaimUnavailable();
+        }
+        LibVaipakam.assertNotSanctionedFailClosed(msg.sender);
+        LibVaipakam.assertNotSanctionedFailClosed(owner);
+        LibAutoClaim.Grant storage g = LibAutoClaim.grant(id, borrower);
+        delete g.owner;
+        delete g.epoch;
+        if (borrower) _claimAsBorrowerImpl(id, owner);
+        else _claimAsLenderImpl(id, new LibSwap.AdapterCall[](0), owner);
+        emit AutoClaimChanged(id, borrower, owner, false);
+    }
+
 }

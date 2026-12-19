@@ -41,6 +41,7 @@ import {RiskFacet} from "../src/facets/RiskFacet.sol";
 import {RiskMatchLiquidationFacet} from "../src/facets/RiskMatchLiquidationFacet.sol";
 import {DefaultedFacet} from "../src/facets/DefaultedFacet.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
+import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
 import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
 import {ClaimViewFacet} from "../src/facets/ClaimViewFacet.sol";
 import {AddCollateralFacet} from "../src/facets/AddCollateralFacet.sol";
@@ -1396,5 +1397,55 @@ contract ClaimFacetTest is Test {
         // Loan should NOT be settled because lender has an NFT collateral claim
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(loanId);
         assertEq(uint8(loan.status), uint8(LibVaipakam.LoanStatus.Repaid), "Loan must not settle when lender has NFT collateral claim");
+    }
+
+    function testAutoClaimBothSides() public {
+        uint256 id = _createAndAcceptErc20Loan(1000 ether, 2000 ether, 30);
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(new MockSanctionsList()));
+        ClaimFacet f = ClaimFacet(address(diamond));
+        vm.expectRevert(ClaimFacet.AutoClaimUnavailable.selector);
+        f.setAutoClaim(id, true, true);
+        vm.prank(lender);
+        f.setAutoClaim(id, false, true);
+        vm.prank(borrower);
+        f.setAutoClaim(id, true, true);
+        vm.expectRevert(ClaimFacet.AutoClaimUnavailable.selector);
+        f.runAutoClaim(id, false);
+        _repayLoan(id);
+        f.runAutoClaim(id, false);
+        vm.expectRevert(ClaimFacet.AutoClaimUnavailable.selector);
+        f.runAutoClaim(id, false);
+        f.runAutoClaim(id, true);
+        assertEq(uint256(LoanFacet(address(diamond)).getLoanDetails(id).status), uint256(LibVaipakam.LoanStatus.Settled));
+    }
+
+    function testAutoClaimOwnershipRoundTrip() public {
+        uint256 id = _createAndAcceptErc20Loan(1000 ether, 2000 ether, 30);
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(new MockSanctionsList()));
+        ClaimFacet f = ClaimFacet(address(diamond));
+        vm.prank(lender);
+        f.setAutoClaim(id, false, true);
+        uint256 token = LoanFacet(address(diamond)).getLoanDetails(id).lenderTokenId;
+        LibTestPositionNFT.waitOutCooldown(address(diamond), token);
+        LibTestPositionNFT.move(address(diamond), token, address(0xFA11));
+        LibTestPositionNFT.waitOutCooldown(address(diamond), token);
+        LibTestPositionNFT.move(address(diamond), token, lender);
+        (,,bool enabled) = f.autoClaimState(id, false);
+        assertFalse(enabled);
+    }
+
+    function testAutoClaimRevoked() public {
+        uint256 id = _createAndAcceptErc20Loan(1000 ether, 2000 ether, 30);
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(new MockSanctionsList()));
+        ClaimFacet f = ClaimFacet(address(diamond));
+        vm.startPrank(lender);
+        f.setAutoClaim(id, false, true);
+        f.setAutoClaim(id, false, false);
+        vm.stopPrank();
+        _repayLoan(id);
+        vm.expectRevert(ClaimFacet.AutoClaimUnavailable.selector);
+        f.runAutoClaim(id, false);
+        vm.prank(lender);
+        f.claimAsLender(id);
     }
 }

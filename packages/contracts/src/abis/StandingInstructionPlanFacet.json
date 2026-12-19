@@ -371,6 +371,104 @@
   },
   {
     "type": "function",
+    "name": "previewRefill",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "v",
+        "type": "tuple",
+        "internalType": "struct StandingInstructionPlanFacet.RefillView",
+        "components": [
+          {
+            "name": "limits",
+            "type": "tuple",
+            "internalType": "struct LibRefill.Limits",
+            "components": [
+              {
+                "name": "trigger",
+                "type": "uint128",
+                "internalType": "uint128"
+              },
+              {
+                "name": "target",
+                "type": "uint128",
+                "internalType": "uint128"
+              },
+              {
+                "name": "keep",
+                "type": "uint128",
+                "internalType": "uint128"
+              },
+              {
+                "name": "maximum",
+                "type": "uint128",
+                "internalType": "uint128"
+              },
+              {
+                "name": "daily",
+                "type": "uint128",
+                "internalType": "uint128"
+              },
+              {
+                "name": "expires",
+                "type": "uint64",
+                "internalType": "uint64"
+              }
+            ]
+          },
+          {
+            "name": "spendable",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "reserved",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "spent",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "amount",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "next",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "live",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "sharedDaily",
+            "type": "uint128",
+            "internalType": "uint128"
+          },
+          {
+            "name": "sharedKeep",
+            "type": "uint128",
+            "internalType": "uint128"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "topUpNowFor",
     "inputs": [
       {

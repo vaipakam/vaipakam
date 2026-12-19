@@ -2,6 +2,8 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibAutoClaim} from "../libraries/LibAutoClaim.sol";
+import {LibRefill} from "../libraries/LibRefill.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibVaultProtectionStorage} from "../vault/LibVaultProtectionStorage.sol";
 import {LibVaultLedgerStorage} from "../vault/LibVaultLedgerStorage.sol";
@@ -50,6 +52,16 @@ import {PausableUpgradeable} from "@openzeppelin/contracts-upgradeable/utils/Pau
 contract StorageLayoutProbeVaipakam {
     // slither-disable-next-line unused-state
     LibVaipakam.Storage internal probe;
+}
+
+contract StorageLayoutProbeAutoClaim {
+    // slither-disable-next-line unused-state
+    LibAutoClaim.Layout internal probe;
+}
+
+contract StorageLayoutProbeRefill {
+    // slither-disable-next-line unused-state
+    LibRefill.Layout internal probe;
 }
 
 contract StorageLayoutProbeERC721 {

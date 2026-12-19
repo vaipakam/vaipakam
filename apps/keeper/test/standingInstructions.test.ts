@@ -260,6 +260,8 @@ describe('runStandingInstructions', () => {
     await runStandingInstructions(env, { scheduledTimeMs: 0, deadlineMs: Date.now() + 60_000 });
     expect(lines).toEqual([
       '[keeper] standingInstructions start',
+      '[keeper] standingInstructions reserve refills: off: RESERVE_REFILL_ENABLED unset',
+      '[keeper] standingInstructions vault claims: off: AUTO_CLAIM_ENABLED unset',
       '[keeper] standingInstructions collateral top-up: off: STANDING_TOPUP_ENABLED unset',
       '[keeper] standingInstructions payments: off: STANDING_PAYMENTS_ENABLED unset',
       '[keeper] standingInstructions: no instruction step is armed, so nothing runs',

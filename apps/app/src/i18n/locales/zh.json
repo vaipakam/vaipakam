@@ -3234,7 +3234,10 @@
         "SignedOfferCancelFloorRaised": "较早的签名报价已取消",
         "FlashConsentSet": "闪电贷设置已更新",
         "FlashLoan": "闪电贷已借入并归还",
-        "FlashLoanSource": "你的余额已在一笔闪电贷中借出"
+        "FlashLoanSource": "你的余额已在一笔闪电贷中借出",
+        "AutoClaimChanged": "自动领取设置已更改",
+        "RefillChanged": "储备金补充设置已更改",
+        "ReserveRefilled": "抵押品储备已补充"
       },
       "unavailableFallback": "您的当前贷款和租赁始终可在这里查看",
       "positionsLink": "我的持仓"
@@ -5389,6 +5392,8 @@
     "ConfidenceStepCapped": "治理已下调该代币的信任等级，因此在下调解除之前，它无法升到该等级之上。",
     "VaultAssetNotSellable": "请选择贷款借出资产以外的代币，并输入大于零的数量。若要直接用借出资产支付，请从你的 Vault 直接还款。",
     "ConfidenceStepPaused": "该代币最近的读数失败，因此其下一个信任步骤的计数已暂停，直到读数再次无异常。",
-    "SourceRegisterUnreadable": "无法读取价格源登记表，因此不知道此代币的价格来源是否仍在登记中。其信心记录保持不变；请在登记表恢复响应后重试。"
+    "SourceRegisterUnreadable": "无法读取价格源登记表，因此不知道此代币的价格来源是否仍在登记中。其信心记录保持不变；请在登记表恢复响应后重试。",
+    "AutoClaimUnavailable": "此仓位无法自动领取。请检查贷款状态和授权设置，或在资金可用后手动领取。",
+    "RefillUnavailable": "目前无法自动补充此储备。请检查金库可用余额、补充限额和授权到期时间。"
   }
 }

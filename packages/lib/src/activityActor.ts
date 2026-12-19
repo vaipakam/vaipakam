@@ -185,6 +185,9 @@ const ACTIVITY_ACTOR: ReadonlyMap<string, ActorRead> = new Map<string, ActorRead
   // money, and they may no longer own the borrowing (its loans moved on or
   // ended). Every step of it is filed under them, so the Claims page can find
   // the borrowings they hold a reserve on (`/activity?actor=…&kind=…`).
+  ['ReserveRefilled', arg('owner')],
+  ['RefillChanged', arg('owner')],
+  ['AutoClaimChanged', arg('owner')],
   ['BorrowingReserveFunded', arg('holder')],
   ['BorrowingReserveWithdrawn', arg('holder')],
   // #3681 — each run of a standing instruction draws the holder's reserve:

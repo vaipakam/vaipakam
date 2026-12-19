@@ -5,6 +5,18 @@
     "An open entry point with no row fails the check, and so does a row for a function that is gated or gone. Add a row with the function that adds the entry point."
   ],
   "steps": {
+    "StandingInstructionFacet.runRefill(uint256)": {
+      "class": "keeper",
+      "pass": "standingInstructions",
+      "flag": "RESERVE_REFILL_ENABLED",
+      "evidence": "apps/keeper/src/vaultGrants.ts"
+    },
+    "ClaimFacet.runAutoClaim(uint256,bool)": {
+      "class": "keeper",
+      "pass": "standingInstructions",
+      "flag": "AUTO_CLAIM_ENABLED",
+      "evidence": "apps/keeper/src/vaultGrants.ts"
+    },
     "AccessControlFacet.renounceRole(bytes32,address)": {
       "class": "user",
       "why": "a holder gives up its own role; the confirmation argument must be the caller"

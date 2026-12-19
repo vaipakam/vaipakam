@@ -2793,7 +2793,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     /// @dev Selectors for `StandingInstructionFacet` (#3681) — the loan
     ///      reserve, the standing instructions, their executors and views.
     function _getStandingInstructionSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](12);
+        s = new bytes4[](15);
         s[0] = StandingInstructionFacet.fundBorrowingReserve.selector;
         s[1] = StandingInstructionFacet.withdrawBorrowingReserve.selector;
         s[2] = StandingInstructionFacet.setStandingInstructions.selector;
@@ -2806,6 +2806,9 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[9] = StandingInstructionFacet.payRepaymentFromReserve.selector;
         s[10] = StandingInstructionFacet.getStandingInstructionConfig.selector;
         s[11] = StandingInstructionFacet.setStandingInstructionConfig.selector;
+        s[12] = StandingInstructionFacet.setRefill.selector;
+        s[13] = StandingInstructionFacet.revokeRefill.selector;
+        s[14] = StandingInstructionFacet.runRefill.selector;
     }
 
     /// @dev Selectors for `LoanClockFacet` (#3410) — the loan clock's
@@ -3337,13 +3340,14 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      sizing of the top-up walk and the payment step, the renewal
     ///      fence, and the reserve view.
     function _getStandingInstructionPlanSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](6);
+        s = new bytes4[](7);
         s[0] = StandingInstructionPlanFacet.previewCollateralTopUp.selector;
         s[1] = StandingInstructionPlanFacet.topUpNowFor.selector;
         s[2] = StandingInstructionPlanFacet.previewPayments.selector;
         s[3] = StandingInstructionPlanFacet.paymentSetAside.selector;
         s[4] = StandingInstructionPlanFacet.extensionReserveRoom.selector;
         s[5] = StandingInstructionPlanFacet.getBorrowingReserve.selector;
+        s[6] = StandingInstructionPlanFacet.previewRefill.selector;
     }
 
     /// @dev Selectors for `ExitInstructionSettingsFacet` (Borrowing A) — the
@@ -3831,13 +3835,16 @@ contract DeployDiamond is Script, ArtifactRootBase {
     }
 
     function _getClaimSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](5);
+        s = new bytes4[](8);
         s[0] = ClaimFacet.claimAsLender.selector;
         s[1] = ClaimFacet.claimAsBorrower.selector;
         s[2] = ClaimFacet.claimAsLenderWithRetry.selector;
         // #3629 — the mid-loan claims of held payments.
         s[3] = ClaimFacet.claimHeldForLender.selector;
         s[4] = ClaimFacet.claimHeldForBorrower.selector;
+        s[5] = ClaimFacet.autoClaimState.selector;
+        s[6] = ClaimFacet.setAutoClaim.selector;
+        s[7] = ClaimFacet.runAutoClaim.selector;
     }
 
     /// @dev The claim reads, split off ClaimFacet along its read / write seam.

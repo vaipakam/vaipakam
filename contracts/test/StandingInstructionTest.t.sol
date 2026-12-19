@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibRefill} from "../src/libraries/LibRefill.sol";
 import {StandingInstructionPlanFacet} from "../src/facets/StandingInstructionPlanFacet.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
@@ -166,6 +167,35 @@ contract StandingInstructionTest is SetupTest {
         _set(1.3e18, 1.5e18, false, false, 0);
         vm.prank(borrower);
         _si().clearStandingInstructions(B);
+    }
+
+    function testVaultOnlyRefill() public {
+        MockSanctionsList list = new MockSanctionsList();
+        vm.prank(owner);
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(list));
+        _set(1.3e18, 1.6e18, false, false, 0);
+        _mockHf(2e18);
+        _fund(borrower, 1, 3 ether);
+        ERC20Mock(mockCollateralERC20).mint(borrower, 9 ether);
+        VaultDepositoryFacet vault = VaultDepositoryFacet(address(diamond));
+        vm.startPrank(borrower);
+        IERC20(mockCollateralERC20).approve(address(diamond), 9 ether);
+        vault.depositToVault(uint8(LibVaipakam.AssetType.ERC20), mockCollateralERC20, 0, 9 ether);
+        LibRefill.Limits memory limits = LibRefill.Limits(5 ether, 10 ether, 4 ether, 3 ether, 3 ether, uint64(block.timestamp + 2 days));
+        _si().setRefill(B, limits);
+        vm.stopPrank();
+        uint256 wallet = IERC20(mockCollateralERC20).balanceOf(borrower);
+        assertEq(_plan().previewRefill(B).amount, 3 ether);
+        _si().runRefill(B);
+        assertEq(_view().collateralReserve, 6 ether);
+        assertEq(vault.getDepositoryHolding(borrower, mockCollateralERC20, 0), 6 ether);
+        assertEq(IERC20(mockCollateralERC20).balanceOf(borrower), wallet);
+        vm.expectRevert(StandingInstructionFacet.RefillUnavailable.selector);
+        _si().runRefill(B);
+        vm.prank(borrower);
+        _si().revokeRefill(B);
+        assertEq(_plan().previewRefill(B).amount, 0);
+        assertEq(_plan().previewRefill(B).spent, 3 ether);
     }
 
     function _view() internal view returns (StandingInstructionPlanFacet.ReserveView memory) {

@@ -51,6 +51,10 @@ export function walletActions(loans: Holding[], orders: HeldOffer[], now: bigint
     const missing: string[] = []
     const add = (title: string, priority: number, at?: bigint, automation = false) =>
       actions.push({ title, priority, at, automation, target: l, key: [l.id, l.borrower, title, at].join('-') })
+    if (l.borrower && l.status === 0) {
+      if (l.reserveWatch === 'unknown') missing.push('collateral reserve')
+      if (l.reserveWatch === 'low') add('Collateral reserve below your reminder', 1, undefined, true)
+    }
     if (l.pending === undefined) missing.push('claim')
     if (l.pending)
       add(l.status === 1 ? (l.borrower ? 'Claim borrower funds' : 'Claim loan payout') : 'Check pending claim', 3)

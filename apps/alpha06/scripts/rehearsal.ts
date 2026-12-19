@@ -1,4 +1,5 @@
 import { exerciseSafe } from './safe.ts'
+import type { Upgrade } from './upgrade.ts'
 import { verified } from './verify.ts'
 import views from '@vaipakam/contracts/abis/LenderIntentViewFacet.json'
 import type { Abi } from 'viem'
@@ -12,7 +13,7 @@ import { automatic, previewAuto, sendAuto } from '../src/automatic.ts'
 import { previewClaims, submitClaims } from '../src/claimBatch.ts'
 import { diamond, inventory, inspect, pay, sender } from '../src/protocol.ts'
 import { availability, permission, changePermission, quoteInstant, executeInstant } from '../src/instant.ts'
-export async function run(url: string, browser?: Visit) {
+export async function run(url: string, browser?: Visit, code?: Upgrade['code']) {
   // A cold gas estimate can require hundreds of sequential archive reads.
   // Keep a finite deadline on the local fork without retrying submissions.
   const c = createPublicClient({ chain: baseSepolia, transport: http(url, { retryCount: 0, timeout: 600000 }) })
@@ -65,7 +66,7 @@ export async function run(url: string, browser?: Visit) {
     }
   }
   const fresh = await call('evm_snapshot')
-  await direct(accounts, connect, visit)
+  await direct(accounts, connect, visit, code ? {code, call} : undefined)
   if (!(await call('evm_revert', [fresh]))) throw Error('Restore failed')
 
   const weth = () =>
@@ -136,7 +137,7 @@ export async function run(url: string, browser?: Visit) {
   await visit('repay', b, { id: position.id })
   await visit('payoff', b, { id: position.id })
   const branch = await call('evm_snapshot')
-  await topUp(position)
+  await topUp(position, code ? {code, call} : undefined)
   const tip = await c.getBlock({ blockTag: 'latest' })
   assert.ok(await call('evm_revert', [branch]))
   // The wallet remembers confirmed blocks even after a local snapshot rollback.

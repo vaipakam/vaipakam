@@ -2208,6 +2208,9 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   HeldLegReleased: 'The parked lender payment of a payment already stated.',
   SanctionedProceedsLocked: 'Where a payout already stated waits; its loan id can also be an offer id.',
   // Standing instructions and reserves inside the holder's own vault.
+  ReserveRefilled: "Free vault funds earmarked for collateral in the same vault.",
+  RefillChanged: "A permission change only.",
+  AutoClaimChanged: "Claim permission only. Settlement has a separate event.",
   BorrowingReserveFunded: 'Money placed from the holder’s wallet into its own vault and set aside there.',
   BorrowingReserveWithdrawn: 'Money released from the holder’s own reserve; a move to another wallet is stated by its VaultOutflow.',
   InterestPaidFromReserve: 'Its split is stated by InterestPaymentBooked in the same transaction.',
