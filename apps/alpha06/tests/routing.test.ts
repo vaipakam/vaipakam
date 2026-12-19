@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { permittedOpening, allocate, routeStep, summarize, routeBlocker } from '../src/routing.ts'
+import { projectedCap, permittedOpening, allocate, routeStep, summarize, routeBlocker } from '../src/routing.ts'
 import { pairs } from '../src/model.ts'
 const query = {
   lend: false,
@@ -107,4 +107,21 @@ test('a later loan must independently clear current opening and standing risk re
   for (const patch of [{ access: 1 }, { ltv: 7501n }, { floor: b.collateral + 1n }, { amountCap: b.direct - 1n }]) {
     assert.equal(permittedOpening(b, { ...limits, ...patch }), false)
   }
+})
+test('applies the high concentration cap starting exactly at the prior loans threshold', () => {
+  const c = {
+    level: 0,
+    ratioX100: 0n,
+    pledged: 0n,
+    depthRef: 1000n,
+    highX100: 1000,
+    tier: 2,
+    regimeCapBps: 7500n,
+    loweredCapBps: 6000n,
+  }
+  assert.equal(projectedCap(8000n, c, 9999n), 8000n)
+  assert.equal(projectedCap(8000n, c, 10000n), 6000n)
+  assert.equal(projectedCap(8000n, { ...c, tier: 0 }, 10001n), 8000n)
+  assert.equal(projectedCap(8000n, { ...c, regimeCapBps: 5900n }, 10001n), 8000n)
+  assert.equal(projectedCap(5500n, c, 10001n), 5500n)
 })

@@ -1,5 +1,6 @@
+import valuation from '@vaipakam/contracts/abis/NumeraireValueFacet.json'
 import riskPreview from '@vaipakam/contracts/abis/RiskPreviewFacet.json'
-import { permittedOpening, routeBlocker, type Acceptance } from './routing.ts'
+import { projectedCap, type Concentration, permittedOpening, routeBlocker, type Acceptance } from './routing.ts'
 import { orderBounds } from './orderBook.ts'
 import { creditsFor, type Credit } from './claimPlan.ts'
 import { localTime } from './waitTime.ts'
@@ -110,6 +111,7 @@ export type Review = {
 }
 const abi = [
   ...riskPreview,
+  ...valuation,
   ...payoffAbi,
   ...refinanceAbi,
   ...depository,
@@ -329,12 +331,14 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
       (await checkPending(account, provider, block.number)) ??
         (await accessAt(pair, account, read, block.timestamp, current, gate)),
     )
+  let concentrationAtOpen: Concentration | undefined
   if (!review.stop) {
     const [ltv, [cap], concentration] = await Promise.all([
       read<bigint>('calculateLTV', assets[pair.coin], amount, assets[pair.pledge], collateral),
       read<[bigint, number, number, boolean]>('newLoanInitLtvCapBps', assets[pair.pledge]),
-      read<{ level: number; ratioX100: bigint }>('getConcentration', assets[pair.pledge]),
+      read<Concentration>('getConcentration', assets[pair.pledge]),
     ])
+    concentrationAtOpen = concentration
     review.ltv = ltv
     review.cap = cap
     if (concentration.level)
@@ -364,11 +368,15 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
       review.stop = 'A remaining offer expired. Check the order book again.'
     else {
       // previewAccept does not run the opening LTV/HF or standing access gates.
-      const capacity = review.cap!
+      const concentration = concentrationAtOpen!
+      const cap = review.cap!
+      const before = remaining.map((_, i) =>
+        remaining.slice(0, i).reduce((sum, o) => sum + o.collateral, concentration.pledged),
+      )
       const allowed = await Promise.all(
-        remaining.map(async (o) => {
+        remaining.map(async (o, i) => {
           const args = [assets[pair.coin], o.direct, assets[pair.pledge], o.collateral]
-          const [ltv, [floor, , amountCap], access] = await Promise.all([
+          const [ltv, [floor, , amountCap], access, capacity] = await Promise.all([
             read<bigint>('calculateLTV', ...args),
             read<[bigint, boolean, bigint]>(
               'initRiskBounds',
@@ -378,6 +386,11 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
               o.collateral,
             ),
             read<number>('previewOfferAcceptBlock', BigInt(o.id), account),
+            i === 0
+              ? cap
+              : read<bigint>('getNumeraireValue', assets[pair.pledge], before[i], false).then((value) =>
+                  projectedCap(cap, concentration, value),
+                ),
           ])
           return permittedOpening(o, { ltv, capacity, floor, amountCap, access })
         }),

@@ -115,3 +115,26 @@ export function permittedOpening(
     risk.access === 0 && risk.ltv <= risk.capacity && offer.collateral >= risk.floor && offer.direct <= risk.amountCap
   )
 }
+
+// Mirror CollateralConcentrationFacet._high using the contract's valuation
+// of the entire projected pledge. Rounding each increment can miss a crossing.
+export type Concentration = {
+  level: number
+  ratioX100: bigint
+  pledged: bigint
+  depthRef: bigint
+  highX100: number
+  tier: number
+  regimeCapBps: bigint
+  loweredCapBps: bigint
+}
+export function projectedCap(current: bigint, c: Concentration, value: bigint) {
+  if (
+    c.tier !== 0 &&
+    c.loweredCapBps < c.regimeCapBps &&
+    value * 100n >= c.depthRef * BigInt(c.highX100) &&
+    c.loweredCapBps < current
+  )
+    return c.loweredCapBps
+  return current
+}
