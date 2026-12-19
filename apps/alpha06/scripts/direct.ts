@@ -2,6 +2,10 @@ import assert from 'node:assert/strict'
 import { toFunctionSelector, toHex, parseEther, parseAbi, type Address, type EIP1193Provider } from 'viem'
 import { assets, type Pair, type Quote } from '../src/model.ts'
 import {
+  clients,
+  diamond,
+  portfolioAbi,
+  type Offer,
   prepare,
   execute,
   marketAccess,
@@ -67,6 +71,17 @@ export async function direct(accounts: Address[], connect: (account: Address) =>
       assert.equal(orders.length, 1)
       assert.ok(!orders[0].lender && orders[0].pair.id === pair.id)
       assert.equal(orders[0].open, amount)
+      const { client, latest } = clients(provider, user)
+      const now = (await latest()).timestamp
+      const posted = (await client.readContract({
+        address: diamond,
+        abi: portfolioAbi,
+        functionName: 'getOfferDetails',
+        args: [BigInt(orders[0].id)],
+        blockTag: 'latest',
+      })) as Offer
+      assert.equal(posted.expiresAt, (now / 86400n + 1n) * 86400n)
+      assert.equal(Number(posted.durationDays), 3)
     },
   })
   // Let both offers pass the contract's minimum terms age.

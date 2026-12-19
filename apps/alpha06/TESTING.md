@@ -47,7 +47,7 @@ Each browser journey starts in a fresh Chromium profile on a snapshot of the sam
 | Browser journey | Checks |
 |---|---|
 | welcome | Retry a failed feed, search, watch a market, switch theme, open mobile help, defer and accept terms, select Browser Wallet through ConnectKit, clear the account menu when the wallet disconnects, reconnect, then verify wrong-network recovery and disconnect. |
-| post, request | Reject an approval and retry a one-time offer. Check wallet refresh. Post a borrower request and cancel after the delay. |
+| post, request | Reject an approval and retry a one-time offer. Check wallet refresh. Post a Due on request, verify the exclusive UTC cutoff and term on chain and cancel after the delay. |
 | atomic | Filter orders, open market tabs, refresh wallet orders, compare separate review with a 5.25% combined route and verify both loan IDs. |
 | createRule, rules, instant, returns | Reject 366 days, create a continuous rule, enable instant lending, reject a low APR cap on mobile, borrow at 5.5% and enable reinvestment. |
 | positions, lender | Check approvals, recovery setup screen, invalid reserve lookup, conversion and refinance screens, collateral protection, lender renewal, alerts and local confirmations with the indexer offline. |
