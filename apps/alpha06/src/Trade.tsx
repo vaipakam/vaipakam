@@ -1,3 +1,4 @@
+import type { Renewal } from './planning.ts'
 import { schedule, usable, displayTime } from './calendar.ts'
 import { InstantBorrow } from './Instant.tsx'
 import { Allocation } from './Allocation.tsx'
@@ -11,7 +12,7 @@ import { type Address } from 'viem'
 import { type Pair, type Quote, exact, number, units, parse } from './model.ts'
 import { MarketAuto } from './Auto.tsx'
 import { EndDate } from './EndDate.tsx'
-import { matches, exclusion } from './planning.ts'
+import { matches, exclusion, alternatives, utcDate } from './planning.ts'
 import { Token, Pages } from './ui.tsx'
 import { type Trade } from './protocol.ts'
 
@@ -20,6 +21,7 @@ function approx(n: bigint) {
   return (text.replaceAll(',', '') === exact(n) ? '' : '≈ ') + text
 }
 export function Ticket({
+  draft,
   picked,
   setBudget,
   pair,
@@ -33,6 +35,7 @@ export function Ticket({
   connect,
   review,
 }: {
+  draft?: Renewal
   picked?: PickRate
   setBudget: (x: { apr: number; amount: bigint }) => void
   pair: Pair
@@ -47,9 +50,9 @@ export function Ticket({
   review: (trade: Trade) => void
 }) {
   const access = useAccess(pair, account)
-  const [find, mode] = useState(true)
+  const [find, mode] = useState(!draft)
   const [auto, automate] = useState(false)
-  const [principal, amount] = useState(''),
+  const [principal, amount] = useState(draft ? exact(draft.amount) : ''),
     [security, lock] = useState(''),
     [apr, rate] = useState('')
   const a = parse(principal),
@@ -73,9 +76,15 @@ export function Ticket({
     automate(false)
     rate(String(picked.rate / 100))
   }, [picked])
-  const [fixed, fix] = useState(false)
+  const [fixed, fix] = useState(!!draft)
   const [before, cutoff] = useState('')
   const dated = fixed && !find && !lend
+  const [, tick] = useState(0)
+  useEffect(() => {
+    if (!dated) return
+    const timer = setInterval(() => tick((n) => n + 1), 1000)
+    return () => clearInterval(timer)
+  }, [dated])
   const windowEnd = dated ? schedule(date, d, before) : undefined
   const openWindow = windowEnd && usable(windowEnd, d, BigInt(Math.floor(Date.now() / 1000)), 0n)
   const ok =
@@ -102,6 +111,7 @@ export function Ticket({
   const query = { lend, pair: pair.id, account, amount: a, collateral: c, apr: r, days: d || (lend ? Infinity : 0) }
   const now = Date.now() / 1000
   const list = find && valid ? matches(orders, query, now) : []
+  const nearby = !lend && valid && (dated || (find && !list.length)) ? alternatives(orders, query, now) : []
   const reasons = new Map<string, number>()
   if (find && valid)
     for (const o of orders) {
@@ -171,6 +181,12 @@ export function Ticket({
           {(pair.pledge === 'WETH' || pair.coin === 'WETH') && (
             <small>WETH is wrapped Base Sepolia ETH. Mock mWETH is a separate token.</small>
           )}
+          {draft && dated && (
+            <p role="status">
+              New draft from expired request #{draft.id}. Only the remaining amount was copied. Check your balance and
+              choose new terms. Cancel the old order separately to release any locked funds.
+            </p>
+          )}
           <form
             onSubmit={(e) => {
               e.preventDefault()
@@ -199,6 +215,21 @@ export function Ticket({
                   Due on
                 </button>
               </div>
+            )}
+            {!lend && valid && (dated || (find && !list.length)) && orders.length > 0 && (
+              <details>
+                <summary>Compare posted amounts by due date</summary>
+                <small>
+                  Direct offers if funded today (UTC). Totals can require several loans. Amount, collateral and
+                  eligibility are checked at review.
+                </small>
+                {nearby.map((row) => (
+                  <button type="button" key={row.days} onClick={() => setDate(utcDate(Date.now(), row.days))}>
+                    {utcDate(Date.now(), row.days)} · {approx(row.total)} {pair.coin} from {row.best / 100}% APR
+                  </button>
+                ))}
+                {!nearby.length && <p>No compatible direct offers. Try adjusting your rate or collateral.</p>}
+              </details>
             )}
             <EndDate
               optional={find}
@@ -364,7 +395,7 @@ export function Ticket({
                     {openWindow && windowEnd ? (
                       <p>
                         Accept funding before {displayTime(windowEnd.cutoff)}. Every fill is scheduled for {date} UTC,
-                        at its own funding time.
+                        at its own funding time. {Math.ceil((Number(windowEnd.cutoff) - now) / 60)} min left.
                       </p>
                     ) : (
                       <p role="alert">Choose a future repayment day and a funding cutoff later today.</p>

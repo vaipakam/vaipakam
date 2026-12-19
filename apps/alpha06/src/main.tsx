@@ -1,3 +1,4 @@
+import type { Renewal } from './planning.ts'
 import { useWallet, WalletRoot, WalletPicker } from './wallet.tsx'
 import { routeStep } from './routing.ts'
 import { useWalletMarket } from './useWalletMarket.ts'
@@ -44,7 +45,17 @@ function Root() {
   )
 }
 function App({ light, theme }: { light: boolean; theme: (value: boolean) => void }) {
-  const { account, safe, connect, disconnect, openError, status, restoring, isPending, error: switchError } = useWallet()
+  const {
+    account,
+    safe,
+    connect,
+    disconnect,
+    openError,
+    status,
+    restoring,
+    isPending,
+    error: switchError,
+  } = useWallet()
   const [[path, id], go] = useState(route),
     [feed, data] = useState<Feed>(),
     [error, fail] = useState(false)
@@ -52,6 +63,7 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
   const [help, showHelp] = useState(false),
     [trade, review] = useState<Trade>(),
     [loading, spin] = useState(false)
+  const [draft, renew] = useState<Renewal>()
   const [dock, setDock] = useState<HTMLDivElement | null>(null)
   const [badge, slot] = useState<HTMLSpanElement | null>(null)
   const [request, ask] = useState(0)
@@ -74,7 +86,9 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
   }, [])
   useEffect(() => {
     const change = () => {
-      go(route())
+      const next = route()
+      renew((old) => (next[0] === 'markets' && next[1] === old?.pair ? old : undefined))
+      go(next)
       window.scrollTo(0, 0)
     }
     const visible = () => {
@@ -157,7 +171,11 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
                 ? short(account)
                 : status === 'switch'
                   ? 'Switch network'
-                  : restoring ? 'Restoring wallet…' : status === 'checking' ? 'Checking…' : 'Connect wallet'}
+                  : restoring
+                    ? 'Restoring wallet…'
+                    : status === 'checking'
+                      ? 'Checking…'
+                      : 'Connect wallet'}
             </button>
           </div>
         </div>
@@ -168,10 +186,14 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
         )}
         {(status === 'switch' || status === 'failed') && (
           <div role="alert" className="alertNote">
-            {status === 'failed' ? 'Could not verify this wallet.' : switchError
-              ? 'Switch to Base Sepolia in your wallet, then retry.'
-              : 'This market requires Base Sepolia.'}
-            <button onClick={connect} disabled={isPending}>{status === 'failed' ? 'Retry' : 'Switch to Base Sepolia'}</button>
+            {status === 'failed'
+              ? 'Could not verify this wallet.'
+              : switchError
+                ? 'Switch to Base Sepolia in your wallet, then retry.'
+                : 'This market requires Base Sepolia.'}
+            <button onClick={connect} disabled={isPending}>
+              {status === 'failed' ? 'Retry' : 'Switch to Base Sepolia'}
+            </button>
             <button onClick={() => disconnect()}>Disconnect</button>
           </div>
         )}
@@ -209,6 +231,7 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
         {page === 'portfolio' && account && <h1>Portfolio</h1>}
         {account && (
           <Portfolio
+            renew={renew}
             badge={badge}
             market={page === 'markets' ? pair : undefined}
             dock={dock}
@@ -242,7 +265,8 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
           pair ? (
             <Market
               dock={setDock}
-              key={id}
+              key={draft ? id + account : id}
+              draft={draft?.account === account && draft?.pair === id ? draft : undefined}
               pair={pair}
               feed={content}
               account={account}
@@ -325,13 +349,12 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
           <p>The first token is lent. The second secures the loan. Only Base Sepolia test tokens are supported.</p>
           <h3>2. Compare annual rates</h3>
           <p>
-            Lenders earn interest. Borrowers pay interest and an opening fee. Listed rates can differ from live
-            terms.
+            Lenders earn interest. Borrowers pay interest and an opening fee. Listed rates can differ from live terms.
           </p>
           <h3>3. Review before signing</h3>
           <p>
-            Take an existing order or post your own. Collateral may be liquidated and funds can be lost. Borrowed
-            funds arrive in the protocol vault.
+            Take an existing order or post your own. Collateral may be liquidated and funds can be lost. Borrowed funds
+            arrive in the protocol vault.
           </p>
           <p>
             Use Portfolio to repay, collect payouts or cancel an order. Claims go to your vault. Withdraw available

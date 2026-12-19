@@ -141,3 +141,19 @@ export function lendingWindow(continuous: boolean, date: string, maximum: string
   if (!(days >= 1 && days <= limit)) return
   return { continuous, days, until: continuous ? 0n : BigInt(Date.parse(date + 'T23:59:59Z') / 1000) }
 }
+
+// Indicative direct liquidity. Each row is a distinct whole-day term.
+export function alternatives(orders: Quote[], q: Search, now: number) {
+  const byDay = new Map<number, { days: number; total: bigint; best: number }>()
+  for (const o of matches(orders, { ...q, amount: 0n, days: 0 }, now)) {
+    if (o.days < 1 || o.days > 365) continue
+    const row = byDay.get(o.days) ?? { days: o.days, total: 0n, best: o.rate }
+    row.total += o.direct
+    byDay.set(o.days, row)
+  }
+  return [...byDay.values()]
+    .sort((a, b) => Math.abs(a.days - q.days) - Math.abs(b.days - q.days) || a.best - b.best)
+    .slice(0, 3)
+}
+
+export type Renewal = { account: string; pair: string; amount: bigint; id: number }

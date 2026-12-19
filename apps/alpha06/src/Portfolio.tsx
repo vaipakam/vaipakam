@@ -1,3 +1,4 @@
+import type { Renewal } from './planning.ts'
 import { useWalletProvider } from './walletContext.ts'
 import { summarize } from './routing.ts'
 import { Claims } from './Claims.tsx'
@@ -36,6 +37,7 @@ import {
   type Progress,
 } from './protocol.ts'
 export function Portfolio({
+  renew,
   market,
   dock,
   feed,
@@ -43,6 +45,7 @@ export function Portfolio({
   badge,
   view,
 }: {
+  renew: (value: Renewal) => void
   market?: Pair
   dock: HTMLDivElement | null
   badge: HTMLSpanElement | null
@@ -251,6 +254,16 @@ export function Portfolio({
                             #{o.id} · {o.lender ? 'Lend' : 'Borrow'} {exact(o.open)} {o.pair.coin}
                           </span>
                           {o.expired ? 'Expired · Cancel to release funds' : 'Unfilled balance'}
+                          {!o.lender && o.expired && (
+                            <button
+                              onClick={() => {
+                                renew({ account, pair: o.pair.id, amount: o.open, id: o.id })
+                                location.hash = '/markets/' + o.pair.id
+                              }}
+                            >
+                              Renew remaining request
+                            </button>
+                          )}
                           <button onClick={() => select(o)}>Cancel order</button>
                         </div>
                       ))
