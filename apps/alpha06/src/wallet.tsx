@@ -3,7 +3,7 @@ import { WalletContext } from './walletContext.ts'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ConnectKitProvider, getDefaultConfig, useModal } from 'connectkit'
 import { useSyncExternalStore, type ReactNode } from 'react'
-import { createConfig, http, useDisconnect, useSwitchChain, WagmiProvider } from 'wagmi'
+import { createConfig, http, useConnect, useDisconnect, useSwitchChain, WagmiProvider } from 'wagmi'
 import { getAccount, watchAccount } from 'wagmi/actions'
 import { baseSepolia } from 'wagmi/chains'
 import { coinbaseWallet, injected, safe, walletConnect } from 'wagmi/connectors'
@@ -14,6 +14,7 @@ const appName = 'Vaipakam'
 const appUrl = location.origin
 const appIcon = appUrl + '/mark.svg'
 const appDescription = 'Fixed-rate lending and borrowing on Base Sepolia.'
+const framed = window.parent !== window
 const config = createConfig(
   getDefaultConfig({
     appName,
@@ -46,8 +47,8 @@ const config = createConfig(
             }),
           ]
         : []),
-      ...(window.parent !== window
-        ? [safe({ allowedDomains: [/^https:\/\/app\.safe\.global$/], shimDisconnect: true })]
+      ...(framed
+        ? [safe({ allowedDomains: [/^https:\/\/app\.safe\.global$/], shimDisconnect: true, unstable_getInfoTimeout: 3000 })]
         : []),
     ],
   }),
@@ -106,12 +107,17 @@ export function useWallet() {
   const { account, status, safe } = useSyncExternalStore(session.subscribe, session.snapshot)
   const { setOpen } = useModal()
   const { disconnect } = useDisconnect()
+  const { connect: choose, connectors, isPending: opening, error: openError } = useConnect()
+  // ConnectKit's Safe tile starts mobile pairing. Inside Safe the user
+  // explicitly connects the host account through the origin-checked SDK.
+  const host = framed ? connectors.find((connector) => connector.type === 'safe') : undefined
   const { switchChain, isPending, error } = useSwitchChain()
   function connect() {
-    if (isPending || status === 'checking') return
+    if (isPending || opening || status === 'checking') return
     if (status === 'switch') switchChain({ chainId: baseSepolia.id })
     else if (status === 'failed') selectWallet()
+    else if (host && !account) choose({ connector: host })
     else setOpen(true)
   }
-  return { account, status, safe, connect, disconnect, isPending, error }
+  return { account, status, safe, connect, disconnect, isPending: isPending || opening, error, openError }
 }

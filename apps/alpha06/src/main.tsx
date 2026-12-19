@@ -44,7 +44,7 @@ function Root() {
   )
 }
 function App({ light, theme }: { light: boolean; theme: (value: boolean) => void }) {
-  const { account, safe, connect, disconnect, status, isPending, error: switchError } = useWallet()
+  const { account, safe, connect, disconnect, openError, status, isPending, error: switchError } = useWallet()
   const [[path, id], go] = useState(route),
     [feed, data] = useState<Feed>(),
     [error, fail] = useState(false)
@@ -163,6 +163,9 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
         </div>
       </header>
       <main className="wrap">
+        {openError && !account && (
+          <p role="alert">Could not connect to Safe. Open this app in Safe on Base Sepolia and try again.</p>
+        )}
         {(status === 'switch' || status === 'failed') && (
           <div role="alert" className="alertNote">
             {status === 'failed' ? 'Could not verify this wallet.' : switchError
