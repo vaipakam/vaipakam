@@ -124,6 +124,11 @@ describe('the copy’s Terms page (#4431)', () => {
     expect(host.querySelector('[data-testid="copy-terms-chain"]')?.textContent).toBe(
       copy.copyTerms.chainOtherVersion(String(terms.version + 1), String(terms.version)),
     );
+    // The carried row names its version as the one shown, never as the one in
+    // force: only the chain's record says what is in force (Codex #4639 r12).
+    const carriedTerms = [...host.querySelectorAll('[data-testid="copy-terms"] dt')].map((dt) => dt.textContent);
+    expect(carriedTerms).toContain(copy.copyTerms.versionShown);
+    expect(carriedTerms).not.toContain(copy.legalGate.currentVersion);
   });
 
   it('says when the chain’s record cannot be read', async () => {

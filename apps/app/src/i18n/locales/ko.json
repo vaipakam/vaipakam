@@ -5049,6 +5049,7 @@
     },
     "copyTerms": {
       "pageTitle": "서비스 약관",
+      "versionShown": "표시된 버전",
       "versionLine": "버전 {{version}}, {{effective}}부터 시행",
       "carriedNote": "이것은 이 앱 사본에 담긴 정확한 본문이며, 위의 지문은 이 본문에서 계산한 것입니다. 체인이 이 버전에 같은 지문을 기록하는지는 아래에 표시됩니다.",
       "notCarried": "이 앱 사본에는 약관 버전 {{version}}이 없습니다.",

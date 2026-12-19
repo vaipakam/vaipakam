@@ -5049,6 +5049,7 @@
     },
     "copyTerms": {
       "pageTitle": "Términos del servicio",
+      "versionShown": "Versión mostrada",
       "versionLine": "Versión {{version}}, vigente desde {{effective}}",
       "carriedNote": "Este es el texto exacto que lleva esta copia de la aplicación, y la huella de arriba se calcula a partir de él. Abajo se muestra si la cadena registra la misma huella para esta versión.",
       "notCarried": "Esta copia de la aplicación no lleva la versión {{version}} de los Términos.",

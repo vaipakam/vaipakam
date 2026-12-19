@@ -382,6 +382,8 @@ const copySource = {
   // #4431 ruling C — the Terms the chain-only copy carries (`/terms` in the copy).
   copyTerms: {
     pageTitle: 'Terms of Service',
+    /** The carried text's own version, not a reading of the chain (Codex #4639 r12). */
+    versionShown: 'Version shown',
     versionLine: tmpl('Version {{version}}, in effect from {{effective}}', ['version', 'effective']),
     carriedNote:
       'This is the exact text this copy of the app carries, and the fingerprint above is computed from it. Whether the chain records the same fingerprint for this version is shown below.',
