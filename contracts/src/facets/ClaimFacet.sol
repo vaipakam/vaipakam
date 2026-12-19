@@ -21,7 +21,7 @@ import {LenderIntentFacet} from "./LenderIntentFacet.sol";
 import {InteractionRewardsFacet} from "./InteractionRewardsFacet.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
-import {DiamondPausable} from "../libraries/LibPausable.sol";
+import {DiamondPausable, LibPausable} from "../libraries/LibPausable.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {VaipakamNFTFacet} from "./VaipakamNFTFacet.sol";
 import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
@@ -1202,6 +1202,7 @@ contract ClaimFacet is
     function setAutoClaim(uint256 id, bool borrower, bool enable) external nonReentrant {
         LibAutoClaim.Grant storage g = LibAutoClaim.grant(id, borrower);
         if (enable) {
+            LibPausable.requireNotPaused();
             (address owner, bytes32 epoch,) = LibAutoClaim.inspect(id, borrower);
             if (msg.sender != owner || epoch == 0) revert AutoClaimUnavailable();
             LibTerms.requireCurrentTerms(owner);

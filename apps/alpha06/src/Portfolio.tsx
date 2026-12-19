@@ -463,7 +463,7 @@ function Manage({
       {position && !done && (
         <>
           <Identity pair={position.pair} />
-          {position.status === 0 && !r && <AutoClaim position={position} disabled={busy} lock={pending} />}
+          {(position.status === 0 || (position.status === 1 && position.pending)) && <AutoClaim position={position} disabled={busy} lock={pending} />}
           {!r ? (
             <>
               {position.borrower && position.status === 0 && (

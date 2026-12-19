@@ -76,7 +76,13 @@ Repeat critical flows with real wallet prompts, both themes and target devices. 
 Record the branch, block, transaction links, observed amounts, remaining allowances and open positions. Never put credentials or authenticated RPC URLs in fixtures or logs.
 
 ### Automatic vault claims
+After compiling ClaimFacet in contracts with Forge, run `node scripts/anvil.mjs --upgrade`. This checks real grants and revocation under the disposable fork router without deploying to the testnet.
 Manage a direct token loan. Check permission per side. The pinned fork must refuse an unknown selector. After a reviewed Diamond upgrade, exercise both grants, revocation and manual fallback with ClaimFacetTest. Verify the executor separately before advertising availability.
 
 ### Reserve refill
 Protection → Automatic collateral reserve refill. Exercise shared limits, expiry and the free vault floor. On the pinned fork a missing preview must leave only manual funding. On upgraded contracts verify the deposit ledger, reserve lien, cooldown, duplicate call and revocation with StandingInstructionTest.
+## Release approval
+
+The existing workspace CI runs the offline suite and production build. Alpha06 checks also compares the PR head to its merge base. UI or service changes must include TESTING.md and a changed or new regression case. Reviewers must check that the test actually exercises the changed journey. A file check cannot determine relevance.
+
+For a release, run **Actions → Alpha06 checks → Run workflow** on main. Configure the alpha06-release environment for protected main only and provide its read-only BASE_SEPOLIA_RPC_URL secret. Record the green commit from the workflow summary. Promote only that commit. Run again after any change. PR jobs never need archive secrets. Cloudflare automatic builds run independently, so use manual promotion for production to enforce this process.

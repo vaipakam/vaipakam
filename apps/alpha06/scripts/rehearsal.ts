@@ -1,3 +1,4 @@
+import type { Upgrade } from './upgrade.ts'
 import { verified } from './verify.ts'
 import views from '@vaipakam/contracts/abis/LenderIntentViewFacet.json'
 import type { Abi } from 'viem'
@@ -11,7 +12,7 @@ import { automatic, previewAuto, sendAuto } from '../src/automatic.ts'
 import { previewClaims, submitClaims } from '../src/claimBatch.ts'
 import { diamond, inventory, inspect, pay, sender } from '../src/protocol.ts'
 import { availability, permission, changePermission, quoteInstant, executeInstant } from '../src/instant.ts'
-export async function run(url: string, browser?: Visit) {
+export async function run(url: string, browser?: Visit, code?: Upgrade['code']) {
   const c = createPublicClient({ chain: baseSepolia, transport: http(url, { retryCount: 0, timeout: 120000 }) })
   const call = (method: string, params: unknown[] = []) => c.request({ method, params } as never)
   if (
@@ -60,7 +61,7 @@ export async function run(url: string, browser?: Visit) {
     }
   }
   const fresh = await call('evm_snapshot')
-  await direct(accounts, connect, visit)
+  await direct(accounts, connect, visit, code ? {code, call} : undefined)
   if (!(await call('evm_revert', [fresh]))) throw Error('Restore failed')
 
   const weth = () =>

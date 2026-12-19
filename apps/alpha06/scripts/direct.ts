@@ -1,3 +1,4 @@
+import { exerciseGrant, type Upgrade } from './upgrade.ts'
 import { claimPermission } from "../src/autoClaim.ts"
 import assert from 'node:assert/strict'
 import { toFunctionSelector, toHex, parseEther, parseAbi, type Address, type EIP1193Provider } from 'viem'
@@ -26,7 +27,7 @@ export type Visit = (
   session: Session,
   fixture?: { orders?: Quote[]; id?: number; other?: Address; proof?: string; onPosted?: () => Promise<void> },
 ) => Promise<void>
-export async function direct(accounts: Address[], connect: (account: Address) => Promise<Session>, visit: Visit) {
+export async function direct(accounts: Address[], connect: (account: Address) => Promise<Session>, visit: Visit, upgrade?: Upgrade) {
   const [a, b, user] = accounts
   const amount = parseEther('100'),
     collateral = parseEther('0.08')
@@ -105,6 +106,7 @@ export async function direct(accounts: Address[], connect: (account: Address) =>
   }
   await assert.rejects(previewAtomic(trade, user, provider), /order changed/i)
   console.log('Atomic loans verified', ids)
+  if (upgrade) await exerciseGrant(upgrade, rows.find(row => row.id === Number(ids[0]))!)
   const id = Number(ids[0])
   await visit('lender', await connect(orders[0].owner.toLowerCase() === a.toLowerCase() ? a : b), { id })
   globalThis.window.ethereum = provider

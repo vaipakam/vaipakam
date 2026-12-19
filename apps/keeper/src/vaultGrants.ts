@@ -58,7 +58,7 @@ export async function runGrants(chainId: number, diamond: Address, deps: Standin
     ledger: deps.ledger,
     cursors: deps.cursors,
     chainId,
-    kinds: [refill ? 'StandingInstructionsSet' : 'LoanRepaid'],
+    kinds: refill ? ["StandingInstructionsSet"] : ["LoanRepaid", "LoanPreclosedDirect", "SwapToRepayExecuted"],
     floorItem: refill ? 'refill-floor' : 'claim-floor',
     nextItem: refill ? 'refill-next' : 'claim-next',
     limit: 50,
@@ -73,7 +73,7 @@ export async function runGrants(chainId: number, diamond: Address, deps: Standin
     const plans = await reader.many(
       ids.map((id) => ({ functionName: 'previewRefill', args: [id] })),
       'reserve plans',
-      await deps.client.getBlockNumber(),
+      await reader.call("refill block", c => c.getBlockNumber()),
     );
     for (const j of attemptOrder(ids.length, deps.visit)) {
       if (sender.stopped || sender.budgetReached.has('refill')) break;
@@ -89,7 +89,7 @@ export async function runGrants(chainId: number, diamond: Address, deps: Standin
       args: [id, borrower],
     })),
     'vault permissions',
-    await deps.client.getBlockNumber(),
+    await reader.call('claim block', c => c.getBlockNumber()),
   );
   for (const j of attemptOrder(work.length, deps.visit)) {
     if (sender.stopped || sender.budgetReached.has('claim')) break;
