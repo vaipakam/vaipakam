@@ -441,7 +441,7 @@ export async function visit(
     const market = 'markets/' + pair.id
     const connect = async () => {
       await click('Connect wallet', page.locator('header'))
-      await page.getByText('Browser Wallet', { exact: true }).click({ timeout: 10000 })
+      await page.getByText(/^Browser Wallet/).click({ timeout: 10000 })
       await page.locator('header button.primary').filter({ hasText: /0x/ }).waitFor({ timeout: 15000 })
     }
     const mobile = async () => {
