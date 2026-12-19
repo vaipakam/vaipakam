@@ -21,6 +21,19 @@ The run built the copy twice and both gave the same CID, and the verifier in
 every block against its CID and found the files in the CAR equal to the
 build, none extra and none missing.
 
+## Before the first publish
+
+The copy is not published until these have landed on `main`:
+
+- **#4730: NFT approvals a refused step leaves behind are recorded and
+  shown.** The copy already records an ERC-20 approval a step made when the
+  step that would have used it is refused, and offers its removal. #4730 does
+  the same for NFT approvals: each step records the approval it made, the
+  notice reads `isApprovedForAll` / `getApproved` from the chain, removal is
+  its own step under the same read rules, and a reading never clears a
+  record. Until it lands, a refused NFT step could leave an approval the copy
+  does not show.
+
 ## Steps
 
 1. **Tag, then run the workflow on the tag.** Publish only a commit carrying
