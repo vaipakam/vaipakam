@@ -126,7 +126,7 @@ try {
     }
     const code = process.argv.includes("--upgrade") ? {} : undefined
     if (code) {
-      for (const name of ["ClaimFacet"]) {
+      for (const name of ["ClaimFacet","StandingInstructionFacet","StandingInstructionPlanFacet"]) {
         const artifact = JSON.parse(await readFile("../../contracts/out/" + name + ".sol/" + name + ".json", "utf8"))
         code[name] = artifact.deployedBytecode.object
       }

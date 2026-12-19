@@ -1,10 +1,11 @@
+import { install, type Upgrade } from './upgrade.ts'
 import assert from 'node:assert/strict'
 import { encodeFunctionData, toHex, parseAbi, parseEther, type Address } from 'viem'
 import deployments from '@vaipakam/contracts/deployments.json'
 import { assets } from '../src/model.ts'
 import { snapshot, submit } from '../src/automationData.ts'
 import { clients, diamond, sender, type Position } from '../src/protocol.ts'
-export async function topUp(p: Position) {
+export async function topUp(p: Position, upgrade?: Upgrade) {
   const { account, provider } = p
   const { client } = clients(provider, account)
   await provider.request({ method: 'anvil_setBalance', params: [account, '0x10000000000000000'] } as never)
@@ -26,7 +27,7 @@ export async function topUp(p: Position) {
     console.log,
   )
   const funded = await snapshot(p)
-  assert.equal(funded.refill, undefined, "Legacy fork cannot authorize vault refills")
+  assert.equal(funded.refill, undefined, 'Legacy fork cannot authorize vault refills')
   assert.equal(funded.reserve?.collateralReserve, amount)
   const cfg = {
     payInterest: false,
@@ -42,6 +43,34 @@ export async function topUp(p: Position) {
   )
   const ready = await snapshot(p)
   assert.equal(ready.reserve?.topUpsNow.length, 0)
+  if (upgrade) {
+    await install(upgrade, 'StandingInstructionPlanFacet', ['previewRefill(uint256)'])
+    await install(upgrade, 'StandingInstructionFacet', [
+      'setRefill(uint256,(uint128,uint128,uint128,uint128,uint128,uint64))',
+      'runRefill(uint256)',
+      'revokeRefill(uint256)',
+    ])
+    const before = await snapshot(p)
+    assert.ok(before.refill)
+    const limits = {
+      trigger: amount,
+      target: 2n * amount,
+      keep: amount,
+      maximum: amount,
+      daily: amount,
+      expires: before.time + 86400n,
+    }
+    await submit(
+      before,
+      { name: 'setRefill', args: [before.b, limits], label: 'Allow bounded replenishment' },
+      console.log,
+    )
+    const live = await snapshot(p)
+    assert.equal(live.refill?.limits.daily, amount)
+    assert.equal(live.refill?.amount, 0n)
+    await submit(live, { name: 'revokeRefill', args: [live.b], label: 'Stop replenishment' }, console.log)
+    assert.equal((await snapshot(p)).refill?.limits.expires, 0n)
+  }
   const feed = deployments['84532'].testnetMocks.ethUsdFeed as Address
   const abi = parseAbi([
     'function price() view returns(int256)',
