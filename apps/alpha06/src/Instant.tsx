@@ -13,6 +13,7 @@ import {
   permission,
   changePermission,
   quoteInstant,
+  reconcile,
   executeInstant,
   type InstantQuote,
 } from './instant.ts'
@@ -40,7 +41,6 @@ function useProgress() {
     if (busy) return
     wait(true)
     fail('')
-    track(undefined)
     status('Checking the network…')
     try {
       await fn()
@@ -162,13 +162,13 @@ export function InstantRule({ data, rule, changed }: { data: Data; rule: Rule; c
   )
 }
 
-export function InstantBorrow({ access, terms, ready }: { access: AccessSnapshot; terms: Terms; ready: boolean }) {
-  const { pair, provider, account } = access
+export function InstantBorrow({ access, terms, ready }: { access?: AccessSnapshot; terms: Terms; ready: boolean }) {
   const [reason, stop] = useState<string>(),
-    [open, show] = useState(false)
+    [open, show] = useState<{ terms: Terms; access: AccessSnapshot }>()
   useEffect(() => {
     let active = true
-    availability({ pair, account, provider })
+    if (!access) return
+    availability(access)
       .then((s) => {
         if (active) stop(s ?? '')
       })
@@ -178,7 +178,19 @@ export function InstantBorrow({ access, terms, ready }: { access: AccessSnapshot
     return () => {
       active = false
     }
-  }, [access, pair, account, provider])
+  }, [access])
+  // A background access refresh or UTC rollover must not replace the terms
+  // being reviewed or hide a pending wallet transaction.
+  if (open)
+    return (
+      <InstantReview
+        terms={open.terms}
+        account={open.access.account}
+        provider={open.access.provider}
+        close={() => show(undefined)}
+      />
+    )
+  if (!access) return null
   if (reason !== '') return <small>{reason ?? 'Checking instant access…'}</small>
   const valid =
     terms.days > 0 && terms.days <= 365 && terms.apr > 0 && terms.apr <= 10000 && !!terms.amount && !!terms.collateral
@@ -191,10 +203,9 @@ export function InstantBorrow({ access, terms, ready }: { access: AccessSnapshot
           ? 'This uses your full collateral entry.'
           : 'Choose a date and enter the amount, collateral and maximum APR.'}
       </p>
-      <button type="button" disabled={!ready || !valid} onClick={() => show(true)}>
+      <button type="button" disabled={!ready || !valid} onClick={() => show({ terms, access })}>
         Check instant rate
       </button>
-      {open && <InstantReview terms={terms} account={account} provider={provider} close={() => show(false)} />}
     </section>
   )
 }
@@ -224,13 +235,17 @@ function InstantReview({
     accept(false)
     set(undefined)
     run(async () => {
+      if (await reconcile({ pair, account, provider }, report)) {
+        finish(true)
+        return
+      }
       set(await quoteInstant({ pair, account, provider }, terms))
       report('')
     })
   }
   useEffect(check, [])
   return (
-    <Dialog title={done ? 'Confirmed' : 'Instant borrowing'} close={busy ? undefined : close}>
+    <Dialog title={done ? 'Transaction status' : 'Instant borrowing'} close={busy ? undefined : close}>
       <Identity pair={pair} />
       <p>Base Sepolia · {short(account)}</p>
       {q && !done && (

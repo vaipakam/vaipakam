@@ -14,7 +14,7 @@ export function instantArgs(t: Terms, s: Source, validUntil: bigint, ack = false
     t.days < 1 ||
     t.days > 365 ||
     !Number.isInteger(t.apr) ||
-    t.apr <= 0 ||
+    t.apr < 0 ||
     t.apr > 10000
   )
     throw Error('Enter a date, principal, collateral and APR limit.')

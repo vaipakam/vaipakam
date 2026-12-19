@@ -171,7 +171,7 @@ export function clients(provider: EIP1193Provider, account: Address) {
   }
   return { client, wallet, guard, latest }
 }
-function pairId({ pair }: { pair: Pair }) {
+export function pairId({ pair }: { pair: Pair }) {
   return [assets[pair.coin], 0, 0n, assets[pair.pledge], 0, 0n, zeroAddress]
 }
 export type Offer = {

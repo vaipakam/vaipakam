@@ -26,7 +26,7 @@ test('one exact fixed-term slot with the principal floor and short expiry', () =
   assert.equal(req.rateFarFromAverageAcknowledged, false)
   assert.equal(req.allowsPartialRepay, true)
   assert.deepEqual(slots, [{ ...source, kind: 0, offerId: 0n }])
-  for (const patch of [{ apr: 0 }, { amount: 0n }, { days: 366 }, { days: 0 }, { collateral: 0n }])
+  for (const patch of [{ apr: -1 }, { amount: 0n }, { days: 366 }, { days: 0 }, { collateral: 0n }])
     assert.throws(() => instantArgs({ ...t, ...patch }, source, 500n))
 })
 test('verify vault and wallet split, refuse skipped, partial, wrong-source and over-limit quotes', () => {
@@ -49,4 +49,23 @@ test('round lender collateral up before checking the protocol floor', () => {
   assert.ok(collateral(6000) < floor)
   assert.ok(collateral(4500) >= floor)
   assert.equal(requiredValue(1n, 6000), 2n)
+})
+
+import { submission } from '../src/instantPending.ts'
+test('zero-interest fills keep the zero cap at submission', () => {
+  const q = fullQuote(t, [[{ ...fill, rateBps: 0n }], [], 100n, 0n, 80n])
+  assert.equal(q?.rate, 0)
+  assert.equal(instantArgs({ ...t, apr: q!.rate }, source, 10n)[0].maxRateBps, 0n)
+})
+test('a lost receipt blocks another instant request for this wallet until reconciled', () => {
+  const record = submission(source.owner, assets.WETH)
+  const hash = ('0x' + '1'.repeat(64)) as `0x${string}`
+  record.save({ hash, nonce: 12 })
+  const reopened = submission(source.owner, assets.WETH)
+  assert.throws(reopened.assertClear)
+  submission(assets.mUSDC, assets.WETH).assertClear()
+  reopened.clear('0x00')
+  assert.deepEqual(record.read(), { hash, nonce: 12 })
+  reopened.clear(hash)
+  record.assertClear()
 })

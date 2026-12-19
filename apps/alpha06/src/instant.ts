@@ -3,7 +3,8 @@ import views from '@vaipakam/contracts/abis/LenderIntentViewFacet.json'
 import intents from '@vaipakam/contracts/abis/LenderIntentFacet.json'
 import { erc20Abi, isAddressEqual, parseAbi, parseEventLogs, type Abi, type Address, type EIP1193Provider } from 'viem'
 import { assets, fees, type Pair } from './model.ts'
-import { clients, diamond, marketAccess, portfolioAbi, sender, type Progress } from './protocol.ts'
+import { submission } from './instantPending.ts'
+import { clients, pairId, diamond, marketAccess, portfolioAbi, sender, type Progress } from './protocol.ts'
 import { confirmed } from './confirmations.ts'
 import { routeGas } from './atomicPlan.ts'
 import {
@@ -106,6 +107,16 @@ export async function changePermission(k: Key, p: Awaited<ReturnType<typeof perm
 }
 
 type Context = Awaited<ReturnType<typeof snapshot>>
+async function admitted(s: Context, k: Key, owner: Address) {
+  const [terms, access] = await s.client.multicall({
+    blockNumber: s.block.number,
+    contracts: [
+      { address: diamond, abi, functionName: 'isTermsCurrent', args: [owner] },
+      { address: diamond, abi, functionName: 'requireActorMayTransact', args: [owner, pairId(k)] },
+    ],
+  })
+  return terms.status === 'success' && terms.result === true && access.status === 'success'
+}
 async function candidates(s: Context, k: Key, t: Terms) {
   const [rows, total] = await s.read<[Balance[], bigint]>('getFundedBalances', 0n, 256n)
   const owners = rows.filter(
@@ -113,7 +124,10 @@ async function candidates(s: Context, k: Key, t: Terms) {
   )
   const slots: Slot[] = []
   for (let i = 0; i < owners.length; i += 8) {
-    const group = owners.slice(i, i + 8)
+    const batch = owners.slice(i, i + 8)
+    const allowed = await Promise.all(batch.map((r) => admitted(s, k, r.owner)))
+    const group = batch.filter((_, index) => allowed[index])
+    if (!group.length) continue
     const results = await s.client.multicall({
       blockNumber: s.block.number,
       contracts: group.map((r) => ({
@@ -189,6 +203,7 @@ export async function quoteInstant(k: Key, t: Terms, prior?: { source: Source; u
   if (until <= s.block.timestamp) throw Error('Quote expired. Check again.')
   const { source, limited } = prior ?? (await best(s, k, t, until))
   if (prior) {
+    if (!(await admitted(s, k, source.owner))) throw Error('Lender eligibility changed. Check again.')
     const [rule, fits] = await Promise.all([
       s.read<{ maxInitLtvBps: number }>('getLenderIntent', source.owner, s.loan, s.pledge, source.slot),
       collateralCheck(s, t),
@@ -210,7 +225,7 @@ export async function quoteInstant(k: Key, t: Terms, prior?: { source: Source; u
     s.read<bigint[]>('getInstantSourceLimit'),
   ])
   const q = fullQuote(t, preview)
-  if (!q || !q.rate || !limit || !maxSources || !maxFills) throw Error('The full amount is unavailable. Check again.')
+  if (!q || !limit || !maxSources || !maxFills) throw Error('The full amount is unavailable. Check again.')
   if (access.pledge < q.wallet) throw Error('Insufficient wallet collateral after available vault funds.')
   const [mask, band] = await s.read<[number, { outside: boolean }]>(
     'rateWarnings',
@@ -242,10 +257,46 @@ export async function quoteInstant(k: Key, t: Terms, prior?: { source: Source; u
 }
 export type InstantQuote = Awaited<ReturnType<typeof quoteInstant>>
 
+export async function reconcile(k: Key, progress: Progress) {
+  const record = submission(k.account, diamond)
+  const previous = record.read()
+  if (!previous) return false
+  const { hash, nonce } = previous
+  progress('Checking the previous instant transaction…', hash)
+  const { client, guard, latest } = clients(k.provider, k.account)
+  await guard()
+  const receipt = await client.getTransactionReceipt({ hash }).catch(() => undefined)
+  if (
+    receipt &&
+    receipt.transactionHash === hash &&
+    isAddressEqual(receipt.from, k.account) &&
+    receipt.to &&
+    isAddressEqual(receipt.to, diamond)
+  ) {
+    if (receipt.status === 'success') confirmed(k.account, diamond, hash, receipt, 'borrowInstant')
+    progress(
+      receipt.status === 'success'
+        ? 'Earlier transaction confirmed. Check your loan in Portfolio.'
+        : 'Earlier transaction reverted. Close and review a new quote.',
+      hash,
+    )
+  } else {
+    const block = await latest()
+    if ((await client.getTransactionCount({ address: k.account, blockNumber: block.number })) <= nonce)
+      throw Error('Your previous loan is still pending or its receipt is unavailable. Check again later.')
+    progress('The transaction nonce was used. Inspect your wallet and Portfolio before opening another loan.', hash)
+  }
+  await guard()
+  record.clear(hash)
+  return true
+}
+
 export async function executeInstant(q: InstantQuote, ack: boolean, progress: Progress) {
   const { k, t, source, until } = q
   const { account, provider } = k
   const { client, wallet, guard, latest } = clients(provider, account)
+  const record = submission(account, diamond)
+  record.assertClear()
   if (q.unusual !== ack) throw Error('Check the rate warning.')
   async function check(approval: bigint) {
     const live = await quoteInstant(k, t, q)
@@ -278,9 +329,14 @@ export async function executeInstant(q: InstantQuote, ack: boolean, progress: Pr
     fills[0].collateral !== t.collateral
   )
     throw Error('Loan changed. Check again.')
+  const nonce = await client.getTransactionCount({ address: account, blockTag: 'latest' })
+  if (nonce !== (await client.getTransactionCount({ address: account, blockTag: 'pending' })))
+    throw Error('Wait for pending wallet transactions before borrowing.')
   await guard()
+  record.assertClear()
   progress('Confirm instant borrowing in your wallet')
-  const hash = await wallet.writeContract(request)
+  const hash = await wallet.writeContract({ ...request, nonce })
+  record.save({ hash, nonce })
   progress('Waiting for confirmation', hash)
   const r = await client.waitForTransactionReceipt({ hash, timeout: 120000 })
   if (
@@ -312,6 +368,7 @@ export async function executeInstant(q: InstantQuote, ack: boolean, progress: Pr
     loan.collateral !== t.collateral
   )
     throw Error('Transaction mined. Verify the loan in Portfolio before retrying.')
+  record.clear(hash)
   confirmed(account, diamond, hash, r, 'borrowInstant', loan.loanId)
   return { ...loan, fromWallet: summary.fromWallet }
 }

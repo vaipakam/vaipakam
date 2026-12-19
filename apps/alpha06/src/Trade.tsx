@@ -247,7 +247,7 @@ export function Ticket({
                         : 'Checking fees for combined offers…'}
                     </small>
                   ))}
-                {!lend && access.data && (
+                {!lend && account && (
                   <InstantBorrow
                     key={account + pair.id}
                     access={access.data}
