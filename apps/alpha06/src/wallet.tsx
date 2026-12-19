@@ -1,4 +1,4 @@
-import { requireWalletSelection, rememberWallet, returningWallet } from './explicitWallet.ts'
+import { requireWalletSelection, rememberWallet, savedChoice, restoreSelection } from './explicitWallet.ts'
 import { WalletContext } from './walletContext.ts'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ConnectKitProvider, getDefaultConfig, useModal } from 'connectkit'
@@ -60,15 +60,7 @@ const session = createWalletSession()
 // Tabs opened by another page may inherit an initial copy of tab storage.
 if (!framed && window.opener && (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type === 'navigate')
   rememberWallet()
-const previousWallet = framed ? undefined : returningWallet(config)
-function dropSelection() {
-  const connector = getAccount(config).connector
-  connector?.emitter.off('change', config._internal.events.change)
-  connector?.emitter.off('disconnect', config._internal.events.disconnect)
-  config.setState(s => ({ ...s, current: null, connections: new Map(), status: 'disconnected' }))
-  rememberWallet()
-}
-let restoring = !!previousWallet
+let restoring = !framed && !!savedChoice()
 function selectWallet(account = getAccount(config)) {
   if (restoring) return
   void session.select(account.status === 'connected' && account.connector && account.address ? account : undefined)
@@ -96,25 +88,21 @@ session.subscribe(() => {
   }
 })
 
-// Never pass an empty list: it means try every installed wallet. Keep the
-// app disconnected until the authorized account still matches the selection.
 async function restore() {
-  if (!previousWallet || !restoring) return
-  const { connector, address } = previousWallet
-  try {
-    await reconnect(config, { connectors: [connector] })
-  } catch {
-    // An unavailable provider should leave the manual picker usable.
-  }
-  const current = getAccount(config)
-  const saved = returningWallet(config)
-  const unchanged = saved?.address === address && saved.connector.uid === connector.uid
-  if (!unchanged || current.connector?.uid !== connector.uid || current.address?.toLowerCase() !== address) {
-    // Drop the local connection only. Never revoke another account's permissions.
-    dropSelection()
-  }
+  if (!restoring) return
+  if (!(await restoreSelection(config))) rememberWallet()
   restoring = false
   selectWallet()
+  // The final raw provider checks can also stall. Only expire this exact
+  // verification, never a newer selection or an already active account.
+  const pending = session.snapshot()
+  if (pending.status === 'checking') window.setTimeout(() => {
+    if (session.snapshot() !== pending) return
+    const connector = getAccount(config).connector
+    connector?.emitter.off('change', config._internal.events.change)
+    connector?.emitter.off('disconnect', config._internal.events.disconnect)
+    config.setState(s => ({ ...s, current: null, connections: new Map(), status: 'disconnected' }))
+  }, 8000)
 }
 
 // Keep the explicit-connect boundary above theme and wallet updates. Wagmi

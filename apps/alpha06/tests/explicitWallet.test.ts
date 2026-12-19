@@ -1,4 +1,4 @@
-import { rememberWallet, returningWallet, requireWalletSelection } from '../src/explicitWallet.ts'
+import { rememberWallet, returningWallet, restoreSelection, requireWalletSelection } from '../src/explicitWallet.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createConfig, http } from 'wagmi'
@@ -52,7 +52,9 @@ test('only explicit picker connections can activate an extension, including afte
   assert.equal(getAccount(config).status, 'disconnected')
 })
 
-test('restore only a unique remembered connector and forget it on disconnect', t => {
+test('restore only a unique remembered connector and forget it on disconnect', async t => {
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: {} })
+  t.after(() => Reflect.deleteProperty(globalThis, 'window'))
   const storage = new Map<string, string>()
   Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: {
     getItem: (key: string) => storage.get(key),
@@ -70,6 +72,23 @@ test('restore only a unique remembered connector and forget it on disconnect', t
   rememberWallet('other', second)
   assert.equal(returningWallet(config)?.connector.uid, config.connectors[1].uid)
   assert.equal(returningWallet(config)?.address, second)
+  assert.equal(await restoreSelection(config), false, 'different authorized account')
   rememberWallet()
   assert.equal(returningWallet(config), undefined)
+  requireWalletSelection(config)
+  const [chosen, other] = config.connectors
+  config._internal.connectors.setState([other])
+  rememberWallet('chosen', first)
+  const late = restoreSelection(config)
+  config._internal.connectors.setState([other, chosen])
+  assert.equal(await late, true)
+  assert.equal(getAccount(config).connector?.uid, chosen.uid)
+  await disconnect(config)
+  let release!: (ok: boolean) => void
+  chosen.isAuthorized = () => new Promise(resolve => { release = resolve })
+  assert.equal(await restoreSelection(config, 20), false)
+  await connect(config, { connector: other })
+  release(true)
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal(getAccount(config).connector?.uid, other.uid)
 })
