@@ -59,6 +59,10 @@ Each browser journey starts in a fresh Chromium profile on a snapshot of the sam
 
 To extend the suite, add a named visit in the fork rehearsal when its prerequisites are ready. Keep selectors tied to visible labels and scope them to the relevant order or loan. Assert an observable result after confirmation and check the expected write count. Add a branch check in scripts/verify.ts for the resulting chain state. Use a separate visit for mutually exclusive outcomes. No browser step should prepare state for a later one.
 
+## Live alert checks
+
+Compare the bell to Needs attention on both sides. Grant browser permission in an isolated profile, verify one generic notification for outstanding actions and none for an empty inbox. Compare My activity receipt blocks to the wallet RPC, including a terms-only wallet. Check /health/ingest and /keeper/steps on the indexer. Only a recent owner alert ledger scan indicates coverage. Browser notifications, subscription and actual remote delivery are separate checks.
+
 ## Additional device and deployment checks
 
 Repeat critical flows with real wallet prompts, both themes and target devices. The browser harness does not run a wallet extension, real price service, keeper, notification delivery or production indexer.

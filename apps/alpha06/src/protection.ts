@@ -32,7 +32,7 @@ async function alertCoverage() {
     (!scan
       ? 'coverage unknown.'
       : scan.scanned
-        ? 'owner alerts running for subscribed users. Delivery is not guaranteed.'
+        ? 'recent alert scan. Subscription and delivery are unverified.'
         : 'owner alerts off.') +
     ' Alpha06 browser alerts do not cover claims. Check this screen regularly so you can cancel an unexpected claim.'
   )

@@ -140,6 +140,11 @@ it('reports independent loan scans and only rolls up complete evidence for the s
   expect(await posture()).toBe('unknown');
   put.run('standingInstructions', 'topUp', '0xabc', NOW, 1);
   expect(await posture()).toBe('present');
+  put.run('protectedAccount', 'owner alerts', '0xabc', NOW, 1);
+  put.run('matcher', 'owner alerts', '0xabc', NOW, 1);
+  expect((await steps()).filter(([step]) => step === 'owner alerts')).toEqual([['owner alerts', true]]);
+  put.run('protectedAccount', 'owner alerts', '0xabc', NOW, 0);
+  expect(await steps()).toContainEqual(['owner alerts', false]);
   h.db.prepare('UPDATE indexer_deployment SET reset_pending = 1').run();
   expect(await steps()).toEqual([]);
   expect(await posture()).toBeUndefined();
