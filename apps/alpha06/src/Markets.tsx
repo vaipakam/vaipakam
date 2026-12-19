@@ -1,3 +1,4 @@
+import type { PickRate } from './orderBook.ts'
 import { useState } from 'react'
 import {
   ArrowDownUp,
@@ -301,8 +302,8 @@ export function Book({ rows, account, review }: { rows: Quote[]; account?: strin
                       <small>Listed</small>
                     </span>
                     <span>
-                      {number(units(o.direct))} {pair.coin}
-                      <small>Direct take</small>
+                      {number(units(o.filled ? o.open : o.direct))} {pair.coin}
+                      <small>{o.filled ? 'Match only' : 'Direct take'}</small>
                     </span>
                     <button disabled={mine || o.filled} onClick={() => review(direct(pair, o))}>
                       {mine ? 'Yours' : o.filled ? 'Partial' : o.lender ? 'Borrow' : 'Lend'}
@@ -315,17 +316,25 @@ export function Book({ rows, account, review }: { rows: Quote[]; account?: strin
         />
       )}
       <p className="note">
-        Direct takes use the maker’s exact term and amount. Matching can split some orders. APRs are posted quotes and
-        may change.
+        Direct takes use the displayed term and direct amount. A direct take can close a larger request at its minimum.
+        Matching can split some orders. APRs are posted quotes and may change.
       </p>
     </>
   )
 }
 
-export function Market({ pair, feed, account, review, connect }: Props & { pair: Pair }) {
+export function Market({
+  pair,
+  feed,
+  account,
+  review,
+  connect,
+  dock,
+}: Props & { pair: Pair; dock: (node: HTMLDivElement | null) => void }) {
   const orders = feed.orders.filter((x) => x.pair === pair.id),
     loans = feed.loans.filter((l) => l.pair === pair.id)
-  const [tab, choose] = useState('Market depth')
+  const [picked, copy] = useState<PickRate>()
+  const [tab, choose] = useState('Order book')
   const [date, setDate] = useState('')
   const [budget, setBudget] = useState({ apr: 0, amount: 0n })
   const [lend, setLend] = useState(false)
@@ -342,21 +351,35 @@ export function Market({ pair, feed, account, review, connect }: Props & { pair:
         </h1>
         <span className="tag">Base Sepolia</span>
       </div>
+      <button
+        className="jumpBook"
+        onClick={() => {
+          choose('Order book')
+          document.querySelector('.marketTabs')?.scrollIntoView()
+        }}
+      >
+        View order book ↓
+      </button>
       <div className="desk">
         <div>
-          <section className="panel">
-            <Chart loans={loans} />
-          </section>
-          <div className="tabs section">
-            {['Market depth', 'Orders', 'Loan history', 'Risk'].map((t) => (
+          <div className="tabs marketTabs">
+            {['Order book', 'Rates', 'Orders', 'Loan history', 'Risk'].map((t) => (
               <button aria-pressed={tab === t} key={t} onClick={() => choose(t)}>
                 {t}
               </button>
             ))}
           </div>
           <section className="panel">
-            {tab === 'Market depth' ? (
+            {tab === 'Rates' ? (
+              <Chart loans={loans} />
+            ) : tab === 'Order book' ? (
               <Depth
+                key={[pair.id, days, account].join('/')}
+                pick={(selection) => {
+                  setLend(selection.lend)
+                  copy({ ...selection, reset: selection.lend !== lend })
+                  document.querySelector('.ticket')?.scrollIntoView({ block: 'start' })
+                }}
                 budget={budget}
                 pair={pair}
                 rows={orders}
@@ -391,8 +414,16 @@ export function Market({ pair, feed, account, review, connect }: Props & { pair:
               </div>
             )}
           </section>
+          <div ref={dock} />
+          {!account && (
+            <section className="between panel pad section">
+              <span>See your positions and orders for this pair</span>
+              <button onClick={connect}>Connect wallet</button>
+            </section>
+          )}
         </div>
         <Ticket
+          picked={picked}
           setBudget={setBudget}
           orders={orders}
           lend={lend}

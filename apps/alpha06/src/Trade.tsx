@@ -1,3 +1,4 @@
+import { suggestedFill, type PickRate } from './orderBook.ts'
 import { Slider } from './Slider.tsx'
 import { PairAccess, useAccess } from './PairAccess.tsx'
 import { useState, useEffect } from 'react'
@@ -15,6 +16,7 @@ function approx(n: bigint) {
   return (text.replaceAll(',', '') === exact(n) ? '' : '≈ ') + text
 }
 export function Ticket({
+  picked,
   setBudget,
   pair,
   lend,
@@ -27,6 +29,7 @@ export function Ticket({
   connect,
   review,
 }: {
+  picked?: PickRate
   setBudget: (x: { apr: number; amount: bigint }) => void
   pair: Pair
   lend: boolean
@@ -49,7 +52,25 @@ export function Ticket({
     c = parse(security),
     r = Number(parse(apr, 2))
   const floor = access.data?.minimum ?? 0n
-  const ok = a >= floor && a > 0n && c > 0n && r > 0 && r <= 10000 && Number.isInteger(d) && d > 0 && d <= 365
+  const [allow, toggle] = useState(true)
+  const [custom, minimize] = useState('')
+  const split = allow && access.data?.split === true
+  const minimum = custom ? parse(custom) : suggestedFill(a, floor)
+  const partial = split && minimum < a
+  const validMinimum = !split || (minimum >= floor && minimum > 0n && minimum <= a)
+  useEffect(() => {
+    if (!picked) return
+    if (picked.reset) {
+      amount('')
+      lock('')
+      minimize('')
+    }
+    mode(false)
+    automate(false)
+    rate(String(picked.rate / 100))
+  }, [picked])
+  const ok =
+    validMinimum && a >= floor && a > 0n && c > 0n && r > 0 && r <= 10000 && Number.isInteger(d) && d > 0 && d <= 365
   const valid =
     (!principal || a > 0n) &&
     (!security || c > 0n) &&
@@ -82,7 +103,9 @@ export function Ticket({
                 amount('')
                 lock('')
                 rate('')
-                automate(false)
+                automate(l)
+                minimize('')
+                mode(!l)
                 set(l)
               }
             }}
@@ -96,18 +119,18 @@ export function Ticket({
         {[true, false].map((x) => (
           <button
             key={String(x)}
-            disabled={!x && !access.ready}
+
             aria-pressed={!auto && x === find}
             onClick={() => {
               automate(false)
               mode(x)
             }}
           >
-            {x ? 'Find matches' : 'Post order'}
+            {x ? 'Best match' : lend ? 'One-time' : 'Set rate'}
           </button>
         ))}
         {lend && (
-          <button disabled={!access.ready} aria-pressed={auto} onClick={() => automate(true)}>
+          <button aria-pressed={auto} onClick={() => automate(true)}>
             Auto-lend
           </button>
         )}
@@ -133,7 +156,17 @@ export function Ticket({
               e.preventDefault()
               if (find) return
               if (!account) connect()
-              else if (ok && access.ready) review({ pair, lend, amount: a, collateral: c, rate: r, days: d })
+              else if (ok && access.ready)
+                review({
+                  pair,
+                  lend,
+                  amount: a,
+                  collateral: c,
+                  rate: r,
+                  days: d,
+                  limit: true,
+                  minimum: partial ? minimum : undefined,
+                })
             }}
           >
             <EndDate
@@ -182,7 +215,7 @@ export function Ticket({
               <Slider label={pair.pledge + ' wallet balance'} value={security} set={lock} max={access.data.pledge} />
             )}
             <label>
-              {find ? (lend ? 'Min APR' : 'Max APR') : 'Annual rate'}
+              {lend ? 'Minimum APR' : 'Maximum APR'}
               <span className="input">
                 <input inputMode="decimal" placeholder="0.00" value={apr} onChange={(e) => rate(e.target.value)} />%
               </span>
@@ -191,7 +224,7 @@ export function Ticket({
             {find ? (
               <>
                 <p>
-                  Amount, collateral and APR filter this list only.{' '}
+                  Best posted rates first. Each review takes one order on its own terms.{' '}
                   {lend
                     ? 'Accept a full request within your limit.'
                     : 'Repay early to save interest. Each loan has a due date, even when you search any term.'}
@@ -223,14 +256,19 @@ export function Ticket({
                 )}
                 {!lend && valid && d > 0 && (
                   <p>
-                    Check Auto-lend in Market depth for {d}-day funding. Post a request to reach those lenders. A match
-                    is not guaranteed.
+                    Auto-lend estimates appear in the order book. Choose Set rate to reach those lenders. A match is not
+                    guaranteed.
                   </p>
+                )}
+                {valid && !list.length && (
+                  <button type="button" onClick={() => mode(false)}>
+                    Set a rate with these limits
+                  </button>
                 )}
                 {!valid ? (
                   <p role="alert">Check amounts, APR (up to 100%) and term (1–365 days).</p>
                 ) : !list.length ? (
-                  <p>No matching orders. Adjust your limits or post a new order.</p>
+                  <p>No direct match. Adjust your limits or post an order for matching.</p>
                 ) : (
                   <>
                     <b>
@@ -262,15 +300,71 @@ export function Ticket({
             ) : (
               <>
                 <p>
-                  Choose a date in the next 365 days. The {d > 0 ? d + '-day' : 'fixed'} term starts at funding. A later
-                  fill can move repayment past your target.
+                  {d > 0 && d <= 365
+                    ? 'The ' + d + '-day term starts at funding. A later fill can move repayment past your target.'
+                    : 'Choose a date in the next 365 days.'}
                 </p>
                 <div className="summary between">
-                  Interest over the full term{' '}
+                  Interest at your limit, full size{' '}
                   <b>{ok ? approx((a * BigInt(r * d)) / 3650000n) + ' ' + pair.coin : '—'}</b>
                 </div>
-                <p>One full fill · Open for 7 days · Partial repayment allowed. Interest runs only while borrowed.</p>
-                <button className="primary" disabled={!access.ready || !ok}>
+                <div className="fillChoice">
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={split}
+                      disabled={!access.data?.split}
+                      onChange={(e) => toggle(e.target.checked)}
+                    />{' '}
+                    Allow partial fills
+                  </label>
+                  {split && a > 0n && (
+                    <>
+                      <label>
+                        Minimum per loan
+                        <span className="input">
+                          <input
+                            inputMode="decimal"
+                            value={custom}
+                            placeholder={exact(suggestedFill(a, floor))}
+                            onChange={(e) => minimize(e.target.value)}
+                          />
+                          {pair.coin}
+                        </span>
+                      </label>
+                      <Slider
+                        label="Minimum fill"
+                        min={floor || 1n}
+                        max={a}
+                        value={custom || exact(minimum)}
+                        set={minimize}
+                      />
+                      {!validMinimum ? (
+                        <small role="alert">Enter a positive minimum within the order size and protocol limits.</small>
+                      ) : partial ? (
+                        <small>
+                          From {exact(minimum)} {pair.coin} per fill. You may {lend ? 'lend' : 'receive'} less than
+                          requested. Each fill creates a separate loan.{' '}
+                          {!lend && 'A lender can take just the minimum and close this request.'}
+                        </small>
+                      ) : (
+                        <small>Minimum equals the full amount. Only a full fill can match.</small>
+                      )}
+                    </>
+                  )}
+                  {!split && (
+                    <small>
+                      One full fill.
+                      {access.data?.split === false
+                        ? ' Partial matching is off.'
+                        : !access.data?.split
+                          ? ' Connect to check partial matching.'
+                          : ''}
+                    </small>
+                  )}
+                  <small>Open for 7 days · Partial repayments · Interest for time borrowed</small>
+                </div>
+                <button className="primary" disabled={!!account && (!access.ready || !ok)}>
                   {!account ? 'Connect wallet' : lend ? 'Review offer' : 'Review request'}
                   <ArrowRight />
                 </button>
