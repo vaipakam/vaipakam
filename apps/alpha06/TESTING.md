@@ -105,3 +105,9 @@ Date discovery checks grouped direct amounts, expiry and self exclusion in plann
 Claims tests cover payout totals, unavailable estimates, collected positions and account-local destination preferences. Verify a protected queue and a separate review for remaining positions beyond eight.
 
 Reserve scenarios exercise empty, partial, full and disabled protection in rules.test.ts. Check the automation action clears after funding in actions.test.ts. Review deposits separately from free vault collateral.
+
+### Release candidate checks
+
+- Verify grouping by UTC maturity and saved calendar events with different times on the same day. Compare each entry against its loan. Calendar files are snapshots.
+- Test the reserve history filter with a multi-event receipt and load another page. Verify that a settled lender sees the estimated amount before reviewing a claim.
+- The browser rehearsal checks the cutoff and the individual claim estimate, including the destination control. The release workflow publishes a verification record only after a successful main-branch rehearsal. Confirm its commit against the proposed deployment. A test-site build alone does not qualify for promotion.

@@ -64,6 +64,20 @@ export function MyActivity({ account }: { account: string }) {
       document.removeEventListener('visibilitychange', visible)
     }
   }, [account, cursor, retry])
+  const [reserves, filter] = useState(false)
+  const rows = transactions(entries).filter(
+    (row) =>
+      !reserves ||
+      row.events.some((e) =>
+        [
+          'BorrowingReserveFunded',
+          'BorrowingReserveWithdrawn',
+          'CollateralTopUpRun',
+          'InterestPaidFromReserve',
+          'RepaymentLegsFromReserve',
+        ].includes(e.kind),
+      ),
+  )
   const receipts = unindexed(recent, entries, Date.now())
   return (
     <>
@@ -84,27 +98,37 @@ export function MyActivity({ account }: { account: string }) {
             Refresh
           </button>
         </div>
-        {receipts.map((row) => (
-          <div className="alertRow" key={row.hash}>
-            <CircleCheck className="matched" aria-hidden />
-            <div>
-              <strong>{row.title}</strong>
-              <span>Confirmed on-chain · Block {String(row.block)} · From this tab</span>
+        <button aria-pressed={reserves} onClick={() => filter(!reserves)}>
+          Reserve history
+        </button>
+        {reserves && (
+          <p>
+            Reserve movements in loaded receipts. Load older activity for earlier deposits, releases and automatic
+            actions.
+          </p>
+        )}
+        {!reserves &&
+          receipts.map((row) => (
+            <div className="alertRow" key={row.hash}>
+              <CircleCheck className="matched" aria-hidden />
+              <div>
+                <strong>{row.title}</strong>
+                <span>Confirmed on-chain · Block {String(row.block)} · From this tab</span>
+              </div>
+              <a
+                href={explorer + '/tx/' + row.hash}
+                target="_blank"
+                rel="noreferrer"
+                aria-label={'View receipt for ' + row.title}
+              >
+                Receipt <ArrowUpRight aria-hidden />
+              </a>
             </div>
-            <a
-              href={explorer + '/tx/' + row.hash}
-              target="_blank"
-              rel="noreferrer"
-              aria-label={'View receipt for ' + row.title}
-            >
-              Receipt <ArrowUpRight aria-hidden />
-            </a>
-          </div>
-        ))}
+          ))}
         {!complete && <p className="alertNote">The indexer reports incomplete wallet coverage.</p>}
         <Pages
-          key={retry}
-          rows={transactions(entries)}
+          key={retry + String(reserves)}
+          rows={rows}
           size={12}
           render={(rows) =>
             rows.map((row) => (

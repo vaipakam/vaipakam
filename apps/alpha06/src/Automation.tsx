@@ -193,6 +193,7 @@ function Reserves({ s, review }: Props) {
   const reset = !release && allowance !== 0n && allowance !== amount
   return (
     <>
+      <p>Check Reserve history in My activity for past movements.</p>
       <p>
         Payment · {exact(s.reserve?.paymentReserve ?? 0n)} {s.pair.coin}
         <br />

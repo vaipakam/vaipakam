@@ -23,3 +23,19 @@ test('a custom funding cutoff must leave time for terms to age', () => {
   assert.equal(schedule('2027-03-15', 1, '24:30'), undefined)
   assert.equal(schedule('2027-03-15', 366), undefined)
 })
+
+import { repaymentDays, reminder } from '../src/calendar.ts'
+test('UTC calendar keeps individual deadlines and excludes closed or lending positions', () => {
+  const l = { borrower: true, status: 0, id: 8, due: day + 2n }
+  const days = repaymentDays([
+    l,
+    { ...l, id: 7, due: day },
+    { ...l, id: 4, borrower: false },
+    { ...l, id: 6, status: 1 },
+  ])
+  assert.deepEqual(
+    days.map((d) => d.rows.map((x) => x.id)),
+    [[7, 8]],
+  )
+  assert.match(reminder(8, l.due, 1n), /DTSTART:19700102T000002Z\r\n/)
+})

@@ -197,6 +197,7 @@ export function Portfolio({
               </small>
             </section>
           )}
+          {!error && items && <Insights items={items} />}
           <div className="portfolioLookups">
             <RefinanceLookup account={account} refresh={() => reload((n) => n + 1)} />
             <ReserveLookup account={account} refresh={() => reload((n) => n + 1)} />
@@ -211,7 +212,6 @@ export function Portfolio({
             />
           )}
 
-          {!error && items && <Insights items={items} />}
           <Earnings account={account} loans={error ? undefined : items?.loans} refresh={refreshKey} />
           <Balances
             loans={error ? undefined : items?.loans}

@@ -395,7 +395,8 @@ export function Ticket({
                     {openWindow && windowEnd ? (
                       <p>
                         Accept funding before {displayTime(windowEnd.cutoff)}. Every fill is scheduled for {date} UTC,
-                        at its own funding time. {Math.ceil((Number(windowEnd.cutoff) - now) / 60)} min left.
+                        at its own funding time.{' '}
+                        <time>{Math.ceil((Number(windowEnd.cutoff) - now) / 60)} min left</time>.
                       </p>
                     ) : (
                       <p role="alert">Choose a future repayment day and a funding cutoff later today.</p>

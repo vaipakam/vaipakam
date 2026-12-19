@@ -53,3 +53,14 @@ jobs:
         run: npm run test:release
       - name: Record verified commit
         run: echo "Alpha06 release checks passed for $GITHUB_SHA on fork block 73702120" >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify candidate is still current
+        run: |
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+          git diff --exit-code HEAD -- apps/alpha06
+          printf 'commit=%s\nrun=%s\nfork=73702120\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > "$RUNNER_TEMP/alpha06-verified.txt"
+      - name: Publish verification record
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: alpha06-verified-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/alpha06-verified.txt
+          if-no-files-found: error
