@@ -75,8 +75,10 @@ export async function visit(
       if (!/^\/(?:assets\/[\w.-]+\.(?:js|css)|mark\.svg)?$/.test(u.pathname)) return route.abort()
       return route.fulfill({ path: bundle + (u.pathname === '/' ? '/index.html' : u.pathname) })
     })
+    let requests = 0
     await page.exposeBinding('walletRPC', async ({ frame }, { method, params }) => {
       if (frame !== page.mainFrame() || new URL(frame.url()).origin !== origin) throw Error('Unexpected wallet origin')
+      if (method === 'eth_requestAccounts') requests++
       if (method === 'eth_requestAccounts' || method === 'eth_accounts') return [account]
       if (method === 'eth_sendTransaction' || method === 'eth_signTypedData_v4') {
         assert.equal((params[0].from ?? params[0]).toLowerCase(), account.toLowerCase())
@@ -494,10 +496,34 @@ export async function visit(
         await link('portfolio')
         await see(/Refresh portfolio/)
         assert.equal(await dialog.count(), 0)
+        const choice = () => page.evaluate(() => sessionStorage.getItem('alpha06.selectedWallet'))
+        const initial = await choice()
+        assert.ok(initial)
+        const prompts = requests
+        await page.reload()
+        await see(/Refresh portfolio/)
+        assert.equal(await choice(), initial, 'Reload must keep the selected wallet')
+        assert.equal(requests, prompts, 'Restoring a wallet must not request access again')
+        assert.equal(await dialog.count(), 0)
+        await page.evaluate(() => {
+          const key = 'alpha06.selectedWallet'
+          const [id] = JSON.parse(sessionStorage.getItem(key))
+          sessionStorage.setItem(key, JSON.stringify([id, '0x' + '1'.repeat(40)]))
+        })
+        await page.reload()
+        await page.waitForFunction(() => !sessionStorage.getItem('alpha06.selectedWallet'))
+        await btn('Connect wallet', page.locator('header')).waitFor()
+        assert.equal(requests, prompts, 'An account mismatch must leave the picker idle')
+        await connect()
+        const beforeDisconnect = requests
         await page.evaluate(() => window.ethereum.emit('chainChanged', '0x1'))
         await btn('Switch network', page.locator('header')).waitFor({ timeout: 3000 })
         await click('Disconnect')
         await btn('Connect wallet', page.locator('header')).waitFor()
+        await page.reload()
+        await btn('Connect wallet', page.locator('header')).waitFor()
+        assert.equal(await page.evaluate(() => sessionStorage.getItem('alpha06.selectedWallet')), null)
+        assert.equal(requests, beforeDisconnect)
         assert.equal(tx.length, 1)
       } else {
         await connect()

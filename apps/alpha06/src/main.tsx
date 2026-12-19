@@ -44,7 +44,7 @@ function Root() {
   )
 }
 function App({ light, theme }: { light: boolean; theme: (value: boolean) => void }) {
-  const { account, safe, connect, disconnect, openError, status, isPending, error: switchError } = useWallet()
+  const { account, safe, connect, disconnect, openError, status, restoring, isPending, error: switchError } = useWallet()
   const [[path, id], go] = useState(route),
     [feed, data] = useState<Feed>(),
     [error, fail] = useState(false)
@@ -157,7 +157,7 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
                 ? short(account)
                 : status === 'switch'
                   ? 'Switch network'
-                  : status === 'checking' ? 'Checking…' : 'Connect wallet'}
+                  : restoring ? 'Restoring wallet…' : status === 'checking' ? 'Checking…' : 'Connect wallet'}
             </button>
           </div>
         </div>

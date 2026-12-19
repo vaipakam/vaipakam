@@ -46,7 +46,7 @@ Each browser journey starts in a fresh Chromium profile on a snapshot of the sam
 
 | Browser journey | Checks |
 |---|---|
-| welcome | Retry a failed feed, search, watch a market, switch theme, open mobile help, defer and accept terms, select Browser Wallet through ConnectKit, clear the account menu when the wallet disconnects, reconnect, then verify wrong-network recovery and disconnect. |
+| welcome | Retry a failed feed, search, watch a market, switch theme, open mobile help, defer and accept terms, select Browser Wallet through ConnectKit, clear the account menu when the wallet disconnects, reconnect, then verify a silent refresh of the selected account with the same wallet authorization, wrong-network recovery and a disconnected reload. |
 | post, request | Reject an approval and retry a one-time offer. Check wallet refresh. Post a Due on request, verify the exclusive UTC cutoff and term on chain and cancel after the delay. |
 | atomic | Filter orders, open market tabs, refresh wallet orders, compare separate review with a 5.25% combined route and verify both loan IDs. |
 | createRule, rules, instant, returns | Reject 366 days, create a continuous rule, enable instant lending, reject a low APR cap on mobile, borrow at 5.5% and enable reinvestment. |
@@ -83,7 +83,7 @@ Record the branch, block, transaction links, observed amounts, remaining allowan
 
 - Build without a WalletConnect project ID. In a clean browser, open Connect wallet from the header and from an order review. Check the missing pairing notice, wallet setup help and dismissal without losing form inputs.
 - Build with an allowed project ID. Check WalletConnect on desktop and a mobile device. Pair on Base Sepolia and dismiss the picker without signing. Verify the active address and disconnect through the account menu.
-- With two extensions, select the one that does not own the default injected provider. Check Portfolio reads and review prompts on that provider. Change theme and verify the connection stays active.
+- With two extensions, select the one that does not own the default injected provider. Check Portfolio reads and review prompts on that provider. Change theme and reload. Verify the selected account returns without a prompt. Test late wallet discovery, a stalled provider and a late response after choosing another wallet. Lock or revoke access and reload. No other wallet should connect.
 - Switch accounts or leave Base Sepolia during review. The old review must disappear. Reject the network switch and verify retry and disconnect remain available. Return to Base Sepolia and verify a fresh read. Disconnect and reload to check that no previous account is displayed.
 - Start with two authorized extensions. Before choosing one, emit connect and account events from either extension. Stay disconnected. After choosing one, ignore the other extension's events but follow changes from the chosen wallet. Repeat after disconnect, including an extension announced after page load.
 - Add the Alpha06 origin as a custom Safe app. Verify the manifest and icon load and the official frame connects its Base Sepolia account without a phone prompt. Select the address and disconnect from the Safe wallet dialog. Verify the portfolio closes and a later event or reload cannot silently reconnect. Outside a Safe session the regular ConnectKit menu remains available.
