@@ -371,6 +371,36 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
     if (balance < required) review.stop = 'Your wallet needs enough collateral for all remaining loans.'
     else if (remaining.some((o) => o.expiry && BigInt(o.expiry) <= block.timestamp))
       review.stop = 'A remaining offer expired. Check the order book again.'
+    else if (remaining.length > 1) {
+      // Don't originate the first loan against an already stale later order.
+      // No reservations are made. Each later take still gets its own preview.
+      const rest = remaining.slice(1)
+      const snapshot = await marketSnapshot(
+        account,
+        provider,
+        rest.map((o) => ({ kind: 'order', id: BigInt(o.id) })),
+      )
+      if (
+        rest.some((o) => {
+          const live = snapshot.orders.get(o.id)
+          return (
+            !live ||
+            live.filled ||
+            !live.lender ||
+            live.pair !== o.pair ||
+            live.owner.toLowerCase() !== o.owner.toLowerCase() ||
+            live.direct !== o.direct ||
+            live.collateral !== o.collateral ||
+            live.rate !== o.rate ||
+            live.days !== o.days ||
+            !live.pro ||
+            !live.partial ||
+            live.expiry !== o.expiry
+          )
+        })
+      )
+        review.stop = 'A later offer is unavailable or changed. Check recent orders before starting.'
+    }
   }
   return { review, offer }
 }
@@ -1256,27 +1286,29 @@ export async function marketSnapshot(
 
 // Bounded manual catch-up during index lag. The active set can be reordered
 // by removals, so this is a sample, never an exhaustive book.
-export async function recentOffers(account: Address, provider: EIP1193Provider) {
+export async function recentOffers(account: Address, provider: EIP1193Provider, pair: Pair, listed: Quote[]) {
   const { client, guard, latest } = clients(provider, account)
   await guard()
   const blockNumber = (await latest()).number
-  const count = (await client.readContract({
-    address: diamond,
-    abi,
-    functionName: 'getActiveOffersCount',
-    blockNumber,
-  })) as bigint
-  const limit = count > 8n ? 8n : count
-  const ids = limit
-    ? ((await client.readContract({
-        address: diamond,
-        abi,
-        functionName: 'getActiveOffersPaginated',
-        args: [count - limit, limit],
-        blockNumber,
-      })) as bigint[])
-    : []
-  const changes: Change[] = ids
+  const page = (offset: bigint) =>
+    client.readContract({
+      address: diamond,
+      abi,
+      functionName: 'getActiveOffersByAssetPair',
+      args: [assets[pair.coin], assets[pair.pledge], offset, 8n],
+      blockNumber,
+    }) as Promise<[bigint[], bigint]>
+  const [first, count] = await page(0n)
+  const ids = count <= 8n ? first : (await page(count - 8n))[0]
+  // Filled orders disappear from the active set before the index catches up.
+  // Recheck the highest listed IDs too, including when the chain is empty.
+  const displayed = listed
+    .filter((o) => o.pair === pair.id)
+    .map((o) => o.id)
+    .sort((a, b) => b - a)
+    .slice(0, 4)
+    .map((id) => BigInt(id))
+  const changes: Change[] = [...new Set([...ids, ...displayed])]
     .filter((id) => id > 0n && id <= BigInt(Number.MAX_SAFE_INTEGER))
     .map((id) => ({ kind: 'order', id }))
   return { changes, snapshot: await marketSnapshot(account, provider, changes) }

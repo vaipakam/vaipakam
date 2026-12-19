@@ -355,7 +355,7 @@ export function Market({
     try {
       const { recentOffers } = await import('./protocol.ts')
       if (!window.ethereum) throw Error()
-      setExtra({ account, recent, data: await recentOffers(account, window.ethereum) })
+      setExtra({ account, recent, data: await recentOffers(account, window.ethereum, pair, feed.orders) })
     } catch {
       fail(true)
     } finally {
@@ -389,12 +389,12 @@ export function Market({
             {failed
               ? 'Could not check recent orders. Showing the indexed book.'
               : verified
-                ? 'Last ' +
+                ? 'Checked ' +
                   verified.changes.length +
-                  ' active slots checked at block ' +
+                  ' market orders at block ' +
                   verified.snapshot.block +
                   ' · included for up to one minute.'
-                : 'Missing an order? Check up to 8 active slots with your wallet.'}
+                : 'Index delayed? Check recent orders for this pair with your wallet.'}
           </small>
           <button disabled={checking} onClick={catchUp}>
             {checking ? 'Checking…' : 'Check recent orders'}
