@@ -135,7 +135,8 @@ export async function handleKeeperSteps(req: Request, db: D1Like, now = Math.flo
        WHERE s.chain_id = ? AND d.reset_pending = 0 AND lower(d.diamond) = s.diamond
          AND ((s.pass = 'matcher' AND s.step = 'roll')
            OR (s.pass = 'standingInstructions' AND s.step IN ('topUp', 'payments'))
-           OR (s.pass = 'autoLifecycle' AND s.step = 'extend'))
+           OR (s.pass = 'autoLifecycle' AND s.step = 'extend')
+           OR (s.pass = 'protectedAccount' AND s.step = 'owner alerts'))
        ORDER BY s.pass, s.step`
     ).bind(chainId).all<{ pass: string; step: string; diamond: string; observed_at: number; armed: number }>();
     const steps = (results ?? []).map(({ pass, step, diamond, observed_at: observedAt, armed }) => ({
