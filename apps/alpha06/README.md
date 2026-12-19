@@ -47,3 +47,9 @@ For refinancing, set the rate and final date limits, post a fixed single-fill re
 Under **Account protection**, use a separate wallet to sign a short-lived backup proof. Verify the full address before requesting registration. Protection and lost-wallet claims are separate settings. Permanent recovery locks the original account. The recovery inventory here covers mUSDC, mWETH and tLIQ only.
 
 For ten minutes after posting, canceling or accepting an order in this tab, the connected wallet rechecks the affected order on Base Sepolia. The order book replaces the indexed row by ID, so a stale copy cannot double the displayed liquidity. If verification fails, the affected order is hidden. Repayments and claims can update the status of an already indexed loan. The app leaves original amounts, historical rates, new loan history and shared Auto-lend capacity to their existing sources. Another wallet sees shared updates after indexing. No wallet data is written to the public market cache.
+
+### Combined direct offers
+
+Connect and enter the desired principal in Borrow → Best match. The estimate compares exact single orders and combinations of two or three among the first 80 eligible orders sorted by APR. It minimises estimated full-term interest plus opening fees, preferring fewer loans on ties. It respects total collateral and per-loan term and APR limits. It excludes Auto-lend estimates because those require a matched request. Each loan requires separate review and can fail independently. Earlier confirmations stand if a later offer becomes unavailable.
+
+Check recent orders reads up to eight active slots from the wallet RPC for one minute. Removals can reorder these slots. The result supplements the index and may miss new orders. Active borrowing totals cover all loans of this wallet in the pair.

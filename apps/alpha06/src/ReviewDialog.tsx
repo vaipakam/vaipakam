@@ -26,11 +26,13 @@ function problem(error: unknown) {
 }
 export function ReviewDialog({
   trade,
+  next,
   account,
   close,
   refresh,
 }: {
   trade: Trade
+  next?: () => void
   account: Address
   close: () => void
   refresh: () => void
@@ -43,6 +45,7 @@ export function ReviewDialog({
     [done, finish] = useState(false),
     [hash, tx] = useState<Hex>(),
     [ok, agree] = useState(false)
+  const [opened, markOpened] = useState(false)
   const [ack, acknowledge] = useState(false)
   const [recordedUntil, record] = useState<bigint>()
   const [attempt, retry] = useState(0)
@@ -96,6 +99,7 @@ export function ReviewDialog({
         revoke,
         ack,
       )
+      if (!revoke && !data.setup && take) markOpened(true)
       tx(result)
       finish(true)
       refresh()
@@ -134,6 +138,12 @@ export function ReviewDialog({
     >
       <p>Base Sepolia · {short(account)}</p>
       <Identity pair={pair} />
+      {trade.route && trade.route.orders.length > 1 && (
+        <p className="risk">
+          Loan {trade.route.index + 1} of {trade.route.orders.length}. Each confirmation opens a separate loan. Closing
+          stops the remaining steps. Confirmed loans stay open.
+        </p>
+      )}
       {trade.refinance !== undefined && (
         <p>
           Refinance loan #{String(trade.refinance)}. This opens a new loan with the existing collateral. Proceeds settle
@@ -308,6 +318,11 @@ export function ReviewDialog({
         <a href={explorer + '/tx/' + hash} target="_blank" rel="noreferrer">
           View transaction <ExternalLink />
         </a>
+      )}
+      {opened && next && (
+        <button className="primary" onClick={next}>
+          Review next loan
+        </button>
       )}
       {error && <p role="alert">{error}</p>}
       {!busy && (error || data?.stop || done) && (

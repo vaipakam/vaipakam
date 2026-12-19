@@ -70,6 +70,7 @@ declare global {
 export const diamond = deployments['84532'].diamond as Address
 export const explorer = 'https://sepolia.basescan.org'
 export type Trade = {
+  route?: { orders: Quote[]; index: number }
   minimum?: bigint
   limit?: boolean
   refinance?: bigint
@@ -364,6 +365,13 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
   }
   if (!review.setup && !review.stop && balance < stake)
     review.stop = 'Your wallet balance is below the required amount.'
+  if (trade.route && !review.stop && !review.setup) {
+    const remaining = trade.route.orders.slice(trade.route.index)
+    const required = remaining.reduce((sum, o) => sum + o.collateral, 0n)
+    if (balance < required) review.stop = 'Your wallet needs enough collateral for all remaining loans.'
+    else if (remaining.some((o) => o.expiry && BigInt(o.expiry) <= block.timestamp))
+      review.stop = 'A remaining offer expired. Check the order book again.'
+  }
   return { review, offer }
 }
 export function post(trade: Trade, time: bigint, acknowledge = false) {
@@ -1128,19 +1136,20 @@ export async function marketAccess(pair: Pair, account: Address, provider: EIP11
       args: [account],
       blockNumber: block.number,
     })
-  const [current, gate, coin, pledge, [binds, minimum], split] = await Promise.all([
+  const [current, gate, coin, pledge, [binds, minimum], split, fee] = await Promise.all([
     read<boolean>('isTermsCurrent', account),
     read<boolean>('getRiskAccessGateEnabled'),
     balance(assets[pair.coin]),
     balance(assets[pair.pledge]),
     read<[boolean, bigint]>('getMinOfferAmount', assets[pair.coin]),
     read<boolean>('getPartialFillEnabled').catch(() => undefined),
+    read<bigint[]>('getLoanInitiationFee').catch(() => undefined),
   ])
   const access =
     (await checkPending(account, provider, block.number)) ??
     (await accessAt(pair, account, read, block.timestamp, current, gate))
   await guard()
-  return { account, pair, provider, gate, access, coin, pledge, split, minimum: binds ? minimum : 0n }
+  return { account, pair, provider, gate, access, coin, pledge, split, fee, minimum: binds ? minimum : 0n }
 }
 export type AccessSnapshot = Awaited<ReturnType<typeof marketAccess>>
 export async function enableAccess(snapshot: AccessSnapshot, progress: Progress) {
@@ -1243,4 +1252,32 @@ export async function marketSnapshot(
   )
   await guard()
   return snapshot
+}
+
+// Bounded manual catch-up during index lag. The active set can be reordered
+// by removals, so this is a sample, never an exhaustive book.
+export async function recentOffers(account: Address, provider: EIP1193Provider) {
+  const { client, guard, latest } = clients(provider, account)
+  await guard()
+  const blockNumber = (await latest()).number
+  const count = (await client.readContract({
+    address: diamond,
+    abi,
+    functionName: 'getActiveOffersCount',
+    blockNumber,
+  })) as bigint
+  const limit = count > 8n ? 8n : count
+  const ids = limit
+    ? ((await client.readContract({
+        address: diamond,
+        abi,
+        functionName: 'getActiveOffersPaginated',
+        args: [count - limit, limit],
+        blockNumber,
+      })) as bigint[])
+    : []
+  const changes: Change[] = ids
+    .filter((id) => id > 0n && id <= BigInt(Number.MAX_SAFE_INTEGER))
+    .map((id) => ({ kind: 'order', id }))
+  return { changes, snapshot: await marketSnapshot(account, provider, changes) }
 }
