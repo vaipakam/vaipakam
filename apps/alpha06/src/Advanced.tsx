@@ -137,16 +137,26 @@ export function RefinanceLookup({ account, refresh }: { account: Address; refres
 }
 type Props = { d: Details; review: (t: Task) => void }
 export function Alternatives({ p, close }: { p: Holding; close: () => void }) {
+  const [swap, choose] = useState(true)
   return (
     <Workflow title={'Loan #' + p.id + ' · Repayment options'} close={close}>
-      {(review) => <Options p={p} review={review} />}
+      {(review) => <Options p={p} review={review} swap={swap} choose={choose} />}
     </Workflow>
   )
 }
-function Options({ p, review }: { p: Holding; review: Props['review'] }) {
+function Options({
+  p,
+  review,
+  swap,
+  choose,
+}: {
+  p: Holding
+  review: Props['review']
+  swap: boolean
+  choose: (swap: boolean) => void
+}) {
   const [d, set] = useState<Details>(),
-    [error, fail] = useState(false),
-    [swap, choose] = useState(true)
+    [error, fail] = useState(false)
   useEffect(() => {
     let live = true
     details(p)

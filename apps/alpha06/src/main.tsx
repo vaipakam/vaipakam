@@ -79,6 +79,7 @@ function App() {
     document.addEventListener('visibilitychange', visible)
     const provider = window.ethereum
     const reset = () => {
+      show((current) => (current === 'Wallet' || current === 'Connect to review' ? '' : current))
       user(undefined)
       review(undefined)
     }
