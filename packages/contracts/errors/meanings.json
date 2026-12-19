@@ -15,6 +15,14 @@
     "SaleVehicleNotMatchable"
   ],
   "entries": {
+    "AutoClaimUnavailable": {
+      "actor": "user",
+      "message": "Automatic claiming is unavailable for this position. Check the loan status and your permission settings, or claim manually when funds are ready."
+    },
+    "RefillUnavailable": {
+      "actor": "user",
+      "message": "This reserve cannot be refilled automatically right now. Check the available vault balance, refill limits and permission expiry."
+    },
     "ReadingRefused": {
       "actor": "user",
       "message": "One of this token's larger markets could not be read at its average price just now (its price has moved too far from that average), so no liquidity reading is taken and nothing is recorded. Try again in a later block."
