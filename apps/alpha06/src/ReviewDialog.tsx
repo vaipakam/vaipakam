@@ -1,3 +1,4 @@
+import { displayTime } from './calendar.ts'
 import { orderBounds } from './orderBook.ts'
 import { UnlockTime } from './UnlockTime.tsx'
 import { useContext } from 'react'
@@ -185,7 +186,10 @@ export function ReviewDialog({
                 trade.limit ? (lend ? 'Minimum APR · max term' : 'Maximum APR · term') : 'Annual rate · term',
                 pct(rate) + ' · ' + days + ' days',
               ],
-              ['Due if funded today (UTC)', utcDate(Number(data.time) * 1000, days)],
+              [
+                trade.schedule ? 'Scheduled due date (UTC)' : 'Due if funded today (UTC)',
+                trade.schedule?.due ?? utcDate(Number(data.time) * 1000, days),
+              ],
               ['Borrower opening fee', approx(fee) + ' ' + pair.coin],
               [
                 trade.refinance ? 'Applied toward payoff (estimate)' : 'Borrower receives in vault',
@@ -259,7 +263,13 @@ export function ReviewDialog({
             <p>
               {take
                 ? 'Signing binds these terms for up to ten minutes.'
-                : 'This order locks funds now. It expires after seven days. Cancel an unfilled order in Portfolio to recover funds, even after expiry. The term starts at funding. A later fill can move the due date past your target.'}{' '}
+                : trade.schedule
+                  ? 'Funding must arrive before ' +
+                    displayTime(trade.schedule.cutoff) +
+                    '. Each fill is due on ' +
+                    trade.schedule.due +
+                    ' UTC at its funding time. Pauses and approved extensions can move repayment later. Cancel any unfilled balance to release collateral.'
+                  : 'This order locks funds now. It expires after seven days. Cancel an unfilled order in Portfolio to recover funds, even after expiry. The term starts at funding. A later fill can move the due date past your target.'}{' '}
               Approve exactly {exact(data.stake)} {lend ? pair.coin : pair.pledge} if needed, then confirm. A failed
               transaction can leave an approval.
             </p>

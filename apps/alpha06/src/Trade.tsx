@@ -1,3 +1,4 @@
+import { schedule, usable, displayTime } from './calendar.ts'
 import { InstantBorrow } from './Instant.tsx'
 import { Allocation } from './Allocation.tsx'
 import { allocate } from './routing.ts'
@@ -72,8 +73,22 @@ export function Ticket({
     automate(false)
     rate(String(picked.rate / 100))
   }, [picked])
+  const [fixed, fix] = useState(false)
+  const [before, cutoff] = useState('')
+  const dated = fixed && !find && !lend
+  const windowEnd = dated ? schedule(date, d, before) : undefined
+  const openWindow = windowEnd && usable(windowEnd, d, BigInt(Math.floor(Date.now() / 1000)), 0n)
   const ok =
-    validMinimum && a >= floor && a > 0n && c > 0n && r > 0 && r <= 10000 && Number.isInteger(d) && d > 0 && d <= 365
+    (!dated || openWindow) &&
+    validMinimum &&
+    a >= floor &&
+    a > 0n &&
+    c > 0n &&
+    r > 0 &&
+    r <= 10000 &&
+    Number.isInteger(d) &&
+    d > 0 &&
+    d <= 365
   const valid =
     (!principal || a > 0n) &&
     (!security || c > 0n) &&
@@ -170,15 +185,28 @@ export function Ticket({
                   rate: r,
                   days: d,
                   limit: true,
+                  schedule: windowEnd,
                   minimum: partial ? minimum : undefined,
                 })
             }}
           >
+            {!lend && !find && (
+              <div className="switch">
+                <button type="button" aria-pressed={!fixed} onClick={() => fix(false)}>
+                  Fixed term
+                </button>
+                <button type="button" aria-pressed={fixed} onClick={() => fix(true)}>
+                  Due on
+                </button>
+              </div>
+            )}
             <EndDate
               optional={find}
               date={date}
               setDate={setDate}
-              label={find ? (lend ? 'Funds due by' : 'Borrow until at least') : 'Target repayment date'}
+              label={
+                find ? (lend ? 'Funds due by' : 'Borrow until at least') : dated ? 'Due on' : 'Target repayment date'
+              }
             />
             <label>
               {find && lend ? 'Up to · ' : ''}Amount to {lend ? 'lend' : 'borrow'}
@@ -325,11 +353,30 @@ export function Ticket({
               </>
             ) : (
               <>
-                <p>
-                  {d > 0 && d <= 365
-                    ? 'The ' + d + '-day term starts at funding. A later fill can move repayment past your target.'
-                    : 'Choose a date in the next 365 days.'}
-                </p>
+                {dated ? (
+                  <div>
+                    <label>
+                      Stop funding earlier today · UTC (optional)
+                      <span className="input">
+                        <input type="time" value={before} onChange={(e) => cutoff(e.target.value)} />
+                      </span>
+                    </label>
+                    {openWindow && windowEnd ? (
+                      <p>
+                        Accept funding before {displayTime(windowEnd.cutoff)}. Every fill is scheduled for {date} UTC,
+                        at its own funding time.
+                      </p>
+                    ) : (
+                      <p role="alert">Choose a future repayment day and a funding cutoff later today.</p>
+                    )}
+                  </div>
+                ) : (
+                  <p>
+                    {d > 0 && d <= 365
+                      ? 'The ' + d + '-day term starts at funding. A later fill can move repayment past your target.'
+                      : 'Choose a date in the next 365 days.'}
+                  </p>
+                )}
                 <div className="summary between">
                   Interest at your limit, full size{' '}
                   <b>{ok ? approx((a * BigInt(r * d)) / 3650000n) + ' ' + pair.coin : '—'}</b>
@@ -388,7 +435,9 @@ export function Ticket({
                           : ''}
                     </small>
                   )}
-                  <small>Open for 7 days · Partial repayments · Interest for time borrowed</small>
+                  <small>
+                    {dated ? 'Funding today only' : 'Open for 7 days'} · Partial repayments · Interest for time borrowed
+                  </small>
                 </div>
                 <button className="primary" disabled={!!account && (!access.ready || !ok)}>
                   {!account ? 'Connect wallet' : lend ? 'Review offer' : 'Review request'}
