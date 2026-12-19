@@ -6,7 +6,14 @@ import payouts from '@vaipakam/contracts/abis/VaultPayoutFacet.json'
 import { clients, diamond, type Progress } from './protocol.ts'
 import { assets, names, symbol, matchesPreview, type SymbolName } from './model.ts'
 
-const abi = [...depository, ...payouts, ...parseAbi(['function paused() view returns (bool)'])] as Abi
+const abi = [
+  ...depository,
+  ...payouts,
+  ...parseAbi([
+    'function getTrackedHolding(address,address,uint256) view returns (uint256)',
+    'function paused() view returns (bool)',
+  ]),
+] as Abi
 type Row = {
   user: Address
   recipient: Address
@@ -29,11 +36,12 @@ export async function balances(account: Address, provider: EIP1193Provider) {
     Promise.all(
       names.map(async (coin) => {
         const address = assets[coin]
-        const [wallet, free] = await Promise.all([
+        const [wallet, tracked, free] = await Promise.all([
           client.readContract({ address, abi: erc20Abi, blockNumber, functionName: 'balanceOf', args: [account] }),
+          read<bigint>('getTrackedHolding', account, address, 0n).catch(() => undefined),
           read<bigint>('withdrawableNow', account, 0, address, 0n),
         ])
-        return { coin, wallet, free }
+        return { coin, wallet, free, reserved: tracked !== undefined && tracked >= free ? tracked - free : undefined }
       }),
     ),
     read<bigint[]>('getPendingPayoutIds', account),

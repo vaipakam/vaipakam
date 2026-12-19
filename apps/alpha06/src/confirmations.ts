@@ -8,6 +8,7 @@ const names: Record<string, string> = {
   repayPartialFromVault: 'Partial repayment',
   repayLoan: 'Loan repaid',
   repayLoanFromVault: 'Loan repaid',
+  claimBatch: 'Position claims confirmed',
   claimAsBorrower: 'Borrower funds claimed',
   claimAsLender: 'Lender funds claimed',
   createOffer: 'Order posted',

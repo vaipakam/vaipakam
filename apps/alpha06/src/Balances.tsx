@@ -1,3 +1,5 @@
+import { totals } from './claimPlan.ts'
+import type { Holding } from './protocol.ts'
 import { localTime } from './waitTime.ts'
 import { Slider } from './Slider.tsx'
 import { useEffect, useState } from 'react'
@@ -8,7 +10,21 @@ import { exact, parse, compactBalance } from './model.ts'
 import { explorer } from './protocol.ts'
 import { Dialog, Token } from './ui.tsx'
 
-export function Balances({ account, refresh, changed }: { account: Address; refresh: string; changed: () => void }) {
+export function Balances({
+  account,
+  refresh,
+  changed,
+  loans,
+}: {
+  loans?: Holding[]
+  account: Address
+  refresh: string
+  changed: () => void
+}) {
+  const positions = loans?.filter((l) => l.status === 1 && l.pending !== false)
+  const unclaimed = positions?.every((l) => l.credits !== undefined)
+    ? totals(positions.flatMap((l) => l.credits!))
+    : undefined
   const [precise, toggle] = useState(false)
   useEffect(() => {
     if (location.hash === '#/portfolio/funds') {
@@ -48,7 +64,8 @@ export function Balances({ account, refresh, changed }: { account: Address; refr
       </div>
       <p>
         Loan proceeds, claims and refunds go to your vault. Available funds exclude collateral, reserved funds and
-        pending payouts.
+        pending payouts. Reserved shows the rest of the tracked vault balance. Unclaimed amounts are estimates for
+        repaid positions and may overlap reserves. Do not add them together.
       </p>
       {error ? (
         <p role="alert">Could not read balances. Check Base Sepolia and refresh.</p>
@@ -61,7 +78,7 @@ export function Balances({ account, refresh, changed }: { account: Address; refr
             and release times.
           </small>
           <section className="funds">
-            {data.tokens.map(({ coin, wallet, free }) => (
+            {data.tokens.map(({ coin, wallet, free, reserved }) => (
               <article className="panel pad" key={coin}>
                 <div className="between">
                   <strong>
@@ -79,6 +96,14 @@ export function Balances({ account, refresh, changed }: { account: Address; refr
                   <div>
                     <dt>Available in vault</dt>
                     <dd>{format(free)}</dd>
+                  </div>
+                  <div>
+                    <dt>Reserved in vault</dt>
+                    <dd>{reserved === undefined ? 'Unavailable' : format(reserved)}</dd>
+                  </div>
+                  <div>
+                    <dt>Unclaimed · repaid loans</dt>
+                    <dd>{unclaimed ? format(unclaimed.find((t) => t.coin === coin)?.amount ?? 0n) : 'Unavailable'}</dd>
                   </div>
                   <div>
                     <dt>In wallet</dt>

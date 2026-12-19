@@ -1679,3 +1679,31 @@ dialog .switch {
 #vault-funds {
   scroll-margin-top: 96px;
 }
+
+.claimRow {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.claimRow small, .claimEta {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+}
+.claimModes {
+  flex-wrap: wrap;
+}
+.claimTarget {
+  display: grid;
+  gap: 8px;
+  margin: 16px 0;
+}
+.claimTarget select {
+  background: var(--input);
+  color: var(--ink);
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}

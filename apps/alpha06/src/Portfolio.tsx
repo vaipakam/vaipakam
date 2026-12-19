@@ -1,3 +1,5 @@
+import { Claims } from './Claims.tsx'
+import { eligible } from './claimPlan.ts'
 import { createPortal } from 'react-dom'
 import { ProtectionCenter } from './Security.tsx'
 import { Alternatives, RefinanceLookup } from './Advanced.tsx'
@@ -85,10 +87,12 @@ export function Portfolio({
       window.clearTimeout(timer)
     }
   }, [account, nonce, recent, view])
+  const [batch, collect] = useState<{ loans: Holding[]; first?: Holding }>()
   const [target, select] = useState<Holding | HeldOffer>()
   const [options, open] = useState<Holding>()
   const [automation, automate] = useState<Holding>()
   useEffect(() => {
+    collect(undefined)
     select(undefined)
     open(undefined)
     automate(undefined)
@@ -169,11 +173,21 @@ export function Portfolio({
 
           {!error && items && <Insights items={items} />}
           <Earnings account={account} loans={error ? undefined : items?.loans} refresh={refreshKey} />
-          <Balances account={account} refresh={refreshKey} changed={() => reload((x) => x + 1)} />
+          <Balances
+            loans={error ? undefined : items?.loans}
+            account={account}
+            refresh={refreshKey}
+            changed={() => reload((x) => x + 1)}
+          />
           <Auto account={account} refresh={nonce} changed={() => reload((x) => x + 1)} />
           <Approvals account={account} />
           <div className="between section">
             <h2>Current positions</h2>
+            {!error && items && items.loans.filter(eligible).length > 1 && (
+              <button className="primary" onClick={() => collect({ loans: items.loans })}>
+                Claim multiple positions
+              </button>
+            )}
           </div>
           {error ? (
             <p role="alert">Could not verify your positions. Refresh your portfolio.</p>
@@ -249,8 +263,23 @@ export function Portfolio({
           }}
         />
       )}
-      {view !== 'background' && target && (
+      {view !== 'background' && batch && (
+        <Claims
+          {...batch}
+          close={() => {
+            collect(undefined)
+            select(undefined)
+            reload((n) => n + 1)
+          }}
+        />
+      )}
+      {view !== 'background' && !batch && target && (
         <Manage
+          combine={
+            'borrower' in target && eligible(target)
+              ? () => collect({ loans: items?.loans ?? [], first: target })
+              : undefined
+          }
           account={account}
           target={target}
           close={() => {
@@ -266,7 +295,17 @@ export function Portfolio({
 function healthText(h?: bigint) {
   return h === undefined ? 'Unavailable' : exact((h / 10n ** 15n) * 10n ** 15n)
 }
-function Manage({ target, account, close }: { target: Holding | HeldOffer; account: Address; close: () => void }) {
+function Manage({
+  target,
+  account,
+  close,
+  combine,
+}: {
+  combine?: () => void
+  target: Holding | HeldOffer
+  account: Address
+  close: () => void
+}) {
   const [credits, credit] = useState<ReturnType<typeof claimedFunds>>([])
   const [withdraw, choose] = useState<{ funds: Funds; preview: bigint }>()
   const [part, input] = useState(''),
@@ -531,6 +570,11 @@ function Manage({ target, account, close }: { target: Holding | HeldOffer; accou
               <button disabled={busy} onClick={() => run('confirm')}>
                 Claim to vault
               </button>
+              {combine && (
+                <button disabled={busy} onClick={combine}>
+                  Review withdrawal or collateral options
+                </button>
+              )}
             </>
           ) : (
             <>
