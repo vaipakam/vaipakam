@@ -23,6 +23,7 @@ import { Book, Market, Markets } from './Markets.tsx'
 import { Dialog, History } from './ui.tsx'
 const MyActivity = lazy(() => import('./MyActivity.tsx').then((m) => ({ default: m.MyActivity })))
 const Portfolio = lazy(() => import('./Portfolio.tsx').then((m) => ({ default: m.Portfolio })))
+const AtomicDialog = lazy(() => import('./AtomicDialog.tsx').then((m) => ({ default: m.AtomicDialog })))
 const ReviewDialog = lazy(() => import('./ReviewDialog.tsx').then((m) => ({ default: m.ReviewDialog })))
 import type { Trade } from './protocol.ts'
 import './style.css'
@@ -286,22 +287,27 @@ function App() {
           </footer>
         )}
       </main>
-      {trade && account && (
-        <ReviewDialog
-          key={trade.take?.id}
-          next={
-            trade.route && trade.route.index + 1 < trade.route.orders.length
-              ? () => {
-                  const route = trade.route!
-                  review(routeStep(trade.pair, route.orders, route.index + 1))
-                }
-              : undefined
-          }
-          trade={trade}
-          account={account}
-          close={() => review(undefined)}
-          refresh={refresh}
-        />
+      {trade && account && trade.route?.atomic ? (
+        <AtomicDialog key={account} trade={trade} account={account} close={() => review(undefined)} refresh={refresh} />
+      ) : (
+        trade &&
+        account && (
+          <ReviewDialog
+            key={trade.take?.id}
+            next={
+              trade.route && trade.route.index + 1 < trade.route.orders.length
+                ? () => {
+                    const route = trade.route!
+                    review(routeStep(trade.pair, route.orders, route.index + 1))
+                  }
+                : undefined
+            }
+            trade={trade}
+            account={account}
+            close={() => review(undefined)}
+            refresh={refresh}
+          />
+        )
       )}
       {dialog && (
         <Dialog title={dialog} close={() => show('')}>

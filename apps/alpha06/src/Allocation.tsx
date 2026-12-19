@@ -65,13 +65,27 @@ export function Allocation({
         </div>
       ))}
       {plan.orders.length > 1 && (
-        <p>
-          Confirm each loan separately. If you stop or another offer becomes unavailable, earlier loans remain open. You
-          may receive less than requested.
-        </p>
+        <>
+          <p>
+            All or nothing opens every loan in one transaction. Each loan still has its own signature and repayment.
+          </p>
+          <button
+            type="button"
+            className="primary"
+            onClick={() =>
+              review({ ...routeStep(pair, plan.orders, 0), route: { orders: plan.orders, index: 0, atomic: true } })
+            }
+          >
+            Review all or nothing
+          </button>
+          <p>
+            Prefer separate transactions? Confirm each loan separately. If you stop or another offer becomes
+            unavailable, earlier loans remain open. You may receive less than requested.
+          </p>
+        </>
       )}
       <button type="button" onClick={() => review(routeStep(pair, plan.orders, 0))}>
-        {plan.orders.length > 1 ? 'Review first loan' : 'Review loan'}
+        {plan.orders.length > 1 ? 'Review separately' : 'Review loan'}
       </button>
     </section>
   )
