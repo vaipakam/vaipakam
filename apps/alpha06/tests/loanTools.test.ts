@@ -104,3 +104,10 @@ test('former-holder receipts stay on their stated basis, uncertain amounts suppr
     assert.equal(interestTotal(changed.rows, 'mUSDC', 'sellerNet'), 8n)
   }
 })
+
+import { paymentStep } from '../src/loanTools.ts'
+test('wallet payments distinguish approval from repayment while vault payments need one step', () => {
+  assert.match(paymentStep('Partial repayment', true, 'Wallet'), /^Step 1 of 2 · Approve/)
+  assert.match(paymentStep('Partial repayment', false, 'Wallet'), /^Step 2 of 2 · Repay part/)
+  assert.equal(paymentStep('Full repayment', false, 'Vault'), 'Repay the loan in full from your vault')
+})

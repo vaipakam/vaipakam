@@ -70,3 +70,13 @@ export function createWalletSession() {
     },
   }
 }
+
+// An unsigned order may resume only in its originating view and wallet flow.
+export function pendingReview(
+  order: {path:string;until:number},
+  view: {path:string;now:number;open:boolean;pending:boolean;status:Session['status'];terms:boolean;account?:string}
+){
+  if(order.path!==view.path || view.now>=order.until || (!view.open && !view.pending && view.status==='idle')) return 'discard'
+  if(view.account && !view.open && view.terms && view.status==='ready') return 'review'
+  return 'wait'
+}

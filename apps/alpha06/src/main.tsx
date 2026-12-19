@@ -1,3 +1,4 @@
+import { pendingReview } from './walletSession.ts'
 import type { Renewal } from './planning.ts'
 import { useWallet, WalletRoot, WalletPicker } from './wallet.tsx'
 import { routeStep } from './routing.ts'
@@ -51,6 +52,8 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
     connect,
     disconnect,
     openError,
+    open,
+    cancelPairing,
     status,
     restoring,
     isPending,
@@ -113,7 +116,27 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
     personal = page === 'activity' && id === 'mine'
   const { market, note } = useWalletMarket(account, feed)
   const orders = market?.orders.filter((o) => !o.expiry || o.expiry > Date.now() / 1000) ?? []
-  const start = (t: Trade) => (account ? review(t) : connect())
+  const pendingOrder = useRef<{ order: Trade; path: string; until: number } | undefined>(undefined)
+  const start = (t: Trade) => {
+    if (account) return review(t)
+    if (t.take && !isPending) pendingOrder.current = { order: t, path: location.hash, until: Date.now() + 120000 }
+    connect()
+  }
+  useEffect(() => {
+    const next = pendingOrder.current
+    if (!next) return
+    const result = pendingReview(next, {
+      path: location.hash,
+      now: Date.now(),
+      open,
+      pending: isPending,
+      status,
+      terms: revision > 0,
+      account,
+    })
+    if (result !== 'wait') pendingOrder.current = undefined
+    if (result === 'review') review(next.order)
+  }, [account, open, isPending, status, path, id, revision])
   const content = market && { ...market, orders }
   const layout = (
     <div className={'app' + (light ? ' light' : '')}>
@@ -181,6 +204,12 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
         </div>
       </header>
       <main className="wrap">
+        {cancelPairing && (
+          <div className="between risk" role="status">
+            Wallet connection pending. Reload to stop waiting and choose a wallet again. Unsaved inputs will reset.
+            <button onClick={cancelPairing}>Cancel and reload</button>
+          </div>
+        )}
         {openError && !account && (
           <p role="alert">Could not connect to Safe. Open this app in Safe on Base Sepolia and try again.</p>
         )}

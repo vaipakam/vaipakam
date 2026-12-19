@@ -32,6 +32,15 @@ export function Claims({ loans, first, close }: { loans: Holding[]; first?: Hold
   const max = credits.find((c) => c.coin === loan?.pair.pledge)?.amount ?? 0n
   const amount = parse(input)
   const invalid = !selected.length || (mode === 'add' && (!loan || !amount || amount > max))
+  function select(rows: Holding[]) {
+    set(rows)
+    const current = preference(account, 'vault')
+    change(current.mode)
+    persist(current.remember)
+    target('')
+    edit('')
+    status('')
+  }
   async function run() {
     if (busy || hash || invalid) return
     wait(true)
@@ -71,9 +80,17 @@ export function Claims({ loans, first, close }: { loans: Holding[]; first?: Hold
               {!first && (
                 <>
                   <p>Choose up to {maxBatch} positions for one transaction. Each claim retires its position NFT.</p>
+                  <div className="between">
+                    <strong role="status">
+                      {selected.length} selected{credits.length ? ' · ' + amounts(credits) : ''}
+                    </strong>
+                    <button disabled={busy || !selected.length} onClick={() => select([])}>
+                      Clear all
+                    </button>
+                  </div>
                   <Pages
                     rows={options}
-                    size={5}
+                    size={maxBatch}
                     render={(page) =>
                       page.map((l) => {
                         const checked = selected.includes(l)
@@ -84,13 +101,7 @@ export function Claims({ loans, first, close }: { loans: Holding[]; first?: Hold
                               checked={checked}
                               disabled={busy || (!checked && selected.length >= maxBatch)}
                               onChange={() => {
-                                set(checked ? selected.filter((x) => x !== l) : [...selected, l])
-                                const current = preference(account, 'vault')
-                                change(current.mode)
-                                persist(current.remember)
-                                target('')
-                                edit('')
-                                status('')
+                                select(checked ? selected.filter((x) => x !== l) : [...selected, l])
                               }}
                             />
                             <span>
@@ -192,7 +203,7 @@ export function Claims({ loans, first, close }: { loans: Holding[]; first?: Hold
                 <dt>Estimated claim</dt>
                 <dd>{amounts(credits)}</dd>
               </div>
-              {review && (
+              {(review || !first) && (
                 <div>
                   <dt>Positions</dt>
                   <dd>{selected.map((l) => '#' + l.id + (l.borrower ? ' borrower' : ' lender')).join(', ')}</dd>
@@ -203,6 +214,18 @@ export function Claims({ loans, first, close }: { loans: Holding[]; first?: Hold
                   <dt>Requested wallet</dt>
                   <dd title={selected[0].account}>{selected[0].account}</dd>
                 </div>
+              )}
+              {selected.map(
+                (l) =>
+                  !l.borrower &&
+                  !!l.held && (
+                    <div key={keyOf(l)}>
+                      <dt>Included from earlier payments · #{l.id}</dt>
+                      <dd>
+                        {exact(l.held)} {l.pair.coin}
+                      </dd>
+                    </div>
+                  ),
               )}
               {review?.transfers.map((t) => (
                 <div key={t.coin}>

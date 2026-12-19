@@ -115,6 +115,10 @@ export async function visit(
         removeListener: (event, fn) => events.get(event)?.delete(fn),
         emit: (event, value) => events.get(event)?.forEach((fn) => fn(value)),
         request: async (payload) => {
+          if (window.stallPairing && payload.method === 'eth_requestAccounts') {
+            window.waitingForWallet = true
+            return new Promise(() => {})
+          }
           // The injected connector tries permissions first. Exercise the
           // legacy eth_requestAccounts path without forwarding wallet methods.
           if (payload.method === 'wallet_requestPermissions' || payload.method === 'wallet_revokePermissions')
@@ -412,6 +416,15 @@ export async function visit(
         assert.equal(tx.length, 2)
       },
       async claim() {
+        await click(/Review (all claims|first )/)
+        await dialog.locator('.claimRow input:checked').first().waitFor()
+        const selected = await dialog.locator('.claimRow input:checked').count()
+        assert.ok(selected > 0)
+        await see(new RegExp('^' + selected + ' selected'), dialog)
+        await click('Clear all', dialog)
+        await see(/0 selected/, dialog)
+        assert.equal(await dialog.locator('.claimRow input:checked').count(), 0)
+        await close()
         await link('activity/alerts')
         await see(/Open actions for/)
         await page
@@ -459,6 +472,12 @@ export async function visit(
         await click('Check recent orders')
         await see(/Checked .*market orders/)
         await click('Borrow', ticket)
+        await fill('101', '0.16')
+        await click('Review smaller loan', ticket)
+        await btn('Confirm loan', dialog).waitFor()
+        assert.equal(tx.length, 0)
+        await close()
+        assert.equal(await ticket.getByPlaceholder('0.00').first().inputValue(), '101')
         await fill('200', '0.16')
         await see(/5.25%/)
         await click('Review separately')
@@ -527,6 +546,16 @@ export async function visit(
         await link(market)
         await ticket.waitFor()
         await width()
+        await page.evaluate(() => {
+          window.stallPairing = true
+        })
+        await click('Connect wallet', page.locator('header'))
+        await page.getByText(/^Browser Wallet/).click()
+        await page.waitForFunction(() => window.waitingForWallet)
+        await page.keyboard.press('Escape')
+        await click('Cancel and reload')
+        await page.waitForFunction(() => !window.stallPairing)
+        assert.equal(tx.length, 0)
         await connect()
         await click('Browse for now')
         await click('Review risks and terms')
@@ -575,7 +604,16 @@ export async function visit(
         assert.equal(requests, beforeDisconnect)
         assert.equal(tx.length, 1)
       } else {
-        await connect()
+        if (stage === 'atomic') {
+          await link('orders')
+          await page.getByPlaceholder('Pair, #ID or address').fill('#' + orders[0].id)
+          await click('Borrow')
+          await page.getByText(/^Browser Wallet/).click()
+          await see('Take order #' + orders[0].id, dialog)
+          await btn('Confirm loan', dialog).waitFor()
+          assert.equal(tx.length, 0)
+          await close()
+        } else await connect()
         assert.ok(Object.hasOwn(scenarios, stage), 'Missing browser scenario')
         await scenarios[stage]()
       }

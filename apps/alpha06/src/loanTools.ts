@@ -14,3 +14,14 @@ export function projectedHealth(hf: bigint | undefined, current: bigint, extra: 
   if (hf === undefined || current <= 0n || extra < 0n || hf === (1n << 256n) - 1n) return
   return (hf * (current + extra)) / current
 }
+
+export function paymentStep(purpose: Purpose, approval: boolean, source: Source) {
+  const action = {
+    'Partial repayment': 'Repay part of the loan',
+    'Full repayment': 'Repay the loan in full',
+    'Interest only': 'Pay interest',
+    'Add collateral': 'Add collateral',
+  }[purpose]
+  if (source === 'Vault') return action + ' from your vault'
+  return approval ? 'Step 1 of 2 · Approve the token amount' : 'Step 2 of 2 · ' + action
+}

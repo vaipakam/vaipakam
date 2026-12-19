@@ -207,3 +207,27 @@ test('date alternatives group smaller offers, exclude own and expired liquidity'
   ])
   assert.deepEqual(alternatives(rows, prefs, 50), [])
 })
+
+import { smallerLoan } from '../src/planning.ts'
+test('closest smaller loan respects all non-size constraints and prefers cheaper ties', () => {
+  const q = { ...prefs, amount: 13n }
+  const next = { ...base, direct: 12n, open: 12n }
+  const bad = [
+    { owner: 'def' },
+    { expiry: 10 },
+    { rate: 401 },
+    { collateral: 11n },
+    { days: 29 },
+    { partial: false },
+    { pro: false },
+    { lender: false },
+    { pair: 'other' },
+    { filled: true },
+  ]
+  const invalid = bad.map((x) => ({ ...next, ...x }))
+  assert.equal(smallerLoan(invalid, q, 10), undefined)
+  assert.equal(smallerLoan([base, ...invalid, next, { ...next, id: 7, rate: 280 }], q, 10)?.id, 7)
+  assert.equal(smallerLoan([next], prefs, 10), undefined)
+  assert.equal(smallerLoan([next], { ...q, lend: true }, 10), undefined)
+  assert.equal(matches([next], q, 10).length, 0)
+})
