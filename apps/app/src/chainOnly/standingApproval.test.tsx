@@ -219,6 +219,38 @@ describe('an approval left by a stopped cleanup stays visible (#4431, Security #
     host.remove();
   });
 
+  it('a removal that sends nothing on a zero reading keeps the record (Codex #4636 r11)', async () => {
+    noteStandingApproval({ chainId: 1, token: TOKEN, owner: ACCOUNT, spender: DIAMOND });
+    chain.state.allowance = 1_000_000n;
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <StandingApprovalNotice />
+        </QueryClientProvider>,
+      ),
+    );
+    await settle();
+    const notice = () => host.querySelector('[data-testid="chain-only-standing-approval"]');
+    expect(notice()?.textContent).toContain(copy.chainOnlyCopy.standingApproval('USDC', '1 USDC'));
+    // The removal's own read lags and answers zero, so it sends nothing.
+    chain.state.allowance = 0n;
+    const remove = [...host.querySelectorAll('button')].find(
+      (b) => b.textContent === copy.chainOnlyCopy.standingApprovalRemove,
+    )!;
+    await act(async () => remove.click());
+    await settle();
+    expect(chain.state.sent).toEqual([]);
+    // The record stays and the notice shows the zero reading with Dismiss.
+    expect(standingApprovals()).toHaveLength(1);
+    expect(notice()?.textContent).toContain(copy.chainOnlyCopy.standingApprovalZero('USDC'));
+    await act(async () => root.unmount());
+    host.remove();
+  });
+
   // Codex #4636 r4: the cleanup can fail before it reaches the fence (its
   // allowance read fails in an outage or a network switch). The approval
   // is recorded all the same, so the read-again that remounts the old
