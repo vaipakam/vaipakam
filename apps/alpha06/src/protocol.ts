@@ -8,7 +8,7 @@ import { localTime } from './waitTime.ts'
 import { checkedQuote, type Change, type Snapshot } from './marketChanges.ts'
 import { confirmed, confirmations } from './confirmations.ts'
 import borrowing from '@vaipakam/contracts/abis/BorrowingFacet.json'
-import { watchKey, watchThreshold } from './reserveWatch.ts'
+import { newReserveGroups, watchKey, watchThreshold } from './reserveWatch.ts'
 import instructionsPlan from '@vaipakam/contracts/abis/StandingInstructionPlanFacet.json'
 import { paymentState, type Plan } from './actions.ts'
 import payoffAbi from '@vaipakam/contracts/abis/RefinancePayoffFacet.json'
@@ -978,6 +978,7 @@ export async function inventory(account: Address, provider: EIP1193Provider) {
     if (start + limit >= total) break
   }
   // Bound each wallet request and keep missing price reads distinct from zero.
+  const firstGroup = newReserveGroups()
   for (let start = 0; start < loans.length; start += 10) {
     const slice = loans.slice(start, start + 10)
     const pending = await read<boolean[]>(
@@ -1046,6 +1047,7 @@ export async function inventory(account: Address, provider: EIP1193Provider) {
     })
     if (groups.size) {
       const watched = [...groups.keys()]
+        .filter(firstGroup)
         .map((group) => ({ group, limit: watchThreshold(watchKey(account, diamond, group)) }))
         .filter((x) => x.limit > 0n)
       if (watched.length) {

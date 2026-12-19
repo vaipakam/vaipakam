@@ -11,7 +11,7 @@ export type RefillView = {
   sharedKeep: bigint
 }
 
-export function preview(l: Limits, v: RefillView, now: bigint) {
+export function preview(l: Limits, v: RefillView, now: bigint, pendingTopUp = false) {
   if (
     !l.trigger ||
     l.target < l.trigger ||
@@ -22,6 +22,7 @@ export function preview(l: Limits, v: RefillView, now: bigint) {
     (v.sharedDaily && (l.daily !== v.sharedDaily || l.keep !== v.sharedKeep))
   )
     return null
+  if (pendingTopUp && v.reserved > 0n) return 0n
   const amounts = [l.target - v.reserved, l.maximum, v.spendable - l.keep, l.daily - v.spent]
   const smallest = amounts.reduce((a, b) => (a < b ? a : b))
   return v.next > now || v.reserved >= l.trigger || smallest <= 0n ? 0n : smallest

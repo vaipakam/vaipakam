@@ -67,7 +67,7 @@ export function Refill({ s, review }: { s: State; review: (c: Change) => void })
     daily: parse(get('daily')),
     expires: BigInt(Math.floor((Date.parse(until) || 0) / 1000)),
   }
-  const amount = preview(limits, v, s.time)
+  const amount = preview(limits, v, s.time, !!s.reserve?.topUpsNow.length)
   const enabled = !!v.limits.expires
   const cooling = v.next > s.time
   const describe = (l: typeof limits) =>
@@ -147,7 +147,7 @@ export function Refill({ s, review }: { s: State; review: (c: Change) => void })
           (limits.keep > 0n || /^0(\.0+)?$/.test(get('keep'))) ? (
             <>
               <p>
-                Up to {exact(amount)} {token} now. Short of target by{' '}
+                Up to {exact(amount)} {token} under these limits. Short of target by{' '}
                 {exact(limits.target > v.reserved + amount ? limits.target - v.reserved - amount : 0n)} after that
                 refill.
               </p>
@@ -161,7 +161,7 @@ export function Refill({ s, review }: { s: State; review: (c: Change) => void })
                       describe(limits) +
                       ' Up to ' +
                       exact(amount) +
-                      ' now from your vault. Changes to standing instructions can deactivate this permission.',
+                      ' from your vault if eligible. Pending top-ups use reserves first. Changes to standing instructions can deactivate this permission.',
                   })
                 }
               >

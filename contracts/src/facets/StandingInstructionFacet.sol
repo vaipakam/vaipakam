@@ -865,10 +865,13 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
     }
 
     error RefillUnavailable();
+    /// @custom:event-category state-change/vault-mutation
     event RefillChanged(uint256 indexed borrowingId, address indexed owner, bool enabled);
+    /// @custom:event-category state-change/vault-mutation
     event ReserveRefilled(uint256 indexed borrowingId, address indexed owner, address indexed asset, uint256 amount, uint256 balance);
 
     /// @notice The minimum free balance and rolling ceiling are shared across this owner's same-token policies.
+    /// @custom:preview previewRefill
     function setRefill(uint256 id, LibRefill.Limits calldata limits) external nonReentrant {
         LibPausable.requireNotPaused();
         LibTerms.requireCurrentTerms(msg.sender);
@@ -894,6 +897,8 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
         emit RefillChanged(id, msg.sender, true);
     }
 
+    /// @notice Cancel future refills without releasing the existing reserve.
+    /// @custom:preview previewRefill
     function revokeRefill(uint256 id) external nonReentrant {
         LibVaipakam.Borrowing storage br = LibBorrowing.requireExists(LibVaipakam.storageSlot(), id);
         LibProtectedAccount.requireManager(br.owner);
@@ -906,6 +911,7 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
 
     /// @notice One action at most per borrowing per hour. Debiting the ledger
     /// and creating the lien are atomic. There is no wallet transfer or swap.
+    /// @custom:preview previewRefill
     function runRefill(uint256 id) external nonReentrant {
         LibPausable.requireNotPaused();
         LibVaipakam.Borrowing storage br = LibBorrowing.requireExists(LibVaipakam.storageSlot(), id);

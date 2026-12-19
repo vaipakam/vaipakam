@@ -83,6 +83,9 @@ Manage a direct token loan. Check permission per side. The pinned fork must refu
 Save a device-only low reserve reminder. Verify one action across the borrowing, resolution on refill or closure, removal and wallet isolation.
 For the upgraded fork, compile StandingInstructionFacet and StandingInstructionPlanFacet alongside ClaimFacet. Run `node scripts/anvil.mjs --upgrade` and verify the refill grant, no spend at the trigger and revocation.
 Protection → Automatic collateral reserve refill. Exercise shared limits, expiry and the free vault floor. On the pinned fork a missing preview must leave only manual funding. On upgraded contracts verify the deposit ledger, reserve lien, cooldown, duplicate call and revocation with StandingInstructionTest.
+
+The manual release workflow also compiles the candidate permission facets and repeats the transaction rehearsal with `--upgrade`. It installs only the new selectors in a separate disposable fork. Verify the borrower’s collateral claim from a different executor, reject a duplicate, then reconcile an actual replenishment after a price drop against the wallet, free vault and reserve. This is independent of production upgrade authorization and live keeper availability.
+
 ## Release approval
 
 The existing workspace CI runs the offline suite and production build. Alpha06 checks also compares the PR head to its merge base. UI or service changes must include TESTING.md and a changed or new regression case. Reviewers must check that the test actually exercises the changed journey. A file check cannot determine relevance.

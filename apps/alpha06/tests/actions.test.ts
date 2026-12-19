@@ -126,11 +126,18 @@ test('a partial payment adds a lender action until collected, then repayment rep
   assert.deepEqual(titles({ ...loan, status: 1 }), [])
 })
 
-import { watchKey } from '../src/reserveWatch.ts'
+import { newReserveGroups, watchKey } from '../src/reserveWatch.ts'
 test('reserve reminders are wallet and group scoped and resolve on closure', () => {
   assert.notEqual(watchKey('a', 'd', 1n), watchKey('b', 'd', 1n))
   assert.notEqual(watchKey('a', 'd', 1n), watchKey('a', 'd', 2n))
   const watched = { ...loan, reserveWatch: 'low' as const }
   assert.equal(walletActions([watched], [], 1n).actions[0].automation, true)
   assert.equal(walletActions([{ ...watched, status: 1 }], [], 1n).actions.length, 0)
+})
+
+test('a shared reserve can trigger only once across multiple loan batches', () => {
+  const first = newReserveGroups()
+  assert.deepEqual([4n, 5n].filter(first), [4n, 5n])
+  assert.deepEqual([4n, 6n].filter(first), [6n])
+  assert.deepEqual([4n].filter(newReserveGroups()), [4n])
 })

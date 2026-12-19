@@ -50,6 +50,20 @@ export async function topUp(p: Position, upgrade?: Upgrade) {
       'runRefill(uint256)',
       'revokeRefill(uint256)',
     ])
+    // Deposit a separate free balance. The grant must not pull another wallet token.
+    const wrap = await provider.request({
+      method: 'eth_sendTransaction',
+      params: [{ from: account, to: assets.WETH, value: toHex(amount * 2n), data: '0xd0e30db0', gas: '0x20000' }],
+    })
+    assert.equal((await client.waitForTransactionReceipt({ hash: wrap })).status, 'success')
+    const send = sender(account, provider, console.log)
+    await send('approve', [diamond, amount * 2n], assets.WETH)
+    await send(
+      'depositToVault',
+      [0, assets.WETH, 0n, amount * 2n],
+      diamond,
+      parseAbi(['function depositToVault(uint8,address,uint256,uint256)']),
+    )
     const before = await snapshot(p)
     assert.ok(before.refill)
     const limits = {
@@ -68,8 +82,6 @@ export async function topUp(p: Position, upgrade?: Upgrade) {
     const live = await snapshot(p)
     assert.equal(live.refill?.limits.daily, amount)
     assert.equal(live.refill?.amount, 0n)
-    await submit(live, { name: 'revokeRefill', args: [live.b], label: 'Stop replenishment' }, console.log)
-    assert.equal((await snapshot(p)).refill?.limits.expires, 0n)
   }
   const feed = deployments['84532'].testnetMocks.ethUsdFeed as Address
   const abi = parseAbi([
@@ -107,5 +119,20 @@ export async function topUp(p: Position, upgrade?: Upgrade) {
   assert.ok(used > 0n && used <= amount)
   assert.equal(after.loan!.l.collateralAmount, s.loan!.l.collateralAmount + used)
   assert.equal(after.reserve!.topUpsNow.length, 0)
+  if (upgrade) {
+    const execute = () =>
+      sender(account, provider, console.log)('runRefill', [after.b], diamond, parseAbi(['function runRefill(uint256)']))
+    assert.equal(after.refill?.amount, amount)
+    await execute()
+    const refilled = await snapshot(p)
+    assert.equal(refilled.refill?.reserved, after.reserve!.collateralReserve + amount)
+    assert.equal(refilled.refill?.spendable, after.refill!.spendable - amount)
+    assert.equal(refilled.funds[1].balance, after.funds[1].balance)
+    assert.equal(refilled.loan!.l.collateralAmount, after.loan!.l.collateralAmount)
+    await assert.rejects(execute())
+    await submit(refilled, { name: 'revokeRefill', args: [refilled.b], label: 'Stop replenishment' }, console.log)
+    assert.equal((await snapshot(p)).refill?.limits.expires, 0n)
+    console.log('Refill reconciled with free vault funds')
+  }
   console.log('Collateral top-up verified')
 }

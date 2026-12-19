@@ -1,10 +1,14 @@
 import { exerciseGrant, type Upgrade } from './upgrade.ts'
-import { claimPermission } from "../src/autoClaim.ts"
+import { claimPermission, configureClaim } from '../src/autoClaim.ts'
 import assert from 'node:assert/strict'
 import { toFunctionSelector, toHex, parseEther, parseAbi, type Address, type EIP1193Provider } from 'viem'
 import { assets, type Pair, type Quote } from '../src/model.ts'
 import {
   prepare,
+  diamond,
+  inspect,
+  pay,
+  clients,
   execute,
   marketAccess,
   enableAccess,
@@ -27,7 +31,12 @@ export type Visit = (
   session: Session,
   fixture?: { orders?: Quote[]; id?: number; other?: Address; proof?: string; onPosted?: () => Promise<void> },
 ) => Promise<void>
-export async function direct(accounts: Address[], connect: (account: Address) => Promise<Session>, visit: Visit, upgrade?: Upgrade) {
+export async function direct(
+  accounts: Address[],
+  connect: (account: Address) => Promise<Session>,
+  visit: Visit,
+  upgrade?: Upgrade,
+) {
   const [a, b, user] = accounts
   const amount = parseEther('100'),
     collateral = parseEther('0.08')
@@ -106,7 +115,31 @@ export async function direct(accounts: Address[], connect: (account: Address) =>
   }
   await assert.rejects(previewAtomic(trade, user, provider), /order changed/i)
   console.log('Atomic loans verified', ids)
-  if (upgrade) await exerciseGrant(upgrade, rows.find(row => row.id === Number(ids[0]))!)
+  if (upgrade) await exerciseGrant(upgrade, rows.find((row) => row.id === Number(ids[0]))!)
+  if (upgrade) {
+    const second = rows.find((row) => row.id === Number(ids[1]))!
+    assert.equal(await configureClaim(second, true, console.log), 'enabled')
+    await pay(await inspect(second), console.log, () => {})
+    const executor = await connect(a)
+    const claim = () =>
+      sender(a, executor.provider, console.log)(
+        'runAutoClaim',
+        [BigInt(second.id), true],
+        diamond,
+        parseAbi(['function runAutoClaim(uint256,bool)']),
+      )
+    await claim()
+    await assert.rejects(claim())
+    globalThis.window.ethereum = provider
+    const [, , claimed] = await clients(provider, user).client.readContract({
+      address: diamond,
+      abi: parseAbi(['function getClaimableAmount(uint256,bool) view returns (address,uint256,bool)']),
+      functionName: 'getClaimableAmount',
+      args: [BigInt(second.id), false],
+    })
+    assert.equal(claimed, true)
+    console.log('Automatic collateral claim and duplicate refusal verified')
+  }
   const id = Number(ids[0])
   await visit('lender', await connect(orders[0].owner.toLowerCase() === a.toLowerCase() ? a : b), { id })
   globalThis.window.ethereum = provider
