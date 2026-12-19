@@ -189,6 +189,7 @@ export interface OfferLite {
   // `previewIntent` eth_call. (Carried on every offer; only read for borrowers.)
   amount: bigint; // min fill (single-value lower bound)
   amountMax: bigint; // max fill ceiling
+  expiresAt?: bigint; // exclusive funding cutoff in seconds
   amountFilled: bigint; // already consumed
   interestRateBpsMax: bigint; // borrower's rate ceiling (rate-overlap pre-filter)
   fillMode: number; // 0 = Partial, 1 = Aon
@@ -519,6 +520,7 @@ function liftOffer(raw: Record<string, unknown>): OfferLite {
     durationDays: BigInt(raw['durationDays'] as bigint | number),
     amount: BigInt(raw['amount'] as bigint | number),
     amountMax: BigInt(raw['amountMax'] as bigint | number),
+    expiresAt: BigInt((raw['expiresAt'] as bigint | number | undefined) ?? 0),
     amountFilled: BigInt(raw['amountFilled'] as bigint | number),
     interestRateBpsMax: BigInt(raw['interestRateBpsMax'] as bigint | number),
     fillMode: Number(raw['fillMode']),
@@ -729,6 +731,7 @@ export function* intentFillUnits(
   run: number,
   remaining?: ReadonlyMap<string, bigint>,
 ): Generator<FairUnit<LenderIntentSummary, OfferLite>> {
+  const now = BigInt(Math.floor(Date.now() / 1000));
   const ladders = groupIntentLadders(intents);
   const groups = [...groupByCreator(borrowers).values()];
   for (const [, i, j] of pairSpaceFrom([[ladders.length, groups.length]], walkStart(run, ladders.length * groups.length))) {
@@ -746,11 +749,14 @@ export function* intentFillUnits(
       const fill = borrowerFitsIntent(first, b) ? sizeIntentFill(first, b, balance) : null;
       const left = b.amountMax - b.amountFilled;
       // Finish an existing loan request first, then single-fill requests,
-      // then useful partials. Preserve input order within each class.
+      // then useful partials. Within a fill class, serve the earliest
+      // live cutoff in the next day first. Never jump another wallet.
       const rank = fill === null ? 4 : fill === left ? (b.amountFilled ? 0 : 1) : left - fill >= b.amount ? 2 : 3;
-      return { b, rank };
+      const until = (b.expiresAt ?? 0n) - now;
+      const urgency = rank < 4 && until > 0n && until <= 86400n ? Number(until) : Infinity;
+      return { b, rank, urgency };
     });
-    ranked.sort((a, b) => a.rank - b.rank);
+    ranked.sort((a, b) => a.rank - b.rank || a.urgency - b.urgency);
     yield { as: ladders[i], bs: ranked.map(({ b }) => b) };
   }
 }
