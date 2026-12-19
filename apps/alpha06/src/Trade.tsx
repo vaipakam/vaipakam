@@ -217,15 +217,22 @@ export function Ticket({
               </div>
             )}
             {!lend && valid && (dated || (find && !list.length)) && orders.length > 0 && (
-              <details>
+              <details className="dateOffers">
                 <summary>Compare posted amounts by due date</summary>
                 <small>
                   Direct offers if funded today (UTC). Totals can require several loans. Amount, collateral and
-                  eligibility are checked at review.
+                  eligibility are checked at review.{' '}
+                  {find ? 'Picking a date sets the minimum term.' : 'Picking a date sets the requested due day.'}
                 </small>
                 {nearby.map((row) => (
                   <button type="button" key={row.days} onClick={() => setDate(utcDate(Date.now(), row.days))}>
-                    {utcDate(Date.now(), row.days)} · {approx(row.total)} {pair.coin} from {row.best / 100}% APR
+                    <span>
+                      {utcDate(Date.now(), row.days)} · {row.days}d
+                    </span>
+                    <strong>From {row.best / 100}% APR</strong>
+                    <small>
+                      {approx(row.total)} {pair.coin} posted
+                    </small>
                   </button>
                 ))}
                 {!nearby.length && <p>No compatible direct offers. Try adjusting your rate or collateral.</p>}

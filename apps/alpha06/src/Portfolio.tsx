@@ -172,7 +172,7 @@ export function Portfolio({
             <ProtectionCenter account={account} refresh={() => reload((n) => n + 1)} />
           </div>
           {payout && items && (payout.count > 0 || payout.missing > 0) && (
-            <section className="panel pad">
+            <section className="panel pad payouts">
               <div className="between">
                 <h2>Available to claim</h2>
                 {payout.count > 0 && (
@@ -183,13 +183,15 @@ export function Portfolio({
                   </button>
                 )}
               </div>
-              {payout.amounts.map((c) => (
-                <p key={c.coin}>
-                  <strong>
-                    {exact(c.amount)} {c.coin}
-                  </strong>
-                </p>
-              ))}
+              <div className="payoutAmounts">
+                {payout.amounts.map((c) => (
+                  <p key={c.coin}>
+                    <strong>
+                      {exact(c.amount)} {c.coin}
+                    </strong>
+                  </p>
+                ))}
+              </div>
               {payout.missing > 0 && <p>{payout.missing} pending positions excluded. Review these individually.</p>}
               <small>
                 Estimated payouts · Up to {maxBatch} per confirmation. You can keep funds in your vault or review a

@@ -1868,3 +1868,46 @@ dialog .switch {
 .allocation .leg {
   padding: 10px 0;
 }
+
+.dateOffers,
+.payouts {
+  margin-block: 16px;
+}
+.dateOffers summary {
+  color: var(--green);
+  cursor: pointer;
+}
+.dateOffers small {
+  display: block;
+  margin-block: 6px;
+  color: var(--muted);
+}
+.dateOffers button {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  width: 100%;
+  gap: 4px;
+  margin-top: 6px;
+  font-size: 13px;
+  text-align: left;
+}
+.dateOffers strong {
+  color: var(--green);
+}
+.dateOffers button small {
+  flex-basis: 100%;
+  margin: 0;
+}
+.payoutAmounts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  padding-block: 12px;
+}
+.payoutAmounts p {
+  margin: 0;
+  color: var(--green);
+  overflow-wrap: anywhere;
+  font-size: 18px;
+}

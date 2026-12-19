@@ -78,3 +78,9 @@ export function cushion(amounts: bigint[], rule: Pick<Rules, 'topUpTriggerHf' | 
   const target = amounts.reduce((sum, x) => sum + (x * (h - t) + t - 1n) / t, 0n)
   return { target, gap: target > reserved ? target - reserved : 0n }
 }
+
+// Hold debt and the liquidation threshold constant for a price illustration.
+export function stressedHealth(hf?: bigint) {
+  if (hf === undefined || hf < 0n || hf > 100n * 10n ** 18n) return
+  return (hf * 9n) / 10n
+}

@@ -102,6 +102,12 @@ export function Claims({ loans, first, close }: { loans: Holding[]; first?: Hold
                   />
                 </>
               )}
+              {candidates.some((l) => l.hf !== undefined && l.hf < 12n * 10n ** 17n) && (
+                <p className="risk">
+                  A borrowing below 1.2 health uses one of these tokens. Review Add collateral to pledge part of this
+                  claim.
+                </p>
+              )}
               <p>After claiming</p>
               <div className="switch claimModes">
                 {(['vault', 'wallet', 'add'] as const).map((x) =>
@@ -148,7 +154,8 @@ export function Claims({ loans, first, close }: { loans: Holding[]; first?: Hold
                       <option value="">Choose a loan</option>
                       {candidates.map((l) => (
                         <option key={l.id} value={l.id}>
-                          #{l.id} · {l.pair.coin} / {l.pair.pledge}
+                          #{l.id} · {l.pair.coin} / {l.pair.pledge}{' '}
+                          {l.hf !== undefined && l.hf < 12n * 10n ** 17n ? '· Low health' : ''}
                         </option>
                       ))}
                     </select>

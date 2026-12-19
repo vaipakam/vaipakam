@@ -111,3 +111,5 @@ Reserve scenarios exercise empty, partial, full and disabled protection in rules
 - Verify grouping by UTC maturity and saved calendar events with different times on the same day. Compare each entry against its loan. Calendar files are snapshots.
 - Test the reserve history filter with a multi-event receipt and load another page. Verify that a settled lender sees the estimated amount before reviewing a claim.
 - The browser rehearsal checks the cutoff and the individual claim estimate, including the destination control. The release workflow publishes a verification record only after a successful main-branch rehearsal. Confirm its commit against the proposed deployment. A test-site build alone does not qualify for promotion.
+
+On a disposable fork advance past the funding cutoff and open Renew remaining request. Verify only the unfilled amount carries over and the new order is disabled. Verify the shared reserve shortfall prefill moves no tokens. A 10% price illustration must omit unavailable or sentinel health readings.

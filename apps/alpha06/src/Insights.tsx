@@ -1,4 +1,5 @@
 import { repaymentDays, reminder, displayTime } from './calendar.ts'
+import { stressedHealth } from './rules.ts'
 import { walletActions } from './actions.ts'
 import { diamond } from './protocol.ts'
 
@@ -278,6 +279,7 @@ export function Insights({ items }: { items: Snapshot }) {
   )
 }
 export function Health({ l }: { l: Holding }) {
+  const stress = l.borrower && l.status === 0 ? stressedHealth(l.hf) : undefined
   if (!outstanding(l.status)) return null
   return (
     <div className="loanInfo">
@@ -294,6 +296,19 @@ export function Health({ l }: { l: Holding }) {
       <b>
         {health(l.hf)} {l.hf !== undefined && '· ' + compactBalance(l.hf)}
       </b>
+      {stress !== undefined && (
+        <details>
+          <summary>What if collateral falls 10%?</summary>
+          <p>
+            Estimated health factor {exact(stress)} if the collateral price falls 10% against the loan asset, with
+            unchanged debt and threshold and no top-up. Below 1 can trigger liquidation.
+          </p>
+          <p>
+            Use Manage borrowing → Add collateral to pledge available vault funds directly. This does not refill the
+            shared reserve.
+          </p>
+        </details>
+      )}
       <span>
         Loan to value · {l.ltv === undefined ? 'Unavailable' : pct(Number(l.ltv))} · Liquidation threshold{' '}
         {l.threshold ? pct(l.threshold) : 'unavailable'}
