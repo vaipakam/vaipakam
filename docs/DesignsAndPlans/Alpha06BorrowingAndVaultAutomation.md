@@ -1,6 +1,8 @@
 # Vaipakam · Borrowing and vault automation
 
-**Functional design notes • Alpha06 • Direct batching tested • Other features proposed**
+**Functional design notes · Alpha06**
+
+**Review status.** Alpha06 supports direct batches, eligible instant borrowing and a limited **Due on** request. A common repayment timestamp across funding days remains a proposal. Sections 4 and 5 describe the intended experience. See [Vault automation permissions](VaultAutomationPermissions.md) for the narrower contract draft, examples, open decisions and safety checks. Both new permissions are on hold.
 
 The goal is to let a borrower choose a useful repayment date, know how much will arrive, and keep a loan protected without having to watch the site. A lender should know the latest scheduled maturity and decide whether returns can be lent again. One market per asset pair stays visible throughout.
 
@@ -10,7 +12,7 @@ The goal is to let a borrower choose a useful repayment date, know how much will
 |---|---|---|
 | Borrow the whole amount now | Offer **All or nothing** for compatible direct offers when a combined simulation succeeds. | Alpha06 can use the existing Diamond batch facility. |
 | Borrow directly from Auto-lend | Show **Borrow now** only for eligible pairs and lenders that opted in. | Use the existing instant market within network limits. Otherwise offer a matching request. |
-| Be due on a specific day | Offer **Due on** alongside the existing term starting at funding. | Contracts must enforce a common timestamp for every fill. |
+| Be due on a specific day | Use **Due on** for funding within one UTC day. | Fills on different days would need a common maturity clock. |
 | Collect proceeds automatically | Offer **Claim to vault after repayment** separately for each side. | A new limited permission and execution path are needed for ordinary positions. |
 | Keep reserves funded | Show a low-reserve reminder first. Then offer **Refill from free vault balance** with limits. | A new vault-to-reserve operation and a bounded standing instruction are needed. |
 
@@ -73,9 +75,11 @@ Instant loans use free vault collateral first, then approved wallet funds. Show 
 
 **Why it matters.** A term that starts at funding can move repayment past payday or the end of a budget period. Separate fills can create multiple reminders. Fixing the date allows a single repayment plan while keeping compatible lenders in one book.
 
-**User promise.** “All parts of this request are scheduled for repayment on 30 June, even if they start on different days.”
+**Proposed cross-day promise.** “All parts of this request are scheduled for repayment on 30 June, even if they start on different days.”
 
-**Today.** A one-time order specifies whole days from funding. A request posted on 1 June for 29 days and funded on 4 June is scheduled for 3 July. The order expiry controls how long someone can fill it. The lender’s Auto-lend cutoff controls the latest scheduled maturity the lender accepts. Neither field fixes the borrower’s date.
+**Available in Alpha06.** A borrower can choose **Set rate → Due on**. The request accepts funding only during the remaining part of the current UTC day, with an optional earlier cutoff. Two fills at 09:00 and 16:00 UTC can fall due on the same UTC date at different hours. The local dates may differ. A later funding day requires a new request.
+
+**Underlying clock.** A one-time order specifies whole days from funding. A request posted on 1 June for 29 days and funded on 4 June is scheduled for 3 July. The order expiry controls how long someone can fill it. The lender’s Auto-lend cutoff controls the latest scheduled maturity the lender accepts. Neither field fixes the borrower’s date.
 
 **Proposed journey**
 
@@ -148,4 +152,4 @@ When a top-up is urgent, use the existing reserve first. Refill if permitted, th
 - Settlement — ClaimFacet, LenderIntentFacet, VaultDepositoryFacet and the position ownership checks.
 - Reserves — BorrowingFacet, StandingInstructionFacet, StandingInstructionPlanFacet and LibEncumbrance.
 
-Only the direct batch flow is implemented in this change. Sections 2–5 describe follow-up work. No deployed permissions, eligibility rules or loan contracts change.
+These notes describe product decisions and proposals. Approval of the design does not authorize a contract deployment or enable automation.
