@@ -6,6 +6,7 @@
 import { act, createRef } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, expect, it } from 'vitest';
+import { copy } from '../content/copy';
 import { SkipLink } from './SkipLink';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -27,7 +28,7 @@ it('focuses the main landmark and leaves the route fragment as it was', () => {
   act(() =>
     root!.render(
       <>
-        <SkipLink target={main} label="Skip to content" />
+        <SkipLink target={main} label={copy.chrome.skipToContent} />
         <main id="main-content" tabIndex={-1} ref={main} />
       </>,
     ),
