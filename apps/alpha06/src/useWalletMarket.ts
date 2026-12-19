@@ -1,3 +1,4 @@
+import { useWalletProvider } from './walletContext.ts'
 import { useSyncExternalStore, useState, useEffect } from 'react'
 import type { Address } from 'viem'
 import { confirmations, subscribe } from './confirmations.ts'
@@ -5,6 +6,7 @@ import { changedRows, mergeMarket, type Snapshot } from './marketChanges.ts'
 import type { Feed } from './model.ts'
 
 export function useWalletMarket(account: Address | undefined, feed: Feed | undefined) {
+  const selectedProvider = useWalletProvider()
   const recent = useSyncExternalStore(subscribe, () => (account ? confirmations(account) : undefined))
   const [result, set] = useState<{ recent: typeof recent; feed: typeof feed; data?: Snapshot; failed?: boolean }>()
   useEffect(() => {
@@ -23,8 +25,8 @@ export function useWalletMarket(account: Address | undefined, feed: Feed | undef
       busy = true
       try {
         const { marketSnapshot } = await import('./protocol.ts')
-        if (!window.ethereum || !live) throw Error()
-        const data = await marketSnapshot(account, window.ethereum, changes)
+        if (!selectedProvider || !live) throw Error()
+        const data = await marketSnapshot(account, selectedProvider, changes)
         if (live) set({ recent, feed, data })
       } catch {
         if (live) set({ recent, feed, failed: true })
@@ -40,7 +42,7 @@ export function useWalletMarket(account: Address | undefined, feed: Feed | undef
       window.clearTimeout(timer)
       document.removeEventListener('visibilitychange', read)
     }
-  }, [recent, account, feed])
+  }, [recent, account, feed, selectedProvider])
   const changes = changedRows(recent ?? [], Date.now())
   if (!feed || !changes.length) return { market: feed }
   const current = result?.recent === recent && result?.feed === feed ? result : undefined

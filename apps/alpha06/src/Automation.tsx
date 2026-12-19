@@ -1,3 +1,4 @@
+import { useWalletProvider } from './walletContext.ts'
 import { Vault } from 'lucide-react'
 import { NumberLookup } from './PortfolioPanel.tsx'
 import { actions, steps, observation } from './keeperScans.ts'
@@ -11,6 +12,7 @@ import { snapshot, submit, type Change, type Source, type State } from './automa
 import { limits, validate, describe, stamp, summary, type Rules } from './rules.ts'
 type Props = { s: State; review: (c: Change) => void }
 export function ReserveLookup({ account, refresh }: { account: Address; refresh: () => void }) {
+  const selectedProvider = useWalletProvider()
   const [id, set] = useState(''),
     [source, open] = useState<Source>()
   return (
@@ -21,7 +23,7 @@ export function ReserveLookup({ account, refresh }: { account: Address; refresh:
       label="Borrowing number"
       value={id}
       change={set}
-      submit={() => open({ account, provider: window.ethereum!, groupId: parse(id, 0) })}
+      submit={() => open({ account, provider: selectedProvider!, groupId: parse(id, 0) })}
       action="View reserves"
     >
       {source && (

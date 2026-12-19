@@ -35,7 +35,6 @@ export async function run(url: string) {
         return call(method, params ?? [])
       },
     } as EIP1193Provider
-    globalThis.window = { ethereum: provider } as any
     return { account, provider, pair }
   }
   const before = await call('evm_snapshot')
@@ -96,7 +95,6 @@ export async function run(url: string) {
   if (rules.rules.find((r) => r.slot === 7)?.livePrincipal !== t.amount) throw Error('Lender exposure mismatch')
   await changePermission(lenderSession, await permission(lenderSession, 7), console.log)
   if ((await permission(lenderSession, 7)).consent.fills) throw Error('Revocation failed')
-  globalThis.window.ethereum = b.provider
   const send = sender(borrower, b.provider, console.log)
   const mint = parseAbi(['function mint(address,uint256)'])
   await send('mint', [borrower, parseEther('101')], assets.mUSDC, mint)

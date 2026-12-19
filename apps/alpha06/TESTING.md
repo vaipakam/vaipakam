@@ -39,3 +39,10 @@ Keep the pinned block when reproducing a regression. Add a separate fixture when
 | Network failures | Disconnect during review, change chain, reject approval, delay the indexer and replace a transaction. Require a verified receipt before displaying success. |
 
 Record the branch, block, transaction links, observed amounts, remaining allowances and open positions. Never put credentials or authenticated RPC URLs in fixtures or logs.
+
+### Wallet picker regression checks
+
+- Build without a WalletConnect project ID. In a clean browser, open Connect wallet from the header and from an order review. Check the missing pairing notice, wallet setup help and dismissal without losing form inputs.
+- Build with an allowed project ID. Check WalletConnect on desktop and a mobile device. Pair on Base Sepolia and dismiss the picker without signing. Verify the active address and disconnect through the account menu.
+- With two extensions, select the one that does not own the default injected provider. Check Portfolio reads and review prompts on that provider. Change theme and verify the connection stays active.
+- Switch accounts or leave Base Sepolia during review. The old review must disappear. Reject the network switch and verify retry and disconnect remain available. Return to Base Sepolia and verify a fresh read. Disconnect and reload to check that no previous account is displayed.

@@ -1,3 +1,4 @@
+import { useWalletProvider } from './walletContext.ts'
 import type { PickRate } from './orderBook.ts'
 import { confirmations, subscribe } from './confirmations.ts'
 import { mergeMarket } from './marketChanges.ts'
@@ -333,6 +334,7 @@ export function Market({
   connect,
   dock,
 }: Props & { pair: Pair; dock: (node: HTMLDivElement | null) => void }) {
+  const selectedProvider = useWalletProvider()
   const recent = useSyncExternalStore(subscribe, () => (account ? confirmations(account) : undefined))
   const [extra, setExtra] = useState<{
     account: Address
@@ -354,8 +356,8 @@ export function Market({
     setExtra(undefined)
     try {
       const { recentOffers } = await import('./protocol.ts')
-      if (!window.ethereum) throw Error()
-      setExtra({ account, recent, data: await recentOffers(account, window.ethereum, pair, feed.orders) })
+      if (!selectedProvider) throw Error()
+      setExtra({ account, recent, data: await recentOffers(account, selectedProvider, pair, feed.orders) })
     } catch {
       fail(true)
     } finally {

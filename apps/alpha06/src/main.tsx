@@ -1,3 +1,4 @@
+import { useWallet, WalletRoot, WalletPicker } from './wallet.tsx'
 import { routeStep } from './routing.ts'
 import { useWalletMarket } from './useWalletMarket.ts'
 import { Welcome, TermsContext } from './Welcome.tsx'
@@ -17,7 +18,6 @@ import {
   Wallet,
   Layers3,
 } from 'lucide-react'
-import { type Address } from 'viem'
 import { load, pairs, short, type Feed } from './model.ts'
 import { Book, Market, Markets } from './Markets.tsx'
 import { Dialog, History } from './ui.tsx'
@@ -35,14 +35,21 @@ const tabs = [
   ['activity', 'Activity', Activity],
 ] as const
 const route = () => location.hash.slice(2).split('/')
-function App() {
+function Root() {
+  const [light, theme] = useState(localStorage.theme === 'light')
+  return (
+    <WalletPicker light={light}>
+      <App light={light} theme={theme} />
+    </WalletPicker>
+  )
+}
+function App({ light, theme }: { light: boolean; theme: (value: boolean) => void }) {
+  const { account, connect, disconnect, status, isPending, error: switchError } = useWallet()
   const [[path, id], go] = useState(route),
     [feed, data] = useState<Feed>(),
-    [account, user] = useState<Address>(),
     [error, fail] = useState(false)
-  const [dialog, show] = useState(''),
+  const [help, showHelp] = useState(false),
     [trade, review] = useState<Trade>(),
-    [light, theme] = useState(localStorage.theme === 'light'),
     [loading, spin] = useState(false)
   const [dock, setDock] = useState<HTMLDivElement | null>(null)
   const [badge, slot] = useState<HTMLSpanElement | null>(null)
@@ -77,37 +84,13 @@ function App() {
     const timer = setInterval(visible, 45000 + Math.random() * 5000)
     window.addEventListener('hashchange', change)
     document.addEventListener('visibilitychange', visible)
-    const provider = window.ethereum
-    const reset = () => {
-      user(undefined)
-      review(undefined)
-    }
-    provider?.on?.('accountsChanged', reset)
-    provider?.on?.('chainChanged', reset)
     return () => {
       unsubscribe()
       clearInterval(timer)
       window.removeEventListener('hashchange', change)
       document.removeEventListener('visibilitychange', visible)
-      provider?.removeListener?.('accountsChanged', reset)
-      provider?.removeListener?.('chainChanged', reset)
     }
   }, [refresh])
-  async function connect() {
-    const w = window.ethereum
-    if (!w) return show('Wallet needed')
-    try {
-      await w.request({ method: 'eth_requestAccounts' })
-      if (Number(await w.request({ method: 'eth_chainId' })) !== 84532)
-        await w.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: '0x14a34' }] })
-      const [a] = await w.request({ method: 'eth_accounts' })
-      if (!a || Number(await w.request({ method: 'eth_chainId' })) !== 84532) throw Error()
-      user(a)
-      show('')
-    } catch {
-      show('Connection incomplete')
-    }
-  }
   const page = tabs.find((t) => t[0] === path)?.[0] ?? 'markets',
     pair = pairs.find((x) => x.id === id)
 
@@ -115,7 +98,7 @@ function App() {
     personal = page === 'activity' && id === 'mine'
   const { market, note } = useWalletMarket(account, feed)
   const orders = market?.orders.filter((o) => !o.expiry || o.expiry > Date.now() / 1000) ?? []
-  const start = (t: Trade) => (account ? review(t) : show('Connect to review'))
+  const start = (t: Trade) => (account ? review(t) : connect())
   const content = market && { ...market, orders }
   const layout = (
     <div className={'app' + (light ? ' light' : '')}>
@@ -150,7 +133,7 @@ function App() {
               <span className="bellLabel">Needs attention</span>
               <span ref={slot} />
             </a>
-            <button className="icon" aria-label="How it works" onClick={() => show('How it works')}>
+            <button className="icon" aria-label="How it works" onClick={() => showHelp(true)}>
               <CircleHelp />
             </button>
             <button
@@ -163,14 +146,27 @@ function App() {
             >
               {light ? <Moon /> : <Sun />}
             </button>
-            <button className="primary" onClick={() => (account ? show('Wallet') : connect())}>
+            <button className="primary" onClick={connect} disabled={status === 'checking' || isPending}>
               <Wallet />
-              {account ? short(account) : 'Connect wallet'}
+              {account
+                ? short(account)
+                : status === 'switch'
+                  ? 'Switch network'
+                  : status === 'checking' ? 'Checking…' : 'Connect wallet'}
             </button>
           </div>
         </div>
       </header>
       <main className="wrap">
+        {(status === 'switch' || status === 'failed') && (
+          <div role="alert" className="alertNote">
+            {status === 'failed' ? 'Could not verify this wallet.' : switchError
+              ? 'Switch to Base Sepolia in your wallet, then retry.'
+              : 'This market requires Base Sepolia.'}
+            <button onClick={connect} disabled={isPending}>{status === 'failed' ? 'Retry' : 'Switch to Base Sepolia'}</button>
+            <button onClick={() => disconnect()}>Disconnect</button>
+          </div>
+        )}
         {note && (page === 'markets' || page === 'orders') && (
           <p role="status" className="alertNote">
             {note}
@@ -309,49 +305,24 @@ function App() {
           />
         )
       )}
-      {dialog && (
-        <Dialog title={dialog} close={() => show('')}>
-          {dialog === 'How it works' ? (
-            <>
-              <h3>1. Choose a market</h3>
-              <p>The first token is lent. The second secures the loan. Only Base Sepolia test tokens are supported.</p>
-              <h3>2. Compare annual rates</h3>
-              <p>
-                Lenders earn interest. Borrowers pay interest and an opening fee. Listed rates can differ from live
-                terms.
-              </p>
-              <h3>3. Review before signing</h3>
-              <p>
-                Take an existing order or post your own. Collateral may be liquidated and funds can be lost. Borrowed
-                funds arrive in the protocol vault.
-              </p>
-              <p>
-                Use Portfolio to repay, collect payouts or cancel an order. Claims go to your vault. Withdraw available
-                tokens from Your funds in Portfolio.
-              </p>
-            </>
-          ) : dialog === 'Wallet' ? (
-            <>
-              <p>{account}</p>
-              <button
-                onClick={() => {
-                  user(undefined)
-                  review(undefined)
-                  show('')
-                }}
-              >
-                Disconnect
-              </button>
-            </>
-          ) : (
-            <>
-              <p>
-                Use a browser wallet on Base Sepolia. Connecting lets you view and review orders without signing. Return
-                to the order to continue.
-              </p>
-              <button onClick={connect}>Connect wallet</button>
-            </>
-          )}
+      {help && (
+        <Dialog title="How it works" close={() => showHelp(false)}>
+          <h3>1. Choose a market</h3>
+          <p>The first token is lent. The second secures the loan. Only Base Sepolia test tokens are supported.</p>
+          <h3>2. Compare annual rates</h3>
+          <p>
+            Lenders earn interest. Borrowers pay interest and an opening fee. Listed rates can differ from live
+            terms.
+          </p>
+          <h3>3. Review before signing</h3>
+          <p>
+            Take an existing order or post your own. Collateral may be liquidated and funds can be lost. Borrowed
+            funds arrive in the protocol vault.
+          </p>
+          <p>
+            Use Portfolio to repay, collect payouts or cancel an order. Claims go to your vault. Withdraw available
+            tokens from Your funds in Portfolio.
+          </p>
         </Dialog>
       )}
     </div>
@@ -359,7 +330,9 @@ function App() {
   return <TermsContext.Provider value={{ open: () => ask((x) => x + 1), revision }}>{layout}</TermsContext.Provider>
 }
 createRoot(document.getElementById('root')!).render(
-  <Suspense fallback={<p style={{ color: 'white' }}>Loading wallet tools…</p>}>
-    <App />
-  </Suspense>,
+  <WalletRoot>
+    <Suspense fallback={<p style={{ color: 'white' }}>Loading wallet tools…</p>}>
+      <Root />
+    </Suspense>
+  </WalletRoot>,
 )

@@ -1,3 +1,4 @@
+import { useWalletProvider } from './walletContext.ts'
 import { useEffect, useState } from 'react'
 import type { Address } from 'viem'
 import balances from '@vaipakam/contracts/abis/LendingBalanceFacet.json'
@@ -38,6 +39,7 @@ async function history(account: Address, signal: AbortSignal) {
   return { rows, rolls, complete, block: pages[0].readThroughBlock, marks: pages[0].marks, to }
 }
 export function Earnings({ account, loans, refresh }: { account: Address; loans?: Holding[]; refresh: string }) {
+  const selectedProvider = useWalletProvider()
   const [enabled, enable] = useState(false)
   const [report, show] = useState<Awaited<ReturnType<typeof history>> | null>()
   const [idle, set] = useState<bigint[] | null>()
@@ -55,8 +57,8 @@ export function Earnings({ account, loans, refresh }: { account: Address; loans?
           if (!signal.aborted) show(null)
         })
     async function read() {
-      if (!window.ethereum) throw Error()
-      const { client, latest, guard } = clients(window.ethereum, account)
+      if (!selectedProvider) throw Error()
+      const { client, latest, guard } = clients(selectedProvider, account)
       await guard()
       const blockNumber = (await latest()).number
       const amounts = await Promise.all(
@@ -78,7 +80,7 @@ export function Earnings({ account, loans, refresh }: { account: Address; loans?
       if (!signal.aborted) set(null)
     })
     return () => controller.abort()
-  }, [account, refresh, enabled])
+  }, [account, refresh, enabled, selectedProvider])
   const entries = [...(report?.rows ?? []), ...(report?.rolls ?? [])].sort((a, b) => b.at - a.at)
   return (
     <section className="section">

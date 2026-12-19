@@ -1,3 +1,4 @@
+import { useWalletProvider } from './walletContext.ts'
 import type { Address } from 'viem'
 import { matchingEnabled } from './automatic.ts'
 import { useEffect, useState } from 'react'
@@ -14,6 +15,7 @@ type Budget = { apr: number; amount: bigint }
 type Capacity = { termDays: number; total: string; lenders: number; levels: Level[]; judgedAt: number }
 
 function useCapacity(pair: Pair, days: number, account?: Address) {
+  const selectedProvider = useWalletProvider()
   const [enabled, setEnabled] = useState<boolean>()
   const [result, show] = useState<Capacity | null>()
   useEffect(() => {
@@ -28,8 +30,8 @@ function useCapacity(pair: Pair, days: number, account?: Address) {
       controller?.abort()
       controller = new AbortController()
       const { signal } = controller
-      if (account && window.ethereum) {
-        matchingEnabled(account, window.ethereum)
+      if (account && selectedProvider) {
+        matchingEnabled(account, selectedProvider)
           .then((state) => {
             if (!signal.aborted) setEnabled(state)
           })
@@ -86,7 +88,7 @@ function useCapacity(pair: Pair, days: number, account?: Address) {
       document.removeEventListener('visibilitychange', read)
       controller?.abort()
     }
-  }, [pair, days, account])
+  }, [pair, days, account, selectedProvider])
 
   return { enabled, result }
 }

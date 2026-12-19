@@ -1,3 +1,4 @@
+import { useWalletProvider } from './walletContext.ts'
 import { InstantRule } from './Instant.tsx'
 import { Slider } from './Slider.tsx'
 import { useEffect, useState } from 'react'
@@ -109,6 +110,7 @@ function Asset({
   refresh: number
   changed: () => void
 }) {
+  const selectedProvider = useWalletProvider()
   const [data, set] = useState<Data>(),
     [failed, fail] = useState(false),
     [input, value] = useState(''),
@@ -117,7 +119,7 @@ function Asset({
     let live = true
     set(undefined)
     fail(false)
-    automatic({ account, coin, provider: window.ethereum! })
+    automatic({ account, coin, provider: selectedProvider! })
       .then((d) => {
         if (live) set(d)
       })
@@ -127,7 +129,7 @@ function Asset({
     return () => {
       live = false
     }
-  }, [account, coin, refresh])
+  }, [account, coin, refresh, selectedProvider])
   if (failed) return <p role="alert">Rules unavailable. Check your network and refresh Portfolio.</p>
   if (!data) return <p>Reading your lending balance…</p>
   const amount = parse(input)

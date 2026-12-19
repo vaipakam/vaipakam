@@ -1,3 +1,4 @@
+import { useWalletProvider } from './walletContext.ts'
 import { UnlockTime } from './UnlockTime.tsx'
 import { useContext } from 'react'
 import { TermsContext } from './Welcome.tsx'
@@ -9,6 +10,7 @@ import { enableAccess, marketAccess, explorer, type AccessSnapshot } from './pro
 import { GateNotice, Dialog } from './ui.tsx'
 
 export function useAccess(pair: Pair, account?: Address) {
+  const selectedProvider = useWalletProvider()
   const { revision } = useContext(TermsContext)
   const [snapshot, update] = useState<AccessSnapshot>()
   const [failed, fail] = useState(false)
@@ -28,7 +30,7 @@ export function useAccess(pair: Pair, account?: Address) {
     const wallet = account
     async function check() {
       try {
-        const provider = window.ethereum
+        const provider = selectedProvider
         if (!provider) throw Error()
         const next = await marketAccess(pair, wallet, provider)
         if (live) {
@@ -48,9 +50,9 @@ export function useAccess(pair: Pair, account?: Address) {
       live = false
       clearInterval(timer)
     }
-  }, [pair, account, tick, revision])
+  }, [pair, account, tick, revision, selectedProvider])
   const data =
-    snapshot?.account === account && snapshot?.pair.id === pair.id && snapshot.provider === window.ethereum
+    snapshot?.account === account && snapshot?.pair.id === pair.id && snapshot.provider === selectedProvider
       ? snapshot
       : undefined
   return { data, ready: !!data && !data.access.stop && !data.access.setup, failed, refresh }
