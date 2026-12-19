@@ -1,3 +1,4 @@
+import { refillAbi, type RefillView } from "./refill.ts"
 import settings from '@vaipakam/contracts/abis/AutoLifecycleSettingsFacet.json'
 import lifecycle from '@vaipakam/contracts/abis/AutoLifecycleFacet.json'
 import borrowing from '@vaipakam/contracts/abis/BorrowingFacet.json'
@@ -11,6 +12,7 @@ import { assets, pairs } from './model.ts'
 import { clients, diamond, sender, type Position, type Progress, type LiveLoan } from './protocol.ts'
 import type { Rules, Bounds, Caps } from './rules.ts'
 const abi = [
+  ...refillAbi,
   ...parseAbi(['function paused() view returns (bool)', 'function getAutoExtendEnabled() view returns (bool)']),
   ...settings,
   ...lifecycle,
@@ -52,13 +54,14 @@ export async function snapshot(source: Source) {
     id = BigInt(p?.id ?? 0)
   const b = 'groupId' in source ? source.groupId : await read<bigint>('borrowingOf', id)
   const borrower = p?.borrower ?? true
-  const [paused, automated, group, reserve, config, term] = await Promise.all([
+  const [paused, automated, group, reserve, config, term, refill] = await Promise.all([
     read<boolean>('paused').catch(() => undefined),
     read<boolean>('getAutoExtendEnabled').catch(() => undefined),
     b ? read<Group>('getBorrowing', b) : undefined,
     b && borrower ? read<Reserve>('getBorrowingReserve', b, account) : undefined,
     read<Bounds>('getStandingInstructionConfig'),
     b ? read<[number, boolean]>('getTermAfterContinuing', b) : ([30, true] as const),
+    b && borrower ? read<RefillView>("previewRefill", b).catch(() => undefined) : undefined,
   ])
   const pair = reserve
     ? pairs.find(
@@ -127,6 +130,7 @@ export async function snapshot(source: Source) {
     automated,
     group,
     reserve,
+    refill,
     b,
     config,
     term,
@@ -160,6 +164,7 @@ function fingerprint(s: State) {
       term,
       reserve?.paymentReserve,
       reserve?.collateralReserve,
+      s.refill,
       loan?.l,
       loan?.due,
       loan?.lc,

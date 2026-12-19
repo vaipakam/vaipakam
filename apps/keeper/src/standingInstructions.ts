@@ -260,11 +260,12 @@ export interface StandingInstructionsReport {
 
 export async function runStandingInstructions(env: Env, tick: PassTick): Promise<void> {
   const enabled = passIsArmed(env, 'standingInstructions');
+  const refills = enabled && subStepArmed(env, "standingInstructions", "reserve refills", "RESERVE_REFILL_ENABLED");
   const claims = enabled && subStepArmed(env, "standingInstructions", "vault claims", "AUTO_CLAIM_ENABLED");
   const armed = new Set<Step>();
   if (enabled && subStepArmed(env, 'standingInstructions', 'collateral top-up', 'STANDING_TOPUP_ENABLED')) armed.add('topUp');
   if (enabled && subStepArmed(env, 'standingInstructions', 'payments', 'STANDING_PAYMENTS_ENABLED')) armed.add('payments');
-  if (!claims && armed.size === 0) {
+  if (!claims && !refills && armed.size === 0) {
     console.log('[keeper] standingInstructions: no instruction step is armed, so nothing runs');
   }
   const chains = getChainConfigs(env).filter((c) => c.diamond);
@@ -277,7 +278,7 @@ export async function runStandingInstructions(env: Env, tick: PassTick): Promise
       const observedAt = Math.floor(Date.now() / 1000);
       let scanned = false;
       try {
-        if (!claims && !armed.size) return;
+        if (!claims && !refills && !armed.size) return;
         const plain = createPublicClient({ transport: http(chain.rpc) }) as PublicClient;
         const client = deadlineClient(plain, sendDeadline);
         const deps: StandingInstructionsDeps = {
@@ -295,6 +296,7 @@ export async function runStandingInstructions(env: Env, tick: PassTick): Promise
           scanned = !report.skipped && !report.paused && !report.stopped && !report.unread.size;
           console.log(describeReport(report));
         }
+        if (refills) await runGrants(chain.id, chain.diamond as Address, deps, true);
         if (claims) await runGrants(chain.id, chain.diamond as Address, deps);
       } catch (err) {
         console.error(`[keeper] standingInstructions chain=${chain.id} failed: ${shortErr(err)}`);

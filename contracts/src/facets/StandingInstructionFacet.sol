@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
+import {LibRefill} from "../libraries/LibRefill.sol";
+import {LibOwnSpend} from "../libraries/LibOwnSpend.sol";
 
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {ITreasuryFeeHost} from "../interfaces/ITreasuryFeeHost.sol";
@@ -860,5 +862,65 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
 
     function _cfgInterval(LibVaipakam.Storage storage s) private view returns (uint256) {
         return LibStandingInstructions.cfgInterval(s);
+    }
+
+    error RefillUnavailable();
+    event RefillChanged(uint256 indexed borrowingId, address indexed owner, bool enabled);
+    event ReserveRefilled(uint256 indexed borrowingId, address indexed owner, address indexed asset, uint256 amount, uint256 balance);
+
+    /// @notice The minimum free balance and rolling ceiling are shared across this owner's same-token policies.
+    function setRefill(uint256 id, LibRefill.Limits calldata limits) external nonReentrant {
+        LibPausable.requireNotPaused();
+        LibTerms.requireCurrentTerms(msg.sender);
+        LibVaipakam.assertNotSanctionedFailClosed(msg.sender);
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Borrowing storage br = LibBorrowing.requireExists(s, id);
+        LibProtectedAccount.Core memory c = LibProtectedAccount.core(msg.sender);
+        LibRefill.Policy storage p = LibRefill.policy(id);
+        if (br.owner != msg.sender || c.retired || c.locked || c.vault == address(0) ||
+            br.instructions.topUpTriggerHf == 0 || LibBorrowing.countedCount(s, id) == 0 ||
+            limits.trigger == 0 || limits.trigger > limits.target || limits.maximum == 0 ||
+            limits.daily < limits.maximum || limits.expires <= block.timestamp ||
+            p.limits.expires != 0 || !_collateralPriced(br.collateralAsset)) revert RefillUnavailable();
+        LibRefill.Budget storage b = LibRefill.budget(msg.sender, br.collateralAsset);
+        if (b.grants != 0 && (limits.keep != b.keep || limits.daily != b.daily)) revert RefillUnavailable();
+        b.keep = limits.keep;
+        b.daily = limits.daily;
+        ++b.grants;
+        p.limits = limits;
+        p.lockCount = c.lockCount;
+        p.version = br.settingsVersion;
+        p.vault = c.vault;
+        emit RefillChanged(id, msg.sender, true);
+    }
+
+    function revokeRefill(uint256 id) external nonReentrant {
+        LibVaipakam.Borrowing storage br = LibBorrowing.requireExists(LibVaipakam.storageSlot(), id);
+        LibProtectedAccount.requireManager(br.owner);
+        LibRefill.Policy storage p = LibRefill.policy(id);
+        if (p.limits.expires == 0) revert RefillUnavailable();
+        delete p.limits;
+        --LibRefill.budget(br.owner, br.collateralAsset).grants;
+        emit RefillChanged(id, br.owner, false);
+    }
+
+    /// @notice One action at most per borrowing per hour. Debiting the ledger
+    /// and creating the lien are atomic. There is no wallet transfer or swap.
+    function runRefill(uint256 id) external nonReentrant {
+        LibPausable.requireNotPaused();
+        LibVaipakam.Borrowing storage br = LibBorrowing.requireExists(LibVaipakam.storageSlot(), id);
+        LibVaipakam.assertNotSanctionedFailClosed(msg.sender);
+        LibVaipakam.assertNotSanctionedFailClosed(br.owner);
+        if (!_collateralPriced(br.collateralAsset)) revert RefillUnavailable();
+        Plan.RefillView memory v = abi.decode(
+            LibFacet.crossFacetStaticCall(abi.encodeCall(Plan.previewRefill, (id)), bytes4(0)),
+            (Plan.RefillView)
+        );
+        if (v.amount == 0) revert RefillUnavailable();
+        LibRefill.policy(id).next = uint64(block.timestamp + 1 hours);
+        LibRefill.record(LibRefill.budget(br.owner, br.collateralAsset), uint128(v.amount));
+        LibOwnSpend.spend(br.owner, br.collateralAsset, v.amount);
+        uint256 reserved = LibEncumbrance.lienBorrowingReserve(id, br.owner, RESERVE_COLLATERAL, br.collateralAsset, v.amount);
+        emit ReserveRefilled(id, br.owner, br.collateralAsset, v.amount, reserved);
     }
 }

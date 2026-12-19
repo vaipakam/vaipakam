@@ -35,3 +35,24 @@ test('renewals preserve zero consent, exact fee and UTC end date', () => {
   ])
     assert.equal(limits(a, b, d, f, 0n), undefined)
 })
+
+import { preview as previewRefill } from '../src/refill.ts'
+test('refills respect free funds, outstanding daily usage, expiry and the shared floor', () => {
+  const l = { trigger: 5n, target: 10n, keep: 4n, maximum: 4n, daily: 6n, expires: 99n }
+  const v = {
+    limits: l,
+    spendable: 9n,
+    reserved: 3n,
+    spent: 3n,
+    amount: 0n,
+    next: 0n,
+    live: true,
+    sharedDaily: 6n,
+    sharedKeep: 4n,
+  }
+  assert.equal(previewRefill(l, v, 10n), 3n)
+  assert.equal(previewRefill(l, { ...v, spent: 6n }, 10n), 0n)
+  assert.equal(previewRefill(l, { ...v, spendable: 4n }, 10n), 0n)
+  assert.equal(previewRefill(l, v, 99n), null)
+  assert.equal(previewRefill({ ...l, keep: 0n }, v, 10n), null)
+})

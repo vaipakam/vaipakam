@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
+import {LibRefill} from "../libraries/LibRefill.sol";
+import {LibOwnSpend} from "../libraries/LibOwnSpend.sol";
+import {LibReadyBalance} from "../libraries/LibReadyBalance.sol";
+import {LibPausable} from "../libraries/LibPausable.sol";
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
@@ -425,5 +429,62 @@ contract StandingInstructionPlanFacet {
         if (p.fellDueAt != q.fellDueAt) return p.fellDueAt > q.fellDueAt;
         if (p.loanId != q.loanId) return p.loanId > q.loanId;
         return p.kind > q.kind;
+    }
+
+    struct RefillView {
+        LibRefill.Limits limits;
+        uint256 spendable;
+        uint256 reserved;
+        uint256 spent;
+        uint256 amount;
+        uint64 next;
+        bool live;
+        uint128 sharedDaily;
+        uint128 sharedKeep;
+    }
+
+    /// @notice Only free depository money that can be spent now. Never unclaimed proceeds.
+    function previewRefill(uint256 id) external view returns (RefillView memory v) {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Borrowing storage br = LibBorrowing.requireExists(s, id);
+        LibRefill.Policy storage p = LibRefill.policy(id);
+        LibRefill.Budget storage b = LibRefill.budget(br.owner, br.collateralAsset);
+        v.limits = p.limits;
+        if (b.grants != 0) {
+            v.sharedDaily = b.daily;
+            v.sharedKeep = b.keep;
+        }
+        v.reserved = s.borrowingCollateralReserve[id][br.owner];
+        v.spendable = LibOwnSpend.available(br.owner, br.collateralAsset);
+        uint256 ready = LibReadyBalance.spendableViaHost(br.owner, br.collateralAsset);
+        if (v.spendable > ready) v.spendable = ready;
+        uint64 earliest;
+        bool full;
+        (v.spent, earliest, full) = LibRefill.usage(b);
+        v.next = p.next;
+        if ((full || v.spent >= v.limits.daily) && earliest > v.next) v.next = earliest;
+        LibProtectedAccount.Core memory c = LibProtectedAccount.core(br.owner);
+        if (p.limits.expires <= block.timestamp || p.version != br.settingsVersion || c.locked || c.retired ||
+            p.vault != c.vault || p.lockCount != c.lockCount || br.instructions.topUpTriggerHf == 0 ||
+            LibPausable.paused()) return v;
+        uint256[] memory ids = LibBorrowing.countedLoans(s, id);
+        if (ids.length == 0) return v;
+        for (uint256 i; i < ids.length; ++i) {
+            if (s.loans[ids[i]].status != LibVaipakam.LoanStatus.Active) return v;
+            (bool ok, uint256 hf) = _healthFactor(ids[i]);
+            if (!ok || hf == 0 || hf == type(uint256).max) return v;
+        }
+        v.live = true;
+        if (v.reserved >= p.limits.trigger || v.spendable <= p.limits.keep || v.next > block.timestamp ||
+            full || v.spent >= p.limits.daily) return v;
+        // Give the urgent top-up walk first use of existing reserves.
+        if (v.reserved != 0) {
+            (TopUpItem[] memory items,) = _topUpPlan(s, id);
+            if (items.length != 0) return v;
+        }
+        v.amount = p.limits.target - v.reserved;
+        if (v.amount > p.limits.maximum) v.amount = p.limits.maximum;
+        if (v.amount > v.spendable - p.limits.keep) v.amount = v.spendable - p.limits.keep;
+        if (v.amount > p.limits.daily - v.spent) v.amount = p.limits.daily - v.spent;
     }
 }

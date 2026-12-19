@@ -7,6 +7,11 @@ import { readLedgerRotation, attemptOrder } from './ledgerRotation';
 import type { StandingInstructionsDeps } from './standingInstructions';
 
 const abi = parseAbi([
+  'struct Limits {uint128 trigger; uint128 target; uint128 keep; uint128 maximum; uint128 daily; uint64 expires;}',
+  'struct RefillView {Limits limits; uint256 spendable; uint256 reserved; uint256 spent; uint256 amount; uint64 next; bool live; uint128 sharedDaily; uint128 sharedKeep;}',
+  'function previewRefill(uint256) view returns (RefillView)',
+  'function runRefill(uint256)',
+  'error RefillUnavailable()',
   'function autoClaimState(uint256,bool) view returns (address,bool,bool)',
   'function runAutoClaim(uint256,bool)',
   'function paused() view returns (bool)',
@@ -23,16 +28,21 @@ export function enabledClaim(row: unknown) {
   return Array.isArray(row) && row[1] === true && row[2] === true;
 }
 
-export async function runGrants(chainId: number, diamond: Address, deps: StandingInstructionsDeps) {
+export function refillDue(view: unknown) {
+  if (!view || typeof view !== 'object' || !('live' in view) || !('amount' in view)) return false;
+  return view.live === true && typeof view.amount === 'bigint' && view.amount > 0n;
+}
+
+export async function runGrants(chainId: number, diamond: Address, deps: StandingInstructionsDeps, refill = false) {
   const pass = 'standingInstructions';
   const sender = new StepSender(
     {
       pass,
       abi,
       maxSends: 2,
-      stepBudgets: { claim: 2 },
+      stepBudgets: { claim: 2, refill: 2 },
       receiptTimeoutMs: 30000,
-      races: new Set(['AutoClaimUnavailable']),
+      races: new Set(['AutoClaimUnavailable', 'RefillUnavailable']),
       pausedRefusal: 'EnforcedPause',
       unrecorded: new Set(),
       describe: (s) => 'loan ' + s,
@@ -48,15 +58,29 @@ export async function runGrants(chainId: number, diamond: Address, deps: Standin
     ledger: deps.ledger,
     cursors: deps.cursors,
     chainId,
-    kinds: ['LoanRepaid'],
-    floorItem: 'claim-floor',
-    nextItem: 'claim-next',
+    kinds: [refill ? 'StandingInstructionsSet' : 'LoanRepaid'],
+    floorItem: refill ? 'refill-floor' : 'claim-floor',
+    nextItem: refill ? 'refill-next' : 'claim-next',
     limit: 50,
     cutoff: reader.cutoff,
-    nominee: (row) => nominatedId(row.args.loanId),
+    nominee: (row) => nominatedId(refill ? row.args.borrowingId : row.args.loanId),
     id: String,
   });
   if (!page) throw Error('Could not read repayments');
+  if (refill) {
+    const ids = page.nominees;
+    if (!ids.length) return;
+    const plans = await reader.many(
+      ids.map((id) => ({ functionName: 'previewRefill', args: [id] })),
+      'reserve plans',
+      await deps.client.getBlockNumber(),
+    );
+    for (const j of attemptOrder(ids.length, deps.visit)) {
+      if (sender.stopped || sender.budgetReached.has('refill')) break;
+      if (refillDue(plans[j])) await sender.call('refill', String(ids[j]), 'runRefill', [ids[j]]);
+    }
+    return;
+  }
   const work = page.nominees.flatMap((id) => [false, true].map((borrower) => ({ id, borrower })));
   if (!work.length) return;
   const states = await reader.many(

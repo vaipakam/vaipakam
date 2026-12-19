@@ -26,6 +26,7 @@ export async function topUp(p: Position) {
     console.log,
   )
   const funded = await snapshot(p)
+  assert.equal(funded.refill, undefined, "Legacy fork cannot authorize vault refills")
   assert.equal(funded.reserve?.collateralReserve, amount)
   const cfg = {
     payInterest: false,

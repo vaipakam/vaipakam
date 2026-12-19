@@ -77,3 +77,6 @@ Record the branch, block, transaction links, observed amounts, remaining allowan
 
 ### Automatic vault claims
 Manage a direct token loan. Check permission per side. The pinned fork must refuse an unknown selector. After a reviewed Diamond upgrade, exercise both grants, revocation and manual fallback with ClaimFacetTest. Verify the executor separately before advertising availability.
+
+### Reserve refill
+Protection → Automatic collateral reserve refill. Exercise shared limits, expiry and the free vault floor. On the pinned fork a missing preview must leave only manual funding. On upgraded contracts verify the deposit ledger, reserve lien, cooldown, duplicate call and revocation with StandingInstructionTest.
