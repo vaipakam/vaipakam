@@ -6,7 +6,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { multicallFromReads } from './helpers/multicallFromReads';
-import { runIntentFillPass, sizeIntentFill } from '../src/matcher';
+import { intentFillUnits, runIntentFillPass, sizeIntentFill } from '../src/matcher';
 
 const SOLVER = '0x00000000000000000000000000000000000000aa';
 const DIAMOND = '0x00000000000000000000000000000000000000d1';
@@ -122,5 +122,18 @@ describe('runIntentFillPass — two slots of one owner share one balance', () =>
     const c = fakeCtx(150n, false);
     await run(c, [borrower(1n, 10n, 100n), borrower(2n, 10n, 100n)]);
     expect(c.fills).toEqual([100n, 50n]);
+  });
+});
+
+describe('same-wallet Auto-lend priorities', () => {
+  it('finishes requests before splitting and ranks stranded remainders last without mutating the book', () => {
+    const rows = [borrower(1n, 30n, 110n), borrower(2n, 30n, 150n), borrower(3n, 30n, 100n),
+      { ...borrower(4n, 30n, 200n), amountFilled: 110n }];
+    for (const row of rows) row.creator = rows[0].creator;
+    const order = (run: number, left: bigint) => [...intentFillUnits([slot(0, 200n)] as never, rows as never, run,
+      new Map([[`${OWNER.toLowerCase()}|${LEND.toLowerCase()}`, left]]))][0].bs.map(b => b.id);
+    expect(order(0, 100n)).toEqual([4n, 3n, 2n, 1n]);
+    expect(order(0, 50n)).toEqual([1n, 2n, 3n, 4n]);
+    expect(order(1, 100n)).toEqual([1n, 2n, 3n, 4n]);
   });
 });
