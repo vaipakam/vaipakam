@@ -148,7 +148,7 @@ export function WalletPicker({ light, children }: { light: boolean; children: Re
 
 export function useWallet() {
   const { account, status, safe } = useSyncExternalStore(session.subscribe, session.snapshot)
-  const { setOpen } = useModal()
+  const { open, setOpen } = useModal()
   const { disconnect } = useDisconnect()
   const { isConnecting, isReconnecting } = useAccount()
   const joining = isConnecting || isReconnecting
@@ -163,5 +163,12 @@ export function useWallet() {
     else if (host && !account) choose({ connector: host })
     else setOpen(true)
   }
-  return { account, status, safe, connect, disconnect, restoring, isPending: isPending || opening || joining, error, openError }
+  // A closed picker can leave an uncancellable provider request running.
+  // Discard this tab's pending request rather than race two connectors.
+  const cancelPairing = !framed && !restoring && !account && isConnecting && !open && status === 'idle' ? () => {
+    if (getAccount(config).status !== 'connecting') return
+    rememberWallet()
+    window.location.reload()
+  } : undefined
+  return { open, cancelPairing, account, status, safe, connect, disconnect, restoring, isPending: isPending || opening || joining, error, openError }
 }

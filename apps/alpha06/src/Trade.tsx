@@ -12,7 +12,7 @@ import { type Address } from 'viem'
 import { type Pair, type Quote, exact, number, units, parse } from './model.ts'
 import { MarketAuto } from './Auto.tsx'
 import { EndDate } from './EndDate.tsx'
-import { matches, exclusion, alternatives, utcDate } from './planning.ts'
+import { smallerLoan, matches, exclusion, alternatives, utcDate } from './planning.ts'
 import { Token, Pages } from './ui.tsx'
 import { type Trade } from './protocol.ts'
 
@@ -111,6 +111,7 @@ export function Ticket({
   const query = { lend, pair: pair.id, account, amount: a, collateral: c, apr: r, days: d || (lend ? Infinity : 0) }
   const now = Date.now() / 1000
   const list = find && valid ? matches(orders, query, now) : []
+  const smaller = find && valid && !list.length ? smallerLoan(orders, query, now) : undefined
   const nearby = !lend && valid && (dated || (find && !list.length)) ? alternatives(orders, query, now) : []
   const reasons = new Map<string, number>()
   if (find && valid)
@@ -321,6 +322,23 @@ export function Ticket({
                     terms={{ pair, days: d, amount: a, collateral: c, apr: r }}
                   />
                 )}
+                {smaller && (
+                  <div className="match">
+                    <b>
+                      {exact(smaller.direct)} {pair.coin} at {smaller.rate / 100}% APR for {smaller.days} days
+                    </b>
+                    <p>
+                      {exact(a - smaller.direct)} {pair.coin} less than requested. Requires {exact(smaller.collateral)}{' '}
+                      {pair.pledge} collateral.
+                    </p>
+                    <button type="button" onClick={() => review(direct(pair, smaller))}>
+                      Review smaller loan
+                    </button>
+                    <button type="button" onClick={() => mode(false)}>
+                      Set rate for original amount
+                    </button>
+                  </div>
+                )}
                 {reasons.size > 0 && (
                   <details className="match">
                     <summary>Why some orders don’t match individually</summary>
@@ -352,14 +370,14 @@ export function Ticket({
                     guaranteed.
                   </p>
                 )}
-                {valid && !list.length && (
+                {valid && !list.length && !smaller && (
                   <button type="button" onClick={() => mode(false)}>
                     Set a rate with these limits
                   </button>
                 )}
                 {!valid ? (
                   <p role="alert">Check amounts, APR (up to 100%) and term (1–365 days).</p>
-                ) : !list.length ? (
+                ) : smaller ? null : !list.length ? (
                   <p>No single offer matches. Adjust your limits or post an order for matching.</p>
                 ) : (
                   <>

@@ -54,6 +54,17 @@ export async function direct(accounts: Address[], connect: (account: Address) =>
   })
   for (const [index, k] of lenders.entries()) {
     const { pair, account, provider } = await connect(k.account)
+    if (index === 0) {
+      for (const lend of [false, true]) {
+        const { review: low } = await prepare(
+          { pair, lend, amount, collateral: parseEther('0.001'), rate: 500, days: 3 },
+          account,
+          provider,
+        )
+        assert.ok(low.stop && low.floor! > low.trade.collateral && low.amountCap! < amount)
+        await assert.rejects(execute(low, console.log), /eligibility changed/)
+      }
+    }
     if (index === 0) await visit('post', { pair, account, provider })
     if (index === 0) await visit('createRule', { pair, account, provider })
     const { review } = await prepare(

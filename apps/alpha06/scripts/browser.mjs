@@ -412,6 +412,12 @@ export async function visit(
         assert.equal(tx.length, 2)
       },
       async claim() {
+        await click(/Review all claims/)
+        await see(/1 selected/, dialog)
+        await click('Clear all', dialog)
+        await see(/0 selected/, dialog)
+        assert.equal(await dialog.locator('.claimRow input:checked').count(), 0)
+        await close()
         await link('activity/alerts')
         await see(/Open actions for/)
         await page

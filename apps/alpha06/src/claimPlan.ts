@@ -15,8 +15,15 @@ export const batchAbi = parseAbi([
 export function creditsFor(
   [asset, amount, claimed, kind, , , held, rental]: [string, bigint, boolean, number, bigint, bigint, bigint, boolean],
   surplus?: [string, bigint, boolean],
+  lenderCoin?: SymbolName,
 ) {
-  if (kind || rental || held) return undefined
+  if (kind || rental) return undefined
+  // getClaimable reports the holder's closing amount separately from earlier payments.
+  // Only combine verified, unclaimed principal-token payouts for standard token loans.
+  if (held) {
+    if (claimed || !lenderCoin || surplus || symbol(asset) !== lenderCoin) return undefined
+    amount += held
+  }
   const rows: Credit[] = []
   if (!claimed && amount) {
     const coin = symbol(asset)

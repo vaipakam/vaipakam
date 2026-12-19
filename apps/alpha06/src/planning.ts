@@ -157,3 +157,12 @@ export function alternatives(orders: Quote[], q: Search, now: number) {
 }
 
 export type Renewal = { account: string; pair: string; amount: bigint; id: number }
+
+// Keep every boundary except size. matches orders equal-size ties by APR and term.
+export function smallerLoan(rows: Quote[], q: Search, now: number) {
+  if (q.lend || q.amount <= 0n) return
+  return matches(rows, { ...q, amount: 0n }, now).reduce<Quote | undefined>(
+    (best, o) => (o.direct < q.amount && (!best || o.direct > best.direct) ? o : best),
+    undefined,
+  )
+}

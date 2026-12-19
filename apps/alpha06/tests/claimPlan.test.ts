@@ -86,3 +86,12 @@ test('destination preference is optional and account scoped', () => {
     else Reflect.deleteProperty(globalThis, 'localStorage')
   }
 })
+
+test('closing payment plus held principal are counted once only for the matching lender token', () => {
+  const data: Parameters<typeof creditsFor>[0] = [assets.mUSDC, 10n, false, 0, 0n, 0n, 1n, false]
+  assert.deepEqual(creditsFor(data, undefined, 'mUSDC'), [{ coin: 'mUSDC', amount: 11n }])
+  assert.equal(creditsFor(data, undefined, 'mWETH'), undefined)
+  assert.equal(creditsFor(data), undefined)
+  data[2] = true
+  assert.equal(creditsFor(data, undefined, 'mUSDC'), undefined)
+})

@@ -20,7 +20,7 @@ import outflow from '@vaipakam/contracts/abis/VaultOutflowFacet.json'
 import vaultPay from '@vaipakam/contracts/abis/VaultRepayFacet.json'
 import collateralAdd from '@vaipakam/contracts/abis/AddCollateralFacet.json'
 import ready from '@vaipakam/contracts/abis/ReadyBalanceFacet.json'
-import { loanCall, type Purpose, type Source } from './loanTools.ts'
+import { paymentStep, loanCall, type Purpose, type Source } from './loanTools.ts'
 import { termsHash, supportedTerms } from './terms.ts'
 import { outstanding } from './planning.ts'
 import fallback from '@vaipakam/contracts/abis/FallbackCustodyFacet.json'
@@ -101,6 +101,8 @@ export type Review = {
   risk?: { level: number; nonce: bigint; version: bigint }
   warning?: string
   ltv?: bigint
+  floor?: bigint
+  amountCap?: bigint
   cap?: bigint
   stop?: string
   unlock?: bigint
@@ -342,7 +344,8 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
     )
   let concentrationAtOpen: Concentration | undefined
   if (!review.stop) {
-    const [ltv, [cap], concentration] = await Promise.all([
+    const [[floor, , amountCap], ltv, [cap], concentration] = await Promise.all([
+      read<[bigint, boolean, bigint]>('initRiskBounds', assets[pair.coin], assets[pair.pledge], amount, collateral),
       read<bigint>('calculateLTV', assets[pair.coin], amount, assets[pair.pledge], collateral),
       read<[bigint, number, number, boolean]>('newLoanInitLtvCapBps', assets[pair.pledge]),
       read<Concentration>('getConcentration', assets[pair.pledge]),
@@ -355,7 +358,12 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
         'Elevated collateral concentration. Pledged value is ' +
         Number(concentration.ratioX100) / 100 +
         '× the depth reference. Opening limits may tighten.'
-    if (ltv > cap) review.stop = 'The loan exceeds the opening limit. Increase collateral or reduce the amount.'
+    if (amountCap !== (1n << 256n) - 1n) {
+      review.floor = floor
+      review.amountCap = amountCap
+    }
+    if (ltv > cap || amount > amountCap || collateral < floor)
+      review.stop = 'The loan exceeds the opening limit. Increase collateral or reduce the amount.'
   }
   if (!review.stop && !take) {
     const [binds, minimum] = await read<[boolean, bigint]>('getMinOfferAmount', assets[pair.coin])
@@ -492,6 +500,8 @@ export async function execute(
       result.review.digest !== r.digest ||
       result.review.ltv !== r.ltv ||
       result.review.cap !== r.cap ||
+      result.review.floor !== r.floor ||
+      result.review.amountCap !== r.amountCap ||
       result.review.warning !== r.warning ||
       result.review.time > r.time + 600n
     )
@@ -588,7 +598,19 @@ export function sender(
       await guard()
       if (pendingAccess(account)) throw Error('An access transaction is pending.')
     }
-    progress('Confirm ' + functionName + ' in your wallet')
+    progress(
+      'Confirm ' +
+        ((
+          {
+            approve: 'token approval',
+            createOffer: 'your order',
+            acceptOffer: 'the loan',
+            claimAsBorrower: 'your collateral claim',
+            claimAsLender: 'your payment claim',
+          } as Record<string, string>
+        )[functionName] ?? 'the transaction') +
+        ' in your wallet',
+    )
     const hash = await wallet.writeContract(nonce === undefined ? request : { ...request, nonce })
     if (nonce !== undefined) saveAccess(account, { hash, nonce })
     progress('Waiting for confirmation', hash)
@@ -769,7 +791,18 @@ export async function inspect(p: Position, part = 0n, purpose: Purpose = 'Full r
 export type Payment = Awaited<ReturnType<typeof inspect>>
 export async function pay(r: Payment, progress: Progress, onReceipt: (logs: TransactionReceipt['logs']) => void) {
   const { account, provider, borrower } = r.p
-  const send = sender(account, provider, progress, false, onReceipt)
+  let approving = r.source === 'Wallet'
+  const send = sender(
+    account,
+    provider,
+    (message, hash) => {
+      if (!hash && message.startsWith('Confirm ') && borrower && r.l.status !== 1)
+        progress(paymentStep(r.purpose, approving, r.source) + ' · Confirm in your wallet')
+      else progress(message, hash)
+    },
+    false,
+    onReceipt,
+  )
   async function check() {
     const next = await inspect(r.p, r.part, r.purpose, r.source)
     if (
@@ -797,6 +830,7 @@ export async function pay(r: Payment, progress: Progress, onReceipt: (logs: Tran
   if (!current.available || current.available < current.due) throw Error('Insufficient wallet balance.')
   if (current.allowance !== 0n || r.allowance !== 0n) throw Error('Reset the token allowance first.')
   await send('approve', [diamond, r.cap], r.token)
+  approving = false
   const approved = await check()
   if (approved.allowance !== r.cap) throw Error('Approval changed. Review again.')
   return send(call.functionName, call.args)
@@ -913,13 +947,22 @@ export type Holding = Position & {
   paymentState?: string | null
   collect?: boolean
 }
-export async function positionCredits(read: <T>(name: string, ...args: unknown[]) => Promise<T>, p: Position) {
+export async function positionCredits(
+  read: <T>(name: string, ...args: unknown[]) => Promise<T>,
+  p: Position,
+  onHeld?: (amount: bigint) => void,
+) {
   const id = BigInt(p.id)
   const [row, surplus] = await Promise.all([
     read<Parameters<typeof creditsFor>[0]>('getClaimable', id, !p.borrower),
     p.borrower ? read<[Address, bigint, boolean]>('getBorrowerSurplusClaim', id) : undefined,
   ])
-  return creditsFor(row, surplus)
+  if (!p.borrower && row[6]) {
+    const [asset, held, , ready] = await read<[Address, bigint, Address, boolean]>('getHeldForLender', id)
+    if (!ready || held !== row[6] || symbol(asset) !== p.pair.coin) return undefined
+    onHeld?.(held)
+  }
+  return creditsFor(row, surplus, p.borrower ? undefined : p.pair.coin)
 }
 export const portfolioAbi = abi
 export async function inventory(account: Address, provider: EIP1193Provider) {
@@ -1000,7 +1043,9 @@ export async function inventory(account: Address, provider: EIP1193Provider) {
         .filter((l) => l.status === 1 && l.pending)
         .map(async (l) => {
           try {
-            l.credits = await positionCredits(read, l)
+            l.credits = await positionCredits(read, l, (value) => {
+              l.held = value
+            })
           } catch {
             /* Leave individual claims accessible if the estimate fails. */
           }

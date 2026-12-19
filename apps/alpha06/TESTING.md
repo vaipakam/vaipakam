@@ -114,3 +114,9 @@ Reserve scenarios exercise empty, partial, full and disabled protection in rules
 
 On a disposable fork advance past the funding cutoff and open Renew remaining request. Verify only the unfilled amount carries over and the new order is disabled. Verify the shared reserve shortfall prefill moves no tokens. A 10% price illustration must omit unavailable or sentinel health readings.
 Change the batch selection after remembering Withdraw. Verify that the destination and checkbox match a freshly opened batch. Without storage, changing positions resets to the vault and clears collateral inputs.
+
+### Order recovery and settlement
+
+- Check both sides against the live opening bounds before approval. Reject insufficient collateral without submitting a transaction. For an unavailable amount, suggest only a smaller offer within all other limits. Review the exact offer separately or retain the original request.
+- Verify numbered wallet prompts, single-step vault payments and held lender payouts after partial repayment. Reject mismatched tokens or already collected payments. Clear all claim selections and verify the count and checked rows reset.
+- Close an unfinished wallet picker. If the connector is still waiting, cancel and reload. Verify no connection or signature is restored for a canceled attempt. For a completed connection, resume a selected order only on the original page after terms verification and recheck it before signing.

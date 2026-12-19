@@ -622,7 +622,12 @@ function Manage({
                     <br />
                   </strong>
                 ) : (
-                  'Payout estimate unavailable. '
+                  'The full payout could not be verified. Refresh your portfolio before claiming. '
+                )}
+                {!position.borrower && !!position.held && !!position.credits?.length && (
+                  <>
+                    Includes {exact(position.held)} {position.pair.coin} held from earlier payments.{' '}
+                  </>
                 )}
                 Loan repaid. Funds are reserved for the holder of this position NFT. Claiming releases the funds to your
                 vault and retires the NFT. You can keep them there or withdraw to your wallet. Account protection can

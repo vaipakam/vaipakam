@@ -144,6 +144,19 @@ export function ReviewDialog({
       {data && !done && (
         <>
           {data.setup === 'Risk level' && <strong>Applies to your entire vault · no funds move yet</strong>}
+          {data.floor !== undefined && data.amountCap !== undefined && (
+            <p className={amount > data.amountCap || collateral < data.floor ? 'risk' : undefined}>
+              Minimum collateral for {exact(amount)} {pair.coin} · {exact(data.floor)} {pair.pledge}
+              <br />
+              Maximum loan with {exact(collateral)} {pair.pledge} · {exact(data.amountCap)} {pair.coin}
+            </p>
+          )}
+          {lend && (
+            <p>
+              Estimated net interest at maturity · {exact(interest - (interest * data.share) / 10000n)} {pair.coin}{' '}
+              after protocol fees, assuming a full fill at this rate.
+            </p>
+          )}
           {data.stake > data.balance && (
             <p className="risk">
               Wallet short by {exact(data.stake - data.balance)} {lend ? pair.coin : pair.pledge}. Obtain Base Sepolia
