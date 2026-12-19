@@ -76,3 +76,25 @@ export function plan(rows: ClaimRow[], to: Destination) {
   }
   return { credits, calls: calls.map((callData) => ({ callData, allowFailure: false })) }
 }
+
+export function payoutSummary(rows: ClaimRow[]) {
+  const ready = rows.filter(eligible)
+  return {
+    count: ready.length,
+    amounts: totals(ready.flatMap((row) => row.credits!)),
+    missing: rows.filter((row) => row.pending && !eligible(row)).length,
+  }
+}
+
+export function preference(account: string, fallback: 'vault' | 'wallet', save?: 'vault' | 'wallet' | 'forget') {
+  const key = 'alpha06.claim.84532.' + account.toLowerCase()
+  try {
+    if (save === 'forget') localStorage.removeItem(key)
+    else if (save) localStorage.setItem(key, save)
+    const saved = localStorage.getItem(key)
+    if (saved === 'vault' || saved === 'wallet') return { mode: saved, remember: true }
+  } catch {
+    /* Storage can be disabled. Reviews still work. */
+  }
+  return { mode: fallback, remember: false }
+}

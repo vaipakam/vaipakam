@@ -2,7 +2,7 @@ import type { Renewal } from './planning.ts'
 import { useWalletProvider } from './walletContext.ts'
 import { summarize } from './routing.ts'
 import { Claims } from './Claims.tsx'
-import { eligible } from './claimPlan.ts'
+import { eligible, maxBatch, payoutSummary } from './claimPlan.ts'
 import { createPortal } from 'react-dom'
 import { ProtectionCenter } from './Security.tsx'
 import { Alternatives, RefinanceLookup } from './Advanced.tsx'
@@ -107,6 +107,7 @@ export function Portfolio({
     open(undefined)
     automate(undefined)
   }, [view, market])
+  const payout = !error && items ? payoutSummary(items.loans) : undefined
   const alerts = error ? (
     <>
       {badge &&
@@ -170,6 +171,32 @@ export function Portfolio({
             <button onClick={() => reload((x) => x + 1)}>Refresh portfolio</button>
             <ProtectionCenter account={account} refresh={() => reload((n) => n + 1)} />
           </div>
+          {payout && items && (payout.count > 0 || payout.missing > 0) && (
+            <section className="panel pad">
+              <div className="between">
+                <h2>Available to claim</h2>
+                {payout.count > 0 && (
+                  <button className="primary" onClick={() => collect({ loans: items.loans })}>
+                    {payout.count > maxBatch
+                      ? 'Review first ' + maxBatch + ' of ' + payout.count
+                      : 'Review all claims (' + payout.count + ')'}
+                  </button>
+                )}
+              </div>
+              {payout.amounts.map((c) => (
+                <p key={c.coin}>
+                  <strong>
+                    {exact(c.amount)} {c.coin}
+                  </strong>
+                </p>
+              ))}
+              {payout.missing > 0 && <p>{payout.missing} pending positions excluded. Review these individually.</p>}
+              <small>
+                Estimated payouts · Up to {maxBatch} per confirmation. You can keep funds in your vault or review a
+                withdrawal.
+              </small>
+            </section>
+          )}
           <div className="portfolioLookups">
             <RefinanceLookup account={account} refresh={() => reload((n) => n + 1)} />
             <ReserveLookup account={account} refresh={() => reload((n) => n + 1)} />
@@ -587,6 +614,14 @@ function Manage({
           ) : r.l.status === 1 ? (
             <>
               <p>
+                {position.credits?.length ? (
+                  <strong>
+                    Estimated payout · {position.credits.map((c) => exact(c.amount) + ' ' + c.coin).join(' + ')}
+                    <br />
+                  </strong>
+                ) : (
+                  'Payout estimate unavailable. '
+                )}
                 Loan repaid. Funds are reserved for the holder of this position NFT. Claiming releases the funds to your
                 vault and retires the NFT. You can keep them there or withdraw to your wallet. Account protection can
                 delay withdrawal.

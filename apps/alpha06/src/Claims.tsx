@@ -5,7 +5,7 @@ import { Slider } from './Slider.tsx'
 import { exact, parse } from './model.ts'
 import { localTime } from './waitTime.ts'
 import { explorer, type Holding } from './protocol.ts'
-import { eligible, keyOf, maxBatch, totals, type Credit } from './claimPlan.ts'
+import { preference, eligible, keyOf, maxBatch, totals, type Credit } from './claimPlan.ts'
 import { previewClaims, submitClaims, type Review } from './claimBatch.ts'
 
 function amounts(rows: Credit[]) {
@@ -16,7 +16,10 @@ export function Claims({ loans, first, close }: { loans: Holding[]; first?: Hold
   const [all] = useState(loans)
   const options = all.filter(eligible)
   const [selected, set] = useState(first ? [first] : options.slice(0, maxBatch))
-  const [mode, change] = useState<'vault' | 'wallet' | 'add'>(first ? 'wallet' : 'vault')
+  const account = (first ?? loans[0]).account
+  const [saved] = useState(() => preference(account, first ? 'wallet' : 'vault'))
+  const [remember, persist] = useState(saved.remember)
+  const [mode, change] = useState<'vault' | 'wallet' | 'add'>(saved.mode)
   const [id, target] = useState('')
   const [input, edit] = useState('')
   const [review, show] = useState<Review>()
@@ -109,6 +112,7 @@ export function Claims({ loans, first, close }: { loans: Holding[]; first?: Hold
                       aria-pressed={mode === x}
                       onClick={() => {
                         change(x)
+                        if (remember && x !== 'add') persist(preference(account, 'vault', x).remember)
                         status('')
                       }}
                     >
@@ -117,6 +121,17 @@ export function Claims({ loans, first, close }: { loans: Holding[]; first?: Hold
                   ),
                 )}
               </div>
+              {mode !== 'add' && (
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={remember}
+                    disabled={busy}
+                    onChange={(e) => persist(preference(account, 'vault', e.target.checked ? mode : 'forget').remember)}
+                  />
+                  Remember this destination for this account on this device
+                </label>
+              )}
               {mode === 'add' && (
                 <>
                   <label className="claimTarget">
