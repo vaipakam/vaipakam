@@ -1,3 +1,4 @@
+import { pendingReview } from './walletSession.ts'
 import type { Renewal } from './planning.ts'
 import { useWallet, WalletRoot, WalletPicker } from './wallet.tsx'
 import { routeStep } from './routing.ts'
@@ -124,12 +125,17 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
   useEffect(() => {
     const next = pendingOrder.current
     if (!next) return
-    if (next.path !== location.hash || Date.now() > next.until || (!open && !isPending && status === 'idle')) {
-      pendingOrder.current = undefined
-    } else if (account && !open && revision && status === 'ready') {
-      pendingOrder.current = undefined
-      review(next.order)
-    }
+    const result = pendingReview(next, {
+      path: location.hash,
+      now: Date.now(),
+      open,
+      pending: isPending,
+      status,
+      terms: revision > 0,
+      account,
+    })
+    if (result !== 'wait') pendingOrder.current = undefined
+    if (result === 'review') review(next.order)
   }, [account, open, isPending, status, path, id, revision])
   const content = market && { ...market, orders }
   const layout = (

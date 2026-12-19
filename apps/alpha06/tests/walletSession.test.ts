@@ -154,3 +154,25 @@ test('Safe receipts require the matching execution and retain the indexed chain 
     await assert.rejects(read(), /verify Safe execution/)
   }
 })
+
+import { pendingReview } from '../src/walletSession.ts'
+test('only resume the same order after connection and current terms, discard abandoned reviews', () => {
+  const order = { path: '#/orders', until: 200 }
+  const ready = {
+    path: order.path,
+    now: 100,
+    open: false,
+    pending: false,
+    status: 'ready' as const,
+    terms: true,
+    account: address,
+  }
+  assert.equal(pendingReview(order, ready), 'review')
+  assert.equal(pendingReview(order, { ...ready, terms: false }), 'wait')
+  assert.equal(pendingReview(order, { ...ready, status: 'checking' }), 'wait')
+  assert.equal(pendingReview(order, { ...ready, open: true }), 'wait')
+  assert.equal(pendingReview(order, { ...ready, status: 'idle', pending: true }), 'wait')
+  assert.equal(pendingReview(order, { ...ready, status: 'idle', account: undefined }), 'discard')
+  assert.equal(pendingReview(order, { ...ready, path: '#/portfolio' }), 'discard')
+  assert.equal(pendingReview(order, { ...ready, now: order.until }), 'discard')
+})

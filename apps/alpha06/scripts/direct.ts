@@ -1,3 +1,4 @@
+import { previewClaims, submitClaims } from '../src/claimBatch.ts'
 import assert from 'node:assert/strict'
 import { toFunctionSelector, toHex, parseEther, parseAbi, type Address, type EIP1193Provider } from 'viem'
 import { assets, type Pair, type Quote } from '../src/model.ts'
@@ -7,6 +8,8 @@ import {
   portfolioAbi,
   type Offer,
   prepare,
+  inspect,
+  pay,
   execute,
   marketAccess,
   enableAccess,
@@ -138,6 +141,10 @@ export async function direct(accounts: Address[], connect: (account: Address) =>
     connect,
     visit,
   )
+  await heldPayout(
+    { ...borrower, borrower: true, id: Number(ids[1]) },
+    await connect(orders[1].owner.toLowerCase() === a.toLowerCase() ? a : b),
+  )
   const backup = await connect(a)
   await visit('backup', backup, { other: user })
   const challenge = await security(user, a, backup.provider)
@@ -212,4 +219,27 @@ async function protectedWithdrawal({ account, provider, pair }: Session, visit: 
   assert.ok(!after.queue.some((r) => r.id === row.id))
   await assert.rejects(estimate(release), /Payout changed/)
   console.log('Protected withdrawal verified')
+}
+
+async function heldPayout(p: Position, lender: Session) {
+  const { account, provider } = lender
+  const holding = async () => (await inventory(account, provider)).loans.find((row) => row.id === p.id && !row.borrower)
+  const free = async () => (await balances(account, provider)).tokens.find((t) => t.coin === p.pair.coin)!.free
+  await pay(await inspect(p, parseEther('20'), 'Partial repayment'), console.log, () => {})
+  const held = (await holding())?.held
+  assert.ok(held && held >= parseEther('20'))
+  if ((await inspect(p)).allowance)
+    await sender(p.account, p.provider, console.log)('approve', [diamond, 0n], assets[p.pair.coin])
+  await pay(await inspect(p), console.log, () => {})
+  const row = await holding()
+  assert.ok(row?.pending && row.held === held && row.credits?.length === 1)
+  const before = await free()
+  const review = await previewClaims([row], 'vault')
+  assert.deepEqual(review.credits, row.credits)
+  assert.ok(review.credits[0].amount >= held + parseEther('80'))
+  await submitClaims(review, console.log)
+  assert.equal(await free(), before + review.credits[0].amount)
+  assert.ok(!(await holding())?.pending)
+  await assert.rejects(previewClaims([row], 'vault'))
+  console.log('Held lender payment and single claim verified')
 }
