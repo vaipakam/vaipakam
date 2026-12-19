@@ -162,14 +162,12 @@ button:disabled {
   color: #f0b451;
 }
 .brand {
-  font-weight: 720;
-  color: var(--ink);
-  font-size: 21px;
-  letter-spacing: -0.8px;
   margin-right: 24px;
 }
 .brand img {
-  width: 34px;
+  display: block;
+  width: 150px;
+  aspect-ratio: 10 / 3;
 }
 nav a {
   padding: 10px 14px;
@@ -832,12 +830,8 @@ dd {
   .wrap {
     width: 94%;
   }
-  .brand {
-    font-size: 17px;
-    gap: 5px;
-  }
   .brand img {
-    width: 24px;
+    width: 120px;
   }
   header .primary {
     font-size: 12px;
@@ -1604,19 +1598,23 @@ dialog .switch {
 .inbox > :first-child {
   border-top: 0;
 }
-@media (max-width: 1120px) {
+@media (min-width: 851px) and (max-width: 940px) {
+  header nav svg {
+    display: none;
+  }
+}
+@media (max-width: 1200px) {
   header .network {
     display: none;
   }
 }
-@media (max-width: 380px) {
+@media (max-width: 430px) {
   header .brand {
-    font-size: 0;
-    gap: 0;
     margin: 0;
   }
   header .brand img {
-    width: 28px;
+    width: 44px;
+    aspect-ratio: 1;
   }
 }
 

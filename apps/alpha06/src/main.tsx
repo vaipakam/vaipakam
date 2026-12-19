@@ -144,8 +144,10 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
         <div className="wrap between">
           <div className="row">
             <a className="brand" aria-label="Vaipakam markets" href="#/markets">
-              <img src="/mark.svg" alt="" />
-              Vaipakam
+              <picture>
+                <source media="(max-width: 430px)" srcSet={light ? '/mark.svg' : '/icon-dark.svg'} />
+                <img src={light ? '/logo-light.svg' : '/logo-dark.svg'} alt="" />
+              </picture>
             </a>
             <nav>
               {tabs.map(([key, title, Icon]) => (
