@@ -1,3 +1,6 @@
+import valuation from '@vaipakam/contracts/abis/NumeraireValueFacet.json'
+import riskPreview from '@vaipakam/contracts/abis/RiskPreviewFacet.json'
+import { projectedCap, type Concentration, permittedOpening, routeBlocker, type Acceptance } from './routing.ts'
 import { orderBounds } from './orderBook.ts'
 import { creditsFor, type Credit } from './claimPlan.ts'
 import { localTime } from './waitTime.ts'
@@ -70,6 +73,7 @@ declare global {
 export const diamond = deployments['84532'].diamond as Address
 export const explorer = 'https://sepolia.basescan.org'
 export type Trade = {
+  route?: { orders: Quote[]; index: number }
   minimum?: bigint
   limit?: boolean
   refinance?: bigint
@@ -106,6 +110,8 @@ export type Review = {
   provider: EIP1193Provider
 }
 const abi = [
+  ...riskPreview,
+  ...valuation,
   ...payoffAbi,
   ...refinanceAbi,
   ...depository,
@@ -325,12 +331,14 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
       (await checkPending(account, provider, block.number)) ??
         (await accessAt(pair, account, read, block.timestamp, current, gate)),
     )
+  let concentrationAtOpen: Concentration | undefined
   if (!review.stop) {
     const [ltv, [cap], concentration] = await Promise.all([
       read<bigint>('calculateLTV', assets[pair.coin], amount, assets[pair.pledge], collateral),
       read<[bigint, number, number, boolean]>('newLoanInitLtvCapBps', assets[pair.pledge]),
-      read<{ level: number; ratioX100: bigint }>('getConcentration', assets[pair.pledge]),
+      read<Concentration>('getConcentration', assets[pair.pledge]),
     ])
+    concentrationAtOpen = concentration
     review.ltv = ltv
     review.cap = cap
     if (concentration.level)
@@ -348,22 +356,79 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
     if (binds && bounds.amount < minimum) review.stop = 'The minimum order is ' + exact(minimum) + ' ' + pair.coin + '.'
   }
   if (!review.setup && !review.stop && take) {
-    const result = await read<{
-      errorCode: number
-      effectivePrincipal: bigint
-      collateralAmount: bigint
-      interestRateBps: bigint
-    }>('previewAccept', BigInt(take.id), account)
-    if (
-      result.errorCode ||
-      result.effectivePrincipal !== amount ||
-      result.collateralAmount !== collateral ||
-      result.interestRateBps !== BigInt(rate)
-    )
-      review.stop = 'The protocol cannot fill this order on these terms. Refresh or select a different order.'
+    const remaining = trade.route ? trade.route.orders.slice(trade.route.index) : [take]
+    const previews = await Promise.all(remaining.map((o) => read<Acceptance>('previewAccept', BigInt(o.id), account)))
+    review.stop = routeBlocker(remaining, previews, trade.route ? { balance, room: exp.roomAmount } : undefined)
   }
   if (!review.setup && !review.stop && balance < stake)
     review.stop = 'Your wallet balance is below the required amount.'
+  if (trade.route && !review.stop && !review.setup) {
+    const remaining = trade.route.orders.slice(trade.route.index)
+    if (remaining.some((o) => o.expiry && BigInt(o.expiry) <= block.timestamp))
+      review.stop = 'A remaining offer expired. Check the order book again.'
+    else {
+      // previewAccept does not run the opening LTV/HF or standing access gates.
+      const concentration = concentrationAtOpen!
+      const cap = review.cap!
+      const before = remaining.map((_, i) =>
+        remaining.slice(0, i).reduce((sum, o) => sum + o.collateral, concentration.pledged),
+      )
+      const allowed = await Promise.all(
+        remaining.map(async (o, i) => {
+          const args = [assets[pair.coin], o.direct, assets[pair.pledge], o.collateral]
+          const [ltv, [floor, , amountCap], access, capacity] = await Promise.all([
+            read<bigint>('calculateLTV', ...args),
+            read<[bigint, boolean, bigint]>(
+              'initRiskBounds',
+              assets[pair.coin],
+              assets[pair.pledge],
+              o.direct,
+              o.collateral,
+            ),
+            read<number>('previewOfferAcceptBlock', BigInt(o.id), account),
+            i === 0
+              ? cap
+              : read<bigint>('getNumeraireValue', assets[pair.pledge], before[i], false).then((value) =>
+                  projectedCap(cap, concentration, value),
+                ),
+          ])
+          return permittedOpening(o, { ltv, capacity, floor, amountCap, access })
+        }),
+      )
+      if (!allowed.every(Boolean))
+        review.stop = 'A selected loan fails current collateral or risk access requirements. Choose another offer.'
+    }
+    if (!review.stop && remaining.length > 1) {
+      // Don't originate the first loan against an already stale later order.
+      // No reservations are made. Each later take still gets its own preview.
+      const rest = remaining.slice(1)
+      const snapshot = await marketSnapshot(
+        account,
+        provider,
+        rest.map((o) => ({ kind: 'order', id: BigInt(o.id) })),
+      )
+      if (
+        rest.some((o) => {
+          const live = snapshot.orders.get(o.id)
+          return (
+            !live ||
+            live.filled ||
+            !live.lender ||
+            live.pair !== o.pair ||
+            live.owner.toLowerCase() !== o.owner.toLowerCase() ||
+            live.direct !== o.direct ||
+            live.collateral !== o.collateral ||
+            live.rate !== o.rate ||
+            live.days !== o.days ||
+            !live.pro ||
+            !live.partial ||
+            live.expiry !== o.expiry
+          )
+        })
+      )
+        review.stop = 'A later offer is unavailable or changed. Check recent orders before starting.'
+    }
+  }
   return { review, offer }
 }
 export function post(trade: Trade, time: bigint, acknowledge = false) {
@@ -1128,19 +1193,20 @@ export async function marketAccess(pair: Pair, account: Address, provider: EIP11
       args: [account],
       blockNumber: block.number,
     })
-  const [current, gate, coin, pledge, [binds, minimum], split] = await Promise.all([
+  const [current, gate, coin, pledge, [binds, minimum], split, fee] = await Promise.all([
     read<boolean>('isTermsCurrent', account),
     read<boolean>('getRiskAccessGateEnabled'),
     balance(assets[pair.coin]),
     balance(assets[pair.pledge]),
     read<[boolean, bigint]>('getMinOfferAmount', assets[pair.coin]),
     read<boolean>('getPartialFillEnabled').catch(() => undefined),
+    read<bigint[]>('getLoanInitiationFee').catch(() => undefined),
   ])
   const access =
     (await checkPending(account, provider, block.number)) ??
     (await accessAt(pair, account, read, block.timestamp, current, gate))
   await guard()
-  return { account, pair, provider, gate, access, coin, pledge, split, minimum: binds ? minimum : 0n }
+  return { account, pair, provider, gate, access, coin, pledge, split, fee, minimum: binds ? minimum : 0n }
 }
 export type AccessSnapshot = Awaited<ReturnType<typeof marketAccess>>
 export async function enableAccess(snapshot: AccessSnapshot, progress: Progress) {
@@ -1243,4 +1309,34 @@ export async function marketSnapshot(
   )
   await guard()
   return snapshot
+}
+
+// Bounded manual catch-up during index lag. The active set can be reordered
+// by removals, so this is a sample, never an exhaustive book.
+export async function recentOffers(account: Address, provider: EIP1193Provider, pair: Pair, listed: Quote[]) {
+  const { client, guard, latest } = clients(provider, account)
+  await guard()
+  const blockNumber = (await latest()).number
+  const page = (offset: bigint) =>
+    client.readContract({
+      address: diamond,
+      abi,
+      functionName: 'getActiveOffersByAssetPair',
+      args: [assets[pair.coin], assets[pair.pledge], offset, 8n],
+      blockNumber,
+    }) as Promise<[bigint[], bigint]>
+  const [first, count] = await page(0n)
+  const ids = count <= 8n ? first : (await page(count - 8n))[0]
+  // Filled orders disappear from the active set before the index catches up.
+  // Recheck the highest listed IDs too, including when the chain is empty.
+  const displayed = listed
+    .filter((o) => o.pair === pair.id)
+    .map((o) => o.id)
+    .sort((a, b) => b - a)
+    .slice(0, 4)
+    .map((id) => BigInt(id))
+  const changes: Change[] = [...new Set([...ids, ...displayed])]
+    .filter((id) => id > 0n && id <= BigInt(Number.MAX_SAFE_INTEGER))
+    .map((id) => ({ kind: 'order', id }))
+  return { changes, snapshot: await marketSnapshot(account, provider, changes) }
 }

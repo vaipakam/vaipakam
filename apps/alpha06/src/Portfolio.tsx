@@ -1,3 +1,4 @@
+import { summarize } from './routing.ts'
 import { Claims } from './Claims.tsx'
 import { eligible } from './claimPlan.ts'
 import { createPortal } from 'react-dom'
@@ -798,6 +799,8 @@ function MarketWallet({
   const [orders, switchTab] = useState(false)
   const positions = items?.loans.filter((l) => l.pair.id === pair.id) ?? []
   const open = items?.orders.filter((l) => l.pair.id === pair.id) ?? []
+  const borrowed = positions.filter((l) => l.borrower && l.status === 0)
+  const group = summarize(borrowed)
   const rows: (Holding | HeldOffer)[] = orders ? open : positions
   return (
     <section className="panel marketWallet">
@@ -812,6 +815,17 @@ function MarketWallet({
         </div>
         <a href="#/activity/mine">My activity ↗</a>
       </div>
+      {!orders && !error && borrowed.length > 1 && (
+        <div className="leg">
+          <b>
+            {exact(group.amount)} {pair.coin} borrowed · {pct(group.apr)} weighted APR
+          </b>
+          <small>
+            {borrowed.length} active loans in this market · {exact(group.collateral)} {pair.pledge} collateral. Manage
+            repayments separately.
+          </small>
+        </div>
+      )}
       {error ? (
         <p role="alert">Could not verify your positions.</p>
       ) : !items ? (
@@ -834,6 +848,11 @@ function MarketWallet({
                       : l.status === 1
                         ? 'Repaid'
                         : 'Check settlement'}
+                    {l.status === 0 && (
+                      <small>
+                        {l.due ? 'Due ' + new Date(Number(l.due) * 1000).toLocaleString() : 'Due date unavailable'}
+                      </small>
+                    )}
                   </span>
                 ) : (
                   <span>

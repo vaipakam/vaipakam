@@ -1855,3 +1855,16 @@ dialog .switch {
     margin: 0 0 12px auto;
   }
 }
+.allocation {
+  overflow-wrap: anywhere;
+}
+.allocation dd {
+  margin: 0;
+  text-align: right;
+}
+.allocation small, .marketWallet .leg small {
+  display: block;
+}
+.allocation .leg {
+  padding: 10px 0;
+}

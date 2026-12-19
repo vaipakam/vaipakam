@@ -1,3 +1,4 @@
+import { routeStep } from './routing.ts'
 import { useWalletMarket } from './useWalletMarket.ts'
 import { Welcome, TermsContext } from './Welcome.tsx'
 import { lazy, Suspense } from 'react'
@@ -286,7 +287,21 @@ function App() {
         )}
       </main>
       {trade && account && (
-        <ReviewDialog trade={trade} account={account} close={() => review(undefined)} refresh={refresh} />
+        <ReviewDialog
+          key={trade.take?.id}
+          next={
+            trade.route && trade.route.index + 1 < trade.route.orders.length
+              ? () => {
+                  const route = trade.route!
+                  review(routeStep(trade.pair, route.orders, route.index + 1))
+                }
+              : undefined
+          }
+          trade={trade}
+          account={account}
+          close={() => review(undefined)}
+          refresh={refresh}
+        />
       )}
       {dialog && (
         <Dialog title={dialog} close={() => show('')}>

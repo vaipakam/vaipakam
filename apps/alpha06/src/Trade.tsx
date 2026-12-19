@@ -1,3 +1,5 @@
+import { Allocation } from './Allocation.tsx'
+import { allocate } from './routing.ts'
 import { suggestedFill, type PickRate } from './orderBook.ts'
 import { Slider } from './Slider.tsx'
 import { PairAccess, useAccess } from './PairAccess.tsx'
@@ -226,13 +228,26 @@ export function Ticket({
                 <p>
                   Best posted rates first. Each review takes one order on its own terms.{' '}
                   {lend
-                    ? 'Accept a full request within your limit.'
+                    ? 'A direct take can close a request at its minimum.'
                     : 'Repay early to save interest. Each loan has a due date, even when you search any term.'}
                 </p>
+                {!lend &&
+                  valid &&
+                  a > 0n &&
+                  account &&
+                  (access.data?.fee ? (
+                    <Allocation pair={pair} plan={allocate(orders, query, now, access.data.fee)} review={review} />
+                  ) : (
+                    <small>
+                      {access.data || access.failed
+                        ? 'Combined estimate unavailable. Check individual offers.'
+                        : 'Checking fees for combined offers…'}
+                    </small>
+                  ))}
                 {reasons.size > 0 && (
-                  <details className="match" open={!list.length}>
-                    <summary>Why some orders don’t match</summary>
-                    <small>First difference per order · based on the current index</small>
+                  <details className="match">
+                    <summary>Why some orders don’t match individually</summary>
+                    <small>First difference per order in this book</small>
                     <dl>
                       {[...reasons].map(([label, count]) => (
                         <div key={label}>
@@ -268,7 +283,7 @@ export function Ticket({
                 {!valid ? (
                   <p role="alert">Check amounts, APR (up to 100%) and term (1–365 days).</p>
                 ) : !list.length ? (
-                  <p>No direct match. Adjust your limits or post an order for matching.</p>
+                  <p>No single offer matches. Adjust your limits or post an order for matching.</p>
                 ) : (
                   <>
                     <b>

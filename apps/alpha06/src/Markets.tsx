@@ -1,5 +1,7 @@
 import type { PickRate } from './orderBook.ts'
-import { useState } from 'react'
+import { confirmations, subscribe } from './confirmations.ts'
+import { mergeMarket } from './marketChanges.ts'
+import { useEffect, useSyncExternalStore, useState } from 'react'
 import {
   ArrowDownUp,
   ArrowLeft,
@@ -331,7 +333,37 @@ export function Market({
   connect,
   dock,
 }: Props & { pair: Pair; dock: (node: HTMLDivElement | null) => void }) {
-  const orders = feed.orders.filter((x) => x.pair === pair.id),
+  const recent = useSyncExternalStore(subscribe, () => (account ? confirmations(account) : undefined))
+  const [extra, setExtra] = useState<{
+    account: Address
+    recent: typeof recent
+    data: Awaited<ReturnType<typeof import('./protocol.ts').recentOffers>>
+  }>()
+  const [checking, check] = useState(false)
+  const [failed, fail] = useState(false)
+  useEffect(() => {
+    if (!extra) return
+    const timer = setTimeout(() => setExtra(undefined), 60000)
+    return () => clearTimeout(timer)
+  }, [extra])
+  const verified = extra && account === extra.account && recent === extra.recent ? extra.data : undefined
+  async function catchUp() {
+    if (!account || checking) return
+    check(true)
+    fail(false)
+    setExtra(undefined)
+    try {
+      const { recentOffers } = await import('./protocol.ts')
+      if (!window.ethereum) throw Error()
+      setExtra({ account, recent, data: await recentOffers(account, window.ethereum, pair, feed.orders) })
+    } catch {
+      fail(true)
+    } finally {
+      check(false)
+    }
+  }
+  const current = verified ? mergeMarket(feed, verified.changes, verified.snapshot) : feed
+  const orders = current.orders.filter((x) => x.pair === pair.id),
     loans = feed.loans.filter((l) => l.pair === pair.id)
   const [picked, copy] = useState<PickRate>()
   const [tab, choose] = useState('Order book')
@@ -351,6 +383,24 @@ export function Market({
         </h1>
         <span className="tag">Base Sepolia</span>
       </div>
+      {account && (
+        <div className="between">
+          <small role="status">
+            {failed
+              ? 'Could not check recent orders. Showing the indexed book.'
+              : verified
+                ? 'Checked ' +
+                  verified.changes.length +
+                  ' market orders at block ' +
+                  verified.snapshot.block +
+                  ' · included for up to one minute.'
+                : 'Index delayed? Check recent orders for this pair with your wallet.'}
+          </small>
+          <button disabled={checking} onClick={catchUp}>
+            {checking ? 'Checking…' : 'Check recent orders'}
+          </button>
+        </div>
+      )}
       <button
         className="jumpBook"
         onClick={() => {
