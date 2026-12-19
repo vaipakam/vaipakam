@@ -1,0 +1,353 @@
+import { useState, useEffect } from 'react'
+import type { Address, Hex } from 'viem'
+import { Dialog, Identity, GateNotice } from './ui.tsx'
+import { UnlockTime } from './UnlockTime.tsx'
+import { assets, pairs, symbol, short, exact, pct, number, units, type Pair } from './model.ts'
+import { diamond, explorer, sender, type AccessSnapshot } from './protocol.ts'
+import { localTime } from './waitTime.ts'
+import { utcDate } from './planning.ts'
+import type { Data, Rule } from './automatic.ts'
+import type { Terms } from './instantPlan.ts'
+import {
+  availability,
+  permission,
+  changePermission,
+  quoteInstant,
+  executeInstant,
+  type InstantQuote,
+} from './instant.ts'
+
+function estimate(value: bigint) {
+  const text = number(units(value))
+  return text.replaceAll(',', '') === exact(value) ? text : '≈ ' + text
+}
+function explain(e: unknown) {
+  return e instanceof Error && e.constructor === Error && e.message.length < 160 && !e.message.includes('http')
+    ? e.message
+    : 'Could not confirm this action. Check your wallet, market access and current prices.'
+}
+
+function useProgress() {
+  const [busy, wait] = useState(false),
+    [error, fail] = useState(''),
+    [message, status] = useState(''),
+    [hash, track] = useState<Hex>()
+  function report(text: string, h?: Hex) {
+    status(text)
+    if (h) track(h)
+  }
+  async function run(fn: () => Promise<void>) {
+    if (busy) return
+    wait(true)
+    fail('')
+    track(undefined)
+    status('Checking the network…')
+    try {
+      await fn()
+    } catch (e) {
+      fail(explain(e))
+      status('Check your receipts before trying again.')
+    } finally {
+      wait(false)
+    }
+  }
+  const info = (
+    <>
+      {message && <p role="status">{message}</p>}
+      {hash && (
+        <a href={explorer + '/tx/' + hash} target="_blank" rel="noreferrer">
+          View transaction ↗
+        </a>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </>
+  )
+  return { busy, error, report, run, info }
+}
+
+export function InstantRule({ data, rule, changed }: { data: Data; rule: Rule; changed: () => void }) {
+  const pair = pairs.find((p) => p.coin === data.coin && p.pledge === symbol(rule.collateralAsset))
+  const [view, set] = useState<Awaited<ReturnType<typeof permission>>>(),
+    [done, finish] = useState(false)
+  const { busy, report, run, info } = useProgress()
+  if (!pair) return null
+  const k = { pair, provider: data.provider, account: data.account }
+  const on = view?.consent.fills
+  return (
+    <>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() =>
+          run(async () => {
+            const p = await permission(k, rule.slot)
+            if (p.rule.termsSetAt !== rule.detail.termsSetAt) throw Error('Rule changed. Refresh Auto-lend.')
+            set(p)
+            report('')
+          })
+        }
+      >
+        Instant lending settings
+      </button>
+      {!view && info}
+      {view && (
+        <Dialog
+          title="Instant lending"
+          close={
+            busy
+              ? undefined
+              : () => {
+                  set(undefined)
+                  if (done) changed()
+                }
+          }
+        >
+          <Identity pair={pair} />
+          <p>
+            Rule {rule.slot + 1} · {short(data.account)} · Base Sepolia
+          </p>
+          {!done && (
+            <>
+              <p>
+                Instant fills are <strong>{on ? 'on' : 'off'}</strong>. Borrowers can use your shared balance directly
+                at the rule’s effective minimum APR, without waiting for a keeper or another signature.
+              </p>
+              <p>
+                {pct(Number(rule.minRateBps))} minimum APR · {exact(rule.maxExposure)} {pair.coin} exposure limit · Up
+                to {rule.maxDurationDays} days
+              </p>
+              <p>
+                Interest accrues for time borrowed. Loans can default. Changing this setting leaves existing loans and
+                ordinary matching in place. Replacing the rule clears instant permissions.
+              </p>
+              {on && view.ready > view.now && <UnlockTime at={view.ready} />}
+              {view.reason && <p>{view.reason}</p>}
+              {view.consent.renewal || view.consent.takeover ? (
+                <p>Manage renewal and takeover permissions in the original client.</p>
+              ) : (
+                (on || !view.reason) && (
+                  <>
+                    {!on && (
+                      <p>
+                        Allow at least {String(view.age)} seconds after confirmation. By enabling, you accept the loan
+                        terms and risks for this rule.
+                      </p>
+                    )}
+                    <button
+                      type="button"
+                      className="primary"
+                      disabled={busy}
+                      onClick={() =>
+                        run(async () => {
+                          await changePermission(k, view, report)
+                          finish(true)
+                          report(on ? 'Instant fills disabled.' : 'Instant fills enabled.')
+                          const live = await permission(k, rule.slot)
+                          if (live.consent.fills)
+                            report('Instant fills enabled. Earliest access · ' + localTime(live.ready))
+                        })
+                      }
+                    >
+                      {on ? 'Disable instant fills' : 'Enable instant fills'}
+                    </button>
+                  </>
+                )
+              )}
+            </>
+          )}
+          {info}
+        </Dialog>
+      )}
+    </>
+  )
+}
+
+export function InstantBorrow({ access, terms, ready }: { access: AccessSnapshot; terms: Terms; ready: boolean }) {
+  const { pair, provider, account } = access
+  const [reason, stop] = useState<string>(),
+    [open, show] = useState(false)
+  useEffect(() => {
+    let active = true
+    availability({ pair, account, provider })
+      .then((s) => {
+        if (active) stop(s ?? '')
+      })
+      .catch(() => {
+        if (active) stop('Instant access could not be verified.')
+      })
+    return () => {
+      active = false
+    }
+  }, [access, pair, account, provider])
+  if (reason !== '') return <small>{reason ?? 'Checking instant access…'}</small>
+  const valid =
+    terms.days > 0 && terms.days <= 365 && terms.apr > 0 && terms.apr <= 10000 && !!terms.amount && !!terms.collateral
+  return (
+    <section className="match">
+      <b>Instant Auto-lend</b>
+      <p>
+        Borrow from one consenting lender. No keeper needed.{' '}
+        {valid
+          ? 'This uses your full collateral entry.'
+          : 'Choose a date and enter the amount, collateral and maximum APR.'}
+      </p>
+      <button type="button" disabled={!ready || !valid} onClick={() => show(true)}>
+        Check instant rate
+      </button>
+      {open && <InstantReview terms={terms} account={account} provider={provider} close={() => show(false)} />}
+    </section>
+  )
+}
+
+function InstantReview({
+  terms,
+  account,
+  provider,
+  close,
+}: {
+  terms: Terms
+  account: Address
+  provider: AccessSnapshot['provider']
+  close: () => void
+}) {
+  const [q, set] = useState<InstantQuote>(),
+    [done, finish] = useState(false),
+    [ok, agree] = useState(false),
+    [ack, accept] = useState(false)
+  const { busy, error, report, run, info } = useProgress()
+  const { pair, amount, days, collateral } = terms
+  const coin = ' ' + pair.coin,
+    token = ' ' + pair.pledge
+  const reset = q && q.allowance !== 0n && q.allowance !== q.wallet
+  function check() {
+    agree(false)
+    accept(false)
+    set(undefined)
+    run(async () => {
+      set(await quoteInstant({ pair, account, provider }, terms))
+      report('')
+    })
+  }
+  useEffect(check, [])
+  return (
+    <Dialog title={done ? 'Confirmed' : 'Instant borrowing'} close={busy ? undefined : close}>
+      <Identity pair={pair} />
+      <p>Base Sepolia · {short(account)}</p>
+      {q && !done && (
+        <>
+          <p>
+            One loan from {short(q.source.owner)} · Rule {q.source.slot + 1}.{' '}
+            {q.limited ? 'Limited search of up to 256 funded balances and 48 rules.' : ''} Funds are not reserved.
+          </p>
+          <dl>
+            {[
+              ['Borrow', exact(amount) + coin],
+              ['Maximum APR', pct(q.rate)],
+              ['Term', days + ' days'],
+              ['Due if funded today', utcDate(Date.now(), days) + ' UTC'],
+              ['Collateral to lock', exact(collateral) + token],
+              ['From vault', exact(q.vault) + token],
+              ['From wallet', exact(q.wallet) + token],
+              ['Wallet approval', exact(q.allowance) + token],
+              ['Loan to value', pct(Number(q.ltv))],
+              ['Opening fee', exact(q.fee) + coin],
+              ['Receive in vault', exact(amount - q.fee) + coin],
+              ['Interest at maturity', estimate(q.interest) + coin],
+              ['Total cost', estimate(q.interest + q.fee) + coin],
+            ].map(([k, v]) => (
+              <div key={k}>
+                <dt>{k}</dt>
+                <dd>{v}</dd>
+              </div>
+            ))}
+          </dl>
+          <details>
+            <summary>Exact estimates and contract</summary>
+            <p>
+              Interest {exact(q.interest) + coin} · Total cost {exact(q.interest + q.fee) + coin}
+            </p>
+            <a href={explorer + '/address/' + diamond} target="_blank" rel="noreferrer">
+              {diamond}
+            </a>
+          </details>
+          <p>
+            Quote expires {localTime(q.until)}. Estimates use current list fees before discounts and gas. Rates can fall
+            and fees can change. The term starts when funded. Partial repayment is allowed. Paying early reduces
+            interest.
+          </p>
+          {!q.gate && <GateNotice />}
+          <p className="risk">
+            All or nothing. Available vault funds are used first, so the split can change. Up to{' '}
+            {exact(q.wallet) + token} may leave your wallet. Your collateral can be liquidated. You can lose all pledged
+            funds.
+          </p>
+          <p>
+            {q.allowance === 0n && q.wallet > 0n ? 'Approve the wallet amount, then confirm the loan. ' : ''}A separate
+            approval may remain after failure. Check Portfolio to reset it.
+          </p>
+          {!busy &&
+            !error &&
+            (reset ? (
+              <button
+                type="button"
+                onClick={() =>
+                  run(async () => {
+                    await sender(account, provider, report)('approve', [diamond, 0n], assets[pair.pledge])
+                    set(undefined)
+                    report('Approval reset. Check the rate again.')
+                  })
+                }
+              >
+                Reset token allowance to zero
+              </button>
+            ) : (
+              <>
+                {q.unusual && (
+                  <label className="check risk">
+                    <input type="checkbox" checked={ack} onChange={(e) => accept(e.target.checked)} />I accept this
+                    unusual rate of {pct(q.rate)}.
+                  </label>
+                )}
+                <label className="check">
+                  <input type="checkbox" checked={ok} onChange={(e) => agree(e.target.checked)} />I agree to the loan
+                  terms and risks.
+                </label>
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={!ok || (q.unusual && !ack)}
+                  onClick={() =>
+                    run(async () => {
+                      const loan = await executeInstant(q, ack, report)
+                      finish(true)
+                      report(
+                        'Loan #' +
+                          loan.loanId +
+                          ' opened at ' +
+                          pct(Number(loan.rateBps)) +
+                          '. Locked ' +
+                          exact(loan.fromWallet) +
+                          token +
+                          ' from your wallet and ' +
+                          exact(loan.collateral - loan.fromWallet) +
+                          token +
+                          ' from your vault.',
+                      )
+                    })
+                  }
+                >
+                  Borrow now
+                </button>
+              </>
+            ))}
+        </>
+      )}
+      {info}
+      {!busy && !done && (!q || error) && (
+        <button type="button" onClick={check}>
+          Recheck
+        </button>
+      )}
+    </Dialog>
+  )
+}
