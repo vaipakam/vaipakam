@@ -117,7 +117,8 @@ try {
     return archiveFetch(input, init)
   }
   try {
-    await run(url)
+    const browser = process.argv.includes('--browser') ? await import('./browser.mjs') : undefined
+    await run(url, browser?.visit)
   } finally {
     globalThis.fetch = archiveFetch
   }

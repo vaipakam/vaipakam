@@ -4,11 +4,11 @@ Run from apps/alpha06 with the workspace dependencies installed and Node 22.18+ 
 
 ## Before a release
 
-Run `npm run test:release` on the exact candidate commit. It stops at the first failure in offline tests, the production build (including fork test type checking), or the full Anvil run. Record the commit, fork block and final “Fork restored” result. Missing Anvil or archive access means the run is incomplete. Keep the browser and live service checks below as a separate sign-off.
+Run `npm run test:release` on the exact candidate commit. It stops at the first failure in offline tests, the production build (including fork test type checking), or the combined Playwright and Anvil run. Record the commit, fork block and final “Fork restored” result. Missing Chromium, Anvil or archive access means the run is incomplete. Keep the remaining device and live service checks below as a separate sign-off.
 
 GitHub CI runs offline tests and builds on applicable PRs. Keep the heavier fork rehearsal local or on a trusted release runner with read-only archive access. Never supply an archive credential to untrusted PR code.
 
-For each feature, update the relevant row below in the same PR. Cover an expected outcome and a refusal or boundary. Put calculations and state transitions in offline tests, and add a fork scenario for changes to signatures, balances, permissions or contract calls. Verify the resulting positions or balances. For browser-only and external services, record the manual checks that remain.
+For each feature, update the relevant row below in the same PR. Cover an expected outcome and a refusal or boundary. Put calculations and state transitions in offline tests, and add a fork scenario for changes to signatures, balances, permissions or contract calls. Verify the resulting positions or balances. Exercise the production UI in scripts/browser.mjs at a matching fork checkpoint. For external services, record the manual checks that remain.
 
 ## Fast checks
 
@@ -38,7 +38,28 @@ The runner starts a loopback-only Anvil. Three temporary accounts sign the direc
 
 Keep the pinned block when reproducing a regression. Add a separate fixture when a new deployment changes contracts. A fork cannot establish live indexing, cross-device notifications or ongoing keeper health.
 
-## Browser and deployment checks
+## Playwright on Anvil
+
+From this directory install Chromium once with `pnpm exec playwright install chromium`. The runner also accepts CHROMIUM_PATH or a system installation at /usr/bin/chromium. Use the same Anvil and archive setup as above. Run `npm run test:browser` for the production build and combined rehearsal, or `npm run test:release` to include offline regressions.
+
+Each browser journey starts in a fresh Chromium profile on a snapshot of the same fork. Playwright serves dist at a test origin, fixes the UI clock to fork time and injects a wallet for one account. The wallet sends signatures, simulations and writes to Anvil. Only the runner can advance blocks. The market endpoint uses local fixtures including offers read from the fork. External requests are blocked. This lets us test missing index data and pending updates without a live service. The runner checks successful receipts and uncaught page errors and restores the snapshot even on failure.
+
+| Browser journey | Checks |
+|---|---|
+| welcome | Retry a failed feed, search, watch a market, switch theme, open mobile help, defer and accept terms, switch accounts inside Wallet and reconnect, reset on chain change. |
+| post, request | Reject an approval and retry a one-time offer. Check wallet refresh. Post a borrower request and cancel after the delay. |
+| atomic | Filter orders, open market tabs, refresh wallet orders, compare separate review with a 5.25% combined route and verify both loan IDs. |
+| createRule, rules, instant, returns | Reject 366 days, create a continuous rule, enable instant lending, reject a low APR cap on mobile, borrow at 5.5% and enable reinvestment. |
+| positions, lender | Check approvals, recovery setup screen, invalid reserve lookup, conversion and refinance screens, collateral protection, lender renewal, alerts and local confirmations with the indexer offline. |
+| refinance | Reject an unknown request and fund the real replacement loan. |
+| repay, payoff, claim | Explore interest and collateral controls, pay part or all from the wallet, check activity and claim through the alert into the wallet. |
+| vault, release | Reject excess funds, queue a protected payout and confirm delivery after the delay. |
+
+To extend the suite, add a named visit in the fork rehearsal when its prerequisites are ready. Keep selectors tied to visible labels and scope them to the relevant order or loan. Assert an observable result after confirmation and check the expected write count. Use a separate visit for mutually exclusive outcomes. No browser step should prepare state for a later one.
+
+## Additional device and deployment checks
+
+Repeat critical flows with real wallet prompts, both themes and target devices. The browser harness does not run a wallet extension, real price service, keeper, notification delivery or production indexer.
 
 | Journey | Checks on desktop and mobile, light and dark |
 |---|---|
