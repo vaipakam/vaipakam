@@ -1,3 +1,4 @@
+import { exerciseSafe } from './safe.ts'
 import { verified } from './verify.ts'
 import views from '@vaipakam/contracts/abis/LenderIntentViewFacet.json'
 import type { Abi } from 'viem'
@@ -48,6 +49,9 @@ export async function run(url: string, browser?: Visit) {
     return { account, provider, pair }
   }
   const before = await call('evm_snapshot')
+  const safeBranch = await call('evm_snapshot')
+  await exerciseSafe(call, accounts[0])
+  assert.ok(await call('evm_revert', [safeBranch]))
   // Keep interest accrual and activation independent of archive response latency.
   await call('anvil_setBlockTimestampInterval', [10])
   // Browser transactions run on a branch and never become fixtures for later tests.

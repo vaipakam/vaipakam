@@ -84,3 +84,8 @@ Record the branch, block, transaction links, observed amounts, remaining allowan
 - Start with two authorized extensions. Before choosing one, emit connect and account events from either extension. Stay disconnected. After choosing one, ignore the other extension's events but follow changes from the chosen wallet. Repeat after disconnect, including an extension announced after page load.
 - Add the Alpha06 origin as a custom Safe app. Verify the manifest and icon load and the official frame connects its Base Sepolia account without a phone prompt. Select the address and disconnect from the Safe wallet dialog. Verify the portfolio closes and a later event or reload cannot silently reconnect. Outside a Safe session the regular ConnectKit menu remains available.
 - In a Safe frame with storage blocked, verify the browser storage guidance appears before wallet initialization. With storage available, Connect wallet must request the host Safe account directly without showing a phone QR code. An unrelated parent must never supply a Safe account.
+
+### Safe receipts
+
+- The access suite checks indexed and legacy Safe execution events, wrong Safe or proposal, failed execution, reverted outer calls, direct injected receipts and activity reconciliation by chain hash.
+- The fork suite runs a disposable single-owner Safe 1.4.1 approval through the app sender. It checks the executed token allowance and receipt participants, then restores the snapshot. The provider emulates Safe Apps hash mapping. Live multisig coordination still needs an actual Safe.

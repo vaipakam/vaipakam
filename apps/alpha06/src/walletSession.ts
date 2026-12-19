@@ -1,10 +1,11 @@
-import type { Address, EIP1193Provider } from 'viem'
+import { safeReceipt } from './safeReceipt.ts'
+import type { Address, EIP1193Provider, Hex } from 'viem'
 import { baseSepolia } from 'viem/chains'
 
 type Connection = {
   address: Address
   chainId: number
-  connector: { uid: string; id?: string; getProvider(): Promise<unknown> }
+  connector: { uid: string; type?: string; getProvider(): Promise<unknown> }
 }
 type Session = {
   generation: number
@@ -39,15 +40,23 @@ export function createWalletSession() {
       if (current !== pending) return
       if (Number(chain) !== baseSepolia.id || accounts[0]?.toLowerCase() !== connection.address.toLowerCase())
         throw Error('Wallet changed')
+      const safe = connection.connector.type === 'safe'
       const provider: EIP1193Provider = {
         request: async (args) => {
           if (current.provider !== provider) throw Error('Wallet changed. Reconnect on Base Sepolia.')
+          if (safe && args.method === 'eth_getTransactionReceipt') {
+            const [hash] = args.params as [Hex]
+            const receipt = await raw.request({ method: 'eth_getTransactionReceipt', params: [hash] })
+            if (current.provider !== provider) throw Error('Wallet changed. Reconnect on Base Sepolia.')
+            if (!receipt) return null
+            return safeReceipt(raw, connection.address, hash, receipt)
+          }
           return Reflect.apply(raw.request, raw, [args])
         },
         on: raw.on?.bind(raw),
         removeListener: raw.removeListener?.bind(raw),
       }
-      publish({ generation, status: 'ready', safe: connection.connector.id === 'safe', account: connection.address, provider })
+      publish({ generation, status: 'ready', safe, account: connection.address, provider })
     } catch {
       if (current === pending) publish({ generation, status: 'failed' })
     }

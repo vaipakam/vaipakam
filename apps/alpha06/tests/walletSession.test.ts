@@ -1,3 +1,5 @@
+import { encodeFunctionData, keccak256, parseAbi, stringToHex } from 'viem'
+import { confirmed, confirmations } from '../src/confirmations.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createWalletSession } from '../src/walletSession.ts'
@@ -20,7 +22,8 @@ function fixture(account = address as string, chain = '0x14a34') {
 
 test('only the selected provider receives requests, even after reconnecting the same account', async () => {
   const session = createWalletSession()
-  const a = fixture(), b = fixture()
+  const a = fixture(),
+    b = fixture()
   await session.select(a.connection)
   const first = session.snapshot().provider!
   await session.select(b.connection)
@@ -46,7 +49,15 @@ test('wrong network, inconsistent provider and failed connection cannot expose a
     assert.equal(session.snapshot().status, 'failed')
     assert.equal(session.snapshot().account, undefined)
   }
-  await session.select({ ...connection, connector: { uid: 'error', getProvider: async () => { throw Error() } } })
+  await session.select({
+    ...connection,
+    connector: {
+      uid: 'error',
+      getProvider: async () => {
+        throw Error()
+      },
+    },
+  })
   assert.equal(session.snapshot().status, 'failed')
   await session.select(connection)
   assert.equal(session.snapshot().account, address)
@@ -70,7 +81,7 @@ test('late connector resolution cannot undo a disconnect or replace another sele
 test('only a verified Safe gets the app disconnect menu, cleared when the session ends', async () => {
   const session = createWalletSession()
   const { connection } = fixture()
-  const safe = { ...connection, connector: { ...connection.connector, id: 'safe' } }
+  const safe = { ...connection, connector: { ...connection.connector, type: 'safe' } }
   await session.select({ ...safe, chainId: 1 })
   assert.ok(!session.snapshot().safe)
   await session.select(safe)
@@ -79,4 +90,67 @@ test('only a verified Safe gets the app disconnect menu, cleared when the sessio
   assert.ok(!session.snapshot().safe)
   await session.select(connection)
   assert.equal(session.snapshot().safe, false)
+})
+
+test('Safe receipts require the matching execution and retain the indexed chain hash', async () => {
+  const session = createWalletSession()
+  const hash = ('0x' + 'ab'.repeat(32)) as `0x${string}`
+  const chainHash = '0x' + 'cd'.repeat(32)
+  const target = '0x2222222222222222222222222222222222222222'
+  const executor = '0x3333333333333333333333333333333333333333'
+  const success = keccak256(stringToHex('ExecutionSuccess(bytes32,uint256)'))
+  const failure = keccak256(stringToHex('ExecutionFailure(bytes32,uint256)'))
+  const event = { address, topics: [success, hash], data: '0x' + '00'.repeat(32), transactionHash: chainHash }
+  const outer = {
+    from: executor,
+    to: address,
+    transactionHash: hash,
+    status: '0x1',
+    blockHash: chainHash,
+    logs: [event],
+  }
+  let receipt = outer
+  const input = encodeFunctionData({
+    abi: parseAbi([
+      'function execTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes)',
+    ]),
+    args: [target, 0n, '0x', 0, 0n, 0n, 0n, executor, executor, '0x'],
+  })
+  const raw = {
+    async request({ method }: { method: string }) {
+      if (method === 'eth_chainId') return '0x14a34'
+      if (method === 'eth_accounts') return [address]
+      if (method === 'eth_getTransactionByHash') return { input, to: address, blockHash: chainHash }
+      return receipt
+    },
+  }
+  const connector = { uid: 'test', id: 'safe', type: 'injected', getProvider: async () => raw }
+  const read = () => session.snapshot().provider!.request({ method: 'eth_getTransactionReceipt', params: [hash] })
+  await session.select({ address, chainId: 84532, connector })
+  assert.equal(await read(), outer)
+  await session.select({ address, chainId: 84532, connector: { ...connector, type: 'safe' } })
+  const result = (await read())!
+  assert.equal(result.from, address)
+  assert.equal(result.to, target)
+  assert.equal(result.status, '0x1')
+  const mined = { ...result, status: 'success' as const, blockNumber: 1n, logs: [{ transactionHash: chainHash }] }
+  confirmed(address, executor, hash, mined, 'claimBatch')
+  assert.equal(confirmations(address), undefined)
+  confirmed(address, target, hash, mined, 'claimBatch')
+  assert.equal(confirmations(address)?.[0].hash, chainHash)
+  receipt = { ...outer, logs: [{ ...event, topics: [success], data: hash + event.data.slice(2) }] }
+  assert.equal((await read())!.status, '0x1')
+  receipt = { ...outer, logs: [{ ...event, topics: [failure, hash] }] }
+  assert.equal((await read())!.status, '0x0')
+  receipt = { ...outer, status: '0x0', logs: [] }
+  assert.equal((await read())!.status, '0x0')
+  for (const invalid of [
+    { to: executor },
+    { logs: [] },
+    { logs: [{ ...event, address: executor }] },
+    { logs: [{ ...event, topics: [success, chainHash] }] },
+  ]) {
+    receipt = { ...outer, ...invalid }
+    await assert.rejects(read(), /verify Safe execution/)
+  }
 })
