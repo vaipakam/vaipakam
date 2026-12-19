@@ -1,3 +1,4 @@
+import { creditsFor, type Credit } from './claimPlan.ts'
 import { localTime } from './waitTime.ts'
 import { checkedQuote, type Change, type Snapshot } from './marketChanges.ts'
 import { confirmed, confirmations } from './confirmations.ts'
@@ -811,6 +812,7 @@ export type Holding = Position & {
   collateral: bigint
   rate: number
   threshold: number
+  credits?: Credit[]
   pending?: boolean
   hf?: bigint
   ltv?: bigint
@@ -823,6 +825,15 @@ export type Holding = Position & {
   paymentState?: string | null
   collect?: boolean
 }
+export async function positionCredits(read: <T>(name: string, ...args: unknown[]) => Promise<T>, p: Position) {
+  const id = BigInt(p.id)
+  const [row, surplus] = await Promise.all([
+    read<Parameters<typeof creditsFor>[0]>('getClaimable', id, !p.borrower),
+    p.borrower ? read<[Address, bigint, boolean]>('getBorrowerSurplusClaim', id) : undefined,
+  ])
+  return creditsFor(row, surplus)
+}
+export const portfolioAbi = abi
 export async function inventory(account: Address, provider: EIP1193Provider) {
   const { client, guard, latest } = clients(provider, account)
   await guard()
@@ -895,6 +906,17 @@ export async function inventory(account: Address, provider: EIP1193Provider) {
       slice.map((l) => l.borrower),
     ).catch(() => undefined)
     slice.forEach((l, i) => (l.pending = pending?.[i]))
+    await Promise.all(
+      slice
+        .filter((l) => l.status === 1 && l.pending)
+        .map(async (l) => {
+          try {
+            l.credits = await positionCredits(read, l)
+          } catch {
+            /* Leave individual claims accessible if the estimate fails. */
+          }
+        }),
+    )
     const active = slice.filter((l) => outstanding(l.status))
     if (!active.length) continue
     const methods = [
