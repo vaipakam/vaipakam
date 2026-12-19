@@ -123,4 +123,4 @@ Change the batch selection after remembering Withdraw. Verify that the destinati
 
 ### Header branding
 
-The welcome journey checks that the Vaipakam markets link loads the correct wordmark in both themes and switches to the matching shield at phone width. A broken image or the wrong theme fails the check. The wallet manifest keeps its existing public icon path.
+The welcome journey checks that the Vaipakam markets link loads the correct wordmark in both themes and switches to the matching shield when the wallet controls leave less than 120 pixels, including at a fixed viewport width. A broken image or the wrong theme fails the check. The wallet manifest keeps its existing public icon path.

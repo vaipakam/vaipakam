@@ -75,7 +75,8 @@ export async function visit(
         }))
         return route.fulfill({ json: { offers, loans: [], time: now } })
       }
-      if (!/^\/(?:assets\/[\w.-]+\.(?:js|css)|(?:mark|icon-dark|logo-light|logo-dark)\.svg)?$/.test(u.pathname)) return route.abort()
+      if (!/^\/(?:assets\/[\w.-]+\.(?:js|css)|(?:mark|icon-dark|logo-light|logo-dark)\.svg)?$/.test(u.pathname))
+        return route.abort()
       return route.fulfill({ path: bundle + (u.pathname === '/' ? '/index.html' : u.pathname) })
     })
     let requests = 0
@@ -539,7 +540,7 @@ export async function visit(
         await page.getByPlaceholder('Search markets').fill('mUSDC')
         await click('Watch ' + pair.id)
         await click('Watchlist')
-        const brand = page.getByRole('link', { name: 'Vaipakam markets', exact: true }).locator('img')
+        const brand = page.getByRole('link', { name: 'Vaipakam markets', exact: true }).locator('img:visible')
         const checkLogo = async (file) => {
           await page.waitForFunction(
             ([img, name]) => img.currentSrc.endsWith('/' + name) && img.complete && img.naturalWidth > 0,
@@ -549,16 +550,36 @@ export async function visit(
         await checkLogo('logo-dark.svg')
         for (const width of [851, 1051, 1121, 1201]) {
           await page.setViewportSize({ width, height: 844 })
-          assert.ok(await page.locator('header').evaluate((header) =>
-            header.querySelector('.primary').getBoundingClientRect().bottom <= header.getBoundingClientRect().bottom,
-          ), 'Wallet action wrapped below the header at ' + width)
+          assert.ok(
+            await page
+              .locator('header')
+              .evaluate(
+                (header) =>
+                  header.querySelector('.primary').getBoundingClientRect().bottom <=
+                  header.getBoundingClientRect().bottom,
+              ),
+            'Wallet action wrapped below the header at ' + width,
+          )
         }
         await click('Switch theme')
         await checkLogo('logo-light.svg')
         await mobile()
+        await checkLogo('logo-light.svg')
+        // A wider wallet label can consume the wordmark space at the same viewport.
+        const wallet = page.locator('header button.primary')
+        await wallet.evaluate((button) => {
+          button.style.minWidth = '200px'
+        })
+        await checkLogo('mark.svg')
+        await wallet.evaluate((button) => {
+          button.style.removeProperty('min-width')
+        })
+        await checkLogo('logo-light.svg')
+        await page.setViewportSize({ width: 320, height: 844 })
         await checkLogo('mark.svg')
         await click('Switch theme')
         await checkLogo('icon-dark.svg')
+        await mobile()
         await click('Switch theme')
         await click('How it works')
         await close()

@@ -161,13 +161,44 @@ button:disabled {
 .icon[aria-pressed='true'] {
   color: #f0b451;
 }
+/* Let the actual navigation and wallet widths determine the brand space. */
+header .wrap.between {
+  flex-wrap: nowrap;
+}
+header .navigation {
+  flex: 1;
+  min-width: 32px;
+}
+header nav,
+header .navigation + .row {
+  flex: none;
+  white-space: nowrap;
+}
+.brandSlot {
+  flex: 1;
+  max-width: 150px;
+  min-width: 32px;
+  container: branding / inline-size;
+}
 .brand {
-  margin-right: 24px;
+  width: min(44px, 100%);
 }
 .brand img {
-  display: block;
-  width: 150px;
-  aspect-ratio: 10 / 3;
+  width: 100%;
+}
+.brand .wordmark {
+  display: none;
+}
+@container branding (min-width: 120px) {
+  .brand {
+    width: 100%;
+  }
+  .brand .shield {
+    display: none;
+  }
+  .brand .wordmark {
+    display: block;
+  }
 }
 nav a {
   padding: 10px 14px;
@@ -732,9 +763,6 @@ dd {
   nav {
     gap: 0;
   }
-  .brand {
-    margin-right: 6px;
-  }
   nav a {
     padding: 9px;
   }
@@ -829,9 +857,6 @@ dd {
 @media (max-width: 580px) {
   .wrap {
     width: 94%;
-  }
-  .brand img {
-    width: 120px;
   }
   header .primary {
     font-size: 12px;
@@ -1598,23 +1623,9 @@ dialog .switch {
 .inbox > :first-child {
   border-top: 0;
 }
-@media (min-width: 851px) and (max-width: 940px) {
-  header nav svg {
-    display: none;
-  }
-}
-@media (max-width: 1200px) {
+@media (max-width: 1120px) {
   header .network {
     display: none;
-  }
-}
-@media (max-width: 430px) {
-  header .brand {
-    margin: 0;
-  }
-  header .brand img {
-    width: 44px;
-    aspect-ratio: 1;
   }
 }
 
