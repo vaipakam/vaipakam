@@ -161,15 +161,44 @@ button:disabled {
 .icon[aria-pressed='true'] {
   color: #f0b451;
 }
+/* Let the actual navigation and wallet widths determine the brand space. */
+header .wrap.between {
+  flex-wrap: nowrap;
+}
+header .navigation {
+  flex: 1;
+  min-width: 32px;
+}
+header nav,
+header .navigation + .row {
+  flex: none;
+  white-space: nowrap;
+}
+.brandSlot {
+  flex: 1;
+  max-width: 150px;
+  min-width: 32px;
+  container: branding / inline-size;
+}
 .brand {
-  font-weight: 720;
-  color: var(--ink);
-  font-size: 21px;
-  letter-spacing: -0.8px;
-  margin-right: 24px;
+  width: min(44px, 100%);
 }
 .brand img {
-  width: 34px;
+  width: 100%;
+}
+.brand .wordmark {
+  display: none;
+}
+@container branding (min-width: 120px) {
+  .brand {
+    width: 100%;
+  }
+  .brand .shield {
+    display: none;
+  }
+  .brand .wordmark {
+    display: block;
+  }
 }
 nav a {
   padding: 10px 14px;
@@ -734,9 +763,6 @@ dd {
   nav {
     gap: 0;
   }
-  .brand {
-    margin-right: 6px;
-  }
   nav a {
     padding: 9px;
   }
@@ -831,13 +857,6 @@ dd {
 @media (max-width: 580px) {
   .wrap {
     width: 94%;
-  }
-  .brand {
-    font-size: 17px;
-    gap: 5px;
-  }
-  .brand img {
-    width: 24px;
   }
   header .primary {
     font-size: 12px;
@@ -1552,8 +1571,9 @@ dialog .switch {
 
 .alertBell {
   position: relative;
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   border-radius: 10px;
   min-height: 40px;
   min-width: 36px;
@@ -1607,16 +1627,6 @@ dialog .switch {
 @media (max-width: 1120px) {
   header .network {
     display: none;
-  }
-}
-@media (max-width: 380px) {
-  header .brand {
-    font-size: 0;
-    gap: 0;
-    margin: 0;
-  }
-  header .brand img {
-    width: 28px;
   }
 }
 

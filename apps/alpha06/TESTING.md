@@ -120,3 +120,9 @@ Change the batch selection after remembering Withdraw. Verify that the destinati
 - Check both sides against the live opening bounds before approval. Reject insufficient collateral without submitting a transaction. For an unavailable amount, suggest only a smaller offer within all other limits. Review the exact offer separately or retain the original request.
 - Verify numbered wallet prompts, single-step vault payments and held lender payouts after partial repayment. Reject mismatched tokens or already collected payments. Clear all claim selections and verify the count and checked rows reset.
 - Close an unfinished wallet picker. If the connector is still waiting, cancel and reload. Verify no connection or signature is restored for a canceled attempt. For a completed connection, resume a selected order only on the original page after terms verification and recheck it before signing.
+
+### Header branding
+
+The welcome journey checks that the Vaipakam markets link loads the correct wordmark in both themes and switches to the matching shield when the wallet controls leave less than 120 pixels, including at a fixed viewport width. A broken image or the wrong theme fails the check. The wallet manifest keeps its existing public icon path.
+
+Check the bell, help and theme icon centers on desktop and mobile, including a wallet with an active claim badge. The count must not displace the bell.

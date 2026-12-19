@@ -142,11 +142,13 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
     <div className={'app' + (light ? ' light' : '')}>
       <header>
         <div className="wrap between">
-          <div className="row">
-            <a className="brand" aria-label="Vaipakam markets" href="#/markets">
-              <img src="/mark.svg" alt="" />
-              Vaipakam
-            </a>
+          <div className="row navigation">
+            <div className="brandSlot">
+              <a className="brand" aria-label="Vaipakam markets" href="#/markets">
+                <img className="shield" src={light ? '/mark.svg' : '/icon-dark.svg'} alt="" />
+                <img className="wordmark" src={light ? '/logo-light.svg' : '/logo-dark.svg'} alt="" />
+              </a>
+            </div>
             <nav>
               {tabs.map(([key, title, Icon]) => (
                 <a key={key} href={'#/' + key} aria-current={page === key ? 'page' : undefined}>

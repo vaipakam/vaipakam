@@ -21,7 +21,7 @@ createServer(async (req, res) => {
     res.setHeader('Vary', 'Origin')
   }
   const file = path === '/' ? '/index.html' : path
-  if (/^\/(index\.html|manifest\.json|mark\.svg|assets\/[\w.-]+\.(js|css))$/.test(file)) {
+  if (/^\/(index\.html|manifest\.json|(?:mark|icon-dark|logo-light|logo-dark)\.svg|assets\/[\w.-]+\.(js|css))$/.test(file)) {
     try {
       const body = await readFile(new URL('./dist' + file, import.meta.url))
       res.setHeader(
