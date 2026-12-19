@@ -187,3 +187,5 @@ the protocol switch, the renewal window and sufficient funding.
 ### Optional vault claim executor
 
 Leave AUTO_CLAIM_ENABLED unset until the Diamond has all three claim permission selectors, a functioning sanctions oracle and indexed LoanRepaid events. Enable only on a keeper whose configured chains meet these requirements. The standing instructions pass rotates over repayment events and checks each side separately. It can submit at most two additional claims per pass per chain. The executor spends gas only. A missing event or a failed check can delay collection, so manual claims remain available. Turning the flag off stops this executor. Owners revoke the on-chain grant separately.
+
+RESERVE_REFILL_ENABLED independently allows two additional refill submissions after urgent top-ups. Leave it unset before the refill upgrade. Enable STANDING_TOPUP_ENABLED too. The keeper reads the current refill plan for borrowings found via StandingInstructionsSet. A refill only earmarks funds. The next top-up walk recalculates health before adding collateral.

@@ -1125,13 +1125,14 @@ contract HelperTest {
 
     /// @dev Borrowing A — mirrors `DeployDiamond._getBorrowingSelectors`.
     function getStandingInstructionPlanFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](6);
+        selectors = new bytes4[](7);
         selectors[0] = StandingInstructionPlanFacet.previewCollateralTopUp.selector;
         selectors[1] = StandingInstructionPlanFacet.topUpNowFor.selector;
         selectors[2] = StandingInstructionPlanFacet.previewPayments.selector;
         selectors[3] = StandingInstructionPlanFacet.paymentSetAside.selector;
         selectors[4] = StandingInstructionPlanFacet.extensionReserveRoom.selector;
         selectors[5] = StandingInstructionPlanFacet.getBorrowingReserve.selector;
+        selectors[6] = StandingInstructionPlanFacet.previewRefill.selector;
     }
 
     function getExitInstructionSettingsFacetSelectors() public pure returns (bytes4[] memory selectors) {
@@ -1430,7 +1431,7 @@ contract HelperTest {
 
     /// @dev #3681 — the loan reserve and the standing instructions.
     function getStandingInstructionFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](12);
+        selectors = new bytes4[](15);
         selectors[0] = StandingInstructionFacet.fundBorrowingReserve.selector;
         selectors[1] = StandingInstructionFacet.withdrawBorrowingReserve.selector;
         selectors[2] = StandingInstructionFacet.setStandingInstructions.selector;
@@ -1443,6 +1444,9 @@ contract HelperTest {
         selectors[9] = StandingInstructionFacet.payRepaymentFromReserve.selector;
         selectors[10] = StandingInstructionFacet.getStandingInstructionConfig.selector;
         selectors[11] = StandingInstructionFacet.setStandingInstructionConfig.selector;
+        selectors[12] = StandingInstructionFacet.setRefill.selector;
+        selectors[13] = StandingInstructionFacet.revokeRefill.selector;
+        selectors[14] = StandingInstructionFacet.runRefill.selector;
     }
 
     /// @dev #3685 — the collateral-lien entries, split off

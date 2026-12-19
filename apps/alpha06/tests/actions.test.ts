@@ -59,6 +59,8 @@ test('a receipt spanning pages appears once, failure history does not contribute
   const page: WalletPage = { wallet: '0xABC', chainId: 84532, events: [event], walletComplete: true, nextBefore: null }
   const more = { ...page, events: [{ ...event, kind: 'LoanRefinanced', logIndex: 2 }] }
   const entry = personalEvents(page, '0xabc')
+  const [refill] = personalEvents({ ...page, events: [{ ...event, kind: 'ReserveRefilled', loanId: undefined }] }, page.wallet)
+  assert.equal(refill.title, 'Vault funds moved to collateral reserve')
   const rows = transactions([...entry, ...entry, ...personalEvents(more, '0xabc')])
   assert.equal(rows.length, 1)
   assert.equal(rows[0].events.length, 2)
@@ -122,4 +124,20 @@ test('a partial payment adds a lender action until collected, then repayment rep
   assert.deepEqual(titles({ ...lender, status: 1, pending: true }), ['Claim loan payout'])
   assert.deepEqual(titles({ ...loan, status: 1, pending: true }), ['Claim borrower funds'])
   assert.deepEqual(titles({ ...loan, status: 1 }), [])
+})
+
+import { newReserveGroups, watchKey } from '../src/reserveWatch.ts'
+test('reserve reminders are wallet and group scoped and resolve on closure', () => {
+  assert.notEqual(watchKey('a', 'd', 1n), watchKey('b', 'd', 1n))
+  assert.notEqual(watchKey('a', 'd', 1n), watchKey('a', 'd', 2n))
+  const watched = { ...loan, reserveWatch: 'low' as const }
+  assert.equal(walletActions([watched], [], 1n).actions[0].automation, true)
+  assert.equal(walletActions([{ ...watched, status: 1 }], [], 1n).actions.length, 0)
+})
+
+test('a shared reserve can trigger only once across multiple loan batches', () => {
+  const first = newReserveGroups()
+  assert.deepEqual([4n, 5n].filter(first), [4n, 5n])
+  assert.deepEqual([4n, 6n].filter(first), [6n])
+  assert.deepEqual([4n].filter(newReserveGroups()), [4n])
 })

@@ -5,6 +5,7 @@ const A = '0xAbCdEf0000000000000000000000000000000001';
 
 describe('activityActor', () => {
   it('files an attributed event under its actor, lower-cased', () => {
+    expect(activityActor('ReserveRefilled', { owner: A })).toBe(A.toLowerCase());
     expect(activityActor('LoanRepaid', { repayer: A })).toBe(A.toLowerCase());
     expect(activityActor('Transfer', { from: '0x1', to: A })).toBe(A.toLowerCase());
   });

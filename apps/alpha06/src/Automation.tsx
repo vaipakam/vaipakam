@@ -1,3 +1,4 @@
+import { Refill, ReserveReminder } from "./Refill.tsx"
 import { Vault } from 'lucide-react'
 import { NumberLookup } from './PortfolioPanel.tsx'
 import { actions, steps, observation } from './keeperScans.ts'
@@ -165,7 +166,12 @@ export function Automation({ source, close }: { source: Source; close: () => voi
                 {tab === 'Reserves' ? (
                   <Reserves s={s} review={review} />
                 ) : tab === 'Protection' ? (
-                  <Protection s={s} review={review} />
+                  <>
+                    <Protection s={s} review={review} />
+                    {!!s.b && <ReserveReminder key={String(s.b)} s={s} />}
+                    <Refill s={s} review={review} />
+                  </>
+
                 ) : (
                   <Renewal s={s} review={review} />
                 )}

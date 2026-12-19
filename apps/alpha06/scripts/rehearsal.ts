@@ -133,7 +133,7 @@ export async function run(url: string, browser?: Visit, code?: Upgrade['code']) 
   await visit('repay', b, { id: position.id })
   await visit('payoff', b, { id: position.id })
   const branch = await call('evm_snapshot')
-  await topUp(position)
+  await topUp(position, code ? {code, call} : undefined)
   const tip = await c.getBlock({ blockTag: 'latest' })
   assert.ok(await call('evm_revert', [branch]))
   // The wallet remembers confirmed blocks even after a local snapshot rollback.

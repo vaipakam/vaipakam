@@ -1189,6 +1189,7 @@ contract ClaimFacet is
             RewardHookCallFailed.selector
         );
     }
+    /// @custom:event-category state-change/claim-mutation
     event AutoClaimChanged(uint256 indexed loanId, bool indexed borrower, address indexed owner, bool enabled);
     error AutoClaimUnavailable();
 
@@ -1199,6 +1200,7 @@ contract ClaimFacet is
     }
 
     /// @notice Permit a single vault claim. Revocation stays open during a pause or ownership change.
+    /// @custom:preview autoClaimState
     function setAutoClaim(uint256 id, bool borrower, bool enable) external nonReentrant {
         LibAutoClaim.Grant storage g = LibAutoClaim.grant(id, borrower);
         if (enable) {
@@ -1218,6 +1220,7 @@ contract ClaimFacet is
     }
 
     /// @notice Anyone may pay gas. No recipient, swap, withdrawal or arbitrary calldata.
+    /// @custom:preview autoClaimState
     function runAutoClaim(uint256 id, bool borrower) external nonReentrant whenNotPaused {
         (address owner,, bool enabled) = LibAutoClaim.inspect(id, borrower);
         if (!enabled || LibVaipakam.storageSlot().loans[id].status != LibVaipakam.LoanStatus.Repaid) {

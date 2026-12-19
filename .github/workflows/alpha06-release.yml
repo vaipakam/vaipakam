@@ -30,12 +30,13 @@ jobs:
   release:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 65
     environment: alpha06-release
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
           persist-credentials: false
+          submodules: recursive
       - uses: ./.github/actions/setup-foundry
         with:
           version: v1.8.6
@@ -51,5 +52,13 @@ jobs:
         env:
           BASE_SEPOLIA_RPC_URL: ${{ secrets.BASE_SEPOLIA_RPC_URL }}
         run: npm run test:release
+      - name: Compile candidate vault permissions
+        working-directory: contracts
+        run: forge build src/facets/ClaimFacet.sol src/facets/StandingInstructionFacet.sol src/facets/StandingInstructionPlanFacet.sol
+      - name: Exercise the candidate permissions on a second disposable fork
+        working-directory: apps/alpha06
+        env:
+          BASE_SEPOLIA_RPC_URL: ${{ secrets.BASE_SEPOLIA_RPC_URL }}
+        run: node scripts/anvil.mjs --upgrade
       - name: Record verified commit
         run: echo "Alpha06 release checks passed for $GITHUB_SHA on fork block 73702120" >> "$GITHUB_STEP_SUMMARY"
