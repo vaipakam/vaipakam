@@ -11,7 +11,9 @@ import { previewClaims, submitClaims } from '../src/claimBatch.ts'
 import { diamond, inventory, inspect, pay, sender } from '../src/protocol.ts'
 import { availability, permission, changePermission, quoteInstant, executeInstant } from '../src/instant.ts'
 export async function run(url: string) {
-  const c = createPublicClient({ chain: baseSepolia, transport: http(url, { retryCount: 0, timeout: 120000 }) })
+  // A cold gas estimate can require hundreds of sequential archive reads.
+  // Keep a finite deadline on the local fork without retrying submissions.
+  const c = createPublicClient({ chain: baseSepolia, transport: http(url, { retryCount: 0, timeout: 600000 }) })
   const call = (method: string, params: unknown[] = []) => c.request({ method, params } as never)
   if (
     !/^http:\/\/127\.0\.0\.1:\d+$/.test(url) ||
