@@ -727,11 +727,31 @@ export function* intentFillUnits(
   intents: readonly LenderIntentSummary[],
   borrowers: readonly OfferLite[],
   run: number,
+  remaining?: ReadonlyMap<string, bigint>,
 ): Generator<FairUnit<LenderIntentSummary, OfferLite>> {
   const ladders = groupIntentLadders(intents);
   const groups = [...groupByCreator(borrowers).values()];
   for (const [, i, j] of pairSpaceFrom([[ladders.length, groups.length]], walkStart(run, ladders.length * groups.length))) {
-    yield { as: ladders[i], bs: groups[j] };
+    const first = ladders[i][0];
+    const rows = groups[j];
+    // Keep the rotating wallet walk and cheapest slot first. Alternate with
+    // original order so large requests still get turns. Never copy a large
+    // creator book per ladder or spend extra RPCs ranking a pairing.
+    if (run % 2 || rows.length < 2 || rows.length > 32) {
+      yield { as: ladders[i], bs: rows };
+      continue;
+    }
+    const balance = remaining?.get(ownerBalanceKey(first));
+    const ranked = rows.map((b) => {
+      const fill = borrowerFitsIntent(first, b) ? sizeIntentFill(first, b, balance) : null;
+      const left = b.amountMax - b.amountFilled;
+      // Finish an existing loan request first, then single-fill requests,
+      // then useful partials. Preserve input order within each class.
+      const rank = fill === null ? 4 : fill === left ? (b.amountFilled ? 0 : 1) : left - fill >= b.amount ? 2 : 3;
+      return { b, rank };
+    });
+    ranked.sort((a, b) => a.rank - b.rank);
+    yield { as: ladders[i], bs: ranked.map(({ b }) => b) };
   }
 }
 
@@ -1471,7 +1491,7 @@ export async function runIntentFillPass(
   const balanceLeft = new Map<string, bigint>();
   const sizeFor = (i: LenderIntentSummary, o: OfferLite) =>
     sizeIntentFill(i, o, balanceLeft.get(ownerBalanceKey(i)));
-  for (const [intent, b] of fairPairs(intentFillUnits(rotate(intents, Math.floor(Date.now() / 60_000)), borrowers, run), {
+  for (const [intent, b] of fairPairs(intentFillUnits(rotate(intents, Math.floor(Date.now() / 60_000)), borrowers, run, balanceLeft), {
     deadA: (i) => deadIntents.has(i),
     // Cheap client-side pre-filters (they cut previewIntent eth_calls): the
     // borrowers left in flight this run, a borrower the intent cannot serve,
