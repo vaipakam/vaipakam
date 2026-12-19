@@ -9,6 +9,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+const archiveFetch = globalThis.fetch
 const rpc = process.env.BASE_SEPOLIA_RPC_URL
 delete process.env.BASE_SEPOLIA_RPC_URL
 if (!rpc) throw Error('Set BASE_SEPOLIA_RPC_URL to a Base Sepolia archive endpoint')
@@ -28,7 +29,7 @@ const relay = createServer(async (req, res) => {
         )
     )
       throw Error()
-    const upstream = await fetch(rpc, {
+    const upstream = await archiveFetch(rpc, {
       method: 'POST',
       body,
       headers: { 'content-type': 'application/json' },
@@ -67,7 +68,9 @@ try {
       '--fork-block-number',
       '73702120',
       '--accounts',
-      '0',
+      '3',
+      '--mnemonic-random',
+      '12',
       '--silent',
       '--no-rate-limit',
     ],
@@ -99,7 +102,7 @@ try {
       write: false,
       lib: { entry: 'scripts/rehearsal.ts', formats: ['es'], fileName: 'rehearsal' },
       minify: false,
-      rolldownOptions: { output: { codeSplitting: false } },
+      rolldownOptions: { external: ['node:assert/strict'], output: { codeSplitting: false } },
     },
   })
   const code = out[0].output[0].code
@@ -107,7 +110,17 @@ try {
   const file = join(tmp, 'run.mjs')
   await writeFile(file, code)
   const { run } = await import(pathToFileURL(file).href)
-  await run(url)
+  // Keep the app's optional indexer checks offline during the rehearsal.
+  globalThis.fetch = async (input, init) => {
+    const target = new URL(input instanceof Request ? input.url : input)
+    if (target.origin !== url) throw Error('External service unavailable during fork tests')
+    return archiveFetch(input, init)
+  }
+  try {
+    await run(url)
+  } finally {
+    globalThis.fetch = archiveFetch
+  }
 } finally {
   if (child?.pid && child.exitCode === null) {
     const exited = once(child, 'exit')

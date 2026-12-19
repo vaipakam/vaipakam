@@ -1,3 +1,8 @@
+import views from '@vaipakam/contracts/abis/LenderIntentViewFacet.json'
+import type { Abi } from 'viem'
+import { topUp } from './reserve.ts'
+import assert from 'node:assert/strict'
+import { direct } from './direct.ts'
 import { createPublicClient, http, parseEther, parseAbi, erc20Abi, type Address, type EIP1193Provider } from 'viem'
 import { baseSepolia } from 'viem/chains'
 import { assets, pairs } from '../src/model.ts'
@@ -22,15 +27,17 @@ export async function run(url: string) {
     borrower = '0xbb8919589B6F261D10D49b991Ac04bE4cd70476C'
   const pair = pairs.find((p) => p.id === 'mUSDC-WETH')!
   const t = { pair, amount: parseEther('100'), collateral: parseEther('0.08'), days: 3, apr: 600 }
+  const accounts = (await call('eth_accounts')) as Address[]
+  assert.equal(accounts.length, 3)
   async function connect(account: Address) {
-    await call('anvil_impersonateAccount', [account])
+    if (!accounts.includes(account)) await call('anvil_impersonateAccount', [account])
     const provider = {
       request: async ({ method, params }: any) => {
         if (method === 'eth_accounts') return [account]
         // Emulate wallet gas headroom for calls without an explicit gas limit.
         if (method === 'eth_sendTransaction' && !params[0].gas) {
           const estimate = BigInt(await call('eth_estimateGas', params))
-          params[0].gas = '0x' + (estimate * 12n / 10n + 20000n).toString(16)
+          params[0].gas = '0x' + ((estimate * 12n) / 10n + 20000n).toString(16)
         }
         return call(method, params ?? [])
       },
@@ -41,6 +48,10 @@ export async function run(url: string) {
   const before = await call('evm_snapshot')
   // Keep interest accrual and activation independent of archive response latency.
   await call('anvil_setBlockTimestampInterval', [10])
+  const fresh = await call('evm_snapshot')
+  await direct(accounts, connect)
+  if (!(await call('evm_revert', [fresh]))) throw Error('Restore failed')
+
   const weth = () =>
     c.readContract({ address: assets.WETH, abi: erc20Abi, functionName: 'balanceOf', args: [borrower] })
   const original = await weth()
@@ -96,11 +107,21 @@ export async function run(url: string) {
   if (rules.rules.find((r) => r.slot === 7)?.livePrincipal !== t.amount) throw Error('Lender exposure mismatch')
   await changePermission(lenderSession, await permission(lenderSession, 7), console.log)
   if ((await permission(lenderSession, 7)).consent.fills) throw Error('Revocation failed')
+  const reinvest = { kind: 'Reinvest' as const, rule: rules.rules.find((r) => r.slot === 7)! }
+  await sendAuto(rules, reinvest, await previewAuto(rules, reinvest), console.log)
+  assert.ok((await automatic({ ...lenderSession, coin: 'mUSDC' })).rules.find((r) => r.slot === 7)?.again)
   globalThis.window.ethereum = b.provider
   const send = sender(borrower, b.provider, console.log)
   const mint = parseAbi(['function mint(address,uint256)'])
   await send('mint', [borrower, parseEther('101')], assets.mUSDC, mint)
   const position = { ...b, id: Number(loan.loanId), borrower: true }
+  const branch = await call('evm_snapshot')
+  await topUp(position)
+  const tip = await c.getBlock({ blockTag: 'latest' })
+  assert.ok(await call('evm_revert', [branch]))
+  // The wallet remembers confirmed blocks even after a local snapshot rollback.
+  const restored = await c.getBlock({ blockTag: 'latest' })
+  await call('anvil_mine', ['0x' + (tip.number - restored.number).toString(16), '0xa'])
   await pay(await inspect(position, parseEther('20'), 'Partial repayment'), console.log, () => {})
   const payoff = await inspect(position)
   if (payoff.due >= t.amount) throw Error('Expected reduced debt')
@@ -108,6 +129,32 @@ export async function run(url: string) {
   await pay(await inspect(position), console.log, () => {})
   const row = (await inventory(borrower, b.provider)).loans.find((r) => r.id === position.id)
   if (!row || row.status !== 1) throw Error('Loan still open')
+  // Discover the loan as the keeper would. The borrower is a non-owner
+  // caller and cannot rely on the lender's privileged manual roll path.
+  async function candidate() {
+    const [rows] = (await c.readContract({
+      address: diamond,
+      abi: views as Abi,
+      functionName: 'getRollableIntentLoans',
+      args: [0n, 256n],
+      blockTag: 'latest',
+    })) as [Array<{ loanId: bigint; owner: Address; open: boolean; slot: number }>, bigint]
+    return rows.find((r) => r.loanId === loan.loanId)
+  }
+  const ready = await candidate()
+  assert.ok(ready && !ready.open && ready.slot === 7 && ready.owner.toLowerCase() === lender.toLowerCase())
+  const keeper = b
+  await sender(keeper.account, keeper.provider, console.log)(
+    'rollIntentLoan',
+    [loan.loanId],
+    diamond,
+    parseAbi(['function rollIntentLoan(uint256)']),
+  )
+  assert.equal(await candidate(), undefined)
+  const rolled = await automatic({ ...(await connect(lender)), coin: 'mUSDC' })
+  assert.ok(rolled.available >= rules.available + t.amount)
+  console.log('Reinvestment verified')
+  globalThis.window.ethereum = b.provider
   const claims = await previewClaims([row], 'wallet')
   console.log(await submitClaims(claims, console.log))
   if ((await weth()) !== t.collateral + original) throw Error('Check collateral release')

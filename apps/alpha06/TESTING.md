@@ -2,6 +2,14 @@
 
 Run from apps/alpha06 with the workspace dependencies installed and Node 22.18+ or 24. Keep fast checks independent of the network. For changes that move funds, also rehearse the real contract calls on a disposable fork. Use Base Sepolia for final verification of the current deployment and keeper.
 
+## Before a release
+
+Run `npm run test:release` on the exact candidate commit. It stops at the first failure in offline tests, the production build (including fork test type checking), or the full Anvil run. Record the commit, fork block and final “Fork restored” result. Missing Anvil or archive access means the run is incomplete. Keep the browser and live service checks below as a separate sign-off.
+
+GitHub CI runs offline tests and builds on applicable PRs. Keep the heavier fork rehearsal local or on a trusted release runner with read-only archive access. Never supply an archive credential to untrusted PR code.
+
+For each feature, update the relevant row below in the same PR. Cover an expected outcome and a refusal or boundary. Put calculations and state transitions in offline tests, and add a fork scenario for changes to signatures, balances, permissions or contract calls. Verify the resulting positions or balances. For browser-only and external services, record the manual checks that remain.
+
 ## Fast checks
 
 | Command | Journeys and expected behaviour | Release reference |
@@ -17,12 +25,16 @@ For every regression, add the smallest failing example under tests, then fix it.
 
 Install Foundry Anvil on PATH (tested with 1.7.1). Supply BASE_SEPOLIA_RPC_URL through the process environment using a provider with historical state at block 73702120. Run `npm run test:anvil`. A cold run may take several minutes and consume archive RPC quota. This is an opt-in integration test. It needs no wallet keys, live keeper or indexer.
 
-The runner starts a loopback-only Anvil with no funded default accounts. A local relay limits upstream access to chain reads. Only the local node impersonates the two historical participants. Fail closed unless the chain, client and starting block match. The runner uses the application's protocol functions, with local transactions and a snapshot reset. Never point the impersonation calls at a shared node.
+The runner starts a loopback-only Anvil. Three temporary accounts sign the direct trading and recovery flows. The instant scenario uses two historical wallets and a mock feed owner impersonated locally. The archive relay only forwards chain reads. The application runs without its live indexer. Never send the impersonation calls to a shared node.
 
-1. Check that mUSDC against mock mWETH is ineligible. Create a 45% loan-to-value rule on the already funded lender balance for canonical WETH. Reuse an existing closing date to stay within the protocol limit.
-2. Opt in, advance time past activation, wrap test ETH and reject incompatible amounts, collateral and rate limits.
-3. Borrow 100 mUSDC at 5.50% for three days with 0.08 WETH. Verify one receipt, lender exposure and permission revocation without closing the loan.
-4. Pay 20 mUSDC, verify lower debt, pay the balance and claim collateral to the borrower wallet. Verify the WETH balance and restore the snapshot.
+| Fork journey | What must happen |
+|---|---|
+| Atomic borrowing | Two different lenders offer 100 mUSDC each at 5% and 5.5%. Check both signed legs in a single receipt, each order ID, principal, collateral and APR in Portfolio. |
+| Refinancing | Enable a rate cap, post a five-day request, sign the single-use payoff and fund it from the other lender. Check that the original closes and the replacement keeps principal and collateral at 4.5%. |
+| Protected withdrawal | Sign and register a recovery proof. Enable the minimum delay and queue 10 mUSDC. The wallet stays unchanged until release. Early and repeated releases must fail. |
+| Instant borrowing | Restore the initial block. Reject mock mWETH and incompatible quotes. Create a 45% LTV rule against canonical WETH, opt in and borrow 100 mUSDC for three days at 5.5%. Check lender exposure and revoke instant access. |
+| Collateral top-up | Reserve 0.03 WETH and set a 1.4 trigger and 1.6 target. Check no action when healthy. Drop the local ETH price by 30%, run the instruction and reconcile the reserve debit against added collateral. Restore the branch before repayment. |
+| Reinvestment and repayment | Enable reinvestment. Repay 20 mUSDC and then the remainder. Call the keeper's roll function from a non-owner account. Verify returned principal in the lending balance, claim WETH to the borrower wallet and restore the fork. |
 
 Keep the pinned block when reproducing a regression. Add a separate fixture when a new deployment changes contracts. A fork cannot establish live indexing, cross-device notifications or ongoing keeper health.
 
