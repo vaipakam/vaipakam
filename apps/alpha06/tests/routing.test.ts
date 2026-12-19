@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { allocate, routeStep, summarize, routeBlocker } from '../src/routing.ts'
+import { permittedOpening, allocate, routeStep, summarize, routeBlocker } from '../src/routing.ts'
 import { pairs } from '../src/model.ts'
 const query = {
   lend: false,
@@ -100,4 +100,11 @@ test('blocks the first take for a later refusal, changed terms or a combined col
     assert.match(routeBlocker([a, b], [previews[0], { ...previews[1], ...patch }], limits)!, /cannot fill/)
   }
   assert.equal(routeBlocker([b], [previews[1]], { room: 18n, balance: 18n }), undefined)
+})
+test('a later loan must independently clear current opening and standing risk requirements', () => {
+  const limits = { ltv: 7500n, capacity: 7500n, floor: b.collateral, amountCap: b.direct, access: 0 }
+  assert.equal(permittedOpening(b, limits), true)
+  for (const patch of [{ access: 1 }, { ltv: 7501n }, { floor: b.collateral + 1n }, { amountCap: b.direct - 1n }]) {
+    assert.equal(permittedOpening(b, { ...limits, ...patch }), false)
+  }
 })

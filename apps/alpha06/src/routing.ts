@@ -106,3 +106,12 @@ export function routeBlocker(remaining: Quote[], previews: Acceptance[], limits?
     if (limits.room < required) return 'The remaining loans exceed shared collateral capacity. Choose a smaller amount.'
   }
 }
+
+export function permittedOpening(
+  offer: Quote,
+  risk: { ltv: bigint; capacity: bigint; floor: bigint; amountCap: bigint; access: number },
+) {
+  return (
+    risk.access === 0 && risk.ltv <= risk.capacity && offer.collateral >= risk.floor && offer.direct <= risk.amountCap
+  )
+}

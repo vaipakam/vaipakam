@@ -1,4 +1,5 @@
-import { routeBlocker, type Acceptance } from './routing.ts'
+import riskPreview from '@vaipakam/contracts/abis/RiskPreviewFacet.json'
+import { permittedOpening, routeBlocker, type Acceptance } from './routing.ts'
 import { orderBounds } from './orderBook.ts'
 import { creditsFor, type Credit } from './claimPlan.ts'
 import { localTime } from './waitTime.ts'
@@ -108,6 +109,7 @@ export type Review = {
   provider: EIP1193Provider
 }
 const abi = [
+  ...riskPreview,
   ...payoffAbi,
   ...refinanceAbi,
   ...depository,
@@ -360,7 +362,30 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
     const remaining = trade.route.orders.slice(trade.route.index)
     if (remaining.some((o) => o.expiry && BigInt(o.expiry) <= block.timestamp))
       review.stop = 'A remaining offer expired. Check the order book again.'
-    else if (remaining.length > 1) {
+    else {
+      // previewAccept does not run the opening LTV/HF or standing access gates.
+      const capacity = review.cap!
+      const allowed = await Promise.all(
+        remaining.map(async (o) => {
+          const args = [assets[pair.coin], o.direct, assets[pair.pledge], o.collateral]
+          const [ltv, [floor, , amountCap], access] = await Promise.all([
+            read<bigint>('calculateLTV', ...args),
+            read<[bigint, boolean, bigint]>(
+              'initRiskBounds',
+              assets[pair.coin],
+              assets[pair.pledge],
+              o.direct,
+              o.collateral,
+            ),
+            read<number>('previewOfferAcceptBlock', BigInt(o.id), account),
+          ])
+          return permittedOpening(o, { ltv, capacity, floor, amountCap, access })
+        }),
+      )
+      if (!allowed.every(Boolean))
+        review.stop = 'A selected loan fails current collateral or risk access requirements. Choose another offer.'
+    }
+    if (!review.stop && remaining.length > 1) {
       // Don't originate the first loan against an already stale later order.
       // No reservations are made. Each later take still gets its own preview.
       const rest = remaining.slice(1)
