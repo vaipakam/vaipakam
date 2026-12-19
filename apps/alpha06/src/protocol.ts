@@ -1,3 +1,4 @@
+import { usable, type Schedule } from './calendar.ts'
 import { encodeFunctionData } from 'viem'
 import valuation from '@vaipakam/contracts/abis/NumeraireValueFacet.json'
 import riskPreview from '@vaipakam/contracts/abis/RiskPreviewFacet.json'
@@ -74,6 +75,7 @@ declare global {
 export const diamond = deployments['84532'].diamond as Address
 export const explorer = 'https://sepolia.basescan.org'
 export type Trade = {
+  schedule?: Schedule
   route?: { orders: Quote[]; index: number; atomic?: boolean }
   minimum?: bigint
   limit?: boolean
@@ -209,6 +211,16 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
   const read = <T>(functionName: string, ...args: unknown[]) =>
     client.readContract({ address: diamond, abi, functionName, args, blockNumber: block.number }) as Promise<T>
   const { pair, lend, amount, collateral, take, rate, days } = trade
+  if (trade.schedule) {
+    if (
+      lend ||
+      take ||
+      trade.refinance ||
+      !trade.limit ||
+      !usable(trade.schedule, days, block.timestamp, await read<bigint>('getMinTermsAgeSec'))
+    )
+      throw Error('Funding window closed or too short. Review the repayment date.')
+  }
   const token = assets[lend ? pair.coin : pair.pledge],
     stake = lend ? amount : collateral
   const [fee, share, balance, allowance, current, gate, exp, liquidA, liquidB, offer] = await Promise.all([
@@ -450,7 +462,7 @@ export function post(trade: Trade, time: bigint, acknowledge = false) {
     collateralQuantity: 0n,
     allowsPartialRepay: true,
     periodicInterestCadence: 0,
-    expiresAt: time + 604800n,
+    expiresAt: trade.schedule?.cutoff ?? time + 604800n,
     allowsPrepayListing: false,
     allowsParallelSale: false,
     refinanceTargetLoanId: 0n,
