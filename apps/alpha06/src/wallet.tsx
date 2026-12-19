@@ -1,4 +1,4 @@
-import { requireWalletSelection } from './explicitWallet.ts'
+import { requireWalletSelection, rememberWallet, returningWallet } from './explicitWallet.ts'
 import { WalletContext } from './walletContext.ts'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ConnectKitProvider, getDefaultConfig, useModal } from 'connectkit'
@@ -57,11 +57,27 @@ requireWalletSelection(config)
 const host = framed ? config.connectors.find((connector) => connector.type === 'safe') : undefined
 const queryClient = new QueryClient()
 const session = createWalletSession()
+// Tabs opened by another page may inherit an initial copy of tab storage.
+if (!framed && window.opener && (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type === 'navigate')
+  rememberWallet()
+const previousWallet = framed ? undefined : returningWallet(config)
+function dropSelection() {
+  const connector = getAccount(config).connector
+  connector?.emitter.off('change', config._internal.events.change)
+  connector?.emitter.off('disconnect', config._internal.events.disconnect)
+  config.setState(s => ({ ...s, current: null, connections: new Map(), status: 'disconnected' }))
+  rememberWallet()
+}
+let restoring = !!previousWallet
 function selectWallet(account = getAccount(config)) {
+  if (restoring) return
   void session.select(account.status === 'connected' && account.connector && account.address ? account : undefined)
 }
 watchAccount(config, {
   onChange(next, previous) {
+    if (!framed && !restoring && next.status === 'disconnected' && previous.status === 'connected') {
+      rememberWallet()
+    }
     if (
       next.status !== previous.status ||
       next.address !== previous.address ||
@@ -72,6 +88,34 @@ watchAccount(config, {
   },
 })
 selectWallet()
+session.subscribe(() => {
+  if (framed) return
+  const state = session.snapshot()
+  if (state.status === 'ready') {
+    rememberWallet(getAccount(config).connector?.id, state.account)
+  }
+})
+
+// Never pass an empty list: it means try every installed wallet. Keep the
+// app disconnected until the authorized account still matches the selection.
+async function restore() {
+  if (!previousWallet || !restoring) return
+  const { connector, address } = previousWallet
+  try {
+    await reconnect(config, { connectors: [connector] })
+  } catch {
+    // An unavailable provider should leave the manual picker usable.
+  }
+  const current = getAccount(config)
+  const saved = returningWallet(config)
+  const unchanged = saved?.address === address && saved.connector.uid === connector.uid
+  if (!unchanged || current.connector?.uid !== connector.uid || current.address?.toLowerCase() !== address) {
+    // Drop the local connection only. Never revoke another account's permissions.
+    dropSelection()
+  }
+  restoring = false
+  selectWallet()
+}
 
 // Keep the explicit-connect boundary above theme and wallet updates. Wagmi
 // clears hydrated connections on render when reconnectOnMount is disabled.
@@ -83,11 +127,15 @@ export function WalletRoot({ children }: { children: ReactNode }) {
   )
 }
 
+let started = false
 export function WalletPicker({ light, children }: { light: boolean; children: ReactNode }) {
   // Only the official Safe parent can answer the SDK handshake. Reconnect
   // checks Safe's disconnect shim and never probes an extension here.
   useEffect(() => {
+    if (started) return
+    started = true
     if (host) void reconnect(config, { connectors: [host] })
+    else void restore()
   }, [])
   const { generation, provider } = useSyncExternalStore(session.subscribe, session.snapshot)
   return (
@@ -115,17 +163,17 @@ export function useWallet() {
   const { setOpen } = useModal()
   const { disconnect } = useDisconnect()
   const { isConnecting, isReconnecting } = useAccount()
-  const joiningHost = !!host && (isConnecting || isReconnecting)
+  const joining = isConnecting || isReconnecting
   const { connect: choose, isPending: opening, error: openError } = useConnect()
   // ConnectKit's Safe tile starts mobile pairing. Inside Safe the user
   // explicitly connects the host account through the origin-checked SDK.
   const { switchChain, isPending, error } = useSwitchChain()
   function connect() {
-    if (isPending || opening || joiningHost || status === 'checking') return
+    if (restoring || isPending || opening || joining || status === 'checking') return
     if (status === 'switch') switchChain({ chainId: baseSepolia.id })
     else if (status === 'failed') selectWallet()
     else if (host && !account) choose({ connector: host })
     else setOpen(true)
   }
-  return { account, status, safe, connect, disconnect, isPending: isPending || opening || joiningHost, error, openError }
+  return { account, status, safe, connect, disconnect, restoring, isPending: isPending || opening || joining, error, openError }
 }

@@ -1,4 +1,4 @@
-import { requireWalletSelection } from '../src/explicitWallet.ts'
+import { rememberWallet, returningWallet, requireWalletSelection } from '../src/explicitWallet.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createConfig, http } from 'wagmi'
@@ -50,4 +50,26 @@ test('only explicit picker connections can activate an extension, including afte
   other.emitter.emit('disconnect')
   unsolicited()
   assert.equal(getAccount(config).status, 'disconnected')
+})
+
+test('restore only a unique remembered connector and forget it on disconnect', t => {
+  const storage = new Map<string, string>()
+  Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: {
+    getItem: (key: string) => storage.get(key),
+    setItem: (key: string, value: string) => storage.set(key, value),
+    removeItem: (key: string) => storage.delete(key),
+  } })
+  t.after(() => Reflect.deleteProperty(globalThis, 'sessionStorage'))
+  const config = createConfig({
+    chains: [baseSepolia], connectors: [extension('chosen'), extension('other')],
+    transports: { [baseSepolia.id]: http() }, storage: null, multiInjectedProviderDiscovery: false,
+  })
+  assert.equal(returningWallet(config), undefined)
+  rememberWallet('missing', first)
+  assert.equal(returningWallet(config), undefined)
+  rememberWallet('other', second)
+  assert.equal(returningWallet(config)?.connector.uid, config.connectors[1].uid)
+  assert.equal(returningWallet(config)?.address, second)
+  rememberWallet()
+  assert.equal(returningWallet(config), undefined)
 })
