@@ -121,7 +121,7 @@ The ids are permanent.
 | PRM-128 | The reset periods a floating loan may choose | 7, 30 or 90 | days | Fixed in the platform's code | Nobody. A new figure needs a code change | The delay of a code change | PLT-127 |
 | PRM-129 | The widest margin a floating loan may add to or take from the rate reference | 10 | percent a year, above or below the reference | Fixed in the platform's code | Nobody. A new figure needs a code change | The delay of a code change | PLT-127 |
 | PRM-130 | How long a due reset may stay not run before the keeper raises an operator alert | 1 | hour | A setting of the keeper. Range to be stated | The keeper's operator | None | PLT-127 |
-| PRM-131 | The refill window: the rolling time over which the owner's most for refills of one asset is counted | 24 | hours | Fixed in the platform's code | Nobody. A new figure needs a code change | The delay of a code change | VLT-047, VLT-167, VLT-168 |
+| PRM-131 | The refill window: the rolling time over which the owner's most for refills of one asset is counted | 24 | hours | Fixed in the platform's code | Nobody. A new figure needs a code change | The delay of a code change | VLT-167, VLT-168 |
 | PRM-132 | The refill spacing: the least time between two refills of one group's reserve | 1 | hour | Fixed in the platform's code | Nobody. A new figure needs a code change | The delay of a code change | VLT-047, VLT-167 |
 
 The sale slippage setting that lies inside PRM-003, and the liquidation discount of each tier
