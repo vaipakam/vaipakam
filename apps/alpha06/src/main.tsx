@@ -26,6 +26,7 @@ import { load, pairs, short, type Feed } from './model.ts'
 import { Book, Market, Markets } from './Markets.tsx'
 import { Dialog, History } from './ui.tsx'
 const MyActivity = lazy(() => import('./MyActivity.tsx').then((m) => ({ default: m.MyActivity })))
+const Private = lazy(() => import('./Private.tsx'))
 const Portfolio = lazy(() => import('./Portfolio.tsx').then((m) => ({ default: m.Portfolio })))
 const AtomicDialog = lazy(() => import('./AtomicDialog.tsx').then((m) => ({ default: m.AtomicDialog })))
 const ReviewDialog = lazy(() => import('./ReviewDialog.tsx').then((m) => ({ default: m.ReviewDialog })))
@@ -61,7 +62,7 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
     isPending,
     error: switchError,
   } = useWallet()
-  const [[path, id], go] = useState(route),
+  const [[path, id, payload], go] = useState(route),
     [feed, data] = useState<Feed>(),
     [error, fail] = useState(false)
   const [safeMenu, showSafeMenu] = useState(false)
@@ -120,6 +121,7 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
   const page = tabs.find((t) => t[0] === path)?.[0] ?? 'markets',
     pair = pairs.find((x) => x.id === id)
 
+  const privatePage = page === 'portfolio' && id === 'private'
   const inbox = page === 'activity' && id === 'alerts',
     personal = page === 'activity' && id === 'mine'
   const { market, note } = useWalletMarket(account, feed)
@@ -280,7 +282,9 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
             )}
           </>
         )}
-        {page === 'portfolio' && account && <h1>Portfolio</h1>}
+        {page === 'portfolio' && account && (privatePage
+          ? <Private key={account+payload} account={account} payload={payload}/>
+          : <><h1>Portfolio</h1><a className="privateEntry" href="#/portfolio/private">Private offers &amp; contacts →</a></>)}
         {account && (
           <Portfolio
             renew={renew}
@@ -290,7 +294,7 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
             key={'positions-' + account}
             account={account}
             feed={content}
-            view={inbox ? 'alerts' : personal ? 'mine' : page === 'portfolio' ? 'portfolio' : 'background'}
+            view={inbox ? 'alerts' : personal ? 'mine' : page === 'portfolio' && !privatePage ? 'portfolio' : 'background'}
           />
         )}
         {page === 'portfolio' && account ? null : inbox || personal ? (

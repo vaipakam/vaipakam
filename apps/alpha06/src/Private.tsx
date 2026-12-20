@@ -1,0 +1,503 @@
+import { useEffect, useState } from 'react'
+import { LockKeyhole, ContactRound, Send } from 'lucide-react'
+import type { Address } from 'viem'
+import { address, loadBook, saveBook, type Book } from './contacts.ts'
+import { ContactBook, type Run } from './ContactBook.tsx'
+import { pairs, pct, parse, exact, fees } from './model.ts'
+import { useWalletProvider } from './walletContext.ts'
+import {
+  cancel,
+  check,
+  decode,
+  depositGap,
+  draft,
+  fill,
+  signPrivate,
+  state,
+  tradeFor,
+  type Checked,
+  type Invite,
+} from './privateOffer.ts'
+
+type Link = Awaited<ReturnType<typeof decode>>
+const href = (raw: string) => location.origin + location.pathname + '#/portfolio/private/' + encodeURIComponent(raw)
+function Summary({ o }: { o: Invite }) {
+  const { pair, amount, collateral } = tradeFor(o, true)
+  return (
+    <div className="privRow">
+      <strong>
+        {exact(amount)} {pair.coin} · {pct(o.rate)} APR · {o.days} days
+      </strong>
+      <div>
+        Collateral · {exact(collateral)} {pair.pledge}
+      </div>
+      <div>Accept before {new Date(Number(o.expiry) * 1000).toLocaleString()}</div>
+      <p>
+        Lender · {o.maker}
+        <br />
+        Borrower · {o.taker}
+      </p>
+    </div>
+  )
+}
+function Sent({ raw, a, run, remove }: { raw: string; a: Address; run: Run; remove: () => void }) {
+  const p = useWalletProvider()!
+  const [link, set] = useState<Link>(),
+    [status, show] = useState('Checking…')
+  const [confirm, ask] = useState(false)
+  const [attempt, retry] = useState(0)
+  useEffect(() => {
+    let live = true
+    show('Checking…')
+    void decode(raw)
+      .then(async (l) => {
+        if (l.offer.maker !== address(a)) throw Error()
+        if (live) set(l)
+        const result = await state(l.offer, a, p)
+        if (live) show(result.status)
+      })
+      .catch(() => {
+        if (live) show('Unable to verify')
+      })
+    return () => {
+      live = false
+    }
+  }, [a, p, raw, attempt])
+  return (
+    <article className="privRow">
+      <strong>{status}</strong>
+      {link && <Summary o={link.offer} />}
+      <div className="privActions">
+        <button onClick={() => retry(attempt + 1)}>Recheck</button>
+        {status === 'Outstanding' && link && (
+          <>
+            <button
+              onClick={() =>
+                run(async () => {
+                  await navigator.clipboard.writeText(href(raw))
+                  return 'Link copied. Anyone with the link can see the terms.'
+                })
+              }
+            >
+              Copy private link
+            </button>
+            <button onClick={() => ask(!confirm)}>{confirm ? 'Keep offer' : 'Cancel offer'}</button>
+            {confirm && (
+              <button
+                onClick={() =>
+                  run(async () => {
+                    await cancel(link.offer, a, p, show)
+                    ask(false)
+                    retry(attempt + 1)
+                    return 'Cancellation confirmed. Check Portfolio in case it filled first.'
+                  })
+                }
+              >
+                Confirm cancellation on-chain · gas applies
+              </button>
+            )}
+          </>
+        )}
+        {['Expired', 'Filled or cancelled'].includes(status) && <button onClick={remove}>Remove local copy</button>}
+      </div>
+    </article>
+  )
+}
+function Review({
+  v,
+  run,
+  save,
+  close,
+  progress,
+}: {
+  v: Checked
+  run: Run
+  save: (raw: string) => void
+  close: () => void
+  progress: (s: string) => void
+}) {
+  const { o, r } = v,
+    { pair, amount, days, rate, lend } = r.trade
+  const [yes, agree] = useState(false)
+  const fee = fees(amount, days, r.fee),
+    interest = (amount * BigInt(days * rate)) / 3650000n
+  const gap = r.stake - r.balance
+  return (
+    <>
+      <h2>{lend ? 'Review private offer' : 'Review borrowing'}</h2>
+      <Summary o={o} />
+      <p>
+        {lend ? 'Free in your vault' : 'Collateral in your wallet'} · {exact(r.balance)}{' '}
+        {lend ? pair.coin : pair.pledge}
+      </p>
+      <p>
+        Estimated opening fee {exact(fee)} {pair.coin} · Borrower receives {exact(amount - fee)} {pair.coin} in their
+        vault. At maturity the borrower owes about {exact(amount + interest)} {pair.coin}. Estimated lender interest
+        after the {pct(Number(r.share))} protocol share is {exact(interest - (interest * r.share) / 10000n)} {pair.coin}
+        .
+      </p>
+      <p>
+        Before discounts and gas. Fee limits · {pct(o.fee)} opening, {pct(o.share)} of interest. One full loan, due{' '}
+        {days} days after acceptance. Partial repayment allowed. Early repayment reduces interest.
+      </p>
+      <p>
+        Collateral can be liquidated. The lender may recover less than the loan or receive collateral instead.{' '}
+        {r.warning} {r.band.outside && 'This rate is far from the market average.'}
+      </p>
+      {lend ? (
+        <p>
+          Signing costs no gas and reserves nothing. The borrower can draw from your vault until expiry. Cancelling
+          requires a transaction.
+        </p>
+      ) : (
+        <p>
+          Collateral approval · {exact(r.allowance)} {pair.pledge}.{' '}
+          {r.allowance === 0n
+            ? 'Approve the exact collateral, then sign and confirm the loan.'
+            : 'Sign and confirm the loan.'}
+        </p>
+      )}
+      {gap > 0n && lend ? (
+        <>
+          <p>
+            Deposit the shortfall from your wallet. This requires approval and a transaction. Funds remain subject to
+            vault withdrawal limits. Review the offer again afterwards.
+          </p>
+          <button
+            onClick={() =>
+              run(async () => {
+                await depositGap(r.trade, r.account, r.provider, gap, progress)
+                close()
+                return 'Vault funded. Review again before signing.'
+              })
+            }
+          >
+            Deposit {exact(gap)} {pair.coin} to vault
+          </button>
+        </>
+      ) : !lend && r.allowance !== 0n && r.allowance !== r.stake ? (
+        <p>Reset your existing approval in Portfolio first.</p>
+      ) : (
+        <>
+          <label className="privCheck">
+            <input type="checkbox" checked={yes} onChange={(e) => agree(e.target.checked)} />I accept these terms and
+            risks{r.band.outside ? ', including the unusual rate' : ''}.
+          </label>
+          <button
+            disabled={!yes}
+            className="primary"
+            onClick={() =>
+              run(async () => {
+                if (lend) {
+                  save(await signPrivate(v))
+                  return 'Offer signed. Copy the link below.'
+                }
+                await fill(v, progress)
+                close()
+                return 'Loan opened. View your position in Portfolio.'
+              })
+            }
+          >
+            {lend ? 'Sign private offer' : 'Accept and borrow'}
+          </button>
+        </>
+      )}
+      <button onClick={close}>Back</button>
+    </>
+  )
+}
+
+export default function Private({ account: a, payload }: { account: Address; payload?: string }) {
+  const p = useWalletProvider()
+  const [book, set] = useState<Book | undefined>(() => {
+    try {
+      return loadBook(a)
+    } catch {
+      return undefined
+    }
+  })
+  const [tab, open] = useState('New offer'),
+    [v, review] = useState<Checked>(),
+    [busy, lock] = useState(false),
+    [message, tell] = useState('')
+  const [recipient, choose] = useState(''),
+    [amount, size] = useState(''),
+    [pledge, secure] = useState(''),
+    [rate, price] = useState(''),
+    [term, days] = useState('30'),
+    [hours, expire] = useState(24)
+  const market = pairs.find((x) => x.id === payload)
+  const [pair, select] = useState(market ?? pairs.find((x) => x.id === 'mUSDC-WETH')!)
+  const [received, setLink] = useState<Link>(),
+    [backup, keep] = useState('')
+  const incoming = !!payload && !market
+  useEffect(() => {
+    if (!incoming) return
+    let live = true
+    void Promise.resolve()
+      .then(() => decode(decodeURIComponent(payload!)))
+      .then((l) => {
+        if (live) setLink(l)
+      })
+      .catch(() => {
+        if (live) tell('Invalid link or signature. Ask for a new offer.')
+      })
+    return () => {
+      live = false
+    }
+  }, [payload, incoming])
+  const run: Run = async (action) => {
+    if (busy) return
+    lock(true)
+    tell('Checking…')
+    try {
+      tell(await action())
+    } catch (e) {
+      tell(
+        e instanceof Error && e.constructor === Error && e.message.length < 145
+          ? e.message
+          : 'Could not complete this step. Check wallet activity and approvals before retrying.',
+      )
+    } finally {
+      lock(false)
+    }
+  }
+  function store(b: Book) {
+    if (JSON.stringify(loadBook(a)) !== JSON.stringify(book))
+      throw Error('Saved data changed in another tab. Reopen this page.')
+    saveBook(a, b)
+    set(b)
+  }
+  function change(t: string) {
+    review(undefined)
+    open(t)
+    tell('')
+  }
+  function sent(raw: string) {
+    keep(href(raw))
+    store({ ...book!, sent: [raw, ...book!.sent.filter((x) => x !== raw)] })
+    change('Sent offers')
+  }
+  const tabs = ['New offer', 'Contacts', 'Sent offers']
+  return (
+    <section className="panel priv">
+      <a href="#/portfolio">← Portfolio</a>
+      <h1>
+        <LockKeyhole /> Private offers
+      </h1>
+      <p>
+        Anyone with a link can read the terms. Only the named wallet can accept. Your wallet provider can see checks and
+        transactions. Accepted loans are public.
+      </p>
+      {!book && <p>Browser storage unavailable. Enable site storage to save contacts and offers.</p>}
+      {backup && (
+        <label>
+          Save a copy of your link
+          <input readOnly value={backup} onFocus={(e) => e.target.select()} />
+        </label>
+      )}
+      {message && (
+        <p role="status" className="privStatus">
+          {message}
+        </p>
+      )}
+      <fieldset disabled={busy || !p}>
+        {!incoming && book && (
+          <div className="privActions">
+            {tabs.map((x, i) => {
+              const Icon = [LockKeyhole, ContactRound, Send][i]
+              return (
+                <button
+                  key={x}
+                  aria-pressed={tab === x}
+                  onClick={() => {
+                    keep('')
+                    change(x)
+                  }}
+                >
+                  <Icon size={16} />
+                  {x}
+                </button>
+              )
+            })}
+          </div>
+        )}
+        {v ? (
+          <Review v={v} run={run} progress={tell} close={() => review(undefined)} save={sent} />
+        ) : incoming ? (
+          received && (
+            <>
+              <Summary o={received.offer} />
+              {address(a) === received.offer.taker ? (
+                <button
+                  className="primary"
+                  onClick={() =>
+                    run(async () => {
+                      review(await check(received.offer, a, p!, received.signature))
+                      return ''
+                    })
+                  }
+                >
+                  Check offer and review
+                </button>
+              ) : address(a) === received.offer.maker && book ? (
+                <button
+                  onClick={() =>
+                    run(async () => {
+                      sent(decodeURIComponent(payload!))
+                      location.hash = '/portfolio/private'
+                      return 'Offer recovered.'
+                    })
+                  }
+                >
+                  Save to sent offers
+                </button>
+              ) : (
+                <p>Connect the named borrower wallet to continue.</p>
+              )}
+              <p>
+                <a href={'#/markets/' + received.offer.pair}>Check pair access</a>
+              </p>
+            </>
+          )
+        ) : (
+          book &&
+          (tab === 'Contacts' ? (
+            <ContactBook
+              a={a}
+              p={p!}
+              book={book}
+              save={store}
+              run={run}
+              choose={(w) => {
+                choose(w)
+                change('New offer')
+              }}
+            />
+          ) : tab === 'Sent offers' ? (
+            <>
+              <p>
+                Saved in this browser. Keep copies of outstanding links so you can reopen and cancel them. Clearing site
+                data does not cancel an offer.
+              </p>
+              {!book.sent.length && <p>No private offers saved here.</p>}
+              {book.sent.map((raw) => (
+                <Sent
+                  key={raw}
+                  raw={raw}
+                  a={a}
+                  run={run}
+                  remove={() =>
+                    run(async () => {
+                      store({ ...book, sent: book.sent.filter((x) => x !== raw) })
+                      keep('')
+                      return 'Removed from this browser.'
+                    })
+                  }
+                />
+              ))}
+            </>
+          ) : (
+            <>
+              <h2>Who can take this offer?</h2>
+              <label>
+                One wallet
+                <input
+                  list="contacts"
+                  placeholder="Paste an address or choose a contact"
+                  value={recipient}
+                  onChange={(e) => choose(e.target.value.trim())}
+                />
+              </label>
+              <datalist id="contacts">
+                {book.contacts.map((c) => (
+                  <option key={c.wallet} value={c.wallet}>
+                    {c.name}
+                  </option>
+                ))}
+              </datalist>
+              <p>Each signed link can open a separate loan. Forwarding the same link doesn’t change the recipient.</p>
+              <div className="privGrid">
+                <label>
+                  Loan / collateral
+                  <select
+                    value={pair.id}
+                    onChange={(e) => {
+                      select(pairs.find((x) => x.id === e.target.value)!)
+                      size('')
+                      secure('')
+                    }}
+                  >
+                    {pairs.map((x) => (
+                      <option key={x.id}>{x.id}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Loan term in days
+                  <input inputMode="numeric" value={term} onChange={(e) => days(e.target.value)} />
+                </label>
+                <label>
+                  You lend · {pair.coin}
+                  <input inputMode="decimal" value={amount} onChange={(e) => size(e.target.value)} />
+                </label>
+                <label>
+                  Collateral · {pair.pledge}
+                  <input inputMode="decimal" value={pledge} onChange={(e) => secure(e.target.value)} />
+                </label>
+                <label>
+                  Annual rate (%)
+                  <input inputMode="decimal" value={rate} onChange={(e) => price(e.target.value)} />
+                </label>
+                <label>
+                  Link expires in
+                  <select value={hours} onChange={(e) => expire(Number(e.target.value))}>
+                    {[1, 24, 72, 168].map((h) => (
+                      <option value={h} key={h}>
+                        {h} hours
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <div className="privActions">
+                <button
+                  className="primary"
+                  onClick={() =>
+                    run(async () => {
+                      const t = {
+                        pair,
+                        amount: parse(amount),
+                        collateral: parse(pledge),
+                        rate: Number(parse(rate, 2)),
+                        days: Number(term),
+                        lend: true,
+                      }
+                      if (
+                        !t.amount ||
+                        !t.collateral ||
+                        !t.rate ||
+                        t.rate > 10000 ||
+                        !/^\d{1,3}$/.test(term) ||
+                        t.days < 1 ||
+                        t.days > 365
+                      )
+                        throw Error(
+                          'Enter positive amounts, APR up to 100% with at most two decimals and a term of 1–365 days.',
+                        )
+                      review(await draft(t, a, address(recipient), p!, hours))
+                      return ''
+                    })
+                  }
+                >
+                  Review private offer
+                </button>
+                <a href={'#/markets/' + pair.id}>Check pair access</a>
+              </div>
+            </>
+          ))
+        )}
+      </fieldset>
+    </section>
+  )
+}

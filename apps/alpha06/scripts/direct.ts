@@ -1,3 +1,4 @@
+import * as privateLoan from '../src/privateOffer.ts'
 import { previewClaims, submitClaims } from '../src/claimBatch.ts'
 import assert from 'node:assert/strict'
 import { toFunctionSelector, toHex, parseEther, parseAbi, type Address, type EIP1193Provider } from 'viem'
@@ -55,6 +56,30 @@ export async function direct(accounts: Address[], connect: (account: Address) =>
     method: 'eth_sendTransaction',
     params: [{ from: user, to: assets.WETH, value: toHex(collateral * 2n), data: '0xd0e30db0', gas: '0x20000' }],
   })
+  {
+  const checkpoint = await borrower.provider.request({method:'evm_snapshot'} as never)
+  const start = await clients(borrower.provider,user).latest()
+  const lp = lenders[0].provider
+  const t = {pair:borrower.pair,lend:true,amount,collateral,days:3,rate:500}
+  await privateLoan.depositGap(t,a,lp,amount,console.log)
+  await visit('privateOffer',lenders[0],{other:user})
+  const invite = async () => privateLoan.decode(await privateLoan.signPrivate(await privateLoan.draft(t,a,user,lp,1)))
+  const one = await invite()
+  await assert.rejects(privateLoan.check(one.offer,b,lenders[1].provider,one.signature),/wallet named/)
+  await privateLoan.cancel(one.offer,a,lp,console.log)
+  const accept = (x: typeof one) => privateLoan.check(x.offer,user,borrower.provider,x.signature)
+  await assert.rejects(accept(one),/Filled or cancelled/)
+  const two = await invite()
+  await privateLoan.fill(await accept(two),console.log)
+  await assert.rejects(accept(two),/Filled or cancelled/)
+  const [position] = (await inventory(user,borrower.provider)).loans
+  assert.ok(position.borrower && position.principal===amount && position.collateral===collateral)
+  assert.ok((await inventory(a,lp)).loans.some(x=>x.id===position.id&&!x.borrower))
+  const tip = await clients(borrower.provider,user).latest()
+  assert.ok(await borrower.provider.request({method:'evm_revert',params:[checkpoint]} as never))
+  await borrower.provider.request({method:'anvil_mine',params:[toHex(tip.number-start.number),'0xa']} as never)
+  console.log('Private loan and cancellation verified')
+  }
   for (const [index, k] of lenders.entries()) {
     const { pair, account, provider } = await connect(k.account)
     if (index === 0) {

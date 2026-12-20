@@ -185,3 +185,9 @@ For provisional activity verify that duplicate logs appear once, rolled-back log
 Open Orders sorted by newest in a borrower tab and Markets and Portfolio in independent lender tabs. Record the transaction receipt time, WebSocket invalidation and first visible order, opening, reduced principal and repayment. Compare the provisional update to the eventual indexed row. An unchanged refresh must preserve a verified order. A new fill must hide it until verified. Check recipient-only portfolio refresh, duplicate logs, a lagging wallet, and polling when push fails. Use isolated test wallets and verify settlement and allowances afterwards.
 
 While the index still shows an active loan after repayment, replace the pending window. The affected history row shows Updating… during verification and Unverified on a failed or missing wallet result. Other rows retain their status.
+
+## Private offers and contacts
+
+Run `npm run test:markets` for contacts and signed list boundaries, then `npm run test:release` for the private loan. On the isolated fork verify the vault shortfall deposit, mobile contact entry, invalid address, zero-transaction signature, wrong wallet, cancellation, acceptance, replay refusal and both positions. Check the public offer book receives no signed link payload.
+
+On Base Sepolia, use dedicated test wallets. From Lend choose a private offer. Compare loan size, collateral, fee limits, recipient and acceptance expiry with the signature. Copy the link to the intended wallet and verify a different wallet cannot proceed. Check the settled balance and approvals after repayment. Check cancellation on a separate disposable offer only. Export a signed file, preview it in the other wallet and confirm its origin. Reject tampering, a duplicate version, duplicate addresses and more than 256 entries. Never include live signatures or links in test output.

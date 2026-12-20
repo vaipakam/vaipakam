@@ -169,6 +169,29 @@ export async function visit(
     }
     // Each scenario starts on an isolated branch of the runner's fork.
     const scenarios = {
+      async privateOffer() {
+        await page.setViewportSize({width:375,height:812})
+        await link('portfolio/private')
+        await click('Contacts')
+        await page.getByLabel('Nickname',{exact:true}).fill('Test borrower')
+        const field=page.getByLabel('Wallet address',{exact:true})
+        await field.fill('invalid')
+        await click('Save contact')
+        await page.getByText('Enter a valid wallet address.').waitFor()
+        await field.fill(other)
+        await click('Save contact')
+        await click('Use address')
+        await page.getByLabel('You lend · mUSDC').fill('100')
+        await page.getByLabel('Collateral · WETH').fill('0.08')
+        await page.getByLabel('Loan term in days').fill('3')
+        await page.getByLabel('Annual rate (%)').fill('5')
+        await click('Review private offer')
+        await page.getByText(/I accept these terms/).click()
+        await click('Sign private offer')
+        await btn('Copy private link').waitFor()
+        await width()
+        assert.equal(tx.length,0)
+      },
       async backup() {
         await click('Account protection')
         await click('I’m a backup')
