@@ -5013,7 +5013,7 @@
     },
     "chainOnlyCopy": {
       "title": "Cette copie de l’application ne lit que la chaîne",
-      "body": "Elle lit via votre portefeuille ou des points d’accès publics du réseau, et ces points d’accès voient ce que vous consultez. Les fonctions qui ont besoin de nos services sont désactivées ici. Cette copie se connecte uniquement aux portefeuilles de votre navigateur (une extension de bureau, ou le navigateur intégré d’un portefeuille mobile). Les connexions par QR code ne sont pas proposées ici.",
+      "body": "Elle lit les données via votre portefeuille ou des points d'accès publics du réseau, et ces points d'accès voient ce que vous consultez. Les fonctionnalités qui nécessitent nos services sont désactivées ici. Cette version se connecte uniquement aux portefeuilles présents dans votre navigateur (une extension de bureau, ou le navigateur intégré d'un portefeuille mobile). Les connexions par code QR ne sont pas proposées ici.",
       "walletConnected": "Portefeuille connecté",
       "disconnect": "Déconnecter",
       "close": "Fermer",

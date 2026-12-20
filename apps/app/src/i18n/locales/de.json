@@ -5013,7 +5013,7 @@
     },
     "chainOnlyCopy": {
       "title": "Diese Kopie der App liest nur die Chain",
-      "body": "Sie liest über Ihre Wallet oder öffentliche Netzwerk-Endpunkte, und diese Endpunkte sehen, was Sie abfragen. Funktionen, die unsere Dienste brauchen, sind hier aus. Diese Kopie verbindet sich nur mit Wallets in Ihrem Browser (einer Desktop-Erweiterung oder dem eigenen Browser einer mobilen Wallet). QR-Code-Verbindungen werden hier nicht angeboten.",
+      "body": "Sie liest über deine Wallet oder öffentliche Netzwerk-Endpunkte, und diese Endpunkte sehen, was du nachschlägst. Funktionen, die unsere Dienste benötigen, sind hier deaktiviert. Diese Version verbindet sich nur mit Wallets in deinem Browser (eine Desktop-Erweiterung oder der eigene Browser einer mobilen Wallet). Verbindungen per QR-Code werden hier nicht angeboten.",
       "walletConnected": "Wallet verbunden",
       "disconnect": "Trennen",
       "close": "Schließen",

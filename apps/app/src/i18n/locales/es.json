@@ -5013,7 +5013,7 @@
     },
     "chainOnlyCopy": {
       "title": "Esta copia de la aplicación solo lee la cadena",
-      "body": "Lee a través de tu billetera o de puntos de acceso públicos de la red, y esos puntos de acceso ven lo que consultas. Las funciones que necesitan nuestros servicios están desactivadas aquí. Esta copia solo se conecta a billeteras de tu navegador (una extensión de escritorio o el navegador propio de una billetera móvil). Aquí no se ofrecen conexiones por código QR.",
+      "body": "Lee los datos a través de tu billetera o de puntos de acceso públicos de la red, y esos puntos de acceso ven lo que consultas. Las funciones que necesitan nuestros servicios están desactivadas aquí. Esta copia se conecta solo a billeteras de tu navegador (una extensión de escritorio o el navegador propio de una billetera móvil). Aquí no se ofrecen conexiones con código QR.",
       "walletConnected": "Billetera conectada",
       "disconnect": "Desconectar",
       "close": "Cerrar",
