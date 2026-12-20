@@ -108,6 +108,7 @@ import { StepNav } from '../components/StepNav';
 import { useEligibility } from '../components/useEligibility';
 import { useReviewConsent } from '../hooks/useReviewConsent';
 import { FailedReadNote } from '../components/ServiceReference';
+import { beginFlow } from '../chainOnly/walletReads';
 
 type Path = 'own' | 'want' | null;
 
@@ -116,7 +117,7 @@ function ListNftFlow() {
   const { address, walletChain } = useActiveChain();
   const { data: walletClient } = useWalletClient();
   const publicClient = usePublicClient({ chainId: walletChain?.chainId });
-  const { write } = useDiamondWrite();
+  const { write, checkOpening } = useDiamondWrite();
   const queryClient = useQueryClient();
   const { bps: bufferBps } = useRentalBufferBps();
   const fees = useProtocolFees();
@@ -347,6 +348,7 @@ function ListNftFlow() {
     !busy;
 
   async function submit() {
+    const flow = beginFlow();
     if (killed) {
       setError(copy.killSwitch.disabled);
       return;
@@ -426,7 +428,12 @@ function ListNftFlow() {
       if (!stillOwns) {
         throw new Error(copy.rent.checkNotOwner);
       }
-      await ensureNftApproval({
+      // #4431 rule C — the opening rule before the collection approval, so
+      // the copy never approves the NFT for a listing it would refuse (a
+      // non-curated prepayment token). The write asks again at send time.
+      const payload = toCreateOfferPayload(form, {});
+      await checkOpening('createOffer', [payload, 0n]);
+      await ensureNftApproval({ flow,
         publicClient,
         walletClient,
         contract: contract as `0x${string}`,
@@ -438,8 +445,7 @@ function ListNftFlow() {
       // approval mined, immediately before the send.
       const validUntil = await readTxValidUntil(publicClient);
       stepper.next('send');
-      const payload = toCreateOfferPayload(form, {});
-      const { hash } = await write('createOffer', [payload, validUntil]);
+      const { hash } = await write(flow, 'createOffer', [payload, validUntil]);
       setTxHash(hash);
       setStep('done');
       void queryClient.invalidateQueries({ queryKey: ['myOffers'] });
@@ -988,6 +994,7 @@ function RentNftFlow() {
     !busy;
 
   async function submit() {
+    const flow = beginFlow();
     if (killed) {
       setError(copy.killSwitch.disabled);
       return;
@@ -1091,7 +1098,7 @@ function RentNftFlow() {
       let signed: Awaited<ReturnType<typeof signAcceptTerms>>;
       try {
         stepper.next('sign');
-        signed = await signAcceptTerms({
+        signed = await signAcceptTerms(flow, {
           offerId: BigInt(selected.offerId),
           consent: consent.given,
           expected: reviewedRentTerms,
@@ -1204,7 +1211,7 @@ function RentNftFlow() {
           let permitSigned: Awaited<ReturnType<typeof permit2.sign>> | null =
             null;
           try {
-            permitSigned = await permit2.sign({
+            permitSigned = await permit2.sign(flow, {
               token: terms.prepayAsset,
               amount: canonicalTotal,
               spender: walletChain.diamondAddress,
@@ -1223,7 +1230,7 @@ function RentNftFlow() {
             stepper.next('send');
             try {
               ({ hash } = await write(
-                'acceptOfferWithPermit',
+                flow, 'acceptOfferWithPermit',
                 [
                   BigInt(selected.offerId),
                   terms,
@@ -1243,7 +1250,7 @@ function RentNftFlow() {
         }
       }
       if (hash === null) {
-        await ensureAllowance({
+        await ensureAllowance({ flow,
           publicClient,
           walletClient,
           token: terms.prepayAsset,
@@ -1253,7 +1260,7 @@ function RentNftFlow() {
           onPrompt: () => stepper.next('approve'),
         });
         stepper.next('send');
-        ({ hash } = await write('acceptOffer', [BigInt(selected.offerId), terms, signature], {
+        ({ hash } = await write(flow, 'acceptOffer', [BigInt(selected.offerId), terms, signature], {
           loanStep: acceptLoanStep(terms),
         }));
       }

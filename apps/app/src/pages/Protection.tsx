@@ -72,6 +72,7 @@ import {
   type PendingPayoutRow,
   type ProtectedAccountSnapshot,
 } from '../data/protectedAccount';
+import { assertFiguresReadThroughWallet, beginFlow, type ReadGeneration } from '../chainOnly/walletReads';
 
 const DAY = 86_400;
 
@@ -89,9 +90,9 @@ function useProtectionWrites(vault: `0x${string}` | null) {
   const { address } = useActiveChain();
   const { write } = useDiamondWrite();
   /** `fn` with `args` (the Auth is appended unless `auth` is false). */
-  const protect = (fn: string, args: readonly unknown[] = [], auth = true) => {
+  const protect = (flow: ReadGeneration, fn: string, args: readonly unknown[] = [], auth = true) => {
     if (!vault || !address) throw new Error(copy.protection.unavailable);
-    return write('protect', [protectionCall(fn, auth ? [...args, directAuth(address)] : args)], {
+    return write(flow, 'protect', [protectionCall(fn, auth ? [...args, directAuth(address)] : args)], {
       target: { address: vault, abi: VaipakamVaultImplementationABI as Abi },
     });
   };
@@ -109,13 +110,16 @@ function useRunner() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
-  async function run(fn: () => Promise<unknown>) {
+  async function run(fn: (flow: ReadGeneration) => Promise<unknown>) {
+    // The step starts on the click that calls this (#4431): its sends carry
+    // this generation unless the caller captured its own earlier.
+    const flow = beginFlow();
     setBusy(true);
     setError(null);
     setDone(false);
     let wrote = false;
     try {
-      await fn();
+      await fn(flow);
       wrote = true;
       setDone(true);
       await queryClient.invalidateQueries({ queryKey: ['protectedAccount'] });
@@ -316,9 +320,9 @@ function AccountView({
   const dayOptions: number[] = [];
   for (let d = Math.ceil(bounds.min / DAY); d <= Math.floor(bounds.max / DAY); d++) dayOptions.push(d);
 
-  const tx = (fn: string, args: readonly unknown[]) => run(() => write(fn, args));
+  const tx = (fn: string, args: readonly unknown[]) => run((flow) => write(flow, fn, args));
   /** A vault protected-mode write (its platform side lands with it). */
-  const ptx = (fn: string, args: readonly unknown[] = [], auth = true) => run(() => protect(fn, args, auth));
+  const ptx = (fn: string, args: readonly unknown[] = [], auth = true) => run((flow) => protect(flow, fn, args, auth));
   // The old Diamond CHANGE_* kinds, routed to where each change now waits:
   // the vault (delay, switch-off, unlock) or the Diamond (co-sign, pin).
   const vaultKind: Readonly<Record<number, number>> = {
@@ -329,12 +333,12 @@ function AccountView({
   const cancelChange = (kind: number) =>
     vaultKind[kind] !== undefined ? ptx('cancelSetting', [vaultKind[kind]]) : tx('cancelSettingChange', [account, kind]);
   const applyDueChanges = () =>
-    run(async () => {
+    run(async (flow) => {
       const due = pending.filter((c) => isDue(c.at, now) && !disableWaits(c));
-      if (due.some((c) => vaultKind[c.kind] !== undefined)) await protect('finalizeSettings', [], false);
+      if (due.some((c) => vaultKind[c.kind] !== undefined)) await protect(flow, 'finalizeSettings', [], false);
       // The vault's finalizer applies the platform side of an unlock or a
       // switch-off in its own transaction (Codex #3489 r12).
-      if (due.some((c) => c.kind === 4)) await write('finalizeSettingChanges', [account]);
+      if (due.some((c) => c.kind === 4)) await write(flow, 'finalizeSettingChanges', [account]);
     });
 
   // `kind` is the contract's CHANGE_* constant {cancelSettingChange} takes.
@@ -819,7 +823,7 @@ function HolderLockCard({
   const { busy, error, done, run } = useRunner();
   const p = copy.protection;
   const nft = (fn: string, args: readonly unknown[]) =>
-    run(() => write(fn, args, { target: { address: walletChain!.positionNft.nft, abi: POSITION_NFT_ABI } }));
+    run((flow) => write(flow, fn, args, { target: { address: walletChain!.positionNft.nft, abi: POSITION_NFT_ABI } }));
   return (
     <section className="card" data-testid="holder-lock">
       <h2 className="card-title">{p.nftLockTitle}</h2>
@@ -992,12 +996,13 @@ function RecoveryAddressCard({ snap }: { snap: ProtectedAccountSnapshot }) {
       ? p.recoveryWaitFirst(firstWait)
       : p.recoveryWaitFirstUnknown;
 
-  async function createVault() {
-    await write('getOrCreateUserVault', [address]);
+  async function createVault(flow: ReadGeneration) {
+    await write(flow, 'getOrCreateUserVault', [address]);
   }
 
   /** Check the proof link against this owner and vault, then ask. */
   async function submitProof() {
+    const flow = beginFlow();
     if (!proof || !vault || !publicClient || !walletChain || !address) return;
     setCheck(null);
     const sameChainAndAccount =
@@ -1025,7 +1030,7 @@ function RecoveryAddressCard({ snap }: { snap: ProtectedAccountSnapshot }) {
     if (nonce !== proof.nonce) return setCheck(p.recoveryProofUsed);
     await run(async () => {
       await write(
-        'protect',
+        flow, 'protect',
         [recoveryCall('requestRecoveryAddress', [proof.recovery, directAuth(address), recoveryProofAuth(proof)])],
         { target: { address: vault, abi: RECOVERY_WRITE_ABI } },
       );
@@ -1034,8 +1039,8 @@ function RecoveryAddressCard({ snap }: { snap: ProtectedAccountSnapshot }) {
   }
 
   const cancel = () =>
-    run(() =>
-      write('protect', [recoveryCall('cancelRecoveryAddress', [directAuth(address)])], {
+    run((flow) =>
+      write(flow, 'protect', [recoveryCall('cancelRecoveryAddress', [directAuth(address)])], {
         target: { address: vault!, abi: RECOVERY_WRITE_ABI },
       }),
     );
@@ -1156,6 +1161,7 @@ function RecoveryProofCard() {
   const isSelf = account?.toLowerCase() === address.toLowerCase();
 
   async function sign() {
+    const flow = beginFlow();
     if (!vault || !walletClient || !publicClient || !walletChain || !address) return;
     setBusy(true);
     setError(null);
@@ -1173,6 +1179,7 @@ function RecoveryProofCard() {
       ]);
       const expiry = block.timestamp + BigInt(RECOVERY_PROOF_LIFETIME_SECONDS);
       const req = { chainId: walletChain.chainId, vault, account: creationOwner, diamond, nonce, expiry };
+      assertFiguresReadThroughWallet(walletClient, flow);
       const sig = await walletClient.signTypedData({ account: address, ...recoveryProofTypedData(req) });
       setProofLink({ link: protectionLink(recoveryProofParams({ ...req, recovery: address, sig })), expiry });
     } catch (err) {
@@ -1233,11 +1240,11 @@ function EnableForm({ snap }: { snap: ProtectedAccountSnapshot }) {
    *  it first makes sure the wallet has a vault; then turns protection on at
    *  the vault, holds the position NFTs when asked, and applies the platform
    *  side. */
-  async function enable(delaySeconds: number, nfts: boolean) {
+  async function enable(flow: ReadGeneration, delaySeconds: number, nfts: boolean) {
     if (!address || !walletChain || !publicClient) throw new Error(copy.errors.walletConnectFirst);
     let vault = snap.vault;
     if (!vault) {
-      await write('getOrCreateUserVault', [address]);
+      await write(flow, 'getOrCreateUserVault', [address]);
       vault = (await publicClient.readContract({
         address: walletChain.diamondAddress,
         abi: DIAMOND_ABI_VIEM,
@@ -1245,12 +1252,12 @@ function EnableForm({ snap }: { snap: ProtectedAccountSnapshot }) {
         args: [address],
       })) as `0x${string}`;
     }
-    await write('protect', [protectionCall('enable', [delaySeconds, directAuth(address)])], {
+    await write(flow, 'protect', [protectionCall('enable', [delaySeconds, directAuth(address)])], {
       target: { address: vault, abi: VaipakamVaultImplementationABI as Abi },
     });
     // The vault's switch-on applies its platform side in the same
     // transaction (Codex #3489 r16).
-    if (nfts) await write('lockPositionNfts', [address]);
+    if (nfts) await write(flow, 'lockPositionNfts', [address]);
   }
   const p = copy.protection;
   const bounds = snap.delayBounds ?? { min: 2 * DAY, max: 5 * DAY };
@@ -1285,7 +1292,7 @@ function EnableForm({ snap }: { snap: ProtectedAccountSnapshot }) {
         type="button"
         className="btn btn-primary"
         disabled={busy || recoverySet !== true}
-        onClick={() => run(() => enable(delay * DAY, nfts))}
+        onClick={() => run((flow) => enable(flow, delay * DAY, nfts))}
       >
         {busy ? p.working : p.enable}
       </button>
@@ -1351,15 +1358,15 @@ function SignerEntryCard() {
                 now={chainNowOf(data, nowSec)}
                 busy={busy}
                 canCancel={() => true}
-                onCancel={(a) => run(() => protect('signerChange', [VAULT_SIGNER.cancel, a]))}
-                onActivate={(a) => run(() => protect('finalizeSigner', [a], false))}
+                onCancel={(a) => run((flow) => protect(flow, 'signerChange', [VAULT_SIGNER.cancel, a]))}
+                onActivate={(a) => run((flow) => protect(flow, 'finalizeSigner', [a], false))}
               />
               {nomination.accepted === false ? (
                 <button
                   type="button"
                   className="btn btn-primary"
                   disabled={busy}
-                  onClick={() => run(() => protect('signerChange', [VAULT_SIGNER.accept, address]))}
+                  onClick={() => run((flow) => protect(flow, 'signerChange', [VAULT_SIGNER.accept, address]))}
                 >
                   {p.acceptRole}
                 </button>

@@ -148,6 +148,11 @@ async function browserCheck() {
         if (method === 'eth_requestAccounts') { granted = true; return [address]; }
         if (method === 'eth_accounts') return granted ? [address] : [];
         if (method === 'eth_chainId') return '0x14a34';
+        // Reads the copy sends to the wallet first (#4431 ruling A).
+        if (method === 'eth_blockNumber' || method === 'eth_call' || method === 'eth_getBalance') {
+          window.__walletReads = (window.__walletReads ?? 0) + 1;
+          return method === 'eth_call' ? '0x' : '0x1';
+        }
         if (method === 'wallet_switchEthereumChain') return null;
         if (method === 'wallet_requestPermissions' || method === 'wallet_getPermissions') return [{ parentCapability: 'eth_accounts' }];
         throw Object.assign(new Error(`mock wallet: ${method}`), { code: 4200 });
@@ -189,11 +194,15 @@ async function browserCheck() {
   // Routes the router sends elsewhere (the old marketing pages): they
   // leave the copy, so they are listed and the walk comes back.
   const leaves = [];
+  // The only routes that may leave the copy: the old marketing pages'
+  // redirects. Any other outbound navigation fails the check.
+  const MAY_LEAVE = new Set(['/#/protocol-console/docs', '/#/admin/docs']);
   for (const r of ROUTES) {
     await page.goto(ORIGIN + r);
     await page.waitForTimeout(800);
     if (new URL(page.url()).origin !== ORIGIN) {
       leaves.push(`${r} -> ${new URL(page.url()).origin}`);
+      if (!MAY_LEAVE.has(r)) fail(`${r} leaves the copy for ${new URL(page.url()).origin}`);
       continue;
     }
     for (const v of await page.evaluate(() => window.__violations.splice(0))) fail(`policy violation on ${r}: ${v}`);
@@ -207,6 +216,14 @@ async function browserCheck() {
     await page.waitForTimeout(1500);
     const connected = await page.locator(`[data-address="${MOCK_ADDRESS}" i]`).count();
     if (connected === 0) fail('the mock EIP-6963 wallet did not connect');
+    // Connected on the network the copy reads, its reads now go to the
+    // wallet first, and the screen says so.
+    await page.goto(ORIGIN + '/#/positions');
+    await page.waitForTimeout(2000);
+    const walletReads = await page.evaluate(() => window.__walletReads ?? 0);
+    if (walletReads === 0) fail('no read went to the connected wallet');
+    const readsLine = (await page.getByTestId('chain-only-reads').textContent()) ?? '';
+    if (!/your wallet first/.test(readsLine)) fail(`the read-source line does not name the wallet: ${readsLine}`);
   } catch (e) {
     fail(`wallet connect step: ${String(e.message ?? e).split('\n')[0]}`);
     if (process.env.CHECK_SHOT) await page.screenshot({ path: process.env.CHECK_SHOT, fullPage: true });

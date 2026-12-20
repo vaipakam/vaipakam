@@ -22,6 +22,7 @@ import { captureTxError } from '../lib/errors';
 import { formatDateTime } from '../lib/format';
 import { shortAddr } from '../lib/termsNotification';
 import type { IndexedNotification } from '../data/indexer';
+import { beginFlow } from '../chainOnly/walletReads';
 
 export type GatherState = 'pending' | 'joined' | 'cancelled' | 'replaced';
 
@@ -128,11 +129,12 @@ export function NotificationGatherDetail({ row }: { row: IndexedNotification }) 
   if (!bag) return null;
 
   async function cancel() {
+    const flow = beginFlow();
     if (row.loanId == null) return;
     setBusy(true);
     setError(null);
     try {
-      await write('cancelGather', [BigInt(row.loanId)]);
+      await write(flow, 'cancelGather', [BigInt(row.loanId)]);
       setDone(true);
     } catch (err) {
       setError(captureTxError(err));

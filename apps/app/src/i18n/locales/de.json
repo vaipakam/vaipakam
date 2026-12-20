@@ -240,7 +240,9 @@
       "tierHeld": "Seine Pools messen Stufe {{measured}}, aber die Vertrauensobergrenze der Plattform für diesen Token ist Stufe {{confirmed}}, daher gilt die niedrigere Stufe.",
       "tierConfidenceHelp": "Vertrauensstufe: verdient aus Tiefenmessungen, die stündlich on-chain festgehalten werden (auf Ethereum mindestens alle 3 Stunden, sobald sie verdient ist, bei sehr hohen Gasgebühren alle 4). Der Keeper kann sie sofort niedriger halten, aber nie anheben.",
       "tierUnread": "Wir konnten die Liquiditätsstufe dieses Tokens gerade nicht lesen.",
-      "rankLine": "Platz {{rank}} nach Marktgröße in der {{source}}-Liste vom {{date}}. Daten von {{source}}."
+      "rankLine": "Platz {{rank}} nach Marktgröße in der {{source}}-Liste vom {{date}}. Daten von {{source}}.",
+      "copyNotRun": "Diese Kopie führt die unabhängige Sicherheitsprüfung nicht aus, daher ist dieser Token hier nicht geprüft. Ausgewählte Tokens können hier weiter genutzt werden; für andere Tokens nutze die Hauptseite, sobald sie wieder erreichbar ist.",
+      "copyGateNotRun": "Diese Kopie führt die unabhängige Sicherheitsprüfung nicht aus, daher ist {{leg}} dieses Geschäfts hier nicht geprüft und das Geschäft wird zurückgehalten. Ausgewählte Tokens können hier weiter genutzt werden; für andere Tokens nutze die Hauptseite, sobald sie wieder erreichbar ist."
     },
     "signing": {
       "intro_zero": "Sie bestätigen {{count}} Mal in Ihrer Wallet, in dieser Reihenfolge:",
@@ -5026,7 +5028,24 @@
       "agreedRates": "Vereinbarte Zinssätze im Zeitraum",
       "noWallets": "In diesem Browser wurde keine Wallet gefunden. Diese Kopie funktioniert mit einer Desktop-Wallet-Erweiterung oder auf dem Telefon im eigenen Browser Ihrer Wallet-App: Kopieren Sie diesen Link und öffnen Sie ihn dort.",
       "copyLink": "Diesen Link kopieren",
-      "linkCopied": "Link kopiert"
+      "linkCopied": "Link kopiert",
+      "readsWallet": "Abfragen auf {{chain}} gehen zuerst an deine Wallet. Was deine Wallet nicht beantworten kann, geht an einen öffentlichen Endpunkt ({{host}}), der sieht, was du abfragst.",
+      "readsPublic": "Abfragen auf {{chain}} gehen an einen öffentlichen Endpunkt ({{host}}), der sieht, was du abfragst. Verbinde eine Wallet auf {{chain}}, um über deine Wallet abzufragen.",
+      "readsMixed": "Einige Abfragen auf {{chain}} hat ein öffentlicher Endpunkt ({{host}}) beantwortet, weil deine Wallet sie nicht beantworten konnte. Frage sie über deine Wallet erneut ab, bevor du etwas signierst.",
+      "readAgain": "Über deine Wallet neu abfragen",
+      "walletNotReading": "Verbinde vor dem Signieren deine Wallet in diesem Netzwerk, damit diese Kopie die Werte über sie abfragt.",
+      "figuresFromPublic": "Einige Werte in diesem Netzwerk wurden von einem öffentlichen Endpunkt abgefragt, nicht von deiner Wallet. Nutze oben auf der Seite „Über deine Wallet neu abfragen“, prüfe die Werte und versuche es erneut.",
+      "formReset": "Die Zahlen wurden über die neue Quelle neu gelesen, daher wurde dieses Formular zurückgesetzt. Prüfen Sie die Zahlen und füllen Sie es erneut aus.",
+      "readsOther": "Lesevorgänge auf {{chain}} für diese Seite gingen an einen öffentlichen Endpunkt ({{host}}), der sieht, was Sie nachschlagen.",
+      "figuresReadAgain": "Die Zahlen wurden neu gelesen; beginnen Sie diesen Schritt erneut.",
+      "standingApproval": "Ein Schritt wurde gestoppt, als die Zahlen neu gelesen wurden, bevor er seine Freigabe von {{token}} für die Plattform zurücksetzen konnte. Diese Freigabe beträgt jetzt {{amount}}.",
+      "standingApprovalUnread": "Ein Schritt wurde gestoppt, als die Zahlen neu gelesen wurden, bevor er seine Freigabe von {{token}} für die Plattform zurücksetzen konnte. Die Freigabe konnte gerade nicht gelesen werden; prüfen Sie sie in Ihrer Wallet.",
+      "standingApprovalZero": "Ein Schritt wurde beim erneuten Lesen der Zahlen angehalten, bevor er seine Freigabe von {{token}} für die Plattform zurücksetzen konnte. Diese Freigabe liest sich gerade als null, aber eine noch nicht abgeschlossene Transaktion könnte sie noch setzen. Prüfe sie in deiner Wallet, bevor du diesen Hinweis schließt.",
+      "standingApprovalDismiss": "Schließen",
+      "standingApprovalSwitch": "Wechseln Sie Ihre Wallet zu {{chain}}, um sie zu entfernen.",
+      "standingApprovalRemove": "Diese Freigabe entfernen",
+      "standingApprovalKeep": "Behalten",
+      "standingApprovalRemoving": "Wird entfernt…"
     }
   },
   "contractError": {

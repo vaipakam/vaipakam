@@ -28,6 +28,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import { copy } from '../content/copy';
 import {
   fetchTokenSecurity,
+  gateUnknownText,
   needsSecurityCheck,
   useTokenSecurity,
   verdictFingerprint,
@@ -194,7 +195,7 @@ export async function assertTokenScreenLive(opts: {
       // invalidate would keep the stale pass readable while the refetch is
       // in flight.
       void opts.queryClient.resetQueries({ queryKey: cacheKey });
-      throw new Error(copy.tokenSecurity.gateUnknown(leg));
+      throw new Error(gateUnknownText(leg));
     }
     if (v.kind === 'warn' && verdictFingerprint(v) !== opts.reviewed[key]) {
       opts.queryClient.setQueryData(cacheKey, v);

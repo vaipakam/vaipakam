@@ -240,7 +240,9 @@
       "tierHeld": "Ses pools mesurent le niveau {{measured}}, mais le plafond de confiance de la plateforme pour ce jeton est le niveau {{confirmed}} : le niveau le plus bas s’applique donc.",
       "tierConfidenceHelp": "Niveau de confiance : acquis grâce à des relevés de profondeur enregistrés on-chain chaque heure (sur Ethereum, au moins toutes les 3 heures une fois acquis, ou toutes les 4 quand le gas est très élevé). Le keeper peut le maintenir plus bas immédiatement, jamais le relever.",
       "tierUnread": "Nous n’avons pas pu lire le niveau de liquidité de ce jeton pour l’instant.",
-      "rankLine": "Classé n° {{rank}} par taille de marché dans la liste {{source}} du {{date}}. Données de {{source}}."
+      "rankLine": "Classé n° {{rank}} par taille de marché dans la liste {{source}} du {{date}}. Données de {{source}}.",
+      "copyNotRun": "Cette copie n’exécute pas la vérification de sécurité indépendante : ce jeton n’est donc pas vérifié ici. Les jetons sélectionnés restent utilisables ici ; pour les autres jetons, utilisez le site principal quand il sera de retour.",
+      "copyGateNotRun": "Cette copie n’exécute pas la vérification de sécurité indépendante : {{leg}} de cette opération n’est donc pas vérifié ici et l’opération est retenue. Les jetons sélectionnés restent utilisables ici ; pour les autres jetons, utilisez le site principal quand il sera de retour."
     },
     "signing": {
       "intro_zero": "Vous confirmerez {{count}} fois dans votre wallet, dans cet ordre :",
@@ -5026,7 +5028,24 @@
       "agreedRates": "Taux convenus sur la période",
       "noWallets": "Aucun portefeuille n’a été trouvé dans ce navigateur. Cette copie fonctionne avec une extension de portefeuille de bureau, ou sur un téléphone dans le navigateur intégré de votre application de portefeuille : copiez ce lien et ouvrez-le là.",
       "copyLink": "Copier ce lien",
-      "linkCopied": "Lien copié"
+      "linkCopied": "Lien copié",
+      "readsWallet": "Les lectures sur {{chain}} passent d’abord par votre portefeuille. Ce à quoi votre portefeuille ne peut pas répondre passe par un point d’accès public ({{host}}), qui voit ce que vous consultez.",
+      "readsPublic": "Les lectures sur {{chain}} passent par un point d’accès public ({{host}}), qui voit ce que vous consultez. Connectez un portefeuille sur {{chain}} pour lire via votre portefeuille.",
+      "readsMixed": "Certaines lectures sur {{chain}} ont reçu leur réponse d’un point d’accès public ({{host}}), car votre portefeuille n’a pas pu y répondre. Relisez-les via votre portefeuille avant de signer quoi que ce soit.",
+      "readAgain": "Relire via votre portefeuille",
+      "walletNotReading": "Avant de signer, connectez votre portefeuille sur ce réseau pour que cette copie lise les montants à travers lui.",
+      "figuresFromPublic": "Certains montants sur ce réseau ont été lus depuis un point d’accès public, et non depuis votre portefeuille. Utilisez « Relire via votre portefeuille » en haut de la page, vérifiez les montants, puis réessayez.",
+      "formReset": "Les chiffres ont été relus via la nouvelle source, ce formulaire a donc été réinitialisé. Vérifiez les chiffres et remplissez-le à nouveau.",
+      "readsOther": "Les lectures sur {{chain}} pour cette page sont passées par un point d’accès public ({{host}}), qui voit ce que vous consultez.",
+      "figuresReadAgain": "Les chiffres ont été relus ; recommencez cette étape.",
+      "standingApproval": "Une étape a été arrêtée quand les chiffres ont été relus, avant de pouvoir rétablir son approbation de {{token}} pour la plateforme. Cette approbation est maintenant de {{amount}}.",
+      "standingApprovalUnread": "Une étape a été arrêtée quand les chiffres ont été relus, avant de pouvoir rétablir son approbation de {{token}} pour la plateforme. L'approbation n'a pas pu être lue pour l'instant ; vérifiez-la dans votre portefeuille.",
+      "standingApprovalZero": "Une étape a été arrêtée lors de la nouvelle lecture des chiffres, avant de pouvoir rétablir son approbation de {{token}} pour la plateforme. Cette approbation se lit à zéro pour l’instant, mais une transaction pas encore confirmée pourrait encore la fixer. Vérifiez-la dans votre portefeuille avant de fermer cet avis.",
+      "standingApprovalDismiss": "Fermer",
+      "standingApprovalSwitch": "Passez votre portefeuille sur {{chain}} pour la retirer.",
+      "standingApprovalRemove": "Retirer cette approbation",
+      "standingApprovalKeep": "La conserver",
+      "standingApprovalRemoving": "Retrait…"
     }
   },
   "contractError": {
