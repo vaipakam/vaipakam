@@ -1230,7 +1230,7 @@ function saveAccess(account: Address, value?: PendingAccess) {
     else accessMemory.delete(key)
   }
 }
-async function checkPending(
+export async function checkPending(
   account: Address,
   provider: EIP1193Provider,
   blockNumber: bigint,

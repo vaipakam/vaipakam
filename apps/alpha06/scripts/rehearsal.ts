@@ -1,3 +1,4 @@
+import {checkAccess} from './access.ts'
 import {items} from './items.ts'
 import { confirmations } from '../src/confirmations.ts'
 import { changedRows } from '../src/marketChanges.ts'
@@ -90,6 +91,9 @@ export async function run(url: string, browser?: Visit) {
     const base = await c.getBlock({ blockTag: 'latest' })
     if (tip.number > base.number) await call('anvil_mine', ['0x' + (tip.number - base.number).toString(16), '0xa'])
   }
+  const accessBranch = await call("evm_snapshot")
+  await checkAccess(await connect(accounts[1]))
+  await restore(accessBranch)
   const assetBranch=await call("evm_snapshot")
   await items(await connect(accounts[0]),await connect(accounts[2]),visit)
   await restore(assetBranch)

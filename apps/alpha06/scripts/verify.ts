@@ -1,3 +1,4 @@
+import {settings} from '../src/marketSettings.ts'
 import {collections} from '../src/collectibles.ts'
 import {erc721Abi} from 'viem'
 import assert from 'node:assert/strict'
@@ -82,6 +83,9 @@ export async function verified(browser: Visit, ...args: Parameters<Visit>) {
       assert.equal(caps.maxNewExpiry, end)
       break
     }
+    case 'marketAccess':
+      assert.equal((await settings(account,provider)).strict,true)
+      break
     case 'positions': {
       const config = (await snapshot(position)).group?.instructions
       assert.equal(config?.topUpTriggerHf, units('1.2'))

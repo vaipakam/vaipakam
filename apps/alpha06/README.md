@@ -71,3 +71,7 @@ On an eligible pair, open a funded rule under Auto-lend and choose Instant lendi
 In Borrow → Best match enter a date, amount, collateral and maximum APR. Check instant rate searches the first 256 funded balances and up to 48 compatible rules by floor. One consenting rule must cover the full amount. The reviewed rate becomes the ceiling and the entire collateral entry is pledged. Available vault funds are used before wallet funds. A token approval can remain after a failed transaction. A posted request or a direct route requires a separate choice.
 
 See [regression suites and the Anvil rehearsal](TESTING.md).
+
+### Market access
+
+Connect a wallet and open Portfolio → Account protection → Market access. The panel reads the effective tier, saved tier, enforcement switch and Strict mode on the selected network. Raising the tier and turning off Strict mode can have waiting periods. Refresh after the displayed time to verify activation. Review each change separately. Use the token-pair scan or enter the collection and token number for a supported NFT to revoke high-risk consent. These checks cover supported markets only. Grant individual permissions in the market review.

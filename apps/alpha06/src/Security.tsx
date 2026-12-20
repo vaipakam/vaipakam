@@ -1,4 +1,5 @@
-import {network} from './chains.ts'
+import { MarketAccess } from './MarketAccess.tsx'
+import { network } from './chains.ts'
 import { useWalletProvider } from './walletContext.ts'
 import { useEffect, useState } from 'react'
 import { isAddress, isAddressEqual, zeroAddress, type Address } from 'viem'
@@ -10,6 +11,7 @@ import { stamp } from './rules.ts'
 import { security, setting, signProof, createVault, register, recoverTask, type Security } from './protection.ts'
 type Review = (task: Task) => void
 export function ProtectionCenter({ account, refresh }: { account: Address; refresh: () => void }) {
+  const [access, manage] = useState(false)
   const [open, show] = useState(false)
   return (
     <>
@@ -20,11 +22,24 @@ export function ProtectionCenter({ account, refresh }: { account: Address; refre
         <Workflow
           title="Account protection"
           close={() => {
+            manage(false)
             show(false)
             refresh()
           }}
         >
-          {(review) => <Center account={account} review={review} />}
+          {(review) =>
+            access ? (
+              <>
+                <button onClick={() => manage(false)}>← Account protection</button>
+                <MarketAccess account={account} review={review} />
+              </>
+            ) : (
+              <>
+                <button onClick={() => manage(true)}>Market access</button>
+                <Center account={account} review={review} />
+              </>
+            )
+          }
         </Workflow>
       )}
     </>

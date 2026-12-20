@@ -198,6 +198,7 @@ export async function direct(accounts: Address[], connect: (account: Address) =>
   assert.ok(await provider.request({ method: 'evm_revert', params: [branch] } as never))
   await visit('reserves', borrower, { id })
   await visit('limits', borrower, { id })
+  await visit('marketAccess', borrower)
   await visit('positions', borrower, { id })
   await refinance(
     { account: user, provider, pair, id, borrower: true },

@@ -462,6 +462,21 @@ export async function visit(
         await see('Loan repaid')
         assert.equal(tx.length, 2)
       },
+      async marketAccess() {
+        await mobile()
+        await click('Account protection')
+        await click('Market access', dialog)
+        await see('Strict mode · Off', dialog)
+        await width()
+        await click('Turn on Strict mode', dialog)
+        await click('Back', dialog)
+        assert.equal(tx.length, 0)
+        await click('Turn on Strict mode', dialog)
+        await agree('Confirm in wallet')
+        await see('Strict mode · On', dialog)
+        assert.equal(tx.length, 1)
+        await width()
+      },
       async positions() {
         await mobile()
         await click('Exact amounts')

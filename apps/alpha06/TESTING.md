@@ -214,3 +214,9 @@ Refuse a protected Ready limit below principal for either side before approvals.
 - Transfer an open NFT position and verify the new holder can still cancel after expiry. Compare recorded closing payments, held proceeds and surplus with the claim view. A failed read must block confirmation. Include a 78-digit token ID and reject overflow.
 - Check the language cookie across subdomains, the delayed transition between holder roles, and the original rental buffer after a configuration change.
 - Compare the estimated rental refund with the subsequent borrower claim on the fork, including the minimum charge for an immediate return.
+
+## Market access
+
+- Run test:access for tier transitions, stale terms, Strict mode expiry and variable cooldowns.
+- The isolated fork raises and lowers a tier, refuses stale and duplicate changes, checks Strict mode through its delayed disable, and revokes NFT consent. The mobile browser opens Portfolio → Account protection → Market access, backs out without a transaction, then enables Strict mode and checks the receipt state before rollback.
+- With a connected wallet verify network, account, enforcement and saved permissions. Failed reads must not present default choices. Refresh after a waiting period. Keep live permissions unchanged during smoke checks.
