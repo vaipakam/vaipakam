@@ -7,6 +7,7 @@ import {BasketOfferFacet} from "../src/facets/BasketOfferFacet.sol";
 import {BasketMatchFacet} from "../src/facets/BasketMatchFacet.sol";
 import {BasketSlotMatchFacet} from "../src/facets/BasketSlotMatchFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
+import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
@@ -242,6 +243,30 @@ contract BasketMatchTest is SetupTest {
         vm.prank(matcher);
         vm.expectPartialRevert(LibLoanCollateral.BasketNotSupported.selector);
         OfferMatchFacet(address(diamond)).matchOffers(lId, B_OFFER);
+    }
+
+    /// @notice Ruling condition 2: the ordinary match preview refuses a
+    ///         basket offer by name, as the ordinary match does.
+    function test_singleMatchPreviewRefusesBaskets() public {
+        uint256 lId = _postLender();
+        _seedBorrower(mockCollateralERC20, 1_000 ether);
+        _aged();
+        vm.expectPartialRevert(LibLoanCollateral.BasketNotSupported.selector);
+        OfferMatchFacet(address(diamond)).previewMatch(lId, B_OFFER, matcher, matcher);
+    }
+
+    /// @notice Ruling condition 2: the ordinary accept preview refuses a
+    ///         basket offer by name: its collateral read refuses one, as the
+    ///         ordinary accept's offer check does.
+    function test_singleAcceptPreviewRefusesBaskets() public {
+        uint256 lId = _postLender();
+        _aged();
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibLoanCollateral.BasketNotSupported.selector, OfferPreviewFacet.previewAccept.selector
+            )
+        );
+        OfferPreviewFacet(address(diamond)).previewAccept(lId, borrower);
     }
 
     /// @notice The matching switch off refuses the entry and the preview
