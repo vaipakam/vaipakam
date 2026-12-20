@@ -5,8 +5,6 @@ import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibSwap} from "../libraries/LibSwap.sol";
 import {LibDelivery} from "../libraries/LibDelivery.sol";
-import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
-import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibForcedSalePlan} from "../libraries/LibForcedSalePlan.sol";
 import {LibForcedSaleSplit} from "../libraries/LibForcedSaleSplit.sol";
@@ -14,7 +12,6 @@ import {LibForcedSaleBook} from "../libraries/LibForcedSaleBook.sol";
 import {LibBasketSale} from "../libraries/LibBasketSale.sol";
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
-import {IBasketLienHost} from "../interfaces/IBasketLienHost.sol";
 import {IBasketSaleEvents} from "../interfaces/IBasketSaleEvents.sol";
 import {LibBasketLegSale} from "../libraries/LibBasketLegSale.sol";
 import {ForcedSaleFacet} from "./ForcedSaleFacet.sol";
@@ -345,7 +342,7 @@ contract BasketSaleFacet is IVaipakamErrors, IBasketSaleEvents {
         // A reward books nobody by what arrives (LibDelivery outcome 3).
         if (sp.bonus > 0) LibDelivery.pushOut(loan.principalAsset, j.keeper, sp.bonus);
         (out.lenderPaid, out.borrowerExtra, out.treasuryInterest) = LibForcedSaleBook.bookTerminal(s, j.loanId, loan, sp);
-        address holder = _returnInKind(s, j.loanId, loan);
+        address holder = LibBasketLegSale.returnInKind(s, j.loanId, loan);
         emit BasketSaleSettled(
             j.loanId,
             j.kind,
@@ -360,34 +357,5 @@ contract BasketSaleFacet is IVaipakamErrors, IBasketSaleEvents {
             j.keeper,
             holder
         );
-    }
-
-    /// @dev What is left of every leg goes, released from the lien, to the
-    ///      borrower position holder's vault; the leg record then holds
-    ///      nothing. The borrower's collateral claim row is written claimed
-    ///      (nothing is left to claim in kind; the extra is paid from the
-    ///      surplus row on its own), with its claimant marker, as a
-    ///      single-asset terminal sale writes it.
-    function _returnInKind(LibVaipakam.Storage storage s, uint256 loanId, LibVaipakam.Loan storage loan)
-        private
-        returns (address holder)
-    {
-        holder = LibPositionNFT.ownerOf(loan.borrowerTokenId);
-        LibVaipakam.BasketLeg[] memory left = LibLoanCollateral.legs(loan);
-        LibFacet.crossFacetCall(abi.encodeCall(IBasketLienHost.returnBasketLegsInKind, (loanId, holder)), bytes4(0));
-        for (uint256 i; i < left.length; ++i) {
-            if (left[i].amount == 0) continue;
-            LibLoanCollateral.reduceLeg(loan, i, left[i].amount);
-            emit BasketLegReturned(loanId, left[i].asset, left[i].amount, holder);
-        }
-        s.borrowerClaims[loanId] = LibVaipakam.ClaimInfo({
-            asset: address(0),
-            amount: 0,
-            assetType: LibVaipakam.AssetType.ERC20,
-            tokenId: 0,
-            quantity: 0,
-            claimed: true
-        });
-        LibSanctionedLock.recordFrozenClaimantForLoan(s, loan, false);
     }
 }

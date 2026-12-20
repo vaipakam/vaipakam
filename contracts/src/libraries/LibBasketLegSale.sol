@@ -9,6 +9,7 @@ import {LibSaleSizing} from "./LibSaleSizing.sol";
 import {LibSanctionedLock} from "./LibSanctionedLock.sol";
 import {LibFacet} from "./LibFacet.sol";
 import {LibBasketSale} from "./LibBasketSale.sol";
+import {LibPositionNFT} from "./LibPositionNFT.sol";
 import {IBasketLienHost} from "../interfaces/IBasketLienHost.sol";
 import {IBasketSaleEvents} from "../interfaces/IBasketSaleEvents.sol";
 
@@ -95,5 +96,38 @@ library LibBasketLegSale {
         emit IBasketSaleEvents.BasketLegSold(
             j.loanId, lp.asset, s.userVaipakamVaults[loan.borrower], amount, got, lp.floorBps, j.kind
         );
+    }
+
+    /// @notice What is left of every leg goes, released from the lien, to the
+    ///         borrower position holder's vault, with one
+    ///         {IBasketSaleEvents.BasketLegReturned} per leg; the leg record
+    ///         then holds nothing. The borrower's collateral claim row is
+    ///         written claimed (nothing is left to claim in kind; any extra of
+    ///         the lending asset is paid from the surplus row on its own), with
+    ///         its claimant marker, as a single-asset terminal sale writes it.
+    ///         The one in-kind return of every basket step that closes the
+    ///         loan (the close-outs and the holder's full swap-to-repay).
+    /// @return holder The borrower position's holder the legs went to.
+    function returnInKind(LibVaipakam.Storage storage s, uint256 loanId, LibVaipakam.Loan storage loan)
+        internal
+        returns (address holder)
+    {
+        holder = LibPositionNFT.ownerOf(loan.borrowerTokenId);
+        LibVaipakam.BasketLeg[] memory left = LibLoanCollateral.legs(loan);
+        LibFacet.crossFacetCall(abi.encodeCall(IBasketLienHost.returnBasketLegsInKind, (loanId, holder)), bytes4(0));
+        for (uint256 i; i < left.length; ++i) {
+            if (left[i].amount == 0) continue;
+            LibLoanCollateral.reduceLeg(loan, i, left[i].amount);
+            emit IBasketSaleEvents.BasketLegReturned(loanId, left[i].asset, left[i].amount, holder);
+        }
+        s.borrowerClaims[loanId] = LibVaipakam.ClaimInfo({
+            asset: address(0),
+            amount: 0,
+            assetType: LibVaipakam.AssetType.ERC20,
+            tokenId: 0,
+            quantity: 0,
+            claimed: true
+        });
+        LibSanctionedLock.recordFrozenClaimantForLoan(s, loan, false);
     }
 }

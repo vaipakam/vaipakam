@@ -77,6 +77,7 @@ import {BasketLiquidationFacet} from "../src/facets/BasketLiquidationFacet.sol";
 import {BasketReduceFacet} from "../src/facets/BasketReduceFacet.sol";
 import {BasketOpenSaleFacet} from "../src/facets/BasketOpenSaleFacet.sol";
 import {BasketOpenStepFacet} from "../src/facets/BasketOpenStepFacet.sol";
+import {BasketHolderStepFacet} from "../src/facets/BasketHolderStepFacet.sol";
 import {OfferMutateFacet} from "../src/facets/OfferMutateFacet.sol";
 import {PrepayListingFacet} from "../src/facets/PrepayListingFacet.sol";
 import {NFTPrepayListingFacet} from "../src/facets/NFTPrepayListingFacet.sol";
@@ -497,7 +498,7 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
     // Diamond-only hosts, moved off OfferPreviewFacet for EIP-170 room. Same
     // selectors (Replace onto the new address); refreshed with the creators,
     // the mutator, loan creation and OfferPreviewFacet.
-    uint256 public constant EXPECTED_FACETS = 176;
+    uint256 public constant EXPECTED_FACETS = 177;
 
     /// @notice #1566 slice 3 - the target Diamond predates the fill lock; see
     ///         {_requireSlice3Diamond}.
@@ -1880,6 +1881,12 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
             "basketOpenStepFacet",
             ArtifactDeploy.deploy(type(BasketOpenStepFacet).name),
             _getBasketOpenStepSelectors()
+        );
+        // #4537 part C3b — the basket steps the holder chooses.
+        items[176] = Item(
+            "basketHolderStepFacet",
+            ArtifactDeploy.deploy(type(BasketHolderStepFacet).name),
+            _getBasketHolderStepSelectors()
         );
         items[26] = Item("rewardReporterFacet", ArtifactDeploy.deploy(type(RewardReporterFacet).name), _getRewardReporterSelectors());
         // #1222 M3 B3 — `getChainRecycledLedger` /

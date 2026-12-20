@@ -93,6 +93,7 @@ export interface DeploymentFacets {
   basketReduceFacet?: HexAddress;
   basketOpenSaleFacet?: HexAddress;
   basketOpenStepFacet?: HexAddress;
+  basketHolderStepFacet?: HexAddress;
   basketMatchFacet?: HexAddress;
   basketSlotMatchFacet?: HexAddress;
   offerCreateFacet?: HexAddress;
