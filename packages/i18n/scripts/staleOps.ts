@@ -31,12 +31,21 @@ export interface SourceRecord {
   readonly $comment?: string;
   /** Source file name (relative to the record's folder) → git blob id. */
   readonly sources: Record<string, string>;
+  /**
+   * Translated file name (relative to the record's folder) → git blob id
+   * of that file as the recording run left it. A later run compares a
+   * translation with this to tell a hand edit from the run's own output,
+   * including output a pending pull request carries that is not yet in
+   * the history.
+   */
+  readonly translations?: Record<string, string>;
 }
 
 const COMMENT =
   'Written by the translation scripts (--stale). Each entry is the git blob of an English source ' +
   'at the last run that translated every target language; the next run retranslates what changed ' +
-  'since. Do not edit by hand.';
+  'since. Each translations entry is the git blob of a translated file as that run left it, so a ' +
+  'later change to it is known as a hand edit. Do not edit by hand.';
 
 export function readSourceRecord(file: string): SourceRecord | null {
   if (!fs.existsSync(file)) return null;
@@ -47,12 +56,25 @@ export function readSourceRecord(file: string): SourceRecord | null {
   return raw;
 }
 
-/** Record `blob` for `name`, keeping the other entries. */
-export function writeSourceRecord(file: string, name: string, blob: string): void {
+/**
+ * Record `blob` for `name`, keeping the other entries, and the blob of
+ * each translated file in `translations` (name → path on disk) as it is now.
+ */
+export function writeSourceRecord(
+  file: string,
+  name: string,
+  blob: string,
+  translations: Record<string, string> = {},
+): void {
   const prior = readSourceRecord(file);
-  const sources = { ...(prior?.sources ?? {}), [name]: blob };
-  const sorted = Object.fromEntries(Object.entries(sources).sort(([a], [b]) => a.localeCompare(b)));
-  writeFileAtomic(file, JSON.stringify({ $comment: COMMENT, sources: sorted }, null, 2) + '\n');
+  const sorted = (r: Record<string, string>) =>
+    Object.fromEntries(Object.entries(r).sort(([a], [b]) => a.localeCompare(b)));
+  const sources = sorted({ ...(prior?.sources ?? {}), [name]: blob });
+  const written = Object.fromEntries(Object.entries(translations).map(([n, f]) => [n, gitBlobOf(f)]));
+  const kept = sorted({ ...(prior?.translations ?? {}), ...written });
+  const body: Record<string, unknown> = { $comment: COMMENT, sources };
+  if (Object.keys(kept).length > 0) body.translations = kept;
+  writeFileAtomic(file, JSON.stringify(body, null, 2) + '\n');
 }
 
 /** The git blob id of a file's current content (`git hash-object`). */
@@ -250,4 +272,29 @@ export function fileWhenSourceWas(blob: string, sourceFile: string, file: string
   } catch {
     return null;
   }
+}
+
+/**
+ * A translated file as the last recording run left it: the blob the
+ * record names for it when this clone has that blob, else the file as it
+ * stood in the history where the source was `sourceBlob`
+ * (`fileWhenSourceWas`). '' when the file did not exist then; null when
+ * neither can be read.
+ */
+export function translationWhenRecorded(
+  record: SourceRecord | null,
+  name: string,
+  sourceBlob: string,
+  sourceFile: string,
+  file: string,
+): string | null {
+  const blob = record?.translations?.[name];
+  if (blob) {
+    try {
+      return gitBlobText(blob, path.dirname(file));
+    } catch {
+      // Not in this clone: fall back to the history.
+    }
+  }
+  return fileWhenSourceWas(sourceBlob, sourceFile, file);
 }

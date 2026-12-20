@@ -15,8 +15,11 @@ import {
   editedLeaves,
   fileWhenSourceWas,
   pruneTo,
+  readSourceRecord,
   referenceFor,
+  translationWhenRecorded,
   withoutLeaves,
+  writeSourceRecord,
 } from '../scripts/staleOps.ts';
 import { joinSegments, segmentProblems, segments, unwrap } from '../scripts/translate-guides.ts';
 
@@ -75,6 +78,42 @@ test('fileWhenSourceWas reads a translation as it stood at the recorded English'
   assert.equal(fileWhenSourceWas(recorded, en, de), '{"a":"eins"}');
   assert.equal(fileWhenSourceWas(recorded, en, fr), '');
   assert.equal(fileWhenSourceWas('0'.repeat(40), en, de), null);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('translationWhenRecorded prefers the blob the record names, so carried bot output is not a hand edit', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'i18n-rec-'));
+  const g = (...a: string[]) =>
+    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: dir, encoding: 'utf8' }).trim();
+  g('init', '-q');
+  const en = path.join(dir, 'en.json');
+  const de = path.join(dir, 'de.json');
+  const rec = path.join(dir, 'translation-source.json');
+  fs.writeFileSync(en, '{"a":"two"}');
+  fs.writeFileSync(de, '{"a":"alt"}');
+  g('add', 'en.json', 'de.json');
+  g('commit', '-qm', 'main');
+  // A run translates "two" and records both files; the output is
+  // committed on another branch only (a pending pull request).
+  fs.writeFileSync(de, '{"a":"zwei"}');
+  writeSourceRecord(rec, 'en.json', g('hash-object', en), { 'de.json': de });
+  g('checkout', '-qb', 'bot');
+  g('add', '.');
+  g('commit', '-qm', 'bot');
+  // The next run starts from main with the record carried over.
+  const record = readSourceRecord(rec);
+  assert.equal(record?.translations?.['de.json'], g('hash-object', de));
+  g('checkout', '-q', '-');
+  const blob = record!.sources['en.json'];
+  // The record's blob wins over main's history (which has "alt").
+  assert.equal(translationWhenRecorded(record, 'de.json', blob, en, de), '{"a":"zwei"}');
+  // No translations entry: the history decides, as before.
+  assert.equal(translationWhenRecorded({ sources: record!.sources }, 'de.json', blob, en, de), '{"a":"alt"}');
+  // An entry this clone lacks falls back to the history too.
+  assert.equal(
+    translationWhenRecorded({ sources: record!.sources, translations: { 'de.json': '1'.repeat(40) } }, 'de.json', blob, en, de),
+    '{"a":"alt"}',
+  );
   fs.rmSync(dir, { recursive: true, force: true });
 });
 

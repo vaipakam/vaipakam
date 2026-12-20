@@ -93,12 +93,12 @@ import {
   changedLeaves,
   chunkBundle,
   editedLeaves,
-  fileWhenSourceWas,
   gitBlobOf,
   gitBlobText,
   pruneTo,
   readSourceRecord,
   referenceFor,
+  translationWhenRecorded,
   withoutLeaves,
   writeSourceRecord,
 } from './staleOps.ts';
@@ -432,6 +432,16 @@ async function main() {
   const reorder = args.includes('--reorder');
   const recordFile = path.resolve(LOCALES_DIR, '..', 'translation-source.json');
   const recordName = path.relative(path.dirname(recordFile), enPath);
+  /** Every translated locale file, by its name in the record. */
+  const localeFiles = (): Record<string, string> =>
+    Object.fromEntries(
+      fs
+        .readdirSync(LOCALES_DIR)
+        .filter((f) => f.endsWith('.json') && f !== path.basename(enPath))
+        .map((f) => path.join(LOCALES_DIR, f))
+        .map((f) => [path.relative(path.dirname(recordFile), f), f]),
+    );
+  const record = () => writeSourceRecord(recordFile, recordName, gitBlobOf(enPath), localeFiles());
   const policyArg = readFlagValue('--policy');
   const policyPath = policyArg
     ? path.resolve(process.env.INIT_CWD ?? process.cwd(), policyArg)
@@ -493,7 +503,7 @@ async function main() {
   const job = jobOptionsFromArgs(args, { model: DEFAULT_MODEL });
 
   if (recordOnly) {
-    writeSourceRecord(recordFile, recordName, gitBlobOf(enPath));
+    record();
     console.log(`Recorded the current ${recordName} as translated in ${recordFile}.`);
     return;
   }
@@ -512,9 +522,9 @@ async function main() {
   let changed: Bundle = {};
   /** The English blob the record names, when there is one. */
   let recordedBlob: string | undefined;
+  const sourceRecord = stale ? readSourceRecord(recordFile) : null;
   if (stale) {
-    const record = readSourceRecord(recordFile);
-    const blob = record?.sources[recordName];
+    const blob = sourceRecord?.sources[recordName];
     recordedBlob = blob;
     if (blob) {
       const before = JSON.parse(gitBlobText(blob, LOCALES_DIR)) as Bundle;
@@ -533,8 +543,10 @@ async function main() {
 
   /**
    * The changed English keys a locale already carries a new translation
-   * for: its value differs from (or was absent in) the locale file as it
-   * stood at the recorded point. That is a person who translated the
+   * for: its value differs from (or was absent in) the locale file as the
+   * recording run left it (its blob in the record, so a pending pull
+   * request's carried output counts as the run's own; else the history at
+   * the recorded English). That is a person who translated the
    * string with the English change, usually in the same pull request, and
    * a run keeps their text instead of translating it again. Empty when the
    * history cannot show that point (the run then retranslates, as before,
@@ -545,7 +557,14 @@ async function main() {
     if (!hasChanged || !recordedBlob) return {};
     const cached = keptByHand.get(code);
     if (cached) return cached;
-    const then = fileWhenSourceWas(recordedBlob, enPath, path.join(LOCALES_DIR, `${code}.json`));
+    const file = path.join(LOCALES_DIR, `${code}.json`);
+    const then = translationWhenRecorded(
+      sourceRecord,
+      path.relative(path.dirname(recordFile), file),
+      recordedBlob,
+      enPath,
+      file,
+    );
     let kept: Bundle = {};
     if (then === null) {
       console.log(`${code}: the history does not show the recorded point; changed keys are translated again.`);
@@ -683,7 +702,7 @@ async function main() {
     }
     if (missingOnly) {
       console.log('Every translated locale already covers en.json. Nothing to fill.');
-      if (stale) writeSourceRecord(recordFile, recordName, gitBlobOf(enPath));
+      if (stale) record();
       return;
     }
     console.log('No locales to translate. Pass `--all` to retranslate everything,');
@@ -999,7 +1018,7 @@ async function main() {
     // Every locale now carries the current English: the next run compares
     // against it. Not written after a failure, so the failed locales'
     // changes are found again.
-    writeSourceRecord(recordFile, recordName, gitBlobOf(enPath));
+    record();
     console.log(`recorded ${recordName} as translated (${path.basename(recordFile)}).`);
   }
   if (failed.length > 0 || unreadable.length > 0 || preExisting.size > 0) {
