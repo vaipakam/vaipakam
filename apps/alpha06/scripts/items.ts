@@ -1,3 +1,5 @@
+import { itemBalance, withdrawItem } from '../src/itemVault.ts'
+import { erc721Abi } from 'viem'
 import assert from 'node:assert/strict'
 import { parseAbi, parseEventLogs, parseEther, type Address, type EIP1193Provider } from 'viem'
 import { assets } from '../src/model.ts'
@@ -13,8 +15,9 @@ import {
   type Offer,
 } from '../src/protocol.ts'
 import { settlement, settle, collections, collectible, checkItem, submitItem } from '../src/collectibles.ts'
-type Actor = { account: Address; provider: EIP1193Provider }
-export async function items(a: Actor, b: Actor) {
+import type { Visit } from './direct.ts'
+type Actor = Parameters<Visit>[1]
+export async function items(a: Actor, b: Actor, visit: Visit) {
   const mint = parseAbi(['function mint(address,uint256)'])
   const { client } = clients(a.provider, a.account)
   const mine = () => a.provider.request({ method: 'anvil_mine', params: ['0x4', '0x15180'] } as never)
@@ -49,16 +52,17 @@ export async function items(a: Actor, b: Actor) {
         await mine()
       }
     }
+    await visit(rent ? 'rentalListing' : 'nftRequest', a, { id: Number(token) })
     await assert.rejects(checkItem(order, b.account, b.provider), /does not own/)
     const run = async ({ account, provider }: Actor, id?: bigint) => {
       const read = () => checkItem(order, account, provider, id)
       let review = await read()
       if (!review.approved) {
-        await submitItem(review, console.log)
+        await submitItem(review, console.log, Boolean(review.band?.outside))
         review = await read()
       }
       assert.ok(review.approved)
-      return client.getTransactionReceipt({ hash: await submitItem(review, console.log) })
+      return client.getTransactionReceipt({ hash: await submitItem(review, console.log, Boolean(review.band?.outside)) })
     }
     const posted = await run(a)
     const id = parseEventLogs({
@@ -104,6 +108,15 @@ export async function items(a: Actor, b: Actor) {
       args: [loanId],
     })) as { status: number }
     assert.equal(settled.status, 3)
+    const balance = await itemBalance(a.account, a.provider, collections[0], token)
+    assert.equal(balance.free, 1n)
+    await withdrawItem(balance, console.log)
+    assert.equal(
+      (
+        await client.readContract({ address: collections[0], abi: erc721Abi, functionName: 'ownerOf', args: [token] })
+      ).toLowerCase(),
+      a.account.toLowerCase(),
+    )
     console.log('Verified NFT', rent ? 'rental' : 'collateral')
   }
 }

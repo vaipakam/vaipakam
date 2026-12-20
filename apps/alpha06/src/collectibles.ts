@@ -11,6 +11,7 @@ import {
   sender,
   signAcceptance,
   type Offer,
+  type Review,
   type Progress,
 } from './protocol.ts'
 
@@ -77,6 +78,10 @@ export async function checkItem(order: Listing, account: Address, provider: EIP1
   const { access, fee } = await marketAccess(order.pair, account, provider)
   if (access.stop || access.setup || !fee) throw Error('Review market access and fees first.')
   const nft = order.pair.collectible!
+  const [mask, band] = nft.rent
+    ? ([0, undefined] as const)
+    : await read<[number, Review['band']]>('rateWarnings', assets.mUSDC, BigInt(order.days), BigInt(order.rate))
+  if (Boolean(mask) !== Boolean(band?.outside)) throw Error('Rate warning unavailable.')
   const [, buffer] = await read<[bigint, bigint]>('getRiskConfig')
   const share = await read<bigint>('getTreasuryFeeBps')
   const total = nft.rent ? (order.amount * BigInt(order.days) * (10000n + buffer)) / 10000n : order.amount
@@ -159,6 +164,7 @@ export async function checkItem(order: Listing, account: Address, provider: EIP1
     id,
     offer,
     params,
+    band,
     fee,
     share,
     buffer,
@@ -169,12 +175,15 @@ export async function checkItem(order: Listing, account: Address, provider: EIP1
   }
 }
 export type ItemReview = Awaited<ReturnType<typeof checkItem>>
-export async function submitItem(review: ItemReview, progress: Progress) {
+export async function submitItem(review: ItemReview, progress: Progress, acknowledge = false) {
+  if (acknowledge !== Boolean(review.band?.outside)) throw Error('Check the unusual annual rate.')
   const { account, provider, order, id, approved, offer, time } = review
   const nft = order.pair.collectible!
   const recheck = async () => {
     const fresh = await checkItem(order, account, provider, id)
     if (
+      fresh.band?.outside !== review.band?.outside ||
+      fresh.band?.termAverage1e18 !== review.band?.termAverage1e18 ||
       fresh.time > time + 300n ||
       fresh.time < time ||
       fresh.approved !== approved ||
@@ -194,9 +203,10 @@ export async function submitItem(review: ItemReview, progress: Progress) {
     if (nft.standard === 2) return send('setApprovalForAll', [diamond, true], nft.contract, erc1155Abi)
     return send('approve', [diamond, nft.token], nft.contract, erc721Abi)
   }
-  if (!offer) return send('createOffer', [review.params, time + 300n])
+  if (!offer)
+    return send('createOffer', [{ ...review.params, rateFarFromAverageAcknowledged: acknowledge }, time + 300n])
   const args = await signAcceptance(
-    { account, provider, trade: { ...order, lend: !nft.rent, collateral: 0n }, band: { outside: false } },
+    { account, provider, trade: { ...order, lend: !nft.rent, collateral: 0n }, band: { outside: acknowledge } },
     offer,
     time + 300n,
     progress,

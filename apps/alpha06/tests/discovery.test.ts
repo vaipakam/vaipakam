@@ -5,7 +5,7 @@ import { chains, tokens, configuredChain, destination } from '../src/chains.ts'
 import { snapshot, pairOf, marketPath } from '../src/model.ts'
 import { amounts, counters } from '../src/overview.ts'
 import { changedRows } from '../src/marketChanges.ts'
-import { heldLoans } from '../src/holders.ts'
+import { heldLoans, effectiveDate } from '../src/holders.ts'
 
 test('localized navigation, native variants and unknown locale fallback', () => {
   for (const language of languages) {
@@ -65,4 +65,9 @@ test('holder pages refuse wrong wallets and networks', async (t) => {
   assert.equal((await heldLoans(address, 97, signal)).length, 1)
   await assert.rejects(heldLoans(address, 84532, signal))
   await assert.rejects(heldLoans('0x' + 'b'.repeat(40), 97, signal))
+})
+test('effective maturity follows pause adjustments and never guesses a missing deadline', () => {
+  assert.equal(effectiveDate({ available: true, maturity: 990, pauseInForce: true }), 990000)
+  assert.equal(effectiveDate({ available: false, maturity: 990 }), undefined)
+  assert.equal(effectiveDate(), undefined)
 })

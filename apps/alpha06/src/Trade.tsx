@@ -157,7 +157,7 @@ export function Ticket({
           </button>
         ))}
       </div>
-      {lend && <a className="privateEntry" href={'#/portfolio/private/'+pair.id}>Lend privately to one wallet →</a>}
+      {lend && network.id===84532 && <a className="privateEntry" href={'#/portfolio/private/'+pair.id}>Lend privately to one wallet →</a>}
       <PairAccess key={pair.id + account} state={access} account={account} connect={connect} />
       <div className="switch section">
         {[true, false].map((x) => (

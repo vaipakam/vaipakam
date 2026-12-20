@@ -1,4 +1,4 @@
-import { heldLoans } from './holders.ts'
+import { effectiveDate, heldLoans } from './holders.ts'
 import { lazy } from 'react'
 const CancelItem = lazy(() => import('./Items.tsx').then((m) => ({ default: m.CancelItem })))
 const ManageItem = lazy(() => import('./Items.tsx').then((m) => ({ default: m.ManageItem })))
@@ -17,6 +17,14 @@ export function useNetworks(active: boolean, current: Feed | undefined, failed: 
     } catch {}
     return chains.map((n) => n.id)
   })
+  const [retry, tick] = useState(0)
+  useEffect(() => {
+    if (!failed || !active) return
+    const timer = setInterval(() => {
+      if (!document.hidden) tick((n) => n + 1)
+    }, 45000)
+    return () => clearInterval(timer)
+  }, [failed, active])
   useEffect(() => {
     if (!active) return
     const controller = new AbortController()
@@ -33,7 +41,7 @@ export function useNetworks(active: boolean, current: Feed | undefined, failed: 
           .catch(() => save(null))
       }
     return () => controller.abort()
-  }, [active, current?.time, failed])
+  }, [active, current?.time, failed, retry])
   const books: Books = []
   const states = chains.map((n) => {
     const feed = n.id === networkId ? current : others[n.id]
@@ -123,84 +131,83 @@ export function NetworkPositions({
 
   return (
     <section className="panel pad overview">
-      <h2>{alerts ? 'Upcoming deadlines on other networks' : 'Across test networks'}</h2>
+      <h2>{alerts ? 'Upcoming deadlines across networks' : 'Across test networks'}</h2>
       <p>
         The indexer checks this public wallet address on each network. Open a network to verify your current positions
         and claims. Deadlines below are estimates. Extensions and transfers may still be indexing.
       </p>
-      {data.states
-        .filter((n) => !alerts || n.id !== networkId)
-        .map((n) => {
-          const book = data.all.find((b) => b.id === n.id)?.feed.raw
-          const record = records[n.id]?.address === address ? records[n.id] : undefined
-          const owned =
-            record?.rows?.filter(
-              (l) =>
-                [l.borrowerCurrentOwner, l.lenderCurrentOwner].some((a) => a?.toLowerCase() === address) &&
-                (l.status === 'active' ||
-                  ((l.assetType || l.collateralAssetType) && ['repaid', 'defaulted'].includes(l.status))),
-            ) ?? []
-          const orders =
-            book?.offers.filter(
-              (o) =>
-                o.creator.toLowerCase() === address &&
-                o.status === 'active' &&
-                (!o.expiresAt || o.expiresAt > Date.now() / 1000),
-            ) ?? []
-          return (
-            <div key={n.id} className="netRow">
-              <div className="between">
-                <div>
-                  <Badge id={n.id} />
-                  <b>
-                    {record?.rows
-                      ? owned.length + ' positions'
-                      : record
-                        ? 'Positions unavailable'
-                        : 'Checking positions…'}{' '}
-                    · {book ? orders.length + ' orders' : 'Orders unavailable'}
-                  </b>{' '}
-                  <small>{n.state}</small>
-                </div>
-                <a href={marketLink(n.id, alerts ? 'activity/alerts' : 'portfolio')}>
-                  {n.id === networkId ? 'Selected' : 'Open →'}
-                </a>
+      {data.states.map((n) => {
+        const book = data.all.find((b) => b.id === n.id)?.feed.raw
+        const record = records[n.id]?.address === address ? records[n.id] : undefined
+        const owned =
+          record?.rows?.filter(
+            (l) =>
+              [l.borrowerCurrentOwner, l.lenderCurrentOwner].some((a) => a?.toLowerCase() === address) &&
+              (l.status === 'active' ||
+                ((l.assetType || l.collateralAssetType) && ['repaid', 'defaulted'].includes(l.status))),
+          ) ?? []
+        const orders = book?.offers.filter((o) => o.creator.toLowerCase() === address && o.status === 'active') ?? []
+        return (
+          <div key={n.id} className="netRow">
+            <div className="between">
+              <div>
+                <Badge id={n.id} />
+                <b>
+                  {record?.rows
+                    ? owned.length + ' positions'
+                    : record
+                      ? 'Positions unavailable'
+                      : 'Checking positions…'}{' '}
+                  · {book ? orders.length + ' orders' : 'Orders unavailable'}
+                </b>{' '}
+                <small>{n.state}</small>
               </div>
-              {owned.map((l) => {
-                const borrower = l.borrowerCurrentOwner.toLowerCase() === address
-                const end = (l.startTime + Number(l.durationDays) * 86400) * 1000
-                if (alerts && l.status === 'active' && (!borrower || end > Date.now() + 3 * 86400000)) return null
-                return (
-                  <div key={address + l.loanId}>
-                    <p>
-                      {l.status} ·{' '}
-                      {l.assetType ? (borrower ? 'Renting' : 'Rented out') : borrower ? 'Borrowed' : 'Lent'} · #
-                      {l.loanId} · {l.pair || l.lendingAsset} ·{' '}
-                      {Number.isFinite(end) ? new Date(end).toLocaleString() : 'Check deadline'}
-                    </p>
-                    {n.id === networkId &&
-                      !!(l.assetType || l.collateralAssetType) &&
-                      (borrower || l.status !== 'active') && (
-                        <ManageItem account={owner as Address} id={l.loanId} borrower={borrower} />
-                      )}
-                  </div>
-                )
-              })}
-              {orders
-                .filter((o) => o.assetType || o.collateralAssetType)
-                .map((o) => (
-                  <div key={o.offerId}>
-                    <p>
-                      {o.assetType ? 'Rental' : 'NFT collateral'} order #{o.offerId} ·{' '}
-                      {o.assetType ? o.lendingAsset : o.collateralAsset} #
-                      {o.assetType ? o.tokenId : o.collateralTokenId}
-                    </p>
-                    {n.id === networkId && <CancelItem account={owner as Address} id={o.offerId} />}
-                  </div>
-                ))}
+              <a href={marketLink(n.id, alerts ? 'activity/alerts' : 'portfolio')}>
+                {n.id === networkId ? 'Selected' : 'Open →'}
+              </a>
             </div>
-          )
-        })}
+            {owned.map((l) => {
+              const borrower = l.borrowerCurrentOwner.toLowerCase() === address
+              const end = effectiveDate(l.deadlines)
+              if (alerts && (l.status !== 'active' || (n.id === networkId && !l.assetType && !l.collateralAssetType)))
+                return null
+              if (
+                alerts &&
+                l.status === 'active' &&
+                (!borrower || (end !== undefined && end > Date.now() + 3 * 86400000))
+              )
+                return null
+              return (
+                <div key={address + l.loanId}>
+                  <p>
+                    {l.status} · {l.assetType ? (borrower ? 'Renting' : 'Rented out') : borrower ? 'Borrowed' : 'Lent'}{' '}
+                    · #{l.loanId} · {l.pair || l.lendingAsset} ·{' '}
+                    {l.status === 'active' && (end ? new Date(end).toLocaleString() : 'Deadline unavailable')}
+                    {l.deadlines?.pauseInForce ? ' · Paused · deadline may move' : ''}
+                  </p>
+                  {n.id === networkId &&
+                    !!(l.assetType || l.collateralAssetType) &&
+                    (borrower || l.status !== 'active') && (
+                      <ManageItem key={l.status} account={owner as Address} id={l.loanId} borrower={borrower} />
+                    )}
+                </div>
+              )
+            })}
+            {orders
+              .filter((o) => !alerts && (o.assetType || o.collateralAssetType))
+              .map((o) => (
+                <div key={o.offerId}>
+                  <p>
+                    {o.expiresAt && o.expiresAt <= Date.now() / 1000 ? 'Expired · ' : ''}
+                    {o.assetType ? 'Rental' : 'NFT collateral'} order #{o.offerId} ·{' '}
+                    {o.assetType ? o.lendingAsset : o.collateralAsset} #{o.assetType ? o.tokenId : o.collateralTokenId}
+                  </p>
+                  {n.id === networkId && <CancelItem account={owner as Address} id={o.offerId} />}
+                </div>
+              ))}
+          </div>
+        )
+      })}
     </section>
   )
 }

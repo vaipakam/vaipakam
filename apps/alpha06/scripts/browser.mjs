@@ -168,7 +168,24 @@ export async function visit(
       await click(name, dialog)
     }
     // Each scenario starts on an isolated branch of the runner's fork.
+    async function itemReview(rent) {
+      await mobile()
+      await page.evaluate(r=>location.hash='/markets/'+r+'/new',rent?'rent':'nft')
+      await page.getByLabel('Token ID').fill(String(id))
+      await page.getByLabel(rent?/Daily rent/:/Loan amount/).fill('0')
+      await click('Review terms')
+      await page.getByText(/Check the NFT, amount/).waitFor()
+      await page.getByLabel(rent?/Daily rent/:/Loan amount/).fill(rent?'2':'100')
+      await click('Review terms')
+      await page.getByText(/Verified at block/).waitFor()
+      assert.ok(await btn('Confirm approval').isDisabled())
+      await width()
+      await click('Back')
+      assert.equal(tx.length,0)
+    }
     const scenarios = {
+      rentalListing:()=>itemReview(true),
+      nftRequest:()=>itemReview(false),
       async privateOffer() {
         await page.setViewportSize({width:375,height:812})
         await link('portfolio/private')
@@ -794,7 +811,7 @@ export async function visit(
         await page.locator('header nav a[href="#/markets"]').click()
         await click('All pairs')
         await page.getByPlaceholder('Search markets').fill('mUSDC')
-        await click('Watch ' + pair.id)
+        await click('Watch ' + pair.id+' on Base Sepolia')
         await click('Watchlist')
         const brand = page.getByRole('link', { name: 'Vaipakam markets', exact: true }).locator('img:visible')
         const checkLogo = async (file) => {

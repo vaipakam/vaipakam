@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { type Address, type Hex } from 'viem'
-import { network, networkId, tokens } from './chains.ts'
+import { chains, network, networkId, tokens } from './chains.ts'
 import { Badge, marketLink, type Books } from './Networks.tsx'
 import { exact, parse, pct, fees, type AssetOrder } from './model.ts'
 import { checkItem, collections, collectible, submitItem, type ItemReview } from './collectibles.ts'
@@ -8,8 +8,9 @@ import { diamond, explorer } from './protocol.ts'
 import { useAccess, PairAccess } from './PairAccess.tsx'
 import { useWalletProvider } from './walletContext.ts'
 
-type User = { account?: Address; connect: () => void; refresh: () => void }
+type User = { t: (key: string) => string; account?: Address; connect: () => void; refresh: () => void }
 export function Items({ books, rent, selected, ...user }: User & { books: Books; rent: boolean; selected?: string }) {
+  const t = user.t
   const path = 'markets/' + (rent ? 'rent' : 'nft')
   const active = books.flatMap(({ id, feed }) =>
     (feed.raw?.offers ?? [])
@@ -30,17 +31,19 @@ export function Items({ books, rent, selected, ...user }: User & { books: Books;
   return (
     <>
       <a href="#/markets">← Token markets</a>
-      <h1>{rent ? 'NFT rentals' : 'Borrow against an NFT'}</h1>
+      <h1>{t(rent ? 'NFT rentals' : 'Borrow against an NFT')}</h1>
       <p>
         {rent
           ? 'The NFT stays in its vault. The renter receives temporary usage rights. Check that your game or app recognises these rights.'
           : 'Choose the exact NFT and negotiate a fixed amount. The protocol gives NFTs no lending value in its risk calculations. Default can cost the borrower the entire NFT.'}
       </p>
       <div className="networks">
-        <a className="primary" href={'#/' + path + '/new'}>
-          {rent ? 'Rent out my NFT' : 'Request a loan'} · {network.name}
-        </a>
-        <a href={'#/' + path}>Browse orders</a>
+        {(selected ? [network] : chains.filter((c) => books.some((b) => b.id === c.id))).map((c) => (
+          <a key={c.id} className="primary" href={marketLink(c.id, path + '/new')}>
+            {t(rent ? 'Rent out my NFT' : 'Request a loan')} · {c.name}
+          </a>
+        ))}
+        <a href={'#/' + path}>{t('Browse orders')}</a>
       </div>
       {selected ? (
         selected === 'new' || current ? (
@@ -70,7 +73,7 @@ export function Items({ books, rent, selected, ...user }: User & { books: Books;
                   {known ? exact(BigInt(o.amount)) + ' mUSDC' : o.amount + ' base units of ' + asset}{' '}
                   {rent ? 'per day' : pct(o.interestRateBps) + ' APR'} · {o.durationDays} days
                 </p>
-                <a href={marketLink(id, path + '/' + o.offerId)}>Check terms →</a>
+                <a href={marketLink(id, path + '/' + o.offerId)}>{t('Check terms')} →</a>
               </div>
             )
           })}
@@ -84,7 +87,7 @@ export function Items({ books, rent, selected, ...user }: User & { books: Books;
   )
 }
 
-function Editor({ rent, offer, account, connect, refresh }: User & { rent: boolean; offer?: AssetOrder }) {
+function Editor({ t, rent, offer, account, connect, refresh }: User & { rent: boolean; offer?: AssetOrder }) {
   const [address, choose] = useState(offer ? (rent ? offer.lendingAsset : offer.collateralAsset) : collections[0])
   const contract = collections.find((a) => a.toLowerCase() === address.toLowerCase())
   const [id, setId] = useState(offer ? (rent ? offer.tokenId : offer.collateralTokenId) : '')
@@ -96,6 +99,7 @@ function Editor({ rent, offer, account, connect, refresh }: User & { rent: boole
   const [busy, wait] = useState(false)
   const [message, say] = useState('')
   const [hash, track] = useState<Hex>()
+  const [warning, ack] = useState(false)
   const [agreed, agree] = useState(false)
   const [done, finish] = useState(false)
   const provider = useWalletProvider()
@@ -122,10 +126,14 @@ function Editor({ rent, offer, account, connect, refresh }: User & { rent: boole
     try {
       if (review) {
         if (!agreed || review.provider !== provider) throw Error()
-        await submitItem(review, (s, h) => {
-          say(s)
-          if (h) track(h)
-        })
+        await submitItem(
+          review,
+          (s, h) => {
+            say(s)
+            if (h) track(h)
+          },
+          warning,
+        )
         show(undefined)
         agree(false)
         finish(review.approved)
@@ -150,6 +158,7 @@ function Editor({ rent, offer, account, connect, refresh }: User & { rent: boole
           provider,
           offer ? BigInt(offer.offerId) : undefined,
         )
+        ack(false)
         show(data)
         say('')
       }
@@ -176,7 +185,7 @@ function Editor({ rent, offer, account, connect, refresh }: User & { rent: boole
       </h2>
       <div className="assetForm">
         <label>
-          Test collection
+          {t('Test collection')}
           <select disabled={disabled} value={contract} onChange={(e) => choose(e.target.value)}>
             {collections.map((c, i) => (
               <option key={c} value={c}>
@@ -186,26 +195,26 @@ function Editor({ rent, offer, account, connect, refresh }: User & { rent: boole
           </select>
         </label>
         <label>
-          Token ID
+          {t('Token ID')}
           <input inputMode="numeric" disabled={disabled} value={id} onChange={(e) => setId(e.target.value)} />
         </label>
         {contract === collections[2] && (
           <label>
-            Quantity
+            {t('Quantity')}
             <input inputMode="numeric" disabled={disabled} value={units} onChange={(e) => quantity(e.target.value)} />
           </label>
         )}
         <label>
-          {rent ? 'Daily rent' : 'Loan amount'} · mUSDC
+          {t(rent ? 'Daily rent' : 'Loan amount')} · mUSDC
           <input inputMode="decimal" disabled={disabled} value={amount} onChange={(e) => setAmount(e.target.value)} />
         </label>
         <label>
-          Term in days · 1–365
+          {t('Term in days')} · 1–365
           <input disabled={disabled} inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value)} />
         </label>
         {!rent && (
           <label>
-            Annual rate (%)
+            {t('Annual rate')} (%)
             <input disabled={disabled} value={apr} inputMode="decimal" onChange={(e) => setRate(e.target.value)} />
           </label>
         )}
@@ -250,6 +259,12 @@ function Editor({ rent, offer, account, connect, refresh }: User & { rent: boole
                   ? 'Grant access to ALL current and future units of this collection until revoked in your wallet.'
                   : 'Approve transfer of this NFT. Approval can remain if posting fails.'}
           </p>
+          {review.band?.outside && (
+            <label className="check risk">
+              <input type="checkbox" checked={warning} disabled={busy} onChange={(e) => ack(e.target.checked)} />I
+              understand this APR is unusually {review.band.above ? 'high' : 'low'} compared with the term average.
+            </label>
+          )}
           <p>Protocol · {diamond}</p>
           <label className="check">
             <input type="checkbox" checked={agreed} disabled={busy} onChange={(e) => agree(e.target.checked)} />I accept
@@ -267,9 +282,13 @@ function Editor({ rent, offer, account, connect, refresh }: User & { rent: boole
         </>
       )}
       {account && (
-        <button className="primary" disabled={!pair || busy || done || (!!review && !agreed)} onClick={submit}>
+        <button
+          className="primary"
+          disabled={!pair || busy || done || (!!review && (!agreed || (!!review.band?.outside && !warning)))}
+          onClick={submit}
+        >
           {!review
-            ? 'Review terms'
+            ? t('Review terms')
             : !review.approved
               ? 'Confirm approval'
               : offer
@@ -420,6 +439,116 @@ export function CancelItem({ account, id }: { account: Address; id: number }) {
         Confirm cancellation
       </button>{' '}
       {state !== 'idle' && state}
+    </details>
+  )
+}
+
+import { itemBalance, withdrawItem, type ItemBalance } from './itemVault.ts'
+export function ItemVault({ account }: { account: Address }) {
+  const provider = useWalletProvider()
+  const [asset, choose] = useState(collections[0])
+  const [token, type] = useState('')
+  const [balance, show] = useState<ItemBalance>()
+  const [busy, lock] = useState(false)
+  const [message, say] = useState('')
+  const [hash, track] = useState<Hex>()
+  async function check(review?: ItemBalance, id?: bigint) {
+    if (!provider || busy) return
+    lock(true)
+    show(undefined)
+    say('Checking vault…')
+    track(undefined)
+    try {
+      if (review) {
+        if (review.provider !== provider || review.account !== account) throw Error()
+        await withdrawItem(
+          review,
+          (s, h) => {
+            say(s)
+            if (h) track(h)
+          },
+          id,
+        )
+        say('Confirmed. Check the receipt and refresh the vault to see any queued payout.')
+      } else {
+        show(await itemBalance(account, provider, asset, BigInt(token)))
+        say('')
+      }
+    } catch {
+      say('Could not complete this step. Check the token number, network and any receipt before retrying.')
+    } finally {
+      lock(false)
+    }
+  }
+  return (
+    <details className="panel pad overview">
+      <summary>Withdraw an NFT from your vault</summary>
+      <p>
+        After claiming or cancelling, enter the token number from your order. Check here again to release a delayed
+        withdrawal.
+      </p>
+      <label>
+        Collection
+        <select
+          disabled={busy}
+          value={asset}
+          onChange={(e) => {
+            choose(e.target.value as Address)
+            show(undefined)
+          }}
+        >
+          {collections.map((c, i) => (
+            <option key={c} value={c}>
+              {['Rental NFT', 'Art NFT', 'Multi-token'][i]}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Token number
+        <input
+          disabled={busy}
+          inputMode="numeric"
+          value={token}
+          onChange={(e) => {
+            type(e.target.value)
+            show(undefined)
+          }}
+        />
+      </label>
+      <button disabled={busy || !/^\d{1,78}$/.test(token)} onClick={() => check()}>
+        Check vault
+      </button>
+      {balance && balance.provider === provider && (
+        <>
+          <p>
+            {asset} #{token} · {String(balance.free)} available · {network.name}
+          </p>
+          <p>
+            Destination · {account}. Protected withdrawals may be delayed. Recovery rules can change the destination.
+          </p>
+          {balance.free > 0n && (
+            <button disabled={busy} onClick={() => check(balance)}>
+              Withdraw {String(balance.free)} to wallet
+            </button>
+          )}
+          {balance.pending.map((r) => (
+            <button
+              key={String(r.id)}
+              disabled={busy || balance.timestamp < r.releaseAt}
+              onClick={() => check(balance, r.id)}
+            >
+              Release {String(r.amount)} · available from {new Date(Number(r.releaseAt) * 1000).toLocaleString()}
+            </button>
+          ))}
+        </>
+      )}
+      <p role="status">{message}</p>
+      {hash && (
+        <a href={explorer + '/tx/' + hash} rel="noreferrer" target="_blank">
+          View receipt
+        </a>
+      )}
     </details>
   )
 }

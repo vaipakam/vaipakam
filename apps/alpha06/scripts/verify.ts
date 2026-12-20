@@ -1,3 +1,5 @@
+import {collections} from '../src/collectibles.ts'
+import {erc721Abi} from 'viem'
 import assert from 'node:assert/strict'
 import { isAddressEqual, parseEther as units } from 'viem'
 import { automatic } from '../src/automatic.ts'
@@ -27,6 +29,13 @@ export async function verified(browser: Visit, ...args: Parameters<Visit>) {
       : undefined
   await browser(...args)
   switch (stage) {
+    case 'rentalListing':
+    case 'nftRequest': {
+      const {client}=clients(provider,account)
+      const holder=await client.readContract({address:collections[0],abi:erc721Abi,functionName:'ownerOf',args:[BigInt(fixture!.id!)]})
+      assert.ok(isAddressEqual(holder,account))
+      break
+    }
     case 'shortfall': {
       const state = await snapshot(position)
       assert.ok(state.cushion && state.cushion.target > 0n)

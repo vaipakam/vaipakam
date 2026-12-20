@@ -1,5 +1,5 @@
 import { Badge, marketLink, type Books } from './Networks.tsx'
-import { tokens } from './chains.ts'
+import { chains,tokens } from './chains.ts'
 import { networkId, network } from './chains.ts'
 import type { Renewal } from './planning.ts'
 import { useWalletProvider } from './walletContext.ts'
@@ -61,7 +61,7 @@ function SearchBox({ q, set, placeholder }: { q: string; set: (s: string) => voi
     </label>
   )
 }
-export function Markets({ books, side }: { books: Books; side?: string }) {
+export function Markets({ books, side,t }: { t:(key:string)=>string;books: Books; side?: string }) {
   const [q, set] = useState(''),
     [tab, choose] = useState('Active'),
     [sort, order] = useState('Orders')
@@ -96,7 +96,7 @@ export function Markets({ books, side }: { books: Books; side?: string }) {
         <div className="eyebrow">
           <span className="dot" /> TEST NETWORKS
         </div>
-        <h1>{side === 'lend' ? 'Lend' : side === 'borrow' ? 'Borrow' : 'Fixed-rate markets'}</h1>
+        <h1>{t(side === 'lend' ? 'Lend' : side === 'borrow' ? 'Borrow' : 'Fixed-rate markets')}</h1>
         <p>Choose a token pair to lend or borrow at a fixed annual rate.</p>
         <div className="metrics">
           {(
@@ -109,7 +109,7 @@ export function Markets({ books, side }: { books: Books; side?: string }) {
             <div key={label}>
               <span>
                 <Icon />
-                {label}
+                {t(label)}
               </span>
               <strong>{n}</strong>
             </div>
@@ -118,15 +118,15 @@ export function Markets({ books, side }: { books: Books; side?: string }) {
       </div>
       <div className="between toolbar">
         <div className="tabs">
-          {['Active', 'All pairs', 'Watchlist'].map((t) => (
-            <button aria-pressed={t === tab} key={t} onClick={() => choose(t)}>
-              {t === 'Watchlist' && <Star />}
-              {t}
+          {['Active', 'All pairs', 'Watchlist'].map((filter) => (
+            <button aria-pressed={filter === tab} key={filter} onClick={() => choose(filter)}>
+              {filter === 'Watchlist' && <Star />}
+              {t(filter)}
             </button>
           ))}
         </div>
         <div className="row">
-          <SearchBox q={q} set={set} placeholder="Search markets" />
+          <SearchBox q={q} set={set} placeholder={t('Search markets')} />
           <label className="sort">
             <ArrowDownUp />
             <select value={sort} aria-label="Sort markets" onChange={(e) => order(e.target.value)}>
@@ -153,7 +153,7 @@ export function Markets({ books, side }: { books: Books; side?: string }) {
             <div className="pairrow" key={key}>
               <button
                 className="icon"
-                aria-label={'Watch ' + pair.id}
+                aria-label={'Watch ' + pair.id+' on '+chains.find(n=>n.id===id)?.name}
                 aria-pressed={starred}
                 onClick={() => {
                   const next = starred ? stars.filter((x) => x !== key) : [...stars, key]

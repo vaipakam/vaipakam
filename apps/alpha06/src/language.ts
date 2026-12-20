@@ -12,6 +12,18 @@ const phrases = {
   ko: '홈|시장|주문|자산|활동|무엇을 하시겠어요?|빌려주기|빌리기|대여|토큰으로 이자를 받으세요.|담보로 토큰을 빌리세요.|NFT 사용권을 살펴보세요.|시장 탐색|모든 시장|모든 네트워크|프로토콜 개요|지갑 연결|언어|거래 세부 정보는 영어로 표시됩니다.',
   ar: 'الرئيسية|الأسواق|الطلبات|المحفظة|النشاط|ماذا تود أن تفعل؟|إقراض|اقتراض|تأجير|اكسب فائدة على رموزك.|اقترض رموزًا مقابل ضمان.|استكشف حقوق استخدام NFT.|استكشف الأسواق|كل الأسواق|كل الشبكات|نظرة عامة على البروتوكول|ربط المحفظة|اللغة|تفاصيل المعاملات باللغة الإنجليزية.',
 }
+const discovery = {
+  en: 'Fixed-rate markets|Search markets|All pairs|Watchlist|Open orders|Recent loans|NFT collateral|Rental market|NFT rentals|Borrow against an NFT|Rent out my NFT|Request a loan|Browse orders|Test collection|Token ID|Quantity|Daily rent|Loan amount|Annual rate|Term in days|Review terms|Check terms|View activity|Needs attention',
+  es: 'Mercados a tipo fijo|Buscar mercados|Todos los pares|Favoritos|Órdenes abiertas|Préstamos recientes|Garantía NFT|Mercado de alquiler|Alquiler de NFT|Obtener un préstamo con un NFT|Ofrecer mi NFT|Solicitar préstamo|Ver órdenes|Colección de prueba|ID del token|Cantidad|Alquiler diario|Importe|Tasa anual|Plazo en días|Revisar condiciones|Ver condiciones|Ver actividad|Requiere atención',
+  fr: 'Marchés à taux fixe|Rechercher|Toutes les paires|Favoris|Ordres ouverts|Prêts récents|Garantie NFT|Locations|Location de NFT|Emprunter avec un NFT|Proposer mon NFT|Demander un prêt|Voir les ordres|Collection de test|Identifiant du jeton|Quantité|Loyer quotidien|Montant du prêt|Taux annuel|Durée en jours|Vérifier les conditions|Voir les conditions|Voir l’activité|À vérifier',
+  de: 'Festzinsmärkte|Märkte suchen|Alle Paare|Merkliste|Offene Aufträge|Letzte Kredite|NFT als Sicherheit|Mietmarkt|NFT-Miete|Mit NFT leihen|Mein NFT vermieten|Kredit anfragen|Aufträge ansehen|Testsammlung|Token-ID|Menge|Tagesmiete|Kreditbetrag|Jahreszins|Laufzeit in Tagen|Bedingungen prüfen|Details prüfen|Aktivität ansehen|Handlungsbedarf',
+  ta: 'நிலையான வட்டிச் சந்தைகள்|சந்தைகளைத் தேடு|அனைத்து ஜோடிகள்|கவனிப்புப் பட்டியல்|திறந்த ஆணைகள்|சமீபத்திய கடன்கள்|NFT பிணையம்|வாடகைச் சந்தை|NFT வாடகை|NFT வைத்து கடன் வாங்க|என் NFT ஐ வாடகைக்கு விட|கடன் கோர|ஆணைகளைப் பார்க்க|சோதனைத் தொகுப்பு|டோக்கன் எண்|எண்ணிக்கை|தினசரி வாடகை|கடன் தொகை|ஆண்டு வட்டி|காலம் நாட்களில்|விதிகளைச் சரிபார்க்க|விதிகளைக் காண|செயல்பாட்டைக் காண|கவனம் தேவை',
+  hi: 'निश्चित दर के बाज़ार|बाज़ार खोजें|सभी जोड़े|निगरानी सूची|खुले ऑर्डर|हाल के ऋण|NFT गिरवी|किराया बाज़ार|NFT किराया|NFT गिरवी रखकर ऋण लें|NFT किराए पर दें|ऋण का अनुरोध|ऑर्डर देखें|परीक्षण संग्रह|टोकन आईडी|मात्रा|दैनिक किराया|ऋण राशि|वार्षिक दर|अवधि दिनों में|शर्तें जाँचें|शर्तें देखें|गतिविधि देखें|ध्यान दें',
+  zh: '固定利率市场|搜索市场|所有交易对|自选|未成交订单|近期贷款|NFT 抵押|租赁市场|NFT 租赁|抵押 NFT 借款|出租我的 NFT|申请贷款|浏览订单|测试系列|代币编号|数量|日租金|贷款金额|年利率|期限（天）|审核条款|查看条款|查看动态|待处理',
+  ja: '固定金利市場|市場を検索|全ペア|お気に入り|未約定注文|最近のローン|NFT担保|レンタル市場|NFTレンタル|NFTを担保に借りる|NFTを貸し出す|借入を申し込む|注文を見る|テストコレクション|トークンID|数量|日額料金|借入額|年利|期間（日）|条件を確認|条件を見る|履歴を見る|要確認',
+  ko: '고정금리 시장|시장 검색|모든 거래쌍|관심 목록|미체결 주문|최근 대출|NFT 담보|대여 시장|NFT 대여|NFT 담보 대출|내 NFT 빌려주기|대출 신청|주문 보기|테스트 컬렉션|토큰 ID|수량|일일 대여료|대출 금액|연이율|기간(일)|조건 검토|조건 확인|활동 보기|확인 필요',
+  ar: 'أسواق الفائدة الثابتة|البحث في الأسواق|كل الأزواج|المفضلة|الطلبات المفتوحة|القروض الأخيرة|ضمان NFT|سوق التأجير|تأجير NFT|اقترض بضمان NFT|تأجير NFT الخاص بي|طلب قرض|تصفح الطلبات|مجموعة اختبار|معرّف الرمز|الكمية|الإيجار اليومي|مبلغ القرض|المعدل السنوي|المدة بالأيام|مراجعة الشروط|عرض الشروط|عرض النشاط|يتطلب الانتباه',
+}
 export type Language = keyof typeof phrases
 export const languages = Object.keys(phrases) as Language[]
 export const label = (l: Language) => LOCALE_NATIVE_LABELS[l]
@@ -21,7 +33,8 @@ export function detect(value: string): Language {
 }
 export function translate(lang: Language, key: string) {
   const index = phrases.en.split('|').indexOf(key)
-  return phrases[lang].split('|')[index] || key
+  const i = discovery.en.split('|').indexOf(key)
+  return phrases[lang].split('|')[index] || discovery[lang].split('|')[i] || key
 }
 export function initial() {
   let lang = detect(navigator.language)

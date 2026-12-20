@@ -31,6 +31,7 @@ import {
 import { load, pairs, short, type Feed } from './model.ts'
 import { Book, Market, Markets } from './Markets.tsx'
 import { Dialog, History } from './ui.tsx'
+const ItemVault = lazy(() => import('./Items.tsx').then((m) => ({ default: m.ItemVault })))
 const Items = lazy(() => import('./Items.tsx').then((m) => ({ default: m.Items })))
 const MyActivity = lazy(() => import('./MyActivity.tsx').then((m) => ({ default: m.MyActivity })))
 const Private = lazy(() => import('./Private.tsx'))
@@ -311,14 +312,14 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
         )}
         {browse && !itemPage && (
           <div className="networks">
-            <a href="#/markets/nft">NFT collateral →</a>
-            <a href="#/markets/rent">Rental market →</a>
+            <a href="#/markets/nft">{t('NFT collateral')} →</a>
+            <a href="#/markets/rent">{t('Rental market')} →</a>
           </div>
         )}
         {browse && (!itemPage || !payload) && <NetworkFilters data={networks} all={t('All networks')} />}
         {page === 'activity' && (
           <>
-            <h1>Activity</h1>
+            <h1>{t('Activity')}</h1>
             <div className="activityLinks">
               <a href="#/activity" aria-current={!inbox && !personal ? 'page' : undefined}>
                 Market activity
@@ -347,7 +348,7 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
             )
           ) : (
             <>
-              <h1>Portfolio</h1>
+              <h1>{t('Portfolio')}</h1>
               <a
                 className="privateEntry"
                 href={networkId === 84532 ? '#/portfolio/private' : destination(84532, 'portfolio/private')}
@@ -356,6 +357,7 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
               </a>
             </>
           ))}
+        {account && page === 'portfolio' && !privatePage && <ItemVault key={account} account={account} />}
         {viewing && (inbox || (page === 'portfolio' && !privatePage)) && (
           <NetworkPositions data={networks} owner={viewing} alerts={inbox} />
         )}
@@ -397,7 +399,7 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
             <Overview books={networks.all} title={t('Protocol overview')} />
           </>
         ) : itemPage ? (
-          <Items
+          <Items t={t}
             key={id + String(payload)}
             books={payload ? networks.all : books}
             rent={id === 'rent'}
@@ -407,7 +409,7 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
             refresh={refresh}
           />
         ) : browse && page === 'markets' ? (
-          <Markets books={books} side={id === 'lend' || id === 'borrow' ? id : undefined} />
+          <Markets t={t} books={books} side={id === 'lend' || id === 'borrow' ? id : undefined} />
         ) : !content && !browse ? (
           !error && <p className="empty">Reading {network.name} markets…</p>
         ) : page === 'markets' && content ? (
@@ -424,11 +426,11 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
               review={start}
             />
           ) : (
-            <Markets books={books} side={id === 'lend' || id === 'borrow' ? id : undefined} />
+            <Markets t={t} books={books} side={id === 'lend' || id === 'borrow' ? id : undefined} />
           )
         ) : page === 'orders' ? (
           <>
-            <h1>Orders</h1>
+            <h1>{t('Orders')}</h1>
             <p>Compare posted offers and requests across token pairs.</p>
             <section className="panel">
               <Book
@@ -447,7 +449,7 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
           </>
         ) : (
           <>
-            <h1>Portfolio</h1>
+            <h1>{t('Portfolio')}</h1>
 
             <section className="panel empty">
               <BriefcaseBusiness />

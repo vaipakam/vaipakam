@@ -9,7 +9,7 @@ export function Home({ feed, connected, t }: { t: (key: string) => string; feed?
         <span className="eyebrow">VAIPAKAM · TESTNET</span>
         {connected && (
           <a href="#/activity/alerts">
-            <Bell /> Needs attention <ArrowRight />
+            <Bell /> {t('Needs attention')} <ArrowRight />
           </a>
         )}
       </div>
