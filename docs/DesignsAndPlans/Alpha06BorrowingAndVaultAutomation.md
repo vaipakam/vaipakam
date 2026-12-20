@@ -4,6 +4,14 @@
 
 **Review status.** Alpha06 supports direct batches, eligible instant borrowing and a limited **Due on** request. A common repayment timestamp across funding days remains a proposal. Sections 4 and 5 describe the intended experience. See [Vault automation permissions](VaultAutomationPermissions.md) for the narrower contract draft, examples, open decisions and safety checks. Both new permissions are on hold.
 
+> **Decisions 2026-12-20.** Where the text below differs, these decisions and the cards they name govern.
+>
+> - **Due dates stay on whole days.** There is no common repayment timestamp across funding days. (Owner.)
+> - **One reminder per borrowing**, listing its loans, and **Repay all parts** as one step in the app through the existing multicall. A borrowing holds at most 16 loans, so one step always covers it. (Owner.)
+> - **The draft [#4722](https://github.com/vaipakam/vaipakam/issues/4722) is rebuilt in parts, then closed.** It stays a reference only. (Owner.)
+> - **Claim to vault after full repayment** is its own, separately revocable permission, built under [#4736](https://github.com/vaipakam/vaipakam/issues/4736). Its rules are vault statements VLT-036 and VLT-046 in the [canonical specification](../CanonicalSpec/vault.md).
+> - **Refill a collateral reserve is not a second feature.** It is folded into [#4534](https://github.com/vaipakam/vaipakam/issues/4534), whose bridge already funds a borrowing's reserve from the owner's free vault balance: the refill is that same movement, run under the owner's bounded rule. Its bound is an owner-signed reserve row in the vault ([#3379](https://github.com/vaipakam/vaipakam/issues/3379)), so it lands after that work, behind its own switch that ships off. Inside the top-up walk it comes after the existing reserve and before any draw from other loans' spare collateral. (Design review.)
+
 The goal is to let a borrower choose a useful repayment date, know how much will arrive, and keep a loan protected without having to watch the site. A lender should know the latest scheduled maturity and decide whether returns can be lent again. One market per asset pair stays visible throughout.
 
 ## Decisions at a glance

@@ -2,6 +2,14 @@
 
 **Decision requested · Protocol review on hold**
 
+> **Decisions 2026-12-20.** Where the text below differs, these decisions and the cards they name govern.
+>
+> - **Due dates stay on whole days.** There is no common repayment timestamp across funding days. (Owner.)
+> - **One reminder per borrowing**, listing its loans, and **Repay all parts** as one step in the app through the existing multicall. A borrowing holds at most 16 loans, so one step always covers it. (Owner.)
+> - **The draft [#4722](https://github.com/vaipakam/vaipakam/issues/4722) is rebuilt in parts, then closed.** It stays a reference only. (Owner.)
+> - **Claim to vault after full repayment** is its own, separately revocable permission, built under [#4736](https://github.com/vaipakam/vaipakam/issues/4736). Its rules are vault statements VLT-036 and VLT-046 in the [canonical specification](../CanonicalSpec/vault.md).
+> - **Refill a collateral reserve is not a second feature.** It is folded into [#4534](https://github.com/vaipakam/vaipakam/issues/4534), whose bridge already funds a borrowing's reserve from the owner's free vault balance: the refill is that same movement, run under the owner's bounded rule. Its bound is an owner-signed reserve row in the vault ([#3379](https://github.com/vaipakam/vaipakam/issues/3379)), so it lands after that work, behind its own switch that ships off. Inside the top-up walk it comes after the existing reserve and before any draw from other loans' spare collateral. (Design review.)
+
 Should a position holder be able to authorize someone else to collect a repayment into their vault? Separately, should a borrower be able to reserve more of their own available collateral automatically? **Each requires its own opt-in and its own review.** Either can be declined without changing the other.
 
 This note describes the [held draft #4722](https://github.com/vaipakam/vaipakam/pull/4722) at [b4865abb7](https://github.com/vaipakam/vaipakam/tree/b4865abb743ed26a313bd802d1689a9965424afe) for review. Neither permission is available on the deployed contracts through this work. The existing protocol specification remains in force.
