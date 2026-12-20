@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibPositionNFT} from "./LibPositionNFT.sol";
 import {LibConsolidation} from "./LibConsolidation.sol";
@@ -177,7 +178,7 @@ library LibIntentCommit {
                 salt: o.salt,
                 maker: Address.wrap(uint256(uint160(vault))),
                 receiver: Address.wrap(uint256(uint160(address(this)))),
-                makerAsset: Address.wrap(uint256(uint160(loan.collateralAsset))),
+                makerAsset: Address.wrap(uint256(uint160(LibLoanCollateral.asset(loan)))),
                 takerAsset: Address.wrap(uint256(uint160(loan.principalAsset))),
                 makingAmount: o.lot,
                 takingAmount: o.takerAmount,

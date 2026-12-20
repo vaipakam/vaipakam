@@ -44,7 +44,7 @@ import {
 } from '@vaipakam/lib/lendBookAnswer';
 import { chainNotServed, requestedChainId } from './servedChain';
 import { CURSOR_KIND } from './chainIndexer';
-import { BOOK_SEED_CURSOR_KIND, instantConsentLive } from './autoLendBook';
+import { BASKET_SLOT_COLLATERAL, BOOK_SEED_CURSOR_KIND, instantConsentLive } from './autoLendBook';
 import { INGESTED_BEFORE_TIME_KIND } from './rewardLoopLedger';
 import { INDEX_STALE_AFTER_SEC } from './lenderWaitRoutes';
 
@@ -178,6 +178,19 @@ export async function handleLendBook(req: Request, env: Env): Promise<Response> 
   const collateral = url.searchParams.get('collateralAsset');
   if (!lending || !ASSET_RE.test(lending)) return json({ error: 'bad-lending-asset' }, 400);
   if (!collateral || !ASSET_RE.test(collateral)) return json({ error: 'bad-collateral-asset' }, 400);
+  // #4537 — the zero address is no collateral asset: the book's rows under it
+  // are the owners' basket slots on the lending asset, which accept two or
+  // three assets each. Read as a pair, they would show as lending against an
+  // asset at address zero, so the pair read refuses it by name.
+  if (collateral.toLowerCase() === BASKET_SLOT_COLLATERAL) {
+    return json(
+      {
+        error: 'basket-slots-not-a-pair',
+        reason: 'The zero address keys basket slots, which accept two or three collateral assets each; they are not a lending pair.',
+      },
+      400,
+    );
+  }
   const chainId = requestedChainId(url);
   const notServed = chainNotServed(env, chainId);
   if (notServed) return notServed;

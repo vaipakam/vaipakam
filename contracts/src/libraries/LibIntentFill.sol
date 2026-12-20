@@ -12,7 +12,7 @@ import {LibFacet} from "./LibFacet.sol";
 import {LibMetricsHooks} from "./LibMetricsHooks.sol";
 import {LibIntentTerms} from "./LibIntentTerms.sol";
 import {LibOfferMatchExecute} from "./LibOfferMatchExecute.sol";
-import {OfferBookFacet} from "../facets/OfferBookFacet.sol";
+import {OfferCreateFacet} from "../facets/OfferCreateFacet.sol";
 import {VaipakamNFTFacet} from "../facets/VaipakamNFTFacet.sol";
 import {MarketLedgerFacet} from "../facets/MarketLedgerFacet.sol";
 import {OfferPriceGuardFacet} from "../facets/OfferPriceGuardFacet.sol";
@@ -113,6 +113,37 @@ library LibIntentFill {
         bool allowsPartialRepay,
         uint256 fillAmount
     ) internal view returns (uint256 reqColl) {
+        admitTerms(
+            s, intent, lender, lendingAsset, collateralAsset, slot,
+            durationDays, useFullTermInterest, allowsPartialRepay, fillAmount
+        );
+        // The calm-price check (on unless the slot's owner switched it off):
+        // no fill while the pair moved past the calm bound in the last two
+        // hours, a checkpoint is missing, or a price cannot be read.
+        OfferPriceGuardFacet(address(this)).requireIntentPairCalm(lender, lendingAsset, collateralAsset, slot);
+        reqColl = LibRiskMath.minCollateralForLtvCap(
+            fillAmount, lendingAsset, collateralAsset, intent.maxInitLtvBps
+        );
+        if (reqColl == 0 || reqColl == type(uint256).max) revert LenderIntentCollateralUnresolvable();
+    }
+
+    /// @dev The fill-level admission every slot shares, pair or basket:
+    ///      smallest fill, exposure (the slot's live principal under its key,
+    ///      `collateralAsset` zero for a basket slot), longest term,
+    ///      lend-until and lifecycle terms. The price checks are the
+    ///      caller's: one pair, or each leg of a basket.
+    function admitTerms(
+        LibVaipakam.Storage storage s,
+        LibVaipakam.LenderIntent memory intent,
+        address lender,
+        address lendingAsset,
+        address collateralAsset,
+        uint8 slot,
+        uint256 durationDays,
+        bool useFullTermInterest,
+        bool allowsPartialRepay,
+        uint256 fillAmount
+    ) internal view {
         if (fillAmount == 0 || fillAmount < intent.minFillAmount) revert LenderIntentFillBelowMin();
         // The slot's live principal is the outstanding principal of the loans
         // it holds (#3714), so the exposure cap bounds what is out now.
@@ -132,14 +163,6 @@ library LibIntentFill {
         if (verdict == LibIntentTerms.Lifecycle.PartialRepayNotAllowed) {
             revert LenderIntentPartialRepayNotAllowed();
         }
-        // The calm-price check (on unless the slot's owner switched it off):
-        // no fill while the pair moved past the calm bound in the last two
-        // hours, a checkpoint is missing, or a price cannot be read.
-        OfferPriceGuardFacet(address(this)).requireIntentPairCalm(lender, lendingAsset, collateralAsset, slot);
-        reqColl = LibRiskMath.minCollateralForLtvCap(
-            fillAmount, lendingAsset, collateralAsset, intent.maxInitLtvBps
-        );
-        if (reqColl == 0 || reqColl == type(uint256).max) revert LenderIntentCollateralUnresolvable();
     }
 
     /// @dev Build the slot's lender side for this fill as a value (#3851):
@@ -197,14 +220,14 @@ library LibIntentFill {
 
     /// @dev Check and build a side that never rests on the book, through the
     ///      one host of the creation rule for such a side
-    ///      (`OfferBookFacet.buildOfferValue`). Bubbles the inner revert.
+    ///      (`OfferCreateFacet.buildOfferValue`). Bubbles the inner revert.
     function buildValue(LibVaipakam.CreateOfferParams memory params, address creator)
         internal
         returns (LibVaipakam.Offer memory)
     {
         return abi.decode(
             LibFacet.crossFacetCallReturn(
-                abi.encodeWithSelector(OfferBookFacet.buildOfferValue.selector, creator, params),
+                abi.encodeWithSelector(OfferCreateFacet.buildOfferValue.selector, creator, params),
                 IVaipakamErrors.CrossFacetCallFailed.selector
             ),
             (LibVaipakam.Offer)

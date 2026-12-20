@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibCarried} from "../libraries/LibCarried.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
@@ -331,7 +332,7 @@ contract CollectionOfferFacet is DiamondReentrancyGuard, DiamondPausable, Diamon
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         if (!s.protocolCfg.partialFillEnabled) revert LibOfferMatchExecute.FunctionDisabled(3);
         LibVaipakam.Offer storage b = s.offers[borrowerOfferId];
-        uint256 tokenId = b.collateralTokenId;
+        uint256 tokenId = LibLoanCollateral.tokenId(b);
         uint256 slice = _drawSlice(offerId, tokenId, proof, b.creator);
         // One runtime copy of the match core, on OfferMatchFacet.
         loanId = abi.decode(
@@ -468,15 +469,15 @@ contract CollectionOfferFacet is DiamondReentrancyGuard, DiamondPausable, Diamon
         q.amountMax = perLoan;
         q.interestRateBps = p.interestRateBps;
         q.interestRateBpsMax = p.interestRateBps;
-        q.collateralAsset = p.collateralAsset;
-        q.collateralAmount = p.collateralAmount;
-        q.collateralAmountMax = p.collateralAmount;
+        q.collateralAsset = LibLoanCollateral.asset(p);
+        q.collateralAmount = LibLoanCollateral.amount(p);
+        q.collateralAmountMax = LibLoanCollateral.amount(p);
         q.durationDays = p.durationDays;
         q.assetType = LibVaipakam.AssetType.ERC20;
         q.creatorRiskAndTermsConsent = p.creatorRiskAndTermsConsent;
-        q.collateralAssetType = p.collateralAssetType;
+        q.collateralAssetType = LibLoanCollateral.assetType(p);
         q.collateralTokenId = tokenId;
-        q.collateralQuantity = p.collateralQuantity;
+        q.collateralQuantity = LibLoanCollateral.quantity(p);
         q.allowsPartialRepay = p.allowsPartialRepay;
         q.periodicInterestCadence = p.periodicInterestCadence;
         q.expiresAt = p.expiresAt;

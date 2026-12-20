@@ -431,8 +431,16 @@ const retrySucceeded = (tx: TxScope, whenAbsent: boolean) => {
   return outcome ? isTrue(outcome.args.succeeded) : whenAbsent;
 };
 
-const terminalForcedSale = (tx: TxScope) =>
-  tx.events.some((e) => e.name === 'ForcedSaleSettled' && Number(e.args.kind) !== FORCED_SALE_PERIODIC);
+/**
+ * Whether the event states a terminal forced sale: a single-asset or basket
+ * (#4537) sale of a kind that ends the loan. A periodic sale of either shape
+ * leaves the loan open and its receipt is stated once, by the interest
+ * booking's InterestPaymentBooked.
+ */
+const isTerminalSale = (e: { name: string; args: Args }) =>
+  (e.name === 'ForcedSaleSettled' || e.name === 'BasketSaleSettled') && Number(e.args.kind) !== FORCED_SALE_PERIODIC;
+
+const terminalForcedSale = (tx: TxScope) => tx.events.some(isTerminalSale);
 
 /** The richer statements of one interest payment, which take precedence over `LoanInterestPaid`. */
 const RICHER_INTEREST = ['LoanSettlementBreakdown', 'InterestPaymentBooked'] as const;
@@ -492,7 +500,7 @@ export function interestPairs(tx: TxScope): Map<number, number> {
     else if (e.name === 'InterestPaymentBooked') claimBy(by, num(e.args.recovered));
     else if (
       (ONE_FIGURE_SETTLEMENTS as readonly string[]).includes(e.name) ||
-      (e.name === 'ForcedSaleSettled' && Number(e.args.kind) !== FORCED_SALE_PERIODIC)
+      isTerminalSale(e)
     )
       // Its own payment's LoanInterestPaid, if it paid interest: one after
       // the previous payment's end. None there means it paid none.
@@ -565,7 +573,7 @@ export function sellerPaymentsOf(tx: TxScope): number[] {
  */
 function isTerminalStatement(e: { name: string; args: Args }): boolean {
   if (e.name === 'LoanSettlementBreakdown') return true;
-  if (e.name === 'ForcedSaleSettled') return Number(e.args.kind) !== FORCED_SALE_PERIODIC;
+  if (e.name === 'ForcedSaleSettled' || e.name === 'BasketSaleSettled') return isTerminalSale(e);
   return (ONE_FIGURE_SETTLEMENTS as readonly string[]).includes(e.name);
 }
 
@@ -610,6 +618,10 @@ const INTEREST_PAYMENT_ENDS = new Set<string>([
   'SwapToRepayPartialExecuted',
   'SwapToRepayIntentFilled',
   'ForcedSaleSettled',
+  // #4537 — a basket close-out sale books like a terminal forced sale; the
+  // basket reduce pays its interest through the seller-first payout.
+  'BasketSaleSettled',
+  'BasketReduceSettled',
   // A partial liquidation, an auto-extension and an offset completion each
   // pay interest through the same seller-first payout, then state themselves.
   'LoanPartiallyLiquidated',
@@ -1204,6 +1216,131 @@ export const ROW_RULES: readonly RowRule[] = [
         note: PROCEEDS_NOTE,
       },
     ],
+  },
+
+  // #4537 — basket loans. Each leg sold is its own row, in the leg's own
+  // asset; the close-out and the reduce state their division like a forced
+  // sale and a partial liquidation.
+  {
+    id: 'BasketLegSold.amountSold',
+    event: 'BasketLegSold',
+    amount: { arg: 'amountSold' },
+    asset: { arg: 'asset' },
+    counter: { asset: { loan: 'principal' }, amount: { arg: 'proceeds' } },
+    legs: [{ party: { holder: 'borrower' }, direction: 'out', kind: 'Collateral sold', side: 'borrower' }],
+  },
+  {
+    id: 'BasketSaleSettled.saleCosts',
+    event: 'BasketSaleSettled',
+    amount: { sum: ['handlingFee', 'keeperBonus'] },
+    asset: { loan: 'principal' },
+    legs: [
+      {
+        party: { holder: 'borrower' },
+        direction: 'out',
+        kind: 'Sale handling fee and keeper bonus paid',
+        side: 'borrower',
+      },
+    ],
+  },
+  {
+    id: 'BasketSaleSettled.keeperBonus',
+    event: 'BasketSaleSettled',
+    amount: { arg: 'keeperBonus' },
+    asset: { loan: 'principal' },
+    legs: [{ party: { arg: 'keeper' }, direction: 'in', kind: 'Keeper bonus received', side: null }],
+  },
+  {
+    id: 'BasketSaleSettled.borrowerExtra',
+    event: 'BasketSaleSettled',
+    amount: { arg: 'borrowerExtra' },
+    asset: { loan: 'principal' },
+    legs: [{ party: { holder: 'borrower' }, direction: 'in', kind: 'Extra returned', side: 'borrower' }],
+  },
+  {
+    // Unlike the single-asset forced sale, the basket sale states the
+    // treasury's cut on the interest it recovered (#4537 C3a), so the debt it
+    // settled is the lender side's receipt plus that cut.
+    id: 'BasketSaleSettled.debtPaid',
+    event: 'BasketSaleSettled',
+    amount: { sum: ['lenderPaid', 'treasuryInterest'] },
+    asset: { loan: 'principal' },
+    when: (a) => Number(a.kind) !== FORCED_SALE_PERIODIC,
+    legs: [
+      {
+        party: { holder: 'borrower' },
+        direction: 'out',
+        kind: 'Debt settled from sale proceeds',
+        side: 'borrower',
+      },
+    ],
+  },
+  {
+    id: 'BasketSaleSettled.lenderPaid',
+    event: 'BasketSaleSettled',
+    amount: { arg: 'lenderPaid' },
+    asset: { loan: 'principal' },
+    when: (a) => Number(a.kind) !== FORCED_SALE_PERIODIC,
+    legs: [
+      {
+        party: { holder: 'lender' },
+        direction: 'in',
+        kind: 'Liquidation or default proceeds received',
+        side: 'lender',
+        lessSellers: true,
+        note: 'One figure for the lender’s share of the sale: principal first, then the interest and late fee it recovered, less the treasury’s share of that interest.',
+      },
+    ],
+  },
+  {
+    // The interest (late fee included) the reduce cleared, when the
+    // transaction carries no LoanInterestPaid that already states it.
+    id: 'BasketReduceSettled.interestPaid',
+    event: 'BasketReduceSettled',
+    amount: { sum: ['interestPaid', 'lateFee'] },
+    asset: { loan: 'principal' },
+    when: (_a, tx) => !sameTx(tx, 'LoanInterestPaid'),
+    legs: [
+      { party: { holder: 'borrower' }, direction: 'out', kind: 'Interest paid', side: 'borrower' },
+      {
+        party: { holder: 'lender' },
+        direction: 'in',
+        kind: 'Interest received',
+        side: 'lender',
+        lessSellers: true,
+      },
+    ],
+  },
+  {
+    id: 'BasketReduceSettled.principalRepaid',
+    event: 'BasketReduceSettled',
+    amount: { arg: 'principalRepaid' },
+    asset: { loan: 'principal' },
+    legs: [
+      { party: { holder: 'borrower' }, direction: 'out', kind: 'Principal repaid', side: 'borrower' },
+      { party: { holder: 'lender' }, direction: 'in', kind: 'Principal returned', side: 'lender' },
+    ],
+  },
+  {
+    id: 'BasketReduceSettled.saleCosts',
+    event: 'BasketReduceSettled',
+    amount: { sum: ['handlingFee', 'keeperBonus'] },
+    asset: { loan: 'principal' },
+    legs: [
+      {
+        party: { holder: 'borrower' },
+        direction: 'out',
+        kind: 'Sale handling fee and keeper bonus paid',
+        side: 'borrower',
+      },
+    ],
+  },
+  {
+    id: 'BasketReduceSettled.keeperBonus',
+    event: 'BasketReduceSettled',
+    amount: { arg: 'keeperBonus' },
+    asset: { loan: 'principal' },
+    legs: [{ party: { arg: 'keeper' }, direction: 'in', kind: 'Keeper bonus received', side: null }],
   },
 
   // The discounted liquidation: the liquidator pays the debt for the collateral.
@@ -2150,6 +2287,7 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   FlashConsentSet: 'A lender’s consent setting; moves nothing.',
   // Opening and terms.
   LoanInitiatedDetails: 'The loan’s terms; the statement reads them for the per-loan view and the assets, and the amount is LoanInitiated’s.',
+  BasketLegsOpened: 'A basket loan’s collateral legs, stated at opening; the legs stay in the borrower’s vault under the loan’s lien and move nothing, as a single loan’s collateral has no opening row. The indexer records them in collateral_legs.',
   OfferAccepted: 'Opens the loan whose LoanInitiated states the amounts.',
   SignedOfferFilled: 'Opens the loan whose LoanInitiated states the amounts.',
   SignedOfferMatched: 'Opens the loan whose LoanInitiated states the amounts.',
@@ -2173,6 +2311,13 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   FallbackFinishedInKind: 'A summary of the split it applied; each part’s move is stated by FallbackCustodyMoved in the same transaction.',
   LoanCuredFromFallback: 'The collateral stays in the borrower’s own vault.',
   HFLiquidationTriggered: 'The sale’s figures are stated by ForcedSaleSettled in the same transaction.',
+  // #4537 — basket loans.
+  BasketLiquidated: 'The sale’s figures are stated by BasketLegSold and BasketSaleSettled in the same transaction.',
+  BasketDefaulted: 'The sale’s figures are stated by BasketLegSold and BasketSaleSettled in the same transaction.',
+  BasketReduced: 'The reduce’s figures are stated by BasketLegSold and BasketReduceSettled in the same transaction.',
+  BasketLegReturned: 'What was left of a leg is released from the lien in the borrower’s own vault: both sides are consolidated to their current holders before the sale, so it moves between no wallets.',
+  BasketLegsStamped: 'Each leg’s tier and line at opening; moves nothing.',
+  BasketPeriodicInterestSettled: 'A period checkpoint; the sale’s figures are stated by BasketLegSold and BasketSaleSettled, and the interest by InterestPaymentBooked, in the same transaction.',
   PeriodicInterestAutoLiquidated: 'The sale’s figures are stated by ForcedSaleSettled and InterestPaymentBooked in the same transaction.',
   PeriodicInterestSettled: 'A period checkpoint; the payments were stated when they were made.',
   RepayPartialPeriodAdvanced: 'A period checkpoint; moves nothing.',
@@ -2361,6 +2506,8 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   PrepaySaleOfferSynced: 'A check; moves nothing.',
   LenderIntentSet: 'A standing instruction; moves nothing.',
   LenderIntentCancelled: 'A standing instruction cancelled; moves nothing.',
+  BasketSlotSet: 'A basket Auto-lend slot set (terms and accepted assets); moves nothing.',
+  BasketSlotCancelled: 'A basket Auto-lend slot cancelled; moves nothing.',
   LenderIntentIntegratorNamed: 'A setting; moves nothing.',
   LenderIntentPrioritySet: 'A setting; moves nothing.',
   LenderIntentRateTermsSet: 'A setting; moves nothing.',

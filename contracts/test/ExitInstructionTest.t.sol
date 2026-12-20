@@ -31,6 +31,7 @@ import {MockSwapAdapter} from "./mocks/MockSwapAdapter.sol";
 import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
 import {LibTestPriceGuard} from "./helpers/LibTestPriceGuard.sol";
 import {LibTestCalmPair} from "./helpers/LibTestCalmPair.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
@@ -1267,9 +1268,10 @@ contract ExitInstructionTest is SetupTest {
         _caps(LOAN, 500);
         _protect();
         address owner = BorrowingFacet(address(diamond)).getBorrowing(_b()).owner;
-        // Fill the owner's waiting list (its array length) to the cap.
-        bytes32 slot = keccak256(abi.encode(owner, uint256(LibVaipakam.VANGKI_STORAGE_POSITION) + 777));
-        vm.store(address(diamond), slot, bytes32(LibBorrowing.MAX_PENDING_PER_OWNER));
+        // Fill the owner's waiting list (its array length) to the cap. The
+        // slot is taken from the storage declaration itself, so a field
+        // added ahead of it cannot move the write onto another record.
+        vm.store(address(diamond), _pendingExitChangesSlot(owner), bytes32(LibBorrowing.MAX_PENDING_PER_OWNER));
         vm.prank(borrowerEoa);
         vm.expectRevert(
             abi.encodeWithSelector(
@@ -1279,6 +1281,15 @@ contract ExitInstructionTest is SetupTest {
         AutoLifecycleSettingsFacet(address(diamond)).setAutoExtendBorrowerCaps(
             0, LOAN, true, 0, 2000, uint64(vm.getBlockTimestamp() + 365 days), 0
         );
+    }
+
+    /// @dev The first slot of `owner`'s waiting-change set (its length),
+    ///      read from the Storage layout through a storage pointer.
+    function _pendingExitChangesSlot(address owner) internal pure returns (bytes32 slot) {
+        EnumerableSet.UintSet storage set = LibVaipakam.storageSlot().pendingExitChangesOf[owner];
+        assembly {
+            slot := set.slot
+        }
     }
 
     function _noLimits() internal pure returns (LibVaipakam.BorrowerExtendLimits memory l) {}

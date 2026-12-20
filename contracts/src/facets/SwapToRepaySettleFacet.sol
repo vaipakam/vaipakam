@@ -273,7 +273,7 @@ contract SwapToRepaySettleFacet is IVaipakamErrors {
             ltv >
             LibVaipakam.effectiveLoanInitLtvCapBps(
                 loan.initLtvCapBpsAtInit,
-                LibVaipakam.assetInitLtvCeilingBps(loan.collateralAsset)
+                LibVaipakam.assetInitLtvCeilingBps(LibLoanCollateral.asset(loan))
             )
         ) revert LTVExceeded();
 

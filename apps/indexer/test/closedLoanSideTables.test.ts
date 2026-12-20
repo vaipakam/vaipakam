@@ -144,7 +144,7 @@ describe('a close clears every side table', () => {
   // One case per close-out shape that reaches the helper by a different
   // route: a specific handler, and the deferred `LoanStatusChanged` safety
   // net that fills a gap after the log loop.
-  for (const eventName of ['HFLiquidationTriggered', 'LiquidationDiscounted']) {
+  for (const eventName of ['HFLiquidationTriggered', 'LiquidationDiscounted', 'BasketLiquidated', 'BasketDefaulted']) {
     it(`${eventName} clears the listing AND the intent`, async () => {
       const h = createSqliteD1(ALL_MIGRATIONS);
       seedActiveLoan(h, 7);

@@ -1,0 +1,273 @@
+{
+  "_comment": "Worked figures for the basket borrowing power and coverable value (#4537 A2, design section 3.2, the tier-by-tier walk approved 2026-12-15). One vector set, read by contracts/test/BasketValueTest.t.sol (LibBasketMath) and packages/lib/src/basketValue.test.ts (the off-chain twin), so both are held to the same figures. Tiers are ranks, a higher number deeper; tierOrder, tierParts and tierCounted are deepest first. Big figures are decimal strings.",
+  "count": 7,
+  "vectors": [
+    {
+      "name": "three tiers, W 50%",
+      "shareBps": 5000,
+      "values": [
+        "1000000000000000000000",
+        "500000000000000000000",
+        "2000000000000000000000"
+      ],
+      "tiers": [
+        2,
+        1,
+        0
+      ],
+      "capsBps": [
+        6500,
+        6000,
+        5000
+      ],
+      "tierOrder": [
+        2,
+        1,
+        0
+      ],
+      "tierParts": [
+        "650000000000000000000",
+        "300000000000000000000",
+        "1000000000000000000000"
+      ],
+      "tierCounted": [
+        "650000000000000000000",
+        "300000000000000000000",
+        "950000000000000000000"
+      ],
+      "power": "1900000000000000000000",
+      "uncapped": "1950000000000000000000",
+      "linesBps": [
+        9000,
+        8500,
+        8000
+      ],
+      "coverable": "2925000000000000000000"
+    },
+    {
+      "name": "small deep leg holds back the thinner tiers",
+      "shareBps": 5000,
+      "values": [
+        "100000000000000000000",
+        "1000000000000000000000",
+        "2000000000000000000000"
+      ],
+      "tiers": [
+        2,
+        1,
+        0
+      ],
+      "capsBps": [
+        6500,
+        6000,
+        5000
+      ],
+      "tierOrder": [
+        2,
+        1,
+        0
+      ],
+      "tierParts": [
+        "65000000000000000000",
+        "600000000000000000000",
+        "1000000000000000000000"
+      ],
+      "tierCounted": [
+        "65000000000000000000",
+        "65000000000000000000",
+        "130000000000000000000"
+      ],
+      "power": "260000000000000000000",
+      "uncapped": "1665000000000000000000",
+      "linesBps": [
+        0,
+        0,
+        0
+      ],
+      "coverable": "0"
+    },
+    {
+      "name": "three tiers, W 25%",
+      "shareBps": 2500,
+      "values": [
+        "1000000000000000000000",
+        "500000000000000000000",
+        "2000000000000000000000"
+      ],
+      "tiers": [
+        2,
+        1,
+        0
+      ],
+      "capsBps": [
+        6500,
+        6000,
+        5000
+      ],
+      "tierOrder": [
+        2,
+        1,
+        0
+      ],
+      "tierParts": [
+        "650000000000000000000",
+        "300000000000000000000",
+        "1000000000000000000000"
+      ],
+      "tierCounted": [
+        "650000000000000000000",
+        "216666666666666666666",
+        "288888888888888888888"
+      ],
+      "power": "1155555555555555555554",
+      "uncapped": "1950000000000000000000",
+      "linesBps": [
+        0,
+        0,
+        0
+      ],
+      "coverable": "0"
+    },
+    {
+      "name": "one tier counts whole, floored per leg",
+      "shareBps": 5000,
+      "values": [
+        "3",
+        "3"
+      ],
+      "tiers": [
+        0,
+        0
+      ],
+      "capsBps": [
+        5000,
+        5000
+      ],
+      "tierOrder": [
+        0
+      ],
+      "tierParts": [
+        "2"
+      ],
+      "tierCounted": [
+        "2"
+      ],
+      "power": "2",
+      "uncapped": "2",
+      "linesBps": [
+        0,
+        0
+      ],
+      "coverable": "0"
+    },
+    {
+      "name": "a thin dust leg counts only itself",
+      "shareBps": 5000,
+      "values": [
+        "10000000000000000000000",
+        "0",
+        "1000000000000000000"
+      ],
+      "tiers": [
+        2,
+        1,
+        0
+      ],
+      "capsBps": [
+        6500,
+        6000,
+        5000
+      ],
+      "tierOrder": [
+        2,
+        1,
+        0
+      ],
+      "tierParts": [
+        "6500000000000000000000",
+        "0",
+        "500000000000000000"
+      ],
+      "tierCounted": [
+        "6500000000000000000000",
+        "0",
+        "500000000000000000"
+      ],
+      "power": "6500500000000000000000",
+      "uncapped": "6500500000000000000000",
+      "linesBps": [
+        0,
+        0,
+        0
+      ],
+      "coverable": "0"
+    },
+    {
+      "name": "two tiers, thin tier under its room",
+      "shareBps": 5000,
+      "values": [
+        "1000000000000000000000",
+        "400000000000000000000"
+      ],
+      "tiers": [
+        2,
+        0
+      ],
+      "capsBps": [
+        6500,
+        5000
+      ],
+      "tierOrder": [
+        2,
+        0
+      ],
+      "tierParts": [
+        "650000000000000000000",
+        "200000000000000000000"
+      ],
+      "tierCounted": [
+        "650000000000000000000",
+        "200000000000000000000"
+      ],
+      "power": "850000000000000000000",
+      "uncapped": "850000000000000000000",
+      "linesBps": [
+        9000,
+        8000
+      ],
+      "coverable": "1220000000000000000000"
+    },
+    {
+      "name": "two legs in one tier",
+      "shareBps": 5000,
+      "values": [
+        "1000000000000000000000",
+        "500000000000000000000"
+      ],
+      "tiers": [
+        1,
+        1
+      ],
+      "capsBps": [
+        6000,
+        6000
+      ],
+      "tierOrder": [
+        1
+      ],
+      "tierParts": [
+        "900000000000000000000"
+      ],
+      "tierCounted": [
+        "900000000000000000000"
+      ],
+      "power": "900000000000000000000",
+      "uncapped": "900000000000000000000",
+      "linesBps": [
+        8500,
+        8500
+      ],
+      "coverable": "1275000000000000000000"
+    }
+  ]
+}

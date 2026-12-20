@@ -42,6 +42,10 @@ const CHAIN_INDEXER = join(REPO_ROOT, 'apps', 'indexer', 'src', 'chainIndexer.ts
  *  is a conscious decision; removing the corresponding contract event
  *  later just makes the allowlist entry dead (harmless). */
 const DELIBERATELY_NOT_HANDLED = {
+  BasketSlotSet:
+    "#4537 — a basket Auto-lend slot's terms, link and accepted assets; folded by autoLendBook.ts (recordAutoLendBook, called from chainIndexer.ts) into auto_lend_slot under the zero collateral key and into basket_slot_assets, not by a branch here",
+  BasketSlotCancelled:
+    '#4537 — the basket slot\'s end; folded by autoLendBook.ts as BasketSlotSet is (the slot goes inactive and its accepted assets are removed)',
   LenderIntentRateTermsSet:
     "#3635 A / #3713 — a lender intent slot's market link and warnings mask; the indexer models no per-slot settings, and the app reads the slot's link from the contract",
   LoanInterestPaid:

@@ -137,6 +137,17 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   ['LoanCuredFromFallback', ['borrower']],
   ['HFLiquidationTriggered', ['liquidator']],
   ['LoanPartiallyLiquidated', ['liquidator']],
+  // #4537 — a basket loan's sale (a close-out, or a periodic-interest sale
+  // that keeps the loan open): the keeper paid the one reward, and the
+  // borrower position holder the borrower's extra is held for.
+  ['BasketSaleSettled', ['keeper', 'holder']],
+  ['BasketLegReturned', ['to']],
+  // #4537 part C2 — who ran the basket liquidation or default (paid the reward).
+  ['BasketLiquidated', ['liquidator']],
+  ['BasketDefaulted', ['caller']],
+  // #4537 C2b — who ran the basket reduce (paid the reward).
+  ['BasketReduced', ['liquidator']],
+  ['BasketReduceSettled', ['keeper']],
   // `recipient` receives the seized collateral, at the liquidator's choice.
   ['LiquidationDiscounted', ['liquidator', 'recipient']],
   ['NotificationFeeBilled', ['payer']],
@@ -272,6 +283,10 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   ['SlotFillWaitingSince', ['lender']],
   ['LenderIntentPrioritySet', ['owner']],
   ['LenderIntentCancelled', ['owner']],
+  // #4537 — a basket Auto-lend slot: set (terms, link and the two or three
+  // assets it accepts) and cancelled.
+  ['BasketSlotSet', ['owner']],
+  ['BasketSlotCancelled', ['owner']],
   ['IntentCalmCheckSet', ['owner']],
   ['LenderIntentIntegratorNamed', ['owner']],
   ['IntentMatched', ['lender', 'matcher']],
@@ -486,6 +501,12 @@ const LOCAL_NOT_A_PARTY: ReadonlyMap<string, Readonly<Record<string, string>>> =
   ['ApprovalForAll', { operator: 'the operator approved for every position NFT' }],
   // #3682 — the integrator an offer or intent names is configured, not acting.
   ['OfferModified', { integrator: 'the integrator the offer names' }],
+  // #4537 — a basket offer's collateral assets, stated beside OfferCreated.
+  ['BasketLegsOffered', { assets: "the basket's collateral assets" }],
+  // #4537 — a basket loan's collateral assets, stated beside LoanInitiated.
+  ['BasketLegsOpened', { assets: "the basket's collateral assets" }],
+  // #4537 — the assets a basket Auto-lend slot accepts as collateral.
+  ['BasketSlotSet', { assets: 'the collateral assets the basket slot accepts' }],
   ['LenderIntentIntegratorNamed', { integrator: 'the integrator the owner named' }],
   ['RateAuctionTerms', { integrator: 'the integrator the borrower named for the auction' }],
   ['UntrackedAdopted', { declaredSource: 'the address the owner declared sent the asset' }],
@@ -517,6 +538,10 @@ const LOCAL_NOT_A_PARTY: ReadonlyMap<string, Readonly<Record<string, string>>> =
     spender: 'a registry swap adapter or marketplace conduit contract',
   }],
   ['SwapToRepayIntentLotPulled', { vault: "the borrower's vault contract; the borrower is the row's actor" }],
+  // #4537 — the vault contract a basket leg was sold from; the loan's own
+  // parties see the row through the loan filter, and BasketSaleSettled names
+  // the holder.
+  ['BasketLegSold', { vault: 'the borrower-side vault contract the leg was sold from' }],
   [
     'VaultVpfiDebited',
     { recipient: "where the VPFI went (a wallet, the treasury or a fill's taker); the row is the vault owner's" },
@@ -558,6 +583,12 @@ const EXEMPT: ReadonlyMap<string, ExemptGroup> = new Map<string, ExemptGroup>([
       'AggregatorAdapterCreated',
       'AllowanceTargetSet',
       'BaseRewardDeploymentSet',
+      // #4537 — the basket switch, naming who turned it on or off.
+      'BasketsEnabledSet',
+      // #4537 part C2 — the basket closing line, naming who set it.
+      'BasketClosingLineSet',
+      // #4537 — the weakest leg's share of the basket limit, naming who set it.
+      'BasketWeakestLegShareSet',
       'BuybackRemittanceReceiverSet',
       'CollateralListingExecutorUpdated',
       'CrossChainMessengerSet',

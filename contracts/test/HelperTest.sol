@@ -9,6 +9,19 @@ import {OfferAcceptFeeFacet} from "../src/facets/OfferAcceptFeeFacet.sol";
 import {LibTestAcceptTermsCut} from "./helpers/LibTestAcceptTermsCut.sol";
 import {LibTestLoanOpenRecordCut} from "./helpers/LibTestLoanOpenRecordCut.sol";
 import {CadenceAdmissionFacet} from "../src/facets/CadenceAdmissionFacet.sol";
+import {BasketFacet} from "../src/facets/BasketFacet.sol";
+import {BasketOfferFacet} from "../src/facets/BasketOfferFacet.sol";
+import {BasketLoanFacet} from "../src/facets/BasketLoanFacet.sol";
+import {BasketAcceptFacet} from "../src/facets/BasketAcceptFacet.sol";
+import {BasketSignedOfferFacet} from "../src/facets/BasketSignedOfferFacet.sol";
+import {BasketSlotFacet} from "../src/facets/BasketSlotFacet.sol";
+import {BasketSaleFacet} from "../src/facets/BasketSaleFacet.sol";
+import {BasketLiquidationFacet} from "../src/facets/BasketLiquidationFacet.sol";
+import {BasketReduceFacet} from "../src/facets/BasketReduceFacet.sol";
+import {BasketOpenSaleFacet} from "../src/facets/BasketOpenSaleFacet.sol";
+import {BasketOpenStepFacet} from "../src/facets/BasketOpenStepFacet.sol";
+import {BasketMatchFacet} from "../src/facets/BasketMatchFacet.sol";
+import {BasketSlotMatchFacet} from "../src/facets/BasketSlotMatchFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
 import {SignedOfferMatchFacet} from "../src/facets/SignedOfferMatchFacet.sol";
@@ -648,7 +661,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](6);
+        selectors = new bytes4[](7);
         selectors[0] = OfferCreateFacet.createOffer.selector;
         selectors[1] = OfferCreateFacet.getUserVault.selector;
         // Cross-facet entry consumed by PrecloseOffsetFacet.offsetWithNewOffer
@@ -658,6 +671,7 @@ contract HelperTest {
         // #3844 — the takeover offer and its record.
         selectors[4] = OfferCreateFacet.createTakeoverOffer.selector;
         selectors[5] = OfferCreateFacet.getTakeoverOfferLoan.selector;
+        selectors[6] = OfferCreateFacet.buildOfferValue.selector;
         return selectors;
     }
 
@@ -813,6 +827,130 @@ contract HelperTest {
         selectors[0] = CadenceAdmissionFacet.requireCadenceAdmitted.selector;
         selectors[1] = CadenceAdmissionFacet.requireOriginationCadenceAdmitted.selector;
         return selectors;
+    }
+
+    /// @dev #4537 A3 — `BasketOfferFacet`. Mirrors
+    ///      `DeployDiamond._getBasketOfferSelectors`.
+    function getBasketOfferFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](2);
+        selectors[0] = BasketOfferFacet.createBasketOffer.selector;
+        selectors[1] = BasketOfferFacet.createSignedBasketOfferVault.selector;
+    }
+
+    /// @dev #4537 A3b — `BasketLoanFacet`. Mirrors
+    ///      `DeployDiamond._getBasketLoanSelectors`.
+    function getBasketLoanFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](5);
+        selectors[0] = BasketLoanFacet.takeBasketCollateralIn.selector;
+        selectors[1] = BasketLoanFacet.openBasketCollateral.selector;
+        selectors[2] = BasketLoanFacet.basketTransactionValue.selector;
+        selectors[3] = BasketLoanFacet.basketLegAssets.selector;
+        selectors[4] = BasketLoanFacet.previewBasketAccept.selector;
+    }
+
+    /// @dev #4537 A3b — `BasketAcceptFacet`. Mirrors
+    ///      `DeployDiamond._getBasketAcceptSelectors`.
+    function getBasketAcceptFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](1);
+        selectors[0] = BasketAcceptFacet.acceptBasketOffer.selector;
+    }
+
+    /// @dev #4537 A3c — `BasketSignedOfferFacet`. Mirrors
+    ///      `DeployDiamond._getBasketSignedOfferSelectors`.
+    function getBasketSignedOfferFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](2);
+        selectors[0] = BasketSignedOfferFacet.acceptSignedBasketOffer.selector;
+        selectors[1] = BasketSignedOfferFacet.cancelSignedBasketOffer.selector;
+    }
+
+    /// @dev #4537 A3d — `BasketSlotFacet`. Mirrors
+    ///      `DeployDiamond._getBasketSlotSelectors`.
+    function getBasketSlotFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](3);
+        selectors[0] = BasketSlotFacet.setBasketSlot.selector;
+        selectors[1] = BasketSlotFacet.cancelBasketSlot.selector;
+        selectors[2] = BasketSlotFacet.getBasketSlot.selector;
+    }
+
+    /// @dev #4537 part C — `BasketSaleFacet`. Mirrors
+    ///      `DeployDiamond._getBasketSaleSelectors`.
+    function getBasketSaleFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](2);
+        selectors[0] = BasketSaleFacet.sellBasketToNeed.selector;
+        selectors[1] = BasketSaleFacet.reduceBasketOrClose.selector;
+    }
+
+    /// @dev #4537 part C3 — `BasketOpenSaleFacet`. Mirrors
+    ///      `DeployDiamond._getBasketOpenSaleSelectors`.
+    function getBasketOpenSaleFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](1);
+        selectors[0] = BasketOpenSaleFacet.sellBasketPeriodic.selector;
+    }
+
+    /// @dev #4537 part C3 — `BasketOpenStepFacet`. Mirrors
+    ///      `DeployDiamond._getBasketOpenStepSelectors`.
+    function getBasketOpenStepFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](2);
+        selectors[0] = BasketOpenStepFacet.settleBasketPeriodicInterest.selector;
+        selectors[1] = BasketOpenStepFacet.previewBasketPeriodic.selector;
+    }
+
+    /// @dev #4537 part C2b — `BasketReduceFacet`. Mirrors
+    ///      `DeployDiamond._getBasketReduceSelectors`.
+    function getBasketReduceFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](3);
+        selectors[0] = BasketReduceFacet.bookBasketReduce.selector;
+        selectors[1] = BasketReduceFacet.previewBasketReduce.selector;
+        selectors[2] = BasketReduceFacet.previewBasketSale.selector;
+    }
+
+    /// @dev #4537 A3b-2 — `BasketMatchFacet`. Mirrors
+    ///      `DeployDiamond._getBasketMatchSelectors`.
+    function getBasketMatchFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](3);
+        selectors[0] = BasketMatchFacet.matchBasketOffers.selector;
+        selectors[1] = BasketMatchFacet.previewBasketMatch.selector;
+        selectors[2] = BasketMatchFacet.fillBasketSlot.selector;
+    }
+
+    /// @dev #4537 A3d-2 — `BasketSlotMatchFacet`. Mirrors
+    ///      `DeployDiamond._getBasketSlotMatchSelectors`.
+    function getBasketSlotMatchFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](2);
+        selectors[0] = BasketSlotMatchFacet.matchBasketSlot.selector;
+        selectors[1] = BasketSlotMatchFacet.previewBasketSlot.selector;
+    }
+
+    /// @dev #4537 part C2 — `BasketLiquidationFacet`. Mirrors
+    ///      `DeployDiamond._getBasketLiquidationSelectors`.
+    function getBasketLiquidationFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](4);
+        selectors[0] = BasketLiquidationFacet.triggerBasketLiquidation.selector;
+        selectors[1] = BasketLiquidationFacet.triggerBasketDefault.selector;
+        selectors[2] = BasketLiquidationFacet.setBasketClosingLine.selector;
+        selectors[3] = BasketLiquidationFacet.basketClosingLine.selector;
+    }
+
+    /// @dev #4537 — `BasketFacet`, the basket switch, the collateral reads
+    ///      and (A2) the basket's value.
+    ///      Mirrors `DeployDiamond._getBasketSelectors`.
+    function getBasketFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](15);
+        selectors[0] = BasketFacet.setBasketsEnabled.selector;
+        selectors[1] = BasketFacet.basketsEnabled.selector;
+        selectors[2] = BasketFacet.getLoanCollateral.selector;
+        selectors[3] = BasketFacet.getOfferCollateral.selector;
+        selectors[4] = BasketFacet.requireBasketLegsAdmitted.selector;
+        selectors[5] = BasketFacet.setBasketWeakestLegShare.selector;
+        selectors[6] = BasketFacet.getBasketWeakestLegShare.selector;
+        selectors[7] = BasketFacet.basketLegOpeningCap.selector;
+        selectors[8] = BasketFacet.basketOpeningVerdict.selector;
+        selectors[9] = BasketFacet.stampBasketLegs.selector;
+        selectors[10] = BasketFacet.getBasketLegStamps.selector;
+        selectors[11] = BasketFacet.basketHealthFactor.selector;
+        selectors[12] = BasketFacet.basketHealthFactorOf.selector;
+        selectors[13] = BasketFacet.basketBorrowingPowerOf.selector;
+        selectors[14] = BasketFacet.basketValueOf.selector;
     }
 
     /// @dev OfferCancelFacet — cancellation + read views carved out
@@ -2080,14 +2218,13 @@ contract HelperTest {
 
     /// @dev Selectors for `OfferBookFacet` (#3242).
     function getOfferBookFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](7);
+        selectors = new bytes4[](6);
         selectors[0] = OfferBookFacet.openOfferOnBook.selector;
         selectors[1] = OfferBookFacet.requireOfferValueAdmitted.selector;
         selectors[2] = OfferBookFacet.getOfferBookBounds.selector;
         selectors[3] = OfferBookFacet.getMinOfferAmount.selector;
         selectors[4] = OfferBookFacet.requireOfferHolder.selector;
         selectors[5] = OfferBookFacet.recordOffer.selector;
-        selectors[6] = OfferBookFacet.buildOfferValue.selector;
     }
 
     function getClaimFacetSelectors()
@@ -3400,7 +3537,7 @@ contract HelperTest {
     /// #3359 - the forced-sale floor rule. Mirrors
     /// `DeployDiamond._getSaleFloorSelectors`.
     function getSaleFloorFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](7);
+        selectors = new bytes4[](8);
         selectors[0] = SaleFloorFacet.saleFloorBps.selector;
         selectors[1] = SaleFloorFacet.checkpointHourlyPrices.selector;
         selectors[2] = SaleFloorFacet.getHourlyPriceCheckpoint.selector;
@@ -3408,6 +3545,7 @@ contract HelperTest {
         selectors[4] = SaleFloorFacet.getSaleFloorConfig.selector;
         selectors[5] = SaleFloorFacet.swapFloorBps.selector; // #3414
         selectors[6] = SaleFloorFacet.getHourlyPriceCheckpointVersion.selector; // #3437
+        selectors[7] = SaleFloorFacet.basketLegFloorBps.selector; // #4537 C3
     }
 
     /// #2748 - the rate-model host (model, band, offer-rate clamp). Mirrors

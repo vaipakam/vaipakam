@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {LibCollateralSettlement} from "./LibCollateralSettlement.sol";
 import {LibFacet} from "./LibFacet.sol";
 import {LibFallback} from "./LibFallback.sol";
@@ -138,7 +139,7 @@ library LibGraceSale {
      */
     function vouchedRate(LibVaipakam.Loan storage loan) internal view returns (bool ok, LibFallback.Rate memory r) {
         if (distrusted(loan)) return (false, r);
-        return LibFallback.tryOracleRate(address(this), loan.collateralAsset, loan.principalAsset);
+        return LibFallback.tryOracleRate(address(this), LibLoanCollateral.asset(loan), loan.principalAsset);
     }
 
     /**
@@ -158,7 +159,7 @@ library LibGraceSale {
 
     /// @notice Whether the guard distrusts either leg's price now.
     function distrusted(LibVaipakam.Loan storage loan) internal view returns (bool) {
-        (OracleFacet.PriceStatus c,,) = OracleFacet(address(this)).getAssetPriceStatus(loan.collateralAsset);
+        (OracleFacet.PriceStatus c,,) = OracleFacet(address(this)).getAssetPriceStatus(LibLoanCollateral.asset(loan));
         (OracleFacet.PriceStatus p,,) = OracleFacet(address(this)).getAssetPriceStatus(loan.principalAsset);
         return c == OracleFacet.PriceStatus.Divergent || p == OracleFacet.PriceStatus.Divergent;
     }

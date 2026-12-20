@@ -22,6 +22,10 @@
       "types": "./src/address.ts",
       "default": "./src/address.ts"
     },
+    "./basketValue": {
+      "types": "./src/basketValue.ts",
+      "default": "./src/basketValue.ts"
+    },
     "./contacts": {
       "types": "./src/contacts.d.mts",
       "default": "./src/contacts.mjs"

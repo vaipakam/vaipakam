@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibPriceCache} from "../libraries/LibPriceCache.sol";
 import {LibOfferMatch} from "../libraries/LibOfferMatch.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
@@ -127,23 +128,20 @@ contract OfferMatchFacet is DiamondReentrancyGuard, DiamondPausable {
                 st.offers[borrowerOfferId].creator,
                 result.reqCollateral
             );
-            if (r == OfferPriceGuardFacet.OriginationRefusal.NetworkClosing) {
-                result.errorCode = LibOfferMatch.MatchError.NetworkClosing;
-            } else if (r == OfferPriceGuardFacet.OriginationRefusal.TermsNotAccepted) {
-                result.errorCode = LibOfferMatch.MatchError.TermsNotAccepted;
-            } else if (r == OfferPriceGuardFacet.OriginationRefusal.CadenceNotAdmitted) {
-                result.errorCode = LibOfferMatch.MatchError.CadenceNotAdmitted;
-            } else if (r == OfferPriceGuardFacet.OriginationRefusal.PriceGuardRefused) {
-                result.errorCode = LibOfferMatch.MatchError.PriceGuardRefused;
-            } else if (r == OfferPriceGuardFacet.OriginationRefusal.OfferHolderFlagged) {
-                result.errorCode = LibOfferMatch.MatchError.OfferHolderFlagged;
-            } else if (r == OfferPriceGuardFacet.OriginationRefusal.ExposureLimitReached) {
-                result.errorCode = LibOfferMatch.MatchError.ExposureLimitReached;
-            } else if (r == OfferPriceGuardFacet.OriginationRefusal.PledgeRecordShort) {
-                result.errorCode = LibOfferMatch.MatchError.PledgeRecordShort;
-            } else if (r == OfferPriceGuardFacet.OriginationRefusal.OpeningStampOutsideBound) {
-                result.errorCode = LibOfferMatch.MatchError.OpeningStampOutsideBound; // #4475
-            }
+            // Each refusal by its match-error name, indexed by the refusal
+            // (None stays Ok). One table instead of a branch per refusal.
+            LibOfferMatch.MatchError[9] memory byRefusal = [
+                LibOfferMatch.MatchError.Ok, // None
+                LibOfferMatch.MatchError.CadenceNotAdmitted,
+                LibOfferMatch.MatchError.PriceGuardRefused,
+                LibOfferMatch.MatchError.TermsNotAccepted,
+                LibOfferMatch.MatchError.NetworkClosing,
+                LibOfferMatch.MatchError.OfferHolderFlagged,
+                LibOfferMatch.MatchError.ExposureLimitReached,
+                LibOfferMatch.MatchError.PledgeRecordShort,
+                LibOfferMatch.MatchError.OpeningStampOutsideBound // #4475
+            ];
+            result.errorCode = byRefusal[uint8(r)];
         }
     }
 
@@ -188,7 +186,7 @@ contract OfferMatchFacet is DiamondReentrancyGuard, DiamondPausable {
         }
 
         // #3987 — one price per asset for the whole match.
-        LibPriceCache.warmPair(s.offers[lenderOfferId].lendingAsset, s.offers[lenderOfferId].collateralAsset);
+        LibPriceCache.warmPair(s.offers[lenderOfferId].lendingAsset, LibLoanCollateral.asset(s.offers[lenderOfferId]));
         // No borrower collateral floor: two on-chain offers each accepted
         // their own single-value / ranged collateral semantics at create time.
         loanId = LibOfferMatchExecute.executeMatch(lenderOfferId, borrowerOfferId, 0);

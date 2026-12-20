@@ -6,6 +6,7 @@ import {LibVaultLedger} from "./LibVaultLedger.sol";
 import {LibPledgeRecord} from "./LibPledgeRecord.sol";
 import {LibVaultLienTypes} from "../vault/LibVaultLienTypes.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {LibRevert} from "./LibRevert.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
@@ -143,17 +144,19 @@ library LibEncumbrance {
         (address asset, uint256 tokenId, uint256 amount) =
             _encodeCollateralFields(loan);
 
+        LibVaipakam.AssetType cType = LibLoanCollateral.assetType(loan);
+
         s.loanCollateralLien[loanId] = LibVaipakam.Encumbrance({
             user: loan.borrower,
             asset: asset,
             tokenId: tokenId,
             amount: amount,
-            assetType: loan.collateralAssetType,
+            assetType: cType,
             released: false
         });
         _row(loan.borrower, LibVaultLienTypes.COLLATERAL, loanId, asset, tokenId, amount, true);
         _stateTerms(loanId);
-        _pledge(loanId, asset, loan.collateralAssetType, amount);
+        _pledge(loanId, asset, cType, amount);
     }
 
     /// @notice Release a collateral lien in full. Idempotent — already-
@@ -250,16 +253,17 @@ library LibEncumbrance {
         if (lien.released || lien.user == address(0)) {
             if (loan.assetType != LibVaipakam.AssetType.ERC20) return;
             (address asset, uint256 tokenId, ) = _encodeCollateralFields(loan);
+            LibVaipakam.AssetType cType = LibLoanCollateral.assetType(loan);
             s.loanCollateralLien[loanId] = LibVaipakam.Encumbrance({
                 user: loan.borrower,
                 asset: asset,
                 tokenId: tokenId,
                 amount: added,
-                assetType: loan.collateralAssetType,
+                assetType: cType,
                 released: false
             });
             _row(loan.borrower, LibVaultLienTypes.COLLATERAL, loanId, asset, tokenId, added, true);
-            _pledge(loanId, asset, loan.collateralAssetType, added);
+            _pledge(loanId, asset, cType, added);
         } else {
             _row(lien.user, LibVaultLienTypes.COLLATERAL, loanId, lien.asset, lien.tokenId, added, true);
             lien.amount += added;
@@ -970,16 +974,17 @@ library LibEncumbrance {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         (address asset, uint256 tokenId, uint256 amount) =
             _encodeCollateralFields(loan);
+        LibVaipakam.AssetType cType = LibLoanCollateral.assetType(loan);
         s.loanCollateralLien[loanId] = LibVaipakam.Encumbrance({
             user: loan.borrower,
             asset: asset,
             tokenId: tokenId,
             amount: amount,
-            assetType: loan.collateralAssetType,
+            assetType: cType,
             released: false
         });
         _row(loan.borrower, LibVaultLienTypes.COLLATERAL, loanId, asset, tokenId, amount, true);
-        _pledge(loanId, asset, loan.collateralAssetType, amount);
+        _pledge(loanId, asset, cType, amount);
         notifyTierExclusion(loanId, false);
     }
 
@@ -1033,7 +1038,7 @@ library LibEncumbrance {
             oldLien.asset == newAsset &&
             oldLien.tokenId == newTokenId &&
             oldLien.amount == newAmount &&
-            oldLien.assetType == newLoan.collateralAssetType;
+            oldLien.assetType == LibLoanCollateral.assetType(newLoan);
 
         if (sameKey) {
             // #3379 B3 part 2 — the vault row moves to the new loan, same vault.
@@ -1311,17 +1316,18 @@ library LibEncumbrance {
         view
         returns (address asset, uint256 tokenId, uint256 amount)
     {
-        asset = loan.collateralAsset;
-        if (loan.collateralAssetType == LibVaipakam.AssetType.ERC20) {
+        asset = LibLoanCollateral.asset(loan);
+        LibVaipakam.AssetType cType = LibLoanCollateral.assetType(loan);
+        if (cType == LibVaipakam.AssetType.ERC20) {
             tokenId = 0;
-            amount = loan.collateralAmount;
-        } else if (loan.collateralAssetType == LibVaipakam.AssetType.ERC721) {
-            tokenId = loan.collateralTokenId;
+            amount = LibLoanCollateral.amount(loan);
+        } else if (cType == LibVaipakam.AssetType.ERC721) {
+            tokenId = LibLoanCollateral.tokenId(loan);
             amount = 1;
         } else {
             // ERC1155
-            tokenId = loan.collateralTokenId;
-            amount = loan.collateralQuantity;
+            tokenId = LibLoanCollateral.tokenId(loan);
+            amount = LibLoanCollateral.quantity(loan);
         }
     }
 
@@ -1521,5 +1527,48 @@ library LibEncumbrance {
             abi.encodeWithSelector(TIER_EXCLUSION_SYNC_SELECTOR, loanId)
         );
         LibRevert.bubbleOnFailureTyped(ok, ret, bytes4(0));
+    }
+
+    // ─── #4537 basket liens (part B owns the bodies) ─────────────────────
+    //
+    // The seam the basket offer and opening routes (part A3) call, agreed with
+    // the design thread. Until part B writes the bodies each one FAILS CLOSED
+    // with `BasketNotSupported`, so no basket's legs are taken or pledged
+    // without a lien that names them.
+
+    /// @dev The route each stub names in its refusal until B fills it in.
+    bytes4 internal constant LIEN_OFFER_BASKET =
+        bytes4(keccak256("lienOfferBasket(uint256,address,(address,uint256,uint16,uint16,uint16)[])"));
+    bytes4 internal constant RELEASE_OFFER_BASKET = bytes4(keccak256("releaseOfferBasket(uint256)"));
+    bytes4 internal constant CREATE_BASKET_COLLATERAL_LIEN = bytes4(keccak256("createBasketCollateralLien(uint256)"));
+
+    /// @notice Lock a borrower's basket offer's legs in `creator`'s vault, one
+    ///         lien naming each leg with its amount, until the offer fills or
+    ///         ends.
+    /// @param offerId The basket offer.
+    /// @param creator The offer's creator, whose vault holds the legs.
+    /// @param legs The offer's legs, as recorded.
+    function lienOfferBasket(uint256 offerId, address creator, LibVaipakam.BasketLeg[] memory legs) internal pure {
+        offerId;
+        creator;
+        legs;
+        revert LibLoanCollateral.BasketNotSupported(LIEN_OFFER_BASKET);
+    }
+
+    /// @notice Release a basket offer's lien in full (cancel, fill, expiry).
+    /// @param offerId The basket offer.
+    function releaseOfferBasket(uint256 offerId) internal pure {
+        offerId;
+        revert LibLoanCollateral.BasketNotSupported(RELEASE_OFFER_BASKET);
+    }
+
+    /// @notice Create the collateral lien of a newly opened basket loan: one
+    ///         lien naming every leg, each leg counted in its own asset's
+    ///         pledged total. Reads the loan's leg record, which the opening
+    ///         writes first, in the same step.
+    /// @param loanId The basket loan.
+    function createBasketCollateralLien(uint256 loanId) internal pure {
+        loanId;
+        revert LibLoanCollateral.BasketNotSupported(CREATE_BASKET_COLLATERAL_LIEN);
     }
 }

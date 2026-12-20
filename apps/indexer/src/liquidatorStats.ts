@@ -14,11 +14,14 @@
  *   - PRIMARY routes, the ones #3355's threshold counts:
  *       `HFLiquidationTriggered.liquidator` (the single-swap and the split
  *       HF routes emit the same event, so they are one row here),
- *       `LoanPartiallyLiquidated.liquidator`, `LiquidationDiscounted.liquidator`.
+ *       `LoanPartiallyLiquidated.liquidator`, `LiquidationDiscounted.liquidator`,
+ *       and a basket loan's `BasketLiquidated.liquidator` and
+ *       `BasketReduced.liquidator` (#4537).
  *   - OTHER routes, reported separately rather than dropped:
  *       `InternalMatchExecuted.matcher`, `PeriodicInterestAutoLiquidated.settler`,
  *       and the time-based default's sale, `ForcedSaleSettled.keeper` on the
- *       rows whose `kind` is `TimeBasedDefault` (#3367). The other kinds of
+ *       rows whose `kind` is `TimeBasedDefault` (#3367), and a basket loan's
+ *       default, `BasketDefaulted.caller` (#4537). The other kinds of
  *       that event repeat a sale another route above already names, so they
  *       are filtered out rather than counted twice.
  *   - A time-based default that sells nothing (the in-kind transfer of
@@ -42,6 +45,11 @@ export const PRIMARY_LIQUIDATION_ROUTES = {
   HFLiquidationTriggered: { route: 'hf', field: 'liquidator' },
   LoanPartiallyLiquidated: { route: 'partial', field: 'liquidator' },
   LiquidationDiscounted: { route: 'discounted', field: 'liquidator' },
+  // #4537 — a basket loan's liquidation entry: the close (the reduce that
+  // went on to close included, one event) and the reducing form that left
+  // the loan open. Each call emits exactly one of the two.
+  BasketLiquidated: { route: 'basketHf', field: 'liquidator' },
+  BasketReduced: { route: 'basketReduce', field: 'liquidator' },
 } as const;
 
 /**
@@ -59,6 +67,8 @@ export const OTHER_LIQUIDATION_ROUTES = {
     field: 'keeper',
     onlyKind: FORCED_SALE_KIND_TIME_BASED_DEFAULT,
   },
+  // #4537 — a basket loan's time-based default, which always sells its legs.
+  BasketDefaulted: { route: 'basketTimeBasedDefault', field: 'caller' },
 } as const;
 
 export const LIQUIDATOR_WINDOWS = { '7d': 7 * 86_400, '30d': 30 * 86_400 } as const;
@@ -135,7 +145,7 @@ export interface LiquidatorStats {
   /** The keeper address the split was made against, or null when the chain publishes none. */
   keeperAddress: string | null;
   windows: Record<keyof typeof LIQUIDATOR_WINDOWS, {
-    /** The routes #3355's threshold counts: HF (single and split), partial, discounted. */
+    /** The routes #3355's threshold counts: HF (single and split), partial, discounted, and the basket close and reduce. */
     primary: WindowCounts;
     /** Internal match, periodic auto-liquidation and the time-based default's sale, reported apart. */
     otherRoutes: WindowCounts;

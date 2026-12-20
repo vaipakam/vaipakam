@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibConfidenceTier} from "../libraries/LibConfidenceTier.sol";
 import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessControl.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
@@ -276,13 +277,13 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
     {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
-        address asset = loan.collateralAsset;
+        address asset = LibLoanCollateral.asset(loan);
         // One tier read serves both the limit and the cap.
         Tiers memory t = _tiers(asset, false);
         // PRC-533 — only a priced loan (both assets recorded liquid) is
         // asked the limit; its lien is the only kind the total counts.
         uint256 added = LibVaipakam.loanPriced(loan)
-            ? _added(s, loan.offerId, asset, loan.collateralAmount)
+            ? _added(s, loan.offerId, asset, LibLoanCollateral.amount(loan))
             : 0;
         if (added != 0) {
             // #4399 (PRC-636) — a short total is read as at its limit.
@@ -508,8 +509,8 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
     {
         LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
         LibCollateralStamp.requireInsideBound(loan, LibCollateralStamp.Bound(minLine, maxDiscount));
-        if (LibVaipakam.loanPriced(loan) && collateralAmount > loan.collateralAmount) {
-            _requireExposureRoom(loan.collateralAsset, collateralAmount);
+        if (LibVaipakam.loanPriced(loan) && collateralAmount > LibLoanCollateral.amount(loan)) {
+            _requireExposureRoom(LibLoanCollateral.asset(loan), collateralAmount);
         }
     }
 
@@ -526,7 +527,7 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Offer storage o = s.offers[offerId];
         if (o.offerType != LibVaipakam.OfferType.Borrower || s.saleOfferToLoanId[offerId] != 0) return false;
-        return _outside(o.collateralAsset, o.assetType, o.minLiquidationLtvBps, o.maxLiqDiscountBps);
+        return _outside(LibLoanCollateral.asset(o), o.assetType, o.minLiquidationLtvBps, o.maxLiqDiscountBps);
     }
 
     /// @notice #4475 — the same check on a borrower's terms that are not
@@ -669,8 +670,8 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
         if (replaced == 0) return amount;
         LibVaipakam.Loan storage old = s.loans[replaced];
         // The replaced loan frees room only where its lien was counted.
-        if (old.collateralAsset != asset || !LibVaipakam.loanPriced(old)) return amount;
-        return amount > old.collateralAmount ? amount - old.collateralAmount : 0;
+        if (LibLoanCollateral.asset(old) != asset || !LibVaipakam.loanPriced(old)) return amount;
+        return amount > LibLoanCollateral.amount(old) ? amount - LibLoanCollateral.amount(old) : 0;
     }
 
     /// @dev `asset`'s exposure now, from its tiers `t`. The limit is

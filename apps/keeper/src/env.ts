@@ -198,6 +198,13 @@ interface BaseEnv {
    *  intent so they can be lent again. Moves the owner's own held funds into
    *  their own intent; pays the keeper nothing. Ships unset. */
   HELD_RECOMMIT_ENABLED?: string;
+  /** 'true' arms the matcher's basket match step (#4537 part D, in addition
+   *  to KEEPER_ENABLED): a lender's basket offer and a borrower's basket
+   *  offer that fit are previewed with `previewBasketMatch`, simulated, and
+   *  matched with the permissionless `matchBasketOffers`. The loan opens from
+   *  the two parties' own vaults; the keeper is paid the matcher's slice of
+   *  the opening fee. Ships unset. */
+  BASKET_MATCH_ENABLED?: string;
   /** 'true' arms the open loan-extension pass (#3934 K3, in addition to
    *  KEEPER_ENABLED): for a loan whose borrower turned on automatic
    *  extension, submits the permissionless `extendLoanInPlace(loanId)` at
@@ -724,6 +731,7 @@ export const PLAIN_VAR_KEYS = [
   'GRACE_DEFAULT_ENABLED',
   'PERIODIC_SETTLE_ENABLED',
   'HELD_RECOMMIT_ENABLED',
+  'BASKET_MATCH_ENABLED',
   'AUTO_EXTEND_ENABLED',
   'REWARD_CLOSE_OUT_ENABLED',
   'REWARD_CLOSE_OUT_WINDOW_DAYS',
@@ -965,6 +973,7 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     GRACE_DEFAULT_ENABLED: raw.GRACE_DEFAULT_ENABLED,
     PERIODIC_SETTLE_ENABLED: raw.PERIODIC_SETTLE_ENABLED,
     HELD_RECOMMIT_ENABLED: raw.HELD_RECOMMIT_ENABLED,
+    BASKET_MATCH_ENABLED: raw.BASKET_MATCH_ENABLED,
     AUTO_EXTEND_ENABLED: raw.AUTO_EXTEND_ENABLED,
     REWARD_CLOSE_OUT_ENABLED: raw.REWARD_CLOSE_OUT_ENABLED,
     REWARD_CLOSE_OUT_WINDOW_DAYS: raw.REWARD_CLOSE_OUT_WINDOW_DAYS,

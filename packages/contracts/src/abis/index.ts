@@ -224,6 +224,19 @@ import OfferAcceptFeeFacetABI from './facet/OfferAcceptFeeFacet';
 import OfferAcceptTermsFacetABI from './facet/OfferAcceptTermsFacet';
 import LoanOpenRecordFacetABI from './facet/LoanOpenRecordFacet';
 import CadenceAdmissionFacetABI from './facet/CadenceAdmissionFacet';
+import BasketFacetABI from './facet/BasketFacet';
+import BasketOfferFacetABI from './facet/BasketOfferFacet';
+import BasketLoanFacetABI from './facet/BasketLoanFacet';
+import BasketAcceptFacetABI from './facet/BasketAcceptFacet';
+import BasketSignedOfferFacetABI from './facet/BasketSignedOfferFacet';
+import BasketSlotFacetABI from './facet/BasketSlotFacet';
+import BasketSaleFacetABI from './facet/BasketSaleFacet';
+import BasketLiquidationFacetABI from './facet/BasketLiquidationFacet';
+import BasketReduceFacetABI from './facet/BasketReduceFacet';
+import BasketOpenSaleFacetABI from './facet/BasketOpenSaleFacet';
+import BasketOpenStepFacetABI from './facet/BasketOpenStepFacet';
+import BasketMatchFacetABI from './facet/BasketMatchFacet';
+import BasketSlotMatchFacetABI from './facet/BasketSlotMatchFacet';
 import RewardClaimWalkFacetABI from './facet/RewardClaimWalkFacet';
 // #2399 — the Diamond PROXY contract. Its errors and events (notably
 // `FunctionDoesNotExist`, the fallback's revert for an unrouted selector) are
@@ -463,6 +476,19 @@ export {
   OfferAcceptTermsFacetABI,
   LoanOpenRecordFacetABI,
   CadenceAdmissionFacetABI,
+  BasketFacetABI,
+  BasketOfferFacetABI,
+  BasketLoanFacetABI,
+  BasketAcceptFacetABI,
+  BasketSignedOfferFacetABI,
+  BasketSlotFacetABI,
+  BasketSaleFacetABI,
+  BasketLiquidationFacetABI,
+  BasketReduceFacetABI,
+  BasketOpenSaleFacetABI,
+  BasketOpenStepFacetABI,
+  BasketMatchFacetABI,
+  BasketSlotMatchFacetABI,
   RewardClaimWalkFacetABI,
   VaipakamDiamondABI,
   RewardForfeitWalkFacetABI,

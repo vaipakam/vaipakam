@@ -83,6 +83,7 @@ import { getChainConfigs } from './env';
 import {
   buildKeeperContext,
   passIsArmed,
+  subStepArmed,
   type KeeperContext,
 } from './keeper';
 import { reportSendError } from './submissionQueue';
@@ -91,6 +92,7 @@ import { summarizeFailure, redactedError } from '@vaipakam/lib/errorDescription'
 import { revertErrorName } from '@vaipakam/lib/contractRevert';
 import { ROLL_MIN_VALUE_TO_GAS, judgeRollValue } from './rollGasFloor';
 import { estimateTxFeeWei, txFeeUnpricedReason } from './txFee';
+import { previewBasketMatch, readBasketLegs, runBasketMatchWalk, submitBasketMatch } from './basketMatch';
 
 // `getActiveOffersCount` / `getActiveOffersPaginated` live on
 // MetricsFacet; `getOffer` on OfferCancelFacet post the EIP-170 facet
@@ -2439,6 +2441,7 @@ async function runOfferMatcherTickForChain(
   run: number,
   share: number,
   recommitArmed = false,
+  basketArmed = false,
 ): Promise<void> {
   // Codex #176 round-2 P2 — bound the chain's wall-time so a congested
   // chain can't starve later chains in the same cron tick. Each call
@@ -2469,8 +2472,20 @@ async function runOfferMatcherTickForChain(
     offers,
     Math.min(readCutoffMs(ctx.notAfterMs), tickStart + PER_CHAIN_WALL_TIME_BUDGET_MS),
   );
+  // #4537 part D — basket offers (a zero single collateral that reads as a
+  // basket) leave the ordinary walk, whose single match refuses them, and
+  // are walked by the basket step when it is armed. An offer whose kind was
+  // not read stays in the ordinary walk, as before.
+  const basketLegs = await readBasketLegs(
+    ctx,
+    offers,
+    Math.min(readCutoffMs(ctx.notAfterMs), tickStart + PER_CHAIN_WALL_TIME_BUDGET_MS),
+  );
+  const basketOffers = offers.filter((o) => basketLegs.has(o.id));
   const { lenders, borrowers } = partitionByBucket(
-    offers.filter((o) => !stampMissesBound(o, stamps.get(o.collateralAsset.toLowerCase()))),
+    offers.filter(
+      (o) => !basketLegs.has(o.id) && !stampMissesBound(o, stamps.get(o.collateralAsset.toLowerCase())),
+    ),
   );
 
   // #3622 B2 — the fresh lane's offers and caps for this pass.
@@ -2519,12 +2534,53 @@ async function runOfferMatcherTickForChain(
     },
     log: (line) => console.log(`[matcher] chain=${ctx.chainId} ${line}`),
   });
-  const previewCalls = walk.previews;
+  let previewCalls = walk.previews;
   let submits = walk.submits;
-  const { uncertainBorrowers, capacitySpent, notCurrent } = walk;
+  const { uncertainBorrowers, notCurrent } = walk;
+  let capacitySpent = walk.capacitySpent;
   if (walk.lanePreviews > 0) {
     console.log(
       `[matcher] chain=${ctx.chainId} fresh lane: ${fresh.size} new or re-priced offer(s), ${walk.lanePreviews} preview(s), ${walk.laneSubmits} match(es) of ${walk.laneAttempts} sent (caps ${lane.previews} / ${lane.submits})`,
+    );
+  }
+
+  // #4537 part D — the basket match step, disarmed unless BASKET_MATCH_ENABLED.
+  // It shares the matcher's per-run limits: what the ordinary walk spent is
+  // not available to it, and it does not start when either is used up.
+  const basketPreviewsLeft = MAX_PREVIEW_CALLS_PER_TICK - previewCalls;
+  const basketSubmitsLeft = MAX_SUBMITS_PER_TICK - submits;
+  if (
+    basketArmed &&
+    basketOffers.length > 0 &&
+    basketPreviewsLeft > 0 &&
+    basketSubmitsLeft > 0 &&
+    !capacitySpent &&
+    !overBudget()
+  ) {
+    const basket = partitionByBucket(basketOffers);
+    const bw = await runBasketMatchWalk({
+      units: offerMatchUnits(basket.lenders, basket.borrowers, run),
+      legs: basketLegs,
+      termsFit,
+      uncertainBorrowers,
+      notCurrent,
+      passEndMs: passEnd,
+      previewsLeft: basketPreviewsLeft,
+      submitsLeft: basketSubmitsLeft,
+      io: {
+        preview: (L, B, deadlineMs) => beforeDeadline(previewBasketMatch(ctx, L.id, B.id), deadlineMs, null),
+        submit: (L, B, p, deadlineMs) => submitBasketMatch(ctx, L.id, B.id, p, deadlineMs),
+        termsSide: (L, B, deadlineMs) =>
+          beforeDeadline(termsSideOf(ctx.client, ctx.diamond, L.creator, B.creator), deadlineMs, null),
+      },
+      log: (line) => console.log(`[matcher] chain=${ctx.chainId} ${line}`),
+    });
+    previewCalls += bw.previews;
+    submits += bw.submits;
+    capacitySpent ||= bw.capacitySpent;
+    for (const b of bw.uncertainBorrowers) uncertainBorrowers.add(b);
+    console.log(
+      `[matcher] chain=${ctx.chainId} basket match: ${basketOffers.length} basket offer(s), ${bw.previews} preview(s), ${bw.submits} match(es) of ${bw.attempts} sent, ${bw.refused} refused in simulation`,
     );
   }
 
@@ -2591,6 +2647,8 @@ export async function runMatcher(env: Env, tick: PassTick): Promise<void> {
   const share = freshLaneShare(env.MATCHER_FRESH_LANE_SHARE);
   // #3629 — the roll pass's held-payment re-commit step ships disarmed.
   const recommitArmed = passIsArmed(env, 'matcher.heldRecommit', 'HELD_RECOMMIT_ENABLED');
+  // #4537 part D — the basket match step ships disarmed.
+  const basketArmed = subStepArmed(env, 'matcher', 'basket match', 'BASKET_MATCH_ENABLED');
   // Chains side by side (#2572 r5, `runWindow.ts` rule 1): one deadline covers
   // the pass, so in series a slow chain would spend every later chain's window.
   await Promise.all(
@@ -2599,7 +2657,7 @@ export async function runMatcher(env: Env, tick: PassTick): Promise<void> {
         const publicClient = createPublicClient({ transport: http(chain.rpc) });
         const ctx = buildKeeperContext(env, chain, publicClient, { notAfterMs: tick.deadlineMs });
         if (!ctx) return;
-        await runOfferMatcherTickForChain(ctx, run, share, recommitArmed);
+        await runOfferMatcherTickForChain(ctx, run, share, recommitArmed, basketArmed);
       } catch (err) {
         console.error(
           `[matcher] chain=${chain.id} (${chain.name}) tick failed: ${summarizeFailure(err, 250)}`,

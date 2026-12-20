@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {LibEntitlement} from "./LibEntitlement.sol";
 import {LibNumeraireValue} from "./LibNumeraireValue.sol";
 import {OracleFacet} from "../facets/OracleFacet.sol";
@@ -274,7 +275,7 @@ library LibFallback {
 
         (bool priced, Rate memory r) = tryOracleRate(
             diamond,
-            loan.collateralAsset,
+            LibLoanCollateral.asset(loan),
             loan.principalAsset
         );
         oracleAvailable = priced;
@@ -284,7 +285,7 @@ library LibFallback {
             // reached because nothing can be priced, not because the
             // lender's claim is large.
             return (
-                loan.collateralAmount,
+                LibLoanCollateral.amount(loan),
                 0,
                 0,
                 lenderPrincipalDue,
@@ -295,13 +296,13 @@ library LibFallback {
         uint256 lenderCol = toCollateral(r, lenderPrincipalDue, Math.Rounding.Ceil);
         uint256 treasuryCol = toCollateral(r, treasuryPrincipalDue, Math.Rounding.Floor);
 
-        if (loan.collateralAmount <= lenderCol) {
-            lenderCollateral = loan.collateralAmount;
+        if (LibLoanCollateral.amount(loan) <= lenderCol) {
+            lenderCollateral = LibLoanCollateral.amount(loan);
             treasuryCollateral = 0;
             borrowerCollateral = 0;
         } else {
             lenderCollateral = lenderCol;
-            uint256 rem = loan.collateralAmount - lenderCol;
+            uint256 rem = LibLoanCollateral.amount(loan) - lenderCol;
             treasuryCollateral = treasuryCol <= rem ? treasuryCol : rem;
             borrowerCollateral = rem - treasuryCollateral;
         }

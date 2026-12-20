@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {LibCompliance} from "../libraries/LibCompliance.sol";
 import {LibOfferRefund} from "../libraries/LibOfferRefund.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibRiskAccess} from "../libraries/LibRiskAccess.sol";
 import {RiskAccessFacet} from "./RiskAccessFacet.sol";
 import {LibSignedOffer} from "../libraries/LibSignedOffer.sol";
@@ -223,9 +224,9 @@ contract RiskPreviewFacet {
                 lendAsset: loan.principalAsset,
                 lendType: loan.assetType,
                 lendTokenId: loan.tokenId,
-                collAsset: offer.collateralAsset,
-                collType: offer.collateralAssetType,
-                collTokenId: offer.collateralTokenId,
+                collAsset: LibLoanCollateral.asset(offer),
+                collType: LibLoanCollateral.assetType(offer),
+                collTokenId: LibLoanCollateral.tokenId(offer),
                 prepayAsset: offer.prepayAsset
             })
         );
@@ -309,15 +310,15 @@ contract RiskPreviewFacet {
                 lendAsset: sold.principalAsset,
                 lendType: sold.assetType,
                 lendTokenId: sold.tokenId,
-                collAsset: sold.collateralAsset,
-                collType: sold.collateralAssetType,
-                collTokenId: sold.collateralTokenId,
+                collAsset: LibLoanCollateral.asset(sold),
+                collType: LibLoanCollateral.assetType(sold),
+                collTokenId: LibLoanCollateral.tokenId(sold),
                 prepayAsset: sold.prepayAsset
             });
         }
         LibVaipakam.Offer storage o = s.offers[offerId];
         return _ownLegsPair(
-            o.lendingAsset, o.assetType, o.tokenId, o.collateralAsset, o.collateralAssetType, o.collateralTokenId,
+            o.lendingAsset, o.assetType, o.tokenId, LibLoanCollateral.asset(o), LibLoanCollateral.assetType(o), LibLoanCollateral.tokenId(o),
             o.prepayAsset
         );
     }

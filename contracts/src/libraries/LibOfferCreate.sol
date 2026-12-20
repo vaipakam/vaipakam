@@ -460,6 +460,33 @@ library LibOfferCreate {
         LibVaipakam.CreateOfferParams calldata params,
         LibOfferAdmission.Route route
     ) internal {
+        mintOfferToken(creator, offerId, params.offerType, route);
+
+        // #3242 — the offer enters the book through one host,
+        // {OfferBookFacet.openOfferOnBook}: it applies the two book bounds
+        // (the value floor and the per-wallet open-offer cap, both read from
+        // the row just written), records the offer in the active index and
+        // announces it ({OfferCreated} then {OfferCreatedDetails}, unchanged).
+        // It also admits the rate terms (#3635 A, #3713): the link, and the
+        // warning band on the checked rate with the creator's acknowledgement.
+        // A refusal reverts this whole create.
+        OfferBookFacet(address(this)).openOfferOnBook(offerId, route, params.rateFarFromAverageAcknowledged);
+    }
+
+
+    /// @notice The opening of {finish} every offer shares, basket offers
+    ///         included (#4537): the protected-account check, the terms' age
+    ///         stamp and the offer's position token.
+    /// @param creator   The offer's creator.
+    /// @param offerId   The recorded offer.
+    /// @param offerType The offer's side.
+    /// @param route     How the offer was posted.
+    function mintOfferToken(
+        address creator,
+        uint256 offerId,
+        LibVaipakam.OfferType offerType,
+        LibOfferAdmission.Route route
+    ) internal {
         // Protected account mode — a locked or retired account posts no offer.
         LibProtectedAccount.requireCanOpen(creator);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
@@ -492,21 +519,11 @@ library LibOfferCreate {
                 offer.positionTokenId,
                 offerId,
                 0,
-                params.offerType == LibVaipakam.OfferType.Lender,
+                offerType == LibVaipakam.OfferType.Lender,
                 LibVaipakam.LoanPositionStatus.OfferCreated
             )
         );
         if (!success) revert IVaipakamErrors.NFTMintFailed();
-
-        // #3242 — the offer enters the book through one host,
-        // {OfferBookFacet.openOfferOnBook}: it applies the two book bounds
-        // (the value floor and the per-wallet open-offer cap, both read from
-        // the row just written), records the offer in the active index and
-        // announces it ({OfferCreated} then {OfferCreatedDetails}, unchanged).
-        // It also admits the rate terms (#3635 A, #3713): the link, and the
-        // warning band on the checked rate with the creator's acknowledgement.
-        // A refusal reverts this whole create.
-        OfferBookFacet(address(this)).openOfferOnBook(offerId, route, params.rateFarFromAverageAcknowledged);
     }
 
     /**
@@ -773,10 +790,10 @@ library LibOfferCreate {
             if (offer.offerType != LibVaipakam.OfferType.Borrower) {
                 revert OfferCreateFacet.ParallelSaleRequiresBorrowerOffer();
             }
-            if (
-                offer.collateralAssetType != LibVaipakam.AssetType.ERC721 &&
-                offer.collateralAssetType != LibVaipakam.AssetType.ERC1155
-            ) {
+            // The creator's own params, which this step has just written
+            // into the value (#4537: the value is not stored yet).
+            LibVaipakam.AssetType cType = params.collateralAssetType;
+            if (cType != LibVaipakam.AssetType.ERC721 && cType != LibVaipakam.AssetType.ERC1155) {
                 revert OfferCreateFacet.ParallelSaleRequiresNFTCollateral();
             }
             // Codex round-8 P2 #4 — mirror the post-time

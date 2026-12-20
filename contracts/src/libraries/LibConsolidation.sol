@@ -321,10 +321,10 @@ library LibConsolidation {
         address current,
         address toProxy
     ) private returns (address asset, uint256 amount) {
-        asset = loan.collateralAsset;
-        LibVaipakam.AssetType t = loan.collateralAssetType;
+        asset = LibLoanCollateral.asset(loan);
+        LibVaipakam.AssetType t = LibLoanCollateral.assetType(loan);
         if (t == LibVaipakam.AssetType.ERC20) {
-            amount = loan.collateralAmount;
+            amount = LibLoanCollateral.amount(loan);
             if (amount == 0) return (asset, 0);
             uint256 credited = _moveERC20(stored, current, asset, amount, loanId, loan.borrowerTokenId);
             // #2440 — outcome 3 of {LibDelivery} in every flow, voluntary or
@@ -347,10 +347,10 @@ library LibConsolidation {
             }
         } else if (t == LibVaipakam.AssetType.ERC721) {
             amount = 1;
-            _moveNFT(s, loanId, stored, current, asset, loan.collateralTokenId, 1, toProxy, true);
+            _moveNFT(s, loanId, stored, current, asset, LibLoanCollateral.tokenId(loan), 1, toProxy, true);
         } else {
             // ERC1155
-            amount = loan.collateralQuantity;
+            amount = LibLoanCollateral.quantity(loan);
             if (amount == 0) return (asset, 0);
             _moveNFT(
                 s,
@@ -358,7 +358,7 @@ library LibConsolidation {
                 stored,
                 current,
                 asset,
-                loan.collateralTokenId,
+                LibLoanCollateral.tokenId(loan),
                 amount,
                 toProxy,
                 false

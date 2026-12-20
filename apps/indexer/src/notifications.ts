@@ -150,6 +150,11 @@ export const EVENT_NOTIF_MAP: Readonly<Record<string, NotifMapping>> = {
   // allowlisted below — the loan stays active there.)
   HFLiquidationTriggered: { kind: 'loan_defaulted', recipients: 'both' },
   LiquidationDiscounted: { kind: 'loan_defaulted', recipients: 'both' },
+  // #4537 part E — a basket loan's two closes. Each terminalizes Active →
+  // Defaulted and emits only its own event (no LoanDefaulted companion); the
+  // indexer projects both to 'defaulted', so the terminal-status gate passes.
+  BasketLiquidated: { kind: 'loan_defaulted', recipients: 'both' },
+  BasketDefaulted: { kind: 'loan_defaulted', recipients: 'both' },
   // Terminal repayment close-outs that flip the loan to Repaid inline and
   // emit ONLY their own event (dedicated indexer branches, verified: no
   // LoanRepaid companion in PrecloseFacet / RefinanceFacet /
@@ -202,6 +207,7 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
   OfferMatched: 'PR2 — "your offer matched (X of Y)" to both offer creators',
   OfferAccepted: 'PR2 — "your offer was accepted" to the offer creator',
   PeriodicInterestSettled: 'PR2 — periodic-interest settled row to the lender',
+  BasketPeriodicInterestSettled: 'PR2 — the basket form of the periodic-interest settled row to the lender (#4537 C3a); queued with PeriodicInterestSettled',
   LoanSettled: 'PR2 — folded into the claim-available row precision pass',
   LoanSaleCompleted: 'PR2 — secondary-market sale completed → new/old lender',
   LoanSold: 'PR2 — secondary-market sale → both sides',
@@ -280,12 +286,15 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
   LenderLegPaid:
     'companion to the settlement step it rides in (#3268) — that step\'s own event notifies; the per-leg record (purpose, principal part, parked) is read from the event, not a separate inbox row',
   LoanInitiatedDetails: 'companion to LoanInitiated (mapped) — no separate row; its terms ride on the loan_matched row (#3719)',
+  BasketLegsOpened:
+    "#4537 — a basket loan's legs, recorded in collateral_legs; companion to the same step's LoanInitiated (mapped), which tells both parties the loan opened",
   // #3649 — the added initiation fee an extension charges the borrower-position
   // holder; it fires inside the extension itself.
   ExtensionFeeCharged:
     'companion to the same transaction\'s LoanExtended, which carries the extension\'s row (PR2 entry above); the fee is shown on the payer\'s Activity page',
   // ── Internal / companion / transient — no user-facing notification ─
   OfferCreated: 'own action — the creator initiated it; no inbound notification',
+  BasketLegsOffered: "#4537 — a basket offer's legs, recorded in collateral_legs; own action — the creator posted the offer, as OfferCreated in the same step",
   OfferCreatedDetails: "no LOAN-PARTY row: the creator's own terms row (`offer_terms`) comes from @vaipakam/lib/termsAlertNotifications (#3719)",
   CollectionOfferCreated: 'own action — the lender posted its own collection offer (#3328)',
   CollectionOfferReduced: 'own action — the lender lowered its own collection offer\'s loan count (#3328)',
@@ -314,8 +323,13 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
   CollateralSwapped:
     '#4191 — the borrower swapped the whole collateral for an asset the lender agreed to through their slot; a lender inbox row is a follow-up (the lender\'s consent was given beforehand), and the swap is surfaced through activity_events',
   SwapInSlotSet: 'own action — a slot owner\'s consent to collateral swaps onto the slot\'s asset (#4191)',
+  BasketSlotSet: 'own action — a lender sets a basket Auto-lend slot: its terms and the assets it accepts (#4537)',
+  BasketSlotCancelled: 'own action — a lender cancels a basket Auto-lend slot (#4537)',
   LoanFallbackPending: 'transient — status stays active through the fallback episode',
   LoanCuredFromFallback: 'transient — pairs with LoanFallbackPending',
+  BasketReduced:
+    '#4537 — the basket reduce leaves the loan ACTIVE with a lower principal and lower legs (NOT terminal), like LoanPartiallyLiquidated',
+  BasketLegsStamped: "#4537 — each leg's tier and line at opening, recorded in basket_leg_stamps; companion to the same step's LoanInitiated (mapped)",
   LoanPartiallyLiquidated: 'partial-liquidation companion — loan stays ACTIVE with reduced size (NOT terminal), unlike the mapped terminal HFLiquidationTriggered',
   AutoDailyDeducted: 'NFT-rental daily-fee deduction — high-frequency, not per-event notified',
   AutoListOptOutCleared: 'UI-facing auto-list signal — no loan-state notification',

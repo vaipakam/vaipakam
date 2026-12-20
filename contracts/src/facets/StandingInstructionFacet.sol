@@ -543,13 +543,13 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
         // The reserve leaves the encumbrance and joins the loan's collateral
         // lien, in the same vault: no tokens move.
         uint256 left = LibEncumbrance.unlienBorrowingReserve(
-            borrowingId, holder, RESERVE_COLLATERAL, loan.collateralAsset, amount
+            borrowingId, holder, RESERVE_COLLATERAL, LibLoanCollateral.asset(loan), amount
         );
         LibLoanCollateral.add(loan, amount);
         LibFacet.crossFacetCall(abi.encodeCall(CollateralLienFacet.incrementCollateralLien, (loanId, amount)), bytes4(0));
         (, uint256 hfAfter) = _healthFactor(loanId);
         emit CollateralTopUpRun(
-            loanId, borrowingId, holder, amount, loan.collateralAmount, hfBefore, hfAfter, left, msg.sender
+            loanId, borrowingId, holder, amount, LibLoanCollateral.amount(loan), hfBefore, hfAfter, left, msg.sender
         );
         return 0;
     }
@@ -805,7 +805,7 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
             ins.topUpTriggerHf != 0 &&
             (loan.collateralLiquidity != LibVaipakam.LiquidityStatus.Liquid ||
                 loan.principalLiquidity != LibVaipakam.LiquidityStatus.Liquid ||
-                loan.collateralAssetType != LibVaipakam.AssetType.ERC20)
+                LibLoanCollateral.assetType(loan) != LibVaipakam.AssetType.ERC20)
         ) revert StandingInstructionNotOffered(loanId, INSTRUCTION_TOP_UP);
         if (ins.payInterest && loan.periodicInterestCadence == LibVaipakam.PeriodicInterestCadence.None) {
             revert StandingInstructionNotOffered(loanId, INSTRUCTION_PAY_INTEREST);

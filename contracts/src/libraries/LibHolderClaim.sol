@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {LibSwap} from "./LibSwap.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 
 /// @dev The Diamond surface a contract position holder needs to claim and
 ///      receive its proceeds.
@@ -55,9 +56,9 @@ library LibHolderClaim {
         IHolderClaimDiamond d = IHolderClaimDiamond(diamond);
         LibVaipakam.Loan memory loan = d.getLoanDetails(loanId);
         r.principalAsset = loan.principalAsset;
-        r.collateralAsset = loan.collateralAsset;
-        r.collateralKind = uint8(loan.collateralAssetType);
-        r.collateralTokenId = r.collateralKind == uint8(LibVaipakam.AssetType.ERC20) ? 0 : loan.collateralTokenId;
+        r.collateralAsset = LibLoanCollateral.assetMem(loan);
+        r.collateralKind = uint8(LibLoanCollateral.assetTypeMem(loan));
+        r.collateralTokenId = r.collateralKind == uint8(LibVaipakam.AssetType.ERC20) ? 0 : LibLoanCollateral.tokenIdMem(loan);
         bool distinct = r.collateralAsset != r.principalAsset || r.collateralTokenId != 0;
 
         uint256 p0 = d.getDepositoryHolding(address(this), r.principalAsset, 0);

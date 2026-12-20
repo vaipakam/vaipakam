@@ -11,6 +11,18 @@
  *   SlotLedgerSet            the slot's live principal
  *   InstantSlotSet           the slot's instant-market consents
  *   LendingBalanceSet        the lender's lending balance and open room
+ *   BasketSlotSet            a basket slot's terms, market link and accepted
+ *                            assets (#4537)
+ *   BasketSlotCancelled      the basket slot's end
+ *
+ * BASKET SLOTS. A basket slot is keyed on chain (owner, lending asset,
+ * address(0), slot), so its row here has the zero address as its collateral
+ * asset: the owner's basket slot on that lending asset, never a pair with an
+ * asset at address zero. Its accepted assets, each with the owner's cap, are
+ * in `basket_slot_assets`, standing only while the slot's terms are the
+ * BasketSlotSet they came from. A pair read never asks for the zero address
+ * (the lend book refuses it), and the contracts' lending-asset totals count
+ * basket slots with the rest.
  *
  * WRITE RULE. Each group of columns keeps the (block, log index) of the event
  * that last wrote it, and a group is replaced only by a later event, so a
@@ -51,6 +63,8 @@ export const BOOK_EVENTS = [
   'SlotLedgerSet',
   'InstantSlotSet',
   'LendingBalanceSet',
+  'BasketSlotSet',
+  'BasketSlotCancelled',
 ] as const;
 type BookEvent = (typeof BOOK_EVENTS)[number];
 const BOOK_EVENT_SET: ReadonlySet<string> = new Set(BOOK_EVENTS);
@@ -80,6 +94,22 @@ export type SlotLinkRow = SlotKey & Position & { linkKind: number; linkMarginBps
 export type SlotLiveRow = SlotKey & Position & { live: string };
 export type SlotInstantRow = SlotKey & Position & { fills: 0 | 1 };
 export type BalanceRow = Position & { owner: string; lendingAsset: string; balance: string; openRoom: string };
+/** One accepted asset of a basket slot, from the BasketSlotSet that named it. */
+export type BasketAssetRow = Position & {
+  owner: string;
+  lendingAsset: string;
+  slot: number;
+  legIndex: number;
+  asset: string;
+  lenderCapBps: number;
+};
+/** A basket slot whose accepted assets an event restated (set) or ended
+ *  (cancel): the slots whose stored list the scan re-judges. */
+export type BasketSlotKeyRow = { owner: string; lendingAsset: string; slot: number };
+
+/** The collateral key a basket slot has on chain: the owner's basket slot on
+ *  the lending asset, never a pair. */
+export const BASKET_SLOT_COLLATERAL = '0x0000000000000000000000000000000000000000';
 
 export interface BookRows {
   terms: SlotTermsRow[];
@@ -87,6 +117,8 @@ export interface BookRows {
   live: SlotLiveRow[];
   instant: SlotInstantRow[];
   balance: BalanceRow[];
+  basketAssets: BasketAssetRow[];
+  basketSlots: BasketSlotKeyRow[];
 }
 
 const lower = (v: unknown): string => String(v).toLowerCase();
@@ -102,7 +134,7 @@ const time = (v: unknown): number => {
 
 /** The book rows a scan's events describe, each group in chain order. */
 export function bookRows(logs: readonly BookLog[]): BookRows {
-  const out: BookRows = { terms: [], link: [], live: [], instant: [], balance: [] };
+  const out: BookRows = { terms: [], link: [], live: [], instant: [], balance: [], basketAssets: [], basketSlots: [] };
   for (const log of logs) {
     if (!BOOK_EVENT_SET.has(log.eventName)) continue;
     const a = log.args;
@@ -122,12 +154,14 @@ export function bookRows(logs: readonly BookLog[]): BookRows {
       });
       continue;
     }
+    const basket = name === 'BasketSlotSet' || name === 'BasketSlotCancelled';
     const key: SlotKey = {
       owner: lower(a.owner),
       lendingAsset: lower(a.lendingAsset),
-      collateralAsset: lower(a.collateralAsset),
+      collateralAsset: basket ? BASKET_SLOT_COLLATERAL : lower(a.collateralAsset),
       slot: Number(a.slot),
     };
+    if (basket) out.basketSlots.push({ owner: key.owner, lendingAsset: key.lendingAsset, slot: key.slot });
     switch (name) {
       case 'LenderIntentSet':
         out.terms.push({
@@ -141,7 +175,38 @@ export function bookRows(logs: readonly BookLog[]): BookRows {
           lendUntil: time(a.lendUntil),
         });
         break;
+      case 'BasketSlotSet': {
+        // The terms, the link and the accepted assets, all stated by the one
+        // event; a basket slot has no LenderIntentRateTermsSet of its own.
+        const t = a.terms as Record<string, unknown>;
+        out.terms.push({
+          ...key,
+          ...pos,
+          active: 1,
+          maxExposure: dec(t.maxExposure),
+          minRateBps: Number(t.minRateBps),
+          maxDurationDays: Number(t.maxDurationDays),
+          minFill: dec(t.minFillAmount),
+          lendUntil: time(t.lendUntil),
+        });
+        out.link.push({ ...key, ...pos, linkKind: Number(a.linkKind), linkMarginBps: Number(a.linkMarginBps) });
+        const assets = (a.assets as unknown[]) ?? [];
+        const caps = (a.lenderCapsBps as unknown[]) ?? [];
+        assets.forEach((asset, i) =>
+          out.basketAssets.push({
+            ...pos,
+            owner: key.owner,
+            lendingAsset: key.lendingAsset,
+            slot: key.slot,
+            legIndex: i,
+            asset: lower(asset),
+            lenderCapBps: Number(caps[i]),
+          }),
+        );
+        break;
+      }
       case 'LenderIntentCancelled':
+      case 'BasketSlotCancelled':
         out.terms.push({
           ...key,
           ...pos,
@@ -219,6 +284,37 @@ export const UPSERT_LINK = slotUpsert(['link_kind', 'link_margin_bps'], [j('link
 export const UPSERT_LIVE = slotUpsert(['live'], [j('live')], 'live_block', 'live_log');
 export const UPSERT_INSTANT = slotUpsert(['instant_fills'], [j('fills')], 'instant_block', 'instant_log');
 
+/** A basket slot's accepted assets, written only for the BasketSlotSet that
+ *  is the slot's stored terms now (run after the terms upsert, in the same
+ *  batch), so an older set replayed late never lands. */
+export const UPSERT_BASKET_ASSETS = `INSERT INTO basket_slot_assets
+    (chain_id, owner, lending_asset, slot, leg_index, asset, lender_cap_bps, terms_block, terms_log, updated_at,
+     last_event_block, last_event_tx_index, last_event_log_index)
+  SELECT ?1, ${j('owner')}, ${j('lendingAsset')}, ${j('slot')}, ${j('legIndex')}, ${j('asset')}, ${j('lenderCapBps')},
+         ${j('blockNumber')}, ${j('logIndex')}, ?2, ${POS_VALS}
+    FROM json_each(?3)
+   WHERE EXISTS (SELECT 1 FROM auto_lend_slot s
+                  WHERE s.chain_id = ?1 AND s.owner = ${j('owner')} AND s.lending_asset = ${j('lendingAsset')}
+                    AND s.collateral_asset = '${BASKET_SLOT_COLLATERAL}' AND s.slot = ${j('slot')}
+                    AND s.terms_block = ${j('blockNumber')} AND s.terms_log = ${j('logIndex')})
+  ON CONFLICT (chain_id, owner, lending_asset, slot, leg_index) DO UPDATE SET
+    asset = excluded.asset, lender_cap_bps = excluded.lender_cap_bps,
+    terms_block = excluded.terms_block, terms_log = excluded.terms_log, updated_at = excluded.updated_at,
+    ${LAST_EVENT_UPSERT_SET}`;
+
+/** Drop, for the basket slots a scan touched, every accepted asset that is
+ *  not from the slot's stored terms: what a later set no longer names, and
+ *  the whole list once the slot is cancelled. */
+export const PRUNE_BASKET_ASSETS = `DELETE FROM basket_slot_assets
+  WHERE chain_id = ?1
+    AND (owner, lending_asset, slot) IN (SELECT ${j('owner')}, ${j('lendingAsset')}, ${j('slot')} FROM json_each(?2))
+    AND NOT EXISTS (SELECT 1 FROM auto_lend_slot s
+                     WHERE s.chain_id = basket_slot_assets.chain_id AND s.owner = basket_slot_assets.owner
+                       AND s.lending_asset = basket_slot_assets.lending_asset
+                       AND s.collateral_asset = '${BASKET_SLOT_COLLATERAL}' AND s.slot = basket_slot_assets.slot
+                       AND s.active = 1
+                       AND s.terms_block = basket_slot_assets.terms_block AND s.terms_log = basket_slot_assets.terms_log)`;
+
 export const UPSERT_BALANCE = `INSERT INTO lending_balance
     (chain_id, owner, lending_asset, balance, open_room, block_number, log_index, updated_at,
      last_event_block, last_event_tx_index, last_event_log_index)
@@ -252,6 +348,9 @@ function upserts(db: BookDb, chainId: number, rows: BookRows, now: number): Stat
   add(UPSERT_LIVE, rows.live);
   add(UPSERT_INSTANT, rows.instant);
   add(UPSERT_BALANCE, rows.balance);
+  // After the terms: the assets follow the terms each slot now holds.
+  add(UPSERT_BASKET_ASSETS, rows.basketAssets);
+  if (rows.basketSlots.length > 0) out.push(db.prepare(PRUNE_BASKET_ASSETS).bind(chainId, JSON.stringify(rows.basketSlots)));
   return out;
 }
 
@@ -262,7 +361,7 @@ export async function recordAutoLendBook(db: BookDb, chainId: number, logs: read
   const statements = upserts(db, chainId, rows, now);
   if (statements.length === 0) return 0;
   await db.batch(statements);
-  return rows.terms.length + rows.link.length + rows.live.length + rows.instant.length + rows.balance.length;
+  return logs.filter((l) => BOOK_EVENT_SET.has(l.eventName)).length;
 }
 
 /** The cursor kind that marks a chain's book as seeded from history. */
@@ -274,9 +373,10 @@ export const BOOK_SEED_PROGRESS_KIND = 'auto_lend_book_seed_progress';
 export const BOOK_SEED_PAGE = 500;
 /** What one seed pass costs at most, counted per statement as D1 meters a
  *  batch: the state read and the page read (2); then either the whole-block
- *  read, the five group upserts and the progress write (7), or the five
- *  upserts, the seeded mark and the progress delete (7). Nine either way. */
-export const BOOK_SEED_PASS_COST: Cost = { external: 0, d1Queries: 9 };
+ *  read, the five group upserts, the basket-asset upsert and prune and the
+ *  progress write (9), or the seven writes, the seeded mark and the progress
+ *  delete (9). Eleven either way. */
+export const BOOK_SEED_PASS_COST: Cost = { external: 0, d1Queries: 11 };
 
 export type BookSeedStep =
   | { state: 'seeded' }

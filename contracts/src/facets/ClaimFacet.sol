@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibLenderSide} from "../libraries/LibLenderSide.sol";
 import {LibInterestLedger} from "../libraries/LibInterestLedger.sol";
 import {LibLifecycle} from "../libraries/LibLifecycle.sol";
@@ -477,9 +478,9 @@ contract ClaimFacet is
                 uint256 owedCollateral = lienRow.released ? 0 : lienRow.amount;
                 if (
                     owedCollateral > 0 &&
-                    (bClaim.amount == 0 || bClaim.asset == loan.collateralAsset)
+                    (bClaim.amount == 0 || bClaim.asset == LibLoanCollateral.asset(loan))
                 ) {
-                    bClaim.asset = loan.collateralAsset;
+                    bClaim.asset = LibLoanCollateral.asset(loan);
                     bClaim.amount = owedCollateral;
                     bClaim.assetType = LibVaipakam.AssetType.ERC20;
                     bClaim.tokenId = 0;

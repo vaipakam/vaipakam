@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {LibPositionNFT} from "./LibPositionNFT.sol";
 import {LibRateAuction} from "./LibRateAuction.sol";
 import {LibProtectedAccount} from "./LibProtectedAccount.sol";
@@ -185,7 +186,7 @@ library LibBorrowing {
         LibVaipakam.Loan storage loan = s.loans[loanId];
         address holder = LibPositionNFT.holderOrZero(loan.borrowerTokenId);
         if (holder == address(0)) revert BorrowingLoanNotEligible(loanId);
-        b = open(s, holder, loan.principalAsset, loan.collateralAsset);
+        b = open(s, holder, loan.principalAsset, LibLoanCollateral.asset(loan));
         add(s, b, loanId);
     }
 
@@ -200,7 +201,7 @@ library LibBorrowing {
             LibPositionNFT.holderOrZero(loan.borrowerTokenId) != s.borrowings[b].owner
         ) revert BorrowingLoanNotEligible(loanId);
         LibVaipakam.Borrowing storage br = s.borrowings[b];
-        if (loan.principalAsset != br.lendingAsset || loan.collateralAsset != br.collateralAsset) {
+        if (loan.principalAsset != br.lendingAsset || LibLoanCollateral.asset(loan) != br.collateralAsset) {
             revert BorrowingPairMismatch(b, loanId);
         }
     }
@@ -257,7 +258,7 @@ library LibBorrowing {
         LibVaipakam.Loan storage loan = s.loans[loanId];
         address holder = LibPositionNFT.holderOrZero(loan.borrowerTokenId);
         if (holder == address(0)) revert BorrowingLoanNotEligible(loanId);
-        b = open(s, holder, loan.principalAsset, loan.collateralAsset);
+        b = open(s, holder, loan.principalAsset, LibLoanCollateral.asset(loan));
         s.borrowings[b].rateAuctionId = auctionId;
         addAuctionLoan(s, b, loanId, capAtOpen);
     }

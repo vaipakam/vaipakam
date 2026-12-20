@@ -21,6 +21,7 @@
 import { BaseError, ContractFunctionRevertedError, type PublicClient } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import type { IndexedOffer } from './indexer';
+import type { CollateralLegsJson } from './basketLegs';
 import type { PositionLoan } from './hooks';
 import { readLoanRowLive, mapLoanStructToRow, isRevert, withChainDeadlines } from './liveLoanRow';
 
@@ -160,7 +161,57 @@ export async function readOfferRowLive(
       args: [BigInt(offerId)],
     }),
   ])) as [Record<string, unknown>, number | bigint];
-  return mapOfferStructToRow(o, stateRaw, chainId, offerId);
+  const row = mapOfferStructToRow(o, stateRaw, chainId, offerId);
+  if (row === null) return null;
+  return { ...row, collateralLegs: await readCollateralLegsLive(publicClient, diamond, row, offerId) };
+}
+
+const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
+
+/**
+ * #4537 part F — the offer's collateral shape for a chain-read row, in the
+ * indexer's wire form, so a basket offer the indexer has not served yet
+ * (ingest lag, or the indexer down) still routes to the basket screen.
+ * An offer with a single collateral asset is never a basket (a basket
+ * offer's single-collateral fields are empty), so only an offer with none
+ * is asked. A failed read is the honest unknown (`not-read`), never
+ * "single".
+ */
+export async function readCollateralLegsLive(
+  publicClient: PublicClient,
+  diamond: `0x${string}`,
+  row: IndexedOffer,
+  offerId: number,
+): Promise<CollateralLegsJson> {
+  if (row.collateralAsset.toLowerCase() !== ZERO_ADDRESS) return null;
+  try {
+    const [kind, legs] = (await publicClient.readContract({
+      address: diamond,
+      abi: DIAMOND_ABI_VIEM,
+      functionName: 'getOfferCollateral',
+      args: [BigInt(offerId)],
+    })) as readonly [number | bigint, readonly Record<string, unknown>[]];
+    if (Number(kind) !== 1 || legs.length === 0) return null;
+    // Read live, at no recorded block: nothing on this path reads
+    // `readBlock`, and 0 marks it as not an indexer read.
+    return {
+      state: 'read',
+      found: 'basket',
+      readBlock: 0,
+      legs: legs.map((l) => ({
+        asset: String(l.asset),
+        amount: String(l.amount),
+        openingCapBps: Number(l.openingCapBps),
+        lenderCapBps: Number(l.lenderCapBps),
+        minLineBps: Number(l.minLineBps),
+        tierAtOpen: null,
+        lineBpsAtOpen: null,
+        readBlock: 0,
+      })),
+    };
+  } catch {
+    return { state: 'not-read' };
+  }
 }
 
 /** Hydrate many offers via the #1046 batch view — ONE eth_call per

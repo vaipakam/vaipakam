@@ -171,6 +171,9 @@ export interface AcceptTermsPayload {
 
 /** #3682 — this app is the platform's own door, so it names no integrator
  *  when its user accepts. */
+/** The connected chain's read client. */
+type ChainClient = NonNullable<ReturnType<typeof usePublicClient>>;
+
 const NO_INTEGRATOR = '0x0000000000000000000000000000000000000000' as Address;
 
 const ASSET_TYPE_ERC20 = 0; // LibVaipakam.AssetType.ERC20
@@ -240,42 +243,7 @@ export function useAcceptTermsSigning() {
       ]);
       const chainNow = latestBlock.timestamp;
 
-      // Refuse STALE accepts before any signature or approval: an
-      // already-accepted, expired, or cancelled (storage-deleted →
-      // zero creator) offer can return the same economic terms, so the
-      // caller's reviewed-vs-signed comparison alone wouldn't catch it
-      // and the user would mine an approval tx for a doomed accept.
-      const creator = (o.creator as string).toLowerCase();
-      if (creator === '0x0000000000000000000000000000000000000000') {
-        throw new Error(copy.match.offerGone);
-      }
-      if (Boolean(o.accepted)) {
-        throw new Error(copy.match.offerGone);
-      }
-      const expiresAt = o.expiresAt as bigint;
-      if (expiresAt !== 0n && expiresAt <= chainNow) {
-        throw new Error(copy.match.offerGone);
-      }
-      // A partially matched offer can only be consumed by the matcher
-      // path — direct acceptOffer reverts OfferPartiallyFilled.
-      if ((o.amountFilled as bigint) > 0n) {
-        throw new Error(copy.match.offerGone);
-      }
-      // A Scenario-A parallel sale (markOfferConsumedBySale) is stamped
-      // in a side mapping getOffer doesn't expose — the storage row
-      // still reads open. But that terminal (like cancelOffer) BURNS
-      // the offer's position NFT, so a dead ownerOf is the reliable
-      // signal that acceptOffer would revert on the terminal bit.
-      try {
-        await readPositionOwnerOn(publicClient, diamondAddr, o.positionTokenId as bigint);
-      } catch (e) {
-        const isRevert =
-          e instanceof BaseError &&
-          (e.walk((x) => x instanceof ContractFunctionRevertedError) !== null ||
-            e.walk((x) => x instanceof ContractFunctionZeroDataError) !== null);
-        if (isRevert) throw new Error(copy.match.offerGone);
-        throw e; // transport failure — surface, don't guess
-      }
+      await assertStoredOfferOpen(publicClient, diamondAddr, o, chainNow);
 
       // #729/#735 — the risk-access gate can reject the accept ON-CHAIN
       // after every client check passed: acceptor tier too low, an
@@ -430,78 +398,21 @@ export function useAcceptTermsSigning() {
       const lendingAsset = o.lendingAsset as Address;
       const collateralAsset = o.collateralAsset as Address;
 
-      // Codex #1412 r4 — a stored STRICT creator Full that cannot
-      // complete dooms the accept AFTER the taker signs and approves
-      // (`_fullTariffShouldRun` routes the tariff even while the kill
-      // switch is off). Preflight the deterministic killers — switch
-      // off, unpriceable/illiquid principal, quote over the creator's
-      // ceiling, creator vault short — and abort BEFORE any wallet
-      // prompt. Fail OPEN on transport/missing-selector failures: the
-      // contract enforces regardless; this only saves the taker a
-      // wasted signature + approval. (A pre-#1347 offer struct has no
-      // creatorFull field ⇒ the check self-skips on old deploys.)
+      // Codex #1412 r4 — a stored STRICT creator Full that cannot complete
+      // dooms the accept after the taker signs (see the helper).
       if (
         Boolean(o.creatorFull) &&
         !Boolean(o.creatorAllowFullDowngrade) &&
         isERC20 &&
         !saleLoan
       ) {
-        try {
-          const [enabled] = (await publicClient.readContract({
-            address: diamondAddr,
-            abi: DIAMOND_ABI_VIEM,
-            functionName: 'getFeeEntitlementConfig',
-          })) as readonly [boolean, bigint, bigint];
-          let blocked = !enabled;
-          let cStar = 0n;
-          if (!blocked) {
-            const [q, numeraireOk] = (await publicClient.readContract({
-              address: diamondAddr,
-              abi: DIAMOND_ABI_VIEM,
-              functionName: 'quoteCStar',
-              args: [lendingAsset, roleAmount, o.durationDays as bigint],
-            })) as readonly [bigint, boolean];
-            cStar = q;
-            const lendingIlliquidNow = await isAssetIlliquidLive({
-              publicClient,
-              diamondAddress: diamondAddr,
-              asset: lendingAsset,
-              failClosed: false,
-            });
-            blocked =
-              !numeraireOk ||
-              lendingIlliquidNow ||
-              cStar > (o.creatorMaxCStar as bigint);
-          }
-          if (!blocked) {
-            const vpfiToken = (await publicClient.readContract({
-              address: diamondAddr,
-              abi: DIAMOND_ABI_VIEM,
-              functionName: 'getVPFIToken',
-            })) as Address;
-            // Codex #1412 r5 — from the RAW protocol-tracked balance, not
-            // the tier stamp (the tier read already nets out frozen
-            // proceeds). The contract's `freeHolding` is exactly that
-            // balance minus liens and minus any payout protected account
-            // mode holds back, which is what the charge can draw.
-            const free = (await publicClient.readContract({
-              address: diamondAddr,
-              abi: DIAMOND_ABI_VIEM,
-              functionName: 'freeHolding',
-              args: [o.creator as Address, 0, vpfiToken, 0n],
-            })) as bigint;
-            blocked = free < cStar;
-          }
-          if (blocked) throw new Error(copy.tariff.creatorFullBlocked);
-        } catch (e) {
-          if (
-            e instanceof Error &&
-            e.message === copy.tariff.creatorFullBlocked
-          ) {
-            throw e;
-          }
-          // Transport / selector-shaped failure — proceed; enforced on-chain.
-        }
+        await assertCreatorFullCanComplete({
+          publicClient,
+          diamondAddress: diamondAddr,
+          offer: o,
+          lendingAsset,
+          amount: roleAmount,
+        });
       }
 
 
@@ -659,12 +570,140 @@ export function useAcceptTermsSigning() {
   return { sign };
 }
 
+/**
+ * Refuse STALE accepts of stored offer `o` (as `getOffer` read it) before
+ * any signature or approval: cancelled, accepted, expired by the chain's
+ * clock, partly filled, or consumed by a sale. Shared by the single and the
+ * basket (#4537) acceptance signers.
+ */
+export async function assertStoredOfferOpen(
+  publicClient: ChainClient,
+  diamondAddr: Address,
+  o: Record<string, unknown>,
+  chainNow: bigint,
+): Promise<void> {
+  // Refuse STALE accepts before any signature or approval: an
+  // already-accepted, expired, or cancelled (storage-deleted →
+  // zero creator) offer can return the same economic terms, so the
+  // caller's reviewed-vs-signed comparison alone wouldn't catch it
+  // and the user would mine an approval tx for a doomed accept.
+  const creator = (o.creator as string).toLowerCase();
+  if (creator === '0x0000000000000000000000000000000000000000') {
+    throw new Error(copy.match.offerGone);
+  }
+  if (Boolean(o.accepted)) {
+    throw new Error(copy.match.offerGone);
+  }
+  const expiresAt = o.expiresAt as bigint;
+  if (expiresAt !== 0n && expiresAt <= chainNow) {
+    throw new Error(copy.match.offerGone);
+  }
+  // A partially matched offer can only be consumed by the matcher
+  // path — direct acceptOffer reverts OfferPartiallyFilled.
+  if ((o.amountFilled as bigint) > 0n) {
+    throw new Error(copy.match.offerGone);
+  }
+  // A Scenario-A parallel sale (markOfferConsumedBySale) is stamped
+  // in a side mapping getOffer doesn't expose — the storage row
+  // still reads open. But that terminal (like cancelOffer) BURNS
+  // the offer's position NFT, so a dead ownerOf is the reliable
+  // signal that acceptOffer would revert on the terminal bit.
+  try {
+    await readPositionOwnerOn(publicClient, diamondAddr, o.positionTokenId as bigint);
+  } catch (e) {
+    const isRevert =
+      e instanceof BaseError &&
+      (e.walk((x) => x instanceof ContractFunctionRevertedError) !== null ||
+        e.walk((x) => x instanceof ContractFunctionZeroDataError) !== null);
+    if (isRevert) throw new Error(copy.match.offerGone);
+    throw e; // transport failure — surface, don't guess
+  }
+}
+
+/**
+ * Codex #1412 r4 — a stored STRICT creator Full that cannot complete dooms
+ * the accept AFTER the taker signs and approves (`_fullTariffShouldRun`
+ * routes the tariff even while the kill switch is off). Preflight the
+ * deterministic killers — switch off, unpriceable/illiquid principal, quote
+ * over the creator's ceiling, creator vault short — and abort BEFORE any
+ * wallet prompt. Fail OPEN on transport/missing-selector failures: the
+ * contract enforces regardless; this only saves the taker a wasted
+ * signature + approval. The caller asks only for a strict Full offer
+ * (`creatorFull` and no downgrade). Shared by the single and the basket
+ * (#4537) acceptance signers.
+ */
+export async function assertCreatorFullCanComplete(args: {
+  publicClient: ChainClient;
+  diamondAddress: Address;
+  offer: Record<string, unknown>;
+  lendingAsset: Address;
+  amount: bigint;
+}): Promise<void> {
+  const { publicClient, diamondAddress, offer, lendingAsset, amount } = args;
+  try {
+    const [enabled] = (await publicClient.readContract({
+      address: diamondAddress,
+      abi: DIAMOND_ABI_VIEM,
+      functionName: 'getFeeEntitlementConfig',
+    })) as readonly [boolean, bigint, bigint];
+    let blocked = !enabled;
+    let cStar = 0n;
+    if (!blocked) {
+      const [q, numeraireOk] = (await publicClient.readContract({
+        address: diamondAddress,
+        abi: DIAMOND_ABI_VIEM,
+        functionName: 'quoteCStar',
+        args: [lendingAsset, amount, offer.durationDays as bigint],
+      })) as readonly [bigint, boolean];
+      cStar = q;
+      const lendingIlliquidNow = await isAssetIlliquidLive({
+        publicClient,
+        diamondAddress,
+        asset: lendingAsset,
+        failClosed: false,
+      });
+      blocked =
+        !numeraireOk ||
+        lendingIlliquidNow ||
+        cStar > (offer.creatorMaxCStar as bigint);
+    }
+    if (!blocked) {
+      const vpfiToken = (await publicClient.readContract({
+        address: diamondAddress,
+        abi: DIAMOND_ABI_VIEM,
+        functionName: 'getVPFIToken',
+      })) as Address;
+      // Codex #1412 r5 — from the RAW protocol-tracked balance, not
+      // the tier stamp (the tier read already nets out frozen
+      // proceeds). The contract's `freeHolding` is exactly that
+      // balance minus liens and minus any payout protected account
+      // mode holds back, which is what the charge can draw.
+      const free = (await publicClient.readContract({
+        address: diamondAddress,
+        abi: DIAMOND_ABI_VIEM,
+        functionName: 'freeHolding',
+        args: [offer.creator as Address, 0, vpfiToken, 0n],
+      })) as bigint;
+      blocked = free < cStar;
+    }
+    if (blocked) throw new Error(copy.tariff.creatorFullBlocked);
+  } catch (e) {
+    if (
+      e instanceof Error &&
+      e.message === copy.tariff.creatorFullBlocked
+    ) {
+      throw e;
+    }
+    // Transport / selector-shaped failure — proceed; enforced on-chain.
+  }
+}
+
 /** #730 — read the live risk-terms HASH. FAIL CLOSED: only a Diamond
  *  with RiskAccessFacet entirely absent may sign the zero hash; a
  *  transient RPC failure or a partial-#730 deploy must throw instead
  *  of silently signing a rejectable ack. Shared by the direct-accept
  *  and signed-offer accept signers. */
-async function readRiskTermsHashFailClosed(
+export async function readRiskTermsHashFailClosed(
   publicClient: NonNullable<ReturnType<typeof usePublicClient>>,
   diamondAddr: Address,
 ): Promise<Hex> {
@@ -1226,7 +1265,7 @@ async function signAcceptCommitment(
   } as never)) as Hex;
 }
 
-function randomNonce(): bigint {
+export function randomNonce(): bigint {
   const bytes = new Uint8Array(32);
   crypto.getRandomValues(bytes);
   let n = 0n;
