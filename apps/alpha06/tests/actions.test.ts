@@ -6,6 +6,7 @@ import type { Holding, HeldOffer } from '../src/protocol.ts'
 
 const loan = {
   id: 15,
+  collateral: 1n,
   borrower: true,
   status: 0,
   checkpoint: 0n,
@@ -190,4 +191,19 @@ test('verified borrowing has one earliest payment, independent health alerts and
     ]).length,
     0,
   )
+})
+
+test('group reminder carries every part and rounds the weighted APR like the offer review', () => {
+  const a = { ...loan, borrowingId: 4n, principal: 11n, rate: 490 }
+  const b = { ...a, id: 16, principal: 13n, rate: 510, due: loan.due! + 86400n }
+  const { actions } = walletActions([b, a], [], 480000n)
+  assert.equal(actions.length, 1)
+  assert.equal(actions[0].group?.principal, 24n)
+  assert.equal(actions[0].group?.apr, 501)
+  assert.deepEqual(
+    actions[0].group?.parts.map((l) => l.id),
+    [15, 16],
+  )
+  assert.equal(actions[0].target.id, 15)
+  assert.equal(walletActions([a, { ...b, borrowingId: undefined }], [], 480000n).actions.length, 2)
 })

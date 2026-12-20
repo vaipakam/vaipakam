@@ -1,4 +1,4 @@
-import { borrowings } from './borrowings.ts'
+import { borrowings, type Borrowing } from './borrowings.ts'
 import { deadline, health, outstanding, upcoming } from './planning.ts'
 import type { Holding, HeldOffer } from './protocol.ts'
 
@@ -43,16 +43,17 @@ type Action = {
   priority: number
   target: Holding | HeldOffer
   at?: bigint
+  group?: Borrowing
   automation?: boolean
 }
 export function walletActions(loans: Holding[], orders: HeldOffer[], now: bigint) {
   const actions: Action[] = [],
     unknown: string[] = []
-  const first = new Set(borrowings(loans).map((b) => b.parts[0]))
+  const first = new Map(borrowings(loans).map((b) => [b.parts[0], b]))
   for (const l of loans) {
     const missing: string[] = []
-    const add = (title: string, priority: number, at?: bigint, automation = false) =>
-      actions.push({ title, priority, at, automation, target: l, key: [l.id, l.borrower, title, at].join('-') })
+    const add = (title: string, priority: number, at?: bigint, automation = false, group?: Borrowing) =>
+      actions.push({ title, priority, at, automation, group, target: l, key: [l.id, l.borrower, title, at].join('-') })
     if (l.pending === undefined) missing.push('claim')
     if (l.pending)
       add(l.status === 1 ? (l.borrower ? 'Claim borrower funds' : 'Claim loan payout') : 'Check pending claim', 3)
@@ -73,10 +74,12 @@ export function walletActions(loans: Holding[], orders: HeldOffer[], now: bigint
         if (notice && (!l.borrowingId || first.has(l)))
           add(
             (l.borrowingId ? 'Borrowing #' + l.borrowingId + ' · ' : '') +
-              (at === l.checkpoint ? 'Interest · ' : 'Loan · ') +
+              (at === l.checkpoint ? 'Interest · ' : l.borrowingId ? '' : 'Loan · ') +
               notice,
             at <= now ? 0 : 2,
             at,
+            false,
+            first.get(l),
           )
         if (l.borrower) {
           if (l.reserveGroup && l.reserveLow === undefined) missing.push('collateral reserve')
