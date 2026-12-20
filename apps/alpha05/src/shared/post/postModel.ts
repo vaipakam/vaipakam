@@ -77,6 +77,12 @@ export interface PostInput {
   /** OFF-04: a term typed in days instead of a bucket, when `customTerm`. */
   customTerm: boolean;
   termDays: string;
+  /** #4734 bridge (a borrower's request): the term is set by a date the loan must
+   *  be due by, not typed; the date also sets the request's expiry. */
+  termByDate: boolean;
+  /** The local date (`YYYY-MM-DD`) every part must be due by, when
+   *  `termByDate`. */
+  dueDate: string;
   expiry: ExpiryChoice;
   /** The days typed for a `custom` expiry. */
   expiryDays: string;
@@ -134,6 +140,8 @@ export const DEFAULT_INPUT: PostInput = {
   durationDays: null,
   customTerm: false,
   termDays: '',
+  termByDate: false,
+  dueDate: '',
   expiry: '7d',
   expiryDays: '',
   fullTerm: true,

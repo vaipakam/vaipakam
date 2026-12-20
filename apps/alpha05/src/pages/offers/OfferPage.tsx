@@ -21,6 +21,7 @@ import { detailAction, detailRouteVerdict, readOfferDetail, type OfferDetail } f
 import { collateralWords } from '../../shared/offers/collateralWords';
 import { offerAmount, offerLine } from '../../shared/offers/offerLine';
 import { WhyNotMatching } from '../../shared/offers/WhyNotMatching';
+import { RepostRest } from '../../shared/post/RepostRest';
 import { AllInFact } from '../../shared/offers/AllInFact';
 import { viewerWouldBorrow } from '../../shared/offers/allInRow';
 import type { OfferState } from '../../shared/offers/reads';
@@ -270,6 +271,9 @@ function OfferBody({
       {d.state === 'sale-consumed' && <p className="tier-a">{text('offers.soldNote')}</p>}
       {d.state === 'cancelled' && <p className="tier-b">{text('offerPage.cancelledNote')}</p>}
       {d.state === 'expired' && <p className="tier-a">{text('offers.expiredHolds')}</p>}
+      {d.state === 'expired' && mine && walletChain !== null && walletChain.chainId === chain.chainId && viewer !== null && (
+        <RepostRest offer={o} viewer={viewer} chainId={walletChain.chainId} meta={meta} />
+      )}
       {guardable && walletChain && own && guardShown && (
         <PriceGuardSection
           id={d.id}
