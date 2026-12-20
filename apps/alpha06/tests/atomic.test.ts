@@ -42,3 +42,9 @@ test('a single verified transaction refreshes both orders', () => {
     { kind: 'order', id: 45n },
   ])
 })
+
+import { executionFee } from '../src/atomicPlan.ts'
+test('execution estimate separates the data charge and handles an unavailable price', () => {
+  assert.match(executionFee(1000000n, 1000000000n), /0.001000 ETH.*Excludes data/)
+  assert.match(executionFee(1000000n), /wallet/)
+})

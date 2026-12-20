@@ -158,3 +158,14 @@ test('repeated sizes retain three distinct best-priced offers', () => {
     [100, 200, 300],
   )
 })
+
+test('routing preference prices one avoided split and never loosens the APR limit', () => {
+  const parts = [offer(4, 10), offer(5, 20)]
+  const pick = (rate: number, preference: 'cost' | 'fewest' | 'balanced') =>
+    allocate([...parts, offer(6, 30, rate)], query, 100, settings, preference)!.orders.length
+  assert.equal(pick(505, 'cost'), 2)
+  assert.equal(pick(505, 'balanced'), 1)
+  assert.equal(pick(550, 'balanced'), 2)
+  assert.equal(pick(550, 'fewest'), 1)
+  assert.equal(pick(610, 'fewest'), 2)
+})

@@ -43,3 +43,12 @@ test('payment checks do not imply recovery alert coverage', () => {
   assert.deepEqual(read([row]), { scanned: true, at: 100 })
   assert.equal(read([{ ...row, observedAt: 99 }]), undefined)
 })
+
+import { protectionAdvice } from '../src/keeperScans.ts'
+test('a network scan never implies an executed top-up', () => {
+  const scan = {scanned:true, at:900}
+  assert.match(protectionAdvice(scan, 1, 0), /Refresh/)
+  assert.match(protectionAdvice(scan, 0, 1), /skipped/)
+  assert.match(protectionAdvice(undefined, 0, 0), /manually/)
+  assert.match(protectionAdvice(scan, 0, 0), /No top-up is planned/)
+})

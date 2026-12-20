@@ -51,7 +51,7 @@ export function useWalletMarket(account: Address | undefined, feed: Feed | undef
     note: current?.failed
       ? 'Wallet refresh unavailable. Recent orders are hidden until verified.'
       : current?.data
-        ? 'Recent changes checked with your wallet at block ' + current.data.block + '. Market history may lag.'
+        ? 'Confirmed on-chain · Wallet block ' + current.data.block + '. Market history updates separately.'
         : 'Checking recent changes with your wallet…',
   }
 }

@@ -14,8 +14,17 @@ export function summarize(rows: { principal: bigint; rate: number; collateral: b
   return { amount, collateral, apr: amount ? Number((weighted + amount / 2n) / amount) : 0 }
 }
 
+export type Preference = 'balanced' | 'cost' | 'fewest'
+
+// Compare costs in the same units as principal. Balanced values one avoided
+// position at one basis point of principal, not a prediction of gas prices.
+export function compareRoutes(preference: Preference, principal: bigint, costDelta: bigint, partsDelta: number) {
+  if (preference === 'fewest' && partsDelta) return partsDelta
+  return Number(costDelta * 10000n + (preference === 'balanced' ? principal * BigInt(partsDelta) : 0n)) || partsDelta
+}
+
 export const tripleLimit = 512
-export function allocate(rows: Quote[], query: Parameters<typeof matches>[1], now: number, settings: bigint[]) {
+export function allocate(rows: Quote[], query: Parameters<typeof matches>[1], now: number, settings: bigint[], preference: Preference = 'cost') {
   const target = query.amount
   if (query.lend || !query.account || target <= 0n || settings.length < 3) return
   const seen = new Set<number>()
@@ -43,13 +52,10 @@ export function allocate(rows: Quote[], query: Parameters<typeof matches>[1], no
     const interest = legs.reduce((s, l) => s + l.interest, 0n)
     const cost = interest + fee
     const score = legs.reduce((s, l) => s + l.score, 0n)
-    if (
-      !best ||
-      rank === undefined ||
-      score < rank ||
-      (score === rank &&
-        (legs.length < best.legs.length || (legs.length === best.legs.length && collateral < best.collateral)))
-    ) {
+    const comparison = best && rank !== undefined
+      ? compareRoutes(preference, target * 3650000n, score - rank, legs.length - best.legs.length)
+      : -1
+    if (!best || comparison < 0 || (!comparison && collateral < best.collateral)) {
       rank = score
       best = { legs, cost, interest, fee, collateral, limited: priced.length > tripleLimit }
     }
@@ -118,7 +124,7 @@ export function allocate(rows: Quote[], query: Parameters<typeof matches>[1], no
   if (!best) return
   const plan = best as Plan
   const orders = plan.legs.sort(compare).map((l) => l.o)
-  return { ...plan, orders, ...summarize(orders.map((o) => ({ ...o, principal: o.direct }))) }
+  return { ...plan, preference, orders, ...summarize(orders.map((o) => ({ ...o, principal: o.direct }))) }
 }
 export function routeStep(pair: Pair, orders: Quote[], index: number): Trade {
   const take = orders[index]

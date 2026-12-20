@@ -199,7 +199,7 @@ export function Portfolio({
               </small>
             </section>
           )}
-          {!error && items && <Insights items={items} select={select} />}
+          {!error && items && <Insights automate={automate} items={items} select={select} />}
           <div className="portfolioLookups">
             <RefinanceLookup account={account} refresh={() => reload((n) => n + 1)} />
             <ReserveLookup account={account} refresh={() => reload((n) => n + 1)} />

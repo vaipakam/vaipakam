@@ -8,7 +8,7 @@ import { localTime } from './waitTime.ts'
 import { utcDate } from './planning.ts'
 import type { Data, Rule } from './automatic.ts'
 import { Allocation } from './Allocation.tsx'
-import type { allocate } from './routing.ts'
+import { compareRoutes, type allocate } from './routing.ts'
 import type { Trade } from './protocol.ts'
 type Comparison = { directPlan: ReturnType<typeof allocate>; review: (trade: Trade) => void }
 import { groupMixed } from './automationData.ts'
@@ -248,6 +248,7 @@ function InstantReview({
   provider: AccessSnapshot['provider']
   close: () => void
 }) {
+  const [guide, guideGrouping] = useState(true)
   const [parts, offerGroup] = useState<ReturnType<typeof mixedParts>>()
   const [q, set] = useState<InstantQuote>(),
     [done, finish] = useState(false),
@@ -261,8 +262,7 @@ function InstantReview({
   const directFirst =
     q &&
     directPlan &&
-    (directPlan.cost < q.cost ||
-      (directPlan.cost === q.cost && !q.auto && directPlan.orders.length < q.sources.length))
+    compareRoutes(terms.preference ?? 'cost', amount, directPlan.cost - q.cost, directPlan.orders.length - q.sources.length) < 0
   const alternative = directPlan && (
     <details>
       <summary>Direct route · {estimate(directPlan.cost) + coin} estimated cost</summary>
@@ -297,7 +297,7 @@ function InstantReview({
       {q && !done && (
         <>
           <small>
-            Estimated cost through maturity, before discounts and gas. Lowest found first. Auto-lend wins ties.
+            Estimated cost through maturity, before discounts and gas. Ranked by {terms.preference === 'fewest' ? 'fewest loans' : terms.preference === 'balanced' ? 'best overall' : 'lowest cost'}. Auto-lend wins equal-cost, equal-size ties.
           </small>
           {directFirst && alternative}
           <h3>Instant · {estimate(q.cost) + coin} estimated cost</h3>
@@ -397,6 +397,12 @@ function InstantReview({
                     unusual rates shown above.
                   </label>
                 )}
+                {q.direct && q.fills.length === 2 && (
+                  <label className="check">
+                    <input type="checkbox" checked={guide} onChange={e => guideGrouping(e.target.checked)} />
+                    Guide me through grouping after borrowing. I’ll confirm that transaction separately.
+                  </label>
+                )}
                 <label className="check">
                   <input type="checkbox" checked={ok} onChange={(e) => agree(e.target.checked)} />I agree to the
                   loan terms and risks.
@@ -408,7 +414,7 @@ function InstantReview({
                   onClick={() =>
                     run(async () => {
                       const loan = await executeInstant(q, ack, report)
-                      offerGroup(mixedParts(loan.loans))
+                      if (guide) offerGroup(mixedParts(loan.loans))
                       finish(true)
                       report(
                         (loan.loans.length > 1
@@ -434,9 +440,11 @@ function InstantReview({
         </>
       )}
       {info}
+      {error && !q && alternative}
+      {error && !done && <button type="button" onClick={close}>Back to routing options</button>}
       {done && parts && (
         <section>
-          <h3>Manage both loans together</h3>
+          <h3>Step 2 of 2 · Manage both loans together</h3>
           <p>
             Add loan #{String(parts.direct)} to borrowing #{String(parts.group)} with loan #
             {String(parts.auto)} for one due reminder and a single repayment option. You can still pay each
@@ -463,6 +471,7 @@ function InstantReview({
           >
             Group both loans
           </button>
+          <button type="button" disabled={busy} onClick={close}>Keep separate</button>
         </section>
       )}
       {!busy && !done && (!q || error) && (

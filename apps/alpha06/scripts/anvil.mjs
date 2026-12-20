@@ -129,7 +129,7 @@ try {
     globalThis.fetch = archiveFetch
   }
 } finally {
-  if (child?.pid && child.exitCode === null) {
+  if (child?.pid && child.exitCode === null && child.signalCode === null) {
     const exited = once(child, 'exit')
     child.kill()
     await exited

@@ -32,13 +32,14 @@ import {
   type Progress,
 } from './protocol.ts'
 import { confirmed } from './confirmations.ts'
-import { strictCalls, routeGas } from './atomicPlan.ts'
+import { strictCalls, routeGas, executionFee } from './atomicPlan.ts'
 import {
   instantPlan,
   coversPostedCollateral,
   withinPostedRange,
   postedReady,
   comparePlans,
+  missingCheckpoint,
   firstVerified,
   requiredValue,
   fullQuote,
@@ -310,6 +311,7 @@ async function ranked(s: Context, k: Key, t: Terms, until: bigint, fee: bigint[]
   ]
   const preview = (list: Source[]) =>
     s.read<Preview>('previewBorrowInstant', ...instantArgs(t, list, until), k.account)
+  let waiting = false
   const candidatesByRate: { source: Source; fill: Fill }[] = []
   const plans: NonNullable<ReturnType<typeof instantPlan>>[] = []
   for (let i = 0; i < sources.length; i += 4) {
@@ -317,6 +319,7 @@ async function ranked(s: Context, k: Key, t: Terms, until: bigint, fee: bigint[]
       sources.slice(i, i + 4).map(async (source) => {
         if (source.offerId && !(await admitted(s, k, source.owner))) return
         const value = await preview([source])
+        if (!source.offerId && missingCheckpoint(value[1])) waiting = true
         const fill = value[0][0]
         if (!fill || value[1].length || fill.amount <= 0n) return
         if (!(await eligible(s, k, t, source, fill).catch(() => false))) return
@@ -369,7 +372,9 @@ async function ranked(s: Context, k: Key, t: Terms, until: bigint, fee: bigint[]
       }
     }
   }
-  return plans.sort(comparePlans).map(({ sources, fills }) => ({
+  if (!plans.length && waiting)
+    throw Error('No full instant quote. Auto-lend needs prices from both prior UTC hours. Try direct offers or Set rate while checkpoints build.')
+  return plans.sort((a, b) => comparePlans(a, b, t.preference)).map(({ sources, fills }) => ({
     sources,
     fills,
     limited: limited || offers.length > 48 || attempts > 16,
@@ -603,7 +608,11 @@ export async function executeInstant(q: InstantQuote, ack: boolean, progress: Pr
     : { account, address: diamond, abi: instant as Abi, functionName: 'borrowInstant', args: calls[0] }
   progress('Checking the complete route…')
   const block = await latest()
-  const gas = routeGas(await client.estimateContractGas(tx), block.gasLimit)
+  const estimate = await client.estimateContractGas(tx).catch(() => {
+    throw Error('Could not estimate this route. Try fewer loans or Set rate.')
+  })
+  const price = await client.getGasPrice().catch(() => undefined)
+  const gas = routeGas(estimate, block.gasLimit)
   if (gas > q.gasLimit) throw Error('The route exceeds the instant gas limit.')
   const { request, result } = await client.simulateContract({ ...tx, gas })
   const simulated = multi
@@ -633,7 +642,7 @@ export async function executeInstant(q: InstantQuote, ack: boolean, progress: Pr
     throw Error('Wait for pending wallet transactions before borrowing.')
   await guard()
   record.assertClear()
-  progress('Confirm instant borrowing in your wallet')
+  progress('Confirm instant borrowing in your wallet. ' + executionFee(estimate, price))
   const hash = await wallet.writeContract({ ...request, nonce })
   record.save({ hash, nonce })
   progress('Waiting for confirmation', hash)

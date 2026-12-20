@@ -163,3 +163,10 @@ test('only a distinct direct and instant receipt pair offers grouping in either 
   for (const loans of [[slot], [direct, direct], [slot, slot], [direct, { ...slot, loanId: 3n }]])
     assert.equal(mixedParts(loans), undefined)
 })
+
+import { missingCheckpoint } from '../src/instantPlan.ts'
+import { toFunctionSelector } from 'viem'
+test('only the missing pair checkpoint refusal explains the two-hour gate', () => {
+  assert.ok(missingCheckpoint([{reason:toFunctionSelector('IntentPairNoCheckpoint(address,address)')}]))
+  assert.equal(missingCheckpoint([null, {reason:'0x12345678'}, {}]),false)
+})

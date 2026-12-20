@@ -1,3 +1,6 @@
+import { confirmations } from '../src/confirmations.ts'
+import { changedRows } from '../src/marketChanges.ts'
+import { marketSnapshot } from '../src/protocol.ts'
 import { exerciseSafe } from './safe.ts'
 import { verified } from './verify.ts'
 import views from '@vaipakam/contracts/abis/LenderIntentViewFacet.json'
@@ -191,6 +194,9 @@ export async function run(url: string, browser?: Visit) {
   await visit('mixed', taker, { orders: [offer] })
   const opened = await executeInstant(route, route.unusual, console.log)
   assert.equal(opened.loans.length, 2)
+  const changes = changedRows(confirmations(taker.account) ?? [], Date.now())
+  const updates = await marketSnapshot(taker.account, taker.provider, changes)
+  assert.deepEqual(updates.opened?.map(x => x.loanId).sort(), opened.loans.map(x => Number(x.loanId)).sort())
   for (const l of opened.loans) assert.equal(l.amount, t.amount)
   const parts = mixedParts(opened.loans)!
   assert.ok(await groupMixed(taker, parts, console.log))

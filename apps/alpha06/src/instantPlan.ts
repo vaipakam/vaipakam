@@ -1,7 +1,8 @@
+import { compareRoutes, type Preference } from './routing.ts'
 import { assets, fees, type Pair, type Quote } from './model.ts'
 import type { Address } from 'viem'
 
-export type Terms = { pair: Pair; amount: bigint; collateral: bigint; days: number; apr: number; orders?: Quote[] }
+export type Terms = { pair: Pair; amount: bigint; collateral: bigint; days: number; apr: number; preference?: Preference; orders?: Quote[] }
 export type Source = { owner: Address; slot: number; offerId?: bigint }
 export type Fill = { amount: bigint; collateral: bigint; rateBps: bigint; loanId: bigint; sourceIndex: bigint }
 export type Preview = readonly [Fill[], unknown[], bigint, bigint, bigint]
@@ -124,8 +125,9 @@ export function instantPlan(t: Terms, sources: Source[], preview: Preview, setti
 }
 
 type Plan = NonNullable<ReturnType<typeof instantPlan>>
-export function comparePlans(a: Plan, b: Plan) {
-  return Number(a.cost - b.cost) || Number(b.auto - a.auto) || a.fills.length - b.fills.length
+export function comparePlans(a: Plan, b: Plan, preference: Preference = 'cost') {
+  const amount = a.fills.reduce((total, f) => total + f.amount, 0n)
+  return compareRoutes(preference, amount, a.cost - b.cost, a.fills.length - b.fills.length) || Number(b.auto - a.auto)
 }
 
 // Match the lender requirement in LibOfferMatch. A legacy zero maximum
@@ -177,4 +179,10 @@ export function mixedParts(loans: readonly { loanId: bigint; borrowingId: bigint
   )
     return
   return { direct, auto: slot.loanId, group: slot.borrowingId }
+}
+
+export function missingCheckpoint(skips: unknown[]) {
+  // IntentPairNoCheckpoint(address,address). Other refusals need their own remedy.
+  return skips.some(x => x && typeof x === 'object' && 'reason' in x &&
+    typeof x.reason === 'string' && x.reason.startsWith('0x2058db87'))
 }

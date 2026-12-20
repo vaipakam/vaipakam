@@ -30,7 +30,7 @@ export function Allocation({
         {plan.orders.length === 1 ? 'Single offer' : plan.orders.length + ' loans'} · {pct(plan.apr)} weighted APR
       </b>
       <p>
-        Lowest estimated cost found for up to three direct loans.{' '}
+        {{ balanced: 'Best overall', cost: 'Lowest estimated cost', fewest: 'Fewest loans' }[plan.preference]} among direct routes checked.{' '}
         {plan.limited && 'Three-loan searches use the ' + tripleLimit + ' lowest estimated costs per unit.'}
       </p>
       <dl>
@@ -68,6 +68,7 @@ export function Allocation({
       {plan.orders.length > 1 && (
         <>
           <p>
+            {plan.orders.length === 3 && 'Three loans may exceed the network gas limit. '}
             All or nothing opens every loan in one transaction. Each loan still needs its own signature. Repay
             together only if the loans belong to one verified borrowing.
           </p>
