@@ -160,6 +160,20 @@ export interface OutflowItem {
   className: string;
   ref: number;
 }
+/** One part of a borrowing in a pre-grace reminder: the loan and the whole
+ *  hours left to its due date. */
+export interface PreGracePart {
+  loanId: number;
+  hoursToEnd: number;
+}
+/** Most parts one borrowing reminder lists (a borrowing holds at most 16
+ *  loans, `BORROWING_MAX_LOANS_MAX`). */
+export const PRE_GRACE_PARTS_MAX = 16;
+/** Longest wait a listed part may state, in hours: the longest loan term the
+ *  contracts admit (`LibOfferCreate`, 4,385 days) with room to spare, so a
+ *  later part never makes the reminder for a due-soon part refuse (Codex
+ *  #4744 r1). */
+export const PRE_GRACE_PART_HOURS_MAX = 24 * 4_400;
 /** Most movements one outflow alert lists; the rest are counted. */
 export const OUTFLOW_ITEMS_MAX = 10;
 
@@ -170,6 +184,12 @@ export const OUTFLOW_ITEMS_MAX = 10;
 export type TelegramAlert =
   | { kind: 'hf'; band: 'warn' | 'alert' | 'critical'; loanId: number; hf: number }
   | { kind: 'preGrace'; loanId: number; hoursToEnd: number }
+  /** One pre-grace reminder for a borrowing's parts (Raaj 2026-12-20): sent
+   *  when its earliest part nears its due date, listing every part the keeper
+   *  read (`parts`, earliest first), and counting apart the parts already
+   *  past their due date (`pastDue`) and the others it did not list (`more`:
+   *  not set to auto-refinance, or not read). */
+  | { kind: 'preGraceBorrowing'; borrowingId: number; parts: PreGracePart[]; pastDue: number; more: number }
   | { kind: 'fallbackEnd'; loanId: number; role: FallbackRole; stage: FallbackStage; endAt: number }
   | { kind: 'lock'; outcome: LockOutcomeKind; reason?: string }
   | { kind: 'locked'; by: string | null }
@@ -303,6 +323,23 @@ function parseAlert(raw: unknown): TelegramAlert | null {
     case 'preGrace':
       if (!isInt(a.loanId, 0, Number.MAX_SAFE_INTEGER) || !isInt(a.hoursToEnd, 0, 24 * 365)) return null;
       return { kind: 'preGrace', loanId: a.loanId, hoursToEnd: a.hoursToEnd };
+    case 'preGraceBorrowing': {
+      if (!isInt(a.borrowingId, 1, Number.MAX_SAFE_INTEGER)) return null;
+      if (!isInt(a.pastDue, 0, PRE_GRACE_PARTS_MAX) || !isInt(a.more, 0, PRE_GRACE_PARTS_MAX)) return null;
+      if (!Array.isArray(a.parts) || a.parts.length === 0 || a.parts.length > PRE_GRACE_PARTS_MAX) return null;
+      const parts: PreGracePart[] = [];
+      const seen = new Set<number>();
+      for (const raw of a.parts as unknown[]) {
+        if (typeof raw !== 'object' || raw === null) return null;
+        const p = raw as Record<string, unknown>;
+        if (!isInt(p.loanId, 0, Number.MAX_SAFE_INTEGER) || !isInt(p.hoursToEnd, 0, PRE_GRACE_PART_HOURS_MAX)) return null;
+        if (seen.has(p.loanId)) return null;
+        seen.add(p.loanId);
+        parts.push({ loanId: p.loanId, hoursToEnd: p.hoursToEnd });
+      }
+      if (parts.length + a.pastDue + a.more > PRE_GRACE_PARTS_MAX) return null;
+      return { kind: 'preGraceBorrowing', borrowingId: a.borrowingId, parts, pastDue: a.pastDue, more: a.more };
+    }
     case 'fallbackEnd':
       if (!isInt(a.loanId, 0, Number.MAX_SAFE_INTEGER) || !isInt(a.endAt, 1, 2 ** 40)) return null;
       if (!(FALLBACK_ROLES as readonly unknown[]).includes(a.role)) return null;
@@ -465,6 +502,11 @@ export function renderTelegramAlert(m: AddressedAlert, ctx: RenderContext): { te
       };
     case 'preGrace':
       return { text: formatPreGraceWarning(ctx.chainName, a.loanId, a.hoursToEnd, ctx.appOrigin), title: 'Auto-refinance: no match found yet' };
+    case 'preGraceBorrowing':
+      return {
+        text: formatPreGraceBorrowingWarning(ctx.chainName, a.borrowingId, a.parts, a.pastDue, a.more, ctx.appOrigin),
+        title: PRE_GRACE_BORROWING_TITLE,
+      };
     case 'fallbackEnd':
       return {
         text: formatFallbackEndNotice(ctx.chainName, a.loanId, a.role, a.stage, a.endAt, ctx.appOrigin),
@@ -783,6 +825,51 @@ export function formatPreGraceWarning(chainName: string, loanId: number, hoursTo
     `• Tighten your refinance caps if the market has moved`,
     `• Or repay manually before grace ends to avoid liquidation`,
   ].join('\n');
+}
+
+/** The title of a borrowing's pre-grace reminder, also the Push title. */
+export const PRE_GRACE_BORROWING_TITLE = 'Auto-refinance: no match found yet for your borrowing';
+
+/** The pre-grace reminder for a borrowing (Raaj 2026-12-20): one message for
+ *  the parts of one borrowing, sent when the earliest nears its due date. Each
+ *  part keeps its own due date and its own grace period; the message says so
+ *  and lists them earliest first. `pastDue` counts parts already past their
+ *  due date, stated first as the more urgent; `more` counts the other parts it
+ *  does not list. English only, as the single-loan warning is. */
+export function formatPreGraceBorrowingWarning(
+  chainName: string,
+  borrowingId: number,
+  parts: readonly PreGracePart[],
+  pastDue: number,
+  more: number,
+  frontendOrigin: string,
+): string {
+  const sorted = [...parts].sort((x, y) => x.hoursToEnd - y.hoursToEnd || x.loanId - y.loanId);
+  const lines = [
+    `⚠️ Auto-refinance pre-grace warning`,
+    ``,
+    `Borrowing #${borrowingId} on ${chainName}: ${sorted.length === 1 ? 'a part' : `${sorted.length} parts`} set to auto-refinance ${sorted.length === 1 ? 'has' : 'have'} no match yet.`,
+    `Each part has its own due date and its own grace period:`,
+    ...sorted.map((p) => `• Loan #${p.loanId}: enters its grace period in ~${p.hoursToEnd}h (${frontendOrigin}/loans/${p.loanId})`),
+  ];
+  if (pastDue > 0) {
+    lines.push(
+      `${pastDue === 1 ? '1 other part of this borrowing is' : `${pastDue} other parts of this borrowing are`} already past ${pastDue === 1 ? 'its' : 'their'} due date: open your borrowings in the app to see ${pastDue === 1 ? 'it' : 'them'} and repay before the grace period ends.`,
+    );
+  }
+  if (more > 0) {
+    lines.push(`This borrowing has ${more} other ${more === 1 ? 'part' : 'parts'} not listed here (not set to auto-refinance, or not read this time).`);
+  }
+  lines.push(
+    ``,
+    `Auto-refinance is best-effort: a part with no compatible lender offer matched before its grace period ends will default.`,
+    ``,
+    `What to do now:`,
+    `• Review each part's terms`,
+    `• Tighten your refinance caps if the market has moved`,
+    `• Or repay the parts by hand before their grace periods end`,
+  );
+  return lines.join('\n');
 }
 
 /** The title of a fallback-end notice (#3865), also the Push title. */

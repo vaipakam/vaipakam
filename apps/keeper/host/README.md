@@ -150,3 +150,36 @@ the place of `wrangler tail`.
   binding was an internal call. That costs latency, not correctness. A
   request whose answer is lost is reported as having no answer and is not
   retried, because only the pass knows whether repeating a write is safe.
+
+## Check Base Sepolia loan automation
+
+The existing minute timer runs all three actions in one process. Keep the
+systemd credential file at /etc/vaipakam/keeper.env. The global keeper
+switch and signer must be available. Each action accepts true or 1.
+
+| Flag | Pass | Step |
+| --- | --- | --- |
+| STANDING_TOPUP_ENABLED | standingInstructions | topUp |
+| STANDING_PAYMENTS_ENABLED | standingInstructions | payments |
+| AUTO_EXTEND_ENABLED | autoLifecycle | extend |
+
+The updater checks main every five minutes. To request an update and
+check status without displaying environment variables, run
+
+```sh
+sudo systemctl start vaipakam-keeper-update.service
+systemctl is-active vaipakam-keeper.service vaipakam-keeper-update.timer
+sudo cat /opt/vaipakam-keeper/current/SOURCE_COMMIT
+curl -fsS 'https://indexer.vaipakam.com/keeper/steps?chainId=84532'
+```
+
+Allow two minute ticks after installation. A running row means the keeper
+recently scanned that step on the current deployment. Empty scans count.
+Rows age out after 15 minutes. A missing row means coverage is unconfirmed.
+A false row can indicate a disabled step, a pause or failed reads. Check
+the local journal for the pass name. Keep raw logs private.
+
+A scan does not guarantee execution. Top-ups need eligible collateral,
+a breached health trigger and reserve funds. Full payment requires the
+whole amount and the repayment window. Extension requires both consents,
+the protocol switch, the renewal window and sufficient funding.

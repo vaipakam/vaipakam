@@ -1370,6 +1370,11 @@ jobs:
       - name: Typecheck — apps/app (tsc -b --noEmit + lint + i18n guards)
         run: pnpm --filter @vaipakam/app typecheck
 
+      - name: Alpha06 regression tests and production build
+        run: |
+          pnpm --filter @vaipakam/alpha06 test
+          pnpm --filter @vaipakam/alpha06 build
+
       - name: Typecheck — apps/alpha05 (tsc -b --noEmit + lint + word-budget guard)
         run: pnpm --filter @vaipakam/alpha05 typecheck
 

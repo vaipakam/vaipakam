@@ -121,6 +121,7 @@ const CLASSIFICATION: Record<string, Classification> = {
   signed_request_use: PRODUCER_STATE,
   protected_lock_readiness: PRODUCER_STATE,
   protected_lock_requests: BORN_OFF_CHAIN,
+  keeper_step_status: PRODUCER_STATE,
   push_rail_status: PRODUCER_STATE,
   alert_channel_changes: BORN_OFF_CHAIN,
 

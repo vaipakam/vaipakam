@@ -89,6 +89,7 @@ import { reportSendError } from './submissionQueue';
 import { MATCH_ERR_TERMS_NOT_ACCEPTED, TermsNotCurrent, termsSideOf, type TermsSide } from './termsRefusal';
 import { summarizeFailure, redactedError } from '@vaipakam/lib/errorDescription';
 import { revertErrorName } from '@vaipakam/lib/contractRevert';
+import { reportScan } from './stepStatus';
 import { ROLL_MIN_VALUE_TO_GAS, judgeRollValue } from './rollGasFloor';
 import { estimateTxFeeWei, txFeeUnpricedReason } from './txFee';
 
@@ -188,6 +189,7 @@ export interface OfferLite {
   // `previewIntent` eth_call. (Carried on every offer; only read for borrowers.)
   amount: bigint; // min fill (single-value lower bound)
   amountMax: bigint; // max fill ceiling
+  expiresAt?: bigint; // exclusive funding cutoff in seconds
   amountFilled: bigint; // already consumed
   interestRateBpsMax: bigint; // borrower's rate ceiling (rate-overlap pre-filter)
   fillMode: number; // 0 = Partial, 1 = Aon
@@ -518,6 +520,7 @@ function liftOffer(raw: Record<string, unknown>): OfferLite {
     durationDays: BigInt(raw['durationDays'] as bigint | number),
     amount: BigInt(raw['amount'] as bigint | number),
     amountMax: BigInt(raw['amountMax'] as bigint | number),
+    expiresAt: BigInt((raw['expiresAt'] as bigint | number | undefined) ?? 0),
     amountFilled: BigInt(raw['amountFilled'] as bigint | number),
     interestRateBpsMax: BigInt(raw['interestRateBpsMax'] as bigint | number),
     fillMode: Number(raw['fillMode']),
@@ -726,11 +729,35 @@ export function* intentFillUnits(
   intents: readonly LenderIntentSummary[],
   borrowers: readonly OfferLite[],
   run: number,
+  remaining?: ReadonlyMap<string, bigint>,
 ): Generator<FairUnit<LenderIntentSummary, OfferLite>> {
+  const now = BigInt(Math.floor(Date.now() / 1000));
   const ladders = groupIntentLadders(intents);
   const groups = [...groupByCreator(borrowers).values()];
   for (const [, i, j] of pairSpaceFrom([[ladders.length, groups.length]], walkStart(run, ladders.length * groups.length))) {
-    yield { as: ladders[i], bs: groups[j] };
+    const first = ladders[i][0];
+    const rows = groups[j];
+    // Keep the rotating wallet walk and cheapest slot first. Alternate with
+    // original order so large requests still get turns. Never copy a large
+    // creator book per ladder or spend extra RPCs ranking a pairing.
+    if (run % 2 || rows.length < 2 || rows.length > 32) {
+      yield { as: ladders[i], bs: rows };
+      continue;
+    }
+    const balance = remaining?.get(ownerBalanceKey(first));
+    const ranked = rows.map((b) => {
+      const fill = borrowerFitsIntent(first, b) ? sizeIntentFill(first, b, balance) : null;
+      const left = b.amountMax - b.amountFilled;
+      // Finish an existing loan request first, then single-fill requests,
+      // then useful partials. Within a fill class, serve the earliest
+      // live cutoff in the next day first. Never jump another wallet.
+      const rank = fill === null ? 4 : fill === left ? (b.amountFilled ? 0 : 1) : left - fill >= b.amount ? 2 : 3;
+      const until = (b.expiresAt ?? 0n) - now;
+      const urgency = rank < 4 && until > 0n && until <= 86400n ? Number(until) : Infinity;
+      return { b, rank, urgency };
+    });
+    ranked.sort((a, b) => a.rank - b.rank || a.urgency - b.urgency);
+    yield { as: ladders[i], bs: ranked.map(({ b }) => b) };
   }
 }
 
@@ -1083,6 +1110,7 @@ async function walkRegistry<T>(
   window: RegistryReadWindow,
   lift: (row: Record<string, unknown>) => T,
   onPage?: (page: T[]) => Promise<void>,
+  onScan?: () => void,
 ): Promise<T[]> {
   const out: T[] = [];
   const closed = () => window.overBudget() || Date.now() >= window.deadlineMs;
@@ -1107,6 +1135,7 @@ async function walkRegistry<T>(
       );
       return null;
     }
+    if (size === 0n || limit > 0n) onScan?.();
     out.push(...page);
     if (onPage && page.length > 0) await onPage(page);
     return size;
@@ -1468,7 +1497,7 @@ export async function runIntentFillPass(
   const balanceLeft = new Map<string, bigint>();
   const sizeFor = (i: LenderIntentSummary, o: OfferLite) =>
     sizeIntentFill(i, o, balanceLeft.get(ownerBalanceKey(i)));
-  for (const [intent, b] of fairPairs(intentFillUnits(rotate(intents, Math.floor(Date.now() / 60_000)), borrowers, run), {
+  for (const [intent, b] of fairPairs(intentFillUnits(rotate(intents, Math.floor(Date.now() / 60_000)), borrowers, run, balanceLeft), {
     deadA: (i) => deadIntents.has(i),
     // Cheap client-side pre-filters (they cut previewIntent eth_calls): the
     // borrowers left in flight this run, a borrower the intent cannot serve,
@@ -1786,8 +1815,9 @@ async function listRollableLoans(
   ctx: KeeperContext,
   window: RegistryReadWindow,
   run = 0,
+  onScan?: () => void,
 ): Promise<RollableIntentLoan[]> {
-  return walkRegistry(ctx, 'getRollableIntentLoans', ROLL_SCAN_PAGE, run, window, liftRollable);
+  return walkRegistry(ctx, 'getRollableIntentLoans', ROLL_SCAN_PAGE, run, window, liftRollable, undefined, onScan);
 }
 
 /** The `rollIntentLoan` refusals that say the loan settles through its
@@ -1935,11 +1965,12 @@ async function runIntentRollPass(
   run = 0,
   recommitArmed = false,
   passEndMs = Number.POSITIVE_INFINITY,
+  onScan?: () => void,
 ): Promise<void> {
   if (overBudget() || submitsUsed >= MAX_SUBMITS_PER_TICK) return;
   if (!ctx.wallet.account) return;
 
-  const rollable = await listRollableLoans(ctx, registryReadWindow(ctx, overBudget, passEndMs), run);
+  const rollable = await listRollableLoans(ctx, registryReadWindow(ctx, overBudget, passEndMs), run, onScan);
   if (rollable.length === 0) return;
   // #2760 item 3 — a chain whose fee the keeper cannot value gets no rolls at
   // all: say it once and leave the loans to their owners.
@@ -2353,6 +2384,7 @@ async function runOfferMatcherTickForChain(
   run: number,
   share: number,
   recommitArmed = false,
+  onScan?: () => void,
 ): Promise<void> {
   // Codex #176 round-2 P2 — bound the chain's wall-time so a congested
   // chain can't starve later chains in the same cron tick. Each call
@@ -2372,7 +2404,7 @@ async function runOfferMatcherTickForChain(
   if (listed === 0) {
     // No open offers to match/fill, but there may still be fully-repaid intent
     // loans to AUTO-ROLL (independent of the offer book) — #625 WI-2c part 2b.
-    if (!overBudget()) await runIntentRollPass(ctx, overBudget, 0, run, recommitArmed, chainEnd);
+    if (!overBudget()) await runIntentRollPass(ctx, overBudget, 0, run, recommitArmed, chainEnd, onScan);
     return;
   }
   const { lenders, borrowers } = partitionByBucket(offers);
@@ -2470,7 +2502,7 @@ async function runOfferMatcherTickForChain(
   // #625 WI-2c part 2b — auto-roll fully-repaid intent loans, sharing the
   // per-tick submit + wall-time budget carried through the match + fill passes.
   if (!overBudget()) {
-    await runIntentRollPass(ctx, overBudget, submits, run, recommitArmed, chainEnd);
+    await runIntentRollPass(ctx, overBudget, submits, run, recommitArmed, chainEnd, onScan);
   }
 
   if (overBudget()) {
@@ -2503,7 +2535,13 @@ export async function runMatcher(env: Env, tick: PassTick): Promise<void> {
         const publicClient = createPublicClient({ transport: http(chain.rpc) });
         const ctx = buildKeeperContext(env, chain, publicClient, { notAfterMs: tick.deadlineMs });
         if (!ctx) return;
-        await runOfferMatcherTickForChain(ctx, run, share, recommitArmed);
+        // Observe a real registry read, including a successful empty scan.
+        // Report after the pass so a slow database never consumes its send budget.
+        let observedAt = 0;
+        await runOfferMatcherTickForChain(ctx, run, share, recommitArmed, () => {
+          observedAt = Math.floor(Date.now() / 1000);
+        });
+        if (observedAt) await reportScan(env.DB, ctx.chainId, ctx.diamond, 'roll', observedAt, !txFeeUnpricedReason(ctx.chainId));
       } catch (err) {
         console.error(
           `[matcher] chain=${chain.id} (${chain.name}) tick failed: ${summarizeFailure(err, 250)}`,

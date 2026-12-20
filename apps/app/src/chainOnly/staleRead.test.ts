@@ -14,6 +14,7 @@ import {
   generationFenced,
   publicReadMethods,
   setWalletReadSource,
+  stopStaleWalletAttempt,
   walletFirst,
 } from './walletReads';
 
@@ -32,7 +33,7 @@ function heldPublic() {
 }
 
 function client(chainId: number, publicTransport: ReturnType<typeof custom>, fenced: boolean) {
-  const inner = fallback([walletFirst(chainId), countedPublic(chainId, publicTransport)]);
+  const inner = fallback([walletFirst(chainId), countedPublic(chainId, publicTransport)], { shouldThrow: stopStaleWalletAttempt });
   return createPublicClient({
     chain: { ...mainnet, id: chainId },
     transport: fenced ? generationFenced(inner) : inner,
@@ -128,5 +129,30 @@ describe('a read sent before a read-again (#4431, Codex #4636 r4)', () => {
     await expect(before).resolves.toBe(2n);
     expect(publicCalls).toBe(0);
     expect(publicReadMethods(9105)).toEqual([]);
+  });
+
+  it('a read started with no wallet never reaches the public endpoint once a wallet connects (Codex #4636 r11)', async () => {
+    let publicCalls = 0;
+    const pub = custom({
+      request: async () => {
+        publicCalls += 1;
+        return '0x9';
+      },
+    });
+    const c = client(9106, pub, true);
+    // No wallet: the attempt fails at once, and the wallet connects before
+    // viem has moved on to the public endpoint.
+    const before = c.getBlockNumber();
+    setWalletReadSource({ provider: WALLET, chainId: 9106, account: ACCOUNT });
+    await expect(before).resolves.toBe(2n);
+    expect(publicCalls).toBe(0);
+    expect(publicReadMethods(9106)).toEqual([]);
+  });
+
+  it('a read started with no wallet still reads publicly while no wallet connects', async () => {
+    const pub = custom({ request: async () => '0x9' });
+    const c = client(9107, pub, true);
+    await expect(c.getBlockNumber()).resolves.toBe(9n);
+    expect(publicReadMethods(9107)).toEqual(['eth_blockNumber']);
   });
 });

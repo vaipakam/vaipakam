@@ -26,27 +26,64 @@ export interface StandingApproval {
 }
 
 let entries: readonly StandingApproval[] = [];
+type ApprovalAt = Omit<StandingApproval, 'id'>;
 /**
- * The token approvals each step has sent, by the step's own object
- * (`beginFlow`, Codex #4636 r10). Weak, so a step that ends is forgotten;
- * a step refused at a later send by the read-again fence has them recorded
- * (`flowRefused`), since its own warning went with the old screen.
+ * The token approvals each step has sent and not yet settled, by the step's
+ * own object (`beginFlow`, Codex #4636 r10, r14). A step's approvals are
+ * settled when its Diamond write succeeds (the approval did what it was for)
+ * or when its own cleanup puts one back. Whatever is still open when the
+ * figures are read again is recorded for the new screen at that moment
+ * (`publishOpenFlowApprovals`), because a step begun before a read-again can
+ * send nothing more, its cleanup included, and its own warning goes with the
+ * old screen. That is one boundary for every step, whichever read, gate or
+ * preflight it fails in afterwards.
  */
-const writtenByFlow = new WeakMap<object, Array<Omit<StandingApproval, 'id'>>>();
+const openByFlow = new Map<object, ApprovalAt[]>();
 
-/** Called as soon as a step's approve is submitted with a non-zero value. */
-export function noteFlowApproval(flow: object, a: Omit<StandingApproval, 'id'>): void {
-  const list = writtenByFlow.get(flow) ?? [];
+const sameApproval = (a: ApprovalAt, b: ApprovalAt) =>
+  a.chainId === b.chainId &&
+  a.token.toLowerCase() === b.token.toLowerCase() &&
+  a.owner.toLowerCase() === b.owner.toLowerCase() &&
+  a.spender.toLowerCase() === b.spender.toLowerCase();
+
+/**
+ * Called as soon as a step's approve is submitted with a non-zero value.
+ * `stale`: the figures were read again since the step began, so nothing is
+ * left to publish it later and it is recorded now.
+ */
+export function noteFlowApproval(flow: object, a: ApprovalAt, stale: boolean): void {
+  if (stale) {
+    noteStandingApproval(a);
+    return;
+  }
+  const list = openByFlow.get(flow) ?? [];
   list.push(a);
-  writtenByFlow.set(flow, list);
+  openByFlow.set(flow, list);
 }
 
-/** Called when the fence refuses a step: its approvals are recorded as standing. */
-export function flowRefused(flow: object): void {
-  const list = writtenByFlow.get(flow);
+/** The step's Diamond write succeeded: its approvals did what they were for. */
+export function flowSettled(flow: object): void {
+  openByFlow.delete(flow);
+}
+
+/** The step's own cleanup put this approval back. */
+export function flowApprovalSettled(flow: object, a: ApprovalAt): void {
+  const list = openByFlow.get(flow);
   if (!list) return;
-  writtenByFlow.delete(flow);
-  for (const a of list) noteStandingApproval(a);
+  const rest = list.filter((x) => !sameApproval(x, a));
+  if (rest.length === 0) openByFlow.delete(flow);
+  else openByFlow.set(flow, rest);
+}
+
+/**
+ * Called by the read-again, once per new generation: every step begun before
+ * it is now refused at its next send, so each approval still open is recorded
+ * as standing for the new screen, which reads it from the chain.
+ */
+export function publishOpenFlowApprovals(): void {
+  const open = [...openByFlow.values()].flat();
+  openByFlow.clear();
+  for (const a of open) noteStandingApproval(a);
 }
 let nextId = 1;
 const listeners = new Set<() => void>();
@@ -63,7 +100,7 @@ function changed(): void {
  * approval: a later note replaces an earlier one with a new record, so the
  * notice reads that approval again.
  */
-export function noteStandingApproval(a: Omit<StandingApproval, 'id'>): void {
+export function noteStandingApproval(a: ApprovalAt): void {
   const record: StandingApproval = { ...a, id: nextId++ };
   const k = keyOf(record);
   entries = [...entries.filter((e) => keyOf(e) !== k), record];

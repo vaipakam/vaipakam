@@ -1640,6 +1640,7 @@ DELETE FROM market_summary; \
 DELETE FROM protocol_config; \
 DELETE FROM webhook_deliveries; \
 DELETE FROM prenotify_pass; \
+DELETE FROM keeper_step_status; \
 DELETE FROM push_rail_status; \
 DELETE FROM signed_request_use; \
 DELETE FROM safety_step_queue; \

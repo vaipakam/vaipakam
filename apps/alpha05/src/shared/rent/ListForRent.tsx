@@ -414,6 +414,7 @@ export function ListForRent({ draft, chain, own, meta, terms, onEdit, onClose }:
         />
       ) : (
         <ActionFlow
+          finishOptions={{ collapseReceipt: true }}
           tx={tx}
           publicQueue
           identity={identity}

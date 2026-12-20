@@ -51,6 +51,9 @@ test('Settings: Advanced only; no button where the browser has not offered, the 
   await expect(section).toHaveCount(0);
 
   await page.getByTestId('settings-mode').getByRole('button', { name: 'Advanced' }).click();
+  await expect(section.getByTestId('settings-install-state')).toBeHidden();
+  await section.locator('summary').click();
+  await expect(section.getByTestId('settings-install-state')).toBeVisible();
   await expect(section).toContainText('has not offered to install the app on this page');
   await expect(section).toContainText('never from saved copies');
   await expect(section.getByTestId('settings-install-button')).toHaveCount(0);

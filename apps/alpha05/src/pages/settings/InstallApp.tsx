@@ -2,7 +2,9 @@ import { useState } from 'react';
 import { useCopy } from '../../shared/copy/useCopy';
 import { WhyLink } from '../../shared/help/WhyLink';
 import { promptInstall, useInstall } from '../../shared/install/install';
+import { DisclosureCard } from '../../shared/ui/DisclosureCard';
 import { Notice } from '../../shared/ui/Notice';
+import { SettingsTopic } from './SettingsTopic';
 
 /**
  * Settings › Install the app (ACC-11, RB-INSTALL). The browser's own install
@@ -19,14 +21,16 @@ export function InstallApp() {
   const worker = install.worker;
 
   return (
-    <section className="home-section" aria-labelledby="settings-install" data-testid="settings-install">
-      <h2 id="settings-install">{text('install.title')}</h2>
-      <div data-testid="settings-install-state" data-installed={install.installed || outcome === 'accepted' ? 'yes' : 'no'} data-prompt={install.canPrompt ? 'yes' : 'no'}>
+    <DisclosureCard testId="settings-install" title={<SettingsTopic icon="install">{text('install.title')}</SettingsTopic>}>
+      <section className="settings-row" aria-labelledby="settings-install-topic" data-testid="settings-install-state" data-installed={install.installed || outcome === 'accepted' ? 'yes' : 'no'} data-prompt={install.canPrompt ? 'yes' : 'no'}>
+        <header className="settings-card-heading">
+          <h3 id="settings-install-topic"><SettingsTopic icon="install">{text('install.settingsTopic')}</SettingsTopic></h3>
+          <WhyLink summaryKey="install.whySummary" detailKey="install.why" contextId="settings-install-topic" />
+        </header>
         {install.installed && outcome === null && <p className="tier-a">{text('install.installed')}</p>}
         {outcome === 'accepted' && <p className="tier-a">{text('install.installedNow')}</p>}
         {!install.installed && outcome !== 'accepted' && (
           <>
-            <p className="tier-b">{text('install.lead')}</p>
             {install.canPrompt && (
               <p className="actions">
                 <button
@@ -43,16 +47,15 @@ export function InstallApp() {
             {!install.canPrompt && outcome === null && <p className="tier-a">{text(install.ios ? 'install.ios' : 'install.notOffered')}</p>}
           </>
         )}
-      </div>
-      <p className="tier-a">{text('install.files')}</p>
-      <p className="tier-a">{text('install.fresh')}</p>
-      {worker.kind === 'failed' && (
-        <Notice tone="warn" tier="B">
-          {format('install.workerFailed', { reason: worker.reason })}
-        </Notice>
-      )}
-      {worker.kind === 'unsupported' && <p className="tier-b">{text('install.workerUnsupported')}</p>}
-      <WhyLink summaryKey="install.whySummary" detailKey="install.why" />
-    </section>
+        <p className="tier-a">{text('install.files')}</p>
+        <p className="tier-a">{text('install.fresh')}</p>
+        {worker.kind === 'failed' && (
+          <Notice tone="warn" tier="B">
+            {format('install.workerFailed', { reason: worker.reason })}
+          </Notice>
+        )}
+        {worker.kind === 'unsupported' && <p className="tier-b">{text('install.workerUnsupported')}</p>}
+      </section>
+    </DisclosureCard>
   );
 }

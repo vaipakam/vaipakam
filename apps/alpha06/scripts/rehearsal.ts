@@ -1,0 +1,186 @@
+import { exerciseSafe } from './safe.ts'
+import { verified } from './verify.ts'
+import views from '@vaipakam/contracts/abis/LenderIntentViewFacet.json'
+import type { Abi } from 'viem'
+import { topUp } from './reserve.ts'
+import assert from 'node:assert/strict'
+import { direct, type Visit } from './direct.ts'
+import { createPublicClient, http, parseEther, parseAbi, erc20Abi, type Address, type EIP1193Provider } from 'viem'
+import { baseSepolia } from 'viem/chains'
+import { assets, pairs } from '../src/model.ts'
+import { automatic, previewAuto, sendAuto } from '../src/automatic.ts'
+import { previewClaims, submitClaims } from '../src/claimBatch.ts'
+import { diamond, inventory, inspect, pay, sender } from '../src/protocol.ts'
+import { availability, permission, changePermission, quoteInstant, executeInstant } from '../src/instant.ts'
+export async function run(url: string, browser?: Visit) {
+  // A cold gas estimate can require hundreds of sequential archive reads.
+  // Keep a finite deadline on the local fork without retrying submissions.
+  const c = createPublicClient({ chain: baseSepolia, transport: http(url, { retryCount: 0, timeout: 600000 }) })
+  const call = (method: string, params: unknown[] = []) => c.request({ method, params } as never)
+  if (
+    !/^http:\/\/127\.0\.0\.1:\d+$/.test(url) ||
+    !String(await call('web3_clientVersion'))
+      .toLowerCase()
+      .includes('anvil') ||
+    (await c.getChainId()) !== 84532 ||
+    (await c.getBlockNumber()) !== 73702120n
+  )
+    throw Error('Expected a fresh local Base Sepolia fork')
+  console.log('Anvil fork ready')
+  const lender = '0xE87319e4F4Cd0A0bD6FF2c087D038AC90d6023Cb',
+    borrower = '0xbb8919589B6F261D10D49b991Ac04bE4cd70476C'
+  const pair = pairs.find((p) => p.id === 'mUSDC-WETH')!
+  const t = { pair, amount: parseEther('100'), collateral: parseEther('0.08'), days: 3, apr: 600 }
+  const accounts = (await call('eth_accounts')) as Address[]
+  assert.equal(accounts.length, 3)
+  async function connect(account: Address) {
+    if (!accounts.includes(account)) await call('anvil_impersonateAccount', [account])
+    const provider = {
+      request: async ({ method, params }: any) => {
+        if (method === 'eth_accounts') return [account]
+        // Emulate wallet gas headroom for calls without an explicit gas limit.
+        if (method === 'eth_sendTransaction' && !params[0].gas) {
+          const estimate = BigInt(await call('eth_estimateGas', params))
+          params[0].gas = '0x' + ((estimate * 12n) / 10n + 20000n).toString(16)
+        }
+        return call(method, params ?? [])
+      },
+    } as EIP1193Provider
+    return { account, provider, pair }
+  }
+  const before = await call('evm_snapshot')
+  const safeBranch = await call('evm_snapshot')
+  await exerciseSafe(call, accounts[0])
+  assert.ok(await call('evm_revert', [safeBranch]))
+  // Keep interest accrual and activation independent of archive response latency.
+  await call('anvil_setBlockTimestampInterval', [10])
+  // Browser transactions run on a branch and never become fixtures for later tests.
+  const visit: Visit = async (stage, session, fixture) => {
+    if (!browser) return
+    const saved = await call('evm_snapshot')
+    try {
+      await verified(browser, stage, session, fixture)
+    } finally {
+      assert.ok(await call('evm_revert', [saved]))
+    }
+  }
+  const fresh = await call('evm_snapshot')
+  await direct(accounts, connect, visit)
+  if (!(await call('evm_revert', [fresh]))) throw Error('Restore failed')
+
+  const weth = () =>
+    c.readContract({ address: assets.WETH, abi: erc20Abi, functionName: 'balanceOf', args: [borrower] })
+  const original = await weth()
+  const l = await connect(lender)
+  if ((await availability({ ...l, pair: pairs.find((p) => p.id === 'mUSDC-mWETH')! })) === undefined)
+    throw Error('Mock WETH must be ineligible')
+  const d = await automatic({ ...l, coin: 'mUSDC' })
+  const action = {
+    kind: 'Create rule' as const,
+    plan: {
+      pair,
+      continuous: false,
+      cap: t.amount,
+      min: t.amount,
+      ltv: 4500,
+      days: 3,
+      rate: 550,
+      until: d.rules[0].lendUntil,
+    },
+  }
+  const review = await previewAuto(d, action)
+  console.log(await sendAuto(d, action, review, console.log))
+  const p = await permission(l, 7)
+  if (p.consent.fills || p.reason) throw Error('Unexpected lender setup')
+  console.log('Initial eligibility and opt-in verified')
+  await visit('rules', l)
+  await changePermission(l, p, console.log)
+  await call('evm_mine')
+  const b = await connect(borrower)
+  const hash = await call('eth_sendTransaction', [
+    { from: borrower, to: assets.WETH, value: '0x' + t.collateral.toString(16), data: '0xd0e30db0', gas: '0x20000' },
+  ])
+  if ((await c.waitForTransactionReceipt({ hash })).status !== 'success') throw Error('WETH wrap failed')
+  console.log('Collateral wrapped')
+  // Never silently post a request, use a partial fill or exceed the borrower's limit.
+  for (const limit of [{ apr: 549 }, { amount: parseEther('101') }, { collateral: parseEther('0.05') }]) {
+    let refused = false
+    try {
+      await quoteInstant(b, { ...t, ...limit })
+    } catch {
+      refused = true
+    }
+    if (!refused) throw Error('Incompatible instant request accepted')
+  }
+  const q = await quoteInstant(b, t)
+  console.log('Preview', q.rate, q.wallet, q.vault, q.unusual)
+  if (q.rate !== 550 || q.wallet !== t.collateral || q.source.slot !== 7) throw Error('Quote mismatch')
+  await visit('instant', b)
+  const loan = await executeInstant(q, q.unusual, console.log)
+  if (loan.amount !== t.amount || loan.collateral !== t.collateral || loan.rateBps !== 550n)
+    throw Error('Receipt mismatch')
+  console.log('Confirmed loan', loan.loanId)
+  const lenderSession = await connect(lender)
+  const rules = await automatic({ ...lenderSession, coin: 'mUSDC' })
+  if (rules.rules.find((r) => r.slot === 7)?.livePrincipal !== t.amount) throw Error('Lender exposure mismatch')
+  await changePermission(lenderSession, await permission(lenderSession, 7), console.log)
+  if ((await permission(lenderSession, 7)).consent.fills) throw Error('Revocation failed')
+  await visit('returns', lenderSession)
+  const reinvest = { kind: 'Reinvest' as const, rule: rules.rules.find((r) => r.slot === 7)! }
+  await sendAuto(rules, reinvest, await previewAuto(rules, reinvest), console.log)
+  assert.ok((await automatic({ ...lenderSession, coin: 'mUSDC' })).rules.find((r) => r.slot === 7)?.again)
+  const send = sender(borrower, b.provider, console.log)
+  const mint = parseAbi(['function mint(address,uint256)'])
+  await send('mint', [borrower, parseEther('101')], assets.mUSDC, mint)
+  const position = { ...b, id: Number(loan.loanId), borrower: true }
+  await visit('repay', b, { id: position.id })
+  await visit('payoff', b, { id: position.id })
+  const branch = await call('evm_snapshot')
+  await topUp(position)
+  const tip = await c.getBlock({ blockTag: 'latest' })
+  assert.ok(await call('evm_revert', [branch]))
+  // The wallet remembers confirmed blocks even after a local snapshot rollback.
+  const restored = await c.getBlock({ blockTag: 'latest' })
+  await call('anvil_mine', ['0x' + (tip.number - restored.number).toString(16), '0xa'])
+  await pay(await inspect(position, parseEther('20'), 'Partial repayment'), console.log, () => {})
+  const payoff = await inspect(position)
+  if (payoff.due >= t.amount) throw Error('Expected reduced debt')
+  if (payoff.allowance) await send('approve', [diamond, 0n], assets.mUSDC)
+  await pay(await inspect(position), console.log, () => {})
+  const row = (await inventory(borrower, b.provider)).loans.find((r) => r.id === position.id)
+  if (!row || row.status !== 1) throw Error('Loan still open')
+  // Discover the loan as the keeper would. The borrower is a non-owner
+  // caller and cannot rely on the lender's privileged manual roll path.
+  async function candidate() {
+    const [rows] = (await c.readContract({
+      address: diamond,
+      abi: views as Abi,
+      functionName: 'getRollableIntentLoans',
+      args: [0n, 256n],
+      blockTag: 'latest',
+    })) as [Array<{ loanId: bigint; owner: Address; open: boolean; slot: number }>, bigint]
+    return rows.find((r) => r.loanId === loan.loanId)
+  }
+  const ready = await candidate()
+  assert.ok(ready && !ready.open && ready.slot === 7 && ready.owner.toLowerCase() === lender.toLowerCase())
+  const keeper = b
+  await sender(keeper.account, keeper.provider, console.log)(
+    'rollIntentLoan',
+    [loan.loanId],
+    diamond,
+    parseAbi(['function rollIntentLoan(uint256)']),
+  )
+  assert.equal(await candidate(), undefined)
+  const rolled = await automatic({ ...(await connect(lender)), coin: 'mUSDC' })
+  assert.ok(rolled.available >= rules.available + t.amount)
+  console.log('Reinvestment verified')
+  await visit('claim', b, { id: position.id })
+  const claims = await previewClaims([row], 'wallet')
+  console.log(await submitClaims(claims, console.log))
+  if ((await weth()) !== t.collateral + original) throw Error('Check collateral release')
+  console.log('Partial repayment, payoff, claim and withdrawal verified')
+  if (!(await call('evm_revert', [before]))) throw Error('Snapshot restore failed')
+  if ((await weth()) !== original || (await call('eth_blockNumber')) !== '0x' + (73702120).toString(16))
+    throw Error('Fork not restored')
+  console.log('Fork restored')
+}

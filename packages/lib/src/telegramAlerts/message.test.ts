@@ -46,6 +46,7 @@ describe('parseAddressedAlert', () => {
     const shapes = [
       { kind: 'hf', band: 'critical', loanId: 3, hf: 1.02 },
       { kind: 'preGrace', loanId: 3, hoursToEnd: 12 },
+      { kind: 'preGraceBorrowing', borrowingId: 2, parts: [{ loanId: 3, hoursToEnd: 5 }, { loanId: 4, hoursToEnd: 29 }], pastDue: 0, more: 1 },
       { kind: 'fallbackEnd', loanId: 3, role: 'lender', stage: 'entered', endAt: 1_800_000_000 },
       { kind: 'fallbackEnd', loanId: 3, role: 'borrower', stage: 'day', endAt: 1_800_000_000 },
       ...LOCK_OUTCOMES.map((outcome) => (outcome === 'refused' ? { kind: 'lock', outcome, reason: 'NotOwner' } : { kind: 'lock', outcome })),
@@ -99,6 +100,52 @@ describe('renderTelegramAlert', () => {
     const { text } = render({ chainId: 84532, wallet: WALLET, alert: { kind: 'preGrace', loanId: 9, hoursToEnd: 6 } });
     expect(text).toContain('https://app.example/loans/9');
     expect(text).toContain('Base Sepolia');
+  });
+
+  it('lists a borrowing\'s parts earliest first, each with its own link, and counts the rest', () => {
+    const { text, title } = render({
+      chainId: 84532,
+      wallet: WALLET,
+      alert: { kind: 'preGraceBorrowing', borrowingId: 4, parts: [{ loanId: 12, hoursToEnd: 30 }, { loanId: 11, hoursToEnd: 6 }], pastDue: 0, more: 1 },
+    });
+    expect(title).toBe('Auto-refinance: no match found yet for your borrowing');
+    expect(text).toContain('Borrowing #4 on Base Sepolia');
+    expect(text.indexOf('Loan #11')).toBeLessThan(text.indexOf('Loan #12'));
+    expect(text).toContain('https://app.example/loans/11');
+    expect(text).toContain('https://app.example/loans/12');
+    expect(text).toContain('1 other part not listed');
+    expect(text).not.toContain('\u2014');
+  });
+
+  it('refuses a borrowing reminder that is empty, repeats a part or lists more than a borrowing holds', () => {
+    const base = { chainId: 84532, wallet: WALLET };
+    const part = (loanId: number) => ({ loanId, hoursToEnd: 3 });
+    expect(parseAddressedAlert({ ...base, alert: { kind: 'preGraceBorrowing', borrowingId: 4, parts: [], pastDue: 0, more: 0 } })).toBeNull();
+    expect(parseAddressedAlert({ ...base, alert: { kind: 'preGraceBorrowing', borrowingId: 4, parts: [part(1), part(1)], pastDue: 0, more: 0 } })).toBeNull();
+    expect(parseAddressedAlert({ ...base, alert: { kind: 'preGraceBorrowing', borrowingId: 0, parts: [part(1)], pastDue: 0, more: 0 } })).toBeNull();
+    expect(
+      parseAddressedAlert({ ...base, alert: { kind: 'preGraceBorrowing', borrowingId: 4, parts: Array.from({ length: 16 }, (_, i) => part(i)), pastDue: 0, more: 1 } }),
+    ).toBeNull();
+    expect(parseAddressedAlert({ ...base, alert: { kind: 'preGraceBorrowing', borrowingId: 4, parts: [{ loanId: 1, hoursToEnd: 3, note: 'x' }], pastDue: 0, more: 0 } })).not.toBeNull();
+  });
+
+  it('states the parts already past their due date apart, and accepts a part due years later', () => {
+    const { text } = render({
+      chainId: 84532,
+      wallet: WALLET,
+      alert: { kind: 'preGraceBorrowing', borrowingId: 4, parts: [{ loanId: 11, hoursToEnd: 6 }, { loanId: 12, hoursToEnd: 9000 }], pastDue: 2, more: 0 },
+    });
+    expect(text).toContain('2 other parts of this borrowing are already past their due date');
+    expect(text).not.toContain('not listed');
+    expect(text).not.toContain('\u2014');
+  });
+
+  it('refuses a borrowing reminder whose counts exceed what a borrowing holds', () => {
+    const base = { chainId: 84532, wallet: WALLET };
+    expect(
+      parseAddressedAlert({ ...base, alert: { kind: 'preGraceBorrowing', borrowingId: 4, parts: [{ loanId: 1, hoursToEnd: 3 }], pastDue: 10, more: 6 } }),
+    ).toBeNull();
+    expect(parseAddressedAlert({ ...base, alert: { kind: 'preGraceBorrowing', borrowingId: 4, parts: [{ loanId: 1, hoursToEnd: 3 }], more: 0 } })).toBeNull();
   });
 
   it('states the release time in UTC and the request code', () => {

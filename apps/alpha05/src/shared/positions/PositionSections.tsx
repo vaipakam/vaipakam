@@ -5,6 +5,7 @@ import { WhyLink } from '../help/WhyLink';
 import { assetName, tokenAmount, type TokenMetaMap } from '../reads/tokens';
 import type { OwnRead } from '../reads/useOwnRead';
 import { formatAge, formatBps, formatScaled, formatSpan, formatUtc } from '../ui/format';
+import { DisclosureCard } from '../ui/DisclosureCard';
 import { useNow } from '../ui/useNow';
 import {
   ASSET_ERC20,
@@ -66,7 +67,7 @@ export function PayoutsSection({ read }: { read: OwnRead<Payouts> }) {
   const { text, format } = useCopy();
   if (settledEmpty(read, (d) => d.complete && d.rows.length === 0 && d.unlisted.length === 0)) return null;
   return (
-    <section className="home-section" aria-labelledby="home-payouts">
+    <section className="home-section portfolio-panel" aria-labelledby="home-payouts">
       <h2 id="home-payouts">{text('positions.payoutsTitle')}</h2>
       <ReadState read={read}>
         {(data) => (
@@ -99,7 +100,7 @@ export function LoansSection({ read, meta, unit, limit }: { read: OwnRead<LiveLo
   const { text } = useCopy();
   if (settledEmpty(read, (d) => d.complete && d.rows.length === 0)) return null;
   return (
-    <section className="home-section" aria-labelledby="home-loans">
+    <section className="home-section portfolio-panel" aria-labelledby="home-loans">
       <h2 id="home-loans">{text('positions.loansTitle')}</h2>
       <ReadState read={read}>{(data) => <LoanList data={data} meta={meta} unit={unit} limit={limit} />}</ReadState>
     </section>
@@ -353,16 +354,30 @@ export function EndedSection({ read, meta, payoutKeys }: { read: OwnRead<EndedLo
     <section className="home-section" aria-labelledby="positions-ended">
       <h2 id="positions-ended">{text('positions.endedTitle')}</h2>
       <ReadState read={read}>
-        {(data) => (
-          <>
-            {!data.complete && <p className="tier-a">{text('positions.incomplete')}</p>}
-            <ul className="rows">
-              {data.rows.map((r) => (
-                <EndedCard key={positionKey(r)} row={r} meta={meta} payout={payoutKeys.has(positionKey(r))} />
-              ))}
-            </ul>
-          </>
-        )}
+        {(data) => {
+          const needsAttention = (row: EndedLoanRow) => payoutKeys.has(positionKey(row)) || loanStatusName(row.loan.status) === 'unknown';
+          const attention = data.rows.filter(needsAttention);
+          const history = data.rows.filter((row) => !needsAttention(row));
+          return (
+            <>
+              {!data.complete && <p className="tier-a">{text('positions.incomplete')}</p>}
+              {attention.length > 0 && (
+                <ul className="rows">
+                  {attention.map((row) => (
+                    <EndedCard key={positionKey(row)} row={row} meta={meta} payout={payoutKeys.has(positionKey(row))} />
+                  ))}
+                </ul>
+              )}
+              {history.length > 0 && (
+                <DisclosureCard as="h3" testId="positions-history" title={text('positions.historyTitle')}>
+                  <ul className="rows">
+                    {history.map((row) => <EndedCard key={positionKey(row)} row={row} meta={meta} payout={false} />)}
+                  </ul>
+                </DisclosureCard>
+              )}
+            </>
+          );
+        }}
       </ReadState>
     </section>
   );

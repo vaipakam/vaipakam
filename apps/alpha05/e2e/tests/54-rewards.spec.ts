@@ -58,6 +58,12 @@ test('with no VPFI token set, the page shows rewards, says no holding discount a
   await expect(vpfi).toHaveAttribute('data-vpfi', 'unavailable', { timeout: 60_000 });
   await expect(vpfi).toContainText('The platform token is not installed on this network yet.');
   await expect(vpfi).toContainText('no holding discount applies');
+  const vpfiHelp = vpfi.getByRole('button', { name: 'Why?' });
+  await expect(vpfiHelp).toHaveAccessibleDescription('VPFI in your vault');
+  await vpfiHelp.click();
+  await expect(page.getByRole('dialog')).toContainText('VPFI in your vault on its home network can lower your fees');
+  await page.keyboard.press('Escape');
+  await expect(vpfiHelp).toBeFocused();
   await expect(page.getByTestId('rewards-vpfi-deposit')).toHaveCount(0);
   await expect(page.getByTestId('rewards-vpfi-withdraw')).toHaveCount(0);
   await expect(page.getByTestId('rewards-tier')).toHaveCount(0);

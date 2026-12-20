@@ -17,7 +17,7 @@ import { RPC_PROXY_MAX_BATCH } from '@vaipakam/lib/rpcProxyPolicy';
 import { SUPPORTED_CHAINS } from './chains';
 import { ensMainnetRpcEndpoints, type RpcEndpoint } from '../lib/endpoints';
 import { probeTransport } from '../lib/readProbe';
-import { countedPublic, generationFenced, walletFirst } from '../chainOnly/walletReads';
+import { countedPublic, generationFenced, stopStaleWalletAttempt, walletFirst } from '../chainOnly/walletReads';
 
 // `batch: true` folds same-tick eth_calls into one JSON-RPC batch —
 // the per-row token-meta reads on list pages go from hundreds of HTTP
@@ -67,7 +67,9 @@ function readTransport(
   const httpTransport = httpTransports(endpoints);
   return probeTransport(
     chainOnly
-      ? generationFenced(fallback([walletFirst(chainId), countedPublic(chainId, httpTransport)]))
+      ? generationFenced(
+          fallback([walletFirst(chainId), countedPublic(chainId, httpTransport)], { shouldThrow: stopStaleWalletAttempt }),
+        )
       : wsUrl
         ? fallback([webSocket(wsUrl), httpTransport])
         : httpTransport,
