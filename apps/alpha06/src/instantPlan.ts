@@ -180,3 +180,9 @@ export function mixedParts(loans: readonly { loanId: bigint; borrowingId: bigint
     return
   return { direct, auto: slot.loanId, group: slot.borrowingId }
 }
+
+export function missingCheckpoint(skips: unknown[]) {
+  // IntentPairNoCheckpoint(address,address). Other refusals need their own remedy.
+  return skips.some(x => x && typeof x === 'object' && 'reason' in x &&
+    typeof x.reason === 'string' && x.reason.startsWith('0x2058db87'))
+}

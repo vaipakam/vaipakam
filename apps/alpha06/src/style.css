@@ -2076,3 +2076,18 @@ dialog .switch {
 .borrowingCard { margin-bottom: 12px; overflow-wrap: anywhere; }
 .borrowingCard details { margin-bottom: 14px; }
 .borrowingCard a { color: var(--green); }
+
+.routingOptions {
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.routingOptions .row {
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+.routingOptions button {
+  flex: 1 1 90px;
+  padding: 8px;
+}

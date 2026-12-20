@@ -39,6 +39,7 @@ import {
   withinPostedRange,
   postedReady,
   comparePlans,
+  missingCheckpoint,
   firstVerified,
   requiredValue,
   fullQuote,
@@ -310,6 +311,7 @@ async function ranked(s: Context, k: Key, t: Terms, until: bigint, fee: bigint[]
   ]
   const preview = (list: Source[]) =>
     s.read<Preview>('previewBorrowInstant', ...instantArgs(t, list, until), k.account)
+  let waiting = false
   const candidatesByRate: { source: Source; fill: Fill }[] = []
   const plans: NonNullable<ReturnType<typeof instantPlan>>[] = []
   for (let i = 0; i < sources.length; i += 4) {
@@ -317,6 +319,7 @@ async function ranked(s: Context, k: Key, t: Terms, until: bigint, fee: bigint[]
       sources.slice(i, i + 4).map(async (source) => {
         if (source.offerId && !(await admitted(s, k, source.owner))) return
         const value = await preview([source])
+        if (!source.offerId && missingCheckpoint(value[1])) waiting = true
         const fill = value[0][0]
         if (!fill || value[1].length || fill.amount <= 0n) return
         if (!(await eligible(s, k, t, source, fill).catch(() => false))) return
@@ -369,6 +372,8 @@ async function ranked(s: Context, k: Key, t: Terms, until: bigint, fee: bigint[]
       }
     }
   }
+  if (!plans.length && waiting)
+    throw Error('No full instant quote. Auto-lend needs prices from both prior UTC hours. Try direct offers or Set rate while checkpoints build.')
   return plans.sort((a, b) => comparePlans(a, b, t.preference)).map(({ sources, fills }) => ({
     sources,
     fills,
