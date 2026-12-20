@@ -137,9 +137,9 @@ describe('shouldRunCronTick (scheduled-time routing — single trigger, 5-per-ac
   const AT_05 = Date.UTC(2026, 6, 19, 3, 5, 0);
   const AT_07 = Date.UTC(2026, 6, 19, 3, 7, 0);
 
-  it('only Base Sepolia receives intermediate scans', () => {
-    expect(scanCadenceSec(84532)).toBe(60);
-    for (const id of [97, 421614, 8453]) expect(scanCadenceSec(id)).toBe(300);
+  it('the three testnets receive intermediate scans and mainnets do not', () => {
+    for (const id of [84532, 421614, 97]) expect(scanCadenceSec(id)).toBe(60);
+    for (const id of [8453, 1, 42161, 10, 56, 11155111]) expect(scanCadenceSec(id)).toBe(300);
   });
 
   it('full DO path acts only on minutes divisible by 5', () => {

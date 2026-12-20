@@ -166,8 +166,8 @@ describe('schema gate — the ingest DO stops its loop on a declined pass (#2409
   });
 });
 
-describe('Base Sepolia intermediate scheduled scan', () => {
-  it('only pings the configured Base DO and leaves secrets and maintenance alone', async () => {
+describe('testnet intermediate scheduled scan', () => {
+  it('pings each configured minute-scan testnet DO and leaves secrets and maintenance alone', async () => {
     const { default: worker } = await import('../src/index');
     const h = applied(...REQUIRED_D1_MIGRATIONS);
     const waitUntil = vi.fn();
@@ -187,11 +187,13 @@ describe('Base Sepolia intermediate scheduled scan', () => {
       { waitUntil } as never,
     );
     await run();
-    expect(get.mock.calls).toEqual([['84532']]);
+    expect(get.mock.calls).toEqual([['84532'], ['421614']]);
     expect(JSON.parse(String(ping.mock.calls[0][1].body))).toEqual({ chainId: 84532, targetBlock: '0' });
+    expect(JSON.parse(String(ping.mock.calls[1][1].body))).toEqual({ chainId: 421614, targetBlock: '0' });
+    // A chain whose RPC binding is gone is skipped; the other still scans.
     Reflect.deleteProperty(env, 'RPC_BASE_SEPOLIA');
     await run();
-    expect(get).toHaveBeenCalledTimes(1);
+    expect(get.mock.calls).toEqual([['84532'], ['421614'], ['421614']]);
     expect(waitUntil).not.toHaveBeenCalled();
     expect(secret).not.toHaveBeenCalled();
   });

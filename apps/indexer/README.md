@@ -147,8 +147,8 @@ Any schema change — even for a table only keeper or agent writes — lands as 
 - `apps/keeper` — signing Worker; doesn't read from this surface (uses RPC direct).
 - `packages/contracts` — ABI / deployment source.
 
-### Base Sepolia indexing latency
+### Testnet indexing latency
 
-The existing one-minute Cloudflare trigger scans Base Sepolia through its serialized ingest Durable Object. Every fifth minute the same tick also runs the other configured chains and maintenance. This adds up to 1,152 scheduled Base scans per day. Monitor Durable Object writes, D1 and RPC usage. To restore the five-minute backstop for all chains, return the shared cadence for Base Sepolia in `scanCadenceSec`. No extra cron slot or second cursor writer is needed.
+The existing one-minute Cloudflare trigger scans Base Sepolia, Arbitrum Sepolia and BNB Chain testnet through their serialized ingest Durable Objects (`MINUTE_SCAN_CHAINS` in `src/cronRouting.ts`). Every fifth minute the same tick also runs any other configured chain and maintenance. That is up to 1,152 extra scheduled scans per chain per day. Monitor Durable Object requests, D1 writes and RPC usage. To move a chain back to the five-minute backstop, remove it from `MINUTE_SCAN_CHAINS`. No extra cron slot or second cursor writer is needed. Mainnets stay on five minutes until their cadence is decided.
 
-Compare the Base Sepolia cursor at `/health/ingest` with the RPC safe block. Scan age measures cursor updates, not the delay from transaction inclusion. Safe blocks can lag the tip even with healthy scans. Webhooks and catch-up alarms can trigger additional scans.
+Compare each chain's cursor at `/health/ingest` with the RPC safe block. Scan age measures cursor updates, not the delay from transaction inclusion. Safe blocks can lag the tip even with healthy scans. Webhooks and catch-up alarms can trigger additional scans.
