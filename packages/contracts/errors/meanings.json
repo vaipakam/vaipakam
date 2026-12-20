@@ -669,6 +669,30 @@
       "actor": "user",
       "message": "Offer has already been accepted."
     },
+    "DueByWithTerm": {
+      "actor": "user",
+      "message": "A request names either a term or a date it must be repaid by, not both. Clear one of them and try again."
+    },
+    "DueByNotBorrowerErc20Request": {
+      "actor": "user",
+      "message": "Only a borrowing request for a token can name a date it must be repaid by. Set a term in days instead and try again."
+    },
+    "DueByOnRefinanceRequest": {
+      "actor": "user",
+      "message": "A request that moves an existing borrowing to new terms cannot name a date it must be repaid by yet. Set a term in days instead and try again."
+    },
+    "DueByOnHandover": {
+      "actor": "user",
+      "message": "An offer that takes over an existing borrowing cannot name a date it must be repaid by yet. Set a term in days instead and try again."
+    },
+    "DueByTooClose": {
+      "actor": "user",
+      "message": "Less than one whole day is left before the date this request must be repaid by, so no loan can open from it now. Choose a later date and post a new request."
+    },
+    "DueByEndTooLate": {
+      "actor": "user",
+      "message": "A request with a repay-by date must stop taking fills at least one whole day before that date. Set the request to close earlier and try again."
+    },
     "ShorterTermNeedsFullTermInterest": {
       "actor": "user",
       "message": "\"This term or shorter\" only applies to an offer that charges interest for the whole term. An offer that charges interest only for the time held already accepts shorter terms, so turn the option off and try again."

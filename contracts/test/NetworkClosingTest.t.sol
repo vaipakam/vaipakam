@@ -144,7 +144,8 @@ contract NetworkClosingTest is SetupTest, NetworkClosingBase {
             linkMarginBps: 0,
             rateFarFromAverageAcknowledged: false,
             minLiquidationLtvBps: 0,
-            maxLiqDiscountBps: 10_000
+            maxLiqDiscountBps: 10_000,
+            dueBy: 0
         });
     }
 
@@ -671,7 +672,8 @@ contract NetworkClosingIntentTest is SetupTest, NetworkClosingBase {
                 linkMarginBps: 0,
                 rateFarFromAverageAcknowledged: false,
                 minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -858,7 +860,8 @@ contract NetworkClosingFallbackTest is CustodyInvariantBase {
             linkMarginBps: 0,
             rateFarFromAverageAcknowledged: false,
             minLiquidationLtvBps: 0,
-            maxLiqDiscountBps: 10_000
+            maxLiqDiscountBps: 10_000,
+            dueBy: 0
         });
         vm.prank(l);
         uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);

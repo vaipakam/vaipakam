@@ -105,7 +105,8 @@ contract OpeningStampBoundTest is SetupTest {
             linkMarginBps: 0,
             rateFarFromAverageAcknowledged: false,
             minLiquidationLtvBps: minLine,
-            maxLiqDiscountBps: maxDiscount
+            maxLiqDiscountBps: maxDiscount,
+            dueBy: 0
         });
     }
 

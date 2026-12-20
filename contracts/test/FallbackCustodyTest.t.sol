@@ -1062,7 +1062,8 @@ contract FallbackCustodyTest is CustodyInvariantBase {
             linkMarginBps: 0,
             rateFarFromAverageAcknowledged: false,
             minLiquidationLtvBps: 0,
-            maxLiqDiscountBps: 10_000
+            maxLiqDiscountBps: 10_000,
+            dueBy: 0
         });
         vm.prank(lender_);
         uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);

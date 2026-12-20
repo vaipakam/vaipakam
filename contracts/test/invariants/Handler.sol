@@ -169,7 +169,8 @@ contract Handler is Test {
                 linkMarginBps: 0,
                 rateFarFromAverageAcknowledged: false,
                 minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
         });
 
         vm.prank(lender);
@@ -230,7 +231,8 @@ contract Handler is Test {
                 linkMarginBps: 0,
                 rateFarFromAverageAcknowledged: false,
                 minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
         });
 
         vm.prank(borrower);
@@ -431,7 +433,8 @@ contract Handler is Test {
             linkMarginBps: 0,
             rateFarFromAverageAcknowledged: false,
             minLiquidationLtvBps: 0,
-            maxLiqDiscountBps: 10_000
+            maxLiqDiscountBps: 10_000,
+            dueBy: 0
         });
 
         vm.startPrank(L.borrower);
@@ -496,7 +499,8 @@ contract Handler is Test {
             linkMarginBps: 0,
             rateFarFromAverageAcknowledged: false,
             minLiquidationLtvBps: 0,
-            maxLiqDiscountBps: 10_000
+            maxLiqDiscountBps: 10_000,
+            dueBy: 0
         });
         vm.prank(lender);
         try OfferCreateFacet(diamond).createOffer(p, type(uint64).max) returns (uint256 id) {
