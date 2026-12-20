@@ -1,4 +1,4 @@
-import { scan, chainOf } from './feed.mjs'
+import { scan, chainOf, directory } from './feed.mjs'
 
 // Only completed data can cross Worker request contexts. Sharing in-flight
 // fetch promises across requests can leave another request waiting forever.
@@ -24,7 +24,9 @@ export function marketWorker(request = fetch) {
             cache.set(network, saved)
           }
         }
-        return new Response(saved.body, {
+        const compact = new URL(req.url).searchParams.get('view') === 'directory'
+        if (compact) saved.compact ??= JSON.stringify(directory(JSON.parse(saved.body)))
+        return new Response(compact ? saved.compact : saved.body, {
           headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
         })
       } catch {

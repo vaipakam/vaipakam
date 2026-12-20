@@ -2377,3 +2377,18 @@ html:not([lang='en']) nav a {
 .accessPanel .accessRow p { margin-top: 5px; color: var(--muted); }
 .accessPanel label { display: grid; gap: 6px; }
 .accessPanel select, .accessPanel input { width: 100%; min-width: 0; }
+.preferences .locale {display:grid; margin:0;justify-content:stretch}
+.preferences label,.preferences .locale label {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.preferences select,.preferences .locale select {max-width:100%;padding:10px;background:var(--input);color:var(--ink);border:1px solid var(--line);border-radius:10px}
+@media(max-width:600px){
+ dialog:has(.preferences,.networkPicker,.orderCreator){margin:auto 0 0;width:100%;max-width:100%;border-radius:20px 20px 0 0;padding-bottom:calc(22px + env(safe-area-inset-bottom))}
+}
+.networkList {max-height:45dvh;overflow:auto}
+.networkPicker label {display:flex;align-items:center;gap:12px;cursor:pointer;padding:10px 4px}
+.networkPicker small {display:block}
+.networkPicker input[type=checkbox] {width:18px;height:18px;accent-color:var(--accent)}
+.networkPicker label:hover {background:var(--wash);border-radius:10px}
+.intentGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.intentGrid button[aria-pressed=true]{color:var(--accent);background:var(--tint);border-color:var(--accent)}
+.orderCreator label{display:grid;gap:6px}
+.orderCreator .primary,.networks .primary{display:inline-flex;align-items:center;justify-content:center;border-radius:10px;padding:12px;color:#081a17;background:var(--accent);gap:6px}

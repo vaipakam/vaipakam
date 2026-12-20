@@ -94,3 +94,25 @@ test('rent rounds up, caps at maturity and excludes paid days', () => {
   assert.equal(returnQuote(r, 400000n, 2n)?.refund, 3n)
   assert.equal(returnQuote(r, 400000n, 6n), undefined)
 })
+
+import {supportedCollections,knownItem,limited} from '../src/discovery.ts'
+test('collection identity requires the deployment, standard and payment contract',()=>{
+ const id=84532
+ const [c]=supportedCollections(id)
+ const o={status:'active',makerTerms:{state:'current'},offerType:1,chainId:id,amount:'10',lendingAsset:c.address,assetType:c.standard,prepayAsset:tokens(id).mUSDC,collateralAssetType:0} as import('../src/model.ts').AssetOrder
+ assert.equal(knownItem(id,o,true)?.address,c.address)
+ for(const patch of [{chainId:97},{assetType:2},{lendingAsset:'0x123'},{prepayAsset:'0x123'},{expiresAt:1},{allowsPartialRepay:true}]){
+  assert.equal(knownItem(id,{...o,...patch},true),undefined)
+ }
+})
+test('fifteen networks load with bounded parallelism and cancellation',async()=>{
+ const controller=new AbortController()
+ let peak=0,active=0,count=0
+ const work=async()=>{count++;peak=Math.max(peak,++active);await Promise.resolve();active--}
+ await limited(Array(15),controller.signal,work)
+ assert.equal(count,15)
+ assert.equal(peak,3)
+ controller.abort()
+ await limited(Array(15),controller.signal,work)
+ assert.equal(count,15)
+})

@@ -194,7 +194,8 @@ export function Markets({ books, side,t }: { t:(key:string)=>string;books: Books
           <p className="empty">
             {tab === 'Watchlist' && !stars.length
               ? 'Use the star beside a market to save it here.'
-              : 'No matching markets.'}
+              : !books.length ? 'Waiting for market data. Check network availability.' : 'No matching markets.'}
+            {tab==='Active'&&books.length>0&&<button onClick={()=>choose('All pairs')}>Include empty pairs</button>}
           </p>
         )}
       </section>
@@ -357,7 +358,7 @@ export function Book({ rows, account, review }: { rows: Quote[]; account?: strin
 }
 
 export function Market({
-  initialLend,
+  initialLend,initialPost,
   draft,
   pair,
   feed,
@@ -365,7 +366,7 @@ export function Market({
   review,
   connect,
   dock,
-}: Props & { initialLend: boolean; draft?: Renewal; pair: Pair; dock: (node: HTMLDivElement | null) => void }) {
+}: Props & { initialLend: boolean;initialPost:boolean; draft?: Renewal; pair: Pair; dock: (node: HTMLDivElement | null) => void }) {
   const selectedProvider = useWalletProvider()
   const recent = useSyncExternalStore(subscribe, () => (account ? confirmations(account) : undefined))
   const [extra, setExtra] = useState<{
@@ -417,6 +418,11 @@ export function Market({
         </h1>
         <span className="tag">{network.name}</span>
       </div>
+      {!orders.some(o=>!o.expiry||o.expiry>Date.now()/1000)&&<div className="panel pad">
+        <strong>No open direct orders in this snapshot</strong>
+        <p>Check Auto-lend for other liquidity or post your own terms. Funding is not guaranteed. Cancel an unfilled order to release its reserved funds.</p>
+        <div className="networks"><a href={'#/markets/'+pair.id+'/post-lend'}>Post lending offer</a><a href={'#/markets/'+pair.id+'/post-borrow'}>Post borrowing request</a></div>
+      </div>}
       {account && (
         <div className="between">
           <small role="status">
@@ -510,7 +516,7 @@ export function Market({
             </section>
           )}
         </div>
-        <Ticket
+        <Ticket initialPost={initialPost}
           draft={draft}
           picked={picked}
           setBudget={setBudget}

@@ -1,3 +1,4 @@
+import { limited } from './discovery.ts'
 import { network } from './chains.ts'
 import { ArrowUpRight, ArrowDownLeft, KeyRound, ArrowRight, Bell } from 'lucide-react'
 import { type Feed, pairs, pct } from './model.ts'
@@ -80,11 +81,11 @@ export function Overview({ books, title }: { books: Books; title: string }) {
     const controller = new AbortController()
     function refresh() {
       if (document.hidden) return
-      for (const { id } of chains) {
+      void limited(chains, controller.signal, async ({ id }) => {
         const save = (value: ReturnType<typeof counters> | null) => {
           if (!controller.signal.aborted) set((s) => ({ ...s, [id]: value }))
         }
-        fetch(indexer + '/loans/stats?chainId=' + id, {
+        await fetch(indexer + '/loans/stats?chainId=' + id, {
           credentials: 'omit',
           referrerPolicy: 'no-referrer',
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]),
@@ -94,7 +95,7 @@ export function Overview({ books, title }: { books: Books; title: string }) {
             save(counters(await response.json(), id))
           })
           .catch(() => save(null))
-      }
+      })
     }
     refresh()
     const timer = setInterval(refresh, 60000)

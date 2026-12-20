@@ -25,6 +25,12 @@ export async function visit(
     page.on('pageerror', (e) => errors.push(e.message))
     const btn = (name, scope = page) => scope.getByRole('button', { name, exact: true })
     const click = async (name, scope) => btn(name, scope).click()
+    async function switchTheme(){
+      const light=await page.locator('.app.light').count()
+      await click('Settings')
+      await page.getByLabel('Appearance').selectOption(light?'dark':'light')
+      await close()
+    }
     const see = async (text, scope = page) => scope.getByText(text).first().waitFor({ timeout: 600000 })
     const dialog = page.locator('dialog[open]')
     const close = () => btn('Close', dialog).first().click()
@@ -168,9 +174,9 @@ export async function visit(
       await click(name, dialog)
     }
     // Each scenario starts on an isolated branch of the runner's fork.
-    async function itemReview(rent) {
+    async function itemReview(rent,reverse=false) {
       await mobile()
-      await page.evaluate(r=>location.hash='/markets/'+r+'/new',rent?'rent':'nft')
+      await page.evaluate(r=>location.hash='/markets/'+r,(rent?'rent':'nft')+'/'+(reverse?(rent?'request':'lend'):'new'))
       await page.getByLabel('Token ID').fill(String(id))
       await page.getByLabel(rent?/Daily rent/:/Loan amount/).fill('0')
       await click('Review terms')
@@ -184,6 +190,8 @@ export async function visit(
       assert.equal(tx.length,0)
     }
     const scenarios = {
+      rentalRequest:()=>itemReview(true,true),
+      nftLend:()=>itemReview(false,true),
       rentalListing:()=>itemReview(true),
       nftRequest:()=>itemReview(false),
       async privateOffer() {
@@ -652,7 +660,7 @@ export async function visit(
         const viewport = page.viewportSize()
         for (const size of [320, 390]) {
           await page.setViewportSize({ width: size, height: 844 })
-          await click('Switch theme')
+          await switchTheme()
           await width()
           assert.equal(await rows.count(), 2)
           for (const row of await rows.all()) {
@@ -789,7 +797,7 @@ export async function visit(
           return rect.top + rect.height / 2
         }),
       )
-      assert.equal(centers.length, 3)
+      assert.equal(centers.length, 2)
       assert.ok(Math.max(...centers) - Math.min(...centers) < 1, 'Header icons must share a center line')
     }
     const mobile = async () => {
@@ -812,10 +820,12 @@ export async function visit(
         await click('Retry')
         await page.getByRole('link',{name:'Home',exact:true}).click()
         await see('What would you like to do?')
+        await click('Settings')
         await page.locator('.locale select').selectOption('ar')
         await page.waitForFunction(()=>document.dir==='rtl')
         assert.ok(await page.evaluate(()=>document.cookie.includes('vaipakam_lang=ar')))
         await page.locator('.locale select').selectOption('en')
+        await close()
         await page.locator('.choice[href="#/markets/rent"]').click()
         await page.locator('a[href="#/markets/rent/new"]').click()
         await page.getByLabel('Token ID').fill('-1')
@@ -825,6 +835,19 @@ export async function visit(
         await page.locator('header nav a[href="#/markets"]').click()
         await page.locator('a[href="#/markets/nft"]').click()
         await see('Borrow against an NFT')
+        await page.locator('header nav a[href="#/markets"]').click()
+        await click('All networks')
+        await dialog.getByLabel('Search networks').fill('Arbitrum')
+        assert.equal(await dialog.getByRole('checkbox').count(),2)
+        await click('Reset',dialog)
+        await dialog.getByLabel('All networks').uncheck()
+        assert.ok(await btn('Apply',dialog).isDisabled())
+        await dialog.getByRole('checkbox',{name:/Base Sepolia/}).check()
+        await click('Apply',dialog)
+        await click('Create order')
+        await click('Borrow',dialog)
+        await dialog.getByText('Set my own rate').click()
+        assert.equal(await btn('Set rate',ticket).getAttribute('aria-pressed'),'true')
         await page.locator('header nav a[href="#/markets"]').click()
         await click('All pairs')
         await page.getByPlaceholder('Search markets').fill('mUSDC')
@@ -852,7 +875,7 @@ export async function visit(
             'Wallet action wrapped below the header at ' + width,
           )
         }
-        await click('Switch theme')
+        await switchTheme()
         await checkLogo('logo-light.svg')
         await mobile()
         await checkLogo('logo-light.svg')
@@ -868,12 +891,12 @@ export async function visit(
         await checkLogo('logo-light.svg')
         await page.setViewportSize({ width: 320, height: 844 })
         await checkLogo('mark.svg')
-        await click('Switch theme')
+        await switchTheme()
         await checkLogo('icon-dark.svg')
         await checkIcons()
         await mobile()
-        await click('Switch theme')
-        await click('How it works')
+        await switchTheme()
+        await click('Settings');await click('How it works')
         await close()
         await link(market)
         await ticket.waitFor()
