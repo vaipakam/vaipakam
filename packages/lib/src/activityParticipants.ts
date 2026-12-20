@@ -129,9 +129,10 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   ['LoanCuredFromFallback', ['borrower']],
   ['HFLiquidationTriggered', ['liquidator']],
   ['LoanPartiallyLiquidated', ['liquidator']],
-  // #4537 — a basket loan's close-out sale: the keeper paid the one reward,
-  // and the borrower position holder whose vault a leg's remainder returns to.
-  ['BasketSaleSettled', ['keeper']],
+  // #4537 — a basket loan's sale (a close-out, or a periodic-interest sale
+  // that keeps the loan open): the keeper paid the one reward, and the
+  // borrower position holder the borrower's extra is held for.
+  ['BasketSaleSettled', ['keeper', 'holder']],
   ['BasketLegReturned', ['to']],
   // #4537 part C2 — who ran the basket liquidation or default (paid the reward).
   ['BasketLiquidated', ['liquidator']],
@@ -139,6 +140,9 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   // #4537 C2b — who ran the basket reduce (paid the reward).
   ['BasketReduced', ['liquidator']],
   ['BasketReduceSettled', ['keeper']],
+  // #4537 C3b — the borrower position holder who ran their own swap-to-repay
+  // on a basket loan (full or partial).
+  ['BasketRepaySettled', ['holder']],
   // `recipient` receives the seized collateral, at the liquidator's choice.
   ['LiquidationDiscounted', ['liquidator', 'recipient']],
   ['NotificationFeeBilled', ['payer']],
@@ -519,6 +523,10 @@ const LOCAL_NOT_A_PARTY: ReadonlyMap<string, Readonly<Record<string, string>>> =
     spender: 'a registry swap adapter or marketplace conduit contract',
   }],
   ['SwapToRepayIntentLotPulled', { vault: "the borrower's vault contract; the borrower is the row's actor" }],
+  // #4537 — the vault contract a basket leg was sold from; the loan's own
+  // parties see the row through the loan filter, and BasketSaleSettled names
+  // the holder.
+  ['BasketLegSold', { vault: 'the borrower-side vault contract the leg was sold from' }],
   [
     'VaultVpfiDebited',
     { recipient: "where the VPFI went (a wallet, the treasury or a fill's taker); the row is the vault owner's" },
