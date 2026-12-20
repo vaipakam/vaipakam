@@ -65,6 +65,9 @@ export function parameters(order: Listing, time: bigint) {
     collateralQuantity: nft.rent ? 0n : quantity,
   }
 }
+export function rentalBuffer(live: bigint, snapshot?: number) {
+  return snapshot ? BigInt(snapshot) : live
+}
 export async function checkItem(order: Listing, account: Address, provider: EIP1193Provider, id?: bigint) {
   const { client, guard, latest } = clients(provider, account)
   await guard()
@@ -85,13 +88,17 @@ export async function checkItem(order: Listing, account: Address, provider: EIP1
     ? ([0, undefined] as const)
     : await read<[number, Review['band']]>('rateWarnings', assets.mUSDC, BigInt(order.days), BigInt(order.rate))
   if (Boolean(mask) !== Boolean(band?.outside)) throw Error('Rate warning unavailable.')
-  const [, buffer] = await read<[bigint, bigint]>('getRiskConfig')
+  const row =
+    id === undefined
+      ? undefined
+      : await read<Offer & Record<string, unknown> & { rentalBufferBpsAtCreate: number }>('getOfferDetails', id)
+  const [, live] = await read<[bigint, bigint]>('getRiskConfig')
+  const buffer = rentalBuffer(live, row?.rentalBufferBpsAtCreate)
   const share = await read<bigint>('getTreasuryFeeBps')
   const total = nft.rent ? (order.amount * BigInt(order.days) * (10000n + buffer)) / 10000n : order.amount
   let approved = false
   let offer: Offer | undefined
-  if (id !== undefined) {
-    const row = await read<Offer & Record<string, unknown>>('getOfferDetails', id)
+  if (row) {
     for (const key of [
       'lendingAsset',
       'assetType',

@@ -1,3 +1,4 @@
+import { readCookie, writeCookie, LANG_COOKIE } from '../../../packages/lib/src/crossDomainPref.ts'
 import { LOCALE_NATIVE_LABELS } from '../../../packages/i18n/src/localeDisplay.ts'
 import { applyDocumentDirection } from '../../../packages/i18n/src/rtl.ts'
 const phrases = {
@@ -41,10 +42,18 @@ export function initial() {
   try {
     lang = detect(localStorage.getItem('alpha06.language') || lang)
   } catch {}
+  try {
+    const shared = readCookie(LANG_COOKIE)
+    if (shared && languages.includes(shared as Language)) lang = shared as Language
+    if (!shared || languages.includes(shared as Language)) remember(lang)
+  } catch {}
   applyDocumentDirection(lang)
   return lang
 }
 export function remember(lang: Language) {
+  try {
+    writeCookie(LANG_COOKIE, lang)
+  } catch {}
   try {
     localStorage.setItem('alpha06.language', lang)
   } catch {}

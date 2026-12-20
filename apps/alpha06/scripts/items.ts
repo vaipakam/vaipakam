@@ -16,6 +16,7 @@ import {
 } from '../src/protocol.ts'
 import {
   validNumber,
+  rentalBuffer,
   settlement,
   settle,
   collections,
@@ -26,6 +27,8 @@ import {
 import type { Visit } from './direct.ts'
 type Actor = Parameters<Visit>[1]
 export async function items(a: Actor, b: Actor, visit: Visit) {
+  assert.equal(rentalBuffer(100n, 200), 200n)
+  assert.equal(rentalBuffer(100n, 0), 100n)
   assert.ok(validNumber(String(2n ** 256n - 1n)))
   assert.ok(!validNumber(String(2n ** 256n)))
   const mint = parseAbi(['function mint(address,uint256)'])

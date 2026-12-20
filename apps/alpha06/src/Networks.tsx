@@ -197,7 +197,12 @@ export function NetworkPositions({
                   {n.id === networkId &&
                     !!(l.assetType || l.collateralAssetType) &&
                     (borrower || l.status !== 'active') && (
-                      <ManageItem key={l.status} account={owner as Address} id={l.loanId} borrower={borrower} />
+                      <ManageItem
+                        key={l.status + ':' + borrower}
+                        account={owner as Address}
+                        id={l.loanId}
+                        borrower={borrower}
+                      />
                     )}
                 </div>
               )

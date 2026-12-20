@@ -799,6 +799,7 @@ export async function visit(
         await see('What would you like to do?')
         await page.locator('.locale select').selectOption('ar')
         await page.waitForFunction(()=>document.dir==='rtl')
+        assert.ok(await page.evaluate(()=>document.cookie.includes('vaipakam_lang=ar')))
         await page.locator('.locale select').selectOption('en')
         await page.locator('.choice[href="#/markets/rent"]').click()
         await page.locator('a[href="#/markets/rent/new"]').click()
