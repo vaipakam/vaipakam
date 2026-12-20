@@ -459,6 +459,213 @@ contract VaultLienRowsTest is RepayFacetTest {
         v.ledger(abi.encodeCall(VaultLedger.lienRekey, (LT.COLLATERAL, 1, 8)));
         vm.stopPrank();
     }
+
+    // ─── #4537 part B: a basket's lien ───────────────────────────────────
+
+    function _legs2() internal view returns (LT.Leg[] memory g) {
+        g = new LT.Leg[](2);
+        g[0] = LT.Leg({asset: mockCollateralERC20, amount: 500, ltvBps: 7000});
+        g[1] = LT.Leg({asset: mockERC20, amount: 300, ltvBps: 6000});
+    }
+
+    function _basketLegs(address who, uint8 cls, uint256 ref) internal returns (LT.Leg[] memory) {
+        return abi.decode(_vaultOf(who).ledger(abi.encodeCall(VaultLedger.basketLegsOf, (cls, ref))), (LT.Leg[]));
+    }
+
+    function _openBasket(uint8 cls, uint256 ref, LT.Leg[] memory g) internal {
+        VaipakamVaultImplementation v = _vaultOf(borrower);
+        vm.prank(address(diamond));
+        v.ledger(abi.encodeCall(VaultLedger.lienOpenBasket, (cls, ref, g)));
+    }
+
+    /// @notice One lien names every leg; each leg's amount sits in its own
+    ///         asset's liened figure, and the row itself names no asset.
+    function test_basketLien_opensEachLegInItsAssetsFigure() public {
+        VaipakamVaultImplementation v = _vaultOf(borrower);
+        LT.Leg[] memory g = _legs2();
+        address[] memory assets = new address[](2);
+        uint256[] memory amounts = new uint256[](2);
+        uint16[] memory ltvs = new uint16[](2);
+        (assets[0], assets[1]) = (mockCollateralERC20, mockERC20);
+        (amounts[0], amounts[1]) = (500, 300);
+        (ltvs[0], ltvs[1]) = (7000, 6000);
+        vm.expectEmit(true, false, false, true, address(v));
+        emit LibVaultLienRows.BasketLienOpened(LT.key(LT.COLLATERAL, 42), LT.COLLATERAL, 42, assets, amounts, ltvs);
+        vm.prank(address(diamond));
+        v.ledger(abi.encodeCall(VaultLedger.lienOpenBasket, (LT.COLLATERAL, 42, g)));
+        LT.Lien memory r = _row(borrower, LT.COLLATERAL, 42);
+        assertEq(r.class_, LT.COLLATERAL);
+        assertEq(r.asset, address(0), "a basket's row names no single asset");
+        assertEq(r.amount, 0, "its legs carry the amounts");
+        LT.Leg[] memory got = _basketLegs(borrower, LT.COLLATERAL, 42);
+        assertEq(got.length, 2);
+        assertEq(got[0].asset, mockCollateralERC20);
+        assertEq(got[0].amount, 500);
+        assertEq(got[0].ltvBps, 7000);
+        assertEq(got[1].asset, mockERC20);
+        assertEq(got[1].amount, 300);
+        assertEq(got[1].ltvBps, 6000);
+        assertEq(_liened(borrower, mockCollateralERC20), 500);
+        assertEq(_liened(borrower, mockERC20), 300);
+        assertEq(_basketLegs(borrower, LT.COLLATERAL, 43).length, 0, "no basket, no legs");
+
+        // Three legs is the most.
+        LT.Leg[] memory g3 = new LT.Leg[](3);
+        g3[0] = g[0];
+        g3[1] = g[1];
+        g3[2] = LT.Leg({asset: address(new ERC20Mock("T3", "T3", 18)), amount: 1, ltvBps: 0});
+        _openBasket(LT.OFFER_HOLD, 9, g3);
+        assertEq(_basketLegs(borrower, LT.OFFER_HOLD, 9).length, 3, "an offer's hold may be a basket");
+        assertEq(_liened(borrower, mockCollateralERC20), 1000, "both liens counted in the asset's figure");
+    }
+
+    function _expectBasketInvalid(bytes32 k, uint8 reason) internal {
+        vm.expectRevert(abi.encodeWithSelector(LibVaultLienRows.BasketLegsInvalid.selector, k, reason));
+    }
+
+    /// @notice Every malformed opening is refused by name.
+    function test_basketLien_refusesBadOpenings() public {
+        VaipakamVaultImplementation v = _vaultOf(borrower);
+        bytes32 k = LT.key(LT.COLLATERAL, 42);
+        LT.Leg[] memory g = _legs2();
+        vm.startPrank(address(diamond));
+
+        LT.Leg[] memory one = new LT.Leg[](1);
+        one[0] = g[0];
+        _expectBasketInvalid(k, 1);
+        v.ledger(abi.encodeCall(VaultLedger.lienOpenBasket, (LT.COLLATERAL, 42, one)));
+
+        LT.Leg[] memory four = new LT.Leg[](4);
+        for (uint256 i; i < 4; ++i) four[i] = LT.Leg({asset: address(uint160(0x1000 + i)), amount: 1, ltvBps: 0});
+        _expectBasketInvalid(k, 1);
+        v.ledger(abi.encodeCall(VaultLedger.lienOpenBasket, (LT.COLLATERAL, 42, four)));
+
+        LT.Leg[] memory twice = _legs2();
+        twice[1].asset = twice[0].asset;
+        _expectBasketInvalid(k, 2);
+        v.ledger(abi.encodeCall(VaultLedger.lienOpenBasket, (LT.COLLATERAL, 42, twice)));
+
+        LT.Leg[] memory zeroAsset = _legs2();
+        zeroAsset[1].asset = address(0);
+        _expectBasketInvalid(k, 3);
+        v.ledger(abi.encodeCall(VaultLedger.lienOpenBasket, (LT.COLLATERAL, 42, zeroAsset)));
+
+        LT.Leg[] memory zeroAmount = _legs2();
+        zeroAmount[0].amount = 0;
+        _expectBasketInvalid(k, 4);
+        v.ledger(abi.encodeCall(VaultLedger.lienOpenBasket, (LT.COLLATERAL, 42, zeroAmount)));
+
+        _expectBasketInvalid(LT.key(LT.LENDING_MANDATE, 42), 5);
+        v.ledger(abi.encodeCall(VaultLedger.lienOpenBasket, (LT.LENDING_MANDATE, 42, g)));
+
+        // A key already holding a lien, single or basket, refuses.
+        v.ledger(abi.encodeCall(VaultLedger.lienAdjust, (LT.COLLATERAL, 42, mockCollateralERC20, 0, 1, true)));
+        vm.expectRevert(abi.encodeWithSelector(LibVaultLienRows.LienExists.selector, k));
+        v.ledger(abi.encodeCall(VaultLedger.lienOpenBasket, (LT.COLLATERAL, 42, g)));
+        v.ledger(abi.encodeCall(VaultLedger.lienOpenBasket, (LT.COLLATERAL, 43, g)));
+        vm.expectRevert(abi.encodeWithSelector(LibVaultLienRows.LienExists.selector, LT.key(LT.COLLATERAL, 43)));
+        v.ledger(abi.encodeCall(VaultLedger.lienOpenBasket, (LT.COLLATERAL, 43, g)));
+        vm.stopPrank();
+
+        vm.prank(borrower);
+        vm.expectRevert(abi.encodeWithSelector(VaultLedger.LedgerNotDiamond.selector, borrower));
+        v.ledger(abi.encodeCall(VaultLedger.lienOpenBasket, (LT.COLLATERAL, 44, g)));
+    }
+
+    /// @notice A leg moves by its asset alone; an asset the lien does not name
+    ///         is refused; the lien ends, row and legs, when every leg is zero.
+    function test_basketLien_legsMoveByAsset_andEndTogether() public {
+        VaipakamVaultImplementation v = _vaultOf(borrower);
+        bytes32 k = LT.key(LT.COLLATERAL, 42);
+        _openBasket(LT.COLLATERAL, 42, _legs2());
+        vm.startPrank(address(diamond));
+
+        vm.expectEmit(true, false, false, true, address(v));
+        emit LibVaultLienRows.LienChanged(k, LT.COLLATERAL, 42, mockCollateralERC20, 0, 380);
+        v.ledger(abi.encodeCall(VaultLedger.lienAdjust, (LT.COLLATERAL, 42, mockCollateralERC20, 0, 120, false)));
+        v.ledger(abi.encodeCall(VaultLedger.lienAdjust, (LT.COLLATERAL, 42, mockERC20, 0, 50, true)));
+        assertEq(_liened(borrower, mockCollateralERC20), 380);
+        assertEq(_liened(borrower, mockERC20), 350);
+
+        address other = address(new ERC20Mock("T4", "T4", 18));
+        vm.expectRevert(abi.encodeWithSelector(LibVaultLienRows.LienMismatch.selector, k, other, uint256(0)));
+        v.ledger(abi.encodeCall(VaultLedger.lienAdjust, (LT.COLLATERAL, 42, other, 0, 1, true)));
+        vm.expectRevert(abi.encodeWithSelector(LibVaultLienRows.LienMismatch.selector, k, mockERC20, uint256(1)));
+        v.ledger(abi.encodeCall(VaultLedger.lienAdjust, (LT.COLLATERAL, 42, mockERC20, 1, 1, true)));
+        vm.expectRevert(abi.encodeWithSelector(LibVaultLienRows.LienUnderflow.selector, k, uint256(351), uint256(350)));
+        v.ledger(abi.encodeCall(VaultLedger.lienAdjust, (LT.COLLATERAL, 42, mockERC20, 0, 351, false)));
+
+        // One leg at zero stays named; the lien stands.
+        v.ledger(abi.encodeCall(VaultLedger.lienAdjust, (LT.COLLATERAL, 42, mockERC20, 0, 350, false)));
+        assertEq(_row(borrower, LT.COLLATERAL, 42).class_, LT.COLLATERAL, "the lien stands while a leg holds");
+        LT.Leg[] memory got = _basketLegs(borrower, LT.COLLATERAL, 42);
+        assertEq(got.length, 2, "a leg at zero stays named");
+        assertEq(got[1].amount, 0);
+        v.ledger(abi.encodeCall(VaultLedger.lienAdjust, (LT.COLLATERAL, 42, mockERC20, 0, 10, true)));
+        assertEq(_basketLegs(borrower, LT.COLLATERAL, 42)[1].amount, 10, "a zero leg may rise again");
+
+        v.ledger(abi.encodeCall(VaultLedger.lienAdjust, (LT.COLLATERAL, 42, mockERC20, 0, 10, false)));
+        v.ledger(abi.encodeCall(VaultLedger.lienAdjust, (LT.COLLATERAL, 42, mockCollateralERC20, 0, 380, false)));
+        vm.stopPrank();
+        assertEq(_row(borrower, LT.COLLATERAL, 42).class_, LT.NONE, "every leg at zero ends the lien");
+        assertEq(_basketLegs(borrower, LT.COLLATERAL, 42).length, 0, "and its legs");
+        assertEq(_liened(borrower, mockCollateralERC20), 0);
+        assertEq(_liened(borrower, mockERC20), 0);
+    }
+
+    /// @notice A rekey moves the lien with every leg; the figures stay.
+    function test_basketLien_rekeyMovesEveryLeg() public {
+        VaipakamVaultImplementation v = _vaultOf(borrower);
+        _openBasket(LT.COLLATERAL, 42, _legs2());
+        bytes32 from = LT.key(LT.COLLATERAL, 42);
+        bytes32 to = LT.key(LT.COLLATERAL, 7);
+        vm.expectEmit(true, false, false, true, address(v));
+        emit LibVaultLienRows.LienChanged(from, LT.COLLATERAL, 42, mockCollateralERC20, 0, 0);
+        vm.expectEmit(true, false, false, true, address(v));
+        emit LibVaultLienRows.LienChanged(to, LT.COLLATERAL, 7, mockCollateralERC20, 0, 500);
+        vm.expectEmit(true, false, false, true, address(v));
+        emit LibVaultLienRows.LienChanged(from, LT.COLLATERAL, 42, mockERC20, 0, 0);
+        vm.expectEmit(true, false, false, true, address(v));
+        emit LibVaultLienRows.LienChanged(to, LT.COLLATERAL, 7, mockERC20, 0, 300);
+        vm.prank(address(diamond));
+        v.ledger(abi.encodeCall(VaultLedger.lienRekey, (LT.COLLATERAL, 42, 7)));
+        assertEq(_basketLegs(borrower, LT.COLLATERAL, 42).length, 0, "the old key keeps no legs");
+        LT.Leg[] memory got = _basketLegs(borrower, LT.COLLATERAL, 7);
+        assertEq(got.length, 2);
+        assertEq(got[0].amount, 500);
+        assertEq(got[1].ltvBps, 6000, "limits travel with the lien");
+        assertEq(_liened(borrower, mockCollateralERC20), 500, "the liened figures do not move");
+        assertEq(_liened(borrower, mockERC20), 300);
+    }
+
+    /// @dev One top-level call, so the hold lives through it: an owner's
+    ///      accept commitment waits for the next collateral lien, then the
+    ///      Diamond opens a basket's.
+    function heldThenOpenBasket() external {
+        VaipakamVaultImplementation v = _vaultOf(borrower);
+        bytes memory t = abi.encodePacked(
+            abi.encode(uint256(7), block.timestamp + 1 days, mockCollateralERC20, uint256(0), uint256(1500)),
+            new bytes(T.ACCEPT_FIELDS * 32)
+        );
+        vm.prank(borrower);
+        VaultCommitments(address(v)).authorize(T.structHash(T.KIND_ACCEPT, t));
+        vm.prank(address(diamond));
+        VaultCommitments(address(v)).openCommitted(T.KIND_ACCEPT, t, LT.NONE, 0, T.PROOF_CALL, "");
+        _openBasket(LT.COLLATERAL, 42, _legs2());
+    }
+
+    /// @notice A commitment that names one asset never opens a basket's lien.
+    function test_basketLien_refusedWhileAHoldWaits() public {
+        _seedFree();
+        bytes memory t = abi.encodePacked(
+            abi.encode(uint256(7), block.timestamp + 1 days, mockCollateralERC20, uint256(0), uint256(1500)),
+            new bytes(T.ACCEPT_FIELDS * 32)
+        );
+        vm.expectRevert(
+            abi.encodeWithSelector(LibVaultLienRows.BasketWhileHeld.selector, T.structHash(T.KIND_ACCEPT, t))
+        );
+        this.heldThenOpenBasket();
+    }
 }
 
 /**
