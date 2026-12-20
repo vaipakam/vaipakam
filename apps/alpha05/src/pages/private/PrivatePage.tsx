@@ -8,6 +8,7 @@ import { AcceptOffer } from '../../shared/accept/AcceptOffer';
 import { useCopy, type CopyKey } from '../../shared/copy/useCopy';
 import { lapseText, orderSentence } from '../../shared/desk/cancelSigned';
 import { bookOrderFromLink, checkMakerSignature, isNamedTaker, parsePrivateLink, type PrivateLinkOffer, type PrivateLinkProblem } from '../../shared/desk/privateLink';
+import { openToAllTime, opensToAll } from '../../shared/desk/signNew';
 import { SIGNED_LENDER } from '../../shared/desk/signedOrder';
 import { tokenAmount, useTokenMeta } from '../../shared/reads/tokens';
 import { useWorldRail } from '../../shared/reads/world/WorldRailContext';
@@ -15,7 +16,7 @@ import { TermsPrompt } from '../../shared/terms/TermsPrompt';
 import { useTerms } from '../../shared/terms/useTerms';
 import { useTermsGate } from '../../shared/terms/useTermsGate';
 import { useStoredValue } from '../../shared/tx/txStore';
-import { formatBps } from '../../shared/ui/format';
+import { formatBps, formatUtc } from '../../shared/ui/format';
 import { Notice } from '../../shared/ui/Notice';
 
 type Hex = `0x${string}`;
@@ -47,7 +48,9 @@ interface Slot {
  * signed-order acceptance with every check it runs (Terms, sanctions, risk
  * consent, collateral, fees, the protocol's own preview of the fill); any
  * other wallet is told the offer is for another wallet, and the protocol
- * would refuse its fill anyway.
+ * would refuse its fill anyway. An order that opens to any wallet (#4810)
+ * says from when, and from that time on the chain's clock any wallet but
+ * the signer is offered the same review.
  */
 export function PrivatePage() {
   const copy = useCopy();
@@ -133,6 +136,21 @@ function PrivateOffer({ offer, chain }: { offer: PrivateLinkOffer; chain: Suppor
   const viewer = own?.account ?? address ?? null;
   const signerIsYou = viewer !== null && viewer.toLowerCase() === o.signer;
   const named = isNamedTaker(o, viewer);
+  // #4810 — an order may open to any wallet at a stated time. Who may take
+  // it is decided on the chain's clock, so the page reads the latest block
+  // rather than this device's clock; until that read answers, only the named
+  // wallet is offered the review (the protocol's own preview checks again).
+  const opens = opensToAll(o);
+  const opensAt = openToAllTime(o);
+  const chainNow = useQuery({
+    queryKey: ['privateChainNow', offer.chainId],
+    queryFn: async () => (await client!.getBlock({ blockTag: 'latest' })).timestamp,
+    enabled: opens && client !== undefined,
+    refetchInterval: 60_000,
+    retry: 1,
+  });
+  const openNow = opens && chainNow.data !== undefined && chainNow.data >= opensAt;
+  const mayTake = named || openNow;
 
   const review = () => {
     if (terms.data?.kind === 'needed') {
@@ -146,7 +164,10 @@ function PrivateOffer({ offer, chain }: { offer: PrivateLinkOffer; chain: Suppor
   const rows: { label: CopyKey; value: string; testId: string }[] = [
     { label: 'privateLink.rowNetwork', value: chainName, testId: 'private-network' },
     { label: signature === 'valid' ? 'privateLink.rowMaker' : 'privateLink.rowMakerNamed', value: o.signer, testId: 'private-maker' },
-    { label: 'privateLink.rowTaker', value: o.allowedTaker, testId: 'private-taker' },
+    { label: opens ? 'privateLink.rowTakerUntil' : 'privateLink.rowTaker', value: o.allowedTaker, testId: 'private-taker' },
+    ...(opens
+      ? [{ label: 'privateLink.rowOpensToAll' as CopyKey, value: format(openNow ? 'privateLink.openedToAll' : 'privateLink.opensToAllAt', { at: formatUtc(opensAt) }), testId: 'private-opens' }]
+      : []),
     { label: 'privateLink.rowOrder', value: orderSentence(o, amount, copy, true), testId: 'private-terms' },
     { label: 'privateLink.rowLapses', value: lapseText(o, copy), testId: 'private-lapses' },
     {
@@ -206,14 +227,16 @@ function PrivateOffer({ offer, chain }: { offer: PrivateLinkOffer; chain: Suppor
           {format('privateLink.signerIsYou', { taker: o.allowedTaker })}
         </p>
       )}
-      {onNetwork && !signerIsYou && !named && (
+      {onNetwork && !signerIsYou && !mayTake && (
         <div data-testid="private-other-wallet">
           <Notice tone="danger" tier="A">
-            {format('privateLink.otherWallet', { taker: o.allowedTaker, viewer: viewer ?? '' })}
+            {opens
+              ? format('privateLink.otherWalletUntil', { taker: o.allowedTaker, viewer: viewer ?? '', at: formatUtc(opensAt) })
+              : format('privateLink.otherWallet', { taker: o.allowedTaker, viewer: viewer ?? '' })}
           </Notice>
         </div>
       )}
-      {onNetwork && named && own !== null && walletChain !== null && signature !== 'invalid' && signature !== 'checking' && (
+      {onNetwork && !signerIsYou && mayTake && own !== null && walletChain !== null && signature !== 'invalid' && signature !== 'checking' && (
         <>
           {termsOpen && termsGate.session && (
             <TermsPrompt

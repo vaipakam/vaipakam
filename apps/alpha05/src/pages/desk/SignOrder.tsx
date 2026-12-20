@@ -8,6 +8,7 @@ import type { CopyAccess } from '../../shared/copy/useCopy';
 import {
   identityOf,
   listSignedOrder,
+  openToAllTime,
   type ListAnswer,
   readSignReview,
   refusalSentence,
@@ -36,6 +37,8 @@ import { useMode } from '../../app/ModeContext';
 import { namesTaker } from '../../shared/desk/privateLink';
 import { keepPrivateOffer } from '../../shared/desk/privateOffers';
 import { PrivateLinkShare } from '../../shared/desk/PrivateLinkShare';
+import { scheduleOnBook, type ScheduleAnswer } from '../../shared/desk/publication';
+import { formatUtc } from '../../shared/ui/format';
 
 type Hex = `0x${string}`;
 
@@ -50,13 +53,19 @@ type Step =
   | { orderHash: Hex; step: 'not-signed'; reason: string }
   | { orderHash: Hex; step: 'listing' }
   | { orderHash: Hex; step: 'answered'; answer: ListAnswer }
-  /** #4204 — a private order signed: its link, never sent to the book. */
-  | { orderHash: Hex; step: 'linked'; signature: Hex; kept: boolean };
+  /** #4810 — a private order signed and kept; the wallet asked for the
+   *  maker's consent to the book listing it from its open time, or the book
+   *  asked with it. */
+  | { orderHash: Hex; step: 'scheduling'; signature: Hex; kept: boolean }
+  /** #4204 — a private order signed: its link. Sent to the book only with the
+   *  maker's consent (#4810), and `schedule` is how that ended. */
+  | { orderHash: Hex; step: 'linked'; signature: Hex; kept: boolean; schedule?: ScheduleAnswer };
 
 const BLOCKER_TEXT: Readonly<Record<SignBlocker, Parameters<CopyAccess['text']>[0]>> = {
   'no-book': 'signNew.noBook',
   identity: 'signNew.identityMoved',
   lapsed: 'signNew.lapsed',
+  opened: 'signNew.opened',
 };
 
 /**
@@ -103,7 +112,7 @@ export function SignOrder({
   const [consentFor, setConsentFor] = useStoredValue<string>(`${flowKey}:signConsent`);
   const [stored, setStep] = useStoredValue<Step>(`${flowKey}:signStep`);
   const step = stored !== null && stored.orderHash === sign.orderHash ? stored : null;
-  const busy = step?.step === 'signing' || step?.step === 'listing';
+  const busy = step?.step === 'signing' || step?.step === 'listing' || step?.step === 'scheduling';
 
   const read = useOwnRead(['deskSign', sign.orderHash], (c) => readSignReview(c, diamond, sign.order), { enabled: identity === sign.identity });
   const review = read.data;
@@ -147,8 +156,23 @@ export function SignOrder({
       return;
     }
     if (privately) {
-      const kept = keepPrivateOffer({ chainId: sign.chainId, order: sign.order, orderHash: sign.orderHash, signature });
-      setStep({ orderHash: sign.orderHash, step: 'linked', signature, kept });
+      const offer = { chainId: sign.chainId, order: sign.order, orderHash: sign.orderHash, signature };
+      const kept = keepPrivateOffer(offer);
+      if (!sign.publish) {
+        setStep({ orderHash: sign.orderHash, step: 'linked', signature, kept });
+        return;
+      }
+      // #4810 — the second signature: the maker's consent to the book
+      // keeping this order and listing it from its open time.
+      setStep({ orderHash: sign.orderHash, step: 'scheduling', signature, kept });
+      const schedule = await scheduleOnBook(
+        world.indexer,
+        offer,
+        diamond,
+        (typed) => signTypedDataFor(config, sign.chainId, { account: own.account, ...typed }),
+        (e) => refusalFromError(e).reason,
+      );
+      setStep({ orderHash: sign.orderHash, step: 'linked', signature, kept, schedule });
       return;
     }
     const rec: SignedRecord = { identity: sign.identity, chainId: sign.chainId, order: sign.order, orderHash: sign.orderHash, signature };
@@ -187,6 +211,7 @@ export function SignOrder({
         <Notice tone={step.kept ? 'info' : 'warn'} tier={step.kept ? 'B' : 'A'}>
           {text(step.kept ? 'privateLink.keptHere' : 'privateLink.notKeptHere')}
         </Notice>
+        {step.schedule !== undefined && <ScheduleResult answer={step.schedule} opensAt={openToAllTime(sign.order)} copy={copy} />}
         <p className="actions">
           <button type="button" className="btn" onClick={() => close(true)} data-testid="desk-sign-done">
             {text('signNew.done')}
@@ -293,7 +318,7 @@ export function SignOrder({
       )}
       {busy && (
         <p className="tier-b" aria-live="polite" data-testid="desk-sign-step">
-          {text(step?.step === 'signing' ? 'signNew.stepSign' : 'signNew.stepList')}
+          {text(step?.step === 'signing' ? 'signNew.stepSign' : step?.step === 'scheduling' ? 'signNew.stepConsent' : 'signNew.stepList')}
         </p>
       )}
       <div className="thumb-action">
@@ -322,6 +347,39 @@ export function SignOrder({
         </div>
         {review != null && blockers.length === 0 && !consented && <p className="tier-b">{text('accept.consentNeeded')}</p>}
       </div>
+    </div>
+  );
+}
+
+/** #4810 — how the schedule on the offer book ended, as it came: kept and
+ *  listed from its open time, refused with the book's reason, not known, or
+ *  not signed. The order and its link stand in every case. */
+export function ScheduleResult({ answer, opensAt, copy }: { answer: ScheduleAnswer; opensAt: bigint; copy: CopyAccess }) {
+  const { text, format } = copy;
+  return (
+    <div data-testid="desk-private-schedule" data-kind={answer.kind}>
+      {answer.kind === 'listed' && (
+        <Notice tone="ok" tier="A">
+          {format('signNew.scheduled', { at: formatUtc(opensAt) })}
+        </Notice>
+      )}
+      {answer.kind === 'refused' && (
+        <Notice tone="warn" tier="A">
+          {refusalSentence(answer.code, copy)} {text('signNew.scheduleStillPrivate')}
+          <ServiceReference reference={answer.reference} />
+        </Notice>
+      )}
+      {answer.kind === 'unknown' && (
+        <Notice tone="warn" tier="A">
+          {format('signNew.scheduleUnknown', { reason: answer.reason })}
+          <ServiceReference reference={answer.reference} />
+        </Notice>
+      )}
+      {answer.kind === 'not-signed' && (
+        <Notice tone="warn" tier="A">
+          {format('signNew.scheduleNotSigned', { reason: answer.reason })}
+        </Notice>
+      )}
     </div>
   );
 }

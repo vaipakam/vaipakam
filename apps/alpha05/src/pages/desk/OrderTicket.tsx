@@ -7,13 +7,19 @@ import {
   balanceText,
   checkTicket,
   DEFAULT_TICKET,
+  OPEN_TO_ALL_CHOICES,
+  openToAllAt,
+  openToAllAtForExpiry,
   parseTaker,
+  sentOpenToAll,
+  sentPublish,
   sentFillMode,
   signsOrder,
   stakeField,
   TICKET_EXPIRIES,
   ticketDraft,
   ticketMode,
+  type OpenToAllChoice,
   type TakerError,
   type TicketBlocker,
   type TicketExpiry,
@@ -21,7 +27,8 @@ import {
   type TicketMarket,
   type TicketMode,
 } from '../../shared/desk/ticket';
-import { readSignTerms, signDraftFrom, type SignDraft } from '../../shared/desk/signNew';
+import { readSignTerms, signDraftFrom, signedFormatOf, type SignDraft } from '../../shared/desk/signNew';
+import { useCapabilities } from '../../shared/capability/CapabilityContext';
 import { refusalFromError } from '../../shared/eligibility/refusal';
 import { readTreasuryFeeBps } from '../../shared/offers/reads';
 import { lifRateText } from '../../shared/offers/initiationFee';
@@ -52,6 +59,13 @@ const MODE_LABEL: Readonly<Record<TicketMode, Record<PostSide, CopyKey>>> = {
   post: { lender: 'ticket.modePostLend', borrower: 'ticket.modePostBorrow' },
   sign: { lender: 'ticket.modeSignLend', borrower: 'ticket.modeSignBorrow' },
   private: { lender: 'ticket.modePrivate', borrower: 'ticket.modePrivate' },
+};
+const OPEN_TO_ALL_LABEL: Readonly<Record<OpenToAllChoice, CopyKey>> = {
+  off: 'ticket.openToAllOff',
+  '1h': 'ticket.openToAll1h',
+  '1d': 'ticket.openToAll1d',
+  '3d': 'ticket.openToAll3d',
+  '7d': 'ticket.openToAll7d',
 };
 const TAKER_TEXT: Readonly<Record<TakerError, CopyKey>> = {
   empty: 'ticket.takerEmpty',
@@ -125,6 +139,11 @@ export function OrderTicket({
   const meta: TokenMetaMap | null = metaRead.data;
   const terms = useTerms();
   const termsGate = useTermsGate(`${key}.terms`, walletChain, own);
+  // #4810 — which signed-order format this network's protocol takes, from
+  // its own loupe (the snapshot is the wallet's network, the one a signed
+  // ticket needs).
+  const capabilities = useCapabilities();
+  const signedFormat = capabilities.chainId === worldChainId ? signedFormatOf(capabilities.caps?.routedSelectors, capabilities.error) : 'reading';
 
   const lendingDecimals = meta?.[market.lending.toLowerCase()]?.decimals ?? null;
   const collateralDecimals = meta?.[market.collateral.toLowerCase()]?.decimals ?? null;
@@ -145,6 +164,7 @@ export function OrderTicket({
     decimals,
     terms: terms.state === 'failed' ? { failed: terms.error ?? 'no answer' } : terms.state === 'ready' ? 'ready' : 'loading',
     viewer: own?.account ?? null,
+    signedFormat,
   });
 
   const lendingSymbol = assetName(market.lending, meta);
@@ -181,7 +201,14 @@ export function OrderTicket({
       // signs the fees the review shows and a nonce the floor has not burned.
       const signTerms = signing ? await own.read((c) => readSignTerms(c, diamond, own.account)) : null;
       if (!current()) return;
-      const signed = signTerms !== null ? signDraftFrom(next, own.chainId, own.account, signTerms.value, { taker: check.taker }) : null;
+      const signed =
+        signTerms !== null
+          ? signDraftFrom(next, own.chainId, own.account, signTerms.value, {
+              taker: check.taker,
+              openToAllAt: openToAllAt(input, block.value.timestamp),
+              publish: sentPublish(input),
+            })
+          : null;
       // OFF-35: an offer is new exposure, so Terms not yet accepted are
       // accepted before its review opens.
       if (terms.data?.kind === 'needed') {
@@ -242,7 +269,16 @@ export function OrderTicket({
                 // is not shown while the Terms are asked.
                 const named = privately ? parseTaker(input.taker, own.account) : null;
                 if (named !== null && !named.ok) return;
-                if (mounted.current) setSignDraft(signDraftFrom(waiting, own.chainId, own.account, t.value, { taker: named?.taker ?? null }));
+                if (mounted.current) {
+                  setSignDraft(
+                    signDraftFrom(waiting, own.chainId, own.account, t.value, {
+                      taker: named?.taker ?? null,
+                      // #4810 — counted from the clock the draft's expiry was.
+                      openToAllAt: openToAllAtForExpiry(input, waiting.expiresAt),
+                      publish: sentPublish(input),
+                    }),
+                  );
+                }
               })
               .catch((err) => {
                 if (mounted.current) setOpening(refusalFromError(err).reason);
@@ -433,6 +469,25 @@ export function OrderTicket({
               )}
             </FormField>
           )}
+          {privately && (
+            <fieldset className="choice-group" data-testid="desk-ticket-open-to-all">
+              <legend>{text('ticket.openToAllLabel')}</legend>
+              {OPEN_TO_ALL_CHOICES.map((x) => (
+                <label key={x} className="choice">
+                  <input type="radio" name="desk-ticket-open-to-all" value={x} checked={sentOpenToAll(input) === x} onChange={() => set({ openToAll: x })} />
+                  <span>{text(OPEN_TO_ALL_LABEL[x])}</span>
+                </label>
+              ))}
+            </fieldset>
+          )}
+          {privately && sentOpenToAll(input) !== 'off' && (
+            <p className="consent tier-b">
+              <label>
+                <input type="checkbox" checked={sentPublish(input)} onChange={(e) => set({ publish: e.target.checked })} data-testid="desk-ticket-publish" />
+                <span>{text('ticket.publishLabel')}</span>
+              </label>
+            </p>
+          )}
           <p className="tier-b" data-testid="desk-ticket-fixed">
             {format('ticket.fixed', { days: String(market.durationDays) })}
           </p>
@@ -546,6 +601,10 @@ function blockerSentence(
       return text('ticket.signNever');
     case 'taker':
       return text(TAKER_TEXT[b.error]);
+    case 'open-after-lapse':
+      return text('ticket.openAfterLapse');
+    case 'sign-format':
+      return text('ticket.signFormat');
     case 'terms-unread':
       return format('ticket.blockTerms', { reason: b.reason });
   }
