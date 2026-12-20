@@ -1225,7 +1225,7 @@ contract OfferAcceptFacet is
             // legs released for the loan's lien (a borrower's offer), by the
             // basket host, which reads the legs the basket entry staged.
             LibFacet.crossFacetCall(
-                abi.encodeWithSelector(BasketLoanFacet.takeBasketCollateralIn.selector, offer.id, borrower),
+                abi.encodeCall(BasketLoanFacet.takeBasketCollateralIn, (offer.id, borrower)),
                 BasketOpenFailed.selector
             );
         } else {

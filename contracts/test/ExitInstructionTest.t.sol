@@ -1285,7 +1285,7 @@ contract ExitInstructionTest is SetupTest {
 
     /// @dev The first slot of `owner`'s waiting-change set (its length),
     ///      read from the Storage layout through a storage pointer.
-    function _pendingExitChangesSlot(address owner) internal pure returns (bytes32 slot) {
+    function _pendingExitChangesSlot(address owner) internal view returns (bytes32 slot) {
         EnumerableSet.UintSet storage set = LibVaipakam.storageSlot().pendingExitChangesOf[owner];
         assembly {
             slot := set.slot

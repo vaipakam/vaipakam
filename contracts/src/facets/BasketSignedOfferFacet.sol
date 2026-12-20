@@ -115,11 +115,9 @@ contract BasketSignedOfferFacet is DiamondReentrancyGuard, DiamondPausable, IVai
         returns (uint256 offerId)
     {
         bytes memory res = LibFacet.crossFacetCallReturn(
-            abi.encodeWithSelector(
-                BasketOfferFacet.createSignedBasketOfferVault.selector,
-                o.signer,
-                LibSignedOffer.toCreateOfferParams(o),
-                LibBasketAcceptTerms.toLegs(legs)
+            abi.encodeCall(
+                BasketOfferFacet.createSignedBasketOfferVault,
+                (o.signer, LibSignedOffer.toCreateOfferParams(o), LibBasketAcceptTerms.toLegs(legs))
             ),
             SignedOfferFacet.SignedOfferCallFailed.selector
         );

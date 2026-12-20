@@ -166,13 +166,14 @@ library LibBasketOfferCreate {
     ) internal {
         LibOfferCreate.mintOfferToken(creator, offerId, params.offerType, route);
         if (params.offerType == LibVaipakam.OfferType.Lender) {
+            // A basket offer presents no vault commitment yet (#3379 B3 part
+            // 2c covers single offers), so the Diamond opens the lien's row
+            // itself (`rowOpened` false). Encoded with `abi.encodeCall`, so a
+            // change to the entry's arguments fails to compile here.
             LibFacet.crossFacetCall(
-                abi.encodeWithSelector(
-                    EncumbranceMutateFacet.createOfferPrincipalLien.selector,
-                    offerId,
-                    creator,
-                    params.lendingAsset,
-                    params.amountMax == 0 ? params.amount : params.amountMax
+                abi.encodeCall(
+                    EncumbranceMutateFacet.createOfferPrincipalLien,
+                    (offerId, creator, params.lendingAsset, params.amountMax == 0 ? params.amount : params.amountMax, false)
                 ),
                 bytes4(0)
             );
