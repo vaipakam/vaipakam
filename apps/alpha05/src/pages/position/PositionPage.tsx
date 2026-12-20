@@ -33,6 +33,7 @@ import { RunItYourselfCard, useRunHeld } from './RunItYourselfCard';
 import { StandingStepsCard, useStandingHeld } from './StandingStepsCard';
 import { ExitRunCard, useExitHeld } from './ExitRunCard';
 import { StandingReserveCard } from './StandingReserveCard';
+import { RepayAllCard } from './RepayAllCard';
 import { dueRunStep } from '../../shared/runYourself/due';
 import { LoanStatement } from './LoanStatement';
 import { LoanClaims } from './LoanClaims';
@@ -249,6 +250,7 @@ function LoanBody({ loanId, view: v, own, chain, meta }: { loanId: bigint; view:
       )}
 
       <LoanActions loanId={loanId} view={v} role={role} own={own} chain={chain} meta={meta} />
+      {erc20 && role?.borrower === true && <RepayAllCard loanId={loanId} chain={chain} own={own} meta={meta} />}
       {(canCashOut || (erc20 && cashHeld)) && <GetCash loanId={loanId} view={v} own={own} chain={chain} meta={meta} canOpen={canCashOut} />}
       {runDue !== null && (
         <RunItYourselfCard
