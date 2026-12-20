@@ -538,10 +538,12 @@ contract ClaimFacetTest is Test {
     function test_holderClaim_contractHolderReceivesInKindCollateral() public {
         uint256 loanId = _createAndAcceptErc20Loan(1000 ether, 2000 ether, 30);
         vm.warp(block.timestamp + 30 days + LibVaipakam.gracePeriod(30) + 1);
+        // #4474: a live depth read no longer routes a loan liquid at opening
+        // in kind; a collapsed value (LTV above the volatility threshold) does.
         vm.mockCall(
             address(diamond),
-            abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, mockCollateralERC20),
-            abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
+            abi.encodeWithSelector(RiskFacet.calculateLTV.selector, loanId),
+            abi.encode(uint256(20_000))
         );
         uint256 sellQuote = defaultQuote(address(diamond), loanId);
         DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
@@ -696,24 +698,25 @@ contract ClaimFacetTest is Test {
     }
 
     function testClaimAsBorrowerRevertsIfNothingToClaim() public {
-        // After default with illiquid collateral, borrower has no claim (full collateral goes to lender)
+        // After an in-kind default, the borrower has no claim (all collateral goes to the lender)
         uint256 loanId = _createAndAcceptErc20Loan(1000 ether, 2000 ether, 30);
 
         // Warp past grace period
         uint256 endTime = block.timestamp + 30 days;
         vm.warp(endTime + LibVaipakam.gracePeriod(30) + 1);
 
-        // Mock illiquid for collateral to take the illiquid default path
+        // #4474: a live depth read no longer routes a loan liquid at opening
+        // in kind; a collapsed value (LTV above the volatility threshold) does.
         vm.mockCall(
             address(diamond),
-            abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, mockCollateralERC20),
-            abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
+            abi.encodeWithSelector(RiskFacet.calculateLTV.selector, loanId),
+            abi.encode(uint256(20_000))
         );
 
         uint256 sellQuote = defaultQuote(address(diamond), loanId);
         DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
 
-        // Borrower has no claim after illiquid default
+        // Borrower has no claim after the in-kind default
         vm.prank(borrower);
         vm.expectRevert(ClaimFacet.NothingToClaim.selector);
         ClaimFacet(address(diamond)).claimAsBorrower(loanId);
@@ -822,15 +825,17 @@ contract ClaimFacetTest is Test {
     }
 
     function testLoanSettledWhenLenderClaimsAndBorrowerHasNoClaim() public {
-        // Illiquid default: only lender has claim; borrower has nothing → loan settles when lender claims
+        // In-kind default: only the lender has a claim; the borrower has nothing, so the loan settles when the lender claims
         uint256 loanId = _createAndAcceptErc20Loan(1000 ether, 2000 ether, 30);
 
         uint256 endTime = block.timestamp + 30 days;
         vm.warp(endTime + LibVaipakam.gracePeriod(30) + 1);
+        // #4474: a live depth read no longer routes a loan liquid at opening
+        // in kind; a collapsed value (LTV above the volatility threshold) does.
         vm.mockCall(
             address(diamond),
-            abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, mockCollateralERC20),
-            abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
+            abi.encodeWithSelector(RiskFacet.calculateLTV.selector, loanId),
+            abi.encode(uint256(20_000))
         );
         uint256 sellQuote = defaultQuote(address(diamond), loanId);
         DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
