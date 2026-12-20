@@ -165,3 +165,4 @@ In Alerts, verify that one borrowing reminder lists both loan numbers and their 
 - Reconcile recent openings against the public feed. Check both mixed parts before indexing and one row per ID afterwards. Refresh hints must fail closed on old, unverified or rate-limited receipts.
 - Compare a cheaper split against a slightly more expensive single loan under each routing preference. Never exceed the APR cap. Verify the signed execution estimate separates rollup data charges and refuses routes over the gas limit.
 - Check the optional grouping guide on the mixed receipt. Closing without grouping must leave both loans individually manageable. Check grouped collateral, shortfall and independent payment controls.
+- Check automatic protection with missing keeper telemetry and a simulated price drop on Anvil. Verify collateral and reserve deltas. A network scan alone never proves a top-up.

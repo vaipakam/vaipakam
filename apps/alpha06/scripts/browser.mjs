@@ -633,6 +633,7 @@ export async function visit(
         await automate.waitFor({ timeout: 600000 })
         await automate.click()
         await see(/Shared target/, dialog)
+        await see(/No recent top-up scan verified|skipped in the current preview/, dialog)
         await click('Prepare collateral deposit', dialog)
         const amount = dialog.locator('input[inputmode=decimal]')
         assert.ok(Number(await amount.inputValue()) > 0)

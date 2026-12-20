@@ -33,3 +33,10 @@ export function observation(data: unknown, diamond: string, step: Step | 'owner 
   if (row.armed === true && row.running === true) return { scanned: true, at: Number(row.observedAt) }
   if (row.armed === false && row.running === false) return { scanned: false, at: Number(row.observedAt) }
 }
+
+export function protectionAdvice(scan: ReturnType<typeof observation>, planned: number, skipped: number) {
+  if (skipped) return 'A top-up was skipped in the current preview. Check reserves and loan health before relying on automation.'
+  if (planned) return 'The current preview includes a top-up. Refresh to verify that collateral actually increased.'
+  if (!scan?.scanned) return 'No recent top-up scan verified. Monitor health and use Manage borrowing to add collateral manually if needed.'
+  return 'No top-up is planned in this snapshot. Continue monitoring loan health.'
+}

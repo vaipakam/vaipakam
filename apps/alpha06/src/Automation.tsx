@@ -1,7 +1,7 @@
 import { useWalletProvider } from './walletContext.ts'
 import { Vault } from 'lucide-react'
 import { NumberLookup } from './PortfolioPanel.tsx'
-import { actions, steps, observation } from './keeperScans.ts'
+import { actions, steps, observation, protectionAdvice } from './keeperScans.ts'
 import { useEffect, useState } from 'react'
 import { zeroAddress, type Address, type Hex } from 'viem'
 import { Dialog } from './ui.tsx'
@@ -135,7 +135,7 @@ export function Automation({ source, close }: { source: Source; close: () => voi
                   : 'Protocol pause status unavailable.'}
               </p>
             )}
-            {s.loan && <KeeperScans borrower={s.borrower} />}
+            {s.loan && <KeeperScans borrower={s.borrower} state={s} />}
             {change ? (
               <section className="panel">
                 <h3>Review change</h3>
@@ -615,7 +615,7 @@ function Renewal({ s, review }: Props) {
   )
 }
 
-function KeeperScans({ borrower }: { borrower: boolean }) {
+function KeeperScans({ borrower, state }: { borrower: boolean; state: State }) {
   const [result, set] = useState<unknown>()
   useEffect(() => {
     const controller = new AbortController()
@@ -664,6 +664,13 @@ function KeeperScans({ borrower }: { borrower: boolean }) {
             </div>
           )
         })}
+      {borrower && state.reserve && !!state.group?.instructions.topUpTriggerHf && (
+        <p role="status">{protectionAdvice(
+          observation(result, diamond, 'topUp', Math.floor(Date.now() / 1000)),
+          state.reserve.topUpsNow.length,
+          state.reserve.topUpSkipsNow.length,
+        )}</p>
+      )}
       <p>Checks cover the network. They don’t guarantee action on your loan. Monitor health and deadlines.</p>
     </section>
   )
