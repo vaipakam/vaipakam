@@ -70,6 +70,7 @@ function terms(over: Partial<AcceptTermsLike> = {}): AcceptTermsLike {
     rateFarFromAverageAcknowledged: false,
     minLiquidationLtvBps: 0,
     maxLiqDiscountBps: 0,
+    dueBy: 1_800_000_000n, // #4734: carried into the signed accept
     ...over,
   } as AcceptTermsLike;
 }

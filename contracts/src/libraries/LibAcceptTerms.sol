@@ -82,6 +82,7 @@ library LibAcceptTerms {
         bool rateFarFromAverageAcknowledged; // #3713 §6.4 — the acceptor confirmed taking a rate outside the warning band around the term average. Needed only when the loan's actual rate is outside it; a rate inside when signed and outside when the transaction lands is refused.
         uint16 minLiquidationLtvBps; // #4475 — a BORROWER acceptor's bound on the loan's opening stamp: the lowest liquidation line accepted. Read only when the acceptor is the borrower (a lender's offer); a lender acceptor's value is ignored (the borrower's offer carries it).
         uint16 maxLiqDiscountBps; // #4475 — with the above: the largest liquidation discount accepted (none = 10000).
+        uint64 dueBy; // #4734 — the offer's due-by date (unix seconds, 0 = none): a borrower request's latest due date, each fill's term the whole days left to it. EQUALITY vs the offer.
     }
 
     /// @notice The acceptor's commitment terms for `a` (#3379 B3 part 2c-2):
@@ -143,7 +144,8 @@ library LibAcceptTerms {
                 a.rateFarFromAverageAcknowledged,
                 a.minLiquidationLtvBps,
                 a.maxLiqDiscountBps
-            )
+            ),
+            abi.encode(a.dueBy)
         );
     }
 
