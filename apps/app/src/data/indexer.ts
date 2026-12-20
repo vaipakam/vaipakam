@@ -1272,6 +1272,8 @@ export interface ProtocolKnobValues {
   keeperRewardEnabled?: boolean;
   prepayListingEnabled?: boolean;
   prepayListingBufferBps?: string;
+  /** #4736 — whether a side's collection may be run by another. */
+  claimRunEnabled?: boolean;
   /** Rewards and recycling: the platform margin in bps, the claim horizon
    *  in days (`'0'`: off, the deploy default) and the current lapse
    *  schedule version (`'0'`: none set). */

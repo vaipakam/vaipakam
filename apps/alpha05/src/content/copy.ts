@@ -8916,6 +8916,10 @@ export const copy = {
         name: B('Collateral-sale listing'),
         effect: B('Off: an NFT held as collateral cannot be newly listed for sale. Cancelling a listing stays open.'),
       },
+      claimRun: {
+        name: B('Collection run by another'),
+        effect: B('Off: no one can collect a side for its holder. Your own collection stays open.'),
+      },
       keepersPaused: {
         name: B('Keeper pause'),
         effect: B('Paused: third-party keepers are frozen. You still act on your own positions; liquidation stays open.'),
@@ -9041,6 +9045,7 @@ export const copy = {
       keeperRewardEnabled: B('Keeper reward'),
       prepayListingEnabled: B('Collateral-sale listing'),
       prepayListingBufferBps: B('Collateral-sale listing: price margin above the amount owed'),
+      claimRunEnabled: B('Collection run by another'),
       recycleMarginBps: B('Recycling margin'),
       rewardClaimHorizonDays: B('Reward claim horizon'),
       lapseScheduleVersion: B('Lapse schedule version set on this network (a reward mirror keeps the canonical network’s)'),
