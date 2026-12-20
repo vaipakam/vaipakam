@@ -21,9 +21,18 @@ export async function verified(browser: Visit, ...args: Parameters<Visit>) {
   const initial = ['vault', 'release', 'claim', 'reserves'].includes(stage) ? await funds() : undefined
   const start = await clients(provider, account).latest()
   const end = (start.timestamp / 86400n + 36n) * 86400n - 1n
-  const prior = stage === 'instant' || stage === 'refinance' ? await portfolio() : undefined
+  const prior = stage === 'groupPayment' || stage === 'instant' || stage === 'refinance' ? await portfolio() : undefined
   await browser(...args)
   switch (stage) {
+    case 'groupPayment': {
+      const group = prior!.loans.find((l) => l.id === position.id)!.borrowingId
+      assert.ok(group)
+      const members = prior!.loans.filter((l) => l.borrowingId === group)
+      assert.equal(members.length, 2)
+      const after = await portfolio()
+      for (const l of members) assert.equal(after.loans.find((x) => x.id === l.id)?.status, 1)
+      break
+    }
     case 'welcome':
       assert.equal((await walletTerms(account, provider)).kind, 'current')
       break

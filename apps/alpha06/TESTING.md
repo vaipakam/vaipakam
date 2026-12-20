@@ -132,3 +132,7 @@ Check the bell, help and theme icon centers on desktop and mobile, including a w
 Check the calendar in each theme, including the month boundary, disabled past dates, and the selected UTC day. Cancel APR grouping without changing the interval, then select a new interval. On mobile, confirm both lookup headings retain rounded top corners when opened and the keeper status rows fit with inset spacing. Check all six loan history fields at phone widths without horizontal scrolling.
 
 The browser suite checks populated market history at 320 and 390 pixels in opposite themes. It verifies that each row shows six fields, older loans retain unknown opening terms, and neither the cells nor their container overflow.
+
+### Borrowing repayments
+
+On the fork, gather two direct loans under one borrowing. Check that cancel submits nothing, only one reminder appears and both loan statuses change after one approval and one strict repayment. Keep different borrowings separate. Incomplete membership must preserve individual loan controls. Verify that missing payoff data is never shown as zero.

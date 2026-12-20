@@ -163,3 +163,31 @@ test('reserve repayments remain visible with other settlement events', () => {
   assert.equal(rows.length, 1)
   assert.ok(rows[0].events.some((e) => e.title === 'Repayment from reserve'))
 })
+
+import { borrowings, sameMembers } from '../src/borrowings.ts'
+test('verified borrowing has one earliest payment, independent health alerts and no cross-group netting', () => {
+  const a = { ...loan, principal: 100n, payoff: 103n, rate: 500, borrowingId: 5n }
+  const b = { ...a, id: 16, principal: 300n, payoff: 310n, rate: 700, checkpoint: 490000n, hf: 1n }
+  const c = { ...a, id: 17, borrowingId: 6n, payoff: undefined }
+  const [first, second] = borrowings([a, b, c])
+  assert.equal(first.principal, 400n)
+  assert.equal(first.apr, 650)
+  assert.equal(first.payoff, 413n)
+  assert.equal(second.payoff, undefined)
+  const { actions } = walletActions([a, b, c], [], 480000n)
+  assert.deepEqual(
+    actions.filter((x) => x.at).map((x) => x.target.id),
+    [16, 17],
+  )
+  assert.equal(actions.length, 3)
+  assert.ok(sameMembers([a, b], [16n, 15n]))
+  assert.ok(!sameMembers([a, b], [16n, 16n]))
+  assert.ok(!sameMembers([a, b], [16n, 15n, 17n]))
+  assert.equal(
+    borrowings([
+      { ...a, borrower: false },
+      { ...b, status: 1 },
+    ]).length,
+    0,
+  )
+})

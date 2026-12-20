@@ -208,6 +208,21 @@ export async function visit(
         await see(/Current limit/)
         assert.equal(tx.length, 1)
       },
+      async groupPayment() {
+        await mobile()
+        await click('Repay all parts')
+        assert.equal(await btn('Approve and repay all parts', dialog).count(), 0)
+        await close()
+        assert.equal(tx.length, 0)
+        assert.equal(await page.getByText('Save next reminder', { exact: true }).count(), 1)
+        await click('Repay all parts')
+        await click('Check payoff', dialog)
+        await btn('Approve and repay all parts', dialog).waitFor()
+        await width()
+        await click('Approve and repay all parts', dialog)
+        await see(/All reviewed loans repaid/)
+        assert.equal(tx.length, 2)
+      },
       async reserves() {
         await mobile()
         for (const lookup of await page.locator('.portfolioLookups summary').all()) {

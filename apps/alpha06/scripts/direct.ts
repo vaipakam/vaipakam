@@ -132,6 +132,25 @@ export async function direct(accounts: Address[], connect: (account: Address) =>
   console.log('Atomic loans verified', ids)
   const id = Number(ids[0])
   await visit('lender', await connect(orders[0].owner.toLowerCase() === a.toLowerCase() ? a : b), { id })
+  assert.ok(ids[0] && ids[1])
+  const branch = await provider.request({ method: 'evm_snapshot' } as never)
+  const abi = parseAbi([
+    'function openBorrowing(uint256) returns(uint256)',
+    'function borrowingOf(uint256) view returns(uint256)',
+    'function gather(uint256,uint256)',
+  ])
+  const { client, wallet } = clients(provider, user)
+  const setupGroup = async (fn: 'openBorrowing' | 'gather', args: [bigint] | [bigint, bigint]) => {
+    const hash = await wallet.writeContract({ address: diamond, abi, functionName: fn, args })
+    assert.equal((await client.waitForTransactionReceipt({ hash })).status, 'success')
+  }
+  await setupGroup('openBorrowing', [ids[0]])
+  const group = await client.readContract({ address: diamond, abi, functionName: 'borrowingOf', args: [ids[0]] })
+  await setupGroup('gather', [group, ids[1]])
+  const members = (await inventory(user, provider)).loans.filter((l) => l.borrowingId === group)
+  assert.equal(members.length, 2)
+  await visit('groupPayment', borrower, { id })
+  assert.ok(await provider.request({ method: 'evm_revert', params: [branch] } as never))
   await visit('reserves', borrower, { id })
   await visit('limits', borrower, { id })
   await visit('positions', borrower, { id })

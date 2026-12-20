@@ -35,14 +35,14 @@ export function repaymentDays<T extends DueLoan>(loans: T[]) {
     .map(([day, rows]) => ({ day, rows: rows.sort((a, b) => Number(a.due! - b.due!)) }))
 }
 
-export function reminder(id: number, due: bigint, now: bigint) {
+export function reminder(id: number | bigint, due: bigint, now: bigint) {
   const stamp = (v: bigint) => new Date(Number(v) * 1000).toISOString().replace(/[-:]/g, '').replace('.000', '')
   return [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
     'PRODID:-//Vaipakam//Alpha06//EN',
     'BEGIN:VEVENT',
-    'UID:84532-loan-' + id + '@vaipakam.com',
+    'UID:84532-' + (typeof id === 'bigint' ? 'borrowing-' : 'loan-') + id + '@vaipakam.com',
     'DTSTAMP:' + stamp(now),
     'DTSTART:' + stamp(due),
     'SUMMARY:Check loan repayment',

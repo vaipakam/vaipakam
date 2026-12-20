@@ -16,6 +16,7 @@ const names: Record<string, string> = {
   createOffer: 'Order posted',
   borrowInstant: 'Instant loan opened',
   setInstantSlot: 'Instant lending updated',
+  repayGroup: 'Borrowing parts repaid',
   atomicBorrow: 'All loans opened',
   acceptOffer: 'Order accepted',
   cancelOffer: 'Order canceled',
@@ -62,7 +63,9 @@ export function confirmed(account: string, contract: string, hash: string, r: Re
     ? names[method] + (typeof id === 'bigint' ? (order ? ' · Order #' : ' · Loan #') + id : '')
     : 'Protocol transaction'
   const changes: Change[] =
-    method === 'atomicBorrow' && Array.isArray(id) ? id.map((id) => ({ kind: 'order', id })) : []
+    (method === 'atomicBorrow' || method === 'repayGroup') && Array.isArray(id)
+      ? id.map((id) => ({ kind: method === 'repayGroup' ? 'loan' : 'order', id }))
+      : []
   // SafeAppProvider keeps the chain hash on logs even when the receipt
   // itself is keyed by the Safe proposal. Indexers use the chain hash.
   hash = r.logs?.[0]?.transactionHash ?? hash
