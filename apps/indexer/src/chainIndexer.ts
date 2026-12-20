@@ -7293,7 +7293,11 @@ export async function processLoanLogs(
     } else if (
       log.eventName === 'PeriodicInterestSettled' ||
       log.eventName === 'PeriodicInterestAutoLiquidated' ||
-      log.eventName === 'RepayPartialPeriodAdvanced'
+      log.eventName === 'RepayPartialPeriodAdvanced' ||
+      // #4537 C3a — a basket loan's periodic-interest sale closes one period
+      // the same way (the loan stays open); its sale figures are stated by
+      // BasketLegSold and BasketSaleSettled (kind PeriodicSettlement).
+      log.eventName === 'BasketPeriodicInterestSettled'
     ) {
       // T-034 PR2 — advance the mirrored `last_period_settled_at` to
       // match the on-chain advance. The on-chain advance is exactly
