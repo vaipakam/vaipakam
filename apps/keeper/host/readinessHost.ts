@@ -45,6 +45,7 @@ import {
   readUpdateRecord,
   recordReadiness,
   UPDATE_INTERVAL_MS,
+  type LeaseRead,
   type MachineRow,
   type UpdateRecord,
 } from '../src/machineStatus';
@@ -82,7 +83,7 @@ export interface ReadinessFacts {
   /** Why the schemas are not current, or null. */
   schemaProblem: string | null;
   /** The lease row; null when there is none; a string when it could not be read. */
-  lease: { holder: string; expiresAt: number } | null | string;
+  lease: LeaseRead;
   keeperEnabled: boolean;
   keyProblem: string | null;
   signer: string | null;
@@ -339,8 +340,9 @@ export async function runStatus(deps: Pick<ReadinessDeps, 'vars' | 'log' | 'fetc
   const resolved = await resolveEnv(env);
   try {
     const machines = await readMachines(env.KEEPER_DB);
+    const lease = await readLease(env.KEEPER_DB);
     const networks = await readNetworkStatus(env.KEEPER_DB, getChainConfigs(resolved).map((c) => c.id));
-    for (const line of formatOpsStatus(machines, networks, (deps.now ?? Date.now)())) deps.log(line);
+    for (const line of formatOpsStatus(machines, lease, networks, (deps.now ?? Date.now)())) deps.log(line);
     return 0;
   } catch (err) {
     deps.log(`[status] could not read the status: ${redactedError(err, { stack: false })}`);

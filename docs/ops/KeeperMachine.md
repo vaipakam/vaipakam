@@ -745,8 +745,10 @@ migration 0024). The public `/health/keeper` stays posture and build only.
   hosts" in §6, primary first.
 - **Read it all at once:** `sudo /usr/bin/env -i /usr/local/bin/node
   --env-file=/etc/vaipakam/keeper.env
-  /opt/vaipakam-keeper/current/keeper-host.mjs --status` prints each
-  machine's row and, per network, the last scan of that network by each pass,
+  /opt/vaipakam-keeper/current/keeper-host.mjs --status` prints who holds
+  the lease now (from the lease row; a machine's own row says only what it saw
+  at its last tick, so a stopped primary still reads "held the lease at its
+  last tick"), each machine's row and, per network, the last scan of that network by each pass,
   the last send the RPC accepted, and the last skip or refusal with its reason.
   "Last scan" means a pass ran over the network; it never says a particular
   loan was looked at.

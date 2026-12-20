@@ -362,16 +362,45 @@ export async function readNetworkStatus(db: D1Database, chainIds: readonly numbe
 const ago = (at: number | null, nowMs: number): string => (at === null ? 'unknown' : `${minutes(nowMs - at)} ago`);
 
 /**
+ * The one-runner lease as read for the status: the row, null when no machine
+ * has held it, or a string saying why it could not be read.
+ */
+export type LeaseRead = { holder: string; expiresAt: number } | null | string;
+
+/**
  * The operator's status, as plain lines. Says what it knows and names what it
  * does not; "last scan" is the last run of a pass that served the network,
  * never a claim that any one loan was checked.
+ *
+ * Who holds the lease NOW comes only from the lease row: a machine row's role
+ * is what that machine saw at its last tick, which a stopped primary never
+ * updates, so it is printed as such and never as current ownership.
  */
-export function formatOpsStatus(machines: readonly MachineRow[], networks: readonly NetworkStatus[], nowMs: number): string[] {
-  const out: string[] = ['Keeper machines:'];
+export function formatOpsStatus(
+  machines: readonly MachineRow[],
+  lease: LeaseRead,
+  networks: readonly NetworkStatus[],
+  nowMs: number,
+): string[] {
+  const until = (at: number): string => `${minutes(at - nowMs)} from now`;
+  const out: string[] = [
+    typeof lease === 'string'
+      ? `Keeper lease: not read (${lease})`
+      : lease === null
+        ? 'Keeper lease: never held; the keeper is running nowhere'
+        : lease.expiresAt > nowMs
+          ? `Keeper lease: held by "${lease.holder}" (runs out ${until(lease.expiresAt)} unless renewed)`
+          : `Keeper lease: LAPSED ${ago(lease.expiresAt, nowMs)} (last holder "${lease.holder}"); the keeper is running nowhere`,
+    'Keeper machines:',
+  ];
   if (machines.length === 0) out.push('  (no machine has recorded a row; OPS_STATUS_ENABLED / STANDBY_READINESS_ENABLED may be off)');
   for (const m of machines) {
     const role =
-      m.role === 'holder' ? 'holds the lease' : m.role === 'declined' ? `declined (${m.roleNote ?? 'lease held elsewhere'})` : 'no tick recorded';
+      m.role === 'holder'
+        ? 'held the lease at its last tick'
+        : m.role === 'declined'
+          ? `declined at its last tick (${m.roleNote ?? 'lease held elsewhere'})`
+          : 'no tick recorded';
     out.push(`  ${m.runnerId}: ${role}; build ${m.build ?? 'unknown'}; last tick ${ago(m.tickAt, nowMs)}`);
     out.push(
       `    updater: ${m.updateAt === null ? 'no record' : `${m.updateResult ?? 'unknown'} ${ago(m.updateAt, nowMs)}`}; readiness: ${

@@ -137,12 +137,36 @@ describe('readNetworkStatus', () => {
     expect(arb?.passes.map((p) => p.pass)).toEqual(['graceDefault', 'liquidator']);
     expect(arb?.lastSend).toBeNull();
 
-    const text = formatOpsStatus([row({ runnerId: 'host:a', role: 'holder', tickAt: NOW, signer: '0xabc' })], [base!, arb!], NOW).join('\n');
-    expect(text).toContain('host:a: holds the lease');
+    const text = formatOpsStatus(
+      [row({ runnerId: 'host:a', role: 'holder', tickAt: NOW, signer: '0xabc' })],
+      { holder: 'host:a', expiresAt: NOW + 8 * MIN },
+      [base!, arb!],
+      NOW,
+    ).join('\n');
+    expect(text).toContain('Keeper lease: held by "host:a" (runs out 8 min from now unless renewed)');
+    expect(text).toContain('host:a: held the lease at its last tick');
     expect(text).toContain('liquidator: last scan of this network 1 min ago (failed); last finished 9 min ago');
     expect(text).toContain('last accepted send: 5 min ago by liquidator (0xaaa)');
     expect(text).toContain('Network 421614:\n  last accepted send: none recorded');
     expect(text).not.toMatch(/delivered|your loan/i);
+  });
+});
+
+describe('the lease in the status', () => {
+  it('takes the current holder from the lease row, never from a stopped machine\'s last role', () => {
+    const machines = [
+      row({ runnerId: 'host:primary', role: 'holder', tickAt: NOW - 30 * MIN }),
+      row({ runnerId: 'host:standby', role: 'holder', tickAt: NOW - MIN }),
+    ];
+    const taken = formatOpsStatus(machines, { holder: 'host:standby', expiresAt: NOW + 9 * MIN }, [], NOW).join('\n');
+    expect(taken).toContain('Keeper lease: held by "host:standby"');
+    expect(taken).not.toContain('holds the lease');
+    expect(taken).toContain('host:primary: held the lease at its last tick; build abc; last tick 30 min ago');
+    expect(formatOpsStatus(machines, { holder: 'host:primary', expiresAt: NOW - 5 * MIN }, [], NOW)[0]).toBe(
+      'Keeper lease: LAPSED 5 min ago (last holder "host:primary"); the keeper is running nowhere',
+    );
+    expect(formatOpsStatus(machines, null, [], NOW)[0]).toContain('never held');
+    expect(formatOpsStatus(machines, 'network error', [], NOW)[0]).toBe('Keeper lease: not read (network error)');
   });
 });
 
