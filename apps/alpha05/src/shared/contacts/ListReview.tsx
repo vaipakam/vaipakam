@@ -154,7 +154,7 @@ export function ListReview({ signed, copy }: { signed: SignedList; copy: CopyAcc
               {p.kind === 'add' && (
                 <label className="field">
                   <span className="tier-b">{format('sharedList.walletNicknameLabel', { address: w.wallet })}</span>
-                  <input value={nameOf(w)} maxLength={80} disabled={done !== null} onChange={(e) => setNames({ ...names, [w.wallet]: e.target.value })} data-testid="list-wallet-nickname" />
+                  <input value={nameOf(w)} maxLength={NICKNAME_MAX} disabled={done !== null} onChange={(e) => setNames({ ...names, [w.wallet]: e.target.value })} data-testid="list-wallet-nickname" />
                 </label>
               )}
               {p.kind === 'kept' && <p className="tier-b">{format('sharedList.walletKept', { nickname: p.as.nickname })}</p>}
