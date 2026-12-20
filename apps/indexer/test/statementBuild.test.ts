@@ -1936,10 +1936,10 @@ describe('statement rows: basket sales (#4537 part E)', () => {
     expect(withPaid.filter((r) => r.rule === 'BasketReduceSettled.interestPaid')).toHaveLength(0);
   });
 
-  it('names the debt a terminal basket sale settled as a gap, and keeps the lender’s stated receipt', () => {
-    const e = ev('BasketSaleSettled', { kind: 1, debt: '1100', need: '1100', proceeds: '1200', lenderPaid: '1080', handlingFee: '10', keeperBonus: '5', borrowerExtra: '85', keeper: BUYER, asset: USDC });
+  it('states the debt a terminal basket sale settled as the lender’s receipt plus the treasury’s interest cut, and keeps the lender’s stated receipt', () => {
+    const e = ev('BasketSaleSettled', { kind: 1, debt: '1100', need: '1100', proceeds: '1200', lenderPaid: '1080', handlingFee: '10', treasuryInterest: '20', keeperBonus: '5', borrowerExtra: '85', keeper: BUYER, holder: BORROWER, asset: USDC });
     const debt = buildStatement(input(BORROWER, [e])).rows.find((r) => r.rule === 'BasketSaleSettled.debtPaid')!;
-    expect(debt.amount).toBeNull();
+    expect(debt.amount).toBe('1100');
     expect(buildStatement(input(LENDER, [e])).rows.find((r) => r.rule === 'BasketSaleSettled.lenderPaid')!.amount).toBe('1080');
   });
 

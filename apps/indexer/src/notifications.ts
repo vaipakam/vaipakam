@@ -207,6 +207,7 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
   OfferMatched: 'PR2 — "your offer matched (X of Y)" to both offer creators',
   OfferAccepted: 'PR2 — "your offer was accepted" to the offer creator',
   PeriodicInterestSettled: 'PR2 — periodic-interest settled row to the lender',
+  BasketPeriodicInterestSettled: 'PR2 — the basket form of the periodic-interest settled row to the lender (#4537 C3a); queued with PeriodicInterestSettled',
   LoanSettled: 'PR2 — folded into the claim-available row precision pass',
   LoanSaleCompleted: 'PR2 — secondary-market sale completed → new/old lender',
   LoanSold: 'PR2 — secondary-market sale → both sides',

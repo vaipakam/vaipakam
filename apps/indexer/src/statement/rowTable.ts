@@ -1258,11 +1258,12 @@ export const ROW_RULES: readonly RowRule[] = [
     legs: [{ party: { holder: 'borrower' }, direction: 'in', kind: 'Extra returned', side: 'borrower' }],
   },
   {
-    // As on the single-asset forced sale: the event states the lender's net
-    // receipt, not the treasury's share of the interest it recovered.
+    // Unlike the single-asset forced sale, the basket sale states the
+    // treasury's cut on the interest it recovered (#4537 C3a), so the debt it
+    // settled is the lender side's receipt plus that cut.
     id: 'BasketSaleSettled.debtPaid',
     event: 'BasketSaleSettled',
-    amount: { unstated: 'A basket close-out states what the lender was paid, not the treasury’s share of the interest it recovered, so the whole debt it settled is not stated.' },
+    amount: { sum: ['lenderPaid', 'treasuryInterest'] },
     asset: { loan: 'principal' },
     when: (a) => Number(a.kind) !== FORCED_SALE_PERIODIC,
     legs: [
@@ -2316,6 +2317,7 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   BasketReduced: 'The reduce’s figures are stated by BasketLegSold and BasketReduceSettled in the same transaction.',
   BasketLegReturned: 'What was left of a leg is released from the lien in the borrower’s own vault: both sides are consolidated to their current holders before the sale, so it moves between no wallets.',
   BasketLegsStamped: 'Each leg’s tier and line at opening; moves nothing.',
+  BasketPeriodicInterestSettled: 'A period checkpoint; the sale’s figures are stated by BasketLegSold and BasketSaleSettled, and the interest by InterestPaymentBooked, in the same transaction.',
   PeriodicInterestAutoLiquidated: 'The sale’s figures are stated by ForcedSaleSettled and InterestPaymentBooked in the same transaction.',
   PeriodicInterestSettled: 'A period checkpoint; the payments were stated when they were made.',
   RepayPartialPeriodAdvanced: 'A period checkpoint; moves nothing.',
