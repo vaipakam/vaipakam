@@ -3993,6 +3993,8 @@ export const copy = {
       HFLiquidationTriggered: B('A loan was liquidated because its health fell below 1.'),
       HeldForLenderClaimed: B('A payment held for the lender position was claimed.'),
       HeldRecommittedToIntent: B('Held payments were lent again through the owner’s standing intent.'),
+      ClaimRunConsentSet: B('A holder allowed others to collect one side of a repaid loan, or withdrew that.'),
+      ClaimRunFor: B('One side of a repaid loan was collected into its holder’s own vault by someone else.'),
       HolderWalletPaymentToVault: B('A payment owed to a position holder was sent to their vault.'),
       IlliquidPairConsentSet: B('Consent to an illiquid asset pair changed.'),
       InstantBorrowed: B('An instant borrow opened one or more loans.'),
