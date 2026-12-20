@@ -26,6 +26,7 @@
  *
  * Usage: node scripts/check-chain-only-copy.mjs <dist-dir> [--no-browser]
  */
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -56,6 +57,20 @@ for (const d of ["script-src 'self'", "worker-src 'none'", "object-src 'none'", 
 }
 for (const tag of html.match(/<script\b[^>]*>/gi) ?? []) {
   if (!/\bsrc=/.test(tag)) fail(`index.html carries an inline script: ${tag}`);
+}
+// Every inline <style> block of the BUILT page must be allowed by its hash,
+// recomputed here from the bytes the browser will hash, independently of
+// the build's own policy step: a plugin running after the policy is written
+// could change a style the policy no longer matches, and a blocked splash
+// style is silent until a user sees an unstyled page. A style element the
+// pattern below cannot read (an unclosed tag) is a failure too.
+const styleSrc = (/(?:^|;)\s*style-src\s+([^;]*)/.exec(policy)?.[1] ?? '').trim().split(/\s+/);
+const styleBlocks = [...html.matchAll(/<style(?:\s[^>]*)?>([\s\S]*?)<\/style>/gi)];
+const styleOpenings = html.match(/<style\b/gi)?.length ?? 0;
+if (styleOpenings !== styleBlocks.length) fail(`index.html has ${styleOpenings} <style> tags but ${styleBlocks.length} closed blocks`);
+for (const [, body] of styleBlocks) {
+  const hash = `'sha256-${createHash('sha256').update(body, 'utf8').digest('base64')}'`;
+  if (!styleSrc.includes(hash)) fail(`an inline <style> block's hash ${hash} is not in the policy's style-src`);
 }
 
 // ── 2. The bundle ────────────────────────────────────────────────────────
