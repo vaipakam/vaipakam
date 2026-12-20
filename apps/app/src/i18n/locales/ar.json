@@ -3113,6 +3113,7 @@
         "BasketDefaulted": "تعثر قرض سلة",
         "BasketReduced": "خُفّض قرض السلة بتصفية",
         "BasketReduceSettled": "سُوّي تخفيض قرض السلة",
+        "BasketRepaySettled": "سداد قرض السلة من بيع الضمان",
         "LoanSaleListingTornDown": "أُزيل إدراج بيع القرض",
         "LoanStatusChanged": "تم تحديث حالة القرض",
         "NotificationFeeBilled": "تم تحصيل رسوم الإشعار",
