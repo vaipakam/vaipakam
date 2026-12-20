@@ -1,6 +1,6 @@
-import {Badge,marketLink,type Books} from './Networks.tsx'
-import {tokens} from './chains.ts'
-import {networkId,network} from './chains.ts'
+import { Badge, marketLink, type Books } from './Networks.tsx'
+import { tokens } from './chains.ts'
+import { networkId, network } from './chains.ts'
 import type { Renewal } from './planning.ts'
 import { useWalletProvider } from './walletContext.ts'
 import type { PickRate } from './orderBook.ts'
@@ -61,19 +61,24 @@ function SearchBox({ q, set, placeholder }: { q: string; set: (s: string) => voi
     </label>
   )
 }
-export function Markets({ books,side }: { books:Books; side?:string }) {
+export function Markets({ books, side }: { books: Books; side?: string }) {
   const [q, set] = useState(''),
     [tab, choose] = useState('Active'),
     [sort, order] = useState('Orders')
   const [stars, save] = useState((localStorage.getItem('watch') ?? '').split(',').filter(Boolean))
-  const rows = books.flatMap(({id,feed})=>pairs.map(pair=>({
-   id,pair, assets:tokens(id),key:id===84532?pair.id:id+':'+pair.id,
-   orders:feed.orders.filter(o=>o.pair===pair.id&&(!o.expiry||o.expiry>Date.now()/1000)),
-   loans:feed.loans.filter(l=>l.pair===pair.id)
-  })))
+  const rows = books.flatMap(({ id, feed }) =>
+    pairs.map((pair) => ({
+      id,
+      pair,
+      assets: tokens(id),
+      key: id === 84532 ? pair.id : id + ':' + pair.id,
+      orders: feed.orders.filter((o) => o.pair === pair.id && (!o.expiry || o.expiry > Date.now() / 1000)),
+      loans: feed.loans.filter((l) => l.pair === pair.id),
+    })),
+  )
   const list = rows
     .filter(
-      ({ pair, orders, loans,assets,key }) =>
+      ({ pair, orders, loans, assets, key }) =>
         [pair.id, assets[pair.coin], assets[pair.pledge]].join(' ').toLowerCase().includes(q.trim().toLowerCase()) &&
         (tab === 'Active' ? orders.length || loans.length : tab === 'Watchlist' ? stars.includes(key) : true),
     )
@@ -91,14 +96,14 @@ export function Markets({ books,side }: { books:Books; side?:string }) {
         <div className="eyebrow">
           <span className="dot" /> TEST NETWORKS
         </div>
-        <h1>{side==='lend'?'Lend':side==='borrow'?'Borrow':'Fixed-rate markets'}</h1>
+        <h1>{side === 'lend' ? 'Lend' : side === 'borrow' ? 'Borrow' : 'Fixed-rate markets'}</h1>
         <p>Choose a token pair to lend or borrow at a fixed annual rate.</p>
         <div className="metrics">
           {(
             [
               [Layers3, 'Pairs with orders', rows.filter((x) => x.orders.length).length],
-              [ArrowUpRight, 'Open orders', rows.reduce((a,r)=>a+r.orders.length,0)],
-              [Clock3, 'Recent loans', rows.reduce((a,r)=>a+r.loans.length,0)],
+              [ArrowUpRight, 'Open orders', rows.reduce((a, r) => a + r.orders.length, 0)],
+              [Clock3, 'Recent loans', rows.reduce((a, r) => a + r.loans.length, 0)],
             ] as const
           ).map(([Icon, label, n]) => (
             <div key={label}>
@@ -142,7 +147,7 @@ export function Markets({ books,side }: { books:Books; side?:string }) {
           <span>Orders</span>
           <span />
         </div>
-        {list.map(({ pair, orders,id,key }) => {
+        {list.map(({ pair, orders, id, key }) => {
           const starred = stars.includes(key)
           return (
             <div className="pairrow" key={key}>
@@ -158,8 +163,11 @@ export function Markets({ books,side }: { books:Books; side?:string }) {
               >
                 <Star fill={starred ? 'currentColor' : 'none'} />
               </button>
-              <a className="pairline" href={marketLink(id,'markets/'+pair.id+(side?'/'+side:''))}>
-                <div><Identity pair={pair} /><Badge id={id}/></div>
+              <a className="pairline" href={marketLink(id, 'markets/' + pair.id + (side ? '/' + side : ''))}>
+                <div>
+                  <Identity pair={pair} />
+                  <Badge id={id} />
+                </div>
                 <span className="mint">
                   <small>Lend APR</small>
                   {best(orders, true)}
@@ -204,7 +212,18 @@ export function Markets({ books,side }: { books:Books; side?:string }) {
         </a>
       </div>
       <section className="panel">
-        {books.filter(b=>b.feed.loans.length).map(b=><div key={b.id}><Badge id={b.id}/>{b.id===networkId?<History loans={b.feed.loans.slice(0,4)}/>:<a href={marketLink(b.id,'activity')}>View {b.feed.loans.length} recent loans →</a>}</div>)}
+        {books
+          .filter((b) => b.feed.loans.length)
+          .map((b) => (
+            <div key={b.id}>
+              <Badge id={b.id} />
+              {b.id === networkId ? (
+                <History loans={b.feed.loans.slice(0, 4)} />
+              ) : (
+                <a href={marketLink(b.id, 'activity')}>View {b.feed.loans.length} recent loans →</a>
+              )}
+            </div>
+          ))}
       </section>
     </>
   )
@@ -292,9 +311,10 @@ export function Book({ rows, account, review }: { rows: Quote[]; account?: strin
                 const pair = pairs.find((x) => x.id === o.pair)!,
                   mine = account?.toLowerCase() === o.owner.toLowerCase()
                 return (
-                  <div className="order" key={String(o.network??networkId)+':'+o.id}>
+                  <div className="order" key={String(o.network ?? networkId) + ':' + o.id}>
                     <span className={o.lender ? 'mint' : 'blue'}>
-                      {o.lender ? 'Lender' : 'Borrower'} #{o.id}<Badge id={o.network??networkId}/>
+                      {o.lender ? 'Lender' : 'Borrower'} #{o.id}
+                      <Badge id={o.network ?? networkId} />
                       <small>
                         {pair.coin} / {pair.pledge}
                       </small>
@@ -312,9 +332,15 @@ export function Book({ rows, account, review }: { rows: Quote[]; account?: strin
                       {number(units(o.filled ? o.open : o.direct))} {pair.coin}
                       <small>{o.filled ? 'Match only' : 'Direct take'}</small>
                     </span>
-                    {o.network&&o.network!==networkId?<a href={marketLink(o.network,'markets/'+pair.id+'/'+(o.lender?'borrow':'lend'))}>Open market →</a>:<button disabled={mine || o.filled} onClick={() => review(direct(pair, o))}>
-                      {mine ? 'Yours' : o.filled ? 'Partial' : o.lender ? 'Borrow' : 'Lend'}
-                    </button>}
+                    {o.network && o.network !== networkId ? (
+                      <a href={marketLink(o.network, 'markets/' + pair.id + '/' + (o.lender ? 'borrow' : 'lend'))}>
+                        Open market →
+                      </a>
+                    ) : (
+                      <button disabled={mine || o.filled} onClick={() => review(direct(pair, o))}>
+                        {mine ? 'Yours' : o.filled ? 'Partial' : o.lender ? 'Borrow' : 'Lend'}
+                      </button>
+                    )}
                   </div>
                 )
               })}
@@ -339,7 +365,7 @@ export function Market({
   review,
   connect,
   dock,
-}: Props & { initialLend:boolean; draft?: Renewal; pair: Pair; dock: (node: HTMLDivElement | null) => void }) {
+}: Props & { initialLend: boolean; draft?: Renewal; pair: Pair; dock: (node: HTMLDivElement | null) => void }) {
   const selectedProvider = useWalletProvider()
   const recent = useSyncExternalStore(subscribe, () => (account ? confirmations(account) : undefined))
   const [extra, setExtra] = useState<{
@@ -464,7 +490,11 @@ export function Market({
                 {[pair.coin, pair.pledge].map((c) => (
                   <p key={c}>
                     {c} ·{' '}
-                    <a target="_blank" rel="noreferrer" href={network.blockExplorers.default.url+'/token/' + assets[c]}>
+                    <a
+                      target="_blank"
+                      rel="noreferrer"
+                      href={network.blockExplorers.default.url + '/token/' + assets[c]}
+                    >
                       {short(assets[c])}
                     </a>
                   </p>

@@ -1,9 +1,9 @@
 // Shared by dev and preview. A busy market costs one index scan per TTL per process.
-export async function scan(path, key, request = fetch, network=84532) {
+export async function scan(path, key, request = fetch, network = 84532) {
   const rows = new Map()
   let before = ''
   for (let page = 0; page < 20; page++) {
-    const r = await request('https://indexer.vaipakam.com/' + path + '?chainId='+network+'&limit=200' + before, {
+    const r = await request('https://indexer.vaipakam.com/' + path + '?chainId=' + network + '&limit=200' + before, {
       signal: AbortSignal.timeout(12000),
     })
     if (!r.ok) throw Error('Index unavailable')
@@ -32,15 +32,23 @@ export function cache(get) {
     return pending
   }
 }
-export const served=[84532,421614,97]
-export function chainOf(url){
- const id=new URL(url,'https://localhost').searchParams.get('network')??'84532'
- return served.find(n=>String(n)===id)
+export const served = [84532, 421614, 97]
+export function chainOf(url) {
+  const id = new URL(url, 'https://localhost').searchParams.get('network') ?? '84532'
+  return served.find((n) => String(n) === id)
 }
-const get = new Map(served.map(network=>[network,cache(async () => {
-  const [offers, loans] = await Promise.all([scan('offers/active', 'offers',fetch,network), scan('loans/recent','loans',fetch,network)])
-  return { offers, loans }
-})]))
+const get = new Map(
+  served.map((network) => [
+    network,
+    cache(async () => {
+      const [offers, loans] = await Promise.all([
+        scan('offers/active', 'offers', fetch, network),
+        scan('loans/recent', 'loans', fetch, network),
+      ])
+      return { offers, loans }
+    }),
+  ]),
+)
 const encoded = new WeakMap()
 export function register(server) {
   server.middlewares.use('/api/market', async (req, res) => {

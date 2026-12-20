@@ -1,147 +1,425 @@
-import {useMemo,useState} from 'react'
-import {type Address,type Hex} from 'viem'
-import {network,networkId,tokens} from './chains.ts'
-import {Badge,marketLink,type Books} from './Networks.tsx'
-import {exact,parse,pct,fees,type AssetOrder} from './model.ts'
-import {checkItem,collections,collectible,submitItem,type ItemReview} from './collectibles.ts'
-import {diamond,explorer} from './protocol.ts'
-import {useAccess,PairAccess} from './PairAccess.tsx'
-import {useWalletProvider} from './walletContext.ts'
+import { useMemo, useState } from 'react'
+import { type Address, type Hex } from 'viem'
+import { network, networkId, tokens } from './chains.ts'
+import { Badge, marketLink, type Books } from './Networks.tsx'
+import { exact, parse, pct, fees, type AssetOrder } from './model.ts'
+import { checkItem, collections, collectible, submitItem, type ItemReview } from './collectibles.ts'
+import { diamond, explorer } from './protocol.ts'
+import { useAccess, PairAccess } from './PairAccess.tsx'
+import { useWalletProvider } from './walletContext.ts'
 
-type User={account?:Address;connect:()=>void;refresh:()=>void}
-export function Items({books,rent,selected,...user}:User&{books:Books;rent:boolean;selected?:string}){
- const path='markets/'+(rent?'rent':'nft')
- const active=books.flatMap(({id,feed})=>(feed.raw?.offers??[]).filter(o=>o.status==='active'&&!o.isSaleVehicle&&!o.isOffsetVehicle&&!o.takeoverLoanId&&!o.refinanceTargetLoanId&&o.makerTerms?.state==='current'&&(!o.expiresAt||o.expiresAt>Date.now()/1000)&&(rent?o.assetType>0:o.assetType===0&&o.collateralAssetType>0)).map(o=>({id,o})))
- const current=active.find(({id,o})=>id===networkId&&String(o.offerId)===selected)?.o
- return <>
- <a href="#/markets">← Token markets</a><h1>{rent?'NFT rentals':'Borrow against an NFT'}</h1>
- <p>{rent?'The NFT stays in its vault. The renter receives temporary usage rights. Check that your game or app recognises these rights.':'Choose the exact NFT and negotiate a fixed amount. The protocol gives NFTs no lending value in its risk calculations. Default can cost the borrower the entire NFT.'}</p>
- <div className="networks"><a className="primary" href={'#/'+path+'/new'}>{rent?'Rent out my NFT':'Request a loan'} · {network.name}</a><a href={'#/'+path}>Browse orders</a></div>
- {selected?(selected==='new'||current?
- <Editor key={networkId+':'+selected+user.account+rent} rent={rent} offer={current} {...user}/>:<p role="status">Waiting for an active order on {network.name}. Check the network and refresh if the listing is unavailable.</p>):
- <section className="overview panel pad">
- {active.length===0&&<p>No matching public orders in the loaded markets.</p>}
- {active.map(({id,o})=>{
- const asset=rent?o.prepayAsset:o.lendingAsset
- const known=asset?.toLowerCase()===tokens(id).mUSDC.toLowerCase()
- return <div className="netRow" key={id+'-'+o.offerId}><Badge id={id}/>
- <h3>{o.offerType===0?'Offered':'Requested'} · Order #{o.offerId}</h3>
- <p>{rent?o.lendingAsset:o.collateralAsset} #{rent?o.tokenId:o.collateralTokenId} · {rent?o.quantity:o.collateralQuantity} units</p>
- <p>{known?exact(BigInt(o.amount))+' mUSDC':o.amount+' base units of '+asset} {rent?'per day':pct(o.interestRateBps)+' APR'} · {o.durationDays} days</p>
- <a href={marketLink(id,path+'/'+o.offerId)}>Check terms →</a></div>
- })}
- </section>}
- <p className="note">Only registered test collections and mUSDC are supported here. Each listing fills once. No partial repayments. Network gas and approvals are separate.</p>
- </>
+type User = { account?: Address; connect: () => void; refresh: () => void }
+export function Items({ books, rent, selected, ...user }: User & { books: Books; rent: boolean; selected?: string }) {
+  const path = 'markets/' + (rent ? 'rent' : 'nft')
+  const active = books.flatMap(({ id, feed }) =>
+    (feed.raw?.offers ?? [])
+      .filter(
+        (o) =>
+          o.status === 'active' &&
+          !o.isSaleVehicle &&
+          !o.isOffsetVehicle &&
+          !o.takeoverLoanId &&
+          !o.refinanceTargetLoanId &&
+          o.makerTerms?.state === 'current' &&
+          (!o.expiresAt || o.expiresAt > Date.now() / 1000) &&
+          (rent ? o.assetType > 0 : o.assetType === 0 && o.collateralAssetType > 0),
+      )
+      .map((o) => ({ id, o })),
+  )
+  const current = active.find(({ id, o }) => id === networkId && String(o.offerId) === selected)?.o
+  return (
+    <>
+      <a href="#/markets">← Token markets</a>
+      <h1>{rent ? 'NFT rentals' : 'Borrow against an NFT'}</h1>
+      <p>
+        {rent
+          ? 'The NFT stays in its vault. The renter receives temporary usage rights. Check that your game or app recognises these rights.'
+          : 'Choose the exact NFT and negotiate a fixed amount. The protocol gives NFTs no lending value in its risk calculations. Default can cost the borrower the entire NFT.'}
+      </p>
+      <div className="networks">
+        <a className="primary" href={'#/' + path + '/new'}>
+          {rent ? 'Rent out my NFT' : 'Request a loan'} · {network.name}
+        </a>
+        <a href={'#/' + path}>Browse orders</a>
+      </div>
+      {selected ? (
+        selected === 'new' || current ? (
+          <Editor key={networkId + ':' + selected + user.account + rent} rent={rent} offer={current} {...user} />
+        ) : (
+          <p role="status">
+            Waiting for an active order on {network.name}. Check the network and refresh if the listing is unavailable.
+          </p>
+        )
+      ) : (
+        <section className="overview panel pad">
+          {active.length === 0 && <p>No matching public orders in the loaded markets.</p>}
+          {active.map(({ id, o }) => {
+            const asset = rent ? o.prepayAsset : o.lendingAsset
+            const known = asset?.toLowerCase() === tokens(id).mUSDC.toLowerCase()
+            return (
+              <div className="netRow" key={id + '-' + o.offerId}>
+                <Badge id={id} />
+                <h3>
+                  {o.offerType === 0 ? 'Offered' : 'Requested'} · Order #{o.offerId}
+                </h3>
+                <p>
+                  {rent ? o.lendingAsset : o.collateralAsset} #{rent ? o.tokenId : o.collateralTokenId} ·{' '}
+                  {rent ? o.quantity : o.collateralQuantity} units
+                </p>
+                <p>
+                  {known ? exact(BigInt(o.amount)) + ' mUSDC' : o.amount + ' base units of ' + asset}{' '}
+                  {rent ? 'per day' : pct(o.interestRateBps) + ' APR'} · {o.durationDays} days
+                </p>
+                <a href={marketLink(id, path + '/' + o.offerId)}>Check terms →</a>
+              </div>
+            )
+          })}
+        </section>
+      )}
+      <p className="note">
+        Only registered test collections and mUSDC are supported here. Each listing fills once. No partial repayments.
+        Network gas and approvals are separate.
+      </p>
+    </>
+  )
 }
 
-function Editor({rent,offer,account,connect,refresh}:User&{rent:boolean;offer?:AssetOrder}){
- const [address,choose]=useState(offer?(rent?offer.lendingAsset:offer.collateralAsset):collections[0])
- const contract=collections.find(a=>a.toLowerCase()===address.toLowerCase())
- const [id,setId]=useState(offer?(rent?offer.tokenId:offer.collateralTokenId):'')
- const [units,quantity]=useState(offer?(rent?offer.quantity:offer.collateralQuantity):'1')
- const [amount,setAmount]=useState(offer?exact(BigInt(offer.amount)):'')
- const [days,setDays]=useState(String(offer?.durationDays??3))
- const [apr,setRate]=useState(String((offer?.interestRateBps??500)/100))
- const [review,show]=useState<ItemReview>()
- const [busy,wait]=useState(false)
- const [message,say]=useState('')
- const [hash,track]=useState<Hex>()
- const [agreed,agree]=useState(false)
- const [done,finish]=useState(false)
- const provider=useWalletProvider()
- const pair=useMemo(()=>contract&&/^\d{1,77}$/.test(id)?collectible(contract,BigInt(id),rent):undefined,[contract,id,rent])
- if(!contract||offer&&((rent?offer.prepayAsset:offer.lendingAsset)?.toLowerCase()!==tokens(networkId).mUSDC.toLowerCase()||offer.offerType!==(rent?0:1)))return <p>Only fixed mUSDC borrower requests and owner rental listings for the supported collections can be reviewed here.</p>
- async function submit(){
- if(!pair||!provider||!account||busy||done)return
- wait(true);say('Checking the latest block…');track(undefined)
- try{
- if(review){
- if(!agreed||review.provider!==provider)throw Error()
- await submitItem(review,(s,h)=>{say(s);if(h)track(h)})
- show(undefined);agree(false);finish(review.approved);refresh()
- say(review.approved?'Confirmed. Check Portfolio after indexing.':'Approval confirmed. Review the terms again before continuing.')
- }else{
- const rate=rent?0:Number(parse(apr,2))
- if(!rent&&(!rate&&apr!=='0')||!/^\d{1,3}$/.test(days)||!/^\d{1,77}$/.test(units))throw Error()
- const data=await checkItem({pair,amount:parse(amount),quantity:contract===collections[2]?BigInt(units):1n,days:Number(days),rate},account,provider,offer?BigInt(offer.offerId):undefined)
- show(data);say('')
- }
- }catch(e){
- say(e instanceof Error&&/^(Invalid collection|This wallet does|Not enough units|Insufficient mUSDC|This order uses|Review market access|Order unavailable|Check the NFT)/.test(e.message)?e.message:'Could not verify or complete this step. Check the NFT, balance, approvals and network. Check any receipt before retrying.')
- show(undefined);agree(false)
- }finally{wait(false)}
- }
- const disabled=busy||!!review||done||!!offer
- return <section className="panel pad overview">
- <h2>{offer?'Review order #'+offer.offerId:'New order'} · {network.name}</h2>
- <div className="assetForm">
- <label>Test collection<select disabled={disabled} value={contract} onChange={e=>choose(e.target.value)}>{collections.map((c,i)=><option key={c} value={c}>{['Rental NFT · ERC-721','Art NFT · ERC-721','Multi-token · ERC-1155'][i]}</option>)}</select></label>
- <label>Token ID<input inputMode="numeric" disabled={disabled} value={id} onChange={e=>setId(e.target.value)}/></label>
- {contract===collections[2]&&<label>Quantity<input inputMode="numeric" disabled={disabled} value={units} onChange={e=>quantity(e.target.value)}/></label>}
- <label>{rent?'Daily rent':'Loan amount'} · mUSDC<input inputMode="decimal" disabled={disabled} value={amount} onChange={e=>setAmount(e.target.value)}/></label>
- <label>Term in days · 1–365<input disabled={disabled} inputMode="numeric" value={days} onChange={e=>setDays(e.target.value)}/></label>
- {!rent&&<label>Annual rate (%)<input disabled={disabled} value={apr} inputMode="decimal" onChange={e=>setRate(e.target.value)}/></label>}
- </div>
- <p>Collection · {contract}</p>
- {pair&&<ItemGate key={pair.id} pair={pair} account={account} connect={connect}/>}
- {review&&<>
- <p>Verified at block {String(review.block)} · {offer?'Maker '+review.offer?.creator:'Order expires '+new Date(Number(review.params.expiresAt)*1000).toLocaleString()}</p>
- {rent?<p>Prepayment {exact(review.total)} mUSDC including a {pct(Number(review.buffer))} buffer. Late charges can consume the buffer. Early returns settle accrued fees in whole days.</p>:
- <p>Opening fee ≈ {exact(fees(review.order.amount,review.order.days,review.fee))} mUSDC before discounts. Interest at maturity ≈ {exact(review.order.amount*BigInt(review.order.rate*review.order.days)/3650000n)} mUSDC. Early repayment reduces interest.</p>}
- <p>Protocol share of earnings · {pct(Number(review.share))}. Fees may change. No guaranteed return. You may lose all funds.</p>
- <p>{review.approved?offer?rent?'Prepay rent to start usage.':'Fund the loan against an unpriced NFT.': 'Posting locks your NFT in the vault until settlement or cancellation.':offer?'Approve '+exact(review.total)+' mUSDC. Approval remains if the next step fails.':contract===collections[2]?'Grant access to ALL current and future units of this collection until revoked in your wallet.':'Approve transfer of this NFT. Approval can remain if posting fails.'}</p>
- <p>Protocol · {diamond}</p>
- <label className="check"><input type="checkbox" checked={agreed} disabled={busy} onChange={e=>agree(e.target.checked)}/>I accept the terms and risks of this step.</label>
- <button disabled={busy} onClick={()=>{show(undefined);agree(false)}}>Back</button>
- </>}
- {account&&<button className="primary" disabled={!pair||busy||done||!!review&&!agreed} onClick={submit}>{!review?'Review terms':!review.approved?'Confirm approval':offer?rent?'Start rental':'Fund loan':'Post order'}</button>}
- <p role="status">{message}</p>{hash&&<a href={explorer+'/tx/'+hash} target="_blank" rel="noreferrer">View receipt</a>}
- </section>
+function Editor({ rent, offer, account, connect, refresh }: User & { rent: boolean; offer?: AssetOrder }) {
+  const [address, choose] = useState(offer ? (rent ? offer.lendingAsset : offer.collateralAsset) : collections[0])
+  const contract = collections.find((a) => a.toLowerCase() === address.toLowerCase())
+  const [id, setId] = useState(offer ? (rent ? offer.tokenId : offer.collateralTokenId) : '')
+  const [units, quantity] = useState(offer ? (rent ? offer.quantity : offer.collateralQuantity) : '1')
+  const [amount, setAmount] = useState(offer ? exact(BigInt(offer.amount)) : '')
+  const [days, setDays] = useState(String(offer?.durationDays ?? 3))
+  const [apr, setRate] = useState(String((offer?.interestRateBps ?? 500) / 100))
+  const [review, show] = useState<ItemReview>()
+  const [busy, wait] = useState(false)
+  const [message, say] = useState('')
+  const [hash, track] = useState<Hex>()
+  const [agreed, agree] = useState(false)
+  const [done, finish] = useState(false)
+  const provider = useWalletProvider()
+  const pair = useMemo(
+    () => (contract && /^\d{1,77}$/.test(id) ? collectible(contract, BigInt(id), rent) : undefined),
+    [contract, id, rent],
+  )
+  if (
+    !contract ||
+    (offer &&
+      ((rent ? offer.prepayAsset : offer.lendingAsset)?.toLowerCase() !== tokens(networkId).mUSDC.toLowerCase() ||
+        offer.offerType !== (rent ? 0 : 1)))
+  )
+    return (
+      <p>
+        Only fixed mUSDC borrower requests and owner rental listings for the supported collections can be reviewed here.
+      </p>
+    )
+  async function submit() {
+    if (!pair || !provider || !account || busy || done) return
+    wait(true)
+    say('Checking the latest block…')
+    track(undefined)
+    try {
+      if (review) {
+        if (!agreed || review.provider !== provider) throw Error()
+        await submitItem(review, (s, h) => {
+          say(s)
+          if (h) track(h)
+        })
+        show(undefined)
+        agree(false)
+        finish(review.approved)
+        refresh()
+        say(
+          review.approved
+            ? 'Confirmed. Check Portfolio after indexing.'
+            : 'Approval confirmed. Review the terms again before continuing.',
+        )
+      } else {
+        const rate = rent ? 0 : Number(parse(apr, 2))
+        if ((!rent && !rate && apr !== '0') || !/^\d{1,3}$/.test(days) || !/^\d{1,77}$/.test(units)) throw Error()
+        const data = await checkItem(
+          {
+            pair,
+            amount: parse(amount),
+            quantity: contract === collections[2] ? BigInt(units) : 1n,
+            days: Number(days),
+            rate,
+          },
+          account,
+          provider,
+          offer ? BigInt(offer.offerId) : undefined,
+        )
+        show(data)
+        say('')
+      }
+    } catch (e) {
+      say(
+        e instanceof Error &&
+          /^(Invalid collection|This wallet does|Not enough units|Insufficient mUSDC|This order uses|Review market access|Order unavailable|Check the NFT)/.test(
+            e.message,
+          )
+          ? e.message
+          : 'Could not verify or complete this step. Check the NFT, balance, approvals and network. Check any receipt before retrying.',
+      )
+      show(undefined)
+      agree(false)
+    } finally {
+      wait(false)
+    }
+  }
+  const disabled = busy || !!review || done || !!offer
+  return (
+    <section className="panel pad overview">
+      <h2>
+        {offer ? 'Review order #' + offer.offerId : 'New order'} · {network.name}
+      </h2>
+      <div className="assetForm">
+        <label>
+          Test collection
+          <select disabled={disabled} value={contract} onChange={(e) => choose(e.target.value)}>
+            {collections.map((c, i) => (
+              <option key={c} value={c}>
+                {['Rental NFT · ERC-721', 'Art NFT · ERC-721', 'Multi-token · ERC-1155'][i]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Token ID
+          <input inputMode="numeric" disabled={disabled} value={id} onChange={(e) => setId(e.target.value)} />
+        </label>
+        {contract === collections[2] && (
+          <label>
+            Quantity
+            <input inputMode="numeric" disabled={disabled} value={units} onChange={(e) => quantity(e.target.value)} />
+          </label>
+        )}
+        <label>
+          {rent ? 'Daily rent' : 'Loan amount'} · mUSDC
+          <input inputMode="decimal" disabled={disabled} value={amount} onChange={(e) => setAmount(e.target.value)} />
+        </label>
+        <label>
+          Term in days · 1–365
+          <input disabled={disabled} inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value)} />
+        </label>
+        {!rent && (
+          <label>
+            Annual rate (%)
+            <input disabled={disabled} value={apr} inputMode="decimal" onChange={(e) => setRate(e.target.value)} />
+          </label>
+        )}
+      </div>
+      <p>Collection · {contract}</p>
+      {pair && <ItemGate key={pair.id} pair={pair} account={account} connect={connect} />}
+      {review && (
+        <>
+          <p>
+            Verified at block {String(review.block)} ·{' '}
+            {offer
+              ? 'Maker ' + review.offer?.creator
+              : 'Order expires ' + new Date(Number(review.params.expiresAt) * 1000).toLocaleString()}
+          </p>
+          {rent ? (
+            <p>
+              Prepayment {exact(review.total)} mUSDC including a {pct(Number(review.buffer))} buffer. Late charges can
+              consume the buffer. Early returns settle accrued fees in whole days.
+            </p>
+          ) : (
+            <p>
+              Opening fee ≈ {exact(fees(review.order.amount, review.order.days, review.fee))} mUSDC before discounts.
+              Interest at maturity ≈{' '}
+              {exact((review.order.amount * BigInt(review.order.rate * review.order.days)) / 3650000n)} mUSDC. Early
+              repayment reduces interest.
+            </p>
+          )}
+          <p>
+            Protocol share of earnings · {pct(Number(review.share))}. Fees may change. No guaranteed return. You may
+            lose all funds.
+          </p>
+          <p>
+            {review.approved
+              ? offer
+                ? rent
+                  ? 'Prepay rent to start usage.'
+                  : 'Fund the loan against an unpriced NFT.'
+                : 'Posting locks your NFT in the vault until settlement or cancellation.'
+              : offer
+                ? 'Approve ' + exact(review.total) + ' mUSDC. Approval remains if the next step fails.'
+                : contract === collections[2]
+                  ? 'Grant access to ALL current and future units of this collection until revoked in your wallet.'
+                  : 'Approve transfer of this NFT. Approval can remain if posting fails.'}
+          </p>
+          <p>Protocol · {diamond}</p>
+          <label className="check">
+            <input type="checkbox" checked={agreed} disabled={busy} onChange={(e) => agree(e.target.checked)} />I accept
+            the terms and risks of this step.
+          </label>
+          <button
+            disabled={busy}
+            onClick={() => {
+              show(undefined)
+              agree(false)
+            }}
+          >
+            Back
+          </button>
+        </>
+      )}
+      {account && (
+        <button className="primary" disabled={!pair || busy || done || (!!review && !agreed)} onClick={submit}>
+          {!review
+            ? 'Review terms'
+            : !review.approved
+              ? 'Confirm approval'
+              : offer
+                ? rent
+                  ? 'Start rental'
+                  : 'Fund loan'
+                : 'Post order'}
+        </button>
+      )}
+      <p role="status">{message}</p>
+      {hash && (
+        <a href={explorer + '/tx/' + hash} target="_blank" rel="noreferrer">
+          View receipt
+        </a>
+      )}
+    </section>
+  )
 }
-function ItemGate({pair,account,connect}:{pair:ReturnType<typeof collectible>;account?:Address;connect:()=>void}){
- const state=useAccess(pair,account)
- return <PairAccess state={state} account={account} connect={connect}/>
+function ItemGate({
+  pair,
+  account,
+  connect,
+}: {
+  pair: ReturnType<typeof collectible>
+  account?: Address
+  connect: () => void
+}) {
+  const state = useAccess(pair, account)
+  return <PairAccess state={state} account={account} connect={connect} />
 }
 
-import {settle,settlement} from './collectibles.ts'
-export function ManageItem({account,id,borrower}:{account:Address;id:number;borrower:boolean}){
- const provider=useWalletProvider()
- const [data,set]=useState<Awaited<ReturnType<typeof settlement>>>()
- const [busy,wait]=useState(false)
- const [message,say]=useState('')
- const [hash,track]=useState<Hex>()
- const [done,finish]=useState(false)
- async function act(){
- if(busy||!provider||done)return
- wait(true);say('Checking…');track(undefined)
- try{
- if(!data){set(await settlement(account,provider,BigInt(id),borrower));say('');return}
- if(data.provider!==provider||data.account!==account||data.borrower!==borrower||data.id!==BigInt(id))throw Error()
- await settle(data,(text,h)=>{say(text);if(h)track(h)})
- say(data.approved?'Confirmed. Refresh Portfolio for the updated position.':'Approved. Review the payment again.')
- finish(data.approved)
- }catch{say('Could not verify this position or action. Check your wallet, balance and any receipt before retrying.')}
- finally{if(data)set(undefined);wait(false)}
- }
- return <div>
- {data&&<><p>{network.name} · Loan #{id} · {String(data.quantity)} × {data.contract} #{String(data.token)}</p>
- <p>{data.status?'Claim the remaining proceeds to your vault and retire the position NFT. Final payout depends on settlement.':data.rent?'End usage now. Accrued rent is taken from prepayment. Late charge estimate '+exact(data.due)+' mUSDC.':'Repay ≈ '+exact(data.due)+' mUSDC from wallet. Approval budget '+exact(data.cap)+' mUSDC includes interest headroom. A small allowance may remain.'} Gas is extra.</p>
- <button disabled={busy} onClick={()=>set(undefined)}>Back</button></>}
- {!done&&<button disabled={!provider||busy} onClick={act}>{!data?'Review #'+id:data.status?'Claim to vault':data.rent?'Return NFT':!data.approved?'Approve payment':'Repay in full'}</button>}
- <span role="status">{message}</span>{hash&&<a href={explorer+'/tx/'+hash} target="_blank" rel="noreferrer">View receipt</a>}
- </div>
+import { settle, settlement } from './collectibles.ts'
+export function ManageItem({ account, id, borrower }: { account: Address; id: number; borrower: boolean }) {
+  const provider = useWalletProvider()
+  const [data, set] = useState<Awaited<ReturnType<typeof settlement>>>()
+  const [busy, wait] = useState(false)
+  const [message, say] = useState('')
+  const [hash, track] = useState<Hex>()
+  const [done, finish] = useState(false)
+  async function act() {
+    if (busy || !provider || done) return
+    wait(true)
+    say('Checking…')
+    track(undefined)
+    try {
+      if (!data) {
+        set(await settlement(account, provider, BigInt(id), borrower))
+        say('')
+        return
+      }
+      if (
+        data.provider !== provider ||
+        data.account !== account ||
+        data.borrower !== borrower ||
+        data.id !== BigInt(id)
+      )
+        throw Error()
+      await settle(data, (text, h) => {
+        say(text)
+        if (h) track(h)
+      })
+      say(
+        data.approved
+          ? 'Confirmed. Refresh Portfolio for the updated position.'
+          : 'Approved. Review the payment again.',
+      )
+      finish(data.approved)
+    } catch {
+      say('Could not verify this position or action. Check your wallet, balance and any receipt before retrying.')
+    } finally {
+      if (data) set(undefined)
+      wait(false)
+    }
+  }
+  return (
+    <div>
+      {data && (
+        <>
+          <p>
+            {network.name} · Loan #{id} · {String(data.quantity)} × {data.contract} #{String(data.token)}
+          </p>
+          <p>
+            {data.status
+              ? 'Claim the remaining proceeds to your vault and retire the position NFT. Final payout depends on settlement.'
+              : data.rent
+                ? 'End usage now. Accrued rent is taken from prepayment. Late charge estimate ' +
+                  exact(data.due) +
+                  ' mUSDC.'
+                : 'Repay ≈ ' +
+                  exact(data.due) +
+                  ' mUSDC from wallet. Approval budget ' +
+                  exact(data.cap) +
+                  ' mUSDC includes interest headroom. A small allowance may remain.'}{' '}
+            Gas is extra.
+          </p>
+          <button disabled={busy} onClick={() => set(undefined)}>
+            Back
+          </button>
+        </>
+      )}
+      {!done && (
+        <button disabled={!provider || busy} onClick={act}>
+          {!data
+            ? 'Review #' + id
+            : data.status
+              ? 'Claim to vault'
+              : data.rent
+                ? 'Return NFT'
+                : !data.approved
+                  ? 'Approve payment'
+                  : 'Repay in full'}
+        </button>
+      )}
+      <span role="status">{message}</span>
+      {hash && (
+        <a href={explorer + '/tx/' + hash} target="_blank" rel="noreferrer">
+          View receipt
+        </a>
+      )}
+    </div>
+  )
 }
 
-import {cancelItem} from './collectibles.ts'
-export function CancelItem({account,id}:{account:Address;id:number}){
- const provider=useWalletProvider()
- const [state,set]=useState('idle')
- if(!provider)return null
- return <details><summary>Cancel order #{id}</summary>
- <p>Cancelling returns remaining escrow to the position holder’s vault. It does not remove wallet approvals. Network fees apply.</p>
- <button disabled={state==='waiting'||state==='confirmed'} onClick={async()=>{
- set('waiting')
- try{await cancelItem(account,provider,BigInt(id),()=>{});set('confirmed')}catch{set('Check your position and transaction history before retrying.')}
- }}>Confirm cancellation</button> {state!=='idle'&&state}</details>
+import { cancelItem } from './collectibles.ts'
+export function CancelItem({ account, id }: { account: Address; id: number }) {
+  const provider = useWalletProvider()
+  const [state, set] = useState('idle')
+  if (!provider) return null
+  return (
+    <details>
+      <summary>Cancel order #{id}</summary>
+      <p>
+        Cancelling returns remaining escrow to the position holder’s vault. It does not remove wallet approvals. Network
+        fees apply.
+      </p>
+      <button
+        disabled={state === 'waiting' || state === 'confirmed'}
+        onClick={async () => {
+          set('waiting')
+          try {
+            await cancelItem(account, provider, BigInt(id), () => {})
+            set('confirmed')
+          } catch {
+            set('Check your position and transaction history before retrying.')
+          }
+        }}
+      >
+        Confirm cancellation
+      </button>{' '}
+      {state !== 'idle' && state}
+    </details>
+  )
 }

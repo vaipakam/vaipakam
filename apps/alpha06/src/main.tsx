@@ -1,9 +1,9 @@
-import {NetworkPositions,useNetworks,NetworkFilters} from './Networks.tsx'
-import {networkId,destination} from './chains.ts'
-import {network} from './chains.ts'
-import {initial,remember,languages,detect,translate,label} from './language.ts'
-import {Home,Overview} from './Home.tsx'
-import {House} from 'lucide-react'
+import { NetworkPositions, useNetworks, NetworkFilters } from './Networks.tsx'
+import { networkId, destination } from './chains.ts'
+import { network } from './chains.ts'
+import { initial, remember, languages, detect, translate, label } from './language.ts'
+import { Home, Overview } from './Home.tsx'
+import { House } from 'lucide-react'
 import { listen } from './marketPush.ts'
 import { indexer, supportedNetwork } from './network.ts'
 import { pendingReview } from './walletSession.ts'
@@ -31,7 +31,7 @@ import {
 import { load, pairs, short, type Feed } from './model.ts'
 import { Book, Market, Markets } from './Markets.tsx'
 import { Dialog, History } from './ui.tsx'
-const Items=lazy(()=>import('./Items.tsx').then(m=>({default:m.Items})))
+const Items = lazy(() => import('./Items.tsx').then((m) => ({ default: m.Items })))
 const MyActivity = lazy(() => import('./MyActivity.tsx').then((m) => ({ default: m.MyActivity })))
 const Private = lazy(() => import('./Private.tsx'))
 const Portfolio = lazy(() => import('./Portfolio.tsx').then((m) => ({ default: m.Portfolio })))
@@ -41,7 +41,7 @@ import type { Trade } from './protocol.ts'
 import './style.css'
 
 const tabs = [
-  ['home','Home',House],
+  ['home', 'Home', House],
   ['markets', 'Markets', LayoutGrid],
   ['orders', 'Orders', Layers3],
   ['portfolio', 'Portfolio', BriefcaseBusiness],
@@ -71,8 +71,8 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
     isPending,
     error: switchError,
   } = useWallet()
-  const [lang,setLang]=useState(initial)
-  const t=(key:string)=>translate(lang,key)
+  const [lang, setLang] = useState(initial)
+  const t = (key: string) => translate(lang, key)
   const [[path, id, payload], go] = useState(route),
     [feed, data] = useState<Feed>(),
     [error, fail] = useState(false)
@@ -86,9 +86,13 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
   const [request, ask] = useState(0)
   const [revision, bump] = useState(0)
   const updated = useCallback(() => bump((x) => x + 1), [])
-  const again = useRef(false), running = useRef(false)
+  const again = useRef(false),
+    running = useRef(false)
   const refresh = useCallback(async () => {
-    if (running.current) { again.current = true; return }
+    if (running.current) {
+      again.current = true
+      return
+    }
     running.current = true
     spin(true)
     try {
@@ -159,11 +163,11 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
     if (result === 'review') review(next.order)
   }, [account, open, isPending, status, path, id, revision])
   const content = market && { ...market, orders }
-  const browse=(page==='markets'&&!pair)||page==='orders'
-  const itemPage=page==='markets'&&(id==='rent'||id==='nft')
-  const overview=page==='home'||browse||page==='portfolio'&&!privatePage||inbox
-  const networks=useNetworks(overview,content,error)
-  const books=networks.books
+  const browse = (page === 'markets' && !pair) || page === 'orders'
+  const itemPage = page === 'markets' && (id === 'rent' || id === 'nft')
+  const overview = page === 'home' || browse || (page === 'portfolio' && !privatePage) || inbox
+  const networks = useNetworks(overview, content, error)
+  const books = networks.books
   const layout = (
     <div className={'app' + (light ? ' light' : '')}>
       <header>
@@ -233,9 +237,24 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
       </header>
       <main className="wrap">
         <div className="locale">
-          {lang!=='en'&&<small>{t('Transaction details are in English.')}</small>}
-          <label>{t('Language')} <select value={lang} onChange={e=>{const l=detect(e.target.value);remember(l);setLang(l)}}>
-          {languages.map(l=><option key={l} value={l}>{label(l)}</option>)}</select></label>
+          {lang !== 'en' && <small>{t('Transaction details are in English.')}</small>}
+          <label>
+            {t('Language')}{' '}
+            <select
+              value={lang}
+              onChange={(e) => {
+                const l = detect(e.target.value)
+                remember(l)
+                setLang(l)
+              }}
+            >
+              {languages.map((l) => (
+                <option key={l} value={l}>
+                  {label(l)}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
         {cancelPairing && (
           <div className="between risk" role="status">
@@ -246,7 +265,7 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
         {openError && !account && (
           <p role="alert">Could not connect to Safe. Open this app in Safe on {network.name} and try again.</p>
         )}
-        {((status === 'switch'&&(!browse||itemPage)&&page!=='home') || status === 'failed') && (
+        {((status === 'switch' && (!browse || itemPage) && page !== 'home') || status === 'failed') && (
           <div role="alert" className="alertNote">
             {status === 'failed'
               ? 'Could not verify this wallet.'
@@ -260,16 +279,22 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
           </div>
         )}
         {feed && !feed.preview?.complete && (page === 'markets' || page === 'orders') && (
-          <p className="muted" role="status">{feed.preview ? 'Recent updates are incomplete.' : 'Recent updates unavailable.'} Indexed orders can lag. Verify terms before signing.</p>
+          <p className="muted" role="status">
+            {feed.preview ? 'Recent updates are incomplete.' : 'Recent updates unavailable.'} Indexed orders can lag.
+            Verify terms before signing.
+          </p>
         )}
         {feed?.preview?.items.length && (page === 'markets' || page === 'orders') ? (
           <details className="alertNote">
             <summary>Awaiting finality · {feed.preview.items.length} recent market updates</summary>
-            <p>Across all pairs. These updates may change. Affected orders are hidden until verified.
-            </p>
-            {feed.preview.items.map(row => <div key={row.key}>
-              <a href={network.blockExplorers.default.url+'/tx/' + row.hash} target="_blank" rel="noreferrer">{row.text}</a>
-            </div>)}
+            <p>Across all pairs. These updates may change. Affected orders are hidden until verified.</p>
+            {feed.preview.items.map((row) => (
+              <div key={row.key}>
+                <a href={network.blockExplorers.default.url + '/tx/' + row.hash} target="_blank" rel="noreferrer">
+                  {row.text}
+                </a>
+              </div>
+            ))}
           </details>
         ) : null}
         {note && (page === 'markets' || page === 'orders') && (
@@ -284,8 +309,13 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
             <button onClick={refresh}>Retry</button>
           </p>
         )}
-         {browse&&!itemPage&&<div className="networks"><a href="#/markets/nft">NFT collateral →</a><a href="#/markets/rent">Rental market →</a></div>}
-        {browse&&(!itemPage||!payload)&&<NetworkFilters data={networks} all={t('All networks')}/>}
+        {browse && !itemPage && (
+          <div className="networks">
+            <a href="#/markets/nft">NFT collateral →</a>
+            <a href="#/markets/rent">Rental market →</a>
+          </div>
+        )}
+        {browse && (!itemPage || !payload) && <NetworkFilters data={networks} all={t('All networks')} />}
         {page === 'activity' && (
           <>
             <h1>Activity</h1>
@@ -305,10 +335,30 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
             )}
           </>
         )}
-        {page === 'portfolio' && account && (privatePage
-          ? networkId!==84532?<a href={destination(84532,'portfolio/private'+(payload?'/'+payload:''))}>Open private offers on Base Sepolia →</a>:<Private key={account+payload} account={account} payload={payload}/>
-          : <><h1>Portfolio</h1><a className="privateEntry" href={networkId===84532?'#/portfolio/private':destination(84532,'portfolio/private')}>Private offers &amp; contacts →</a></>)}
-        {viewing&&(inbox||page==='portfolio'&&!privatePage)&&<NetworkPositions data={networks} owner={viewing} alerts={inbox}/>}
+        {page === 'portfolio' &&
+          account &&
+          (privatePage ? (
+            networkId !== 84532 ? (
+              <a href={destination(84532, 'portfolio/private' + (payload ? '/' + payload : ''))}>
+                Open private offers on Base Sepolia →
+              </a>
+            ) : (
+              <Private key={account + payload} account={account} payload={payload} />
+            )
+          ) : (
+            <>
+              <h1>Portfolio</h1>
+              <a
+                className="privateEntry"
+                href={networkId === 84532 ? '#/portfolio/private' : destination(84532, 'portfolio/private')}
+              >
+                Private offers &amp; contacts →
+              </a>
+            </>
+          ))}
+        {viewing && (inbox || (page === 'portfolio' && !privatePage)) && (
+          <NetworkPositions data={networks} owner={viewing} alerts={inbox} />
+        )}
         {account && (
           <Portfolio
             renew={renew}
@@ -318,7 +368,9 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
             key={'positions-' + account}
             account={account}
             feed={content}
-            view={inbox ? 'alerts' : personal ? 'mine' : page === 'portfolio' && !privatePage ? 'portfolio' : 'background'}
+            view={
+              inbox ? 'alerts' : personal ? 'mine' : page === 'portfolio' && !privatePage ? 'portfolio' : 'background'
+            }
           />
         )}
         {page === 'portfolio' && account ? null : inbox || personal ? (
@@ -339,13 +391,31 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
               </button>
             </section>
           )
-        ) : page==='home'? <><Home t={t} connected={!!account} feed={content}/><Overview books={networks.all} title={t('Protocol overview')}/></> : itemPage?<Items key={id+String(payload)} books={payload?networks.all:books} rent={id==='rent'} selected={payload} account={account} connect={connect} refresh={refresh}/> : browse&&page==='markets'?<Markets books={books} side={id==='lend'||id==='borrow'?id:undefined}/> : !content&&!browse ? (
+        ) : page === 'home' ? (
+          <>
+            <Home t={t} connected={!!account} feed={content} />
+            <Overview books={networks.all} title={t('Protocol overview')} />
+          </>
+        ) : itemPage ? (
+          <Items
+            key={id + String(payload)}
+            books={payload ? networks.all : books}
+            rent={id === 'rent'}
+            selected={payload}
+            account={account}
+            connect={connect}
+            refresh={refresh}
+          />
+        ) : browse && page === 'markets' ? (
+          <Markets books={books} side={id === 'lend' || id === 'borrow' ? id : undefined} />
+        ) : !content && !browse ? (
           !error && <p className="empty">Reading {network.name} markets…</p>
         ) : page === 'markets' && content ? (
           pair ? (
             <Market
               dock={setDock}
-              initialLend={payload==='lend'} key={draft ? id + account : id+String(payload)}
+              initialLend={payload === 'lend'}
+              key={draft ? id + account : id + String(payload)}
               draft={draft?.account === account && draft?.pair === id ? draft : undefined}
               pair={pair}
               feed={content}
@@ -354,14 +424,18 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
               review={start}
             />
           ) : (
-            <Markets books={books} side={id==='lend'||id==='borrow'?id:undefined} />
+            <Markets books={books} side={id === 'lend' || id === 'borrow' ? id : undefined} />
           )
         ) : page === 'orders' ? (
           <>
             <h1>Orders</h1>
             <p>Compare posted offers and requests across token pairs.</p>
             <section className="panel">
-              <Book rows={books.flatMap(b=>b.feed.orders.filter(o=>!o.expiry||o.expiry>Date.now()/1000))} account={account} review={start} />
+              <Book
+                rows={books.flatMap((b) => b.feed.orders.filter((o) => !o.expiry || o.expiry > Date.now() / 1000))}
+                account={account}
+                review={start}
+              />
             </section>
           </>
         ) : page === 'activity' && content ? (
@@ -447,9 +521,13 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
   return <TermsContext.Provider value={{ open: () => ask((x) => x + 1), revision }}>{layout}</TermsContext.Provider>
 }
 createRoot(document.getElementById('root')!).render(
-  !supportedNetwork ? <p role="alert">Unsupported default network. Choose a supported test network.</p> : <WalletRoot>
-    <Suspense fallback={<p style={{ color: 'white' }}>Loading wallet tools…</p>}>
-      <Root />
-    </Suspense>
-  </WalletRoot>,
+  !supportedNetwork ? (
+    <p role="alert">Unsupported default network. Choose a supported test network.</p>
+  ) : (
+    <WalletRoot>
+      <Suspense fallback={<p style={{ color: 'white' }}>Loading wallet tools…</p>}>
+        <Root />
+      </Suspense>
+    </WalletRoot>
+  ),
 )

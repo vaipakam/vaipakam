@@ -204,3 +204,10 @@ Refuse a protected Ready limit below principal for either side before approvals.
 - The private offer browser scenario signs and renames a list, cancels a private offer before signing its replacement and verifies both records. On the isolated fork, cancellation must leave no new position. Compare Ready funds and remaining amounts at the same block. If Ready cannot be read, never display zero as a substitute.
 - With two test wallets verify signed file export, import, owner identity and reuse of an existing link. On a deployment change only earlier offer links should be removed. Unknown records and newer links in an older tab must survive. A wallet outage must never cause deletion.
 - Scheduled listing and wider access remain unavailable. Before enabling, exercise the approved publication and withdrawal messages, a replay, a cancellation race and release-time checks. Never record status hashes, signatures, links or contact files in logs.
+
+## Discovery, networks and NFT positions
+
+- Run test:markets and test:access for deployment selection, watch and order identity, filter boundaries, wrong-network holder data, counters, cache separation and language fallback.
+- The welcome browser journey visits Home, changes direction and checks the rental and NFT collateral entry points. Confirm a negative token ID blocks review. Check translations and header sizing on a phone in both themes.
+- On the isolated archive fork scripts/items.ts uses disposable signers for risk delays, ownership refusal, changed terms, posting, funding, returning a rental, paying an NFT-backed loan and claiming both sides. Confirm terminal state and fork restoration.
+- Live smoke checks use both test roles on Base Sepolia. Separately check the other testnet feeds, a rejected network switch, missing network data and isolated storage. A fork run cannot establish live keeper or notification delivery. Never use live prices to force test cases.

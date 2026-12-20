@@ -1,0 +1,68 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { detect, translate, languages } from '../src/language.ts'
+import { chains, tokens, configuredChain, destination } from '../src/chains.ts'
+import { snapshot, pairOf, marketPath } from '../src/model.ts'
+import { amounts, counters } from '../src/overview.ts'
+import { changedRows } from '../src/marketChanges.ts'
+import { heldLoans } from '../src/holders.ts'
+
+test('localized navigation, native variants and unknown locale fallback', () => {
+  for (const language of languages) {
+    assert.equal(detect(language + '-XX'), language)
+    if (language !== 'en') assert.notEqual(translate(language, 'Borrow'), 'Borrow')
+    assert.equal(translate(language, 'Untranslated'), 'Untranslated')
+  }
+  assert.equal(detect('constructor'), 'en')
+})
+test('same pair labels never alias different deployments or asset types', () => {
+  for (const { id } of chains) {
+    const a = tokens(id)
+    const row = {
+      chainId: id,
+      isSaleVehicle: false,
+      assetType: 0,
+      collateralAssetType: 0,
+      lendingAsset: a.mUSDC,
+      collateralAsset: a.mWETH,
+    }
+    assert.equal(pairOf(row, id), 'mUSDC-mWETH')
+    assert.equal(pairOf({ ...row, assetType: 1 }, id), undefined)
+    const other = id === 97 ? 84532 : 97
+    assert.equal(pairOf({ ...row, chainId: other }, other), undefined)
+    assert.equal(destination(id, 'orders'), '?network=' + id + '#/orders')
+    assert.ok(marketPath(id).startsWith('/api/market'))
+    assert.throws(() => snapshot({ offers: [], loans: [row as never], time: 1 }, other))
+  }
+  assert.equal(configuredChain('1'), undefined)
+})
+test('analytics separate currencies, include current principal only and refuse mismatched networks', () => {
+  const data = { chainId: 97, total: 4, defaulted: 0, settled: 1, erc20ActiveLoans: 2, nftRentalsActive: 1 }
+  assert.equal(counters(data, 97).total, 4)
+  assert.throws(() => counters(data, 84532))
+  const raw = {
+    offers: [],
+    loans: [{ status: 'active', lendingAsset: tokens(97).mWETH, assetType: 0, principal: '150' }],
+  }
+  assert.deepEqual(amounts(97, { raw: raw as never, time: 0, loans: [], orders: [] }), [
+    { name: 'mWETH', principal: 150n, offered: 0n },
+  ])
+})
+test('older opening receipts cannot overwrite a more recent opening after a rollback', () => {
+  const rows = [3n, 2n].map((block) => ({
+    at: 1,
+    change: { kind: 'loan' as const, id: 7n, opening: { block, principal: 5n } },
+  }))
+  assert.equal(changedRows(rows, 2)[0].opening?.block, 3n)
+})
+test('holder pages refuse wrong wallets and networks', async (t) => {
+  const address = '0x' + 'a'.repeat(40)
+  const signal = new AbortController().signal
+  const row = { loanId: 1, chainId: 97, lenderCurrentOwner: address }
+  t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ chainId: 97, loans: [row], address, nextBefore: null }),
+  )
+  assert.equal((await heldLoans(address, 97, signal)).length, 1)
+  await assert.rejects(heldLoans(address, 84532, signal))
+  await assert.rejects(heldLoans('0x' + 'b'.repeat(40), 97, signal))
+})
