@@ -74,6 +74,11 @@
       "class": "user",
       "why": "the borrower opens its own loan against its own token, from a lender's signed collection offer, under its own signed acceptance"
     },
+    "ClaimFacet.runClaim(uint256,bool)": {
+      "class": "gap",
+      "issue": "#4738",
+      "why": "runs a repaid loan's side collection that its holder allowed, into the holder's own vault, paying the caller nothing (#4736); the keeper pass is to be built, disarmed"
+    },
     "CollectionOfferFacet.matchCollectionOffer(uint256,uint256,bytes32[])": {
       "class": "gap",
       "issue": "#3688",

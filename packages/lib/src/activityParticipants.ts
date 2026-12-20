@@ -117,6 +117,14 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   // lender's vault holds it (custody); the holder later claims it.
   ['LenderPaymentHeld', ['custody']],
   ['HeldForLenderClaimed', ['claimant']],
+  // #4736 — a side's collection run by another (VLT-036): the holder paid,
+  // whoever made the allowance change, and whoever ran it.
+  ['ClaimRunConsentSet', ['holder', 'by']],
+  ['ClaimRunFor', ['holder', 'runner']],
+  // #3334 — a grace-period sale order: who posted it and the taker it names
+  // (the Diamond for an order by anyone), and who ended it.
+  ['GraceSaleOrderPosted', ['poster', 'namedTaker']],
+  ['GraceSaleOrderEnded', ['by']],
   ['LoanPreclosedDirect', ['borrower']],
   ['LoanObligationTransferred', ['originalBorrower', 'newBorrower']],
   ['LoanRefinanced', ['borrower', 'oldLender', 'newLender']],

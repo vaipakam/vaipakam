@@ -102,6 +102,8 @@ const NEUTRAL_FLAGS: Readonly<Record<string, string>> = {
   AutoExtendLenderCapsChanged: 'says the limits changed, not which way',
   AutoRefinanceCapsChanged: 'says the limits changed, not which way',
   BorrowerFundsClaimed: 'the flag is whether both sides have now claimed',
+  ClaimRunConsentSet: 'the line says the allowance was given or withdrawn, either way; the other flag names the side',
+  ClaimRunFor: 'the flag names the side',
   CollateralConsolidated: 'the flag names the side',
   CollateralSaleProceedsSplit: 'the flag is whether part is held for the borrower',
   DefaultAutoRefinanceCapsChanged: 'says the limits changed, not which way',

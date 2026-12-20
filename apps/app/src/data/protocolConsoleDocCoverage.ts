@@ -179,6 +179,7 @@ export const DOC_COVERAGE: Readonly<Record<string, DocCoverage>> = {
   'Collateral sale listing (`prepayListingEnabled`, `prepayListingBufferBps`)': {
     shown: ['prepayListingEnabled', 'prepayListingBufferBps'],
   },
+  'Collection run by another (`claimRunEnabled`)': { shown: ['claimRunEnabled'] },
   'VPFI fee-discount price (`weiPerVpfi`, `ethPriceAsset`)': {
     shown: ['vpfiDiscountWeiPerVpfi', 'vpfiDiscountEthPriceAsset'],
   },

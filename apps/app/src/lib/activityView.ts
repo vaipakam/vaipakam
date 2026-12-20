@@ -162,6 +162,14 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   LenderPaymentHeld: { label: 'Payment held for the lender', category: 'loan-repay', priority: 30 },
   HeldForLenderClaimed: { label: 'Held payment claimed', category: 'loan-modify', priority: 72 },
   HeldRecommittedToIntent: { label: 'Held payment lent again', category: 'loan-modify', priority: 72 },
+  // #4736 — a side's collection run by another (VLT-036): the allowance, and
+  // the run itself, which sits below the side's own claim row.
+  ClaimRunConsentSet: { label: 'Collection allowance changed', category: 'loan-modify', priority: 72 },
+  ClaimRunFor: { label: 'Collected for the holder', category: 'loan-modify', priority: 72 },
+  // #3334 — a grace-period sale order of a loan's collateral: posted, and
+  // ended without a sale (the fill itself is the loan's settlement row).
+  GraceSaleOrderPosted: { label: 'Grace-period sale order posted', category: 'loan-modify', priority: 72 },
+  GraceSaleOrderEnded: { label: 'Grace-period sale order ended', category: 'loan-modify', priority: 72 },
   // #3669 — a leg or treasury share the token refused, held in the payer's
   // vault under a lien until it can be delivered. The settlement it rides in
   // carries the row's outcome, so these sit below it.
