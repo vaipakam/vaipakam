@@ -20,8 +20,10 @@
  *     standalone rewards button).
  *   - The card renders only once the rewards + vault-VPFI reads have
  *     SETTLED, so a still-loading read never silently drops a leg; if
- *     either read failed, the card says so instead of pretending the
- *     batch is complete.
+ *     either read failed, that leg is unknown (never zero, never an
+ *     earlier answer the query still holds): it stays out of the batch
+ *     and the card says so instead of pretending the batch is complete
+ *     (#4643).
  */
 import { useState } from 'react';
 import { CheckCircle2, LoaderCircle } from 'lucide-react';
@@ -37,7 +39,9 @@ import {
   buildClaimAllItems,
   defaultSelectedKeys,
   encodeClaimAllCalls,
+  legAmountForBatch,
   MAX_CLAIM_ALL,
+  readClaimLeg,
 } from '../data/claimAll';
 import { useActiveChain } from '../chain/useActiveChain';
 import { useDiamondWrite } from '../contracts/diamond';
@@ -138,10 +142,16 @@ export function ClaimAllCard({ loans }: { loans: ClaimableLoan[] }) {
   ) : null;
   if (rewards.isPending || vpfi.isPending) return outcomeOnly;
 
+  // #4643: a leg whose read failed is unknown, never zero. It stays out of
+  // the batch and the card says so below; an earlier answer the query still
+  // holds after a failed refetch is not used. A leg the network does not
+  // have (rewards answered null) leaves without a line.
+  const rewardsLeg = readClaimLeg(rewards, (r) => r.pending);
+  const vpfiLeg = readClaimLeg(vpfi, (v) => v.freeBalance);
   const items = buildClaimAllItems({
     loans,
-    rewardsPending: rewards.data?.pending ?? 0n,
-    vpfiFree: vpfi.data?.freeBalance ?? 0n,
+    rewardsPending: legAmountForBatch(rewardsLeg),
+    vpfiFree: legAmountForBatch(vpfiLeg),
     labels: copy.claimAll,
   });
 
@@ -279,12 +289,12 @@ export function ClaimAllCard({ loans }: { loans: ClaimableLoan[] }) {
           {copy.claims.allVpfiNote}
         </p>
       ) : null}
-      {rewards.isError ? (
+      {rewardsLeg.kind === 'unread' ? (
         <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>
           {copy.claims.allRewardsUnavailable}
         </p>
       ) : null}
-      {vpfi.isError ? (
+      {vpfiLeg.kind === 'unread' ? (
         <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>
           {copy.claims.allVpfiUnavailable}
         </p>

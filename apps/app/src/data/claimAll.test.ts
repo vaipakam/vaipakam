@@ -13,6 +13,8 @@ import {
   defaultSelectedKeys,
   encodeClaimAllCalls,
   isLoanItem,
+  legAmountForBatch,
+  readClaimLeg,
   MAX_CLAIM_ALL,
 } from './claimAll';
 import type { ClaimableLoan } from './claimables';
@@ -231,5 +233,35 @@ describe('encodeClaimAllCalls', () => {
   it('MAX_CLAIM_ALL mirrors the on-chain batch bound', () => {
     // MulticallFacet.MAX_MULTICALL_CALLS — kept in lockstep.
     expect(MAX_CLAIM_ALL).toBe(30);
+  });
+});
+
+describe('a leg whose read failed is unknown, never zero (#4643)', () => {
+  const pick = (s: { pending: bigint }) => s.pending;
+
+  it('reads an amount from a settled snapshot', () => {
+    expect(readClaimLeg({ isError: false, data: { pending: 5n } }, pick)).toEqual({ kind: 'amount', amount: 5n });
+    expect(legAmountForBatch({ kind: 'amount', amount: 5n })).toBe(5n);
+  });
+
+  it('reads a null snapshot as a feature this network does not have', () => {
+    expect(readClaimLeg({ isError: false, data: null }, pick)).toEqual({ kind: 'absent' });
+  });
+
+  it('reads a failed read as unread, even with an earlier answer still held', () => {
+    expect(readClaimLeg({ isError: true, data: undefined }, pick)).toEqual({ kind: 'unread' });
+    // A refetch failed after an earlier success: the stale amount is not used.
+    expect(readClaimLeg({ isError: true, data: { pending: 7n } }, pick)).toEqual({ kind: 'unread' });
+  });
+
+  it('brings no amount into the batch for an absent or unread leg', () => {
+    expect(legAmountForBatch({ kind: 'unread' })).toBe(0n);
+    expect(legAmountForBatch({ kind: 'absent' })).toBe(0n);
+    const items = buildClaimAllItems({
+      loans: [],
+      rewardsPending: legAmountForBatch(readClaimLeg({ isError: true, data: { pending: 7n } }, pick)),
+      vpfiFree: 0n,
+    });
+    expect(items.some((i) => i.kind === 'rewards')).toBe(false);
   });
 });

@@ -74,6 +74,36 @@ export interface ClaimAllLabels {
   vaultVpfiLabel: (amount: string) => string;
 }
 
+/**
+ * What one non-loan leg's read says (#4643): an amount, a feature this
+ * network does not have (the hook answered null on a confirmed missing
+ * route), or a read that failed. A failed read is `unread` even when the
+ * query still holds an earlier answer: a stale amount must not join a
+ * batch the card says it could not check, and it is never read as zero.
+ */
+export type ClaimLegReading =
+  | { kind: 'amount'; amount: bigint }
+  | { kind: 'absent' }
+  | { kind: 'unread' };
+
+/** Reads one leg from its query's state. `pick` takes the amount from a
+ *  settled snapshot; a `null` snapshot is a feature absent here. */
+export function readClaimLeg<T>(
+  query: { isError: boolean; data: T | null | undefined },
+  pick: (snapshot: T) => bigint,
+): ClaimLegReading {
+  if (query.isError) return { kind: 'unread' };
+  if (query.data === null) return { kind: 'absent' };
+  if (query.data === undefined) return { kind: 'unread' };
+  return { kind: 'amount', amount: pick(query.data) };
+}
+
+/** The amount a leg brings into the batch: only a read amount does. An
+ *  absent or unread leg brings none, and the card states an unread one. */
+export function legAmountForBatch(leg: ClaimLegReading): bigint {
+  return leg.kind === 'amount' ? leg.amount : 0n;
+}
+
 export interface BuildClaimAllInput {
   /** Confirmed claimable loans (from `useMyClaimables`). */
   loans: ClaimableLoan[];
