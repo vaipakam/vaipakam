@@ -4,7 +4,7 @@ Run from apps/alpha06 with the workspace dependencies installed and Node 22.18+ 
 
 ## Before a release
 
-Run `npm run test:release` on the exact candidate commit. It stops at the first failure in offline tests, the production build (including fork test type checking), or the combined Playwright and Anvil run. Record the commit, fork block and final “Fork restored” result. Missing Chromium, Anvil or archive access means the run is incomplete. Keep the remaining device and live service checks below as a separate sign-off.
+Run `npm run test:release` on the exact candidate commit. It stops at the first failure in offline tests, the production build (including fork test type checking), or the combined Playwright and Anvil run. Record the commit, fork block and final “Fork restored” result. Missing Chromium, Anvil or archive access means the run is incomplete. Allow up to ten minutes for cold archive reads to surface the reserve action and claim badge. Keep the remaining device and live service checks below as a separate sign-off.
 
 GitHub CI runs offline tests and builds on applicable PRs. Keep the heavier fork rehearsal local or on a trusted release runner with read-only archive access. Never supply an archive credential to untrusted PR code.
 
