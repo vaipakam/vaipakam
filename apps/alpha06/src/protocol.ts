@@ -158,8 +158,9 @@ export function clients(provider: EIP1193Provider, account: Address) {
     if (id !== chain.id || current?.toLowerCase() !== account.toLowerCase())
       throw Error('Wallet or network changed. Reconnect on Base Sepolia.')
   }
-  async function latest() {
-    const minimum = confirmations(account)?.[0].block ?? 0n
+  async function latest(required = 0n) {
+    const own = confirmations(account)?.[0].block ?? 0n
+    const minimum = required > own ? required : own
     let block = await client.getBlock({ blockTag: 'latest' })
     for (const delay of [500, 1500, 3000]) {
       if (block.number >= minimum) break
@@ -975,10 +976,10 @@ export async function positionCredits(
   return creditsFor(row, surplus, p.borrower ? undefined : p.pair.coin)
 }
 export const portfolioAbi = abi
-export async function inventory(account: Address, provider: EIP1193Provider) {
+export async function inventory(account: Address, provider: EIP1193Provider, minimum = 0n) {
   const { client, guard, latest } = clients(provider, account)
   await guard()
-  const block = await latest()
+  const block = await latest(minimum)
   const read = <T>(functionName: string, ...args: unknown[]) =>
     client.readContract({ address: diamond, abi, functionName, args, blockNumber: block.number }) as Promise<T>
   const orders: HeldOffer[] = [],

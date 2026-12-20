@@ -1,3 +1,4 @@
+import { positionSignal } from './provisional.ts'
 import { claimStatus } from './claimStatus.ts'
 import type { Renewal } from './planning.ts'
 import { useWalletProvider } from './walletContext.ts'
@@ -63,27 +64,44 @@ export function Portfolio({
   const [items, update] = useState<Awaited<ReturnType<typeof inventory>>>()
   const [error, fail] = useState(false),
     [nonce, reload] = useState(0)
+  const { signal, minimum } = positionSignal(feed?.preview?.items ?? [], account, items?.loans ?? [], items?.orders ?? [])
   const refreshKey = nonce + (recent?.[0].hash ?? '')
   useEffect(() => {
     let live = true
     let timer: number | undefined
-    let busy = false
+    let fallback: number | undefined
+    let busy = false, queued = false
+    // A push can outlive its preview or arrive during a partial scan. Give
+    // targeted reads first chance, then coalesce any remaining invalidations.
+    function pushed() {
+      if (fallback !== undefined) return
+      fallback = window.setTimeout(() => {
+        fallback = undefined
+        tick()
+      }, 2000)
+    }
     async function read() {
-      if (busy) return
+      if (busy) {
+        queued = true
+        return
+      }
+      let retry = false
       busy = true
       window.clearTimeout(timer)
       try {
         if (!selectedProvider) throw Error()
-        const next = await inventory(account, selectedProvider)
+        const next = await inventory(account, selectedProvider, minimum)
         if (live) {
           update(next)
           fail(false)
         }
       } catch {
+        retry = true
         if (live) fail(true)
       } finally {
         busy = false
-        if (live) timer = window.setTimeout(tick, 45000 + Math.random() * 5000)
+        if (live) timer = window.setTimeout(tick, queued ? 1000 : retry ? 8000 : 45000 + Math.random() * 5000)
+        queued = false
       }
     }
     function tick() {
@@ -91,13 +109,16 @@ export function Portfolio({
       void read()
     }
     void read()
+    window.addEventListener('market-change', pushed)
     document.addEventListener('visibilitychange', tick)
     return () => {
+      window.removeEventListener('market-change', pushed)
+      window.clearTimeout(fallback)
       document.removeEventListener('visibilitychange', tick)
       live = false
       window.clearTimeout(timer)
     }
-  }, [account, nonce, recent, view, selectedProvider])
+  }, [account, nonce, recent, view, selectedProvider, signal, minimum])
   const [batch, collect] = useState<{ loans: Holding[]; first?: Holding }>()
   const [target, select] = useState<Holding | HeldOffer>()
   const [options, open] = useState<Holding>()
