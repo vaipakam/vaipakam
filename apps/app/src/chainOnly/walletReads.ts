@@ -112,12 +112,18 @@ export function generationScoped<T>(initial: () => T): GenerationScoped<T> {
  * Drops every cached figure and every screen's own state: the caches
  * re-read, now through the current source, and the routed screens remount
  * (Security, #4636 r2), so no value read earlier survives in a form.
- * Listeners run first, while the old screens are still mounted.
+ *
+ * The generation moves FIRST (Codex #4636 r12): a listener such as the
+ * query cache's reset starts the replacement reads synchronously, and those
+ * must already be in the new generation, so they take nothing from the
+ * dropped generation's memos and are fenced and counted as new reads.
+ * Listeners still run before the screens are told, so they see the old
+ * screens mounted.
  */
 export function readAgain(): void {
   publicReads.clear();
-  for (const l of readAgainListeners) l();
   generation += 1;
+  for (const l of readAgainListeners) l();
   changed();
 }
 

@@ -270,4 +270,22 @@ describe('module state is one value per read-again generation (#4431, Security #
     expect(memo.write(walletReadGeneration(), (m) => m.set('b', 3))).toBe(true);
     expect([...memo.get().keys()]).toEqual(['b']);
   });
+
+  it('a read the reset starts is already in the new generation (Codex #4636 r12)', () => {
+    const memo = generationScoped(() => new Map<string, string>());
+    memo.write(walletReadGeneration(), (m) => m.set('token', 'from-public'));
+    const before = walletReadGeneration();
+    // The query cache's reset runs its query functions synchronously, inside
+    // the listener: what they read must already be the new generation's.
+    let seenGeneration = -1;
+    let seenToken: string | undefined = 'unset';
+    const off = onReadAgain(() => {
+      seenGeneration = walletReadGeneration();
+      seenToken = memo.get().get('token');
+    });
+    readAgain();
+    off();
+    expect(seenGeneration).toBe(before + 1);
+    expect(seenToken).toBeUndefined();
+  });
 });
