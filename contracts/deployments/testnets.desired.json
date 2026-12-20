@@ -212,17 +212,35 @@
       "source": "owner decision 2026-11-22 (Raaj): the next testnet deploys switch every feature on; the figures are the 2026-11-04 deploy's; the instant market is a feature, so it is on"
     },
     {
-      "chains": "all",
+      "chains": [
+        "base-sepolia",
+        "bnb-testnet"
+      ],
       "setter": "setInstantMaxFills(uint8)",
       "getter": "getInstantMarketConfig()(bool,uint8)",
       "args": [
-        "2"
+        "0"
+      ],
+      "expect": [
+        "true",
+        "1"
+      ],
+      "source": "owner decision 2026-12-15 (Raaj, card): testnets take the network limit, 0 restores the default, which is the fill limit the network's per-transaction gas cap allows: 1 on Base Sepolia and BNB testnet, 2 on Arb Sepolia. Replaces the 2026-11-22 ruling of 2 everywhere"
+    },
+    {
+      "chains": [
+        "arb-sepolia"
+      ],
+      "setter": "setInstantMaxFills(uint8)",
+      "getter": "getInstantMarketConfig()(bool,uint8)",
+      "args": [
+        "0"
       ],
       "expect": [
         "true",
         "2"
       ],
-      "source": "design ruling 2026-11-22, instant borrow source cap (designs/notes/2026-11-22-instant-borrow-source-cap.md): 2 on every network until the gas suite shows room; Ethereum's per-transaction cap is the tightest"
+      "source": "owner decision 2026-12-15 (Raaj, card): testnets take the network limit, 0 restores the default, which is the fill limit the network's per-transaction gas cap allows: 1 on Base Sepolia and BNB testnet, 2 on Arb Sepolia. Replaces the 2026-11-22 ruling of 2 everywhere"
     }
   ],
   "sanctionsClearance": {
