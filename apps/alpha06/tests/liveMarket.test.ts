@@ -39,9 +39,9 @@ test('the lender sees a verified opening despite a later acceptance or payment f
     {...e,kind:'OfferAccepted',logIndex:4,args:{}},e]}
   const data = provisional(p,1001)!
   assert.deepEqual(data.changes.find(c => c.kind==='loan')?.opening,{block:21n,principal:115n})
-  assert.ok(positionSignal(data.items,lender,[],[]))
-  assert.ok(positionSignal(data.items,'other',[{id:33}],[]))
-  assert.equal(positionSignal(data.items,'other',[],[]),'')
+  assert.equal(positionSignal(data.items,lender,[],[]).minimum,21n)
+  assert.equal(positionSignal(data.items,'other',[{id:33}],[]).minimum,22n)
+  assert.deepEqual(positionSignal(data.items,'other',[],[]),{signal:'',minimum:0n})
   assert.equal(provisional({...p,readAt:1001},1002)?.revision,data.revision)
   assert.notEqual(provisional({...p,events:[]},1002)?.revision,data.revision)
   assert.equal(provisional({...p,events:[{...e,amount:'999'}]},1002)?.changes.find(c=>c.kind==='loan')?.opening,undefined)

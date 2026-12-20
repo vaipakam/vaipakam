@@ -57,7 +57,10 @@ export function positionSignal(rows: Row[], account: string, loans: {id:number}[
   const owner = account.toLowerCase()
   const held = new Set(loans.map(l => l.id))
   const posted = new Set(orders.map(o => o.id))
-  return rows.filter(r => r.participants.includes(owner) ||
+  const related = rows.filter(r => r.participants.includes(owner) ||
     (r.loan && held.has(r.loan)) || (r.order && posted.has(r.order)))
-    .map(r => r.key + '@' + r.block).sort().join(',')
+  return {
+    signal: related.map(r => r.key + '@' + r.block).sort().join(','),
+    minimum: BigInt(related.reduce((max, r) => Math.max(max, r.block), 0)),
+  }
 }
