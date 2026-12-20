@@ -203,7 +203,16 @@ export interface OfferLite {
   // accepts. Read only on a borrower's offer ({@link stampMissesBound}).
   minLiquidationLtvBps: number;
   maxLiqDiscountBps: number;
+  /** #3621 / #4733 — the lender offer's "either" bits
+   *  (`LibVaipakam.LIFECYCLE_FLEX_*`). Read only on a lender's offer
+   *  ({@link termsFit}); 0 on an offer read from a Diamond that predates it. */
+  lifecycleFlex: number;
 }
+
+/** #4733 — `LibVaipakam.LIFECYCLE_FLEX_SHORTER_TERM`: a full-term-interest
+ *  lender offer takes a full-term borrower offer of the same or a shorter
+ *  term. */
+export const LIFECYCLE_FLEX_SHORTER_TERM = 4;
 
 /** #4475 — what a loan on one collateral would stamp at opening now
  *  (`getOpeningStamp`), and whether the collateral is liquid: collateral
@@ -507,16 +516,20 @@ function bucketKey(o: OfferLite): string {
 }
 
 /**
- * The match core's term rule (`LibOfferMatch`, #3615), checked before a
- * preview is spent on a pair: equal terms always fit, and when both offers
- * chose pro-rata interest a borrower term below the lender's fits too (the
- * loan runs the borrower's term). A full-term pair still needs equal terms.
- * The preview stays the authority; this only keeps pairs it would refuse
- * from using the budget.
+ * The match core's term rule (`LibOfferMatch._durationsAgree`, #3615,
+ * #4733), checked before a preview is spent on a pair: equal terms always
+ * fit. A borrower term below the lender's fits when both offers use the same
+ * interest mode and either that mode is pro-rata, or it is full-term and the
+ * lender offer is marked "this term or shorter" ({@link
+ * LIFECYCLE_FLEX_SHORTER_TERM}); the loan runs the borrower's term. The
+ * preview stays the authority; this only keeps pairs it would refuse from
+ * using the budget.
  */
 export function termsFit(lender: OfferLite, borrower: OfferLite): boolean {
   if (lender.durationDays === borrower.durationDays) return true;
-  return !lender.useFullTermInterest && !borrower.useFullTermInterest && borrower.durationDays < lender.durationDays;
+  if (borrower.durationDays > lender.durationDays) return false;
+  if (lender.useFullTermInterest !== borrower.useFullTermInterest) return false;
+  return !lender.useFullTermInterest || (lender.lifecycleFlex & LIFECYCLE_FLEX_SHORTER_TERM) !== 0;
 }
 
 function liftOffer(raw: Record<string, unknown>): OfferLite {
@@ -543,6 +556,7 @@ function liftOffer(raw: Record<string, unknown>): OfferLite {
     // read it as none, so nothing is skipped on its account.
     minLiquidationLtvBps: Number((raw['minLiquidationLtvBps'] as number | undefined) ?? 0),
     maxLiqDiscountBps: Number((raw['maxLiqDiscountBps'] as number | undefined) ?? 10_000),
+    lifecycleFlex: Number((raw['lifecycleFlex'] as number | undefined) ?? 0),
   };
 }
 
