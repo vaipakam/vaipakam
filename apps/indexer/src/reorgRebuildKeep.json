@@ -2,7 +2,8 @@
   "_doc": "What a reorg REBUILD (#3411, src/reorgGuard.ts) keeps on top of src/diamondEpochKeep.json. A rebuild replays the SAME Diamond from its deploy block, so every row born off chain stays valid for it; this is the restore runbook's clear-and-replay treatment (docs/ops/OffChainRestore.md) applied to one chain. `keep`: chain-scoped born-off-chain tables the Diamond keep list does not already name (those are Diamond-keyed dedupe rows a Diamond change must clear, but a rebuild of the same Diamond must not). `project`: chain-scoped hybrid tables, kept with the replay-maintained columns set back to where the scan starts, the same values as the restore converter's RESTORE_PROJECTIONS; `pendingThrough` names the column stamped with the chain's pre-rebuild indexed height, which hides the row from the live book until the scan's cursor reaches it, and `touch` the timestamp bumped when the scan clears the stamp. scripts/check-table-classification.mjs holds both lists equal to the classification.",
   "keep": {
     "notify_state": "HF-band alert dedupe for the same Diamond's loans; clearing it would send every open loan's alert again",
-    "pre_grace_notify_state": "pre-grace warning dedupe for the same Diamond's loans; clearing it would send every warning again"
+    "pre_grace_notify_state": "pre-grace warning dedupe for the same Diamond's loans; clearing it would send every warning again",
+    "signed_offer_withdrawals": "orders their makers withdrew from the book for the same Diamond (#4810); a withdrawal is final and no replay recreates it, so clearing it would let the order's old consent list it again"
   },
   "project": {
     "signed_offers": {

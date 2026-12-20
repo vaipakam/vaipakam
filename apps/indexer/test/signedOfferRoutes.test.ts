@@ -45,6 +45,8 @@ import {
 } from '../src/signedOfferEip712';
 import { getChainConfigs, type Env } from '../src/env';
 import { TERMS_EVENTS_WIRED } from '../src/termsStanding';
+import { handleSignedOfferStatus, handleSignedOfferWithdrawal, heldStateOf } from '../src/signedOfferPublicationRoutes';
+import { signedOfferPublicationTypedData, type SignedOfferPublicationKind } from '@vaipakam/lib/signedOfferPublication';
 
 const TEST_PK =
   '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80' as Hex; // anvil key 0
@@ -636,7 +638,12 @@ const MIGRATION_0033 =
   readFileSync(new URL('../migrations/0133_terms_acceptance.sql', import.meta.url), 'utf8') +
   '\n' +
   // #4810: when each order joins the public book.
-  readFileSync(new URL('../migrations/0161_signed_offer_public_from.sql', import.meta.url), 'utf8');
+  readFileSync(new URL('../migrations/0161_signed_offer_public_from.sql', import.meta.url), 'utf8') +
+  '\n' +
+  // #4810: the chain's indexed time the hold is released on (0004's table).
+  `CREATE TABLE IF NOT EXISTS indexer_cursor (
+     chain_id INTEGER NOT NULL, kind TEXT NOT NULL, last_block INTEGER NOT NULL,
+     updated_at INTEGER NOT NULL, PRIMARY KEY (chain_id, kind));`;
 const LEND = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const COLL = '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
 const DAYS = 30;
@@ -873,12 +880,12 @@ describe('GET /signed-offers — truncation flag + signer scope (#1247 PAG-011)'
     expect(body.awaitingReplay).toBe(1);
   });
 
-  it('leaves out an order not yet open to anyone, and lists it in the maker\'s own read (#4810)', async () => {
-    const now = Math.floor(Date.now() / 1000);
+  it('leaves out an order not yet open to anyone by the chain\'s indexed time, in every read (#4810)', async () => {
+    const chainNow = 50_000;
     const env = seedBook([
       { orderHash: 'ask-open', offerType: 0, rateBps: 500, rateBpsMax: 500, createdAt: 1_000 },
-      { orderHash: 'ask-opened', offerType: 0, rateBps: 400, rateBpsMax: 400, createdAt: 1_000, publicFrom: now - 60 },
-      { orderHash: 'ask-later', offerType: 0, rateBps: 300, rateBpsMax: 300, createdAt: 1_000, publicFrom: now + 3_600 },
+      { orderHash: 'ask-opened', offerType: 0, rateBps: 400, rateBpsMax: 400, createdAt: 1_000, publicFrom: chainNow - 60 },
+      { orderHash: 'ask-later', offerType: 0, rateBps: 300, rateBpsMax: 300, createdAt: 1_000, publicFrom: chainNow + 3_600 },
       { orderHash: 'ask-never', offerType: 0, rateBps: 200, rateBpsMax: 200, createdAt: 1_000, publicFrom: null },
       {
         orderHash: 'ask-held-replaying',
@@ -890,14 +897,22 @@ describe('GET /signed-offers — truncation flag + signer scope (#1247 PAG-011)'
         replayPendingThrough: 900,
       },
     ]);
+    // Before the indexer has a chain time, nothing held is released, even
+    // an order whose open time the server clock has long passed.
+    expect((await getBookBody(env)).offers.map((o) => o.orderHash)).toEqual(['ask-open']);
+    await env.DB.prepare(
+      `INSERT INTO indexer_cursor (chain_id, kind, last_block, updated_at) VALUES (?, 'ingested-before-time', ?, 0)`,
+    )
+      .bind(CHAIN_ID, chainNow)
+      .run();
     const shared = await getBookBody(env);
     expect(shared.offers.map((o) => o.orderHash)).toEqual(['ask-opened', 'ask-open']);
     // A held order is not counted as waiting for the shared book either.
     expect(shared.awaitingReplay).toBe(0);
+    // Anyone can ask for any signer, so that read is public too: it lists
+    // the same released orders and none still held.
     const own = await getBookBody(env, `&signer=${SIGNER.address}`);
-    expect(own.offers.map((o) => o.orderHash).sort()).toEqual(
-      ['ask-held-replaying', 'ask-later', 'ask-never', 'ask-open', 'ask-opened'].sort(),
-    );
+    expect(own.offers.map((o) => o.orderHash).sort()).toEqual(['ask-open', 'ask-opened'].sort());
   });
 
   it('reports truncated: false when both sides fit', async () => {
@@ -1632,5 +1647,157 @@ describe('POST /signed-offers — an EIP-6492 signature is normalised at intake 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ chainId: CHAIN_ID, orderHash: orderHashOf(order) });
     expect(calls).toBe(0);
+  });
+});
+
+describe('the maker\'s publication of a reserved order (#4810, "Scheduled publication")', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+  const NOW = () => Math.floor(Date.now() / 1000);
+  const DAY = 86_400;
+  const TAKER = '0x1111111111111111111111111111111111111111';
+  const STRANGER = privateKeyToAccount('0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a');
+  // No account on chain answers for a signer: a signature that does not
+  // recover to it locally is a mismatch.
+  const NO_CONTRACT_ACCOUNT = async () => false;
+  const reserved = () =>
+    makeOrder({ expiresAt: String(NOW() + 20 * DAY), allowedTaker: TAKER, openToAllAt: String(NOW() + 2 * DAY) });
+
+  const sign = (env: Env, kind: SignedOfferPublicationKind, order: SignedOrderWire, by = SIGNER) =>
+    by.signTypedData(signedOfferPublicationTypedData(kind, CHAIN_ID, diamondFor(env), orderHashOf(order)) as never);
+
+  async function postWith(env: Env, order: SignedOrderWire, extra: Record<string, unknown>): Promise<Response> {
+    const signature = await SIGNER.signTypedData({
+      domain: signedOfferDomain(CHAIN_ID, diamondFor(env)),
+      types: SIGNED_OFFER_TYPES,
+      primaryType: 'SignedOffer',
+      message: toTypedMessage(order),
+    });
+    return handleSignedOfferPost(
+      new Request('http://indexer.test/signed-offers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chainId: CHAIN_ID, order, signature, ...extra }),
+      }),
+      env,
+      NO_CONTRACT_ACCOUNT,
+    );
+  }
+  const withdraw = (env: Env, orderHash: string, signature: string) =>
+    handleSignedOfferWithdrawal(
+      new Request('http://indexer.test/signed-offers/withdrawal', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chainId: CHAIN_ID, orderHash, signature }),
+      }),
+      env,
+      NO_CONTRACT_ACCOUNT,
+    );
+  const status = async (env: Env, orderHash: string) =>
+    (await handleSignedOfferStatus(
+      new Request(`http://indexer.test/signed-offers/status?chainId=${CHAIN_ID}&orderHash=${orderHash}`),
+      env,
+    ).then((r) => r.json())) as Record<string, unknown>;
+
+  it('refuses an upload carrying a field it does not read, such as a taker list or a proof', async () => {
+    const env = makeEnv(null);
+    for (const field of ['takerProof', 'takerList', 'proof']) {
+      const res = await postWith(env, makeOrder(), { [field]: [] });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: 'unexpected-field', field });
+    }
+  });
+
+  it('keeps a reserved order only with the maker\'s own consent, checked against the order\'s signer', async () => {
+    stubRpc({ nonceUsed: false, filled: 0n });
+    const { env, db } = makeChainEnv();
+    const order = reserved();
+    const missing = await postWith(env, order, {});
+    expect(missing.status).toBe(400);
+    expect(await missing.json()).toMatchObject({ error: 'publication-consent-missing' });
+    // Someone holding the link signs a consent: not the maker's.
+    const forged = await postWith(env, order, { publication: await sign(env, 'PublishSignedOffer', order, STRANGER) });
+    expect(forged.status).toBe(400);
+    expect(await forged.json()).toEqual({ error: 'bad-publication-signature' });
+    // A withdrawal signature is not a consent.
+    const wrongKind = await postWith(env, order, { publication: await sign(env, 'WithdrawSignedOfferPublication', order) });
+    expect(await wrongKind.json()).toEqual({ error: 'bad-publication-signature' });
+    const consent = await sign(env, 'PublishSignedOffer', order);
+    expect((await postWith(env, order, { publication: consent })).status).toBe(201);
+    const row = db.prepare(`SELECT publication_signature FROM signed_offers WHERE order_hash = ?`).get(orderHashOf(order)) as {
+      publication_signature: string;
+    };
+    expect(row.publication_signature).toBe(consent);
+    // An order open to everyone needs no consent and carries none.
+    const open = makeOrder();
+    const extra = await postWith(env, open, { publication: await sign(env, 'PublishSignedOffer', open) });
+    expect(await extra.json()).toEqual({ error: 'publication-not-needed' });
+  });
+
+  it('a withdrawal by the order\'s signer is final: the order is dropped, its hash kept, and it is never taken again', async () => {
+    stubRpc({ nonceUsed: false, filled: 0n });
+    const { env, db } = makeChainEnv();
+    const order = reserved();
+    const hash = orderHashOf(order);
+    expect(await status(env, hash)).toMatchObject({ publication: 'not-held' });
+    expect((await withdraw(env, hash, await sign(env, 'WithdrawSignedOfferPublication', order))).status).toBe(404);
+    const consent = await sign(env, 'PublishSignedOffer', order);
+    expect((await postWith(env, order, { publication: consent })).status).toBe(201);
+    // Before the indexer has a chain time, the order is scheduled.
+    expect(await status(env, hash)).toMatchObject({
+      publication: 'scheduled',
+      from: Number(order.openToAllAt),
+      state: 'open',
+    });
+    // Someone else cannot withdraw it, nor can a consent stand in for it.
+    const notMaker = await withdraw(env, hash, await sign(env, 'WithdrawSignedOfferPublication', order, STRANGER));
+    expect(notMaker.status).toBe(400);
+    expect(await notMaker.json()).toEqual({ error: 'bad-withdrawal-signature' });
+    expect((await withdraw(env, hash, consent)).status).toBe(400);
+    const res = await withdraw(env, hash, await sign(env, 'WithdrawSignedOfferPublication', order));
+    expect(res.status).toBe(201);
+    const { withdrawnAt } = (await res.json()) as { withdrawnAt: number };
+    expect(db.prepare(`SELECT COUNT(*) AS n FROM signed_offers WHERE order_hash = ?`).get(hash)).toEqual({ n: 0 });
+    expect(await status(env, hash)).toMatchObject({ publication: 'withdrawn', at: withdrawnAt });
+    // The same answer again, and the old consent cannot list it a second time.
+    expect((await withdraw(env, hash, '0x')).status).toBe(200);
+    const again = await postWith(env, order, { publication: consent });
+    expect(again.status).toBe(409);
+    expect(await again.json()).toMatchObject({ error: 'publication-withdrawn', withdrawnAt });
+  });
+
+  it('reads the publication by the chain\'s indexed time: listed from the open time, or from the upload if later', async () => {
+    stubRpc({ nonceUsed: false, filled: 0n });
+    const { env, db } = makeChainEnv();
+    const order = reserved();
+    const hash = orderHashOf(order);
+    expect((await postWith(env, order, { publication: await sign(env, 'PublishSignedOffer', order) })).status).toBe(201);
+    const openAt = Number(order.openToAllAt);
+    const setChainTime = (t: number) =>
+      db
+        .prepare(
+          `INSERT INTO indexer_cursor (chain_id, kind, last_block, updated_at) VALUES (?, 'ingested-before-time', ?, 0)
+             ON CONFLICT (chain_id, kind) DO UPDATE SET last_block = excluded.last_block`,
+        )
+        .run(CHAIN_ID, t);
+    setChainTime(openAt - 1);
+    expect(await status(env, hash)).toMatchObject({ publication: 'scheduled', from: openAt, chainTime: openAt - 1 });
+    setChainTime(openAt);
+    expect(await status(env, hash)).toMatchObject({ publication: 'listed', since: openAt });
+    // The answer names no taker, list or proof.
+    expect(JSON.stringify(await status(env, hash))).not.toContain(TAKER.slice(2));
+  });
+
+  it('states a held order\'s state from the indexed events', () => {
+    const row = { status: 'active', filled_amount: '0', amount: '100', amount_max: '1000', expires_at: 0, deadline: 0 };
+    expect(heldStateOf(row, 10)).toEqual({ state: 'open' });
+    expect(heldStateOf({ ...row, filled_amount: '300' }, 10)).toEqual({ state: 'partly-filled', remaining: '700' });
+    expect(heldStateOf({ ...row, status: 'filled' }, 10)).toEqual({ state: 'filled' });
+    expect(heldStateOf({ ...row, status: 'nonce_burned' }, 10)).toEqual({ state: 'cancelled' });
+    expect(heldStateOf({ ...row, expires_at: 50, deadline: 40 }, 40)).toEqual({ state: 'expired', at: 40 });
+    expect(heldStateOf({ ...row, expires_at: 50 }, 49)).toEqual({ state: 'open' });
+    // No chain time yet: not called expired on the server's clock.
+    expect(heldStateOf({ ...row, expires_at: 50 }, null)).toEqual({ state: 'open' });
   });
 });

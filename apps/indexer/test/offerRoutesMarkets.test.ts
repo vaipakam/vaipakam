@@ -182,6 +182,8 @@ async function getMarketsBody(
     CHAIN_ID,
     0,
     Math.floor(Date.now() / 1000),
+    0,
+    0,
   );
   const env = { DB: h.d1, RPC_BASE_SEPOLIA: 'http://127.0.0.1:9' } as unknown as Env;
   const res = await handleOffersMarkets(
@@ -371,14 +373,14 @@ describe('refreshMarketSummaries — windowed sweep (#1270)', () => {
   it('a market whose rows all cancelled is DELETED on its next touch', async () => {
     const h = freshDb();
     insertOffer(h, { offerType: 0, lendingAsset: L1, durationDays: 30, rateBps: 500 });
-    await refreshMarketSummaries(h.d1 as D1Database, CHAIN_ID, 0, 1_000);
+    await refreshMarketSummaries(h.d1 as D1Database, CHAIN_ID, 0, 1_000, 0, 0);
     expect(summaryRows(h)).toEqual([{ lending_asset: L1, total: 1 }]);
     // Cancel stamps updated_at inside the NEXT sweep window; the
     // sweep must see the touch and remove the emptied row.
     h.db
       .prepare(`UPDATE offers SET status = 'cancelled', updated_at = 2000`)
       .run();
-    await refreshMarketSummaries(h.d1 as D1Database, CHAIN_ID, 1_500, 2_500);
+    await refreshMarketSummaries(h.d1 as D1Database, CHAIN_ID, 1_500, 2_500, 0, 0);
     expect(summaryRows(h)).toEqual([]);
   });
 
@@ -396,22 +398,36 @@ describe('refreshMarketSummaries — windowed sweep (#1270)', () => {
       rateBps: 450,
       expiresAt: 2_000,
     });
-    await refreshMarketSummaries(h.d1 as D1Database, CHAIN_ID, 0, 1_500);
+    await refreshMarketSummaries(h.d1 as D1Database, CHAIN_ID, 0, 1_500, 0, 0);
     expect(summaryRows(h)).toEqual([{ lending_asset: L1, total: 1 }]);
-    await refreshMarketSummaries(h.d1 as D1Database, CHAIN_ID, 1_500, 2_500);
+    await refreshMarketSummaries(h.d1 as D1Database, CHAIN_ID, 1_500, 2_500, 0, 0);
     expect(summaryRows(h)).toEqual([]);
   });
 
-  it('an order held for a named wallet or list joins its market only when it opens to anyone (#4810)', async () => {
+  it('an order held for a named wallet or list joins its market only when the chain reaches its open time (#4810)', async () => {
     const h = freshDb();
     insertSigned(h, { orderHash: 'held', offerType: 0, lendingAsset: L1, durationDays: 7, rateBps: 450 });
     insertSigned(h, { orderHash: 'never', offerType: 0, lendingAsset: L2, durationDays: 7, rateBps: 450 });
     h.db.prepare(`UPDATE signed_offers SET public_from = 2000 WHERE order_hash = 'held'`).run();
     h.db.prepare(`UPDATE signed_offers SET public_from = NULL WHERE order_hash = 'never'`).run();
-    await refreshMarketSummaries(h.d1 as D1Database, CHAIN_ID, 0, 1_500);
+    const chainAt = (t: number) =>
+      h.db
+        .prepare(
+          `INSERT INTO indexer_cursor (chain_id, kind, last_block, updated_at) VALUES (?, 'ingested-before-time', ?, 0)
+           ON CONFLICT (chain_id, kind) DO UPDATE SET last_block = excluded.last_block`,
+        )
+        .run(CHAIN_ID, t);
+    chainAt(1_500);
+    await refreshMarketSummaries(h.d1 as D1Database, CHAIN_ID, 0, 1_500, 0, 1_500);
     expect(summaryRows(h)).toEqual([]);
-    // No write after 1_000: only the opening leg can catch the change.
-    await refreshMarketSummaries(h.d1 as D1Database, CHAIN_ID, 1_500, 2_500);
+    // The server's clock passes the open time, the chain's indexed time does
+    // not: still held.
+    await refreshMarketSummaries(h.d1 as D1Database, CHAIN_ID, 1_500, 2_500, 1_500, 1_500);
+    expect(summaryRows(h)).toEqual([]);
+    // The chain reaches it. No write after 1_000: only the opening leg can
+    // catch the change.
+    chainAt(2_000);
+    await refreshMarketSummaries(h.d1 as D1Database, CHAIN_ID, 2_500, 2_600, 1_500, 2_000);
     expect(summaryRows(h)).toEqual([{ lending_asset: L1, total: 1 }]);
   });
 
@@ -490,11 +506,11 @@ describe('refreshMarketSummaries — windowed sweep (#1270)', () => {
       // created_at/updated_at default to insertSigned's fixed seed
       // (1000), well before the post-expiry window below.
     });
-    await refreshMarketSummaries(h.d1 as D1Database, CHAIN_ID, 0, 1_500);
+    await refreshMarketSummaries(h.d1 as D1Database, CHAIN_ID, 0, 1_500, 0, 0);
     expect(summaryRows(h)).toEqual([{ lending_asset: L1, total: 1 }]);
     // Window (1_990, 2_010] — no updated_at touch (row's is 1000), only
     // the expiry falls inside it.
-    await refreshMarketSummaries(h.d1 as D1Database, CHAIN_ID, 1_990, 2_010);
+    await refreshMarketSummaries(h.d1 as D1Database, CHAIN_ID, 1_990, 2_010, 0, 0);
     expect(summaryRows(h)).toEqual([]);
   });
 
@@ -523,12 +539,12 @@ describe('refreshMarketSummaries — windowed sweep (#1270)', () => {
   it('a window that touches nothing leaves other markets untouched (no global recompute)', async () => {
     const h = freshDb();
     insertOffer(h, { offerType: 0, lendingAsset: L1, durationDays: 30, rateBps: 500 });
-    await refreshMarketSummaries(h.d1 as D1Database, CHAIN_ID, 0, 1_000);
+    await refreshMarketSummaries(h.d1 as D1Database, CHAIN_ID, 0, 1_000, 0, 0);
     // Corrupt the summary row deliberately: an untouched-window sweep
     // must NOT repair it — proving the sweep recomputes only touched
     // markets, which is the whole point of the bounded design.
     h.db.prepare(`UPDATE market_summary SET total = 99`).run();
-    await refreshMarketSummaries(h.d1 as D1Database, CHAIN_ID, 5_000, 6_000);
+    await refreshMarketSummaries(h.d1 as D1Database, CHAIN_ID, 5_000, 6_000, 0, 0);
     expect(summaryRows(h)).toEqual([{ lending_asset: L1, total: 99 }]);
   });
 });

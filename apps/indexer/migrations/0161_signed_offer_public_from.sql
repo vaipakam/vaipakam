@@ -7,8 +7,9 @@
 --                              seconds): 0 = from the start (no taker rule),
 --                              the order's openToAllAt when it names one,
 --                              NULL = never (the rule holds for the order's
---                              whole life). The maker's own signer-scoped
---                              read lists the order whatever this says.
+--                              whole life). Every read, a signer-scoped
+--                              one included, leaves the order out until
+--                              then, by the chain's indexed time.
 ALTER TABLE signed_offers ADD COLUMN public_from INTEGER DEFAULT 0;
 
 -- A row written before this column existed names no list and no opening
@@ -16,3 +17,21 @@ ALTER TABLE signed_offers ADD COLUMN public_from INTEGER DEFAULT 0;
 UPDATE signed_offers SET public_from = NULL
  WHERE json_extract(order_json, '$.allowedTaker') IS NOT NULL
    AND json_extract(order_json, '$.allowedTaker') <> '0x0000000000000000000000000000000000000000';
+
+-- #4810 — the maker's consent to list a reserved order (typed data
+-- `PublishSignedOffer(bytes32 orderHash)` under the deployment's signing
+-- domain), as checked at intake: an order that names who may take it first
+-- is stored only with it. NULL for an order open to everyone.
+ALTER TABLE signed_offers ADD COLUMN publication_signature TEXT;
+
+-- #4810 — orders the maker withdrew from the book
+-- (`WithdrawSignedOfferPublication`). Final: the order itself is dropped,
+-- only its hash and the time stay, and the book refuses the order and its
+-- consent from then on. Chain-scoped, so a fresh Diamond (a new signing
+-- domain, where no old signature verifies) starts without them.
+CREATE TABLE IF NOT EXISTS signed_offer_withdrawals (
+  chain_id     INTEGER NOT NULL,
+  order_hash   TEXT    NOT NULL,
+  withdrawn_at INTEGER NOT NULL,
+  PRIMARY KEY (chain_id, order_hash)
+);

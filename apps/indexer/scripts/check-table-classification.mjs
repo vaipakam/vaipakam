@@ -114,6 +114,12 @@ export const CLASSIFICATION = {
     class: 'born-off-chain',
     reason: 'which build of each service ran from when (#3921): seen as it ran, so no replay recreates it',
   },
+  signed_offer_withdrawals: {
+    class: 'born-off-chain',
+    reason:
+      'orders their makers withdrew from the book (#4810): final, so a restore must keep them, ' +
+      'or the old consent could list a withdrawn order again; no replay recreates them',
+  },
   failed_tx_range: {
     class: 'born-off-chain',
     reason: 'the failed-tx pass\'s checkpoints, gaps, audit windows and replaced ranges (#3918), kept with the records they describe',

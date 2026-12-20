@@ -1365,6 +1365,7 @@ For each table:
    and `failed_tx_range` (absent from pre-#3918 archives),
    `service_build_history` (absent from pre-#3921 archives), and
    `service_errors` and `service_error_hours` (absent from pre-#3922
+   archives), and `signed_offer_withdrawals` (absent from pre-#4810
    archives).
 
    > **The failed transaction record is restored, not replayed** (#3918).

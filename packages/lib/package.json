@@ -70,6 +70,10 @@
       "types": "./src/signedOfferSet.ts",
       "default": "./src/signedOfferSet.ts"
     },
+    "./signedOfferPublication": {
+      "types": "./src/signedOfferPublication.ts",
+      "default": "./src/signedOfferPublication.ts"
+    },
     "./loanClockSnapshot": {
       "types": "./src/loanClockSnapshot.ts",
       "default": "./src/loanClockSnapshot.ts"

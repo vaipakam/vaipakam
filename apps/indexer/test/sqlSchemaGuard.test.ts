@@ -35,6 +35,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
 import { LAST_EVENT_SET, LAST_EVENT_UPSERT_SET } from '../src/lastEvent';
+import { signedOfferPublicSql } from '../src/signedOfferPublic';
 
 const MIGRATIONS_DIR = new URL('../migrations/', import.meta.url);
 const SRC_DIR = new URL('../src/', import.meta.url);
@@ -81,7 +82,11 @@ function extractPreparedSql(): Extracted[] {
         .split('${LAST_EVENT_SET}')
         .join(LAST_EVENT_SET)
         .split('${LAST_EVENT_UPSERT_SET}')
-        .join(LAST_EVENT_UPSERT_SET);
+        .join(LAST_EVENT_UPSERT_SET)
+        // #4810 — the signed book's one publication rule, called with a
+        // literal table alias, is expanded the same way, so every read that
+        // applies it stays checked whole against the schema.
+        .replace(/\$\{signedOfferPublicSql\('(\w*)'\)\}/g, (_, alias: string) => signedOfferPublicSql(alias));
       out.push({ file: f, sql, interpolated: sql.includes('${') });
     }
   }

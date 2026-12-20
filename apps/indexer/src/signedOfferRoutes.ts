@@ -59,11 +59,20 @@ import { NO_COLLECTION, canonicalOrderJson, signedOfferColumns } from '@vaipakam
 import { canonicalPlacementJson, placementProblem, type SignedOfferPlacement } from '@vaipakam/lib/signedOfferSet';
 import { makerStandings } from './termsStanding';
 import { signedOfferPublicSql } from './signedOfferPublic';
+import { checkPublicationSignature } from './signedOfferConsent';
+import { needsPublicationConsent } from '@vaipakam/lib/signedOfferPublication';
 import { UNKNOWN_POSITION, lastEventBinds, readPosition, type RowPosition } from './lastEvent';
 
 /** A signed offer: the order struct and its signature, which for a smart
- *  account (ERC-6492) can run to a few kilobytes (#2756). */
-export const MAX_SIGNED_OFFER_BODY_BYTES = 16 * 1024;
+ *  account (ERC-6492) can run to a few kilobytes (#2756), and since #4810 the
+ *  maker's publication consent, which can be as long again. Two signatures at
+ *  the shared cap (4 KB each, 8 KB as hex) beside a full order and a 33-order
+ *  set placement fit. */
+export const MAX_SIGNED_OFFER_BODY_BYTES = 24 * 1024;
+
+/** The fields a POST body may carry (#4810): the chain, the order, its
+ *  signature, a set placement, and the maker's publication consent. */
+const POST_BODY_FIELDS: ReadonlySet<string> = new Set(['chainId', 'order', 'signature', 'set', 'publication']);
 
 /** Open CORS. `no-store` (Codex #1145 r8 P3) — the desk's mutation flows
  *  (gasless post / cancel / fill) invalidate their react-query caches and
@@ -80,7 +89,7 @@ function corsHeaders(): HeadersInit {
   };
 }
 
-function jsonResponse(body: unknown, status = 200): Response {
+export function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
@@ -90,7 +99,7 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-function chainConfig(env: Env, chainId: number): ChainConfig | undefined {
+export function chainConfig(env: Env, chainId: number): ChainConfig | undefined {
   try {
     return getChainConfigs(env).find((c) => c.id === chainId);
   } catch {
@@ -741,6 +750,14 @@ export async function handleSignedOfferPost(
   }
   const b = body as Record<string, unknown>;
 
+  // #4810 — the body carries exactly these fields. Anything else is refused
+  // by name, never ignored: the book never receives or stores a taker list
+  // or a proof (only the list's root is signed), so an upload carrying one,
+  // or any field this route does not read, is a client mistake to surface.
+  for (const key of Object.keys(b)) {
+    if (!POST_BODY_FIELDS.has(key)) return jsonResponse({ error: 'unexpected-field', field: key }, 400);
+  }
+
   if (
     typeof b.chainId !== 'number' ||
     !Number.isInteger(b.chainId) ||
@@ -852,6 +869,66 @@ export async function handleSignedOfferPost(
       : jsonResponse({ error: 'signature-check-unavailable' }, 503);
   }
   const accepted = (status: 200 | 201) => jsonResponse({ chainId, orderHash }, status);
+
+  // #4810 — a withdrawal is final for its order: the book keeps only the
+  // order's hash and the time, and takes neither the order nor its consent
+  // again, so an old consent cannot list it a second time.
+  try {
+    const withdrawn = await env.DB.prepare(
+      `SELECT withdrawn_at FROM signed_offer_withdrawals WHERE chain_id = ? AND order_hash = ?`,
+    )
+      .bind(chainId, orderHash)
+      .first<{ withdrawn_at: number }>();
+    if (withdrawn) {
+      return jsonResponse(
+        {
+          error: 'publication-withdrawn',
+          withdrawnAt: withdrawn.withdrawn_at,
+          message: 'The maker withdrew this order from the book. To list again, sign a new order.',
+        },
+        409,
+      );
+    }
+  } catch (err) {
+    console.error('[signedOfferRoutes] withdrawal lookup failed', redactedError(err));
+    return jsonResponse({ error: 'lookup-failed' }, 500);
+  }
+
+  // #4810 — an order that names who may take it first is kept only with the
+  // maker's own consent to list it from its open time (a signature over the
+  // order hash, `PublishSignedOffer`), checked against the order's signer on
+  // this chain. Holding a link gives anyone the whole signed order, so the
+  // upload alone never publishes it. An order open to everyone needs none
+  // and carries none.
+  let publicationSignature: Hex | null = null;
+  if (needsPublicationConsent(order)) {
+    if (b.publication === undefined || b.publication === null) {
+      return jsonResponse(
+        {
+          error: 'publication-consent-missing',
+          message: 'This order names who may take it first. The book lists it only with the maker’s signed consent.',
+        },
+        400,
+      );
+    }
+    const consent = await checkPublicationSignature(
+      'PublishSignedOffer',
+      b.publication,
+      chain.rpc,
+      chainId,
+      chain.diamond as Address,
+      order.signer as Address,
+      orderHash,
+      signatureChecker,
+      accountCodeReader,
+    );
+    if (!consent.ok) {
+      return jsonResponse(consent.message === undefined ? { error: consent.error } : { error: consent.error, message: consent.message }, consent.status);
+    }
+    publicationSignature = consent.signature;
+  } else if (b.publication !== undefined && b.publication !== null) {
+    return jsonResponse({ error: 'publication-not-needed' }, 400);
+  }
 
   // Idempotent re-post: the order hash binds every field, so an existing row
   // IS this order. An ACTIVE row returns 200 without being touched, a
@@ -1059,10 +1136,10 @@ export async function handleSignedOfferPost(
          asset_type, collateral_asset_type,
          interest_rate_bps, interest_rate_bps_max,
          amount, amount_max, collateral_amount, collateral_amount_max,
-         fill_mode, expires_at, deadline, nonce, public_from,
+         fill_mode, expires_at, deadline, nonce, public_from, publication_signature,
          status, filled_amount, created_at, updated_at, offer_set,
          last_event_block, last_event_tx_index, last_event_log_index)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?)`,
     )
       .bind(
         chainId,
@@ -1087,6 +1164,7 @@ export async function handleSignedOfferPost(
         columns.deadline,
         columns.nonce,
         columns.public_from,
+        publicationSignature,
         // '0' on a fresh order; the observed on-chain cumulative when the
         // ingest gate saw a live below-ceiling remainder (Codex #1145 r7).
         initialFilledAmount,
@@ -1227,7 +1305,11 @@ export async function handleSignedOffersGet(
   // cap silently drops lower-priority depth, which is fine for a
   // top-of-book ladder but must never hide a maker's OWN cancellable
   // orders behind other makers' depth. A signer-scoped read returns
-  // that wallet's rows regardless of book position.
+  // that wallet's rows regardless of book position, but only the PUBLIC
+  // ones (#4810): an order still held for a named wallet or a list is left
+  // out of every read, signer-scoped included, since anyone can name a
+  // signer. The maker reaches a held order by its hash (the status read
+  // and the withdrawal), never through this list.
   const signerRaw = url.searchParams.get('signer');
   const signer =
     signerRaw !== null && /^0x[0-9a-fA-F]{40}$/.test(signerRaw)
@@ -1258,7 +1340,7 @@ export async function handleSignedOffersGet(
             ${signer !== null ? 'AND signer = ?' : ''}
             AND (expires_at = 0 OR expires_at > ?)
             AND (deadline = 0 OR deadline > ?)
-            ${signer !== null ? '' : `AND ${signedOfferPublicSql('', '?')}`}
+            AND ${signedOfferPublicSql('')}
           ORDER BY ${orderBy}, created_at ASC, order_hash
           LIMIT ?`,
       )
@@ -1272,9 +1354,6 @@ export async function handleSignedOffersGet(
             ...(signer !== null ? [signer] : []),
             now,
             now,
-            // #4810 — the shared book leaves out an order not yet open to
-            // anyone; the maker's own read lists it.
-            ...(signer !== null ? [] : [now]),
             // One past the cap so truncation is DETECTED, not guessed
             // (#1247 PAG-011 — the slice below keeps the cap; the flag
             // tells clients depth was dropped).
@@ -1298,7 +1377,7 @@ export async function handleSignedOffersGet(
           ${signer !== null ? 'AND signer = ?' : ''}
           AND (expires_at = 0 OR expires_at > ?)
           AND (deadline = 0 OR deadline > ?)
-          ${signer !== null ? '' : `AND ${signedOfferPublicSql('', '?')}`}`,
+          AND ${signedOfferPublicSql('')}`,
     )
       .bind(
         ...[
@@ -1309,7 +1388,6 @@ export async function handleSignedOffersGet(
           ...(signer !== null ? [signer] : []),
           now,
           now,
-          ...(signer !== null ? [] : [now]),
         ],
       )
       .first<{ n: number }>();

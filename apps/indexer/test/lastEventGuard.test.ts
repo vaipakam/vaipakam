@@ -63,6 +63,7 @@ const CLASSIFICATION: Record<string, Classification> = {
   prepay_listings: EVENT_ROW,
   loan_participants: EVENT_ROW,
   signed_offers: EVENT_ROW,
+  signed_offer_withdrawals: BORN_OFF_CHAIN,
   keeper_commitment_reconciled: EVENT_ROW,
   recycle_chain_reported: EVENT_ROW,
   recycle_prelaunch: EVENT_ROW,

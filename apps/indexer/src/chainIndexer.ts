@@ -123,6 +123,7 @@ import {
 import {
   refreshMarketSummaries,
   MARKET_SWEEP_CURSOR_KIND,
+  MARKET_SWEEP_CHAIN_TIME_KIND,
 } from './marketSummary';
 import {
   materializeNotifications,
@@ -976,16 +977,29 @@ async function sweepMarketSummaries(
     // that skip this one-time full recompute in the common case — a
     // failed seed is harmless because this fallback still corrects it.
     const since = sweepRow === null ? 0 : Math.max(0, sweepRow.last_block - 60);
-    await refreshMarketSummaries(env.DB, chainId, since, nowSec);
-    await env.DB.prepare(
-      `INSERT INTO indexer_cursor (chain_id, kind, last_block, updated_at)
+    // #4810 — the chain-time half: a held signed order joins its market when
+    // the chain's indexed time reaches its open time. Missing watermark →
+    // from 0, the same backstop; no indexed time yet → an empty window.
+    const [chainSweepRow, chainTimeRow] = await Promise.all([
+      env.DB.prepare(`SELECT last_block FROM indexer_cursor WHERE chain_id = ? AND kind = ?`)
+        .bind(chainId, MARKET_SWEEP_CHAIN_TIME_KIND)
+        .first<{ last_block: number }>(),
+      env.DB.prepare(`SELECT last_block FROM indexer_cursor WHERE chain_id = ? AND kind = ?`)
+        .bind(chainId, INGESTED_BEFORE_TIME_KIND)
+        .first<{ last_block: number }>(),
+    ]);
+    const chainSince = chainSweepRow === null ? 0 : chainSweepRow.last_block;
+    const chainNow = chainTimeRow === null ? chainSince : Math.max(chainSince, chainTimeRow.last_block);
+    await refreshMarketSummaries(env.DB, chainId, since, nowSec, chainSince, chainNow);
+    const advance = `INSERT INTO indexer_cursor (chain_id, kind, last_block, updated_at)
        VALUES (?, ?, ?, ?)
        ON CONFLICT (chain_id, kind) DO UPDATE SET
          last_block = excluded.last_block,
-         updated_at = excluded.updated_at`,
-    )
-      .bind(chainId, MARKET_SWEEP_CURSOR_KIND, nowSec, nowSec)
-      .run();
+         updated_at = excluded.updated_at`;
+    await env.DB.batch([
+      env.DB.prepare(advance).bind(chainId, MARKET_SWEEP_CURSOR_KIND, nowSec, nowSec),
+      env.DB.prepare(advance).bind(chainId, MARKET_SWEEP_CHAIN_TIME_KIND, chainNow, nowSec),
+    ]);
   } catch (err) {
     console.error('[chainIndexer] market_summary sweep failed', redactedError(err));
   }

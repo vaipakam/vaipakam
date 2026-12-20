@@ -120,6 +120,9 @@ export const BORN_OFF_CHAIN_TABLES = new Set([
   // noted as each request failed.
   'service_errors',
   'service_error_hours',
+  // #4810 (migration 0161) — the orders their makers withdrew. Final, so a
+  // restore must keep them or an old consent could list one again.
+  'signed_offer_withdrawals',
 ]);
 // Archived as a restore-performance optimisation ONLY. The runbook's
 // default treatment for these is §6 clear-and-replay from chain — a
@@ -196,6 +199,7 @@ const ERA_GATED_TABLES = {
   service_build_history: 'migration 0126 (#3921)',
   service_errors: 'migration 0131 (#3922)',
   service_error_hours: 'migration 0131 (#3922)',
+  signed_offer_withdrawals: 'migration 0161 (#4810)',
 };
 
 // Live column sets for the born-off-chain tables (Codex #1484 r13):
@@ -259,6 +263,9 @@ const REQUIRED_TABLE_COLUMNS = {
     // named wallet or a list, so an archive must carry it, and the row check
     // compares it with the order.
     'public_from',
+    // #4810 (migration 0161): the maker's consent to publish a reserved
+    // order. Kept with the order it publishes.
+    'publication_signature',
   ],
   // The decoded error and explanation are the point of the record; without
   // them a restored row says only that something failed.
@@ -279,6 +286,9 @@ const REQUIRED_TABLE_COLUMNS = {
   // cannot be tied to what the user saw.
   service_errors: ['id', 'service', 'method', 'route', 'status', 'reference', 'reference_source', 'build', 'version_id', 'at'],
   service_error_hours: ['service', 'hour_start', 'failures'],
+  // The withdrawal time is what the status read reports; the key is what
+  // refuses the order again.
+  signed_offer_withdrawals: ['chain_id', 'order_hash', 'withdrawn_at'],
 };
 
 // TRUSTED primary keys for the born-off-chain tables, from the same
@@ -305,6 +315,7 @@ const TRUSTED_PRIMARY_KEYS = {
   service_build_history: ['service', 'seen_at', 'build'],
   service_errors: ['id'],
   service_error_hours: ['service', 'hour_start'],
+  signed_offer_withdrawals: ['chain_id', 'order_hash'],
 };
 
 // Every OTHER uniqueness the schema declares on a born-off-chain table,
@@ -329,6 +340,9 @@ const SIGNATURE_SHAPE = /^0x(?:[0-9a-fA-F]{128}|[0-9a-fA-F]{130})$/;
 const TRUSTED_COLUMN_SHAPES = {
   loan_orphans: { move_id: UUID_SHAPE },
   signed_offers: { order_hash: HASH_SHAPE, signer: ADDRESS_SHAPE, signature: SIGNATURE_SHAPE },
+  // The withdrawal route (apps/indexer/src/signedOfferPublicationRoutes.ts)
+  // stores the order hash lowercased, as the book does.
+  signed_offer_withdrawals: { order_hash: HASH_SHAPE },
   // The write route (apps/indexer/src/failedTx.ts) stores these lowercased
   // and in these shapes, and refuses any other.
   failed_tx: { tx_hash: HASH_SHAPE, block_hash: HASH_SHAPE, diamond: ADDRESS_SHAPE, sender: ADDRESS_SHAPE, contract: ADDRESS_SHAPE },

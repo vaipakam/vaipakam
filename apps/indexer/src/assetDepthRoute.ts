@@ -73,7 +73,7 @@ export async function handleAssetDepth(req: Request, env: Env): Promise<Response
                     AND r.asset_type = 0 AND r.collateral_asset_type = 0
                     AND (r.expires_at = 0 OR r.expires_at > ?5)
                     AND (r.deadline = 0 OR r.deadline > ?5)
-                    AND ${signedOfferPublicSql('r', '?5')}) AS signed_replay_pending
+                    AND ${signedOfferPublicSql('r')}) AS signed_replay_pending
            FROM indexer_cursor c
           WHERE c.chain_id = ?2 AND c.kind = ?3`,
       ).bind(INGESTED_BEFORE_TIME_KIND, chainId, CURSOR_KIND, lendingAsset, judgedFloor),
@@ -95,7 +95,7 @@ export async function handleAssetDepth(req: Request, env: Env): Promise<Response
             AND asset_type = 0 AND collateral_asset_type = 0
             AND (expires_at = 0 OR expires_at > ?3)
             AND (deadline = 0 OR deadline > ?3)
-            AND ${signedOfferPublicSql('', '?3')}
+            AND ${signedOfferPublicSql('')}
           LIMIT ?4`,
       ).bind(chainId, lendingAsset, judgedFloor, OFFER_READ_CAP + 1),
     ]);

@@ -458,7 +458,7 @@ const SIGNED_OFFER_COLUMNS = [
   'offer_type', 'lending_asset', 'collateral_asset', 'duration_days',
   'asset_type', 'collateral_asset_type', 'interest_rate_bps', 'interest_rate_bps_max',
   'amount', 'amount_max', 'collateral_amount', 'collateral_amount_max',
-  'fill_mode', 'expires_at', 'deadline', 'nonce', 'public_from',
+  'fill_mode', 'expires_at', 'deadline', 'nonce', 'public_from', 'publication_signature',
   'status', 'filled_amount', 'created_at', 'updated_at', 'offer_set',
 ];
 /** A well-formed order in wire form, and the row the indexer route stores
@@ -490,6 +490,7 @@ function signedOfferRow(over = {}, order = signedOrder()) {
     chain_id: 84532, order_hash: `0x${'b'.repeat(64)}`,
     order_json: canonicalOrderJson(order), signature: `0x${'D'.repeat(130)}`,
     ...signedOfferColumns(order),
+    publication_signature: null,
     status: 'filled', filled_amount: '1000', created_at: 10, updated_at: 20, offer_set: null,
     ...over,
   };

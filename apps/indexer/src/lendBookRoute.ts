@@ -232,7 +232,7 @@ export async function handleLendBook(req: Request, env: Env): Promise<Response> 
                     AND r.asset_type = 0 AND r.collateral_asset_type = 0
                     AND (r.expires_at = 0 OR r.expires_at > ?7)
                     AND (r.deadline = 0 OR r.deadline > ?7)
-                    AND ${signedOfferPublicSql('r', '?7')}) AS signed_replay_pending
+                    AND ${signedOfferPublicSql('r')}) AS signed_replay_pending
            FROM indexer_cursor c
           WHERE c.chain_id = ?3 AND c.kind = ?4`,
       ).bind(BOOK_SEED_CURSOR_KIND, INGESTED_BEFORE_TIME_KIND, chainId, CURSOR_KIND, lendingAsset, collateralAsset, judgedFloor),
@@ -269,7 +269,7 @@ export async function handleLendBook(req: Request, env: Env): Promise<Response> 
             AND asset_type = 0 AND collateral_asset_type = 0
             AND (expires_at = 0 OR expires_at > ?4)
             AND (deadline = 0 OR deadline > ?4)
-            AND ${signedOfferPublicSql('', '?4')}
+            AND ${signedOfferPublicSql('')}
           LIMIT ?5`,
       ).bind(chainId, lendingAsset, collateralAsset, judgedFloor, OFFER_READ_CAP + 1),
     ]);
