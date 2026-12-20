@@ -1926,6 +1926,34 @@ describe('statement rows: collateral swap (#4191)', () => {
   });
 });
 
+describe('statement rows: basket swap-to-repay (#4537 C3b)', () => {
+  const settled = (kind: number, tx: string) =>
+    ev('BasketRepaySettled', { kind, proceeds: '1300', principalPaid: '1000', interestPaid: '100', lenderPaid: '1090', treasuryShare: '10', borrowerSurplus: '200', holder: BORROWER }, { tx });
+
+  it('states the principal, the interest with its treasury share, and the extra held for the borrower', () => {
+    const tx = '0x' + '5'.repeat(64);
+    const lender = buildStatement(input(LENDER, [settled(4, tx)])).rows;
+    expect(lender.map((r) => [r.rule, r.amount, r.direction])).toEqual([
+      ['BasketRepaySettled.principalPaid', '1000', 'in'],
+      ['BasketRepaySettled.interestPaid', '100', 'in'],
+    ]);
+    expect(lender.find((r) => r.rule === 'BasketRepaySettled.interestPaid')!.fee).toBe('10');
+    const borrower = buildStatement(input(BORROWER, [settled(5, tx)])).rows;
+    expect(borrower.map((r) => [r.rule, r.amount, r.direction])).toEqual([
+      ['BasketRepaySettled.principalPaid', '1000', 'out'],
+      ['BasketRepaySettled.interestPaid', '100', 'out'],
+      ['BasketRepaySettled.borrowerSurplus', '200', 'in'],
+    ]);
+  });
+
+  it('states the interest once when the same payment carries a LoanInterestPaid', () => {
+    const tx = '0x' + '6'.repeat(64);
+    const rows = buildStatement(input(LENDER, [ev('LoanInterestPaid', { asset: USDC, gross: '100' }, { tx }), settled(5, tx)])).rows;
+    expect(rows.filter((r) => r.rule === 'LoanInterestPaid.gross')).toHaveLength(0);
+    expect(rows.filter((r) => r.rule === 'BasketRepaySettled.interestPaid').map((r) => r.amount)).toEqual(['100']);
+  });
+});
+
 describe('statement rows: basket sales (#4537 part E)', () => {
   it('states a basket reduce’s interest once: from LoanInterestPaid when it is in the same transaction', () => {
     const tx = '0x' + '4'.repeat(64);
@@ -1936,10 +1964,10 @@ describe('statement rows: basket sales (#4537 part E)', () => {
     expect(withPaid.filter((r) => r.rule === 'BasketReduceSettled.interestPaid')).toHaveLength(0);
   });
 
-  it('names the debt a terminal basket sale settled as a gap, and keeps the lender’s stated receipt', () => {
-    const e = ev('BasketSaleSettled', { kind: 1, debt: '1100', need: '1100', proceeds: '1200', lenderPaid: '1080', handlingFee: '10', keeperBonus: '5', borrowerExtra: '85', keeper: BUYER, asset: USDC });
+  it('states the debt a terminal basket sale settled as the lender’s receipt plus the treasury’s interest cut, and keeps the lender’s stated receipt', () => {
+    const e = ev('BasketSaleSettled', { kind: 1, debt: '1100', need: '1100', proceeds: '1200', lenderPaid: '1080', handlingFee: '10', treasuryInterest: '20', keeperBonus: '5', borrowerExtra: '85', keeper: BUYER, holder: BORROWER, asset: USDC });
     const debt = buildStatement(input(BORROWER, [e])).rows.find((r) => r.rule === 'BasketSaleSettled.debtPaid')!;
-    expect(debt.amount).toBeNull();
+    expect(debt.amount).toBe('1100');
     expect(buildStatement(input(LENDER, [e])).rows.find((r) => r.rule === 'BasketSaleSettled.lenderPaid')!.amount).toBe('1080');
   });
 
