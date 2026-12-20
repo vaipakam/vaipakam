@@ -1,4 +1,4 @@
-## Keeper — the collection run for an allowed side (PR #TBD)
+## Keeper — the collection run for an allowed side (PR #4760)
 
 A holder can now allow anyone to run their side's collection once the loan is repaid (#4736). The keeper backs that step as step 9 of its protocol upkeep pass. It reads the indexer's record of each allowance, and for a repaid loan whose allowance is still in force and whose claim nobody has taken yet, it calls the run. The payout is the holder's ordinary claim, paid into the holder's own vault. The keeper names no recipient, moves no value of its own and is paid nothing.
 
