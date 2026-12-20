@@ -215,7 +215,8 @@ export function InstantBorrow({
     <section className="match">
       <b>Compare instant routes</b>
       <p>
-        Check Auto-lend and pro-rata orders for your chosen term. No keeper needed.{' '}
+        Check Auto-lend and pro-rata orders for your chosen term. A combined route needs one exact direct order,
+        one slot and wallet collateral.{' '}
         {valid
           ? 'This uses your full collateral entry.'
           : 'Choose a date and enter the amount, collateral and maximum APR.'}
@@ -318,8 +319,8 @@ function InstantReview({
           ))}
           {q.fills.length > 1 && (
             <p>
-              Weighted APR {pct(q.apr)}. Each loan has its own rate cap. Both open together as separate borrowings
-              or neither opens.
+              Weighted APR {pct(q.apr)}. Each loan has its own rate cap. Sign the direct order separately. Both
+              loans open in one transaction or neither opens. Manage them individually unless grouped.
             </p>
           )}
           <dl>
@@ -359,6 +360,7 @@ function InstantReview({
             reduces interest.
           </p>
           {!directFirst && alternative}
+          {q.direct?.review.warning && <p role="alert">{q.direct.review.warning}</p>}
           {!q.gate && <GateNotice />}
           <p className="risk">
             All or nothing. Available vault funds are used first, so the split can change. Up to{' '}

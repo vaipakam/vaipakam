@@ -20,6 +20,9 @@ import { batchAbi } from './claimPlan.ts'
 import {
   clients,
   type Offer,
+  prepare,
+  acceptanceData,
+  signAcceptance,
   pairId,
   diamond,
   marketAccess,
@@ -312,10 +315,20 @@ async function best(s: Context, k: Key, t: Terms, until: bigint, fee: bigint[]) 
   let attempts = 0
   if (sorted.length > 1) {
     outer: for (const [i, first] of sorted.entries()) {
-      if (first.fill.amount >= t.amount) continue
       for (const next of sorted.slice(i + 1)) {
         if (first.fill.amount + next.fill.amount < t.amount) continue
-        if (!first.source.offerId && !next.source.offerId && isAddressEqual(first.source.owner, next.source.owner))
+        if (!!first.source.offerId === !!next.source.offerId) continue
+        const direct = first.source.offerId ? first : next
+        const order = t.orders?.find((o) => BigInt(o.id) === direct.source.offerId)
+        if (
+          !order ||
+          order.filled ||
+          order.days !== t.days ||
+          order.direct !== direct.fill.amount ||
+          order.direct >= t.amount ||
+          order.collateral !== direct.fill.collateral ||
+          order.rate !== Number(direct.fill.rateBps)
+        )
           continue
         if (++attempts > 16) break outer
         const list = [first.source, next.source]
@@ -324,7 +337,7 @@ async function best(s: Context, k: Key, t: Terms, until: bigint, fee: bigint[]) 
           k,
           t,
           list,
-          [first.fill.amount, t.amount - first.fill.amount],
+          first.source.offerId ? [order.direct, t.amount - order.direct] : [t.amount - order.direct, order.direct],
           until,
           fee,
         ).catch(() => undefined)
@@ -363,6 +376,11 @@ async function previewPlan(
     const leg = { ...t, amount, collateral }
     const p = await s.read<Preview>('previewBorrowInstant', ...instantArgs(leg, source, until), k.account)
     const q = fullQuote(leg, p)
+    if (source.offerId && sources.length > 1) {
+      const o = t.orders?.find((o) => BigInt(o.id) === source.offerId)
+      if (!o || o.direct !== amount || o.collateral !== collateral || o.days !== t.days || q?.rate !== o.rate)
+        return
+    }
     if (!q || (sources.length > 1 && q.vault) || !(await eligible(s, k, t, source, p[0][0]))) return
     vault += q.vault
     wallet += q.wallet
@@ -412,11 +430,49 @@ export async function quoteInstant(
     q.fills.map((f) => s.read<[number, { outside: boolean }]>('rateWarnings', s.loan, BigInt(t.days), f.rateBps)),
   )
   if (warnings.some(([mask, band]) => Boolean(mask) !== band.outside)) throw Error('Rate warning unavailable.')
-  const digest = json([q, ltv, warnings, access.gate, gasLimit])
+  const index = sources.length === 2 ? sources.findIndex((x) => x.offerId) : -1
+  let direct
+  if (index >= 0) {
+    const take = t.orders!.find((o) => BigInt(o.id) === sources[index].offerId)!
+    const { review, offer } = await prepare(
+      {
+        pair: t.pair,
+        take,
+        lend: false,
+        amount: take.direct,
+        collateral: take.collateral,
+        days: take.days,
+        rate: take.rate,
+      },
+      k.account,
+      k.provider,
+    )
+    if (
+      !offer ||
+      review.stop ||
+      review.setup ||
+      review.allowance !== allowance ||
+      review.band.outside !== warnings[index][1].outside
+    )
+      throw Error('Direct order changed. Check again.')
+    direct = { review, offer, index }
+  }
+  const digest = json([
+    q,
+    ltv,
+    warnings,
+    access.gate,
+    gasLimit,
+    direct?.review.digest,
+    direct?.review.gate,
+    direct?.review.cap,
+    direct?.review.warning,
+  ])
   await s.guard()
   return {
     k,
     t,
+    direct,
     source: sources[0],
     limited,
     until,
@@ -495,6 +551,8 @@ export async function executeInstant(q: InstantQuote, ack: boolean, progress: Pr
     ),
   )
   const multi = calls.length > 1
+  const signed = q.direct && acceptanceData(await signAcceptance(q.direct.review, q.direct.offer, until, progress))
+  if (signed) await check(q.wallet)
   const tx = multi
     ? {
         account,
@@ -503,7 +561,11 @@ export async function executeInstant(q: InstantQuote, ack: boolean, progress: Pr
         functionName: 'multicall',
         args: [
           strictCalls(
-            calls.map((args) => encodeFunctionData({ abi: instant as Abi, functionName: 'borrowInstant', args })),
+            calls.map((args, i) =>
+              signed && i === q.direct?.index
+                ? signed
+                : encodeFunctionData({ abi: instant as Abi, functionName: 'borrowInstant', args }),
+            ),
           ),
         ],
       }
@@ -514,14 +576,16 @@ export async function executeInstant(q: InstantQuote, ack: boolean, progress: Pr
   if (gas > q.gasLimit) throw Error('The route exceeds the instant gas limit.')
   const { request, result } = await client.simulateContract({ ...tx, gas })
   const simulated = multi
-    ? (result as { success: boolean; returnData: Hex }[]).map((r) => {
+    ? (result as { success: boolean; returnData: Hex }[]).map((r, i) => {
         if (!r.success) throw Error('Could not verify the entire route.')
+        if (i === q.direct?.index) return undefined
         return decodeFunctionResult({ abi: instant as Abi, functionName: 'borrowInstant', data: r.returnData })
       })
     : [result]
   if (
     simulated.length !== calls.length ||
     simulated.some((r, i) => {
+      if (i === q.direct?.index) return false
       const [, fills] = r as [bigint, Fill[]]
       const f = q.fills[i]
       return (
@@ -560,14 +624,34 @@ export async function executeInstant(q: InstantQuote, ack: boolean, progress: Pr
   }).filter((e) => isAddressEqual(e.address, diamond))
   const loans = events.filter((e) => e.eventName === 'InstantLoanOpened').map((e) => e.args)
   const summaries = events.filter((e) => e.eventName === 'InstantBorrowed').map((e) => e.args)
-  const fromWallet = summaries.reduce((sum, r) => sum + r.fromWallet, 0n)
+  let fromWallet = summaries.reduce((sum, r) => sum + r.fromWallet, 0n)
+  if (q.direct) {
+    const { index, offer } = q.direct
+    const accepted = parseEventLogs({
+      abi: parseAbi([
+        'event OfferAccepted(uint256 indexed offerId,address indexed acceptor,uint256 loanId,uint256 matchAmount,uint256 newAmountFilled,bool newAccepted)',
+      ]),
+      logs: r.logs,
+    }).filter(
+      (e) =>
+        isAddressEqual(e.address, diamond) &&
+        e.args.offerId === offer.id &&
+        isAddressEqual(e.args.acceptor, account),
+    )
+    const f = q.fills[index]
+    if (accepted.length !== 1 || accepted[0].args.matchAmount !== f.amount)
+      throw Error('Check the accepted order in Portfolio before retrying.')
+    loans.splice(index, 0, { ...f, loanId: accepted[0].args.loanId, borrowingId: 0n })
+    fromWallet += f.collateral
+  }
   if (
     loans.length !== calls.length ||
-    summaries.length !== calls.length ||
+    summaries.length !== 1 ||
     new Set(loans.map((l) => l.loanId)).size !== calls.length ||
     fromWallet > q.wallet ||
     loans.some((l, i) => {
-      const r = summaries[i],
+      if (i === q.direct?.index) return !l.loanId
+      const r = summaries[0],
         f = q.fills[i]
       return (
         !l.loanId ||
@@ -586,6 +670,14 @@ export async function executeInstant(q: InstantQuote, ack: boolean, progress: Pr
   )
     throw Error('Transaction mined. Verify the loans in Portfolio before retrying.')
   record.clear(hash)
-  confirmed(account, diamond, hash, r, 'borrowInstant', multi ? loans.map((l) => l.loanId) : loans[0].loanId)
+  confirmed(
+    account,
+    diamond,
+    hash,
+    r,
+    'borrowInstant',
+    loans.map((l) => l.loanId),
+    q.sources.flatMap((x) => (x.offerId ? [x.offerId] : [])),
+  )
   return { ...loans[0], loans, fromWallet, collateral: t.collateral }
 }

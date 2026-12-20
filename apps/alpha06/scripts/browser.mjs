@@ -403,8 +403,9 @@ export async function visit(
         await click('Confirm in wallet')
         await see(/Transaction confirmed/)
         await click('Reserves', dialog)
-        await click('Use estimated shortfall', dialog)
-        assert.ok(Number(await dialog.locator('input[inputmode=decimal]').inputValue()) > 0)
+        await see(/Even with your full wallet balance/, dialog)
+        assert.ok(await btn('Use available wallet balance', dialog).isDisabled())
+        assert.ok(await btn('Review deposit', dialog).isDisabled())
         await width()
         await close()
         await link('activity/alerts')
@@ -598,6 +599,35 @@ export async function visit(
         await see(/Opened loans #\d+ and #\d+/)
         assert.equal(tx.length, 2)
       },
+      async mixed() {
+        await mobile()
+        await click('Borrow', ticket)
+        await fill('200', '0.16')
+        await click('Check instant rate')
+        await see(/Weighted APR 5.25%/, dialog)
+        await see(/Auto-lend · Rule 8/, dialog)
+        await see(/Pro-rata order #/, dialog)
+        await width()
+        await agree('Borrow now')
+        await see(/Loans #.*opened/)
+        assert.equal(tx.length, 2)
+      },
+      async shortfall() {
+        await mobile()
+        await click('Automate', loanRow())
+        await see(/Shared target/, dialog)
+        await click('Prepare collateral deposit', dialog)
+        const amount = dialog.locator('input[inputmode=decimal]')
+        assert.ok(Number(await amount.inputValue()) > 0)
+        await width()
+        await click('Review deposit', dialog)
+        await see(/collateral reserve/, dialog)
+        assert.equal(tx.length, 0)
+        await click('Confirm in wallet', dialog)
+        await see(/Transaction confirmed/)
+        await see(/Covers estimate/, dialog)
+        assert.equal(tx.length, 2)
+      },
       async instant() {
         await mobile()
         await click('Borrow', ticket)
@@ -649,7 +679,7 @@ export async function visit(
           '/#/' +
           (stage === 'welcome'
             ? 'markets'
-            : ['post', 'request', 'createRule', 'atomic', 'rules', 'instant', 'returns'].includes(stage)
+            : ['post', 'request', 'createRule', 'atomic', 'rules', 'instant', 'mixed', 'returns'].includes(stage)
               ? market
               : 'portfolio'),
       )

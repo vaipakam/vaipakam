@@ -5,7 +5,8 @@ import { assets } from '../src/model.ts'
 import { refill } from '../src/rules.ts'
 import { snapshot, submit } from '../src/automationData.ts'
 import { clients, diamond, sender, type Position } from '../src/protocol.ts'
-export async function topUp(p: Position) {
+import type { Visit } from './direct.ts'
+export async function topUp(p: Position, visit: Visit) {
   const { account, provider } = p
   const { client } = clients(provider, account)
   await provider.request({ method: 'anvil_setBalance', params: [account, '0x10000000000000000'] } as never)
@@ -40,6 +41,7 @@ export async function topUp(p: Position) {
     { name: 'setStandingInstructions', args: [funded.b, 0n, cfg], label: 'Protect loan' },
     console.log,
   )
+  await visit('shortfall', p, { id: p.id })
   const short = await snapshot(p)
   assert.ok(short.cushion && short.cushion.gap > 0n)
   const { deposit, remaining } = refill(short.cushion.gap, short.funds[1].balance)

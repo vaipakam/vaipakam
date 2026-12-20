@@ -37,7 +37,15 @@ export function confirmations(account: string) {
 }
 
 // Base Sepolia only. Keep receipts in this tab, without persisting account history.
-export function confirmed(account: string, contract: string, hash: string, r: Receipt, method: string, id?: unknown) {
+export function confirmed(
+  account: string,
+  contract: string,
+  hash: string,
+  r: Receipt,
+  method: string,
+  id?: unknown,
+  orders: bigint[] = [],
+) {
   const key = account.toLowerCase()
   if (
     r.status !== 'success' ||
@@ -66,6 +74,9 @@ export function confirmed(account: string, contract: string, hash: string, r: Re
     (method === 'atomicBorrow' || method === 'repayGroup' || method === 'borrowInstant') && Array.isArray(id)
       ? id.map((id) => ({ kind: method === 'atomicBorrow' ? 'order' : 'loan', id }))
       : []
+  if (method === 'borrowInstant') {
+    for (const id of orders) changes.push({ kind: 'order', id })
+  }
   // SafeAppProvider keeps the chain hash on logs even when the receipt
   // itself is keyed by the Safe proposal. Indexers use the chain hash.
   hash = r.logs?.[0]?.transactionHash ?? hash
