@@ -29,6 +29,8 @@ import { Notice } from '../../shared/ui/Notice';
 
 const sameWallet = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const keyOf = (l: SharedList) => `${l.owner.toLowerCase()}:${l.listId}`;
+/** The signing time, read once when the owner signs (outside render). */
+const nowSec = () => Math.floor(Date.now() / 1000);
 
 function downloadList(s: SignedList): void {
   const blob = new Blob([listFileText(s)], { type: 'application/json' });
@@ -60,7 +62,13 @@ export function SharedLists() {
   const contacts = useContacts();
   const kept = useKeptLists();
   const [shown, setShown] = useState<string | null>(null);
-  const [draft, setDraft] = useState<{ base: KeptList | null; name: string; chosen: string[] } | null>(null);
+  // A draft belongs to the account that opened it: a list's id and version
+  // are its owner's, so another connected account never signs it. When the
+  // account changes the draft is set aside (and comes back if it returns).
+  const [held, setHeld] = useState<{ owner: string; base: KeptList | null; name: string; chosen: string[] } | null>(null);
+  const draft = held !== null && own !== null && sameWallet(held.owner, own.account) ? held : null;
+  const setDraft = (d: { base: KeptList | null; name: string; chosen: string[] } | null) =>
+    setHeld(d === null || own === null ? null : { ...d, owner: own.account });
   const [tried, setTried] = useState(false);
   const [signing, setSigning] = useState<'busy' | 'failed' | 'conflict' | null>(null);
 
@@ -81,8 +89,9 @@ export function SharedLists() {
       owner: own.account,
       version: (draft.base?.list.version ?? 0) + 1,
       wallets,
-      // Stamped again at signing; this one only lets the reader's rules run.
-      issuedAt: Math.floor(Date.now() / 1000),
+      // Stamped at signing (`nowSec`); the reader's rules do not depend on
+      // the time, so the draft is checked without reading the clock.
+      issuedAt: 0,
     };
     // The reader's own rules, applied before signing, so nothing is signed
     // that an importer would refuse.
@@ -98,7 +107,7 @@ export function SharedLists() {
     setSigning('busy');
     try {
       // The list names no network: the wallet signs on whichever it is on.
-      const issued: SharedList = { ...ready, issuedAt: Math.floor(Date.now() / 1000) };
+      const issued: SharedList = { ...ready, issuedAt: nowSec() };
       const signature = await signTypedDataFor(config, own.chainId, { account: own.account, ...sharedListTypedData(issued) });
       const s: SignedList = { list: issued, signature };
       // Refused when another tab kept this version or a newer one meanwhile:
