@@ -25,6 +25,7 @@
  *     entire path is no-op.
  */
 
+import { resolveSenderPool, senderForLoan } from './senderPool';
 import { isSendPastDeadline, queuedWallet, reportSendError } from './submissionQueue';
 import { attemptErrorReason } from './keeperSend';
 import {
@@ -439,8 +440,10 @@ export async function maybeAutonomousLiquidate(
   if (ATTEMPTED.has(key)) return false;
   ATTEMPTED.add(key);
 
-  const ctx = buildKeeperContext(env, chain, publicClient, { notAfterMs });
+  const ctx = buildKeeperContext(env, chain, publicClient, { notAfterMs, loanId: loanIdBig });
   if (!ctx) return false;
+  // #4783 — which wallet sends for this loan, by address (never a key).
+  console.log(`[keeper] loan=${loanId} chain=${chain.name} sender=${ctx.wallet.account?.address ?? 'unknown'}`);
 
   try {
     // Read the loan by field name (#2733). `liquidationLtvBpsAtInit` is the
@@ -1168,6 +1171,11 @@ export interface KeeperContextOptions {
   /** The fetch the wallet's requests go through — a pass that caps its
    *  requests passes its budget's (see subrequestBudget.ts). */
   readonly fetchFn?: typeof fetch;
+  /** #4783 — the loan this context sends for, given only by the HF
+   *  liquidation. With the sender pool on, the wallet signs with that loan's
+   *  sender (`senderForLoan`); otherwise, and for every other pass, with the
+   *  primary key. */
+  readonly loanId?: bigint;
 }
 
 export function buildKeeperContext(
@@ -1176,7 +1184,7 @@ export function buildKeeperContext(
   publicClient: PublicClient,
   opts: KeeperContextOptions,
 ): KeeperContext | null {
-  const { notAfterMs, fetchFn } = opts;
+  const { notAfterMs, fetchFn, loanId } = opts;
   if (!env.KEEPER_PRIVATE_KEY) return null;
   // The same call the gate makes, so a key that logged `start` cannot be
   // rejected here, and one rejected here cannot have logged `start`.
@@ -1185,9 +1193,12 @@ export function buildKeeperContext(
     console.error(`[keeper] KEEPER_PRIVATE_KEY ${resolved.problem}`);
     return null;
   }
-  const { account } = resolved;
-  // Queued (#2486): every pass signs with this one key, so its sends on
-  // this chain are admitted one at a time with a fresh nonce each.
+  // #4783 — a loan's sends go to its pool sender when the pool is on. The
+  // primary key must still be usable: it is the decider's key, and a keeper
+  // whose primary key is broken sends nothing at all.
+  const account = (loanId !== undefined ? senderForLoan(resolveSenderPool(env), loanId) : null) ?? resolved.account;
+  // Queued (#2486): each signing account's sends on this chain are admitted
+  // one at a time with a fresh nonce each, on its own queue.
   const wallet = queuedWallet(
     createWalletClient({
       account,

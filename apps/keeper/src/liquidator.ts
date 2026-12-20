@@ -29,7 +29,7 @@
  *      per-tick submit cap is hit, so a thinner cushion still gets
  *      first claim on the keeper's gas budget.
  *   5. Attempt `triggerLiquidation` (via `maybeAutonomousLiquidate`)
- *      up to `MAX_LIQUIDATIONS_PER_TICK`. Losing the race to another
+ *      up to the submit cap (`LIQ_MAX_SUBMITS_PER_TICK`, default 12). Losing the race to another
  *      keeper / MEV bot reverts the second tx — fine; the loan is
  *      liquidated either way.
  *
@@ -61,10 +61,40 @@ const SCAN_PAGE = 200n;
  *  HTTP body bounded while still folding a busy book into a handful of
  *  RPC roundtrips. */
 const HF_MULTICALL_CHUNK = 100;
-/** Hard cap on `triggerLiquidation` submissions per tick per chain —
- *  bounds the keeper EOA's gas budget so a sudden cluster of underwater
- *  loans can't burn the whole allowance in one cron pass. */
-const MAX_LIQUIDATIONS_PER_TICK = 12;
+/** Default cap on `triggerLiquidation` submissions per tick per chain —
+ *  bounds the keeper's gas spend so a sudden cluster of underwater loans
+ *  can't burn the whole allowance in one cron pass. #4783: the operator may
+ *  change it with `LIQ_MAX_SUBMITS_PER_TICK`, within
+ *  {@link MAX_LIQUIDATIONS_PER_TICK_CEILING}. */
+export const DEFAULT_LIQUIDATIONS_PER_TICK = 12;
+/** The highest cap the setting may give. Above it the keeper uses the
+ *  ceiling and says so: one run's sends are still bounded whatever is set. */
+export const MAX_LIQUIDATIONS_PER_TICK_CEILING = 100;
+
+/**
+ * #4783 — the per-chain, per-tick submit cap from `LIQ_MAX_SUBMITS_PER_TICK`.
+ * Unset is the default; a value that is not a positive whole number is the
+ * default; one above the ceiling is the ceiling. Each of the last two comes
+ * with a note the run logs. Pure.
+ */
+export function liquidationSubmitCap(raw: string | undefined): { cap: number; note?: string } {
+  const text = (raw ?? '').trim();
+  if (text === '') return { cap: DEFAULT_LIQUIDATIONS_PER_TICK };
+  if (!/^\d+$/.test(text) || Number(text) === 0) {
+    return {
+      cap: DEFAULT_LIQUIDATIONS_PER_TICK,
+      note: `LIQ_MAX_SUBMITS_PER_TICK is not a positive whole number, so the default ${DEFAULT_LIQUIDATIONS_PER_TICK} is used`,
+    };
+  }
+  const n = Number(text);
+  if (n > MAX_LIQUIDATIONS_PER_TICK_CEILING) {
+    return {
+      cap: MAX_LIQUIDATIONS_PER_TICK_CEILING,
+      note: `LIQ_MAX_SUBMITS_PER_TICK is above ${MAX_LIQUIDATIONS_PER_TICK_CEILING}, so ${MAX_LIQUIDATIONS_PER_TICK_CEILING} is used`,
+    };
+  }
+  return { cap: n };
+}
 /** HF below which the loan is autonomously liquidatable on-chain. Defined
  *  in `hfLine.ts`, which every pass that must agree on it imports. */
 export { HF_LIQUIDATION_THRESHOLD } from './hfLine';
@@ -381,11 +411,13 @@ async function liquidatePassForChain(
   // loans first when the submit cap is hit.
   atRisk.sort((a, b) => (a.hf < b.hf ? -1 : 1));
 
+  const { cap: submitCap, note: capNote } = liquidationSubmitCap(env.LIQ_MAX_SUBMITS_PER_TICK);
+  if (capNote) console.warn(`[keeper] liquidator chain=${chain.name} ${capNote}`);
   let submits = 0;
   for (const r of atRisk) {
-    if (submits >= MAX_LIQUIDATIONS_PER_TICK) {
+    if (submits >= submitCap) {
       console.log(
-        `[keeper] liquidator chain=${chain.name} submit cap reached (${MAX_LIQUIDATIONS_PER_TICK})`,
+        `[keeper] liquidator chain=${chain.name} submit cap reached (${submitCap})`,
       );
       break;
     }

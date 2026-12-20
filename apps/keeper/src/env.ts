@@ -292,6 +292,14 @@ interface BaseEnv {
    *  balance would not pay for the reserve of liquidations below, and a
    *  recovery message once it does again. Read-only; sends no transaction. */
   KEEPER_FEE_BALANCE_ALERT_ENABLED?: string;
+  /** #4783 — 'true' arms the sender pool: the HF liquidation of loan L is
+   *  sent from `KEEPER_SENDER_KEYS` entry L mod N, every other pass stays on
+   *  the primary key. Without `KEEPER_SENDER_KEYS` it is a problem the
+   *  signing-key alert names, and everything sends from the primary key. */
+  SENDER_POOL_ENABLED?: string;
+  /** #4783 — HF liquidations sent per chain per tick (positive whole number,
+   *  default 12). Raise it only with the sender pool armed. */
+  LIQ_MAX_SUBMITS_PER_TICK?: string;
   /** 'true' arms the sanctions freshness alert (#4319, in addition to
    *  KEEPER_ENABLED): an ops alert when a chain's own sanctions list was last
    *  built from an OFAC publication more than 9 days old, or has had one part
@@ -635,6 +643,10 @@ export interface WorkerEnv extends BaseEnv {
   // from before its first send (`nonceTakeover.ts`), `<chainId>=<https URL>`
   // entries. A secret for the same reason. The machine sets it.
   NONCE_CHECK_RPCS?: SecretBinding;
+  // #4783 — the sender pool's signing keys (wallets funded with gas only), comma-separated
+  // (`senderPool.ts`). Read only when SENDER_POOL_ENABLED is armed; never
+  // logged, only the addresses they control are. The machine sets it.
+  KEEPER_SENDER_KEYS?: SecretBinding;
 }
 
 /**
@@ -669,6 +681,7 @@ export const SECRET_BINDING_KEYS = [
   'KEEPER_PRIVATE_KEY',
   'PRIVATE_TX_RPCS',
   'NONCE_CHECK_RPCS',
+  'KEEPER_SENDER_KEYS',
 ] as const satisfies readonly (keyof WorkerEnv)[];
 
 /**
@@ -726,6 +739,8 @@ export const PLAIN_VAR_KEYS = [
   'EXPIRED_TEARDOWN_ENABLED',
   'VAULT_BEACON_UPKEEP_ENABLED',
   'KEEPER_FEE_BALANCE_ALERT_ENABLED',
+  'SENDER_POOL_ENABLED',
+  'LIQ_MAX_SUBMITS_PER_TICK',
   'SANCTIONS_FRESHNESS_ALERT_ENABLED',
   'KEEPER_FEE_RESERVE_LIQUIDATIONS',
   'KEEPER_FEE_RESERVE_LIQUIDATION_GAS',
@@ -840,6 +855,9 @@ export interface Env extends BaseEnv {
   /** #4320 — extra nonce-count RPCs for a lease takeover. Unset or unread
    *  leaves only the network's own RPC, and a takeover refuses on one. */
   NONCE_CHECK_RPCS?: string;
+  /** #4783 — the sender pool's keys. Unset or unread leaves the pool off
+   *  (or, when armed, a problem the signing-key alert names). */
+  KEEPER_SENDER_KEYS?: string;
 }
 
 /** A Secrets Store binding that is present but whose read failed. */
@@ -903,6 +921,7 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
       DEFILLAMA_API_KEY: raw.DEFILLAMA_API_KEY,
       KEEPER_PRIVATE_KEY: raw.KEEPER_PRIVATE_KEY,
       NONCE_CHECK_RPCS: raw.NONCE_CHECK_RPCS,
+      KEEPER_SENDER_KEYS: raw.KEEPER_SENDER_KEYS,
     }),
     readSecretOrFailure('PRIVATE_TX_RPCS', raw.PRIVATE_TX_RPCS),
   ]);
@@ -963,6 +982,8 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     EXPIRED_TEARDOWN_ENABLED: raw.EXPIRED_TEARDOWN_ENABLED,
     VAULT_BEACON_UPKEEP_ENABLED: raw.VAULT_BEACON_UPKEEP_ENABLED,
     KEEPER_FEE_BALANCE_ALERT_ENABLED: raw.KEEPER_FEE_BALANCE_ALERT_ENABLED,
+    SENDER_POOL_ENABLED: raw.SENDER_POOL_ENABLED,
+    LIQ_MAX_SUBMITS_PER_TICK: raw.LIQ_MAX_SUBMITS_PER_TICK,
     SANCTIONS_FRESHNESS_ALERT_ENABLED: raw.SANCTIONS_FRESHNESS_ALERT_ENABLED,
     KEEPER_FEE_RESERVE_LIQUIDATIONS: raw.KEEPER_FEE_RESERVE_LIQUIDATIONS,
     KEEPER_FEE_RESERVE_LIQUIDATION_GAS: raw.KEEPER_FEE_RESERVE_LIQUIDATION_GAS,
@@ -1028,6 +1049,7 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     KEEPER_PRIVATE_KEY: secrets.KEEPER_PRIVATE_KEY,
     PRIVATE_TX_RPCS: privateTxRpcs,
     NONCE_CHECK_RPCS: secrets.NONCE_CHECK_RPCS,
+    KEEPER_SENDER_KEYS: secrets.KEEPER_SENDER_KEYS,
     // RPC_ZKEVM intentionally unset — Polygon zkEVM is out of scope.
   };
 }

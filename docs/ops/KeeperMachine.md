@@ -263,6 +263,27 @@ run, so set `NONCE_CHECK_RPCS` on every keeper machine. Every receipt wait
 refuses a replacement's receipt, so a pass never reads a cancelled send as
 landed.
 
+**The sender pool (#4783).** One keeper decides, under the lease; with
+`SENDER_POOL_ENABLED=true` and `KEEPER_SENDER_KEYS` set (comma separated, at
+most 8 keys, none the primary key) it sends each HF liquidation from the pool
+wallet chosen by the loan id (loan id mod the number of wallets), so one loan
+is always on one wallet and nothing races. Every other pass stays on
+`KEEPER_PRIVATE_KEY`. Each wallet has its own nonce sequence, so a send stuck
+at a low fee holds back only that wallet's share. The takeover above reconciles
+the primary key, then each pool wallet, and a network is done only when every
+one is. `keeperFeeBalance` checks each pool wallet's gas and alerts on it by
+address. An armed pool that cannot be used (a malformed, repeated or missing
+key, the primary key listed, more than 8) sends everything from the primary
+key and raises one ops alert. Arm or change the pool only while the keeper is
+stopped, and set the same pool on every machine that may hold the lease, so a
+takeover reconciles every wallet that may still have a send in flight. The
+pool wallets are funded with gas only, but each receives the liquidation
+incentive for the loans it sends (the contract pays it to the sender, named
+as `liquidator` in the liquidation event), as the primary key does today;
+nothing moves it on automatically. `LIQ_MAX_SUBMITS_PER_TICK` (default 12, at most
+100) is the per-chain, per-tick liquidation cap; raise it only with the pool
+armed.
+
 The lease is a guard, not the plan. It cannot tell two runners apart if they
 share a name. So the procedure still holds:
 
