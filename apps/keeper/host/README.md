@@ -101,6 +101,18 @@ nothing unless `AUTO_PAUSE_ENABLED=true`. `--check` works as for the keeper.
 The runbook section is
 [`docs/ops/KeeperMachine.md`](../../../docs/ops/KeeperMachine.md) §4c.
 
+## The readiness and status modes (#4795)
+
+`keeper-host.mjs --readiness` runs the standby readiness check once and exits
+(`readinessHost.ts`), with the keeper's own env file, from
+`deploy/vaipakam-keeper-readiness.timer`. It reads the lease but never claims
+it and signs nothing; it records ready or not ready in the keeper's private
+`keeper_machine` table and alerts when no machine holds the lease. It does
+nothing unless `STANDBY_READINESS_ENABLED=true`. `--status` prints every
+machine's row and each network's last scan, last accepted send and last skip.
+The runbook section is
+[`docs/ops/KeeperMachine.md`](../../../docs/ops/KeeperMachine.md) §4d.
+
 ## Installing it on a machine
 
 [`deploy/`](deploy/) is the install kit for an Ubuntu machine: an

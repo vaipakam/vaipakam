@@ -292,6 +292,18 @@ interface BaseEnv {
    *  balance would not pay for the reserve of liquidations below, and a
    *  recovery message once it does again. Read-only; sends no transaction. */
   KEEPER_FEE_BALANCE_ALERT_ENABLED?: string;
+  /** #4795 — 'true' arms the private per-machine operator status (in
+   *  addition to KEEPER_ENABLED): each tick records this machine's row in
+   *  `keeper_machine` (lease holder or declined, build, signing address,
+   *  updater's last run), and the lease holder raises an ops alert for a
+   *  standby that is not ready or silent, or an updater that failed or
+   *  stopped. Read-only on chain; sends no transaction. */
+  OPS_STATUS_ENABLED?: string;
+  /** #4795 — 'true' lets the standby readiness check (`--readiness`, its
+   *  own timer) run: it reads the lease, each network's RPC and this
+   *  machine's key and updater record, records ready or not ready, and never
+   *  claims the lease or signs anything. */
+  STANDBY_READINESS_ENABLED?: string;
   /** #4783 — 'true' arms the sender pool: the HF liquidation of loan L is
    *  sent from `KEEPER_SENDER_KEYS` entry L mod N, every other pass stays on
    *  the primary key. Without `KEEPER_SENDER_KEYS` it is a problem the
@@ -740,6 +752,8 @@ export const PLAIN_VAR_KEYS = [
   'VAULT_BEACON_UPKEEP_ENABLED',
   'KEEPER_FEE_BALANCE_ALERT_ENABLED',
   'SENDER_POOL_ENABLED',
+  'OPS_STATUS_ENABLED',
+  'STANDBY_READINESS_ENABLED',
   'LIQ_MAX_SUBMITS_PER_TICK',
   'SANCTIONS_FRESHNESS_ALERT_ENABLED',
   'KEEPER_FEE_RESERVE_LIQUIDATIONS',
@@ -983,6 +997,8 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     VAULT_BEACON_UPKEEP_ENABLED: raw.VAULT_BEACON_UPKEEP_ENABLED,
     KEEPER_FEE_BALANCE_ALERT_ENABLED: raw.KEEPER_FEE_BALANCE_ALERT_ENABLED,
     SENDER_POOL_ENABLED: raw.SENDER_POOL_ENABLED,
+    OPS_STATUS_ENABLED: raw.OPS_STATUS_ENABLED,
+    STANDBY_READINESS_ENABLED: raw.STANDBY_READINESS_ENABLED,
     LIQ_MAX_SUBMITS_PER_TICK: raw.LIQ_MAX_SUBMITS_PER_TICK,
     SANCTIONS_FRESHNESS_ALERT_ENABLED: raw.SANCTIONS_FRESHNESS_ALERT_ENABLED,
     KEEPER_FEE_RESERVE_LIQUIDATIONS: raw.KEEPER_FEE_RESERVE_LIQUIDATIONS,

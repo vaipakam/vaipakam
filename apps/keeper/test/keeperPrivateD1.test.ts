@@ -52,6 +52,8 @@ const EXPECTED_PRIVATE = [
   'keeper_fallback_alert',
   'keeper_horizon_cursor',
   'keeper_horizon_entry',
+  // Each keeper machine's private status row (#4795).
+  'keeper_machine',
   'keeper_market_source_answer',
   'keeper_nonce_takeover',
   'keeper_ops_alert',

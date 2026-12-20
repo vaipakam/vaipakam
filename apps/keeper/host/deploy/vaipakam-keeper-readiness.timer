@@ -1,0 +1,13 @@
+# Runs the standby readiness check every five minutes (#4795). Installed,
+# never enabled by install.sh or update.sh: enable it on the standby only.
+
+[Unit]
+Description=Vaipakam keeper: standby readiness check every five minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=5min
+RandomizedDelaySec=30
+
+[Install]
+WantedBy=timers.target

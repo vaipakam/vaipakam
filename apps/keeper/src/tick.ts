@@ -43,7 +43,8 @@ import { senderPoolHealth, signingKeyHealth } from './signingKeyAlert';
 import { resolveSenderPool, signingAccounts } from './senderPool';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import { armDecisionRecord, recordedRun, recordSwitches } from './decisionRecord';
-import { isKeeperEnabled, keeperFlagOn, PASS_ARMING_FLAGS, resolveKeeperAccount } from './keeper';
+import { isKeeperEnabled, keeperFlagOn, PASS_ARMING_FLAGS, passIsArmed, resolveKeeperAccount } from './keeper';
+import { opsStatusOn, recordDecline, runMachineStatus } from './machineStatusPass';
 /**
  * Run one pass and report what it cost.
  *
@@ -85,7 +86,7 @@ async function timedPass(name: string, run: () => Promise<void>): Promise<void> 
 /** Every arming switch's name and whether it reads on, by the same rule the
  *  pass gate uses (`KEEPER_ENABLED` any case; the pass flags `true` or `1`
  *  exactly). Never a value. */
-function switchStates(env: Parameters<typeof keeperFlagOn>[0]): Record<string, boolean> {
+export function switchStates(env: Parameters<typeof keeperFlagOn>[0]): Record<string, boolean> {
   const out: Record<string, boolean> = { KEEPER_ENABLED: keeperFlagOn(env) };
   for (const flag of PASS_ARMING_FLAGS) out[flag] = env[flag] === 'true' || env[flag] === '1';
   return out;
@@ -138,6 +139,11 @@ export async function runKeeperTick(
   if (!lease.held) {
     // eslint-disable-next-line no-console
     console.warn(`[keeper] tick declined: ${lease.reason}`);
+    // #4795 — a second runner beside the holder is stated in the machine
+    // status, naming the holder, rather than left to a log nobody tails.
+    if (opsStatusOn(env) && env.KEEPER_RUNNER_ID) {
+      await recordDecline(env.KEEPER_DB, env.KEEPER_RUNNER_ID, lease.reason, Date.now());
+    }
     return;
   }
   if (lease.acquired) {
@@ -330,6 +336,15 @@ export async function runKeeperTick(
     // #4783 — the sender pool's state, and an alert when it is armed but unusable.
     await senderPoolHealth(resolved);
   });
+
+  // #4795 — this machine's row in the private machine status, and an ops
+  // alert for a standby that is not ready or silent, or an updater that
+  // failed. Read-only on chain.
+  if (passIsArmed(resolved, 'machineStatus', 'OPS_STATUS_ENABLED')) {
+    launch('machineStatus', async () => {
+      await runMachineStatus(resolved, keeperDb, fence.holder, Date.now());
+    });
+  }
 
   // ONE loop over the declared table (#1896), rather than ten
   // hand-written blocks. Each pass still gets its own `launch` and
