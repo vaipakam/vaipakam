@@ -2,7 +2,7 @@ import {NetworkPositions,useNetworks,NetworkFilters} from './Networks.tsx'
 import {networkId,destination} from './chains.ts'
 import {network} from './chains.ts'
 import {initial,remember,languages,detect,translate,label} from './language.ts'
-import {Home} from './Home.tsx'
+import {Home,Overview} from './Home.tsx'
 import {House} from 'lucide-react'
 import { listen } from './marketPush.ts'
 import { indexer, supportedNetwork } from './network.ts'
@@ -339,7 +339,7 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
               </button>
             </section>
           )
-        ) : page==='home'? <Home t={t} connected={!!account} feed={content}/> : itemPage?<Items key={id+String(payload)} books={payload?networks.all:books} rent={id==='rent'} selected={payload} account={account} connect={connect} refresh={refresh}/> : browse&&page==='markets'?<Markets books={books} side={id==='lend'||id==='borrow'?id:undefined}/> : !content&&!browse ? (
+        ) : page==='home'? <><Home t={t} connected={!!account} feed={content}/><Overview books={networks.all} title={t('Protocol overview')}/></> : itemPage?<Items key={id+String(payload)} books={payload?networks.all:books} rent={id==='rent'} selected={payload} account={account} connect={connect} refresh={refresh}/> : browse&&page==='markets'?<Markets books={books} side={id==='lend'||id==='borrow'?id:undefined}/> : !content&&!browse ? (
           !error && <p className="empty">Reading {network.name} markets…</p>
         ) : page === 'markets' && content ? (
           pair ? (

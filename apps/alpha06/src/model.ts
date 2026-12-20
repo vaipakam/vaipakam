@@ -50,7 +50,7 @@ export type Loan = {
   initPrincipal: string | null
   startTime: number
 }
-export type Feed = { raw?:{offers:AssetOrder[];loans:(Entry&Loan)[]}; preview?: ReturnType<typeof provisional>; orders: Quote[]; loans: Loan[]; time: number }
+export type Feed = { raw?:{offers:AssetOrder[];loans:(Entry&Loan&{principal:string})[]}; preview?: ReturnType<typeof provisional>; orders: Quote[]; loans: Loan[]; time: number }
 export type Entry = {
   durationDays?:number
   lendingAsset: string
@@ -135,7 +135,7 @@ export async function load(): Promise<Feed> {
   const book = await response.json()
   return snapshot(book,networkId,preview)
 }
-export function snapshot(book:{offers:AssetOrder[];loans:(Entry&Loan)[];time:number},id:Network,preview?:Feed['preview']):Feed{
+export function snapshot(book:{offers:AssetOrder[];loans:(Entry&Loan&{principal:string})[];time:number},id:Network,preview?:Feed['preview']):Feed{
   if(!Number.isFinite(book.time)||[...book.offers,...book.loans].some(x=>x.chainId!==id))throw Error('Invalid market response')
   const orders: Quote[] = book.offers.flatMap((o: Listing) => quote(o, Date.now() / 1000,id) ?? [])
   const loans: Loan[] = book.loans.flatMap((l: Entry & Loan) => {
