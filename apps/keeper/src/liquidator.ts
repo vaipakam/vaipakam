@@ -45,9 +45,10 @@ import type { PassTick } from './passSchedule';
 import { batchedRead } from './batchRead';
 import { HF_LIQUIDATION_THRESHOLD } from './hfLine';
 import { getChainConfigs } from './env';
+import { resolveSenderPool } from './senderPool';
 import { readCutoffMs, runIndex } from './runWindow';
 import { pagedWalk } from './rotate';
-import { maybeAutonomousLiquidate, passIsArmed, resetKeeperDedupe, subStepArmed } from './keeper';
+import { liquidationSender, maybeAutonomousLiquidate, passIsArmed, resetKeeperDedupe, subStepArmed } from './keeper';
 import { runMatchAvailability } from './matchAvailabilityPass';
 import { recordHfBandNotifications, type HfReading } from './hfBandNotifications';
 import { redactedError } from '@vaipakam/lib/errorDescription';
@@ -67,6 +68,12 @@ const HF_MULTICALL_CHUNK = 100;
  *  change it with `LIQ_MAX_SUBMITS_PER_TICK`, within
  *  {@link MAX_LIQUIDATIONS_PER_TICK_CEILING}. */
 export const DEFAULT_LIQUIDATIONS_PER_TICK = 12;
+/** #4783 — the most liquidations ONE signing wallet sends in a run. Kept at
+ *  the single-wallet figure the keeper has always used, below the nonces a
+ *  lease takeover fills (`MAX_TAKEOVER_FILLS`, 16), so a successor can always
+ *  reconcile what one wallet's run left unmined. A higher chain-wide cap is
+ *  reached only by spreading loans over the sender pool. */
+export const PER_WALLET_LIQUIDATIONS_PER_TICK = DEFAULT_LIQUIDATIONS_PER_TICK;
 /** The highest cap the setting may give. Above it the keeper uses the
  *  ceiling and says so: one run's sends are still bounded whatever is set. */
 export const MAX_LIQUIDATIONS_PER_TICK_CEILING = 100;
@@ -413,6 +420,14 @@ async function liquidatePassForChain(
 
   const { cap: submitCap, note: capNote } = liquidationSubmitCap(env.LIQ_MAX_SUBMITS_PER_TICK);
   if (capNote) console.warn(`[keeper] liquidator chain=${chain.name} ${capNote}`);
+  // #4783 — each signing wallet sends at most PER_WALLET_LIQUIDATIONS_PER_TICK
+  // a run, whatever the chain-wide cap: what one wallet leaves unmined must
+  // stay within what a lease takeover fills (MAX_TAKEOVER_FILLS). A loan whose
+  // wallet is full is left for the next run; the walk goes on to loans on
+  // other wallets.
+  const pool = resolveSenderPool(env);
+  const perWallet = new Map<string, number>();
+  const walletFull = new Set<string>();
   let submits = 0;
   for (const r of atRisk) {
     if (submits >= submitCap) {
@@ -430,8 +445,21 @@ async function liquidatePassForChain(
       );
       break;
     }
+    const wallet = liquidationSender(env, chain.id, r.id, pool)?.address ?? 'primary';
+    if ((perWallet.get(wallet) ?? 0) >= PER_WALLET_LIQUIDATIONS_PER_TICK) {
+      if (!walletFull.has(wallet)) {
+        walletFull.add(wallet);
+        console.log(
+          `[keeper] liquidator chain=${chain.name} sender=${wallet} per-wallet cap reached (${PER_WALLET_LIQUIDATIONS_PER_TICK}); its loans wait for the next run`,
+        );
+      }
+      continue;
+    }
     const submitted = await maybeAutonomousLiquidate(env, chain, r.id, r.hf, client, deadlineMs);
-    if (submitted) submits += 1;
+    if (submitted) {
+      submits += 1;
+      perWallet.set(wallet, (perWallet.get(wallet) ?? 0) + 1);
+    }
   }
   if (pagesComplete && unevaluated === 0) {
     logScanComplete(chain, readings.length, atRisk.length, submits, noHealthFactor);

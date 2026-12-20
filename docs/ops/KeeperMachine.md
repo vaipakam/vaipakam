@@ -281,8 +281,12 @@ pool wallets are funded with gas only, but each receives the liquidation
 incentive for the loans it sends (the contract pays it to the sender, named
 as `liquidator` in the liquidation event), as the primary key does today;
 nothing moves it on automatically. `LIQ_MAX_SUBMITS_PER_TICK` (default 12, at most
-100) is the per-chain, per-tick liquidation cap; raise it only with the pool
-armed.
+100) is the per-chain, per-tick liquidation cap; whatever it says, one wallet
+sends at most 12 a run, so what any wallet leaves unmined stays within the 16
+nonces a takeover fills, and a higher cap is reached only across the pool. On a
+chain where the flash-loan discount path is armed (`DISCOUNT_PATH_CHAIN_IDS`
+and a route), every liquidation stays on the primary key, the
+FlashLoanLiquidator's one owner, so no loan is ever on two wallets.
 
 The lease is a guard, not the plan. It cannot tell two runners apart if they
 share a name. So the procedure still holds:

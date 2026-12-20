@@ -13,9 +13,9 @@ import {
   senderForLoan,
   signingAccounts,
 } from '../src/senderPool';
-import { buildKeeperContext } from '../src/keeper';
-import { reconcileAccounts, type ReconcileResult } from '../src/nonceTakeover';
-import { liquidationSubmitCap } from '../src/liquidator';
+import { buildKeeperContext, liquidationSender } from '../src/keeper';
+import { MAX_TAKEOVER_FILLS, reconcileAccounts, type ReconcileResult } from '../src/nonceTakeover';
+import { liquidationSubmitCap, PER_WALLET_LIQUIDATIONS_PER_TICK } from '../src/liquidator';
 import { SENDER_POOL_ALERT_KEY, senderPoolHealth, type SigningKeyAlertDeps } from '../src/signingKeyAlert';
 import { checkChain, criticalKey, lowKey, type FeeBalanceDeps } from '../src/keeperFeeBalance';
 
@@ -102,7 +102,10 @@ describe('senderForLoan', () => {
 describe('buildKeeperContext with the pool', () => {
   const chain: ChainConfig = { id: 84532, name: 'Base Sepolia', rpc: 'http://127.0.0.1:1', diamond: '0x1' };
   const build = (e: Env, loanId?: bigint) =>
-    buildKeeperContext(e, chain, {} as never, { notAfterMs: Date.now() + 1000, loanId })?.wallet.account?.address;
+    buildKeeperContext(e, chain, {} as never, {
+      notAfterMs: Date.now() + 1000,
+      sender: loanId === undefined ? undefined : liquidationSender(e, chain.id, loanId),
+    })?.wallet.account?.address;
   const armed = env({ SENDER_POOL_ENABLED: 'true', KEEPER_SENDER_KEYS: `${K1},${K2}` });
 
   it("signs a loan's liquidation with that loan's sender", () => {
@@ -119,6 +122,12 @@ describe('buildKeeperContext with the pool', () => {
   it('sends nothing when the primary key is unusable, pool or not', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     expect(build({ ...armed, KEEPER_PRIVATE_KEY: '0x12' } as Env, 4n)).toBeUndefined();
+  });
+});
+
+describe('per-wallet run cap', () => {
+  it('keeps the per-wallet run cap within what a lease takeover fills', () => {
+    expect(PER_WALLET_LIQUIDATIONS_PER_TICK).toBeLessThanOrEqual(MAX_TAKEOVER_FILLS);
   });
 });
 

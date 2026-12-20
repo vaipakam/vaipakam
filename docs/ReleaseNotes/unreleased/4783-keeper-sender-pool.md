@@ -22,4 +22,7 @@ It ships switched off. It needs both the `SENDER_POOL_ENABLED` switch and the
 `KEEPER_SENDER_KEYS` keys on the keeper machine. A pool that is switched on but
 cannot be used sends everything from the main key, as before, and raises one
 operator alert. The number of liquidations sent per network per run is now a
-setting, `LIQ_MAX_SUBMITS_PER_TICK`, still 12 by default and at most 100.
+setting, `LIQ_MAX_SUBMITS_PER_TICK`, still 12 by default and at most 100. Each
+wallet still sends at most 12 a run, so a higher figure is reached only across
+the pool. On a network where the flash-loan discount route is switched on,
+liquidations stay on the main key, the only one that route accepts.

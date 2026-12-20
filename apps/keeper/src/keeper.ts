@@ -25,7 +25,7 @@
  *     entire path is no-op.
  */
 
-import { resolveSenderPool, senderForLoan } from './senderPool';
+import { resolveSenderPool, senderForLoan, type SenderPool } from './senderPool';
 import { isSendPastDeadline, queuedWallet, reportSendError } from './submissionQueue';
 import { attemptErrorReason } from './keeperSend';
 import {
@@ -440,7 +440,10 @@ export async function maybeAutonomousLiquidate(
   if (ATTEMPTED.has(key)) return false;
   ATTEMPTED.add(key);
 
-  const ctx = buildKeeperContext(env, chain, publicClient, { notAfterMs, loanId: loanIdBig });
+  const ctx = buildKeeperContext(env, chain, publicClient, {
+    notAfterMs,
+    sender: liquidationSender(env, chain.id, loanIdBig),
+  });
   if (!ctx) return false;
   // #4783 — which wallet sends for this loan, by address (never a key).
   console.log(`[keeper] loan=${loanId} chain=${chain.name} sender=${ctx.wallet.account?.address ?? 'unknown'}`);
@@ -1171,11 +1174,34 @@ export interface KeeperContextOptions {
   /** The fetch the wallet's requests go through — a pass that caps its
    *  requests passes its budget's (see subrequestBudget.ts). */
   readonly fetchFn?: typeof fetch;
-  /** #4783 — the loan this context sends for, given only by the HF
-   *  liquidation. With the sender pool on, the wallet signs with that loan's
-   *  sender (`senderForLoan`); otherwise, and for every other pass, with the
-   *  primary key. */
-  readonly loanId?: bigint;
+  /** #4783 — a sender-pool account to sign with instead of the primary key,
+   *  given only by the HF liquidation ({@link liquidationSender}). Absent or
+   *  null: the primary key, as for every other pass. */
+  readonly sender?: PrivateKeyAccount | null;
+}
+
+/**
+ * #4783 — the account that sends the HF liquidation of `loanId` on `chain`:
+ * its sender-pool wallet when the pool is on, or null for the primary key.
+ *
+ * One exception keeps one wallet per loan: on a chain where the flash-loan
+ * discount path can run (a route exists and `DISCOUNT_PATH_CHAIN_IDS` arms
+ * the chain), every liquidation stays on the primary key, because the
+ * FlashLoanLiquidator accepts only its one owner, the primary key. Routing
+ * the loan's ordinary liquidation to a pool wallet there would put two of the
+ * keeper's wallets on one loan.
+ */
+export function liquidationSender(
+  env: Env,
+  chainId: number,
+  loanId: bigint,
+  /** The pool, when the caller has already read it this run. */
+  pool: SenderPool = resolveSenderPool(env),
+): PrivateKeyAccount | null {
+  if (!('missing' in flashLoanRoute(chainId)) && discountPathBlocker(env.DISCOUNT_PATH_CHAIN_IDS, chainId) === null) {
+    return null;
+  }
+  return senderForLoan(pool, loanId);
 }
 
 export function buildKeeperContext(
@@ -1184,7 +1210,7 @@ export function buildKeeperContext(
   publicClient: PublicClient,
   opts: KeeperContextOptions,
 ): KeeperContext | null {
-  const { notAfterMs, fetchFn, loanId } = opts;
+  const { notAfterMs, fetchFn, sender } = opts;
   if (!env.KEEPER_PRIVATE_KEY) return null;
   // The same call the gate makes, so a key that logged `start` cannot be
   // rejected here, and one rejected here cannot have logged `start`.
@@ -1196,7 +1222,7 @@ export function buildKeeperContext(
   // #4783 — a loan's sends go to its pool sender when the pool is on. The
   // primary key must still be usable: it is the decider's key, and a keeper
   // whose primary key is broken sends nothing at all.
-  const account = (loanId !== undefined ? senderForLoan(resolveSenderPool(env), loanId) : null) ?? resolved.account;
+  const account = sender ?? resolved.account;
   // Queued (#2486): each signing account's sends on this chain are admitted
   // one at a time with a fresh nonce each, on its own queue.
   const wallet = queuedWallet(
