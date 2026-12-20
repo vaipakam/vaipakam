@@ -13,6 +13,7 @@ import {
   defaultSelectedKeys,
   encodeClaimAllCalls,
   isLoanItem,
+  claimAllView,
   legAmountForBatch,
   readClaimLeg,
   MAX_CLAIM_ALL,
@@ -263,5 +264,27 @@ describe('a leg whose read failed is unknown, never zero (#4643)', () => {
       vpfiFree: 0n,
     });
     expect(items.some((i) => i.kind === 'rewards')).toBe(false);
+  });
+});
+
+describe('claimAllView (Codex #4774 r1)', () => {
+  const amount = { kind: 'amount', amount: 1n } as const;
+  const unread = { kind: 'unread' } as const;
+  const absent = { kind: 'absent' } as const;
+
+  it('offers the batch at two or more items', () => {
+    expect(claimAllView(2, [unread, amount])).toBe('batch');
+  });
+
+  it('still states an unread leg when the list drops below two', () => {
+    // One loan claim left after the VPFI read failed: no batch, but the
+    // unknown leg is said, not hidden.
+    expect(claimAllView(1, [amount, unread])).toBe('unreadOnly');
+    expect(claimAllView(0, [unread, absent])).toBe('unreadOnly');
+  });
+
+  it('shows nothing below two when every leg was read', () => {
+    expect(claimAllView(1, [amount, absent])).toBe('none');
+    expect(claimAllView(0, [absent, absent])).toBe('none');
   });
 });

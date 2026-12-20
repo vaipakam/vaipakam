@@ -37,6 +37,7 @@ import { useVpfi } from '../data/vpfi';
 import { assertRewardRecipientNotBarredLive, useRewardBarCheck } from '../data/sanctions';
 import {
   buildClaimAllItems,
+  claimAllView,
   defaultSelectedKeys,
   encodeClaimAllCalls,
   legAmountForBatch,
@@ -155,11 +156,47 @@ export function ClaimAllCard({ loans }: { loans: ClaimableLoan[] }) {
     labels: copy.claimAll,
   });
 
+  // #4643 / Codex #4774 r1: a leg that could not be read is stated wherever
+  // the card stands, including when the batch itself is not on offer. The
+  // unread leg is exactly what can shrink the list below two items, so
+  // gating its notice on the batch would hide the unknown at the moment it
+  // matters. One element, rendered by both returns below.
+  const unreadNotices =
+    rewardsLeg.kind === 'unread' || vpfiLeg.kind === 'unread' ? (
+      <>
+        {rewardsLeg.kind === 'unread' ? (
+          <p className="muted" data-testid="claim-all-unread-rewards" style={{ marginTop: 0, fontSize: 13 }}>
+            {copy.claims.allRewardsUnavailable}
+          </p>
+        ) : null}
+        {vpfiLeg.kind === 'unread' ? (
+          <p className="muted" data-testid="claim-all-unread-vpfi" style={{ marginTop: 0, fontSize: 13 }}>
+            {copy.claims.allVpfiUnavailable}
+          </p>
+        ) : null}
+      </>
+    ) : null;
+
   // The batch only makes sense for two or more payouts — a single claim
   // already has its own button/row. (Claims.tsx suppresses the "no
   // claims yet" empty state when there ARE non-loan payouts, so a pure
   // rewards+vault batch no longer contradicts it — Codex #1291 r1.)
-  if (items.length < 2) return outcomeOnly;
+  const view = claimAllView(items.length, [rewardsLeg, vpfiLeg]);
+  if (view === 'none') return outcomeOnly;
+  if (view === 'unreadOnly') {
+    return (
+      <>
+        {outcomeOnly}
+        <section className="card" style={{ marginBottom: 16 }} data-testid="claim-all-unread">
+          <div className="card-title">
+            <CheckCircle2 aria-hidden />
+            <h2 style={{ margin: 0 }}>{copy.claims.allTitle}</h2>
+          </div>
+          {unreadNotices}
+        </section>
+      </>
+    );
+  }
 
   // Pre-check defaults only up to the FIRST window page: seeding up to
   // MAX_CLAIM_ALL (30) while the checklist initially renders one page
@@ -289,16 +326,7 @@ export function ClaimAllCard({ loans }: { loans: ClaimableLoan[] }) {
           {copy.claims.allVpfiNote}
         </p>
       ) : null}
-      {rewardsLeg.kind === 'unread' ? (
-        <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>
-          {copy.claims.allRewardsUnavailable}
-        </p>
-      ) : null}
-      {vpfiLeg.kind === 'unread' ? (
-        <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>
-          {copy.claims.allVpfiUnavailable}
-        </p>
-      ) : null}
+      {unreadNotices}
       <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>
         {copy.claims.allResidualNote}
       </p>

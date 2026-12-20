@@ -104,6 +104,20 @@ export function legAmountForBatch(leg: ClaimLegReading): bigint {
   return leg.kind === 'amount' ? leg.amount : 0n;
 }
 
+/** What the Claim-All card shows (#4643, Codex #4774 r1). The batch needs
+ *  two or more items; below that the card offers no batch, but a leg whose
+ *  read failed is still stated, because that unread leg is exactly what can
+ *  drop the list below two. Never hidden while a leg is unknown. */
+export type ClaimAllView = 'batch' | 'unreadOnly' | 'none';
+
+export function claimAllView(
+  itemCount: number,
+  legs: readonly ClaimLegReading[],
+): ClaimAllView {
+  if (itemCount >= 2) return 'batch';
+  return legs.some((l) => l.kind === 'unread') ? 'unreadOnly' : 'none';
+}
+
 export interface BuildClaimAllInput {
   /** Confirmed claimable loans (from `useMyClaimables`). */
   loans: ClaimableLoan[];
