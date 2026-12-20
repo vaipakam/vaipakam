@@ -6,6 +6,7 @@ import {
   checkListSignature,
   forgetList,
   keepList,
+  keptListsStored,
   listFileText,
   listLink,
   listStanding,
@@ -125,6 +126,31 @@ describe('lists kept on this device (#4811)', () => {
     expect(readKeptLists()).toHaveLength(2);
     forgetList(stranger.address, ID);
     expect(readKeptLists().map((k) => k.list.owner)).toEqual([owner.address]);
+  });
+
+  it('decides a version against the stored lists, never a copy another tab has moved past', async () => {
+    expect(keepList(await signed(), 1)).toBe(true);
+    expect(readKeptLists().map((k) => k.list.version)).toEqual([1]);
+    // Another tab keeps version 3 and a stranger's list while this tab's
+    // shown copy still says version 1 (nothing was listening here).
+    const v3 = await signed({ version: 3 });
+    const theirs: SharedList = { listId: newListId(), name: 'Theirs', owner: stranger.address, version: 1, wallets: [{ wallet: THIRD, nickname: 'x' }] };
+    const theirsSigned = { chainId: CHAIN, list: theirs, signature: await stranger.signTypedData(sharedListTypedData(CHAIN, theirs)) };
+    const raw = (rows: SignedList[]) => JSON.stringify(rows.map((r, i) => ({ chainId: r.chainId, list: r.list, signature: r.signature, savedAt: 10 + i })));
+    store.set(SHARED_LISTS_KEY, raw([v3, theirsSigned]));
+    expect(keepList(await signed({ version: 2 }), 5)).toBe(false);
+    resetKeptListsForTest();
+    expect(readKeptLists().map((k) => [k.list.owner, k.list.version])).toEqual([[owner.address, 3], [stranger.address, 1]]);
+  });
+
+  it('keeps a list for this visit when the browser refuses to store it, and says so', async () => {
+    const throwing = { getItem: (k: string) => store.get(k) ?? null, setItem: () => { throw new Error('quota'); } };
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: { localStorage: throwing } });
+    expect(keptListsStored()).toBe(true);
+    expect(keepList(await signed(), 1)).toBe(true);
+    expect(keptListsStored()).toBe(false);
+    expect(readKeptLists()).toHaveLength(1);
+    expect(store.has(SHARED_LISTS_KEY)).toBe(false);
   });
 });
 

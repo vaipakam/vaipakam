@@ -6,6 +6,7 @@ import { withNickname } from '../../shared/contacts/contactText';
 import {
   forgetList,
   keepList,
+  keptListsStored,
   LIST_NAME_MAX,
   LIST_WALLETS_MAX,
   listFileText,
@@ -108,6 +109,11 @@ export function SharedLists() {
     <section className="shared-lists" aria-labelledby="shared-lists-title" data-testid="shared-lists">
       <h3 id="shared-lists-title">{text('sharedList.yoursTitle')}</h3>
       <p className="tier-a">{text('sharedList.yoursLead')}</p>
+      {!keptListsStored() && (
+        <div data-testid="shared-lists-visit-only">
+          <Notice tone="warn" tier="A">{text('sharedList.visitOnly')}</Notice>
+        </div>
+      )}
       {kept.length === 0 ? (
         <p className="tier-b" data-testid="shared-lists-none">{text('sharedList.yoursNone')}</p>
       ) : (

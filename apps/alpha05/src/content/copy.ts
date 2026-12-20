@@ -5436,6 +5436,8 @@ export const copy = {
     forget: B('Forget on this device'),
     linkFailed: B('This browser could not write the link. Download the file instead.'),
     cancel: B('Cancel'),
+    visitOnly: A('This browser is not keeping your shared lists, so they last only until you close this page. Download each list you made as a file before you leave.'),
+    importedVisitOnly: A('This browser is not keeping what you imported, so it lasts only until you close this page. Keep the link or file to import it again later.'),
   },
   signNew: {
     title: B('Review your signed order'),

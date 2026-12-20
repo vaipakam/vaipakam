@@ -4,9 +4,9 @@ import { useAccount, usePublicClient } from 'wagmi';
 import { getSupportedChain } from '../../chain/chains';
 import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import { Notice } from '../ui/Notice';
-import { addContacts, contactFor, NICKNAME_MAX, removeContact, useContacts } from './contacts';
+import { addContacts, contactFor, contactsStored, NICKNAME_MAX, removeContact, useContacts } from './contacts';
 import { withNickname } from './contactText';
-import { checkListSignature, keepList, LIST_WALLETS_MAX, listStanding, useKeptLists, walletPlans, type ListProblem, type ListWallet, type SignedList } from './sharedList';
+import { checkListSignature, keepList, keptListsStored, listFileText, LIST_WALLETS_MAX, listStanding, useKeptLists, walletPlans, type ListProblem, type ListWallet, type SignedList } from './sharedList';
 
 type Hex = `0x${string}`;
 
@@ -44,7 +44,9 @@ export function ListReview({ signed, copy }: { signed: SignedList; copy: CopyAcc
   const contacts = useContacts();
   const kept = useKeptLists();
   const sigRead = useQuery({
-    queryKey: ['sharedListSignature', signed.chainId, signed.list.owner, signed.list.listId, signed.list.version, signed.signature, client === undefined],
+    // The whole signed payload is the key: a proof belongs to one message,
+    // so a copy changed anywhere (name, wallets, nicknames) is checked anew.
+    queryKey: ['sharedListSignature', listFileText(signed), client === undefined],
     queryFn: () => checkListSignature(client ?? null, signed),
     staleTime: Infinity,
     retry: false,
@@ -175,6 +177,11 @@ export function ListReview({ signed, copy }: { signed: SignedList; copy: CopyAcc
         </p>
       )}
       {done === 'imported' && <p className="tier-b" role="status" data-testid="list-imported">{text('sharedList.imported')}</p>}
+      {done === 'imported' && (!keptListsStored() || !contactsStored()) && (
+        <div data-testid="list-imported-visit-only">
+          <Notice tone="warn" tier="A">{text('sharedList.importedVisitOnly')}</Notice>
+        </div>
+      )}
       {done === 'refused' && <Notice tone="warn" tier="B">{text('sharedList.notImported')}</Notice>}
       {done === 'imported' && removedContacts.length > 0 && !removedGone && (
         <p className="actions">

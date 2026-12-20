@@ -23,6 +23,7 @@ import { useSyncExternalStore } from 'react';
 import { deflate, fromBase64Url, inflate, toBase64Url } from '../link/fragmentCodec';
 import { looksAlike } from '../address/lookalike';
 import { contactFor, CONTACTS_MAX, NICKNAME_MAX, type Contact } from './contacts';
+import { deviceStore } from '../device/deviceStore';
 
 type Hex = `0x${string}`;
 
@@ -284,14 +285,6 @@ export function listStanding(incoming: SharedList, kept: readonly KeptList[]): L
   };
 }
 
-function storage(): Storage | null {
-  try {
-    return typeof window === 'undefined' ? null : window.localStorage;
-  } catch {
-    return null;
-  }
-}
-
 /** Kept lists read back: each row re-read through the wire rules, one per
  *  owner and id (the first kept). Signatures were checked when saved. */
 export function parseKeptLists(raw: string | null): KeptList[] {
@@ -313,37 +306,25 @@ export function parseKeptLists(raw: string | null): KeptList[] {
   return out;
 }
 
-const listeners = new Set<() => void>();
-let snapshot: KeptList[] | null = null;
-let visitOnly: KeptList[] | null = null;
+/** The one device-store rule (`deviceStore.ts`): every change starts from
+ *  the stored lists, so a stale or equal version is refused against what is
+ *  stored now, not against a copy another tab has since moved past; the
+ *  first listener after none reads them again; a refused write is kept for
+ *  this visit and stated (`keptListsStored`). */
+const store = deviceStore<KeptList[]>({
+  key: SHARED_LISTS_KEY,
+  parse: parseKeptLists,
+  serialize: (next) => JSON.stringify(next.map(({ chainId, list, signature, savedAt }) => ({ chainId, list, signature, savedAt }))),
+  empty: [],
+});
 
 export function readKeptLists(): KeptList[] {
-  if (snapshot === null) {
-    try {
-      snapshot = visitOnly ?? parseKeptLists(storage()?.getItem(SHARED_LISTS_KEY) ?? null);
-    } catch {
-      snapshot = [];
-    }
-  }
-  return snapshot;
+  return store.read();
 }
 
 /** Whether the browser is keeping the lists (false: this visit only). */
 export function keptListsStored(): boolean {
-  return visitOnly === null;
-}
-
-function write(next: KeptList[]): void {
-  try {
-    const s = storage();
-    if (s === null) throw new Error('no storage');
-    s.setItem(SHARED_LISTS_KEY, JSON.stringify(next.map(({ chainId, list, signature, savedAt }) => ({ chainId, list, signature, savedAt }))));
-    visitOnly = null;
-  } catch {
-    visitOnly = next;
-  }
-  snapshot = next;
-  listeners.forEach((l) => l());
+  return store.stored();
 }
 
 /**
@@ -352,43 +333,30 @@ function write(next: KeptList[]): void {
  * equal version, so a replay of an old link cannot roll a list back.
  */
 export function keepList(s: SignedList, now = Date.now()): boolean {
-  const kept = readKeptLists();
-  const st = listStanding(s.list, kept);
-  if (st.kind === 'stale' || st.kind === 'same') return false;
-  const row: KeptList = { chainId: s.chainId, list: s.list, signature: s.signature, savedAt: now };
-  write(st.kind === 'new' ? [...kept, row] : kept.map((k) => (k === st.kept ? row : k)));
-  return true;
+  return store.change((kept) => {
+    const st = listStanding(s.list, kept);
+    if (st.kind === 'stale' || st.kind === 'same') return null;
+    const row: KeptList = { chainId: s.chainId, list: s.list, signature: s.signature, savedAt: now };
+    return st.kind === 'new' ? [...kept, row] : kept.map((k) => (k === st.kept ? row : k));
+  });
 }
 
 /** Forget a kept list on this device (its wallets stay in the contacts). */
 export function forgetList(owner: Hex, listId: Hex): void {
-  write(readKeptLists().filter((k) => !(k.list.owner.toLowerCase() === owner.toLowerCase() && k.list.listId.toLowerCase() === listId.toLowerCase())));
-}
-
-function onStorage(e: StorageEvent): void {
-  if (e.key !== null && e.key !== SHARED_LISTS_KEY) return;
-  if (visitOnly !== null) return;
-  snapshot = null;
-  listeners.forEach((l) => l());
+  store.change((kept) => kept.filter((k) => !(k.list.owner.toLowerCase() === owner.toLowerCase() && k.list.listId.toLowerCase() === listId.toLowerCase())));
 }
 
 export function subscribeKeptLists(l: () => void): () => void {
-  if (listeners.size === 0 && typeof window?.addEventListener === 'function') window.addEventListener('storage', onStorage);
-  listeners.add(l);
-  return () => {
-    listeners.delete(l);
-    if (listeners.size === 0 && typeof window?.removeEventListener === 'function') window.removeEventListener('storage', onStorage);
-  };
+  return store.subscribe(l);
 }
 
 const EMPTY: KeptList[] = [];
 
 export function useKeptLists(): KeptList[] {
-  return useSyncExternalStore(subscribeKeptLists, readKeptLists, () => EMPTY);
+  return useSyncExternalStore(store.subscribe, store.read, () => EMPTY);
 }
 
 /** Test hook. */
 export function resetKeptListsForTest(): void {
-  snapshot = null;
-  visitOnly = null;
+  store.reset();
 }
