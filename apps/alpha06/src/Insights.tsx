@@ -39,6 +39,20 @@ export function Alerts({
     }
   })
   const [notice, report] = useState('')
+  function testAlert() {
+    try {
+      if (!enabled || Notification.permission !== 'granted') throw Error()
+      const test = new Notification('Vaipakam', { body: 'Test alert. Open this notification to verify it.' })
+      report('Test requested. Open the notification to confirm receipt.')
+      test.onclick = () => {
+        test.close()
+        report('Test notification opened on this device.')
+      }
+      test.onerror = () => report('Test failed. Check browser and device permissions.')
+    } catch {
+      report('Test unavailable. Check browser permissions.')
+    }
+  }
   async function toggle() {
     try {
       if (enabled) {
@@ -197,6 +211,7 @@ export function Alerts({
               <span />
             </button>
           </div>
+          {enabled && <button onClick={testAlert}>Test browser alert</button>}
           {notice && (
             <p className="alertNote" role="status">
               {notice}

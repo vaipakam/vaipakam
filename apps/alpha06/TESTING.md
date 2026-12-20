@@ -171,3 +171,9 @@ In Alerts, verify that one borrowing reminder lists both loan numbers and their 
 ## Live market updates
 
 Run `npm run test:markets` and `npm run test:access`. Verify a Base Sepolia change requests a fresh snapshot and an unrelated or malformed frame does nothing. In a browser check refresh after hiding and reopening the tab and continued polling without push.
+
+## Operator verification
+
+On the primary run `node scripts/keeper-report.mjs primary` from apps/alpha06. On the stopped standby use `node scripts/keeper-report.mjs standby`. The standalone file can also run from the deployment directory. Compare source and built-from hashes between machines, update service result and time, timer status and expected service state. A reused build may predate its source. The role is the operator's expectation. Verify lease ownership separately before a coordinated failover. Never start a second sender to test readiness.
+
+The report covers the last 2,000 service messages within 24 hours. Missing journal access or missing observations mean unknown. An execution report can include a no-op. Verify the transaction receipt and actual movement separately. Activity → Alerts → Test browser alert requires a notification click to confirm local delivery. External keeper delivery needs an opted-in test recipient and independent acknowledgement. A successful provider request alone cannot prove delivery.
