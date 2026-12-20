@@ -184,10 +184,12 @@ export function SharedLists() {
         >
           <FormField label={text('sharedList.nameLabel')} hint={text('sharedList.nameHint')} error={problem === 'name' && tried ? problemText : null}>
             {({ id, describedBy }) => (
-              <input id={id} aria-describedby={describedBy} maxLength={120} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} data-testid="shared-list-name" />
+              <input id={id} aria-describedby={describedBy} maxLength={120} disabled={signing === 'busy'} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} data-testid="shared-list-name" />
             )}
           </FormField>
-          <fieldset className="choice-group" data-testid="shared-list-wallets">
+          {/* Frozen while the wallet asks for the signature: what is signed is
+              what the form shows, so nothing can change under it meanwhile. */}
+          <fieldset className="choice-group" disabled={signing === 'busy'} data-testid="shared-list-wallets">
             <legend>{text('sharedList.pickWallets')}</legend>
             {options.map((o) => (
               <label key={o.wallet.toLowerCase()} className="choice">
