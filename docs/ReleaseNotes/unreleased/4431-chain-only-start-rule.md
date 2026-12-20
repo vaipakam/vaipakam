@@ -6,7 +6,7 @@ It starts at the root of its address: a subdomain gateway address, a local IPFS 
 
 It also does not run inside another page's frame, and it treats a frame whose outer page cannot be read as a frame. A page policy delivered in the HTML cannot forbid framing, so this check is in the code.
 
-The copy's page has no inline scripts. It starts from its own boot file, which loads the app only after these checks pass.
+The copy's page has no inline scripts. It starts from its own boot file, which loads the app only after these checks pass. If the app has not appeared after 20 seconds, the page itself says so and offers a reload, with no script, so the notice shows even when the boot file never arrives.
 
 Every screen of the copy states that it reads only the chain, through the user's wallet or public network endpoints. It also states that those endpoints see what the user looks up, that features needing our services are off, and that a mobile wallet's relay sees connection details but never the user's keys.
 
