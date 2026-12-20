@@ -10,14 +10,14 @@ import { names, exact, parse } from './model.ts'
 import { stamp } from './rules.ts'
 import { security, setting, signProof, createVault, register, recoverTask, type Security } from './protection.ts'
 type Review = (task: Task) => void
-export function ProtectionCenter({ account, refresh }: { account: Address; refresh: () => void }) {
-  const [access, manage] = useState(false)
-  const [open, show] = useState(false)
+export function ProtectionCenter({ account, refresh,start }: { start?:'access'|'account';account: Address; refresh: () => void }) {
+  const [access, manage] = useState(start==='access')
+  const [open, show] = useState(!!start)
   return (
     <>
-      <button onClick={() => show(true)}>
+      {!start&&<button onClick={() => show(true)}>
         <ShieldCheck size={16} /> Account protection
-      </button>
+      </button>}
       {open && (
         <Workflow
           title="Account protection"

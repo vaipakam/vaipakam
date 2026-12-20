@@ -20,17 +20,18 @@ import {
   Activity,
   Bell,
   BriefcaseBusiness,
-  CircleHelp,
+  Settings,
   LayoutGrid,
-  Moon,
+
   RefreshCw,
-  Sun,
+
   Wallet,
   Layers3,
 } from 'lucide-react'
 import { load, pairs, short, type Feed } from './model.ts'
 import { Book, Market, Markets } from './Markets.tsx'
 import { Dialog, History } from './ui.tsx'
+const SettingsCenter = lazy(() => import('./Security.tsx').then(m=>({default:m.ProtectionCenter})))
 const ItemVault = lazy(() => import('./Items.tsx').then((m) => ({ default: m.ItemVault })))
 const Items = lazy(() => import('./Items.tsx').then((m) => ({ default: m.Items })))
 const MyActivity = lazy(() => import('./MyActivity.tsx').then((m) => ({ default: m.MyActivity })))
@@ -50,14 +51,22 @@ const tabs = [
 ] as const
 const route = () => location.hash.slice(2).split('/')
 function Root() {
-  const [light, theme] = useState(localStorage.theme === 'light')
+  const [appearance, theme] = useState(()=>['system','light'].includes(localStorage.theme)?String(localStorage.theme):'dark')
+  const [system,setSystem]=useState(()=>matchMedia('(prefers-color-scheme: light)').matches)
+  useEffect(()=>{
+    const media=matchMedia('(prefers-color-scheme: light)')
+    const update=()=>setSystem(media.matches)
+    media.addEventListener('change',update)
+    return ()=>media.removeEventListener('change',update)
+  },[])
+  const light=appearance==='system'?system:appearance==='light'
   return (
     <WalletPicker light={light}>
-      <App light={light} theme={theme} />
+      <App light={light} appearance={appearance} theme={v=>{theme(v);try{localStorage.theme=v}catch{}}} />
     </WalletPicker>
   )
 }
-function App({ light, theme }: { light: boolean; theme: (value: boolean) => void }) {
+function App({ light, appearance, theme }: { light: boolean; appearance:string; theme: (value: string) => void }) {
   const {
     account,
     viewing,
@@ -78,6 +87,8 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
     [feed, data] = useState<Feed>(),
     [error, fail] = useState(false)
   const [safeMenu, showSafeMenu] = useState(false)
+  const [prefs,settings]=useState(false)
+  const [security,protect]=useState<'account'|'access'>()
   const [help, showHelp] = useState(false),
     [trade, review] = useState<Trade>(),
     [loading, spin] = useState(false)
@@ -204,19 +215,7 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
               <span className="bellLabel">Needs attention</span>
               <span ref={slot} />
             </a>
-            <button className="icon" aria-label="How it works" onClick={() => showHelp(true)}>
-              <CircleHelp />
-            </button>
-            <button
-              className="icon"
-              aria-label="Switch theme"
-              onClick={() => {
-                localStorage.theme = light ? 'dark' : 'light'
-                theme(!light)
-              }}
-            >
-              {light ? <Moon /> : <Sun />}
-            </button>
+            <button className="icon" aria-label="Settings" aria-haspopup="dialog" onClick={()=>settings(true)}><Settings/></button>
             <button
               className="primary"
               onClick={safe ? () => showSafeMenu(true) : connect}
@@ -237,6 +236,11 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
         </div>
       </header>
       <main className="wrap">
+        {prefs && <Dialog title="Settings" close={()=>settings(false)}>
+          <div className="automation preferences">
+          <label>Appearance<select value={appearance} onChange={e=>theme(e.target.value)}>
+            <option value="system">System default</option><option value="light">Light</option><option value="dark">Dark</option>
+          </select></label>
         <div className="locale">
           {lang !== 'en' && <small>{t('Transaction details are in English.')}</small>}
           <label>
@@ -257,6 +261,16 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
             </select>
           </label>
         </div>
+          {account && <>
+            <button onClick={()=>{settings(false);protect('account')}}>Account protection</button>
+            <button onClick={()=>{settings(false);protect('access')}}>Market access</button>
+          </>}
+          <button onClick={()=>{settings(false);showHelp(true)}}>How it works</button>
+          <details><summary>Glossary</summary><p>APR is the annual interest rate. Collateral is the asset pledged to secure a loan. A vault holds your deposited or reserved assets on one network.</p></details>
+          <a href="https://vaipakam.com/terms/v1" target="_blank" rel="noreferrer">Terms and risks ↗</a>
+          </div></Dialog>}
+        {account&&security&&<SettingsCenter key={account} start={security} account={account} refresh={()=>{protect(undefined);refresh()}}/>}
+        {lang!=='en'&&<small>{t('Transaction details are in English.')}</small>}
         {cancelPairing && (
           <div className="between risk" role="status">
             Wallet connection pending. Reload to stop waiting and choose a wallet again. Unsaved inputs will reset.

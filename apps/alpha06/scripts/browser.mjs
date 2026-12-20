@@ -25,6 +25,12 @@ export async function visit(
     page.on('pageerror', (e) => errors.push(e.message))
     const btn = (name, scope = page) => scope.getByRole('button', { name, exact: true })
     const click = async (name, scope) => btn(name, scope).click()
+    async function switchTheme(){
+      const light=await page.locator('.app.light').count()
+      await click('Settings')
+      await page.getByLabel('Appearance').selectOption(light?'dark':'light')
+      await close()
+    }
     const see = async (text, scope = page) => scope.getByText(text).first().waitFor({ timeout: 600000 })
     const dialog = page.locator('dialog[open]')
     const close = () => btn('Close', dialog).first().click()
@@ -652,7 +658,7 @@ export async function visit(
         const viewport = page.viewportSize()
         for (const size of [320, 390]) {
           await page.setViewportSize({ width: size, height: 844 })
-          await click('Switch theme')
+          await switchTheme()
           await width()
           assert.equal(await rows.count(), 2)
           for (const row of await rows.all()) {
@@ -789,7 +795,7 @@ export async function visit(
           return rect.top + rect.height / 2
         }),
       )
-      assert.equal(centers.length, 3)
+      assert.equal(centers.length, 2)
       assert.ok(Math.max(...centers) - Math.min(...centers) < 1, 'Header icons must share a center line')
     }
     const mobile = async () => {
@@ -812,10 +818,12 @@ export async function visit(
         await click('Retry')
         await page.getByRole('link',{name:'Home',exact:true}).click()
         await see('What would you like to do?')
+        await click('Settings')
         await page.locator('.locale select').selectOption('ar')
         await page.waitForFunction(()=>document.dir==='rtl')
         assert.ok(await page.evaluate(()=>document.cookie.includes('vaipakam_lang=ar')))
         await page.locator('.locale select').selectOption('en')
+        await close()
         await page.locator('.choice[href="#/markets/rent"]').click()
         await page.locator('a[href="#/markets/rent/new"]').click()
         await page.getByLabel('Token ID').fill('-1')
@@ -852,7 +860,7 @@ export async function visit(
             'Wallet action wrapped below the header at ' + width,
           )
         }
-        await click('Switch theme')
+        await switchTheme()
         await checkLogo('logo-light.svg')
         await mobile()
         await checkLogo('logo-light.svg')
@@ -868,12 +876,12 @@ export async function visit(
         await checkLogo('logo-light.svg')
         await page.setViewportSize({ width: 320, height: 844 })
         await checkLogo('mark.svg')
-        await click('Switch theme')
+        await switchTheme()
         await checkLogo('icon-dark.svg')
         await checkIcons()
         await mobile()
-        await click('Switch theme')
-        await click('How it works')
+        await switchTheme()
+        await click('Settings');await click('How it works')
         await close()
         await link(market)
         await ticket.waitFor()
