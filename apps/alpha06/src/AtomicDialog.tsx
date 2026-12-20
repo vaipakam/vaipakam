@@ -1,3 +1,4 @@
+import {network} from './chains.ts'
 import { useWalletProvider } from './walletContext.ts'
 import { useEffect, useState } from 'react'
 import type { Address, Hex } from 'viem'
@@ -103,7 +104,7 @@ export function AtomicDialog({
   }
   return (
     <Dialog title={done ? 'Confirmed' : 'All or nothing'} close={busy ? undefined : close}>
-      <p>Base Sepolia · {short(account)}</p>
+      <p>{network.name} · {short(account)}</p>
       <Identity pair={pair} />
       {plan && !done && (
         <>

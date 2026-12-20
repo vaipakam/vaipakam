@@ -1,9 +1,10 @@
+import {networkId} from './chains.ts'
 // A socket is a hint to reload public data. It never supplies a quote.
 export function relevant(raw: unknown) {
   if (typeof raw !== 'string' || raw.length > 65536) return false
   try {
     const frame = JSON.parse(raw)
-    return frame?.chainId === 84532 && frame.t === 'invalidate' && Array.isArray(frame.keys) &&
+    return frame?.chainId === networkId && frame.t === 'invalidate' && Array.isArray(frame.keys) &&
       frame.keys.some((k: unknown) => typeof k === 'string' && /^(offer\.|loan\.|activity\.appended$)/.test(k))
   } catch { return false }
 }
@@ -34,7 +35,7 @@ export function listen(refresh: () => void, origin: string) {
   function connect() {
     if (disposed || document.hidden || socket) return
     try {
-      const ws = new WebSocket(origin.replace(/^https:/, 'wss:') + '/ws/chain/84532')
+      const ws = new WebSocket(origin.replace(/^https:/, 'wss:') + '/ws/chain/' + networkId)
       socket = ws
       const started = Date.now()
       ws.onopen = () => { if (failures) signal() }

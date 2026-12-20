@@ -1,3 +1,4 @@
+import {network} from './chains.ts'
 import { useState, useEffect } from 'react'
 import type { Address, Hex } from 'viem'
 import { Dialog, Identity, GateNotice } from './ui.tsx'
@@ -109,7 +110,7 @@ export function InstantRule({ data, rule, changed }: { data: Data; rule: Rule; c
         >
           <Identity pair={pair} />
           <p>
-            Rule {rule.slot + 1} · {short(data.account)} · Base Sepolia
+            Rule {rule.slot + 1} · {short(data.account)} · {network.name}
           </p>
           {!done && (
             <>
@@ -293,7 +294,7 @@ function InstantReview({
   return (
     <Dialog title={done ? 'Transaction status' : 'Instant borrowing'} close={busy ? undefined : close}>
       <Identity pair={pair} />
-      <p>Base Sepolia · {short(account)}</p>
+      <p>{network.name} · {short(account)}</p>
       {q && !done && (
         <>
           <small>

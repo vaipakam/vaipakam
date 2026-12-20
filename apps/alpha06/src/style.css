@@ -2128,3 +2128,8 @@ dialog .switch {
 input[inputmode=decimal],input[inputmode=numeric],code{direction:ltr}
 html:not([lang=en]) nav a{overflow-wrap:anywhere}
 @media(max-width:760px){html:not([lang=en]) nav a{font-size:10px}html:not([lang=en]) main{padding-bottom:130px}}
+.networks{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:18px 0}
+.networks label{display:flex;align-items:center;gap:7px;font-size:13px;padding:6px;cursor:pointer}
+.networks input{width:16px;height:16px;accent-color:var(--accent)}
+.networks small,.chainTag{display:block;font-size:11px;color:var(--muted)}
+.chainTag i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-inline-end:5px}

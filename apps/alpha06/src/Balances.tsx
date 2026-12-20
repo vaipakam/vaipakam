@@ -1,3 +1,4 @@
+import {network} from './chains.ts'
 import { useWalletProvider } from './walletContext.ts'
 import { totals } from './claimPlan.ts'
 import type { Holding } from './protocol.ts'
@@ -70,7 +71,7 @@ export function Balances({
         repaid positions and may overlap reserves. Do not add them together.
       </p>
       {error ? (
-        <p role="alert">Could not read balances. Check Base Sepolia and refresh.</p>
+        <p role="alert">Could not read balances. Check {network.name} and refresh.</p>
       ) : !data ? (
         <p role="status">Refreshing balances and pending payouts…</p>
       ) : (
@@ -240,7 +241,7 @@ export function Transfer({ funds, close, preview }: { funds: Funds; close: () =>
             </p>
           )}
           <p className="destination">
-            Requested wallet · Base Sepolia
+            Requested wallet · {network.name}
             <br />
             {account}
           </p>

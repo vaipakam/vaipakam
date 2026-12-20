@@ -1,3 +1,4 @@
+import {network} from './chains.ts'
 import { useWalletProvider } from './walletContext.ts'
 import { UnlockTime } from './UnlockTime.tsx'
 import { useContext } from 'react'
@@ -126,7 +127,7 @@ export function PairAccess({
         failed ? (
           <button onClick={refresh}>Check access again</button>
         ) : (
-          <small>Checking Base Sepolia…</small>
+          <small>Checking {network.name}…</small>
         )
       ) : a?.stop ? (
         <p role="status">
@@ -154,7 +155,7 @@ export function PairAccess({
       {review && (
         <Dialog title={'Review ' + step?.toLowerCase()} close={busy ? undefined : () => select(undefined)}>
           <p>
-            Base Sepolia · {short(account)} · {review.pair.coin} / {review.pair.pledge}
+            {network.name} · {short(account)} · {review.pair.coin} / {review.pair.pledge}
           </p>
           {!review.gate && <GateNotice />}
           {step === 'Risk level' ? (

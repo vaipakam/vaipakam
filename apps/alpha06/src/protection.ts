@@ -1,3 +1,4 @@
+import {networkId,network} from './chains.ts'
 import { indexer } from './network.ts'
 import { observation } from './keeperScans.ts'
 import protection from '@vaipakam/contracts/abis/ProtectedAccountFacet.json'
@@ -21,7 +22,7 @@ import type { Task } from './replaceLoan.ts'
 const abi = [...protection, ...factory, ...clawback] as Abi
 const inventory = names.map((name) => ({ kind: 0, asset: assets[name], tokenId: 0n }))
 async function alertCoverage() {
-  const result = await fetch(indexer + '/keeper/steps?chainId=84532', {
+  const result = await fetch(indexer + '/keeper/steps?chainId=' + networkId, {
     cache: 'no-store',
     signal: AbortSignal.timeout(3500),
   }).catch(() => undefined)
@@ -29,7 +30,7 @@ async function alertCoverage() {
     ? observation(await result.json().catch(() => undefined), diamond, 'owner alerts', Math.floor(Date.now() / 1000))
     : undefined
   return (
-    'Base Sepolia recovery claim alerts · ' +
+    '' + network.name + ' recovery claim alerts · ' +
     (!scan
       ? 'coverage unknown.'
       : scan.scanned
@@ -157,7 +158,7 @@ export function recoverTask(s: Security, asBackup: boolean) {
 export async function proofData(s: Security, backup: Address, expiry: bigint) {
   const nonce = await s.read<bigint>('protectionNonce', [backup, 9], s.vault)
   return {
-    domain: { name: 'Vaipakam Vault', version: '1', chainId: 84532, verifyingContract: s.vault },
+    domain: { name: 'Vaipakam Vault', version: '1', chainId: networkId, verifyingContract: s.vault },
     primaryType: 'RecoveryProof',
     types: {
       RecoveryProof: [

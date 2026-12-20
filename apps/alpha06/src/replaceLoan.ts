@@ -1,3 +1,4 @@
+import {networkId} from './chains.ts'
 import rateLink from '@vaipakam/contracts/abis/RateLinkFacet.json'
 import { erc20Abi, isAddressEqual, toHex, zeroAddress, type Abi, type Address, type EIP1193Provider } from 'viem'
 import deployments from '@vaipakam/contracts/deployments.json'
@@ -108,7 +109,7 @@ export async function details(p: Position) {
       blockNumber: s.blockNumber,
     }),
   ])
-  const mock = deployments['84532'].testnetMocks.mockSwapAdapter as Address
+  const mock = deployments[networkId].testnetMocks.mockSwapAdapter as Address
   const index = adapters.findIndex((a) => isAddressEqual(a, mock))
   const routes =
     index < 0 || (await read<boolean>('isSwapAdapterDisabled', mock)) ? [] : [{ adapterIdx: index, data: '0x' }]
@@ -254,7 +255,7 @@ export function permitTask(d: Details): Task {
       await check(amount)
       const nonce = BigInt(toHex(crypto.getRandomValues(new Uint8Array(32))))
       const typed = {
-        domain: { name: 'Permit2', chainId: 84532, verifyingContract: permit2 },
+        domain: { name: 'Permit2', chainId: networkId, verifyingContract: permit2 },
         types: permitTypes,
         primaryType: 'PermitWitnessTransferFrom',
         message: {

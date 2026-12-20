@@ -1,3 +1,4 @@
+import {network} from './chains.ts'
 import {ArrowUpRight,ArrowDownLeft,KeyRound,ArrowRight,Bell} from 'lucide-react'
 import {type Feed,pairs,pct} from './model.ts'
 
@@ -16,6 +17,6 @@ return <>
 const supply=rows.filter(o=>o.lender)
 return <a className="between feature" key={pair.id} href={'#/markets/'+pair.id}><strong>{pair.coin} / {pair.pledge}</strong><span>{supply.length?'Borrow from '+pct(Math.min(...supply.map(o=>o.rate)))+' APR':'Borrow requests only'}</span><ArrowRight/></a>
 }):<p>{feed?'No open orders':'Waiting for market data'}</p>}
-<p className="note">Base Sepolia · Indicative posted rates. Check availability and terms before signing.</p>
+<p className="note">{network.name} · Indicative posted rates. Check availability and terms before signing.</p>
 </section>
 </>}

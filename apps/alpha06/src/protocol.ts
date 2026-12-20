@@ -1,3 +1,4 @@
+import {networkId,network} from './chains.ts'
 import { sameMembers } from './borrowings.ts'
 import { cushion, type Rules } from './rules.ts'
 import { usable, type Schedule } from './calendar.ts'
@@ -42,7 +43,7 @@ import {
   type EIP1193Provider,
   type Hex,
 } from 'viem'
-import { baseSepolia as chain } from 'viem/chains'
+import {network as chain} from './chains.ts'
 import deployments from '@vaipakam/contracts/deployments.json'
 import healthView from '@vaipakam/contracts/abis/RiskFacet.json'
 import ledger from '@vaipakam/contracts/abis/SellerClaimFacet.json'
@@ -69,8 +70,8 @@ import exposure from '@vaipakam/contracts/abis/CollateralConcentrationFacet.json
 import oracle from '@vaipakam/contracts/abis/OracleFacet.json'
 import { assets, exact, names, pairs, symbol, type Pair, type Quote } from './model.ts'
 
-export const diamond = deployments['84532'].diamond as Address
-export const explorer = 'https://sepolia.basescan.org'
+export const diamond = deployments[networkId].diamond as Address
+export const explorer = network.blockExplorers.default.url+''
 export type Trade = {
   schedule?: Schedule
   route?: { orders: Quote[]; index: number; atomic?: boolean }
@@ -156,7 +157,7 @@ export function clients(provider: EIP1193Provider, account: Address) {
   async function guard() {
     const [id, [current]] = await Promise.all([client.getChainId(), provider.request({ method: 'eth_accounts' })])
     if (id !== chain.id || current?.toLowerCase() !== account.toLowerCase())
-      throw Error('Wallet or network changed. Reconnect on Base Sepolia.')
+      throw Error('Wallet or network changed. Reconnect on ' + network.name + '.')
   }
   async function latest(required = 0n) {
     const own = confirmations(account)?.[0].block ?? 0n
@@ -703,7 +704,7 @@ export async function inspect(
   )
     throw Error('This position is closed or needs a different settlement flow.')
   const holder = await client.readContract({
-    address: deployments['84532'].positionNFT as Address,
+    address: deployments[networkId].positionNFT as Address,
     abi: [
       {
         type: 'function',
@@ -867,7 +868,7 @@ export async function inspectCancellation(q: HeldOffer, account: Address, provid
     blockNumber,
   })) as Offer
   const holder = (await client.readContract({
-    address: deployments['84532'].positionNFT as Address,
+    address: deployments[networkId].positionNFT as Address,
     abi: positions as Abi,
     functionName: 'holderOf',
     args: [o.positionTokenId],

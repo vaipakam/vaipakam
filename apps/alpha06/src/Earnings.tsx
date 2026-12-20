@@ -1,3 +1,4 @@
+import {networkId} from './chains.ts'
 import { indexer } from './network.ts'
 import { useWalletProvider } from './walletContext.ts'
 import { useEffect, useState } from 'react'
@@ -22,7 +23,7 @@ async function history(account: Address, signal: AbortSignal) {
   const pages: Statement[] = []
   let after = ''
   for (let i = 0; i < 20; i++) {
-    const page: Statement = await get('statements/' + account + '?chainId=84532&from=' + from + '&to=' + to + after)
+    const page: Statement = await get('statements/' + account + '?chainId=' + networkId + '&from=' + from + '&to=' + to + after)
     pages.push(page)
     if (!page.nextAfter) break
     after = '&after=' + encodeURIComponent(page.nextAfter)
@@ -31,7 +32,7 @@ async function history(account: Address, signal: AbortSignal) {
   let rolls: Entry[] | undefined,
     complete = false
   try {
-    const activity: Activity = await get('activity?chainId=84532&wallet=' + account + '&limit=200')
+    const activity: Activity = await get('activity?chainId=' + networkId + '&wallet=' + account + '&limit=200')
     rolls = reinvestments(activity, account, loans)
     complete = activity.walletComplete === true
   } catch {

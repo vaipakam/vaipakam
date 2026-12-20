@@ -1,3 +1,4 @@
+import {network} from './chains.ts'
 import { positionSignal } from './provisional.ts'
 import { claimStatus } from './claimStatus.ts'
 import type { Renewal } from './planning.ts'
@@ -189,7 +190,7 @@ export function Portfolio({
       {view === 'portfolio' && (
         <>
           <div className="between portfolioBar">
-            <p>{short(account)} · Base Sepolia</p>
+            <p>{short(account)} · {network.name}</p>
             <button onClick={() => reload((x) => x + 1)}>Refresh portfolio</button>
             <ProtectionCenter account={account} refresh={() => reload((n) => n + 1)} />
           </div>

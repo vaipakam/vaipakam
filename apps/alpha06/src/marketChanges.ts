@@ -1,3 +1,4 @@
+import {networkId} from './chains.ts'
 import type { Offer } from './protocol.ts'
 import { quote, type Feed, type Loan, type Quote } from './model.ts'
 
@@ -33,7 +34,7 @@ export function checkedQuote(id: bigint, o: Offer, current: boolean, linked: big
   return quote(
     {
       ...o,
-      chainId: 84532,
+      chainId: networkId,
       status: 'active',
       offerId: Number(id),
       isSaleVehicle: false,

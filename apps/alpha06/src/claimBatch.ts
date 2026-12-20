@@ -1,3 +1,4 @@
+import {networkId} from './chains.ts'
 import {
   erc721Abi,
   parseAbi,
@@ -49,7 +50,7 @@ export async function previewClaims(rows: Holding[], to: Destination) {
       )
         throw Error('Position changed')
       const holder = await client.readContract({
-        address: deployments['84532'].positionNFT as Hex,
+        address: deployments[networkId].positionNFT as Hex,
         abi: erc721Abi,
         functionName: 'ownerOf',
         args: [p.borrower ? l.borrowerTokenId : l.lenderTokenId],

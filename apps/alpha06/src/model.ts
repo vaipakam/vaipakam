@@ -1,11 +1,7 @@
+import {tokens,networkId,type Network} from './chains.ts'
 import { provisional } from './provisional.ts'
 import { indexer } from './network.ts'
-export const assets = {
-  mWETH: '0x5FdB0ffA8C5E3Af967e3219aD95c8BA7c929DC10',
-  tLIQ: '0x6d5eE82873Af0365067033447f1ccF75F34A38D5',
-  mUSDC: '0x757e1Bc32f82fBd172a7ACC800dC0f6A2a4f7B14',
-  WETH: '0x4200000000000000000000000000000000000006',
-} as const
+export const assets=tokens(networkId)
 export type SymbolName = keyof typeof assets
 export const names = Object.keys(assets) as SymbolName[]
 export type Pair = { id: string; coin: SymbolName; pledge: SymbolName }
@@ -26,6 +22,7 @@ export function exact(n: bigint) {
   return String(n / 10n ** 18n) + ('.' + String(n % 10n ** 18n).padStart(18, '0')).replace(/0+$/, '').replace(/\.$/, '')
 }
 export type Quote = {
+  network?:Network
   id: number
   pair: string
   lender: boolean
@@ -53,8 +50,8 @@ export type Loan = {
   initPrincipal: string | null
   startTime: number
 }
-export type Feed = { preview?: ReturnType<typeof provisional>; orders: Quote[]; loans: Loan[]; time: number }
-type Entry = {
+export type Feed = { raw?:{offers:AssetOrder[];loans:(Entry&Loan)[]}; preview?: ReturnType<typeof provisional>; orders: Quote[]; loans: Loan[]; time: number }
+export type Entry = {
   lendingAsset: string
   collateralAsset: string
   assetType: number
@@ -62,11 +59,12 @@ type Entry = {
   isSaleVehicle: boolean
   chainId: number
 }
-function pairOf(o: Entry) {
-  if (o.chainId !== 84532 || o.assetType !== 0 || o.collateralAssetType !== 0 || o.isSaleVehicle) return
-  return pairs.find((p) => p.coin === symbol(o.lendingAsset) && p.pledge === symbol(o.collateralAsset))?.id
+export function pairOf(o: Entry,id:Network=networkId) {
+  if (o.chainId !== id || o.assetType !== 0 || o.collateralAssetType !== 0 || o.isSaleVehicle) return
+  const addresses=tokens(id)
+  return pairs.find(p=>addresses[p.coin].toLowerCase()===o.lendingAsset.toLowerCase()&&addresses[p.pledge].toLowerCase()===o.collateralAsset.toLowerCase())?.id
 }
-type Listing = Entry & {
+export type Listing = Entry & {
   offerId: number
   creator: string
   status: string
@@ -86,8 +84,9 @@ type Listing = Entry & {
   refinanceTargetLoanId: number
   makerTerms?: { state: string }
 }
-export function quote(o: Listing, now: number): Quote | undefined {
-  const pair = pairOf(o)
+export type AssetOrder=Listing & {tokenId:string;quantity:string;collateralTokenId:string;collateralQuantity:string;prepayAsset:string}
+export function quote(o: Listing, now: number,id:Network=networkId): Quote | undefined {
+  const pair = pairOf(o,id)
   if (
     !pair ||
     o.status !== 'active' ||
@@ -104,6 +103,7 @@ export function quote(o: Listing, now: number): Quote | undefined {
   const lender = o.offerType === 0
   return {
     pair,
+    ...(id===networkId?{}:{network:id}),
     id: o.offerId,
     owner: o.creator,
     lender,
@@ -118,26 +118,31 @@ export function quote(o: Listing, now: number): Quote | undefined {
     partial: o.allowsPartialRepay,
   }
 }
+export const marketPath=(id:Network)=>id===84532?'/api/market':'/api/market?network='+id
 export async function load(): Promise<Feed> {
   const [response, preview] = await Promise.all([
-    fetch('/api/market', { signal: AbortSignal.timeout(30000) }),
-    fetch(indexer + '/activity?chainId=84532&limit=100&pending=1', {
+    fetch(marketPath(networkId), { signal: AbortSignal.timeout(30000) }),
+    fetch(indexer + '/activity?chainId=' + networkId + '&limit=100&pending=1', {
       credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(3000),
     }).then(async r => {
       if (!r.ok) return
       const page = await r.json()
-      if (page.chainId === 84532) return provisional(page.pending, Date.now() / 1000)
+      if (page.chainId === networkId) return provisional(page.pending, Date.now() / 1000)
     }).catch(() => undefined),
   ])
   if (!response.ok) throw Error()
   const book = await response.json()
-  const orders: Quote[] = book.offers.flatMap((o: Listing) => quote(o, Date.now() / 1000) ?? [])
+  return snapshot(book,networkId,preview)
+}
+export function snapshot(book:{offers:AssetOrder[];loans:(Entry&Loan)[];time:number},id:Network,preview?:Feed['preview']):Feed{
+  if(!Number.isFinite(book.time)||[...book.offers,...book.loans].some(x=>x.chainId!==id))throw Error('Invalid market response')
+  const orders: Quote[] = book.offers.flatMap((o: Listing) => quote(o, Date.now() / 1000,id) ?? [])
   const loans: Loan[] = book.loans.flatMap((l: Entry & Loan) => {
-    const pair = pairOf(l)
+    const pair = pairOf(l,id)
     return pair ? [{ ...l, pair }] : []
   })
   const affected = new Set(preview?.items.map(row => row.order))
-  return { orders: orders.filter(o => !affected.has(o.id)), loans, time: book.time, preview }
+  return { raw:{offers:book.offers,loans:book.loans},orders: orders.filter(o => !affected.has(o.id)), loans, time: book.time, preview }
 }
 export function fees(amount: bigint, days: number, settings: bigint[]) {
   const [initial, period, annual] = settings,

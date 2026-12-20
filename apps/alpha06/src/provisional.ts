@@ -1,3 +1,4 @@
+import {networkId} from './chains.ts'
 import type { Change } from './marketChanges.ts'
 
 const labels = {
@@ -17,7 +18,7 @@ export function provisional(raw: unknown, now: number) {
   const rows = new Map<string, Row>()
   for (const rawEvent of p.events.slice(0, 100)) {
     const e = rawEvent as Record<string, unknown>
-    if (!e || e.chainId !== 84532 || e.final !== false || typeof e.kind !== 'string' ||
+    if (!e || e.chainId !== networkId || e.final !== false || typeof e.kind !== 'string' ||
         !Object.hasOwn(labels, e.kind) || typeof e.txHash !== 'string' || !/^0x[a-f0-9]{64}$/i.test(e.txHash) ||
         !Number.isSafeInteger(e.logIndex) || Number(e.logIndex) < 0) continue
     const block = id(e.blockNumber)

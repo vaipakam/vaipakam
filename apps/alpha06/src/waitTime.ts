@@ -1,3 +1,4 @@
+import {network} from './chains.ts'
 // Local clock is only for the estimate. Only the protocol can grant access.
 export function localTime(at: bigint) {
   return new Date(Number(at) * 1000).toLocaleString(undefined, {
@@ -12,7 +13,7 @@ export function localTime(at: bigint) {
 }
 export function remaining(at: bigint, nowMs: number) {
   const seconds = Math.ceil(Number(at) - nowMs / 1000)
-  if (seconds <= 0) return 'Recheck on Base Sepolia to confirm availability.'
+  if (seconds <= 0) return 'Recheck on ' + network.name + ' to confirm availability.'
   if (seconds < 60) return 'Less than a minute remaining'
   const minutes = Math.ceil(seconds / 60)
   return minutes < 60

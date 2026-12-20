@@ -1,3 +1,4 @@
+import {networkId} from './chains.ts'
 // Base Sepolia rejects fills at or after expiresAt. A UTC day plus N whole
 // days stays in one UTC day even across local DST changes.
 const day = 86400n
@@ -42,7 +43,7 @@ export function reminder(id: number | bigint, due: bigint, now: bigint) {
     'VERSION:2.0',
     'PRODID:-//Vaipakam//Alpha06//EN',
     'BEGIN:VEVENT',
-    'UID:84532-' + (typeof id === 'bigint' ? 'borrowing-' : 'loan-') + id + '@vaipakam.com',
+    'UID:' + networkId + '-' + (typeof id === 'bigint' ? 'borrowing-' : 'loan-') + id + '@vaipakam.com',
     'DTSTAMP:' + stamp(now),
     'DTSTART:' + stamp(due),
     'SUMMARY:Check loan repayment',

@@ -1,3 +1,4 @@
+import {networkId} from './chains.ts'
 import { symbol, type SymbolName } from './model.ts'
 
 type Row = {
@@ -71,7 +72,7 @@ export function earnings(pages: Statement[], wallet: string, from: number, to: n
   for (const page of pages) {
     if (
       page.address.toLowerCase() !== wallet.toLowerCase() ||
-      page.chainId !== 84532 ||
+      page.chainId !== networkId ||
       page.from !== from ||
       page.to !== to ||
       page.readThroughBlock !== pages[0].readThroughBlock ||
@@ -79,7 +80,7 @@ export function earnings(pages: Statement[], wallet: string, from: number, to: n
     )
       throw Error('Statement changed')
     for (const row of page.rows) {
-      if (row.chainId !== 84532 || row.at < from || row.at >= to) throw Error('Wrong period')
+      if (row.chainId !== networkId || row.at < from || row.at >= to) throw Error('Wrong period')
       if (row.side !== 'lender' || !row.loanId) continue
       const coin = row.asset && symbol(row.asset)
       if (!coin) continue
@@ -117,11 +118,11 @@ export function earnings(pages: Statement[], wallet: string, from: number, to: n
   return { rows, loans }
 }
 export function reinvestments(activity: Activity, wallet: string, loans: Map<number, SymbolName>) {
-  if (activity.chainId !== 84532 || activity.wallet.toLowerCase() !== wallet.toLowerCase()) throw Error('Wrong wallet')
+  if (activity.chainId !== networkId || activity.wallet.toLowerCase() !== wallet.toLowerCase()) throw Error('Wrong wallet')
   return activity.events.flatMap((e) => {
     const full = e.kind === 'IntentLoanRolled'
     if (!full && e.kind !== 'HeldRecommittedToIntent') return []
-    if (e.chainId !== 84532 || e.args.owner.toLowerCase() !== wallet.toLowerCase()) return []
+    if (e.chainId !== networkId || e.args.owner.toLowerCase() !== wallet.toLowerCase()) return []
     return [
       entry(
         full ? symbol(e.args.lendingAsset ?? '') : loans.get(e.loanId),

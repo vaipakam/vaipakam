@@ -1,3 +1,4 @@
+import {network} from './chains.ts'
 import { useWalletProvider } from './walletContext.ts'
 import { displayTime } from './calendar.ts'
 import { orderBounds } from './orderBook.ts'
@@ -42,7 +43,7 @@ export function ReviewDialog({
   const selectedProvider = useWalletProvider()
   const terms = useContext(TermsContext)
   const [data, set] = useState<Review>(),
-    [message, status] = useState('Checking on Base Sepolia…'),
+    [message, status] = useState('Checking on ' + network.name + '…'),
     [error, fail] = useState(''),
     [busy, pending] = useState(false),
     [done, finish] = useState(false),
@@ -139,7 +140,7 @@ export function ReviewDialog({
       }
       close={busy ? undefined : close}
     >
-      <p>Base Sepolia · {short(account)}</p>
+      <p>{network.name} · {short(account)}</p>
       <Identity pair={pair} />
       {data && !done && (
         <>
@@ -159,7 +160,7 @@ export function ReviewDialog({
           )}
           {data.stake > data.balance && (
             <p className="risk">
-              Wallet short by {exact(data.stake - data.balance)} {lend ? pair.coin : pair.pledge}. Obtain Base Sepolia
+              Wallet short by {exact(data.stake - data.balance)} {lend ? pair.coin : pair.pledge}. Obtain {network.name}
               test tokens before continuing.
             </p>
           )}

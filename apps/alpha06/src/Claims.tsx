@@ -1,3 +1,4 @@
+import {network} from './chains.ts'
 import { useState } from 'react'
 import type { Hex } from 'viem'
 import { Dialog, Pages } from './ui.tsx'
@@ -56,7 +57,7 @@ export function Claims({ loans, first, close }: { loans: Holding[]; first?: Hold
         })
         status(result)
       } else {
-        status('Checking all steps on Base Sepolia…')
+        status('Checking all steps on ' + network.name + '…')
         show(await previewClaims(selected, mode === 'add' ? { loan: loan!, amount } : mode))
         status('')
       }
@@ -257,7 +258,7 @@ export function Claims({ loans, first, close }: { loans: Holding[]; first?: Hold
           </p>
           {review && (
             <p>
-              Base Sepolia · One transaction retires the selected position NFTs. If a step reverts, all steps revert.
+              {network.name} · One transaction retires the selected position NFTs. If a step reverts, all steps revert.
             </p>
           )}
           {review && (
