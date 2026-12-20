@@ -20,6 +20,8 @@ export const UNRECOGNISED = 'Unrecognised';
 /** #3412 — the protocol's refusal of a price-exposed transaction that landed
  *  after the deadline it carried (`LibTiming.DeadlinePassed`). */
 export const DEADLINE_PASSED = 'DeadlinePassed';
+/** #4733 — a lifecycle flag the network's contracts do not know. */
+export const LIFECYCLE_FLEX_UNKNOWN = 'LifecycleFlexUnknownBits';
 
 function isUserRejection(err: unknown): boolean {
   let node: unknown = err;
@@ -55,6 +57,10 @@ export function refusalFromError(err: unknown, remedy: Refusal['remedy'] = null)
   // refusal every price-exposed flow shares, and what it asks of the reader
   // (review and send again) is the same everywhere.
   if (name === DEADLINE_PASSED) return { code: name, reason: copy.flow.deadlinePassed.text, reopensAt: null, remedy };
+  // #4733 — the one lifecycle flag this app sends is "this term or shorter";
+  // a network whose contracts predate it refuses the flag as unknown, which
+  // is a fact about the network, said as one.
+  if (name === LIFECYCLE_FLEX_UNKNOWN) return { code: name, reason: copy.lendOffer.shorterTermUnavailable.text, reopensAt: null, remedy };
   if (name) {
     // The error catalogue's text (#3916). An internal error is a fault of the
     // platform, so it is never worded as the protocol refusing the step.
