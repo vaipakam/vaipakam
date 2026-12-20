@@ -3876,6 +3876,8 @@ export async function processOfferLogs(
         fillMode?: number;
         // #2528 — the loan a refinance request is for (0 = not one).
         refinanceTargetLoanId?: bigint;
+        // #4734 — a borrower request's due date (0 = names a term).
+        dueBy?: bigint;
       };
       const result = await env.DB.prepare(
         `INSERT OR IGNORE INTO offers
@@ -3894,11 +3896,11 @@ export async function processOfferLogs(
            creator_current_owner,
            is_stub, collateral_range_stale,
            created_at, expires_at, fill_mode,
-           refinance_target_loan_id, link_kind,
+           refinance_target_loan_id, due_by, link_kind,
            first_seen_block, created_log_index, first_seen_at, updated_at,
            last_event_block, last_event_tx_index, last_event_log_index)
          VALUES
-          (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
         .bind(
           chainId,
@@ -3949,6 +3951,7 @@ export async function processOfferLogs(
           Number(od.expiresAt ?? 0n),
           Number(od.fillMode ?? 0),
           refinanceTargetFromDetail(od.refinanceTargetLoanId),
+          dueByFromDetail(od.dueBy),
           // #4147 — from the companion event, not the unpinned read; null when
           // the batch did not carry it (read as "at least", never as fixed).
           createdLink.get(o.offerId) ?? null,
@@ -4943,6 +4946,8 @@ async function refreshOfferDetails(
     expiresAt?: bigint;
     fillMode?: number;
     refinanceTargetLoanId?: bigint;
+    // #4734 — a borrower request's due date (0 = names a term).
+    dueBy?: bigint;
   };
   // #749 (Codex #768) — re-derive the offer's CURRENT position-NFT holder
   // authoritatively. A stub offer was inserted with `position_token_id = '0'`
@@ -4986,6 +4991,7 @@ async function refreshOfferDetails(
        creator_fallback_consent = ?, allows_partial_repay = ?,
        created_at = ?, expires_at = ?, fill_mode = ?,
        refinance_target_loan_id = COALESCE(?, refinance_target_loan_id),
+       due_by = COALESCE(?, due_by),
        creator_current_owner = COALESCE(?, NULLIF(creator_current_owner, ''), ?),
        is_stub = 0,
        collateral_range_stale = 0,
@@ -5024,6 +5030,7 @@ async function refreshOfferDetails(
       Number(o.expiresAt ?? 0n),
       Number(o.fillMode ?? 0),
       refinanceTargetFromDetail(o.refinanceTargetLoanId),
+      dueByFromDetail(o.dueBy),
       observedOwner,
       o.creator.toLowerCase(),
       now,
@@ -8860,6 +8867,19 @@ export function effectiveCollateralMax(
  * creation, so a read at any block after it gives the same answer.
  */
 export function refinanceTargetFromDetail(v: bigint | undefined): number | null {
+  if (v === undefined) return null;
+  const n = Number(v);
+  return Number.isSafeInteger(n) && n >= 0 ? n : null;
+}
+
+/**
+ * #4734 — `offers.due_by` from a detail read: a borrower request's due date
+ * (unix seconds), 0 when the offer names a term. `undefined` (a read that did
+ * not decode the field) writes NULL, which the column defines as UNKNOWN,
+ * never 0. The date is fixed at creation, so a read at any block after it
+ * gives the same answer.
+ */
+export function dueByFromDetail(v: bigint | undefined): number | null {
   if (v === undefined) return null;
   const n = Number(v);
   return Number.isSafeInteger(n) && n >= 0 ? n : null;

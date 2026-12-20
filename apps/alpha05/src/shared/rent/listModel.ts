@@ -72,6 +72,8 @@ export function listParams(d: ListDraft): CreateOfferParams {
     rateFarFromAverageAcknowledged: false,
     minLiquidationLtvBps: 0, // #4475 — no bound on the opening stamp
     maxLiqDiscountBps: 10_000,
+    // #4734 — a rental names a term, never a due-by date.
+    dueBy: 0n,
   } as const;
 }
 

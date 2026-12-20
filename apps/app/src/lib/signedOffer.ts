@@ -252,6 +252,8 @@ export function wireFromCreatePayload(
     // opening stamp, "no bound" (0 / 10000) for a lender order.
     minLiquidationLtvBps: String(payload.minLiquidationLtvBps),
     maxLiqDiscountBps: String(payload.maxLiqDiscountBps),
+    // #4734 — the payload's due date (0: the order names a term).
+    dueBy: payload.dueBy.toString(),
   };
 }
 

@@ -468,6 +468,11 @@ export default [
             "name": "maxLiqDiscountBps",
             "type": "uint16",
             "internalType": "uint16"
+          },
+          {
+            "name": "dueBy",
+            "type": "uint64",
+            "internalType": "uint64"
           }
         ]
       },

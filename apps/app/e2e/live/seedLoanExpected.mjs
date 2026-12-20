@@ -158,6 +158,7 @@ export function requestParams(intent) {
     rateFarFromAverageAcknowledged: false, // #3713
     minLiquidationLtvBps: 0, // #4475 — no bound: tILQ is illiquid and records no stamp
     maxLiqDiscountBps: 10_000,
+    dueBy: 0n, // #4734 — a term, never a due date
   };
 }
 

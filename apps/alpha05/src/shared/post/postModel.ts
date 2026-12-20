@@ -419,6 +419,8 @@ export function createParams(p: ParsedPost, pair: PostPair, expiry: bigint, side
     rateFarFromAverageAcknowledged: false, // #3713
     minLiquidationLtvBps: 0, // #4475 — no bound on the opening stamp
     maxLiqDiscountBps: 10_000,
+    // #4734 — this page posts a term, never a due-by date.
+    dueBy: 0n,
   } as const;
 }
 

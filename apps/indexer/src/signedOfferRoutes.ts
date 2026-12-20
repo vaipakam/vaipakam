@@ -107,6 +107,8 @@ const HEX40_ANYCASE = /^0x[0-9a-fA-F]{40}$/;
 const DEC = /^(0|[1-9][0-9]*)$/;
 const U256_MAX = (1n << 256n) - 1n;
 const U64_MAX = (1n << 64n) - 1n;
+/** #4734 — one day in seconds, as `LibDueBy` counts whole days. */
+const DAY_SECONDS = 86_400n;
 /** Timestamp sanity ceiling — 9999-12-31T23:59:59Z. Anything above is
  *  malformed input, never a deadline a wallet UI would produce (a signer who
  *  wants "no deadline" uses 0, which the contract treats as GTC). Keeps the
@@ -273,7 +275,7 @@ function validateOrder(
   raw: Record<string, unknown>,
   now: number,
 ): { order: SignedOrderWire } | { error: string } {
-  // Exactly the 51 struct fields — unknown keys are rejected so order_json
+  // Exactly the 52 struct fields — unknown keys are rejected so order_json
   // stays the canonical replay payload (extra junk would survive into the
   // stored JSON otherwise).
   const keys = Object.keys(raw);
@@ -369,13 +371,27 @@ function validateOrder(
     out[f] = zero;
   }
 
+  // #4734 — dueBy: uint64 unix seconds, 0 = the order names a term. A dated
+  // order names no term (`durationDays` 0, else `DueByWithTerm`).
+  {
+    const v = raw.dueBy;
+    if (typeof v !== 'string' || !DEC.test(v) || BigInt(v) > U64_MAX) {
+      return { error: 'invalid-dueBy' };
+    }
+    out.dueBy = v;
+  }
+  const dated = out.dueBy !== '0';
+
   // durationDays — the contracts' hard governance ceiling is
   // MAX_OFFER_DURATION_DAYS_CEIL = 4385 (same bound parseMarketFilter uses).
+  // A dated order carries 0 (#4734).
   {
     const v = raw.durationDays;
     if (typeof v !== 'string' || !DEC.test(v)) return { error: 'invalid-durationDays' };
     const n = Number(v);
-    if (!Number.isInteger(n) || n < 1 || n > 4385) {
+    if (dated) {
+      if (n !== 0) return { error: 'due-by-with-term' };
+    } else if (!Number.isInteger(n) || n < 1 || n > 4385) {
       return { error: 'invalid-durationDays' };
     }
     out.durationDays = v;
@@ -408,6 +424,21 @@ function validateOrder(
       return { error: 'expiry-above-horizon' };
     }
     out.expiresAt = v;
+  }
+
+  // #4734 — the due-by rules the book applies as the order materializes
+  // (`LibDueBy.admitOnBook`), each a guaranteed refusal on every fill: only
+  // a borrower's request may name a date (the ERC-20 shape and the refinance
+  // tag are refused below for every order), at least one whole day must be
+  // left, and the order must end (`expiresAt`) no later than one day before
+  // the date. The term a fill binds is the whole days left at that fill.
+  if (dated) {
+    const dueBy = BigInt(out.dueBy as string);
+    if (out.offerType !== '1') return { error: 'due-by-not-borrower-request' };
+    if (dueBy > TS_SANITY_MAX) return { error: 'invalid-dueBy' };
+    if (dueBy < BigInt(now) + DAY_SECONDS) return { error: 'due-by-too-close' };
+    const end = BigInt(out.expiresAt as string);
+    if (end === 0n || end > dueBy - DAY_SECONDS) return { error: 'due-by-end-too-late' };
   }
 
   // deadline — signature validity; 0 = no deadline (contract-side GTC).
@@ -476,7 +507,11 @@ function validateOrder(
   // Wallet` → `_createOfferSetup`.
   {
     const cadence = out.periodicInterestCadence as string;
-    const durationDays = Number(out.durationDays as string);
+    // #4734 — a dated order's term is the whole days left; read it now (a
+    // later fill only shortens it, so a refusal now stays a refusal).
+    const durationDays = dated
+      ? Number((BigInt(out.dueBy as string) - BigInt(now)) / DAY_SECONDS)
+      : Number(out.durationDays as string);
     // Filter 1 (OfferCreateFacet.sol:1065-1075): a non-None cadence
     // whose checkpoint interval lands at or after maturity is
     // meaningless — `intervalDays(cadence) >= durationDays` reverts
@@ -592,7 +627,7 @@ function validateOrder(
 /**
  * POST /signed-offers
  *
- * Body: `{ chainId: number, order: <51-field SignedOffer wire object>,
+ * Body: `{ chainId: number, order: <52-field SignedOffer wire object>,
  *          signature: 0x-hex, set?: { others: 0x-hash[], index: number } }` —
  * every uint as a decimal string, addresses 0x-40-hex, bools as booleans (the
  * same shape GET returns and takers replay on-chain). `set` is present only

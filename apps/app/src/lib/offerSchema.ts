@@ -291,6 +291,10 @@ export interface CreateOfferPayload {
    *  points (no bound = 0 and 10000). Read only on a borrower offer. */
   minLiquidationLtvBps: number;
   maxLiqDiscountBps: number;
+  /** #4734 — a borrower request's due date (unix seconds) in place of a
+   *  term, or 0 for an offer that names a term. This app posts terms only,
+   *  so it is always 0. */
+  dueBy: bigint;
 }
 
 /**
@@ -713,6 +717,8 @@ export function toCreateOfferPayload(
     rateFarFromAverageAcknowledged: false,
     minLiquidationLtvBps: stampBound.minLiquidationLtvBps,
     maxLiqDiscountBps: stampBound.maxLiqDiscountBps,
+    // #4734 — a term, never a due-by date.
+    dueBy: 0n,
   };
 }
 
@@ -806,6 +812,8 @@ export function toRefinanceOfferPayload(
     rateFarFromAverageAcknowledged: false,
     minLiquidationLtvBps: terms.stampBound.minLiquidationLtvBps,
     maxLiqDiscountBps: terms.stampBound.maxLiqDiscountBps,
+    // #4734 — a term, never a due-by date.
+    dueBy: 0n,
   };
 }
 

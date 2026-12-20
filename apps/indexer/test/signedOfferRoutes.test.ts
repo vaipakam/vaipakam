@@ -33,7 +33,7 @@ import {
   MAX_SIGNED_OFFER_BODY_BYTES,
 } from '../src/signedOfferRoutes';
 import { createSqliteD1 } from './helpers/sqliteD1';
-import { NO_COLLECTION, NO_RATE_LINK, NO_STAMP_BOUND, signedOfferRowProblem } from '@vaipakam/lib/signedOfferWire';
+import { NO_COLLECTION, NO_RATE_LINK, NO_STAMP_BOUND, NO_DUE_BY, signedOfferRowProblem } from '@vaipakam/lib/signedOfferWire';
 import { SIGNED_OFFER_SET_TYPES, placementsOf } from '@vaipakam/lib/signedOfferSet';
 import {
   SIGNED_OFFER_TYPES,
@@ -102,6 +102,7 @@ function makeOrder(overrides: Partial<SignedOrderWire> = {}): SignedOrderWire {
     ...NO_COLLECTION,
     ...NO_RATE_LINK,
     ...NO_STAMP_BOUND,
+    ...NO_DUE_BY,
     ...overrides,
   };
 }
@@ -337,6 +338,55 @@ describe('POST /signed-offers — expiresAt create-horizon cap (Codex #1145 r3)'
     );
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ error: 'expiry-above-horizon' });
+  });
+});
+
+describe('POST /signed-offers — a borrower request due by a date (#4734)', () => {
+  const NOW = () => Math.floor(Date.now() / 1000);
+  const DAY = 86_400;
+  /** A borrower request due in ten days, ending two days before. */
+  const dated = (o: Partial<SignedOrderWire> = {}) =>
+    makeOrder({
+      offerType: '1',
+      durationDays: '0',
+      dueBy: String(NOW() + 10 * DAY),
+      expiresAt: String(NOW() + 8 * DAY),
+      ...o,
+    });
+
+  it('admits a dated borrower request with no term', async () => {
+    const res = await post(makeEnv(null), dated());
+    expect(res.status).toBe(201);
+  });
+
+  it('refuses a date beside a term (DueByWithTerm)', async () => {
+    const res = await post(makeEnv(null), dated({ durationDays: '30' }));
+    expect(await res.json()).toEqual({ error: 'due-by-with-term' });
+  });
+
+  it("refuses a date on a lender's offer (DueByNotBorrowerErc20Request)", async () => {
+    const res = await post(makeEnv(null), dated({ offerType: '0' }));
+    expect(await res.json()).toEqual({ error: 'due-by-not-borrower-request' });
+  });
+
+  it('refuses a date less than one whole day away (DueByTooClose)', async () => {
+    const res = await post(
+      makeEnv(null),
+      dated({ dueBy: String(NOW() + DAY - 600), expiresAt: String(NOW() + 600) }),
+    );
+    expect(await res.json()).toEqual({ error: 'due-by-too-close' });
+  });
+
+  it('refuses an order with no end, or ending later than a day before the date (DueByEndTooLate)', async () => {
+    for (const expiresAt of ['0', String(NOW() + 9 * DAY + 3_600)]) {
+      const res = await post(makeEnv(null), dated({ expiresAt }));
+      expect(await res.json()).toEqual({ error: 'due-by-end-too-late' });
+    }
+  });
+
+  it('refuses a date past the timestamp sanity bound', async () => {
+    const res = await post(makeEnv(null), dated({ dueBy: '99999999999999' }));
+    expect(await res.json()).toEqual({ error: 'invalid-dueBy' });
   });
 });
 

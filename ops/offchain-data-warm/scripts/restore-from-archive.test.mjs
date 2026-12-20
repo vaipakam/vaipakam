@@ -480,7 +480,7 @@ function signedOrder(over = {}) {
     ...NO_COLLECTION,
     ...NO_RATE_LINK,
     // #4475 — the borrower's bound on the opening stamp; "no bound".
-    minLiquidationLtvBps: '0', maxLiqDiscountBps: '10000',
+    minLiquidationLtvBps: '0', maxLiqDiscountBps: '10000', dueBy: '0',
     ...over,
   };
 }

@@ -86,6 +86,7 @@ describe('refusal words', () => {
     expect(at('CapitalInsufficient')).toBe('whyIntent.intentCapital');
     expect(at('PairNotCalm')).toBe('whyIntent.intentNotCalm');
     expect(at('TakeoverOffer')).toBe('whyIntent.intentTakeover');
+    expect(at('DueByTooClose')).toBe('whyIntent.intentDueByClose');
     expect(at('RetiredVpfiLending')).toBe(`whyIntent.intentOther#${INTENT_ERRORS.indexOf('RetiredVpfiLending')}`);
   });
 });

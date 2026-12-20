@@ -237,6 +237,7 @@ export async function seedDeskOffer(opts: {
     rateFarFromAverageAcknowledged: false, // #3713
     minLiquidationLtvBps: 0, // #4475 — no bound on the opening stamp
     maxLiqDiscountBps: 10_000,
+    dueBy: 0n, // #4734 — a term, never a due date
   };
   // The transaction deadline (#3412): the chain's latest block time plus
   // the shared window, never the host clock (the e2e chain's clock is warped).

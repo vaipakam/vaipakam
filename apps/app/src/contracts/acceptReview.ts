@@ -27,6 +27,7 @@ import type { AcceptTerms } from './useAcceptTerms';
 import type { SignedOrderWire } from '../lib/signedOffer';
 import { copy } from '../content/copy';
 import type { OpeningStamp } from './openingStamp';
+import { nowSeconds, termAtFill } from '../lib/dueBy';
 
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000' as Address;
 const ZERO_HASH =
@@ -246,6 +247,7 @@ export function lifecycleFromOrder(o: SignedOrderWire): LifecycleTerms {
 export function reviewedTermsFromOrder(
   o: SignedOrderWire,
   openingStamp: OpeningStamp | null,
+  now: bigint = nowSeconds(),
 ): ReviewedAcceptTerms {
   const isERC20 = Number(o.assetType) === 0;
   const isLender = Number(o.offerType) === 0;
@@ -258,7 +260,8 @@ export function reviewedTermsFromOrder(
     collateralAmount: BigInt(o.collateralAmount),
     interestRateBps:
       isERC20 && !isLender ? BigInt(o.interestRateBpsMax) : BigInt(o.interestRateBps),
-    durationDays: BigInt(o.durationDays),
+    // #4734 — on an order due by a date, the whole days left to it now.
+    durationDays: termAtFill(BigInt(o.durationDays), BigInt(o.dueBy ?? '0'), now),
     tokenId: BigInt(o.tokenId),
     collateralTokenId: BigInt(o.collateralTokenId),
     quantity: BigInt(o.quantity),

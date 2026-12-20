@@ -64,6 +64,8 @@ export const INTENT_ERRORS = [
   'PairUnpriced',
   'RetiredDailyLimit',
   'TakeoverOffer',
+  // #4734 — a due-by request with less than one whole day left.
+  'DueByTooClose',
 ] as const;
 export type IntentErrorName = (typeof INTENT_ERRORS)[number];
 
@@ -290,6 +292,7 @@ const INTENT_REFUSAL: Record<IntentErrorName, CopyKey | null> = {
   PairUnpriced: 'whyIntent.intentUnpriced',
   RetiredDailyLimit: null,
   TakeoverOffer: 'whyIntent.intentTakeover',
+  DueByTooClose: 'whyIntent.intentDueByClose',
 };
 
 /** A slot-level refusal in words; an ordinal this build cannot name is

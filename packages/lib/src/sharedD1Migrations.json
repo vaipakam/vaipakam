@@ -125,5 +125,6 @@
   "0150_rate_curve_reference_reading.sql",
   "0152_collateral_legs.sql",
   "0153_basket_slot_assets.sql",
-  "0156_basket_leg_bound_and_stamps.sql"
+  "0156_basket_leg_bound_and_stamps.sql",
+  "0160_offer_due_by.sql"
 ]

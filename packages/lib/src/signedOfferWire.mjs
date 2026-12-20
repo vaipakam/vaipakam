@@ -1,7 +1,7 @@
 /**
  * A signed offer as the platform stores it (#1131, #1481).
  *
- * The maker signs a 51-field `SignedOffer` struct (EIP-712, struct order
+ * The maker signs a 52-field `SignedOffer` struct (EIP-712, struct order
  * exactly as `LibSignedOffer.SignedOffer` declares it). The indexer keeps
  * that order as `order_json` — the payload a taker replays on chain — beside
  * the market columns the book filters and sorts on, which are copies of
@@ -25,7 +25,7 @@
  * the indexer's `signedOfferEip712.ts`.
  */
 
-/** The 51 fields, in struct order, with their EIP-712 types. Field order is
+/** The 52 fields, in struct order, with their EIP-712 types. Field order is
  *  load-bearing: it fixes the typehash and so every signature and order hash.
  *  The indexer's typehash test pins this list to the type string it reads
  *  from `LibSignedOffer.sol`. */
@@ -97,6 +97,10 @@ export const SIGNED_OFFER_FIELDS = Object.freeze([
   // order carries them too (the struct is one shape) but they are not read.
   { name: 'minLiquidationLtvBps', type: 'uint16' },
   { name: 'maxLiqDiscountBps', type: 'uint16' },
+  // #4734 — a borrower maker's due-by date (unix seconds; 0 = none, the
+  // order names a term instead). Each fill's term is the whole days left to
+  // it at that fill. Zero on a lender's order.
+  { name: 'dueBy', type: 'uint64' },
 ].map((f) => Object.freeze(f)));
 
 const ZERO_BYTES32 = `0x${'0'.repeat(64)}`;
@@ -136,7 +140,13 @@ export const NO_STAMP_BOUND = Object.freeze({
   maxLiqDiscountBps: '10000',
 });
 
-/** The 51 field names in struct order. */
+/** #4734 — the due-by field of an order that names a term instead of a
+ *  date (every lender order, and a borrower order with a term). */
+export const NO_DUE_BY = Object.freeze({
+  dueBy: '0',
+});
+
+/** The 52 field names in struct order. */
 export const SIGNED_OFFER_FIELD_NAMES = Object.freeze(SIGNED_OFFER_FIELDS.map((f) => f.name));
 
 /** The stored wire form of each EIP-712 type: an address lowercased, a bool
@@ -167,7 +177,7 @@ function wireValueProblem(type, value) {
   return `a known type (${type})`;
 }
 
-/** The canonical `order_json`: the 51 fields in struct order. Stable key
+/** The canonical `order_json`: the 52 fields in struct order. Stable key
  *  order makes the same order serialize to the same bytes, so two copies are
  *  comparable as strings. The order must already be in wire form. */
 export function canonicalOrderJson(order) {
@@ -178,7 +188,7 @@ export function canonicalOrderJson(order) {
 
 /**
  * Read a stored `order_json`. Returns `{ order }` only when the text is the
- * canonical serialization of an object carrying exactly the 51 fields, each
+ * canonical serialization of an object carrying exactly the 52 fields, each
  * in its wire form; otherwise `{ error }`, naming the first problem.
  */
 export function parseStoredOrderJson(json) {

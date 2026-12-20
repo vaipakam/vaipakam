@@ -71,6 +71,7 @@ export function storedOfferFromSigned(o: SignedOrderWire): StoredOffer {
     collateralAmountMax: collateralAmountMax === 0n ? collateralAmount : collateralAmountMax,
     collateralAmountFilled: 0n,
     durationDays: BigInt(o.durationDays),
+    dueBy: BigInt(o.dueBy ?? '0'),
     tokenId: BigInt(o.tokenId),
     collateralTokenId: BigInt(o.collateralTokenId),
     quantity: BigInt(o.quantity),

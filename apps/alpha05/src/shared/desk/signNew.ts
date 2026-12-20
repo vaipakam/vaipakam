@@ -36,7 +36,7 @@ import { figured, textValue } from '../receipt/types';
 import { IndexerUnavailable, type IndexerPoster } from '../reads/world/indexerClient';
 import { lapseText, orderSentence, type AmountWords } from './cancelSigned';
 import { bookAnswer, nonceAboveFloor, orderHashOf, signedStake, type BookAnswer, type SignedOrderWire } from './signedOrder';
-import { NO_COLLECTION, NO_RATE_LINK, NO_STAMP_BOUND } from '@vaipakam/lib/signedOfferWire';
+import { NO_COLLECTION, NO_RATE_LINK, NO_STAMP_BOUND, NO_DUE_BY } from '@vaipakam/lib/signedOfferWire';
 import { loanRiskKey } from '../risk/keyRisks';
 import { namesTaker } from './privateLink';
 
@@ -179,6 +179,7 @@ export function signedOrderFrom(draft: PostDraft, signer: Hex, nonce: bigint, te
     ...NO_COLLECTION,
     ...NO_RATE_LINK,
     ...NO_STAMP_BOUND,
+    ...NO_DUE_BY,
   };
 }
 

@@ -55,6 +55,7 @@ export type SignedOfferFields = readonly [
   { readonly name: 'rateFarFromAverageAcknowledged'; readonly type: 'bool' },
   { readonly name: 'minLiquidationLtvBps'; readonly type: 'uint16' },
   { readonly name: 'maxLiqDiscountBps'; readonly type: 'uint16' },
+  { readonly name: 'dueBy'; readonly type: 'uint64' },
 ];
 
 export const SIGNED_OFFER_FIELDS: SignedOfferFields;
@@ -92,6 +93,9 @@ export const NO_RATE_LINK: Readonly<{
 export const NO_STAMP_BOUND: Readonly<{
   minLiquidationLtvBps: '0';
   maxLiqDiscountBps: '10000';
+}>;
+export const NO_DUE_BY: Readonly<{
+  dueBy: '0';
 }>;
 
 export interface SignedOfferColumns {
