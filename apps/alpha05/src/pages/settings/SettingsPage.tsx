@@ -20,6 +20,7 @@ import { formatUtc, formatUtcDate } from '../../shared/ui/format';
 import { Approvals } from './Approvals';
 import { InstallApp } from './InstallApp';
 import { Keepers } from './Keepers';
+import { Contacts } from './Contacts';
 import { DataRights } from './DataRights';
 import { RiskSettings } from './RiskSettings';
 import { PasskeySettings } from './PasskeySettings';
@@ -42,6 +43,7 @@ const LANGUAGES = Object.values(LOCALE_DISPLAY_CONFIG).filter((l) => l.visible);
  * connected wallet, the Terms it has accepted on this network, the
  * fee-discount consent, its risk access (`RiskSettings`), its standing
  * approvals (`Approvals`), its keepers (`Keepers`), its read-only links (`ViewLinks`, #4207), and
+ * the reader's contacts on this device (`Contacts`, #4811, no wallet needed), and
  * where alerts are set. What this build does
  * with the reader's data is stated, and the reader can download the app's
  * records or erase everything this site keeps (ACC-55, `DataRights`).
@@ -184,6 +186,10 @@ export function SettingsPage() {
             {text('settings.alertsOpen')}
           </Link>
         </section>
+      </DisclosureCard>
+
+      <DisclosureCard id="settings-contacts" title={<SettingsTopic icon="contacts" hint={text('contacts.hint')}>{text('contacts.title')}</SettingsTopic>}>
+        <Contacts />
       </DisclosureCard>
 
       <DisclosureCard id="settings-privacy" title={<SettingsTopic icon="privacy" hint={text('settings.privacyHint')}>{text('settings.privacyTitle')}</SettingsTopic>} defaultOpen={eraseReport !== null}>

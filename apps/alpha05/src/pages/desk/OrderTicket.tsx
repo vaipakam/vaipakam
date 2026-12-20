@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { getSupportedChain } from '../../chain/chains';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess, CopyKey } from '../../shared/copy/useCopy';
+import { ContactPicker } from '../../shared/contacts/ContactPicker';
 import { marketKey } from '../../shared/desk/markets';
 import {
   balanceText,
@@ -455,6 +456,7 @@ export function OrderTicket({
               )}
             </FormField>
           )}
+          {privately && <ContactPicker value={input.taker ?? ''} onPick={(taker) => set({ taker })} copy={copy} />}
           <p className="tier-b" data-testid="desk-ticket-fixed">
             {marketSide ? text('markets.flexible') : format('ticket.fixed', { days: String(market.durationDays) })}
           </p>
