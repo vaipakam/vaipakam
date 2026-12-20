@@ -74,9 +74,10 @@ library LibVaultLienRows {
     );
     /// @notice A basket lien refused at opening. `reason`: 1 fewer than two or
     ///         more than three assets, 2 an asset named twice, 3 a zero asset,
-    ///         4 a zero amount, 5 a class that holds no basket (only an
-    ///         offer's hold and a loan's collateral do).
-    error BasketLegsInvalid(bytes32 key, uint8 reason);
+    ///         4 every amount zero (one leg at zero is allowed: it keeps the
+    ///         asset named, as a lien whose leg was drawn to zero does), 5 a class that holds no basket (only a
+    ///         borrower offer's set-aside and a loan's collateral do).
+    error BasketLienLegsInvalid(bytes32 key, uint8 reason);
     /// @notice A basket lien opened while an owner's commitment waits, in this
     ///         transaction, for the next new lien of the same class: that
     ///         commitment names one asset, never a basket.
@@ -307,9 +308,9 @@ library LibVaultLienRows {
      *         row naming two or three ERC-20 assets, each with its amount and
      *         loan-to-value limit, each amount counted in that asset's
      *         `liened` figure. Refuses a key that already holds a lien, a
-     *         class other than an offer's hold or a loan's collateral, a
-     *         count outside two to three, an asset named twice or zero, a
-     *         zero amount, and an opening while an owner's commitment waits
+     *         class other than a borrower offer's set-aside or a loan's collateral, a
+     *         count outside two to three, an asset named twice or zero,
+     *         every amount zero, and an opening while an owner's commitment waits
      *         for the next new lien of the same class (it names one asset).
      */
     function openBasket(L.Layout storage l, uint8 class_, uint256 ref, LT.Leg[] memory legs)
@@ -317,10 +318,10 @@ library LibVaultLienRows {
         returns (bytes32 k)
     {
         k = LT.key(class_, ref);
-        if (class_ != LT.OFFER_HOLD && class_ != LT.COLLATERAL) revert BasketLegsInvalid(k, 5);
+        if (class_ != LT.OFFER_PRINCIPAL && class_ != LT.COLLATERAL) revert BasketLienLegsInvalid(k, 5);
         if (l.liens[k].class_ != LT.NONE) revert LienExists(k);
         uint256 n = legs.length;
-        if (n < LT.BASKET_MIN_LEGS || n > LT.BASKET_MAX_LEGS) revert BasketLegsInvalid(k, 1);
+        if (n < LT.BASKET_MIN_LEGS || n > LT.BASKET_MAX_LEGS) revert BasketLienLegsInvalid(k, 1);
         bytes32 slot = HELD_SLOT;
         bytes32 h;
         uint256 heldClass;
@@ -332,19 +333,21 @@ library LibVaultLienRows {
         address[] memory assets = new address[](n);
         uint256[] memory amounts = new uint256[](n);
         uint16[] memory ltvs = new uint16[](n);
+        uint256 total;
         for (uint256 i; i < n; ++i) {
             LT.Leg memory g = legs[i];
-            if (g.asset == address(0)) revert BasketLegsInvalid(k, 3);
-            if (g.amount == 0) revert BasketLegsInvalid(k, 4);
+            if (g.asset == address(0)) revert BasketLienLegsInvalid(k, 3);
             for (uint256 j; j < i; ++j) {
-                if (legs[j].asset == g.asset) revert BasketLegsInvalid(k, 2);
+                if (legs[j].asset == g.asset) revert BasketLienLegsInvalid(k, 2);
             }
             l.legs[k].push(g);
             l.liened[g.asset][0] += g.amount;
+            total += g.amount;
             assets[i] = g.asset;
             amounts[i] = g.amount;
             ltvs[i] = g.ltvBps;
         }
+        if (total == 0) revert BasketLienLegsInvalid(k, 4);
         LT.Lien storage r = l.liens[k];
         r.class_ = class_;
         r.openedAt = uint64(block.timestamp);

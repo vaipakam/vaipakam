@@ -514,13 +514,13 @@ contract VaultLienRowsTest is RepayFacetTest {
         g3[0] = g[0];
         g3[1] = g[1];
         g3[2] = LT.Leg({asset: address(new ERC20Mock("T3", "T3", 18)), amount: 1, ltvBps: 0});
-        _openBasket(LT.OFFER_HOLD, 9, g3);
-        assertEq(_basketLegs(borrower, LT.OFFER_HOLD, 9).length, 3, "an offer's hold may be a basket");
+        _openBasket(LT.OFFER_PRINCIPAL, 9, g3);
+        assertEq(_basketLegs(borrower, LT.OFFER_PRINCIPAL, 9).length, 3, "a borrower offer's set-aside may be a basket");
         assertEq(_liened(borrower, mockCollateralERC20), 1000, "both liens counted in the asset's figure");
     }
 
     function _expectBasketInvalid(bytes32 k, uint8 reason) internal {
-        vm.expectRevert(abi.encodeWithSelector(LibVaultLienRows.BasketLegsInvalid.selector, k, reason));
+        vm.expectRevert(abi.encodeWithSelector(LibVaultLienRows.BasketLienLegsInvalid.selector, k, reason));
     }
 
     /// @notice Every malformed opening is refused by name.
@@ -552,8 +552,13 @@ contract VaultLienRowsTest is RepayFacetTest {
 
         LT.Leg[] memory zeroAmount = _legs2();
         zeroAmount[0].amount = 0;
+        zeroAmount[1].amount = 0;
         _expectBasketInvalid(k, 4);
         v.ledger(abi.encodeCall(VaultLedger.lienOpenBasket, (LT.COLLATERAL, 42, zeroAmount)));
+        // One leg at zero keeps its asset named (a moved lien whose leg was
+        // drawn to zero opens so).
+        zeroAmount[1].amount = 5;
+        v.ledger(abi.encodeCall(VaultLedger.lienOpenBasket, (LT.COLLATERAL, 45, zeroAmount)));
 
         _expectBasketInvalid(LT.key(LT.LENDING_MANDATE, 42), 5);
         v.ledger(abi.encodeCall(VaultLedger.lienOpenBasket, (LT.LENDING_MANDATE, 42, g)));
@@ -566,6 +571,7 @@ contract VaultLienRowsTest is RepayFacetTest {
         vm.expectRevert(abi.encodeWithSelector(LibVaultLienRows.LienExists.selector, LT.key(LT.COLLATERAL, 43)));
         v.ledger(abi.encodeCall(VaultLedger.lienOpenBasket, (LT.COLLATERAL, 43, g)));
         vm.stopPrank();
+        assertEq(_basketLegs(borrower, LT.COLLATERAL, 45).length, 2, "a zero leg stays named");
 
         vm.prank(borrower);
         vm.expectRevert(abi.encodeWithSelector(VaultLedger.LedgerNotDiamond.selector, borrower));

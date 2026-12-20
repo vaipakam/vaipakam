@@ -8,6 +8,10 @@ import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
 import {LibVaultArrival} from "../libraries/LibVaultArrival.sol";
 import {LibPledgeRecord} from "../libraries/LibPledgeRecord.sol";
+import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
+import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
+import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
+import {IBasketLienHost} from "../interfaces/IBasketLienHost.sol";
 
 /**
  * @title  CollateralLienFacet
@@ -26,9 +30,42 @@ import {LibPledgeRecord} from "../libraries/LibPledgeRecord.sol";
  *         `msg.sender == address(this)`. LibEncumbrance stays the ONE writer
  *         of liens and of the pledged total; this facet only hosts it.
  */
-contract CollateralLienFacet {
+contract CollateralLienFacet is IBasketLienHost {
     /// @notice A caller other than the Diamond itself.
     error OnlyDiamondInternal();
+
+    /// @notice #4537 part B — a basket step on a loan that is not a basket.
+    ///         Byte-identical to `BasketSaleFacet`'s.
+    error NotABasketLoan(uint256 loanId);
+
+    /// @notice #4537 part B — a basket's legs may follow the borrower
+    ///         position only while the loan is open (Active or
+    ///         FallbackPending); `status` is the loan's.
+    error BasketLoanNotOpen(uint256 loanId, uint8 status);
+
+    /// @notice #4537 part B — the vault named to receive a basket's legs is
+    ///         not the borrower position holder's, to whose vault the vault
+    ///         outflow policy pays them.
+    error BasketHolderMismatch(uint256 loanId, address to, address holder);
+
+    /// @notice #4537 part B — one leg of a basket loan moved between vaults:
+    ///         `from` is the vault owner it left, `to` the one it reached,
+    ///         `asked` what was sent and `arrived` what `to`'s vault received
+    ///         (measured by the move). `reason` is the movement's
+    ///         `OutflowReason`: CONSOLIDATION when the legs follow the
+    ///         borrower position to its holder on an open loan (still under
+    ///         the lien), COLLATERAL_RELEASE when the loan has closed and what
+    ///         is left of each leg goes to the holder free.
+    event BasketLegMoved(
+        uint256 indexed loanId,
+        uint256 legIndex,
+        address asset,
+        address indexed from,
+        address indexed to,
+        uint256 asked,
+        uint256 arrived,
+        uint8 reason
+    );
 
     modifier onlyDiamondInternal() {
         if (msg.sender != address(this)) revert OnlyDiamondInternal();
@@ -132,5 +169,116 @@ contract CollateralLienFacet {
         onlyDiamondInternal
     {
         LibEncumbrance.encumberLenderProceeds(loanId, lender, asset, amount);
+    }
+
+    // ─── #4537 part B: a basket loan's lien ─────────────────────────────
+
+    /// @inheritdoc IBasketLienHost
+    /// @dev See {LibEncumbrance.decrementBasketLegLien}: the leg's lien and
+    ///      its asset's pledged total fall by `amount`; a lowering larger than
+    ///      the leg's lien holds reverts `BasketLienUnderflow`.
+    function decrementBasketLegLien(uint256 loanId, uint256 legIndex, uint256 amount)
+        external
+        override
+        onlyDiamondInternal
+    {
+        LibEncumbrance.decrementBasketLegLien(loanId, legIndex, amount);
+    }
+
+    /// @inheritdoc IBasketLienHost
+    /// @dev The lien is released first, so each leg is free when it leaves.
+    ///      Each leg's remaining amount goes from the stored borrower's vault
+    ///      to the borrower position holder's through the vault outflow
+    ///      policy (PositionHolder class, which resolves the payee from the
+    ///      position token), one `BasketLegMoved` per leg with what arrived.
+    ///      The leg record is the caller's to empty. The stored borrower's
+    ///      vault is resolved under the narrow move-out window, as a claim
+    ///      does: the stored borrower may have been flagged since the loan
+    ///      began, and this moves the legs away from them.
+    function returnBasketLegsInKind(uint256 loanId, address to) external override onlyDiamondInternal {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        if (!LibLoanCollateral.isBasket(loan)) revert NotABasketLoan(loanId);
+        LibEncumbrance.releaseBasketCollateralLien(loanId);
+        address from = loan.borrower;
+        if (to == from) return;
+        _requireHolder(loanId, loan, to);
+        LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.legs(loan);
+        for (uint256 i; i < legs.length; ++i) {
+            uint256 amount = legs[i].amount;
+            if (amount == 0) continue;
+            LibSanctionedLock.beginMoveOut(s, from);
+            uint256 arrived = LibVaultOutflow.toPositionHolder(
+                from,
+                LibVaultOutflow.ERC20,
+                legs[i].asset,
+                0,
+                amount,
+                loanId,
+                loan.borrowerTokenId,
+                OutflowReason.COLLATERAL_RELEASE
+            );
+            LibSanctionedLock.endMoveOut(s);
+            emit BasketLegMoved(loanId, i, legs[i].asset, from, to, amount, arrived, OutflowReason.COLLATERAL_RELEASE);
+        }
+    }
+
+    /// @notice Move an open basket loan's legs, under their lien, from the
+    ///         stored borrower's vault to `to`'s, the borrower position
+    ///         holder's: the basket's part of a consolidation.
+    /// @dev    The consolidation self-calls it inside its move window
+    ///         (`consolidationMoveFromUser` set to the stored borrower), before
+    ///         it re-anchors `loan.borrower`, so the stored borrower is still
+    ///         `loan.borrower` here. In order:
+    ///         1. refuses a loan that is not a basket, or not Active or
+    ///            FallbackPending, and a `to` that is not the holder;
+    ///         2. moves nothing when `to` is the stored borrower;
+    ///         3. moves the lien, whole, to `to`'s vault FIRST
+    ///            ({LibEncumbrance.moveBasketCollateralLien}), so each leg
+    ///            leaves `from`'s vault free and arrives under the lien;
+    ///         4. moves each leg through the vault outflow policy's
+    ///            consolidation class only (`toConsolidatedHolder`), measuring
+    ///            what arrived;
+    ///         5. on a short arrival, lowers that leg's lien and its leg
+    ///            record by the shortfall, so the lien and the loan state what
+    ///            the holder's vault holds (the calling flow's checks then run
+    ///            on that figure, as for a single collateral);
+    ///         6. emits one `BasketLegMoved` per leg moved.
+    ///         The pledged totals follow only a shortfall: the same loan
+    ///         pledges the same legs.
+    /// @param loanId The basket loan.
+    /// @param to The borrower position's holder.
+    function consolidateBasketLegs(uint256 loanId, address to) external onlyDiamondInternal {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        if (!LibLoanCollateral.isBasket(loan)) revert NotABasketLoan(loanId);
+        LibVaipakam.LoanStatus st = loan.status;
+        if (st != LibVaipakam.LoanStatus.Active && st != LibVaipakam.LoanStatus.FallbackPending) {
+            revert BasketLoanNotOpen(loanId, uint8(st));
+        }
+        address from = loan.borrower;
+        if (to == from) return;
+        _requireHolder(loanId, loan, to);
+        LibEncumbrance.moveBasketCollateralLien(loanId, to);
+        LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.legs(loan);
+        for (uint256 i; i < legs.length; ++i) {
+            uint256 amount = legs[i].amount;
+            if (amount == 0) continue;
+            uint256 arrived = LibVaultOutflow.toConsolidatedHolder(
+                from, LibVaultOutflow.ERC20, legs[i].asset, 0, amount, loanId, loan.borrowerTokenId
+            );
+            if (arrived < amount) {
+                LibEncumbrance.decrementBasketLegLien(loanId, i, amount - arrived);
+                LibLoanCollateral.reduceLeg(loan, i, amount - arrived);
+            }
+            emit BasketLegMoved(loanId, i, legs[i].asset, from, to, amount, arrived, OutflowReason.CONSOLIDATION);
+        }
+    }
+
+    /// @dev The outflow policy pays the position token's holder, so the vault
+    ///      the lien names must be that holder's.
+    function _requireHolder(uint256 loanId, LibVaipakam.Loan storage loan, address to) private view {
+        address holder = LibPositionNFT.ownerOf(loan.borrowerTokenId);
+        if (to != holder) revert BasketHolderMismatch(loanId, to, holder);
     }
 }

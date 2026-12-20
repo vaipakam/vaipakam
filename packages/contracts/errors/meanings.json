@@ -2085,6 +2085,30 @@
       "actor": "user",
       "message": "A basket names two or three different collateral assets, none of them the asset being lent, each a plain token. Change the assets and try again."
     },
+    "BasketLienLegsInvalid": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a vault refused to open a basket's lien because the legs it was given were not a valid basket (the reason number says which rule). Nothing was changed.",
+      "internal": true
+    },
+    "BasketWhileHeld": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a vault refused to open a basket's lien while a single-asset commitment of the same kind was waiting to be used. Nothing was changed.",
+      "internal": true
+    },
+    "BasketLienUnderflow": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a step tried to lower one asset of a basket loan's lien by more than the lien holds on it. Nothing was changed.",
+      "internal": true
+    },
+    "BasketLoanNotOpen": {
+      "actor": "user",
+      "message": "A basket loan's collateral can follow its borrower position to a new holder only while the loan is open. This loan has ended, so nothing moved."
+    },
+    "BasketHolderMismatch": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a basket loan's collateral was sent toward an account that does not hold the borrower position. Nothing was changed.",
+      "internal": true
+    },
     "BasketLegNotPriced": {
       "actor": "user",
       "message": "One asset in the basket has no trusted price right now, so it cannot back a loan. Remove it from the basket or try again later."

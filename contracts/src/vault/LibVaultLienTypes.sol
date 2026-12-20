@@ -129,7 +129,8 @@ library LibVaultLienTypes {
     ///         names two or three ERC-20 assets, each with its own amount and
     ///         its own loan-to-value limit (0 on an offer's lien, which no
     ///         loan backs yet). The row of such a lien records no asset of its
-    ///         own (`Lien.asset` zero, `Lien.amount` zero): its legs carry the
+    ///         own (`Lien.asset` zero, `Lien.amount` zero; a borrower offer's under
+    ///         `OFFER_PRINCIPAL`, a loan's under `COLLATERAL`): its legs carry the
     ///         amounts, each in that asset's `liened` figure. The assets are
     ///         fixed when the lien opens; an amount may rise or fall, and a
     ///         leg at zero stays named until every leg is zero, when the lien

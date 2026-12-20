@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestBasketLien} from "./helpers/LibTestBasketLien.sol";
+import {LibVaultLienTypes as LT} from "../src/vault/LibVaultLienTypes.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {BasketFacet} from "../src/facets/BasketFacet.sol";
 import {BasketOfferFacet} from "../src/facets/BasketOfferFacet.sol";
@@ -18,6 +20,13 @@ import {LibBasketAcceptTerms} from "../src/libraries/LibBasketAcceptTerms.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
+import {FeeOnTransferERC20Mock} from "./mocks/FeeOnTransferERC20Mock.sol";
+import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
+import {CollateralLienFacet} from "../src/facets/CollateralLienFacet.sol";
+import {ConsolidationFacet} from "../src/facets/ConsolidationFacet.sol";
+import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
+import {LoanFacet} from "../src/facets/LoanFacet.sol";
+import {OutflowReason} from "../src/vault/VaultOutflowTypes.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 /// @notice #4537 A3b — accepting a basket offer: the typed signed legs, the
@@ -30,7 +39,8 @@ contract BasketAcceptTest is SetupTest {
     function setUp() public {
         setupHelper();
         legB = address(new ERC20Mock("MockLegB", "MLB", 18));
-        legC = address(new ERC20Mock("MockLegC", "MLC", 18));
+        // A leg whose transfer can be made short (its fee is 0 until a test sets it).
+        legC = address(new FeeOnTransferERC20Mock("MockLegC", "MLC", 18));
         ERC20Mock(legB).mint(borrower, 100_000 ether);
         ERC20Mock(legC).mint(borrower, 100_000 ether);
         _priced(mockCollateralERC20);
@@ -107,19 +117,16 @@ contract BasketAcceptTest is SetupTest {
 
     /// @notice A well-formed basket accept runs the whole accept, pulls the
     ///         borrower's signed legs into its vault, passes part A2's
-    ///         opening rule and the stamps, and reaches the basket's lien,
-    ///         which refuses by name until part B fills it in.
-    function test_basketAcceptReachesTheLien() public {
+    ///         opening rule and the stamps, and opens the basket's lien: one
+    ///         row in the borrower's vault naming each leg with its amount
+    ///         and opening cap (#4537 part B).
+    function test_basketAcceptOpensTheLien() public {
         uint256 offerId = _postLender();
         LibBasketAcceptTerms.BasketAcceptTerms memory b = _basket(offerId, _twoLegs());
         bytes memory sig = _sign(b, borrowerPk);
         vm.prank(borrower);
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                LibLoanCollateral.BasketNotSupported.selector, LibEncumbrance.CREATE_BASKET_COLLATERAL_LIEN
-            )
-        );
-        BasketAcceptFacet(address(diamond)).acceptBasketOffer(offerId, b, sig);
+        uint256 loanId = BasketAcceptFacet(address(diamond)).acceptBasketOffer(offerId, b, sig);
+        _assertLoanLien(loanId);
     }
 
     // ── Risk access per leg (Codex #4563) ────────────────────────────────
@@ -167,12 +174,97 @@ contract BasketAcceptTest is SetupTest {
         LibBasketAcceptTerms.BasketAcceptTerms memory b = _basket(offerId, _twoLegs());
         bytes memory sig = _sign(b, borrowerPk);
         vm.prank(borrower);
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                LibLoanCollateral.BasketNotSupported.selector, LibEncumbrance.CREATE_BASKET_COLLATERAL_LIEN
-            )
-        );
-        BasketAcceptFacet(address(diamond)).acceptBasketOffer(offerId, b, sig);
+        uint256 loanId = BasketAcceptFacet(address(diamond)).acceptBasketOffer(offerId, b, sig);
+        _assertLoanLien(loanId);
+    }
+
+    function _assertLoanLien(uint256 loanId) internal {
+        LT.Leg[] memory l = LibTestBasketLien.loanLegs(address(diamond), borrower, loanId);
+        assertEq(l.length, 2, "one lien names both legs");
+        assertEq(l[0].asset, mockCollateralERC20);
+        assertEq(l[0].amount, 1_500 ether);
+        assertEq(l[1].asset, legC);
+        assertEq(l[1].amount, 1_300 ether);
+        assertGt(l[0].ltvBps, 0, "each leg carries its opening cap");
+    }
+
+    // ── #4537 part B: the basket's legs follow the borrower position ──────
+
+    event BasketLegMoved(
+        uint256 indexed loanId,
+        uint256 legIndex,
+        address asset,
+        address indexed from,
+        address indexed to,
+        uint256 asked,
+        uint256 arrived,
+        uint8 reason
+    );
+
+    function _openBasketLoan() internal returns (uint256 loanId) {
+        uint256 offerId = _postLender();
+        LibBasketAcceptTerms.BasketAcceptTerms memory b = _basket(offerId, _twoLegs());
+        bytes memory sig = _sign(b, borrowerPk);
+        vm.prank(borrower);
+        loanId = BasketAcceptFacet(address(diamond)).acceptBasketOffer(offerId, b, sig);
+    }
+
+    /// @notice A moved borrower position takes both legs, under their lien,
+    ///         to the holder's vault: the lien moves first, each leg moves
+    ///         through the consolidation class with one event naming what was
+    ///         asked and what arrived, and a leg that arrives short lowers its
+    ///         lien and the loan's leg record to what the holder's vault holds.
+    function test_consolidationMovesEveryLegUnderTheLien_shortLegLowered() public {
+        uint256 loanId = _openBasketLoan();
+        address holder = makeAddr("basketHolder");
+        address fromVault = VaultFactoryFacet(address(diamond)).getUserVaultAddress(borrower);
+        // The second leg loses 10% leaving the borrower's vault.
+        FeeOnTransferERC20Mock(legC).setChargedSender(fromVault);
+        FeeOnTransferERC20Mock(legC).setFeeBps(1_000);
+        LibTestPositionNFT.mockHolder(address(diamond), LoanFacet(address(diamond)).getLoanDetails(loanId).borrowerTokenId, holder);
+
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit BasketLegMoved(loanId, 0, mockCollateralERC20, borrower, holder, 1_500 ether, 1_500 ether, OutflowReason.CONSOLIDATION);
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit BasketLegMoved(loanId, 1, legC, borrower, holder, 1_300 ether, 1_170 ether, OutflowReason.CONSOLIDATION);
+        vm.prank(holder);
+        ConsolidationFacet(address(diamond)).consolidateCollateralToHolder(loanId);
+
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).borrower, holder, "re-anchored");
+        assertEq(LibTestBasketLien.loanLegs(address(diamond), borrower, loanId).length, 0, "no lien left behind");
+        LT.Leg[] memory l = LibTestBasketLien.loanLegs(address(diamond), holder, loanId);
+        assertEq(l.length, 2, "one lien on the holder's vault");
+        assertEq(l[0].amount, 1_500 ether);
+        assertEq(l[1].amount, 1_170 ether, "the short leg's lien is what arrived");
+        (, LibVaipakam.BasketLeg[] memory rec) = BasketFacet(address(diamond)).getLoanCollateral(loanId);
+        assertEq(rec[0].amount, 1_500 ether);
+        assertEq(rec[1].amount, 1_170 ether, "the leg record is what arrived");
+        address toVault = VaultFactoryFacet(address(diamond)).getUserVaultAddress(holder);
+        assertEq(IERC20(mockCollateralERC20).balanceOf(toVault), 1_500 ether);
+        assertEq(IERC20(legC).balanceOf(toVault), 1_170 ether);
+    }
+
+    /// @notice Naming the stored borrower moves nothing: the lien stays.
+    function test_consolidateBasketLegsToTheStoredBorrowerIsANoOp() public {
+        uint256 loanId = _openBasketLoan();
+        address fromVault = VaultFactoryFacet(address(diamond)).getUserVaultAddress(borrower);
+        uint256 before = IERC20(legC).balanceOf(fromVault);
+        vm.recordLogs();
+        vm.prank(address(diamond));
+        CollateralLienFacet(address(diamond)).consolidateBasketLegs(loanId, borrower);
+        assertEq(vm.getRecordedLogs().length, 0, "nothing emitted");
+        assertEq(IERC20(legC).balanceOf(fromVault), before, "nothing moved");
+        assertEq(LibTestBasketLien.loanLegs(address(diamond), borrower, loanId).length, 2, "the lien stays");
+    }
+
+    /// @notice A loan that is not a basket is refused by name; the host is
+    ///         Diamond-only.
+    function test_consolidateBasketLegsRefusesANonBasketLoan() public {
+        vm.prank(address(diamond));
+        vm.expectRevert(abi.encodeWithSelector(CollateralLienFacet.NotABasketLoan.selector, uint256(999)));
+        CollateralLienFacet(address(diamond)).consolidateBasketLegs(999, borrower);
+        vm.expectRevert(CollateralLienFacet.OnlyDiamondInternal.selector);
+        CollateralLienFacet(address(diamond)).consolidateBasketLegs(999, borrower);
     }
 
     /// @notice The leg read the gate asks is Diamond-only.

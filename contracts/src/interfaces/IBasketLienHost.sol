@@ -8,9 +8,8 @@ pragma solidity ^0.8.29;
  *         basket's collateral lien (part B). Both entries are
  *         `address(this)`-gated self-calls on the Diamond, hosted by part B
  *         beside the single-asset lien entries (`CollateralLienFacet`).
- *         Until part B routes them, every call reverts
- *         `FunctionDoesNotExist` at the Diamond: a basket close-out fails
- *         closed and nothing moves.
+ *         The consolidation's basket step, `consolidateBasketLegs`, is on
+ *         the same host but not on this seam.
  */
 interface IBasketLienHost {
     /// @notice Lower the lien on leg `legIndex` of basket loan `loanId` by

@@ -1282,8 +1282,12 @@ library LibEncumbrance {
     ///         {createCollateralLien} and {recreateCollateralLien}.
     function stateTerms(uint256 loanId, LibVaipakam.Loan storage loan) internal {
         if (loan.assetType != LibVaipakam.AssetType.ERC20) return;
-        (,, uint256 amount) = _encodeCollateralFields(loan);
-        if (amount == 0) return;
+        // #4537 part B — a basket's lien records the loan's terms like a
+        // single collateral's; its per-leg limits sit on its legs.
+        if (!LibLoanCollateral.isBasket(loan)) {
+            (,, uint256 amount) = _encodeCollateralFields(loan);
+            if (amount == 0) return;
+        }
         uint256 principal = loan.principal;
         uint256 termSecs = loan.durationDays * 1 days;
         LibVaultLienTypes.Lien memory t;
@@ -1529,18 +1533,21 @@ library LibEncumbrance {
         LibRevert.bubbleOnFailureTyped(ok, ret, bytes4(0));
     }
 
-    // ─── #4537 basket liens (part B owns the bodies) ─────────────────────
+    // ─── #4537 part B: a basket's liens ──────────────────────────────────
     //
-    // The seam the basket offer and opening routes (part A3) call, agreed with
-    // the design thread. Until part B writes the bodies each one FAILS CLOSED
-    // with `BasketNotSupported`, so no basket's legs are taken or pledged
-    // without a lien that names them.
+    // A basket's lien is ONE lien naming each leg's asset with its amount
+    // (and, on a loan, its loan-to-value limit): one row in the owner's vault
+    // (`VaultLedger.lienOpenBasket`), the same lien here as a `BasketLien`
+    // beside the basket's leg record, whose assets it reads. A borrower
+    // offer's sits under `OFFER_PRINCIPAL` (the class a single borrower
+    // offer's collateral uses), a loan's under `COLLATERAL`. Each loan leg is
+    // counted in its own asset's pledged total. LibEncumbrance stays the one
+    // writer.
 
-    /// @dev The route each stub names in its refusal until B fills it in.
-    bytes4 internal constant LIEN_OFFER_BASKET =
-        bytes4(keccak256("lienOfferBasket(uint256,address,(address,uint256,uint16,uint16,uint16)[])"));
-    bytes4 internal constant RELEASE_OFFER_BASKET = bytes4(keccak256("releaseOfferBasket(uint256)"));
-    bytes4 internal constant CREATE_BASKET_COLLATERAL_LIEN = bytes4(keccak256("createBasketCollateralLien(uint256)"));
+    /// @notice A change to leg `legIndex` of a basket loan's lien that the
+    ///         lien does not allow: a lowering larger than it holds
+    ///         (`held`), or a leg the basket does not have.
+    error BasketLienUnderflow(uint256 loanId, uint256 legIndex, uint256 requested, uint256 held);
 
     /// @notice Lock a borrower's basket offer's legs in `creator`'s vault, one
     ///         lien naming each leg with its amount, until the offer fills or
@@ -1548,27 +1555,162 @@ library LibEncumbrance {
     /// @param offerId The basket offer.
     /// @param creator The offer's creator, whose vault holds the legs.
     /// @param legs The offer's legs, as recorded.
-    function lienOfferBasket(uint256 offerId, address creator, LibVaipakam.BasketLeg[] memory legs) internal pure {
-        offerId;
-        creator;
-        legs;
-        revert LibLoanCollateral.BasketNotSupported(LIEN_OFFER_BASKET);
+    function lienOfferBasket(uint256 offerId, address creator, LibVaipakam.BasketLeg[] memory legs) internal {
+        LibVaipakam.BasketLien storage b = LibVaipakam.storageSlot().offerBasketLien[offerId];
+        if (b.user != address(0) && !b.released) revert EncumbranceAlreadyExists(offerId);
+        _recordBasket(b, creator, legs);
+        LibVaultLedger.lienOpenBasket(creator, LibVaultLienTypes.OFFER_PRINCIPAL, offerId, _vaultLegs(legs, false));
     }
 
     /// @notice Release a basket offer's lien in full (cancel, fill, expiry).
+    ///         Idempotent: a released or absent lien is a no-op.
     /// @param offerId The basket offer.
-    function releaseOfferBasket(uint256 offerId) internal pure {
-        offerId;
-        revert LibLoanCollateral.BasketNotSupported(RELEASE_OFFER_BASKET);
+    function releaseOfferBasket(uint256 offerId) internal {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.BasketLien storage b = s.offerBasketLien[offerId];
+        if (b.released || b.user == address(0)) return;
+        LibVaipakam.BasketLeg[] storage legs = s.offerBasketLegs[offerId];
+        for (uint256 i; i < legs.length; ++i) {
+            uint256 held = b.amounts[i];
+            if (held == 0) continue;
+            b.amounts[i] = 0;
+            _row(b.user, LibVaultLienTypes.OFFER_PRINCIPAL, offerId, legs[i].asset, 0, held, false);
+        }
+        b.released = true;
     }
 
     /// @notice Create the collateral lien of a newly opened basket loan: one
-    ///         lien naming every leg, each leg counted in its own asset's
-    ///         pledged total. Reads the loan's leg record, which the opening
-    ///         writes first, in the same step.
+    ///         lien naming every leg with its amount and opening cap, each leg
+    ///         counted in its own asset's pledged total. Reads the loan's leg
+    ///         record, which the opening writes first, in the same step. The
+    ///         loan's terms are stated later, by {stateBasketTerms}, once the
+    ///         loan's position tokens exist.
     /// @param loanId The basket loan.
-    function createBasketCollateralLien(uint256 loanId) internal pure {
-        loanId;
-        revert LibLoanCollateral.BasketNotSupported(CREATE_BASKET_COLLATERAL_LIEN);
+    function createBasketCollateralLien(uint256 loanId) internal {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.BasketLien storage b = s.loanBasketLien[loanId];
+        if (b.user != address(0) && !b.released) revert EncumbranceAlreadyExists(loanId);
+        LibVaipakam.BasketLeg[] memory legs = s.loanBasketLegs[loanId];
+        address borrower = s.loans[loanId].borrower;
+        _recordBasket(b, borrower, legs);
+        LibVaultLedger.lienOpenBasket(borrower, LibVaultLienTypes.COLLATERAL, loanId, _vaultLegs(legs, true));
+        for (uint256 i; i < legs.length; ++i) {
+            _pledge(loanId, legs[i].asset, LibVaipakam.AssetType.ERC20, legs[i].amount);
+        }
+    }
+
+    /// @notice State basket loan `loanId`'s terms to the borrower's vault,
+    ///         once, after its position tokens are minted (the vault refuses
+    ///         a statement naming no token). The basket's lien opened earlier
+    ///         in the same step ({createBasketCollateralLien}).
+    function stateBasketTerms(uint256 loanId) internal {
+        _stateTerms(loanId);
+    }
+
+    /// @notice Lower the lien on leg `legIndex` of basket loan `loanId` by
+    ///         `amount`, and that asset's pledged total with it, ahead of that
+    ///         much of the leg leaving the lien holder's vault. Refuses a
+    ///         lowering larger than the leg's lien holds, a leg the basket
+    ///         does not have, and a lien that has ended.
+    function decrementBasketLegLien(uint256 loanId, uint256 legIndex, uint256 amount) internal {
+        if (amount == 0) return;
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.BasketLien storage b = s.loanBasketLien[loanId];
+        LibVaipakam.BasketLeg[] storage legs = s.loanBasketLegs[loanId];
+        uint256 held = (b.released || b.user == address(0) || legIndex >= legs.length) ? 0 : b.amounts[legIndex];
+        if (amount > held) revert BasketLienUnderflow(loanId, legIndex, amount, held);
+        unchecked {
+            b.amounts[legIndex] = held - amount;
+        }
+        address asset = legs[legIndex].asset;
+        _row(b.user, LibVaultLienTypes.COLLATERAL, loanId, asset, 0, amount, false);
+        _unpledge(loanId, asset, LibVaipakam.AssetType.ERC20, amount);
+    }
+
+    /// @notice Release what is left of basket loan `loanId`'s lien, every leg
+    ///         and its pledged total. Idempotent: a released or absent lien is
+    ///         a no-op.
+    /// @return user The vault owner the lien locked (zero when it had ended).
+    function releaseBasketCollateralLien(uint256 loanId) internal returns (address user) {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.BasketLien storage b = s.loanBasketLien[loanId];
+        if (b.released || b.user == address(0)) return address(0);
+        user = b.user;
+        LibVaipakam.BasketLeg[] storage legs = s.loanBasketLegs[loanId];
+        for (uint256 i; i < legs.length; ++i) {
+            uint256 held = b.amounts[i];
+            if (held == 0) continue;
+            b.amounts[i] = 0;
+            _row(user, LibVaultLienTypes.COLLATERAL, loanId, legs[i].asset, 0, held, false);
+            _unpledge(loanId, legs[i].asset, LibVaipakam.AssetType.ERC20, held);
+        }
+        b.released = true;
+    }
+
+    /// @notice Move basket loan `loanId`'s lien, whole, from the vault that
+    ///         holds it to `newUser`'s, ahead of the legs following it there
+    ///         (consolidation to the borrower position's holder). The pledged
+    ///         totals do not move: the same loan pledges the same legs. A lien
+    ///         already on `newUser`, released or absent moves nothing.
+    /// @return from The vault owner the lien left (zero when nothing moved).
+    function moveBasketCollateralLien(uint256 loanId, address newUser) internal returns (address from) {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.BasketLien storage b = s.loanBasketLien[loanId];
+        if (b.released || b.user == address(0) || b.user == newUser) return address(0);
+        from = b.user;
+        LibVaipakam.BasketLeg[] storage legs = s.loanBasketLegs[loanId];
+        uint256 n = legs.length;
+        LibVaultLienTypes.Leg[] memory v = new LibVaultLienTypes.Leg[](n);
+        uint256 total;
+        for (uint256 i; i < n; ++i) {
+            uint256 held = b.amounts[i];
+            v[i] = LibVaultLienTypes.Leg({asset: legs[i].asset, amount: held, ltvBps: legs[i].openingCapBps});
+            total += held;
+            if (held != 0) _row(from, LibVaultLienTypes.COLLATERAL, loanId, legs[i].asset, 0, held, false);
+        }
+        b.user = newUser;
+        if (total != 0) LibVaultLedger.lienOpenBasket(newUser, LibVaultLienTypes.COLLATERAL, loanId, v);
+    }
+
+    /// @notice What basket loan `loanId`'s live lien holds of `asset` (0 for
+    ///         an asset it does not name, or once it has ended).
+    function basketLienOf(uint256 loanId, address asset) internal view returns (uint256) {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.BasketLien storage b = s.loanBasketLien[loanId];
+        if (b.released || b.user == address(0)) return 0;
+        LibVaipakam.BasketLeg[] storage legs = s.loanBasketLegs[loanId];
+        for (uint256 i; i < legs.length; ++i) {
+            if (legs[i].asset == asset) return b.amounts[i];
+        }
+        return 0;
+    }
+
+    /// @dev Write a fresh basket lien record for `user` holding each leg's
+    ///      amount. The leg count is the basket's shape rule's (at most three).
+    function _recordBasket(LibVaipakam.BasketLien storage b, address user, LibVaipakam.BasketLeg[] memory legs)
+        private
+    {
+        b.user = user;
+        b.released = false;
+        for (uint256 i; i < 3; ++i) {
+            b.amounts[i] = i < legs.length ? legs[i].amount : 0;
+        }
+    }
+
+    /// @dev The vault's form of `legs`: asset and amount, and on a loan each
+    ///      leg's opening cap as its loan-to-value limit (0 on an offer).
+    function _vaultLegs(LibVaipakam.BasketLeg[] memory legs, bool withCaps)
+        private
+        pure
+        returns (LibVaultLienTypes.Leg[] memory v)
+    {
+        v = new LibVaultLienTypes.Leg[](legs.length);
+        for (uint256 i; i < legs.length; ++i) {
+            v[i] = LibVaultLienTypes.Leg({
+                asset: legs[i].asset,
+                amount: legs[i].amount,
+                ltvBps: withCaps ? legs[i].openingCapBps : 0
+            });
+        }
     }
 }

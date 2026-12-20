@@ -321,6 +321,16 @@ library LibConsolidation {
         address current,
         address toProxy
     ) private returns (address asset, uint256 amount) {
+        // #4537 part B — a basket's legs move on the lien host, leg by leg,
+        // lien first, each leg its own event there. The summary event below
+        // then names no single asset.
+        if (LibLoanCollateral.isBasket(loan)) {
+            LibFacet.crossFacetCall(
+                abi.encodeWithSelector(CollateralLienFacet.consolidateBasketLegs.selector, loanId, current),
+                bytes4(0)
+            );
+            return (address(0), 0);
+        }
         asset = LibLoanCollateral.asset(loan);
         LibVaipakam.AssetType t = LibLoanCollateral.assetType(loan);
         if (t == LibVaipakam.AssetType.ERC20) {

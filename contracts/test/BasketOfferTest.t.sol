@@ -13,7 +13,8 @@ import {MetricsFacet} from "../src/facets/MetricsFacet.sol";
 import {LibMetricsTypes} from "../src/libraries/LibMetricsTypes.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../src/libraries/LibLoanCollateral.sol";
-import {LibEncumbrance} from "../src/libraries/LibEncumbrance.sol";
+import {LibVaultLienTypes as LT} from "../src/vault/LibVaultLienTypes.sol";
+import {LibTestBasketLien} from "./helpers/LibTestBasketLien.sol";
 import {LibBasketOfferCreate} from "../src/libraries/LibBasketOfferCreate.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
@@ -230,18 +231,27 @@ contract BasketOfferTest is SetupTest {
         BasketOfferFacet(address(diamond)).createBasketOffer(p, _borrowerLegs(), type(uint64).max);
     }
 
-    /// @dev Until part B writes the basket lien, a borrower's basket offer
-    ///      fails closed at the lock: nothing is taken without a lien.
-    function test_borrowerBasketOfferFailsClosedUntilTheLienExists() public {
+    /// @notice #4537 part B — a borrower's basket offer locks its legs in the
+    ///         creator's vault under ONE lien naming each leg with its amount,
+    ///         and its cancel releases that lien whole.
+    function test_borrowerBasketOfferLiensEveryLegAndCancelReleases() public {
         vm.startPrank(borrower);
         IERC20(mockCollateralERC20).approve(address(diamond), type(uint256).max);
         IERC20(legB).approve(address(diamond), type(uint256).max);
-        vm.expectRevert(
-            abi.encodeWithSelector(LibLoanCollateral.BasketNotSupported.selector, LibEncumbrance.LIEN_OFFER_BASKET)
-        );
-        BasketOfferFacet(address(diamond)).createBasketOffer(
+        uint256 offerId = BasketOfferFacet(address(diamond)).createBasketOffer(
             _params(LibVaipakam.OfferType.Borrower), _borrowerLegs(), type(uint64).max
         );
         vm.stopPrank();
+        LT.Leg[] memory legs = LibTestBasketLien.offerLegs(address(diamond), borrower, offerId);
+        assertEq(legs.length, 2, "one lien names both legs");
+        assertEq(legs[0].asset, mockCollateralERC20);
+        assertEq(legs[0].amount, 900 ether);
+        assertEq(legs[1].asset, legB);
+        assertEq(legs[1].amount, 900 ether);
+
+        vm.warp(block.timestamp + LibVaipakam.MIN_OFFER_CANCEL_DELAY + 1);
+        vm.prank(borrower);
+        OfferCancelFacet(address(diamond)).cancelOffer(offerId);
+        assertEq(LibTestBasketLien.offerLegs(address(diamond), borrower, offerId).length, 0, "the cancel ends the lien");
     }
 }
