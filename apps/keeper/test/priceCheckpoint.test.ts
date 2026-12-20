@@ -66,8 +66,9 @@ class FakeDiamond {
   hasFloor = true;
   /** Whether the Diamond carries the #3358 price-move guard. */
   hasGuard = true;
+  unlistedBalance = 50n;
   funded: Address[] = [];
-  slots = new Map<Address, { slot: number; collateralAsset: Address; couldFill: bigint }[]>();
+  slots = new Map<Address, { slot: number; collateralAsset: Address; couldFill: bigint; minFillAmount?: bigint; livePrincipal?: bigint; maxExposure?: bigint; lendUntil?: bigint }[]>();
   off = new Set<number>();
   failedBalances = new Set<Address>();
   badRegistry = false;
@@ -87,6 +88,7 @@ class FakeDiamond {
   readContract = async ({ functionName, args = [] }: { functionName: string; args?: readonly unknown[] }): Promise<unknown> => {
     const a = args as readonly any[];
     switch (functionName) {
+      case 'getLendingBalance': return this.unlistedBalance;
       case 'getFundedBalances':
         if (this.badRegistry) throw new Error('registry unavailable');
         return [this.funded.slice(Number(a[0]), Number(a[0] + a[1])).map((owner) => ({ owner, lendingAsset: asset(1) })), BigInt(this.funded.length)];
@@ -525,6 +527,39 @@ describe('Auto-lend price history', () => {
     expect(d.sent).toHaveLength(1);
     d.now += 3600n;
     expect((await checkpointOnce(CHAIN, DIAMOND, deps(d, []))).recorded).toHaveLength(2);
+  });
+
+  it('keeps both hourly samples through a balance shortfall while the slot has room', async () => {
+    const d = market();
+    const slot = d.slots.get(d.funded[82]!)![2]!;
+    Object.assign(slot, { minFillAmount: 100n, livePrincipal: 0n, maxExposure: 100n, lendUntil: 0n });
+    const run = () => checkpointOnce(CHAIN, DIAMOND, deps(d, []));
+    expect((await run()).recorded).toContain(asset(3));
+    d.now += 3600n;
+    expect((await run()).recorded).toContain(asset(3));
+    d.now += 3600n;
+    slot.livePrincipal = 1n;
+    expect((await run()).recorded).not.toContain(asset(3));
+    slot.livePrincipal = 0n;
+    slot.lendUntil = d.now + 86399n;
+    expect((await run()).recorded).not.toContain(asset(3));
+  });
+
+  it('verifies index nominations after the last minimum drops out of the funded registry', async () => {
+    const d = market();
+    const owner = d.funded.splice(82, 1)[0]!;
+    const slot = d.slots.get(owner)![2]!;
+    Object.assign(slot, { minFillAmount: 100n, livePrincipal: 0n, maxExposure: 100n, lendUntil: 0n });
+    d.slots.set(owner, [slot]);
+    const run = () => checkpointOnce(CHAIN, DIAMOND, deps(d, [], {
+      indexedBalances: async () => [{ owner, lendingAsset: asset(1) }],
+    }));
+    expect((await run()).recorded).toContain(asset(3));
+    d.now += 3600n;
+    expect((await run()).recorded).toContain(asset(3));
+    d.now += 3600n;
+    d.unlistedBalance = 0n;
+    expect((await run()).recorded).toHaveLength(0);
   });
 
   it('preserves funded pairs through indexer and isolated slot read failures', async () => {

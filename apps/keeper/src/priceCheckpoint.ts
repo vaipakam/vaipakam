@@ -63,7 +63,7 @@
 //
 // Gated by KEEPER_ENABLED + PRICE_CHECKPOINT_ENABLED. Ships disarmed.
 
-import { createPublicClient, decodeEventLog, http, type Abi, type Address, type Hex, type Log, type PublicClient } from 'viem';
+import { createPublicClient, decodeEventLog, http, isAddress, parseAbi, type Abi, type Address, type Hex, type Log, type PublicClient } from 'viem';
 import { LenderIntentViewFacetABI, OfferPriceGuardFacetABI, OracleFacetABI, SaleFloorFacetABI } from '@vaipakam/contracts/abis';
 import type { ChainConfig, Env } from './env';
 import { getChainConfigs } from './env';
@@ -156,6 +156,7 @@ export interface CheckpointDeps {
   visit: number;
   /** The active loans' assets for this chain (the indexer's view). */
   assets: () => Promise<readonly string[]>;
+  indexedBalances?: () => Promise<Balance[]>;
   /** The open offers that could carry a guard (the indexer's view). */
   offers: () => Promise<readonly GuardCandidate[]>;
 }
@@ -184,6 +185,15 @@ export async function runPriceCheckpoint(env: Env, tick: PassTick): Promise<void
           context: () => buildKeeperContext(env, chain, client, { notAfterMs: sendDeadline }),
           sendDeadline,
           visit,
+          indexedBalances: async () => {
+            const rows = await env.DB.prepare(
+              `SELECT b.owner, b.lending_asset AS lendingAsset FROM lending_balance b
+               WHERE b.chain_id = ?1 AND b.balance != '0' AND EXISTS (
+                 SELECT 1 FROM auto_lend_slot s WHERE s.chain_id = b.chain_id
+                 AND s.owner = b.owner AND s.lending_asset = b.lending_asset AND s.active = 1)`,
+            ).bind(chain.id).all<Balance>();
+            return (rows.results ?? []).filter(b => isAddress(b.owner) && isAddress(b.lendingAsset));
+          },
           assets: () => trackedPairAssets(env, chain.id),
           offers: () => openGuardCandidates(env, chain.id, Math.floor(Date.now() / 1000)),
         });
@@ -404,7 +414,7 @@ export async function checkpointOnce(chainId: number, diamond: Address, deps: Ch
   // exists, and the view answers it with no guard).
   const [guardAssets, intentAssets] = await Promise.all([
     candidates.length > 0 ? readGuardAssets(diamond, deps, candidates, chainId, block.number, probeCutoff, report) : [],
-    readIntentAssets(diamond, deps, block.number, probeCutoff, report),
+    readIntentAssets(diamond, deps, block.number, block.timestamp, probeCutoff, report),
   ]);
   report.intentAssets = intentAssets.length;
   if (loanAssets.length === 0 && candidates.length === 0 && intentAssets.length === 0) {
@@ -541,15 +551,17 @@ async function readGuardAssets(
 
 
 type Balance = { owner: Address; lendingAsset: Address };
-type Slot = Balance & { collateralAsset: Address; slot: number; couldFill: bigint };
+type Slot = Balance & { collateralAsset: Address; slot: number; couldFill: bigint;
+  minFillAmount: bigint; livePrincipal: bigint; maxExposure: bigint; lendUntil: bigint;
+};
 
-/** Use the matcher's funded registry, independent of the index and of current
- * borrower demand. Pin the count, pages, slots and guard to the same block
+/** Scan the funded registry first. The index can also nominate balances
+ * below all active minimums. Verify those balances on-chain. Pin the count, pages, slots and guard to the same block
  * because a funding change can swap the last registry entry into a hole.
  * Keep confirmed pairs even when another page or an individual read fails. */
 async function readIntentAssets(
   diamond: Address, deps: CheckpointDeps, blockNumber: bigint | null,
-  cutoff: number, report: CheckpointReport,
+  timestamp: bigint, cutoff: number, report: CheckpointReport,
 ): Promise<Address[]> {
   const found = new Set<Address>();
   const incomplete = (reason: string) => report.unread.set('auto-lend', reason);
@@ -562,6 +574,63 @@ async function readIntentAssets(
       address: diamond, abi: ABI, functionName: 'getFundedBalances', args: [offset, limit], blockNumber,
     }) as Promise<readonly [Balance[], bigint]>,
   );
+  const seen = new Set<string>();
+  const keyOf = (b: Balance) => (b.owner + b.lendingAsset).toLowerCase();
+  const scan = async (balances: Balance[]) => {
+    const slots = await settledChunkedRead(
+      deps.readClient, balances, 10,
+      (b) => ({ address: diamond, abi: ABI, functionName: 'getOwnerAssetSlots', args: [b.owner, b.lendingAsset] }),
+      'priceCheckpoint Auto-lend slots', cutoff, deps.visit, blockNumber,
+    );
+    const candidates: Slot[] = [];
+    for (const read of slots.values()) {
+      if (read.status !== 'success') {
+        incomplete('some funded balances could not be read');
+        continue;
+      }
+      for (const slot of read.result as Slot[]) {
+        // Both sources require a positive balance. A partial
+        // draw can put it below the minimum until the next deposit. Keep
+        // both preceding hours ready for slots with room for a full minimum.
+        const canResume = slot.minFillAmount > 0n &&
+          slot.maxExposure >= slot.livePrincipal + slot.minFillAmount &&
+          (slot.lendUntil === 0n || slot.lendUntil >= timestamp + 86400n);
+        if ((slot.couldFill > 0n || canResume) &&
+            !(found.has(slot.lendingAsset) && found.has(slot.collateralAsset))) candidates.push(slot);
+      }
+    }
+    // Off is per slot. Only one enabled slot per pair is needed, so try
+    // one representative per pair at a time before checking alternatives.
+    const pairs = new Map<string, Slot[]>();
+    for (const slot of candidates) {
+      const key = slot.lendingAsset + slot.collateralAsset;
+      const group = pairs.get(key) ?? [];
+      group.push(slot);
+      pairs.set(key, group);
+    }
+    while (pairs.size) {
+      if (Date.now() >= cutoff) {
+        incomplete('calm checks reached their cutoff');
+        break;
+      }
+      const next = [...pairs.values()].map((group) => group.pop()!);
+      const guards = await settledChunkedRead(
+        deps.readClient, next, 6,
+        (s) => ({ address: diamond, abi: ABI, functionName: 'intentCalmStatus', args: [s.owner, s.lendingAsset, s.collateralAsset, s.slot] }),
+        'priceCheckpoint Auto-lend guards', cutoff, deps.visit, blockNumber,
+      );
+      for (const [s, guard] of guards) {
+        const key = s.lendingAsset + s.collateralAsset;
+        if (guard.status !== 'success') incomplete('some calm checks could not be read');
+        else if (guard.result !== 0) {
+          found.add(s.lendingAsset);
+          found.add(s.collateralAsset);
+          pairs.delete(key);
+        }
+        if (!pairs.get(key)?.length) pairs.delete(key);
+      }
+    }
+  };
   try {
     const [, total] = await page(0n, 0n);
     for (const { cursor, limit } of pagedWalk(total, 40n, deps.visit)) {
@@ -570,55 +639,31 @@ async function readIntentAssets(
         break;
       }
       const [balances] = await page(cursor, limit);
-      const slots = await settledChunkedRead(
-        deps.readClient, balances, 10,
-        (b) => ({ address: diamond, abi: ABI, functionName: 'getOwnerAssetSlots', args: [b.owner, b.lendingAsset] }),
-        'priceCheckpoint Auto-lend slots', cutoff, deps.visit, blockNumber,
-      );
-      const candidates: Slot[] = [];
-      for (const read of slots.values()) {
-        if (read.status !== 'success') {
-          incomplete('some funded balances could not be read');
-          continue;
-        }
-        for (const slot of read.result as Slot[]) {
-          if (slot.couldFill > 0n && !(found.has(slot.lendingAsset) && found.has(slot.collateralAsset))) candidates.push(slot);
-        }
-      }
-      // Off is per slot. Only one enabled slot per pair is needed, so try
-      // one representative per pair at a time before checking alternatives.
-      const pairs = new Map<string, Slot[]>();
-      for (const slot of candidates) {
-        const key = slot.lendingAsset + slot.collateralAsset;
-        const group = pairs.get(key) ?? [];
-        group.push(slot);
-        pairs.set(key, group);
-      }
-      while (pairs.size) {
-        if (Date.now() >= cutoff) {
-          incomplete('calm checks reached their cutoff');
-          break;
-        }
-        const next = [...pairs.values()].map((group) => group.pop()!);
-        const guards = await settledChunkedRead(
-          deps.readClient, next, 6,
-          (s) => ({ address: diamond, abi: ABI, functionName: 'intentCalmStatus', args: [s.owner, s.lendingAsset, s.collateralAsset, s.slot] }),
-          'priceCheckpoint Auto-lend guards', cutoff, deps.visit, blockNumber,
-        );
-        for (const [s, guard] of guards) {
-          const key = s.lendingAsset + s.collateralAsset;
-          if (guard.status !== 'success') incomplete('some calm checks could not be read');
-          else if (guard.result !== 0) {
-            found.add(s.lendingAsset);
-            found.add(s.collateralAsset);
-            pairs.delete(key);
-          }
-          if (!pairs.get(key)?.length) pairs.delete(key);
-        }
-      }
+      balances.forEach(b => seen.add(keyOf(b)));
+      await scan(balances);
     }
   } catch (err) {
     incomplete(shortErr(err));
+  }
+  if (deps.indexedBalances) {
+    try {
+      const rows = await boundedCall(cutoff, 'indexed lending balances', deps.indexedBalances);
+      const extra = rows.filter(b => !seen.has(keyOf(b)));
+      const abi = parseAbi(['function getLendingBalance(address,address) view returns (uint256)']);
+      const balances = await settledChunkedRead(
+        deps.readClient, extra, 20,
+        b => ({ address: diamond, abi, functionName: 'getLendingBalance', args: [b.owner, b.lendingAsset] }),
+        'priceCheckpoint balance verification', cutoff, deps.visit, blockNumber,
+      );
+      const verified: Balance[] = [];
+      for (const [b, read] of balances) {
+        if (read.status !== 'success') incomplete('some indexed balances could not be verified');
+        else if (typeof read.result === 'bigint' && read.result > 0n) verified.push(b);
+      }
+      if (verified.length) await scan(verified);
+    } catch (err) {
+      incomplete(shortErr(err));
+    }
   }
   return [...found];
 }
