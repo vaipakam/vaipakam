@@ -2,7 +2,7 @@ import type { Renewal } from './planning.ts'
 import { schedule, usable, displayTime } from './calendar.ts'
 import { InstantBorrow } from './Instant.tsx'
 import { Allocation } from './Allocation.tsx'
-import { allocate } from './routing.ts'
+import { allocate, type Preference } from './routing.ts'
 import { suggestedFill, type PickRate } from './orderBook.ts'
 import { Slider } from './Slider.tsx'
 import { PairAccess, useAccess } from './PairAccess.tsx'
@@ -50,6 +50,7 @@ export function Ticket({
   review: (trade: Trade) => void
 }) {
   const access = useAccess(pair, account)
+  const [preference, prefer] = useState<Preference>('balanced')
   const [find, mode] = useState(!draft)
   const [auto, automate] = useState(false)
   const [principal, amount] = useState(draft ? exact(draft.amount) : ''),
@@ -120,7 +121,7 @@ export function Ticket({
   const now = Date.now() / 1000
   const directPlan =
     find && !lend && valid && account && a && access.data?.fee
-      ? allocate(orders, query, now, access.data.fee)
+      ? allocate(orders, query, now, access.data.fee, preference)
       : undefined
   const list = find && valid ? matches(orders, query, now) : []
   const smaller = find && valid && !list.length ? smallerLoan(orders, query, now) : undefined
@@ -337,6 +338,20 @@ export function Ticket({
                     ? 'A direct take can close a request at its minimum.'
                     : 'Repay early to save interest. Each loan has a due date, even when you search any term.'}
                 </p>
+                {!lend && (
+                  <details className="routingOptions">
+                    <summary>Routing · {preference === 'balanced' ? 'Best overall' : preference === 'fewest' ? 'Fewest loans' : 'Lowest cost'}</summary>
+                    <div className="row">
+                      {(['balanced', 'cost', 'fewest'] as const).map((value, i) => (
+                        <button type="button" key={value} aria-pressed={value === preference}
+                          className={value === preference ? 'primary' : ''} onClick={() => prefer(value)}>
+                          {['Best overall', 'Lowest cost', 'Fewest loans'][i]}
+                        </button>
+                      ))}
+                    </div>
+                    <small>Applies to complete direct and instant routes. Best overall favors fewer loans when each avoided loan costs up to 0.01% of principal extra. Lowest cost compares interest and opening fees. Fewer loans can save gas but may cost more in interest. Gas is estimated after signing.</small>
+                  </details>
+                )}
                 {!lend &&
                   valid &&
                   a > 0n &&
@@ -355,7 +370,7 @@ export function Ticket({
                     key={account + pair.id}
                     access={access.data}
                     ready={access.ready && valid}
-                    terms={{ pair, days: d, amount: a, collateral: c, apr: r, orders }}
+                    terms={{ pair, days: d, amount: a, collateral: c, apr: r, orders, preference }}
                     directPlan={directPlan}
                     review={review}
                   />

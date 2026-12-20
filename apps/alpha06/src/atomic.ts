@@ -1,6 +1,6 @@
 import { parseAbi, parseEventLogs, isAddressEqual, type Address, type Hex, type EIP1193Provider } from 'viem'
 import { batchAbi } from './claimPlan.ts'
-import { atomicOrders, strictCalls, routeGas } from './atomicPlan.ts'
+import { atomicOrders, strictCalls, routeGas, executionFee } from './atomicPlan.ts'
 import { confirmed } from './confirmations.ts'
 import { routeStep, summarize } from './routing.ts'
 import { fees } from './model.ts'
@@ -90,12 +90,13 @@ export async function borrowAtomic(plan: Batch, progress: Progress, ack: boolean
   const estimate = await client.estimateContractGas(tx).catch(() => {
     throw Error('The complete route could not be estimated. Refresh offers or review separately.')
   })
+  const price = await client.getGasPrice().catch(() => undefined)
   const gas = routeGas(estimate, block.gasLimit)
   const { result, request } = await client.simulateContract({ ...tx, gas })
   if (result.length !== calls.length || result.some((r) => !r.success))
     throw Error('The complete route could not be verified.')
   await guard()
-  progress('Confirm all loans in one transaction')
+  progress('Confirm all loans in one transaction. ' + executionFee(estimate, price))
   const hash = await wallet.writeContract(request)
   progress('Waiting for all loans', hash)
   const receipt = await client.waitForTransactionReceipt({ hash, timeout: 120000 })

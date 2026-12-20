@@ -24,3 +24,11 @@ export function routeGas(estimate: bigint, blockLimit: bigint) {
     throw Error('This route needs too much gas. Try fewer loans or review separately.')
   return gas
 }
+
+// The rollup data fee and separate approvals are outside eth_estimateGas.
+export function executionFee(estimate: bigint, price?: bigint) {
+  if (!price) return 'Check network fees in your wallet.'
+  const wei = estimate * price
+  return 'Estimated execution fee ≈ ' + (Number(wei) / 1e18).toPrecision(4) +
+    ' ETH · Excludes data and approvals. Check the total in your wallet.'
+}

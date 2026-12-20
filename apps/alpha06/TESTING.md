@@ -163,3 +163,4 @@ In Alerts, verify that one borrowing reminder lists both loan numbers and their 
 - Keep the individual repayment controls, the earliest reminder listing every part and the separate grouped repayment regression. An atomic purchase alone does not prove that loans share a borrowing.
 
 - Reconcile recent openings against the public feed. Check both mixed parts before indexing and one row per ID afterwards. Refresh hints must fail closed on old, unverified or rate-limited receipts.
+- Compare a cheaper split against a slightly more expensive single loan under each routing preference. Never exceed the APR cap. Verify the signed execution estimate separates rollup data charges and refuses routes over the gas limit.
