@@ -151,3 +151,7 @@ Keep new permissions off until a reviewed deployment and fork coverage exist. In
 | Flexible lender | Fill a shorter term at the signed minimum rate | Refuse a lower rate, an excessive term or missing consent |
 | Claim to vault | Opt in independently for each side, settle to the current eligible holder's vault after full repayment | Reject partial payoff, ownership change, revocation, duplicate or arbitrary destination |
 | Reserve refill | Apply the smallest permitted transfer from free funds and verify reserve increase | Enforce cooldown, rolling budget, owner floor, expiry, recovery lock and competing vault commitments |
+
+### Grouped alert details
+
+In Alerts, verify that one borrowing reminder lists both loan numbers and their combined principal. Review opens only the earliest part. Follow the Portfolio link to manage the entire borrowing. Check 11 units at 4.90% plus 13 at 5.10% shows 5.01% weighted APR as in the route preview. An ungrouped loan must keep its own reminder.

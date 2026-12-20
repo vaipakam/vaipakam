@@ -1,3 +1,4 @@
+import { summarize } from './routing.ts'
 import type { Holding } from './protocol.ts'
 import { upcoming } from './planning.ts'
 
@@ -12,10 +13,8 @@ export function borrowings(loans: Holding[]) {
   return [...grouped]
     .map(([id, parts]) => {
       parts.sort((a, b) => Number((upcoming(a) || 2n ** 64n) - (upcoming(b) || 2n ** 64n)) || a.id - b.id)
-      const principal = parts.reduce((s, l) => s + l.principal, 0n)
-      const apr = principal
-        ? Number(parts.reduce((s, l) => s + l.principal * BigInt(l.rate), 0n) / principal)
-        : undefined
+      const { amount: principal, apr: rounded } = summarize(parts)
+      const apr = principal ? rounded : undefined
       const payoff = parts.every((l) => l.payoff && l.payoff > 0n)
         ? parts.reduce((s, l) => s + l.payoff!, 0n)
         : undefined
