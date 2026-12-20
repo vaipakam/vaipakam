@@ -147,3 +147,16 @@ export function subscribeStandingApprovals(listener: () => void): () => void {
 export function standingApprovalKey(a: StandingApproval): string {
   return `${keyOf(a)}#${a.id}`;
 }
+
+/**
+ * The query key of the notice row's own read of one recorded approval.
+ * It sits under the `standingApprovals` root on purpose: that root is in
+ * the receipt floor (`RECEIPT_FLOOR_ROOTS`) and the per-block live set
+ * (`LiveChainSync`), so a pending approval that settles, or one changed
+ * from another tab or app, is read again instead of showing a stale
+ * "still in force" or "cleared" state. Both the ERC-20 and the NFT rows
+ * use this one builder, so neither can fall off that rail alone.
+ */
+export function standingApprovalQueryKey(a: StandingApproval): readonly ['standingApprovals', 'notice', string] {
+  return ['standingApprovals', 'notice', standingApprovalKey(a)];
+}

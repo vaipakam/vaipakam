@@ -33,6 +33,7 @@ import { beginFlow } from './walletReads';
 import {
   clearStandingApproval,
   standingApprovalKey,
+  standingApprovalQueryKey,
   standingApprovals,
   subscribeStandingApprovals,
   type StandingApproval,
@@ -66,7 +67,7 @@ function StandingApprovalRow({ approval }: { approval: StandingApproval & { kind
   const [error, setError] = useState<string | null>(null);
 
   const read = useQuery({
-    queryKey: ['chainOnly', 'standingApproval', standingApprovalKey(approval)],
+    queryKey: standingApprovalQueryKey(approval),
     enabled: Boolean(publicClient),
     queryFn: async () => {
       const base = { address: approval.token, abi: erc20Abi } as const;
@@ -194,7 +195,7 @@ function NftStandingApprovalRow({
   };
 
   const read = useQuery({
-    queryKey: ['chainOnly', 'standingApproval', standingApprovalKey(approval)],
+    queryKey: standingApprovalQueryKey(approval),
     enabled: Boolean(publicClient),
     queryFn: async () => ({ inForce: await readNftApprovalInForce(publicClient!, at) }),
   });

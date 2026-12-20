@@ -112,6 +112,7 @@ async function mountNotice() {
   await settle();
   return {
     host,
+    client,
     notice: () => host.querySelector('[data-testid="chain-only-standing-approval"]'),
     click: async (label: string) => {
       const b = [...host.querySelectorAll('button')].find((x) => x.textContent === label)!;
@@ -192,6 +193,33 @@ describe('NFT approvals a stopped step left behind (#4730)', () => {
     await ui.click(c.standingApprovalDismiss);
     expect(standingApprovals()).toHaveLength(0);
     expect(chain.state.sent).toEqual(['approve']);
+    await ui.unmount();
+  });
+
+  it('a receipt elsewhere re-reads the row, so a pending approval that settles is not shown stale (#4772)', async () => {
+    const flow = beginFlow();
+    await ensureNftTokenApproval({
+      flow,
+      publicClient,
+      walletClient,
+      contract: NFT,
+      owner: ACCOUNT,
+      spender: DIAMOND,
+      tokenId: 11n,
+    });
+    readAgain();
+    const ui = await mountNotice();
+    const what = c.standingNftOne('11', shortAddress(NFT));
+    expect(ui.notice()?.textContent).toContain(c.standingNftApproval(what));
+    // The approval is cleared outside this row (another tab, the wallet,
+    // or a step that settled): the next receipt must re-read it.
+    // This file stubs the receipt module for the flows; the real one is
+    // what a settled transaction anywhere in the app calls.
+    const real = await vi.importActual<typeof import('../chain/receiptSync')>('../chain/receiptSync');
+    chain.state.approved = ZERO;
+    await act(async () => real.publishReceiptInvalidation(ui.client));
+    await settle();
+    expect(ui.notice()?.textContent).toContain(c.standingNftApprovalOff(what));
     await ui.unmount();
   });
 
