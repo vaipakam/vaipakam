@@ -91,6 +91,14 @@ describe('latestDue and postedDueDate', () => {
     expect(postedDueDate({ expiresAt: later - 9n * DAY, durationDays: 9n })).toEqual({ date: '2027-03-10', cutoff: later, shifted: true });
   });
 
+  it('steps back a calendar day, not 24 hours, on a day with a clock change', () => {
+    // 2027-11-07 is a 25-hour day where clocks fall back (run under
+    // TZ=America/New_York to see it); the day before must still be the 6th.
+    const cutoff = dueByEnd('2027-11-07')! - 5n * 3600n;
+    const stored = { expiresAt: cutoff - 9n * DAY, durationDays: 9n };
+    expect(postedDueDate(stored)).toEqual({ date: '2027-11-06', cutoff, shifted: true });
+  });
+
   it('reads no date from a request with its own term and expiry, or one that never lapses', () => {
     expect(postedDueDate({ expiresAt: at(2027, 3, 8, 10, 30), durationDays: 30n })).toBeNull();
     expect(postedDueDate({ expiresAt: 0n, durationDays: 30n })).toBeNull();

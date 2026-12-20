@@ -115,9 +115,13 @@ export function postedDueDate(o: Pick<StoredOffer, 'expiresAt' | 'durationDays'>
   let date = local(due);
   let end = dueByEnd(date);
   if (end === null) return null;
-  // The reader's day holding the cutoff ends after it: take the day before.
+  // The reader's day holding the cutoff ends after it: take the calendar day
+  // before (a calendar step, not 24 hours, so a 23- or 25-hour day around a
+  // clock change still lands on the previous date).
   if (end > due) {
-    date = local(end - DAY - 1n);
+    const [y, m, d] = date.split('-').map(Number);
+    const prev = new Date(y, m - 1, d - 1);
+    date = `${prev.getFullYear()}-${p(prev.getMonth() + 1)}-${p(prev.getDate())}`;
     end = dueByEnd(date);
     if (end === null || end > due) return null;
   }
