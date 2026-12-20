@@ -279,6 +279,9 @@ function ChannelsBody({ chain, account }: { chain: SupportedChain; account: Hex 
             ? format(known.dueDate.on ? 'alertChannels.dueOnHere' : 'alertChannels.dueOffHere', { time: formatUtc(known.dueDate.at) })
             : text('alertChannels.dueDefault')}
         </p>
+        <p className="tier-b" data-testid="alert-due-borrowing">
+          {text('alertChannels.dueBorrowing')}
+        </p>
         <button
           type="button"
           className="btn"

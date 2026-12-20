@@ -4475,6 +4475,7 @@ export const copy = {
     outflowNeverHere: B('Set to never here at {{time}}.'),
     dueTitle: B('Payment reminders'),
     dueDefault: B('Reminders before a payment is due are on unless they were switched off elsewhere.'),
+    dueBorrowing: B('A borrowing’s loans on automatic refinance share one reminder, listing each loan’s own due time.'),
     dueOnHere: B('Switched on from this browser at {{time}}.'),
     dueOffHere: B('Switched off from this browser at {{time}}.'),
     dueSwitchOn: B('Switch reminders on'),
