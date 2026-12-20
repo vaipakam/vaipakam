@@ -31,6 +31,7 @@ import {
 import { load, pairs, short, type Feed } from './model.ts'
 import { Book, Market, Markets } from './Markets.tsx'
 import { Dialog, History } from './ui.tsx'
+const Items=lazy(()=>import('./Items.tsx').then(m=>({default:m.Items})))
 const MyActivity = lazy(() => import('./MyActivity.tsx').then((m) => ({ default: m.MyActivity })))
 const Private = lazy(() => import('./Private.tsx'))
 const Portfolio = lazy(() => import('./Portfolio.tsx').then((m) => ({ default: m.Portfolio })))
@@ -159,6 +160,7 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
   }, [account, open, isPending, status, path, id, revision])
   const content = market && { ...market, orders }
   const browse=(page==='markets'&&!pair)||page==='orders'
+  const itemPage=page==='markets'&&(id==='rent'||id==='nft')
   const overview=page==='home'||browse||page==='portfolio'&&!privatePage||inbox
   const networks=useNetworks(overview,content,error)
   const books=networks.books
@@ -244,7 +246,7 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
         {openError && !account && (
           <p role="alert">Could not connect to Safe. Open this app in Safe on {network.name} and try again.</p>
         )}
-        {((status === 'switch'&&!browse&&page!=='home') || status === 'failed') && (
+        {((status === 'switch'&&(!browse||itemPage)&&page!=='home') || status === 'failed') && (
           <div role="alert" className="alertNote">
             {status === 'failed'
               ? 'Could not verify this wallet.'
@@ -282,7 +284,8 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
             <button onClick={refresh}>Retry</button>
           </p>
         )}
-        {browse&&<NetworkFilters data={networks} all={t('All networks')}/>}
+         {browse&&!itemPage&&<div className="networks"><a href="#/markets/nft">NFT collateral →</a><a href="#/markets/rent">Rental market →</a></div>}
+        {browse&&(!itemPage||!payload)&&<NetworkFilters data={networks} all={t('All networks')}/>}
         {page === 'activity' && (
           <>
             <h1>Activity</h1>
@@ -336,7 +339,7 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
               </button>
             </section>
           )
-        ) : page==='home'? <Home t={t} connected={!!account} feed={content}/> : browse&&page==='markets'?<Markets books={books} side={id==='lend'||id==='borrow'?id:undefined}/> : !content&&!browse ? (
+        ) : page==='home'? <Home t={t} connected={!!account} feed={content}/> : itemPage?<Items key={id+String(payload)} books={payload?networks.all:books} rent={id==='rent'} selected={payload} account={account} connect={connect} refresh={refresh}/> : browse&&page==='markets'?<Markets books={books} side={id==='lend'||id==='borrow'?id:undefined}/> : !content&&!browse ? (
           !error && <p className="empty">Reading {network.name} markets…</p>
         ) : page === 'markets' && content ? (
           pair ? (

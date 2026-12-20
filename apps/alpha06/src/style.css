@@ -2136,3 +2136,7 @@ html:not([lang=en]) nav a{overflow-wrap:anywhere}
 .overview{margin-block:16px;overflow-wrap:anywhere}
 .netRow{padding-block:10px;border-top:1px solid var(--line)}
 .netRow small{color:var(--muted)}
+.assetForm{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:16px}
+.assetForm label{display:grid;gap:6px;color:var(--muted)}
+.assetForm input,.assetForm select{padding:12px;width:100%;min-width:0;border:1px solid var(--line);background:var(--input);color:var(--ink);border-radius:10px}
+.networks a{padding:9px 12px;border:1px solid var(--line);border-radius:12px}

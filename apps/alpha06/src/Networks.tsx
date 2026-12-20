@@ -1,3 +1,8 @@
+import {heldLoans} from './holders.ts'
+import {lazy} from 'react'
+const CancelItem=lazy(()=>import('./Items.tsx').then(m=>({default:m.CancelItem})))
+const ManageItem=lazy(()=>import('./Items.tsx').then(m=>({default:m.ManageItem})))
+import type {Address} from 'viem'
 import {useEffect,useState} from 'react'
 import {chains,networkId,destination,type Network} from './chains.ts'
 import {snapshot,marketPath,type Feed} from './model.ts'
@@ -47,23 +52,36 @@ export function marketLink(id:Network,path:string){return id===networkId?'#/'+pa
 
 export function NetworkPositions({data,owner,alerts=false}:{data:ReturnType<typeof useNetworks>;owner:string;alerts?:boolean}){
  const address=owner.toLowerCase()
+ const [records,save]=useState<Partial<Record<Network,{address:string;rows?:Awaited<ReturnType<typeof heldLoans>>}>>>({})
+ const revision=data.all.find(b=>b.id===networkId)?.feed.time
+ useEffect(()=>{
+ const cancel=new AbortController()
+ for(const {id} of chains){
+ const store=(rows?:Awaited<ReturnType<typeof heldLoans>>)=>{if(!cancel.signal.aborted)save(old=>({...old,[id]:{address,rows}}))}
+ heldLoans(address,id,AbortSignal.any([cancel.signal,AbortSignal.timeout(15000)])).then(store).catch(()=>store())
+ }
+ return ()=>cancel.abort()
+ },[address,revision])
+ 
  return <section className="panel pad overview">
  <h2>{alerts?'Upcoming deadlines on other networks':'Across test networks'}</h2>
- <p>Indexed orders and the latest 200 loans per network. Open a network to verify your current positions and claims. Deadlines below are estimates. Extensions and transfers may still be indexing.</p>
+ <p>The indexer checks this public wallet address on each network. Open a network to verify your current positions and claims. Deadlines below are estimates. Extensions and transfers may still be indexing.</p>
  {data.states.filter(n=>!alerts||n.id!==networkId).map(n=>{
  const book=data.all.find(b=>b.id===n.id)?.feed.raw
- const owned=book?.loans.filter(l=>[l.borrowerCurrentOwner,l.lenderCurrentOwner].some(a=>a?.toLowerCase()===address)&&l.status==='active')??[]
+ const record=records[n.id]?.address===address?records[n.id]:undefined
+ const owned=record?.rows?.filter(l=>[l.borrowerCurrentOwner,l.lenderCurrentOwner].some(a=>a?.toLowerCase()===address)&&(l.status==='active'||(l.assetType||l.collateralAssetType)&&['repaid','defaulted'].includes(l.status)))??[]
  const orders=book?.offers.filter(o=>o.creator.toLowerCase()===address&&o.status==='active'&&(!o.expiresAt||o.expiresAt>Date.now()/1000))??[]
  return <div key={n.id} className="netRow">
- <div className="between"><div><Badge id={n.id}/>{book&&<b>{owned.length} active · {orders.length} orders</b>} <small>{n.state}</small></div>
+ <div className="between"><div><Badge id={n.id}/><b>{record?.rows?owned.length+' positions':record?'Positions unavailable':'Checking positions…'} · {book?orders.length+' orders':'Orders unavailable'}</b> <small>{n.state}</small></div>
  <a href={marketLink(n.id,alerts?'activity/alerts':'portfolio')}>{n.id===networkId?'Selected':'Open →'}</a></div>
  {owned.map(l=>{
  const borrower=l.borrowerCurrentOwner.toLowerCase()===address
  const end=(l.startTime+Number(l.durationDays)*86400)*1000
- if(alerts&&(!borrower||end>Date.now()+3*86400000))return null
- return <p key={l.loanId}>{l.assetType?(borrower?'Renting':'Rented out'):borrower?'Borrowed':'Lent'} · #{l.loanId} · {l.pair||l.lendingAsset} · {Number.isFinite(end)?new Date(end).toLocaleString():'Check deadline'}</p>
+ if(alerts&&l.status==='active'&&(!borrower||end>Date.now()+3*86400000))return null
+ return <div key={address+l.loanId}><p>{l.status} · {l.assetType?(borrower?'Renting':'Rented out'):borrower?'Borrowed':'Lent'} · #{l.loanId} · {l.pair||l.lendingAsset} · {Number.isFinite(end)?new Date(end).toLocaleString():'Check deadline'}</p>
+ {n.id===networkId&&!!(l.assetType||l.collateralAssetType)&&(borrower||l.status!=='active')&&<ManageItem account={owner as Address} id={l.loanId} borrower={borrower}/>}</div>
  })}
- {orders.filter(o=>o.assetType||o.collateralAssetType).map(o=><p key={o.offerId}>{o.assetType?'Rental':'NFT collateral'} order #{o.offerId} · {o.assetType?o.lendingAsset:o.collateralAsset} #{o.assetType?o.tokenId:o.collateralTokenId}</p>)}
+ {orders.filter(o=>o.assetType||o.collateralAssetType).map(o=><div key={o.offerId}><p>{o.assetType?'Rental':'NFT collateral'} order #{o.offerId} · {o.assetType?o.lendingAsset:o.collateralAsset} #{o.assetType?o.tokenId:o.collateralTokenId}</p>{n.id===networkId&&<CancelItem account={owner as Address} id={o.offerId}/>}</div>)}
  </div>
  })}
  </section>

@@ -104,3 +104,13 @@ export async function settle(s:Awaited<ReturnType<typeof settlement>>,progress:P
  if(!s.approved)return send('approve',[diamond,s.cap],assets.mUSDC)
  return send(s.status?(borrower?'claimAsBorrower':'claimAsLender'):'repayLoan',[id])
 }
+export async function cancelItem(account:Address,provider:EIP1193Provider,id:bigint,progress:Progress){
+ const {client,guard,latest}=clients(provider,account)
+ await guard()
+ const blockNumber=(await latest()).number
+ const offer=await client.readContract({address:diamond,abi:portfolioAbi,functionName:'getOfferDetails',args:[id],blockNumber}) as Offer
+ if(offer.id!==id||offer.accepted||!offer.assetType&&!offer.collateralAssetType)throw Error()
+ const holder=await client.readContract({address:deployments[networkId].positionNFT as Address,abi:erc721Abi,functionName:'ownerOf',args:[offer.positionTokenId],blockNumber})
+ if(holder.toLowerCase()!==account.toLowerCase())throw Error()
+ return sender(account,provider,progress)('cancelOffer',[id])
+}
