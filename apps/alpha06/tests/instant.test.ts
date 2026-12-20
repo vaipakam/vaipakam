@@ -105,3 +105,14 @@ test('mixed allocation preserves each term, weighted rate and total collateral o
   assert.equal(instantPlan(t, sources, [fills, [{}], 100n, 0n, 80n], settings), undefined)
   assert.equal(instantPlan({ ...t, apr: 549 }, sources, preview, settings), undefined)
 })
+
+import { coversPostedCollateral } from '../src/instantPlan.ts'
+test('exclude undercollateralized offers before comparing their rates with slots', () => {
+  const order = { amountMax: 100n, collateralAmount: 200n }
+  assert.equal(coversPostedCollateral(order, fill), false)
+  assert.equal(coversPostedCollateral(order, { ...fill, collateral: 200n }), true)
+  assert.equal(coversPostedCollateral(order, { ...fill, amount: 40n }), true)
+  assert.equal(coversPostedCollateral(order, { ...fill, amount: 41n }), false)
+  assert.equal(coversPostedCollateral({ ...order, amountMax: 0n }, { ...fill, amount: 40n }), false)
+  assert.equal(coversPostedCollateral({ ...order, amountMax: 3n }, { amount: 1n, collateral: 66n }), true)
+})

@@ -127,3 +127,15 @@ type Plan = NonNullable<ReturnType<typeof instantPlan>>
 export function comparePlans(a: Plan, b: Plan) {
   return Number(a.cost - b.cost) || Number(b.auto - a.auto) || a.fills.length - b.fills.length
 }
+
+// Match the lender requirement in LibOfferMatch. A legacy zero maximum
+// applies the entire posted requirement, even for a smaller principal.
+export function coversPostedCollateral(
+  offer: { amountMax: bigint; collateralAmount: bigint },
+  fill: Pick<Fill, 'amount' | 'collateral'>,
+) {
+  const required = offer.amountMax
+    ? (offer.collateralAmount * fill.amount) / offer.amountMax
+    : offer.collateralAmount
+  return fill.collateral >= required
+}
