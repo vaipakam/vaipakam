@@ -125,3 +125,36 @@ test('applies the high concentration cap starting exactly at the prior loans thr
   assert.equal(projectedCap(8000n, { ...c, regimeCapBps: 5900n }, 10001n), 8000n)
   assert.equal(projectedCap(5500n, c, 10001n), 5500n)
 })
+
+test('all two-loan complements remain searchable past the three-leg limit', () => {
+  const book = Array.from({ length: 600 }, (_, i) => offer(50 + i, 1, 100))
+  const plan = allocate([...book, a, b], query, 100, settings)!
+  assert.equal(plan.limited, true)
+  assert.deepEqual(
+    plan.orders.map((x) => x.id),
+    [1, 2],
+  )
+})
+test('cost ordering includes duration and the cheapest affordable complement can differ from the lowest APR', () => {
+  const expensive = { ...offer(40, 10, 200), days: 100 }
+  const cheap = offer(41, 10, 450)
+  const costlyCollateral = { ...offer(42, 10, 300), collateral: 11n }
+  const medium = offer(43, 7, 510)
+  const large = offer(44, 13, 490)
+  const plan = allocate([expensive, cheap, costlyCollateral, medium, large], query, 100, settings)!
+  assert.deepEqual(
+    plan.orders.map((x) => x.id),
+    [41, 44, 43],
+  )
+  assert.deepEqual(
+    allocate([expensive, medium, large], query, 100, settings)?.orders.map((x) => x.id),
+    [44, 43, 40],
+  )
+})
+test('repeated sizes retain three distinct best-priced offers', () => {
+  const book = Array.from({ length: 550 }, (_, i) => offer(i + 1, 10, 500 - (i % 100)))
+  assert.deepEqual(
+    allocate(book, query, 100, settings)?.orders.map((x) => x.id),
+    [100, 200, 300],
+  )
+})

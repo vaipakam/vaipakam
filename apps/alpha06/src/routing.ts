@@ -14,6 +14,7 @@ export function summarize(rows: { principal: bigint; rate: number; collateral: b
   return { amount, collateral, apr: amount ? Number((weighted + amount / 2n) / amount) : 0 }
 }
 
+export const tripleLimit = 512
 export function allocate(rows: Quote[], query: Parameters<typeof matches>[1], now: number, settings: bigint[]) {
   const target = query.amount
   if (query.lend || !query.account || target <= 0n || settings.length < 3) return
@@ -23,12 +24,16 @@ export function allocate(rows: Quote[], query: Parameters<typeof matches>[1], no
     seen.add(o.id)
     return true
   })
-  const priced = eligible.map((o) => ({
-    o,
-    fee: fees(o.direct, o.days, settings),
-    interest: (o.direct * BigInt(o.rate * o.days)) / 3650000n,
-  }))
+  const priced = eligible.map((o) => {
+    const fee = fees(o.direct, o.days, settings)
+    const numerator = o.direct * BigInt(o.rate * o.days)
+    return { o, fee, interest: numerator / 3650000n, score: numerator + fee * 3650000n }
+  })
   type Leg = (typeof priced)[number]
+  // Compare cost per unit without rounding away sub-token differences.
+  const compare = (a: Leg, b: Leg) =>
+    Number(a.score * b.o.direct - b.score * a.o.direct) || Number(a.o.collateral - b.o.collateral) || a.o.id - b.o.id
+  priced.sort(compare)
   type Plan = { legs: Leg[]; cost: bigint; interest: bigint; fee: bigint; collateral: bigint; limited: boolean }
   let best: Plan | undefined, rank: bigint | undefined
   function consider(legs: Leg[]) {
@@ -37,7 +42,7 @@ export function allocate(rows: Quote[], query: Parameters<typeof matches>[1], no
     const fee = legs.reduce((s, l) => s + l.fee, 0n)
     const interest = legs.reduce((s, l) => s + l.interest, 0n)
     const cost = interest + fee
-    const score = legs.reduce((s, l) => s + l.o.direct * BigInt(l.o.days * l.o.rate), fee * 3650000n)
+    const score = legs.reduce((s, l) => s + l.score, 0n)
     if (
       !best ||
       rank === undefined ||
@@ -46,24 +51,73 @@ export function allocate(rows: Quote[], query: Parameters<typeof matches>[1], no
         (legs.length < best.legs.length || (legs.length === best.legs.length && collateral < best.collateral)))
     ) {
       rank = score
-      best = { legs, cost, interest, fee, collateral, limited: priced.length > 80 }
+      best = { legs, cost, interest, fee, collateral, limited: priced.length > tripleLimit }
     }
   }
-  // Consider every exact single. Bound combination work even on large books.
-  for (const leg of priced) if (leg.o.direct === target) consider([leg])
-  const pool = priced.slice(0, 80)
-  for (let i = 0; i < pool.length; i++) {
-    const a = pool[i]
-    for (let j = i + 1; j < pool.length; j++) {
-      const b = pool[j],
-        left = target - a.o.direct - b.o.direct
-      if (!left) consider([a, b])
-      if (left > 0n) for (let k = j + 1; k < pool.length; k++) if (pool[k].o.direct === left) consider([a, b, pool[k]])
+  // Index earlier orders by amount. For each collateral ceiling retain
+  // the cheapest affordable leg. Only earlier indices can complete a
+  // combination, so the same order cannot be used twice.
+  const byAmount = new Map<bigint, { ceiling: bigint; best: Leg }[]>()
+  const shortlisted: typeof byAmount = new Map()
+  function index(book: typeof byAmount, a: Leg) {
+    const bucket = book.get(a.o.direct) ?? []
+    const previous = bucket[bucket.length - 1]?.best
+    if (!previous || compare(a, previous) < 0) {
+      bucket.push({ ceiling: a.o.collateral, best: a })
+      book.set(a.o.direct, bucket)
     }
+  }
+  function complement(book: typeof byAmount, amount: bigint, used: bigint) {
+    const bucket = book.get(amount)
+    if (!bucket) return
+    if (!query.collateral) return bucket[bucket.length - 1].best
+    let lo = 0,
+      hi = bucket.length
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1
+      if (bucket[mid].ceiling + used <= query.collateral) lo = mid + 1
+      else hi = mid
+    }
+    return bucket[lo - 1]?.best
+  }
+  // Visit by increasing collateral so the prefix index needs only appends.
+  // Limit only the quadratic search. All single and two-order matches remain eligible.
+  // A route has at most three legs. For identical amount and collateral
+  // a fourth offer cannot improve the price over the first three.
+  const copies = new Map<string, number>()
+  const triples = new Set(
+    priced.slice(0, tripleLimit).filter(({ o }) => {
+      const key = o.direct + '-' + o.collateral
+      const count = copies.get(key) ?? 0
+      copies.set(key, count + 1)
+      return count < 3
+    }),
+  )
+  const pool = [...priced].sort((a, b) => Number(a.o.collateral - b.o.collateral) || compare(a, b))
+  const tail = pool.filter((l) => triples.has(l))
+  let pos = 0
+  for (const a of pool) {
+    const left = target - a.o.direct
+    if (!left) consider([a])
+    else {
+      const b = complement(byAmount, left, a.o.collateral)
+      if (b) consider([a, b])
+    }
+    if (triples.has(a)) {
+      pos++
+      for (let j = pos; j < tail.length; j++) {
+        const b = tail[j]
+        if (left <= b.o.direct) continue
+        const c = complement(shortlisted, left - b.o.direct, a.o.collateral + b.o.collateral)
+        if (c) consider([a, b, c])
+      }
+    }
+    index(byAmount, a)
+    if (triples.has(a)) index(shortlisted, a)
   }
   if (!best) return
   const plan = best as Plan
-  const orders = plan.legs.map((l) => l.o)
+  const orders = plan.legs.sort(compare).map((l) => l.o)
   return { ...plan, orders, ...summarize(orders.map((o) => ({ ...o, principal: o.direct }))) }
 }
 export function routeStep(pair: Pair, orders: Quote[], index: number): Trade {

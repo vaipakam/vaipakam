@@ -132,3 +132,22 @@ Check the bell, help and theme icon centers on desktop and mobile, including a w
 Check the calendar in each theme, including the month boundary, disabled past dates, and the selected UTC day. Cancel APR grouping without changing the interval, then select a new interval. On mobile, confirm both lookup headings retain rounded top corners when opened and the keeper status rows fit with inset spacing. Check all six loan history fields at phone widths without horizontal scrolling.
 
 The browser suite checks populated market history at 320 and 390 pixels in opposite themes. It verifies that each row shows six fields, older loans retain unknown opening terms, and neither the cells nor their container overflow.
+
+### Borrowing repayments
+
+On the fork, gather two direct loans under one borrowing. Check that cancel submits nothing, only one reminder appears and both loan statuses change after one approval and one strict repayment. Keep different borrowings separate. Incomplete membership must preserve individual loan controls. Verify that missing payoff data is never shown as zero.
+
+### Direct routing
+
+Check all single and two-order matches even beyond 512 offers. For triples compare the 512 lowest estimated costs per unit. Exercise term-dependent fees, duplicate amounts, tight collateral and ties. Confirm the total is exact or show a refusal, never a silent partial amount.
+
+### Protocol integration gates
+
+Keep new permissions off until a reviewed deployment and fork coverage exist. In addition to the routing and group checks above, require these scenarios before enabling each integration.
+
+| Journey | Expected success | Boundary or refusal |
+| --- | --- | --- |
+| Due by | Fund on two UTC days and recompute each whole-day term | Refuse a fill with less than one eligible day or after funding closes |
+| Flexible lender | Fill a shorter term at the signed minimum rate | Refuse a lower rate, an excessive term or missing consent |
+| Claim to vault | Opt in independently for each side, settle to the current eligible holder's vault after full repayment | Reject partial payoff, ownership change, revocation, duplicate or arbitrary destination |
+| Reserve refill | Apply the smallest permitted transfer from free funds and verify reserve increase | Enforce cooldown, rolling budget, owner floor, expiry, recovery lock and competing vault commitments |

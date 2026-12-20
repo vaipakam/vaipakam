@@ -1,3 +1,4 @@
+import { borrowings } from './borrowings.ts'
 import { deadline, health, outstanding, upcoming } from './planning.ts'
 import type { Holding, HeldOffer } from './protocol.ts'
 
@@ -47,6 +48,7 @@ type Action = {
 export function walletActions(loans: Holding[], orders: HeldOffer[], now: bigint) {
   const actions: Action[] = [],
     unknown: string[] = []
+  const first = new Set(borrowings(loans).map((b) => b.parts[0]))
   for (const l of loans) {
     const missing: string[] = []
     const add = (title: string, priority: number, at?: bigint, automation = false) =>
@@ -68,7 +70,14 @@ export function walletActions(loans: Holding[], orders: HeldOffer[], now: bigint
         if (l.checkpoint === undefined) missing.push('interest checkpoint')
         const at = upcoming(l),
           notice = at && deadline(at, now)
-        if (notice) add((at === l.checkpoint ? 'Interest · ' : 'Loan · ') + notice, at <= now ? 0 : 2, at)
+        if (notice && (!l.borrowingId || first.has(l)))
+          add(
+            (l.borrowingId ? 'Borrowing #' + l.borrowingId + ' · ' : '') +
+              (at === l.checkpoint ? 'Interest · ' : 'Loan · ') +
+              notice,
+            at <= now ? 0 : 2,
+            at,
+          )
         if (l.borrower) {
           if (l.reserveGroup && l.reserveLow === undefined) missing.push('collateral reserve')
           if (l.reserveLow) add('Shared collateral reserve below estimate', 1, undefined, true)

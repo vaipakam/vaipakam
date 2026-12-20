@@ -2,7 +2,7 @@
 
 **Functional design notes · Alpha06**
 
-**Review status.** Alpha06 supports direct batches, eligible instant borrowing and a limited **Due on** request. A common repayment timestamp across funding days remains a proposal. Sections 4 and 5 describe the intended experience. See [Vault automation permissions](VaultAutomationPermissions.md) for the narrower contract draft, examples, open decisions and safety checks. Both new permissions are on hold.
+**Review status.** Alpha06 supports direct batches, eligible instant borrowing and a limited **Due on** request. The agreed cross-day design uses whole days and a due-by limit. It still needs protocol support. Sections 4 and 5 describe the intended experience. See [Vault automation permissions](VaultAutomationPermissions.md) for the narrower contract draft, examples, open decisions and safety checks. Both new permissions are on hold.
 
 > **Decisions 2026-12-20.** Where the text below differs, these decisions and the cards they name govern.
 >
@@ -20,7 +20,7 @@ The goal is to let a borrower choose a useful repayment date, know how much will
 |---|---|---|
 | Borrow the whole amount now | Offer **All or nothing** for compatible direct offers when a combined simulation succeeds. | Alpha06 can use the existing Diamond batch facility. |
 | Borrow directly from Auto-lend | Show **Borrow now** only for eligible pairs and lenders that opted in. | Use the existing instant market within network limits. Otherwise offer a matching request. |
-| Be due on a specific day | Use **Due on** for funding within one UTC day. | Fills on different days would need a common maturity clock. |
+| Be due on a specific day | Use **Due on** for funding within one UTC day. | Cross-day fills require a signed due-by limit and a whole-day term calculated at each fill. |
 | Collect proceeds automatically | Offer **Claim to vault after repayment** separately for each side. | A new limited permission and execution path are needed for ordinary positions. |
 | Keep reserves funded | Show a low-reserve reminder first. Then offer **Refill from free vault balance** with limits. | A new vault-to-reserve operation and a bounded standing instruction are needed. |
 
@@ -54,6 +54,14 @@ A stale offer, access failure, shared collateral limit or failed later loan reve
 
 **Acceptance tests.** Test a failed second acceptance, expired terms, a wallet change, an excessive gas estimate and a rejected signature. A failed execution must open no new loans. Confirm each loan ID from the same receipt and refresh every affected order.
 
+### One borrowing, one action
+
+Rank direct orders by estimated interest at maturity plus opening fees per unit. Compare complete routes by total estimated cost before gas, then fewer loans and lower collateral. Check all singles and pairs. Search triples among the 512 lowest unit costs. Unfilled amounts require another explicit choice.
+
+Opening several loans together does not establish shared borrowing membership. Verify the borrower, asset pair and complete counted loan set at one block. Show remaining principal, principal-weighted APR and current total payoff. Use the earliest known interest or maturity deadline for one payment reminder. Preserve independent health alerts and individual actions when grouping cannot be verified.
+
+For **Repay all parts**, review every included loan and a wallet approval ceiling. Check membership, loan terms, ownership and amounts again after approval. Simulate a strict batch of full repayments. A failed leg reverts all repayments. Approval and gas are separate. A loan added after review is outside the signed list. An exact execution-time membership guarantee would require a contract assertion over the reviewed set. Never auto-gather loans because that can change which reserve and standing instructions apply.
+
 ## 2 · Instant Auto-lend execution for eligible markets
 
 **Why it matters.** A borrower can see a suitable rate while the underlying balance is shared between several markets. Waiting for a keeper adds uncertainty and can leave collateral committed to a request. A lender who opts in can make compatible funds immediately accessible within existing limits.
@@ -83,20 +91,17 @@ Instant loans use free vault collateral first, then approved wallet funds. Show 
 
 **Why it matters.** A term that starts at funding can move repayment past payday or the end of a budget period. Separate fills can create multiple reminders. Fixing the date allows a single repayment plan while keeping compatible lenders in one book.
 
-**Proposed cross-day promise.** “All parts of this request are scheduled for repayment on 30 June, even if they start on different days.”
+**Agreed cross-day promise.** “Each part is scheduled for repayment on or before your chosen date.” Funding times can produce different deadlines. Show the earliest payment prominently.
 
 **Available in Alpha06.** A borrower can choose **Set rate → Due on**. The request accepts funding only during the remaining part of the current UTC day, with an optional earlier cutoff. Two fills at 09:00 and 16:00 UTC can fall due on the same UTC date at different hours. The local dates may differ. A later funding day requires a new request.
 
 **Underlying clock.** A one-time order specifies whole days from funding. A request posted on 1 June for 29 days and funded on 4 June is scheduled for 3 July. The order expiry controls how long someone can fill it. The lender’s Auto-lend cutoff controls the latest scheduled maturity the lender accepts. Neither field fixes the borrower’s date.
 
-**Proposed journey**
+**Protocol requirement.** Store the borrower's optional due-by limit independently of the last permitted funding time. At each fill compute the remaining whole days, rounding down. Reject a fill below the minimum duration. Apply the normal pricing, fees, grace and extension rules for that term. Preview both local and UTC time. Confirm the protocol's exact UTC cutoff convention before exposing this option.
 
-1. Choose **Due on** and a calendar date. Display the exact UTC time and local equivalent. Keep **Borrow for a number of days** available for users who need a minimum time with the funds.
-2. Show a separate **Accept funding until** time. Stop taking new fills when less than the minimum usable term remains. Let the borrower choose an earlier cutoff.
-3. Search one shared book. A lender available through 15 July can serve a 30 June request if the rate, remaining term, collateral, repayment rights and other limits fit. Do not require identical dates or create a book for each day.
-4. Show each fill and its cost under one borrowing. A fill on 4 June runs for 26 days and a fill on 9 June runs for 21 days, assuming the same UTC time. Both mature on 30 June.
+For example, with a deadline of 30 June at 18:00 UTC, a fill on 4 June at 09:00 UTC can run for 26 days. A fill on 9 June at 20:00 UTC can run for 20 days. They mature on 30 June at 09:00 and 29 June at 20:00 respectively. A borrower needing a minimum duration should still choose that duration.
 
-**Protocol decision.** Sign and store an optional maturity timestamp with the request. Copy it into every loan created from that request. Recheck the remaining time at inclusion, including partial fills. Use the same clock for rate references, fees, accrued interest, instalments, late status, liquidation, refinancing and extension. Price exact elapsed time and publish any rounding rule for whole-day rate bands. Never round the due date later. Offers that only support fixed durations remain available under their original terms.
+**Wider lender terms.** A lender must explicitly allow shorter terms on a fixed offer. Check the signed duration range, the lender's minimum rate and borrower maximum at execution. Quote the actual shorter term. Keep existing fixed offers exact unless their signed terms permit flexibility. Until supported, show only the original direct terms. Test shorter fills at and below the rate floor and reject fills beyond the allowed duration.
 
 **Exceptions.** Show the original schedule and any effective deadline changed by protocol pause credit. Require explicit authority for an extension, including the lender’s cutoff. A due date cannot guarantee the lender receives funds on that date. Late payment, default and settlement can delay collection.
 
@@ -139,13 +144,13 @@ Start with fully repaid, standard token loans. Keep defaults, disputed or frozen
 
 In **Borrowing → Protection**, show free vault funds, funds awaiting claim, the collateral reserve and collateral already pledged. Display the last top-up, the current coverage and whether the keeper can act. Offer **Notify me when low** without requiring spending permission.
 
-For automatic refill, require the user to choose the borrowing, collateral token, lower trigger, target balance, minimum free balance to retain, per-refill maximum, rolling 24-hour limit and expiry. Preview a concrete amount and ask for one scoped authorization. Make pausing and revoking easy.
+For automatic refill, require the user to choose the borrowing, collateral token, lower trigger, target balance, minimum free balance to retain, per-refill maximum, rolling 24-hour limit, cooldown and expiry. Preview a concrete amount and ask for one scoped authorization. Make pausing and revoking easy.
 
 **Example.** A reserve falls to 0.03 mWETH, below the 0.05 trigger. The target is 0.10. The vault has 0.09 free and the user wants to keep 0.04 free. The remaining daily allowance is 0.03. With a per-refill limit of 0.04, move only 0.03. The reserve becomes 0.06 and 0.06 remains free. Display the shortfall from target.
 
 ### Execution rules
 
-Use only the same asset in the same owner’s spendable vault balance. Limit each refill to the smallest of the target gap, free balance above the protected minimum, per-action cap and remaining rolling budget. Recheck at execution. Give each balance one use. Exclude unclaimed proceeds, pending withdrawals, repayments, lending commitments, other reserves and pledged collateral. Never pull from an external wallet or perform a swap under this permission.
+Ship only after the vault limit checks are in place. Both automatic claim and refill must default to off and require separate review and activation. Enforce cooldown and budget across concurrent calls. Use only the same asset in the same owner’s spendable vault balance. Limit each refill to the smallest of the target gap, free balance above the protected minimum, per-action cap and remaining rolling budget. Recheck at execution. Give each balance one use. Exclude unclaimed proceeds, pending withdrawals, repayments, lending commitments, other reserves and pledged collateral. Never pull from an external wallet or perform a swap under this permission.
 
 When a top-up is urgent, use the existing reserve first. Refill if permitted, then reassess health before any further top-up. A refill alone does not improve loan health. Stop repeated attempts at a depleted budget, notify the user and show the next available time. Competing borrowings must share an account-wide spending ceiling. Do not refill a closed borrowing.
 

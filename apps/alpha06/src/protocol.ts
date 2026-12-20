@@ -1,3 +1,4 @@
+import { sameMembers } from './borrowings.ts'
 import { cushion, type Rules } from './rules.ts'
 import { usable, type Schedule } from './calendar.ts'
 import { encodeFunctionData } from 'viem'
@@ -668,11 +669,17 @@ export type LiveLoan = {
   lenderTokenId: bigint
 }
 export type Position = { account: Address; pair: Pair; id: number; borrower: boolean; provider: EIP1193Provider }
-export async function inspect(p: Position, part = 0n, purpose: Purpose = 'Full repayment', source: Source = 'Wallet') {
+export async function inspect(
+  p: Position,
+  part = 0n,
+  purpose: Purpose = 'Full repayment',
+  source: Source = 'Wallet',
+  snapshot?: { number: bigint; timestamp: bigint },
+) {
   const { account, provider, pair } = p
   const { client, guard } = clients(provider, account)
   await guard()
-  const block = await client.getBlock({ blockTag: 'latest' })
+  const block = snapshot ?? (await client.getBlock({ blockTag: 'latest' }))
   const id = BigInt(p.id)
   const read = <T>(functionName: string, ...args: unknown[]) =>
     client.readContract({ address: diamond, abi, functionName, args, blockNumber: block.number }) as Promise<T>
@@ -942,6 +949,7 @@ export type Holding = Position & {
   payoff?: bigint
   gross?: bigint
   held?: bigint
+  borrowingId?: bigint
   reserveGroup?: bigint
   reserveLow?: boolean
   paymentState?: string | null
@@ -1118,6 +1126,28 @@ export async function inventory(account: Address, provider: EIP1193Provider) {
   const entries = [...protectedLoans]
   for (let start = 0; start < entries.length; start += 10) {
     const groups = entries.slice(start, start + 10)
+    // Never collapse deadlines across an incomplete or stale membership snapshot.
+    const memberships = await client
+      .multicall({
+        blockNumber: block.number,
+        contracts: groups.map(([id]) => ({
+          address: diamond,
+          abi: borrowing as Abi,
+          functionName: 'getBorrowing',
+          args: [id],
+        })),
+      })
+      .catch(() => [])
+    groups.forEach(([id, members], i) => {
+      const g = memberships[i]?.result as { owner: Address; countedLoans: bigint[] } | undefined
+      if (
+        g &&
+        g.owner.toLowerCase() === account.toLowerCase() &&
+        sameMembers(members, g.countedLoans) &&
+        members.every((l) => l.pair.id === members[0].pair.id)
+      )
+        for (const l of members) l.borrowingId = id
+    })
     const result = await client
       .multicall({
         blockNumber: block.number,

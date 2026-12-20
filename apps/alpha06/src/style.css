@@ -2073,3 +2073,6 @@ dialog .switch {
     margin-right: 8px;
   }
 }
+.borrowingCard { margin-bottom: 12px; overflow-wrap: anywhere; }
+.borrowingCard details { margin-bottom: 14px; }
+.borrowingCard a { color: var(--green); }

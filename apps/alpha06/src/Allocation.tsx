@@ -1,6 +1,6 @@
 import type { Pair } from './model.ts'
 import { exact, pct, short, units, number } from './model.ts'
-import { allocate, routeStep } from './routing.ts'
+import { allocate, routeStep, tripleLimit } from './routing.ts'
 import type { Trade } from './protocol.ts'
 function estimate(value: bigint) {
   const rounded = number(units(value))
@@ -18,8 +18,8 @@ export function Allocation({
   if (!plan)
     return (
       <small>
-        No exact combination found. We check single offers and combinations of two or three among the first 80 eligible
-        offers by APR. Set a rate to request partial matching.
+        No exact combination found. We check all eligible single offers and pairs. Three-loan searches use up to{' '}
+        {tripleLimit} offers ranked by estimated cost per unit. Set a rate to request partial matching.
       </small>
     )
   const coin = ' ' + pair.coin
@@ -30,7 +30,7 @@ export function Allocation({
       </b>
       <p>
         Lowest estimated cost found for up to three direct loans.{' '}
-        {plan.limited && 'Combinations use the first 80 eligible offers by APR.'}
+        {plan.limited && 'Three-loan searches use the ' + tripleLimit + ' lowest estimated costs per unit.'}
       </p>
       <dl>
         {[
@@ -67,7 +67,8 @@ export function Allocation({
       {plan.orders.length > 1 && (
         <>
           <p>
-            All or nothing opens every loan in one transaction. Each loan still has its own signature and repayment.
+            All or nothing opens every loan in one transaction. Each loan still needs its own signature. Repay together
+            only if the loans belong to one verified borrowing.
           </p>
           <button
             type="button"

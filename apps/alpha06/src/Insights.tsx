@@ -1,3 +1,4 @@
+import { BorrowingCards } from './BorrowingCards.tsx'
 import { repaymentDays, reminder, displayTime } from './calendar.ts'
 import { stressedHealth } from './rules.ts'
 import { walletActions } from './actions.ts'
@@ -193,13 +194,14 @@ export function Alerts({
     </>
   )
 }
-export function Insights({ items }: { items: Snapshot }) {
+export function Insights({ items, select }: { items: Snapshot; select: (l: Holding) => void }) {
   const active = items.loans.filter((l) => outstanding(l.status))
   const days = repaymentDays(active)
   if (!active.length) return null
   return (
     <>
       <h2 className="section">Open loans</h2>
+      <BorrowingCards loans={active} time={items.time} select={select} />
       {!!days.length && (
         <details className="panel pad">
           <summary>
@@ -217,7 +219,7 @@ export function Insights({ items }: { items: Snapshot }) {
               {rows.map((l) => (
                 <p key={l.id}>
                   Loan #{l.id} · {exact(l.principal)} {l.pair.coin} principal · {displayTime(l.due!)}{' '}
-                  {l.due! > items.time && (
+                  {!l.borrowingId && l.due! > items.time && (
                     <a
                       download={'repayment-' + l.id + '.ics'}
                       href={
