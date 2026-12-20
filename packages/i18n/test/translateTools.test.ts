@@ -5,13 +5,77 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { changedLeaves, chunkBundle, pruneTo } from '../scripts/staleOps.ts';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  changedLeaves,
+  chunkBundle,
+  editedLeaves,
+  fileWhenSourceWas,
+  pruneTo,
+  referenceFor,
+  withoutLeaves,
+} from '../scripts/staleOps.ts';
 import { joinSegments, segmentProblems, segments, unwrap } from '../scripts/translate-guides.ts';
 
 test('changedLeaves keeps only leaves whose English changed', () => {
   const old = { a: { b: 'one', c: 'two' }, d: 'three', gone: 'x' };
   const now = { a: { b: 'one', c: 'TWO' }, d: 'three', added: 'new' };
   assert.deepEqual(changedLeaves(old, now), { a: { c: 'TWO' } });
+});
+
+test('editedLeaves counts new leaves as edited, unlike changedLeaves', () => {
+  const old = { a: { b: 'one' }, d: 'three' };
+  const now = { a: { b: 'ONE', c: 'new' }, d: 'three', e: { f: 'new too' } };
+  assert.deepEqual(editedLeaves(old, now), { a: { b: 'ONE', c: 'new' }, e: { f: 'new too' } });
+});
+
+test('withoutLeaves removes the dropped leaves and the sections they empty', () => {
+  const source = { a: { b: 'x', c: 'y' }, d: { e: 'z' }, f: 'w' };
+  assert.deepEqual(withoutLeaves(source, { a: { b: 'any' }, d: { e: 'any' } }), { a: { c: 'y' }, f: 'w' });
+  // The keys both hold: changed ∩ edited, with the changed values.
+  assert.deepEqual(withoutLeaves(source, withoutLeaves(source, { a: { c: 'v' }, f: 'v' })), {
+    a: { c: 'y' },
+    f: 'w',
+  });
+});
+
+test('referenceFor takes the existing translation of the touched sections only, within the limit', () => {
+  const existing = { a: { b: 'Sie', c: 'Ihre' }, other: { x: 'not shown' } };
+  assert.deepEqual(referenceFor({ a: { new: 'New' } }, existing, 1000), { a: { b: 'Sie', c: 'Ihre' } });
+  assert.deepEqual(referenceFor({ missing: 'x' }, existing, 1000), {});
+  const big = { a: { b: 'x'.repeat(50), c: 'y'.repeat(50) } };
+  assert.deepEqual(referenceFor({ a: {} }, big, 80), { a: { b: 'x'.repeat(50) } });
+});
+
+test('fileWhenSourceWas reads a translation as it stood at the recorded English', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'i18n-hist-'));
+  const g = (...a: string[]) =>
+    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: dir, encoding: 'utf8' }).trim();
+  g('init', '-q');
+  const en = path.join(dir, 'en.json');
+  const de = path.join(dir, 'de.json');
+  const fr = path.join(dir, 'fr.json');
+  fs.writeFileSync(en, '{"a":"one"}');
+  fs.writeFileSync(de, '{"a":"eins"}');
+  g('add', '.');
+  g('commit', '-qm', 'one');
+  const recorded = g('hash-object', en);
+  // English unchanged since: the point is the newest commit.
+  assert.equal(fileWhenSourceWas(recorded, en, de), '{"a":"eins"}');
+  // English and German changed together; French added later.
+  fs.writeFileSync(en, '{"a":"ONE"}');
+  fs.writeFileSync(de, '{"a":"EINS"}');
+  g('commit', '-qam', 'two');
+  fs.writeFileSync(fr, '{"a":"UN"}');
+  g('add', '.');
+  g('commit', '-qm', 'three');
+  assert.equal(fileWhenSourceWas(recorded, en, de), '{"a":"eins"}');
+  assert.equal(fileWhenSourceWas(recorded, en, fr), '');
+  assert.equal(fileWhenSourceWas('0'.repeat(40), en, de), null);
+  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test('pruneTo drops keys English no longer has, without reordering', () => {

@@ -92,10 +92,14 @@ import {
 import {
   changedLeaves,
   chunkBundle,
+  editedLeaves,
+  fileWhenSourceWas,
   gitBlobOf,
   gitBlobText,
   pruneTo,
   readSourceRecord,
+  referenceFor,
+  withoutLeaves,
   writeSourceRecord,
 } from './staleOps.ts';
 
@@ -156,9 +160,22 @@ const DEFAULT_MODEL = 'claude-opus-4-8';
 
 /** Characters of English JSON per request, so each reply fits in one response. */
 const CHUNK_CHARS = 8000;
+/**
+ * About how much of the locale's existing translation a request carries
+ * as reference: enough to show its form of address, tone and terms.
+ */
+const REFERENCE_CHARS = 3000;
 
-function buildPrompt(sourceJson: object, targetCode: LocaleCode): string {
+function buildPrompt(sourceJson: object, targetCode: LocaleCode, reference: Bundle = {}): string {
   const glossaryList = GLOSSARY_KEEP_VERBATIM.join(', ');
+  const language = LOCALE_NAMES[targetCode];
+  const referenceBlock =
+    Object.keys(reference).length === 0
+      ? ''
+      : `
+EXISTING ${language} TRANSLATIONS of the same sections, for reference only (do not return them). Match their form of address (formal or informal), their tone and their terms. A key that appears both here and in the input has new English: keep the existing wording wherever the English meaning did not change.
+${JSON.stringify(reference, null, 2)}
+`;
   return `You are translating the UI string bundle for Vaipakam, a non-custodial DeFi vault-to-vault lending protocol. Your output will be committed verbatim into the application's locale file for ${LOCALE_NAMES[targetCode]}.
 
 GLOSSARY — keep these terms VERBATIM (do not translate, do not transliterate, do not localise):
@@ -170,7 +187,7 @@ ${GLOSSARY_STYLE_NOTES}
 WORDING RULES — the product's refused words and ideas. Do not carry any of them into ${LOCALE_NAMES[targetCode]}, as a translation or as a loanword:
 ${wordingPromptLines()}
 ${POSITIONING_NOTES}
-
+${referenceBlock}
 INPUT (English source JSON):
 ${JSON.stringify(sourceJson, null, 2)}
 
@@ -493,9 +510,12 @@ async function main() {
    * run, retranslated in every locale. Empty with no record yet.
    */
   let changed: Bundle = {};
+  /** The English blob the record names, when there is one. */
+  let recordedBlob: string | undefined;
   if (stale) {
     const record = readSourceRecord(recordFile);
     const blob = record?.sources[recordName];
+    recordedBlob = blob;
     if (blob) {
       const before = JSON.parse(gitBlobText(blob, LOCALES_DIR)) as Bundle;
       changed = changedLeaves(before, enJson);
@@ -510,6 +530,37 @@ async function main() {
     }
   }
   const hasChanged = Object.keys(changed).length > 0;
+
+  /**
+   * The changed English keys a locale already carries a new translation
+   * for: its value differs from (or was absent in) the locale file as it
+   * stood at the recorded point. That is a person who translated the
+   * string with the English change, usually in the same pull request, and
+   * a run keeps their text instead of translating it again. Empty when the
+   * history cannot show that point (the run then retranslates, as before,
+   * and says so).
+   */
+  const keptByHand = new Map<LocaleCode, Bundle>();
+  const handEdited = (code: LocaleCode, existing: Bundle): Bundle => {
+    if (!hasChanged || !recordedBlob) return {};
+    const cached = keptByHand.get(code);
+    if (cached) return cached;
+    const then = fileWhenSourceWas(recordedBlob, enPath, path.join(LOCALES_DIR, `${code}.json`));
+    let kept: Bundle = {};
+    if (then === null) {
+      console.log(`${code}: the history does not show the recorded point; changed keys are translated again.`);
+    } else {
+      const before = then === '' ? {} : (JSON.parse(then) as Bundle);
+      // The changed English keys the locale ALSO edited (changed less
+      // the keys it did not edit); a locale edit elsewhere is not this
+      // run's business.
+      kept = withoutLeaves(changed, withoutLeaves(changed, editedLeaves(before, existing)));
+      const n = leafPaths(kept).length;
+      if (n > 0) console.log(`${code}: ${n} changed key(s) already translated by hand with the English; kept.`);
+    }
+    keptByHand.set(code, kept);
+    return kept;
+  };
 
   /**
    * Locales a `--missing-only` sweep could not read at all.
@@ -649,9 +700,12 @@ async function main() {
   // (and, with `--stale`, the keys whose English changed), so it cannot
   // restate — let alone silently reword — a string a human already
   // reviewed against the current English.
-  const sourceFor = (existing: Bundle): Bundle =>
+  const sourceFor = (code: LocaleCode, existing: Bundle): Bundle =>
     missingOnly
-      ? deepMerge(missingSubtree(enJson, existing) ?? {}, stale ? changed : {})
+      ? deepMerge(
+          missingSubtree(enJson, existing) ?? {},
+          stale ? withoutLeaves(changed, handEdited(code, existing)) : {},
+        )
       : enJson;
 
   // Every request of the run, sent together: one price check against the
@@ -664,7 +718,7 @@ async function main() {
     for (const code of targets) {
       const existing = missingOnly ? readBundleOrDamaged(path.join(LOCALES_DIR, `${code}.json`)) : {};
       if (existing === null) continue; // reported by the loop below
-      const source = sourceFor(existing);
+      const source = sourceFor(code, existing);
       if (Object.keys(source).length === 0) continue;
       const ids: string[] = [];
       chunkBundle(source, CHUNK_CHARS).forEach((chunk, i) => {
@@ -673,7 +727,7 @@ async function main() {
         ids.push(id);
         requests.push({
           id,
-          prompt: buildPrompt(chunk, code),
+          prompt: buildPrompt(chunk, code, referenceFor(chunk, existing, REFERENCE_CHARS)),
           // A translation can take more tokens than its English: room for
           // twice the characters, within one response.
           maxTokens: Math.min(32_000, Math.max(4_096, text.length * 2)),
@@ -737,7 +791,7 @@ async function main() {
     try {
       const outPath = path.join(LOCALES_DIR, `${code}.json`);
       const existing = missingOnly ? readBundle(outPath) : {};
-      const source = sourceFor(existing);
+      const source = sourceFor(code, existing);
       if (missingOnly && Object.keys(source).length === 0) {
         // Nothing to translate — but `--reorder` was asked for, and it
         // is a normalisation of the FILE, not of the fill. Skipping it

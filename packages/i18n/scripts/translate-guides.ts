@@ -55,7 +55,7 @@ import {
   LOCALE_NAMES,
   type LocaleCode,
 } from '../src/glossary.ts';
-import { gitBlobOf, gitBlobText, readSourceRecord, writeSourceRecord } from './staleOps.ts';
+import { fileWhenSourceWas, gitBlobOf, gitBlobText, readSourceRecord, writeSourceRecord } from './staleOps.ts';
 
 const DEFAULT_MODEL = 'claude-sonnet-5-5';
 const RECORD_FILE = path.join(PACKAGE_ROOT, 'translation-source.json');
@@ -245,7 +245,23 @@ function main(): Promise<void> | void {
       if (!(n.locale in LOCALE_NAMES)) continue;
       const file = path.join(GUIDE_DIR, f);
       const current = new Map(segments(fs.readFileSync(file, 'utf8')).map((s) => [s.key, s.text]));
-      const todo = english.filter((s) => !current.has(s.key) || (old !== null && old.get(s.key) !== s.text));
+      // The edition as it stood at the recorded point: a section whose text
+      // differs from it now was translated by hand with the English change,
+      // and is kept rather than translated again (same rule as the strings).
+      const thenText = old !== null && blob ? fileWhenSourceWas(blob, enFile, file) : null;
+      if (old !== null && thenText === null) {
+        console.log(`${f}: the history does not show the recorded point; changed sections are translated again.`);
+      }
+      const then = thenText === null ? null : new Map(segments(thenText).map((s) => [s.key, s.text]));
+      const editedByHand = (key: string) => then !== null && then.get(key) !== current.get(key);
+      const kept = english.filter(
+        (s) => current.has(s.key) && old !== null && old.get(s.key) !== s.text && editedByHand(s.key),
+      );
+      if (kept.length > 0) console.log(`${f}: ${kept.length} changed section(s) already translated by hand; kept.`);
+      const todo = english.filter(
+        (s) =>
+          !current.has(s.key) || (old !== null && old.get(s.key) !== s.text && !editedByHand(s.key)),
+      );
       const dropped = [...current.keys()].some((k) => !english.some((s) => s.key === k));
       if (todo.length > 0 || dropped) plans.push({ mode, code: n.locale as LocaleCode, file, english, current, todo });
     }
