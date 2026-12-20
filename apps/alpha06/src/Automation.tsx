@@ -9,7 +9,7 @@ import { Slider } from './Slider.tsx'
 import { exact, parse, pct, short } from './model.ts'
 import { diamond, explorer } from './protocol.ts'
 import { snapshot, submit, type Change, type Source, type State } from './automationData.ts'
-import { limits, validate, describe, stamp, summary, type Rules } from './rules.ts'
+import { refill, limits, validate, describe, stamp, summary, type Rules } from './rules.ts'
 type Props = { s: State; review: (c: Change) => void }
 export function ReserveLookup({ account, refresh }: { account: Address; refresh: () => void }) {
   const selectedProvider = useWalletProvider()
@@ -61,6 +61,7 @@ export function Automation({ source, close }: { source: Source; close: () => voi
     }
   }, [source, nonce])
   function refresh() {
+    if (tab === 'Fund') choose('Reserves')
     review(undefined)
     set(undefined)
     fail(false)
@@ -158,16 +159,16 @@ export function Automation({ source, close }: { source: Source; close: () => voi
                 {s.loan && s.borrower && (
                   <div className="switch">
                     {['Protection', 'Reserves', 'Renewal'].map((t) => (
-                      <button key={t} aria-pressed={tab === t} onClick={() => choose(t)}>
+                      <button key={t} aria-pressed={(tab === 'Fund' ? 'Reserves' : tab) === t} onClick={() => choose(t)}>
                         {t}
                       </button>
                     ))}
                   </div>
                 )}
-                {tab === 'Reserves' ? (
-                  <Reserves s={s} review={review} />
+                {tab === 'Reserves' || tab === 'Fund' ? (
+                  <Reserves prepare={tab === 'Fund'} s={s} review={review} />
                 ) : tab === 'Protection' ? (
-                  <Protection s={s} review={review} />
+                  <Protection fund={() => choose('Fund')} s={s} review={review} />
                 ) : (
                   <Renewal s={s} review={review} />
                 )}
@@ -181,10 +182,11 @@ export function Automation({ source, close }: { source: Source; close: () => voi
   )
 }
 const scope = (s: State) => [s.b, s.b ? 0n : s.id]
-function Reserves({ s, review }: Props) {
-  const [kind, pick] = useState(0),
+function Reserves({ s, review, prepare }: Props & { prepare: boolean }) {
+  const draft = refill(s.cushion?.gap ?? 0n, s.funds[1].balance)
+  const [kind, pick] = useState(prepare ? 1 : 0),
     [release, toggle] = useState(!s.loan),
-    [value, set] = useState('')
+    [value, set] = useState(prepare && draft.deposit ? exact(draft.deposit) : '')
   const unit = kind ? s.pair.pledge : s.pair.coin,
     { balance, allowance } = s.funds[kind],
     reserved = (kind ? s.reserve?.collateralReserve : s.reserve?.paymentReserve) ?? 0n,
@@ -211,14 +213,18 @@ function Reserves({ s, review }: Props) {
               <p>
                 Short by {exact(s.cushion.gap)} {s.pair.pledge}. Wallet · {exact(s.funds[1].balance)} {s.pair.pledge}
               </p>
+              {draft.remaining > 0n && (
+                <p>Even with your full wallet balance, {exact(draft.remaining)} {s.pair.pledge} would still be missing.</p>
+              )}
               <button
+                disabled={!draft.deposit}
                 onClick={() => {
                   pick(1)
                   toggle(false)
-                  set(exact(s.cushion!.gap))
+                  set(exact(draft.deposit))
                 }}
               >
-                Use estimated shortfall
+                {draft.remaining ? 'Use available wallet balance' : 'Use estimated shortfall'}
               </button>
             </>
           )}
@@ -323,7 +329,7 @@ function Reserves({ s, review }: Props) {
     </>
   )
 }
-function Protection({ s, review }: Props) {
+function Protection({ s, review, fund }: Props & { fund: () => void }) {
   const old = s.group?.instructions,
     l = s.loan!,
     c = s.config
@@ -375,7 +381,16 @@ function Protection({ s, review }: Props) {
       <h3>Collateral protection</h3>
       {!!old?.topUpTriggerHf &&
         (s.cushion ? (
-          s.cushion.gap > 0n && <p className="risk">Reserve below estimate. Open Reserves to review a refill.</p>
+          <section className="panel pad">
+            <strong>Shared target ≈ {exact(s.cushion.target)} {s.pair.pledge}</strong>
+            <p>One top-up per active loan under saved settings. This cannot guarantee protection.</p>
+            {s.cushion.gap > 0n ? (
+              <>
+                <p>Short by {exact(s.cushion.gap)} {s.pair.pledge} · Wallet {exact(s.funds[1].balance)} {s.pair.pledge}</p>
+                <button onClick={fund}>Prepare collateral deposit</button>
+              </>
+            ) : <p>Reserve covers the estimate.</p>}
+          </section>
         ) : (
           <p>Shared reserve estimate unavailable.</p>
         ))}

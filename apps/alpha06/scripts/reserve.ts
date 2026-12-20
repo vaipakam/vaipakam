@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { encodeFunctionData, toHex, parseAbi, parseEther, type Address } from 'viem'
 import deployments from '@vaipakam/contracts/deployments.json'
 import { assets } from '../src/model.ts'
+import { refill } from '../src/rules.ts'
 import { snapshot, submit } from '../src/automationData.ts'
 import { clients, diamond, sender, type Position } from '../src/protocol.ts'
 export async function topUp(p: Position) {
@@ -19,14 +20,14 @@ export async function topUp(p: Position) {
     s,
     {
       name: 'fundBorrowingReserve',
-      args: [s.b, s.b ? 0n : s.id, 1, amount],
-      deposit: { kind: 1, amount },
+      args: [s.b, s.b ? 0n : s.id, 1, 1n],
+      deposit: { kind: 1, amount: 1n },
       label: 'Reserve collateral',
     },
     console.log,
   )
   const funded = await snapshot(p)
-  assert.equal(funded.reserve?.collateralReserve, amount)
+  assert.equal(funded.reserve?.collateralReserve, 1n)
   const cfg = {
     payInterest: false,
     repayAtDue: false,
@@ -39,7 +40,19 @@ export async function topUp(p: Position) {
     { name: 'setStandingInstructions', args: [funded.b, 0n, cfg], label: 'Protect loan' },
     console.log,
   )
+  const short = await snapshot(p)
+  assert.ok(short.cushion && short.cushion.gap > 0n)
+  const { deposit, remaining } = refill(short.cushion.gap, short.funds[1].balance)
+  assert.equal(remaining, 0n)
+  await submit(short, {
+    name: 'fundBorrowingReserve',
+    args: [short.b, 0n, 1, deposit],
+    deposit: { kind: 1, amount: deposit },
+    label: 'Fund the estimated gap',
+  }, console.log)
   const ready = await snapshot(p)
+  assert.equal(ready.cushion?.gap, 0n)
+  assert.equal(ready.reserve?.collateralReserve, 1n + deposit)
   assert.equal(ready.reserve?.topUpsNow.length, 0)
   const feed = deployments['84532'].testnetMocks.ethUsdFeed as Address
   const abi = parseAbi([
@@ -73,7 +86,7 @@ export async function topUp(p: Position) {
     parseAbi(['function runCollateralTopUp(uint256)']),
   )
   const after = await snapshot(p)
-  const used = amount - after.reserve!.collateralReserve
+  const used = 1n + deposit - after.reserve!.collateralReserve
   assert.ok(used > 0n && used <= amount)
   assert.equal(after.loan!.l.collateralAmount, s.loan!.l.collateralAmount + used)
   assert.equal(after.reserve!.topUpsNow.length, 0)
