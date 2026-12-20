@@ -146,6 +146,9 @@ export const PROTOCOL_KNOB_GETTERS = [
   { key: 'keeperRewardEnabled', getter: 'getKeeperRewardEnabled', setterEvents: ['KeeperRewardEnabledSet'] },
   { key: 'prepayListingEnabled', getter: 'getPrepayListingEnabled', setterEvents: ['PrepayListingEnabledSet'] },
   { key: 'prepayListingBufferBps', getter: 'getPrepayListingBufferBps', setterEvents: ['PrepayListingBufferBpsSet'] },
+  // #4736 — whether a side's holder may allow anyone to run that side's
+  // collection into the holder's own vault after repayment (VLT-036).
+  { key: 'claimRunEnabled', getter: 'claimRunEnabled', setterEvents: ['ClaimRunEnabledSet'] },
   // #3606 — rewards and recycling. `getRecycleConfig` answers the margin
   // alone (#1956 removed the older ETH-day schedule).
   { key: 'recycleMarginBps', getter: 'getRecycleConfig', setterEvents: ['RecycleMarginBpsSet'] },

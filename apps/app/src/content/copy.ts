@@ -9259,6 +9259,9 @@ const copySource = {
     prepayListingBufferHint:
       'How far above the amount owed a listing’s price must be, so interest added before a buyer fills it is still covered.',
     prepayListingBufferUnset: 'not set, so every new listing is refused',
+    claimRun: 'Collection run by another',
+    claimRunHint:
+      'Whether a holder may allow anyone to run their side’s collection into the holder’s own vault after repayment. Off refuses new allowances and every such run; the holder’s own collection stays open.',
     rewardsHeading: 'VPFI fee tariff and rewards',
     fullTariff: 'Full VPFI fee tariff',
     fullTariffHint:
