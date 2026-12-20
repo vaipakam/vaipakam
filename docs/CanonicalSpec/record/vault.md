@@ -54,6 +54,7 @@ section 8 at commit `fd82367df8`.
 | VLT-033 | K | OP "2", "A vault-held lien record". OP "3.3", Counterparty, layer 2. OP "3.7.5", first paragraph. Restated to say where the amount rests, PD "4.2". Changed after the approval of section 5: the release goes to the holder's own vault, whose owner record names that holder or, once that holder has been replaced there as owner, the owner wallet on record, and never to a wallet. Raised by the review of this folder. Entered for the owner's confirmation with this folder. | fe2ff9d4acec5354 |
 | VLT-034 | K | PD "4.2", second item. OP "3.7.2", item 5. | f66339ae53745aeb |
 | VLT-035 | K | PD "4.2", first item. | 9624ceaf5d3ba45e |
+| VLT-036 | N | New. The opt-in collection run by another after repayment (#4722, rebuilt in parts as #4736): the holder of a position's token allows anyone to run one side's collection of one repaid loan, into the holder's own vault, for nothing; the allowance names the holder and lapses when the token moves; a switch offers it. Raised by the claim's build; the owner approved the text on 2026-12-20, 00:50 UTC. | 4b8b80cd5d39f114 |
 | VLT-037 | K | OP "3.7.2", item 5. PD "2.1", "Held for a position". Changed after the approval of section 5: an amount held for a position becomes free balance in the same vault only if that vault is the holder's own vault, and is otherwise paid to the holder's own vault. Raised by the review of this folder. Entered for the owner's confirmation with this folder. | 3364a51edb4a3bb4 |
 | VLT-038 | K | PD "4.1", the own-balance release. | 3cd7a713bc54c0dd |
 | VLT-039 | K | VO "Independent boundaries on value leaving a vault", first item. | 6b45328308c401d2 |
@@ -63,6 +64,7 @@ section 8 at commit `fd82367df8`.
 | VLT-043 | K | PD "4.6", the paragraph on a loan for one transaction. FL "2", "4.2", "4.3", "4.7" to "4.9": the own record, the measured return and the screens. | d11c2f2a6fd756b0 |
 | VLT-044 | K | OP "3.3" and "3.7.4", the seller's claim. | 9b90fcd1331b1197 |
 | VLT-045 | K | OP "3.3", Consolidation. OP "3.7.4", custody moved to a new holder. | 3c38d26d52608837 |
+| VLT-046 | N | New, with VLT-036: anyone but the holder is refused a collection with no allowance in force, while its switch is off, or on a loan that was not repaid; a loan ended by a default, a liquidation or the fallback is collected only by its holder. The owner approved on 2026-12-20, 00:50 UTC. | 59e4bcd04d549bfd |
 | VLT-050 | C | New as a statement. Its parts are kept: VO "Pause escape and implementation pinning", VO "Optional account protection", and PLT-060. Approved by the owner on 2026-11-22, 09:17 UTC. Changed with section 6: it cites VLT-500 for protection's delay. Form only, entered with section 6, which the owner approved on 2026-11-23, 05:16 UTC. Changed with the withdrawal limit: its exceptions name the limit's delay. Approved by the owner on 2026-12-02, 16:21 UTC. Changed: the limit's exception says it never applies to the escape withdrawal, as VLT-093 states; no behaviour change. Approved by the owner on 2026-12-14, 17:25 UTC. | d7f6e945309eae23 |
 | VLT-051 | K | PD "4.4" | ac51a16884d12e07 |
 | VLT-052 | N | New. Raised by mistake VLT-M18. Approved by the owner on 2026-11-22, 09:17 UTC. | e3e8e51597f465c7 |
@@ -501,6 +503,14 @@ owner's confirmation. Each was read for conflict before it was entered.
   it the statement read as if only the owner could ever widen the amount, and a slot could not
   roll its loans. Raised by the vault's build (#3379); the owner approved on 2026-12-15,
   11:36 UTC.
+- The new VLT-036 lets the holder of a position's token allow anyone to run one side's
+  collection of a repaid loan. It pays exactly what the holder's own collection would, into the
+  holder's vault, and the caller names nothing and is paid nothing. The allowance names the
+  holder, so it lapses when the token moves. The new VLT-046 refuses it to anyone else without an
+  allowance, with the switch off, or on a loan that was not repaid, and the outcome table of
+  section 1 has its row. VLT-033 and VLT-037 are unchanged: the payment goes where the holder's
+  own collection sends it. Raised by the claim's build (#4736); the owner approved on 2026-12-20,
+  00:50 UTC.
 
 ## Mistakes answered
 
@@ -597,6 +607,7 @@ when that domain is entered.
 | AUT owed: who governs the version registry | VLT-222 |
 | DPL owed: a launch is refused until the endpoints fixed in the vault code and those the platform is configured with agree. | VLT-244 |
 | DPL owed: the first version and its launch check | VLT-225 |
+| DPL owed: the switch that offers this, and its state at launch | VLT-036 |
 | DPL owed: the treasury's address is never the platform's own | VLT-042 |
 | DPL owed: which of the two holds between each pair of networks. | VLT-102 |
 | EXT owed: a protected account's listing | VLT-501 |
