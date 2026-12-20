@@ -136,3 +136,7 @@ The browser suite checks populated market history at 320 and 390 pixels in oppos
 ### Borrowing repayments
 
 On the fork, gather two direct loans under one borrowing. Check that cancel submits nothing, only one reminder appears and both loan statuses change after one approval and one strict repayment. Keep different borrowings separate. Incomplete membership must preserve individual loan controls. Verify that missing payoff data is never shown as zero.
+
+### Direct routing
+
+Check all single and two-order matches even beyond 512 offers. For triples compare the 512 lowest estimated costs per unit. Exercise term-dependent fees, duplicate amounts, tight collateral and ties. Confirm the total is exact or show a refusal, never a silent partial amount.
