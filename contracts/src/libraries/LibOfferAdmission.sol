@@ -65,6 +65,11 @@ library LibOfferAdmission {
     error LifecycleFlexNotAllowed();
     /// @notice #3621 — `flex` sets a bit outside the defined "either" marks.
     error LifecycleFlexUnknownBits(uint8 flex);
+    /// @notice The "this term or shorter" mark
+    ///         ({LibVaipakam.LIFECYCLE_FLEX_SHORTER_TERM}) was set on an offer
+    ///         that owes interest pro rata, which already takes any shorter
+    ///         term; the mark belongs only on a full-term-interest offer.
+    error ShorterTermNeedsFullTermInterest();
 
     /// @notice Reverts with the first bound `offer`, just written by a
     ///         creation through `route`, breaks; returns when it is admitted.
@@ -98,6 +103,9 @@ library LibOfferAdmission {
                 || offer.offerType != LibVaipakam.OfferType.Lender
                 || offer.assetType != LibVaipakam.AssetType.ERC20
         ) revert LifecycleFlexNotAllowed();
+        if (flex & LibVaipakam.LIFECYCLE_FLEX_SHORTER_TERM != 0 && !offer.useFullTermInterest) {
+            revert ShorterTermNeedsFullTermInterest();
+        }
     }
 
     /// @notice Reverts {OfferBelowMinimumValue} when a liquid ERC-20

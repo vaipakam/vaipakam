@@ -702,12 +702,12 @@ contract SignedOfferMatcherTest is SetupTest {
     function test_3621_signedLenderUnknownBitsRefused() public {
         LibSignedOffer.SignedOffer memory o =
             _lenderSignedOffer(3622, PRINCIPAL, PRINCIPAL, LibVaipakam.FillMode.Partial);
-        o.lifecycleFlex = 4;
+        o.lifecycleFlex = 8;
         bytes memory sig = _sign(o);
         _fundActorVault(signer, mockERC20, PRINCIPAL);
         uint256 borrowerOfferId = _postBorrowerCounterparty(borrower, PRINCIPAL);
         vm.prank(keeper);
-        vm.expectRevert(abi.encodeWithSignature("LifecycleFlexUnknownBits(uint8)", uint8(4)));
+        vm.expectRevert(abi.encodeWithSignature("LifecycleFlexUnknownBits(uint8)", uint8(8)));
         SignedOfferMatchFacet(address(diamond)).matchSignedOffer(o, sig, _alone(), borrowerOfferId, PRINCIPAL, _noAuth());
     }
 

@@ -846,13 +846,19 @@ contract SignedOfferBookTest is SetupTest {
     ///      on the book, so the preview names them as a shape it cannot take.
     function test_3621_previewRefusesFlexOutsideALenderOrder() public {
         LibSignedOffer.SignedOffer memory o = _lenderSignedOffer(1521, 0);
-        o.lifecycleFlex = 4;
+        o.lifecycleFlex = 8;
         _fundActorVault(signer, mockERC20, PRINCIPAL);
         _assertCode(
             _previewSigned(o, _sign(o), borrower), OfferAcceptFacet.AcceptError.SignedOfferUnsupportedShape, "unknown bit"
         );
+        // "This term or shorter" on a pro-rata order is a shape the fill refuses.
+        o = _lenderSignedOffer(1523, 0);
+        o.lifecycleFlex = LibVaipakam.LIFECYCLE_FLEX_SHORTER_TERM;
+        _assertCode(
+            _previewSigned(o, _sign(o), borrower), OfferAcceptFacet.AcceptError.SignedOfferUnsupportedShape, "pro-rata mark"
+        );
         o = _lenderSignedOffer(1522, 0);
-        o.lifecycleFlex = LibVaipakam.LIFECYCLE_FLEX_MASK;
+        o.lifecycleFlex = LibVaipakam.LIFECYCLE_FLEX_PARTIAL_REPAY | LibVaipakam.LIFECYCLE_FLEX_PREPAY_LISTING;
         assertTrue(
             _previewSigned(o, _sign(o), borrower).accept.errorCode != OfferAcceptFacet.AcceptError.SignedOfferUnsupportedShape,
             "a lender order may carry both marks"
