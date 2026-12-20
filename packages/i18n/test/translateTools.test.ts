@@ -16,6 +16,8 @@ import {
   fileWhenSourceWas,
   pruneTo,
   readSourceRecord,
+  recordTranslations,
+  recordedSourceOf,
   referenceFor,
   translationWhenRecorded,
   withoutLeaves,
@@ -102,7 +104,7 @@ test('translationWhenRecorded prefers the blob the record names, so carried bot 
   g('commit', '-qm', 'bot');
   // The next run starts from main with the record carried over.
   const record = readSourceRecord(rec);
-  assert.equal(record?.translations?.['de.json'], g('hash-object', de));
+  assert.deepEqual(record?.translations?.['de.json'], { source: g('hash-object', en), file: g('hash-object', de) });
   g('checkout', '-q', '-');
   const blob = record!.sources['en.json'];
   // The record's blob wins over main's history (which has "alt").
@@ -111,9 +113,31 @@ test('translationWhenRecorded prefers the blob the record names, so carried bot 
   assert.equal(translationWhenRecorded({ sources: record!.sources }, 'de.json', blob, en, de), '{"a":"alt"}');
   // An entry this clone lacks falls back to the history too.
   assert.equal(
-    translationWhenRecorded({ sources: record!.sources, translations: { 'de.json': '1'.repeat(40) } }, 'de.json', blob, en, de),
+    translationWhenRecorded(
+      { sources: record!.sources, translations: { 'de.json': { source: blob, file: '1'.repeat(40) } } },
+      'de.json',
+      blob,
+      en,
+      de,
+    ),
     '{"a":"alt"}',
   );
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('recordTranslations records finished files without advancing the source', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'i18n-part-'));
+  const rec = path.join(dir, 'translation-source.json');
+  const de = path.join(dir, 'de.json');
+  fs.writeFileSync(de, '{"a":"zwei"}');
+  writeSourceRecord(rec, 'en.json', 'a'.repeat(40));
+  recordTranslations(rec, 'b'.repeat(40), { 'de.json': de });
+  const record = readSourceRecord(rec);
+  assert.equal(record?.sources['en.json'], 'a'.repeat(40));
+  assert.equal(record?.translations?.['de.json'].source, 'b'.repeat(40));
+  // German was finished against the newer English; French was not.
+  assert.equal(recordedSourceOf(record, 'de.json', 'a'.repeat(40)), 'b'.repeat(40));
+  assert.equal(recordedSourceOf(record, 'fr.json', 'a'.repeat(40)), 'a'.repeat(40));
   fs.rmSync(dir, { recursive: true, force: true });
 });
 

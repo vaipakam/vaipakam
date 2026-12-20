@@ -32,20 +32,29 @@ export interface SourceRecord {
   /** Source file name (relative to the record's folder) → git blob id. */
   readonly sources: Record<string, string>;
   /**
-   * Translated file name (relative to the record's folder) → git blob id
-   * of that file as the recording run left it. A later run compares a
-   * translation with this to tell a hand edit from the run's own output,
-   * including output a pending pull request carries that is not yet in
-   * the history.
+   * Translated file name (relative to the record's folder) → the English
+   * it was last completed against and the file as that run left it. A
+   * file is retranslated for what changed since ITS English (a run that
+   * failed elsewhere still records the files it finished), and a later
+   * change to the file itself is a hand edit, told apart from the run's
+   * own output even while a pending pull request carries that output.
    */
-  readonly translations?: Record<string, string>;
+  readonly translations?: Record<string, TranslationEntry>;
+}
+
+export interface TranslationEntry {
+  /** Git blob of the English source the file was completed against. */
+  readonly source: string;
+  /** Git blob of the translated file as that run left it. */
+  readonly file: string;
 }
 
 const COMMENT =
   'Written by the translation scripts (--stale). Each entry is the git blob of an English source ' +
   'at the last run that translated every target language; the next run retranslates what changed ' +
-  'since. Each translations entry is the git blob of a translated file as that run left it, so a ' +
-  'later change to it is known as a hand edit. Do not edit by hand.';
+  'since. Each translations entry names the English a translated file was last completed against ' +
+  'and the file as that run left it, so a later change to it is known as a hand edit. ' +
+  'Do not edit by hand.';
 
 export function readSourceRecord(file: string): SourceRecord | null {
   if (!fs.existsSync(file)) return null;
@@ -57,8 +66,8 @@ export function readSourceRecord(file: string): SourceRecord | null {
 }
 
 /**
- * Record `blob` for `name`, keeping the other entries, and the blob of
- * each translated file in `translations` (name → path on disk) as it is now.
+ * Record `blob` for `name`, keeping the other entries, and each translated
+ * file in `translations` (name → path on disk) as complete against `blob`.
  */
 export function writeSourceRecord(
   file: string,
@@ -66,15 +75,43 @@ export function writeSourceRecord(
   blob: string,
   translations: Record<string, string> = {},
 ): void {
+  writeRecord(file, { [name]: blob }, blob, translations);
+}
+
+/**
+ * Record only the translated files in `translations` (name → path) as
+ * complete against the English `sourceBlob`, leaving the sources as they
+ * are: for a run that finished these files but failed others.
+ */
+export function recordTranslations(file: string, sourceBlob: string, translations: Record<string, string>): void {
+  writeRecord(file, {}, sourceBlob, translations);
+}
+
+function writeRecord(
+  file: string,
+  sources: Record<string, string>,
+  sourceBlob: string,
+  translations: Record<string, string>,
+): void {
   const prior = readSourceRecord(file);
-  const sorted = (r: Record<string, string>) =>
+  const sorted = <T>(r: Record<string, T>) =>
     Object.fromEntries(Object.entries(r).sort(([a], [b]) => a.localeCompare(b)));
-  const sources = sorted({ ...(prior?.sources ?? {}), [name]: blob });
-  const written = Object.fromEntries(Object.entries(translations).map(([n, f]) => [n, gitBlobOf(f)]));
-  const kept = sorted({ ...(prior?.translations ?? {}), ...written });
-  const body: Record<string, unknown> = { $comment: COMMENT, sources };
-  if (Object.keys(kept).length > 0) body.translations = kept;
+  const allSources = sorted({ ...(prior?.sources ?? {}), ...sources });
+  const written = Object.fromEntries(
+    Object.entries(translations).map(([n, f]) => [n, { source: sourceBlob, file: gitBlobOf(f) }]),
+  );
+  const entries = sorted({ ...(prior?.translations ?? {}), ...written });
+  const body: Record<string, unknown> = { $comment: COMMENT, sources: allSources };
+  if (Object.keys(entries).length > 0) body.translations = entries;
   writeFileAtomic(file, JSON.stringify(body, null, 2) + '\n');
+}
+
+/**
+ * The English a translated file was last completed against: its own
+ * entry's, else the source's last complete run (`sourceBlob`).
+ */
+export function recordedSourceOf(record: SourceRecord | null, name: string, sourceBlob: string | undefined) {
+  return record?.translations?.[name]?.source ?? sourceBlob;
 }
 
 /** The git blob id of a file's current content (`git hash-object`). */
@@ -275,11 +312,11 @@ export function fileWhenSourceWas(blob: string, sourceFile: string, file: string
 }
 
 /**
- * A translated file as the last recording run left it: the blob the
- * record names for it when this clone has that blob, else the file as it
- * stood in the history where the source was `sourceBlob`
- * (`fileWhenSourceWas`). '' when the file did not exist then; null when
- * neither can be read.
+ * A translated file as the last recording run left it: the blob its
+ * record entry names when this clone has that blob, else the file as it
+ * stood in the history where the source was the English it was completed
+ * against (`fileWhenSourceWas`). '' when the file did not exist then;
+ * null when neither can be read.
  */
 export function translationWhenRecorded(
   record: SourceRecord | null,
@@ -288,13 +325,13 @@ export function translationWhenRecorded(
   sourceFile: string,
   file: string,
 ): string | null {
-  const blob = record?.translations?.[name];
-  if (blob) {
+  const entry = record?.translations?.[name];
+  if (entry) {
     try {
-      return gitBlobText(blob, path.dirname(file));
+      return gitBlobText(entry.file, path.dirname(file));
     } catch {
       // Not in this clone: fall back to the history.
     }
   }
-  return fileWhenSourceWas(sourceBlob, sourceFile, file);
+  return fileWhenSourceWas(entry?.source ?? sourceBlob, sourceFile, file);
 }
