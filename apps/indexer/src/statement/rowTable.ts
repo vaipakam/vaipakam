@@ -2209,6 +2209,7 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   SanctionedProceedsLocked: 'Where a payout already stated waits; its loan id can also be an offer id.',
   // Standing instructions and reserves inside the holder's own vault.
   BorrowingReserveFunded: 'Money placed from the holder’s wallet into its own vault and set aside there.',
+  BorrowingReserveFundedFromVault: 'Nothing moves: part of the holder’s own free vault balance is set aside for the borrowing.',
   BorrowingReserveWithdrawn: 'Money released from the holder’s own reserve; a move to another wallet is stated by its VaultOutflow.',
   InterestPaidFromReserve: 'Its split is stated by InterestPaymentBooked in the same transaction.',
   RepaymentLegsFromReserve: 'Its split is stated by LoanSettlementBreakdown in the same transaction.',

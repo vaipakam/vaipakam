@@ -147,7 +147,7 @@ const SELLER_KINDS = ['SellerInterestClaimRecorded', 'SellerInterestPaid', 'Sell
 // serve, so a kind the app adds must be added here too. Both carry the
 // borrowing as topic 1 and the depositor as topic 2, and no loan: the row
 // names the borrowing in its args, as the index's does.
-const RESERVE_KINDS = ['BorrowingReserveFunded', 'BorrowingReserveWithdrawn'];
+const RESERVE_KINDS = ['BorrowingReserveFunded', 'BorrowingReserveFundedFromVault', 'BorrowingReserveWithdrawn'];
 const ACTIVITY_KINDS = [...SELLER_KINDS, ...RESERVE_KINDS];
 const ACTIVITY_TOPICS = new Map(
   ACTIVITY_KINDS.map((name) => {

@@ -295,6 +295,8 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   // sharing reserves and standing instructions), and membership moves are
   // recorded as their own rows.
   BorrowingReserveFunded: { label: 'Borrowing reserve funded', category: 'loan-modify', priority: 40 },
+  // #4534 — the same reserve funded from the holder's own free vault balance.
+  BorrowingReserveFundedFromVault: { label: 'Borrowing reserve funded from vault', category: 'loan-modify', priority: 40 },
   BorrowingReserveWithdrawn: { label: 'Borrowing reserve withdrawn', category: 'loan-modify', priority: 40 },
   BorrowingOpened: { label: 'Borrowing opened', category: 'loan-modify', priority: 40 },
   // #4132 — a rate auction: opened by the borrower, a lender's bid, each loan

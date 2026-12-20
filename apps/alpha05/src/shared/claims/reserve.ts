@@ -40,7 +40,11 @@ export const RESERVE_PAYMENT = 0;
 /** The events the indexer files under the reserve's depositor; each names
  *  the borrowing. Either kind widens the candidates; the row is read for the
  *  payment reserve only. */
-export const RESERVE_KINDS = ['BorrowingReserveFunded', 'BorrowingReserveWithdrawn'] as const;
+export const RESERVE_KINDS = ['BorrowingReserveFunded', 'BorrowingReserveFundedFromVault', 'BorrowingReserveWithdrawn'] as const;
+
+/** The collateral reserve (#3681 kind 1), which only moves between the
+ *  owner's borrowings here (#4534). */
+export const RESERVE_COLLATERAL = 1;
 
 /** How far a discovery walks the wallet's history (pages of 100). */
 const MAX_PAGES = 10;
@@ -84,11 +88,20 @@ export interface BorrowingLoan {
   counts: boolean | null;
 }
 
+/** This wallet's collateral reserve for a borrowing (#4534): the
+ *  borrowing's collateral token and what the wallet has reserved in it. */
+export interface CollateralReserve {
+  asset: Hex;
+  reserved: bigint;
+}
+
 /** One borrowing as the depositor's withdrawal reads it. */
 export interface ReserveRow {
   borrowingId: bigint;
   /** Null when the reserve view could not be read. */
   reserve: BorrowingReserve | null;
+  /** Null when the reserve view could not be read (with `reserve`). */
+  collateral: CollateralReserve | null;
   /** Null when the borrowing's loan list could not be read. */
   loans: BorrowingLoan[] | null;
 }
@@ -97,6 +110,8 @@ interface ReserveViewTuple {
   owner: Hex;
   paymentAsset: Hex;
   paymentReserve: bigint;
+  collateralAsset: Hex;
+  collateralReserve: bigint;
 }
 
 /** One borrowing, every read at one block (`blockNumber`, or the head). */
@@ -116,6 +131,7 @@ export async function readReserveRow(c: PublicClient, diamond: Hex, borrowingId:
   return {
     borrowingId,
     reserve: view ? { owner: view.owner, asset: view.paymentAsset, reserved: view.paymentReserve } : null,
+    collateral: view ? { asset: view.collateralAsset, reserved: view.collateralReserve } : null,
     loans,
   };
 }
@@ -150,7 +166,7 @@ export function reserveDrawable(row: ReserveRow, wallet: Hex): boolean | null {
  *  failed (said so, never dropped). */
 export function reserveRowShown(row: ReserveRow): boolean {
   if (row.reserve === null) return true;
-  return row.reserve.reserved > 0n;
+  return row.reserve.reserved > 0n || (row.collateral?.reserved ?? 0n) > 0n;
 }
 
 /**
@@ -176,6 +192,7 @@ export function reserveVerdict(row: ReserveRow, paused: boolean | null, copy: Pi
 export function reserveRowKey(row: ReserveRow): string {
   return [
     row.reserve ? `${row.reserve.owner.toLowerCase()}:${row.reserve.asset.toLowerCase()}=${row.reserve.reserved}` : 'unread',
+    row.collateral ? `${row.collateral.asset.toLowerCase()}=${row.collateral.reserved}` : 'unread',
     row.loans === null ? 'unread' : row.loans.map((l) => `${l.loanId}:${l.loan ? l.loan.status : '?'}:${l.counts === null ? '?' : l.counts ? 1 : 0}`).join(','),
   ].join('|');
 }

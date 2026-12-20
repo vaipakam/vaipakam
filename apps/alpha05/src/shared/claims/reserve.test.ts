@@ -19,7 +19,7 @@ function loan(over: Partial<LoanDetails> = {}, counts: boolean | null = true, lo
   return { loanId, loan: { status: 0, assetType: 0, periodicInterestCadence: 0, principalAsset: WETH, borrowerTokenId: 2n, ...over } as LoanDetails, counts };
 }
 function row(over: Partial<ReserveRow> = {}): ReserveRow {
-  return { borrowingId: 3n, reserve: { owner: ME, asset: WETH, reserved: 500n }, loans: [loan()], ...over };
+  return { borrowingId: 3n, reserve: { owner: ME, asset: WETH, reserved: 500n }, collateral: { asset: WETH, reserved: 0n }, loans: [loan()], ...over };
 }
 const reserve = (reserved: bigint, owner: Hex = ME) => ({ owner, asset: WETH, reserved });
 const code = (v: ReturnType<typeof reserveVerdict>) => (v.state === 'open' ? 'open' : v.state === 'unknown' ? 'unknown' : v.refusals[0]!.code);
