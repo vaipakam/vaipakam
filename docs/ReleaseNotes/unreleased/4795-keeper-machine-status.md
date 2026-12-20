@@ -18,7 +18,8 @@ alert means Telegram accepted it; whether anyone read it is checked by hand.
 The standby gets a readiness check on its own five-minute timer. It reads the
 lease without ever taking it, checks that its key signs as the same address
 as the holder's, that each network's RPC answers for the right chain and that it has an RPC
-for every network the keeper ran on in the last hour, that
+for every network the keeper ran on in the last hour, that at least two RPCs
+answer for each network's nonce takeover, that
 its updater is running, and that its arming switches match the keeper's. It
 records ready or not ready with every reason. When no machine holds the lease,
 it alerts the operator that the keeper is running nowhere; it never starts the

@@ -305,16 +305,18 @@ export async function readNetworkStatus(db: D1Database, chainIds: readonly numbe
   // never matches 84532.
   const runsFor = async (chainId: number) => {
     const like = `%,${chainId},%`;
+    // One aggregate pass per network: the latest run id and the latest
+    // finish per pass, then a join on those ids (linear in the history,
+    // never a per-row correlated MAX).
     return db
       .prepare(
-        `SELECT r.pass AS pass, r.ended AS ended, r.ended_at AS ended_at,
-                (SELECT MAX(d.ended_at) FROM keeper_pass_run d
-                  WHERE d.pass = r.pass AND d.ended = 'done' AND (',' || d.chains || ',') LIKE ?) AS done_at
-         FROM keeper_pass_run r
-         WHERE r.id = (SELECT MAX(x.id) FROM keeper_pass_run x
-                        WHERE x.pass = r.pass AND (',' || x.chains || ',') LIKE ?)`,
+        `WITH latest AS (
+           SELECT pass, MAX(id) AS id, MAX(CASE WHEN ended = 'done' THEN ended_at END) AS done_at
+           FROM keeper_pass_run WHERE (',' || chains || ',') LIKE ? GROUP BY pass)
+         SELECT r.pass AS pass, r.ended AS ended, r.ended_at AS ended_at, latest.done_at AS done_at
+         FROM latest JOIN keeper_pass_run r ON r.id = latest.id`,
       )
-      .bind(like, like)
+      .bind(like)
       .all<Record<string, unknown>>();
   };
   const runsByChain = new Map<number, Record<string, unknown>[]>();

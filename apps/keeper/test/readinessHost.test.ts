@@ -4,8 +4,9 @@
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { assessReadiness, readinessArmed, readLease, readServedNetworks, readSwitchDiff, rpcChainProblem, runReadiness, UPDATE_FRESH_MS, type ReadinessFacts } from '../host/readinessHost';
+import { assessReadiness, gatherReadiness, readinessArmed, readLease, readServedNetworks, readSwitchDiff, rpcChainProblem, runReadiness, UPDATE_FRESH_MS, type ReadinessFacts } from '../host/readinessHost';
 import { createSqliteD1 } from './helpers/sqliteD1';
+import type { Env } from '../src/env';
 
 const NOW = 1_800_000_000_000;
 const MIN = 60_000;
@@ -20,7 +21,8 @@ function facts(over: Partial<ReadinessFacts> = {}): ReadinessFacts {
     keyProblem: null,
     signer: '0x00000000000000000000000000000000000000aA',
     holderSigner: '0x00000000000000000000000000000000000000aa',
-    networks: [{ id: 84532, name: 'Base Sepolia', problem: null }],
+    networks: [{ id: 84532, name: 'Base Sepolia', problem: null, countAnswers: 2, checkProblems: [] }],
+    nonceCheckUnread: null,
     servedNetworks: [84532],
     update: { at: NOW - MIN, result: 'success' },
     switchDiff: [],
@@ -40,7 +42,7 @@ describe('assessReadiness', () => {
       facts({
         keeperEnabled: false,
         signer: '0x00000000000000000000000000000000000000bb',
-        networks: [{ id: 84532, name: 'Base Sepolia', problem: 'did not answer (timed out)' }],
+        networks: [{ id: 84532, name: 'Base Sepolia', problem: 'did not answer (timed out)', countAnswers: 1, checkProblems: [] }],
         update: { at: NOW - MIN, result: 'exit-code' },
         switchDiff: [{ name: 'GRACE_DEFAULT_ENABLED', recordedOn: true, selfOn: false }],
       }),
@@ -69,6 +71,44 @@ describe('assessReadiness', () => {
     expect(assessReadiness(facts({ lease: null })).leaseLapsed).toBe(true);
     // An unread lease is a problem, never read as lapsed.
     expect(assessReadiness(facts({ lease: 'network error' }))).toMatchObject({ leaseLapsed: false, ready: false });
+  });
+});
+
+describe('the nonce takeover RPCs', () => {
+  it('is not ready when fewer than two RPCs answer for a network', () => {
+    const none = assessReadiness(facts({ networks: [{ id: 84532, name: 'Base Sepolia', problem: null, countAnswers: 1, checkProblems: [] }] }));
+    expect(none.ready).toBe(false);
+    expect(none.note).toContain('Base Sepolia (84532): 1 RPC(s) answer for the nonce takeover, it needs 2 (add NONCE_CHECK_RPCS entries)');
+    const down = assessReadiness(
+      facts({ networks: [{ id: 84532, name: 'Base Sepolia', problem: null, countAnswers: 1, checkProblems: ['check RPC 1 did not answer (timed out)'] }] }),
+    );
+    expect(down.note).toContain('(check RPC 1 did not answer (timed out))');
+    expect(assessReadiness(facts({ nonceCheckUnread: 'NONCE_CHECK_RPCS entry 1 of 1 is not <chainId>=<URL>' })).ready).toBe(false);
+  });
+});
+
+describe('gatherReadiness counts the nonce RPCs that answer, by position', () => {
+  it('probes each NONCE_CHECK_RPCS entry for the network and never names its URL', async () => {
+    const RECORD = readFileSync(new URL('../migrations/0012_keeper_decision_record.sql', import.meta.url), 'utf8');
+    const LEASE = readFileSync(new URL('../migrations/0009_keeper_runner_lease.sql', import.meta.url), 'utf8');
+    const { d1 } = createSqliteD1([RECORD, LEASE]);
+    const fetchFn = (async (url: string) =>
+      String(url).includes('down')
+        ? new Response('no', { status: 503 })
+        : new Response(JSON.stringify({ result: '0x14a34' }), { status: 200 })) as unknown as typeof fetch;
+    const resolved = {
+      RPC_BASE_SEPOLIA: 'https://own.example/KEY',
+      NONCE_CHECK_RPCS: '84532=https://check-a.example/SECRET,84532=https://down.example/SECRET',
+    } as unknown as Env;
+    const f = await gatherReadiness(resolved, { shared: d1 as unknown as D1Database, priv: d1 as unknown as D1Database }, 'host:standby', NOW, {
+      fetchFn,
+      gate: { check: async () => ({ state: 'current' }) as never },
+    });
+    const base = f.networks.find((n) => n.id === 84532);
+    expect(base).toMatchObject({ problem: null, countAnswers: 2 });
+    expect(base?.checkProblems).toHaveLength(1);
+    expect(base?.checkProblems[0]).toMatch(/^check RPC 2 /);
+    expect(JSON.stringify(f)).not.toMatch(/SECRET|KEY|example/);
   });
 });
 

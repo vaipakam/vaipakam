@@ -50,6 +50,7 @@ import {
   type UpdateRecord,
 } from '../src/machineStatus';
 import { resolveOpsAlert, sendOpsAlert } from '../src/opsAlert';
+import { MIN_COUNT_ANSWERS, NONCE_CHECK_RPCS_VAR, readNonceCheckRpcs } from '../src/nonceTakeover';
 import { LEASE_NAME } from '../src/runnerLease';
 import { switchStates } from '../src/tick';
 import { buildHostEnv } from './hostEnv';
@@ -89,7 +90,14 @@ export interface ReadinessFacts {
   signer: string | null;
   /** The address the lease holder recorded it signs with, when known. */
   holderSigner: string | null;
-  networks: { id: number; name: string; problem: string | null }[];
+  /**
+   * Each network this machine has an RPC for: that RPC's problem, and how many
+   * of the RPCs a takeover reads nonces from answered for the right chain (its
+   * own plus its `NONCE_CHECK_RPCS` entries), with what the others said.
+   */
+  networks: { id: number; name: string; problem: string | null; countAnswers: number; checkProblems: string[] }[];
+  /** Why `NONCE_CHECK_RPCS` could not be read, or null. */
+  nonceCheckUnread: string | null;
   /**
    * The networks the keeper ran passes on within {@link SERVED_WINDOW_MS}, from
    * its run record; a string when that record could not be read.
@@ -134,6 +142,20 @@ export function assessReadiness(f: ReadinessFacts): ReadinessVerdict {
   }
   if (f.networks.length === 0) problems.push('no network has an RPC here');
   for (const n of f.networks) if (n.problem !== null) problems.push(`${n.name} (${n.id}) RPC ${n.problem}`);
+  // A takeover signs nothing on a network until MIN_COUNT_ANSWERS RPCs give
+  // the key's nonce counts (nonceTakeover.ts), so fewer is not ready.
+  if (f.nonceCheckUnread !== null) problems.push(`${NONCE_CHECK_RPCS_VAR} unreadable: ${f.nonceCheckUnread}`);
+  else {
+    for (const n of f.networks) {
+      if (n.countAnswers < MIN_COUNT_ANSWERS) {
+        problems.push(
+          `${n.name} (${n.id}): ${n.countAnswers} RPC(s) answer for the nonce takeover, it needs ${MIN_COUNT_ANSWERS}${
+            n.checkProblems.length > 0 ? ` (${n.checkProblems.join(', ')})` : ` (add ${NONCE_CHECK_RPCS_VAR} entries)`
+          }`,
+        );
+      }
+    }
+  }
   if (typeof f.servedNetworks === 'string') notes.push(`networks the keeper serves not compared (${f.servedNetworks})`);
   else {
     const here = new Set(f.networks.map((n) => n.id));
@@ -266,8 +288,17 @@ export async function gatherReadiness(
     }
   }
   const chains = getChainConfigs(resolved);
+  const checks = readNonceCheckRpcs(resolved.NONCE_CHECK_RPCS);
   const networks = await Promise.all(
-    chains.map(async (c) => ({ id: c.id, name: c.name, problem: await rpcChainProblem(c.rpc, c.id, deps.fetchFn) })),
+    chains.map(async (c) => {
+      const problem = await rpcChainProblem(c.rpc, c.id, deps.fetchFn);
+      const extra = 'rpcs' in checks ? (checks.rpcs.get(c.id) ?? []) : [];
+      // Entries are named by position, never by URL: a URL can carry a key.
+      const extraProblems = await Promise.all(extra.map((url) => rpcChainProblem(url, c.id, deps.fetchFn)));
+      const checkProblems = extraProblems.flatMap((p, i) => (p === null ? [] : [`check RPC ${i + 1} ${p}`]));
+      const countAnswers = (problem === null ? 1 : 0) + extraProblems.filter((p) => p === null).length;
+      return { id: c.id, name: c.name, problem, countAnswers, checkProblems };
+    }),
   );
   return {
     selfId,
@@ -279,6 +310,7 @@ export async function gatherReadiness(
     signer: 'account' in key ? key.account.address : null,
     holderSigner,
     networks,
+    nonceCheckUnread: 'unread' in checks ? checks.unread : null,
     servedNetworks: await readServedNetworks(db.priv, nowMs - SERVED_WINDOW_MS),
     update: readUpdateRecord(),
     switchDiff: await readSwitchDiff(db.priv, switchStates(resolved)),
