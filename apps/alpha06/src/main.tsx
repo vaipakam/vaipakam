@@ -1,4 +1,4 @@
-import {useNetworks,NetworkFilters} from './Networks.tsx'
+import {NetworkPositions,useNetworks,NetworkFilters} from './Networks.tsx'
 import {networkId,destination} from './chains.ts'
 import {network} from './chains.ts'
 import {initial,remember,languages,detect,translate,label} from './language.ts'
@@ -58,6 +58,7 @@ function Root() {
 function App({ light, theme }: { light: boolean; theme: (value: boolean) => void }) {
   const {
     account,
+    viewing,
     safe,
     connect,
     disconnect,
@@ -243,13 +244,13 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
         {openError && !account && (
           <p role="alert">Could not connect to Safe. Open this app in Safe on {network.name} and try again.</p>
         )}
-        {(status === 'switch' || status === 'failed') && (
+        {((status === 'switch'&&!browse&&page!=='home') || status === 'failed') && (
           <div role="alert" className="alertNote">
             {status === 'failed'
               ? 'Could not verify this wallet.'
               : switchError
                 ? 'Switch to ' + network.name + ' in your wallet, then retry.'
-                : 'This market requires ' + network.name + '.'}
+                : 'Transactions here use ' + network.name + '.'}
             <button onClick={connect} disabled={isPending}>
               {status === 'failed' ? 'Retry' : 'Switch to ' + network.name + ''}
             </button>
@@ -304,6 +305,7 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
         {page === 'portfolio' && account && (privatePage
           ? networkId!==84532?<a href={destination(84532,'portfolio/private'+(payload?'/'+payload:''))}>Open private offers on Base Sepolia →</a>:<Private key={account+payload} account={account} payload={payload}/>
           : <><h1>Portfolio</h1><a className="privateEntry" href={networkId===84532?'#/portfolio/private':destination(84532,'portfolio/private')}>Private offers &amp; contacts →</a></>)}
+        {viewing&&(inbox||page==='portfolio'&&!privatePage)&&<NetworkPositions data={networks} owner={viewing} alerts={inbox}/>}
         {account && (
           <Portfolio
             renew={renew}

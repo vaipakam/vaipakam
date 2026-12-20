@@ -52,6 +52,7 @@ export type Loan = {
 }
 export type Feed = { raw?:{offers:AssetOrder[];loans:(Entry&Loan)[]}; preview?: ReturnType<typeof provisional>; orders: Quote[]; loans: Loan[]; time: number }
 export type Entry = {
+  durationDays?:number
   lendingAsset: string
   collateralAsset: string
   assetType: number

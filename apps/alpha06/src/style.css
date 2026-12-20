@@ -2133,3 +2133,6 @@ html:not([lang=en]) nav a{overflow-wrap:anywhere}
 .networks input{width:16px;height:16px;accent-color:var(--accent)}
 .networks small,.chainTag{display:block;font-size:11px;color:var(--muted)}
 .chainTag i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-inline-end:5px}
+.overview{margin-block:16px;overflow-wrap:anywhere}
+.netRow{padding-block:10px;border-top:1px solid var(--line)}
+.netRow small{color:var(--muted)}

@@ -25,7 +25,7 @@ export function useNetworks(active:boolean,current:Feed|undefined,failed:boolean
  const books:Books=[]
  const states=chains.map(n=>{
  const feed=n.id===networkId?current:others[n.id]
- if(ids.includes(n.id)&&feed)books.push({id:n.id,feed})
+ if(feed)books.push({id:n.id,feed})
  return {...n,state:feed===null?'Unavailable':n.id===networkId&&failed?'Refresh failed':feed?'Fetched '+new Date(feed.time).toLocaleTimeString():'Loading…'}
  })
  function change(ids:Network[]){
@@ -33,7 +33,7 @@ export function useNetworks(active:boolean,current:Feed|undefined,failed:boolean
  filter(next)
  try{sessionStorage.setItem('network-filter',next.join(','))}catch{}
  }
- return {books,states,ids,change}
+ return {books:books.filter(b=>ids.includes(b.id)),all:books,states,ids,change}
 }
 export function NetworkFilters({data,all}:{data:ReturnType<typeof useNetworks>;all:string}){
  const {states,ids,change}=data
@@ -44,3 +44,27 @@ export function Badge({id}:{id:Network}){
  return <small className="chainTag"><i style={{background:id===97?'#e0a800':id===421614?'#56bfe4':'#478aff'}}/>{chains.find(c=>c.id===id)?.name}</small>
 }
 export function marketLink(id:Network,path:string){return id===networkId?'#/'+path:destination(id,path)}
+
+export function NetworkPositions({data,owner,alerts=false}:{data:ReturnType<typeof useNetworks>;owner:string;alerts?:boolean}){
+ const address=owner.toLowerCase()
+ return <section className="panel pad overview">
+ <h2>{alerts?'Upcoming deadlines on other networks':'Across test networks'}</h2>
+ <p>Indexed orders and the latest 200 loans per network. Open a network to verify your current positions and claims. Deadlines below are estimates. Extensions and transfers may still be indexing.</p>
+ {data.states.filter(n=>!alerts||n.id!==networkId).map(n=>{
+ const book=data.all.find(b=>b.id===n.id)?.feed.raw
+ const owned=book?.loans.filter(l=>[l.borrowerCurrentOwner,l.lenderCurrentOwner].some(a=>a?.toLowerCase()===address)&&l.status==='active')??[]
+ const orders=book?.offers.filter(o=>o.creator.toLowerCase()===address&&o.status==='active'&&(!o.expiresAt||o.expiresAt>Date.now()/1000))??[]
+ return <div key={n.id} className="netRow">
+ <div className="between"><div><Badge id={n.id}/>{book&&<b>{owned.length} active · {orders.length} orders</b>} <small>{n.state}</small></div>
+ <a href={marketLink(n.id,alerts?'activity/alerts':'portfolio')}>{n.id===networkId?'Selected':'Open →'}</a></div>
+ {owned.map(l=>{
+ const borrower=l.borrowerCurrentOwner.toLowerCase()===address
+ const end=(l.startTime+Number(l.durationDays)*86400)*1000
+ if(alerts&&(!borrower||end>Date.now()+3*86400000))return null
+ return <p key={l.loanId}>{l.assetType?(borrower?'Renting':'Rented out'):borrower?'Borrowed':'Lent'} · #{l.loanId} · {l.pair||l.lendingAsset} · {Number.isFinite(end)?new Date(end).toLocaleString():'Check deadline'}</p>
+ })}
+ {orders.filter(o=>o.assetType||o.collateralAssetType).map(o=><p key={o.offerId}>{o.assetType?'Rental':'NFT collateral'} order #{o.offerId} · {o.assetType?o.lendingAsset:o.collateralAsset} #{o.assetType?o.tokenId:o.collateralTokenId}</p>)}
+ </div>
+ })}
+ </section>
+}
