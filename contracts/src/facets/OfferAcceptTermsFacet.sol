@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibDueBy} from "../libraries/LibDueBy.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
@@ -271,7 +272,10 @@ contract OfferAcceptTermsFacet is IVaipakamErrors {
         } else {
             if (t.amount != roleAmount) revert OfferTermsMismatch(6);
             if (!basket && t.collateralAmount != LibLoanCollateral.amount(o)) revert OfferTermsMismatch(7);
-            if (t.durationDays != o.durationDays) revert OfferTermsMismatch(9);
+            // #4734 — a due-by request binds the term a fill takes now: the
+            // whole days left to its date ({LibDueBy.term}). An acceptor who
+            // signed on one day and lands on the next re-signs.
+            if (t.durationDays != LibDueBy.term(o.durationDays, o.dueBy)) revert OfferTermsMismatch(9);
         }
         // #3635 A — on a rate-linked offer the signed rate is the acceptor's
         // limit, not an equality: the endpoint follows the reference, and

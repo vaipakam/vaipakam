@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibDueBy} from "../libraries/LibDueBy.sol";
 import {LibRefinanceRequest} from "../libraries/LibRefinanceRequest.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
@@ -139,6 +140,11 @@ contract OfferPreviewFacet {
         OfferAcceptFacet.AcceptError preBlock
     ) private view returns (OfferAcceptFacet.AcceptPreview memory preview) {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        // #4734 — a due-by request is quoted on the term a fill takes now
+        // ({LibDueBy}). None can be taken only once the request has expired
+        // (its end is at least a day before its date), which the chain below
+        // reports as `OfferExpired`.
+        LibDueBy.tryResolve(offer);
 
         // ─── Happy-path projections (populated unconditionally) ─────
         bool _isErc20 = offer.assetType == LibVaipakam.AssetType.ERC20;
@@ -764,6 +770,7 @@ contract OfferPreviewFacet {
         offer.collateralAmount = params.collateralAmount;
         offer.collateralAmountMax = params.collateralAmountMax;
         offer.durationDays = params.durationDays;
+        offer.dueBy = params.dueBy; // #4734
         offer.assetType = params.assetType;
         offer.collateralAssetType = params.collateralAssetType;
         offer.expiresAt = params.expiresAt;

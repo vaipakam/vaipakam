@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibDueBy} from "../libraries/LibDueBy.sol";
 import {LibTerms} from "../libraries/LibTerms.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
@@ -102,6 +103,10 @@ contract OfferBookFacet is IVaipakamErrors {
         if (s.saleVehicleCreate) LibTerms.requireNetworkOpen(s);
         else LibTerms.requireMayOpen(offer.creator);
         LibOfferAdmission.enforceLifecycleFlex(offer, route);
+        // #4734 — the due-by date's creation rule (a borrower's ERC-20
+        // request only, never a refinance or takeover offer, at least a day
+        // left, an end at least a day before the date).
+        LibDueBy.admitOnBook(s, offerId);
         LibOfferAdmission.enforceBounds(offer, route);
         // #3635 A / #3713 — the rate terms, through their one host: a link the
         // offer may not carry is refused, and a checked rate outside the

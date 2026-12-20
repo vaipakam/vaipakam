@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibDueBy} from "../libraries/LibDueBy.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {BasketLoanFacet} from "./BasketLoanFacet.sol";
@@ -709,6 +710,11 @@ contract OfferAcceptFacet is
             offer.prepayAsset,
             fill.isMatch
         );
+        // #4734 — a due-by request's term is the whole days left to its date,
+        // taken now ({LibDueBy}); from here the value carries that term to the
+        // fee, the cadence admission and the loan. Idempotent on a match's
+        // value, which the match core has already set.
+        LibDueBy.resolve(offer);
 
         // T-086 Round-8 (#358) §19.7b Scenario B — Codex round-3
         // user-directed redesign: KEEP THE PARALLEL-SALE LISTING LIVE

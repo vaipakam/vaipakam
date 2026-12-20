@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibDueBy} from "./LibDueBy.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {LibOfferMatch} from "./LibOfferMatch.sol";
@@ -93,6 +94,11 @@ library LibBasketMatch {
             r.errorCode = LibOfferMatch.MatchError.OfferExpired;
             return (r, staged);
         }
+        // #4734 — a due-by basket request takes the whole days left to its
+        // date as its term, now ({LibDueBy}); `B` is updated in place, so the
+        // fill carries that term into the accept and the loan. Past the
+        // expiry check a whole day is always left (as in the single match).
+        LibDueBy.tryResolve(B);
         if (
             L.creator == B.creator
                 || LibOfferMatch._sideOwner(L.positionTokenId, L.creator)

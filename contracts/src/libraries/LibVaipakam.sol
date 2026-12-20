@@ -2416,6 +2416,11 @@ library LibVaipakam {
         // a borrower's offer; a lender's offer leaves both zero.
         uint16 minLiquidationLtvBps;
         uint16 maxLiqDiscountBps;
+        // #4734 — a BORROWER's due-by date (unix seconds; 0 = none). With it,
+        // `durationDays` must be 0: each fill's term is the whole days left
+        // to this date ({LibDueBy.term}). The offer must end at least one
+        // day before it. Read only on a borrower's ERC-20 request.
+        uint64 dueBy;
     }
 
     /// @notice #3635 A / #3713 — the rate terms of an intent slot write
@@ -2714,6 +2719,13 @@ library LibVaipakam {
         // on a lender's offer, whose borrower states it when accepting.
         uint16 minLiquidationLtvBps;
         uint16 maxLiqDiscountBps;
+        // #4734 — a BORROWER's due-by date (unix seconds; 0 = none). Each fill
+        // takes the whole days left to it as the loan's term, by the one rule
+        // {LibDueBy.term}; `durationDays` then holds the term as of the
+        // offer's creation or its latest fill, never a term of its own.
+        // Borrower ERC-20 requests only; never a refinance request or an
+        // obligation handover offer. Fixed at creation. Appended.
+        uint64 dueBy;
     }
 
     /**
