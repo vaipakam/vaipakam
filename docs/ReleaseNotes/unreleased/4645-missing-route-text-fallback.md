@@ -1,4 +1,4 @@
-## App — "not on this network" read only from the revert itself (PR #TBD)
+## App — "not on this network" read only from the revert itself (PR #4773)
 
 The app hides a feature when a read shows the Diamond has no route for it.
 That check looks at the revert's structure first (the Diamond's own
