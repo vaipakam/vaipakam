@@ -126,3 +126,9 @@ Change the batch selection after remembering Withdraw. Verify that the destinati
 The welcome journey checks that the Vaipakam markets link loads the correct wordmark in both themes and switches to the matching shield when the wallet controls leave less than 120 pixels, including at a fixed viewport width. A broken image or the wrong theme fails the check. The wallet manifest keeps its existing public icon path.
 
 Check the bell, help and theme icon centers on desktop and mobile, including a wallet with an active claim badge. The count must not displace the bell.
+
+### Mobile market and portfolio controls
+
+Check the calendar in each theme, including the month boundary, disabled past dates, and the selected UTC day. Cancel APR grouping without changing the interval, then select a new interval. On mobile, confirm both lookup headings retain rounded top corners when opened and the keeper status rows fit with inset spacing. Check all six loan history fields at phone widths without horizontal scrolling.
+
+The browser suite checks populated market history at 320 and 390 pixels in opposite themes. It verifies that each row shows six fields, older loans retain unknown opening terms, and neither the cells nor their container overflow.

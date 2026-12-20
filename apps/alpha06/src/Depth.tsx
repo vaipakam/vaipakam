@@ -2,10 +2,10 @@ import { useWalletProvider } from './walletContext.ts'
 import type { Address } from 'viem'
 import { matchingEnabled } from './automatic.ts'
 import { useEffect, useState } from 'react'
-import { ChevronDown } from 'lucide-react'
+import { Check, ChevronDown, Layers3 } from 'lucide-react'
 import { assets, compactBalance, exact, pct, type Pair, type Quote } from './model.ts'
 import { depth, utcDate } from './planning.ts'
-import { Pages } from './ui.tsx'
+import { Dialog, Pages } from './ui.tsx'
 import { direct } from './Trade.tsx'
 import { ladder, type PickRate, type Floor as Level } from './orderBook.ts'
 import type { Trade } from './protocol.ts'
@@ -112,6 +112,7 @@ export function Depth({
   lend: boolean
   pick: (x: PickRate) => void
 }) {
+  const [choosing, choose] = useState(false)
   const [step, group] = useState(1)
   const { enabled, result } = useCapacity(pair, days, account)
   if (Number.isNaN(days)) return <p className="empty">Choose a date in the next 365 days.</p>
@@ -125,16 +126,31 @@ export function Depth({
     <>
       <div className="between bookTop">
         <strong>{days ? days + ' days · if funded today' : 'All terms'}</strong>
-        <label>
-          Group APR{' '}
-          <select aria-label="Group APR" value={step} onChange={(e) => group(Number(e.target.value))}>
-            {[1, 10, 25, 50, 100].map((n) => (
-              <option key={n} value={n}>
-                {pct(n)}
-              </option>
-            ))}
-          </select>
-        </label>
+        <button type="button" className="aprTrigger" aria-haspopup="dialog" onClick={() => choose(true)}>
+          <Layers3 aria-hidden /> Group APR <strong>{pct(step)}</strong>
+          <ChevronDown aria-hidden />
+        </button>
+        {choosing && (
+          <Dialog title="Group APR" close={() => choose(false)}>
+            <p>Combine nearby rates in the order book. This only changes how offers are displayed.</p>
+            <div className="aprChoices">
+              {[1, 10, 25, 50, 100].map((n) => (
+                <button
+                  type="button"
+                  key={n}
+                  aria-pressed={step === n}
+                  onClick={() => {
+                    group(n)
+                    choose(false)
+                  }}
+                >
+                  {pct(n)}
+                  {step === n && <Check aria-hidden />}
+                </button>
+              ))}
+            </div>
+          </Dialog>
+        )}
       </div>
       {[lend, !lend].map((giving) => {
         const orders = depth(rows, pair.id, giving, days, now / 1000, account).flatMap((l) => l.orders)
