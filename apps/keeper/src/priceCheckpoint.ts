@@ -404,7 +404,7 @@ export async function checkpointOnce(chainId: number, diamond: Address, deps: Ch
   // exists, and the view answers it with no guard).
   const [guardAssets, intentAssets] = await Promise.all([
     candidates.length > 0 ? readGuardAssets(diamond, deps, candidates, chainId, block.number, probeCutoff, report) : [],
-    readIntentAssets(diamond, deps, block.number, probeCutoff, report),
+    readIntentAssets(diamond, deps, block.number, block.timestamp, probeCutoff, report),
   ]);
   report.intentAssets = intentAssets.length;
   if (loanAssets.length === 0 && candidates.length === 0 && intentAssets.length === 0) {
@@ -541,7 +541,9 @@ async function readGuardAssets(
 
 
 type Balance = { owner: Address; lendingAsset: Address };
-type Slot = Balance & { collateralAsset: Address; slot: number; couldFill: bigint };
+type Slot = Balance & { collateralAsset: Address; slot: number; couldFill: bigint;
+  minFillAmount: bigint; livePrincipal: bigint; maxExposure: bigint; lendUntil: bigint;
+};
 
 /** Use the matcher's funded registry, independent of the index and of current
  * borrower demand. Pin the count, pages, slots and guard to the same block
@@ -549,7 +551,7 @@ type Slot = Balance & { collateralAsset: Address; slot: number; couldFill: bigin
  * Keep confirmed pairs even when another page or an individual read fails. */
 async function readIntentAssets(
   diamond: Address, deps: CheckpointDeps, blockNumber: bigint | null,
-  cutoff: number, report: CheckpointReport,
+  timestamp: bigint, cutoff: number, report: CheckpointReport,
 ): Promise<Address[]> {
   const found = new Set<Address>();
   const incomplete = (reason: string) => report.unread.set('auto-lend', reason);
@@ -582,7 +584,14 @@ async function readIntentAssets(
           continue;
         }
         for (const slot of read.result as Slot[]) {
-          if (slot.couldFill > 0n && !(found.has(slot.lendingAsset) && found.has(slot.collateralAsset))) candidates.push(slot);
+          // The funded registry already requires a positive balance. A partial
+          // draw can put it below the minimum until the next deposit. Keep
+          // both preceding hours ready for slots with room for a full minimum.
+          const canResume = slot.minFillAmount > 0n &&
+            slot.maxExposure >= slot.livePrincipal + slot.minFillAmount &&
+            (slot.lendUntil === 0n || slot.lendUntil >= timestamp + 86400n);
+          if ((slot.couldFill > 0n || canResume) &&
+              !(found.has(slot.lendingAsset) && found.has(slot.collateralAsset))) candidates.push(slot);
         }
       }
       // Off is per slot. Only one enabled slot per pair is needed, so try

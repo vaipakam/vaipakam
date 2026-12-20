@@ -67,7 +67,7 @@ class FakeDiamond {
   /** Whether the Diamond carries the #3358 price-move guard. */
   hasGuard = true;
   funded: Address[] = [];
-  slots = new Map<Address, { slot: number; collateralAsset: Address; couldFill: bigint }[]>();
+  slots = new Map<Address, { slot: number; collateralAsset: Address; couldFill: bigint; minFillAmount?: bigint; livePrincipal?: bigint; maxExposure?: bigint; lendUntil?: bigint }[]>();
   off = new Set<number>();
   failedBalances = new Set<Address>();
   badRegistry = false;
@@ -525,6 +525,22 @@ describe('Auto-lend price history', () => {
     expect(d.sent).toHaveLength(1);
     d.now += 3600n;
     expect((await checkpointOnce(CHAIN, DIAMOND, deps(d, []))).recorded).toHaveLength(2);
+  });
+
+  it('keeps both hourly samples through a balance shortfall while the slot has room', async () => {
+    const d = market();
+    const slot = d.slots.get(d.funded[82]!)![2]!;
+    Object.assign(slot, { minFillAmount: 100n, livePrincipal: 0n, maxExposure: 100n, lendUntil: 0n });
+    const run = () => checkpointOnce(CHAIN, DIAMOND, deps(d, []));
+    expect((await run()).recorded).toContain(asset(3));
+    d.now += 3600n;
+    expect((await run()).recorded).toContain(asset(3));
+    d.now += 3600n;
+    slot.livePrincipal = 1n;
+    expect((await run()).recorded).not.toContain(asset(3));
+    slot.livePrincipal = 0n;
+    slot.lendUntil = d.now + 86399n;
+    expect((await run()).recorded).not.toContain(asset(3));
   });
 
   it('preserves funded pairs through indexer and isolated slot read failures', async () => {
