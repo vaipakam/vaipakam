@@ -30,11 +30,13 @@ export async function verified(browser: Visit, ...args: Parameters<Visit>) {
       : undefined
   await browser(...args)
   switch (stage) {
+    case 'rentalRequest':
+    case 'nftLend':
     case 'rentalListing':
     case 'nftRequest': {
       const {client}=clients(provider,account)
       const holder=await client.readContract({address:collections[0],abi:erc721Abi,functionName:'ownerOf',args:[BigInt(fixture!.id!)]})
-      assert.ok(isAddressEqual(holder,account))
+      assert.ok(isAddressEqual(holder,fixture!.other??account))
       break
     }
     case 'shortfall': {

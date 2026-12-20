@@ -2,7 +2,7 @@
 
 Start on Home to lend, borrow or rent. Browse Markets and Orders across Base Sepolia, Arbitrum Sepolia and BNB Smart Chain Testnet. Filters narrow discovery. Opening a market selects one deployment for the entire review. A wallet switch is only needed for connected actions. A network change reloads the app and discards drafts. Private offers remain on Base Sepolia. The language picker covers navigation and introductory labels. Review details and risk warnings use English.
 
-Use #/markets/nft to request mUSDC against a supported NFT or #/markets/rent to list one for rent. Orders have fixed quantities. In Portfolio, keep the collection and token number for vault lookup after cancellation or claim. Open Withdraw an NFT from your vault to check availability and release delayed payouts. Test contracts can differ across networks. Never combine balances across chains.
+Use #/markets/nft to lend or borrow mUSDC against a supported NFT or #/markets/rent to offer or request a rental. Orders have fixed quantities. In Portfolio, keep the collection and token number for vault lookup after cancellation or claim. Open Withdraw an NFT from your vault to check availability and release delayed payouts. Test contracts can differ across networks. Never combine balances across chains.
 
  Portfolio reads position tokens directly from the wallet provider and checks current ownership before loan actions.
 
@@ -75,3 +75,13 @@ See [regression suites and the Anvil rehearsal](TESTING.md).
 ### Market access
 
 Connect a wallet and open Portfolio → Account protection → Market access. The panel reads the effective tier, saved tier, enforcement switch and Strict mode on the selected network. Raising the tier and turning off Strict mode can have waiting periods. Refresh after the displayed time to verify activation. Review each change separately. Use the token-pair scan or enter the collection and token number for a supported NFT to revoke high-risk consent. These checks cover supported markets only. Grant individual permissions in the market review.
+
+## Creating an order
+
+Open Settings for help, language, appearance and connected wallet controls. The network filter saves your choices on this device. Use Create order in Markets or Orders, choose a network and compare opposite orders or set your own rate. A new pair needs two supported assets and can start without an existing order. Matching is never guaranteed. For NFT orders check the exact collection, token number and quantity. Cash-side orders reserve funds before a match.
+
+### Asset integrity
+
+Use chain and contract identity for discovery. Do not accept pasted token names, metadata or logos as proof. Unsupported assets stay out of the order picker. Check the contract on the chosen network and assess liquidity independently. Neither listing nor posted rates establish fair value.
+
+Any future screening service should run behind a server cache keyed by chain and contract, without sending wallet identities or contact lists. Review contract privileges, transfer restrictions, liquidity changes, holder concentration and price history. Show the source and age of observations. Missing or stale coverage means unknown risk. A favourable report must never silently add a contract to the supported set.

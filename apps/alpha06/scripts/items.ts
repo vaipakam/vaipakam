@@ -73,7 +73,7 @@ export async function items(a: Actor, b: Actor, visit: Visit) {
           await mine()
         }
       }
-      if (!cashMaker) await visit(rent ? 'rentalListing' : 'nftRequest', a, { id: Number(token) })
+      await visit(cashMaker?(rent?'rentalRequest':'nftLend'):(rent ? 'rentalListing' : 'nftRequest'),cashMaker?b:a,{id:Number(token),other:a.account})
       if (!cashMaker) await assert.rejects(checkItem(order, b.account, b.provider), /does not own/)
       const run = async ({ account, provider }: Actor, id?: bigint) => {
         const read = () => checkItem(order, account, provider, id)

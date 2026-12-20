@@ -2,7 +2,7 @@ import { knownItem, supportedCollections } from './discovery.ts'
 import { Pages } from './ui.tsx'
 import { useMemo, useState } from 'react'
 import { type Address, type Hex } from 'viem'
-import { chains, network, networkId, tokens } from './chains.ts'
+import { type Network, chains, network, networkId, tokens } from './chains.ts'
 import { Badge, marketLink, type Books } from './Networks.tsx'
 import { exact, parse, pct, fees, type AssetOrder } from './model.ts'
 import { validNumber, checkItem, collections, collectible, submitItem, type ItemReview } from './collectibles.ts'
@@ -11,11 +11,17 @@ import { useAccess, PairAccess } from './PairAccess.tsx'
 import { useWalletProvider } from './walletContext.ts'
 
 type User = { t: (key: string) => string; account?: Address; connect: () => void; refresh: () => void }
-export function Items({ books, rent, selected, ...user }: User & { books: Books; rent: boolean; selected?: string }) {
+export function Items({
+  books,
+  ids,
+  rent,
+  selected,
+  ...user
+}: User & { ids: Network[]; books: Books; rent: boolean; selected?: string }) {
   const t = user.t
   const path = 'markets/' + (rent ? 'rent' : 'nft')
   const [target, choose] = useState(networkId)
-  const available = books.some((b) => b.id === target) ? target : (books[0]?.id ?? networkId)
+  const available = ids.includes(target) ? target : ids[0]
   const groups = books.flatMap(({ id, feed }) =>
     supportedCollections(id).map((c) => ({
       id,
@@ -38,7 +44,7 @@ export function Items({ books, rent, selected, ...user }: User & { books: Books;
           : 'Choose the exact NFT and negotiate a fixed amount. The protocol gives NFTs no lending value in its risk calculations. Default can cost the borrower the entire NFT.'}
       </p>
       <div className="networks">
-        {!selected && books.length > 0 && (
+        {!selected && (
           <>
             <select
               aria-label="Order network"
@@ -46,7 +52,7 @@ export function Items({ books, rent, selected, ...user }: User & { books: Books;
               onChange={(e) => choose(Number(e.target.value) as typeof target)}
             >
               {chains
-                .filter((c) => books.some((b) => b.id === c.id))
+                .filter((c) => ids.includes(c.id))
                 .map((c) => (
                   <option value={c.id} key={c.id}>
                     {c.name}
@@ -80,7 +86,8 @@ export function Items({ books, rent, selected, ...user }: User & { books: Books;
         )
       ) : (
         <section className="overview panel pad">
-          {active.length === 0 && <p>No matching public orders in the loaded markets.</p>}
+          {books.length < ids.length && <p>Some network data is missing. Check the network filter for details.</p>}
+          {books.length > 0 && active.length === 0 && <p>No matching public orders in the loaded markets.</p>}
           <p>
             Orders apply to a specific token number. Only supported fixed orders are shown. Verify the collection
             address and assess its value independently.

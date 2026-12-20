@@ -5,7 +5,17 @@ import { names, pairs, pct, type SymbolName } from './model.ts'
 import { type Books, marketLink } from './Networks.tsx'
 import { Dialog } from './ui.tsx'
 
-export function CreateOrder({ books, ids, initial }: { books: Books; ids: Network[]; initial?: string }) {
+export function CreateOrder({
+  books,
+  ids,
+  initial,
+  owner,
+}: {
+  owner?: string
+  books: Books
+  ids: Network[]
+  initial?: string
+}) {
   const [open, set] = useState(false)
   const [id, choose] = useState<Network>(networkId)
   const [action, act] = useState('lend')
@@ -17,7 +27,11 @@ export function CreateOrder({ books, ids, initial }: { books: Books; ids: Networ
   const pair = pairs.find((p) => p.coin === coin && p.pledge === collateral)
   const feed = books.find((b) => b.id === id)?.feed
   const orders = feed?.orders.filter(
-    (o) => o.pair === pair?.id && o.lender !== lend && (!o.expiry || o.expiry > Date.now() / 1000),
+    (o) =>
+      o.owner.toLowerCase() !== owner?.toLowerCase() &&
+      o.pair === pair?.id &&
+      o.lender !== lend &&
+      (!o.expiry || o.expiry > Date.now() / 1000),
   )
   const path =
     'markets/' +
@@ -45,13 +59,16 @@ export function CreateOrder({ books, ids, initial }: { books: Books; ids: Networ
             <label>
               Network
               <select value={id} onChange={(e) => choose(Number(e.target.value) as Network)}>
-                {chains.map((c) => (
-                  <option value={c.id} key={c.id}>
-                    {c.name}
-                  </option>
-                ))}
+                {chains
+                  .filter((c) => ids.includes(c.id))
+                  .map((c) => (
+                    <option value={c.id} key={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
               </select>
             </label>
+            {ids.length < chains.length && <small>Change the market filter to include more networks.</small>}
             <div className="intentGrid">
               {[
                 ['lend', 'Lend'],
@@ -148,7 +165,7 @@ export function CreateOrder({ books, ids, initial }: { books: Books; ids: Networ
             )}
             <small>
               Only supported test assets are shown. Verify the contracts before signing. A listing does not guarantee
-              liquidity or a fair price.
+              liquidity or a fair price. Thin markets are easier to manipulate.
             </small>
           </div>
         </Dialog>

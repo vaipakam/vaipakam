@@ -174,9 +174,9 @@ export async function visit(
       await click(name, dialog)
     }
     // Each scenario starts on an isolated branch of the runner's fork.
-    async function itemReview(rent) {
+    async function itemReview(rent,reverse=false) {
       await mobile()
-      await page.evaluate(r=>location.hash='/markets/'+r+'/new',rent?'rent':'nft')
+      await page.evaluate(r=>location.hash='/markets/'+r,(rent?'rent':'nft')+'/'+(reverse?(rent?'request':'lend'):'new'))
       await page.getByLabel('Token ID').fill(String(id))
       await page.getByLabel(rent?/Daily rent/:/Loan amount/).fill('0')
       await click('Review terms')
@@ -190,6 +190,8 @@ export async function visit(
       assert.equal(tx.length,0)
     }
     const scenarios = {
+      rentalRequest:()=>itemReview(true,true),
+      nftLend:()=>itemReview(false,true),
       rentalListing:()=>itemReview(true),
       nftRequest:()=>itemReview(false),
       async privateOffer() {
@@ -833,6 +835,19 @@ export async function visit(
         await page.locator('header nav a[href="#/markets"]').click()
         await page.locator('a[href="#/markets/nft"]').click()
         await see('Borrow against an NFT')
+        await page.locator('header nav a[href="#/markets"]').click()
+        await click('All networks')
+        await dialog.getByLabel('Search networks').fill('Arbitrum')
+        assert.equal(await dialog.getByRole('checkbox').count(),2)
+        await click('Reset',dialog)
+        await dialog.getByLabel('All networks').uncheck()
+        assert.ok(await btn('Apply',dialog).isDisabled())
+        await dialog.getByRole('checkbox',{name:/Base Sepolia/}).check()
+        await click('Apply',dialog)
+        await click('Create order')
+        await click('Borrow',dialog)
+        await dialog.getByText('Set my own rate').click()
+        assert.equal(await btn('Set rate',ticket).getAttribute('aria-pressed'),'true')
         await page.locator('header nav a[href="#/markets"]').click()
         await click('All pairs')
         await page.getByPlaceholder('Search markets').fill('mUSDC')

@@ -90,6 +90,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
   const [safeMenu, showSafeMenu] = useState(false)
   const [prefs, settings] = useState(false)
   const [security, protect] = useState<'account' | 'access'>()
+  useEffect(() => protect(undefined), [account])
   const [help, showHelp] = useState(false),
     [trade, review] = useState<Trade>(),
     [loading, spin] = useState(false)
@@ -394,7 +395,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
         )}
         {browse && !itemPage && (
           <div className="networks">
-            <CreateOrder books={networks.all} ids={networks.ids} initial={id} />
+            <CreateOrder owner={viewing} books={networks.all} ids={networks.ids} initial={id} />
             <a href="#/markets/nft">{t('NFT collateral')} →</a>
             <a href="#/markets/rent">{t('Rental market')} →</a>
           </div>
@@ -483,6 +484,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
           </>
         ) : itemPage ? (
           <Items
+            ids={networks.ids}
             t={t}
             key={id + String(payload)}
             books={payload ? networks.all : books}

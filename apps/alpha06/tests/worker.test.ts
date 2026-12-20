@@ -44,3 +44,10 @@ test('market cache and current deployment are isolated across chains sharing ord
   assert.equal((await worker.fetch(new Request(endpoint + '?network=1'))).status, 400)
   assert.equal(calls, 6)
 })
+test('the remote directory trims NFT rows without contaminating the full cache', async()=>{
+ const worker=marketWorker(async()=>Response.json({chainId:97,offers:[{offerId:1,assetType:0,collateralAssetType:0},{offerId:2,assetType:1,collateralAssetType:0}],loans:[]}))
+ const url=endpoint+'?network=97'
+ const read=async(path:string)=>(await worker.fetch(new Request(path))).json()
+ assert.equal((await read(url+'&view=directory')).offers.length,1)
+ assert.equal((await read(url)).offers.length,2)
+})

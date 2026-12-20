@@ -220,3 +220,10 @@ Refuse a protected Ready limit below principal for either side before approvals.
 - Run test:access for tier transitions, stale terms, Strict mode expiry and variable cooldowns.
 - The isolated fork raises and lowers a tier, refuses stale and duplicate changes, checks Strict mode through its delayed disable, and revokes NFT consent. The mobile browser opens Portfolio → Account protection → Market access, backs out without a transaction, then enables Strict mode and checks the receipt state before rollback.
 - With a connected wallet verify network, account, enforcement and saved permissions. Failed reads must not present default choices. Refresh after a waiting period. Keep live permissions unchanged during smoke checks.
+
+## Order discovery and both sides of NFT orders
+
+- Offline tests check bounded network reads, the compact directory response, supported collection identity and refusal of unsupported listings.
+- Browser checks open settings, change appearance, use the network filter and start a rate order. Exercise all four NFT entry points and check the approval gate.
+- Fork scenarios post and take NFT collateral and rental orders with each side as maker. Verify repayment or return, claims and final ownership after withdrawal.
+- On desktop and narrow mobile, check both wallet roles in both themes. Search networks, exclude the connected chain and verify order entry stays on a selected network even when that feed is unavailable. Compare an empty pair with a missing snapshot. Confirm collection and token id before signing. Use read-only live checks separately from disposable fork transactions.
