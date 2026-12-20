@@ -952,6 +952,7 @@ export type Holding = Position & {
   borrowingId?: bigint
   reserveGroup?: bigint
   reserveLow?: boolean
+  estimate?: ReturnType<typeof cushion>
   paymentState?: string | null
   collect?: boolean
 }
@@ -1170,11 +1171,13 @@ export async function inventory(account: Address, provider: EIP1193Provider) {
         members.some((m) => symbol(v.collateralAsset) !== m.pair.pledge)
       )
         return
-      first.reserveLow = !!cushion(
+      if (first.borrowingId !== group) return
+      first.estimate = cushion(
         members.map((m) => m.collateral),
         v.instructions,
         v.collateralReserve,
-      )?.gap
+      )
+      first.reserveLow = !!first.estimate?.gap
     })
   }
   await guard()

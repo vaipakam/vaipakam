@@ -1,13 +1,45 @@
+import guards from '@vaipakam/contracts/abis/OfferPriceGuardFacet.json'
 import instant from '@vaipakam/contracts/abis/InstantMarketFacet.json'
 import views from '@vaipakam/contracts/abis/LenderIntentViewFacet.json'
 import intents from '@vaipakam/contracts/abis/LenderIntentFacet.json'
-import { erc20Abi, isAddressEqual, parseAbi, parseEventLogs, type Abi, type Address, type EIP1193Provider } from 'viem'
-import { assets, fees, type Pair } from './model.ts'
-import { submission } from './instantPending.ts'
-import { clients, pairId, diamond, marketAccess, portfolioAbi, sender, type Progress } from './protocol.ts'
-import { confirmed } from './confirmations.ts'
-import { routeGas } from './atomicPlan.ts'
 import {
+  encodeFunctionData,
+  decodeFunctionResult,
+  type Hex,
+  isAddress,
+  erc20Abi,
+  isAddressEqual,
+  parseAbi,
+  parseEventLogs,
+  type Abi,
+  type Address,
+  type EIP1193Provider,
+} from 'viem'
+import { assets, type Pair } from './model.ts'
+import { submission } from './instantPending.ts'
+import { batchAbi } from './claimPlan.ts'
+import {
+  clients,
+  type Offer,
+  prepare,
+  acceptanceData,
+  signAcceptance,
+  pairId,
+  diamond,
+  marketAccess,
+  portfolioAbi,
+  sender,
+  type Progress,
+} from './protocol.ts'
+import { confirmed } from './confirmations.ts'
+import { strictCalls, routeGas } from './atomicPlan.ts'
+import {
+  instantPlan,
+  coversPostedCollateral,
+  withinPostedRange,
+  postedReady,
+  comparePlans,
+  firstVerified,
   requiredValue,
   fullQuote,
   instantArgs,
@@ -20,6 +52,7 @@ import {
 
 const abi = [
   ...instant,
+  ...guards,
   ...views,
   ...intents,
   ...portfolioAbi,
@@ -43,7 +76,13 @@ async function snapshot({ account, provider, pair }: Key) {
   await session.guard()
   const block = await session.latest()
   const read = <T>(functionName: string, ...args: unknown[]) =>
-    session.client.readContract({ address: diamond, abi, functionName, args, blockNumber: block.number }) as Promise<T>
+    session.client.readContract({
+      address: diamond,
+      abi,
+      functionName,
+      args,
+      blockNumber: block.number,
+    }) as Promise<T>
   const loan = assets[pair.coin],
     pledge = assets[pair.pledge]
   const [[enabled, eligible], paused, matching, partial] = await Promise.all([
@@ -61,7 +100,8 @@ export async function availability(key: Key) {
 
 async function checkAccess(k: Key) {
   const a = await marketAccess(k.pair, k.account, k.provider)
-  if (a.access.stop || a.access.setup || !a.fee) throw Error('Check fees and complete market access before continuing.')
+  if (a.access.stop || a.access.setup || !a.fee)
+    throw Error('Check fees and complete market access before continuing.')
   return a
 }
 
@@ -84,7 +124,16 @@ export async function permission(k: Key, slot: number) {
       ? 'This rule needs open matching and pro-rata interest.'
       : stop
   const ready = (rule.termsSetAt > consent.setAt ? rule.termsSetAt : consent.setAt) + age
-  return { consent, rule, slot, age, reason, ready, now: block.timestamp, digest: json([args, rule, consent, age]) }
+  return {
+    consent,
+    rule,
+    slot,
+    age,
+    reason,
+    ready,
+    now: block.timestamp,
+    digest: json([args, rule, consent, age]),
+  }
 }
 export async function changePermission(k: Key, p: Awaited<ReturnType<typeof permission>>, progress: Progress) {
   const current = await permission(k, p.slot)
@@ -103,7 +152,16 @@ export async function changePermission(k: Key, p: Awaited<ReturnType<typeof perm
     false,
     undefined,
     abi,
-  )('setInstantSlot', [assets[k.pair.coin], assets[k.pair.pledge], p.slot, on, false, false, on, current.now + 300n])
+  )('setInstantSlot', [
+    assets[k.pair.coin],
+    assets[k.pair.pledge],
+    p.slot,
+    on,
+    false,
+    false,
+    on,
+    current.now + 300n,
+  ])
 }
 
 type Context = Awaited<ReturnType<typeof snapshot>>
@@ -120,7 +178,7 @@ async function admitted(s: Context, k: Key, owner: Address) {
 async function candidates(s: Context, k: Key, t: Terms) {
   const [rows, total] = await s.read<[Balance[], bigint]>('getFundedBalances', 0n, 256n)
   const owners = rows.filter(
-    (r) => isAddressEqual(r.lendingAsset, s.loan) && !isAddressEqual(r.owner, k.account) && r.balance >= t.amount,
+    (r) => isAddressEqual(r.lendingAsset, s.loan) && !isAddressEqual(r.owner, k.account) && r.balance > 0n,
   )
   const slots: Slot[] = []
   for (let i = 0; i < owners.length; i += 8) {
@@ -144,7 +202,7 @@ async function candidates(s: Context, k: Key, t: Terms) {
           isAddressEqual(slot.collateralAsset, s.pledge) &&
           slot.acceptsProRata &&
           !slot.requiresKeeperAuth &&
-          slot.couldFill >= t.amount &&
+          slot.couldFill > 0n &&
           slot.minFillAmount <= t.amount &&
           slot.minRateBps <= BigInt(t.apr)
         )
@@ -172,47 +230,198 @@ async function collateralCheck(s: Context, t: Terms) {
     return required >= floor && required <= t.collateral
   }
 }
-async function best(s: Context, k: Key, t: Terms, until: bigint) {
-  const { slots, limited } = await candidates(s, k, t)
-  const fits = await collateralCheck(s, t)
-  let selected: { source: Source; rate: number } | undefined
-  for (let i = 0; i < slots.length; i += 4) {
-    const quotes = await Promise.all(
-      slots.slice(i, i + 4).map(async (source) => {
-        const value = await s.read<Preview>('previewBorrowInstant', ...instantArgs(t, source, until), k.account)
-        const q = fullQuote(t, value)
-        return q && (await fits(source.maxInitLtvBps)) ? { source, rate: q.rate } : undefined
-      }),
+async function eligible(s: Context, k: Key, t: Terms, source: Source, f: Fill) {
+  const leg = { ...t, amount: f.amount, collateral: f.collateral }
+  const fits = await collateralCheck(s, leg)
+  if (source.offerId) {
+    // The sizing preview skips the maker guard and opening restrictions.
+    // Read the actual origination decision at the same block as the fill.
+    const [o, age, refusal, linked] = await Promise.all([
+      s.read<Offer & { termsSetAt: bigint }>('getOfferDetails', source.offerId),
+      s.read<bigint>('getMinTermsAgeSec'),
+      s.read<number>(
+        'previewOriginationRefusal',
+        source.offerId,
+        f.amount,
+        0n,
+        source.owner,
+        k.account,
+        f.collateral,
+      ),
+      s.read<bigint>('getOfferLinkedLoanId', source.offerId),
+    ])
+    return (
+      isAddressEqual(o.creator, source.owner) &&
+      withinPostedRange(o, f.amount) &&
+      coversPostedCollateral(o, f) &&
+      !isAddressEqual(o.creator, k.account) &&
+      !o.accepted &&
+      !o.offerType &&
+      !o.assetType &&
+      !o.collateralAssetType &&
+      isAddressEqual(o.lendingAsset, s.loan) &&
+      isAddressEqual(o.collateralAsset, s.pledge) &&
+      !o.useFullTermInterest &&
+      o.allowsPartialRepay &&
+      o.durationDays >= BigInt(t.days) &&
+      !o.periodicInterestCadence &&
+      !o.allowsParallelSale &&
+      !o.allowsPrepayListing &&
+      !o.refinanceTargetLoanId &&
+      (!o.expiresAt || o.expiresAt > s.block.timestamp) &&
+      !linked &&
+      postedReady(refusal, o.termsSetAt, age, s.block.timestamp)
     )
-    for (const q of quotes) if (q && (!selected || q.rate < selected.rate)) selected = q
-    if (selected && (!slots[i + 4] || BigInt(selected.rate) <= slots[i + 4].minRateBps)) break
   }
-  if (!selected)
-    throw Error(
-      'No full instant quote in the first 256 balances and up to 48 matching rules. Try a direct offer or Set rate.',
-    )
-  return { ...selected, limited }
+  const rule = await s.read<{ maxInitLtvBps: number }>(
+    'getLenderIntent',
+    source.owner,
+    s.loan,
+    s.pledge,
+    source.slot,
+  )
+  return fits(rule.maxInitLtvBps)
 }
 
-export async function quoteInstant(k: Key, t: Terms, prior?: { source: Source; until: bigint; limited: boolean }) {
+async function ranked(s: Context, k: Key, t: Terms, until: bigint, fee: bigint[]) {
+  const { slots, limited } = await candidates(s, k, t)
+  const offers = (t.orders ?? [])
+    .filter(
+      (o) =>
+        o.pair === t.pair.id &&
+        o.lender &&
+        o.pro &&
+        o.partial &&
+        o.open > 0n &&
+        o.rate <= t.apr &&
+        o.days >= t.days &&
+        (!o.expiry || o.expiry > Number(s.block.timestamp)) &&
+        isAddress(o.owner) &&
+        !isAddressEqual(o.owner, k.account),
+    )
+    .sort((a, b) => a.rate - b.rate)
+  const sources: Source[] = [
+    ...slots,
+    ...offers.slice(0, 48).map((o) => ({
+      owner: o.owner as Address,
+      slot: 0,
+      offerId: BigInt(o.id),
+    })),
+  ]
+  const preview = (list: Source[]) =>
+    s.read<Preview>('previewBorrowInstant', ...instantArgs(t, list, until), k.account)
+  const candidatesByRate: { source: Source; fill: Fill }[] = []
+  const plans: NonNullable<ReturnType<typeof instantPlan>>[] = []
+  for (let i = 0; i < sources.length; i += 4) {
+    await Promise.all(
+      sources.slice(i, i + 4).map(async (source) => {
+        if (source.offerId && !(await admitted(s, k, source.owner))) return
+        const value = await preview([source])
+        const fill = value[0][0]
+        if (!fill || value[1].length || fill.amount <= 0n) return
+        if (!(await eligible(s, k, t, source, fill).catch(() => false))) return
+        candidatesByRate.push({ source, fill })
+        const plan = instantPlan(t, [source], value, fee)
+        if (plan) plans.push(plan)
+      }),
+    )
+  }
+  // Requote the exact remainder. The final strict batch simulation checks joint feasibility.
+  const sorted = candidatesByRate.sort(
+    (a, b) =>
+      Number(a.fill.rateBps - b.fill.rateBps) ||
+      Number(!!a.source.offerId) - Number(!!b.source.offerId) ||
+      Number(b.fill.amount - a.fill.amount) ||
+      a.source.owner.localeCompare(b.source.owner) ||
+      a.source.slot - b.source.slot ||
+      Number((a.source.offerId ?? 0n) - (b.source.offerId ?? 0n)),
+  )
+  let attempts = 0
+  if (sorted.length > 1) {
+    outer: for (const [i, first] of sorted.entries()) {
+      for (const next of sorted.slice(i + 1)) {
+        if (first.fill.amount + next.fill.amount < t.amount) continue
+        if (!!first.source.offerId === !!next.source.offerId) continue
+        const direct = first.source.offerId ? first : next
+        const order = t.orders?.find((o) => BigInt(o.id) === direct.source.offerId)
+        if (
+          !order ||
+          order.filled ||
+          order.days !== t.days ||
+          order.direct !== direct.fill.amount ||
+          order.direct >= t.amount ||
+          order.collateral !== direct.fill.collateral ||
+          order.rate !== Number(direct.fill.rateBps)
+        )
+          continue
+        if (++attempts > 16) break outer
+        const list = [first.source, next.source]
+        const plan = await previewPlan(
+          s,
+          k,
+          t,
+          list,
+          first.source.offerId ? [order.direct, t.amount - order.direct] : [t.amount - order.direct, order.direct],
+          until,
+          fee,
+        ).catch(() => undefined)
+        if (plan) plans.push(plan)
+      }
+    }
+  }
+  return plans.sort(comparePlans).map(({ sources, fills }) => ({
+    sources,
+    fills,
+    limited: limited || offers.length > 48 || attempts > 16,
+  }))
+}
+
+// Each acceptance has its own amount floor and APR ceiling. Two independent
+// previews cannot safely spend the same free vault balance or lending slot.
+async function previewPlan(
+  s: Context,
+  k: Key,
+  t: Terms,
+  sources: Source[],
+  amounts: bigint[],
+  until: bigint,
+  fee: bigint[],
+) {
+  const fills: Fill[] = []
+  let vault = 0n,
+    wallet = 0n
+  for (const [i, source] of sources.entries()) {
+    const amount = amounts[i]
+    const collateral = i === 0 ? (amount * t.collateral) / t.amount : t.collateral - fills[0].collateral
+    if (!collateral || !amount || !(await admitted(s, k, source.owner))) return
+    const leg = { ...t, amount, collateral }
+    const p = await s.read<Preview>('previewBorrowInstant', ...instantArgs(leg, source, until), k.account)
+    const q = fullQuote(leg, p)
+    if (source.offerId && sources.length > 1) {
+      const o = t.orders?.find((o) => BigInt(o.id) === source.offerId)
+      if (!o || o.direct !== amount || o.collateral !== collateral || o.days !== t.days || q?.rate !== o.rate)
+        return
+    }
+    if (!q || (sources.length > 1 && q.vault) || !(await eligible(s, k, t, source, p[0][0]))) return
+    vault += q.vault
+    wallet += q.wallet
+    fills.push({ ...p[0][0], sourceIndex: BigInt(i) })
+  }
+  return instantPlan(t, sources, [fills, [], t.amount, vault, wallet], fee)
+}
+
+export async function quoteInstant(
+  k: Key,
+  t: Terms,
+  prior?: { sources: Source[]; fills: Fill[]; until: bigint; limited: boolean },
+) {
   const s = await snapshot(k)
   if (s.stop) throw Error(s.stop)
   if (t.pair.id !== k.pair.id) throw Error('Market changed.')
   const access = await checkAccess(k)
   const until = prior?.until ?? s.block.timestamp + 300n
   if (until <= s.block.timestamp) throw Error('Quote expired. Check again.')
-  const { source, limited } = prior ?? (await best(s, k, t, until))
-  if (prior) {
-    if (!(await admitted(s, k, source.owner))) throw Error('Lender eligibility changed. Check again.')
-    const [rule, fits] = await Promise.all([
-      s.read<{ maxInitLtvBps: number }>('getLenderIntent', source.owner, s.loan, s.pledge, source.slot),
-      collateralCheck(s, t),
-    ])
-    if (!(await fits(rule.maxInitLtvBps))) throw Error('Collateral limits changed. Review again.')
-  }
-  const args = instantArgs(t, source, until)
-  const [preview, allowance, ltv, [limit, gasLimit], [maxSources, maxFills]] = await Promise.all([
-    s.read<Preview>('previewBorrowInstant', ...args, k.account),
+  const [allowance, ltv, [limit, gasLimit], [maxSources, maxFills]] = await Promise.all([
     s.client.readContract({
       address: s.pledge,
       abi: erc20Abi,
@@ -224,33 +433,85 @@ export async function quoteInstant(k: Key, t: Terms, prior?: { source: Source; u
     s.read<bigint[]>('getInstantFillLimit'),
     s.read<bigint[]>('getInstantSourceLimit'),
   ])
-  const q = fullQuote(t, preview)
-  if (!q || !limit || !maxSources || !maxFills) throw Error('The full amount is unavailable. Check again.')
-  if (access.pledge < q.wallet) throw Error('Insufficient wallet collateral after available vault funds.')
-  const [mask, band] = await s.read<[number, { outside: boolean }]>(
-    'rateWarnings',
-    s.loan,
-    BigInt(t.days),
-    BigInt(q.rate),
-  )
-  if (Boolean(mask) !== band.outside) throw Error('Rate warning unavailable.')
-  const fee = fees(t.amount, t.days, access.fee!)
-  const interest = (t.amount * BigInt(q.rate * t.days)) / 3650000n
-  const digest = json([q, source.owner, source.slot, fee, ltv, mask, band, access.gate, gasLimit])
+  if (!limit || !maxSources || !maxFills) throw Error('Instant borrowing is unavailable.')
+  await collateralCheck(s, t)
+  // During discovery an unusable offer must not hide the next affordable
+  // route. After review only revalidate the exact sources the user saw.
+  const routes = prior ? [prior] : await ranked(s, k, t, until, access.fee!)
+  if (!routes.length)
+    throw Error('No full instant quote found within the search limits. Try direct offers or Set rate.')
+  const checked = await firstVerified(routes, async ({ sources, fills, limited }) => {
+    const q = await previewPlan(
+      s,
+      k,
+      t,
+      sources,
+      fills.map((f) => f.amount),
+      until,
+      access.fee!,
+    )
+    if (!q) throw Error('The full amount is unavailable. Check again.')
+    if (access.pledge < q.wallet) throw Error('Insufficient wallet collateral after available vault funds.')
+    const warnings = await Promise.all(
+      q.fills.map((f) =>
+        s.read<[number, { outside: boolean }]>('rateWarnings', s.loan, BigInt(t.days), f.rateBps),
+      ),
+    )
+    if (warnings.some(([mask, band]) => Boolean(mask) !== band.outside)) throw Error('Rate warning unavailable.')
+    const index = sources.length === 2 ? sources.findIndex((x) => x.offerId) : -1
+    let direct
+    if (index >= 0) {
+      const take = t.orders!.find((o) => BigInt(o.id) === sources[index].offerId)!
+      const { review, offer } = await prepare(
+        {
+          pair: t.pair,
+          take,
+          lend: false,
+          amount: take.direct,
+          collateral: take.collateral,
+          days: take.days,
+          rate: take.rate,
+        },
+        k.account,
+        k.provider,
+      )
+      if (
+        !offer ||
+        review.stop ||
+        review.setup ||
+        review.allowance !== allowance ||
+        review.band.outside !== warnings[index][1].outside
+      )
+        throw Error('Direct order changed. Check again.')
+      direct = { review, offer, index }
+    }
+    return { sources, limited, q, warnings, direct }
+  })
+  const { sources, limited, q, warnings, direct } = checked
+  const digest = json([
+    q,
+    ltv,
+    warnings,
+    access.gate,
+    gasLimit,
+    direct?.review.digest,
+    direct?.review.gate,
+    direct?.review.cap,
+    direct?.review.warning,
+  ])
   await s.guard()
   return {
     k,
     t,
-    source,
+    direct,
+    source: sources[0],
     limited,
     until,
-    fee,
-    interest,
     allowance,
     ltv,
     digest,
     gasLimit,
-    unusual: !!mask,
+    unusual: warnings.some(([mask]) => !!mask),
     gate: access.gate,
     ...q,
   }
@@ -284,7 +545,10 @@ export async function reconcile(k: Key, progress: Progress) {
     const block = await latest()
     if ((await client.getTransactionCount({ address: k.account, blockNumber: block.number })) <= nonce)
       throw Error('Your previous loan is still pending or its receipt is unavailable. Check again later.')
-    progress('The transaction nonce was used. Inspect your wallet and Portfolio before opening another loan.', hash)
+    progress(
+      'The transaction nonce was used. Inspect your wallet and Portfolio before opening another loan.',
+      hash,
+    )
   }
   await guard()
   record.clear(hash)
@@ -292,7 +556,7 @@ export async function reconcile(k: Key, progress: Progress) {
 }
 
 export async function executeInstant(q: InstantQuote, ack: boolean, progress: Progress) {
-  const { k, t, source, until } = q
+  const { k, t, until } = q
   const { account, provider } = k
   const { client, wallet, guard, latest } = clients(provider, account)
   const record = submission(account, diamond)
@@ -300,7 +564,8 @@ export async function executeInstant(q: InstantQuote, ack: boolean, progress: Pr
   if (q.unusual !== ack) throw Error('Check the rate warning.')
   async function check(approval: bigint) {
     const live = await quoteInstant(k, t, q)
-    if (q.digest !== live.digest || live.allowance !== approval) throw Error('Quote or approval changed. Review again.')
+    if (q.digest !== live.digest || live.allowance !== approval)
+      throw Error('Quote or approval changed. Review again.')
   }
   await check(q.allowance)
   if (q.allowance !== q.wallet) {
@@ -308,25 +573,59 @@ export async function executeInstant(q: InstantQuote, ack: boolean, progress: Pr
     await sender(account, provider, progress)('approve', [diamond, q.wallet], assets[k.pair.pledge])
     await check(q.wallet)
   }
-  // One exact source, one full principal and no higher rate than the reviewed quote.
-  const tx = {
-    account,
-    address: diamond,
-    abi: instant as Abi,
-    functionName: 'borrowInstant',
-    args: instantArgs({ ...t, apr: q.rate }, source, until, ack),
-  }
-  progress('Checking the complete loan…')
+  const calls = q.fills.map((f, i) =>
+    instantArgs(
+      { ...t, amount: f.amount, collateral: f.collateral, apr: Number(f.rateBps) },
+      q.sources[i],
+      until,
+      ack,
+    ),
+  )
+  const multi = calls.length > 1
+  const signed = q.direct && acceptanceData(await signAcceptance(q.direct.review, q.direct.offer, until, progress))
+  if (signed) await check(q.wallet)
+  const tx = multi
+    ? {
+        account,
+        address: diamond,
+        abi: batchAbi as Abi,
+        functionName: 'multicall',
+        args: [
+          strictCalls(
+            calls.map((args, i) =>
+              signed && i === q.direct?.index
+                ? signed
+                : encodeFunctionData({ abi: instant as Abi, functionName: 'borrowInstant', args }),
+            ),
+          ),
+        ],
+      }
+    : { account, address: diamond, abi: instant as Abi, functionName: 'borrowInstant', args: calls[0] }
+  progress('Checking the complete route…')
   const block = await latest()
   const gas = routeGas(await client.estimateContractGas(tx), block.gasLimit)
-  if (gas > q.gasLimit) throw Error('The loan exceeds the instant gas limit.')
+  if (gas > q.gasLimit) throw Error('The route exceeds the instant gas limit.')
   const { request, result } = await client.simulateContract({ ...tx, gas })
-  const [, fills] = result as [bigint, Fill[]]
+  const simulated = multi
+    ? (result as { success: boolean; returnData: Hex }[]).map((r, i) => {
+        if (!r.success) throw Error('Could not verify the entire route.')
+        if (i === q.direct?.index) return undefined
+        return decodeFunctionResult({ abi: instant as Abi, functionName: 'borrowInstant', data: r.returnData })
+      })
+    : [result]
   if (
-    fills.length !== 1 ||
-    fills[0].amount !== t.amount ||
-    fills[0].rateBps !== BigInt(q.rate) ||
-    fills[0].collateral !== t.collateral
+    simulated.length !== calls.length ||
+    simulated.some((r, i) => {
+      if (i === q.direct?.index) return false
+      const [, fills] = r as [bigint, Fill[]]
+      const f = q.fills[i]
+      return (
+        fills.length !== 1 ||
+        fills[0].amount !== f.amount ||
+        fills[0].collateral !== f.collateral ||
+        fills[0].rateBps !== f.rateBps
+      )
+    })
   )
     throw Error('Loan changed. Check again.')
   const nonce = await client.getTransactionCount({ address: account, blockTag: 'latest' })
@@ -354,21 +653,62 @@ export async function executeInstant(q: InstantQuote, ack: boolean, progress: Pr
     ]),
     logs: r.logs,
   }).filter((e) => isAddressEqual(e.address, diamond))
-  const loan = events.find((e) => e.eventName === 'InstantLoanOpened')?.args
-  const summary = events.find((e) => e.eventName === 'InstantBorrowed')?.args
+  const loans = events.filter((e) => e.eventName === 'InstantLoanOpened').map((e) => e.args)
+  const summaries = events.filter((e) => e.eventName === 'InstantBorrowed').map((e) => e.args)
+  let fromWallet = summaries.reduce((sum, r) => sum + r.fromWallet, 0n)
+  if (q.direct) {
+    const { index, offer } = q.direct
+    const accepted = parseEventLogs({
+      abi: parseAbi([
+        'event OfferAccepted(uint256 indexed offerId,address indexed acceptor,uint256 loanId,uint256 matchAmount,uint256 newAmountFilled,bool newAccepted)',
+      ]),
+      logs: r.logs,
+    }).filter(
+      (e) =>
+        isAddressEqual(e.address, diamond) &&
+        e.args.offerId === offer.id &&
+        isAddressEqual(e.args.acceptor, account),
+    )
+    const f = q.fills[index]
+    if (accepted.length !== 1 || accepted[0].args.matchAmount !== f.amount)
+      throw Error('Check the accepted order in Portfolio before retrying.')
+    loans.splice(index, 0, { ...f, loanId: accepted[0].args.loanId, borrowingId: 0n })
+    fromWallet += f.collateral
+  }
   if (
-    !loan?.loanId ||
-    !summary ||
-    !isAddressEqual(summary.borrower, account) ||
-    summary.borrowingId !== loan.borrowingId ||
-    summary.totalBorrowed !== t.amount ||
-    loan.amount !== t.amount ||
-    summary.loansOpened !== 1n ||
-    loan.rateBps > BigInt(q.rate) ||
-    loan.collateral !== t.collateral
+    loans.length !== calls.length ||
+    summaries.length !== 1 ||
+    new Set(loans.map((l) => l.loanId)).size !== calls.length ||
+    fromWallet > q.wallet ||
+    loans.some((l, i) => {
+      if (i === q.direct?.index) return !l.loanId
+      const r = summaries[0],
+        f = q.fills[i]
+      return (
+        !l.loanId ||
+        !isAddressEqual(r.borrower, account) ||
+        !isAddressEqual(r.lendingAsset, assets[t.pair.coin]) ||
+        !isAddressEqual(r.collateralAsset, assets[t.pair.pledge]) ||
+        l.borrowingId !== r.borrowingId ||
+        r.loansOpened !== 1n ||
+        r.totalBorrowed !== f.amount ||
+        l.amount !== f.amount ||
+        l.rateBps > f.rateBps ||
+        l.collateral !== f.collateral ||
+        r.collateralLocked !== f.collateral
+      )
+    })
   )
-    throw Error('Transaction mined. Verify the loan in Portfolio before retrying.')
+    throw Error('Transaction mined. Verify the loans in Portfolio before retrying.')
   record.clear(hash)
-  confirmed(account, diamond, hash, r, 'borrowInstant', loan.loanId)
-  return { ...loan, fromWallet: summary.fromWallet }
+  confirmed(
+    account,
+    diamond,
+    hash,
+    r,
+    'borrowInstant',
+    loans.map((l) => l.loanId),
+    q.sources.flatMap((x) => (x.offerId ? [x.offerId] : [])),
+  )
+  return { ...loans[0], loans, fromWallet, collateral: t.collateral }
 }

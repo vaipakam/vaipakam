@@ -33,7 +33,7 @@ The runner starts a loopback-only Anvil. Allow up to ten minutes per local RPC c
 | Refinancing | Enable a rate cap, post a five-day request, sign the single-use payoff and fund it from the other lender. Check that the original closes and the replacement keeps principal and collateral at 4.5%. |
 | Protected withdrawal | Sign and register a recovery proof. Enable the minimum delay and queue 10 mUSDC. The wallet stays unchanged until release. Early and repeated releases must fail. |
 | Instant borrowing | Restore the initial block. Reject mock mWETH and incompatible quotes. Create a 45% LTV rule against canonical WETH, opt in and borrow 100 mUSDC for three days at 5.5%. Check lender exposure and revoke instant access. |
-| Collateral top-up | Reserve 0.03 WETH and set a 1.4 trigger and 1.6 target. Check no action when healthy. Drop the local ETH price by 30%, run the instruction and reconcile the reserve debit against added collateral. Restore the branch before repayment. |
+| Collateral top-up | Reserve one wei of WETH, set a 1.4 trigger and 1.6 target and fund the calculated shortfall from the wallet. Confirm zero gap and check no action when healthy. Drop the local ETH price by 30%, run the instruction and reconcile the reserve debit against added collateral. Restore the branch before repayment. |
 | Reinvestment and repayment | Enable reinvestment. Repay 20 mUSDC and then the remainder. Call the keeper's roll function from a non-owner account. Verify returned principal in the lending balance, claim WETH to the borrower wallet and restore the fork. |
 
 Keep the pinned block when reproducing a regression. Add a separate fixture when a new deployment changes contracts. A fork cannot establish live indexing, cross-device notifications or ongoing keeper health.
@@ -135,7 +135,7 @@ The browser suite checks populated market history at 320 and 390 pixels in oppos
 
 ### Borrowing repayments
 
-On the fork, gather two direct loans under one borrowing. Check that cancel submits nothing, only one reminder appears and both loan statuses change after one approval and one strict repayment. Keep different borrowings separate. Incomplete membership must preserve individual loan controls. Verify that missing payoff data is never shown as zero.
+On the fork, gather two direct loans under one borrowing. Check that cancel submits nothing, only one reminder appears and both loan statuses change after one approval and one strict repayment. Keep different borrowings separate. Incomplete membership must preserve individual loan controls. Wait for the last active card to disappear and verify that the repayment confirmation stays open until dismissed. Verify that missing payoff data is never shown as zero.
 
 ### Direct routing
 
@@ -155,3 +155,9 @@ Keep new permissions off until a reviewed deployment and fork coverage exist. In
 ### Grouped alert details
 
 In Alerts, verify that one borrowing reminder lists both loan numbers and their combined principal. Review opens only the earliest part. Follow the Portfolio link to manage the entire borrowing. Check 11 units at 4.90% plus 13 at 5.10% shows 5.01% weighted APR as in the route preview. An ungrouped loan must keep its own reminder.
+
+### Assisted funding regression
+
+- Compare complete costs before breaking ties by Auto-lend. Reject missing collateral, a guarded, immature, below-minimum or exhausted posted offer, a stale mixed order with a valid alternative, a repeated source, skipped fills and an APR above the cap. Check that a shorter pro-rata order competes with a slot on the fork. Pair one signed direct acceptance with one instant slot. Verify both loans from the same receipt, plus the order refresh. Two independent instant calls exceeded the Base Sepolia transaction ceiling on the historical fork. Revert the isolated branch before continuing the single-slot journey.
+- On Portfolio check one estimate per verified borrowing. A zero wallet cannot prefill funds. A smaller wallet can only prepare a partial deposit with the residual shown. Verify the exact target deposit on the fork, then test the price drop independently of the manual funding step.
+- Keep the individual repayment controls, the earliest reminder listing every part and the separate grouped repayment regression. An atomic purchase alone does not prove that loans share a borrowing.

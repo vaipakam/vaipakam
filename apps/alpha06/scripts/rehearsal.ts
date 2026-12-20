@@ -10,7 +10,20 @@ import { baseSepolia } from 'viem/chains'
 import { assets, pairs } from '../src/model.ts'
 import { automatic, previewAuto, sendAuto } from '../src/automatic.ts'
 import { previewClaims, submitClaims } from '../src/claimBatch.ts'
-import { diamond, inventory, inspect, pay, sender } from '../src/protocol.ts'
+import {
+  prepare,
+  execute,
+  walletTerms,
+  signTerms,
+  marketAccess,
+  enableAccess,
+  recentOffers,
+  diamond,
+  inventory,
+  inspect,
+  pay,
+  sender,
+} from '../src/protocol.ts'
 import { availability, permission, changePermission, quoteInstant, executeInstant } from '../src/instant.ts'
 export async function run(url: string, browser?: Visit) {
   // A cold gas estimate can require hundreds of sequential archive reads.
@@ -64,9 +77,16 @@ export async function run(url: string, browser?: Visit) {
       assert.ok(await call('evm_revert', [saved]))
     }
   }
+  // A wallet remembers confirmed block heights even across local snapshot restores.
+  async function restore(height: unknown) {
+    const tip = await c.getBlock({ blockTag: 'latest' })
+    assert.ok(await call('evm_revert', [height]))
+    const base = await c.getBlock({ blockTag: 'latest' })
+    if (tip.number > base.number) await call('anvil_mine', ['0x' + (tip.number - base.number).toString(16), '0xa'])
+  }
   const fresh = await call('evm_snapshot')
   await direct(accounts, connect, visit)
-  if (!(await call('evm_revert', [fresh]))) throw Error('Restore failed')
+  await restore(fresh)
 
   const weth = () =>
     c.readContract({ address: assets.WETH, abi: erc20Abi, functionName: 'balanceOf', args: [borrower] })
@@ -98,7 +118,13 @@ export async function run(url: string, browser?: Visit) {
   await call('evm_mine')
   const b = await connect(borrower)
   const hash = await call('eth_sendTransaction', [
-    { from: borrower, to: assets.WETH, value: '0x' + t.collateral.toString(16), data: '0xd0e30db0', gas: '0x20000' },
+    {
+      from: borrower,
+      to: assets.WETH,
+      value: '0x' + t.collateral.toString(16),
+      data: '0xd0e30db0',
+      gas: '0x20000',
+    },
   ])
   if ((await c.waitForTransactionReceipt({ hash })).status !== 'success') throw Error('WETH wrap failed')
   console.log('Collateral wrapped')
@@ -112,6 +138,60 @@ export async function run(url: string, browser?: Visit) {
     }
     if (!refused) throw Error('Incompatible instant request accepted')
   }
+  const mixed = await call('evm_snapshot')
+  const taker = await connect(accounts[1])
+  const agreement = await walletTerms(taker.account, taker.provider)
+  assert.equal(agreement.kind, 'required')
+  await signTerms(agreement, console.log)
+  const market = await marketAccess(pair, taker.account, taker.provider)
+  if (market.access.setup) await enableAccess(market, console.log)
+  const maker = await connect(accounts[0])
+  const terms = await walletTerms(maker.account, maker.provider)
+  assert.equal(terms.kind, 'required')
+  await signTerms(terms, console.log)
+  const access = await marketAccess(pair, maker.account, maker.provider)
+  if (access.access.setup) await enableAccess(access, console.log)
+  await sender(maker.account, maker.provider, console.log)(
+    'mint',
+    [maker.account, t.amount],
+    assets.mUSDC,
+    parseAbi(['function mint(address,uint256)']),
+  )
+  const { review: posted } = await prepare({ ...t, lend: true, rate: 500, days: 3 }, maker.account, maker.provider)
+  await execute(posted, console.log, false, posted.band.outside)
+  await call('anvil_mine', ['0x4', '0xa'])
+  const book = await recentOffers(borrower, b.provider, pair, [])
+  const offer = [...book.snapshot.orders.values()].find(
+    (o) => o?.owner.toLowerCase() === maker.account.toLowerCase(),
+  )
+  assert.ok(offer)
+  const shorter = await quoteInstant(b, { ...t, days: 2, orders: [offer] })
+  assert.equal(shorter.source.offerId, BigInt(offer.id))
+  assert.equal(shorter.rate, 500)
+  await call('eth_sendTransaction', [
+    {
+      from: taker.account,
+      to: assets.WETH,
+      value: '0x' + (2n * t.collateral).toString(16),
+      data: '0xd0e30db0',
+      gas: '0x20000',
+    },
+  ])
+  const route = await quoteInstant(taker, {
+    ...t,
+    amount: t.amount * 2n,
+    collateral: t.collateral * 2n,
+    orders: [offer],
+  })
+  assert.equal(route.apr, 525)
+  assert.equal(route.sources.length, 2)
+  assert.equal(route.sources[1].slot, 7)
+  await visit('mixed', taker, { orders: [offer] })
+  const opened = await executeInstant(route, route.unusual, console.log)
+  assert.equal(opened.loans.length, 2)
+  for (const l of opened.loans) assert.equal(l.amount, t.amount)
+  console.log('Mixed route verified')
+  await restore(mixed)
   const q = await quoteInstant(b, t)
   console.log('Preview', q.rate, q.wallet, q.vault, q.unusual)
   if (q.rate !== 550 || q.wallet !== t.collateral || q.source.slot !== 7) throw Error('Quote mismatch')
@@ -136,7 +216,7 @@ export async function run(url: string, browser?: Visit) {
   await visit('repay', b, { id: position.id })
   await visit('payoff', b, { id: position.id })
   const branch = await call('evm_snapshot')
-  await topUp(position)
+  await topUp(position, visit)
   const tip = await c.getBlock({ blockTag: 'latest' })
   assert.ok(await call('evm_revert', [branch]))
   // The wallet remembers confirmed blocks even after a local snapshot rollback.

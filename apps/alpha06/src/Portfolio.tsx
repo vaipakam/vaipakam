@@ -255,6 +255,12 @@ export function Portfolio({
                                 ? 'Fallback pending'
                                 : 'Other settlement'}
                           <Health l={l} />
+                          {l.estimate && (
+                            <small>
+                              Borrowing #{String(l.reserveGroup)} · Shared collateral target ≈ {exact(l.estimate.target)}{' '}
+                              {l.pair.pledge} · Short by {exact(l.estimate.gap)} {l.pair.pledge}
+                            </small>
+                          )}
                           {l.status === 0 && (
                             <button onClick={() => automate(l)}>{l.borrower ? 'Automate' : 'Renewal'}</button>
                           )}

@@ -84,3 +84,8 @@ export function stressedHealth(hf?: bigint) {
   if (hf === undefined || hf < 0n || hf > 100n * 10n ** 18n) return
   return (hf * 9n) / 10n
 }
+
+export function refill(gap: bigint, wallet: bigint) {
+  const deposit = gap < wallet ? gap : wallet
+  return { deposit, remaining: gap - deposit }
+}

@@ -209,12 +209,21 @@ export function Alerts({
 }
 export function Insights({ items, select }: { items: Snapshot; select: (l: Holding) => void }) {
   const active = items.loans.filter((l) => outstanding(l.status))
-  const days = repaymentDays(active)
-  if (!active.length) return null
+  // The receipt refresh can close the final loan before its confirmation paints.
+  // Keep the review mounted until dismissed even when its card disappears.
   return (
     <>
-      <h2 className="section">Open loans</h2>
+      {!!active.length && <h2 className="section">Open loans</h2>}
       <BorrowingCards loans={active} time={items.time} select={select} />
+      {!!active.length && <LoanSummary active={active} items={items} />}
+    </>
+  )
+}
+
+function LoanSummary({ active, items }: { active: Holding[]; items: Snapshot }) {
+  const days = repaymentDays(active)
+  return (
+    <>
       {!!days.length && (
         <details className="panel pad">
           <summary>
