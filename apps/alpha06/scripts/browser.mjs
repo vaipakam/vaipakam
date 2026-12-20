@@ -485,7 +485,7 @@ export async function visit(
         assert.equal(tx.length, 2)
       },
       async claim() {
-        await page.locator('header .bellBadge').waitFor()
+        await page.locator('header .bellBadge').waitFor({ timeout: 600000 })
         await checkIcons()
         await click(/Review (all claims|first )/)
         await dialog.locator('.claimRow input:checked').first().waitFor()
@@ -613,10 +613,17 @@ export async function visit(
         await agree('Borrow now')
         await see(/Loans #.*opened/)
         assert.equal(tx.length, 2)
+        await click('Group both loans', dialog)
+        await see(/Loans grouped/, dialog)
+        assert.equal(tx.length, 3)
       },
       async shortfall() {
         await mobile()
-        await click('Automate', loanRow())
+        // The first portfolio read can hydrate many positions on a cold archive fork.
+        // Wait for the exact loan before starting the normal interaction timeout.
+        const automate = btn('Automate', loanRow())
+        await automate.waitFor({ timeout: 600000 })
+        await automate.click()
         await see(/Shared target/, dialog)
         await click('Prepare collateral deposit', dialog)
         const amount = dialog.locator('input[inputmode=decimal]')

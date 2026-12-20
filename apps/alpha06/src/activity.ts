@@ -57,6 +57,7 @@ const titles: Record<string, string> = {
   CollateralAdded: 'Collateral added',
   BorrowerFundsClaimed: 'Borrower funds claimed',
   LenderFundsClaimed: 'Lender funds claimed',
+  BorrowingLoanAdded: 'Loan added to borrowing',
   BorrowingReserveFunded: 'Reserve funded',
   RepaymentLegsFromReserve: 'Repayment from reserve',
   BorrowingReserveWithdrawn: 'Reserve released',

@@ -16,6 +16,7 @@ const names: Record<string, string> = {
   createOffer: 'Order posted',
   borrowInstant: 'Instant loan opened',
   setInstantSlot: 'Instant lending updated',
+  gather: 'Loan grouping requested',
   repayGroup: 'Borrowing parts repaid',
   atomicBorrow: 'All loans opened',
   acceptOffer: 'Order accepted',
@@ -68,7 +69,12 @@ export function confirmed(
   const change: Change | undefined =
     typeof id === 'bigint' && (order || loan) ? { kind: order ? 'order' : 'loan', id } : undefined
   const title = Object.hasOwn(names, method)
-    ? names[method] + (typeof id === 'bigint' ? (order ? ' · Order #' : ' · Loan #') + id : '')
+    ? names[method] +
+      (method === 'gather'
+        ? ' · Borrowing #' + String(id)
+        : typeof id === 'bigint'
+          ? (order ? ' · Order #' : ' · Loan #') + id
+          : '')
     : 'Protocol transaction'
   const changes: Change[] =
     (method === 'atomicBorrow' || method === 'repayGroup' || method === 'borrowInstant') && Array.isArray(id)
