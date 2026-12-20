@@ -16,6 +16,11 @@ the accept's gate reads; every code is 0 while the gate is off. The admission
 and the opening verdict are the ones the opening runs. An admission refusal
 (the basket switch off, a leg without a price, the wrong basket shape) comes
 back as the refusal, with power and health factor 0, not as a failed read.
+A read that runs short of gas is not a refusal: it fails by name, so the
+answer never depends on how much gas the caller gave it. When the verdict is
+clear, each leg is also checked against the lowest liquidation line the
+borrower accepts for it, the same check the opening makes when it records the
+legs, and the first leg below its bound comes back as that refusal.
 
 It does not check the acceptor's signature or nonce, whether the offer is
 still open, or the funding, and it says so. An offer that does not take a

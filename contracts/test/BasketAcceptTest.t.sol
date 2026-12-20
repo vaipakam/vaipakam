@@ -397,6 +397,26 @@ contract BasketAcceptTest is SetupTest {
         assertEq(p.healthFactor, 0);
     }
 
+    /// @notice A leg bound above the leg's line, which the opening refuses
+    ///         at the stamp ({test_legLineBelowBorrowerBoundRefused}), comes
+    ///         back as that refusal; the verdict's figures are kept.
+    function test_previewNamesTheLineBound() public {
+        uint256 offerId = _postLender();
+        LibBasketAcceptTerms.CollateralLeg[] memory legs = _twoLegs();
+        legs[1].minLineBps = 10_000;
+        BasketLoanFacet.BasketAcceptPreview memory p = _preview(offerId, legs);
+        assertEq(bytes4(p.refusal), BasketFacet.BasketLegLineBelowBound.selector);
+        (address asset,, uint256 bound) = abi.decode(_args(p.refusal), (address, uint256, uint256));
+        assertEq(asset, legC);
+        assertEq(bound, 10_000);
+        assertGt(p.healthFactor, 0);
+    }
+
+    function _args(bytes memory r) internal pure returns (bytes memory a) {
+        a = new bytes(r.length - 4);
+        for (uint256 i; i < a.length; ++i) a[i] = r[i + 4];
+    }
+
     /// @notice A leg the offer does not allow refuses by the accept's own
     ///         error; an offer that is not a basket refuses by name.
     function test_previewRefusesWhatTheAcceptRefuses() public {

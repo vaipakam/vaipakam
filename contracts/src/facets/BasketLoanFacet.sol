@@ -17,6 +17,8 @@ import {CadenceAdmissionFacet} from "./CadenceAdmissionFacet.sol";
 import {LibRiskAccess} from "../libraries/LibRiskAccess.sol";
 import {LibOfferRefund} from "../libraries/LibOfferRefund.sol";
 import {LibBasketAcceptTerms} from "../libraries/LibBasketAcceptTerms.sol";
+import {LibPriceRead} from "../libraries/LibPriceRead.sol";
+import {LibCollateralStamp} from "../libraries/LibCollateralStamp.sol";
 
 /**
  * @title  BasketLoanFacet
@@ -257,7 +259,12 @@ contract BasketLoanFacet is IVaipakamErrors {
      *         opening runs, with each leg's opening cap as the opening sets
      *         it. An admission refusal (switch off, a leg not priced, the
      *         basket's shape) is returned in `refusal` in place of the
-     *         verdict, with power and health factor 0. The principal is the
+     *         verdict, with power and health factor 0; an admission read short
+     *         of gas reverts by name instead (PRC-041). When the verdict is
+     *         clear, each leg's line bound is checked as the opening stamps
+     *         it, and the first leg below its bound is returned in `refusal`
+     *         as `BasketLegLineBelowBound`, with the verdict's power and
+     *         health factor kept. The principal is the
      *         one a direct accept opens at (a lender's `amountMax`, a
      *         borrower's `amount`). Not checked here: the acceptor's
      *         signature and nonce, the offer being open, funding, and the
@@ -302,8 +309,12 @@ contract BasketLoanFacet is IVaipakamErrors {
                 p.acceptorBlock[i] = LibRiskAccess.previewActorBlock(s, acceptor, pair);
             }
         }
-        try BasketFacet(address(this)).requireBasketLegsAdmitted(_asPosted(composed), offer.lendingAsset, false) {}
-        catch (bytes memory r) {
+        // A read short of gas reverts by name (PRC-041), never reads as an
+        // admission refusal.
+        (bool admitted, bytes memory r) = LibPriceRead.trySelfRead(
+            abi.encodeCall(BasketFacet.requireBasketLegsAdmitted, (_asPosted(composed), offer.lendingAsset, false))
+        );
+        if (!admitted) {
             p.refusal = r;
             return p;
         }
@@ -315,6 +326,23 @@ contract BasketLoanFacet is IVaipakamErrors {
             offer.lendingAsset,
             offer.offerType == LibVaipakam.OfferType.Lender ? offer.amountMax : offer.amount
         );
+        if (p.refusal.length == 0) p.refusal = _lineBoundRefusal(composed);
+    }
+
+    /// @dev The opening's per-leg line bound (BasketFacet.stampBasketLegs,
+    ///      #4475, PRC-625): each leg's line is its live tier's liquidation
+    ///      line, which must not be below the borrower's bound for it. The
+    ///      first leg that fails, as the stamp would refuse it; empty if none.
+    function _lineBoundRefusal(LibVaipakam.BasketLeg[] memory legs) private view returns (bytes memory) {
+        for (uint256 i; i < legs.length; ++i) {
+            uint16 line = uint16(LibVaipakam.cfgTierLiquidationLtvBps(LibCollateralStamp.effectiveTier(legs[i].asset)));
+            if (line < legs[i].minLineBps) {
+                return abi.encodeWithSelector(
+                    BasketFacet.BasketLegLineBelowBound.selector, legs[i].asset, line, legs[i].minLineBps
+                );
+            }
+        }
+        return "";
     }
 
     /// @dev The loan's legs from the offer's record and the acceptor's side.
