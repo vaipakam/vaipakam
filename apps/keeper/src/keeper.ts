@@ -908,6 +908,7 @@ export const PASS_ARMING_FLAGS = [
   'EXPIRED_TEARDOWN_ENABLED',
   'VAULT_BEACON_UPKEEP_ENABLED',
   'KEEPER_FEE_BALANCE_ALERT_ENABLED',
+  'OPS_STATUS_ENABLED',
   'SANCTIONS_FRESHNESS_ALERT_ENABLED',
   'PRICE_CHECKPOINT_ENABLED',
   'RATE_REFERENCE_UPDATE_ENABLED',
@@ -933,6 +934,10 @@ export const PASS_ARMING_FLAGS = [
   'PLEDGE_SHORT_ALERT_ENABLED',
   'PLEDGE_COUNT_ENABLED',
   'MATCH_AVAILABILITY_ENABLED',
+  // Read by a pass for one of its steps: the confidence reading sends
+  // (liquidityConfidence) and the liquidator's sender pool (#4783).
+  'CONFIDENCE_READING_ENABLED',
+  'SENDER_POOL_ENABLED',
 ] as const;
 
 /** One of {@link PASS_ARMING_FLAGS}. The list is a runtime value so a reader

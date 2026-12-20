@@ -24,6 +24,11 @@
  * (#4190) the same way (`autoPauseHost.ts`). No mode starts with another
  * mode's key in its environment.
  *
+ * `--readiness` runs the standby readiness check once and exits (#4795,
+ * `readinessHost.ts`; started by `vaipakam-keeper-readiness.timer` with the
+ * keeper's env file); `--status` prints the private operator status once.
+ * Neither claims the lease nor signs anything.
+ *
  * `--check` loads everything, reports the configuration it would run with,
  * and exits 0 without starting the clock or touching the database. CI runs
  * each new bundle this way before publishing it, and the machine's updater
@@ -41,6 +46,8 @@ import { buildHostEnv } from './hostEnv';
 import { createHostLeaseRenewal, createHostTick } from './hostTick';
 import { createTickRunner, minuteFloor, msUntilNextMinute } from './scheduler';
 import { RELAYER_KEY, createRelayerLeaseRenewal, createRelayerTick, relayerArmed, relayerEnvRefusal } from './safetyRelayerHost';
+import { parseUpdateRecord, setUpdateRecordReader } from '../src/machineStatus';
+import { runReadiness, runStatus } from './readinessHost';
 import { AUTO_PAUSE_KEY, autoPauseEnvRefusal, autoPauseStartLines, createAutoPauseLeaseRenewal, createAutoPauseTick } from './autoPauseHost';
 
 function log(line: string): void {
@@ -62,10 +69,18 @@ function readBuild(): string {
   }
 }
 
+/**
+ * #4795 — where the updater records its last run: the update unit's
+ * `ExecStopPost` writes `<unix seconds> <result> <exit status>` here, world
+ * readable, beside the releases (update.sh's ROOT). Read fresh each time.
+ */
+const UPDATE_STATUS_FILE = '/opt/vaipakam-keeper/update-status';
+
 function main(): void {
   if (process.argv.includes('--safety-relayer')) return relayerMain();
   if (process.argv.includes('--auto-pause')) return autoPauseMain();
   setKeeperBuild(readBuild());
+  setUpdateRecordReader(() => parseUpdateRecord(readFileSync(UPDATE_STATUS_FILE, 'utf8')));
   for (const [other, what] of [
     [RELAYER_KEY, 'relayer'],
     [AUTO_PAUSE_KEY, 'auto-pause watcher'],
@@ -75,6 +90,18 @@ function main(): void {
       log(`[keeper-host] ${other} is set in the keeper's environment; the keeper never holds the ${what} key. Not starting.`);
       process.exit(1);
     }
+  }
+  if (process.argv.includes('--readiness') || process.argv.includes('--status')) {
+    // #4795 — one run, then exit. Never the clock, never the lease.
+    const run = process.argv.includes('--readiness') ? runReadiness : runStatus;
+    void run({ vars: () => process.env, log }).then(
+      (code) => process.exit(code),
+      (err: unknown) => {
+        log(`[keeper-host] ${process.argv.includes('--readiness') ? 'readiness' : 'status'} failed: ${err instanceof Error ? err.message : String(err)}`);
+        process.exit(1);
+      },
+    );
+    return;
   }
   log(`[keeper-host] build: ${keeperBuild()}`);
   const { env, missingD1, refusedD1 } = buildHostEnv(process.env);

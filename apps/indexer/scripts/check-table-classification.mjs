@@ -478,6 +478,14 @@ export const CLASSIFICATION = {
       'migration 0014), cleared WITH match_availability_episode; an empty table only under-states a past week\'s ' +
       'skipped count in an ops report',
   },
+  keeper_machine: {
+    class: 'replay-derived',
+    reason:
+      'one status row per keeper machine (#4795), keeper-PRIVATE (keeper migration 0024): its role at its ' +
+      'last tick, build, signer, last update and readiness. Each machine rewrites its own row on every tick, ' +
+      'update and readiness run, so an empty table refills by itself; nothing acts on it but the status ' +
+      'report and the ops alerts, and the lease, not this row, decides which machine runs',
+  },
   keeper_pass_run: {
     class: 'replay-derived',
     reason:

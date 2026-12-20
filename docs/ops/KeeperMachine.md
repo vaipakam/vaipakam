@@ -709,6 +709,55 @@ transaction in `keeper_auto_pause_send`.
 To stop it, `systemctl disable --now vaipakam-auto-pause`. Stopping it
 lifts no pause it sent: a window ends by itself.
 
+## 4d. Machine status and the standby readiness check (#4795)
+
+What each keeper machine is doing, for the operator only. Nothing here is
+public: the rows name a machine by its `KEEPER_RUNNER_ID`, never by host name
+or address, and live in the keeper's private database (`keeper_machine`,
+migration 0024). The public `/health/keeper` stays posture and build only.
+
+- **`OPS_STATUS_ENABLED=true`** in `keeper.env` on every machine that may hold
+  the lease. Each tick records that machine's row: lease holder or declined
+  (naming the holder), the build, the address it signs with and the updater's
+  last run. The lease holder raises an ops alert for a standby that is not
+  ready or has stopped reporting, and for a machine whose updater failed or
+  has not finished a run for 15 minutes. A sent alert means Telegram accepted
+  it, not that anyone read it: check the operator chat by hand after any
+  change to the alert settings.
+- **The updater's record.** Each run of `vaipakam-keeper-update.service`
+  writes `<unix seconds> <result> <exit status>` to
+  `/opt/vaipakam-keeper/update-status` (`ExecStopPost`), success or not.
+- **The standby readiness check**, on the standby only:
+  1. Set `STANDBY_READINESS_ENABLED=true` in the standby's `keeper.env`.
+  2. `sudo systemctl enable --now vaipakam-keeper-readiness.timer`.
+  3. `journalctl -u vaipakam-keeper-readiness -n 5` shows `READY` or `NOT
+     READY` with every reason.
+
+  Every 5 minutes it confirms the schemas, reads the lease (it never claims
+  or renews it), checks the key derives to the address the holder recorded,
+  asks each network's RPC for its chain id, checks it has an RPC for every
+  network the keeper ran on in the last hour and that at least two of the
+  RPCs a takeover reads nonces from answer for each network (its own and its
+  `NONCE_CHECK_RPCS` entries; fewer and the takeover would sign nothing there),
+  that the indexer has settled on the Diamond this build names for each
+  network (else a takeover would decline every tick),
+  reads the updater's record, and
+  compares its arming switches with the ones the keeper last recorded. A
+  standby whose switches differ would take over with a different set of
+  passes armed, so that counts as not ready. When no machine holds the lease
+  (it lapses 10 minutes after the last tick), it raises an ops alert: the
+  keeper is running nowhere. It does not fail over by itself; follow "Move
+  hosts" in §6, primary first.
+- **Read it all at once:** `sudo /usr/bin/env -i /usr/local/bin/node
+  --env-file=/etc/vaipakam/keeper.env
+  /opt/vaipakam-keeper/current/keeper-host.mjs --status` prints who holds
+  the lease now (from the lease row; a machine's own row says only what it saw
+  at its last tick, so a stopped primary still reads "held the lease at its
+  last tick"), each machine's row and, per network, the last scan of that network by each pass,
+  the last send the RPC accepted, and the last skip or refusal with its reason.
+  "Last scan" means a pass ran over the network; it never says a particular
+  loan was looked at.
+
 ## 5. Start disarmed, validate, then arm
 
 The cutover. Confirm §2 first, because enabling the unit also starts it at
@@ -920,9 +969,10 @@ empty.
 
 ## 7. Not yet true
 
-- **The standby host is not yet drilled** (#4320). The fence and the takeover
-  are in place; a second machine runs only after the testnet failover drill
-  records the takeover time, the first send and a stalled pass.
+- **The standby host is not yet drilled** (#4320, #4796). The fence, the
+  takeover and the readiness check (§4d) are in place; a second machine runs
+  only after the testnet failover drill records the takeover time, the first
+  send and a stalled pass.
 - **Batch atomicity over the D1 HTTP API is unverified, and nothing relies on
   it.** Both `batch` call sites ([`apps/keeper/src/hfBandNotifications.ts`](../../apps/keeper/src/hfBandNotifications.ts)) are idempotent
   and already run as two separate batches, so a partial write leaves the same

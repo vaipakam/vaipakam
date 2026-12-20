@@ -1572,6 +1572,7 @@ DELETE FROM safety_relayer_send; \
 DELETE FROM keeper_fallback_alert; \
 DELETE FROM terms_alert_sent; \
 DELETE FROM keeper_pass_run; \
+DELETE FROM keeper_machine; \
 DELETE FROM match_availability_episode; \
 DELETE FROM match_availability_report; \
 DELETE FROM match_availability_look_week; \

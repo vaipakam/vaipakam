@@ -47,7 +47,7 @@ describe('host env template', () => {
   it('ships disarmed, with no secret filled in', () => {
     const values = Object.fromEntries(templateEntries());
     expect(values.KEEPER_ENABLED).toBe('false');
-    for (const flag of ['GRACE_DEFAULT_ENABLED', 'REWARD_REMIT_ENABLED', 'REWARD_REMIT_ACK_ENABLED', 'REWARD_COMMIT_ENABLED', 'REWARD_SANCTIONS_KEEPER_ENABLED', 'REWARD_HORIZON_HEARTBEAT_ENABLED', 'REWARD_ENTRY_SETTLE_ENABLED', 'REWARD_DAY_CLOSE_ENABLED', 'REWARD_CLOSE_OUT_ENABLED', 'REWARD_ZEROED_DAY_ENABLED', 'REWARD_DELIVERY_CONFLICT_ENABLED', 'REWARD_RETURN_TRANSPORT_ENABLED', 'REWARD_REMAINDER_RETURN_ENABLED', 'PROTOCOL_UPKEEP_ENABLED', 'PREPAY_AUTO_LIST_ENABLED', 'PROTECTED_ACCOUNT_ENABLED', 'PROTECTED_LOCK_ENABLED', 'PROTECTED_ALERTS_ENABLED', 'STANDIN_REFRESH_ENABLED', 'POSITION_UPKEEP_ENABLED', 'EXPIRED_TEARDOWN_ENABLED', 'VAULT_BEACON_UPKEEP_ENABLED', 'KEEPER_FEE_BALANCE_ALERT_ENABLED', 'SENDER_POOL_ENABLED', 'SANCTIONS_FRESHNESS_ALERT_ENABLED', 'PRICE_CHECKPOINT_ENABLED', 'RATE_REFERENCE_UPDATE_ENABLED', 'SEQUENCER_RECORD_ENABLED', 'CROSS_CHECK_READING_ENABLED', 'EXIT_RUNNER_ENABLED', 'STANDING_TOPUP_ENABLED', 'STANDING_PAYMENTS_ENABLED', 'FALLBACK_END_ENABLED', 'FALLBACK_FINISH_ENABLED', 'TERMS_ALERT_ENABLED', 'ASSET_RANKINGS_ENABLED', 'MARKET_DATA_COINGECKO_ENABLED', 'MARKET_DATA_COINPAPRIKA_ENABLED', 'MARKET_DATA_DEFILLAMA_ENABLED', 'LIQUIDITY_TIER_ENABLED', 'LIQUIDITY_TIER_ALERT_ENABLED', 'REWARD_STAGING_UPKEEP_ENABLED', 'REWARD_STAGING_UNWIND_ENABLED', 'PREPAY_SALE_SANCTIONS_SYNC_ENABLED', 'TIER_PUSH_RETRY_ENABLED', 'TIER_EXCLUSION_REFRESH_ENABLED', 'REWARD_INDEX_COMPACT_ENABLED', 'SANCTIONS_FLAG_REFRESH_ENABLED', 'PLEDGE_SHORT_ALERT_ENABLED', 'PLEDGE_COUNT_ENABLED', 'MATCH_AVAILABILITY_ENABLED', 'DISCOUNT_PATH_CHAIN_IDS']) {
+    for (const flag of ['GRACE_DEFAULT_ENABLED', 'REWARD_REMIT_ENABLED', 'REWARD_REMIT_ACK_ENABLED', 'REWARD_COMMIT_ENABLED', 'REWARD_SANCTIONS_KEEPER_ENABLED', 'REWARD_HORIZON_HEARTBEAT_ENABLED', 'REWARD_ENTRY_SETTLE_ENABLED', 'REWARD_DAY_CLOSE_ENABLED', 'REWARD_CLOSE_OUT_ENABLED', 'REWARD_ZEROED_DAY_ENABLED', 'REWARD_DELIVERY_CONFLICT_ENABLED', 'REWARD_RETURN_TRANSPORT_ENABLED', 'REWARD_REMAINDER_RETURN_ENABLED', 'PROTOCOL_UPKEEP_ENABLED', 'PREPAY_AUTO_LIST_ENABLED', 'PROTECTED_ACCOUNT_ENABLED', 'PROTECTED_LOCK_ENABLED', 'PROTECTED_ALERTS_ENABLED', 'STANDIN_REFRESH_ENABLED', 'POSITION_UPKEEP_ENABLED', 'EXPIRED_TEARDOWN_ENABLED', 'VAULT_BEACON_UPKEEP_ENABLED', 'KEEPER_FEE_BALANCE_ALERT_ENABLED', 'OPS_STATUS_ENABLED', 'STANDBY_READINESS_ENABLED', 'SENDER_POOL_ENABLED', 'SANCTIONS_FRESHNESS_ALERT_ENABLED', 'PRICE_CHECKPOINT_ENABLED', 'RATE_REFERENCE_UPDATE_ENABLED', 'SEQUENCER_RECORD_ENABLED', 'CROSS_CHECK_READING_ENABLED', 'EXIT_RUNNER_ENABLED', 'STANDING_TOPUP_ENABLED', 'STANDING_PAYMENTS_ENABLED', 'FALLBACK_END_ENABLED', 'FALLBACK_FINISH_ENABLED', 'TERMS_ALERT_ENABLED', 'ASSET_RANKINGS_ENABLED', 'MARKET_DATA_COINGECKO_ENABLED', 'MARKET_DATA_COINPAPRIKA_ENABLED', 'MARKET_DATA_DEFILLAMA_ENABLED', 'LIQUIDITY_TIER_ENABLED', 'LIQUIDITY_TIER_ALERT_ENABLED', 'REWARD_STAGING_UPKEEP_ENABLED', 'REWARD_STAGING_UNWIND_ENABLED', 'PREPAY_SALE_SANCTIONS_SYNC_ENABLED', 'TIER_PUSH_RETRY_ENABLED', 'TIER_EXCLUSION_REFRESH_ENABLED', 'REWARD_INDEX_COMPACT_ENABLED', 'SANCTIONS_FLAG_REFRESH_ENABLED', 'PLEDGE_SHORT_ALERT_ENABLED', 'PLEDGE_COUNT_ENABLED', 'MATCH_AVAILABILITY_ENABLED', 'DISCOUNT_PATH_CHAIN_IDS']) {
       expect(values[flag]).toBe('');
     }
     for (const key of [...SECRET_BINDING_KEYS, HOST_SETTINGS.apiToken, HOST_SETTINGS.accountId, 'TG_OPS_BOT_TOKEN']) {
@@ -181,8 +181,8 @@ describe('host deploy kit paths', () => {
     expect(update).toMatch(/^  -p OOMScoreAdjust=500\n  -p Nice=19 -p CPUWeight=1 -p IOWeight=1 -p IOSchedulingClass=idle$/m);
     // The slice is a kit unit that restarts the keeper when it changes, and
     // the only one an older kit may lack (installing that kit removes it).
-    expect(update).toContain('KIT_UNITS="vaipakam.slice vaipakam-keeper.service vaipakam-safety-relayer.service vaipakam-auto-pause.service vaipakam-keeper-update.service vaipakam-keeper-update.timer"');
-    expect(update).toContain('OPTIONAL_UNITS="vaipakam.slice vaipakam-safety-relayer.service vaipakam-auto-pause.service"');
+    expect(update).toContain('KIT_UNITS="vaipakam.slice vaipakam-keeper.service vaipakam-safety-relayer.service vaipakam-auto-pause.service vaipakam-keeper-update.service vaipakam-keeper-update.timer vaipakam-keeper-readiness.service vaipakam-keeper-readiness.timer"');
+    expect(update).toContain('OPTIONAL_UNITS="vaipakam.slice vaipakam-safety-relayer.service vaipakam-auto-pause.service vaipakam-keeper-readiness.service vaipakam-keeper-readiness.timer"');
     expect(update).toContain('KEEPER_UNITS="vaipakam.slice vaipakam-keeper.service vaipakam-safety-relayer.service vaipakam-auto-pause.service"');
   });
 
@@ -229,6 +229,29 @@ describe('host deploy kit paths', () => {
     expect(env).not.toMatch(/^(KEEPER_PRIVATE_KEY|SAFETY_RELAYER_PRIVATE_KEY)/m);
     expect(env).toMatch(/^AUTO_PAUSE_PRIVATE_KEY=$/m);
     expect(env).toMatch(/^AUTO_PAUSE_ENABLED=$/m);
+  });
+
+  it('runs the standby readiness check from the keeper bundle and env file, never enabled by the install or a deploy (#4795)', () => {
+    const unit = read('vaipakam-keeper-readiness.service');
+    expect(unit).toContain('LoadCredential=keeper.env:/etc/vaipakam/keeper.env');
+    expect(unit).toMatch(/^ExecStart=\/usr\/bin\/env -i \/usr\/local\/bin\/node --env-file=%d\/keeper.env \/opt\/vaipakam-keeper\/current\/keeper-host.mjs --readiness$/m);
+    expect(unit).toMatch(/^Type=oneshot$/m);
+    expect(unit).toMatch(/^DynamicUser=yes$/m);
+    expect(unit).toMatch(/^ProtectSystem=strict$/m);
+    expect(read('vaipakam-keeper-readiness.timer')).toMatch(/^OnUnitActiveSec=5min$/m);
+    for (const script of ['install.sh', 'update.sh']) {
+      expect(read(script), script).not.toMatch(/(enable|start|restart)[^\n]*vaipakam-keeper-readiness/);
+    }
+  });
+
+  it('records each updater run beside the releases, world readable, success or not (#4795)', () => {
+    const unit = read('vaipakam-keeper-update.service');
+    const line = unit.split('\n').find((l) => l.startsWith('ExecStopPost='));
+    expect(line).toBeDefined();
+    expect(line).toContain('umask 022');
+    expect(line).toContain('"$$SERVICE_RESULT" "$$EXIT_STATUS"');
+    expect(line).toContain('$(date +%%s)');
+    expect(line).toContain('mv -f /opt/vaipakam-keeper/update-status.new /opt/vaipakam-keeper/update-status');
   });
 
   it('keeps what the keeper runs root-owned, and never starts the keeper from the install', () => {
