@@ -12,12 +12,14 @@ import { useOwnRead } from '../reads/useOwnRead';
 import { useStoredValue } from '../tx/txStore';
 import { useMounted } from '../tx/useReviewRefresh';
 import { FormField } from '../ui/FormField';
-import { formatExact, formatFigureText } from '../ui/format';
+import { formatExact, formatFigureText, formatUtc } from '../ui/format';
 import { useMode } from '../../app/ModeContext';
 import { useWizard } from '../wizard/useWizard';
 import { WizardButtons, WizardProgress, WizardStep, type WizardStepDef } from '../wizard/WizardParts';
 import { firstOpenProblem } from '../wizard/wizardModel';
 import { Notice } from '../ui/Notice';
+import { useNow } from '../ui/useNow';
+import { dueByPlan, type DueByError } from './dueBy';
 import {
   advancedSet,
   bucketsWithin,
@@ -61,6 +63,8 @@ import { bpsPercent, GUARD_BPS_MAX, GUARD_BPS_MIN, parsePercent } from '../offer
  *  a review closed to change a figure, keeps what was typed; and a borrower's
  *  request and a lender's offer never share one. */
 export const REQUEST_KEY = 'borrow.request';
+/** Where the borrow page keeps the pair of a request being composed. */
+export const REQUEST_PAIR_STORE = 'alpha05.borrow.pair';
 export const LEND_OFFER_KEY = 'lend.offer';
 
 const FILL_LABEL: Readonly<Record<FillMode, CopyKey>> = {
@@ -178,6 +182,12 @@ export function OfferForm({ side, flowKey, chain, own, pair, meta, onReview, onC
   const [stored, setStored] = useStoredValue<PostInput>(`${flowKey}:input`);
   // A request kept from before a field existed reads that field's default.
   const input: PostInput = { ...DEFAULT_INPUT, ...stored };
+  /** #4734 bridge: a borrower's request due by a date. The date sets both the term
+   *  and the expiry, so the expiry choice is not offered with it. */
+  const byDate = !lender && input.termByDate;
+  /** The expiry the fill-mode rule reads: a request by date always lapses. */
+  const expiryChoice: ExpiryChoice = byDate ? '1d' : input.expiry;
+  const now = useNow();
   const set = (patch: Partial<PostInput>) => setStored({ ...input, ...patch });
   /** Errors show once a field has been left, or after a review was asked. */
   const [touched, setTouched] = useState<Record<FieldName, boolean>>({
@@ -290,7 +300,7 @@ export function OfferForm({ side, flowKey, chain, own, pair, meta, onReview, onC
   const highEnd = lender ? amount : amountMax;
   const parted = ranged && !(lowEnd?.ok === true && highEnd?.ok === true && lowEnd.value === highEnd.value);
   const fillMode: FillMode = shownFillMode(input.fillMode, parted);
-  const fillBlock = fillModeBlock(fillMode, parted, input.expiry);
+  const fillBlock = fillModeBlock(fillMode, parted, expiryChoice);
   // #3358: a price-move guard armed with the post. Only an ERC-20 against
   // ERC-20 offer can carry one; its limit is in the protocol's range.
   const guardTyped = input.guard ? parsePercent(input.guardPercent) : null;
@@ -375,15 +385,27 @@ export function OfferForm({ side, flowKey, chain, own, pair, meta, onReview, onC
   const maxDays = inputs.data ? Number(inputs.data.maxDurationDays) : 0;
   const buckets = inputs.data ? bucketsWithin(inputs.data.maxDurationDays) : [];
   const typedTerm = parseDays(input.termDays, maxDays);
-  const durationDays = input.customTerm
+  // #4734 bridge: the form's line reads the reader's clock; the review fixes the
+  // term and the expiry from the chain's clock, as it fixes every expiry.
+  const datePlan = byDate ? dueByPlan(input.dueDate, BigInt(Math.floor(now / 1000)), maxDays) : null;
+  const durationDays = byDate
+    ? datePlan?.ok
+      ? datePlan.durationDays
+      : null
+    : input.customTerm
     ? typedTerm.ok
       ? typedTerm.value
       : null
     : input.durationDays !== null && buckets.includes(input.durationDays)
       ? input.durationDays
       : null;
-  const termError =
-    !input.customTerm || typedTerm.ok
+  const dueByErrorText = (e: DueByError) =>
+    e === 'high' ? format('request.errDueHigh', { max: String(maxDays) }) : text(e === 'soon' ? 'request.errDueSoon' : e === 'empty' ? 'request.errDueEmpty' : 'request.errDueInvalid');
+  const termError = byDate
+    ? datePlan === null || datePlan.ok
+      ? null
+      : dueByErrorText(datePlan.error)
+    : !input.customTerm || typedTerm.ok
       ? null
       : typedTerm.error === 'high'
         ? format('request.errTermHigh', { max: String(maxDays) })
@@ -477,7 +499,7 @@ export function OfferForm({ side, flowKey, chain, own, pair, meta, onReview, onC
           ? text('request.tariffCeilingNeeded')
           : null;
   const typedExpiry = parseDays(input.expiryDays, MAX_EXPIRY_DAYS);
-  const expiryOk = input.expiry !== 'custom' || typedExpiry.ok;
+  const expiryOk = byDate || input.expiry !== 'custom' || typedExpiry.ok;
   const expiryError =
     input.expiry !== 'custom' || typedExpiry.ok
       ? null
@@ -588,6 +610,13 @@ export function OfferForm({ side, flowKey, chain, own, pair, meta, onReview, onC
       // the review never moves the deadline under a consent.
       const block = await own.read((c) => c.getBlock({ blockTag: 'latest' }));
       if (!current()) return;
+      // #4734 bridge: by date, the term and the expiry are fixed from the chain's
+      // clock too; a date that no longer leaves a whole day is refused here.
+      const fixed = byDate ? dueByPlan(input.dueDate, block.value.timestamp, maxDays) : null;
+      if (fixed !== null && !fixed.ok) {
+        setOpening(dueByErrorText(fixed.error));
+        return;
+      }
       wizard.markReviewed();
       onReview({
         side,
@@ -602,14 +631,15 @@ export function OfferForm({ side, flowKey, chain, own, pair, meta, onReview, onC
           guardBps: input.guard ? guardBps : null,
           rateBps: rate.value,
           rateOtherBps: rateOther?.ok ? rateOther.value : null,
-          durationDays,
-          expiry: input.expiry,
+          durationDays: fixed?.ok ? fixed.durationDays : durationDays,
+          expiry: expiryChoice,
           fullTerm: input.fullTerm,
           shorterTerm: shorterTermApplies(side, input.fullTerm) && input.shorterTerm,
           allowsPartialRepay: input.allowsPartialRepay,
         },
         pair: { lending: pair.lending, collateral: pair.collateral, leg },
-        expiresAt: expiresAt(input.expiry, block.value.timestamp, typedExpiry.ok ? typedExpiry.value : 0),
+        expiresAt: fixed?.ok ? fixed.expiresAt : expiresAt(input.expiry, block.value.timestamp, typedExpiry.ok ? typedExpiry.value : 0),
+        ...(fixed?.ok ? { dueBy: fixed.dueBy } : {}),
       });
     } catch (e) {
       if (current()) setOpening(refusalFromError(e).reason);
@@ -622,7 +652,7 @@ export function OfferForm({ side, flowKey, chain, own, pair, meta, onReview, onC
     <fieldset className="choice-group" data-testid="request-fill">
       <legend>{text('request.fillLabel')}</legend>
       {FILL_MODES.map((m) => {
-        const blocked = fillModeBlock(m, parted, input.expiry);
+        const blocked = fillModeBlock(m, parted, expiryChoice);
         return (
           <label key={m} className="choice">
             <input
@@ -1124,21 +1154,64 @@ export function OfferForm({ side, flowKey, chain, own, pair, meta, onReview, onC
                     type="radio"
                     name="request-duration"
                     value={d}
-                    checked={!input.customTerm && durationDays === d}
-                    onChange={() => set({ durationDays: d, customTerm: false })}
+                    checked={!input.customTerm && !byDate && durationDays === d}
+                    onChange={() => set({ durationDays: d, customTerm: false, termByDate: false })}
                   />
                   <span>{format('request.durationDays', { days: String(d) })}</span>
                 </label>
               ))}
               {inputs.data && (
                 <label className="chip">
-                  <input type="radio" name="request-duration" value="other" checked={input.customTerm} onChange={() => set({ customTerm: true })} />
+                  <input
+                    type="radio"
+                    name="request-duration"
+                    value="other"
+                    checked={input.customTerm && !byDate}
+                    onChange={() => set({ customTerm: true, termByDate: false })}
+                  />
                   <span>{text('request.durationOther')}</span>
+                </label>
+              )}
+              {inputs.data && !lender && (
+                <label className="chip">
+                  <input
+                    type="radio"
+                    name="request-duration"
+                    value="date"
+                    checked={byDate}
+                    onChange={() => set({ termByDate: true })}
+                    data-testid="request-term-by-date"
+                  />
+                  <span>{text('request.durationByDate')}</span>
                 </label>
               )}
             </div>
           )}
-          {input.customTerm && (
+          {byDate && (
+            <FormField label={text('request.dueDateLabel')} error={show('term') ? termError : null}>
+              {({ id, describedBy, invalid }) => (
+                <input
+                  id={id}
+                  type="date"
+                  aria-describedby={describedBy}
+                  aria-invalid={invalid}
+                  value={input.dueDate}
+                  onChange={(e) => set({ dueDate: e.target.value })}
+                  onBlur={() => leave('term')}
+                  data-testid="request-due-date"
+                />
+              )}
+            </FormField>
+          )}
+          {datePlan?.ok && (
+            <div data-testid="request-due-summary">
+              <p className="tier-a">
+                {format('request.dueBySummary', { days: String(datePlan.durationDays), date: formatUtc(Number(datePlan.dueBy)) })}
+              </p>
+              <p className="tier-b">{format('request.dueByLapse', { time: formatUtc(Number(datePlan.expiresAt)) })}</p>
+            </div>
+          )}
+          {input.customTerm && !byDate && (
             <FormField label={text('request.termDaysLabel')} error={show('term') ? termError : null}>
               {({ id, describedBy, invalid }) => (
                 <input
@@ -1155,7 +1228,7 @@ export function OfferForm({ side, flowKey, chain, own, pair, meta, onReview, onC
               )}
             </FormField>
           )}
-          {show('term') && !input.customTerm && durationDays === null && inputs.data && maxDays >= 1 && (
+          {show('term') && !input.customTerm && !byDate && durationDays === null && inputs.data && maxDays >= 1 && (
             <p className="tier-a field-error" role="alert" data-testid="request-term-missing">
               {text('wizard.termRequired')}
             </p>
@@ -1194,6 +1267,11 @@ export function OfferForm({ side, flowKey, chain, own, pair, meta, onReview, onC
         </div>
       </WizardStep>
       <WizardStep wizard={wizard} index={4} steps={OFFER_STEPS} summaryKey={STEP_HELP[4]![lender ? 1 : 0]} whyKey={STEP_HELP[4]![lender ? 3 : 2]}>
+        {byDate ? (
+          <Notice tone="info" tier="A">
+            <span data-testid="request-expiry-by-date">{text('request.expiryByDate')}</span>
+          </Notice>
+        ) : (
         <FormField label={text(k.expiryLabel)}>
           {({ id }) => (
             <select id={id} value={input.expiry} onChange={(e) => set({ expiry: e.target.value as ExpiryChoice })} data-testid="request-expiry">
@@ -1205,12 +1283,13 @@ export function OfferForm({ side, flowKey, chain, own, pair, meta, onReview, onC
             </select>
           )}
         </FormField>
-        {input.expiry === 'never' && (
+        )}
+        {!byDate && input.expiry === 'never' && (
           <Notice tone="info" tier="A">
             <span data-testid="request-expiry-never">{text('request.expiryNeverNote')}</span>
           </Notice>
         )}
-        {input.expiry === 'custom' && (
+        {!byDate && input.expiry === 'custom' && (
           <FormField label={text(k.expiryDaysLabel)} hint={format('request.expiryDaysHint', { max: String(MAX_EXPIRY_DAYS) })} error={show('expiry') ? expiryError : null}>
             {({ id, describedBy, invalid }) => (
               <input

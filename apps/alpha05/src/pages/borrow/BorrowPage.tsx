@@ -29,7 +29,7 @@ import { ArmTariff, TARIFF_CONTEXT_KEY, type ArmContext } from '../../shared/pos
 import { PostOffer } from '../../shared/post/PostOffer';
 import { TakeNowChoice } from '../../shared/post/TakeNowChoice';
 import { takeNowPicks } from '../../shared/post/takeNow';
-import { OfferForm, REQUEST_KEY } from '../../shared/post/OfferForm';
+import { OfferForm, REQUEST_KEY, REQUEST_PAIR_STORE } from '../../shared/post/OfferForm';
 import type { PostDraft } from '../../shared/post/postReview';
 import { lifecycleTerms, type PostAssets } from '../../shared/post/postModel';
 import { useAssetStandard } from '../../shared/nft/useStandard';
@@ -45,7 +45,7 @@ import { BorrowFor } from './BorrowFor';
 
 type Hex = `0x${string}`;
 
-const PAIR_STORE = 'alpha05.borrow.pair';
+const PAIR_STORE = REQUEST_PAIR_STORE;
 
 /** The pair the page opens on: the one last used on this network, else the
  *  first two suggested tokens (RB-CLICKS: prefilled from the last pair). */

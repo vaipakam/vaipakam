@@ -1,0 +1,141 @@
+import { describe, expect, it } from 'vitest';
+import { BORROWER, LENDER, offer } from '../offers/testOffer';
+import { DUE_BY_MIN_OPEN_SECONDS, dueByEnd, dueByPlan, dueByRepost, latestDue, postedDueDate, requestRest } from './dueBy';
+
+/** Local-time seconds, so the tests hold in any time zone. */
+const at = (y: number, m: number, d: number, h = 0, min = 0, s = 0) => BigInt(Math.floor(new Date(y, m - 1, d, h, min, s).getTime() / 1000));
+const DAY = 86_400n;
+
+describe('dueByEnd', () => {
+  it('is the last second of the local day', () => {
+    expect(dueByEnd('2027-03-10')).toBe(at(2027, 3, 10, 23, 59, 59));
+  });
+  it('refuses a malformed or non-existent day', () => {
+    expect(dueByEnd('2027-3-10')).toBeNull();
+    expect(dueByEnd('2027-02-30')).toBeNull();
+    expect(dueByEnd('')).toBeNull();
+  });
+});
+
+describe('dueByPlan', () => {
+  it('turns a date into whole days left and an expiry inside a day', () => {
+    const now = at(2027, 3, 1, 10, 0, 0);
+    const p = dueByPlan('2027-03-10', now, 365);
+    expect(p.ok).toBe(true);
+    if (!p.ok) return;
+    expect(p.durationDays).toBe(9);
+    expect(p.dueBy).toBe(at(2027, 3, 10, 23, 59, 59));
+    expect(p.expiresAt).toBe(p.dueBy - 9n * DAY);
+    expect(p.expiresAt > now).toBe(true);
+    expect(p.expiresAt - now <= DAY).toBe(true);
+  });
+
+  it('keeps every part due by the date: a take one second before the expiry is due before the end', () => {
+    const now = at(2027, 3, 1, 22, 0, 0);
+    const p = dueByPlan('2027-03-31', now, 365);
+    if (!p.ok) throw new Error('expected a plan');
+    const lastTake = p.expiresAt - 1n;
+    expect(lastTake + BigInt(p.durationDays) * DAY <= p.dueBy).toBe(true);
+  });
+
+  it('shortens the term by a day rather than post a request that lapses within minutes', () => {
+    // 23:55: the end of the 9-day term would leave under the minimum open.
+    const now = at(2027, 3, 1, 23, 55, 0);
+    const p = dueByPlan('2027-03-10', now, 365);
+    if (!p.ok) throw new Error('expected a plan');
+    expect(p.durationDays).toBe(8);
+    expect(p.expiresAt - now >= DUE_BY_MIN_OPEN_SECONDS).toBe(true);
+  });
+
+  it('refuses a date with less than a whole day left', () => {
+    expect(dueByPlan('2027-03-01', at(2027, 3, 1, 9), 365)).toEqual({ ok: false, error: 'soon' });
+    expect(dueByPlan('2027-02-20', at(2027, 3, 1, 9), 365)).toEqual({ ok: false, error: 'soon' });
+  });
+
+  it('refuses a date beyond the longest open term rather than shorten it silently', () => {
+    expect(dueByPlan('2027-06-01', at(2027, 3, 1, 9), 30)).toEqual({ ok: false, error: 'high' });
+  });
+
+  it('names an empty or malformed date', () => {
+    expect(dueByPlan('', at(2027, 3, 1), 365)).toEqual({ ok: false, error: 'empty' });
+    expect(dueByPlan('10/03/2027', at(2027, 3, 1), 365)).toEqual({ ok: false, error: 'invalid' });
+  });
+
+  it('gives the same date on the next day fewer days and a later expiry', () => {
+    const first = dueByPlan('2027-03-10', at(2027, 3, 1, 10), 365);
+    const next = dueByPlan('2027-03-10', at(2027, 3, 2, 10), 365);
+    if (!first.ok || !next.ok) throw new Error('expected plans');
+    expect(next.durationDays).toBe(first.durationDays - 1);
+    expect(next.dueBy).toBe(first.dueBy);
+    expect(next.expiresAt).toBe(first.expiresAt + DAY);
+  });
+});
+
+describe('latestDue and postedDueDate', () => {
+  it('reads the date back from a request posted by date', () => {
+    const p = dueByPlan('2027-03-10', at(2027, 3, 1, 10), 365);
+    if (!p.ok) throw new Error('expected a plan');
+    const stored = { expiresAt: p.expiresAt, durationDays: BigInt(p.durationDays) };
+    expect(latestDue(stored)).toBe(p.dueBy);
+    expect(postedDueDate(stored)).toBe('2027-03-10');
+  });
+
+  it('reads no date from a request with its own term and expiry, or one that never lapses', () => {
+    expect(postedDueDate({ expiresAt: at(2027, 3, 8, 10, 30), durationDays: 30n })).toBeNull();
+    expect(postedDueDate({ expiresAt: 0n, durationDays: 30n })).toBeNull();
+    expect(latestDue({ expiresAt: 0n, durationDays: 30n })).toBeNull();
+  });
+});
+
+describe('requestRest', () => {
+  it('is the amount no lender took, with collateral at the request ratio rounded up', () => {
+    expect(requestRest({ amountMax: 1000n, amountFilled: 400n, collateralAmountMax: 1501n })).toEqual({ amount: 600n, collateral: 901n });
+  });
+  it('is nothing for a request taken whole', () => {
+    expect(requestRest({ amountMax: 1000n, amountFilled: 1000n, collateralAmountMax: 1500n })).toBeNull();
+  });
+});
+
+describe('dueByRepost', () => {
+  const plan = dueByPlan('2027-03-10', at(2027, 3, 1, 10), 365);
+  if (!plan.ok) throw new Error('expected a plan');
+  const lapsed = offer({
+    creator: BORROWER,
+    offerType: 1,
+    amount: 1000n,
+    amountMax: 1000n,
+    amountFilled: 250n,
+    collateralAmount: 2000n,
+    collateralAmountMax: 2000n,
+    interestRateBps: 700n,
+    interestRateBpsMax: 700n,
+    durationDays: BigInt(plan.durationDays),
+    expiresAt: plan.expiresAt,
+    useFullTermInterest: false,
+    allowsPartialRepay: true,
+  });
+  const dec = { lending: 0, collateral: 0 };
+
+  it('fills the form with the rest, the same date and the same terms', () => {
+    const r = dueByRepost(lapsed, BORROWER, at(2027, 3, 2, 9), dec);
+    expect(r).not.toBeNull();
+    expect(r!.date).toBe('2027-03-10');
+    expect(r!.rest).toEqual({ amount: 750n, collateral: 1500n });
+    expect(r!.input).toMatchObject({ amount: '750', collateral: '1500', rate: '7', termByDate: true, dueDate: '2027-03-10', fullTerm: false, allowsPartialRepay: true, customTerm: false });
+  });
+
+  it('is offered only to the creator', () => {
+    expect(dueByRepost(lapsed, LENDER, at(2027, 3, 2, 9), dec)).toBeNull();
+    expect(dueByRepost(lapsed, null, at(2027, 3, 2, 9), dec)).toBeNull();
+  });
+
+  it('is not offered once the date has less than a whole day left', () => {
+    expect(dueByRepost(lapsed, BORROWER, at(2027, 3, 10, 1), dec)).toBeNull();
+  });
+
+  it('is not offered for a request with its own term and expiry, a lender offer, or nothing left', () => {
+    expect(dueByRepost({ ...lapsed, expiresAt: lapsed.expiresAt + 600n }, BORROWER, at(2027, 3, 2, 9), dec)).toBeNull();
+    expect(dueByRepost({ ...lapsed, offerType: 0 }, BORROWER, at(2027, 3, 2, 9), dec)).toBeNull();
+    expect(dueByRepost({ ...lapsed, amountFilled: 1000n }, BORROWER, at(2027, 3, 2, 9), dec)).toBeNull();
+  });
+});

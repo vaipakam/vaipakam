@@ -1,0 +1,166 @@
+/**
+ * #4734 bridge: a borrower's request "due by" a date, with no contract
+ * change. The protocol stores a request's term as whole days counted from
+ * the moment a lender takes it, so a date is turned into two stored figures:
+ *
+ * - the term, the whole days left from now to the end of the date, and
+ * - the request's expiry, the last moment a lender may take it and still be
+ *   due by the end of the date (the end of the date less the term).
+ *
+ * Every part taken before the expiry is therefore due on or before the date,
+ * plus any time the protocol is paused (the loan clock adds that, and the
+ * copy says so); the protocol refuses a take at or after the expiry. The expiry lands within
+ * a day of posting, so a part not taken by then lapses, and the rest is
+ * posted again with fewer days, after its own review. The form and the
+ * review state that limitation; nothing here hides it.
+ *
+ * The date is the reader's local calendar day, ending at its last second, the
+ * same rule the instant borrow (`dateTerm`) and Auto-lend (`lendUntilSeconds`)
+ * use, so one date means one moment across the app.
+ */
+import { formatUnits } from 'viem';
+import { lendUntilSeconds } from '../autolend/autoLend';
+import type { StoredOffer } from '../offers/acceptTerms';
+import { isCadence } from '../offers/cadence';
+import { ASSET_ERC20, OFFER_TYPE_LENDER } from '../positions/model';
+import { DEFAULT_INPUT, FILL_MODES, type PostInput } from './postModel';
+
+const DAY = 86_400n;
+
+/** The least time a request posted by date stays open: a review that ends
+ *  this close to the expiry would post a request that lapses before anyone
+ *  could take it, so the term is shortened by a day instead. */
+export const DUE_BY_MIN_OPEN_SECONDS = 15n * 60n;
+
+export type DueByError = 'empty' | 'invalid' | 'soon' | 'high';
+
+export type DueByPlan =
+  | {
+      ok: true;
+      /** The term the request stores, in whole days. */
+      durationDays: number;
+      /** The end of the date: the latest moment any part is due. */
+      dueBy: bigint;
+      /** The request's expiry: a take at or after it is refused. */
+      expiresAt: bigint;
+    }
+  | { ok: false; error: DueByError };
+
+/** The date as the form keeps it (`YYYY-MM-DD`), checked to be a real day. */
+export function dueByEnd(date: string): bigint | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  const end = lendUntilSeconds(date);
+  // A day that does not exist (2026-02-30) rolls over in `Date`; refuse it.
+  const d = new Date(Number(end) * 1000);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}` === date ? end : null;
+}
+
+/**
+ * The term and expiry for a request due by `date`, from `nowSeconds` (the
+ * chain's clock at review, or the reader's clock for the form's live line).
+ * `maxDays` is the longest term the network has open; a date beyond it is
+ * refused rather than silently given a shorter term.
+ */
+export function dueByPlan(date: string, nowSeconds: bigint, maxDays: number): DueByPlan {
+  if (date.trim() === '') return { ok: false, error: 'empty' };
+  const dueBy = dueByEnd(date);
+  if (dueBy === null) return { ok: false, error: 'invalid' };
+  const room = dueBy - nowSeconds - DUE_BY_MIN_OPEN_SECONDS;
+  const days = room < 0n ? 0n : room / DAY;
+  if (days < 1n) return { ok: false, error: 'soon' };
+  if (days > BigInt(maxDays)) return { ok: false, error: 'high' };
+  return { ok: true, durationDays: Number(days), dueBy, expiresAt: dueBy - days * DAY };
+}
+
+/** The end of a stored request's window as posted: its expiry plus its term
+ *  (the term counts from the take, and a take must come before the expiry).
+ *  It recovers the date a request was posted "due by"; it is not a loan's
+ *  deadline, which the protocol moves on by any paused time (the copy says
+ *  so). None for a request that never lapses. */
+export function latestDue(o: Pick<StoredOffer, 'expiresAt' | 'durationDays'>): bigint | null {
+  if (o.expiresAt === 0n) return null;
+  // The request's own posted window, not a loan deadline: see above.
+  // eslint-disable-next-line no-restricted-syntax
+  return o.expiresAt + o.durationDays * DAY;
+}
+
+/** The local date (`YYYY-MM-DD`) a request was posted "due by", or null when
+ *  its latest due moment is not the last second of a local day (a request
+ *  posted with a term and an expiry of its own). */
+export function postedDueDate(o: Pick<StoredOffer, 'expiresAt' | 'durationDays'>): string | null {
+  const due = latestDue(o);
+  if (due === null) return null;
+  const d = new Date(Number(due) * 1000);
+  if (d.getHours() !== 23 || d.getMinutes() !== 59 || d.getSeconds() !== 59) return null;
+  const p = (n: number) => String(n).padStart(2, '0');
+  const date = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  return dueByEnd(date) === due ? date : null;
+}
+
+/** What is left of a request: the amount no lender took and the collateral
+ *  that amount locks at the request's own ratio (rounded up, so the rest is
+ *  never under-collateralised against the original terms). Null when
+ *  nothing is left. */
+export function requestRest(
+  o: Pick<StoredOffer, 'amountMax' | 'amountFilled' | 'collateralAmountMax'>,
+): { amount: bigint; collateral: bigint } | null {
+  if (o.amountMax <= o.amountFilled || o.amountMax === 0n) return null;
+  const amount = o.amountMax - o.amountFilled;
+  const collateral = (o.collateralAmountMax * amount + o.amountMax - 1n) / o.amountMax;
+  return { amount, collateral };
+}
+
+/** A lapsed request the creator may post the rest of, by the same date. */
+export interface DueByRepost {
+  /** The date the lapsed request was due by, and the new one is. */
+  date: string;
+  dueBy: bigint;
+  rest: { amount: bigint; collateral: bigint };
+  /** The request form, filled in: the rest, the same date and terms. The
+   *  creator reviews it like any request before anything is posted. */
+  input: PostInput;
+}
+
+/**
+ * Whether a lapsed request is one posted "due by" a date whose rest can be
+ * posted again now, and the form that does it. Only the creator's own plain
+ * request of a token against token collateral, with something not taken and
+ * at least one whole day left before the date, qualifies; anything else is
+ * not offered (a request with its own term and expiry was never bound to a
+ * date, and a date with less than a day left can no longer be met).
+ */
+export function dueByRepost(
+  o: StoredOffer,
+  viewer: string | null,
+  nowSeconds: bigint,
+  decimals: { lending: number; collateral: number },
+): DueByRepost | null {
+  if (viewer === null || o.creator.toLowerCase() !== viewer.toLowerCase()) return null;
+  if (o.offerType === OFFER_TYPE_LENDER || o.assetType !== ASSET_ERC20 || o.collateralAssetType !== ASSET_ERC20) return null;
+  if (o.refinanceTargetLoanId !== 0n) return null;
+  const date = postedDueDate(o);
+  const rest = requestRest(o);
+  if (date === null || rest === null) return null;
+  const plan = dueByPlan(date, nowSeconds, Number.MAX_SAFE_INTEGER);
+  if (!plan.ok) return null;
+  const cadence = Number(o.periodicInterestCadence);
+  return {
+    date,
+    dueBy: plan.dueBy,
+    rest,
+    input: {
+      ...DEFAULT_INPUT,
+      amount: formatUnits(rest.amount, decimals.lending),
+      collateral: formatUnits(rest.collateral, decimals.collateral),
+      // A request's rate is the most the borrower pays.
+      rate: formatUnits(o.interestRateBpsMax, 2),
+      termByDate: true,
+      dueDate: date,
+      fullTerm: o.useFullTermInterest,
+      allowsPartialRepay: o.allowsPartialRepay,
+      fillMode: FILL_MODES[o.fillMode] ?? DEFAULT_INPUT.fillMode,
+      cadence: isCadence(cadence) ? cadence : 0,
+    },
+  };
+}
