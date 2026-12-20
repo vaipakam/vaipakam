@@ -1,4 +1,4 @@
-import {CreateOrder} from './CreateOrder.tsx'
+import { CreateOrder } from './CreateOrder.tsx'
 import { NetworkPositions, useNetworks, NetworkFilters } from './Networks.tsx'
 import { networkId, destination } from './chains.ts'
 import { network } from './chains.ts'
@@ -17,22 +17,11 @@ import { lazy, Suspense } from 'react'
 import { subscribe } from './confirmations.ts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import {
-  Activity,
-  Bell,
-  BriefcaseBusiness,
-  Settings,
-  LayoutGrid,
-
-  RefreshCw,
-
-  Wallet,
-  Layers3,
-} from 'lucide-react'
+import { Activity, Bell, BriefcaseBusiness, Settings, LayoutGrid, RefreshCw, Wallet, Layers3 } from 'lucide-react'
 import { load, pairs, short, type Feed } from './model.ts'
 import { Book, Market, Markets } from './Markets.tsx'
 import { Dialog, History } from './ui.tsx'
-const SettingsCenter = lazy(() => import('./Security.tsx').then(m=>({default:m.ProtectionCenter})))
+const SettingsCenter = lazy(() => import('./Security.tsx').then((m) => ({ default: m.ProtectionCenter })))
 const ItemVault = lazy(() => import('./Items.tsx').then((m) => ({ default: m.ItemVault })))
 const Items = lazy(() => import('./Items.tsx').then((m) => ({ default: m.Items })))
 const MyActivity = lazy(() => import('./MyActivity.tsx').then((m) => ({ default: m.MyActivity })))
@@ -52,22 +41,33 @@ const tabs = [
 ] as const
 const route = () => location.hash.slice(2).split('/')
 function Root() {
-  const [appearance, theme] = useState(()=>['system','light'].includes(localStorage.theme)?String(localStorage.theme):'dark')
-  const [system,setSystem]=useState(()=>matchMedia('(prefers-color-scheme: light)').matches)
-  useEffect(()=>{
-    const media=matchMedia('(prefers-color-scheme: light)')
-    const update=()=>setSystem(media.matches)
-    media.addEventListener('change',update)
-    return ()=>media.removeEventListener('change',update)
-  },[])
-  const light=appearance==='system'?system:appearance==='light'
+  const [appearance, theme] = useState(() =>
+    ['system', 'light'].includes(localStorage.theme) ? String(localStorage.theme) : 'dark',
+  )
+  const [system, setSystem] = useState(() => matchMedia('(prefers-color-scheme: light)').matches)
+  useEffect(() => {
+    const media = matchMedia('(prefers-color-scheme: light)')
+    const update = () => setSystem(media.matches)
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [])
+  const light = appearance === 'system' ? system : appearance === 'light'
   return (
     <WalletPicker light={light}>
-      <App light={light} appearance={appearance} theme={v=>{theme(v);try{localStorage.theme=v}catch{}}} />
+      <App
+        light={light}
+        appearance={appearance}
+        theme={(v) => {
+          theme(v)
+          try {
+            localStorage.theme = v
+          } catch {}
+        }}
+      />
     </WalletPicker>
   )
 }
-function App({ light, appearance, theme }: { light: boolean; appearance:string; theme: (value: string) => void }) {
+function App({ light, appearance, theme }: { light: boolean; appearance: string; theme: (value: string) => void }) {
   const {
     account,
     viewing,
@@ -88,8 +88,8 @@ function App({ light, appearance, theme }: { light: boolean; appearance:string; 
     [feed, data] = useState<Feed>(),
     [error, fail] = useState(false)
   const [safeMenu, showSafeMenu] = useState(false)
-  const [prefs,settings]=useState(false)
-  const [security,protect]=useState<'account'|'access'>()
+  const [prefs, settings] = useState(false)
+  const [security, protect] = useState<'account' | 'access'>()
   const [help, showHelp] = useState(false),
     [trade, review] = useState<Trade>(),
     [loading, spin] = useState(false)
@@ -178,9 +178,24 @@ function App({ light, appearance, theme }: { light: boolean; appearance:string; 
   const content = market && { ...market, orders }
   const browse = (page === 'markets' && !pair) || page === 'orders'
   const itemPage = page === 'markets' && (id === 'rent' || id === 'nft')
-  const overview = page === 'home' || browse || (page === 'portfolio' && !privatePage) || inbox
-  const networks = useNetworks(overview, content, error)
-  useEffect(()=>{if(!pair&&!(itemPage&&payload))return;try{const key="alpha06.visits";const visits=JSON.parse(localStorage.getItem(key)||"{}");visits[networkId]=(visits[networkId]||0)+1;localStorage.setItem(key,JSON.stringify(visits))}catch{}},[pair,itemPage,payload])
+  const scope =
+    page === 'home'
+      ? 'home'
+      : !browse || (itemPage && payload)
+        ? 'off'
+        : itemPage || page === 'orders'
+          ? 'full'
+          : 'directory'
+  const networks = useNetworks(scope, content, error)
+  useEffect(() => {
+    if (!pair && !(itemPage && payload)) return
+    try {
+      const key = 'alpha06.visits'
+      const visits = JSON.parse(localStorage.getItem(key) || '{}')
+      visits[networkId] = (visits[networkId] || 0) + 1
+      localStorage.setItem(key, JSON.stringify(visits))
+    } catch {}
+  }, [pair, itemPage, payload])
   const books = networks.books
   const layout = (
     <div className={'app' + (light ? ' light' : '')}>
@@ -217,7 +232,9 @@ function App({ light, appearance, theme }: { light: boolean; appearance:string; 
               <span className="bellLabel">Needs attention</span>
               <span ref={slot} />
             </a>
-            <button className="icon" aria-label="Settings" aria-haspopup="dialog" onClick={()=>settings(true)}><Settings/></button>
+            <button className="icon" aria-label="Settings" aria-haspopup="dialog" onClick={() => settings(true)}>
+              <Settings />
+            </button>
             <button
               className="primary"
               onClick={safe ? () => showSafeMenu(true) : connect}
@@ -238,41 +255,90 @@ function App({ light, appearance, theme }: { light: boolean; appearance:string; 
         </div>
       </header>
       <main className="wrap">
-        {prefs && <Dialog title="Settings" close={()=>settings(false)}>
-          <div className="automation preferences">
-          <label>Appearance<select value={appearance} onChange={e=>theme(e.target.value)}>
-            <option value="system">System default</option><option value="light">Light</option><option value="dark">Dark</option>
-          </select></label>
-        <div className="locale">
-          {lang !== 'en' && <small>{t('Transaction details are in English.')}</small>}
-          <label>
-            {t('Language')}{' '}
-            <select
-              value={lang}
-              onChange={(e) => {
-                const l = detect(e.target.value)
-                remember(l)
-                setLang(l)
-              }}
-            >
-              {languages.map((l) => (
-                <option key={l} value={l}>
-                  {label(l)}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-          {account && <>
-            <button onClick={()=>{settings(false);protect('account')}}>Account protection</button>
-            <button onClick={()=>{settings(false);protect('access')}}>Market access</button>
-          </>}
-          <button onClick={()=>{settings(false);showHelp(true)}}>How it works</button>
-          <details><summary>Glossary</summary><p>APR is the annual interest rate. Collateral is the asset pledged to secure a loan. A vault holds your deposited or reserved assets on one network.</p></details>
-          <a href="https://vaipakam.com/terms/v1" target="_blank" rel="noreferrer">Terms and risks ↗</a>
-          </div></Dialog>}
-        {account&&security&&<SettingsCenter key={account} start={security} account={account} refresh={()=>{protect(undefined);refresh()}}/>}
-        {lang!=='en'&&<small>{t('Transaction details are in English.')}</small>}
+        {prefs && (
+          <Dialog title="Settings" close={() => settings(false)}>
+            <div className="automation preferences">
+              <label>
+                Appearance
+                <select value={appearance} onChange={(e) => theme(e.target.value)}>
+                  <option value="system">System default</option>
+                  <option value="light">Light</option>
+                  <option value="dark">Dark</option>
+                </select>
+              </label>
+              <div className="locale">
+                {lang !== 'en' && <small>{t('Transaction details are in English.')}</small>}
+                <label>
+                  {t('Language')}{' '}
+                  <select
+                    value={lang}
+                    onChange={(e) => {
+                      const l = detect(e.target.value)
+                      remember(l)
+                      setLang(l)
+                    }}
+                  >
+                    {languages.map((l) => (
+                      <option key={l} value={l}>
+                        {label(l)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              {account && (
+                <>
+                  <button
+                    onClick={() => {
+                      settings(false)
+                      protect('account')
+                    }}
+                  >
+                    Account protection
+                  </button>
+                  <button
+                    onClick={() => {
+                      settings(false)
+                      protect('access')
+                    }}
+                  >
+                    Market access
+                  </button>
+                </>
+              )}
+              <button
+                onClick={() => {
+                  settings(false)
+                  showHelp(true)
+                }}
+              >
+                How it works
+              </button>
+              <details>
+                <summary>Glossary</summary>
+                <p>
+                  APR is the annual interest rate. Collateral is the asset pledged to secure a loan. A vault holds your
+                  deposited or reserved assets on one network.
+                </p>
+              </details>
+              <a href="https://vaipakam.com/terms/v1" target="_blank" rel="noreferrer">
+                Terms and risks ↗
+              </a>
+            </div>
+          </Dialog>
+        )}
+        {account && security && (
+          <SettingsCenter
+            key={account}
+            start={security}
+            account={account}
+            refresh={() => {
+              protect(undefined)
+              refresh()
+            }}
+          />
+        )}
+        {lang !== 'en' && <small>{t('Transaction details are in English.')}</small>}
         {cancelPairing && (
           <div className="between risk" role="status">
             Wallet connection pending. Reload to stop waiting and choose a wallet again. Unsaved inputs will reset.
@@ -328,7 +394,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance:string; 
         )}
         {browse && !itemPage && (
           <div className="networks">
-            <CreateOrder books={networks.all} ids={networks.ids} initial={id}/>
+            <CreateOrder books={networks.all} ids={networks.ids} initial={id} />
             <a href="#/markets/nft">{t('NFT collateral')} →</a>
             <a href="#/markets/rent">{t('Rental market')} →</a>
           </div>
@@ -416,7 +482,8 @@ function App({ light, appearance, theme }: { light: boolean; appearance:string; 
             <Overview books={networks.all} title={t('Protocol overview')} />
           </>
         ) : itemPage ? (
-          <Items t={t}
+          <Items
+            t={t}
             key={id + String(payload)}
             books={payload ? networks.all : books}
             rent={id === 'rent'}
@@ -433,7 +500,8 @@ function App({ light, appearance, theme }: { light: boolean; appearance:string; 
           pair ? (
             <Market
               dock={setDock}
-              initialLend={payload === 'lend'||payload==='post-lend'} initialPost={payload==='post-lend'||payload==='post-borrow'}
+              initialLend={payload === 'lend' || payload === 'post-lend'}
+              initialPost={payload === 'post-lend' || payload === 'post-borrow'}
               key={draft ? id + account : id + String(payload)}
               draft={draft?.account === account && draft?.pair === id ? draft : undefined}
               pair={pair}

@@ -35,3 +35,11 @@ export function knownItem(id: Network, o: AssetOrder, rent: boolean) {
       c.standard === (rent ? o.assetType : o.collateralAssetType) && c.address.toLowerCase() === address?.toLowerCase(),
   )
 }
+
+export async function limited<T>(items: readonly T[], signal: AbortSignal, task: (value: T) => Promise<void>) {
+  let next = 0
+  async function worker() {
+    while (!signal.aborted && next < items.length) await task(items[next++])
+  }
+  await Promise.all(Array.from({ length: Math.min(items.length, 3) }, worker))
+}

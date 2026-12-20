@@ -55,6 +55,11 @@ export function register(server) {
     res.setHeader('Content-Type', 'application/json')
     try {
       const snapshot = await get.get(chainOf(req.url))()
+      if (new URL(req.url, 'https://localhost').searchParams.get('view') === 'directory') {
+        res.setHeader('Cache-Control', 'no-store')
+        res.end(JSON.stringify(directory(snapshot)))
+        return
+      }
       res.setHeader('Cache-Control', 'public,max-age=5')
       if (!encoded.has(snapshot)) encoded.set(snapshot, Buffer.from(JSON.stringify(snapshot)))
       res.end(encoded.get(snapshot))
@@ -63,4 +68,39 @@ export function register(server) {
       res.end('{}')
     }
   })
+}
+
+// Remote discovery needs only the public fields used by the market list.
+// Keep identity and exclusion fields so the client can validate every row.
+export function directory({ offers, loans, time }) {
+  const fields = ['chainId', 'lendingAsset', 'collateralAsset', 'assetType', 'collateralAssetType', 'isSaleVehicle']
+  const pick = (row, keys) => Object.fromEntries([...fields, ...keys].map((k) => [k, row[k]]))
+  return {
+    time,
+    loans: loans.map((l) => pick(l, ['loanId', 'status', 'principal'])),
+    offers: offers
+      .filter((o) => o.assetType === 0 && o.collateralAssetType === 0)
+      .map((o) =>
+        pick(o, [
+          'offerId',
+          'creator',
+          'status',
+          'offerType',
+          'durationDays',
+          'amount',
+          'amountMax',
+          'amountFilled',
+          'collateralAmount',
+          'interestRateBps',
+          'interestRateBpsMax',
+          'allowsPartialRepay',
+          'useFullTermInterest',
+          'expiresAt',
+          'isOffsetVehicle',
+          'takeoverLoanId',
+          'refinanceTargetLoanId',
+          'makerTerms',
+        ]),
+      ),
+  }
 }

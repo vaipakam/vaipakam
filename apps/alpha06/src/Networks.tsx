@@ -1,3 +1,4 @@
+import { limited } from './discovery.ts'
 import { Dialog } from './ui.tsx'
 import { ChevronDown } from 'lucide-react'
 import { effectiveDate, heldLoans, heldOrders } from './holders.ts'
@@ -9,8 +10,8 @@ import { useEffect, useState } from 'react'
 import { chains, networkId, destination, type Network } from './chains.ts'
 import { snapshot, marketPath, type Feed } from './model.ts'
 export type Books = { id: Network; feed: Feed }[]
-export function useNetworks(active: boolean, current: Feed | undefined, failed: boolean) {
-  const [others, set] = useState<Partial<Record<Network, Feed | null>>>({})
+export function useNetworks(scope: 'off' | 'home' | 'directory' | 'full', current: Feed | undefined, failed: boolean) {
+  const [others, set] = useState<Partial<Record<Network, { compact: boolean; feed: Feed | null }>>>({})
   const [ids, filter] = useState<Network[]>(() => {
     try {
       const saved = localStorage.getItem('alpha06.networks')?.split(',')
@@ -19,45 +20,64 @@ export function useNetworks(active: boolean, current: Feed | undefined, failed: 
     } catch {}
     return chains.map((n) => n.id)
   })
-  const [retry, tick] = useState(0)
+  const compact = scope !== 'full'
+  const target = scope === 'home' ? chains.map((c) => c.id) : ids
+  const requested = target.filter((id) => id !== networkId).join(',')
   useEffect(() => {
-    if (!failed || !active) return
-    const timer = setInterval(() => {
-      if (!document.hidden) tick((n) => n + 1)
-    }, 45000)
-    return () => clearInterval(timer)
-  }, [failed, active])
-  useEffect(() => {
-    if (!active) return
+    if (scope === 'off' || !requested) return
     const controller = new AbortController()
-    for (const { id } of chains)
-      if (id !== networkId) {
-        const save = (feed: Feed | null) => {
-          if (!controller.signal.aborted) set((old) => ({ ...old, [id]: feed }))
-        }
-        fetch(marketPath(id), { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30000)]) })
-          .then(async (r) => {
-            if (!r.ok) throw Error()
-            save(snapshot(await r.json(), id))
-          })
-          .catch(() => save(null))
+    const { signal } = controller
+    let running = false
+    async function refresh() {
+      if (document.hidden || running) return
+      running = true
+      try {
+        await limited(requested.split(',').map(Number) as Network[], signal, async (id) => {
+          const url = marketPath(id)
+          let feed: Feed | null = null
+          try {
+            const response = await fetch(url + (compact ? (url.includes('?') ? '&' : '?') + 'view=directory' : ''), {
+              signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+            })
+            if (response.ok) feed = snapshot(await response.json(), id)
+          } catch {}
+          if (!signal.aborted) set((old) => ({ ...old, [id]: { feed, compact } }))
+        })
+      } finally {
+        running = false
       }
-    return () => controller.abort()
-  }, [active, current?.time, failed, retry])
+    }
+    void refresh()
+    const timer = setInterval(refresh, 45000)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      clearInterval(timer)
+      controller.abort()
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [scope, requested, compact])
   const books: Books = []
   const states = chains.map((n) => {
-    const feed = n.id === networkId ? current : others[n.id]
+    const other = others[n.id]
+    const feed =
+      n.id === networkId
+        ? current
+        : scope !== 'off' && target.includes(n.id) && other?.compact === compact
+          ? other.feed
+          : undefined
     if (feed) books.push({ id: n.id, feed })
     return {
       ...n,
       state:
-        feed === null
-          ? 'Unavailable'
-          : n.id === networkId && failed
-            ? 'Refresh failed'
-            : feed
-              ? 'Fetched ' + new Date(feed.time).toLocaleTimeString()
-              : 'Loading…',
+        scope === 'off' || !target.includes(n.id)
+          ? ''
+          : feed === null
+            ? 'Unavailable'
+            : n.id === networkId && failed
+              ? 'Refresh failed'
+              : feed
+                ? 'Fetched ' + new Date(feed.time).toLocaleTimeString()
+                : 'Loading…',
     }
   })
   function change(ids: Network[]) {
@@ -230,15 +250,15 @@ export function NetworkPositions({
   const revision = data.all.find((b) => b.id === networkId)?.feed.time
   useEffect(() => {
     const cancel = new AbortController()
-    for (const { id } of chains) {
+    void limited(chains, cancel.signal, async ({ id }) => {
       const signal = AbortSignal.any([cancel.signal, AbortSignal.timeout(15000)])
-      Promise.all([
+      await Promise.all([
         heldLoans(address, id, signal).catch(() => undefined),
         heldOrders(address, id, signal).catch(() => undefined),
       ]).then(([rows, orders]) => {
         if (!cancel.signal.aborted) save((old) => ({ ...old, [id]: { address, rows, orders } }))
       })
-    }
+    })
     return () => cancel.abort()
   }, [address, revision])
 
