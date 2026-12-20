@@ -71,6 +71,7 @@ export const ALLOWED = [
   { site: 'src/facets/VaultPayoutFacet.sol:VaultPayoutFacet.creditOwnerVault', count: 1, reason: INTO_VAULT },
   { site: 'src/facets/RiskFacet.sol:RiskFacet.triggerPartialLiquidation', count: 1, reason: `${NON_PARTY} The partial liquidator's bonus.` },
   { site: 'src/facets/ForcedSaleFacet.sol:ForcedSaleFacet._settle', count: 1, reason: `${NON_PARTY} The keeper's bonus.` },
+  { site: 'src/facets/BasketOpenSaleFacet.sol:BasketOpenSaleFacet._settlePeriodic', count: 1, reason: `${NON_PARTY} The keeper's one bonus over a basket periodic sale (#4537 C3).` },
   { site: 'src/facets/BasketSaleFacet.sol:BasketSaleFacet._settle', count: 1, reason: `${NON_PARTY} The keeper's one bonus over a basket sale.` },
   { site: 'src/facets/BasketReduceFacet.sol:BasketReduceFacet.bookBasketReduce', count: 1, reason: `${NON_PARTY} The keeper's one bonus over a basket reduce (#4537 C2b).` },
   { site: 'src/facets/TreasuryFacet.sol:TreasuryFacet.claimTreasuryFees', count: 1, reason: 'The admin\'s claim of the protocol\'s own fees to the treasury claimant; no user funds.' },

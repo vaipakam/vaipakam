@@ -5,6 +5,7 @@ import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibLoanClock} from "./LibLoanClock.sol";
 import {LibEntitlement} from "./LibEntitlement.sol";
 import {LibPausable} from "./LibPausable.sol";
+import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 
 /**
@@ -218,6 +219,34 @@ library LibPeriodicInterest {
         if (loan.periodicInterestCadence == LibVaipakam.PeriodicInterestCadence.None) return 0;
         if (block.timestamp < settleAllowedFromAt(loan)) return 0;
         return currentShortfall(loan);
+    }
+
+    /// @notice The ONE precondition of a periodic settlement run by anyone
+    ///         (#4537 C3): periodic interest enabled, the loan Active on a
+    ///         cadence, the period's grace over. Read by the single-asset
+    ///         entry (`RepayPeriodicFacet.settlePeriodicInterest`) and the
+    ///         basket one (`BasketOpenStepFacet.settleBasketPeriodicInterest`),
+    ///         so they refuse alike.
+    /// @return boundary  The current period's end ({periodEndAt}).
+    /// @return shortfall What the period is short at it ({periodShortfall}).
+    function requireSettleDue(LibVaipakam.Loan storage loan, uint256 loanId)
+        internal
+        view
+        returns (uint256 boundary, uint256 shortfall)
+    {
+        if (!LibVaipakam.storageSlot().protocolCfg.periodicInterestEnabled) {
+            revert IVaipakamErrors.PeriodicInterestDisabled();
+        }
+        if (loan.status != LibVaipakam.LoanStatus.Active)
+            revert IVaipakamErrors.PeriodicSettleNotApplicable(loanId);
+        if (loan.periodicInterestCadence == LibVaipakam.PeriodicInterestCadence.None)
+            revert IVaipakamErrors.PeriodicSettleNotApplicable(loanId);
+        uint256 graceEndsAt = settleAllowedFromAt(loan);
+        boundary = periodEndAt(loan);
+        if (block.timestamp < graceEndsAt) {
+            revert IVaipakamErrors.PeriodicSettleNotDue(loanId, boundary, graceEndsAt);
+        }
+        shortfall = periodShortfall(loan, boundary);
     }
 
     /// @dev True when the current period's boundary has passed and nothing

@@ -27,9 +27,11 @@ import {IBasketHealth} from "../interfaces/IBasketHealth.sol";
  *         - ORDER: the chain's, never the caller's. The deepest close-out
  *           tier first (`OracleFacet.getCloseOutLiquidityTier`), ties to the
  *           larger value at the oracle, ties again to the lower leg index.
- *         - FLOOR: each leg under its own `SaleFloorFacet.saleFloorBps`, read
- *           for that leg's asset against the lending asset, its pledged
- *           amount and the whole loan's debt.
+ *         - FLOOR: each leg under the one basket floor,
+ *           `SaleFloorFacet.basketLegFloorBps`: the tier is the higher of the
+ *           leg's stamped tier and its tier now, the calm test is the leg's
+ *           own pair, and the cushion test reads the whole basket against
+ *           the whole loan's debt (#4537 C3 ruling 3).
  *         - SELL TO NEED: the need is the single-asset need (debt plus the
  *           handling fee plus the largest reward, each on the debt). Walking
  *           the order, each leg covers what is still uncovered at its floor:
@@ -186,8 +188,9 @@ library LibBasketSale {
             lp.pledged = leg.amount;
             lp.tier = tiers[ord[k]];
             if (leg.amount == 0) continue;
-            lp.floorBps = SaleFloorFacet(address(this))
-                .saleFloorBps(leg.asset, loan.principalAsset, leg.amount, cushionDebt).bps;
+            // The one basket floor: the leg's stamped tier at least, its own
+            // pair's calm, the whole basket's cushion.
+            lp.floorBps = SaleFloorFacet(address(this)).basketLegFloorBps(loan.id, ord[k], cushionDebt).bps;
             if (left == 0) continue;
             left = (sizeLeg(loan, lp, left) || lp.floor >= left) ? 0 : left - lp.floor;
         }
@@ -324,6 +327,37 @@ library LibBasketSale {
             sp.debtAfter = x >= loan.principal ? 0 : loan.principal - x;
         }
         (sp.hf,,) = IBasketHealth(address(this)).basketHealthFactorOf(loan.id, legAmounts, sp.debtAfter);
+    }
+
+    /**
+     * @notice #4537 C3 — the basket health a periodic sale would leave: the
+     *         legs at `legAmounts` (stored leg order) and the debt now less
+     *         what `raised` pays toward the period's shortfall `debt` at the
+     *         reward rate `bonusBps` and the handling fee. The one rule the
+     *         periodic sale's per-leg check and its preview read (part A2's
+     *         one valuation). The lender's part is the most `raised` can pay
+     *         after the charges, never more than `debt`.
+     */
+    function periodicHealthAfter(
+        LibVaipakam.Loan storage loan,
+        uint256[] memory legAmounts,
+        uint256 debt,
+        uint256 raised,
+        uint256 bonusBps
+    ) internal view returns (uint256 hf) {
+        uint256 k = LibVaipakam.BASIS_POINTS + bonusBps + LibVaipakam.effectiveLiquidationHandlingFeeBps(loan);
+        uint256 paid = Math.min(debt, (raised * LibVaipakam.BASIS_POINTS) / k);
+        uint256 balance = LibEntitlement.currentBorrowBalanceOf(loan);
+        (hf,,) = IBasketHealth(address(this)).basketHealthFactorOf(
+            loan.id, legAmounts, balance > paid ? balance - paid : 0
+        );
+    }
+
+    /// @notice The legs' stored amounts, in leg order.
+    function storedAmounts(LibVaipakam.Loan storage loan) internal view returns (uint256[] memory a) {
+        LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.legs(loan);
+        a = new uint256[](legs.length);
+        for (uint256 i; i < legs.length; ++i) a[i] = legs[i].amount;
     }
 
     /// @dev The segment's interest due now: the gross accrual less the

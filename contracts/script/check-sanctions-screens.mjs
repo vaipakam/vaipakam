@@ -165,6 +165,11 @@ export const LENIENT_SITES = [
     reason: "A basket liquidation: a close-out.",
   },
   {
+    site: "src/facets/BasketOpenSaleFacet.sol:BasketOpenSaleFacet._settlePeriodic",
+    uses: 1,
+    reason: "Routing of a basket periodic sale's keeper bonus (none to a flagged keeper), not a refusal; the settler is screened at the entry.",
+  },
+  {
     site: "src/facets/BasketSaleFacet.sol:BasketSaleFacet._settle",
     uses: 1,
     reason: "Routing of a basket sale's keeper bonus (none to a flagged keeper), not a refusal; the sale is a close-out.",

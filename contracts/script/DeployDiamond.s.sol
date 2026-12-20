@@ -46,6 +46,8 @@ import {BasketSlotMatchFacet} from "../src/facets/BasketSlotMatchFacet.sol";
 import {BasketSaleFacet} from "../src/facets/BasketSaleFacet.sol";
 import {BasketLiquidationFacet} from "../src/facets/BasketLiquidationFacet.sol";
 import {BasketReduceFacet} from "../src/facets/BasketReduceFacet.sol";
+import {BasketOpenSaleFacet} from "../src/facets/BasketOpenSaleFacet.sol";
+import {BasketOpenStepFacet} from "../src/facets/BasketOpenStepFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
 import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
@@ -528,6 +530,11 @@ contract DeployDiamond is Script, ArtifactRootBase {
         BasketLiquidationFacet basketLiquidationFacet =
             BasketLiquidationFacet(ArtifactDeploy.deploy(type(BasketLiquidationFacet).name));
         BasketReduceFacet basketReduceFacet = BasketReduceFacet(ArtifactDeploy.deploy(type(BasketReduceFacet).name));
+        // #4537 part C3 — the basket steps that leave the loan open.
+        BasketOpenSaleFacet basketOpenSaleFacet =
+            BasketOpenSaleFacet(ArtifactDeploy.deploy(type(BasketOpenSaleFacet).name));
+        BasketOpenStepFacet basketOpenStepFacet =
+            BasketOpenStepFacet(ArtifactDeploy.deploy(type(BasketOpenStepFacet).name));
         // #4537 A3b-2 — matching a lender basket offer with a borrower basket offer.
         BasketMatchFacet basketMatchFacet = BasketMatchFacet(ArtifactDeploy.deploy(type(BasketMatchFacet).name));
         BasketSlotMatchFacet basketSlotMatchFacet =
@@ -848,7 +855,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
         // ── Step 3: Build facet cuts ────────────────────────────────────
         // 37 facets (DiamondCutFacet already added by constructor)
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](174);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](176);
 
         cuts[0] = _buildCut(address(loupeFacet), _getLoupeSelectors());
         cuts[1] = _buildCut(address(ownershipFacet), _getOwnershipSelectors());
@@ -1059,6 +1066,9 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #4537 A3b-2 — the basket match.
         cuts[172] = _buildCut(address(basketMatchFacet), _getBasketMatchSelectors());
         cuts[173] = _buildCut(address(basketSlotMatchFacet), _getBasketSlotMatchSelectors());
+        // #4537 part C3 — the basket open-loan sale and its public entries.
+        cuts[174] = _buildCut(address(basketOpenSaleFacet), _getBasketOpenSaleSelectors());
+        cuts[175] = _buildCut(address(basketOpenStepFacet), _getBasketOpenStepSelectors());
         cuts[26] = _buildCut(address(rewardReporterFacet), _getRewardReporterSelectors());
         cuts[27] = _buildCut(address(rewardAggregatorFacet), _getRewardAggregatorSelectors());
         cuts[28] = _buildCut(address(configFacet), _getConfigSelectors());
@@ -1796,6 +1806,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writeFacet("basketReduceFacet",       address(basketReduceFacet));
         Deployments.writeFacet("basketMatchFacet",        address(basketMatchFacet));
         Deployments.writeFacet("basketSlotMatchFacet",    address(basketSlotMatchFacet));
+        Deployments.writeFacet("basketOpenSaleFacet",     address(basketOpenSaleFacet));
+        Deployments.writeFacet("basketOpenStepFacet",     address(basketOpenStepFacet));
         Deployments.writeFacet("repayFacet",              address(repayFacet));
         Deployments.writeFacet("repayPeriodicFacet",      address(repayPeriodicFacet));
         Deployments.writeFacet("swapToRepayFacet",        address(swapToRepayFacet));
@@ -2935,6 +2947,21 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[1] = BasketSaleFacet.reduceBasketOrClose.selector;
     }
 
+    /// @dev Selectors for `BasketOpenSaleFacet` (#4537 part C3) — the basket
+    ///      sales on steps that leave the loan open (Diamond-only).
+    function _getBasketOpenSaleSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](1);
+        s[0] = BasketOpenSaleFacet.sellBasketPeriodic.selector;
+    }
+
+    /// @dev Selectors for `BasketOpenStepFacet` (#4537 part C3) — the public
+    ///      entries of the basket steps that leave the loan open.
+    function _getBasketOpenStepSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](2);
+        s[0] = BasketOpenStepFacet.settleBasketPeriodicInterest.selector;
+        s[1] = BasketOpenStepFacet.previewBasketPeriodic.selector;
+    }
+
     /// @dev Selectors for `BasketReduceFacet` (#4537 part C2b) — the basket
     ///      sale's two previews and the reducing form's booking.
     function _getBasketReduceSelectors() internal pure returns (bytes4[] memory s) {
@@ -2960,7 +2987,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      the weakest-leg share, the opening cap and verdict, the stamps
     ///      and the health and borrowing-power reads.
     function _getBasketSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](14);
+        s = new bytes4[](15);
         s[0] = BasketFacet.setBasketsEnabled.selector;
         s[1] = BasketFacet.basketsEnabled.selector;
         s[2] = BasketFacet.getLoanCollateral.selector;
@@ -2975,6 +3002,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[11] = BasketFacet.basketHealthFactor.selector;
         s[12] = BasketFacet.basketHealthFactorOf.selector;
         s[13] = BasketFacet.basketBorrowingPowerOf.selector;
+        s[14] = BasketFacet.basketValueOf.selector;
     }
 
     /// @dev Selectors for `CollateralConcentrationFacet` (#3685) — the
@@ -4027,7 +4055,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     /// @dev Selectors for `SaleFloorFacet` (#3359) — the forced-sale floor
     ///      rule, its settings and the hourly price checkpoints it reads.
     function _getSaleFloorSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](7);
+        s = new bytes4[](8);
         s[0] = SaleFloorFacet.saleFloorBps.selector;
         s[1] = SaleFloorFacet.checkpointHourlyPrices.selector;
         s[2] = SaleFloorFacet.getHourlyPriceCheckpoint.selector;
@@ -4035,6 +4063,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[4] = SaleFloorFacet.getSaleFloorConfig.selector;
         s[5] = SaleFloorFacet.swapFloorBps.selector; // #3414
         s[6] = SaleFloorFacet.getHourlyPriceCheckpointVersion.selector; // #3437
+        s[7] = SaleFloorFacet.basketLegFloorBps.selector; // #4537 C3
     }
 
     /// @dev Selectors for `VaultOutflowFacet` (#3205 part 2) — the one vault
