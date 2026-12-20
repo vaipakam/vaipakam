@@ -136,3 +136,17 @@ test('refuse guarded, unknown and unaged offers before ranking and on refresh', 
   assert.equal(postedReady(0, 10n, 5n, 14n), false)
   for (const refusal of [1, 2, 3, 4, 5, 6, 7, 99]) assert.equal(postedReady(refusal, 0n, 5n, 15n), false)
 })
+
+import { firstVerified } from '../src/instantPlan.ts'
+test('a stale direct acceptance cannot hide another plan or switch signed sources', async () => {
+  const seen: string[] = []
+  const prepare = async (route: string) => {
+    seen.push(route)
+    if (route === 'mixed') throw Error('Live collateral changed')
+    return route
+  }
+  assert.equal(await firstVerified(['mixed', 'slot', 'other'], prepare), 'slot')
+  assert.deepEqual(seen, ['mixed', 'slot'])
+  await assert.rejects(firstVerified(['mixed'], prepare), /Live collateral changed/)
+  assert.deepEqual(seen, ['mixed', 'slot', 'mixed'])
+})

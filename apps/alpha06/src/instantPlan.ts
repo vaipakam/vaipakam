@@ -151,3 +151,16 @@ export function withinPostedRange(
 export function postedReady(refusal: number, setAt: bigint, age: bigint, now: bigint) {
   return refusal === 0 && (setAt === 0n || setAt + age <= now)
 }
+
+// Only read-only previews belong here. Preserve the first refusal if all fail.
+export async function firstVerified<T, R>(routes: readonly T[], verify: (route: T) => Promise<R>): Promise<R> {
+  let first: unknown
+  for (const route of routes) {
+    try {
+      return await verify(route)
+    } catch (error) {
+      first ??= error
+    }
+  }
+  throw first ?? Error('No available route.')
+}

@@ -39,6 +39,7 @@ import {
   withinPostedRange,
   postedReady,
   comparePlans,
+  firstVerified,
   requiredValue,
   fullQuote,
   instantArgs,
@@ -238,7 +239,15 @@ async function eligible(s: Context, k: Key, t: Terms, source: Source, f: Fill) {
     const [o, age, refusal, linked] = await Promise.all([
       s.read<Offer & { termsSetAt: bigint }>('getOfferDetails', source.offerId),
       s.read<bigint>('getMinTermsAgeSec'),
-      s.read<number>('previewOriginationRefusal', source.offerId, f.amount, 0n, source.owner, k.account, f.collateral),
+      s.read<number>(
+        'previewOriginationRefusal',
+        source.offerId,
+        f.amount,
+        0n,
+        source.owner,
+        k.account,
+        f.collateral,
+      ),
       s.read<bigint>('getOfferLinkedLoanId', source.offerId),
     ])
     return (
@@ -274,7 +283,7 @@ async function eligible(s: Context, k: Key, t: Terms, source: Source, f: Fill) {
   return fits(rule.maxInitLtvBps)
 }
 
-async function best(s: Context, k: Key, t: Terms, until: bigint, fee: bigint[]) {
+async function ranked(s: Context, k: Key, t: Terms, until: bigint, fee: bigint[]) {
   const { slots, limited } = await candidates(s, k, t)
   const offers = (t.orders ?? [])
     .filter(
@@ -360,14 +369,11 @@ async function best(s: Context, k: Key, t: Terms, until: bigint, fee: bigint[]) 
       }
     }
   }
-  const selected = plans.sort(comparePlans)[0]
-  if (!selected)
-    throw Error('No full instant quote found within the search limits. Try direct offers or Set rate.')
-  return {
-    sources: selected.sources,
-    fills: selected.fills,
+  return plans.sort(comparePlans).map(({ sources, fills }) => ({
+    sources,
+    fills,
     limited: limited || offers.length > 48 || attempts > 16,
-  }
+  }))
 }
 
 // Each acceptance has its own amount floor and APR ceiling. Two independent
@@ -429,49 +435,59 @@ export async function quoteInstant(
   ])
   if (!limit || !maxSources || !maxFills) throw Error('Instant borrowing is unavailable.')
   await collateralCheck(s, t)
-  const { sources, fills, limited } = prior ?? (await best(s, k, t, until, access.fee!))
-  const q = await previewPlan(
-    s,
-    k,
-    t,
-    sources,
-    fills.map((f) => f.amount),
-    until,
-    access.fee!,
-  )
-  if (!q) throw Error('The full amount is unavailable. Check again.')
-  if (access.pledge < q.wallet) throw Error('Insufficient wallet collateral after available vault funds.')
-  const warnings = await Promise.all(
-    q.fills.map((f) => s.read<[number, { outside: boolean }]>('rateWarnings', s.loan, BigInt(t.days), f.rateBps)),
-  )
-  if (warnings.some(([mask, band]) => Boolean(mask) !== band.outside)) throw Error('Rate warning unavailable.')
-  const index = sources.length === 2 ? sources.findIndex((x) => x.offerId) : -1
-  let direct
-  if (index >= 0) {
-    const take = t.orders!.find((o) => BigInt(o.id) === sources[index].offerId)!
-    const { review, offer } = await prepare(
-      {
-        pair: t.pair,
-        take,
-        lend: false,
-        amount: take.direct,
-        collateral: take.collateral,
-        days: take.days,
-        rate: take.rate,
-      },
-      k.account,
-      k.provider,
+  // During discovery an unusable offer must not hide the next affordable
+  // route. After review only revalidate the exact sources the user saw.
+  const routes = prior ? [prior] : await ranked(s, k, t, until, access.fee!)
+  if (!routes.length)
+    throw Error('No full instant quote found within the search limits. Try direct offers or Set rate.')
+  const checked = await firstVerified(routes, async ({ sources, fills, limited }) => {
+    const q = await previewPlan(
+      s,
+      k,
+      t,
+      sources,
+      fills.map((f) => f.amount),
+      until,
+      access.fee!,
     )
-    if (
-      !offer ||
-      review.stop ||
-      review.setup ||
-      review.allowance !== allowance ||
-      review.band.outside !== warnings[index][1].outside
+    if (!q) throw Error('The full amount is unavailable. Check again.')
+    if (access.pledge < q.wallet) throw Error('Insufficient wallet collateral after available vault funds.')
+    const warnings = await Promise.all(
+      q.fills.map((f) =>
+        s.read<[number, { outside: boolean }]>('rateWarnings', s.loan, BigInt(t.days), f.rateBps),
+      ),
     )
-      throw Error('Direct order changed. Check again.')
-    direct = { review, offer, index }
-  }
+    if (warnings.some(([mask, band]) => Boolean(mask) !== band.outside)) throw Error('Rate warning unavailable.')
+    const index = sources.length === 2 ? sources.findIndex((x) => x.offerId) : -1
+    let direct
+    if (index >= 0) {
+      const take = t.orders!.find((o) => BigInt(o.id) === sources[index].offerId)!
+      const { review, offer } = await prepare(
+        {
+          pair: t.pair,
+          take,
+          lend: false,
+          amount: take.direct,
+          collateral: take.collateral,
+          days: take.days,
+          rate: take.rate,
+        },
+        k.account,
+        k.provider,
+      )
+      if (
+        !offer ||
+        review.stop ||
+        review.setup ||
+        review.allowance !== allowance ||
+        review.band.outside !== warnings[index][1].outside
+      )
+        throw Error('Direct order changed. Check again.')
+      direct = { review, offer, index }
+    }
+    return { sources, limited, q, warnings, direct }
+  })
+  const { sources, limited, q, warnings, direct } = checked
   const digest = json([
     q,
     ltv,
