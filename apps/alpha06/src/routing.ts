@@ -1,0 +1,194 @@
+import { fees, type Quote, type Pair } from './model.ts'
+import { matches } from './planning.ts'
+import type { Trade } from './protocol.ts'
+
+export function summarize(rows: { principal: bigint; rate: number; collateral: bigint }[]) {
+  let amount = 0n,
+    collateral = 0n,
+    weighted = 0n
+  for (const row of rows) {
+    amount += row.principal
+    collateral += row.collateral
+    weighted += row.principal * BigInt(row.rate)
+  }
+  return { amount, collateral, apr: amount ? Number((weighted + amount / 2n) / amount) : 0 }
+}
+
+export const tripleLimit = 512
+export function allocate(rows: Quote[], query: Parameters<typeof matches>[1], now: number, settings: bigint[]) {
+  const target = query.amount
+  if (query.lend || !query.account || target <= 0n || settings.length < 3) return
+  const seen = new Set<number>()
+  const eligible = matches(rows, { ...query, amount: 0n }, now).filter((o) => {
+    if (seen.has(o.id) || o.direct > target) return false
+    seen.add(o.id)
+    return true
+  })
+  const priced = eligible.map((o) => {
+    const fee = fees(o.direct, o.days, settings)
+    const numerator = o.direct * BigInt(o.rate * o.days)
+    return { o, fee, interest: numerator / 3650000n, score: numerator + fee * 3650000n }
+  })
+  type Leg = (typeof priced)[number]
+  // Compare cost per unit without rounding away sub-token differences.
+  const compare = (a: Leg, b: Leg) =>
+    Number(a.score * b.o.direct - b.score * a.o.direct) || Number(a.o.collateral - b.o.collateral) || a.o.id - b.o.id
+  priced.sort(compare)
+  type Plan = { legs: Leg[]; cost: bigint; interest: bigint; fee: bigint; collateral: bigint; limited: boolean }
+  let best: Plan | undefined, rank: bigint | undefined
+  function consider(legs: Leg[]) {
+    const collateral = legs.reduce((s, l) => s + l.o.collateral, 0n)
+    if (query.collateral && collateral > query.collateral) return
+    const fee = legs.reduce((s, l) => s + l.fee, 0n)
+    const interest = legs.reduce((s, l) => s + l.interest, 0n)
+    const cost = interest + fee
+    const score = legs.reduce((s, l) => s + l.score, 0n)
+    if (
+      !best ||
+      rank === undefined ||
+      score < rank ||
+      (score === rank &&
+        (legs.length < best.legs.length || (legs.length === best.legs.length && collateral < best.collateral)))
+    ) {
+      rank = score
+      best = { legs, cost, interest, fee, collateral, limited: priced.length > tripleLimit }
+    }
+  }
+  // Index earlier orders by amount. For each collateral ceiling retain
+  // the cheapest affordable leg. Only earlier indices can complete a
+  // combination, so the same order cannot be used twice.
+  const byAmount = new Map<bigint, { ceiling: bigint; best: Leg }[]>()
+  const shortlisted: typeof byAmount = new Map()
+  function index(book: typeof byAmount, a: Leg) {
+    const bucket = book.get(a.o.direct) ?? []
+    const previous = bucket[bucket.length - 1]?.best
+    if (!previous || compare(a, previous) < 0) {
+      bucket.push({ ceiling: a.o.collateral, best: a })
+      book.set(a.o.direct, bucket)
+    }
+  }
+  function complement(book: typeof byAmount, amount: bigint, used: bigint) {
+    const bucket = book.get(amount)
+    if (!bucket) return
+    if (!query.collateral) return bucket[bucket.length - 1].best
+    let lo = 0,
+      hi = bucket.length
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1
+      if (bucket[mid].ceiling + used <= query.collateral) lo = mid + 1
+      else hi = mid
+    }
+    return bucket[lo - 1]?.best
+  }
+  // Visit by increasing collateral so the prefix index needs only appends.
+  // Limit only the quadratic search. All single and two-order matches remain eligible.
+  // A route has at most three legs. For identical amount and collateral
+  // a fourth offer cannot improve the price over the first three.
+  const copies = new Map<string, number>()
+  const triples = new Set(
+    priced.slice(0, tripleLimit).filter(({ o }) => {
+      const key = o.direct + '-' + o.collateral
+      const count = copies.get(key) ?? 0
+      copies.set(key, count + 1)
+      return count < 3
+    }),
+  )
+  const pool = [...priced].sort((a, b) => Number(a.o.collateral - b.o.collateral) || compare(a, b))
+  const tail = pool.filter((l) => triples.has(l))
+  let pos = 0
+  for (const a of pool) {
+    const left = target - a.o.direct
+    if (!left) consider([a])
+    else {
+      const b = complement(byAmount, left, a.o.collateral)
+      if (b) consider([a, b])
+    }
+    if (triples.has(a)) {
+      pos++
+      for (let j = pos; j < tail.length; j++) {
+        const b = tail[j]
+        if (left <= b.o.direct) continue
+        const c = complement(shortlisted, left - b.o.direct, a.o.collateral + b.o.collateral)
+        if (c) consider([a, b, c])
+      }
+    }
+    index(byAmount, a)
+    if (triples.has(a)) index(shortlisted, a)
+  }
+  if (!best) return
+  const plan = best as Plan
+  const orders = plan.legs.sort(compare).map((l) => l.o)
+  return { ...plan, orders, ...summarize(orders.map((o) => ({ ...o, principal: o.direct }))) }
+}
+export function routeStep(pair: Pair, orders: Quote[], index: number): Trade {
+  const take = orders[index]
+  return {
+    pair,
+    take,
+    lend: false,
+    amount: take.direct,
+    rate: take.rate,
+    collateral: take.collateral,
+    days: take.days,
+    route: { orders, index },
+  }
+}
+
+export type Acceptance = {
+  errorCode: number
+  effectivePrincipal: bigint
+  collateralAmount: bigint
+  interestRateBps: bigint
+}
+export function routeBlocker(remaining: Quote[], previews: Acceptance[], limits?: { balance: bigint; room: bigint }) {
+  if (
+    remaining.some((o, i) => {
+      const preview = previews[i]
+      return (
+        !preview ||
+        preview.errorCode !== 0 ||
+        preview.effectivePrincipal !== o.direct ||
+        preview.collateralAmount !== o.collateral ||
+        preview.interestRateBps !== BigInt(o.rate)
+      )
+    })
+  )
+    return 'The protocol cannot fill every selected order on these terms. Refresh or select a different order.'
+  if (limits) {
+    const required = remaining.reduce((sum, o) => sum + o.collateral, 0n)
+    if (limits.balance < required) return 'Your wallet needs enough collateral for all remaining loans.'
+    if (limits.room < required) return 'The remaining loans exceed shared collateral capacity. Choose a smaller amount.'
+  }
+}
+
+export function permittedOpening(
+  offer: Quote,
+  risk: { ltv: bigint; capacity: bigint; floor: bigint; amountCap: bigint; access: number },
+) {
+  return (
+    risk.access === 0 && risk.ltv <= risk.capacity && offer.collateral >= risk.floor && offer.direct <= risk.amountCap
+  )
+}
+
+// Mirror CollateralConcentrationFacet._high using the contract's valuation
+// of the entire projected pledge. Rounding each increment can miss a crossing.
+export type Concentration = {
+  level: number
+  ratioX100: bigint
+  pledged: bigint
+  depthRef: bigint
+  highX100: number
+  tier: number
+  regimeCapBps: bigint
+  loweredCapBps: bigint
+}
+export function projectedCap(current: bigint, c: Concentration, value: bigint) {
+  if (
+    c.tier !== 0 &&
+    c.loweredCapBps < c.regimeCapBps &&
+    value * 100n >= c.depthRef * BigInt(c.highX100) &&
+    c.loweredCapBps < current
+  )
+    return c.loweredCapBps
+  return current
+}

@@ -110,12 +110,12 @@ export function CheckupPage() {
           <section className="home-section" aria-labelledby="checkup-rows">
             <h2 id="checkup-rows">{text('checkup.rowsTitle')}</h2>
             <ul className="checkup-rows">
-              <Row id="recovery" label="checkup.rowRecovery" state={recoveryRow} to="/vault#vault-safety" />
-              <Row id="signers" label="checkup.rowSigners" state={signerRow} to="/protection#signer-title" />
-              <Row id="alerts" label="checkup.rowAlerts" state={alertRow} to="/alerts" />
-              <Row id="phrase" label="checkup.rowPhrase" state={['info', text('checkup.phraseNotYet')]} to={null} />
-              <Row id="approvals" label="checkup.rowApprovals" state={['info', text('checkup.approvalsReview')]} to="/settings#settings-approvals" />
-              <Row id="waiting" label="checkup.rowWaiting" state={waitingRow} to="/protection#preset-title" />
+              <Row id="recovery" label="checkup.rowRecovery" state={recoveryRow} link={{ to: "/vault#vault-safety", label: "checkup.manageRecovery" }} />
+              <Row id="signers" label="checkup.rowSigners" state={signerRow} link={{ to: "/protection#signer-title", label: "checkup.manageSigners" }} />
+              <Row id="alerts" label="checkup.rowAlerts" state={alertRow} link={{ to: "/alerts", label: "checkup.openAlerts" }} />
+              <Row id="phrase" label="checkup.rowPhrase" state={['info', text('checkup.phraseNotYet')]} />
+              <Row id="approvals" label="checkup.rowApprovals" state={['info', text('checkup.approvalsReview')]} link={{ to: "/settings#settings-approvals", label: "checkup.openApprovals" }} />
+              <Row id="waiting" label="checkup.rowWaiting" state={waitingRow} link={{ to: "/protection#preset-title", label: "checkup.openProtection" }} />
             </ul>
           </section>
         </>
@@ -124,7 +124,12 @@ export function CheckupPage() {
   );
 }
 
-function Row({ id, label, state, to }: { id: string; label: CopyKey; state: [RowState, string]; to: string | null }) {
+function Row({ id, label, state, link }: {
+  id: string;
+  label: CopyKey;
+  state: [RowState, string];
+  link?: { to: string; label: CopyKey };
+}) {
   const { text } = useCopy();
   return (
     <li data-testid={`checkup-${id}`} data-state={state[0]}>
@@ -133,10 +138,10 @@ function Row({ id, label, state, to }: { id: string; label: CopyKey; state: [Row
       </p>
       <p className="tier-b">
         {state[1]}
-        {to !== null && (
+        {link && (
           <>
             {' '}
-            <Link to={to}>{text('checkup.change')}</Link>
+            <Link to={link.to}>{text(link.label)}</Link>
           </>
         )}
       </p>

@@ -1193,6 +1193,7 @@ function DepositFlow({
         </Notice>
       )}
       <ActionFlow
+        finishOptions={{ collapseReceipt: true }}
         tx={tx}
         identity={identity}
         reviewedFor={review?.identity ?? tx.frozen?.identity ?? identity}

@@ -66,7 +66,7 @@ export function ProveControl({ code }: { code: string }) {
     body = (
       <>
         <p className="tier-a">{format('prove.lead', { account: c.account, destination: c.destination, chain: chain.name })}</p>
-        <FullAddress address={c.destination} testId="prove-destination" />
+        <FullAddress address={c.destination} explorer={chain.blockExplorer} testId="prove-destination" />
         {!isThat && (
           <Notice tone="warn" tier="A">
             {format('prove.connectThat', { destination: c.destination })}

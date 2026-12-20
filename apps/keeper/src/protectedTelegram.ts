@@ -209,6 +209,8 @@ export type LockOutcome = 'locked' | 'locked-again' | 'already-locked' | 'not-pr
 
 /** What the Telegram steps share with the pass. */
 export interface TelegramStepDeps {
+  /** A successful ledger read does not establish delivery. */
+  onAlertScan?: () => void;
   r: PassReader;
   sender: StepSender;
   cursors: ScanCursors;
@@ -414,6 +416,7 @@ export async function alertOwners(d: TelegramStepDeps, writeCutoff: number = d.r
     d.sender.noteUnread('alert', 'the event ledger of protected-account events');
     return report;
   }
+  d.onAlertScan?.();
   let done: LedgerPos | null = null;
   let written: LedgerPos | null = null;
   const checkpoint = async () => {

@@ -99,7 +99,11 @@ test('the rate warning compares an offer with recent loans on its pair and term,
   await term(page, 47);
   check = await formField(page, 'rate-check');
   await expect(check).toContainText('Recent rates could not be read', { timeout: 30_000 });
-  await expect(check).toContainText('so this rate is not compared');
+  const detail = check.getByRole('button', { name: 'Why?' });
+  await detail.click();
+  await expect(page.getByRole('dialog', { name: 'Recent rates could not be read.' })).toContainText('The rate comparison is unavailable');
+  await page.keyboard.press('Escape');
+  await expect(detail).toBeFocused();
   await setIndexPosture('live');
 
   // The borrower's side: a request far over the market is taken quickly.

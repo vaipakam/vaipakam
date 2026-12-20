@@ -140,6 +140,13 @@ test('when the index fails, a sold loan is found from the chain and its interest
   await expect(section.getByTestId('seller-failed')).toContainText('could not be listed (the index refused the request)', { timeout: 60_000 });
   await expect(section.getByTestId('seller-empty')).toHaveCount(0);
   await expect(section.getByTestId('seller-chain')).toContainText('Also read from the chain', { timeout: 60_000 });
+  const fallback = section.getByTestId('seller-chain');
+  await expect(fallback).toContainText('Some claims may be missing.');
+  const help = fallback.getByRole('button', { name: 'Why?' });
+  await help.click();
+  await expect(page.getByRole('dialog')).toContainText('moved to another wallet');
+  await page.keyboard.press('Escape');
+  await expect(help).toBeFocused();
   const row = section.locator(`[data-seller-row="${loanId}"]`);
   await expect(row).toContainText('Nothing has reached your vault yet.', { timeout: 60_000 });
   // A lookup by number reads the same loan from the chain alone.

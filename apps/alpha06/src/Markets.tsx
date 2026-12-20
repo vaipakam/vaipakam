@@ -1,0 +1,497 @@
+import type { Renewal } from './planning.ts'
+import { useWalletProvider } from './walletContext.ts'
+import type { PickRate } from './orderBook.ts'
+import { confirmations, subscribe } from './confirmations.ts'
+import { mergeMarket } from './marketChanges.ts'
+import { useEffect, useSyncExternalStore, useState } from 'react'
+import {
+  ArrowDownUp,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUpRight,
+  ChartNoAxesCombined,
+  ChevronRight,
+  Clock3,
+  Layers3,
+  Search,
+  Star,
+} from 'lucide-react'
+import {
+  type Feed,
+  type Pair,
+  type Loan,
+  type Quote,
+  pairs,
+  number,
+  pct,
+  units,
+  short,
+  weighted,
+  confirmed,
+  assets,
+} from './model.ts'
+import { History, Identity, Pages, Wave } from './ui.tsx'
+import { Depth } from './Depth.tsx'
+import { termDays } from './planning.ts'
+import { Ticket, direct } from './Trade.tsx'
+import type { Trade } from './protocol.ts'
+import type { Address } from 'viem'
+
+type Props = { feed: Feed; account?: Address; connect: () => void; review: (trade: Trade) => void }
+const best = (rows: Quote[], lend: boolean) => {
+  const s = rows.filter((x) => x.lender !== lend).map((x) => x.rate)
+  return s.length ? pct(lend ? Math.max(...s) : Math.min(...s)) : '—'
+}
+const count = (rows: Quote[], lender: boolean) =>
+  number(units(rows.filter((x) => x.lender === lender).reduce((n, o) => n + o.open, 0n)))
+function SearchBox({ q, set, placeholder }: { q: string; set: (s: string) => void; placeholder: string }) {
+  return (
+    <label className="search">
+      <Search />
+      <input
+        type="search"
+        aria-label={placeholder}
+        placeholder={placeholder}
+        value={q}
+        onChange={(e) => set(e.target.value)}
+      />
+    </label>
+  )
+}
+export function Markets({ feed }: { feed: Feed }) {
+  const [q, set] = useState(''),
+    [tab, choose] = useState('Active'),
+    [sort, order] = useState('Orders')
+  const [stars, save] = useState((localStorage.getItem('watch') ?? '').split(',').filter(Boolean))
+  const rows = pairs.map((pair) => ({
+    pair,
+    orders: feed.orders.filter((x) => x.pair === pair.id),
+    loans: feed.loans.filter((l) => l.pair === pair.id),
+  }))
+  const list = rows
+    .filter(
+      ({ pair, orders, loans }) =>
+        [pair.id, assets[pair.coin], assets[pair.pledge]].join(' ').toLowerCase().includes(q.trim().toLowerCase()) &&
+        (tab === 'Active' ? orders.length || loans.length : tab === 'Watchlist' ? stars.includes(pair.id) : true),
+    )
+    .sort((a, b) =>
+      sort === 'Name'
+        ? a.pair.id.localeCompare(b.pair.id)
+        : sort === 'Recent loans'
+          ? b.loans.length - a.loans.length
+          : b.orders.length - a.orders.length,
+    )
+  return (
+    <>
+      <div className="hero">
+        <Wave />
+        <div className="eyebrow">
+          <span className="dot" /> BASE SEPOLIA · TESTNET
+        </div>
+        <h1>Fixed-rate markets</h1>
+        <p>Choose a token pair to lend or borrow at a fixed annual rate.</p>
+        <div className="metrics">
+          {(
+            [
+              [Layers3, 'Pairs with orders', rows.filter((x) => x.orders.length).length],
+              [ArrowUpRight, 'Open orders', feed.orders.length],
+              [Clock3, 'Recent loans', feed.loans.length],
+            ] as const
+          ).map(([Icon, label, n]) => (
+            <div key={label}>
+              <span>
+                <Icon />
+                {label}
+              </span>
+              <strong>{n}</strong>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="between toolbar">
+        <div className="tabs">
+          {['Active', 'All pairs', 'Watchlist'].map((t) => (
+            <button aria-pressed={t === tab} key={t} onClick={() => choose(t)}>
+              {t === 'Watchlist' && <Star />}
+              {t}
+            </button>
+          ))}
+        </div>
+        <div className="row">
+          <SearchBox q={q} set={set} placeholder="Search markets" />
+          <label className="sort">
+            <ArrowDownUp />
+            <select value={sort} aria-label="Sort markets" onChange={(e) => order(e.target.value)}>
+              {['Orders', 'Name', 'Recent loans'].map((x) => (
+                <option key={x}>{x}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+      </div>
+      <section className="panel pairs">
+        <div className="pairline labels">
+          <span>Loan / Collateral</span>
+          <span>Best lend APR</span>
+          <span>Best borrow APR</span>
+          <span>Offered</span>
+          <span>Requested</span>
+          <span>Orders</span>
+          <span />
+        </div>
+        {list.map(({ pair, orders }) => {
+          const starred = stars.includes(pair.id)
+          return (
+            <div className="pairrow" key={pair.id}>
+              <button
+                className="icon"
+                aria-label={'Watch ' + pair.id}
+                aria-pressed={starred}
+                onClick={() => {
+                  const next = starred ? stars.filter((x) => x !== pair.id) : [...stars, pair.id]
+                  save(next)
+                  localStorage.setItem('watch', next.join(','))
+                }}
+              >
+                <Star fill={starred ? 'currentColor' : 'none'} />
+              </button>
+              <a className="pairline" href={'#/markets/' + pair.id}>
+                <Identity pair={pair} />
+                <span className="mint">
+                  <small>Lend APR</small>
+                  {best(orders, true)}
+                </span>
+                <span className="blue">
+                  <small>Borrow APR</small>
+                  {best(orders, false)}
+                </span>
+                <span>
+                  <small>Offered</small>
+                  {count(orders, true)} <em>{pair.coin}</em>
+                </span>
+                <span>
+                  <small>Requested</small>
+                  {count(orders, false)} <em>{pair.coin}</em>
+                </span>
+                <span>{orders.length}</span>
+                <ChevronRight />
+              </a>
+            </div>
+          )
+        })}
+        {!list.length && (
+          <p className="empty">
+            {tab === 'Watchlist' && !stars.length
+              ? 'Use the star beside a market to save it here.'
+              : 'No matching markets.'}
+          </p>
+        )}
+      </section>
+      <p className="note">
+        Posted orders only. Rates are indicative until checked on-chain. Select a market and borrowing date to check
+        Auto-lend. Signed orders are excluded.
+      </p>
+      <div className="between section">
+        <h2>
+          <ChartNoAxesCombined />
+          Recent loans
+        </h2>
+        <a href="#/activity">
+          View activity <ArrowRight />
+        </a>
+      </div>
+      <section className="panel">
+        <History loans={feed.loans.slice(0, 4)} />
+      </section>
+    </>
+  )
+}
+
+function Chart({ loans }: { loans: Loan[] }) {
+  const data = loans.filter(confirmed).slice(0, 30).reverse(),
+    avg = weighted(data)
+  if (avg === null) return <p className="empty">No confirmed opening rates for this pair yet.</p>
+  const max = Math.max(1, ...data.map((l) => l.initRateBps))
+  return (
+    <div className="chart">
+      <div>
+        <small>Volume-weighted opening APR</small>
+        <h2>{pct(avg)}</h2>
+        <small>Last {data.length} confirmed loans · oldest first</small>
+      </div>
+      <div className="bars">
+        {data.map((l) => (
+          <div key={l.loanId} tabIndex={0} style={{ height: Math.max(3, (l.initRateBps / max) * 100) + '%' }}>
+            <span>
+              #{l.loanId} · {pct(l.initRateBps)} · {l.initDurationDays}d
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+export function Book({ rows, account, review }: { rows: Quote[]; account?: string; review: (t: Trade) => void }) {
+  const [q, set] = useState(''),
+    [side, choose] = useState('All'),
+    [term, days] = useState(''),
+    [sort, order] = useState('Best rate')
+  const list = rows
+    .filter(
+      (o) =>
+        (!term || o.days === Number(term)) &&
+        (side === 'All' || o.lender === (side === 'Lenders')) &&
+        (o.pair + ' #' + o.id + ' ' + o.owner).toLowerCase().includes(q.trim().toLowerCase()),
+    )
+    .sort((a, b) =>
+      sort === 'Newest'
+        ? b.id - a.id
+        : sort === 'Shortest term'
+          ? a.days - b.days
+          : Number(b.lender) - Number(a.lender) || (a.lender ? 1 : -1) * (a.rate - b.rate),
+    )
+  const max = list.reduce((n, x) => (x.open > n ? x.open : n), 1n)
+  return (
+    <>
+      <div className="row controls">
+        <SearchBox q={q} set={set} placeholder="Pair, #ID or address" />
+        <select value={side} aria-label="Order side" onChange={(e) => choose(e.target.value)}>
+          {['All', 'Lenders', 'Borrowers'].map((x) => (
+            <option key={x}>{x}</option>
+          ))}
+        </select>
+        <select value={term} aria-label="Loan term" onChange={(e) => days(e.target.value)}>
+          <option value="">All terms</option>
+          {[...new Set(rows.map((o) => o.days))]
+            .sort((a, b) => a - b)
+            .map((n) => (
+              <option value={n} key={n}>
+                {n} days
+              </option>
+            ))}
+        </select>
+        <select value={sort} aria-label="Sort orders" onChange={(e) => order(e.target.value)}>
+          {['Best rate', 'Newest', 'Shortest term'].map((x) => (
+            <option key={x}>{x}</option>
+          ))}
+        </select>
+      </div>
+      {!list.length ? (
+        <p className="empty">No matching posted orders.</p>
+      ) : (
+        <Pages
+          key={[q, side, sort, term].join()}
+          rows={list}
+          render={(slice) => (
+            <div>
+              {slice.map((o) => {
+                const pair = pairs.find((x) => x.id === o.pair)!,
+                  mine = account?.toLowerCase() === o.owner.toLowerCase()
+                return (
+                  <div className="order" key={o.id}>
+                    <span className={o.lender ? 'mint' : 'blue'}>
+                      {o.lender ? 'Lender' : 'Borrower'} #{o.id}
+                      <small>
+                        {pair.coin} / {pair.pledge}
+                      </small>
+                    </span>
+                    <b>
+                      {pct(o.rate)}
+                      <small>{o.days} days</small>
+                    </b>
+                    <span className="volume">
+                      <i style={{ width: Number((o.open * 100n) / max) + '%' }} />
+                      {number(units(o.open))} {pair.coin}
+                      <small>Listed</small>
+                    </span>
+                    <span>
+                      {number(units(o.filled ? o.open : o.direct))} {pair.coin}
+                      <small>{o.filled ? 'Match only' : 'Direct take'}</small>
+                    </span>
+                    <button disabled={mine || o.filled} onClick={() => review(direct(pair, o))}>
+                      {mine ? 'Yours' : o.filled ? 'Partial' : o.lender ? 'Borrow' : 'Lend'}
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        />
+      )}
+      <p className="note">
+        Direct takes use the displayed term and direct amount. A direct take can close a larger request at its minimum.
+        Matching can split some orders. APRs are posted quotes and may change.
+      </p>
+    </>
+  )
+}
+
+export function Market({
+  draft,
+  pair,
+  feed,
+  account,
+  review,
+  connect,
+  dock,
+}: Props & { draft?: Renewal; pair: Pair; dock: (node: HTMLDivElement | null) => void }) {
+  const selectedProvider = useWalletProvider()
+  const recent = useSyncExternalStore(subscribe, () => (account ? confirmations(account) : undefined))
+  const [extra, setExtra] = useState<{
+    account: Address
+    recent: typeof recent
+    data: Awaited<ReturnType<typeof import('./protocol.ts').recentOffers>>
+  }>()
+  const [checking, check] = useState(false)
+  const [failed, fail] = useState(false)
+  useEffect(() => {
+    if (!extra) return
+    const timer = setTimeout(() => setExtra(undefined), 60000)
+    return () => clearTimeout(timer)
+  }, [extra])
+  const verified = extra && account === extra.account && recent === extra.recent ? extra.data : undefined
+  async function catchUp() {
+    if (!account || checking) return
+    check(true)
+    fail(false)
+    setExtra(undefined)
+    try {
+      const { recentOffers } = await import('./protocol.ts')
+      if (!selectedProvider) throw Error()
+      setExtra({ account, recent, data: await recentOffers(account, selectedProvider, pair, feed.orders) })
+    } catch {
+      fail(true)
+    } finally {
+      check(false)
+    }
+  }
+  const current = verified ? mergeMarket(feed, verified.changes, verified.snapshot) : feed
+  const orders = current.orders.filter((x) => x.pair === pair.id),
+    loans = feed.loans.filter((l) => l.pair === pair.id)
+  const [picked, copy] = useState<PickRate>()
+  const [tab, choose] = useState('Order book')
+  const [date, setDate] = useState('')
+  const [budget, setBudget] = useState({ apr: 0, amount: 0n })
+  const [lend, setLend] = useState(false)
+  const days = termDays(date, Date.now())
+  return (
+    <>
+      <a href="#/markets" className="back">
+        <ArrowLeft />
+        All markets
+      </a>
+      <div className="between">
+        <h1>
+          <Identity pair={pair} />
+        </h1>
+        <span className="tag">Base Sepolia</span>
+      </div>
+      {account && (
+        <div className="between">
+          <small role="status">
+            {failed
+              ? 'Could not check recent orders. Showing the indexed book.'
+              : verified
+                ? 'Checked ' +
+                  verified.changes.length +
+                  ' market orders at block ' +
+                  verified.snapshot.block +
+                  ' · included for up to one minute.'
+                : 'Index delayed? Check recent orders for this pair with your wallet.'}
+          </small>
+          <button disabled={checking} onClick={catchUp}>
+            {checking ? 'Checking…' : 'Check recent orders'}
+          </button>
+        </div>
+      )}
+      <button
+        className="jumpBook"
+        onClick={() => {
+          choose('Order book')
+          document.querySelector('.marketTabs')?.scrollIntoView()
+        }}
+      >
+        View order book ↓
+      </button>
+      <div className="desk">
+        <div>
+          <div className="tabs marketTabs">
+            {['Order book', 'Rates', 'Orders', 'Loan history', 'Risk'].map((t) => (
+              <button aria-pressed={tab === t} key={t} onClick={() => choose(t)}>
+                {t}
+              </button>
+            ))}
+          </div>
+          <section className="panel">
+            {tab === 'Rates' ? (
+              <Chart loans={loans} />
+            ) : tab === 'Order book' ? (
+              <Depth
+                key={[pair.id, days, account].join('/')}
+                pick={(selection) => {
+                  setLend(selection.lend)
+                  copy({ ...selection, reset: selection.lend !== lend })
+                  document.querySelector('.ticket')?.scrollIntoView({ block: 'start' })
+                }}
+                budget={budget}
+                pair={pair}
+                rows={orders}
+                account={account}
+                days={days}
+                lend={lend}
+                review={review}
+              />
+            ) : tab === 'Orders' ? (
+              <Book rows={orders} account={account} review={review} />
+            ) : tab === 'Loan history' ? (
+              <History loans={loans} />
+            ) : (
+              <div className="pad">
+                <h2>What can go wrong?</h2>
+                <p>
+                  A drop in collateral value can trigger liquidation. The lender may recover less than the loan. Each
+                  loan has its own deadline and collateral.
+                </p>
+                <p>
+                  Fixed APR is an annual rate. Actual interest depends on how long the loan runs and whether early
+                  repayment reduces interest. Pauses can delay repayment.
+                </p>
+                {[pair.coin, pair.pledge].map((c) => (
+                  <p key={c}>
+                    {c} ·{' '}
+                    <a target="_blank" rel="noreferrer" href={'https://sepolia.basescan.org/token/' + assets[c]}>
+                      {short(assets[c])}
+                    </a>
+                  </p>
+                ))}
+              </div>
+            )}
+          </section>
+          <div ref={dock} />
+          {!account && (
+            <section className="between panel pad section">
+              <span>See your positions and orders for this pair</span>
+              <button onClick={connect}>Connect wallet</button>
+            </section>
+          )}
+        </div>
+        <Ticket
+          draft={draft}
+          picked={picked}
+          setBudget={setBudget}
+          orders={orders}
+          lend={lend}
+          set={setLend}
+          date={date}
+          setDate={setDate}
+          days={days}
+          pair={pair}
+          account={account}
+          connect={connect}
+          review={review}
+        />
+      </div>
+    </>
+  )
+}

@@ -70,7 +70,7 @@ test('a lender posts their own offer: exact figures, an exact approval of the am
 
   // The amount is what posting locks, so the form shows the wallet's balance of it.
   await openStep(page, 'amount');
-  await expect(page.getByText('Your wallet holds')).toBeVisible();
+  await expect(page.getByText('available in your wallet.')).toBeVisible();
   await expect(await formField(page, 'request-amount-all')).toBeVisible();
   await openStep(page, 'collateral');
   await expect(page.getByText('The exact amount a borrower locks in their vault to take your offer.')).toBeVisible();

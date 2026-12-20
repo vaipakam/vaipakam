@@ -5,6 +5,13 @@ import { mainnet } from 'viem/chains';
 import { QueryClient } from '@tanstack/react-query';
 import { copy } from '../content/copy';
 import {
+  clearStandingApproval,
+  flowApprovalSettled,
+  flowSettled,
+  noteFlowApproval,
+  standingApprovals,
+} from './standingApprovals';
+import {
   assertFiguresReadThroughWallet,
   beginFlow,
   countedPublic,
@@ -14,6 +21,8 @@ import {
   publicReadMethods,
   readAgain,
   resetCacheOnReadAgain,
+  runInFlow,
+  FlowReadAgainError,
   setWalletReadSource,
   walletFirst,
   walletReadChainId,
@@ -269,5 +278,80 @@ describe('module state is one value per read-again generation (#4431, Security #
 
     expect(memo.write(walletReadGeneration(), (m) => m.set('b', 3))).toBe(true);
     expect([...memo.get().keys()]).toEqual(['b']);
+  });
+
+  it('a read the reset starts is already in the new generation (Codex #4636 r12)', () => {
+    const memo = generationScoped(() => new Map<string, string>());
+    memo.write(walletReadGeneration(), (m) => m.set('token', 'from-public'));
+    const before = walletReadGeneration();
+    // The query cache's reset runs its query functions synchronously, inside
+    // the listener: what they read must already be the new generation's.
+    let seenGeneration = -1;
+    let seenToken: string | undefined = 'unset';
+    const off = onReadAgain(() => {
+      seenGeneration = walletReadGeneration();
+      seenToken = memo.get().get('token');
+    });
+    readAgain();
+    off();
+    expect(seenGeneration).toBe(before + 1);
+    expect(seenToken).toBeUndefined();
+  });
+});
+
+describe('a step runs inside its flow (Codex #4636 r13, r14)', () => {
+  const env = { VITE_BUILD_MODE: 'chain-only' } as never;
+  const approval = {
+    chainId: 1,
+    token: '0x00000000000000000000000000000000000000aa' as const,
+    owner: '0x00000000000000000000000000000000000000bb' as const,
+    spender: '0x00000000000000000000000000000000000000cc' as const,
+  };
+  afterEach(() => {
+    readAgain(); // drains anything a test left open
+    for (const a of standingApprovals()) clearStandingApproval(a);
+  });
+
+  it('refuses a send whose step started before a read-again, before it asks anything', async () => {
+    const flow = beginFlow();
+    readAgain();
+    const step = vi.fn(async () => 'sent');
+    await expect(runInFlow(flow, step, env)).rejects.toThrow(
+      new FlowReadAgainError(copy.chainOnlyCopy.figuresReadAgain),
+    );
+    expect(step).not.toHaveBeenCalled();
+  });
+
+  it('records an approval a step left open when the figures are read again, whatever the step fails on after', () => {
+    const flow = beginFlow();
+    noteFlowApproval(flow, approval, false);
+    expect(standingApprovals()).toEqual([]);
+    // The read-again lands while the step sits between its approval and its
+    // write (a deadline read, a gate): the approval is recorded at once.
+    readAgain();
+    expect(standingApprovals().map((a) => a.token)).toEqual([approval.token]);
+  });
+
+  it('records nothing for a step whose write succeeded before the read-again', () => {
+    const flow = beginFlow();
+    noteFlowApproval(flow, approval, false);
+    flowSettled(flow);
+    readAgain();
+    expect(standingApprovals()).toEqual([]);
+  });
+
+  it('records nothing for an approval put back by the step\'s own cleanup', () => {
+    const flow = beginFlow();
+    noteFlowApproval(flow, approval, false);
+    flowApprovalSettled(flow, approval);
+    readAgain();
+    expect(standingApprovals()).toEqual([]);
+  });
+
+  it('records at once an approval a stale step sent after the read-again', () => {
+    const flow = beginFlow();
+    readAgain();
+    noteFlowApproval(flow, approval, true);
+    expect(standingApprovals().map((a) => a.token)).toEqual([approval.token]);
   });
 });

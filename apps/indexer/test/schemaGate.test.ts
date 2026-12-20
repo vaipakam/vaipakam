@@ -165,3 +165,36 @@ describe('schema gate — the ingest DO stops its loop on a declined pass (#2409
     expect(alarmNextStep({ ...base, schemaDeclined: true, scannedTo: 10n, target: 0n, unfinishedBlock: 11n })).toBe('finish');
   });
 });
+
+describe('testnet intermediate scheduled scan', () => {
+  it('pings each configured minute-scan testnet DO and leaves secrets and maintenance alone', async () => {
+    const { default: worker } = await import('../src/index');
+    const h = applied(...REQUIRED_D1_MIGRATIONS);
+    const waitUntil = vi.fn();
+    const secret = vi.fn();
+    const ping = vi.fn(async (_url: string, _init: RequestInit) => new Response('ok'));
+    const get = vi.fn(() => ({ fetch: ping }));
+    const env = {
+      DB: h.d1,
+      CHAIN_INGEST_VIA_DO: 'true',
+      CHAIN_INGEST_DO: { idFromName: (name: string) => name, get },
+      RPC_BASE_SEPOLIA: { get: secret },
+      RPC_ARB_SEPOLIA: { get: secret },
+    };
+    const run = () => worker.scheduled(
+      { scheduledTime: 60000, cron: '* * * * *' } as never,
+      env as never,
+      { waitUntil } as never,
+    );
+    await run();
+    expect(get.mock.calls).toEqual([['84532'], ['421614']]);
+    expect(JSON.parse(String(ping.mock.calls[0][1].body))).toEqual({ chainId: 84532, targetBlock: '0' });
+    expect(JSON.parse(String(ping.mock.calls[1][1].body))).toEqual({ chainId: 421614, targetBlock: '0' });
+    // A chain whose RPC binding is gone is skipped; the other still scans.
+    Reflect.deleteProperty(env, 'RPC_BASE_SEPOLIA');
+    await run();
+    expect(get.mock.calls).toEqual([['84532'], ['421614'], ['421614']]);
+    expect(waitUntil).not.toHaveBeenCalled();
+    expect(secret).not.toHaveBeenCalled();
+  });
+});

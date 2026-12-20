@@ -15,11 +15,6 @@
  * VPFI is 18-decimals on every deploy (OFT-mesh requirement).
  */
 import { useQuery } from '@tanstack/react-query';
-import {
-  BaseError,
-  ContractFunctionRevertedError,
-  ContractFunctionZeroDataError,
-} from 'viem';
 import { usePublicClient } from 'wagmi';
 import type { PublicClient } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
@@ -28,7 +23,6 @@ import { signalAware } from '../chain/railHealth';
 import { fetchFreshConfigValues } from './indexer';
 import { readConfigBundleLive } from './protocol';
 import { copy } from '../content/copy';
-import { isMissingSelectorError } from '../contracts/preflights';
 import { generationScoped, walletReadGeneration } from '../chainOnly/walletReads';
 
 export const VPFI_DECIMALS = 18;
@@ -289,29 +283,15 @@ export function useVpfi() {
             address,
           ]),
           read<boolean>('getVPFIDiscountConsent', [address]),
-          // VPFI pledged as loan collateral can't be withdrawn. Only a
-          // REVERT/zero-data (selector absent on an older deploy) may
-          // mean "no encumbrance tracking → 0"; a transport failure is
-          // NOT knowledge — treating it as 0 would offer the full
-          // balance as withdrawable and burn gas on
-          // VPFIEncumberedByActiveLoan. Rethrow → snapshot unavailable.
-          read<bigint>('getEncumbered', [address, token, 0n]).catch((err) => {
-            const isRevert =
-              err instanceof BaseError &&
-              (err.walk((e) => e instanceof ContractFunctionRevertedError) !== null ||
-                err.walk((e) => e instanceof ContractFunctionZeroDataError) !== null);
-            if (isRevert) return 0n;
-            throw err;
-          }),
-          // What protected account mode holds back for the owner's queued
-          // payouts: not withdrawable either. A Diamond without protected
-          // account mode (a confirmed missing selector) holds nothing back;
-          // a transport failure is not knowledge, so it rethrows like the
-          // lien read above.
-          read<bigint>('getPayoutEarmark', [address, token, 0n]).catch((err) => {
-            if (isMissingSelectorError(err)) return 0n;
-            throw err;
-          }),
+          // VPFI pledged as loan collateral, and what protected account
+          // mode holds back for queued payouts, can't be withdrawn. Both feed
+          // the withdrawable figure and Max, so neither reads as zero on any
+          // failure, a missing route included (#4641, Security): every
+          // Diamond this build reaches routes both, and a zero here would
+          // offer more than the vault can release. Any failure leaves the
+          // snapshot unavailable, shown as unknown.
+          read<bigint>('getEncumbered', [address, token, 0n]),
+          read<bigint>('getPayoutEarmark', [address, token, 0n]),
         ]);
       const [effTier, effBps] = effective;
       const [trackedTier, trackedBal] = tracked;

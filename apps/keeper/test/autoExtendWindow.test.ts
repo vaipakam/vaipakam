@@ -52,7 +52,7 @@ describe('contract window (#2738)', () => {
 
   it('leaves the loan for the next run when the view does not read', async () => {
     const client = { readContract: async () => { throw new Error('rpc down'); } };
-    expect(await readContractWindow(client as never, DIAMOND, 7n, OPENS)).toMatch(/^window unread — /);
+    expect(await readContractWindow(client as never, DIAMOND, 7n, OPENS)).toEqual({ unread: expect.stringMatching(/^window unread — /) });
   });
 });
 
@@ -87,6 +87,6 @@ describe('extension funding (#2814)', () => {
 
   it('leaves the loan for the next run when the view does not read', async () => {
     const client = { readContract: async () => { throw new Error('rpc down'); } };
-    expect(await readFundingVerdict(client as never, DIAMOND, 7n, HOLDER)).toMatch(/^funding unread — /);
+    expect(await readFundingVerdict(client as never, DIAMOND, 7n, HOLDER)).toEqual({ unread: expect.stringMatching(/^funding unread — /) });
   });
 });

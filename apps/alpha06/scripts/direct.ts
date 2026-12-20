@@ -1,0 +1,264 @@
+import { previewClaims, submitClaims } from '../src/claimBatch.ts'
+import assert from 'node:assert/strict'
+import { toFunctionSelector, toHex, parseEther, parseAbi, type Address, type EIP1193Provider } from 'viem'
+import { assets, type Pair, type Quote } from '../src/model.ts'
+import {
+  clients,
+  diamond,
+  portfolioAbi,
+  type Offer,
+  prepare,
+  inspect,
+  pay,
+  execute,
+  marketAccess,
+  enableAccess,
+  signTerms,
+  walletTerms,
+  sender,
+  recentOffers,
+  inventory,
+} from '../src/protocol.ts'
+import { previewAtomic, borrowAtomic } from '../src/atomic.ts'
+import { routeStep } from '../src/routing.ts'
+import { action, createRequest, details, findRequest, permitTask } from '../src/replaceLoan.ts'
+import { requestWindow } from '../src/conversion.ts'
+import { register, signProof, security, setting } from '../src/protection.ts'
+import { balances, estimate, move } from '../src/funds.ts'
+import type { Position } from '../src/protocol.ts'
+type Session = { account: Address; provider: EIP1193Provider; pair: Pair }
+export type Visit = (
+  stage: string,
+  session: Session,
+  fixture?: { orders?: Quote[]; id?: number; other?: Address; proof?: string; onPosted?: () => Promise<void> },
+) => Promise<void>
+export async function direct(accounts: Address[], connect: (account: Address) => Promise<Session>, visit: Visit) {
+  const [a, b, user] = accounts
+  const amount = parseEther('100'),
+    collateral = parseEther('0.08')
+  const mint = parseAbi(['function mint(address,uint256)'])
+  async function setup(account: Address) {
+    const k = await connect(account)
+    if (account === a) await visit('welcome', k)
+    const terms = await walletTerms(account, k.provider)
+    assert.equal(terms.kind, 'required')
+    await signTerms(terms, console.log)
+    const access = await marketAccess(k.pair, account, k.provider)
+    assert.ok(!access.access.stop, access.access.stop)
+    if (access.access.setup) await enableAccess(access, console.log)
+    await sender(account, k.provider, console.log)('mint', [account, parseEther('500')], assets.mUSDC, mint)
+    return k
+  }
+  const lenders = [await setup(a), await setup(b)]
+  const borrower = await setup(user)
+  await borrower.provider.request({
+    method: 'eth_sendTransaction',
+    params: [{ from: user, to: assets.WETH, value: toHex(collateral * 2n), data: '0xd0e30db0', gas: '0x20000' }],
+  })
+  for (const [index, k] of lenders.entries()) {
+    const { pair, account, provider } = await connect(k.account)
+    if (index === 0) {
+      for (const lend of [false, true]) {
+        const { review: low } = await prepare(
+          { pair, lend, amount, collateral: parseEther('0.001'), rate: 500, days: 3 },
+          account,
+          provider,
+        )
+        assert.ok(low.stop && low.floor! > low.trade.collateral && low.amountCap! < amount)
+        await assert.rejects(execute(low, console.log), /eligibility changed/)
+      }
+    }
+    if (index === 0) await visit('post', { pair, account, provider })
+    if (index === 0) await visit('createRule', { pair, account, provider })
+    const { review } = await prepare(
+      { pair, lend: true, amount, collateral, rate: 500 + index * 50, days: 3 },
+      account,
+      provider,
+    )
+    assert.ok(!review.stop && !review.setup, review.stop || review.setup)
+    await execute(review, console.log, false, review.band.outside)
+  }
+  const { pair, provider } = borrower
+  await visit('request', borrower, {
+    onPosted: async () => {
+      const { orders } = await inventory(user, provider)
+      assert.equal(orders.length, 1)
+      assert.ok(!orders[0].lender && orders[0].pair.id === pair.id)
+      assert.equal(orders[0].open, amount)
+      const { client, latest } = clients(provider, user)
+      const now = (await latest()).timestamp
+      const posted = (await client.readContract({
+        address: diamond,
+        abi: portfolioAbi,
+        functionName: 'getOfferDetails',
+        args: [BigInt(orders[0].id)],
+        blockTag: 'latest',
+      })) as Offer
+      assert.equal(posted.expiresAt, (now / 86400n + 1n) * 86400n)
+      assert.equal(Number(posted.durationDays), 3)
+    },
+  })
+  // Let both offers pass the contract's minimum terms age.
+  await provider.request({ method: 'anvil_mine', params: ['0x4', '0xa'] } as never)
+  const { snapshot } = await recentOffers(user, provider, pair, [])
+  const orders = [...snapshot.orders.values()].filter(
+    (o): o is Quote => !!o && [a, b].some((x) => x.toLowerCase() === o.owner.toLowerCase()),
+  )
+  assert.equal(new Set(orders.map((o) => o.owner.toLowerCase())).size, 2)
+  assert.equal(orders.length, 2)
+  await visit('atomic', borrower, { orders })
+  const trade = routeStep(pair, orders, 0)
+  trade.route!.atomic = true
+  const plan = await previewAtomic(trade, user, provider)
+  assert.equal(plan.apr, 525)
+  assert.equal(plan.stake, collateral * 2n)
+  assert.equal(plan.amount, amount * 2n)
+  const ids = await borrowAtomic(
+    plan,
+    console.log,
+    plan.legs.some((l) => l.r.band.outside),
+  )
+  assert.equal(ids.length, 2)
+  const rows = (await inventory(user, provider)).loans
+  for (const [index, id] of ids.entries()) {
+    const row = rows.find((r) => r.id === Number(id))
+    assert.ok(row?.borrower && row.status === 0)
+    assert.equal(row.offerId, orders[index].id)
+    assert.equal(row.principal, amount)
+    assert.equal(row.collateral, collateral)
+    assert.equal(row.rate, orders[index].rate)
+  }
+  await assert.rejects(previewAtomic(trade, user, provider), /order changed/i)
+  console.log('Atomic loans verified', ids)
+  const id = Number(ids[0])
+  await visit('lender', await connect(orders[0].owner.toLowerCase() === a.toLowerCase() ? a : b), { id })
+  assert.ok(ids[0] && ids[1])
+  const branch = await provider.request({ method: 'evm_snapshot' } as never)
+  const abi = parseAbi([
+    'function openBorrowing(uint256) returns(uint256)',
+    'function borrowingOf(uint256) view returns(uint256)',
+    'function gather(uint256,uint256)',
+  ])
+  const { client, wallet } = clients(provider, user)
+  const setupGroup = async (fn: 'openBorrowing' | 'gather', args: [bigint] | [bigint, bigint]) => {
+    const hash = await wallet.writeContract({ address: diamond, abi, functionName: fn, args })
+    assert.equal((await client.waitForTransactionReceipt({ hash })).status, 'success')
+  }
+  await setupGroup('openBorrowing', [ids[0]])
+  const group = await client.readContract({ address: diamond, abi, functionName: 'borrowingOf', args: [ids[0]] })
+  await setupGroup('gather', [group, ids[1]])
+  const members = (await inventory(user, provider)).loans.filter((l) => l.borrowingId === group)
+  assert.equal(members.length, 2)
+  await visit('groupPayment', borrower, { id })
+  assert.ok(await provider.request({ method: 'evm_revert', params: [branch] } as never))
+  await visit('reserves', borrower, { id })
+  await visit('limits', borrower, { id })
+  await visit('positions', borrower, { id })
+  await refinance(
+    { account: user, provider, pair, id, borrower: true },
+    orders[0].owner.toLowerCase() === a.toLowerCase() ? b : a,
+    connect,
+    visit,
+  )
+  await heldPayout(
+    { ...borrower, borrower: true, id: Number(ids[1]) },
+    await connect(orders[1].owner.toLowerCase() === a.toLowerCase() ? a : b),
+  )
+  const backup = await connect(a)
+  await visit('backup', backup, { other: user })
+  const challenge = await security(user, a, backup.provider)
+  assert.ok(challenge)
+  const proof = await signProof(challenge)
+  const owner = await connect(user)
+  await visit('recovery', owner, { other: a, proof })
+  const current = await security(user, user, owner.provider)
+  assert.ok(current)
+  await (await register(current, a, proof)).run(console.log)
+  await protectedWithdrawal(owner, visit)
+}
+
+async function refinance(p: Position, other: Address, connect: (account: Address) => Promise<Session>, visit: Visit) {
+  const d = await details(p)
+  await action(d, 'Enable refinancing', {
+    name: 'setAutoRefinanceCaps',
+    args: [d.s.id, true, 500, d.now + 864000n],
+  }).run(console.log)
+  const allowed = await details(p)
+  const expiry = requestWindow('5', allowed.caps.maxNewExpiry, allowed.now, allowed.grace)
+  assert.ok(expiry)
+  await (await createRequest(allowed, 450, 5, expiry, 'Refinance')).run(console.log)
+  const posted = await details(p)
+  assert.ok(posted.offerId && posted.live && posted.offer?.refinanceCarryOver)
+  await permitTask(posted).run(console.log)
+  const k = await connect(other)
+  await visit('refinance', k, { id: Number(posted.offerId) })
+  const request = await findRequest(posted.offerId, other, k.provider)
+  const { review } = await prepare(request, other, k.provider)
+  assert.ok(!review.stop && !review.setup, review.stop || review.setup)
+  await execute(review, console.log, false, review.band.outside)
+  const { provider } = await connect(p.account)
+  const rows = (await inventory(p.account, provider)).loans
+
+  assert.ok(rows.some((r) => r.id === p.id && r.status === 1))
+  const replacement = rows.find((r) => r.offerId === Number(posted.offerId) && r.status === 0)
+  assert.ok(replacement?.borrower)
+  assert.equal(replacement.principal, d.old.principal)
+  assert.equal(replacement.collateral, d.old.collateralAmount)
+  assert.equal(replacement.rate, 450)
+  console.log('Refinancing verified')
+}
+async function protectedWithdrawal({ account, provider, pair }: Session, visit: Visit) {
+  const s = await security(account, account, provider)
+  assert.ok(s)
+  const delay = Number(s.bounds[0])
+  await setting(s, 'Protect vault', 'enable', [delay]).run(console.log)
+  await visit('vault', { account, provider, pair })
+  const f = { account, provider, coin: 'mUSDC' as const, amount: parseEther('10') }
+  const read = () => balances(account, provider)
+  const initial = await read()
+  const wallet = (s: Awaited<ReturnType<typeof read>>) => s.tokens.find((x) => x.coin === f.coin)!.wallet
+  assert.equal(await estimate(f), 0n)
+  await move(f, 0n, console.log)
+  const queued = await read()
+  assert.equal(wallet(queued), wallet(initial))
+  const row = queued.queue.find((r) => r.amount === f.amount && r.coin === f.coin)
+  assert.ok(row && row.releaseAt >= initial.timestamp + BigInt(delay))
+  const release = { ...f, id: row.id }
+  await assert.rejects(
+    estimate(release),
+    new RegExp(toFunctionSelector('PayoutNotDue(uint256,uint256)') + '|PayoutNotDue'),
+  )
+  await provider.request({ method: 'evm_setNextBlockTimestamp', params: [Number(row.releaseAt)] } as never)
+  await provider.request({ method: 'evm_mine' } as never)
+  await visit('release', { account, provider, pair })
+  assert.equal(await estimate(release), f.amount)
+  await move(release, f.amount, console.log)
+  const after = await read()
+  assert.equal(wallet(after), wallet(initial) + f.amount)
+  assert.ok(!after.queue.some((r) => r.id === row.id))
+  await assert.rejects(estimate(release), /Payout changed/)
+  console.log('Protected withdrawal verified')
+}
+
+async function heldPayout(p: Position, lender: Session) {
+  const { account, provider } = lender
+  const holding = async () => (await inventory(account, provider)).loans.find((row) => row.id === p.id && !row.borrower)
+  const free = async () => (await balances(account, provider)).tokens.find((t) => t.coin === p.pair.coin)!.free
+  await pay(await inspect(p, parseEther('20'), 'Partial repayment'), console.log, () => {})
+  const held = (await holding())?.held
+  assert.ok(held && held >= parseEther('20'))
+  if ((await inspect(p)).allowance)
+    await sender(p.account, p.provider, console.log)('approve', [diamond, 0n], assets[p.pair.coin])
+  await pay(await inspect(p), console.log, () => {})
+  const row = await holding()
+  assert.ok(row?.pending && row.held === held && row.credits?.length === 1)
+  const before = await free()
+  const review = await previewClaims([row], 'vault')
+  assert.deepEqual(review.credits, row.credits)
+  assert.ok(review.credits[0].amount >= held + parseEther('80'))
+  await submitClaims(review, console.log)
+  assert.equal(await free(), before + review.credits[0].amount)
+  assert.ok(!(await holding())?.pending)
+  await assert.rejects(previewClaims([row], 'vault'))
+  console.log('Held lender payment and single claim verified')
+}

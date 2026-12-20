@@ -42,6 +42,13 @@ test('each side sees four stated totals with an as-of time, and each total links
     const held = role === 'lender' ? 'lent' : 'borrowed';
     await expect(glance.getByTestId(`glance-${held}`)).toHaveAttribute('data-state', 'value');
     await expect(glance.getByTestId('glance-as-of')).toContainText('as of block');
+    await expect(glance.getByTestId('glance-as-of')).toContainText('Balances may be a few blocks apart.');
+    const valuationHelp = glance.getByTestId('glance-as-of').getByRole('button', { name: 'Why?' });
+    await valuationHelp.click();
+    await expect(page.getByRole('dialog', { name: /^Valued as of block/ })).toContainText('rounds assets down and debt up');
+    await page.keyboard.press('Escape');
+    await expect(valuationHelp).toBeFocused();
+
     await expect(glance.getByTestId('glance-failed')).toHaveCount(0);
     expect(await glance.innerText()).not.toMatch(KEPT_OFF);
     await noOverflow(page);

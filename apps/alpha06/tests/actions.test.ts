@@ -1,0 +1,209 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { walletActions, paymentState } from '../src/actions.ts'
+import { personalEvents, transactions, type WalletPage } from '../src/activity.ts'
+import type { Holding, HeldOffer } from '../src/protocol.ts'
+
+const loan = {
+  id: 15,
+  collateral: 1n,
+  borrower: true,
+  status: 0,
+  checkpoint: 0n,
+  due: 500000n,
+  hf: 2000000000000000000n,
+  pending: false,
+  paymentState: null,
+} as Holding
+test('reminders follow chain time and resolve when a loan closes', () => {
+  const check = (time: bigint) => walletActions([loan], [], time).actions
+  assert.equal(check(1n).length, 0)
+  assert.equal(check(250000n).length, 1)
+  assert.deepEqual(check(250000n), check(250000n))
+  assert.notEqual(check(250000n)[0].key, check(500000n)[0].key)
+  assert.deepEqual(walletActions([{ ...loan, status: 1 }], [], 500000n).actions, [])
+})
+test('urgent actions come before claims and expired orders, missing data never adds an action', () => {
+  const result = walletActions(
+    [
+      { ...loan, hf: 1n },
+      { ...loan, id: 16, status: 1, pending: true },
+      { ...loan, id: 17, hf: undefined },
+    ],
+    [{ id: 22, expired: true } as HeldOffer],
+    1n,
+  )
+  assert.deepEqual(
+    result.actions.map((a) => a.title),
+    ['Liquidation risk', 'Claim borrower funds', 'Expired order · review cancellation'],
+  )
+  assert.equal(result.unknown.length, 1)
+})
+test('payment checks use only the current loan in a shared plan, only borrowers can act on them', () => {
+  const blocked = paymentState([[], [{ loanId: 15n, instruction: 3, reason: 3 }]], 15n)
+  assert.match(blocked!, /reserve too low/)
+  assert.equal(paymentState([[], [{ loanId: 16n, instruction: 3, reason: 3 }]], 15n), null)
+  assert.equal(walletActions([{ ...loan, paymentState: blocked }], [], 1n).actions[0].automation, true)
+  assert.equal(walletActions([{ ...loan, paymentState: blocked, borrower: false, held: 0n }], [], 1n).actions.length, 0)
+  assert.equal(walletActions([{ ...loan, paymentState: paymentState([[], []], 15n) }], [], 1n).actions.length, 0)
+})
+test('a receipt spanning pages appears once, failure history does not contribute to the count', () => {
+  const event = {
+    kind: 'OfferAccepted',
+    loanId: 15,
+    offerId: 35,
+    chainId: 84532,
+    blockAt: 55,
+    txHash: '0x' + 'a'.repeat(64),
+    logIndex: 1,
+  }
+  const page: WalletPage = { wallet: '0xABC', chainId: 84532, events: [event], walletComplete: true, nextBefore: null }
+  const more = { ...page, events: [{ ...event, kind: 'LoanRefinanced', logIndex: 2 }] }
+  const entry = personalEvents(page, '0xabc')
+  const rows = transactions([...entry, ...entry, ...personalEvents(more, '0xabc')])
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0].events.length, 2)
+  assert.equal(rows[0].title, 'Loan refinanced')
+  assert.equal(
+    personalEvents(
+      { ...page, events: [{ ...event, kind: 'StandingInstructionAttemptFailed', args: { instruction: 3 } }] },
+      page.wallet,
+    )[0].title,
+    'Automatic payment failed',
+  )
+  assert.throws(() => personalEvents(page, '0xdef'))
+  assert.throws(() => personalEvents({ ...page, chainId: 1 }, page.wallet))
+})
+test('a terminal default heads the transaction even when another log appears first', () => {
+  for (const [kind, title] of [
+    ['LoanDefaulted', 'Loan defaulted'],
+    ['FallbackFinishedInKind', 'Default settled in collateral'],
+  ]) {
+    const events = ['LenderPaymentHeld', kind].map((kind, logIndex) => ({
+      kind,
+      logIndex,
+      loanId: 12,
+      offerId: null,
+      chainId: 84532,
+      blockAt: 55,
+      txHash: '0x' + 'b'.repeat(64),
+    }))
+    const page: WalletPage = { wallet: '0xABC', chainId: 84532, events, walletComplete: true, nextBefore: null }
+    const rows = transactions(personalEvents(page, page.wallet))
+    assert.equal(rows[0].title, title)
+    assert.equal(rows[0].events.length, 2)
+  }
+})
+test('renewal and recovery take precedence over secondary events in either order', () => {
+  for (const [kind, title] of [
+    ['LoanExtended', 'Loan renewed'],
+    ['LoanCuredFromFallback', 'Loan restored from fallback'],
+  ]) {
+    const events = ['CollateralAdded', kind].map((kind, logIndex) => ({
+      kind,
+      logIndex,
+      loanId: 18,
+      offerId: null,
+      chainId: 84532,
+      blockAt: 55,
+      txHash: '0x' + 'c'.repeat(64),
+    }))
+    const page: WalletPage = { wallet: '0xABC', chainId: 84532, events, walletComplete: true, nextBefore: null }
+    const entries = personalEvents(page, page.wallet)
+    assert.equal(transactions(entries)[0].title, title)
+    assert.equal(transactions(entries.reverse())[0].title, title)
+  }
+})
+
+test('a partial payment adds a lender action until collected, then repayment replaces the reminder', () => {
+  const lender = { ...loan, borrower: false, held: 10n, collect: true }
+  const titles = (position: Holding) => walletActions([position], [], 250000n).actions.map((a) => a.title)
+  assert.deepEqual(titles(lender), [...titles(loan), 'Collect held payment'])
+  assert.deepEqual(titles({ ...lender, held: 0n }), titles(loan))
+  assert.deepEqual(titles({ ...lender, status: 1, pending: true }), ['Claim loan payout'])
+  assert.deepEqual(titles({ ...loan, status: 1, pending: true }), ['Claim borrower funds'])
+  assert.deepEqual(titles({ ...loan, status: 1 }), [])
+})
+
+test('include wallet-only terms and withdrawal requests without claiming delivery', () => {
+  const events = ['TermsAccepted', 'VaultWithdrawRequested', 'VaultOutflow', 'Unknown'].map((kind, logIndex) => ({
+    kind,
+    logIndex,
+    loanId: null,
+    offerId: null,
+    chainId: 84532,
+    blockAt: 55,
+    txHash: '0x' + 'a'.repeat(64),
+  }))
+  const page = { wallet: '0xabc', chainId: 84532, events, walletComplete: true, nextBefore: null }
+  assert.deepEqual(
+    personalEvents(page, page.wallet).map((e) => e.title),
+    ['Terms accepted', 'Vault withdrawal requested', 'Vault balance updated'],
+  )
+  assert.throws(() => personalEvents(page, '0xdef'))
+})
+
+test('reserve warning routes to automation and resolves after funding', () => {
+  const group = { ...loan, reserveGroup: 3n, reserveLow: true }
+  assert.ok(walletActions([group], [], 1n).actions[0].automation)
+  assert.equal(walletActions([{ ...group, reserveLow: false }], [], 1n).actions.length, 0)
+})
+
+test('reserve repayments remain visible with other settlement events', () => {
+  const events = ['RepaymentLegsFromReserve', 'LoanRepaid'].map((kind, logIndex) => ({
+    kind,
+    logIndex,
+    loanId: 1,
+    offerId: null,
+    chainId: 84532,
+    blockAt: 55,
+    txHash: '0x' + 'a'.repeat(64),
+  }))
+  const page = { wallet: '0xabc', chainId: 84532, events, walletComplete: true, nextBefore: null }
+  const rows = transactions(personalEvents(page, page.wallet))
+  assert.equal(rows.length, 1)
+  assert.ok(rows[0].events.some((e) => e.title === 'Repayment from reserve'))
+})
+
+import { borrowings, sameMembers } from '../src/borrowings.ts'
+test('verified borrowing has one earliest payment, independent health alerts and no cross-group netting', () => {
+  const a = { ...loan, principal: 100n, payoff: 103n, rate: 500, borrowingId: 5n }
+  const b = { ...a, id: 16, principal: 300n, payoff: 310n, rate: 700, checkpoint: 490000n, hf: 1n }
+  const c = { ...a, id: 17, borrowingId: 6n, payoff: undefined }
+  const [first, second] = borrowings([a, b, c])
+  assert.equal(first.principal, 400n)
+  assert.equal(first.apr, 650)
+  assert.equal(first.payoff, 413n)
+  assert.equal(second.payoff, undefined)
+  const { actions } = walletActions([a, b, c], [], 480000n)
+  assert.deepEqual(
+    actions.filter((x) => x.at).map((x) => x.target.id),
+    [16, 17],
+  )
+  assert.equal(actions.length, 3)
+  assert.ok(sameMembers([a, b], [16n, 15n]))
+  assert.ok(!sameMembers([a, b], [16n, 16n]))
+  assert.ok(!sameMembers([a, b], [16n, 15n, 17n]))
+  assert.equal(
+    borrowings([
+      { ...a, borrower: false },
+      { ...b, status: 1 },
+    ]).length,
+    0,
+  )
+})
+
+test('group reminder carries every part and rounds the weighted APR like the offer review', () => {
+  const a = { ...loan, borrowingId: 4n, principal: 11n, rate: 490 }
+  const b = { ...a, id: 16, principal: 13n, rate: 510, due: loan.due! + 86400n }
+  const { actions } = walletActions([b, a], [], 480000n)
+  assert.equal(actions.length, 1)
+  assert.equal(actions[0].group?.principal, 24n)
+  assert.equal(actions[0].group?.apr, 501)
+  assert.deepEqual(
+    actions[0].group?.parts.map((l) => l.id),
+    [15, 16],
+  )
+  assert.equal(actions[0].target.id, 15)
+  assert.equal(walletActions([a, { ...b, borrowingId: undefined }], [], 480000n).actions.length, 2)
+})

@@ -67,7 +67,7 @@ ownership, and safety rules follow the platform and vault specifications.
   [Vault Operations](VaultOperations.md). Unsupported recovery controls must
   remain labelled unavailable rather than imply equivalent authority.
 - Closing mode and global pause are distinct and have different rescue paths,
-  as defined in the [platform specification](ProjectDetailsREADME.md#closing-mode-and-backstop-exposure).
+  as defined in the [platform specification](ProjectDetailsREADME.md#closing-mode-and-retirement-of-treasury-lending).
   A feature being hidden or not yet reflected by app controls cannot bypass
   an on-chain refusal or establish that a keeper is running.
 - Public records, history completeness, issuer-power evidence, cleaned token
@@ -301,7 +301,7 @@ including people who never will.
   prices both while the sequencer is down and for the hour after it
   returns.
 - Every published mutable setting announces its previous and new value on
-  chain, including chain-level oracle inputs and the backstop switches.
+  chain, including chain-level oracle inputs.
   The indexer's configuration snapshot refreshes on these announcements.
   An older deployment without a relevant announcement can lag until its
   scheduled refresh; the console discloses that limitation beside the value.
@@ -2265,8 +2265,11 @@ is the borrower's own money.
   limits in force. Whether a whole-day term fits can depend on the moment an
   extension is sent, so a term that does not fit at the moment of reading but
   may fit later in the window is never stated as impossible, and a holder is
-  never asked to widen limits that still admit a later extension. It says that whoever sends the
-  extension chooses the exact rate and term within those limits.
+  never asked to widen limits that still admit a later extension. The page
+  shows the protocol preview's rate and continuation term from both sides'
+  limits. The sender identifies only the loan. The protocol uses its current
+  rate if allowed or the rounded-down midpoint of the common range, and
+  cuts the borrower's continuation term to the earliest applicable end.
 - A party sets or clears their own side's limits from the page. A wallet
   that holds both positions holds both consents, and sets and clears each
   side's limits separately. What a wallet holds is decided from a fresh
@@ -2274,14 +2277,12 @@ is the borrower's own money.
   as another's. Turning one's own consent off is always possible, including while the feature is switched
   off and before the current Terms are accepted. Setting limits is refused
   while the protocol is paused.
-- The borrower-position holder is told whether a keeper they allow can send
-  the extension for them, and what to change if not; when delegated keepers
-  are paused protocol-wide, the page says that instead. A wallet whose
-  account a replacement retired is told that the keeper permissions it gave
-  no longer count, even though they are still stored, because no keeper may
-  act for a retired holder. A keeper permission, or an account protection
-  state, that could not be read is stated as unknown, never as missing or as
-  ready.
+- The borrower holder sees the direct route's preview independently of
+  automated execution. Other callers use the same deterministic terms and
+  must pass the protocol automatic-extension switch and borrower account
+  checks. The page reports these checks and separately labels keeper
+  activation as on, off or unknown where supported. No keeper grant,
+  per-loan keeper toggle or delegated-keeper pause controls this route.
 - The borrower sees a borrowing's whole payment reserve and, separately,
   what this loan's next extension may draw after due-payment and earliest-loan
   priority. Other permitted free funds and the extension charge and window
@@ -5636,7 +5637,7 @@ and authority changes do not by themselves establish app feature parity.
   seconds; refusal disables Continue, cancellation sends nothing. It covers
   loan changes and opening, not funding or taking back a payment reserve.
   This is an estimate and is not a live mainnet deployment claim.
-- The connected app offers only in-place extension in its keeper settings;
+- The connected app previously offered only in-place extension in keeper settings. Extension now follows loan rules without a grant.
   the protocol's other live grants are described in Keeper Operations. Old
   sale and early-close grants are retired. A current holder's own sale,
   listing and standing sale instruction have separate authority.

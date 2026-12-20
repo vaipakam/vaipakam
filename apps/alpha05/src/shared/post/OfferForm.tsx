@@ -38,6 +38,7 @@ import {
   parseDays,
   parseRateBps,
   postFigures,
+  shorterTermApplies,
   type ExpiryChoice,
   type FillMode,
   type ParseError,
@@ -604,6 +605,7 @@ export function OfferForm({ side, flowKey, chain, own, pair, meta, onReview, onC
           durationDays,
           expiry: input.expiry,
           fullTerm: input.fullTerm,
+          shorterTerm: shorterTermApplies(side, input.fullTerm) && input.shorterTerm,
           allowsPartialRepay: input.allowsPartialRepay,
         },
         pair: { lending: pair.lending, collateral: pair.collateral, leg },
@@ -1240,6 +1242,17 @@ export function OfferForm({ side, flowKey, chain, own, pair, meta, onReview, onC
             <input type="checkbox" checked={input.allowsPartialRepay} onChange={(e) => set({ allowsPartialRepay: e.target.checked })} data-testid="request-partial" />
             <span>{text(k.partialOption)}</span>
           </label>
+          {shorterTermApplies(side, input.fullTerm) && (
+            <label className="choice">
+              <input type="checkbox" checked={input.shorterTerm} onChange={(e) => set({ shorterTerm: e.target.checked })} data-testid="lend-shorter-term" />
+              <span>{text('lendOffer.shorterTermOption')}</span>
+            </label>
+          )}
+          {shorterTermApplies(side, input.fullTerm) && input.shorterTerm && (
+            <Notice tone="info" tier="A">
+              <span data-testid="lend-shorter-term-note">{text('lendOffer.shorterTermNote')}</span>
+            </Notice>
+          )}
           {!input.fullTerm && (
             <Notice tone="info" tier="A">
               {/* #3615: a pro-rata match runs for the borrower's term, never longer than the lender's. */}

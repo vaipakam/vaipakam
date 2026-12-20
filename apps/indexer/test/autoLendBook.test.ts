@@ -359,6 +359,23 @@ describe('GET /market/lend-book', () => {
       block,
     );
 
+  it('reallocates shared funds at an exact term within one range', async () => {
+    const t = setup();
+    await recordAutoLendBook(t.d1, CHAIN, [
+      slotTerms(5, { slot: 0, minRateBps: 300, maxDurationDays: 10 }),
+      slotTerms(6, { slot: 1, minRateBps: 400, maxDurationDays: 21 }),
+      balance(7, 800n, 800n),
+    ], NOW);
+    const read = (days: string) => handleLendBook(new Request(url() + '&termDays=' + days), t.env);
+    for (const days of ['0', '8.5', '366', '1&termDays=2']) expect((await read(days)).status).toBe(400);
+    for (const [days, rateBps] of [['10', 300], ['11', 400], ['21', 400]] as const) {
+      const result = await (await read(days)).json();
+      expect(result).toMatchObject({ termDays: Number(days), total: '800', lenders: 1, levels: [{ rateBps, amount: '800' }] });
+      expect(JSON.stringify(result)).not.toContain(OWNER);
+    }
+    expect(await (await read('22')).json()).toMatchObject({ total: '0', lenders: 0, levels: [] });
+  });
+
   it('answers 503 until the book is seeded', async () => {
     const t = setup(false);
     const res = await handleLendBook(new Request(url()), t.env);

@@ -1,3 +1,4 @@
+import type { PairRanking } from '../offers/reads';
 /**
  * #3761 — "Borrow now" (`DefaultPathsDesign.md` §4, `InstantMarketDesign.md`).
  *
@@ -309,8 +310,42 @@ export function sourceChoice(cands: readonly Candidate[], amount: bigint, order:
   };
 }
 
+/** Filter lightweight summaries before fetching individual offers. The
+ * pair index is in storage order. A summary cannot prove remaining room. */
+export function shortlist(rows: readonly PairRanking[], t: BorrowNowTerms, maxFills: number, cap: number) {
+  const fits = rows.filter((r) => Number(r.offerType) === 0 && r.interestRateBps <= t.maxRateBps &&
+    r.durationDays >= BigInt(t.termDays) &&
+    (!t.fullOnly || maxFills !== 1 || (r.amountMax || r.amount) >= t.amount));
+  fits.sort((a, b) => a.interestRateBps < b.interestRateBps ? -1 : a.interestRateBps > b.interestRateBps ? 1 : 0);
+  return { ids: fits.slice(0, cap).map((r) => r.id), truncated: fits.length > cap };
+}
+
+/** Remove impossible single fills before the network's source cap is
+ * applied. Shared balances are already bounded by allocateSlots. */
+export function forAmount(candidates: Candidate[], t: BorrowNowTerms, maxFills: number): Candidate[] {
+  return candidates.filter((c) => !(c.whole && c.room > t.amount) &&
+    (!t.fullOnly || maxFills !== 1 || c.room >= t.amount));
+}
+
+const DAY_SECONDS = 86400n;
+
+/** Convert a local end date to a fixed whole-day loan and pin both at
+ * selection. A stale draft may expire, but never silently gets shorter. */
+export function dateTerm(date: string, nowMs: number) {
+  const end = Date.parse(date + 'T23:59:59');
+  if (!Number.isFinite(end)) return null;
+  const days = Math.floor((end - nowMs) / 86400000);
+  return days > 0 ? { days: String(days), dueBy: BigInt(end / 1000) } : null;
+}
+
+export function lastStart(t: BorrowNowTerms): bigint | null {
+  return t.dueBy === undefined ? null : t.dueBy - BigInt(t.termDays) * DAY_SECONDS;
+}
+
 /** What the borrower states, parsed. */
 export interface BorrowNowTerms {
+  dueBy?: bigint;
+  fullOnly?: boolean;
   lending: Hex;
   collateral: Hex;
   amount: bigint;
@@ -332,6 +367,7 @@ export const NEW_BORROWING = 0n;
  *  borrower accepts: 0 for the question "what would fill", the figure shown
  *  for the transaction. */
 export function instantRequest(t: BorrowNowTerms, minTotal: bigint, validUntil: bigint): InstantBorrowRequest {
+  const cutoff = lastStart(t);
   return {
     lendingAsset: t.lending,
     collateralAsset: t.collateral,
@@ -341,8 +377,8 @@ export function instantRequest(t: BorrowNowTerms, minTotal: bigint, validUntil: 
     termDays: t.termDays,
     maxRateBps: t.maxRateBps,
     allowsPartialRepay: t.allowsPartialRepay,
-    minTotal,
-    validUntil,
+    minTotal: t.fullOnly && minTotal > 0n ? t.amount : minTotal,
+    validUntil: cutoff !== null && cutoff < validUntil ? cutoff : validUntil,
     riskAndTermsConsent: true,
     rateFarFromAverageAcknowledged: false,
     borrowingId: NEW_BORROWING,
@@ -480,6 +516,9 @@ export async function readInstantConfig(c: PublicClient, diamond: Hex): Promise<
 
 /** Text as typed, kept so a navigation away and back keeps it. */
 export interface BorrowNowInput {
+  date?: string;
+  dueBy?: bigint;
+  fullOnly?: boolean;
   amount: string;
   collateral: string;
   days: string;
@@ -525,7 +564,7 @@ export function parseBorrowNow(
   const order: SourceOrder = spread !== null && spread.ok ? { kind: 'fewest-lenders', spreadBps: spread.value } : BEST_RATE;
   return {
     ok: true,
-    terms: { lending, collateral, amount: amount.value, collateralOffered: coll.value, termDays: days.value, maxRateBps: rate.value, allowsPartialRepay: input.allowsPartialRepay, order },
+    terms: { ...(input.fullOnly && { fullOnly: true }), ...(input.dueBy !== undefined && { dueBy: input.dueBy }), lending, collateral, amount: amount.value, collateralOffered: coll.value, termDays: days.value, maxRateBps: rate.value, allowsPartialRepay: input.allowsPartialRepay, order },
   };
 }
 

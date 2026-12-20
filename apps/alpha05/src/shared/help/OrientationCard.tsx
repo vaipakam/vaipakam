@@ -60,9 +60,8 @@ export function OrientationCard({ page }: { page: PageEntry }) {
     <aside className="orientation card" aria-labelledby="orientation-title" data-testid="orientation-card">
       <h2 id="orientation-title">{text('orientation.title')}</h2>
       <p className="tier-b">{text(entry.what)}</p>
-      <p className="tier-b">{text('orientation.lead')}</p>
       <p className="tier-b">
-        {text('orientation.guided')}{' '}
+        {text('orientation.guided')}{' · '}
         {entry.guided.map((g, i) => (
           <span key={g.to}>
             {i > 0 && ' · '}
@@ -72,7 +71,7 @@ export function OrientationCard({ page }: { page: PageEntry }) {
           </span>
         ))}
       </p>
-      <div className="form-actions">
+      <div className="orientation-actions">
         <button type="button" className="btn" onClick={() => setMode('advanced')} data-testid="orientation-switch">
           {text('orientation.switch')}
         </button>

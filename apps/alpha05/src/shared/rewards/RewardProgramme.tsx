@@ -85,8 +85,10 @@ export function RewardProgramme({ chain }: { chain: SupportedChain }) {
 
   return (
     <section className="home-section" aria-labelledby="rewards-programme-title" data-testid="rewards-programme">
-      <h2 id="rewards-programme-title">{format('rewardsProgramme.title', { chain: name })}</h2>
-      <WhyLink summaryKey="rewardsProgramme.lead" detailKey="rewardsProgramme.why" />
+      <div className="with-icon">
+        <h2 id="rewards-programme-title">{format('rewardsProgramme.title', { chain: name })}</h2>
+        <WhyLink summaryKey="rewardsProgramme.lead" detailKey="rewardsProgramme.why" contextId="rewards-programme-title" />
+      </div>
       {prog.state === 'failed' && r === null && (
         <p className="tier-a" data-testid="rewards-programme-failed">
           {format('rewardsProgramme.failed', { reason: prog.error ?? 'no answer' })}

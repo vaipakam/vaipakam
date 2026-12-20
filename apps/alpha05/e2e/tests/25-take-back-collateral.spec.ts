@@ -105,7 +105,7 @@ test('the lender is not offered taking back collateral, nor told why', async ({ 
   await page.goto(`/positions/${loanId}`);
   await connectWallet(page);
   const actions = page.getByRole('region', { name: 'Actions' });
-  await expect(actions.getByTestId('position-actions-later')).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId('position-role')).toBeVisible({ timeout: 60_000 });
   await expect(actions.getByTestId('take-back-open')).toHaveCount(0);
   await expect(actions.getByTestId('take-back-refusal')).toHaveCount(0);
   await fitsWidth(page);
