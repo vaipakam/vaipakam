@@ -1,3 +1,5 @@
+import {Home} from './Home.tsx'
+import {House} from 'lucide-react'
 import { listen } from './marketPush.ts'
 import { indexer, supportedNetwork } from './network.ts'
 import { pendingReview } from './walletSession.ts'
@@ -34,6 +36,7 @@ import type { Trade } from './protocol.ts'
 import './style.css'
 
 const tabs = [
+  ['home','Home',House],
   ['markets', 'Markets', LayoutGrid],
   ['orders', 'Orders', Layers3],
   ['portfolio', 'Portfolio', BriefcaseBusiness],
@@ -118,7 +121,7 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
       document.removeEventListener('visibilitychange', visible)
     }
   }, [refresh])
-  const page = tabs.find((t) => t[0] === path)?.[0] ?? 'markets',
+  const page = tabs.find((t) => t[0] === path)?.[0] ?? 'home',
     pair = pairs.find((x) => x.id === id)
 
   const privatePage = page === 'portfolio' && id === 'private'
@@ -315,13 +318,13 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
               </button>
             </section>
           )
-        ) : !content ? (
+        ) : page==='home'? <Home connected={!!account} feed={content}/> : !content ? (
           !error && <p className="empty">Reading Base Sepolia markets…</p>
         ) : page === 'markets' ? (
           pair ? (
             <Market
               dock={setDock}
-              key={draft ? id + account : id}
+              initialLend={payload==='lend'} key={draft ? id + account : id+String(payload)}
               draft={draft?.account === account && draft?.pair === id ? draft : undefined}
               pair={pair}
               feed={content}
@@ -330,7 +333,7 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
               review={start}
             />
           ) : (
-            <Markets feed={content} />
+            <Markets feed={content} side={id==='lend'||id==='borrow'?id:undefined} />
           )
         ) : page === 'orders' ? (
           <>

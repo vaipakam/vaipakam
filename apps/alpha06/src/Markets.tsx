@@ -58,7 +58,7 @@ function SearchBox({ q, set, placeholder }: { q: string; set: (s: string) => voi
     </label>
   )
 }
-export function Markets({ feed }: { feed: Feed }) {
+export function Markets({ feed,side }: { feed: Feed; side?:string }) {
   const [q, set] = useState(''),
     [tab, choose] = useState('Active'),
     [sort, order] = useState('Orders')
@@ -88,7 +88,7 @@ export function Markets({ feed }: { feed: Feed }) {
         <div className="eyebrow">
           <span className="dot" /> BASE SEPOLIA · TESTNET
         </div>
-        <h1>Fixed-rate markets</h1>
+        <h1>{side==='lend'?'Lend':side==='borrow'?'Borrow':'Fixed-rate markets'}</h1>
         <p>Choose a token pair to lend or borrow at a fixed annual rate.</p>
         <div className="metrics">
           {(
@@ -155,7 +155,7 @@ export function Markets({ feed }: { feed: Feed }) {
               >
                 <Star fill={starred ? 'currentColor' : 'none'} />
               </button>
-              <a className="pairline" href={'#/markets/' + pair.id}>
+              <a className="pairline" href={'#/markets/' + pair.id+(side?'/'+side:'')}>
                 <Identity pair={pair} />
                 <span className="mint">
                   <small>Lend APR</small>
@@ -328,6 +328,7 @@ export function Book({ rows, account, review }: { rows: Quote[]; account?: strin
 }
 
 export function Market({
+  initialLend,
   draft,
   pair,
   feed,
@@ -335,7 +336,7 @@ export function Market({
   review,
   connect,
   dock,
-}: Props & { draft?: Renewal; pair: Pair; dock: (node: HTMLDivElement | null) => void }) {
+}: Props & { initialLend:boolean; draft?: Renewal; pair: Pair; dock: (node: HTMLDivElement | null) => void }) {
   const selectedProvider = useWalletProvider()
   const recent = useSyncExternalStore(subscribe, () => (account ? confirmations(account) : undefined))
   const [extra, setExtra] = useState<{
@@ -373,7 +374,7 @@ export function Market({
   const [tab, choose] = useState('Order book')
   const [date, setDate] = useState('')
   const [budget, setBudget] = useState({ apr: 0, amount: 0n })
-  const [lend, setLend] = useState(false)
+  const [lend, setLend] = useState(initialLend)
   const days = termDays(date, Date.now())
   return (
     <>

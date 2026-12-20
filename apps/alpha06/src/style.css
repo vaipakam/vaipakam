@@ -2109,3 +2109,16 @@ dialog .switch {
   .privateTabs {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
   .privateTabs button, .privateTabs button[aria-pressed=true]{padding:9px 2px;font-size:12px;flex-direction:column;margin:0}
 }
+.choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.choice,.feature{display:flex;align-items:center;gap:14px;padding:22px;color:var(--ink)}
+.choice{overflow-wrap:anywhere}
+.choice>svg,.feature svg{color:var(--green);flex:none}
+.choice>svg:first-child{width:44px;height:44px;background:var(--tint);padding:10px;border-radius:14px}
+.choice>svg:last-child{margin-inline-start:auto}
+.choice h2{margin:0 0 4px}
+.choice span,.feature span{color:var(--muted)}
+.choice:hover,.feature:hover{background:var(--wash)}
+.feature{padding:14px 0;border-bottom:1px solid var(--line)}
+.feature span{margin-inline-start:auto}
+@media(max-width:900px){.choices{grid-template-columns:1fr;gap:10px}.choice{padding:14px}}
+@media(max-width:600px){nav a{padding:6px 1px;font-size:11px;min-width:0;overflow-wrap:anywhere}.feature{gap:6px;font-size:12px}}
