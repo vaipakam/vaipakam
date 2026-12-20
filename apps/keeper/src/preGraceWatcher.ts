@@ -27,6 +27,14 @@
  *      the last `THROTTLE_SECONDS`, skip.
  *   7. Send the warning via Telegram + Push, then stamp the dedupe.
  *
+ * One reminder per borrowing (Raaj 2026-12-20). A loan that counts in a
+ * borrowing (`BorrowingFacet.borrowingOf`) is not warned alone: when the
+ * borrowing's earliest part enters the window, one reminder lists every part
+ * set to auto-refinance with the hours left to its own due date, and counts
+ * the parts it does not list. The rule is `planPreGraceNotices`
+ * (`preGraceGroups.ts`); a failed borrowing read falls back to the
+ * single-loan warning, never to silence.
+ *
  * No offer in the book silences the warning (#2761). This pass used to skip
  * a loan when any lender offer loosely matched its asset pair and principal,
  * ignoring expiry, duration, remaining capacity, rate and collateral terms,
@@ -71,6 +79,7 @@ import {
 } from 'viem';
 import {
   AutoLifecycleSettingsFacetABI,
+  BorrowingFacetABI,
   LoanFacetABI,
   MetricsFacetABI,
 } from '@vaipakam/contracts/abis';
@@ -85,7 +94,13 @@ import { batchedRead } from './batchRead';
 import { AlertDelivery, worthRetrying } from './alertDelivery';
 // #1722 — the warning's wording lives once, in the catalogue the agent
 // renders Telegram from, so the Push body and the chat message match.
-import { formatPreGraceWarning } from '@vaipakam/lib/telegramAlerts/message';
+import {
+  formatPreGraceBorrowingWarning,
+  formatPreGraceWarning,
+  PRE_GRACE_BORROWING_TITLE,
+  type TelegramAlert,
+} from '@vaipakam/lib/telegramAlerts/message';
+import { planPreGraceNotices, type DueLoan, type PreGraceNotice } from './preGraceGroups';
 import { describeFailure, redactedError } from '@vaipakam/lib/errorDescription';
 import { loanMaturity, pauseInForceAt, readPauseLog, type PauseLog } from '@vaipakam/lib/loanClock';
 import { positionHolderCalls, positionHolderFrom, positionNftForDiamond } from './positionNft';
@@ -94,6 +109,7 @@ const METRICS_ABI: Abi = MetricsFacetABI as Abi;
 /** #3410 — the caps readers live on the settings facet. */
 const AUTO_LIFECYCLE_ABI: Abi = AutoLifecycleSettingsFacetABI as Abi;
 const LOAN_ABI: Abi = LoanFacetABI as Abi;
+const BORROWING_ABI: Abi = BorrowingFacetABI as Abi;
 
 const SCAN_PAGE = 200n;
 
@@ -304,6 +320,16 @@ async function watchChain(env: Env, chain: ChainConfig, alerts: AlertDelivery): 
   );
 
   const due: { loanId: bigint; loan: LoanDetails; endTime: number }[] = [];
+  // Every opted-in active loan still before its due date, inside the window
+  // or not: a borrowing reminder lists its later parts too.
+  const endTimeOf = new Map<bigint, number>();
+  // Active loans already past their due date (in grace or beyond): a
+  // borrowing reminder says how many of its parts are, never folds them into
+  // "not listed" (Codex #4744 r1).
+  const pastDue = new Set<bigint>();
+  // Loans whose details were read, whatever they said: a borrowing's other
+  // parts are read only when absent here.
+  const detailsRead = new Set<bigint>();
   optedIn.forEach((loanIdBig, i) => {
     const r = detailResults[i];
     if (!r || r.status !== 'success') {
@@ -314,10 +340,15 @@ async function watchChain(env: Env, chain: ChainConfig, alerts: AlertDelivery): 
       );
       return;
     }
+    detailsRead.add(loanIdBig);
     const loan = r.result as LoanDetails;
     if (loan.status !== 0 /* Active */) return;
     const endTime = Number(loanMaturity(loan, pauseLog, BigInt(nowSec)));
-    if (endTime <= nowSec) return; // already past its due date
+    if (endTime <= nowSec) {
+      pastDue.add(loanIdBig); // already past its due date
+      return;
+    }
+    endTimeOf.set(loanIdBig, endTime);
     if (endTime - nowSec > PRE_GRACE_WINDOW_SECONDS) return; // too early
     due.push({ loanId: loanIdBig, loan, endTime });
   });
@@ -345,56 +376,134 @@ async function watchChain(env: Env, chain: ChainConfig, alerts: AlertDelivery): 
     );
   }
 
-  // The dispatch tail stays serial: it writes D1 and sends messages, so it is
-  // not a read to batch, and it runs only for loans that survived all three
-  // filters.
+  const dueLoans: DueLoan[] = [];
   for (let i = 0; i < due.length; i += 1) {
-    const { loanId: loanIdBig, endTime } = due[i];
     const r = ownerResults[i];
     if (!r || r.status !== 'success') {
       console.warn(
-        `[keeper] preGraceWatcher owner loan=${loanIdBig} chain=${chain.id}: ${String(
+        `[keeper] preGraceWatcher owner loan=${due[i].loanId} chain=${chain.id}: ${String(
           r?.error ?? 'no result',
         ).slice(0, 200)}`,
       );
       continue;
     }
+    dueLoans.push({ loanId: due[i].loanId, holder: r.result as Address, endTime: due[i].endTime });
+  }
+  if (dueLoans.length === 0) return;
+
+  // Which borrowing each due loan counts in, then each such borrowing's parts.
+  // A read that fails leaves the loan out of the maps, and the plan warns it
+  // on its own (a Diamond without BorrowingFacet answers every loan that way).
+  const borrowingOf = new Map<bigint, bigint>();
+  const ofResults = await chunkedRead(
+    publicClient,
+    dueLoans,
+    (d) => ({
+      address: diamond,
+      abi: BORROWING_ABI,
+      functionName: 'borrowingOf' as const,
+      args: [d.loanId] as const,
+    }),
+    `${chain.id} borrowingOf`,
+  );
+  dueLoans.forEach((d, i) => {
+    const r = ofResults[i];
+    if (r && r.status === 'success') borrowingOf.set(d.loanId, r.result as bigint);
+  });
+  const borrowingIds = [...new Set([...borrowingOf.values()].filter((b) => b !== 0n))];
+  const borrowingLoans = new Map<bigint, readonly bigint[]>();
+  if (borrowingIds.length > 0) {
+    const loansResults = await chunkedRead(
+      publicClient,
+      borrowingIds,
+      (b) => ({
+        address: diamond,
+        abi: BORROWING_ABI,
+        functionName: 'getBorrowingLoans' as const,
+        args: [b] as const,
+      }),
+      `${chain.id} getBorrowingLoans`,
+    );
+    borrowingIds.forEach((b, i) => {
+      const r = loansResults[i];
+      if (r && r.status === 'success') borrowingLoans.set(b, r.result as readonly bigint[]);
+      else {
+        console.warn(
+          `[keeper] preGraceWatcher borrowing=${b} chain=${chain.id} parts unread, warning its due loans one by one: ${String(
+            r?.error ?? 'no result',
+          ).slice(0, 200)}`,
+        );
+      }
+    });
+  }
+
+  // A borrowing's parts that are not set to auto-refinance were never read
+  // above. Read their details so a part already past its due date is counted
+  // as such; one not read stays among the parts the reminder does not list.
+  const otherParts = [...new Set([...borrowingLoans.values()].flat())].filter((id) => !detailsRead.has(id));
+  if (otherParts.length > 0) {
+    const otherResults = await chunkedRead(
+      publicClient,
+      otherParts,
+      (loanIdBig) => ({
+        address: diamond,
+        abi: LOAN_ABI,
+        functionName: 'getLoanDetails' as const,
+        args: [loanIdBig] as const,
+      }),
+      `${chain.id} borrowing parts getLoanDetails`,
+    );
+    otherParts.forEach((loanIdBig, i) => {
+      const r = otherResults[i];
+      if (!r || r.status !== 'success') return;
+      const loan = r.result as LoanDetails;
+      if (loan.status !== 0 /* Active */) return;
+      if (Number(loanMaturity(loan, pauseLog, BigInt(nowSec))) <= nowSec) pastDue.add(loanIdBig);
+    });
+  }
+
+  const notices = planPreGraceNotices({ due: dueLoans, borrowingOf, borrowingLoans, endTimeOf, pastDue });
+
+  // The dispatch tail stays serial: it writes D1 and sends messages, so it is
+  // not a read to batch, and it runs only for reminders that survived every
+  // filter.
+  for (const notice of notices) {
     try {
       // eslint-disable-next-line no-await-in-loop
-      await notifyLoan(
-        env,
-        alerts,
-        chain,
-        loanIdBig,
-        r.result as Address,
-        subsByWallet,
-        endTime,
-        nowSec,
-      );
+      await notify(env, alerts, chain, notice, subsByWallet, nowSec);
     } catch (err) {
+      const what = notice.kind === 'loan' ? `loan=${notice.loanId}` : `borrowing=${notice.borrowingId}`;
       console.warn(
-        `[keeper] preGraceWatcher loan=${loanIdBig} chain=${chain.id}: ${redactedError(err, { stack: false }).slice(0, 200)}`,
+        `[keeper] preGraceWatcher ${what} chain=${chain.id}: ${redactedError(err, { stack: false }).slice(0, 200)}`,
       );
     }
   }
 }
 
+/** Whole hours from `nowSec` to `endTime`, never negative. */
+function hoursTo(endTime: number, nowSec: number): number {
+  return Math.max(0, Math.floor((endTime - nowSec) / 3600));
+}
+
 /**
- * Dedupe-check, format and dispatch the warning for one loan that has already
- * cleared every on-chain filter. Reads nothing from the chain — the three reads
- * this used to make are batched by `watchChain`.
+ * Dedupe-check, format and dispatch one reminder that has already cleared
+ * every on-chain filter: a single loan's warning, or a borrowing's. Reads
+ * nothing from the chain.
+ *
+ * The throttle is kept per loan. A borrowing reminder goes when any of its
+ * parts inside the window is past its throttle, and stamps every such part,
+ * so the parts in one window share one message and a part whose window opens
+ * later gets its own.
  */
-async function notifyLoan(
+async function notify(
   env: Env,
   alerts: AlertDelivery,
   chain: ChainConfig,
-  loanIdBig: bigint,
-  ownerAddr: Address,
+  notice: PreGraceNotice,
   subsByWallet: Map<string, UserThresholds>,
-  endTime: number,
   nowSec: number,
 ): Promise<void> {
-  const sub = subsByWallet.get(ownerAddr.toLowerCase());
+  const sub = subsByWallet.get(notice.holder.toLowerCase());
   if (!sub) return; // borrower hasn't subscribed → no channel to dispatch on
   // #1033 — the "message me before a payment comes due" opt-out
   // covers this lane too: the pre-grace warning is a due-date
@@ -403,49 +512,66 @@ async function notifyLoan(
   // bands, not this flag.)
   if (sub.notify_maturity_approaching === 0) return;
 
+  const stamp = notice.kind === 'loan' ? [notice.loanId] : notice.due;
+
   // Dedupe — throttle re-notifications.
-  const lastSent = await getPreGraceNotifyState(
-    env.DB!,
-    sub.wallet,
-    chain.id,
-    Number(loanIdBig),
-  );
-  if (nowSec - lastSent < THROTTLE_SECONDS) return;
+  let fresh = false;
+  for (const loanId of stamp) {
+    // eslint-disable-next-line no-await-in-loop
+    const lastSent = await getPreGraceNotifyState(env.DB!, sub.wallet, chain.id, Number(loanId));
+    if (nowSec - lastSent >= THROTTLE_SECONDS) {
+      fresh = true;
+      break;
+    }
+  }
+  if (!fresh) return;
 
   // Format + dispatch.
-  const hoursToEnd = Math.max(0, Math.floor((endTime - nowSec) / 3600));
   const frontendOrigin = env.FRONTEND_ORIGIN ?? '';
-  const text = formatPreGraceWarning(
-    chain.name,
-    Number(loanIdBig),
-    hoursToEnd,
-    frontendOrigin,
-  );
+  let alert: TelegramAlert;
+  let text: string;
+  let pushTitle: string;
+  let deepLinkUrl: string;
+  if (notice.kind === 'loan') {
+    const hoursToEnd = hoursTo(notice.endTime, nowSec);
+    alert = { kind: 'preGrace', loanId: Number(notice.loanId), hoursToEnd };
+    text = formatPreGraceWarning(chain.name, Number(notice.loanId), hoursToEnd, frontendOrigin);
+    pushTitle = 'Auto-refinance: no match found yet';
+    deepLinkUrl = `${frontendOrigin}/loans/${notice.loanId}`;
+  } else {
+    const parts = notice.parts.map((p) => ({ loanId: Number(p.loanId), hoursToEnd: hoursTo(p.endTime, nowSec) }));
+    alert = { kind: 'preGraceBorrowing', borrowingId: Number(notice.borrowingId), parts, pastDue: notice.pastDue, more: notice.more };
+    text = formatPreGraceBorrowingWarning(
+      chain.name,
+      Number(notice.borrowingId),
+      parts,
+      notice.pastDue,
+      notice.more,
+      frontendOrigin,
+    );
+    pushTitle = PRE_GRACE_BORROWING_TITLE;
+    // The earliest part: the apps have no borrowing page yet, and the text
+    // links every part.
+    deepLinkUrl = `${frontendOrigin}/loans/${notice.parts[0].loanId}`;
+  }
 
   const outcome = await alerts.deliver({
     // #1722 — as data, for the chat the owner linked through the agent.
     telegram: {
       diamond: chain.diamond,
-      message: {
-        chainId: chain.id,
-        wallet: sub.wallet,
-        alert: { kind: 'preGrace', loanId: Number(loanIdBig), hoursToEnd },
-      },
+      message: { chainId: chain.id, wallet: sub.wallet, alert },
     },
     pushSubscriber: sub.push_channel ? sub.wallet : null,
     text,
-    pushTitle: 'Auto-refinance: no match found yet',
-    deepLinkUrl: `${frontendOrigin}/loans/${loanIdBig}`,
+    pushTitle,
+    deepLinkUrl,
   });
   // No channel took it and one may next run (the agent or the Push rail was
   // unreachable): leave the throttle unstamped so the warning goes again.
   if (worthRetrying(outcome)) return;
 
-  await putPreGraceNotifyState(
-    env.DB!,
-    sub.wallet,
-    chain.id,
-    Number(loanIdBig),
-    nowSec,
-  );
+  for (const loanId of stamp) {
+    // eslint-disable-next-line no-await-in-loop
+    await putPreGraceNotifyState(env.DB!, sub.wallet, chain.id, Number(loanId), nowSec);
+  }
 }

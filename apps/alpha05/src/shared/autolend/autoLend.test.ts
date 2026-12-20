@@ -15,6 +15,7 @@ import {
   INTENT,
   ltvCapBlock,
   lendUntilSeconds,
+  daysUntil,
   localToday,
   parseAutoLend,
   resolvedMinFill,
@@ -193,6 +194,20 @@ describe('what stops a setup before any dry run', () => {
 });
 
 describe('the setup call', () => {
+  it('opens another pair using the existing balance without adding funds', () => {
+    const unlent = 500n * E6;
+    const p = parseAutoLend(input({ amount: '1000' }), 6, 365, false, '2027-01-10', false, unlent);
+    if (!p.ok) throw new Error('expected a valid setup');
+    const d = autoLendDraft(USDC, WETH, p.parsed);
+    const f = facts({ unlent, balance: 0n, allowance: 0n });
+    const minimum = resolvedMinFill(p.parsed, f.floor, null, f.unlent);
+    expect(minimum).toBe(50n * E6);
+    expect(setupBlocks(d, f)).toEqual([]);
+    expect(setupSteps(d, minimum!, true, 99n).map((s) => s.functionName)).toEqual(['setLenderIntent']);
+    expect(setupCall(d, minimum!, 99n, null).args[3]).toBe(unlent);
+    expect(setupBlocks(d, { ...f, unlent: 0n })).toContainEqual({ kind: 'minAboveFund', minFill: f.floor });
+  });
+
   it('sends the terms and the funding as one batch, every step required, terms first', () => {
     const d = autoLendDraft(USDC, WETH, parsed({ proRata: true, setPeriod: true, lendUntil: '2027-03-01' }));
     const call = setupCall(d, 100n * E6, 99n, null);
@@ -474,5 +489,39 @@ describe('the Auto-lend cards on Positions', () => {
     ]);
     // With nothing listed (the last setting stopped, money kept set aside).
     expect(balanceOnly([], balances, active).map((b) => b.lendingAsset)).toEqual([USDC, ME, WETH]);
+  });
+});
+
+it('bounds the longest new loan by the local end date and the network cap', () => {
+  const now = new Date(2027, 0, 1, 12).getTime();
+  expect(daysUntil('2027-01-10', now, 30)).toBe('9');
+  expect(daysUntil('2027-01-10', now, 7)).toBe('7');
+  expect(daysUntil('2027-01-01', now, 7)).toBe('');
+  expect(daysUntil('', now, 7)).toBe('');
+});
+
+describe('Auto-lend pricing', () => {
+  it('encodes a term average and a signed adjustment without changing the absolute floor', () => {
+    const draft = autoLendDraft(USDC, WETH, parsed({ pricingMode: 'market', margin: '-0.75', rate: '4.5' }));
+    const call = setupCall(draft, E6, 99n, null, true);
+    expect(call.args[4]).toBe(450n);
+    expect(call.args[12]).toEqual({ linkKind: 2, linkMarginBps: -75, rateFarFromAverageAcknowledged: false });
+    expect(() => setupCall(draft, E6, 99n, null)).not.toThrow();
+  });
+
+  it('only removes an existing link on an explicit switch to fixed pricing', () => {
+    const base = { ...RECORD, linkKind: 2, linkMarginBps: 125 };
+    const settings = (pricingMode: AutoLendInput['pricingMode']) =>
+      setupCall(autoLendDraft(USDC, WETH, parsed({ pricingMode, margin: '+1.50' }), true), E6, 99n, base, true).args[12];
+    expect(settings('keep')).toMatchObject({ linkKind: 2, linkMarginBps: 125 });
+    expect(settings('fixed')).toMatchObject({ linkKind: 0, linkMarginBps: 0 });
+    expect(settings('market')).toMatchObject({ linkKind: 2, linkMarginBps: 150 });
+  });
+
+  it('refuses invalid margins and ignores the hidden adjustment in fixed mode', () => {
+    for (const margin of ['', '-100.01', '100.01', '0.005', '--2', '1e2']) {
+      expect(parse({ pricingMode: 'market', margin })).toMatchObject({ ok: false, errors: { margin: 'invalid' } });
+      expect(parse({ pricingMode: 'fixed', margin }).ok).toBe(true);
+    }
   });
 });

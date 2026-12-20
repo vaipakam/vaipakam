@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useAccount } from 'wagmi';
 import { getSupportedChain, type SupportedChain } from '../../chain/chains';
@@ -6,6 +7,7 @@ import { PAGES, currentAppHref } from '../../routes/pageMap';
 import { AcceptOffer } from '../../shared/accept/AcceptOffer';
 import { storedSource } from '../../shared/accept/acceptSource';
 import { readSaleFacts, saleTopUp } from '../../shared/accept/saleFacts';
+import { AddressActions } from '../../shared/address/AddressActions';
 import { RentAccept } from '../../shared/rent/RentAccept';
 import { TakeRequest } from '../../shared/rent/TakeRequest';
 import { useCopy, type CopyKey } from '../../shared/copy/useCopy';
@@ -30,7 +32,7 @@ import { TermsPrompt } from '../../shared/terms/TermsPrompt';
 import { useTerms } from '../../shared/terms/useTerms';
 import { useTermsGate } from '../../shared/terms/useTermsGate';
 import { useStoredValue } from '../../shared/tx/txStore';
-import { formatBps, formatScaled, formatUtc, shortAddress } from '../../shared/ui/format';
+import { formatBps, formatScaled, formatUtc } from '../../shared/ui/format';
 import { Notice } from '../../shared/ui/Notice';
 import { OwnStamp } from '../../shared/ui/OwnStamp';
 import { Fact, Facts } from '../position/Facts';
@@ -154,7 +156,7 @@ export function OfferPage() {
             </section>
           )}
           {d?.kind !== 'offer' && walletChain && heldOwn && <HeldGuardFlow id={id} chain={walletChain} own={heldOwn} />}
-          {d?.kind === 'offer' && <OfferBody detail={d} walletChain={connected ? walletChain : null} own={connected && walletChain ? own : null} meta={meta} />}
+          {d?.kind === 'offer' && <OfferBody detail={d} chain={chain} walletChain={connected ? walletChain : null} own={connected && walletChain ? own : null} meta={meta} />}
         </>
       )}
     </main>
@@ -163,11 +165,13 @@ export function OfferPage() {
 
 function OfferBody({
   detail: d,
+  chain,
   walletChain,
   own,
   meta,
 }: {
   detail: Extract<OfferDetail, { kind: 'offer' }>;
+  chain: SupportedChain;
   walletChain: SupportedChain | null;
   own: OwnStateClient | null;
   meta: TokenMetaMap | null;
@@ -224,7 +228,7 @@ function OfferBody({
           value={text(erc20 ? (lend ? 'offerPage.sideLender' : 'offerPage.sideBorrower') : lend ? 'offerPage.sideOwner' : 'offerPage.sideRenter')}
           unknown={unknown}
         />
-        <Fact label={text('offerPage.factCreator')} value={mine ? text('offerBook.byYou') : shortAddress(o.creator)} unknown={unknown} />
+        <Fact label={text('offerPage.factCreator')} value={mine ? text('offerBook.byYou') : <AddressActions address={o.creator} explorer={chain.blockExplorer} />} unknown={unknown} />
         {erc20 && (
           <Fact
             label={text('offerPage.factAmount')}
@@ -325,8 +329,8 @@ function SaleListingFacts({ detail: d, chain, meta }: { detail: Extract<OfferDet
   const top = saleTopUp(f, d.offer.interestRateBps, now);
   return (
     <Facts title={text('saleTake.factsTitle')} id="offer-sale-facts" testId="offer-sale-facts">
-      <Fact label={text('saleTake.rowBorrower')} value={shortAddress(f.borrowerHolder)} unknown={unknown} />
-      {f.borrower.toLowerCase() !== f.borrowerHolder.toLowerCase() && <Fact label={text('saleTake.rowBorrowerRecorded')} value={shortAddress(f.borrower)} unknown={unknown} />}
+      <Fact label={text('saleTake.rowBorrower')} value={<AddressActions address={f.borrowerHolder} explorer={chain.blockExplorer} />} unknown={unknown} />
+      {f.borrower.toLowerCase() !== f.borrowerHolder.toLowerCase() && <Fact label={text('saleTake.rowBorrowerRecorded')} value={<AddressActions address={f.borrower} explorer={chain.blockExplorer} />} unknown={unknown} />}
       <Fact label={text('saleTake.rowPrincipal')} value={amt(f.principal)} unknown={unknown} />
       <Fact label={text('saleTake.rowOwed')} value={f.owedNow === null ? null : amt(f.owedNow)} unknown={unknown} />
       <Fact label={text('saleTake.rowLoanRate')} value={format('accept.rate', { rate: formatBps(f.loanRateBps) })} unknown={unknown} />
@@ -404,6 +408,7 @@ function TakeAction({
   const termsGate = useTermsGate(`${OFFERS_ACCEPT_KEY}.terms`, chain, own);
   const [taking, setTaking] = useStoredValue<string>(`${OFFERS_ACCEPT_KEY}:offer`);
   const [pending, setPending] = useStoredValue<string>(`${OFFERS_ACCEPT_KEY}:pending`);
+  const reviewStart = useRef<HTMLDivElement>(null);
   // Which flow the held take is: a listing rented, a request taken, or a
   // loan. Kept with the take so a page whose read found no terms (a cancel
   // cleared them) reopens the same.
@@ -411,6 +416,13 @@ function TakeAction({
   const key = id.toString();
   const open = taking === key;
   const termsOpen = termsGate.session !== null;
+  const openReview = (offer: string) => {
+    setTaking(offer);
+    requestAnimationFrame(() => {
+      reviewStart.current?.focus({ preventScroll: true });
+      reviewStart.current?.scrollIntoView({ block: 'start' });
+    });
+  };
   const take = () => {
     setRental(rental);
     if (terms.data?.kind === 'needed') {
@@ -418,7 +430,7 @@ function TakeAction({
       termsGate.start(terms.data);
       return;
     }
-    setTaking(key);
+    openReview(key);
   };
   if (taking !== null && !open) {
     return (
@@ -451,7 +463,7 @@ function TakeAction({
           own={own}
           onAccepted={() => {
             termsGate.end();
-            if (pending !== null) setTaking(pending);
+            if (pending !== null) openReview(pending);
             setPending(null);
           }}
           onClose={() => {
@@ -487,7 +499,9 @@ function TakeAction({
         />
       )}
       {open && rental === null && (
-        <AcceptOffer flowKey={OFFERS_ACCEPT_KEY} source={storedSource(id)} chain={chain} own={own} meta={meta} terms={terms.data} onClose={() => setTaking(null)} />
+        <div ref={reviewStart} tabIndex={-1} className="offer-review-start" role="group" aria-label={text('offerPage.reviewTitle')}>
+          <AcceptOffer flowKey={OFFERS_ACCEPT_KEY} source={storedSource(id)} chain={chain} own={own} meta={meta} terms={terms.data} compactOutcome onClose={() => setTaking(null)} />
+        </div>
       )}
     </>
   );

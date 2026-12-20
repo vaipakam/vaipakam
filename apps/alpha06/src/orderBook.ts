@@ -1,0 +1,61 @@
+import type { Quote } from './model.ts'
+import type { Trade } from './protocol.ts'
+
+export type Floor = { rateBps: number; atLeast: boolean; amount: string }
+export type PickRate = { lend: boolean; rate: number; reset?: boolean }
+export function suggestedFill(amount: bigint, floor: bigint) {
+  const quarter = (amount + 3n) / 4n
+  return floor > quarter ? floor : quarter
+}
+// Keep legacy and refinancing orders exact unless the ticket explicitly opts in.
+export function orderBounds(t: Trade) {
+  const minimum = t.minimum ?? t.amount
+  if (
+    minimum <= 0n ||
+    minimum > t.amount ||
+    ((t.take || t.refinance !== undefined) && (t.minimum !== undefined || t.limit))
+  )
+    throw Error('Invalid order range')
+  // A direct lender accepts the borrower floor. Scale its pledge to match,
+  // rounding up by at most one token unit. The full budget stays pre-funded.
+  const pledge = t.lend ? t.collateral : (t.collateral * minimum + t.amount - 1n) / t.amount
+  return {
+    collateralAmount: pledge,
+    collateralAmountMax: t.collateral,
+    amount: minimum,
+    amountMax: t.amount,
+    fillMode: minimum < t.amount ? 0 : 1,
+    interestRateBps: t.limit && !t.lend ? 0n : BigInt(t.rate),
+    interestRateBpsMax: t.limit && t.lend ? 10000n : BigInt(t.rate),
+  }
+}
+export function ladder(rows: Quote[], floors: Floor[], giving: boolean, step: number) {
+  type Level = { low: number; high: number; direct: bigint; auto: bigint; orders: Quote[]; floors: Floor[] }
+  const groups = new Map<number, Level>()
+  function level(rate: number) {
+    const key = Math.floor(rate / step)
+    const group = groups.get(key) ?? { low: rate, high: rate, direct: 0n, auto: 0n, orders: [], floors: [] }
+    group.low = Math.min(group.low, rate)
+    group.high = Math.max(group.high, rate)
+    groups.set(key, group)
+    return group
+  }
+  for (const row of rows) {
+    const g = level(row.rate)
+    g.orders.push(row)
+    g.direct += row.direct
+  }
+  if (!giving)
+    for (const f of floors) {
+      const g = level(f.rateBps)
+      g.floors.push(f)
+      g.auto += BigInt(f.amount)
+    }
+  let cumulative = 0n
+  return [...groups.values()]
+    .sort((a, b) => (giving ? b.low - a.low : a.low - b.low))
+    .map((g) => {
+      cumulative += g.direct
+      return { ...g, cumulative }
+    })
+}

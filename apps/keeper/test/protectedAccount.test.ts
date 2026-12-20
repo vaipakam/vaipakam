@@ -898,7 +898,7 @@ describe('the Telegram steps', () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
-  const run = (lock = true, alerts = true) =>
+  const run = (lock = true, alerts = true, onAlertScan?: () => void) =>
     protectedOnce(CHAIN, DIAMOND, {
       client: d.client(),
       readClient: d.client(),
@@ -906,8 +906,15 @@ describe('the Telegram steps', () => {
       sendDeadline: Number.POSITIVE_INFINITY,
       cursors,
       ledger,
-      telegram: { lock, alerts, store, notify, appOrigin: 'https://app.test', nowSec: () => NOW_SEC },
+      telegram: { lock, alerts, onAlertScan, store, notify, appOrigin: 'https://app.test', nowSec: () => NOW_SEC },
     });
+  it('reports an empty owner alert scan only when the step reads the ledger', async () => {
+    const scanned = vi.fn();
+    await run(false, false, scanned);
+    expect(scanned).not.toHaveBeenCalled();
+    await run(false, true, scanned);
+    expect(scanned).toHaveBeenCalledOnce();
+  });
   /** A LOCK request from a wallet linked to a chat. */
   const request = (id: number, wallet: Address, ageSec = 10): LockRequest => {
     store.chats.set(wallet, `chat-${wallet}`);

@@ -3,6 +3,7 @@ import { useConfig } from 'wagmi';
 import { disconnect, getConnections } from 'wagmi/actions';
 import { useCopy } from '../../shared/copy/useCopy';
 import { WhyLink } from '../../shared/help/WhyLink';
+import { SettingsTopic } from './SettingsTopic';
 import {
   browserSources,
   clearCookie,
@@ -11,7 +12,6 @@ import {
   downloadBody,
   eraseAll,
   itemCount,
-  parseReport,
   REPORT_KEY,
   takeInventory,
   type EraseReport,
@@ -21,14 +21,6 @@ import { formatUtc } from '../../shared/ui/format';
 import { Notice } from '../../shared/ui/Notice';
 
 const ADDRESS = /0x[0-9a-fA-F]{40}/g;
-
-function readReport(): EraseReport | null {
-  try {
-    return parseReport(window.sessionStorage.getItem(REPORT_KEY));
-  } catch {
-    return null;
-  }
-}
 
 /**
  * Settings › Your data (ACC-55; RB-DATA-RIGHTS). Needs no wallet and no
@@ -40,13 +32,13 @@ function readReport(): EraseReport | null {
  * report of what was removed and what could not be survives the reload in
  * this tab.
  */
-export function DataRights() {
+export function DataRights({ initialReport }: { initialReport: EraseReport | null }) {
   const { text, format } = useCopy();
   const config = useConfig();
   const [inv, setInv] = useState<Inventory | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [erasing, setErasing] = useState(false);
-  const [report, setReport] = useState<EraseReport | null>(readReport);
+  const [report, setReport] = useState(initialReport);
   // Set when the browser would not keep the report for the reload: the page
   // then stays, shows the report and says why it did not reload.
   const [unsaved, setUnsaved] = useState(false);
@@ -136,8 +128,11 @@ export function DataRights() {
 
   const count = inv ? itemCount(inv) : null;
   return (
-    <section className="home-section" aria-labelledby="settings-data" data-testid="settings-data">
-      <h2 id="settings-data">{text('settings.dataTitle')}</h2>
+    <section className="settings-row" aria-labelledby="settings-data" data-testid="settings-data">
+      <header className="settings-card-heading">
+        <h3 id="settings-data" tabIndex={-1}><SettingsTopic icon="data">{text('settings.dataTitle')}</SettingsTopic></h3>
+        <WhyLink summaryKey="settings.dataWhySummary" detailKey="settings.dataWhy" contextId="settings-data" />
+      </header>
       {report && <EraseOutcome report={report} />}
       {unsaved && (
         <Notice tone="warn" tier="A">
@@ -203,7 +198,6 @@ export function DataRights() {
           )}
         </>
       )}
-      <WhyLink summaryKey="settings.dataWhySummary" detailKey="settings.dataWhy" />
     </section>
   );
 }

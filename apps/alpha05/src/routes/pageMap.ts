@@ -36,6 +36,8 @@ export const PAGES: readonly PageEntry[] = [
   { path: '/lend', name: 'Lend', tier: 'basic', rows: 'OFF (lend side), auto-lend intents', order: 3, built: true, nav: true, currentApp: '/lend' },
   { path: '/lend/now', name: 'Lend now', tier: 'basic', rows: 'OFF (waiting borrow requests), LN origination by hand', order: 28, built: true, nav: false, currentApp: null },
   { path: '/positions', name: 'Positions', tier: 'basic', rows: 'LN list, quick actions', order: 4, built: true, nav: true, currentApp: '/positions' },
+  { path: '/markets', name: 'Markets', tier: 'basic', rows: 'OFF pair markets and rate history', order: 29, built: true, nav: true, currentApp: null },
+  { path: '/orders', name: 'Orders', tier: 'basic', rows: 'OFF individual loan orders and Auto-lend instructions', order: 30, built: true, nav: true, currentApp: null },
   { path: '/positions/:id', name: 'Position', tier: 'basic', rows: 'LN, EX (113 rows, action-first)', order: 5, built: true, nav: false, currentApp: '/positions/:id' },
   { path: '/claims', name: 'Claims', tier: 'basic', rows: 'RW claims, EX settlements, extension reserve', order: 6, built: true, nav: true, currentApp: '/claims' },
   { path: '/vault', name: 'Vault', tier: 'basic', rows: 'ACC depository, holdings, untracked assets', order: 7, built: true, nav: true, currentApp: '/vault' },

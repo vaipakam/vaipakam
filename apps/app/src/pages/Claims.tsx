@@ -123,8 +123,9 @@ function RewardsCard() {
 
   const snapshot = rewards.data;
   // Transport failure ≠ "no rewards" — say we couldn't check rather
-  // than silently hiding possibly-claimable VPFI (the hook maps a
-  // genuinely absent rewards facet to a quiet zero snapshot instead).
+  // than silently hiding possibly-claimable VPFI. A rewards facet this
+  // network does not have reads as null, and the card is hidden below:
+  // never "nothing to claim" for a feature that is not here (#4641).
   if (!snapshot && rewards.isError) {
     return (
       <section className="card" style={{ marginBottom: 16 }} data-testid="rewards-card">
@@ -147,8 +148,9 @@ function RewardsCard() {
       </section>
     );
   }
-  // Still loading: nothing yet — the held line belongs only to the branch
-  // above, where the combined claim's preview is known to be unavailable.
+  // Still loading, or rewards not on this network (null): nothing — the
+  // held line belongs only to the branch above, where the combined claim's
+  // preview is known to be unavailable.
   if (!snapshot) return null;
 
   const part = snapshot.window

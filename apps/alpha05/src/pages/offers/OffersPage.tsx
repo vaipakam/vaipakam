@@ -1,3 +1,4 @@
+import { PlaceIcon } from '../../shared/ui/Icon';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAccount } from 'wagmi';
@@ -46,8 +47,8 @@ const STATE_KEY: Record<MyOffer['state'], CopyKey> = {
  * and an offer held by one wallet but created by another says who may
  * cancel it and where its return goes.
  *
- * Below it, the offer book (OFF-39, OFF-40, OFF-43): every open offer on
- * the network, read from the index, with or without a wallet; each row
+ * The offer book (OFF-39, OFF-40, OFF-43) leads with open offers on
+ * the connected network, read from the index; each row
  * opens the offer's own page, which reads it from the chain.
  */
 export function OffersPage() {
@@ -77,64 +78,64 @@ export function OffersPage() {
 
   return (
     <main className="page offers" aria-labelledby="offers-title">
-      <h1 id="offers-title">{text('offers.title')}</h1>
+      <header className="offers-heading">
+        <h1 id="offers-title"><PlaceIcon place="/offers" size={27} />{text('offers.title')}</h1>
+        {served && own && <a className="btn" href="#offers-mine">{text('offers.mineTitle')}</a>}
+      </header>
       {!connected && <p className="tier-b">{text('offers.connectPrompt')}</p>}
       {connected && !served && <p className="tier-b">{text('offers.unsupportedChain')}</p>}
       {served && chain && own && (
         <>
           <FrozenNotice state={frozen} />
-          <OwnStamp reads={[mine]} />
-          <p className="tier-b">{text('offers.lead')}</p>
-          <div className="form-actions">
-            <Link className="btn" to="/lend">
-              {text('offers.postLend')}
-            </Link>
-            <Link className="btn" to="/borrow">
-              {text('offers.postBorrow')}
-            </Link>
-          </div>
-          {data === null && mine.state !== 'failed' && <p className="tier-b">{text('offers.reading')}</p>}
-          {mine.state === 'failed' && data === null && (
-            <p className="tier-a" data-testid="offers-failed">
-              {format('offers.failed', { reason: mine.error ?? '' })}
-            </p>
-          )}
-          {data !== null && counts !== null && (
-            <section className="home-section" aria-labelledby="offers-mine" data-testid="offers-mine">
-              <h2 id="offers-mine" className="sr-only">
-                {text('offers.title')}
-              </h2>
-              {!data.complete && <p className="tier-a">{text('offers.incomplete')}</p>}
-              {data.rows.length === 0 && data.complete ? (
-                <p className="tier-b home-empty">{format('offers.none', { chain: chain.name })}</p>
-              ) : (
-                <>
-                  <div className="offers-filters" role="group" aria-label={text('offers.filterLabel')} data-testid="offers-filters">
-                    {OFFER_FILTERS.map((f) => (
-                      <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)} data-testid={`offers-filter-${f}`}>
-                        {format(FILTER_KEY[f], { count: String(counts[f]) })}
-                      </button>
-                    ))}
-                  </div>
-                  {rows.length === 0 ? (
-                    <p className="tier-b">{format('offers.noneFiltered', { chain: chain.name })}</p>
-                  ) : (
-                    <ul className="rows offers-list">
-                      {rows.map((o) => (
-                        <OfferRow key={o.id.toString()} offer={o} viewer={own.account} meta={meta} chain={chain} own={own} pins={cancelPins} />
+          <OfferBook viewer={own.account} />
+          <section className="home-section" aria-labelledby="offers-mine" data-testid="offers-mine">
+            <header className="offers-heading">
+              <div className="offers-heading-label">
+                <h2 id="offers-mine" tabIndex={-1}>{text('offers.mineTitle')}</h2>
+                <WhyLink summaryKey="offers.whySummary" detailKey="offers.why" contextId="offers-mine" />
+              </div>
+              <div className="offers-actions">
+                <Link className="btn" to="/lend">{text('offers.postLend')}</Link>
+                <Link className="btn" to="/borrow">{text('offers.postBorrow')}</Link>
+              </div>
+            </header>
+            <OwnStamp reads={[mine]} />
+            {data === null && mine.state !== 'failed' && <p className="tier-b">{text('offers.reading')}</p>}
+            {mine.state === 'failed' && data === null && (
+              <p className="tier-a" data-testid="offers-failed">
+                {format('offers.failed', { reason: mine.error ?? '' })}
+              </p>
+            )}
+            {data !== null && counts !== null && (
+              <>
+                {!data.complete && <p className="tier-a">{text('offers.incomplete')}</p>}
+                {data.rows.length === 0 && data.complete ? (
+                  <p className="tier-b home-empty">{format('offers.none', { chain: chain.name })}</p>
+                ) : (
+                  <>
+                    <div className="offers-filters" role="group" aria-label={text('offers.filterLabel')} data-testid="offers-filters">
+                      {OFFER_FILTERS.map((f) => (
+                        <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)} data-testid={`offers-filter-${f}`}>
+                          {format(FILTER_KEY[f], { count: String(counts[f]) })}
+                        </button>
                       ))}
-                    </ul>
-                  )}
-                </>
-              )}
-              <WhyLink summaryKey="offers.whySummary" detailKey="offers.why" />
-            </section>
-          )}
+                    </div>
+                    {rows.length === 0 ? (
+                      <p className="tier-b">{format('offers.noneFiltered', { chain: chain.name })}</p>
+                    ) : (
+                      <ul className="rows offers-list">
+                        {rows.map((o) => (
+                          <OfferRow key={o.id.toString()} offer={o} viewer={own.account} meta={meta} chain={chain} own={own} pins={cancelPins} />
+                        ))}
+                      </ul>
+                    )}
+                  </>
+                )}
+              </>
+            )}
+          </section>
         </>
       )}
-      {/* The book is read only once a wallet is connected on a served network
-          (owner decision 2026-11-09: no offer-book read before a wallet). */}
-      {served && own && <OfferBook viewer={own.account} />}
     </main>
   );
 }

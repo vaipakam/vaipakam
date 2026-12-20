@@ -57,6 +57,7 @@ test('free WETH is withdrawn to this wallet at once: more than is free is refuse
   await page.goto('/vault');
   await connectWallet(page);
   await page.getByTestId(`vault-withdraw-open-${WETH_KEY}`).click({ timeout: 60_000 });
+  await expect(page.getByRole('heading', { name: 'Withdraw to your wallet', exact: true, level: 2 })).toBeFocused();
   const form = page.getByTestId('vault-withdraw-form');
   await expect(form).toContainText('Free to withdraw now: 0.03 WETH', { timeout: 30_000 });
   const amount = page.getByTestId('vault-withdraw-amount');
@@ -82,6 +83,8 @@ test('free WETH is withdrawn to this wallet at once: more than is free is refuse
   await expect(finish).toHaveAttribute('data-verdict', 'done', { timeout: 120_000 });
   await expect(finish).toContainText('Left your vault: 0.01 WETH');
   await expect(finish).toContainText('Reached your wallet: 0.01 WETH');
+  await expect(finish.getByText('View receipt', { exact: true })).toBeVisible();
+  await expect(finish.locator('.receipt')).not.toBeVisible();
   expect(flags.sentTransactions).toBe(sent + 1);
   expect(await sc.pub.readContract({ address: WETH, abi: erc20Abi, functionName: 'balanceOf', args: [vault] })).toBe(parseEther('0.02'));
   expect(await sc.pub.readContract({ address: WETH, abi: erc20Abi, functionName: 'balanceOf', args: [me] })).toBe(before + parseEther('0.01'));

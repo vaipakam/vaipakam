@@ -107,7 +107,7 @@ export function DestinationsSection({ chain, own, facts, book }: Props) {
                   <p className="row-head">
                     {label(d) ?? text('dest.unlabelled')} · <span className="badge">{text('dest.active')}</span>
                   </p>
-                  <FullAddress address={d} />
+                  <FullAddress address={d} explorer={chain.blockExplorer} />
                   {f.queuedTo !== null && (f.queuedTo[d.toLowerCase()] ?? 0) > 0 && (
                     <p className="tier-b">{format('dest.queued', { count: String(f.queuedTo[d.toLowerCase()]) })}</p>
                   )}
@@ -138,7 +138,7 @@ export function DestinationsSection({ chain, own, facts, book }: Props) {
                 return (
                   <li key={p.destination} data-testid="destination-pending" data-address={p.destination.toLowerCase()} data-state={s ?? 'unknown'}>
                     <p className="row-head">{label(p.destination) ?? text('dest.unlabelled')}</p>
-                    <FullAddress address={p.destination} />
+                    <FullAddress address={p.destination} explorer={chain.blockExplorer} />
                     {s === 'waiting' && <p className="tier-b">{format('dest.waitsUntil', { at: formatUtc(p.maturesAt) })}</p>}
                     {s === 'ready' && m !== null && <p className="tier-b">{format('dest.readyUntil', { at: formatUtc(p.maturesAt + m.delaySeconds) })}</p>}
                     {s === 'expired' && m !== null && <p className="tier-b">{format('dest.lapsed', { at: formatUtc(p.maturesAt + m.delaySeconds) })}</p>}
@@ -196,7 +196,7 @@ export function DestinationsSection({ chain, own, facts, book }: Props) {
                 </option>
               ))}
             </select>
-            {chosen !== null && <FullAddress address={chosen.address} />}
+            {chosen !== null && <FullAddress address={chosen.address} explorer={chain.blockExplorer} />}
             {chosen?.kind === 'exchange' && (
               <Notice tone="warn" tier="A">
                 {format('dest.addExchange', { exchange: chosen.exchange ?? '' })}

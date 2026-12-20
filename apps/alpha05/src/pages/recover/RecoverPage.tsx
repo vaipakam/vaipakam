@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAccount } from 'wagmi';
 import { useOwnStateClient, type OwnStateClient } from '../../chain/ownRail';
@@ -17,6 +17,7 @@ import { subjectName } from '../../shared/recover/recoverReceipt';
 import { FrozenNotice, useFrozenState } from '../../shared/sanctions/FrozenNotice';
 import { holdsFlow, useStoredValue, useTxEntry } from '../../shared/tx/txStore';
 import { FormField } from '../../shared/ui/FormField';
+import { PlaceIcon } from '../../shared/ui/Icon';
 import { Notice } from '../../shared/ui/Notice';
 import { OwnStamp } from '../../shared/ui/OwnStamp';
 import { EscapeNotice } from '../../shared/vault/EscapeNotice';
@@ -24,6 +25,7 @@ import { UnrecognisedItems } from '../../shared/vault/UnrecognisedItems';
 import { arrivalKey } from '../../shared/vault/unrecognised';
 
 type Hex = `0x${string}`;
+type RecoverySelection = { asset: Hex; tokenId: bigint | null };
 
 /**
  * Recover (ACC-25, ACC-26, ACC-27, NFT-33, LN-57): an asset that reached the
@@ -45,9 +47,11 @@ export function RecoverPage() {
   const ready = chain !== null && own !== null;
   return (
     <main className="page recover" aria-labelledby="recover-title">
-      <h1 id="recover-title">{text('recover.title')}</h1>
+      <div className="recover-title-line">
+        <h1 id="recover-title">{text('recover.title')}</h1>
+        <WhyLink summaryKey="recover.whySummary" detailKey="recover.why" contextId="recover-title" />
+      </div>
       <p className="tier-b">{text('recover.lead')}</p>
-      <WhyLink summaryKey="recover.whySummary" detailKey="recover.why" />
       {!connected && <p className="tier-b">{text('recover.connectPrompt')}</p>}
       {connected && chain === null && <p className="tier-b">{text('positions.unsupportedChain')}</p>}
       {ready && <RecoverBody chain={chain} own={own} />}
@@ -59,6 +63,7 @@ function RecoverBody({ chain, own }: { chain: SupportedChain; own: OwnStateClien
   const { text } = useCopy();
   const frozen = useFrozenState(chain.diamondAddress, own.account);
   const [params, setParams] = useSearchParams();
+  const [pickedFromList, setPickedFromList] = useState<RecoverySelection | null>(null);
   const asset = parsePasted(params.get('asset') ?? '');
   const idParam = params.get('id');
   const standard = useAssetStandard(asset);
@@ -71,6 +76,12 @@ function RecoverBody({ chain, own }: { chain: SupportedChain; own: OwnStateClien
         : tokenId === null
           ? null
           : { standard: standard.data, asset, tokenId };
+  const focusFromList =
+    pickedFromList !== null && subject !== null &&
+    pickedFromList.asset.toLowerCase() === subject.asset.toLowerCase() &&
+    (pickedFromList.tokenId ?? 0n) === subject.tokenId
+      ? pickedFromList
+      : null;
   const pick = (a: Hex, id: bigint | null) => {
     const next: Record<string, string> = { asset: a };
     if (id !== null) next.id = id.toString();
@@ -80,24 +91,15 @@ function RecoverBody({ chain, own }: { chain: SupportedChain; own: OwnStateClien
     <>
       <FrozenNotice state={frozen} />
       <EscapeNotice chain={chain} account={own.account} />
-      <p className="tier-b">
-        {text('recover.vaultLead')} <Link to="/vault">{text('recover.vaultLink')}</Link>
-      </p>
-      <UnrecognisedItems
-        chain={chain}
-        account={own.account}
-        open
-        testId="recover-unrecognised"
-        action={(i) => (
-          <div className="form-actions">
-            <button type="button" className="btn" onClick={() => pick(i.asset, i.tokenId)} data-testid={`recover-pick-${arrivalKey(i)}`}>
-              {text('unrecognised.pick')}
-            </button>
-          </div>
-        )}
+      <LookupForm
+        key={`${asset ?? ''}:${idParam ?? ''}`}
+        initialAsset={asset}
+        initialId={idParam}
+        onPick={(address, id) => {
+          setPickedFromList(null);
+          pick(address, id);
+        }}
       />
-      <p className="tier-b">{text('unrecognised.pickLead')}</p>
-      <LookupForm key={`${asset ?? ''}:${idParam ?? ''}`} initialAsset={asset} initialId={idParam} onPick={pick} />
       {asset !== null && standard.state === 'failed' && standard.data === null && (
         <p className="tier-a" data-testid="recover-standard-failed">
           {text('recover.standardUnread')}
@@ -108,7 +110,42 @@ function RecoverBody({ chain, own }: { chain: SupportedChain; own: OwnStateClien
           {text('recover.needTokenId')}
         </p>
       )}
-      {subject !== null && <SubjectCard key={`${subject.asset}:${subject.tokenId}`} chain={chain} own={own} subject={subject} />}
+      {subject !== null && (
+        <SubjectCard
+          key={`${subject.asset}:${subject.tokenId}`}
+          chain={chain}
+          own={own}
+          subject={subject}
+          focusFromList={focusFromList}
+        />
+      )}
+      <UnrecognisedItems
+        chain={chain}
+        account={own.account}
+        open
+        testId="recover-unrecognised"
+        action={(i) => (
+          <div className="form-actions">
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                setPickedFromList({ asset: i.asset, tokenId: i.tokenId });
+                pick(i.asset, i.tokenId);
+              }}
+              data-testid={`recover-pick-${arrivalKey(i)}`}
+            >
+              {text('unrecognised.pick')}
+            </button>
+          </div>
+        )}
+      />
+      <p className="tier-b">
+        <Link to="/vault" className="btn recover-vault-link">
+          <PlaceIcon place="/vault" size={18} />
+          {text('recover.vaultLink')}
+        </Link>
+      </p>
     </>
   );
 }
@@ -132,7 +169,7 @@ function LookupForm({ initialAsset, initialId, onPick }: { initialAsset: Hex | n
   return (
     <form className="partial-form" onSubmit={submit} noValidate data-testid="recover-lookup">
       <h2>{text('recover.lookupTitle')}</h2>
-      <FormField label={text('recover.assetLabel')} hint={text('recover.assetHint')} error={asked ? assetError : null}>
+      <FormField label={text('recover.assetLabel')} error={asked ? assetError : null}>
         {({ id: inputId, describedBy, invalid }) => (
           <input
             id={inputId}
@@ -146,7 +183,7 @@ function LookupForm({ initialAsset, initialId, onPick }: { initialAsset: Hex | n
           />
         )}
       </FormField>
-      <FormField label={text('recover.tokenIdLabel')} hint={text('recover.tokenIdHint')} error={idError}>
+      <FormField label={text('recover.tokenIdLabel')} error={idError}>
         {({ id: inputId, describedBy, invalid }) => (
           <input
             id={inputId}
@@ -171,7 +208,21 @@ function LookupForm({ initialAsset, initialId, onPick }: { initialAsset: Hex | n
 
 /** One asset: the protocol's figure for what of it sits uncounted, what
  *  stops adopting or disowning it, and the two panels. */
-function SubjectCard({ chain, own, subject }: { chain: SupportedChain; own: OwnStateClient; subject: RecoverSubject }) {
+function SubjectCard({
+  chain,
+  own,
+  subject,
+  focusFromList,
+}: {
+  chain: SupportedChain;
+  own: OwnStateClient;
+  subject: RecoverSubject;
+  focusFromList: RecoverySelection | null;
+}) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (focusFromList) heading.current?.focus();
+  }, [focusFromList]);
   const copy = useCopy();
   const { text, format } = copy;
   const diamond = chain.diamondAddress;
@@ -196,7 +247,7 @@ function SubjectCard({ chain, own, subject }: { chain: SupportedChain; own: OwnS
   const busy = adopt.inFlight || holdsFlow(disownEntry.phase);
   return (
     <section className="home-section" aria-labelledby="recover-subject" data-testid="recover-subject" data-standard={subject.standard}>
-      <h2 id="recover-subject">{name}</h2>
+      <h2 id="recover-subject" ref={heading} tabIndex={-1}>{name}</h2>
       <p className="vault-asset-address">
         <code>{subject.asset}</code>
       </p>
@@ -270,9 +321,10 @@ function Actions({ facts: f, busy, onAdopt, onDisown }: { facts: RecoverFacts; b
         </p>
       )}
       {busy && <p className="tier-b">{text('recover.busy')}</p>}
+      <p className="tier-a">{text('recover.disownNote')}</p>
       <div className="form-actions">
         {adoptStop.length === 0 && (
-          <button type="button" className="btn btn-primary" disabled={busy} onClick={onAdopt} data-testid="recover-adopt-open">
+          <button type="button" className="btn" disabled={busy} onClick={onAdopt} data-testid="recover-adopt-open">
             {text('recover.adoptOpen')}
           </button>
         )}
@@ -282,7 +334,6 @@ function Actions({ facts: f, busy, onAdopt, onDisown }: { facts: RecoverFacts; b
           </button>
         )}
       </div>
-      <p className="tier-b">{text('recover.disownNote')}</p>
     </>
   );
 }

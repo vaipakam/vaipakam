@@ -47,11 +47,11 @@ export function LendChoice({ runs, form = 'preselected', onRuns, facts, failed, 
         <legend>{text('autoLend.choiceLegend')}</legend>
         <label>
           <input type="radio" name={name} checked={chosen === 'keep'} disabled={keepClosed} onChange={() => onRuns('keep')} data-testid="lend-choice-keep" />
-          <span>{text(choose ? 'autoLend.chooseKeep' : 'autoLend.choiceKeep')}</span>
+          <span><strong>{text(choose ? 'autoLend.chooseKeep' : 'autoLend.choiceKeep')}</strong><small>{text('autoLend.matchHint')}</small></span>
         </label>
         <label>
           <input type="radio" name={name} checked={chosen === 'once'} onChange={() => onRuns('once')} data-testid="lend-choice-once" />
-          <span>{text(choose ? 'autoLend.chooseOnce' : 'autoLend.choiceOnce')}</span>
+          <span><strong>{text(choose ? 'autoLend.chooseOnce' : 'autoLend.choiceOnce')}</strong><small>{text('autoLend.customHint')}</small></span>
         </label>
       </fieldset>
       <WhyLink summaryKey="autoLend.choiceSummary" detailKey="autoLend.choiceWhy" />
@@ -69,7 +69,7 @@ export function LendChoice({ runs, form = 'preselected', onRuns, facts, failed, 
       <p className="actions">
         <button
           type="button"
-          className="btn"
+          className="btn btn-primary"
           disabled={disabled || chosen === null}
           onClick={() => {
             if (chosen === null) return;

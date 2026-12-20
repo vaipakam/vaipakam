@@ -49,8 +49,10 @@ export function VpfiVault({ chain, own }: { chain: SupportedChain; own: OwnState
 
   const head = (
     <>
-      <h2 id="rewards-vpfi-title">{text('rewardsVault.title')}</h2>
-      <WhyLink summaryKey="rewardsVault.lead" detailKey="rewardsVault.why" />
+      <div className="with-icon">
+        <h2 id="rewards-vpfi-title">{text('rewardsVault.title')}</h2>
+        <WhyLink summaryKey="rewardsVault.lead" detailKey="rewardsVault.why" contextId="rewards-vpfi-title" />
+      </div>
     </>
   );
   if (token === null && hold === 'reading')

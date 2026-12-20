@@ -139,7 +139,8 @@ function AssetStandardLine({ asset, meta, leg, role }: { asset: Hex; meta: Token
   if (std.state === 'failed' || std.data === null)
     return (
       <Notice tone="warn" tier="A">
-        {format('borrow.standardFailed', { asset: name, reason: std.error ?? 'no answer' })}
+        {format('borrow.pairStandardFailed', { asset: name })}{' '}
+        <button type="button" className="link" onClick={std.refetch} disabled={std.refreshing}>{format('borrow.retryAsset', { asset: name })}</button>
       </Notice>
     );
   if (leg === 'lending' || role === 'lender')
@@ -164,10 +165,8 @@ function AssetClassLine({ asset, chain, meta }: { asset: Hex; chain: SupportedCh
   if (cls.state === 'failed' || cls.data === null)
     return (
       <Notice tone="warn" tier="A">
-        {format('borrow.classFailed', {
-          asset: name,
-          reason: cls.error ?? 'no answer',
-        })}
+        {format('borrow.classFailed', { asset: name })}{' '}
+        <button type="button" className="link" onClick={cls.refetch} disabled={cls.refreshing}>{format('borrow.retryPrice', { asset: name })}</button>
       </Notice>
     );
   const vars = { asset: name, chain: chain.name };

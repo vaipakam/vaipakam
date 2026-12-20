@@ -146,3 +146,9 @@ Any schema change — even for a table only keeper or agent writes — lands as 
 - `apps/agent` — proactive-notifications Worker; reads from this indexer for stats.
 - `apps/keeper` — signing Worker; doesn't read from this surface (uses RPC direct).
 - `packages/contracts` — ABI / deployment source.
+
+### Testnet indexing latency
+
+The existing one-minute Cloudflare trigger scans Base Sepolia, Arbitrum Sepolia and BNB Chain testnet through their serialized ingest Durable Objects (`MINUTE_SCAN_CHAINS` in `src/cronRouting.ts`). Every fifth minute the same tick also runs any other configured chain and maintenance. That is up to 1,152 extra scheduled scans per chain per day. Monitor Durable Object requests, D1 writes and RPC usage. To move a chain back to the five-minute backstop, remove it from `MINUTE_SCAN_CHAINS`. No extra cron slot or second cursor writer is needed. Mainnets stay on five minutes until their cadence is decided.
+
+Compare each chain's cursor at `/health/ingest` with the RPC safe block. Scan age measures cursor updates, not the delay from transaction inclusion. Safe blocks can lag the tip even with healthy scans. Webhooks and catch-up alarms can trigger additional scans.

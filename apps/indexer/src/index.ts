@@ -81,7 +81,7 @@ import { handleFlashFees } from './statement/flashFeesRoute';
 import { handleIngestHealth } from './healthRoutes';
 import { handleFailedTxHealth, handleFailedTxState, handleFailedTxWrite, pruneOldFailedTx } from './failedTx';
 import { handleAssetRankings } from './assetRankings';
-import { handleKeeperHealth } from './keeperHealth';
+import { handleKeeperHealth, handleKeeperSteps } from './keeperHealth';
 import { handleAssetIssuerPowers } from './issuerPowers';
 import { handlePublicFeed, handlePublicFeedPreflight, isPublicFeedPath } from './publicFeed';
 import {
@@ -146,7 +146,7 @@ import routeWordList from './routeWords.json';
 // #757 — the per-chain ingest Durable Object. Re-exported from the Worker
 // entry so `wrangler.jsonc`'s `durable_objects` binding can resolve the class.
 export { ChainIngestDO } from './chainIngestDO';
-import { DO_PATH_CADENCE_MINUTES, shouldRunCronTick } from './cronRouting';
+import { DO_PATH_CADENCE_MINUTES, scanCadenceSec, shouldRunCronTick } from './cronRouting';
 
 /**
  * #757 — is the DO ingest path active? The DEFINITION moved to `env.ts`
@@ -201,21 +201,9 @@ const worker = {
     env: WorkerEnv,
     ctx: ExecutionContext,
   ): Promise<void> {
-    // Cron tick routing — see cronRouting.ts: ONE every-minute schedule
-    // (the free plan caps cron triggers at 5 per ACCOUNT and the budget
-    // was full when this was written; the trigger apps/keeper freed in
-    // #1896 is reserved for its return, and the live budget is in
-    // docs/ops/CloudflareCronSlots.md rather than in this comment —
-    // #1977), routed by the tick's scheduled
-    // time. The legacy
-    // fallback (round-robin = one chain per invocation, so a rollback
-    // must keep N×1min freshness) acts every minute; the DO path — where
-    // the cron is only the backstop and each ping bills DO storage
-    // rows — acts on minutes divisible by 5. A skipped tick returns
-    // here having done no work at all.
-    if (!shouldRunCronTick(controller.scheduledTime, doIngestEnabled(env))) {
-      return;
-    }
+    // Keep the one-minute trigger. Intermediate DO ticks run only the
+    // scans of the chains in MINUTE_SCAN_CHAINS, behind the same maintenance and schema gates.
+    const fullTick = shouldRunCronTick(controller.scheduledTime, doIngestEnabled(env));
     // #2239 — decline the whole tick when this build has no D1 binding. Every
     // pass below reads or writes the database, so one line here beats a
     // separate failure from each `waitUntil` continuation — and declining
@@ -274,6 +262,30 @@ const worker = {
       console.warn(schemaDeclineNotice('this tick', schema));
       return;
     }
+    const ping = async (chainId: number) => {
+      const ns = env.CHAIN_INGEST_DO;
+      if (!ns) return;
+      try {
+        const stub = ns.get(ns.idFromName(String(chainId)));
+        const send = meterFetch(budget, stub.fetch.bind(stub), 'internal');
+        const response = await send('https://chain-ingest-do/trigger', {
+          method: 'POST',
+          body: JSON.stringify({ chainId, targetBlock: '0' }),
+        });
+        if (!response.ok) throw new Error('Trigger declined');
+      } catch (err) {
+        // eslint-disable-next-line no-console
+        console.error(`[indexer] DO ping failed for chain ${chainId}:`, redactedError(err));
+      }
+    };
+    if (!fullTick) {
+      // The DO resolves its own bindings. Avoid resolving unrelated secrets
+      // in the parent or running the maintenance queue on these ticks.
+      const ids = configuredScanChains(env).filter((id) => scanCadenceSec(id) === 60);
+      await Promise.all(ids.map(ping));
+      reportSpend(budget, 'tick exit');
+      return;
+    }
     // Every pass registered below is ALSO collected here, so the tick can
     // report what it spent once they have all settled (#2227 r1
     // `4033546280`). Reporting it is the point of measuring it: the passes
@@ -313,24 +325,7 @@ const worker = {
     // Without the DO binding, fall back to the legacy inline round-robin scan.
     const ingest: Promise<unknown>[] = [];
     if (doIngestEnabled(env) && env.CHAIN_INGEST_DO) {
-      const ns = env.CHAIN_INGEST_DO;
-      for (const chain of getChainConfigs(resolved)) {
-        const stub = ns.get(ns.idFromName(String(chain.id)));
-        // A DO ping is a request like any other, so it goes through the same
-        // counted sender rather than a second mechanism that could drift from
-        // it (#2227 r1's rule 2) — charged to the INTERNAL meter, because a
-        // Durable Object is one of Cloudflare's own services (#2221).
-        const send = meterFetch(budget, stub.fetch.bind(stub), 'internal');
-        ingest.push(
-          send('https://chain-ingest-do/trigger', {
-            method: 'POST',
-            body: JSON.stringify({ chainId: chain.id, targetBlock: '0' }),
-          }).catch((err) => {
-            // eslint-disable-next-line no-console
-            console.error(`[indexer] DO ping failed for chain ${chain.id}:`, redactedError(err));
-          }),
-        );
-      }
+      for (const chain of getChainConfigs(resolved)) ingest.push(ping(chain.id));
     } else {
       // Each pass is wrapped so a transient D1 / RPC blip on one pass can't
       // wedge the next — ticks fail one-at-a-time rather than tick-wide.
@@ -708,8 +703,13 @@ const worker = {
 
     // ─── /health/keeper ─────────────────────────────────────────
     // #4584 — whether each keeper pass is on, as the keeper last reported it
-    // (keeper_pass_posture). D1 only, before `resolveEnv`, like the other
+    // (keeper_step_status). D1 only, before `resolveEnv`, like the other
     // health reads.
+    if (url.pathname === '/keeper/steps') {
+      if (req.method === 'OPTIONS') return handleOffersPreflight();
+      if (req.method === 'GET') return handleKeeperSteps(req, earlyRouteEnv(env).DB);
+      return new Response('Not found', { status: 404 });
+    }
     if (url.pathname === '/health/keeper') {
       if (req.method === 'OPTIONS') return handleOffersPreflight();
       if (req.method === 'GET') return handleKeeperHealth(req, earlyRouteEnv(env).DB);
