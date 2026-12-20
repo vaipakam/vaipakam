@@ -169,8 +169,8 @@ test('without a wallet no offer is read and Borrow asks for one; once it connect
   const offerId = await postLenderOffer(sc, { lender: 'lender', principalWeth: '0.06', collateralTliq: '300', rateBps: 520, days: 10 });
   const { page } = await launchWallet('visitor', { preAuthorized: false });
   await page.goto('/borrow');
-  await expect(page.getByText('Connect a wallet to see the offers open for a pair and to take one.')).toBeVisible();
-  // Nothing about the book is read or offered before a wallet connects.
+  await expect(page.getByText('Connect your wallet to check what you can borrow or post a request.')).toBeVisible();
+  await expect(page.getByTestId('pair-browser')).toBeVisible();
   await expect(page.getByTestId('pick-lending')).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Offers you can take' })).toHaveCount(0);
   await fitsWidth(page);

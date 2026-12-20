@@ -1,3 +1,5 @@
+import { WhyLink } from '../../shared/help/WhyLink';
+import { SettingsTopic } from './SettingsTopic';
 import { useState, type FormEvent } from 'react';
 import { newRequestKey } from '@vaipakam/lib/alertsMessage';
 import { VIEW_LINK_EXPIRY_DAYS, newViewLinkSecret, viewLinkLabelProblem, type ViewLinkRow } from '@vaipakam/lib/viewLinkMessage';
@@ -99,8 +101,11 @@ export function ViewLinks({ chain, own, client = AGENT }: { chain: SupportedChai
 
   const now = nowSec();
   return (
-    <section className="home-section" aria-labelledby="settings-view-links" data-testid="settings-view-links">
-      <h2 id="settings-view-links">{text('viewLinks.title')}</h2>
+    <section className="settings-row" aria-labelledby="settings-view-links" data-testid="settings-view-links">
+      <header className="settings-card-heading">
+        <h3 id="settings-view-links" tabIndex={-1}><SettingsTopic icon="sharing">{text('viewLinks.title')}</SettingsTopic></h3>
+        <WhyLink summaryKey="viewLinks.title" detailKey="viewLinks.why" contextId="settings-view-links" />
+      </header>
       <p className="tier-a">{text('viewLinks.lead')}</p>
       <p className="tier-a" data-testid="view-links-limit">
         {text('viewLinks.limit')}
@@ -116,11 +121,13 @@ export function ViewLinks({ chain, own, client = AGENT }: { chain: SupportedChai
             <p className="tier-a" data-testid="view-links-scope">
               {format('viewLinks.scopeNote', { network: chain.name })}
             </p>
-            <label>
-              {text('viewLinks.label')}
-              <input type="text" value={label} maxLength={60} onChange={(e) => setLabel(e.target.value)} data-testid="view-links-label" />
-            </label>
-            <p className="tier-b">{text('viewLinks.labelHint')}</p>
+            <div className="settings-controls">
+              <label>
+                <span id="view-links-label-title">{text('viewLinks.label')}</span>
+                <input type="text" value={label} maxLength={60} onChange={(e) => setLabel(e.target.value)} data-testid="view-links-label" />
+              </label>
+              <WhyLink summaryKey="viewLinks.label" detailKey="viewLinks.labelWhy" contextId="view-links-label-title" />
+            </div>
             <label>
               {text('viewLinks.expiry')}
               <select value={days} onChange={(e) => setDays(Number(e.target.value))} data-testid="view-links-expiry">

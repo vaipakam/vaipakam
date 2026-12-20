@@ -10,7 +10,8 @@ import type { ReactNode } from 'react';
 import { useCopy } from '../copy/useCopy';
 import { WhyLink } from '../help/WhyLink';
 import { Notice } from '../ui/Notice';
-import { addressParts, classifyCandidate, type AddressCandidate, type KnownAddress, type KnownAddresses } from './lookalike';
+import { AddressActions } from './AddressActions';
+import { classifyCandidate, type AddressCandidate, type KnownAddress, type KnownAddresses } from './lookalike';
 
 type Hex = `0x${string}`;
 
@@ -26,15 +27,8 @@ export function entryReady(c: AddressCandidate, checked: boolean, known: Pick<Kn
 }
 
 /** The address with the digits people compare set apart; never shortened. */
-export function FullAddress({ address, testId }: { address: Hex; testId?: string }) {
-  const p = addressParts(address);
-  return (
-    <code className="full-address" data-testid={testId}>
-      <strong>{p.head}</strong>
-      {p.middle}
-      <strong>{p.tail}</strong>
-    </code>
-  );
+export function FullAddress({ address, explorer, testId }: { address: Hex; explorer?: string; testId?: string }) {
+  return <AddressActions address={address} explorer={explorer} testId={testId} full emphasize />;
 }
 
 interface Props {

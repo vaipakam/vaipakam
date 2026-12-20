@@ -1,0 +1,80 @@
+import type { Change } from './marketChanges.ts'
+import type { TransactionReceipt } from 'viem'
+
+type Receipt = Pick<TransactionReceipt, 'transactionHash' | 'blockNumber' | 'from' | 'to' | 'status'> & {
+  logs?: { transactionHash: string | null }[]
+}
+type Confirmation = { hash: string; block: bigint; title: string; at: number; change?: Change; changes?: Change[] }
+const names: Record<string, string> = {
+  repayPartial: 'Partial repayment',
+  repayPartialFromVault: 'Partial repayment',
+  repayLoan: 'Loan repaid',
+  repayLoanFromVault: 'Loan repaid',
+  claimBatch: 'Position claims confirmed',
+  claimAsBorrower: 'Borrower funds claimed',
+  claimAsLender: 'Lender funds claimed',
+  createOffer: 'Order posted',
+  borrowInstant: 'Instant loan opened',
+  setInstantSlot: 'Instant lending updated',
+  atomicBorrow: 'All loans opened',
+  acceptOffer: 'Order accepted',
+  cancelOffer: 'Order canceled',
+  addCollateral: 'Collateral added',
+  addCollateralFromVault: 'Collateral added',
+  payInterest: 'Interest paid',
+}
+const recent = new Map<string, Confirmation[]>()
+const listeners = new Set<() => void>()
+export function subscribe(listener: () => void) {
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+  }
+}
+export function confirmations(account: string) {
+  return recent.get(account.toLowerCase())
+}
+
+// Base Sepolia only. Keep receipts in this tab, without persisting account history.
+export function confirmed(account: string, contract: string, hash: string, r: Receipt, method: string, id?: unknown) {
+  const key = account.toLowerCase()
+  if (
+    r.status !== 'success' ||
+    r.transactionHash !== hash ||
+    !/^0x[a-f0-9]{64}$/i.test(hash) ||
+    r.from.toLowerCase() !== key ||
+    r.to?.toLowerCase() !== contract.toLowerCase()
+  )
+    return
+  const order = ['acceptOffer', 'cancelOffer', 'createOffer'].includes(method)
+  const loan = [
+    'borrowInstant',
+    'repayLoan',
+    'repayLoanFromVault',
+    'repayPartial',
+    'repayPartialFromVault',
+    'claimAsBorrower',
+    'claimAsLender',
+  ].includes(method)
+  const change: Change | undefined =
+    typeof id === 'bigint' && (order || loan) ? { kind: order ? 'order' : 'loan', id } : undefined
+  const title = Object.hasOwn(names, method)
+    ? names[method] + (typeof id === 'bigint' ? (order ? ' · Order #' : ' · Loan #') + id : '')
+    : 'Protocol transaction'
+  const changes: Change[] =
+    method === 'atomicBorrow' && Array.isArray(id) ? id.map((id) => ({ kind: 'order', id })) : []
+  // SafeAppProvider keeps the chain hash on logs even when the receipt
+  // itself is keyed by the Safe proposal. Indexers use the chain hash.
+  hash = r.logs?.[0]?.transactionHash ?? hash
+  const rows = [
+    { hash, block: r.blockNumber, title, change, changes, at: Date.now() },
+    ...(recent.get(key) ?? []).filter((x) => x.hash !== hash),
+  ]
+  recent.set(key, rows.sort((a, b) => Number(b.block - a.block)).slice(0, 12))
+  listeners.forEach((fn) => fn())
+}
+
+export function unindexed(rows: Confirmation[] | undefined, events: { hash: string }[], now: number) {
+  const hashes = new Set(events.map((e) => e.hash.toLowerCase()))
+  return rows?.filter((r) => now - r.at < 30 * 60000 && !hashes.has(r.hash.toLowerCase())) ?? []
+}

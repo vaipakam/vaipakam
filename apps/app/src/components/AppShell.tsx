@@ -9,6 +9,7 @@
  * stay reachable by URL in both modes (they are deeper tools, not
  * disabled features).
  */
+import { SkipLink } from './SkipLink';
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
@@ -244,12 +245,9 @@ export function AppShell() {
       {/* Head-tag maintenance: per-route title / description /
           canonical / robots policy. Renders nothing. */}
       <SeoMeta />
-      {/* UX-031 — first focusable element: a keyboard user can jump the
-          nav and land on the page content. Visually hidden until
-          focused (see `.skip-link`). */}
-      <a className="skip-link" href="#main-content">
-        {copy.chrome.skipToContent}
-      </a>
+      {/* UX-031 — first focusable element; moves focus to the page content
+          without touching the URL (see SkipLink). */}
+      <SkipLink target={mainRef} label={copy.chrome.skipToContent} />
       {/* Block-driven live refresh of transaction caches (WS push when
           configured, HTTP block-poll otherwise). Renders nothing. */}
       <LiveChainSync />

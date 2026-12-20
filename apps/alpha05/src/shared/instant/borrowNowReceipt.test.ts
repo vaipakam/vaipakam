@@ -74,3 +74,12 @@ describe('borrow now, each loan all in (#4444)', () => {
     expect(borrowNowKey(planned(LIF))).not.toBe(borrowNowKey(planned({ ...LIF, firstPeriodBps: 30n })));
   });
 });
+
+it('binds the full amount and repayment deadline to review and shows no prompts without a match', () => {
+  const initial = review({});
+  const dated = review({ terms: { ...initial.terms, dueBy: 9999999n } });
+  const strict = review({ terms: { ...dated.terms, fullOnly: true } });
+  expect(borrowNowKey(initial)).not.toBe(borrowNowKey(dated));
+  expect(borrowNowKey(dated)).not.toBe(borrowNowKey(strict));
+  expect(borrowNowReceipt(strict, A, null, copy).prompts).toBe(0);
+});

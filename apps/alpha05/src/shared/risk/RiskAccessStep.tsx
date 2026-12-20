@@ -118,7 +118,11 @@ interface Reviewed {
  * back from the chain at the receipt's block. It takes the review's place
  * while open, and hands back to the review when done.
  */
-export function RiskStepFlow({ chain, own, need, source, pairLabel, flowKey, onBack }: StepProps & { flowKey: string; onBack: () => void }) {
+export function RiskStepFlow({ chain, own, need, source, pairLabel, flowKey, earlyAgreement = false, onBack }: StepProps & {
+  flowKey: string;
+  earlyAgreement?: boolean;
+  onBack: () => void;
+}) {
   const copy = useCopy();
   const { text, format } = copy;
   const config = useConfig();
@@ -129,6 +133,11 @@ export function RiskStepFlow({ chain, own, need, source, pairLabel, flowKey, onB
   const key = `${flowKey}.risk`;
   const [reviewed, setReviewed] = useStoredValue<Reviewed>(`${key}:review`);
   const mounted = useMounted();
+  const backLabel = text(earlyAgreement ? 'risk.backToPair' : 'risk.back');
+  const unavailable = text(earlyAgreement ? 'risk.earlyPairChanged' : 'risk.already');
+  const planFor = (status: RiskStatus): RiskPlan => earlyAgreement && (status.required !== 2 || status.effective < status.required)
+    ? { kind: 'met' }
+    : riskPlan(status);
 
   const tx = useTrackedTx({
     key,
@@ -179,7 +188,7 @@ export function RiskStepFlow({ chain, own, need, source, pairLabel, flowKey, onB
         ({ value }) => {
           if (!mounted.current) return;
           setLoadError(null);
-          setReviewed({ status: value, plan: riskPlan(value), readAt: Date.now(), identity, source: sourceKey(source) });
+          setReviewed({ status: value, plan: planFor(value), readAt: Date.now(), identity, source: sourceKey(source) });
         },
         (e: unknown) => {
           if (mounted.current) setLoadError(refusalFromError(e).reason);
@@ -224,8 +233,8 @@ export function RiskStepFlow({ chain, own, need, source, pairLabel, flowKey, onB
     } catch (e) {
       return { kind: 'unreadable', reason: refusalFromError(e).reason };
     }
-    const next = { status: now, plan: riskPlan(now) };
-    if (!isAction(next.plan)) return { kind: 'refused', refusal: { code: 'AlreadyRecorded', reason: text('risk.already'), reopensAt: null, remedy: null } };
+    const next = { status: now, plan: planFor(now) };
+    if (!isAction(next.plan)) return { kind: 'refused', refusal: { code: 'AlreadyRecorded', reason: unavailable, reopensAt: null, remedy: null } };
     if (planMoved(reviewed, next)) {
       if (current()) setReviewed({ ...next, readAt: Date.now(), identity: reviewed.identity, source: reviewed.source });
       return { kind: 'changed', what: text('risk.changedWhat') };
@@ -252,11 +261,11 @@ export function RiskStepFlow({ chain, own, need, source, pairLabel, flowKey, onB
     return (
       <div className="risk-step" data-testid="risk-step">
         <Notice tone="info" tier="A">
-          {text('risk.already')}
+          {unavailable}
         </Notice>
         <p className="actions">
           <button type="button" className="btn btn-primary" onClick={back}>
-            {text('risk.back')}
+            {backLabel}
           </button>
         </p>
       </div>
@@ -281,10 +290,12 @@ export function RiskStepFlow({ chain, own, need, source, pairLabel, flowKey, onB
         describeAsset={() => null}
         explorer={chain.blockExplorer}
         next={null}
-        after={() => (
+        finishOptions={earlyAgreement ? { collapseReceipt: true, closeLabel: backLabel } : undefined}
+        closeHeld={earlyAgreement && tx.phase.kind === 'receipt-unknown' ? text('risk.waitForAgreementReceipt') : null}
+        after={earlyAgreement ? undefined : () => (
           <p className="actions">
             <button type="button" className="btn btn-primary" onClick={back} data-testid="risk-back">
-              {text('risk.back')}
+              {backLabel}
             </button>
           </p>
         )}

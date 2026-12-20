@@ -114,7 +114,7 @@ export function AutoLendSetup({ draft, chain, own, meta, terms, onEdit, onClose,
       // The block the approval landed in: the dry run is asked at or after it.
       let approvedAt: bigint | null = null;
       const io = allowanceIo(token, (amount, i, of) => say(of === 2 && i === 0 ? text('approval.stepZero') : format('approval.step', { amount: exact(token, amount) })));
-      const prior = await readAllowance(token);
+      const prior = fund > 0n ? await readAllowance(token) : 0n;
       const steps = prior < fund ? await allowanceSteps(io, prior, fund) : [];
       if (steps.length !== r.approvalSteps) throw allowanceMoved(copy);
       if (steps.length > 0) {
@@ -389,6 +389,7 @@ export function AutoLendSetup({ draft, chain, own, meta, terms, onEdit, onClose,
         />
       ) : (
         <ActionFlow
+          finishOptions={{ collapseReceipt: true }}
           tx={tx}
           identity={identity}
           reviewedFor={review?.identity ?? tx.frozen?.identity ?? identity}

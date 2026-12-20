@@ -26,8 +26,17 @@ test('with no loan yet the page reads the chain at one block and says there is n
   await expect(page.getByRole('heading', { level: 1, name: 'Analytics' })).toBeVisible();
   await expect(page.getByTestId('analytics-read-at')).toHaveText(/^Read at block \d+, .+ UTC, .+ ago\.$/, { timeout: 60_000 });
   await expect(page.getByTestId('analytics-since')).toContainText('Counted since this deployment began at block');
-  await expect(page.getByText('Nothing on this page comes from the app’s indexer database.')).toBeVisible();
-  await expect(page.getByRole('link', { name: 'View on the explorer' }).first()).toHaveAttribute('href', new RegExp(`/address/${sc.diamond}$`, 'i'));
+  const source = page.getByTestId('analytics-source');
+  await expect(source).toContainText('On-chain figures from');
+  const info = source.getByRole('button', { name: 'Why?' });
+  await info.click();
+  const help = page.getByRole('dialog', { name: 'How the protocol figures are read' });
+  await expect(help).toContainText('Every figure comes directly from the protocol contract');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth === document.documentElement.clientWidth)).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(info).toBeFocused();
+  await expect(source.getByRole('link')).toHaveAttribute('href', new RegExp(`/address/${sc.diamond}$`, 'i'));
+  await expect(source.getByRole('button', { name: 'Copy address' })).toBeVisible();
   await expect(page.getByTestId('analytics-network')).toHaveValue(/^\d+$/);
 
   await expect(page.getByTestId('analytics-loans-opened')).toHaveText('0');
@@ -77,8 +86,13 @@ test('an opened loan moves the counters, and each figure matches the protocol at
   const lent = formatFigureText(stats[4]!, 18).replace(/[.*+?^$()|[\]\\]/g, '\\$&');
   await expect(page.getByTestId('analytics-lifetime-lent')).toHaveText(new RegExp(`^${lent} `));
 
+  const breakdown = page.getByTestId('analytics-asset-breakdown');
   const assets = page.getByTestId('analytics-asset');
   await expect(assets).toHaveCount(1);
+  await expect(breakdown).not.toHaveAttribute('open', '');
+  await expect(assets.first()).toBeHidden();
+  await breakdown.locator('summary').click();
+  await expect(page.getByTestId('analytics-lifetime-lent')).toBeVisible();
   await expect(assets.first().getByRole('heading', { level: 3 })).toHaveText('WETH');
   await expect(assets.first()).toContainText('0.3 WETH');
   await noOverflow(page);

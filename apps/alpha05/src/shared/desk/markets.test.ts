@@ -1,3 +1,4 @@
+import { fitsWindow, dateForDays, daysInWindow } from '../markets/window';
 import { getAddress } from 'viem';
 import { describe, expect, it } from 'vitest';
 import type { IndexerClient } from '../reads/world/indexerClient';
@@ -231,5 +232,34 @@ describe('the ladder', () => {
     expect(l.leftOut).toMatchObject({ vehicle: 1, takeover: 1 });
     expect(l.asks.flatMap((s) => s.offers.map((o) => o.id))).toEqual([2n, 4n]);
     expect(l.bids).toEqual([]);
+  });
+});
+
+describe('end-date discovery', () => {
+  it('includes both boundaries and keeps the full-term direct take separate', () => {
+    const base = { useFullTermInterest: false, refinanceTargetLoanId: 0 };
+    const loans = [7, 30, 90].map((durationDays) => row({ ...base, durationDays }));
+    const requests = [7, 30, 90].map((durationDays) => row({ ...base, durationDays, offerType: 1 }));
+    expect([...loans, ...requests].every((r) => fitsWindow(r, null, true))).toBe(true);
+    expect(loans.map((r) => fitsWindow(r, 30, true))).toEqual([false, true, true]);
+    expect(requests.map((r) => fitsWindow(r, 30, false))).toEqual([true, true, false]);
+    expect(fitsWindow(loans[1]!, 30, true, LENDER)).toBe(false);
+    expect(fitsWindow(requests[0]!, 30, true)).toBe(false);
+    expect(fitsWindow(row({ ...base, useFullTermInterest: true }), 10, true)).toBe(false);
+    expect(fitsWindow(row({ ...base, useFullTermInterest: undefined }), 10, true)).toBe(false);
+  });
+  it('requests the pair across terms and excludes expired offers before totaling depth', async () => {
+    const ix = indexer([{ offers: [json({ durationDays: 90, useFullTermInterest: false, expiresAt: 99 }),
+      json({ offerId: 19, durationDays: 60, useFullTermInterest: false })], nextBefore: null }]);
+    const book = await readMarketBook(ix, 84532, { lending: WETH, collateral: TLIQ });
+    expect(ix.paths[0]).not.toContain('durationDays');
+    expect(deskLadder(book.rows, MARKET, 100, null, (r) => fitsWindow(r, 30, true)).asks[0]?.offers.map((r) => r.id)).toEqual([19n]);
+  });
+  it('accepts exact local dates across month boundaries', () => {
+    const now = new Date(2027, 0, 31, 12).getTime();
+    expect(daysInWindow('2027-02-17', now)).toBe(17);
+    expect(daysInWindow('2027-02-29', now)).toBeNull();
+    for (const n of [1, 7, 15, 30, 365]) expect(daysInWindow(dateForDays(now, n), now)).toBe(n);
+    for (const n of [0, 366]) expect(daysInWindow(dateForDays(now, n), now)).toBeNull();
   });
 });

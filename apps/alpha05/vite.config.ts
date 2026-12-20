@@ -1,4 +1,5 @@
 import { defineConfig, loadEnv, type Plugin } from 'vite';
+import { developerDigest } from './src/app/developer.ts';
 import react from '@vitejs/plugin-react';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -136,7 +137,16 @@ function walletFreeViewPlugin(): Plugin {
 export default defineConfig(({ mode, command }) => {
   checkRpcConfig(mode, command);
   const env = loadEnv(mode, process.cwd(), 'VITE_');
+  const walletNames = ['LENDER_ADDRESS', 'BORROWER_ADDRESS', 'NEW_LENDER_ADDRESS', 'NEW_BORROWER_ADDRESS'];
+  const wallets = loadEnv(mode, process.cwd(), walletNames);
   return {
+    define: {
+      __DEVELOPER_DIGESTS__: JSON.stringify(
+        walletNames.map(key => wallets[key]?.trim())
+          .filter((value): value is string => !!value && /^0x[\da-f]{40}$/i.test(value) && !/^0x0{40}$/.test(value))
+          .map(developerDigest),
+      ),
+    },
     plugins: process.env.APP_E2E
       ? [e2eDeploymentsBundle(), react()]
       : [

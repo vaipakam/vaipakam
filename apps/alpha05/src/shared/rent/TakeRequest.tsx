@@ -429,6 +429,7 @@ export function TakeRequest({ offerId, chain, own, meta, terms, onClose }: TakeR
         />
       ) : (
         <ActionFlow
+          finishOptions={{ collapseReceipt: true }}
           tx={tx}
           publicQueue
           identity={identity}

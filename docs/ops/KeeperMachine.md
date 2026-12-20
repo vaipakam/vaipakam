@@ -764,8 +764,9 @@ journalctl -u vaipakam-keeper -f
    `PRICE_CHECKPOINT_ENABLED` (`priceCheckpoint`, at :11 and :41: writes
    each UTC hour's price checkpoint for the assets of active ERC-20 loans,
    which the #3359 forced-sale floor reads, and of open offers carrying a
-   #3358 price-move guard; while it is unarmed every forced sale uses the
-   full slippage cap and a guarded offer cannot be filled),
+   #3358 price-move guard, plus both assets of funded Auto-lend rules
+   with available capacity and a calm check. Missing samples can block
+   matches and leave forced sales on the full slippage cap),
    `RATE_REFERENCE_UPDATE_ENABLED` (`rateReferenceUpdate`, every minute:
    calls `RateReference.update` for each asset whose series would pass its
    interval before the next run; while it is unarmed every series goes stale
@@ -905,3 +906,65 @@ empty.
 - **The lease stays in the shared database** for now, while every other
   keeper-only table moves to the private one (§4a). Moving it later is its own
   change, because two runners must agree on one lease while they cut over.
+
+## Verify automatic re-lending on Base Sepolia
+
+The Oracle VM runs the monorepo service in `apps/keeper/host`. The standalone
+`vaipakam-keeper-bot` does not implement the intent roll pass. Do not run a
+second signer alongside the VM.
+
+1. Deploy the indexer with shared migration `0159_keeper_step_status.sql`
+   before the updated keeper. Follow the normal signed release and machine
+   update procedure above. Check the units without printing credentials.
+
+   ```sh
+   systemctl is-active vaipakam-keeper.service vaipakam-keeper-update.timer
+   systemctl show vaipakam-keeper.service -p ActiveState -p SubState -p NRestarts
+   ```
+
+2. Confirm the machine resolves chain 84532, holds the one-runner lease,
+   passes both schema checks and completes nonce reconciliation. Check the
+   shared D1 binding and the independent readers in `NONCE_CHECK_RPCS` on
+   the machine. Keep the environment file and journal private. The main
+   matcher requires `RPC_BASE_SEPOLIA`, a funded keeper signer, and the
+   existing owner-approved master switch. Changing `KEEPER_ENABLED` affects
+   other passes too. Follow the arming procedure above.
+3. After a matcher tick, query the public indexer. This command has no
+   credentials and requires no inbound port on the VM.
+
+   ```sh
+   curl --fail --silent --show-error 'https://indexer.vaipakam.com/keeper/steps?chainId=84532'
+   ```
+
+   Look for `matcher` / `roll`, the current deployment address and a recent
+   `observedAt` in Unix seconds. A successful scan of an empty registry
+   counts. A 404 indicates missing route or routing configuration. A 503
+   means the shared read failed. An empty list means no report for the
+   settled deployment. A scan older than 15 minutes, a future timestamp
+   or an unsupported gas model cannot report running. A busy matcher can
+   exhaust its tick before it reaches the roll scan. The separate
+   `/health/keeper` pass report does not establish roll readiness.
+4. For guarded Auto-lend, check that `PRICE_CHECKPOINT_ENABLED=true` in
+   the running host configuration alongside the master switch. Restart
+   the service after editing the environment. At :11 and :41 UTC look for
+   `priceCheckpoint`, `auto-lend-assets` and any unread or skipped counts
+   in the private journal. Discovery reads the funded registry directly
+   even when the pair has no open orders or active loans. It still requires
+   a healthy host tick. Check `getHourlyPriceCheckpoint(asset, hour)` on
+   the current Diamond for **both** assets for the two previous UTC hours
+   (hour = floor(block timestamp / 3600)). A missing hour cannot be filled
+   later. After a gap, collect two consecutive hours and check
+   `intentCalmStatus` in the following hour. Check price movement, loan
+   terms and the collateral floor before relying on a successful match.
+5. For a new Auto-lend rule with an end date, verify **Re-lend repayments
+   for me** in the review and check the resulting `getRelendReturns`
+   setting. A dated rule defaults off at contract level. Test with an
+   eligible loan retained by its originating lender. Leave at least a full
+   day after repayment for the next loan. The keeper requires a priced
+   return worth at least 100 times its gas cost. Confirm the roll receipt
+   and increase in the shared lending balance before expecting another
+   match. The balance can also fund other eligible slots for that asset.
+   A successful scan alone proves neither repayment nor a new match.
+5. Recommitting held partial payments while a loan is open requires the
+   separate owner-approved `HELD_RECOMMIT_ENABLED` switch. It is unnecessary
+   for a clean full repayment. Loan extension is a separate operation.

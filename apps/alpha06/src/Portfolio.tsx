@@ -1,0 +1,931 @@
+import type { Renewal } from './planning.ts'
+import { useWalletProvider } from './walletContext.ts'
+import { summarize } from './routing.ts'
+import { Claims } from './Claims.tsx'
+import { eligible, maxBatch, payoutSummary } from './claimPlan.ts'
+import { createPortal } from 'react-dom'
+import { ProtectionCenter } from './Security.tsx'
+import { Alternatives, RefinanceLookup } from './Advanced.tsx'
+import { Automation, ReserveLookup } from './Automation.tsx'
+import { claimedFunds, loanOutcome } from './receipt.ts'
+import { Earnings } from './Earnings.tsx'
+import { projectedHealth, type Purpose, type Source } from './loanTools.ts'
+import { Slider } from './Slider.tsx'
+import { Auto } from './Auto.tsx'
+import { Alerts, Insights, Health } from './Insights.tsx'
+import { estimate, type Funds } from './funds.ts'
+import { Balances, Transfer } from './Balances.tsx'
+import { subscribe, confirmations } from './confirmations.ts'
+import { useEffect, useState, useSyncExternalStore } from 'react'
+import type { Address, Hex } from 'viem'
+import { assets, type Feed, type Pair, exact, parse, pct, short } from './model.ts'
+import { Dialog, History, Identity, Pages } from './ui.tsx'
+import {
+  diamond,
+  paymentFunds,
+  allowances,
+  inventory,
+  type HeldOffer,
+  inspect,
+  pay,
+  resetAllowance,
+  explorer,
+  cancelOrder,
+  inspectCancellation,
+  type Payment,
+  type Holding,
+  type Progress,
+} from './protocol.ts'
+export function Portfolio({
+  renew,
+  market,
+  dock,
+  feed,
+  account,
+  badge,
+  view,
+}: {
+  renew: (value: Renewal) => void
+  market?: Pair
+  dock: HTMLDivElement | null
+  badge: HTMLSpanElement | null
+  view: 'alerts' | 'mine' | 'portfolio' | 'background'
+  feed?: Feed
+  account: Address
+}) {
+  const selectedProvider = useWalletProvider()
+  const own = (a: string) => !!a && a.toLowerCase() === account.toLowerCase()
+  const loans = (feed?.loans ?? []).filter((l) =>
+    [l.lender, l.borrower, l.lenderCurrentOwner, l.borrowerCurrentOwner].some(own),
+  )
+  const recent = useSyncExternalStore(subscribe, () => confirmations(account))
+  const [items, update] = useState<Awaited<ReturnType<typeof inventory>>>()
+  const [error, fail] = useState(false),
+    [nonce, reload] = useState(0)
+  const refreshKey = nonce + (recent?.[0].hash ?? '')
+  useEffect(() => {
+    let live = true
+    let timer: number | undefined
+    let busy = false
+    async function read() {
+      if (busy) return
+      busy = true
+      window.clearTimeout(timer)
+      try {
+        if (!selectedProvider) throw Error()
+        const next = await inventory(account, selectedProvider)
+        if (live) {
+          update(next)
+          fail(false)
+        }
+      } catch {
+        if (live) fail(true)
+      } finally {
+        busy = false
+        if (live) timer = window.setTimeout(tick, 45000 + Math.random() * 5000)
+      }
+    }
+    function tick() {
+      if (document.hidden) return
+      void read()
+    }
+    void read()
+    document.addEventListener('visibilitychange', tick)
+    return () => {
+      document.removeEventListener('visibilitychange', tick)
+      live = false
+      window.clearTimeout(timer)
+    }
+  }, [account, nonce, recent, view, selectedProvider])
+  const [batch, collect] = useState<{ loans: Holding[]; first?: Holding }>()
+  const [target, select] = useState<Holding | HeldOffer>()
+  const [options, open] = useState<Holding>()
+  const [automation, automate] = useState<Holding>()
+  useEffect(() => {
+    collect(undefined)
+    select(undefined)
+    open(undefined)
+    automate(undefined)
+  }, [view, market])
+  const payout = !error && items ? payoutSummary(items.loans) : undefined
+  const alerts = error ? (
+    <>
+      {badge &&
+        createPortal(
+          <span className="bellBadge" title="Wallet alerts unavailable">
+            !
+          </span>,
+          badge,
+        )}
+      {view !== 'background' && (
+        <p role="status">
+          Cannot check wallet actions. <button onClick={() => reload((x) => x + 1)}>Retry</button>
+        </p>
+      )}
+    </>
+  ) : items ? (
+    <Alerts
+      account={account}
+      items={items}
+      automate={automate}
+      badge={badge}
+      visible={view === 'alerts'}
+      select={select}
+    />
+  ) : null
+  return (
+    <>
+      {alerts}
+      {dock &&
+        market &&
+        createPortal(<MarketWallet key={market.id} pair={market} items={items} error={error} select={select} />, dock)}
+      {view === 'mine' && !error && items && items.loans.length > 0 && (
+        <details className="panel pad">
+          <summary>
+            On-chain positions · {items.loans.length} · {new Date(Number(items.time) * 1000).toLocaleTimeString()}
+          </summary>
+          <Pages
+            rows={items.loans}
+            size={5}
+            render={(rows) =>
+              rows.map((l) => (
+                <div className="between pad" key={l.id + String(l.borrower)}>
+                  Loan #{l.id} · {l.borrower ? 'Borrowing' : 'Lending'} ·{' '}
+                  {l.status === 0 || l.status === 4
+                    ? exact(l.principal) + ' ' + l.pair.coin + ' outstanding'
+                    : (['Active', 'Repaid', 'Defaulted', 'Settled', 'Fallback pending', 'Internally matched'][
+                        l.status
+                      ] ?? 'Check status')}
+                  <button onClick={() => select(l)}>Review</button>
+                </div>
+              ))
+            }
+          />
+        </details>
+      )}
+      {view === 'alerts' && !items && !error && <p role="status">Checking wallet actions…</p>}
+      {view === 'portfolio' && (
+        <>
+          <div className="between portfolioBar">
+            <p>{short(account)} · Base Sepolia</p>
+            <button onClick={() => reload((x) => x + 1)}>Refresh portfolio</button>
+            <ProtectionCenter account={account} refresh={() => reload((n) => n + 1)} />
+          </div>
+          {payout && items && (payout.count > 0 || payout.missing > 0) && (
+            <section className="panel pad payouts">
+              <div className="between">
+                <h2>Available to claim</h2>
+                {payout.count > 0 && (
+                  <button className="primary" onClick={() => collect({ loans: items.loans })}>
+                    {payout.count > maxBatch
+                      ? 'Review first ' + maxBatch + ' of ' + payout.count
+                      : 'Review all claims (' + payout.count + ')'}
+                  </button>
+                )}
+              </div>
+              <div className="payoutAmounts">
+                {payout.amounts.map((c) => (
+                  <p key={c.coin}>
+                    <strong>
+                      {exact(c.amount)} {c.coin}
+                    </strong>
+                  </p>
+                ))}
+              </div>
+              {payout.missing > 0 && <p>{payout.missing} pending positions excluded. Review these individually.</p>}
+              <small>
+                Estimated payouts · Up to {maxBatch} per confirmation. You can keep funds in your vault or review a
+                withdrawal.
+              </small>
+            </section>
+          )}
+          {!error && items && <Insights items={items} />}
+          <div className="portfolioLookups">
+            <RefinanceLookup account={account} refresh={() => reload((n) => n + 1)} />
+            <ReserveLookup account={account} refresh={() => reload((n) => n + 1)} />
+          </div>
+          {options && (
+            <Alternatives
+              p={options}
+              close={() => {
+                open(undefined)
+                reload((n) => n + 1)
+              }}
+            />
+          )}
+
+          <Earnings account={account} loans={error ? undefined : items?.loans} refresh={refreshKey} />
+          <Balances
+            loans={error ? undefined : items?.loans}
+            account={account}
+            refresh={refreshKey}
+            changed={() => reload((x) => x + 1)}
+          />
+          <Auto account={account} refresh={nonce} changed={() => reload((x) => x + 1)} />
+          <Approvals account={account} />
+          <div className="between section">
+            <h2>Current positions</h2>
+            {!error && items && items.loans.filter(eligible).length > 1 && (
+              <button className="primary" onClick={() => collect({ loans: items.loans })}>
+                Claim multiple positions
+              </button>
+            )}
+          </div>
+          {error ? (
+            <p role="alert">Could not verify your positions. Refresh your portfolio.</p>
+          ) : !items ? (
+            <p>Reading position tokens…</p>
+          ) : (
+            <>
+              <section className="panel">
+                {!items.loans.length ? (
+                  <p className="empty">No supported loan positions found.</p>
+                ) : (
+                  <Pages
+                    rows={items.loans}
+                    render={(rows) =>
+                      rows.map((l) => (
+                        <div className="between pad" key={l.id + String(l.borrower)}>
+                          <Identity pair={l.pair} /> Loan #{l.id} ·{' '}
+                          {l.status === 0
+                            ? 'Active'
+                            : l.status === 1
+                              ? 'Repaid'
+                              : l.status === 4
+                                ? 'Fallback pending'
+                                : 'Other settlement'}
+                          <Health l={l} />
+                          {l.status === 0 && (
+                            <button onClick={() => automate(l)}>{l.borrower ? 'Automate' : 'Renewal'}</button>
+                          )}
+                          {l.status === 0 && l.borrower && (
+                            <button onClick={() => open(l)}>Convert or refinance</button>
+                          )}
+                          <button onClick={() => select(l)}>Manage {l.borrower ? 'borrowing' : 'lending'}</button>
+                        </div>
+                      ))
+                    }
+                  />
+                )}
+              </section>
+              <h2 className="section">Orders you hold</h2>
+              <section className="panel">
+                {!items.orders.length ? (
+                  <p className="empty">No supported open orders found.</p>
+                ) : (
+                  <Pages
+                    rows={items.orders}
+                    render={(rows) =>
+                      rows.map((o) => (
+                        <div key={o.id} className="between pad">
+                          <Identity pair={o.pair} />
+                          <span>
+                            #{o.id} · {o.lender ? 'Lend' : 'Borrow'} {exact(o.open)} {o.pair.coin}
+                          </span>
+                          {o.expired ? 'Expired · Cancel to release funds' : 'Unfilled balance'}
+                          {!o.lender && o.expired && (
+                            <button
+                              onClick={() => {
+                                renew({ account, pair: o.pair.id, amount: o.open, id: o.id })
+                                location.hash = '/markets/' + o.pair.id
+                              }}
+                            >
+                              Renew remaining request
+                            </button>
+                          )}
+                          <button onClick={() => select(o)}>Cancel order</button>
+                        </div>
+                      ))
+                    }
+                  />
+                )}
+              </section>
+            </>
+          )}
+          <h2 className="section">Loan history</h2>
+          <section className="panel">{feed ? <History loans={loans} /> : <p>History is unavailable.</p>}</section>
+        </>
+      )}
+      {automation && (
+        <Automation
+          source={automation}
+          close={() => {
+            automate(undefined)
+            reload((n) => n + 1)
+          }}
+        />
+      )}
+      {(view !== 'background' || market) && batch && (
+        <Claims
+          {...batch}
+          close={() => {
+            collect(undefined)
+            select(undefined)
+            reload((n) => n + 1)
+          }}
+        />
+      )}
+      {(view !== 'background' || market) && !batch && target && (
+        <Manage
+          combine={
+            'borrower' in target && eligible(target)
+              ? () => collect({ loans: items?.loans ?? [], first: target })
+              : undefined
+          }
+          account={account}
+          target={target}
+          close={() => {
+            select(undefined)
+            reload((x) => x + 1)
+          }}
+        />
+      )}
+    </>
+  )
+}
+
+function healthText(h?: bigint) {
+  return h === undefined ? 'Unavailable' : exact((h / 10n ** 15n) * 10n ** 15n)
+}
+function Manage({
+  target,
+  account,
+  close,
+  combine,
+}: {
+  combine?: () => void
+  target: Holding | HeldOffer
+  account: Address
+  close: () => void
+}) {
+  const selectedProvider = useWalletProvider()
+  const [credits, credit] = useState<ReturnType<typeof claimedFunds>>([])
+  const [withdraw, choose] = useState<{ funds: Funds; preview: bigint }>()
+  const [part, input] = useState(''),
+    [r, quote] = useState<Payment>(),
+    [busy, pending] = useState(false),
+    [msg, status] = useState(''),
+    [hash, tx] = useState<Hex>(),
+    [done, finish] = useState(false)
+  const [purpose, pick] = useState<Purpose>('Full repayment')
+  const [source, from] = useState<Source>('Wallet')
+  const token = purpose === 'Add collateral' ? target.pair.pledge : target.pair.coin
+  const position = 'borrower' in target ? target : null
+  const [funds, loaded] = useState<{ token: string; source: Source; amount: bigint }>()
+  useEffect(() => {
+    let live = true
+    if (position?.borrower && position.status === 0 && purpose !== 'Full repayment') {
+      loaded(undefined)
+      paymentFunds(position, source, assets[token])
+        .then((amount) => {
+          if (live) loaded({ source, token, amount })
+        })
+        .catch(() => {})
+    }
+    return () => {
+      live = false
+    }
+  }, [position, source, token, purpose])
+  useEffect(() => {
+    if (position?.status !== 1 || !position.pending) return
+    let live = true
+    pending(true)
+    status('Checking your claim…')
+    inspect(position, 0n)
+      .then((next) => {
+        if (!live) return
+        if (next.l.status !== 1) throw Error()
+        quote(next)
+        status('')
+      })
+      .catch(() => {
+        if (live) status('Could not verify this claim. Check the current position again.')
+      })
+      .finally(() => {
+        if (live) pending(false)
+      })
+    return () => {
+      live = false
+    }
+  }, [position])
+  const [refinance, reviewTarget] = useState<bigint>()
+  useEffect(() => {
+    if (!('open' in target)) return
+    let live = true
+    reviewTarget(undefined)
+    inspectCancellation(target, account, selectedProvider!)
+      .then((id) => {
+        if (live) reviewTarget(id)
+      })
+      .catch(() => {
+        if (live) status('Could not verify order. Refresh and try again.')
+      })
+    return () => {
+      live = false
+    }
+  }, [target, account, selectedProvider])
+  const available = funds?.token === token && funds.source === source ? funds.amount : undefined
+  const progress: Progress = (s, h) => {
+    status(s)
+    if (h) tx(h)
+  }
+  async function run(action: 'inspect' | 'confirm' | 'reset') {
+    if (busy) return
+    pending(true)
+    status('Checking the chain…')
+    tx(undefined)
+    try {
+      if (action === 'inspect' && position) {
+        if (purpose !== 'Full repayment' && !parse(part)) throw Error('Invalid amount.')
+        quote(await inspect(position, parse(part), purpose, source))
+        status('')
+        return
+      }
+      let detail = ''
+      const receipt =
+        'open' in target
+          ? await cancelOrder(target, account, selectedProvider!, progress, refinance)
+          : action === 'reset'
+            ? await resetAllowance(account, target.provider, r!.token, progress)
+            : await pay(r!, progress, (logs) => {
+                if (r?.l.status === 1) credit(claimedFunds(logs, diamond, account, r.id, r.p.borrower))
+                if (r?.p.borrower && r.l.status !== 1)
+                  detail = loanOutcome(logs, diamond, account, r.id, token, r.source)
+              })
+      if (action === 'confirm' && r?.l.status === 1)
+        detail = r.p.borrower
+          ? 'Borrower funds claimed. Check your vault for the proceeds.'
+          : 'Payout claimed. Check your vault for the proceeds.'
+      tx(receipt)
+      finish(true)
+      status(action === 'reset' ? 'Allowance reset. Close and reopen to continue.' : 'Confirmed. ' + detail)
+      if (action === 'reset') quote(undefined)
+    } catch (e) {
+      if (action === 'confirm' && r) quote(undefined)
+      status(
+        e instanceof Error && e.constructor === Error
+          ? e.message
+          : 'Unable to finish. Check receipts and allowances before retrying. The position may have changed.',
+      )
+    } finally {
+      pending(false)
+    }
+  }
+  async function reviewWithdrawal(item: (typeof credits)[number]) {
+    if (busy || !position) return
+    const funds = { ...item, provider: position.provider, account }
+    pending(true)
+    try {
+      const preview = await estimate(funds)
+      choose({ funds, preview })
+    } catch {
+      status('Claim confirmed. Check available funds and withdrawal limits in your vault.')
+    } finally {
+      pending(false)
+    }
+  }
+  if (withdraw) return <Transfer funds={withdraw.funds} preview={withdraw.preview} close={close} />
+  return (
+    <Dialog title={(position ? 'Loan #' : 'Cancel order #') + target.id} close={busy ? undefined : close}>
+      {!position && 'open' in target && !done && (
+        <>
+          <p>
+            Cancel the unfilled part of your {target.pair.id} order for {exact(target.open)} {target.pair.coin}? Any
+            existing loans continue. Check your vault for released funds after cancellation. New unfilled orders
+            normally have a five-minute cancellation delay.
+            {refinance
+              ? ' This cancels the refinance request for loan #' +
+                refinance +
+                '. Check any remaining Permit2 approval separately.'
+              : ''}
+          </p>
+          <button disabled={busy || refinance === undefined} onClick={() => run('confirm')}>
+            Confirm cancellation
+          </button>
+        </>
+      )}
+      {position && !done && (
+        <>
+          <Identity pair={position.pair} />
+          {!r ? (
+            <>
+              {position.borrower && position.status === 0 && (
+                <>
+                  <p>
+                    Outstanding · {exact(position.principal)} {position.pair.coin} · Collateral{' '}
+                    {exact(position.collateral)} {position.pair.pledge}
+                  </p>
+                  <div className="loanActions">
+                    {(['Full repayment', 'Partial repayment', 'Interest only', 'Add collateral'] as const).map((x) =>
+                      x === 'Partial repayment' && !position.allowsPartialRepay ? null : (
+                        <button
+                          key={x}
+                          disabled={busy}
+                          aria-pressed={purpose === x}
+                          onClick={() => {
+                            pick(x)
+                            input('')
+                            status('')
+                            if (x === 'Interest only') from('Wallet')
+                          }}
+                        >
+                          {x}
+                        </button>
+                      ),
+                    )}
+                  </div>
+                  {purpose !== 'Interest only' && (
+                    <>
+                      <p>Pay from</p>
+                      <div className="switch">
+                        {(['Wallet', 'Vault'] as const).map((x) => (
+                          <button
+                            key={x}
+                            disabled={busy}
+                            aria-pressed={source === x}
+                            onClick={() => {
+                              from(x)
+                              status('')
+                            }}
+                          >
+                            {x}
+                          </button>
+                        ))}
+                      </div>
+                      {source === 'Vault' && (
+                        <p>
+                          Uses spendable funds already in your vault. Protected accounts can only use Ready funds.
+                          Holder delays apply.
+                        </p>
+                      )}
+                    </>
+                  )}
+                  {purpose !== 'Full repayment' && (
+                    <>
+                      <label>
+                        {purpose === 'Add collateral'
+                          ? 'Extra collateral'
+                          : purpose === 'Interest only'
+                            ? 'Maximum interest from wallet'
+                            : 'Principal to repay'}{' '}
+                        ({token})
+                        <span className="input">
+                          <input
+                            inputMode="decimal"
+                            disabled={busy}
+                            value={part}
+                            placeholder="0.00"
+                            onChange={(e) => input(e.target.value)}
+                          />
+                        </span>
+                      </label>
+                      {available !== undefined && (
+                        <small>
+                          {source} · {exact(available)} {token}
+                        </small>
+                      )}
+                      {purpose === 'Add collateral' && available !== undefined && (
+                        <Slider label="Available collateral" value={part} set={input} max={available} disabled={busy} />
+                      )}
+                      {purpose === 'Partial repayment' && (
+                        <Slider
+                          label="Outstanding principal"
+                          value={part}
+                          set={input}
+                          max={position.principal}
+                          disabled={busy}
+                          partial
+                        />
+                      )}
+                      {purpose === 'Interest only' && (
+                        <p>
+                          Pay up to the amount entered, limited to unpaid interest accrued at confirmation. Principal
+                          and maturity stay unchanged. Small payments below the protocol minimum may fail.
+                        </p>
+                      )}
+                    </>
+                  )}
+                </>
+              )}
+              <button disabled={busy} onClick={() => run('inspect')}>
+                {position.borrower && position.status === 0
+                  ? 'Review ' + purpose.toLowerCase()
+                  : 'Check current position'}
+              </button>
+            </>
+          ) : r.l.status === 1 ? (
+            <>
+              <p>
+                {position.credits?.length ? (
+                  <strong>
+                    Estimated payout · {position.credits.map((c) => exact(c.amount) + ' ' + c.coin).join(' + ')}
+                    <br />
+                  </strong>
+                ) : (
+                  'The full payout could not be verified. Refresh your portfolio before claiming. '
+                )}
+                {!position.borrower && !!position.held && !!position.credits?.length && (
+                  <>
+                    Includes {exact(position.held)} {position.pair.coin} held from earlier payments.{' '}
+                  </>
+                )}
+                Loan repaid. Funds are reserved for the holder of this position NFT. Claiming releases the funds to your
+                vault and retires the NFT. You can keep them there or withdraw to your wallet. Account protection can
+                delay withdrawal.
+              </p>
+              <button disabled={busy} onClick={() => run('confirm')}>
+                Claim to vault
+              </button>
+              {combine && (
+                <button disabled={busy} onClick={combine}>
+                  Review withdrawal or collateral options
+                </button>
+              )}
+            </>
+          ) : (
+            <>
+              <p>
+                Principal {exact(r.l.principal)} {position.pair.coin}
+                {r.l.status === 4
+                  ? ' · Fallback pending. Full repayment may stop settlement only if it confirms before the lender claim.'
+                  : ' · Due ' + new Date(Number(r.maturity) * 1000).toLocaleString()}
+              </p>
+              <p>
+                Collateral {exact(r.l.collateralAmount)} {position.pair.pledge} · {pct(Number(r.l.interestRateBps))} APR
+              </p>
+              <p>
+                {r.purpose} · {r.purpose === 'Interest only' ? 'Up to ' : ''}
+                {exact(r.due)} {token}
+              </p>
+              {r.held && (
+                <>
+                  <p>
+                    Payments held for you · {exact(r.held[1])} {position.pair.coin}
+                  </p>
+                  {r.held[1] > 0n &&
+                    (r.held[3] ? (
+                      <>
+                        <p>Claim to your vault. The remaining loan stays open.</p>
+                        <button disabled={busy} onClick={() => run('confirm')}>
+                          Collect held payment
+                        </button>
+                      </>
+                    ) : (
+                      <p>This payment is currently frozen.</p>
+                    ))}
+                </>
+              )}
+              {position.borrower && (
+                <>
+                  <p>
+                    {source} balance · {exact(r.available ?? 0n)} {token}
+                  </p>
+                  {purpose === 'Add collateral' && (
+                    <div className="access">
+                      <b>
+                        Collateral after deposit · {exact(r.l.collateralAmount + r.part)} {token}
+                      </b>
+                      <p>
+                        Health factor · {healthText(r.hf)} →{' '}
+                        {healthText(projectedHealth(r.hf, r.l.collateralAmount, r.part))} estimated at current prices.
+                        Values below 1 risk liquidation. Added funds stay pledged and can be lost.
+                      </p>
+                    </div>
+                  )}
+                  {purpose === 'Partial repayment' && (
+                    <p>
+                      Remaining principal · {exact(r.l.principal - r.part)} {token}. Payment includes{' '}
+                      {exact(r.due - r.part)} {token} in interest and any late fees.
+                    </p>
+                  )}
+                  {source === 'Vault' ? (
+                    <p>
+                      No token approval.{' '}
+                      {purpose !== 'Add collateral' &&
+                        'The final debit can increase as interest and late fees accrue. The contract does not cap the vault debit.'}
+                    </p>
+                  ) : (
+                    <p>
+                      Approve up to {exact(r.cap)} {token}. Reset any unused approval afterward.
+                    </p>
+                  )}
+                  {source === 'Wallet' && r.allowance > 0n ? (
+                    <p>Reset the current allowance first.</p>
+                  ) : (r.available ?? 0n) < r.due ? (
+                    <p role="alert">Insufficient balance. Change the amount or source.</p>
+                  ) : (
+                    <button className="primary" disabled={busy} onClick={() => run('confirm')}>
+                      {source === 'Vault' ? 'Confirm from vault' : 'Approve and confirm'}
+                    </button>
+                  )}
+                  <button
+                    disabled={busy}
+                    onClick={() => {
+                      quote(undefined)
+                      status('')
+                    }}
+                  >
+                    Edit
+                  </button>
+                </>
+              )}
+            </>
+          )}
+        </>
+      )}
+      {msg && <p role="status">{msg}</p>}
+      {done &&
+        r?.l.status === 1 &&
+        credits.map((item) => (
+          <button key={item.coin} className="primary" disabled={busy} onClick={() => reviewWithdrawal(item)}>
+            Review withdrawal · {exact(item.amount)} {item.coin}
+          </button>
+        ))}
+      {done && r?.l.status === 1 && (
+        <button
+          disabled={busy}
+          onClick={() => {
+            close()
+            if (location.hash === '#/portfolio/funds') document.getElementById('vault-funds')?.scrollIntoView()
+            else location.hash = '#/portfolio/funds'
+          }}
+        >
+          View vault funds
+        </button>
+      )}
+      {done && (
+        <p>
+          <a href="#/activity/mine" onClick={close}>
+            My activity
+          </a>
+        </p>
+      )}
+      {hash && (
+        <a target="_blank" rel="noreferrer" href={explorer + '/tx/' + hash}>
+          View transaction
+        </a>
+      )}
+      {r?.source === 'Wallet' && r.p.borrower && (r.l.status === 0 || r.l.status === 4) && !busy && (
+        <button onClick={() => run('reset')}>Reset {token} allowance to zero</button>
+      )}
+    </Dialog>
+  )
+}
+
+function Approvals({ account }: { account: Address }) {
+  const selectedProvider = useWalletProvider()
+  const [rows, set] = useState<Awaited<ReturnType<typeof allowances>>>()
+  const [busy, pending] = useState(false),
+    [message, status] = useState(''),
+    [hash, tx] = useState<Hex>()
+  async function check(coin?: keyof typeof assets, shared = false) {
+    if (
+      coin &&
+      shared &&
+      !window.confirm(
+        'Reset the entire ' +
+          coin +
+          ' approval for Permit2? This can interrupt refinance requests and trades in other apps.',
+      )
+    )
+      return
+    const provider = selectedProvider
+    if (!provider || busy) return
+    pending(true)
+    status('Reading wallet…')
+    tx(undefined)
+    try {
+      if (coin)
+        await resetAllowance(
+          account,
+          provider,
+          assets[coin],
+          (s, h) => {
+            status(s)
+            if (h) tx(h)
+          },
+          shared,
+        )
+      const result = await allowances(account, provider)
+      set(result)
+      status(result.length ? '' : 'No remaining approvals for supported tokens.')
+    } catch {
+      set(undefined)
+      status('Could not verify approvals. Check the network and your wallet.')
+    } finally {
+      pending(false)
+    }
+  }
+  return (
+    <details className="panel pad">
+      <summary>Check token approvals</summary>
+      <p>
+        After a failed trade or a repayment, your wallet may still allow the protocol to spend tokens. Reset unused
+        approvals here.
+      </p>
+      <button disabled={busy} onClick={() => check()}>
+        Check wallet
+      </button>
+      {rows?.map(({ coin, amount, shared }) => (
+        <p key={coin + shared}>
+          {shared ? 'Permit2 (shared across apps)' : 'Vaipakam'} · {exact(amount)} {coin}{' '}
+          <button disabled={busy} onClick={() => check(coin, shared)}>
+            Reset {coin} allowance to zero
+          </button>
+        </p>
+      ))}
+      <span role="status">{message}</span>{' '}
+      {hash && (
+        <a target="_blank" rel="noreferrer" href={explorer + '/tx/' + hash}>
+          View receipt
+        </a>
+      )}
+    </details>
+  )
+}
+
+function MarketWallet({
+  pair,
+  items,
+  error,
+  select,
+}: {
+  pair: Pair
+  items?: Awaited<ReturnType<typeof inventory>>
+  error: boolean
+  select: (p: Holding | HeldOffer) => void
+}) {
+  const [orders, switchTab] = useState(false)
+  const positions = items?.loans.filter((l) => l.pair.id === pair.id) ?? []
+  const open = items?.orders.filter((l) => l.pair.id === pair.id) ?? []
+  const borrowed = positions.filter((l) => l.borrower && l.status === 0)
+  const group = summarize(borrowed)
+  const rows: (Holding | HeldOffer)[] = orders ? open : positions
+  return (
+    <section className="panel marketWallet">
+      <div className="between">
+        <div className="tabs">
+          <button aria-pressed={!orders} onClick={() => switchTab(false)}>
+            My positions {items && !error && positions.length}
+          </button>
+          <button aria-pressed={orders} onClick={() => switchTab(true)}>
+            My orders {items && !error && open.length}
+          </button>
+        </div>
+        <a href="#/activity/mine">My activity ↗</a>
+      </div>
+      {!orders && !error && borrowed.length > 1 && (
+        <div className="leg">
+          <b>
+            {exact(group.amount)} {pair.coin} borrowed · {pct(group.apr)} weighted APR
+          </b>
+          <small>
+            {borrowed.length} active loans in this market · {exact(group.collateral)} {pair.pledge} collateral. Manage
+            repayments separately.
+          </small>
+        </div>
+      )}
+      {error ? (
+        <p role="alert">Could not verify your positions.</p>
+      ) : !items ? (
+        <p>Checking wallet…</p>
+      ) : !rows.length ? (
+        <p>No {orders ? 'orders' : 'positions'} for this pair.</p>
+      ) : (
+        <Pages
+          key={String(orders)}
+          rows={rows}
+          size={5}
+          render={(page) =>
+            page.map((l) => (
+              <div key={l.id + ('borrower' in l ? String(l.borrower) : 'order')} className="between leg">
+                {'borrower' in l ? (
+                  <span>
+                    Loan #{l.id} · {l.borrower ? 'Borrow' : 'Lend'} ·{' '}
+                    {l.status === 0
+                      ? exact(l.principal) + ' ' + pair.coin + ' at ' + pct(l.rate)
+                      : l.status === 1
+                        ? 'Repaid'
+                        : 'Check settlement'}
+                    {l.status === 0 && (
+                      <small>
+                        {l.due ? 'Due ' + new Date(Number(l.due) * 1000).toLocaleString() : 'Due date unavailable'}
+                      </small>
+                    )}
+                  </span>
+                ) : (
+                  <span>
+                    #{l.id} · {l.lender ? 'Lend' : 'Borrow'} · {exact(l.open)} {pair.coin}{' '}
+                    {l.expired ? 'expired' : 'unfilled'}
+                  </span>
+                )}
+                <button onClick={() => select(l)}>{'borrower' in l ? 'Manage' : 'Cancel order'}</button>
+              </div>
+            ))
+          }
+        />
+      )}
+      <a href="#/portfolio/auto">Manage Auto-lend ↗</a>
+    </section>
+  )
+}

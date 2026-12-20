@@ -1,6 +1,7 @@
 import { Suspense } from 'react';
 import { Route, Routes } from 'react-router-dom';
 import { Shell } from './app/Shell';
+import { useCopy } from './shared/copy/useCopy';
 import { OrientationCard } from './shared/help/OrientationCard';
 import { NotBuilt, NotFound } from './routes/NotBuilt';
 import { BUILT_PAGES } from './routes/builtPages';
@@ -14,6 +15,7 @@ import { PAGES } from './routes/pageMap';
  * the orientation card a Basic reader sees on top of it (ACC-07).
  */
 export function App() {
+  const { format } = useCopy();
   return (
     <Routes>
       <Route element={<Shell />}>
@@ -27,7 +29,14 @@ export function App() {
                 Page ? (
                   <>
                     <OrientationCard page={page} />
-                    <Suspense fallback={null}>
+                    <Suspense
+                      key={page.path}
+                      fallback={
+                        <p className="route-loading tier-b" data-testid="route-loading" role="status">
+                          {format('shell.openingPage', { page: page.name })}
+                        </p>
+                      }
+                    >
                       <Page />
                     </Suspense>
                   </>

@@ -316,8 +316,8 @@ interface BaseEnv {
   // Price checkpoint pass (#3384). `secret_text` like the flags above.
   /** 'true' arms the price checkpoint pass (in addition to KEEPER_ENABLED):
    *  twice an hour, per chain, `checkpointHourlyPrices` for the assets of
-   *  active ERC-20 loans not yet checkpointed this UTC hour, which the #3359
-   *  forced-sale floor's calm test reads. Permissionless; stores only the
+   *  active ERC-20 loans, guarded offers and funded guarded Auto-lend rules
+   *  not yet checkpointed this UTC hour. Permissionless; stores only the
    *  oracle's own reading, moves no value and pays only gas. */
   PRICE_CHECKPOINT_ENABLED?: string;
   /** #3337 — arms the rate reference update pass (with KEEPER_ENABLED): every

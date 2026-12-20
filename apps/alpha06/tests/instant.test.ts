@@ -1,0 +1,71 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { instantArgs, fullQuote, instantBlock, requiredValue, type Preview } from '../src/instantPlan.ts'
+import { pairs, assets, symbol } from '../src/model.ts'
+const pair = pairs.find((p) => p.id === 'mUSDC-WETH')!
+const t = { pair, days: 3, amount: 100n, collateral: 80n, apr: 600 }
+const source = { owner: '0x0000000000000000000000000000000000000001' as const, slot: 2 }
+const fill = { amount: 100n, collateral: 80n, rateBps: 570n, loanId: 0n, sourceIndex: 0n }
+test('wrapped test ETH and the mock are distinct markets', () => {
+  assert.equal(symbol(assets.WETH), 'WETH')
+  assert.notEqual(assets.WETH, assets.mWETH)
+  assert.equal(instantBlock(true, true, true), undefined)
+  for (const bits of [
+    [false, true, true],
+    [true, false, true],
+    [true, true, false],
+  ])
+    assert.ok(instantBlock(bits[0], bits[1], bits[2]))
+})
+test('one exact fixed-term slot with the principal floor and short expiry', () => {
+  const [req, slots] = instantArgs(t, source, 500n)
+  assert.equal(req.minTotal, req.amountWanted)
+  assert.equal(req.maxRateBps, 600n)
+  assert.equal(req.termDays, 3)
+  assert.equal(req.validUntil, 500n)
+  assert.equal(req.rateFarFromAverageAcknowledged, false)
+  assert.equal(req.allowsPartialRepay, true)
+  assert.deepEqual(slots, [{ ...source, kind: 0, offerId: 0n }])
+  for (const patch of [{ apr: -1 }, { amount: 0n }, { days: 366 }, { days: 0 }, { collateral: 0n }])
+    assert.throws(() => instantArgs({ ...t, ...patch }, source, 500n))
+})
+test('verify vault and wallet split, refuse skipped, partial, wrong-source and over-limit quotes', () => {
+  assert.deepEqual(fullQuote(t, [[fill], [], 100n, 30n, 50n]), { rate: 570, vault: 30n, wallet: 50n })
+  const failures: Preview[] = [
+    [[fill], [{}], 100n, 30n, 50n],
+    [[], [], 0n, 0n, 0n],
+    [[fill], [], 99n, 30n, 50n],
+    [[fill], [], 100n, 30n, 49n],
+    ...[{ amount: 99n }, { collateral: 81n }, { rateBps: 601n }, { sourceIndex: 1n }].map(
+      (p) => [[{ ...fill, ...p }], [], 100n, 30n, 50n] as Preview,
+    ),
+  ]
+  for (const p of failures) assert.equal(fullQuote(t, p), undefined)
+})
+test('round lender collateral up before checking the protocol floor', () => {
+  const debt = 100n * 10n ** 18n
+  const floor = 62500000000000000n
+  const collateral = (cap: number) => (requiredValue(debt, cap) + 2999n) / 3000n
+  assert.ok(collateral(6000) < floor)
+  assert.ok(collateral(4500) >= floor)
+  assert.equal(requiredValue(1n, 6000), 2n)
+})
+
+import { submission } from '../src/instantPending.ts'
+test('zero-interest fills keep the zero cap at submission', () => {
+  const q = fullQuote(t, [[{ ...fill, rateBps: 0n }], [], 100n, 0n, 80n])
+  assert.equal(q?.rate, 0)
+  assert.equal(instantArgs({ ...t, apr: q!.rate }, source, 10n)[0].maxRateBps, 0n)
+})
+test('a lost receipt blocks another instant request for this wallet until reconciled', () => {
+  const record = submission(source.owner, assets.WETH)
+  const hash = ('0x' + '1'.repeat(64)) as `0x${string}`
+  record.save({ hash, nonce: 12 })
+  const reopened = submission(source.owner, assets.WETH)
+  assert.throws(reopened.assertClear)
+  submission(assets.mUSDC, assets.WETH).assertClear()
+  reopened.clear('0x00')
+  assert.deepEqual(record.read(), { hash, nonce: 12 })
+  reopened.clear(hash)
+  record.assertClear()
+})

@@ -140,9 +140,9 @@ export function UnrecognisedItems({
     <section className="home-section" aria-labelledby={`${testId}-title`} data-testid={testId} data-count={check.data ? count : undefined}>
       <h2 id={`${testId}-title`}>{text('unrecognised.title')}</h2>
       {items.length > 0 ? (
-        <details open={open} data-testid={`${testId}-details`}>
+        <details className="disclosure-card" open={open} data-testid={`${testId}-details`}>
           <summary>{format(checking ? 'unrecognised.summaryChecking' : 'unrecognised.summary', { count })}</summary>
-          {body}
+          <div className="disclosure-card-body">{body}</div>
         </details>
       ) : (
         body
