@@ -39,6 +39,19 @@ export function ContactBook({
 }) {
   const [name, nick] = useState(''),
     [wallet, edit] = useState('')
+  // Keep the edit baseline even when a storage event replaces the live book.
+  const [original, begin] = useState<Book>()
+  const [editingList, beginList] = useState<SignedList>()
+  function resetContact() {
+    begin(undefined)
+    nick('')
+    edit('')
+  }
+  function resetList() {
+    beginList(undefined)
+    pick([])
+    rename('')
+  }
   const [title, rename] = useState(''),
     [picked, pick] = useState<Address[]>([])
   const [incoming, preview] = useState<SignedList>()
@@ -55,7 +68,7 @@ export function ContactBook({
         </label>
         <label>
           Wallet address
-          <input value={wallet} onChange={(e) => edit(e.target.value.trim())} placeholder="0x…" />
+          <input readOnly={!!original} value={wallet} onChange={(e) => edit(e.target.value.trim())} placeholder="0x…" />
         </label>
       </div>
       <button
@@ -63,15 +76,17 @@ export function ContactBook({
         disabled={!wallet || !name}
         onClick={() =>
           run(async () => {
-            await save(editContact(book, wallet, name))
-            nick('')
-            edit('')
+            if (!original && book.contacts.some((c) => c.wallet.toLowerCase() === wallet.toLowerCase()))
+              throw Error('This address is already saved. Choose Edit nickname to rename it.')
+            await save(editContact(original ?? { contacts: [], lists: [], sent: [] }, wallet, name))
+            resetContact()
             return 'Contact saved.'
           })
         }
       >
         Save contact
       </button>
+      {original && <button onClick={resetContact}>Discard edit</button>}
       {book.contacts.map((c) => (
         <div key={c.wallet} className="privRow">
           <strong>{c.name}</strong> {c.wallet}
@@ -79,6 +94,7 @@ export function ContactBook({
             <button onClick={() => choose(c.wallet)}>Use address</button>
             <button
               onClick={() => {
+                begin(book)
                 edit(c.wallet)
                 nick(c.name)
               }}
@@ -160,6 +176,7 @@ export function ContactBook({
             {s.list.owner === owner && (
               <button
                 onClick={() => {
+                  beginList(s)
                   rename(s.list.name)
                   pick(s.list.wallets)
                 }}
@@ -173,8 +190,9 @@ export function ContactBook({
       <h3>Create or update a list</h3>
       <label>
         List name
-        <input value={title} maxLength={48} onChange={(e) => rename(e.target.value)} />
+        <input readOnly={!!editingList} value={title} maxLength={48} onChange={(e) => rename(e.target.value)} />
       </label>
+      {editingList && <button onClick={resetList}>Discard list changes</button>}
       {[...new Set([...book.contacts.map((c) => c.wallet), ...picked])].map((w) => (
         <label key={w} className="privCheck">
           <input
@@ -189,15 +207,23 @@ export function ContactBook({
         disabled={!picked.length || picked.length > 256 || !title.trim()}
         onClick={() =>
           run(async () => {
+            if (prior?.signature !== editingList?.signature)
+              throw Error('A saved version exists. Open the latest list and choose Edit list.')
             const list = directory(owner, title, (prior?.list.version ?? 0) + 1, picked)
             const { guard, wallet } = clients(p, a)
             await guard()
             const signature = await wallet.signTypedData(listData(list, diamond))
             const signed = await verifyList(JSON.stringify({ list, signature }), diamond, p)
-            await save((latest) => importList(latest, signed))
+            await save((latest) => {
+              if (
+                latest.lists.find((x) => x.list.owner === owner && x.list.name === list.name)?.signature !==
+                editingList?.signature
+              )
+                throw Error('The saved list changed. Reopen the latest version.')
+              return importList(latest, signed)
+            })
             download(JSON.stringify(signed), 'wallet-list.json')
-            pick([])
-            rename('')
+            resetList()
             return 'List signed and saved. Export another copy at any time.'
           })
         }

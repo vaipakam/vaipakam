@@ -180,6 +180,19 @@ export async function visit(
         await page.getByText('Enter a valid wallet address.').waitFor()
         await field.fill(other)
         await click('Save contact')
+        await click('Edit nickname')
+        await page.getByLabel('Nickname',{exact:true}).fill('Unsaved edit')
+        const slot = 'alpha06.private.1.' + account.toLowerCase()
+        await page.evaluate(key => {
+          const book = JSON.parse(localStorage.getItem(key))
+          book.contacts[0].name = 'Other tab'
+          localStorage.setItem(key, JSON.stringify(book))
+          window.dispatchEvent(new StorageEvent('storage',{key}))
+        }, slot)
+        await page.getByText('Other tab', {exact:true}).waitFor()
+        await click('Save contact')
+        await page.getByText(/contact changed in another tab/).waitFor()
+        await click('Discard edit')
         await click('Use address')
         await page.getByLabel('You lend · mUSDC').fill('100')
         await page.getByLabel('Collateral · WETH').fill('0.08')
@@ -188,7 +201,6 @@ export async function visit(
         await click('Review private offer')
         await page.getByText(/I accept these terms/).click()
         // Simulate a write whose storage event has not arrived in this tab.
-        const slot = 'alpha06.private.1.' + account.toLowerCase()
         await page.evaluate(key => {
           const book = JSON.parse(localStorage.getItem(key))
           book.contacts[0].name = 'Updated from another tab'
