@@ -172,6 +172,7 @@ export async function visit(
       async privateOffer() {
         await page.setViewportSize({width:375,height:812})
         await link('portfolio/private')
+        assert.equal(await page.getByRole('checkbox',{name:'Automatically list this offer publicly'}).count(),0)
         await click('Contacts')
         await page.getByLabel('Nickname',{exact:true}).fill('Test borrower')
         const field=page.getByLabel('Wallet address',{exact:true})
@@ -220,6 +221,8 @@ export async function visit(
         assert.equal(await page.evaluate(key => JSON.parse(localStorage.getItem(key)).contacts[0].name, slot), 'Updated from another tab')
         await width()
         assert.equal(tx.length,0)
+        assert.equal(await btn('Withdraw schedule').count(),0)
+        assert.equal(await btn('Remove listing').count(),0)
         await click('Cancel and recreate')
         assert.equal(await page.getByLabel('You lend · mUSDC').inputValue(),'100')
         await page.getByLabel('Annual rate (%)').fill('5.25')

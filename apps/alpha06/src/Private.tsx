@@ -1,4 +1,4 @@
-import { publicationReview } from './publication.ts'
+import { PublicationChoice, PublicationStatus } from './PublicationControls.tsx'
 import { obsolete, prune } from './privateDeployment.ts'
 import { unavailable } from './privateSignature.ts'
 import { useEffect, useState } from 'react'
@@ -26,7 +26,6 @@ import {
 } from './privateOffer.ts'
 
 type Link = Awaited<ReturnType<typeof decode>>
-const privateAccess = publicationReview(undefined)
 const href = (raw: string) => location.origin + location.pathname + '#/portfolio/private/' + encodeURIComponent(raw)
 function Summary({ o }: { o: Invite }) {
   const { pair, amount, collateral } = tradeFor(o, true)
@@ -97,7 +96,7 @@ function Sent({
   const active = canCancel(status)
   return (
     <article className="privRow">
-      <strong>Private · {status}</strong>
+      <PublicationStatus fill={status} />
       {link && <Summary o={link.offer} />}
       {result && link && (
         <>
@@ -434,7 +433,8 @@ export default function Private({ account: a, payload }: { account: Address; pay
       <h1>
         <LockKeyhole /> Private offers
       </h1>
-      <p>{privateAccess.hint} Your wallet provider can see checks and transactions. Accepted loans are public.</p>
+      <PublicationChoice />
+      <p>Your wallet provider can see checks and transactions. Accepted loans are public.</p>
       {notice && <p role="status">{notice}</p>}
       {original && (
         <p>
