@@ -31,7 +31,10 @@ import { createSqliteD1, type SqliteD1 } from './helpers/sqliteD1';
 const MIGRATION_0033 =
   readFileSync(new URL('../migrations/0033_signed_offer_book.sql', import.meta.url), 'utf8') +
   '\n' +
-  readFileSync(new URL('../migrations/0089_signed_offer_replay_pending.sql', import.meta.url), 'utf8');
+  readFileSync(new URL('../migrations/0089_signed_offer_replay_pending.sql', import.meta.url), 'utf8') +
+  '\n' +
+  // #4810: when each order joins the public book (needs 0033's order_json).
+  readFileSync(new URL('../migrations/0161_signed_offer_public_from.sql', import.meta.url), 'utf8');
 // #1270 — the market_summary table + backfill the route now reads.
 const MIGRATION_0037 = readFileSync(
   new URL('../migrations/0037_market_summary.sql', import.meta.url),
@@ -397,6 +400,19 @@ describe('refreshMarketSummaries — windowed sweep (#1270)', () => {
     expect(summaryRows(h)).toEqual([{ lending_asset: L1, total: 1 }]);
     await refreshMarketSummaries(h.d1 as D1Database, CHAIN_ID, 1_500, 2_500);
     expect(summaryRows(h)).toEqual([]);
+  });
+
+  it('an order held for a named wallet or list joins its market only when it opens to anyone (#4810)', async () => {
+    const h = freshDb();
+    insertSigned(h, { orderHash: 'held', offerType: 0, lendingAsset: L1, durationDays: 7, rateBps: 450 });
+    insertSigned(h, { orderHash: 'never', offerType: 0, lendingAsset: L2, durationDays: 7, rateBps: 450 });
+    h.db.prepare(`UPDATE signed_offers SET public_from = 2000 WHERE order_hash = 'held'`).run();
+    h.db.prepare(`UPDATE signed_offers SET public_from = NULL WHERE order_hash = 'never'`).run();
+    await refreshMarketSummaries(h.d1 as D1Database, CHAIN_ID, 0, 1_500);
+    expect(summaryRows(h)).toEqual([]);
+    // No write after 1_000: only the opening leg can catch the change.
+    await refreshMarketSummaries(h.d1 as D1Database, CHAIN_ID, 1_500, 2_500);
+    expect(summaryRows(h)).toEqual([{ lending_asset: L1, total: 1 }]);
   });
 
   it('refreshOneMarketSummary (the signed-POST path) maintains exactly its own market', async () => {

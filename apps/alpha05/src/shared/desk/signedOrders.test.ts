@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { encodeAbiParameters, encodeEventTopics, keccak256, type Log } from 'viem';
-import { NO_COLLECTION, NO_RATE_LINK, NO_STAMP_BOUND, NO_DUE_BY, canonicalOrderJson } from '@vaipakam/lib/signedOfferWire';
+import { NO_COLLECTION, NO_RATE_LINK, NO_STAMP_BOUND, NO_DUE_BY, NO_TAKER_LIST, canonicalOrderJson } from '@vaipakam/lib/signedOfferWire';
 import { cancelCall, FLOOR_STEP, measureSignedCancel, nextCancelFloor, orderSentence, signedCancelBlockers, signedCancelReceipt, targetKey, type SignedCancelReview } from './cancelSigned';
 import { fillable, mySignedOrderFrom, readMySignedOrders, sharedNonces, SIGNED_OFFER, standingOf, type MySignedOrder } from './mySignedOrders';
 import { lapsesAt, orderHashOf, signedStake, signedStakeLeft, SIGNED_OFFER_TYPES, typedMessage, type SignedOrderWire } from './signedOrder';
@@ -59,6 +59,7 @@ function order(patch: Partial<SignedOrderWire> = {}): SignedOrderWire {
     ...NO_RATE_LINK,
     ...NO_STAMP_BOUND,
     ...NO_DUE_BY,
+    ...NO_TAKER_LIST,
     ...patch,
   };
 }

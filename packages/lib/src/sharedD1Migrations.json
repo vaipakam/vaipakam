@@ -126,5 +126,6 @@
   "0152_collateral_legs.sql",
   "0153_basket_slot_assets.sql",
   "0156_basket_leg_bound_and_stamps.sql",
-  "0160_offer_due_by.sql"
+  "0160_offer_due_by.sql",
+  "0161_signed_offer_public_from.sql"
 ]

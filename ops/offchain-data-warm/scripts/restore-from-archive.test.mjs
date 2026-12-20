@@ -15,7 +15,7 @@ import {
   openSync, readFileSync, statSync, symlinkSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { NO_COLLECTION, NO_RATE_LINK, canonicalOrderJson, signedOfferColumns } from '../../../packages/lib/src/signedOfferWire.mjs';
+import { NO_COLLECTION, NO_RATE_LINK, NO_TAKER_LIST, canonicalOrderJson, signedOfferColumns } from '../../../packages/lib/src/signedOfferWire.mjs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 
@@ -458,7 +458,7 @@ const SIGNED_OFFER_COLUMNS = [
   'offer_type', 'lending_asset', 'collateral_asset', 'duration_days',
   'asset_type', 'collateral_asset_type', 'interest_rate_bps', 'interest_rate_bps_max',
   'amount', 'amount_max', 'collateral_amount', 'collateral_amount_max',
-  'fill_mode', 'expires_at', 'deadline', 'nonce',
+  'fill_mode', 'expires_at', 'deadline', 'nonce', 'public_from',
   'status', 'filled_amount', 'created_at', 'updated_at', 'offer_set',
 ];
 /** A well-formed order in wire form, and the row the indexer route stores
@@ -481,6 +481,7 @@ function signedOrder(over = {}) {
     ...NO_RATE_LINK,
     // #4475 — the borrower's bound on the opening stamp; "no bound".
     minLiquidationLtvBps: '0', maxLiqDiscountBps: '10000', dueBy: '0',
+    ...NO_TAKER_LIST,
     ...over,
   };
 }
@@ -512,6 +513,14 @@ test('signed_offers: the signed order is restored, its lifecycle is reset for th
   assert.match(tableToSql(tableFixture('signed_offers', SIGNED_OFFER_COLUMNS, [signedOfferRow({ signature: `0x${'d'.repeat(128)}` })])), /VALUES/);
 });
 
+test('signed_offers: an order held for a named wallet is never restored into the public book (#4810)', () => {
+  const held = signedOrder({ allowedTaker: `0x${'e'.repeat(40)}` });
+  const restore = (over) => tableToSql(tableFixture('signed_offers', SIGNED_OFFER_COLUMNS, [signedOfferRow(over, held)]));
+  // As the route stored it: never public.
+  assert.match(restore({}), /VALUES/);
+  // An archive that says it was public from the start is refused.
+  assert.throws(() => restore({ public_from: 0 }), /public_from/);
+});
 test('signed_offers: only an order a taker can replay, in the form the route stores it, is restored (#1481)', () => {
   const restore = (row) => tableToSql(tableFixture('signed_offers', SIGNED_OFFER_COLUMNS, [row]));
   const order = signedOrder();

@@ -31,9 +31,10 @@ import {
   handleSignedOfferPost,
   handleSignedOffersGet,
   MAX_SIGNED_OFFER_BODY_BYTES,
+  validateOrder,
 } from '../src/signedOfferRoutes';
 import { createSqliteD1 } from './helpers/sqliteD1';
-import { NO_COLLECTION, NO_RATE_LINK, NO_STAMP_BOUND, NO_DUE_BY, signedOfferRowProblem } from '@vaipakam/lib/signedOfferWire';
+import { NO_COLLECTION, NO_RATE_LINK, NO_STAMP_BOUND, NO_DUE_BY, NO_TAKER_LIST, signedOfferColumns, signedOfferRowProblem } from '@vaipakam/lib/signedOfferWire';
 import { SIGNED_OFFER_SET_TYPES, placementsOf } from '@vaipakam/lib/signedOfferSet';
 import {
   SIGNED_OFFER_TYPES,
@@ -103,6 +104,7 @@ function makeOrder(overrides: Partial<SignedOrderWire> = {}): SignedOrderWire {
     ...NO_RATE_LINK,
     ...NO_STAMP_BOUND,
     ...NO_DUE_BY,
+    ...NO_TAKER_LIST,
     ...overrides,
   };
 }
@@ -390,6 +392,75 @@ describe('POST /signed-offers — a borrower request due by a date (#4734)', () 
   });
 });
 
+describe('POST /signed-offers — who may take the order, in stages (#4810)', () => {
+  const NOW = () => Math.floor(Date.now() / 1000);
+  const DAY = 86_400;
+  const TAKER = '0x1111111111111111111111111111111111111111';
+  const ROOT = `0x${'ab'.repeat(32)}`;
+  const staged = (o: Partial<SignedOrderWire> = {}) =>
+    makeOrder({ expiresAt: String(NOW() + 20 * DAY), ...o });
+
+  it('admits each allowed form and stores when it joins the public book', async () => {
+    const forms: [Partial<SignedOrderWire>, number | null][] = [
+      [{}, 0],
+      [{ allowedTaker: TAKER }, null],
+      [{ takerRoot: ROOT }, null],
+      [{ allowedTaker: TAKER, takerRoot: ROOT, listOpenAt: String(NOW() + DAY) }, null],
+      [{ allowedTaker: TAKER, openToAllAt: String(NOW() + 2 * DAY) }, NOW() + 2 * DAY],
+      [{ takerRoot: ROOT, openToAllAt: String(NOW() + 2 * DAY) }, NOW() + 2 * DAY],
+      [
+        { allowedTaker: TAKER, takerRoot: ROOT, listOpenAt: String(NOW() + DAY), openToAllAt: String(NOW() + 2 * DAY) },
+        NOW() + 2 * DAY,
+      ],
+    ];
+    for (const [fields, publicFrom] of forms) {
+      const order = staged(fields);
+      const { order: out } = validateOrder(order as unknown as Record<string, unknown>, NOW()) as { order: SignedOrderWire };
+      expect(out, JSON.stringify(fields)).toBeDefined();
+      expect(signedOfferColumns(out).public_from, JSON.stringify(fields)).toBe(publicFrom);
+    }
+  });
+
+  it('refuses a list start without both a named wallet and a list (SignedOfferListTimeWithoutBoth)', () => {
+    for (const fields of [{ listOpenAt: String(NOW() + DAY) }, { takerRoot: ROOT, listOpenAt: String(NOW() + DAY) }]) {
+      expect(validateOrder(staged(fields) as unknown as Record<string, unknown>, NOW())).toEqual({
+        error: 'taker-list-time-without-both',
+      });
+    }
+  });
+
+  it('refuses a named wallet beside a list with no list start (SignedOfferTakerListAndTaker)', () => {
+    expect(
+      validateOrder(staged({ allowedTaker: TAKER, takerRoot: ROOT }) as unknown as Record<string, unknown>, NOW()),
+    ).toEqual({ error: 'taker-list-and-taker' });
+  });
+
+  it('refuses an opening to anyone with no rule before it (SignedOfferOpenTimeWithoutTaker)', () => {
+    expect(validateOrder(staged({ openToAllAt: String(NOW() + DAY) }) as unknown as Record<string, unknown>, NOW())).toEqual({
+      error: 'taker-open-time-without-taker',
+    });
+  });
+
+  it('refuses an opening to anyone no later than the list start (SignedOfferOpenTimeNotAfterListTime)', () => {
+    const at = String(NOW() + DAY);
+    expect(
+      validateOrder(
+        staged({ allowedTaker: TAKER, takerRoot: ROOT, listOpenAt: at, openToAllAt: at }) as unknown as Record<string, unknown>,
+        NOW(),
+      ),
+    ).toEqual({ error: 'taker-open-time-not-after-list-time' });
+  });
+
+  it('refuses a malformed root or time', () => {
+    expect(validateOrder(staged({ takerRoot: '0x12' }) as unknown as Record<string, unknown>, NOW())).toEqual({
+      error: 'invalid-takerRoot',
+    });
+    expect(
+      validateOrder(staged({ allowedTaker: TAKER, openToAllAt: '-1' }) as unknown as Record<string, unknown>, NOW()),
+    ).toEqual({ error: 'invalid-openToAllAt' });
+  });
+});
+
 describe('POST /signed-offers — ranged constant-ratio vet (Codex #1145 r3)', () => {
   // Mirrors SignedOfferFacet._vetSignedOfferForMatch's
   // `collateralAmount * ceiling == effCollMax * amount` cross-multiplication
@@ -537,7 +608,10 @@ const MIGRATION_0033 =
   readFileSync(new URL('../migrations/0129_signed_offers_last_event.sql', import.meta.url), 'utf8') +
   '\n' +
   // #3734: the Terms record the book reads each maker's standing from.
-  readFileSync(new URL('../migrations/0133_terms_acceptance.sql', import.meta.url), 'utf8');
+  readFileSync(new URL('../migrations/0133_terms_acceptance.sql', import.meta.url), 'utf8') +
+  '\n' +
+  // #4810: when each order joins the public book.
+  readFileSync(new URL('../migrations/0161_signed_offer_public_from.sql', import.meta.url), 'utf8');
 const LEND = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const COLL = '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
 const DAYS = 30;
@@ -556,6 +630,9 @@ interface SeedRow {
   orderJson?: string;
   /** #3411 — a reorg rebuild's stamp: unlisted until the replay reaches it. */
   replayPendingThrough?: number;
+  /** #4810 — when the order joins the public book; null = never. Defaults
+   *  to the column's default (0, public from the start). */
+  publicFrom?: number | null;
 }
 
 function seedBook(rows: SeedRow[]): Env {
@@ -595,6 +672,9 @@ function seedBook(rows: SeedRow[]): Env {
         r.replayPendingThrough,
         r.orderHash,
       );
+    }
+    if (r.publicFrom !== undefined) {
+      db.prepare('UPDATE signed_offers SET public_from = ? WHERE order_hash = ?').run(r.publicFrom, r.orderHash);
     }
   }
   return {
@@ -766,6 +846,33 @@ describe('GET /signed-offers — truncation flag + signer scope (#1247 PAG-011)'
       ['ask-live', false],
     ]);
     expect(body.awaitingReplay).toBe(1);
+  });
+
+  it('leaves out an order not yet open to anyone, and lists it in the maker\'s own read (#4810)', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const env = seedBook([
+      { orderHash: 'ask-open', offerType: 0, rateBps: 500, rateBpsMax: 500, createdAt: 1_000 },
+      { orderHash: 'ask-opened', offerType: 0, rateBps: 400, rateBpsMax: 400, createdAt: 1_000, publicFrom: now - 60 },
+      { orderHash: 'ask-later', offerType: 0, rateBps: 300, rateBpsMax: 300, createdAt: 1_000, publicFrom: now + 3_600 },
+      { orderHash: 'ask-never', offerType: 0, rateBps: 200, rateBpsMax: 200, createdAt: 1_000, publicFrom: null },
+      {
+        orderHash: 'ask-held-replaying',
+        offerType: 0,
+        rateBps: 200,
+        rateBpsMax: 200,
+        createdAt: 1_000,
+        publicFrom: null,
+        replayPendingThrough: 900,
+      },
+    ]);
+    const shared = await getBookBody(env);
+    expect(shared.offers.map((o) => o.orderHash)).toEqual(['ask-opened', 'ask-open']);
+    // A held order is not counted as waiting for the shared book either.
+    expect(shared.awaitingReplay).toBe(0);
+    const own = await getBookBody(env, `&signer=${SIGNER.address}`);
+    expect(own.offers.map((o) => o.orderHash).sort()).toEqual(
+      ['ask-held-replaying', 'ask-later', 'ask-never', 'ask-open', 'ask-opened'].sort(),
+    );
   });
 
   it('reports truncated: false when both sides fit', async () => {

@@ -7435,6 +7435,13 @@ export const copy = {
       SignedOfferFeeAboveCap: A('A protocol fee is now above the limit the maker signed into this order, so the protocol will not fill it. It can be filled again only if the fee comes back down.'),
       SignedOfferTakerNotAllowed: A('The maker reserved this order for one named taker, and you are not that taker, so you cannot fill it.'),
       SignedOfferCoSignatureInvalid: A('This order needs a fresh approval from a co-signer the maker named, and this app cannot obtain one, so it cannot fill the order.'),
+      // #4810 — a signed order's taker stages.
+      SignedOfferTakerNotListed: A('The maker reserved this order for a list of wallets, and this wallet is not on it.'),
+      SignedOfferTakerListAndTaker: A('This order names both one wallet and a list with no time between them, so it cannot be filled.'),
+      SignedOfferOpenTimeWithoutTaker: A('This order sets a time to open to everyone but reserves it for nobody, so it cannot be filled.'),
+      SignedOfferListTimeWithoutBoth: A('This order sets a time to open to a list without naming both a wallet and a list.'),
+      SignedOfferOpenTimeNotAfterListTime: A('This order opens to everyone no later than it opens to its list, so it cannot be filled.'),
+      SignedOfferListNotYetOpen: A('The maker reserved this order for one named wallet until a set time. It may open to you later.'),
       // #3328 — this app has no collection-offer fill, and says so.
       CollectionParent: A('This is a collection offer. It opens one loan per token of a collection and can be taken only through the protocol’s collection-offer fill, which this app does not offer, not by taking it directly.'),
       // #3744 — the offer's position token now sits with a flagged wallet.

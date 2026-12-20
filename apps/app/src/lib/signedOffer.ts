@@ -29,6 +29,7 @@ import {
   SIGNED_OFFER_FIELD_NAMES as SIGNED_OFFER_WIRE_FIELD_NAMES,
   NO_COLLECTION,
   NO_RATE_LINK,
+  NO_TAKER_LIST,
   placementProblem,
   type SignedOfferPlacement,
   type SignedOrderWire,
@@ -180,8 +181,9 @@ export interface MakerFeeCaps {
 export const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 
 /** #3327 — the fill authorisation for an order with no co-signer: the
- *  `FillAuth` argument every fill entry takes, empty. */
-export const NO_FILL_AUTH = { validUntil: 0n, coSignature: '0x' as Hex } as const;
+ *  `FillAuth` argument every fill entry takes, empty. #4810: no taker proof
+ *  either; this app fills only orders that name no list. */
+export const NO_FILL_AUTH = { validUntil: 0n, coSignature: '0x' as Hex, takerProof: [] as readonly Hex[] } as const;
 
 /** #3327 part 2 — the `OfferSet` argument every fill entry takes: where the
  *  order sits in the set its maker signed with one signature (the other
@@ -254,6 +256,8 @@ export function wireFromCreatePayload(
     maxLiqDiscountBps: String(payload.maxLiqDiscountBps),
     // #4734 — the payload's due date (0: the order names a term).
     dueBy: payload.dueBy.toString(),
+    // #4810 — this app signs no list of takers and no staged opening.
+    ...NO_TAKER_LIST,
   };
 }
 

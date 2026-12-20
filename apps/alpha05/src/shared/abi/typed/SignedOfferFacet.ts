@@ -270,6 +270,21 @@ export default [
             "name": "dueBy",
             "type": "uint64",
             "internalType": "uint64"
+          },
+          {
+            "name": "takerRoot",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "listOpenAt",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "openToAllAt",
+            "type": "uint64",
+            "internalType": "uint64"
           }
         ]
       },
@@ -511,6 +526,11 @@ export default [
             "name": "coSignature",
             "type": "bytes",
             "internalType": "bytes"
+          },
+          {
+            "name": "takerProof",
+            "type": "bytes32[]",
+            "internalType": "bytes32[]"
           }
         ]
       }
@@ -792,6 +812,21 @@ export default [
             "name": "dueBy",
             "type": "uint64",
             "internalType": "uint64"
+          },
+          {
+            "name": "takerRoot",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "listOpenAt",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "openToAllAt",
+            "type": "uint64",
+            "internalType": "uint64"
           }
         ]
       },
@@ -1050,6 +1085,11 @@ export default [
             "name": "coSignature",
             "type": "bytes",
             "internalType": "bytes"
+          },
+          {
+            "name": "takerProof",
+            "type": "bytes32[]",
+            "internalType": "bytes32[]"
           }
         ]
       }
@@ -1329,6 +1369,21 @@ export default [
           },
           {
             "name": "dueBy",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "takerRoot",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "listOpenAt",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "openToAllAt",
             "type": "uint64",
             "internalType": "uint64"
           }
@@ -1617,6 +1672,21 @@ export default [
           },
           {
             "name": "dueBy",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "takerRoot",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "listOpenAt",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "openToAllAt",
             "type": "uint64",
             "internalType": "uint64"
           }
@@ -1937,6 +2007,21 @@ export default [
           },
           {
             "name": "dueBy",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "takerRoot",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "listOpenAt",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "openToAllAt",
             "type": "uint64",
             "internalType": "uint64"
           }
@@ -2295,6 +2380,21 @@ export default [
             "name": "dueBy",
             "type": "uint64",
             "internalType": "uint64"
+          },
+          {
+            "name": "takerRoot",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "listOpenAt",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "openToAllAt",
+            "type": "uint64",
+            "internalType": "uint64"
           }
         ]
       }
@@ -2576,6 +2676,21 @@ export default [
             "name": "dueBy",
             "type": "uint64",
             "internalType": "uint64"
+          },
+          {
+            "name": "takerRoot",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "listOpenAt",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "openToAllAt",
+            "type": "uint64",
+            "internalType": "uint64"
           }
         ]
       },
@@ -2625,6 +2740,11 @@ export default [
             "name": "coSignature",
             "type": "bytes",
             "internalType": "bytes"
+          },
+          {
+            "name": "takerProof",
+            "type": "bytes32[]",
+            "internalType": "bytes32[]"
           }
         ]
       }

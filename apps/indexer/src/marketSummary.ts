@@ -46,6 +46,8 @@
  * so a failed window is re-covered next scan.
  */
 
+import { signedOfferPublicSql } from './signedOfferPublic';
+
 export interface MarketTriple {
   lendingAsset: string;
   collateralAsset: string;
@@ -113,6 +115,13 @@ const TOUCHED_MARKETS = `
       FROM signed_offers
      WHERE chain_id = ?1 AND status = 'active'
        AND deadline > ?2 AND deadline <= ?3
+    UNION ALL
+    -- #4810 — an order held for a named wallet or a list that opened to
+    -- anyone in the window joins its market's figures.
+    SELECT lending_asset, collateral_asset, duration_days
+      FROM signed_offers
+     WHERE chain_id = ?1 AND status = 'active'
+       AND public_from > ?2 AND public_from <= ?3
   )`;
 
 /** The exact discovery aggregate over a scoped market set. `SCOPE` is
@@ -161,6 +170,7 @@ function recomputeSql(scope: string): string {
          AND asset_type = 0 AND collateral_asset_type = 0
          AND (expires_at = 0 OR expires_at > ?3)
          AND (deadline = 0 OR deadline > ?3)
+         AND ${signedOfferPublicSql('', '?3')}
          AND collateral_asset <> '${ZERO_COLLATERAL}'
          AND (lending_asset, collateral_asset, duration_days) IN (${scope})
        GROUP BY lending_asset, collateral_asset, duration_days

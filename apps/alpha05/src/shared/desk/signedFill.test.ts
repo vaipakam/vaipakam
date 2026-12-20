@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NO_COLLECTION, NO_RATE_LINK, NO_STAMP_BOUND, NO_DUE_BY } from '@vaipakam/lib/signedOfferWire';
+import { NO_COLLECTION, NO_RATE_LINK, NO_STAMP_BOUND, NO_DUE_BY, NO_TAKER_LIST } from '@vaipakam/lib/signedOfferWire';
 import { encodeAbiParameters, encodeEventTopics, type Log, type PublicClient } from 'viem';
 import { directOfferKey, buildAcceptTerms } from '../offers/acceptTerms';
 import { SIGNED_OFFER } from './mySignedOrders';
@@ -59,6 +59,7 @@ function order(patch: Partial<SignedOrderWire> = {}): SignedOrderWire {
     ...NO_RATE_LINK,
     ...NO_STAMP_BOUND,
     ...NO_DUE_BY,
+    ...NO_TAKER_LIST,
     ...patch,
   };
 }

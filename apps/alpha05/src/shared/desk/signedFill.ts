@@ -34,7 +34,7 @@ const RISK_PREVIEW = RiskPreviewFacetABI as Abi;
  *  (`SignedOfferCoSignatureInvalid`), as it refuses one reserved for another
  *  taker (`SignedOfferTakerNotAllowed`); the review states that refusal
  *  rather than sending a fill that would fail on the chain. */
-export const NO_FILL_AUTH: FillAuthStruct = { validUntil: 0n, coSignature: '0x' };
+export const NO_FILL_AUTH: FillAuthStruct = { validUntil: 0n, coSignature: '0x', takerProof: [] };
 
 /** #3327 part 2 — the set argument every fill and preview of `o` sends:
  *  its placement in the set its maker signed, or the empty placement the

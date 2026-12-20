@@ -254,6 +254,11 @@ const REQUIRED_TABLE_COLUMNS = {
     'amount', 'amount_max', 'collateral_amount', 'collateral_amount_max',
     'fill_mode', 'expires_at', 'deadline', 'nonce',
     'status', 'filled_amount', 'created_at', 'updated_at', 'offer_set',
+    // #4810 (migration 0161): when the order joins the public book. Its
+    // default (0, public from the start) would publish an order held for a
+    // named wallet or a list, so an archive must carry it, and the row check
+    // compares it with the order.
+    'public_from',
   ],
   // The decoded error and explanation are the point of the record; without
   // them a restored row says only that something failed.

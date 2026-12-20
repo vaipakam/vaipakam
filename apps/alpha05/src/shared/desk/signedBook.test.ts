@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NO_COLLECTION, NO_RATE_LINK, NO_STAMP_BOUND, NO_DUE_BY, canonicalOrderJson } from '@vaipakam/lib/signedOfferWire';
+import { NO_COLLECTION, NO_RATE_LINK, NO_STAMP_BOUND, NO_DUE_BY, NO_TAKER_LIST, canonicalOrderJson } from '@vaipakam/lib/signedOfferWire';
 import { createIndexerClient } from '../reads/world/indexerClient';
 import { bookSignedOrderFrom, makerCover, readMarketSignedBook, sortSides, standingRateBps, type BookSignedOrder } from './signedBook';
 import { orderHashOf, type SignedOrderWire } from './signedOrder';
@@ -57,6 +57,7 @@ function order(patch: Partial<SignedOrderWire> = {}): SignedOrderWire {
     ...NO_RATE_LINK,
     ...NO_STAMP_BOUND,
     ...NO_DUE_BY,
+    ...NO_TAKER_LIST,
     ...patch,
   };
 }
