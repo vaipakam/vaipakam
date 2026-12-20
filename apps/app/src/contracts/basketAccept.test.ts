@@ -21,7 +21,6 @@ import {
   lenderCapFor,
   lenderSignedLegs,
   parseCapPercent,
-  verdictLegs,
   type OfferBasketLeg,
   type ReviewedBasketAccept,
   acceptRateFor,
@@ -209,21 +208,6 @@ describe('#4537 lender legs and caps', () => {
     expect(lenderCapFor(B, borrowerOffer, true, [null, 4_000])).toBe(4_000);
     expect(lenderCapFor(A, borrowerOffer, true, [null, 4_000])).toBe(0);
     expect(lenderCapFor(D, lenderOffer, false, [])).toBe(0);
-  });
-
-  it('builds verdict legs with the bound from the side that set it', () => {
-    const borrowing = verdictLegs(
-      [{ asset: A, amount: 2n, capBps: 0, minLineBps: 8_200 }],
-      lenderOffer,
-      false,
-      () => 6_900,
-    );
-    expect(borrowing).toEqual([
-      { asset: A, amount: 2n, openingCapBps: 6_900, lenderCapBps: 7_000, minLineBps: 8_200 },
-    ]);
-    const lending = verdictLegs(lenderSignedLegs(borrowerOffer, [6_000, null]), borrowerOffer, true, () => 5_000);
-    expect(lending[0]).toEqual({ asset: A, amount: 10n, openingCapBps: 5_000, lenderCapBps: 6_000, minLineBps: 8_100 });
-    expect(lending[1]!.lenderCapBps).toBe(0);
   });
 });
 

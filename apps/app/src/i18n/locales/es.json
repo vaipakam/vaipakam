@@ -5081,7 +5081,14 @@
       "power": "Capacidad de préstamo: {{value}}",
       "health": "Factor de salud de apertura: {{hf}}",
       "refused": "El préstamo no se abriría ahora: {{reason}}",
-      "accessNote": "La comprobación de acceso de cada activo se hace cuando se abre el préstamo. Esta pantalla no puede hacerla antes; si un activo está bloqueado para tu cuenta, la transacción se rechaza y no se mueve nada.",
+      "verdictNeedsWallet": "Conecta tu billetera para comprobar si el préstamo se abriría para ti: la comprobación incluye el acceso de riesgo de tu cuenta.",
+      "priceReadRetry": "La comprobación de precios se quedó sin margen antes de terminar, así que no se decidió nada. Vuelve a leerla antes de firmar.",
+      "readAgain": "Leer de nuevo",
+      "legBlockedHolder": "La configuración de riesgo del creador de la oferta no cubre {{symbol}} ahora, así que esta cesta no se puede aceptar con él.",
+      "legBlockedTier": "{{symbol}} necesita un nivel de riesgo más alto del que tu vault permite ahora. Puedes subirlo en Ajustes → Acceso de riesgo y luego volver.",
+      "legBlockedAccess": "Las reglas de acceso de riesgo bloquean {{symbol}} para tu cuenta ahora: necesita una confirmación permanente que esta pantalla no puede recoger.",
+      "accessClear": "La comprobación de acceso de cada activo pasó para el creador de la oferta y para ti, tal como está la red ahora.",
+      "accessGateOff": "Esta red tiene desactivada la comprobación de acceso por riesgo, así que ningún activo se comprobó frente al nivel de riesgo del creador de la oferta ni frente al suyo.",
       "approvalsNote": "Tu cartera te pide firmar las condiciones, después aprobar cada token que el préstamo toma de tu cartera y, por último, enviar la transacción.",
       "submit": "Firmar y aceptar",
       "waiting": "Comprobando antes de abrir tu cartera…",
@@ -5496,12 +5503,13 @@
     "BasketLegLineBelowBound": "Un activo de la cesta se abriría con una línea de liquidación por debajo de la mínima que aceptaste para él. No se cambió nada. Revisa las nuevas cifras y vuelve a firmar si te convienen.",
     "BasketQuoteCount": "Un cierre de cesta necesita una cotización y una lista de rutas de venta por cada activo de garantía de la cesta, en el orden que da el plan. Lee el plan de nuevo y envía una por activo.",
     "NotABasketLoan": "Este préstamo tiene un único activo de garantía, no una cesta. Usa el paso de un solo activo.",
-    "BasketLegCapInvalid(address,uint16)": "Un activo de la cesta se abriría por encima del límite que se le permite ahora (el menor entre el límite de su mercado y el del propio prestamista). Pide prestado menos o inténtalo de nuevo.",
+    "BasketLegCapInvalid(address,uint16)": "Un límite de préstamo para un activo de la cesta no está permitido: supera el 100 %, o falta donde la oferta debe indicar uno. Cambia el límite e inténtalo de nuevo.",
     "BasketSaleNotDue": "No se debe nada en este préstamo con cesta, así que no hay nada que vender.",
     "BasketLegSaleFailed": "Fallaron todas las rutas de venta de un activo de garantía de la cesta, así que el cierre se detuvo ahí y no se movió nada. Nunca se vende otro activo en su lugar. Inténtalo de nuevo con otras rutas.",
     "BasketLegQuoteOutOfRange": "La cantidad cotizada para un activo de garantía de la cesta está fuera de lo que el cierre vende de él ahora. No se movió nada. Lee el plan de nuevo y cotiza dentro de su rango.",
     "BasketBorrowingPowerExceeded": "La cesta no respalda tanto préstamo: cada activo cuenta con su propio límite, y los activos menos líquidos cuentan solo hasta una parte de los más líquidos. Pide prestado menos o añade más de los activos más líquidos.",
     "BasketWeakestLegShareOutOfRange": "La parte que los activos menos líquidos de la cesta pueden contar junto a los más líquidos debe estar entre el 25 % y el 75 %. Elige un valor en ese rango.",
-    "BasketMatchNeedsBaskets": "Aquí solo se pueden emparejar dos ofertas de cesta. Empareja una oferta con una sola garantía mediante el emparejamiento normal."
+    "BasketMatchNeedsBaskets": "Aquí solo se pueden emparejar dos ofertas de cesta. Empareja una oferta con una sola garantía mediante el emparejamiento normal.",
+    "NotABasketOffer": "Esta oferta no acepta una cesta de activos de garantía, así que no hay cesta que previsualizar. Acéptala como una oferta normal."
   }
 }

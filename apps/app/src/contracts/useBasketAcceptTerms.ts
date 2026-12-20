@@ -18,16 +18,14 @@
  * - a borrower's line bound per leg is the line `basketLegOpeningCap`
  *   reports for the asset now, and it must equal the line the review showed
  *   (the coordinator's ruling: the bound comes from that read only);
- * - `basketOpeningVerdict` must answer with no refusal for exactly the legs
- *   being signed, at exactly the principal being signed.
- *
- * What this cannot check beforehand: the risk-access gate runs once per leg
- * when the loan opens, and the contract has no per-leg preview of it for a
- * stored basket offer (`previewOfferAcceptBlock` reads the single pair). The
- * review says so; the transaction refuses by name if a leg is blocked.
+ * - `previewBasketAccept` (the accept's own code, #4646) must answer with
+ *   no refusal for exactly the legs being signed, at the principal the
+ *   accept opens at: the opening verdict, every leg's line bound, and every
+ *   leg's risk-access block for the offer's holder and for this wallet. A
+ *   price read short of gas decides nothing and is never taken as a verdict.
  */
 import { useCallback } from 'react';
-import { decodeErrorResult, encodeAbiParameters, keccak256 } from 'viem';
+import { BaseError, ContractFunctionRevertedError, decodeErrorResult, encodeAbiParameters, keccak256 } from 'viem';
 import type { Address, Hex } from 'viem';
 import { usePublicClient, useWalletClient } from 'wagmi';
 import { useQueryClient } from '@tanstack/react-query';
@@ -62,7 +60,6 @@ import {
   borrowerSignedLegs,
   lenderCapFor,
   lenderSignedLegs,
-  verdictLegs,
   type BasketAcceptTerms,
   type BorrowerPick,
   type OfferBasketLeg,
@@ -165,14 +162,6 @@ export async function readLegOpeningCap(
   return { capBps: Number(capBps), tier: Number(tier), lineBps: Number(lineBps) };
 }
 
-/** What `basketOpeningVerdict` answered. `refusal` is the plain-language
- *  reason the opening would refuse, or null when it may open. */
-export interface BasketVerdict {
-  powerValue: bigint;
-  healthFactor: bigint;
-  refusal: string | null;
-}
-
 /** The refusal bytes as words: the catalogue's message for the error, else
  *  its name turned into words, else the generic failure copy. */
 export function refusalText(data: Hex): string {
@@ -184,25 +173,128 @@ export function refusalText(data: Hex): string {
   }
 }
 
-/** `basketOpeningVerdict(legs, lendingAsset, principal)`, typed. */
-export async function readBasketVerdict(
+/** One leg the risk-access gate would block, with each party's block code:
+ *  0 = clear, 1 = tier too low, 2 = illiquid pair needs a standing consent,
+ *  3 = strict-mode mid-tier pair needs a fresh acknowledgement. */
+export interface BasketLegBlock {
+  asset: Address;
+  holder: number;
+  acceptor: number;
+}
+
+/**
+ * What `previewBasketAccept` answered for exactly the legs being signed:
+ *
+ * - `verdict`: the opening verdict (`refusal` null when the loan would open,
+ *   else the first reason it would not, including the first leg below the
+ *   borrower's line bound), every leg the risk-access gate would block, and
+ *   whether that gate is switched on at the same block (`gateEnabled`; off,
+ *   no leg's access was checked).
+ * - `refused`: the preview itself refused by name (not a basket offer, a leg
+ *   the offer does not allow), so no verdict exists.
+ * - `retry`: a price read ran short of gas (`PriceReadOutOfGas`), so nothing
+ *   was decided. It is never shown as a verdict; read again.
+ */
+export type BasketAcceptPreviewRead =
+  | { kind: 'verdict'; powerValue: bigint; healthFactor: bigint; refusal: string | null; blocked: BasketLegBlock[]; gateEnabled: boolean }
+  | { kind: 'refused'; refusal: string }
+  | { kind: 'retry' };
+
+/** The name of the error a reverted read raised, or null when it did not
+ *  revert (a transport failure) or the error is not in the ABI. */
+function revertName(e: unknown): string | null {
+  const reverted =
+    e instanceof BaseError
+      ? (e.walk((x) => x instanceof ContractFunctionRevertedError) as ContractFunctionRevertedError | null)
+      : null;
+  if (!reverted) return null;
+  return reverted.data?.errorName ?? '';
+}
+
+/**
+ * `previewBasketAccept(offerId, acceptor, legs)`, typed: the same code the
+ * accept runs (the offer's legs composed with the signed ones, each leg's
+ * risk-access block for the offer's holder and the acceptor, the admission,
+ * the opening verdict and the line bounds), in one read. A transport failure
+ * throws, so the caller fails closed.
+ */
+export async function readBasketAcceptPreview(
   publicClient: ChainClient,
   diamond: Address,
-  legs: ReturnType<typeof verdictLegs>,
-  lendingAsset: Address,
-  principal: bigint,
-): Promise<BasketVerdict> {
-  const [powerValue, healthFactor, refusal] = (await publicClient.readContract({
-    address: diamond,
-    abi: DIAMOND_ABI_VIEM,
-    functionName: 'basketOpeningVerdict',
-    args: [legs, lendingAsset, principal],
-  })) as readonly [bigint, bigint, Hex];
-  return {
-    powerValue,
-    healthFactor,
-    refusal: refusal && refusal !== '0x' ? refusalText(refusal) : null,
+  offerId: bigint,
+  acceptor: Address,
+  legs: readonly SignedBasketLeg[],
+  blockNumber?: bigint,
+): Promise<BasketAcceptPreviewRead> {
+  let p: {
+    assets: readonly Address[];
+    holderBlock: readonly (number | bigint)[];
+    acceptorBlock: readonly (number | bigint)[];
+    powerValue: bigint;
+    healthFactor: bigint;
+    refusal: Hex;
   };
+  // The preview and the access gate's switch are read at ONE block, so a
+  // verdict of "no leg blocked" is never paired with a switch read from a
+  // different state of the network.
+  const at = blockNumber ?? (await publicClient.getBlockNumber());
+  try {
+    p = (await publicClient.readContract({
+      address: diamond,
+      abi: DIAMOND_ABI_VIEM,
+      functionName: 'previewBasketAccept',
+      args: [offerId, acceptor, legs.map((l) => ({ asset: l.asset, amount: l.amount, capBps: l.capBps, minLineBps: l.minLineBps }))],
+      blockNumber: at,
+    })) as typeof p;
+  } catch (e) {
+    const name = revertName(e);
+    if (name === null) throw e;
+    if (name === 'PriceReadOutOfGas') return { kind: 'retry' };
+    const reverted = (e as BaseError).walk((x) => x instanceof ContractFunctionRevertedError) as ContractFunctionRevertedError;
+    const raw = (reverted.raw ?? reverted.signature) as Hex | undefined;
+    return { kind: 'refused', refusal: raw ? refusalText(raw) : copy.errors.txFailed };
+  }
+  // With the gate switched off the preview checks no leg's access and
+  // reports every leg clear, so a clear verdict says nothing about access:
+  // the screen states the switch instead (a read failure fails closed).
+  const gateEnabled = Boolean(
+    await publicClient.readContract({
+      address: diamond,
+      abi: DIAMOND_ABI_VIEM,
+      functionName: 'getRiskAccessGateEnabled',
+      blockNumber: at,
+    }),
+  );
+  const blocked: BasketLegBlock[] = [];
+  p.assets.forEach((asset, i) => {
+    const holder = Number(p.holderBlock[i] ?? 0);
+    const acceptorBlock = Number(p.acceptorBlock[i] ?? 0);
+    if (holder !== 0 || acceptorBlock !== 0) blocked.push({ asset, holder, acceptor: acceptorBlock });
+  });
+  return {
+    kind: 'verdict',
+    powerValue: p.powerValue,
+    healthFactor: p.healthFactor,
+    refusal: p.refusal && p.refusal !== '0x' ? refusalText(p.refusal) : null,
+    blocked,
+    gateEnabled,
+  };
+}
+
+/** Why a basket accept cannot be signed on this preview, as words, or null
+ *  when it may be: the preview's own refusal, a price read that needs a
+ *  retry, the opening verdict's refusal, or a leg the access gate blocks
+ *  (any block on the offer creator's side first, as the single accept
+ *  words it; the tier advice only when every block is a tier shortfall). */
+export function basketPreviewBlocker(p: BasketAcceptPreviewRead): string | null {
+  if (p.kind === 'retry') return copy.basketAccept.priceReadRetry;
+  if (p.kind === 'refused') return p.refusal;
+  if (p.refusal !== null) return p.refusal;
+  if (p.blocked.length === 0) return null;
+  if (p.blocked.some((b) => b.holder !== 0)) return copy.match.riskGateCreatorBlocked;
+  // Raising the tier helps only when every block is a tier shortfall.
+  if (p.blocked.every((b) => b.acceptor === 1)) return copy.match.riskGateTierTooLow;
+  return copy.match.riskGateBlocked;
 }
 
 export interface BasketAcceptPayload {
@@ -267,7 +359,6 @@ export function useBasketAcceptSigning() {
       }
 
       const isLender = Number(o.offerType) === OFFER_TYPE_LENDER;
-      const acceptorLends = !isLender;
       const lendingAsset = o.lendingAsset as Address;
       // Role-correct endpoints, as the single accept binds them.
       const roleAmount = isLender ? (o.amountMax as bigint) : (o.amount as bigint);
@@ -450,27 +541,12 @@ export function useBasketAcceptSigning() {
         queryClient,
       });
 
-      // The chain's own verdict on exactly these legs at this principal.
-      const openingCaps = await Promise.all(
-        legs.map((l) =>
-          readLegOpeningCap(
-            publicClient,
-            diamond,
-            l.asset,
-            lenderCapFor(l.asset, collateral.legs, acceptorLends, caps),
-          ),
-        ),
-      );
-      const verdict = await readBasketVerdict(
-        publicClient,
-        diamond,
-        verdictLegs(legs, collateral.legs, acceptorLends, (asset) =>
-          openingCaps[legs.findIndex((l) => l.asset.toLowerCase() === asset.toLowerCase())]!.capBps,
-        ),
-        lendingAsset,
-        roleAmount,
-      );
-      if (verdict.refusal !== null) throw new Error(verdict.refusal);
+      // The chain's own preview of this accept, by the accept's own code:
+      // the opening verdict and line bounds for exactly these legs at this
+      // principal, and each leg's risk-access block for both parties.
+      const preview = await readBasketAcceptPreview(publicClient, diamond, input.offerId, address, legs);
+      const blocker = basketPreviewBlocker(preview);
+      if (blocker !== null) throw new Error(blocker);
 
       await assertAcceptorCeilingLive({
         publicClient,
