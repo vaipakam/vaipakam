@@ -407,7 +407,7 @@ export const LENIENT_SITES = [
   {
     site: "src/facets/StandingInstructionFacet.sol:StandingInstructionFacet._fundReserve",
     uses: 1,
-    reason: "Funds a reserve that pays an open loan, from the wallet or the own vault: helps it end.",
+    reason: "Funds a reserve that backs or pays an open loan, from the wallet or the own vault (#4534): helps it end.",
   },
   {
     site: "src/facets/StandingInstructionFacet.sol:StandingInstructionFacet.setStandingInstructions",
