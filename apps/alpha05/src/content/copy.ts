@@ -932,7 +932,7 @@ export const copy = {
     changedParts: B('The parts of the borrowing'),
     rowPart: B('Loan #{{id}}, if it confirms now'),
     partAtMost: B('At most {{amount}} if it confirms by {{time}}'),
-    collateralBack: B('Each loan’s collateral, collected on Claims by you as the holder of its borrower position'),
+    rowCollateralOf: B('Loan #{{id}} collateral back'),
     lendersGet: B('Each lender collects principal and interest on Claims'),
     allOrNone: A('All parts are repaid in one transaction, or none is: if any part is refused when it runs, nothing moves.'),
     cure: A('Loan #{{id}} is in fallback: repaying it in full cancels the fallback, and its collateral returns to the borrower side.'),

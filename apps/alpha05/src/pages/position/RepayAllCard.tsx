@@ -11,6 +11,20 @@ import { Notice } from '../../shared/ui/Notice';
 
 type Hex = `0x${string}`;
 
+/** The storage key of the borrowing a Repay all flow was opened for, per loan. */
+const openedKey = (loanId: bigint) => `position.repayAll.loan.${loanId.toString()}`;
+
+/**
+ * Whether a Repay all flow was opened from this loan's page: the card stays
+ * mounted for it whoever holds the positions now (a lender's collect retires
+ * its position after the batch), so the finish card and the approval clean-up
+ * are never hidden. Only opening a new flow needs the borrower role.
+ */
+export function useRepayAllHeld(loanId: bigint): boolean {
+  const [opened] = useStoredValue<string>(openedKey(loanId));
+  return opened !== null;
+}
+
 /**
  * #4740 — on a loan that is one of several running parts of the reader's
  * own borrowing: repay every part in one transaction. Read from the chain
@@ -24,7 +38,7 @@ export function RepayAllCard({ loanId, chain, own, meta }: { loanId: bigint; cha
   const offer = read.data;
   // The borrowing a flow was opened for is kept per loan: once the parts are
   // repaid the loan counts in no borrowing, and the outcome must still show.
-  const [opened, setOpened] = useStoredValue<string>(`position.repayAll.loan.${loanId.toString()}`);
+  const [opened, setOpened] = useStoredValue<string>(openedKey(loanId));
   const borrowingId = opened !== null ? BigInt(opened) : offer !== null && offer.kind === 'borrowing' ? offer.borrowingId : 0n;
   const key = repayAllKey(borrowingId);
   const entry = useTxEntry(key);

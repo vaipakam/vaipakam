@@ -287,7 +287,7 @@ export function RepayAll({ borrowingId, chain, own, meta, onClose }: RepayAllPro
         tx={tx}
         identity={identity}
         reviewedFor={review?.identity ?? tx.frozen?.identity ?? identity}
-        receipt={review ? repayAllReceipt(review, meta, copy) : null}
+        receipt={review ? repayAllReceipt(review, meta, copy, chain) : null}
         recheck={recheck}
         describeAsset={describeAsset}
         explorer={chain.blockExplorer}

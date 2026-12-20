@@ -29,7 +29,7 @@ const T = '0x00000000000000000000000000000000000000cc' as const;
 
 const part = (loanId: bigint, now: bigint, atBy: bigint): RepayAllPart => ({
   loanId,
-  loan: { status: 0, principal: 100n, principalAsset: T, useFullTermInterest: false } as unknown as LoanDetails,
+  loan: { status: 0, principal: 100n, principalAsset: T, useFullTermInterest: false, borrowerTokenId: 7n, collateralAsset: T, collateralAssetType: 0, collateralAmount: 50n, collateralTokenId: 0n, collateralQuantity: 0n } as unknown as LoanDetails,
   lenderHolder: B,
   borrowerHolder: A,
   graceEnd: 9_000n,
@@ -170,21 +170,26 @@ describe('offersRepayAll', () => {
   });
 });
 
+const NET = { chainId: 84532, name: 'Base Sepolia' };
+
 describe('repayAllReceipt', () => {
   it('states every part, the totals, the approval and that it is all or none', () => {
-    const r = repayAllReceipt(review, null, copy);
+    const r = repayAllReceipt(review, null, copy, NET);
     expect(r.rows.filter((x) => x.label.startsWith('repayAll.rowPart')).map((x) => x.value)).toEqual([
       { kind: 'amount', asset: T, amount: 101n },
       { kind: 'amount', asset: T, amount: 202n },
     ]);
     expect(r.rows.find((x) => x.label === 'repay.rowNow')!.value).toEqual({ kind: 'amount', asset: T, amount: 303n });
     expect(r.rows.find((x) => x.label.startsWith('repay.rowBy'))!.value).toEqual({ kind: 'amount', asset: T, amount: 308n });
+    // Every part names its own collateral and the position that collects it.
+    expect(r.rows.filter((x) => x.label.startsWith('repayAll.rowCollateralOf')).every((x) => x.binding)).toBe(true);
+    expect(r.rows.filter((x) => x.label.startsWith('repayAll.rowCollateralOf'))).toHaveLength(2);
     expect(r.consequences[0]).toBe('repayAll.allOrNone');
     expect(r.prompts).toBe(repayAllPrompts(review));
     expect(r.afterPrompts).toBe(repayAllPutBackPrompts(review));
   });
   it('says when the dry run waits for the approval', () => {
-    expect(repayAllReceipt({ ...review, dryRun: { kind: 'after-approval' } }, null, copy).consequences).toContain('repayAll.checkedAfterApproval');
+    expect(repayAllReceipt({ ...review, dryRun: { kind: 'after-approval' } }, null, copy, NET).consequences).toContain('repayAll.checkedAfterApproval');
   });
 });
 
