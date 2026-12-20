@@ -192,6 +192,29 @@ function chainOnly(mode: string): boolean {
   return isChainOnlyBuild(loadEnv(mode, process.cwd(), 'VITE_'));
 }
 
+/**
+ * #4431 part 6 — files that mean something only to the Cloudflare host:
+ * `_headers` (and its template `_headers.base`) and `_redirects`. Vite copies
+ * them from `public/`; a gateway serves them as plain files, so the copy
+ * would publish routing and header rules nothing reads. Removed from the
+ * copy's output; the copy's policy is the `<meta>` in its page.
+ */
+export const CHAIN_ONLY_DROPPED_FILES = ['_headers', '_headers.base', '_redirects'] as const;
+
+function chainOnlyDropHostFiles(): Plugin {
+  let outDir = '';
+  return {
+    name: 'vaipakam-chain-only-drop-host-files',
+    apply: 'build',
+    configResolved(config) {
+      outDir = path.resolve(config.root, config.build.outDir);
+    },
+    closeBundle() {
+      for (const name of CHAIN_ONLY_DROPPED_FILES) fs.rmSync(path.join(outDir, name), { force: true });
+    },
+  };
+}
+
 // #4431 — the chain-only page: no inline script, and `boot.ts` as the entry
 // (see src/chainOnly/html.ts). Runs before Vite reads the entry.
 /**
@@ -251,7 +274,7 @@ export default defineConfig(({ mode, command }) => {
   plugins: process.env.APP_E2E
     ? [e2eDeploymentsBundle(), react(), chainOnlyTerms(false), cspScriptHashes()]
     : isChainOnly
-      ? [chainOnlyPage(), chainOnlyTerms(true), react(), chainOnlyPolicyMeta(mode), buildFilePlugin() as Plugin]
+      ? [chainOnlyPage(), chainOnlyTerms(true), react(), chainOnlyPolicyMeta(mode), buildFilePlugin() as Plugin, chainOnlyDropHostFiles()]
       : [react(), chainOnlyTerms(false), cloudflare(), cspScriptHashes(), cspConnectSources(mode), serviceWorker(), buildFilePlugin() as Plugin],
   build: {
     rollupOptions: {
