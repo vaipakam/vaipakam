@@ -139,3 +139,11 @@ export function coversPostedCollateral(
     : offer.collateralAmount
   return fill.collateral >= required
 }
+
+export function withinPostedRange(
+  offer: { amount: bigint; amountMax: bigint; amountFilled: bigint; fillMode: number },
+  amount: bigint,
+) {
+  if (amount <= 0n || amount < offer.amount || amount > offer.amountMax - offer.amountFilled) return false
+  return offer.fillMode === 0 || (offer.fillMode === 1 && !offer.amountFilled && amount === offer.amount)
+}

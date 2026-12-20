@@ -226,7 +226,9 @@ export async function visit(
         await btn('Approve and repay all parts', dialog).waitFor()
         await width()
         await click('Approve and repay all parts', dialog)
-        await see(/All reviewed loans repaid/)
+        await page.locator('.borrowingCard').waitFor({ state: 'hidden', timeout: 120000 })
+        await dialog.getByText(/All reviewed loans repaid/).waitFor()
+        await close()
         assert.equal(tx.length, 2)
       },
       async reserves() {

@@ -35,6 +35,7 @@ import { strictCalls, routeGas } from './atomicPlan.ts'
 import {
   instantPlan,
   coversPostedCollateral,
+  withinPostedRange,
   comparePlans,
   requiredValue,
   fullQuote,
@@ -232,6 +233,7 @@ async function eligible(s: Context, k: Key, t: Terms, source: Source, f: Fill) {
     const o = await s.read<Offer>('getOfferDetails', source.offerId)
     return (
       isAddressEqual(o.creator, source.owner) &&
+      withinPostedRange(o, f.amount) &&
       coversPostedCollateral(o, f) &&
       !isAddressEqual(o.creator, k.account) &&
       !o.accepted &&

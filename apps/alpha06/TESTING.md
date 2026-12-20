@@ -135,7 +135,7 @@ The browser suite checks populated market history at 320 and 390 pixels in oppos
 
 ### Borrowing repayments
 
-On the fork, gather two direct loans under one borrowing. Check that cancel submits nothing, only one reminder appears and both loan statuses change after one approval and one strict repayment. Keep different borrowings separate. Incomplete membership must preserve individual loan controls. Verify that missing payoff data is never shown as zero.
+On the fork, gather two direct loans under one borrowing. Check that cancel submits nothing, only one reminder appears and both loan statuses change after one approval and one strict repayment. Keep different borrowings separate. Incomplete membership must preserve individual loan controls. Wait for the last active card to disappear and verify that the repayment confirmation stays open until dismissed. Verify that missing payoff data is never shown as zero.
 
 ### Direct routing
 
@@ -158,6 +158,6 @@ In Alerts, verify that one borrowing reminder lists both loan numbers and their 
 
 ### Assisted funding regression
 
-- Compare complete costs before breaking ties by Auto-lend. Reject missing collateral, a repeated source, skipped fills and an APR above the cap. Check that a shorter pro-rata order competes with a slot on the fork. Pair one signed direct acceptance with one instant slot. Verify both loans from the same receipt, plus the order refresh. Two independent instant calls exceeded the Base Sepolia transaction ceiling on the historical fork. Revert the isolated branch before continuing the single-slot journey.
+- Compare complete costs before breaking ties by Auto-lend. Reject missing collateral, a below-minimum or exhausted posted offer, a repeated source, skipped fills and an APR above the cap. Check that a shorter pro-rata order competes with a slot on the fork. Pair one signed direct acceptance with one instant slot. Verify both loans from the same receipt, plus the order refresh. Two independent instant calls exceeded the Base Sepolia transaction ceiling on the historical fork. Revert the isolated branch before continuing the single-slot journey.
 - On Portfolio check one estimate per verified borrowing. A zero wallet cannot prefill funds. A smaller wallet can only prepare a partial deposit with the residual shown. Verify the exact target deposit on the fork, then test the price drop independently of the manual funding step.
 - Keep the individual repayment controls, the earliest reminder listing every part and the separate grouped repayment regression. An atomic purchase alone does not prove that loans share a borrowing.

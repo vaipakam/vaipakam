@@ -116,3 +116,15 @@ test('exclude undercollateralized offers before comparing their rates with slots
   assert.equal(coversPostedCollateral({ ...order, amountMax: 0n }, { ...fill, amount: 40n }), false)
   assert.equal(coversPostedCollateral({ ...order, amountMax: 3n }, { amount: 1n, collateral: 66n }), true)
 })
+
+import { withinPostedRange } from '../src/instantPlan.ts'
+test('respect live principal minimum, remaining capacity and all-or-nothing restrictions', () => {
+  const offer = { amount: 100n, amountMax: 200n, amountFilled: 50n, fillMode: 0 }
+  assert.equal(withinPostedRange(offer, 50n), false)
+  assert.ok(withinPostedRange(offer, 100n))
+  assert.ok(withinPostedRange(offer, 150n))
+  assert.equal(withinPostedRange(offer, 151n), false)
+  const whole = { ...offer, fillMode: 1, amountFilled: 0n, amountMax: 100n }
+  assert.ok(withinPostedRange(whole, 100n))
+  assert.equal(withinPostedRange({ ...whole, amountFilled: 1n }, 100n), false)
+})
