@@ -179,6 +179,8 @@ test('verified borrowing has one earliest payment, independent health alerts and
   assert.equal(first.principal, 400n)
   assert.equal(first.collateral, 2n)
   assert.equal(second.reserve, undefined)
+  assert.equal(borrowings([{ ...a, reserveGroup: 5n }, b])[0].topUpsEnabled, undefined)
+  assert.equal(borrowings([{ ...a, reserveGroup: 5n, topUpsEnabled: false }, b])[0].topUpsEnabled, false)
   assert.deepEqual(borrowings([{ ...a, reserveGroup: 5n, estimate: {target: 4n, gap: 2n} },b])[0].reserve, {target:4n,gap:2n})
   assert.equal(first.apr, 650)
   assert.equal(first.payoff, 413n)

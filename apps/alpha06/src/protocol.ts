@@ -952,6 +952,7 @@ export type Holding = Position & {
   borrowingId?: bigint
   reserveGroup?: bigint
   reserveLow?: boolean
+  topUpsEnabled?: boolean
   estimate?: ReturnType<typeof cushion>
   paymentState?: string | null
   collect?: boolean
@@ -1172,6 +1173,7 @@ export async function inventory(account: Address, provider: EIP1193Provider) {
       )
         return
       if (first.borrowingId !== group) return
+      first.topUpsEnabled = v.instructions.topUpTriggerHf !== 0n
       first.estimate = cushion(
         members.map((m) => m.collateral),
         v.instructions,

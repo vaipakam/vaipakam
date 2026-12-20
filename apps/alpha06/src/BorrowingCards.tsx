@@ -43,11 +43,15 @@ export function BorrowingCards({
                   {g.apr === undefined ? 'APR unavailable' : pct(g.apr) + ' weighted APR'}
                 </p>
                 <p>Collateral · {exact(g.collateral)} {pledge}</p>
-                {g.reserve && (
+                {g.reserve ? (
                   <p>
                     Estimated reserve target · {exact(g.reserve.target)} {pledge} ·{' '}
                     {g.reserve.gap ? 'Short by ' + exact(g.reserve.gap) + ' ' + pledge : 'Covered'}
                   </p>
+                ) : (
+                  <p>{g.topUpsEnabled === false
+                    ? 'Automatic collateral top-ups are off.'
+                    : 'Reserve estimate unavailable. Check protection settings.'}</p>
                 )}
                 <p>{g.next ? 'Next payment · ' + displayTime(g.next) : 'Next payment unavailable'}</p>
                 {g.parts.some((p) => !p.due || p.checkpoint === undefined) && (

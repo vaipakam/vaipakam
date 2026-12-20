@@ -19,7 +19,7 @@ export function borrowings(loans: Holding[]) {
         ? parts.reduce((s, l) => s + l.payoff!, 0n)
         : undefined
       const summary = parts.find(l => l.reserveGroup === id)
-      return { id, parts, principal, collateral, reserve: summary?.estimate, apr, payoff, next: upcoming(parts[0]) }
+      return { id, parts, principal, collateral, reserve: summary?.estimate, topUpsEnabled: summary?.topUpsEnabled, apr, payoff, next: upcoming(parts[0]) }
     })
     .sort((a, b) => Number(a.next - b.next))
 }
