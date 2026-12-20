@@ -2122,3 +2122,9 @@ dialog .switch {
 .feature span{margin-inline-start:auto}
 @media(max-width:900px){.choices{grid-template-columns:1fr;gap:10px}.choice{padding:14px}}
 @media(max-width:600px){nav a{padding:6px 1px;font-size:11px;min-width:0;overflow-wrap:anywhere}.feature{gap:6px;font-size:12px}}
+.locale{display:flex;justify-content:flex-end;align-items:center;gap:10px;color:var(--muted);margin:0 0 18px;font-size:12px}
+.locale select{width:auto;padding:5px 9px;margin-inline-start:4px}
+.locale label{white-space:nowrap}
+input[inputmode=decimal],input[inputmode=numeric],code{direction:ltr}
+html:not([lang=en]) nav a{overflow-wrap:anywhere}
+@media(max-width:760px){html:not([lang=en]) nav a{font-size:10px}html:not([lang=en]) main{padding-bottom:130px}}

@@ -1,3 +1,4 @@
+import {initial,remember,languages,detect,translate,label} from './language.ts'
 import {Home} from './Home.tsx'
 import {House} from 'lucide-react'
 import { listen } from './marketPush.ts'
@@ -65,6 +66,8 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
     isPending,
     error: switchError,
   } = useWallet()
+  const [lang,setLang]=useState(initial)
+  const t=(key:string)=>translate(lang,key)
   const [[path, id, payload], go] = useState(route),
     [feed, data] = useState<Feed>(),
     [error, fail] = useState(false)
@@ -166,7 +169,7 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
               {tabs.map(([key, title, Icon]) => (
                 <a key={key} href={'#/' + key} aria-current={page === key ? 'page' : undefined}>
                   <Icon />
-                  {title}
+                  {t(title)}
                 </a>
               ))}
             </nav>
@@ -213,12 +216,17 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
                     ? 'Restoring wallet…'
                     : status === 'checking'
                       ? 'Checking…'
-                      : 'Connect wallet'}
+                      : t('Connect wallet')}
             </button>
           </div>
         </div>
       </header>
       <main className="wrap">
+        <div className="locale">
+          {lang!=='en'&&<small>{t('Transaction details are in English.')}</small>}
+          <label>{t('Language')} <select value={lang} onChange={e=>{const l=detect(e.target.value);remember(l);setLang(l)}}>
+          {languages.map(l=><option key={l} value={l}>{label(l)}</option>)}</select></label>
+        </div>
         {cancelPairing && (
           <div className="between risk" role="status">
             Wallet connection pending. Reload to stop waiting and choose a wallet again. Unsaved inputs will reset.
@@ -318,7 +326,7 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
               </button>
             </section>
           )
-        ) : page==='home'? <Home connected={!!account} feed={content}/> : !content ? (
+        ) : page==='home'? <Home t={t} connected={!!account} feed={content}/> : !content ? (
           !error && <p className="empty">Reading Base Sepolia markets…</p>
         ) : page === 'markets' ? (
           pair ? (
