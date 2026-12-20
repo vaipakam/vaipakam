@@ -53,7 +53,7 @@ export function checkedQuote(id: bigint, o: Offer, current: boolean, linked: big
     Number(time),
   )
 }
-export function mergeMarket(feed: Feed, changes: Change[], snapshot?: Snapshot): Feed {
+export function mergeMarket(feed: Feed, changes: Change[], snapshot?: Snapshot, failed = false): Feed {
   const touched = new Set(changes.filter((x) => x.kind === 'order').map((x) => Number(x.id)))
   const orders = feed.orders.filter((o) => !touched.has(o.id))
   for (const [id, o] of snapshot?.orders ?? []) if (o && touched.has(id)) orders.unshift(o)
@@ -66,7 +66,9 @@ export function mergeMarket(feed: Feed, changes: Change[], snapshot?: Snapshot):
     orders,
     loans: [...loans.values()].sort((a, b) => b.loanId - a.loanId).map((l) => {
       const status = changes.some((x) => x.kind === 'loan' && Number(x.id) === l.loanId)
-        ? snapshot?.statuses.get(l.loanId)
+        // The index may still say active after a verified payoff. Never
+        // present that older status as current during a fresh wallet check.
+        ? snapshot?.statuses.get(l.loanId) ?? (failed || snapshot ? 'Unverified' : 'Updating…')
         : undefined
       return status ? { ...l, status } : l
     }),

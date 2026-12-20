@@ -68,6 +68,11 @@ test('wallet rows replace stale orders by ID, hide removed or uncertain offers a
   assert.equal(result.loans[0].status, 'repaid')
   assert.equal(result.loans[0].initPrincipal, '120')
   assert.equal(feed.loans[0].status, 'active')
+  // Replacing the pending window after a payoff must not resurrect Active.
+  assert.equal(mergeMarket(feed, changes).loans[0].status, 'Updating…')
+  assert.equal(mergeMarket(feed, changes, undefined, true).loans[0].status, 'Unverified')
+  assert.equal(mergeMarket(feed, changes, { ...snapshot, statuses: new Map() }).loans[0].status, 'Unverified')
+  assert.equal(mergeMarket(feed, [change]).loans[0].status, 'active')
   assert.deepEqual(
     mergeMarket(feed, changes).orders.map((x) => x.id),
     [12],
