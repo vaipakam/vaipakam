@@ -132,7 +132,13 @@ export async function visit(
       }
     })
     const fill = async (amount, collateral, apr = '6') => {
-      await ticket.locator('input[type=date]').fill(new Date(now + 3 * 86400000).toISOString().slice(0, 10))
+      const iso = (n) => new Date(now + n * 86400000).toISOString().slice(0, 10)
+      await ticket.locator('.dateTrigger').click()
+      await dialog.locator('.monthDays').waitFor()
+      if (await btn(iso(0), dialog).count()) assert.ok(await btn(iso(0), dialog).isDisabled())
+      if (!(await btn(iso(3), dialog).count())) await click('Next month', dialog)
+      await click(iso(3), dialog)
+      await dialog.waitFor({ state: 'hidden' })
       const boxes = ticket.getByPlaceholder('0.00')
       for (const [i, value] of [amount, collateral, apr].entries()) await boxes.nth(i).fill(value)
     }
@@ -185,7 +191,22 @@ export async function visit(
         assert.equal(tx.length, 1)
       },
       async reserves() {
+        await mobile()
+        for (const lookup of await page.locator('.portfolioLookups summary').all()) {
+          await lookup.click()
+          const corners = await lookup.evaluate((el) => getComputedStyle(el).borderTopLeftRadius)
+          assert.ok(parseFloat(corners) > 0)
+          await lookup.click()
+        }
         await click('Automate', loanRow())
+        const checks = dialog.locator('.keeperChecks')
+        await checks.waitFor()
+        assert.ok(
+          await checks.evaluate(
+            (el) => parseFloat(getComputedStyle(el).paddingLeft) >= 14 && el.scrollWidth <= el.clientWidth,
+          ),
+        )
+        await width()
         await click('Reserves', dialog)
         const amount = dialog.locator('input[inputmode=decimal]')
         await amount.fill('10000')
@@ -472,6 +493,13 @@ export async function visit(
         await link(market)
         for (const name of ['Rates', 'Loan history', 'Risk', 'Orders', 'Order book'])
           await click(name, page.locator('.marketTabs'))
+        const grouping = page.locator('.aprTrigger')
+        await grouping.click()
+        await close()
+        assert.match(await grouping.innerText(), /0.01%/)
+        await grouping.click()
+        await click('0.25%', dialog)
+        assert.match(await grouping.innerText(), /0.25%/)
         await click('Check recent orders')
         await see(/Checked .*market orders/)
         await click('Borrow', ticket)
