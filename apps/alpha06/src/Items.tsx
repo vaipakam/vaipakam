@@ -3,7 +3,7 @@ import { type Address, type Hex } from 'viem'
 import { chains, network, networkId, tokens } from './chains.ts'
 import { Badge, marketLink, type Books } from './Networks.tsx'
 import { exact, parse, pct, fees, type AssetOrder } from './model.ts'
-import { checkItem, collections, collectible, submitItem, type ItemReview } from './collectibles.ts'
+import { validNumber, checkItem, collections, collectible, submitItem, type ItemReview } from './collectibles.ts'
 import { diamond, explorer } from './protocol.ts'
 import { useAccess, PairAccess } from './PairAccess.tsx'
 import { useWalletProvider } from './walletContext.ts'
@@ -104,7 +104,7 @@ function Editor({ t, rent, offer, account, connect, refresh }: User & { rent: bo
   const [done, finish] = useState(false)
   const provider = useWalletProvider()
   const pair = useMemo(
-    () => (contract && /^\d{1,77}$/.test(id) ? collectible(contract, BigInt(id), rent) : undefined),
+    () => (contract && validNumber(id) ? collectible(contract, BigInt(id), rent) : undefined),
     [contract, id, rent],
   )
   if (
@@ -145,7 +145,7 @@ function Editor({ t, rent, offer, account, connect, refresh }: User & { rent: bo
         )
       } else {
         const rate = rent ? 0 : Number(parse(apr, 2))
-        if ((!rent && !rate && apr !== '0') || !/^\d{1,3}$/.test(days) || !/^\d{1,77}$/.test(units)) throw Error()
+        if ((!rent && !rate && apr !== '0') || !/^\d{1,3}$/.test(days) || !validNumber(units)) throw Error()
         const data = await checkItem(
           {
             pair,
@@ -370,9 +370,19 @@ export function ManageItem({ account, id, borrower }: { account: Address; id: nu
           <p>
             {network.name} · Loan #{id} · {String(data.quantity)} × {data.contract} #{String(data.token)}
           </p>
+          {data.status !== 0 &&
+            (data.claim ? (
+              <p>
+                Recorded payout · {exact(data.claim.amount)} mUSDC · held payments {exact(data.claim.held)} mUSDC ·
+                surplus {exact(data.claim.surplus)} mUSDC. {data.claim.nft}{' '}
+                {!data.claim.available && 'Held payments cannot be released yet.'}
+              </p>
+            ) : (
+              <p role="alert">Claim details unavailable. Go back and recheck before claiming.</p>
+            ))}
           <p>
             {data.status
-              ? 'Claim the remaining proceeds to your vault and retire the position NFT. Final payout depends on settlement.'
+              ? 'Claim the remaining proceeds to your vault and retire the position NFT. '
               : data.rent
                 ? 'End usage now. Accrued rent is taken from prepayment. Late charge estimate ' +
                   exact(data.due) +
@@ -390,7 +400,7 @@ export function ManageItem({ account, id, borrower }: { account: Address; id: nu
         </>
       )}
       {!done && (
-        <button disabled={!provider || busy} onClick={act}>
+        <button disabled={!provider || busy || (!!data?.status && !data.claim?.available)} onClick={act}>
           {!data
             ? 'Review #' + id
             : data.status

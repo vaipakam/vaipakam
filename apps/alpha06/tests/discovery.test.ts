@@ -5,7 +5,7 @@ import { chains, tokens, configuredChain, destination } from '../src/chains.ts'
 import { snapshot, pairOf, marketPath } from '../src/model.ts'
 import { amounts, counters } from '../src/overview.ts'
 import { changedRows } from '../src/marketChanges.ts'
-import { heldLoans, effectiveDate } from '../src/holders.ts'
+import { heldLoans, heldOrders, effectiveDate } from '../src/holders.ts'
 
 test('localized navigation, native variants and unknown locale fallback', () => {
   for (const language of languages) {
@@ -70,4 +70,15 @@ test('effective maturity follows pause adjustments and never guesses a missing d
   assert.equal(effectiveDate({ available: true, maturity: 990, pauseInForce: true }), 990000)
   assert.equal(effectiveDate({ available: false, maturity: 990 }), undefined)
   assert.equal(effectiveDate(), undefined)
+})
+test('open orders follow the indexed holder after transfer, even after expiry', async (t) => {
+  const address = '0x' + 'a'.repeat(40)
+  const signal = new AbortController().signal
+  const offer = { chainId: 97, creator: '0x' + 'b'.repeat(40), offerId: 5, expiresAt: 1, status: 'active' }
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    assert.ok(url.includes('/offers/by-current-holder/' + address))
+    return Response.json({ chainId: 97, address, offers: [offer], nextBefore: null })
+  })
+  assert.equal((await heldOrders(address, 97, signal))[0].offerId, 5)
+  await assert.rejects(heldOrders(address, 84532, signal))
 })

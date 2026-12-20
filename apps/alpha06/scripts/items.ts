@@ -14,10 +14,20 @@ import {
   portfolioAbi,
   type Offer,
 } from '../src/protocol.ts'
-import { settlement, settle, collections, collectible, checkItem, submitItem } from '../src/collectibles.ts'
+import {
+  validNumber,
+  settlement,
+  settle,
+  collections,
+  collectible,
+  checkItem,
+  submitItem,
+} from '../src/collectibles.ts'
 import type { Visit } from './direct.ts'
 type Actor = Parameters<Visit>[1]
 export async function items(a: Actor, b: Actor, visit: Visit) {
+  assert.ok(validNumber(String(2n ** 256n - 1n)))
+  assert.ok(!validNumber(String(2n ** 256n)))
   const mint = parseAbi(['function mint(address,uint256)'])
   const { client } = clients(a.provider, a.account)
   const mine = () => a.provider.request({ method: 'anvil_mine', params: ['0x4', '0x15180'] } as never)
@@ -62,7 +72,9 @@ export async function items(a: Actor, b: Actor, visit: Visit) {
         review = await read()
       }
       assert.ok(review.approved)
-      return client.getTransactionReceipt({ hash: await submitItem(review, console.log, Boolean(review.band?.outside)) })
+      return client.getTransactionReceipt({
+        hash: await submitItem(review, console.log, Boolean(review.band?.outside)),
+      })
     }
     const posted = await run(a)
     const id = parseEventLogs({
@@ -99,6 +111,7 @@ export async function items(a: Actor, b: Actor, visit: Visit) {
     await settle(close, console.log)
     const claim = await read()
     assert.equal(claim.status, 1)
+    assert.ok(claim.claim?.available)
     await settle(claim, console.log)
     await settle(await settlement(lender.account, lender.provider, loanId, false), console.log)
     const settled = (await client.readContract({

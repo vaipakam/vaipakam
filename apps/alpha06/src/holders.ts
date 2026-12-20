@@ -1,6 +1,6 @@
 import type { Network } from './chains.ts'
 import { indexer } from './network.ts'
-import type { Loan, Entry } from './model.ts'
+import type { Loan, Entry, AssetOrder } from './model.ts'
 type Clock = { available: boolean; maturity?: number; pauseInForce?: boolean }
 export function effectiveDate(clock?: Clock) {
   if (
@@ -13,15 +13,21 @@ export function effectiveDate(clock?: Clock) {
     return
   return clock.maturity * 1000
 }
-export async function heldLoans(owner: string, id: Network, signal: AbortSignal) {
+type Position = Loan & Entry & { deadlines?: Clock }
+export const heldLoans = (owner: string, id: Network, signal: AbortSignal) => held<Position>('loans', owner, id, signal)
+export const heldOrders = (owner: string, id: Network, signal: AbortSignal) =>
+  held<AssetOrder>('offers', owner, id, signal)
+async function held<T>(kind: 'loans' | 'offers', owner: string, id: Network, signal: AbortSignal) {
   const address = owner.toLowerCase()
   if (!/^0x[a-f0-9]{40}$/.test(address)) throw Error('Invalid wallet')
-  const loans: (Loan & Entry & { deadlines?: Clock })[] = []
+  const rows: T[] = []
   let before = Number.MAX_SAFE_INTEGER
   for (let page = 0; page < 20; page++) {
     const response = await fetch(
       indexer +
-        '/loans/by-current-holder/' +
+        '/' +
+        kind +
+        '/by-current-holder/' +
         address +
         '?chainId=' +
         id +
@@ -31,21 +37,24 @@ export async function heldLoans(owner: string, id: Network, signal: AbortSignal)
     )
     if (!response.ok) throw Error('Positions unavailable')
     const data = await response.json()
-    if (data.chainId !== id || data.address !== address || !Array.isArray(data.loans))
+    if (data.chainId !== id || data.address !== address || !Array.isArray(data[kind]))
       throw Error('Wrong network or wallet')
-    for (const row of data.loans) {
+    for (const row of data[kind]) {
+      const key = kind === 'offers' ? row.offerId : row.loanId
       if (
         row.chainId !== id ||
-        !Number.isSafeInteger(row.loanId) ||
-        row.loanId >= before ||
-        ![row.lenderCurrentOwner, row.borrowerCurrentOwner].some((a) => a?.toLowerCase() === address)
+        !Number.isSafeInteger(key) ||
+        key >= before ||
+        (kind === 'offers'
+          ? row.status !== 'active'
+          : ![row.lenderCurrentOwner, row.borrowerCurrentOwner].some((a) => a?.toLowerCase() === address))
       )
         throw Error('Unverified position')
-      before = row.loanId
-      loans.push(row)
+      before = key
+      rows.push(row)
     }
-    if (data.nextBefore == null) return loans
-    if (!data.loans.length || data.nextBefore !== before) throw Error('Incomplete response')
+    if (data.nextBefore == null) return rows
+    if (!data[kind].length || data.nextBefore !== before) throw Error('Incomplete response')
   }
   throw Error('Too many positions')
 }

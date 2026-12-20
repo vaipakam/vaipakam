@@ -1,4 +1,4 @@
-import { effectiveDate, heldLoans } from './holders.ts'
+import { effectiveDate, heldLoans, heldOrders } from './holders.ts'
 import { lazy } from 'react'
 const CancelItem = lazy(() => import('./Items.tsx').then((m) => ({ default: m.CancelItem })))
 const ManageItem = lazy(() => import('./Items.tsx').then((m) => ({ default: m.ManageItem })))
@@ -113,18 +113,28 @@ export function NetworkPositions({
 }) {
   const address = owner.toLowerCase()
   const [records, save] = useState<
-    Partial<Record<Network, { address: string; rows?: Awaited<ReturnType<typeof heldLoans>> }>>
+    Partial<
+      Record<
+        Network,
+        {
+          address: string
+          rows?: Awaited<ReturnType<typeof heldLoans>>
+          orders?: Awaited<ReturnType<typeof heldOrders>>
+        }
+      >
+    >
   >({})
   const revision = data.all.find((b) => b.id === networkId)?.feed.time
   useEffect(() => {
     const cancel = new AbortController()
     for (const { id } of chains) {
-      const store = (rows?: Awaited<ReturnType<typeof heldLoans>>) => {
-        if (!cancel.signal.aborted) save((old) => ({ ...old, [id]: { address, rows } }))
-      }
-      heldLoans(address, id, AbortSignal.any([cancel.signal, AbortSignal.timeout(15000)]))
-        .then(store)
-        .catch(() => store())
+      const signal = AbortSignal.any([cancel.signal, AbortSignal.timeout(15000)])
+      Promise.all([
+        heldLoans(address, id, signal).catch(() => undefined),
+        heldOrders(address, id, signal).catch(() => undefined),
+      ]).then(([rows, orders]) => {
+        if (!cancel.signal.aborted) save((old) => ({ ...old, [id]: { address, rows, orders } }))
+      })
     }
     return () => cancel.abort()
   }, [address, revision])
@@ -137,7 +147,6 @@ export function NetworkPositions({
         and claims. Deadlines below are estimates. Extensions and transfers may still be indexing.
       </p>
       {data.states.map((n) => {
-        const book = data.all.find((b) => b.id === n.id)?.feed.raw
         const record = records[n.id]?.address === address ? records[n.id] : undefined
         const owned =
           record?.rows?.filter(
@@ -146,7 +155,7 @@ export function NetworkPositions({
               (l.status === 'active' ||
                 ((l.assetType || l.collateralAssetType) && ['repaid', 'defaulted'].includes(l.status))),
           ) ?? []
-        const orders = book?.offers.filter((o) => o.creator.toLowerCase() === address && o.status === 'active') ?? []
+        const orders = record?.orders ?? []
         return (
           <div key={n.id} className="netRow">
             <div className="between">
@@ -158,7 +167,7 @@ export function NetworkPositions({
                     : record
                       ? 'Positions unavailable'
                       : 'Checking positions…'}{' '}
-                  · {book ? orders.length + ' orders' : 'Orders unavailable'}
+                  · {record?.orders ? orders.length + ' orders' : 'Orders unavailable'}
                 </b>{' '}
                 <small>{n.state}</small>
               </div>

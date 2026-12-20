@@ -384,7 +384,8 @@ export async function visit(
         refuseAgeRead = false
         await recheck.click()
         const confirm = btn('Confirm order', review)
-        await confirm.or(recheck).waitFor()
+        // The previous Recheck button may still be present during the asynchronous read.
+        await confirm.waitFor({ state: 'visible', timeout: 120000 })
         assert.ok(await confirm.isVisible(), 'Request review blocked after rechecking the funding window')
         const midnight = new Date(now)
         midnight.setUTCHours(24, 0, 0, 0)

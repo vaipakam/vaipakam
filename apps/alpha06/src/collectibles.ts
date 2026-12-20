@@ -17,6 +17,9 @@ import {
 
 const mocks = deployments[networkId].testnetMocks
 export const collections = [mocks.rentalNft, mocks.rentalNft2, mocks.multiToken] as Address[]
+export function validNumber(id: string) {
+  return /^\d{1,78}$/.test(id) && BigInt(id) < 2n ** 256n
+}
 export function collectible(contract: Address, token: bigint, rent: boolean): Pair {
   if (!collections.includes(contract) || token < 0n || token >= 2n ** 256n) throw Error('Invalid collection or token')
   return {
@@ -228,12 +231,12 @@ export async function settlement(account: Address, provider: EIP1193Provider, id
   const { client, guard, latest } = clients(provider, account)
   await guard()
   const block = await latest()
-  const read = <T>(functionName: string) =>
+  const read = <T>(functionName: string, ...extra: unknown[]) =>
     client.readContract({
       address: diamond,
       abi: portfolioAbi,
       functionName,
-      args: [id],
+      args: [id, ...extra],
       blockNumber: block.number,
     }) as Promise<T>
   const loan = await read<PositionNFT>('getLoanDetails')
@@ -256,6 +259,31 @@ export async function settlement(account: Address, provider: EIP1193Provider, id
     blockNumber: block.number,
   })
   if (holder.toLowerCase() !== account.toLowerCase()) throw Error('Position changed')
+  async function claimPreview() {
+    const [asset, amount, claimed, kind, token, units, held, returnsNFT] = await read<
+      [Address, bigint, boolean, number, bigint, bigint, bigint, boolean]
+    >('getClaimable', !borrower)
+    const supported = (a: Address) => a.toLowerCase() === assets.mUSDC.toLowerCase()
+    if (claimed || (!kind && amount && !supported(asset))) throw Error()
+    let available = true
+    if (held) {
+      const [coin, value, , ready] = await read<[Address, bigint, Address, boolean]>('getHeldForLender')
+      if (value !== held || !supported(coin)) throw Error()
+      available = ready
+    }
+    const [coin, extra, paid] = borrower
+      ? await read<[Address, bigint, boolean]>('getBorrowerSurplusClaim')
+      : ([zeroAddress, 0n, false] as const)
+    if (!paid && extra && !supported(coin)) throw Error()
+    return {
+      amount: kind ? 0n : amount,
+      held,
+      available,
+      surplus: paid ? 0n : extra,
+      nft: returnsNFT ? 'Rental NFT return' : kind ? String(units) + ' × ' + asset + ' #' + token : '',
+    }
+  }
+  const claim = loan.status ? await claimPreview().catch(() => undefined) : undefined
   const due = loan.status ? 0n : await read<bigint>('calculateRepaymentAmount')
   const cap = rent || !due ? 0n : due + (loan.principal * loan.interestRateBps * 600n) / 315360000000n + 1n
   const approved =
@@ -282,6 +310,7 @@ export async function settlement(account: Address, provider: EIP1193Provider, id
     cap,
     approved,
     status: loan.status,
+    claim,
     time: block.timestamp,
   }
 }
@@ -289,6 +318,13 @@ export async function settle(s: Awaited<ReturnType<typeof settlement>>, progress
   const { account, provider, id, borrower } = s
   const now = await settlement(account, provider, id, borrower)
   if (
+    (s.status &&
+      (!s.claim?.available ||
+        !now.claim?.available ||
+        s.claim.amount !== now.claim.amount ||
+        s.claim.held !== now.claim.held ||
+        s.claim.surplus !== now.claim.surplus ||
+        s.claim.nft !== now.claim.nft)) ||
     now.approved !== s.approved ||
     now.status !== s.status ||
     now.time > s.time + 300n ||
