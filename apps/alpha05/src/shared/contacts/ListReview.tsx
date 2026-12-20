@@ -53,7 +53,11 @@ function ListReviewOf({ signed, copy }: { signed: SignedList; copy: CopyAccess }
   const sigRead = useQuery({
     // The whole signed payload is the key: a proof belongs to one message,
     // so a copy changed anywhere (name, wallets, nicknames) is checked anew.
-    queryKey: ['sharedListSignature', listFileText(signed), client === undefined],
+    // So is the reader's network: an account contract's signature is checked
+    // on the network the reader is on, and its answer there (proven, or not
+    // checkable where the account does not exist) is not the answer on
+    // another, so switching networks checks again.
+    queryKey: ['sharedListSignature', listFileText(signed), client?.chain?.id ?? null],
     queryFn: () => checkListSignature(client ?? null, signed),
     staleTime: Infinity,
     retry: false,
