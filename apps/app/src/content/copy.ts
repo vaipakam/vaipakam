@@ -5828,6 +5828,8 @@ const copySource = {
       ['symbol'],
     ),
     accessClear: 'The access check for each asset passed for the offer creator and for you, as the network stands now.',
+    accessGateOff:
+      'This network has the risk-access check switched off, so no asset was checked against the offer creator’s or your risk level.',
     approvalsNote:
       'Your wallet asks you to sign the terms, then to approve each token the loan takes from your wallet, then to send the transaction.',
     submit: 'Sign and accept',

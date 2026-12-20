@@ -633,7 +633,9 @@ export function BasketAccept() {
                     : t.legBlockedAccess(legSymbol(b.asset))}
               </p>
             ))}
-            {verdict.data.refusal === null && verdict.data.blocked.length === 0 ? (
+            {!verdict.data.gateEnabled ? (
+              <p className="muted" style={{ margin: '8px 0 0' }}>{t.accessGateOff}</p>
+            ) : verdict.data.refusal === null && verdict.data.blocked.length === 0 ? (
               <p className="muted" style={{ margin: '8px 0 0' }}>{t.accessClear}</p>
             ) : null}
           </>

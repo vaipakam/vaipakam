@@ -20,13 +20,15 @@ const LEGS = [
   { asset: B, amount: 7n, capBps: 0, minLineBps: 8_100 },
 ];
 
-function clientAnswering(answer: unknown) {
-  const calls: unknown[] = [];
+function clientAnswering(answer: unknown, gateEnabled = true) {
+  const calls: { functionName: string; args?: unknown[]; blockNumber?: bigint }[] = [];
   return {
     calls,
     client: {
-      readContract: async (req: unknown) => {
+      getBlockNumber: async () => 77n,
+      readContract: async (req: { functionName: string; args?: unknown[]; blockNumber?: bigint }) => {
         calls.push(req);
+        if (req.functionName === 'getRiskAccessGateEnabled') return gateEnabled;
         if (answer instanceof Error) throw answer;
         return answer;
       },
@@ -52,9 +54,33 @@ describe('readBasketAcceptPreview (#4537 part F)', () => {
   it('asks for exactly the signed legs, by this acceptor, and reads a clear verdict', async () => {
     const { client, calls } = clientAnswering(clear);
     const p = await readBasketAcceptPreview(client, DIAMOND, 9n, ME, LEGS);
-    expect(p).toEqual({ kind: 'verdict', powerValue: clear.powerValue, healthFactor: clear.healthFactor, refusal: null, blocked: [] });
-    expect((calls[0] as { args: unknown[] }).args).toEqual([9n, ME, LEGS]);
+    expect(p).toEqual({
+      kind: 'verdict',
+      powerValue: clear.powerValue,
+      healthFactor: clear.healthFactor,
+      refusal: null,
+      blocked: [],
+      gateEnabled: true,
+    });
+    expect(calls[0].args).toEqual([9n, ME, LEGS]);
+    // The preview and the gate's switch are read at one block.
+    expect(calls.map((c) => [c.functionName, c.blockNumber])).toEqual([
+      ['previewBasketAccept', 77n],
+      ['getRiskAccessGateEnabled', 77n],
+    ]);
     expect(basketPreviewBlocker(p)).toBeNull();
+  });
+
+  it('states a switched-off access gate rather than reading its empty blocks as a pass', async () => {
+    const { client } = clientAnswering(clear, false);
+    const p = await readBasketAcceptPreview(client, DIAMOND, 9n, ME, LEGS);
+    expect(p.kind === 'verdict' && p.gateEnabled).toBe(false);
+  });
+
+  it('reads the preview at the caller\'s block when one is given', async () => {
+    const { client, calls } = clientAnswering(clear);
+    await readBasketAcceptPreview(client, DIAMOND, 9n, ME, LEGS, 5n);
+    expect(calls.map((c) => c.blockNumber)).toEqual([5n, 5n]);
   });
 
   it('lists every leg the access gate blocks, and words the first as the single accept does', async () => {

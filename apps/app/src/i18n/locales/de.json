@@ -5088,6 +5088,7 @@
       "legBlockedTier": "{{symbol}} erfordert eine höhere Risikostufe, als Ihr Vault derzeit erlaubt. Sie können sie unter Einstellungen → Risikozugang erhöhen und dann zurückkehren.",
       "legBlockedAccess": "Die Risikozugangsregeln sperren {{symbol}} derzeit für Ihr Konto: Es ist eine dauerhafte Bestätigung nötig, die dieser Bildschirm nicht einholen kann.",
       "accessClear": "Die Zugangsprüfung für jedes Asset war für den Angebotsersteller und für Sie erfolgreich, nach dem aktuellen Stand des Netzwerks.",
+      "accessGateOff": "In diesem Netzwerk ist die Risikozugangsprüfung ausgeschaltet, daher wurde kein Asset mit der Risikostufe des Angebotserstellers oder Ihrer verglichen.",
       "approvalsNote": "Ihre Wallet bittet Sie, die Bedingungen zu signieren, dann jeden Token freizugeben, den der Kredit aus Ihrer Wallet nimmt, und dann die Transaktion zu senden.",
       "submit": "Signieren und annehmen",
       "waiting": "Prüfung, bevor sich Ihre Wallet öffnet…",

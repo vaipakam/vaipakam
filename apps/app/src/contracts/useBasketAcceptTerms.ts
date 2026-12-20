@@ -187,14 +187,16 @@ export interface BasketLegBlock {
  *
  * - `verdict`: the opening verdict (`refusal` null when the loan would open,
  *   else the first reason it would not, including the first leg below the
- *   borrower's line bound), and every leg the risk-access gate would block.
+ *   borrower's line bound), every leg the risk-access gate would block, and
+ *   whether that gate is switched on at the same block (`gateEnabled`; off,
+ *   no leg's access was checked).
  * - `refused`: the preview itself refused by name (not a basket offer, a leg
  *   the offer does not allow), so no verdict exists.
  * - `retry`: a price read ran short of gas (`PriceReadOutOfGas`), so nothing
  *   was decided. It is never shown as a verdict; read again.
  */
 export type BasketAcceptPreviewRead =
-  | { kind: 'verdict'; powerValue: bigint; healthFactor: bigint; refusal: string | null; blocked: BasketLegBlock[] }
+  | { kind: 'verdict'; powerValue: bigint; healthFactor: bigint; refusal: string | null; blocked: BasketLegBlock[]; gateEnabled: boolean }
   | { kind: 'refused'; refusal: string }
   | { kind: 'retry' };
 
@@ -232,13 +234,17 @@ export async function readBasketAcceptPreview(
     healthFactor: bigint;
     refusal: Hex;
   };
+  // The preview and the access gate's switch are read at ONE block, so a
+  // verdict of "no leg blocked" is never paired with a switch read from a
+  // different state of the network.
+  const at = blockNumber ?? (await publicClient.getBlockNumber());
   try {
     p = (await publicClient.readContract({
       address: diamond,
       abi: DIAMOND_ABI_VIEM,
       functionName: 'previewBasketAccept',
       args: [offerId, acceptor, legs.map((l) => ({ asset: l.asset, amount: l.amount, capBps: l.capBps, minLineBps: l.minLineBps }))],
-      ...(blockNumber !== undefined ? { blockNumber } : {}),
+      blockNumber: at,
     })) as typeof p;
   } catch (e) {
     const name = revertName(e);
@@ -248,6 +254,17 @@ export async function readBasketAcceptPreview(
     const raw = (reverted.raw ?? reverted.signature) as Hex | undefined;
     return { kind: 'refused', refusal: raw ? refusalText(raw) : copy.errors.txFailed };
   }
+  // With the gate switched off the preview checks no leg's access and
+  // reports every leg clear, so a clear verdict says nothing about access:
+  // the screen states the switch instead (a read failure fails closed).
+  const gateEnabled = Boolean(
+    await publicClient.readContract({
+      address: diamond,
+      abi: DIAMOND_ABI_VIEM,
+      functionName: 'getRiskAccessGateEnabled',
+      blockNumber: at,
+    }),
+  );
   const blocked: BasketLegBlock[] = [];
   p.assets.forEach((asset, i) => {
     const holder = Number(p.holderBlock[i] ?? 0);
@@ -260,6 +277,7 @@ export async function readBasketAcceptPreview(
     healthFactor: p.healthFactor,
     refusal: p.refusal && p.refusal !== '0x' ? refusalText(p.refusal) : null,
     blocked,
+    gateEnabled,
   };
 }
 

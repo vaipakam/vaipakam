@@ -5088,6 +5088,7 @@
       "legBlockedTier": "{{symbol}} demande un niveau de risque plus élevé que ce que votre vault autorise pour le moment. Vous pouvez l’augmenter dans Paramètres → Accès au risque, puis revenir.",
       "legBlockedAccess": "Les règles d’accès au risque bloquent {{symbol}} pour votre compte pour le moment : il faut une confirmation permanente que cet écran ne peut pas recueillir.",
       "accessClear": "La vérification d’accès de chaque actif a réussi pour le créateur de l’offre et pour vous, en l’état actuel du réseau.",
+      "accessGateOff": "Ce réseau a désactivé la vérification d’accès par risque : aucun actif n’a donc été vérifié par rapport au niveau de risque du créateur de l’offre ni au vôtre.",
       "approvalsNote": "Votre portefeuille vous demande de signer les conditions, puis d’approuver chaque jeton que le prêt prend dans votre portefeuille, puis d’envoyer la transaction.",
       "submit": "Signer et accepter",
       "waiting": "Vérification avant l’ouverture de votre portefeuille…",
