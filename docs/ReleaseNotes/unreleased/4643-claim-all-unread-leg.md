@@ -1,4 +1,4 @@
-## App — Claim-All never counts an unread leg (PR #TBD)
+## App — Claim-All never counts an unread leg (PR #4774)
 
 The Claim-All card batches loan claims with two other legs: pending
 interaction rewards and free vault VPFI. If one of those reads failed, the
