@@ -1075,7 +1075,7 @@ summary svg {
 .endDate .input {
   margin-bottom: 4px;
 }
-.endDate .between button {
+.endDate > .between button {
   min-height: 24px;
   padding: 0;
   border: none;
@@ -1340,6 +1340,34 @@ dialog .switch {
 .automation .switch {
   flex-wrap: wrap;
 }
+@media (max-width: 390px) {
+  .automation .switch {
+    gap: 2px;
+  }
+  .automation .switch button {
+    padding-inline: 3px;
+    font-size: 13px;
+  }
+}
+@media (max-width: 380px) {
+  .keeperChecks .between {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .automation .keeperChecks .between span {
+    margin-left: 0;
+  }
+}
+.automation .panel:not(.pad) {
+  padding: clamp(14px, 4vw, 20px);
+}
+.keeperChecks .between {
+  gap: 4px 12px;
+}
+.keeperChecks .between span {
+  color: var(--muted);
+  margin-left: auto;
+}
 .automation .panel {
   display: grid;
   gap: 14px;
@@ -1367,6 +1395,10 @@ dialog .switch {
   margin: 6px 0;
 }
 
+.pairs,
+.portfolioPanel {
+  overflow: clip;
+}
 .portfolioPanel {
   --inset: clamp(14px, 2vw, 22px);
   margin: 14px 0;
@@ -1382,9 +1414,12 @@ dialog .switch {
 }
 .portfolioPanel > summary {
   padding: 16px var(--inset);
-  border-radius: inherit;
+  border-radius: 15px;
   list-style: none;
   font-size: 16px;
+}
+.portfolioPanel[open] > summary {
+  border-radius: 15px 15px 0 0;
 }
 .portfolioPanel > summary:hover {
   background: var(--wash);
@@ -1735,18 +1770,11 @@ dialog .switch {
 .marketWallet {
   padding: 16px 20px;
 }
-.bookTop label,
+.bookTop .aprTrigger,
 .capacityNote,
 .marketWallet a,
 .fillChoice small {
   font-size: 13px;
-}
-.bookTop select {
-  background: var(--input);
-  color: var(--ink);
-  padding: 6px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
 }
 .marketWallet {
   margin-top: 16px;
@@ -1920,4 +1948,128 @@ dialog .switch {
   color: var(--green);
   overflow-wrap: anywhere;
   font-size: 18px;
+}
+
+.dateLabel {
+  font-size: 13px;
+  color: var(--muted);
+}
+.dateTrigger,
+.aprTrigger {
+  background: var(--input);
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+.dateTrigger {
+  width: 100%;
+  justify-content: flex-start;
+  font-size: 16px;
+}
+.dateTrigger small {
+  margin-left: auto;
+}
+.dateTrigger svg,
+.aprTrigger strong,
+.aprTrigger svg:first-child {
+  color: var(--green);
+}
+.aprTrigger {
+  gap: 7px;
+  padding: 7px 10px;
+}
+.dateTrigger:hover,
+.aprTrigger:hover {
+  border-color: var(--green);
+}
+.monthNav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 18px 0 12px;
+}
+.monthDays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px 2px;
+  text-align: center;
+  margin-bottom: 12px;
+}
+.monthDays button {
+  padding: 0;
+  min-width: 0;
+  background: var(--input);
+  border-color: transparent;
+}
+.monthDays button:disabled {
+  background: transparent;
+  opacity: 0.38;
+}
+.monthDays button:enabled:hover,
+.aprChoices button:hover {
+  border-color: var(--green);
+}
+.monthDays [aria-pressed='true'],
+.aprChoices [aria-pressed='true'] {
+  color: var(--green);
+  background: var(--tint);
+  border-color: var(--green);
+}
+.aprChoices {
+  display: grid;
+  gap: 8px;
+}
+.aprChoices button {
+  justify-content: space-between;
+  min-height: 46px;
+}
+@media (max-width: 640px) {
+  dialog {
+    padding: 16px;
+  }
+  dialog > .between:first-child {
+    flex-wrap: nowrap;
+  }
+  dialog > .between:first-child h2 {
+    font-size: 20px;
+  }
+  .loanHistory,
+  .loanHistory tbody {
+    display: block;
+  }
+  .loanHistory thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .loanHistory tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    padding: 14px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .loanHistory tr + tr {
+    border-top: 1px solid var(--line);
+  }
+  .loanHistory td {
+    padding: 0;
+    border: 0;
+  }
+  .loanHistory td:first-child,
+  .loanHistory td:last-child {
+    grid-column: 1/-1;
+  }
+  .loanHistory td::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .loanHistory td:last-child::before {
+    display: inline;
+    margin-right: 8px;
+  }
 }

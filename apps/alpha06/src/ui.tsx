@@ -84,7 +84,7 @@ export function Dialog({ title, close, children }: { title: string; close?: () =
     >
       <div className="between">
         <h2>{title}</h2>
-        <button className="icon" aria-label="Close" disabled={!close} onClick={close}>
+        <button type="button" className="icon" aria-label="Close" disabled={!close} onClick={close}>
           <X />
         </button>
       </div>
@@ -123,7 +123,7 @@ export function History({ loans }: { loans: Loan[] }) {
       size={6}
       render={(slice) => (
         <div className="scroll">
-          <table>
+          <table className="loanHistory">
             <thead>
               <tr>
                 <th>Market</th>
@@ -142,11 +142,13 @@ export function History({ loans }: { loans: Loan[] }) {
                       <Identity pair={pairs.find((x) => x.id === l.pair)!} />
                     </a>
                   </td>
-                  <td>{l.initPrincipal ? number(units(BigInt(l.initPrincipal))) : 'Unknown'}</td>
-                  <td>{l.initRateBps == null ? 'Unknown' : pct(l.initRateBps)}</td>
-                  <td>{l.initDurationDays ? l.initDurationDays + 'd' : 'Unknown'}</td>
-                  <td>{new Date(l.startTime * 1000).toLocaleDateString()}</td>
-                  <td>
+                  <td data-label="Opening amount">
+                    {l.initPrincipal ? number(units(BigInt(l.initPrincipal))) : 'Unknown'}
+                  </td>
+                  <td data-label="APR">{l.initRateBps == null ? 'Unknown' : pct(l.initRateBps)}</td>
+                  <td data-label="Term">{l.initDurationDays ? l.initDurationDays + 'd' : 'Unknown'}</td>
+                  <td data-label="Opened">{new Date(l.startTime * 1000).toLocaleDateString()}</td>
+                  <td data-label="Status">
                     #{l.loanId} · {l.status}
                   </td>
                 </tr>

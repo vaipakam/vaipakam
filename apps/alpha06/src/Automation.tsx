@@ -609,7 +609,7 @@ function KeeperScans({ borrower }: { borrower: boolean }) {
     }
   }, [])
   return (
-    <section className="panel">
+    <section className="panel keeperChecks">
       <strong>Keeper checks</strong>
       {steps
         .filter((step) => borrower || step === 'extend')

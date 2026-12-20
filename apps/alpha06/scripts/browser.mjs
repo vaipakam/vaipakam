@@ -51,12 +51,15 @@ export async function visit(
       if (u.origin !== origin) return route.abort()
       if (u.pathname === '/api/market') {
         if (offline) return route.fulfill({ status: 503 })
-        const offers = orders.map((o) => ({
+        const assets = {
           chainId: 84532,
           lendingAsset: '0x757e1Bc32f82fBd172a7ACC800dC0f6A2a4f7B14',
           collateralAsset: '0x4200000000000000000000000000000000000006',
           assetType: 0,
           collateralAssetType: 0,
+        }
+        const offers = orders.map((o) => ({
+          ...assets,
           offerId: o.id,
           creator: o.owner,
           status: 'active',
@@ -73,7 +76,22 @@ export async function visit(
           allowsPartialRepay: true,
           useFullTermInterest: false,
         }))
-        return route.fulfill({ json: { offers, loans: [], time: now } })
+        const loans =
+          stage === 'atomic'
+            ? [
+                {
+                  ...assets,
+                  loanId: 902,
+                  startTime: now / 1000 - 3600,
+                  status: 'active',
+                  initPrincipal: '1000000000000000000',
+                  initRateBps: 425,
+                  initDurationDays: 30,
+                },
+                { ...assets, loanId: 901, startTime: now / 1000 - 7200, status: 'repaid' },
+              ]
+            : []
+        return route.fulfill({ json: { offers, loans, time: now } })
       }
       if (!/^\/(?:assets\/[\w.-]+\.(?:js|css)|(?:mark|icon-dark|logo-light|logo-dark)\.svg)?$/.test(u.pathname))
         return route.abort()
@@ -132,7 +150,13 @@ export async function visit(
       }
     })
     const fill = async (amount, collateral, apr = '6') => {
-      await ticket.locator('input[type=date]').fill(new Date(now + 3 * 86400000).toISOString().slice(0, 10))
+      const iso = (n) => new Date(now + n * 86400000).toISOString().slice(0, 10)
+      await ticket.locator('.dateTrigger').click()
+      await dialog.locator('.monthDays').waitFor()
+      if (await btn(iso(0), dialog).count()) assert.ok(await btn(iso(0), dialog).isDisabled())
+      if (!(await btn(iso(3), dialog).count())) await click('Next month', dialog)
+      await click(iso(3), dialog)
+      await dialog.waitFor({ state: 'hidden' })
       const boxes = ticket.getByPlaceholder('0.00')
       for (const [i, value] of [amount, collateral, apr].entries()) await boxes.nth(i).fill(value)
     }
@@ -185,7 +209,27 @@ export async function visit(
         assert.equal(tx.length, 1)
       },
       async reserves() {
+        await mobile()
+        for (const lookup of await page.locator('.portfolioLookups summary').all()) {
+          await lookup.click()
+          const corners = await lookup.evaluate((el) => getComputedStyle(el).borderTopLeftRadius)
+          assert.ok(parseFloat(corners) > 0)
+          await lookup.click()
+        }
         await click('Automate', loanRow())
+        const checks = dialog.locator('.keeperChecks')
+        await checks.waitFor()
+        assert.ok(
+          await checks.evaluate(
+            (el) => parseFloat(getComputedStyle(el).paddingLeft) >= 14 && el.scrollWidth <= el.clientWidth,
+          ),
+        )
+        await page.setViewportSize({ width: 320, height: 844 })
+        const tabs = dialog.locator('.switch').first().getByRole('button')
+        assert.equal(await tabs.count(), 3)
+        assert.equal(await tabs.evaluateAll((buttons) => new Set(buttons.map((b) => b.offsetTop)).size), 1)
+        await width()
+        await mobile()
         await click('Reserves', dialog)
         const amount = dialog.locator('input[inputmode=decimal]')
         await amount.fill('10000')
@@ -470,8 +514,50 @@ export async function visit(
         await page.getByLabel('Order side').selectOption({ index: 1 })
         await link('markets')
         await link(market)
-        for (const name of ['Rates', 'Loan history', 'Risk', 'Orders', 'Order book'])
-          await click(name, page.locator('.marketTabs'))
+        const tab = (name) => click(name, page.locator('.marketTabs'))
+        await tab('Rates')
+        await tab('Loan history')
+        const rows = page.locator('.loanHistory tbody tr')
+        await rows.nth(1).waitFor()
+        const viewport = page.viewportSize()
+        for (const size of [320, 390]) {
+          await page.setViewportSize({ width: size, height: 844 })
+          await click('Switch theme')
+          await width()
+          assert.equal(await rows.count(), 2)
+          for (const row of await rows.all()) {
+            const fields = row.locator('td')
+            assert.equal(await fields.count(), 6)
+            assert.ok(
+              await fields.evaluateAll((cells) =>
+                cells.every((cell) => {
+                  const rect = cell.getBoundingClientRect()
+                  const scroll = cell.closest('.scroll')
+                  return (
+                    rect.width > 0 &&
+                    rect.height > 0 &&
+                    rect.left >= 0 &&
+                    rect.right <= innerWidth &&
+                    cell.innerText.trim() &&
+                    cell.scrollWidth <= cell.clientWidth + 1 &&
+                    scroll.scrollWidth <= scroll.clientWidth + 1
+                  )
+                }),
+              ),
+            )
+          }
+          assert.equal(await rows.first().locator('[data-label="Term"]').innerText(), '30d')
+          assert.equal(await rows.last().getByText('Unknown', { exact: true }).count(), 3)
+        }
+        await page.setViewportSize(viewport)
+        for (const name of ['Risk', 'Orders', 'Order book']) await tab(name)
+        const grouping = page.locator('.aprTrigger')
+        await grouping.click()
+        await close()
+        assert.match(await grouping.innerText(), /0.01%/)
+        await grouping.click()
+        await click('0.25%', dialog)
+        assert.match(await grouping.innerText(), /0.25%/)
         await click('Check recent orders')
         await see(/Checked .*market orders/)
         await click('Borrow', ticket)
