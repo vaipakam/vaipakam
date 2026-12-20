@@ -19,7 +19,12 @@ test('only recent verified receipts trigger a bounded scan with server-derived h
   const lookup = async () => ({ number: 21n, timestamp: BigInt(Math.floor(Date.now() / 1000)) });
   expect((await requestRefresh(req, env, async () => undefined)).status).toBe(400);
   expect((await requestRefresh(req, env, async () => ({ number: 1n, timestamp: 1n }))).status).toBe(400);
-  expect((await requestRefresh(req, { ...env, RECEIPT_REPLAY: undefined }, lookup)).status).toBe(429);
+  expect((await requestRefresh(req, { ...env, RECEIPT_REPLAY: undefined }, lookup)).status).toBe(503);
+  const exhausted = { limit: async () => ({ success: false }) };
+  for (const name of ['RECEIPT_RATELIMIT', 'RECEIPT_REPLAY']) {
+    expect((await requestRefresh(req, { ...env, [name]: exhausted }, lookup)).status).toBe(429);
+    expect((await requestRefresh(req, { ...env, [name]: undefined }, lookup)).status).toBe(503);
+  }
   expect(fetch).not.toHaveBeenCalled();
   expect((await requestRefresh(req, env, lookup)).status).toBe(202);
   expect(JSON.parse(String(fetch.mock.calls[0][1].body))).toEqual({ chainId: 84532, targetBlock: '21' });

@@ -1,6 +1,6 @@
 import { createPublicClient, http, type Hex } from 'viem';
 import { getDeployment } from '@vaipakam/contracts/deployments';
-import { takeCallerSlot } from '@vaipakam/lib/rateLimit';
+import { takeCallerSlot, takeSlot, slotRefusalStatus } from '@vaipakam/lib/rateLimit';
 import { isDoIngestEnabled, readSecret, type WorkerEnv } from './env';
 
 const chainId = 84532;
@@ -40,18 +40,18 @@ export async function requestRefresh(req: Request, env: WorkerEnv, lookup = veri
   const ns = env.CHAIN_INGEST_DO;
   if (!ns || !isDoIngestEnabled(env)) return reply(503);
   try {
-    if (
-      (await takeCallerSlot(req, env.RECEIPT_RATELIMIT)) !== 'taken' ||
-      !(await env.RECEIPT_RATELIMIT?.limit({ key: 'refresh-total' }))?.success
-    )
-      return reply(429);
+    const caller = slotRefusalStatus(await takeCallerSlot(req, env.RECEIPT_RATELIMIT));
+    if (caller) return reply(caller.status);
+    const total = slotRefusalStatus(await takeSlot(env.RECEIPT_RATELIMIT, 'refresh-total'));
+    if (total) return reply(total.status);
     const url = await readSecret('RPC_BASE_SEPOLIA', env.RPC_BASE_SEPOLIA);
     if (!url) return reply(503);
     const block = await lookup(url, hash);
     if (!block) return reply(400);
     const age = BigInt(Math.floor(Date.now() / 1000)) - block.timestamp;
     if (age < -5n || age > 180n) return reply(400);
-    if (!(await env.RECEIPT_REPLAY?.limit({ key: hash }))?.success) return reply(429);
+    const replay = slotRefusalStatus(await takeSlot(env.RECEIPT_REPLAY, hash));
+    if (replay) return reply(replay.status);
     const stub = ns.get(ns.idFromName(String(chainId)));
     const queued = await stub.fetch('https://chain-ingest-do/trigger', {
       method: 'POST',
