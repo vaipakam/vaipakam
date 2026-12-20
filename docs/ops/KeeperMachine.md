@@ -739,8 +739,8 @@ journalctl -u vaipakam-keeper -f
    `TIER_EXCLUSION_REFRESH_ENABLED`, its reward-entry index compaction step
    `REWARD_INDEX_COMPACT_ENABLED`, its sanctions-flag refresh step
    `SANCTIONS_FLAG_REFRESH_ENABLED`, and its pledge record step's alert and
-   count `PLEDGE_SHORT_ALERT_ENABLED` and `PLEDGE_COUNT_ENABLED` (#4399); none
-   of them has a cadence of its own),
+   count `PLEDGE_SHORT_ALERT_ENABLED` and `PLEDGE_COUNT_ENABLED` (#4399), and
+   its collection run step `CLAIM_RUN_ENABLED` (#4738); none of them has a cadence of its own),
    `MATCH_AVAILABILITY_ENABLED` (the liquidator's read-only internal match
    availability record and its weekly report, #4142, no cadence of its own),
    `PREPAY_AUTO_LIST_ENABLED` (`prepayAutoList`, every minute),
