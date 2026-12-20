@@ -4053,6 +4053,7 @@ export const copy = {
       BasketDefaulted: B('A basket-backed loan passed its grace period and was closed by selling collateral.'),
       BasketReduced: B('A basket-backed loan below a health of 1 was reduced by selling some collateral; it stays open.'),
       BasketReduceSettled: B('The sale that reduced a basket-backed loan paid part of its debt; the loan stays open.'),
+      BasketRepaySettled: B('The borrower sold collateral from a basket-backed loan to repay all or part of it.'),
       LoanPreclosedDirect: B('The borrower closed a loan early.'),
       LoanRefinanced: B('A loan was refinanced onto new terms.'),
       LoanRepaid: B('A loan was repaid.'),

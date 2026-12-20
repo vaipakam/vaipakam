@@ -3113,6 +3113,7 @@
         "BasketDefaulted": "篮子贷款已违约",
         "BasketReduced": "篮子贷款已通过清算减少",
         "BasketReduceSettled": "篮子贷款减少已结算",
+        "BasketRepaySettled": "以出售抵押品偿还篮子贷款",
         "LoanSaleListingTornDown": "贷款出售挂单已移除",
         "LoanStatusChanged": "贷款状态已更新",
         "NotificationFeeBilled": "已收取通知费",

@@ -223,7 +223,9 @@ abstract contract DiamondFacetNames {
     ///      borrower's basket offer from a basket slot, #4537 A3d-2).
     ///      174 → 176 with `BasketOpenSaleFacet` and `BasketOpenStepFacet`
     ///      (the basket steps that leave the loan open, #4537 part C3).
-    function cutFacetNames() internal pure returns (string[176] memory) {
+    ///      176 → 177 with `BasketHolderStepFacet` (the basket steps the
+    ///      holder chooses, #4537 part C3b).
+    function cutFacetNames() internal pure returns (string[177] memory) {
         return [
             "AccessControlFacet",
             "AddCollateralFacet",
@@ -263,6 +265,7 @@ abstract contract DiamondFacetNames {
             "BasketSlotMatchFacet",
             "BasketOpenSaleFacet",
             "BasketOpenStepFacet",
+            "BasketHolderStepFacet",
             "MetricsDashboardFacet",
             "MetricsFacet",
             "OfferAcceptFacet",

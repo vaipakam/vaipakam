@@ -3113,6 +3113,7 @@
         "BasketDefaulted": "Korb-Kredit ausgefallen",
         "BasketReduced": "Korb-Kredit durch Liquidation verringert",
         "BasketReduceSettled": "Verringerung des Korb-Kredits abgerechnet",
+        "BasketRepaySettled": "Rückzahlung des Korb-Kredits aus einem Sicherheitenverkauf",
         "LoanSaleListingTornDown": "Verkaufsangebot des Kredits entfernt",
         "LoanStatusChanged": "Kreditstatus aktualisiert",
         "NotificationFeeBilled": "Benachrichtigungsgebühr berechnet",

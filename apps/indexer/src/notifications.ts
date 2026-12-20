@@ -155,6 +155,13 @@ export const EVENT_NOTIF_MAP: Readonly<Record<string, NotifMapping>> = {
   // indexer projects both to 'defaulted', so the terminal-status gate passes.
   BasketLiquidated: { kind: 'loan_defaulted', recipients: 'both' },
   BasketDefaulted: { kind: 'loan_defaulted', recipients: 'both' },
+  // #4537 C3b — the holder's swap-to-repay on a basket loan. One event for
+  // both forms, told apart by `kind` in {@link NOTIF_ARG_VARIANTS}: this entry
+  // is the full form (kind 4: the loan closes Active → Repaid with no
+  // LoanRepaid / SwapToRepayExecuted companion; the indexer projects it to
+  // 'repaid'); the partial form (kind 5) is a `partial_repay` row to the
+  // lender, like SwapToRepayPartialExecuted.
+  BasketRepaySettled: { kind: 'loan_repaid', recipients: 'both' },
   // Terminal repayment close-outs that flip the loan to Repaid inline and
   // emit ONLY their own event (dedicated indexer branches, verified: no
   // LoanRepaid companion in PrecloseFacet / RefinanceFacet /
@@ -503,6 +510,33 @@ export interface NotifRow {
  * `materializeNotifications` does the D1 read that feeds `partiesByLoan`
  * and the writes.
  */
+/** `BasketRepaySettled.kind` (`LibBasketSale.KIND_SWAP_TO_REPAY_*`). */
+const BASKET_HOLDER_FULL = 4;
+const BASKET_HOLDER_PARTIAL = 5;
+
+/**
+ * Events whose row depends on an argument, not only on the event: the
+ * variant returns the row's mapping for this log, or null for no row. Each
+ * key is also in {@link EVENT_NOTIF_MAP} (the coverage guardrail reads that
+ * map), whose entry is the variant's main form.
+ */
+export const NOTIF_ARG_VARIANTS: Readonly<
+  Record<string, (args: Record<string, unknown>) => NotifMapping | null>
+> = {
+  BasketRepaySettled: (args) => {
+    const kind = Number(args.kind);
+    if (kind === BASKET_HOLDER_FULL) return EVENT_NOTIF_MAP.BasketRepaySettled;
+    if (kind === BASKET_HOLDER_PARTIAL) return { kind: 'partial_repay', recipients: 'lender' };
+    return null;
+  },
+};
+
+/** The row mapping for one log, or undefined/null for no row. */
+function notifMappingOf(log: NotifSourceLog): NotifMapping | null | undefined {
+  const variant = NOTIF_ARG_VARIANTS[log.eventName];
+  return variant ? variant(log.args) : EVENT_NOTIF_MAP[log.eventName];
+}
+
 export function planNotifications(
   chainId: number,
   logs: NotifSourceLog[],
@@ -513,7 +547,7 @@ export function planNotifications(
   const rows: NotifRow[] = [];
   const openedDetails = loanOpenedDetailsByLoan(logs);
   for (const log of logs) {
-    const mapping = EVENT_NOTIF_MAP[log.eventName];
+    const mapping = notifMappingOf(log);
     if (!mapping) continue;
     // #3719 — a loan opening carries its true terms, from the chain's own
     // events, so the platform tells both parties what was opened whichever

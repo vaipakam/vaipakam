@@ -19,13 +19,20 @@ interface IBasketSaleEvents {
     ///         on to another leg in its place; nothing moved.
     error BasketLegSaleFailed(uint256 loanId, address asset);
 
+    /// @notice The legs cannot raise `need` of the lending asset on a step
+    ///         the borrower-position holder chose, each at the holder's price
+    ///         bound: `raised` is what the plan's floors (before the sale) or
+    ///         the sales (after them) came to. Nothing moved.
+    error BasketHolderSaleShort(uint256 loanId, uint256 need, uint256 raised);
+
     /// @notice One leg of a basket was sold: `amountSold` of `asset` left
     ///         `vault` (the stored borrower's vault, which a sale first brings
     ///         to the borrower position's current holder) and raised
     ///         `proceeds` of the lending asset, measured on the Diamond,
     ///         under the leg's own floor `floorBps`.
-    /// @param kind The step (`ForcedSaleFacet.ForcedSaleKind`, or one of the
-    ///             basket open-step kinds from `BasketOpenSaleFacet`).
+    /// @param kind The step: `ForcedSaleFacet.ForcedSaleKind` (0 to 3), or a
+    ///             holder's step from `BasketOpenSaleFacet` (4 swap-to-repay
+    ///             full, 5 swap-to-repay partial).
     /// @custom:event-category informational/liquidation
     event BasketLegSold(
         uint256 indexed loanId,
@@ -62,6 +69,37 @@ interface IBasketSaleEvents {
         uint256 keeperBonus,
         uint256 borrowerExtra,
         address indexed keeper,
+        address indexed holder
+    );
+
+    /// @notice A step the borrower-position holder chose repaid a basket loan
+    ///         from the sale of its legs (`kind` 4: the whole debt, the loan
+    ///         closed and the unsold legs returned in kind; 5: part of it,
+    ///         the loan open). Every unit of `proceeds` is stated:
+    ///         `lenderPaid` (the principal retired plus the lender side's part
+    ///         of the interest, held for the lender position) plus
+    ///         `treasuryShare` (the treasury's part of the interest) plus
+    ///         `borrowerSurplus` (held for the borrower position on the loan's
+    ///         surplus row). Nothing is paid to a wallet.
+    /// @param loanId          The loan.
+    /// @param kind            The step (4 or 5).
+    /// @param proceeds        What the leg sales raised, measured.
+    /// @param principalPaid   The principal retired.
+    /// @param interestPaid    The interest and late fee paid.
+    /// @param lenderPaid      Held for the lender position.
+    /// @param treasuryShare   To the treasury.
+    /// @param borrowerSurplus Held for the borrower position.
+    /// @param holder          The borrower position's holder who ran it.
+    /// @custom:event-category state-change/loan-mutation
+    event BasketRepaySettled(
+        uint256 indexed loanId,
+        uint8 kind,
+        uint256 proceeds,
+        uint256 principalPaid,
+        uint256 interestPaid,
+        uint256 lenderPaid,
+        uint256 treasuryShare,
+        uint256 borrowerSurplus,
         address indexed holder
     );
 }

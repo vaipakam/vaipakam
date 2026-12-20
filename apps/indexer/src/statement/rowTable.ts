@@ -416,6 +416,9 @@ const ONE_FIGURE_SETTLEMENTS = [
   'RefinancePayoffSettled',
 ] as const;
 
+/** `BasketRepaySettled.kind` of the full form (`LibBasketSale.KIND_SWAP_TO_REPAY_FULL`). */
+const BASKET_HOLDER_FULL = 4;
+
 const isTrue = (v: unknown) => v === true || v === 'true';
 
 /**
@@ -443,7 +446,7 @@ const isTerminalSale = (e: { name: string; args: Args }) =>
 const terminalForcedSale = (tx: TxScope) => tx.events.some(isTerminalSale);
 
 /** The richer statements of one interest payment, which take precedence over `LoanInterestPaid`. */
-const RICHER_INTEREST = ['LoanSettlementBreakdown', 'InterestPaymentBooked'] as const;
+const RICHER_INTEREST = ['LoanSettlementBreakdown', 'InterestPaymentBooked', 'BasketRepaySettled'] as const;
 
 /**
  * Which of a transaction's LoanInterestPaid events a richer statement of the
@@ -498,6 +501,9 @@ export function interestPairs(tx: TxScope): Map<number, number> {
   tx.events.forEach((e, by) => {
     if (e.name === 'LoanSettlementBreakdown') claimBy(by, num(e.args.interest) + num(e.args.lateFee));
     else if (e.name === 'InterestPaymentBooked') claimBy(by, num(e.args.recovered));
+    // #4537 C3b — the holder's basket swap-to-repay states its interest
+    // (late fee included) and the treasury share of it.
+    else if (e.name === 'BasketRepaySettled') claimBy(by, num(e.args.interestPaid));
     else if (
       (ONE_FIGURE_SETTLEMENTS as readonly string[]).includes(e.name) ||
       isTerminalSale(e)
@@ -574,6 +580,8 @@ export function sellerPaymentsOf(tx: TxScope): number[] {
 function isTerminalStatement(e: { name: string; args: Args }): boolean {
   if (e.name === 'LoanSettlementBreakdown') return true;
   if (e.name === 'ForcedSaleSettled' || e.name === 'BasketSaleSettled') return isTerminalSale(e);
+  // #4537 C3b — the basket swap-to-repay's full form closes the loan.
+  if (e.name === 'BasketRepaySettled') return Number(e.args.kind) === BASKET_HOLDER_FULL;
   return (ONE_FIGURE_SETTLEMENTS as readonly string[]).includes(e.name);
 }
 
@@ -622,6 +630,8 @@ const INTEREST_PAYMENT_ENDS = new Set<string>([
   // basket reduce pays its interest through the seller-first payout.
   'BasketSaleSettled',
   'BasketReduceSettled',
+  // #4537 C3b — the holder's basket swap-to-repay, either form.
+  'BasketRepaySettled',
   // A partial liquidation, an auto-extension and an offset completion each
   // pay interest through the same seller-first payout, then state themselves.
   'LoanPartiallyLiquidated',
@@ -1341,6 +1351,56 @@ export const ROW_RULES: readonly RowRule[] = [
     amount: { arg: 'keeperBonus' },
     asset: { loan: 'principal' },
     legs: [{ party: { arg: 'keeper' }, direction: 'in', kind: 'Keeper bonus received', side: null }],
+  },
+  // #4537 C3b — the holder's own swap-to-repay on a basket loan, full (kind
+  // 4, the loan closes) or partial (kind 5, it stays open). The legs sold are
+  // BasketLegSold rows; this event states the whole division of the proceeds:
+  // principal + interest (late fee included) + extra = proceeds, and the
+  // lender's part is principal + interest less the treasury share. Nothing is
+  // paid to a wallet: the lender's part and the extra are held in vaults for
+  // the two positions.
+  {
+    id: 'BasketRepaySettled.principalPaid',
+    event: 'BasketRepaySettled',
+    amount: { arg: 'principalPaid' },
+    asset: { loan: 'principal' },
+    legs: [
+      { party: { holder: 'borrower' }, direction: 'out', kind: 'Principal repaid', side: 'borrower' },
+      { party: { holder: 'lender' }, direction: 'in', kind: 'Principal returned', side: 'lender' },
+    ],
+  },
+  {
+    id: 'BasketRepaySettled.interestPaid',
+    event: 'BasketRepaySettled',
+    amount: { arg: 'interestPaid' },
+    asset: { loan: 'principal' },
+    legs: [
+      { party: { holder: 'borrower' }, direction: 'out', kind: 'Interest paid', side: 'borrower', note: 'Includes any late fee.' },
+      {
+        party: { holder: 'lender' },
+        direction: 'in',
+        kind: 'Interest received',
+        side: 'lender',
+        fee: { arg: 'treasuryShare' },
+        lessSellers: true,
+        note: 'Includes any late fee; the fee is the treasury share of the interest and the late fee together.',
+      },
+    ],
+  },
+  {
+    id: 'BasketRepaySettled.borrowerSurplus',
+    event: 'BasketRepaySettled',
+    amount: { arg: 'borrowerSurplus' },
+    asset: { loan: 'principal' },
+    legs: [
+      {
+        party: { holder: 'borrower' },
+        direction: 'in',
+        kind: 'Extra returned',
+        side: 'borrower',
+        note: 'What the sale brought beyond the principal and interest it paid, held in your vault for the borrower position.',
+      },
+    ],
   },
 
   // The discounted liquidation: the liquidator pays the debt for the collateral.

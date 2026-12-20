@@ -3113,6 +3113,7 @@
         "BasketDefaulted": "Prêt panier en défaut",
         "BasketReduced": "Prêt panier réduit par une liquidation",
         "BasketReduceSettled": "Réduction du prêt panier réglée",
+        "BasketRepaySettled": "Remboursement du prêt panier par une vente de la garantie",
         "LoanSaleListingTornDown": "Annonce de vente du prêt retirée",
         "LoanStatusChanged": "Statut du prêt mis à jour",
         "NotificationFeeBilled": "Frais de notification prélevés",

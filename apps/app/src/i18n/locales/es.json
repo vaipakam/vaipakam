@@ -3113,6 +3113,7 @@
         "BasketDefaulted": "Préstamo de cesta en impago",
         "BasketReduced": "Préstamo de cesta reducido por una liquidación",
         "BasketReduceSettled": "Reducción del préstamo de cesta liquidada",
+        "BasketRepaySettled": "Pago del préstamo de cesta con una venta de la garantía",
         "LoanSaleListingTornDown": "Anuncio de venta del préstamo retirado",
         "LoanStatusChanged": "Estado del préstamo actualizado",
         "NotificationFeeBilled": "Comisión de notificación cobrada",

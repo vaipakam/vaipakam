@@ -3113,6 +3113,7 @@
         "BasketDefaulted": "바스켓 대출 채무불이행",
         "BasketReduced": "청산으로 바스켓 대출이 축소됨",
         "BasketReduceSettled": "바스켓 대출 축소가 정산됨",
+        "BasketRepaySettled": "담보 매도로 바스켓 대출 상환",
         "LoanSaleListingTornDown": "대출 매각 등록 제거됨",
         "LoanStatusChanged": "대출 상태 업데이트됨",
         "NotificationFeeBilled": "알림 수수료 청구됨",

@@ -3113,6 +3113,7 @@
         "BasketDefaulted": "バスケットローンが債務不履行になりました",
         "BasketReduced": "清算でバスケットローンを縮小",
         "BasketReduceSettled": "バスケットローンの縮小を決済",
+        "BasketRepaySettled": "担保の売却によるバスケットローンの返済",
         "LoanSaleListingTornDown": "ローン売却の出品を削除",
         "LoanStatusChanged": "ローンの状態を更新",
         "NotificationFeeBilled": "通知手数料を請求",

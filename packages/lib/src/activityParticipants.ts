@@ -140,6 +140,9 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   // #4537 C2b — who ran the basket reduce (paid the reward).
   ['BasketReduced', ['liquidator']],
   ['BasketReduceSettled', ['keeper']],
+  // #4537 C3b — the borrower position holder who ran their own swap-to-repay
+  // on a basket loan (full or partial).
+  ['BasketRepaySettled', ['holder']],
   // `recipient` receives the seized collateral, at the liquidator's choice.
   ['LiquidationDiscounted', ['liquidator', 'recipient']],
   ['NotificationFeeBilled', ['payer']],
