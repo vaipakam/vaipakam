@@ -14,7 +14,7 @@ function affected(recent: ReturnType<typeof confirmations> | undefined, feed?: F
 export function useWalletMarket(account: Address | undefined, feed: Feed | undefined) {
   const selectedProvider = useWalletProvider()
   const recent = useSyncExternalStore(subscribe, () => (account ? confirmations(account) : undefined))
-  const [result, set] = useState<{ recent: typeof recent; feed: typeof feed; data?: Snapshot; failed?: boolean }>()
+  const [result, set] = useState<{ owner: typeof account; provider: typeof selectedProvider; recent: typeof recent; feed: typeof feed; data?: Snapshot; failed?: boolean }>()
   useEffect(() => {
     if (!account) return
     let live = true,
@@ -34,9 +34,9 @@ export function useWalletMarket(account: Address | undefined, feed: Feed | undef
         if (!selectedProvider || !live) throw Error()
         const data = await marketSnapshot(account, selectedProvider, changes)
         if (data.block < (feed?.preview?.minimum ?? 0n)) throw Error('Wallet is behind recent changes')
-        if (live) set({ recent, feed, data })
+        if (live) set({ owner: account, provider: selectedProvider, recent, feed, data })
       } catch {
-        if (live) set({ recent, feed, failed: true })
+        if (live) set({ owner: account, provider: selectedProvider, recent, feed, failed: true })
       } finally {
         busy = false
         if (live) timer = window.setTimeout(read, 30000)
@@ -52,7 +52,10 @@ export function useWalletMarket(account: Address | undefined, feed: Feed | undef
   }, [recent, account, feed, selectedProvider])
   const changes = account ? affected(recent, feed) : []
   if (!feed || !changes.length) return { market: feed }
-  const current = result?.recent === recent && result?.feed === feed ? result : undefined
+  const sameWindow = feed.preview?.complete && feed.preview.items.length > 0 &&
+    result?.feed?.preview?.revision === feed.preview.revision
+  const current = result && result.owner === account && result.provider === selectedProvider &&
+    result.recent === recent && (result.feed === feed || sameWindow) ? result : undefined
   return {
     market: mergeMarket(feed, changes, current?.data),
     note: current?.failed

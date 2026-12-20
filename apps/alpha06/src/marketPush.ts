@@ -10,17 +10,22 @@ export function relevant(raw: unknown) {
 
 export function listen(refresh: () => void, origin: string) {
   let socket: WebSocket | undefined, retry: number | undefined, queued: number | undefined
-  let failures = 0, disposed = false
-  const signal = () => {
-    if (queued !== undefined || document.hidden || disposed) return
-    // Let completed worker snapshots expire and spread a busy market's readers.
+  let failures = 0, disposed = false, fast = false
+  const signal = (pendingOnly = false) => {
+    if (document.hidden || disposed) return
+    if (queued !== undefined) {
+      if (!fast || pendingOnly) return
+      window.clearTimeout(queued)
+    }
+    fast = pendingOnly
+    // Pending activity bypasses the snapshot cache. Final signals wait for its TTL.
     queued = window.setTimeout(() => {
       queued = undefined
       if (!document.hidden && !disposed) {
         refresh()
         window.dispatchEvent(new Event('market-change'))
       }
-    }, 5100 + Math.random() * 1200)
+    }, pendingOnly ? 300 + Math.random() * 800 : 5100 + Math.random() * 1200)
   }
   const reconnect = () => {
     if (disposed || document.hidden) return
@@ -33,7 +38,11 @@ export function listen(refresh: () => void, origin: string) {
       socket = ws
       const started = Date.now()
       ws.onopen = () => { if (failures) signal() }
-      ws.onmessage = e => { if (relevant(e.data)) signal() }
+      ws.onmessage = e => {
+        if (!relevant(e.data)) return
+        const keys: string[] = JSON.parse(e.data).keys
+        signal(keys.every(k => k === 'activity.appended'))
+      }
       ws.onclose = () => {
         if (ws !== socket) return
         socket = undefined

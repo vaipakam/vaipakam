@@ -179,3 +179,7 @@ On the primary run `node scripts/keeper-report.mjs primary` from apps/alpha06. O
 The report covers the last 2,000 service messages within 24 hours. Missing journal access or missing observations mean unknown. An execution report can include a no-op. Verify the transaction receipt and actual movement separately. Activity → Alerts → Test browser alert requires a notification click to confirm local delivery. External keeper delivery needs an opted-in test recipient and independent acknowledgement. A successful provider request alone cannot prove delivery.
 
 For provisional activity verify that duplicate logs appear once, rolled-back logs disappear on the next snapshot and stale windows do not create offers. Confirm that shared changes never supply approval or settlement data. The claim journey checks manual recovery while automatic claims are unavailable. Test disabled, unknown and missing permission separately.
+
+## Two wallets with no page reload
+
+Open Orders sorted by newest in a borrower tab and Markets and Portfolio in independent lender tabs. Record the transaction receipt time, WebSocket invalidation and first visible order, opening, reduced principal and repayment. Compare the provisional update to the eventual indexed row. An unchanged refresh must preserve a verified order. A new fill must hide it until verified. Check recipient-only portfolio refresh, duplicate logs, a lagging wallet, and polling when push fails. Use isolated test wallets and verify settlement and allowances afterwards.
