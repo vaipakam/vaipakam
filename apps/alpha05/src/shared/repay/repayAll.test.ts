@@ -76,6 +76,8 @@ describe('sharedMoment', () => {
   it('keeps an earlier moment far enough ahead, and moves one that came too close', () => {
     expect(sharedMoment(1_000n, [null], { by: 2_000n, capped: false })).toEqual({ by: 2_000n, capped: false });
     expect(sharedMoment(1_000n, [null], { by: 1_100n, capped: false })).toEqual({ by: 1_000n + BigInt(PAYOFF_WINDOW_SECONDS), capped: false });
+    // A part whose grace ends before the kept moment cuts it.
+    expect(sharedMoment(1_000n, [1_200n], { by: 2_800n, capped: false })).toEqual({ by: 1_200n, capped: true });
   });
   it('keeps a capped moment only while it is still the earliest grace end', () => {
     expect(sharedMoment(1_000n, [1_200n], { by: 1_200n, capped: true })).toEqual({ by: 1_200n, capped: true });

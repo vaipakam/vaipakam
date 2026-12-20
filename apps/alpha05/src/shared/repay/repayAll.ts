@@ -135,7 +135,8 @@ export function isRunningPart(status: number): boolean {
  * The one moment every part's later figure is read at: the usual window
  * ahead, cut to the earliest grace end among the parts (a part in fallback
  * has none). A kept moment from an earlier read stays while it is still far
- * enough ahead, so a re-read compares like with like.
+ * enough ahead and no part's grace ends before it, so a re-read compares
+ * like with like.
  */
 export function sharedMoment(
   chainNow: bigint,
@@ -144,7 +145,15 @@ export function sharedMoment(
 ): { by: bigint; capped: boolean } {
   const ends = graceEnds.filter((g): g is bigint => g !== null);
   const cap = ends.length === 0 ? null : ends.reduce((a, b) => (b < a ? b : a));
-  if (keep !== null && (keep.capped ? cap === keep.by : keep.by >= chainNow + BigInt(PAYOFF_MIN_LEAD_SECONDS))) return keep;
+  // An uncapped kept moment stays only while no part's grace ends before it:
+  // a part added since (or a moved grace end) must cut it, or the review
+  // would quote that part past its own grace end.
+  const keepFits =
+    keep !== null &&
+    (keep.capped
+      ? cap === keep.by
+      : keep.by >= chainNow + BigInt(PAYOFF_MIN_LEAD_SECONDS) && (cap === null || keep.by <= cap));
+  if (keepFits) return keep!;
   const ahead = chainNow + BigInt(PAYOFF_WINDOW_SECONDS);
   if (cap !== null && cap < ahead) return { by: cap > chainNow ? cap : chainNow, capped: true };
   return { by: ahead, capped: false };
