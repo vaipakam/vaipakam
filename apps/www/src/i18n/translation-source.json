@@ -1,6 +1,44 @@
 {
-  "$comment": "Written by the translation scripts (--stale). Each entry is the git blob of an English source at the last run that translated every target language; the next run retranslates what changed since. Do not edit by hand.",
+  "$comment": "Written by the translation scripts (--stale). Each entry is the git blob of an English source at the last run that translated every target language; the next run retranslates what changed since. Each translations entry names the English a translated file was last completed against and the file as that run left it, so a later change to it is known as a hand edit. Do not edit by hand.",
   "sources": {
-    "locales/en.json": "6ed2b790ae34b90ecff328f116eb16f4bc4d0585"
+    "locales/en.json": "868b0ad074c501ebbe1e32104baf903d5b9d1087"
+  },
+  "translations": {
+    "locales/ar.json": {
+      "source": "868b0ad074c501ebbe1e32104baf903d5b9d1087",
+      "file": "b39307384e1735efdcad6c246577a80213fbb6d7"
+    },
+    "locales/de.json": {
+      "source": "868b0ad074c501ebbe1e32104baf903d5b9d1087",
+      "file": "7f6c86ef0fcf20a979a58683adf8e9246f9dd28f"
+    },
+    "locales/es.json": {
+      "source": "868b0ad074c501ebbe1e32104baf903d5b9d1087",
+      "file": "df007b8bb9b63e10f36b2eeb27dac98898a9784a"
+    },
+    "locales/fr.json": {
+      "source": "868b0ad074c501ebbe1e32104baf903d5b9d1087",
+      "file": "bdb231c2c5914e84b677bdebbe57648ab26c1166"
+    },
+    "locales/hi.json": {
+      "source": "868b0ad074c501ebbe1e32104baf903d5b9d1087",
+      "file": "71186d30f153f515878ff68282f4a29a3496cc53"
+    },
+    "locales/ja.json": {
+      "source": "868b0ad074c501ebbe1e32104baf903d5b9d1087",
+      "file": "d926356a1cfd5fe5450e6ef051c69896b578d4bd"
+    },
+    "locales/ko.json": {
+      "source": "868b0ad074c501ebbe1e32104baf903d5b9d1087",
+      "file": "51f856635cf56521a09b9637cdfb556462e5b527"
+    },
+    "locales/ta.json": {
+      "source": "868b0ad074c501ebbe1e32104baf903d5b9d1087",
+      "file": "013273c3361ce8e9fa720261eb87132f37db9658"
+    },
+    "locales/zh.json": {
+      "source": "868b0ad074c501ebbe1e32104baf903d5b9d1087",
+      "file": "3ae3d852d35841473fff629271b939efc6230bfb"
+    }
   }
 }

@@ -1,6 +1,140 @@
 {
-  "$comment": "Written by the translation scripts (--stale). Each entry is the git blob of an English source at the last run that translated every target language; the next run retranslates what changed since. Do not edit by hand.",
+  "$comment": "Written by the translation scripts (--stale). Each entry is the git blob of an English source at the last run that translated every target language; the next run retranslates what changed since. Each translations entry names the English a translated file was last completed against and the file as that run left it, so a later change to it is known as a hand edit. Do not edit by hand.",
   "sources": {
-    "locales/en.json": "132fe49168be946786a2f55256370aa7bd01f9e1"
+    "locales/en.json": "027c5f935e512aff6e5d3f6fde40d0986d5b9c36"
+  },
+  "translations": {
+    "locales/ar.json": {
+      "source": "027c5f935e512aff6e5d3f6fde40d0986d5b9c36",
+      "file": "3496809b026acb97f01da8065bb3c6c1cceac4ca"
+    },
+    "locales/bn.json": {
+      "source": "027c5f935e512aff6e5d3f6fde40d0986d5b9c36",
+      "file": "0967ef424bce6791893e9a57bb952f80fd536e93"
+    },
+    "locales/cs.json": {
+      "source": "027c5f935e512aff6e5d3f6fde40d0986d5b9c36",
+      "file": "0967ef424bce6791893e9a57bb952f80fd536e93"
+    },
+    "locales/de.json": {
+      "source": "027c5f935e512aff6e5d3f6fde40d0986d5b9c36",
+      "file": "f127294639b1c35976aaefe65e7823a6bb06b048"
+    },
+    "locales/el.json": {
+      "source": "027c5f935e512aff6e5d3f6fde40d0986d5b9c36",
+      "file": "0967ef424bce6791893e9a57bb952f80fd536e93"
+    },
+    "locales/es.json": {
+      "source": "027c5f935e512aff6e5d3f6fde40d0986d5b9c36",
+      "file": "b35973bb6cb49d55b54e8f7646e52ff1a3bd9248"
+    },
+    "locales/fa.json": {
+      "source": "027c5f935e512aff6e5d3f6fde40d0986d5b9c36",
+      "file": "0967ef424bce6791893e9a57bb952f80fd536e93"
+    },
+    "locales/fr.json": {
+      "source": "027c5f935e512aff6e5d3f6fde40d0986d5b9c36",
+      "file": "69e8a48f5de14bd4b72c819800212ad893e8354f"
+    },
+    "locales/gu.json": {
+      "source": "027c5f935e512aff6e5d3f6fde40d0986d5b9c36",
+      "file": "0967ef424bce6791893e9a57bb952f80fd536e93"
+    },
+    "locales/he.json": {
+      "source": "027c5f935e512aff6e5d3f6fde40d0986d5b9c36",
+      "file": "0967ef424bce6791893e9a57bb952f80fd536e93"
+    },
+    "locales/hi.json": {
+      "source": "027c5f935e512aff6e5d3f6fde40d0986d5b9c36",
+      "file": "a7f332968d6780c559059853f4f9fb9956ccd241"
+    },
+    "locales/id.json": {
+      "source": "027c5f935e512aff6e5d3f6fde40d0986d5b9c36",
+      "file": "0967ef424bce6791893e9a57bb952f80fd536e93"
+    },
+    "locales/it.json": {
+      "source": "027c5f935e512aff6e5d3f6fde40d0986d5b9c36",
+      "file": "0967ef424bce6791893e9a57bb952f80fd536e93"
+    },
+    "locales/ja.json": {
+      "source": "027c5f935e512aff6e5d3f6fde40d0986d5b9c36",
+      "file": "14f3965bb08e03f67eb14975eb081f3929d6b332"
+    },
+    "locales/kn.json": {
+      "source": "027c5f935e512aff6e5d3f6fde40d0986d5b9c36",
+      "file": "0967ef424bce6791893e9a57bb952f80fd536e93"
+    },
+    "locales/ko.json": {
+      "source": "027c5f935e512aff6e5d3f6fde40d0986d5b9c36",
+      "file": "f6d5b6347eb593504eb07a2cc7f1e44e8716da6f"
+    },
+    "locales/ml.json": {
+      "source": "027c5f935e512aff6e5d3f6fde40d0986d5b9c36",
+      "file": "0967ef424bce6791893e9a57bb952f80fd536e93"
+    },
+    "locales/mr.json": {
+      "source": "027c5f935e512aff6e5d3f6fde40d0986d5b9c36",
+      "file": "0967ef424bce6791893e9a57bb952f80fd536e93"
+    },
+    "locales/nl.json": {
+      "source": "027c5f935e512aff6e5d3f6fde40d0986d5b9c36",
+      "file": "0967ef424bce6791893e9a57bb952f80fd536e93"
+    },
+    "locales/pa.json": {
+      "source": "027c5f935e512aff6e5d3f6fde40d0986d5b9c36",
+      "file": "0967ef424bce6791893e9a57bb952f80fd536e93"
+    },
+    "locales/pl.json": {
+      "source": "027c5f935e512aff6e5d3f6fde40d0986d5b9c36",
+      "file": "0967ef424bce6791893e9a57bb952f80fd536e93"
+    },
+    "locales/pt.json": {
+      "source": "027c5f935e512aff6e5d3f6fde40d0986d5b9c36",
+      "file": "0967ef424bce6791893e9a57bb952f80fd536e93"
+    },
+    "locales/ru.json": {
+      "source": "027c5f935e512aff6e5d3f6fde40d0986d5b9c36",
+      "file": "0967ef424bce6791893e9a57bb952f80fd536e93"
+    },
+    "locales/sw.json": {
+      "source": "027c5f935e512aff6e5d3f6fde40d0986d5b9c36",
+      "file": "0967ef424bce6791893e9a57bb952f80fd536e93"
+    },
+    "locales/ta.json": {
+      "source": "027c5f935e512aff6e5d3f6fde40d0986d5b9c36",
+      "file": "e016fd8bc845f089a31face656dd38e7502bc1b8"
+    },
+    "locales/te.json": {
+      "source": "027c5f935e512aff6e5d3f6fde40d0986d5b9c36",
+      "file": "0967ef424bce6791893e9a57bb952f80fd536e93"
+    },
+    "locales/th.json": {
+      "source": "027c5f935e512aff6e5d3f6fde40d0986d5b9c36",
+      "file": "0967ef424bce6791893e9a57bb952f80fd536e93"
+    },
+    "locales/tl.json": {
+      "source": "027c5f935e512aff6e5d3f6fde40d0986d5b9c36",
+      "file": "0967ef424bce6791893e9a57bb952f80fd536e93"
+    },
+    "locales/tr.json": {
+      "source": "027c5f935e512aff6e5d3f6fde40d0986d5b9c36",
+      "file": "0967ef424bce6791893e9a57bb952f80fd536e93"
+    },
+    "locales/uk.json": {
+      "source": "027c5f935e512aff6e5d3f6fde40d0986d5b9c36",
+      "file": "0967ef424bce6791893e9a57bb952f80fd536e93"
+    },
+    "locales/ur.json": {
+      "source": "027c5f935e512aff6e5d3f6fde40d0986d5b9c36",
+      "file": "0967ef424bce6791893e9a57bb952f80fd536e93"
+    },
+    "locales/vi.json": {
+      "source": "027c5f935e512aff6e5d3f6fde40d0986d5b9c36",
+      "file": "0967ef424bce6791893e9a57bb952f80fd536e93"
+    },
+    "locales/zh.json": {
+      "source": "027c5f935e512aff6e5d3f6fde40d0986d5b9c36",
+      "file": "79add2ae86ebab46149d84f65f1b701484ef81da"
+    }
   }
 }
