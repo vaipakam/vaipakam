@@ -65,6 +65,23 @@ library LibVaultLienRows {
     error CommitmentNotFree(bytes32 commitment, uint256 free, uint256 amount);
 
 
+    /// @notice #4537 part B — the basket lien `key` (class `class_`, `ref`)
+    ///         opened naming `assets`, each with its amount and loan-to-value
+    ///         limit (0 on an offer's lien). Each leg's later changes are
+    ///         `LienChanged` with that leg's asset.
+    event BasketLienOpened(
+        bytes32 indexed key, uint8 class_, uint256 ref, address[] assets, uint256[] amounts, uint16[] ltvBps
+    );
+    /// @notice A basket lien refused at opening. `reason`: 1 fewer than two or
+    ///         more than three assets, 2 an asset named twice, 3 a zero asset,
+    ///         4 a zero amount, 5 a class that holds no basket (only an
+    ///         offer's hold and a loan's collateral do).
+    error BasketLegsInvalid(bytes32 key, uint8 reason);
+    /// @notice A basket lien opened while an owner's commitment waits, in this
+    ///         transaction, for the next new lien of the same class: that
+    ///         commitment names one asset, never a basket.
+    error BasketWhileHeld(bytes32 held);
+
     uint8 private constant LIENED = 1;
 
     /// @dev The transient slots of the one hold a vault keeps: the
@@ -208,6 +225,10 @@ library LibVaultLienRows {
         if (class_ == LT.NONE || class_ > LT.RESERVE) revert LienClassUnknown(class_);
         k = LT.key(class_, ref);
         if (amount == 0) return k;
+        if (l.legs[k].length != 0) {
+            _adjustLeg(l, k, class_, ref, asset, tokenId, amount, up);
+            return k;
+        }
         LT.Lien storage r = l.liens[k];
         if (r.class_ == LT.NONE) {
             if (!up) revert LienMissing(k);
@@ -279,5 +300,96 @@ library LibVaultLienRows {
         st.commitment = commitment;
         l.standing[k] = st;
         emit LienStanding(k, commitment, st.renewCeiling, st.renewInterest, st.renewUntil);
+    }
+
+    /**
+     * @notice #4537 part B — open the basket lien of `class_` for `ref`: one
+     *         row naming two or three ERC-20 assets, each with its amount and
+     *         loan-to-value limit, each amount counted in that asset's
+     *         `liened` figure. Refuses a key that already holds a lien, a
+     *         class other than an offer's hold or a loan's collateral, a
+     *         count outside two to three, an asset named twice or zero, a
+     *         zero amount, and an opening while an owner's commitment waits
+     *         for the next new lien of the same class (it names one asset).
+     */
+    function openBasket(L.Layout storage l, uint8 class_, uint256 ref, LT.Leg[] memory legs)
+        internal
+        returns (bytes32 k)
+    {
+        k = LT.key(class_, ref);
+        if (class_ != LT.OFFER_HOLD && class_ != LT.COLLATERAL) revert BasketLegsInvalid(k, 5);
+        if (l.liens[k].class_ != LT.NONE) revert LienExists(k);
+        uint256 n = legs.length;
+        if (n < LT.BASKET_MIN_LEGS || n > LT.BASKET_MAX_LEGS) revert BasketLegsInvalid(k, 1);
+        bytes32 slot = HELD_SLOT;
+        bytes32 h;
+        uint256 heldClass;
+        assembly {
+            h := tload(slot)
+            heldClass := tload(add(slot, 1))
+        }
+        if (h != bytes32(0) && heldClass == class_) revert BasketWhileHeld(h);
+        address[] memory assets = new address[](n);
+        uint256[] memory amounts = new uint256[](n);
+        uint16[] memory ltvs = new uint16[](n);
+        for (uint256 i; i < n; ++i) {
+            LT.Leg memory g = legs[i];
+            if (g.asset == address(0)) revert BasketLegsInvalid(k, 3);
+            if (g.amount == 0) revert BasketLegsInvalid(k, 4);
+            for (uint256 j; j < i; ++j) {
+                if (legs[j].asset == g.asset) revert BasketLegsInvalid(k, 2);
+            }
+            l.legs[k].push(g);
+            l.liened[g.asset][0] += g.amount;
+            assets[i] = g.asset;
+            amounts[i] = g.amount;
+            ltvs[i] = g.ltvBps;
+        }
+        LT.Lien storage r = l.liens[k];
+        r.class_ = class_;
+        r.openedAt = uint64(block.timestamp);
+        r.stampedAt = uint64(block.timestamp);
+        emit BasketLienOpened(k, class_, ref, assets, amounts, ltvs);
+    }
+
+    /// @dev One leg of the basket lien `k`, named by its asset: raise or lower
+    ///      it and that asset's `liened` figure. An asset the lien does not
+    ///      name is refused (its assets are fixed at opening). The lien ends,
+    ///      row and legs, when every leg is zero.
+    function _adjustLeg(
+        L.Layout storage l,
+        bytes32 k,
+        uint8 class_,
+        uint256 ref,
+        address asset,
+        uint256 tokenId,
+        uint256 amount,
+        bool up
+    ) private {
+        LT.Leg[] storage legs = l.legs[k];
+        uint256 n = legs.length;
+        uint256 i;
+        while (i < n && legs[i].asset != asset) ++i;
+        if (i == n || tokenId != 0) revert LienMismatch(k, asset, tokenId);
+        uint256 cur = legs[i].amount;
+        uint256 next;
+        if (up) {
+            next = cur + amount;
+            l.liened[asset][0] += amount;
+        } else {
+            if (amount > cur) revert LienUnderflow(k, amount, cur);
+            next = cur - amount;
+            uint256 agg = l.liened[asset][0];
+            if (amount > agg) revert LedgerUnderflow(LIENED, asset, 0, amount, agg);
+            l.liened[asset][0] = agg - amount;
+        }
+        legs[i].amount = next;
+        emit LienChanged(k, class_, ref, asset, 0, next);
+        if (next != 0) return;
+        for (uint256 j; j < n; ++j) {
+            if (legs[j].amount != 0) return;
+        }
+        delete l.legs[k];
+        delete l.liens[k];
     }
 }
