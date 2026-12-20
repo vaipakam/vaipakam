@@ -6,8 +6,8 @@ Every test the VLT statements and models owe, one row per obligation. A test nam
 obligation it satisfies by its id: `@custom:spec <id>` on a contract test, or `[<id>]` at the
 start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 
-278 statements and 16 models owe 8443 obligations:
-50 abuse, 14 cannot, 3 deploy, 5801 dimension-pair, 241 extra, 482 functional, 43 invariant, 568 pair, 23 path, 293 process, 429 refused, 114 route, 171 step, 209 unit, 2 walk.
+282 statements and 16 models owe 8470 obligations:
+50 abuse, 14 cannot, 3 deploy, 5801 dimension-pair, 245 extra, 499 functional, 43 invariant, 568 pair, 23 path, 296 process, 429 refused, 114 route, 171 step, 212 unit, 2 walk.
 
 ## Statements
 
@@ -139,6 +139,21 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-045 unit` |  |
 | `VLT-045 functional` |  |
 | `VLT-045 process lien.move-custody-to-the-new-holders-vault` |  |
+| `VLT-047 functional signer` | refused, and nothing changed |
+| `VLT-047 functional nominee` | refused, and nothing changed |
+| `VLT-047 functional destination` | refused, and nothing changed |
+| `VLT-047 functional recovery-address` | refused, and nothing changed |
+| `VLT-047 functional lock-keeper` | refused, and nothing changed |
+| `VLT-047 functional clawback-keeper` | refused, and nothing changed |
+| `VLT-047 functional waiting-owner` | refused, and nothing changed |
+| `VLT-047 functional former-owner` | refused, and nothing changed |
+| `VLT-047 functional former-signer` | refused, and nothing changed |
+| `VLT-047 functional waiting-destination` | refused, and nothing changed |
+| `VLT-047 functional former-destination` | refused, and nothing changed |
+| `VLT-047 functional waiting-recovery-address` | refused, and nothing changed |
+| `VLT-047 functional former-recovery-address` | refused, and nothing changed |
+| `VLT-047 functional stranger` | refused, and nothing changed |
+| `VLT-047 extra` | with each reason in turn |
 | `VLT-050 path running` | from every state it names, through running, to the outcome it promises; states not split |
 | `VLT-050 path paused` | from every state it names, through paused, to the outcome it promises; states not split |
 | `VLT-050 path asset-paused` | from every state it names, through asset-paused, to the outcome it promises; states not split |
@@ -492,6 +507,18 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-165 functional` |  |
 | `VLT-165 process lien.add-to-it` |  |
 | `VLT-165 extra` | with an asset the lender's side did not accept, an acceptance withdrawn and one lapsed by a sale, a pair not calm, a checkpoint after an add not calm and a release once two later ones are, a second add inside the wait, and one balance split over two loans |
+| `VLT-166 unit` |  |
+| `VLT-166 functional` |  |
+| `VLT-166 process` | on at least one path |
+| `VLT-166 extra` | with a funding from the Ready balance, one larger than the free balance, one asked while the collateral is in another vault, and a payment reserve funded from a vault |
+| `VLT-167 unit` |  |
+| `VLT-167 functional` |  |
+| `VLT-167 process` | on at least one path |
+| `VLT-167 extra` | with each limit the least alone, two groups sharing one owner's most for an asset, a refill an instant before and after the spacing, one asked just after an unlock, one while locked, a shared top-up asked while a refill is due, and a protected account's Ready balance |
+| `VLT-168 unit` |  |
+| `VLT-168 functional` |  |
+| `VLT-168 process` | on at least one path |
+| `VLT-168 extra` | with a rule used on another network, platform, vault or group, a nonce used twice, a withdrawal, each way the rule ends, and a lock and an unlock that leave it in force |
 | `VLT-150 unit` |  |
 | `VLT-150 functional` |  |
 | `VLT-150 process` | on at least one path |
@@ -920,7 +947,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-422 functional queued-payout.not-asked.ask-a-payout.filler` | refused, and nothing changed |
 | `VLT-422 functional queued-payout.not-asked.ask-a-payout.matcher` | refused, and nothing changed |
 | `VLT-422 functional queued-payout.not-asked.ask-a-payout.stranger` | refused, and nothing changed |
-| `VLT-422 extra` | with each step refused, each step of VLT-157 asked and run under a standing instruction, collateral added from the vault, a fill of the account's open offer by another party, and each of the four steps that are not refused |
+| `VLT-422 extra` | with each step refused, each step of VLT-157 asked and run under a standing instruction, collateral added and a reserve funded from the vault, by its owner and under a refill rule, a fill of the account's open offer by another party, and each of the four steps that are not refused |
 | `VLT-423 invariant` | held through random walks |
 | `VLT-423 abuse VLT-T34` |  |
 | `VLT-423 extra` | with each servicing step on a loan of a locked account on each side, and a settlement that owes the locked owner an amount |
