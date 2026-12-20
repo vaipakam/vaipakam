@@ -2161,7 +2161,8 @@ export const copy = {
     runnerExitUnknown: A(
       'Whether the platform’s automatic runner for exit instructions is switched on here is not known. The exit is open to anyone, and this page offers it to you once due.',
     ),
-    runnerReported: B('Last reported {{at}}.'),
+    // Per pass per network (stepStatus), never a statement about this loan.
+    runnerReported: B('Last scan of this network: {{at}}.'),
     reserveTitle: B('Standing instructions on this borrowing'),
     reserveOwner: B('The reserves are the borrowing owner’s, set aside in their own vault for these steps.'),
     reservePayment: B('Payment reserve'),

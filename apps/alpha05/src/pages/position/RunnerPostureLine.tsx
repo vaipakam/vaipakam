@@ -5,7 +5,8 @@ import { formatUtc } from '../../shared/ui/format';
 
 /**
  * #4582 — one line stating whether the platform's automatic runner for these
- * steps is switched on here, and when the keeper last reported it. The
+ * steps is switched on here, and when the keeper last scanned this network
+ * for that pass (its report is per pass and network, never per loan). The
  * posture is the capability service's; an unreported pass reads as not
  * known, never as on or off.
  */
