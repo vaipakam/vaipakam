@@ -357,7 +357,7 @@ export function Book({ rows, account, review }: { rows: Quote[]; account?: strin
 }
 
 export function Market({
-  initialLend,
+  initialLend,initialPost,
   draft,
   pair,
   feed,
@@ -365,7 +365,7 @@ export function Market({
   review,
   connect,
   dock,
-}: Props & { initialLend: boolean; draft?: Renewal; pair: Pair; dock: (node: HTMLDivElement | null) => void }) {
+}: Props & { initialLend: boolean;initialPost:boolean; draft?: Renewal; pair: Pair; dock: (node: HTMLDivElement | null) => void }) {
   const selectedProvider = useWalletProvider()
   const recent = useSyncExternalStore(subscribe, () => (account ? confirmations(account) : undefined))
   const [extra, setExtra] = useState<{
@@ -510,7 +510,7 @@ export function Market({
             </section>
           )}
         </div>
-        <Ticket
+        <Ticket initialPost={initialPost}
           draft={draft}
           picked={picked}
           setBudget={setBudget}

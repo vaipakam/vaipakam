@@ -21,7 +21,7 @@ function approx(n: bigint) {
   const text = number(units(n))
   return (text.replaceAll(',', '') === exact(n) ? '' : '≈ ') + text
 }
-export function Ticket({
+export function Ticket({initialPost,
   draft,
   picked,
   setBudget,
@@ -36,7 +36,7 @@ export function Ticket({
   connect,
   review,
 }: {
-  draft?: Renewal
+  initialPost:boolean; draft?: Renewal
   picked?: PickRate
   setBudget: (x: { apr: number; amount: bigint }) => void
   pair: Pair
@@ -52,7 +52,7 @@ export function Ticket({
 }) {
   const access = useAccess(pair, account)
   const [preference, prefer] = useState<Preference>('balanced')
-  const [find, mode] = useState(!draft)
+  const [find, mode] = useState(!draft&&!initialPost)
   const [auto, automate] = useState(false)
   const [principal, amount] = useState(draft ? exact(draft.amount) : ''),
     [security, lock] = useState(''),

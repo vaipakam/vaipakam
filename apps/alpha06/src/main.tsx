@@ -1,3 +1,4 @@
+import {CreateOrder} from './CreateOrder.tsx'
 import { NetworkPositions, useNetworks, NetworkFilters } from './Networks.tsx'
 import { networkId, destination } from './chains.ts'
 import { network } from './chains.ts'
@@ -327,6 +328,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance:string; 
         )}
         {browse && !itemPage && (
           <div className="networks">
+            <CreateOrder books={networks.all} ids={networks.ids} initial={id}/>
             <a href="#/markets/nft">{t('NFT collateral')} →</a>
             <a href="#/markets/rent">{t('Rental market')} →</a>
           </div>
@@ -431,7 +433,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance:string; 
           pair ? (
             <Market
               dock={setDock}
-              initialLend={payload === 'lend'}
+              initialLend={payload === 'lend'||payload==='post-lend'} initialPost={payload==='post-lend'||payload==='post-borrow'}
               key={draft ? id + account : id + String(payload)}
               draft={draft?.account === account && draft?.pair === id ? draft : undefined}
               pair={pair}
