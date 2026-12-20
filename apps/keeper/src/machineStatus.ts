@@ -299,14 +299,26 @@ export interface NetworkStatus {
  * Throws on a failed read.
  */
 export async function readNetworkStatus(db: D1Database, chainIds: readonly number[]): Promise<NetworkStatus[]> {
-  const runs = await db
-    .prepare(
-      `SELECT r.pass AS pass, r.chains AS chains, r.ended AS ended, r.ended_at AS ended_at,
-              (SELECT MAX(d.ended_at) FROM keeper_pass_run d WHERE d.pass = r.pass AND d.ended = 'done') AS done_at
-       FROM keeper_pass_run r
-       WHERE r.id = (SELECT MAX(x.id) FROM keeper_pass_run x WHERE x.pass = r.pass)`,
-    )
-    .all<Record<string, unknown>>();
+  // The latest run and the latest finished run are each read for one
+  // network: a pass serving several networks reports each from the runs that
+  // included it. The match is on the comma list with its ends closed, so 8453
+  // never matches 84532.
+  const runsFor = async (chainId: number) => {
+    const like = `%,${chainId},%`;
+    return db
+      .prepare(
+        `SELECT r.pass AS pass, r.ended AS ended, r.ended_at AS ended_at,
+                (SELECT MAX(d.ended_at) FROM keeper_pass_run d
+                  WHERE d.pass = r.pass AND d.ended = 'done' AND (',' || d.chains || ',') LIKE ?) AS done_at
+         FROM keeper_pass_run r
+         WHERE r.id = (SELECT MAX(x.id) FROM keeper_pass_run x
+                        WHERE x.pass = r.pass AND (',' || x.chains || ',') LIKE ?)`,
+      )
+      .bind(like, like)
+      .all<Record<string, unknown>>();
+  };
+  const runsByChain = new Map<number, Record<string, unknown>[]>();
+  for (const chainId of chainIds) runsByChain.set(chainId, (await runsFor(chainId)).results ?? []);
   const sends = await db
     .prepare(
       `SELECT chain_id, pass, tx, MAX(sent_at) AS sent_at FROM keeper_send WHERE answered = 1 GROUP BY chain_id`,
@@ -320,8 +332,7 @@ export async function readNetworkStatus(db: D1Database, chainIds: readonly numbe
     )
     .all<Record<string, unknown>>();
   return chainIds.map((chainId) => {
-    const passes = (runs.results ?? [])
-      .filter((r) => String(r.chains ?? '').split(',').map(Number).includes(chainId))
+    const passes = (runsByChain.get(chainId) ?? [])
       .map((r) => ({
         pass: String(r.pass),
         lastRunAt: num(r.ended_at) ?? 0,

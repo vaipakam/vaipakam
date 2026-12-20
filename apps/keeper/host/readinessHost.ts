@@ -64,6 +64,12 @@ export const LEASE_LAPSED_ALERT_INTERVAL_SEC = 60 * 60;
 /** An updater record older than this reads as stopped (four runs missed). */
 export const UPDATE_FRESH_MS = 4 * UPDATE_INTERVAL_MS;
 const RPC_TIMEOUT_MS = 10_000;
+/**
+ * How far back the keeper's own run record is read for the networks it
+ * serves. Passes run every tick, so an hour holds every network served now
+ * and drops one the keeper stopped serving a while ago.
+ */
+export const SERVED_WINDOW_MS = 60 * 60_000;
 
 export function readinessArmed(vars: Vars): boolean {
   return vars[READINESS_FLAG] === 'true' || vars[READINESS_FLAG] === '1';
@@ -83,6 +89,11 @@ export interface ReadinessFacts {
   /** The address the lease holder recorded it signs with, when known. */
   holderSigner: string | null;
   networks: { id: number; name: string; problem: string | null }[];
+  /**
+   * The networks the keeper ran passes on within {@link SERVED_WINDOW_MS}, from
+   * its run record; a string when that record could not be read.
+   */
+  servedNetworks: number[] | string;
   update: UpdateRecord | null;
   /** Arming switches that differ from the keeper's last recorded ones; a string when unread. */
   switchDiff: { name: string; recordedOn: boolean; selfOn: boolean }[] | string;
@@ -122,6 +133,13 @@ export function assessReadiness(f: ReadinessFacts): ReadinessVerdict {
   }
   if (f.networks.length === 0) problems.push('no network has an RPC here');
   for (const n of f.networks) if (n.problem !== null) problems.push(`${n.name} (${n.id}) RPC ${n.problem}`);
+  if (typeof f.servedNetworks === 'string') notes.push(`networks the keeper serves not compared (${f.servedNetworks})`);
+  else {
+    const here = new Set(f.networks.map((n) => n.id));
+    const missing = f.servedNetworks.filter((id) => !here.has(id));
+    if (missing.length > 0) problems.push(`no RPC here for network${missing.length === 1 ? '' : 's'} the keeper serves: ${missing.join(', ')}`);
+    if (f.servedNetworks.length === 0) notes.push('the keeper recorded no run in the last hour, so its networks were not compared');
+  }
   if (f.update === null) problems.push('no updater record');
   else if (f.update.result !== 'success') problems.push(`updater's last run ended "${f.update.result}" ${ago(f.nowMs - f.update.at)}`);
   else if (f.nowMs - f.update.at > UPDATE_FRESH_MS) problems.push(`updater last finished ${ago(f.nowMs - f.update.at)}`);
@@ -189,6 +207,29 @@ export async function readSwitchDiff(db: D1Database, mine: Record<string, boolea
   }
 }
 
+/**
+ * The networks the keeper ran passes on since `sinceMs`, from its run record
+ * (`keeper_pass_run.chains`, a comma list). A string when it could not be read.
+ */
+export async function readServedNetworks(db: D1Database, sinceMs: number): Promise<number[] | string> {
+  try {
+    const res = await db
+      .prepare(`SELECT DISTINCT chains FROM keeper_pass_run WHERE started_at >= ?`)
+      .bind(sinceMs)
+      .all<{ chains: string | null }>();
+    const ids = new Set<number>();
+    for (const r of res.results ?? []) {
+      for (const part of String(r.chains ?? '').split(',')) {
+        const id = Number(part.trim());
+        if (part.trim() !== '' && Number.isSafeInteger(id) && id > 0) ids.add(id);
+      }
+    }
+    return [...ids].sort((a, b) => a - b);
+  } catch (err) {
+    return redactedError(err, { stack: false });
+  }
+}
+
 /** Injected for tests. */
 export interface ReadinessDeps {
   vars: () => Vars;
@@ -237,6 +278,7 @@ export async function gatherReadiness(
     signer: 'account' in key ? key.account.address : null,
     holderSigner,
     networks,
+    servedNetworks: await readServedNetworks(db.priv, nowMs - SERVED_WINDOW_MS),
     update: readUpdateRecord(),
     switchDiff: await readSwitchDiff(db.priv, switchStates(resolved)),
   };

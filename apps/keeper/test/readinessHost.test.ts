@@ -4,7 +4,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { assessReadiness, readinessArmed, readLease, readSwitchDiff, rpcChainProblem, runReadiness, UPDATE_FRESH_MS, type ReadinessFacts } from '../host/readinessHost';
+import { assessReadiness, readinessArmed, readLease, readServedNetworks, readSwitchDiff, rpcChainProblem, runReadiness, UPDATE_FRESH_MS, type ReadinessFacts } from '../host/readinessHost';
 import { createSqliteD1 } from './helpers/sqliteD1';
 
 const NOW = 1_800_000_000_000;
@@ -21,6 +21,7 @@ function facts(over: Partial<ReadinessFacts> = {}): ReadinessFacts {
     signer: '0x00000000000000000000000000000000000000aA',
     holderSigner: '0x00000000000000000000000000000000000000aa',
     networks: [{ id: 84532, name: 'Base Sepolia', problem: null }],
+    servedNetworks: [84532],
     update: { at: NOW - MIN, result: 'success' },
     switchDiff: [],
     ...over,
@@ -68,6 +69,32 @@ describe('assessReadiness', () => {
     expect(assessReadiness(facts({ lease: null })).leaseLapsed).toBe(true);
     // An unread lease is a problem, never read as lapsed.
     expect(assessReadiness(facts({ lease: 'network error' }))).toMatchObject({ leaseLapsed: false, ready: false });
+  });
+});
+
+describe('the networks the keeper serves', () => {
+  it('is not ready when the keeper serves a network this machine has no RPC for', () => {
+    const v = assessReadiness(facts({ servedNetworks: [84532, 421614, 97] }));
+    expect(v.ready).toBe(false);
+    expect(v.note).toContain('no RPC here for networks the keeper serves: 421614, 97');
+  });
+  it('says what it could not compare, without failing for it', () => {
+    expect(assessReadiness(facts({ servedNetworks: 'no such table' }))).toMatchObject({ ready: true });
+    expect(assessReadiness(facts({ servedNetworks: 'no such table' })).note).toContain('networks the keeper serves not compared (no such table)');
+    expect(assessReadiness(facts({ servedNetworks: [] })).note).toContain('recorded no run in the last hour');
+  });
+  it('reads the served networks from recent runs only', async () => {
+    const RECORD = readFileSync(new URL('../migrations/0012_keeper_decision_record.sql', import.meta.url), 'utf8');
+    const { d1, db } = createSqliteD1([RECORD]);
+    db.exec(`
+      INSERT INTO keeper_pass_run (pass, chains, switch, held_by, started_at, ended_at, ended, failure, reads, build) VALUES
+        ('liquidator', '84532,421614', 'on', 'h', ${NOW - 5 * MIN}, ${NOW - 4 * MIN}, 'done', NULL, '[]', 'b'),
+        ('graceDefault', '97', 'on', 'h', ${NOW - 30 * MIN}, ${NOW - 30 * MIN}, 'done', NULL, '[]', 'b'),
+        ('liquidator', '11155111', 'on', 'h', ${NOW - 120 * MIN}, ${NOW - 120 * MIN}, 'done', NULL, '[]', 'b');
+    `);
+    expect(await readServedNetworks(d1 as unknown as D1Database, NOW - 60 * MIN)).toEqual([97, 84532, 421614]);
+    const { d1: empty } = createSqliteD1([]);
+    expect(typeof (await readServedNetworks(empty as unknown as D1Database, NOW))).toBe('string');
   });
 });
 

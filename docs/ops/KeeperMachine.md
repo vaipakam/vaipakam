@@ -735,7 +735,8 @@ migration 0024). The public `/health/keeper` stays posture and build only.
 
   Every 5 minutes it confirms the schemas, reads the lease (it never claims
   or renews it), checks the key derives to the address the holder recorded,
-  asks each network's RPC for its chain id, reads the updater's record, and
+  asks each network's RPC for its chain id, checks it has an RPC for every
+  network the keeper ran on in the last hour, reads the updater's record, and
   compares its arming switches with the ones the keeper last recorded. A
   standby whose switches differ would take over with a different set of
   passes armed, so that counts as not ready. When no machine holds the lease

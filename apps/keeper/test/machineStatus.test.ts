@@ -146,6 +146,25 @@ describe('readNetworkStatus', () => {
   });
 });
 
+describe('readNetworkStatus per network', () => {
+  it('reads each network from the runs that served it, not from the pass\'s latest run anywhere', async () => {
+    const { d1, db } = createSqliteD1([RECORD]);
+    db.exec(`
+      INSERT INTO keeper_pass_run (pass, chains, switch, held_by, started_at, ended_at, ended, failure, reads, build) VALUES
+        ('liquidator', '8453,84532', 'on', 'h', ${NOW - 20 * MIN}, ${NOW - 19 * MIN}, 'done', NULL, '[]', 'b'),
+        ('liquidator', '84532', 'on', 'h', ${NOW - 10 * MIN}, ${NOW - 9 * MIN}, 'failed', 'rpc', '[]', 'b'),
+        ('liquidator', '421614', 'on', 'h', ${NOW - 2 * MIN}, ${NOW - MIN}, 'done', NULL, '[]', 'b');
+    `);
+    const [base, arb, mainnetBase] = await readNetworkStatus(d1 as unknown as D1Database, [84532, 421614, 8453]);
+    // Base Sepolia's latest run is its own failed one, and its last finish the
+    // shared run, though a later run on another network finished.
+    expect(base?.passes).toEqual([{ pass: 'liquidator', lastRunAt: NOW - 9 * MIN, lastRunEnded: 'failed', lastDoneAt: NOW - 19 * MIN }]);
+    expect(arb?.passes).toEqual([{ pass: 'liquidator', lastRunAt: NOW - MIN, lastRunEnded: 'done', lastDoneAt: NOW - MIN }]);
+    // 8453 is matched as a whole id, never as a prefix of 84532.
+    expect(mainnetBase?.passes).toEqual([{ pass: 'liquidator', lastRunAt: NOW - 19 * MIN, lastRunEnded: 'done', lastDoneAt: NOW - 19 * MIN }]);
+  });
+});
+
 describe('the holder step', () => {
   const env = { KEEPER_PRIVATE_KEY: `0x${'11'.repeat(32)}` } as unknown as Env;
   function deps(rows: MachineRow[]) {
