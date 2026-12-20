@@ -210,6 +210,12 @@ export async function visit(
       },
       async groupPayment() {
         await mobile()
+        await link('activity/alerts')
+        const grouped = page.locator('.alertRow').filter({ hasText: '200 mUSDC total principal' })
+        await grouped.waitFor()
+        assert.match(await grouped.innerText(), /Loans #\d+, #\d+/)
+        await width()
+        await grouped.getByText('Manage all parts in Portfolio').click()
         await click('Repay all parts')
         assert.equal(await btn('Approve and repay all parts', dialog).count(), 0)
         await close()

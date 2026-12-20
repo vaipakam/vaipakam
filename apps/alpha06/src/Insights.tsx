@@ -132,22 +132,34 @@ export function Alerts({
             rows={actions}
             size={8}
             render={(page) =>
-              page.map(({ key, title, priority, at, target, automation }) => {
+              page.map(({ key, title, priority, at, target, automation, group }) => {
                 const loan = 'borrower' in target
-                const detail =
-                  (loan ? 'Loan' : 'Order') +
-                  ' #' +
-                  target.id +
-                  ' · ' +
-                  target.pair.id +
-                  ' · ' +
-                  ((loan ? target.borrower : !target.lender) ? 'Borrowing' : 'Lending') +
-                  (loan && priority === 3 && target.held && target.collect
-                    ? ' · ' + compactBalance(target.held) + ' ' + target.pair.coin + ' held'
-                    : loan && outstanding(target.status)
-                      ? ' · ' + compactBalance(target.principal) + ' ' + target.pair.coin + ' outstanding'
-                      : '') +
-                  (at ? ' · ' + date(at) : '')
+                const grouped = group && group.parts.length > 1
+                const detail = grouped
+                  ? target.pair.id +
+                    ' · ' +
+                    exact(group.principal) +
+                    ' ' +
+                    target.pair.coin +
+                    ' total principal · Loans ' +
+                    group.parts.map((p) => '#' + p.id).join(', ') +
+                    ' · Next due #' +
+                    target.id +
+                    ' · ' +
+                    date(group.next)
+                  : (loan ? 'Loan' : 'Order') +
+                    ' #' +
+                    target.id +
+                    ' · ' +
+                    target.pair.id +
+                    ' · ' +
+                    ((loan ? target.borrower : !target.lender) ? 'Borrowing' : 'Lending') +
+                    (loan && priority === 3 && target.held && target.collect
+                      ? ' · ' + compactBalance(target.held) + ' ' + target.pair.coin + ' held'
+                      : loan && outstanding(target.status)
+                        ? ' · ' + compactBalance(target.principal) + ' ' + target.pair.coin + ' outstanding'
+                        : '') +
+                    (at ? ' · ' + date(at) : '')
                 const Icon = priority === 3 ? CircleCheck : at ? CalendarClock : CircleAlert
                 return (
                   <div className="alertRow" key={key}>
@@ -158,6 +170,7 @@ export function Alerts({
                     <div>
                       <strong>{title}</strong>
                       <span>{detail}</span>
+                      {grouped && <a href="#/portfolio">Manage all parts in Portfolio</a>}
                       {loan && target.pending && !!target.credits?.length && (
                         <span>
                           Estimated payout · {target.credits.map((c) => exact(c.amount) + ' ' + c.coin).join(' + ')}
@@ -165,10 +178,10 @@ export function Alerts({
                       )}
                     </div>
                     <button
-                      aria-label={'Review ' + title + ' · ' + detail}
+                      aria-label={(grouped ? 'Review #' + target.id + ' · ' : 'Review ') + title + ' · ' + detail}
                       onClick={() => (automation && loan ? automate(target) : select(target))}
                     >
-                      Review <ArrowRight aria-hidden size={14} />
+                      {grouped ? 'Review #' + target.id : 'Review'} <ArrowRight aria-hidden size={14} />
                     </button>
                   </div>
                 )
