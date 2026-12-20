@@ -20,6 +20,8 @@ import { discoverReserveBorrowings, readBorrowingOf, readReserveRow, reserveDraw
 import type { ReserveReview } from './reserveReview';
 import type { FrozenState } from '../sanctions/posture';
 import { RESERVE_KEY_PREFIX, ReserveWithdraw, reserveKey, reserveWords, useReserveHeld } from './ReserveWithdraw';
+import { RESERVE_MOVE_KEY_PREFIX, ReserveMove, reserveMoveKey, useReserveMoveHeld } from './ReserveMove';
+import type { MoveReview } from './reserveMoveReview';
 
 /** How often the index is asked again for the wallet's reserve borrowings. */
 const DISCOVERY_POLL_MS = 60_000;
@@ -77,7 +79,13 @@ export function Reserves({ own, chain, frozen }: { own: OwnStateClient; chain: S
   useRememberShown('borrowing', own, chain, shown.map((r) => r.borrowingId));
   const drawn = new Set(shown.map((r) => r.borrowingId.toString()));
   const held = useHeldReserveFlows(reviewIdentity(own)).filter((h) => !drawn.has(h.borrowingId.toString()));
-  const assets = list.flatMap((r) => (r.reserve ? [r.reserve.asset] : []));
+  // A move whose source reserve is now empty drops out of the list; it stays
+  // drawn while held, so its progress and finish card stay reachable.
+  const heldMoves = useHeldMoveFlows(reviewIdentity(own)).filter((h) => !shown.some((r) => r.borrowingId === h.from && (r.collateral?.reserved ?? 0n) > 0n));
+  const assets = [
+    ...list.flatMap((r) => [...(r.reserve ? [r.reserve.asset] : []), ...(r.collateral ? [r.collateral.asset] : [])]),
+    ...heldMoves.flatMap((h) => (h.source ? [h.source.asset] : [])),
+  ];
   const meta = useTokenMeta(assets).data;
   // A failed poll keeps the last list, so a failure is said whether or not a
   // list is cached, and nothing is said empty until discovery answers again.
@@ -116,7 +124,7 @@ export function Reserves({ own, chain, frozen }: { own: OwnStateClient; chain: S
       {discovery.data?.complete === false && <p className="tier-a">{text('reserve.discoveryIncomplete')}</p>}
       <ChainFindsNote finds={chainFindsNoteFacts(chainFinds)} prefix="reserve" testId="reserve-chain" />
       {rows.state === 'failed' && rows.data === null && <p className="tier-a">{format('reserve.rowsFailed', { reason: rows.error ?? '' })}</p>}
-      {shown.length + held.length > 0 && (
+      {shown.length + held.length + heldMoves.length > 0 && (
         <ul className="rows" data-testid="reserve-rows">
           {shown.map((r) => (
             <ReserveCard key={r.borrowingId.toString()} row={r} paused={rows.data?.paused ?? null} frozen={frozen} readAt={rows.readAt ?? 0} own={own} chain={chain} meta={meta} />
@@ -124,9 +132,12 @@ export function Reserves({ own, chain, frozen }: { own: OwnStateClient; chain: S
           {held.map((h) => (
             <HeldReserveCard key={h.borrowingId.toString()} borrowingId={h.borrowingId} own={own} chain={chain} meta={meta} />
           ))}
+          {heldMoves.map((h) => (
+            <HeldMoveCard key={`move-${h.from.toString()}`} from={h.from} source={h.source} own={own} chain={chain} meta={meta} />
+          ))}
         </ul>
       )}
-      {settled && shown.length === 0 && held.length === 0 && lookup === null && (
+      {settled && shown.length === 0 && held.length === 0 && heldMoves.length === 0 && lookup === null && (
         <p className="tier-b home-empty" data-testid="reserve-empty">
           {text('reserve.empty')}
         </p>
@@ -222,6 +233,20 @@ function ReserveCard({
   const f = row.reserve;
   const drawable = reserveDrawable(row, own.account);
   const verdict = reserveVerdict(row, paused, copy, readAt, frozen);
+  const collateral = row.collateral !== null && row.collateral.reserved > 0n ? row.collateral : null;
+  // #4534 — the collateral reserve, which can move to another of this
+  // wallet's borrowings; shown only while something is reserved in it.
+  const collateralPart = collateral && (
+    <CollateralReservePart from={row.borrowingId} source={collateral} paused={paused} own={own} chain={chain} meta={meta} />
+  );
+  if (f.reserved === 0n && !flow.held) {
+    return (
+      <li className="card" data-reserve-row={id}>
+        {head}
+        {collateralPart}
+      </li>
+    );
+  }
   return (
     <li className="card" data-reserve-row={id}>
       {head}
@@ -248,7 +273,53 @@ function ReserveCard({
           )}
         </>
       )}
+      {collateralPart}
     </li>
+  );
+}
+
+/** #4534 — one borrowing's collateral reserve and the move to another of
+ *  this wallet's borrowings. The move's own review decides; the list only
+ *  offers it while the protocol is not known to be paused. */
+function CollateralReservePart({
+  from,
+  source,
+  paused,
+  own,
+  chain,
+  meta,
+}: {
+  from: bigint;
+  source: NonNullable<ReserveRow['collateral']>;
+  paused: boolean | null;
+  own: OwnStateClient;
+  chain: SupportedChain;
+  meta: TokenMetaMap | null;
+}) {
+  const { text, format } = useCopy();
+  const flow = useReserveMoveHeld(from);
+  const words = reserveWords(meta, format);
+  const id = from.toString();
+  return (
+    <div data-testid={`reserve-collateral-${id}`}>
+      <dl className="facts">
+        <dt className="tier-b">{text('reserveMove.rowReserved')}</dt>
+        <dd data-testid={`reserve-collateral-amount-${id}`}>{words.amount(source.asset, source.reserved, false)}</dd>
+      </dl>
+      {flow.held ? (
+        <ReserveMove from={from} source={source} chain={chain} own={own} meta={meta} onClose={() => flow.setOpen(null)} />
+      ) : paused === true ? (
+        <p className="tier-b" data-code="EnforcedPause">
+          {text('reserveMove.paused')}
+        </p>
+      ) : (
+        <div className="form-actions">
+          <button type="button" className="btn" onClick={() => flow.setOpen(true)} data-testid={`reserve-move-${id}`}>
+            {text('reserveMove.action')}
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -277,6 +348,32 @@ function HeldReserveCard({ borrowingId, own, chain, meta }: { borrowingId: bigin
     <li className="card" data-reserve-row={borrowingId.toString()}>
       <p className="row-head">{format('reserve.borrowingHead', { id: borrowingId.toString() })}</p>
       <ReserveWithdraw borrowingId={borrowingId} chain={chain} own={own} meta={meta} onClose={() => flow.setOpen(null)} />
+    </li>
+  );
+}
+
+/** The collateral reserve moves the store holds for this wallet. */
+function useHeldMoveFlows(identity: string | null): { from: bigint; source: MoveReview['source'] }[] {
+  const store = useTxStore();
+  const entries = useTxEntries();
+  if (identity === null) return [];
+  return entries.flatMap(([key]) => {
+    if (!key.startsWith(RESERVE_MOVE_KEY_PREFIX)) return [];
+    const review = store.value<MoveReview>(`${key}:review`);
+    if (!review || review.identity !== identity || reserveMoveKey(review.from) !== key) return [];
+    return [{ from: review.from, source: review.source }];
+  });
+}
+
+/** A move whose source no longer shows, drawn while it is held. */
+function HeldMoveCard({ from, source, own, chain, meta }: { from: bigint; source: MoveReview['source']; own: OwnStateClient; chain: SupportedChain; meta: TokenMetaMap | null }) {
+  const { format } = useCopy();
+  const flow = useReserveMoveHeld(from);
+  if (!flow.held || source === null) return null;
+  return (
+    <li className="card" data-reserve-row={from.toString()}>
+      <p className="row-head">{format('reserve.borrowingHead', { id: from.toString() })}</p>
+      <ReserveMove from={from} source={source} chain={chain} own={own} meta={meta} onClose={() => flow.setOpen(null)} />
     </li>
   );
 }

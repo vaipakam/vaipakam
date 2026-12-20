@@ -7614,6 +7614,7 @@ const copySource = {
       SellNowFilled: 'Position sold',
       SellNowSourceSkipped: 'Buyer skipped',
       BorrowingReserveFunded: 'Borrowing reserve funded',
+      BorrowingReserveFundedFromVault: 'Borrowing reserve funded from vault',
       BorrowingReserveWithdrawn: 'Borrowing reserve withdrawn',
       BorrowingOpened: 'Borrowing opened',
       RateAuctionOpened: 'Rate auction opened',

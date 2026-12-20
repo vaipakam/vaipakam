@@ -186,6 +186,8 @@ const ACTIVITY_ACTOR: ReadonlyMap<string, ActorRead> = new Map<string, ActorRead
   // ended). Every step of it is filed under them, so the Claims page can find
   // the borrowings they hold a reserve on (`/activity?actor=…&kind=…`).
   ['BorrowingReserveFunded', arg('holder')],
+  // #4534 — the same reserve funded from the holder's own free vault balance.
+  ['BorrowingReserveFundedFromVault', arg('holder')],
   ['BorrowingReserveWithdrawn', arg('holder')],
   // #3681 — each run of a standing instruction draws the holder's reserve:
   // filed under that holder, not under whoever ran it (the caller is a party).
