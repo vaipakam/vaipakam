@@ -1,5 +1,5 @@
 /**
- * #4431 (Security, #4636 r3) — token approvals a step left standing because
+ * #4431 (Security, #4636 r3; #4730 for NFTs) — token approvals a step left standing because
  * the generation fence stopped its cleanup.
  *
  * A step that approved a token and then had to put the approval back
@@ -11,7 +11,17 @@
  * notice reads it.
  */
 
-export interface StandingApproval {
+/**
+ * What was approved (#4730). An ERC-20 allowance, an NFT collection's
+ * operator approval (`setApprovalForAll`), or one ERC-721 token's approval
+ * (`approve(spender, tokenId)`). Each is read and removed by its own call.
+ */
+export type ApprovalWhat =
+  | { kind: 'erc20' }
+  | { kind: 'nftOperator' }
+  | { kind: 'nftToken'; tokenId: bigint };
+
+export type StandingApproval = {
   /**
    * This record's own number (Codex #4636 r5). A later record for the same
    * approval gets a new one, so its notice reads the chain afresh and never
@@ -23,10 +33,16 @@ export interface StandingApproval {
   token: `0x${string}`;
   owner: `0x${string}`;
   spender: `0x${string}`;
-}
+} & ApprovalWhat;
 
 let entries: readonly StandingApproval[] = [];
-type ApprovalAt = Omit<StandingApproval, 'id'>;
+/** An approval without the record's number. */
+export type ApprovalAt = {
+  chainId: number;
+  token: `0x${string}`;
+  owner: `0x${string}`;
+  spender: `0x${string}`;
+} & ApprovalWhat;
 /**
  * The token approvals each step has sent and not yet settled, by the step's
  * own object (`beginFlow`, Codex #4636 r10, r14). A step's approvals are
@@ -40,14 +56,16 @@ type ApprovalAt = Omit<StandingApproval, 'id'>;
  */
 const openByFlow = new Map<object, ApprovalAt[]>();
 
-const sameApproval = (a: ApprovalAt, b: ApprovalAt) =>
-  a.chainId === b.chainId &&
-  a.token.toLowerCase() === b.token.toLowerCase() &&
-  a.owner.toLowerCase() === b.owner.toLowerCase() &&
-  a.spender.toLowerCase() === b.spender.toLowerCase();
+/** One key per approval: who approved whom, for what (#4730). */
+const keyOf = (a: ApprovalAt) =>
+  `${a.chainId}:${a.kind}:${a.token.toLowerCase()}:${a.owner.toLowerCase()}:${a.spender.toLowerCase()}` +
+  (a.kind === 'nftToken' ? `:${a.tokenId.toString()}` : '');
+
+const sameApproval = (a: ApprovalAt, b: ApprovalAt) => keyOf(a) === keyOf(b);
 
 /**
- * Called as soon as a step's approve is submitted with a non-zero value.
+ * Called as soon as a step's approval is submitted: an ERC-20 approve with
+ * a non-zero value, or an NFT operator or token approval (#4730).
  * `stale`: the figures were read again since the step began, so nothing is
  * left to publish it later and it is recorded now.
  */
@@ -87,9 +105,6 @@ export function publishOpenFlowApprovals(): void {
 }
 let nextId = 1;
 const listeners = new Set<() => void>();
-
-const keyOf = (a: StandingApproval) =>
-  `${a.chainId}:${a.token.toLowerCase()}:${a.owner.toLowerCase()}:${a.spender.toLowerCase()}`;
 
 function changed(): void {
   for (const l of listeners) l();
@@ -131,4 +146,17 @@ export function subscribeStandingApprovals(listener: () => void): () => void {
 /** One record's key: the approval plus the record's own number. */
 export function standingApprovalKey(a: StandingApproval): string {
   return `${keyOf(a)}#${a.id}`;
+}
+
+/**
+ * The query key of the notice row's own read of one recorded approval.
+ * It sits under the `standingApprovals` root on purpose: that root is in
+ * the receipt floor (`RECEIPT_FLOOR_ROOTS`) and the per-block live set
+ * (`LiveChainSync`), so a pending approval that settles, or one changed
+ * from another tab or app, is read again instead of showing a stale
+ * "still in force" or "cleared" state. Both the ERC-20 and the NFT rows
+ * use this one builder, so neither can fall off that rail alone.
+ */
+export function standingApprovalQueryKey(a: StandingApproval): readonly ['standingApprovals', 'notice', string] {
+  return ['standingApprovals', 'notice', standingApprovalKey(a)];
 }

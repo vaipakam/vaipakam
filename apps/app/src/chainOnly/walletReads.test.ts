@@ -302,6 +302,7 @@ describe('module state is one value per read-again generation (#4431, Security #
 describe('a step runs inside its flow (Codex #4636 r13, r14)', () => {
   const env = { VITE_BUILD_MODE: 'chain-only' } as never;
   const approval = {
+    kind: 'erc20' as const,
     chainId: 1,
     token: '0x00000000000000000000000000000000000000aa' as const,
     owner: '0x00000000000000000000000000000000000000bb' as const,
@@ -346,6 +347,21 @@ describe('a step runs inside its flow (Codex #4636 r13, r14)', () => {
     flowApprovalSettled(flow, approval);
     readAgain();
     expect(standingApprovals()).toEqual([]);
+  });
+
+  it('keeps an NFT approval apart from an ERC-20 one on the same contract (#4730)', () => {
+    const flow = beginFlow();
+    const operator = { ...approval, kind: 'nftOperator' as const };
+    const one = { ...approval, kind: 'nftToken' as const, tokenId: 7n };
+    noteFlowApproval(flow, approval, false);
+    noteFlowApproval(flow, operator, false);
+    noteFlowApproval(flow, one, false);
+    // The cleanup put back the ERC-20 allowance only.
+    flowApprovalSettled(flow, approval);
+    readAgain();
+    expect(standingApprovals().map((a) => a.kind).sort()).toEqual(['nftOperator', 'nftToken']);
+    const token = standingApprovals().find((a) => a.kind === 'nftToken');
+    expect(token?.kind === 'nftToken' && token.tokenId).toBe(7n);
   });
 
   it('records at once an approval a stale step sent after the read-again', () => {

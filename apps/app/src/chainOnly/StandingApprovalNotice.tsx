@@ -14,6 +14,11 @@
  * own, started by its own click, so it is fenced like any other step.
  * The user may also keep it; the record is then dropped and the approval
  * stays as the chain shows it.
+ *
+ * An NFT approval (#4730) has its own row: it reads whether the collection's
+ * operator approval, or the one token's approval, is in force, and removes
+ * it with `revokeNftApproval`. "Not in force" is treated as the ERC-20 zero
+ * is: said, and dismissed by the user.
  */
 import { useState, useSyncExternalStore } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -21,12 +26,14 @@ import { erc20Abi } from 'viem';
 import { useAccount, useChains, usePublicClient, useWalletClient } from 'wagmi';
 import { copy } from '../content/copy';
 import { revokeAllowance } from '../contracts/erc20';
+import { readNftApprovalInForce, revokeNftApproval, type NftApprovalAt } from '../contracts/nft';
 import { formatTokenAmount, shortAddress } from '../lib/format';
 import { captureTxError } from '../lib/errors';
 import { beginFlow } from './walletReads';
 import {
   clearStandingApproval,
   standingApprovalKey,
+  standingApprovalQueryKey,
   standingApprovals,
   subscribeStandingApprovals,
   type StandingApproval,
@@ -40,14 +47,18 @@ export function StandingApprovalNotice() {
   if (mine.length === 0) return null;
   return (
     <>
-      {mine.map((a) => (
-        <StandingApprovalRow key={standingApprovalKey(a)} approval={a} />
-      ))}
+      {mine.map((a) =>
+        a.kind === 'erc20' ? (
+          <StandingApprovalRow key={standingApprovalKey(a)} approval={a} />
+        ) : (
+          <NftStandingApprovalRow key={standingApprovalKey(a)} approval={a} />
+        ),
+      )}
     </>
   );
 }
 
-function StandingApprovalRow({ approval }: { approval: StandingApproval }) {
+function StandingApprovalRow({ approval }: { approval: StandingApproval & { kind: 'erc20' } }) {
   const c = copy.chainOnlyCopy;
   const publicClient = usePublicClient({ chainId: approval.chainId });
   const { data: walletClient } = useWalletClient();
@@ -56,7 +67,7 @@ function StandingApprovalRow({ approval }: { approval: StandingApproval }) {
   const [error, setError] = useState<string | null>(null);
 
   const read = useQuery({
-    queryKey: ['chainOnly', 'standingApproval', standingApprovalKey(approval)],
+    queryKey: standingApprovalQueryKey(approval),
     enabled: Boolean(publicClient),
     queryFn: async () => {
       const base = { address: approval.token, abi: erc20Abi } as const;
@@ -131,6 +142,107 @@ function StandingApprovalRow({ approval }: { approval: StandingApproval }) {
           {/* Not while this record's removal step is in flight (Security
               #4636): a zero read mid-removal is the removal's own result,
               which drops the record when it completes. */}
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            disabled={busy}
+            onClick={() => clearStandingApproval(approval)}
+          >
+            {c.standingApprovalDismiss}
+          </button>
+        </p>
+      ) : read.data ? (
+        onChain ? (
+          <p>
+            <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void remove()}>
+              {busy ? c.standingApprovalRemoving : c.standingApprovalRemove}
+            </button>{' '}
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              disabled={busy}
+              onClick={() => clearStandingApproval(approval)}
+            >
+              {c.standingApprovalKeep}
+            </button>
+          </p>
+        ) : (
+          <p>{c.standingApprovalSwitch(chainName)}</p>
+        )
+      ) : null}
+      {error ? <p role="alert">{error}</p> : null}
+    </div>
+  );
+}
+
+/** The row for an NFT approval (#4730): operator or one token. */
+function NftStandingApprovalRow({
+  approval,
+}: {
+  approval: StandingApproval & { kind: 'nftOperator' | 'nftToken' };
+}) {
+  const c = copy.chainOnlyCopy;
+  const publicClient = usePublicClient({ chainId: approval.chainId });
+  const { data: walletClient } = useWalletClient();
+  const chains = useChains();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const at: NftApprovalAt = {
+    what: approval.kind === 'nftToken' ? { kind: 'nftToken', tokenId: approval.tokenId } : { kind: 'nftOperator' },
+    contract: approval.token,
+    owner: approval.owner,
+    spender: approval.spender,
+  };
+
+  const read = useQuery({
+    queryKey: standingApprovalQueryKey(approval),
+    enabled: Boolean(publicClient),
+    queryFn: async () => ({ inForce: await readNftApprovalInForce(publicClient!, at) }),
+  });
+
+  const collection = shortAddress(approval.token);
+  const what =
+    approval.kind === 'nftToken'
+      ? c.standingNftOne(approval.tokenId.toString(), collection)
+      : c.standingNftAllOf(collection);
+  // Not in force now is no proof nothing will land (Codex #4636 r6): said,
+  // and dismissed by the user.
+  const readOff = read.data?.inForce === false;
+  const onChain = walletClient?.chain?.id === approval.chainId;
+  const chainName = chains.find((ch) => ch.id === approval.chainId)?.name ?? String(approval.chainId);
+
+  async function remove() {
+    const flow = beginFlow();
+    if (!walletClient || !publicClient) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const sent = await revokeNftApproval({ flow, publicClient, walletClient, approval: at });
+      // As for an allowance (Codex #4636 r11): only a removal sent and
+      // confirmed drops the record; a "not in force" read is shown again.
+      if (sent === null) void read.refetch();
+      else clearStandingApproval(approval);
+    } catch (err) {
+      setError(captureTxError(err));
+      void read.refetch();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="banner banner-warn" role="status" data-testid="chain-only-standing-approval">
+      <p>
+        {readOff
+          ? c.standingNftApprovalOff(what)
+          : read.data
+            ? c.standingNftApproval(what)
+            : read.isError
+              ? c.standingNftApprovalUnread(what)
+              : null}
+      </p>
+      {readOff ? (
+        <p>
           <button
             type="button"
             className="btn btn-ghost btn-sm"

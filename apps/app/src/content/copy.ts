@@ -1463,6 +1463,23 @@ const copySource = {
       'A step was stopped when the figures were read again, before it could put back its approval of {{token}} for the platform. That approval reads zero just now, but a transaction that has not settled yet could still set it. Check it in your wallet before you dismiss this.',
       ['token'],
     ),
+    // #4730 — the same notice for an NFT approval a stopped step left in
+    // force: a collection's operator approval, or one token's approval.
+    // Read from the chain as in force or not; removal is its own step.
+    standingNftApproval: tmpl(
+      'A step was stopped when the figures were read again, after it had approved the platform to move {{what}}. That approval is still in force.',
+      ['what'],
+    ),
+    standingNftApprovalUnread: tmpl(
+      'A step was stopped when the figures were read again, after it had approved the platform to move {{what}}. The approval could not be read just now; check it in your wallet.',
+      ['what'],
+    ),
+    standingNftApprovalOff: tmpl(
+      'A step was stopped when the figures were read again, after it had approved the platform to move {{what}}. That approval reads as not in force just now, but a transaction that has not settled yet could still set it. Check it in your wallet before you dismiss this.',
+      ['what'],
+    ),
+    standingNftAllOf: tmpl('any of your items in the collection {{collection}}', ['collection']),
+    standingNftOne: tmpl('item #{{id}} of the collection {{collection}}', ['id', 'collection']),
     standingApprovalDismiss: 'Dismiss',
     standingApprovalSwitch: tmpl('Switch your wallet to {{chain}} to remove it.', ['chain']),
     standingApprovalRemove: 'Remove this approval',

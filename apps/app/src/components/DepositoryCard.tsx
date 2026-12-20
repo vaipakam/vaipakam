@@ -47,11 +47,11 @@ import {
   type PublicClient,
 } from 'viem';
 import { SECOND_READ_DELAY_MS } from '../chain/receiptSync';
-import { assertSettled } from '../contracts/ownReceipt';
 import { copy } from '../content/copy';
 import { useActiveChain } from '../chain/useActiveChain';
 import { DIAMOND_ABI_VIEM, useDiamondWrite } from '../contracts/diamond';
 import { ensureAllowance } from '../contracts/erc20';
+import { ensureNftApproval, ensureNftTokenApproval } from '../contracts/nft';
 import { captureTxError } from '../lib/errors';
 import { formatExactSpan, parseExactUnits, shortAddress } from '../lib/format';
 import { assertWalletNotSanctionedLive } from '../data/sanctions';
@@ -62,47 +62,7 @@ import { DisownUntracked } from './DisownUntracked';
 import { FirstDepositProtectionOffer } from './ProtectionOffer';
 import { offerProtectionAtDeposit } from '../data/protectionPrompt';
 import { ASSET_KIND, ownFundingVerdict, ownWithdrawalVerdict, payoutOutcome, useProtectedAccount, type AssetKind } from '../data/protectedAccount';
-import { assertFiguresReadThroughWallet, beginFlow } from '../chainOnly/walletReads';
-
-const NFT_APPROVAL_ABI = [
-  {
-    type: 'function',
-    name: 'getApproved',
-    stateMutability: 'view',
-    inputs: [{ name: 'tokenId', type: 'uint256' }],
-    outputs: [{ name: '', type: 'address' }],
-  },
-  {
-    type: 'function',
-    name: 'isApprovedForAll',
-    stateMutability: 'view',
-    inputs: [
-      { name: 'owner', type: 'address' },
-      { name: 'operator', type: 'address' },
-    ],
-    outputs: [{ name: '', type: 'bool' }],
-  },
-  {
-    type: 'function',
-    name: 'approve',
-    stateMutability: 'nonpayable',
-    inputs: [
-      { name: 'to', type: 'address' },
-      { name: 'tokenId', type: 'uint256' },
-    ],
-    outputs: [],
-  },
-  {
-    type: 'function',
-    name: 'setApprovalForAll',
-    stateMutability: 'nonpayable',
-    inputs: [
-      { name: 'operator', type: 'address' },
-      { name: 'approved', type: 'bool' },
-    ],
-    outputs: [],
-  },
-] as const;
+import { beginFlow } from '../chainOnly/walletReads';
 
 const NFT_HOLDING_ABI = [
   {
@@ -322,51 +282,12 @@ export function DepositoryCard({ account }: { account?: `0x${string}` } = {}) {
     if (kind === ASSET_KIND.ERC20) {
       await ensureAllowance({ flow, publicClient, walletClient, token: tokenAddr, owner: address, spender: diamond, amount: amt });
     } else if (kind === ASSET_KIND.ERC721) {
-      const approved = await publicClient.readContract({
-        address: tokenAddr,
-        abi: NFT_APPROVAL_ABI,
-        functionName: 'getApproved',
-        args: [id],
-      });
-      const all = await publicClient.readContract({
-        address: tokenAddr,
-        abi: NFT_APPROVAL_ABI,
-        functionName: 'isApprovedForAll',
-        args: [address, diamond],
-      });
-      if (approved.toLowerCase() !== diamond.toLowerCase() && !all) {
-        assertFiguresReadThroughWallet(walletClient, flow);
-        const hash = await walletClient.writeContract({
-          address: tokenAddr,
-          abi: NFT_APPROVAL_ABI,
-          functionName: 'approve',
-          args: [diamond, id],
-          account: address,
-          chain: walletClient.chain,
-        });
-        // Only a successful run of this approval lets the deposit go on.
-        await assertSettled(publicClient, hash, 'The NFT approval');
-      }
+      // One module sends every NFT approval, and in the copy records it
+      // against the step (#4730), so a step the read-again refuses leaves no
+      // approval in force unsaid. Only a successful run lets the deposit go on.
+      await ensureNftTokenApproval({ flow, publicClient, walletClient, contract: tokenAddr, owner: address, spender: diamond, tokenId: id });
     } else {
-      const all = await publicClient.readContract({
-        address: tokenAddr,
-        abi: NFT_APPROVAL_ABI,
-        functionName: 'isApprovedForAll',
-        args: [address, diamond],
-      });
-      if (!all) {
-        assertFiguresReadThroughWallet(walletClient, flow);
-        const hash = await walletClient.writeContract({
-          address: tokenAddr,
-          abi: NFT_APPROVAL_ABI,
-          functionName: 'setApprovalForAll',
-          args: [diamond, true],
-          account: address,
-          chain: walletClient.chain,
-        });
-        // Only a successful run of this approval lets the deposit go on.
-        await assertSettled(publicClient, hash, 'The NFT approval');
-      }
+      await ensureNftApproval({ flow, publicClient, walletClient, contract: tokenAddr, owner: address, operator: diamond });
     }
     await write(flow, 'depositToVault', [kind, tokenAddr, id, amt]);
     return d.depositDone;
