@@ -2596,6 +2596,7 @@
 {"type":"error","name":"LifecycleFlexNotAllowed","inputs":[]},
 {"type":"error","name":"LifecycleFlexUnknownBits","inputs":[{"name":"flex","type":"uint8","internalType":"uint8"}]},
 {"type":"error","name":"OfferPriceGuardUnpriced","inputs":[{"name":"offerId","type":"uint256","internalType":"uint256"}]},
+{"type":"error","name":"ShorterTermNeedsFullTermInterest","inputs":[]},
 {"type":"error","name":"TooManyOpenOffers","inputs":[{"name":"open","type":"uint256","internalType":"uint256"},{"name":"cap","type":"uint256","internalType":"uint256"}]},
 {"type":"event","name":"HourlyPriceCheckpointed","inputs":[{"name":"asset","type":"address","indexed":true,"internalType":"address"},{"name":"hourIndex","type":"uint256","indexed":true,"internalType":"uint256"},{"name":"price1e18","type":"uint256","indexed":false,"internalType":"uint256"},{"name":"guard","type":"address","indexed":false,"internalType":"address"},{"name":"guardEpoch","type":"uint64","indexed":false,"internalType":"uint64"},{"name":"registryEpoch","type":"uint64","indexed":false,"internalType":"uint64"}],"anonymous":false},
 {"type":"event","name":"SaleFloorConfigSet","inputs":[{"name":"tier1Bps","type":"uint16","indexed":false,"internalType":"uint16"},{"name":"tier2Bps","type":"uint16","indexed":false,"internalType":"uint16"},{"name":"tier3Bps","type":"uint16","indexed":false,"internalType":"uint16"},{"name":"calmMoveBps","type":"uint16","indexed":false,"internalType":"uint16"},{"name":"cushionBps","type":"uint16","indexed":false,"internalType":"uint16"}],"anonymous":false},

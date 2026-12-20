@@ -931,10 +931,11 @@ contract BorrowerPartialFillTest is SetupTest {
 
     /// @dev Interest mode and cadence stay exact whatever the lender marks.
     function test_3621_flexLeavesInterestModeAndCadenceExact() public {
-        (uint256 lo, uint256 bo) = _pairWithFlex(LibVaipakam.LIFECYCLE_FLEX_MASK);
+        uint8 both = LibVaipakam.LIFECYCLE_FLEX_PARTIAL_REPAY | LibVaipakam.LIFECYCLE_FLEX_PREPAY_LISTING;
+        (uint256 lo, uint256 bo) = _pairWithFlex(both);
         _setTerms(bo, true, false);
         _assertTermsMismatch(lo, bo);
-        (lo, bo) = _pairWithFlex(LibVaipakam.LIFECYCLE_FLEX_MASK);
+        (lo, bo) = _pairWithFlex(both);
         LibVaipakam.Offer memory o = OfferCancelFacet(address(diamond)).getOffer(bo);
         o.periodicInterestCadence = LibVaipakam.PeriodicInterestCadence.Monthly;
         TestMutatorFacet(address(diamond)).setOffer(bo, o);
@@ -962,8 +963,8 @@ contract BorrowerPartialFillTest is SetupTest {
 
     function test_3621_unknownBitsAreRefused() public {
         vm.prank(lender);
-        vm.expectRevert(abi.encodeWithSignature("LifecycleFlexUnknownBits(uint8)", uint8(4)));
-        OfferCreateFacet(address(diamond)).createOffer(_flexParams(4, LibVaipakam.OfferType.Lender), type(uint64).max);
+        vm.expectRevert(abi.encodeWithSignature("LifecycleFlexUnknownBits(uint8)", uint8(8)));
+        OfferCreateFacet(address(diamond)).createOffer(_flexParams(8, LibVaipakam.OfferType.Lender), type(uint64).max);
     }
 
     // ─────────────────────────────────────────────────────────────────
@@ -1168,5 +1169,74 @@ contract BorrowerPartialFillTest is SetupTest {
         assertEq(LoanFacet(address(diamond)).getLoanDetails(loanA).durationDays, 20, "first loan on its term");
         assertEq(LoanFacet(address(diamond)).getLoanDetails(loanB).durationDays, 10, "second loan on its term");
         assertEq(OfferCancelFacet(address(diamond)).getOffer(lo).durationDays, 30, "the lender offer keeps its term");
+    }
+
+    // ─────────────────────────────────────────────────────────────────
+    // "This term or shorter" — a full-term lender offer's opt-in
+    // ─────────────────────────────────────────────────────────────────
+
+    /// @dev A full-term-interest lender offer marked "this term or shorter",
+    ///      posted through `createOffer` so the admission rule runs, and a
+    ///      full-term borrower request of `borrowerDays`.
+    function _shorterTermPair(uint256 borrowerDays) internal returns (uint256 lo, uint256 bo) {
+        bo = _postBorrowerOffer({
+            creator: borrower, amountMin: 1_000, amountMax: 5_000, rateMin: 500, rateMax: 600,
+            collateralMin: 500, collateralMax: 5_000
+        });
+        _setTerms(bo, true, false);
+        _setDuration(bo, borrowerDays);
+        LibVaipakam.CreateOfferParams memory p =
+            _flexParams(LibVaipakam.LIFECYCLE_FLEX_SHORTER_TERM, LibVaipakam.OfferType.Lender);
+        p.useFullTermInterest = true;
+        vm.prank(lender);
+        lo = OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        LibTestTiming.waitOutTermsAge(address(diamond), lo);
+    }
+
+    /// @notice A 20-day full-term request matches a 30-day full-term lender
+    ///         offer that opted in; the loan runs 20 days on full-term interest.
+    function test_shorterTerm_fullTermShorterRequestMatches() public {
+        (uint256 lo, uint256 bo) = _shorterTermPair(20);
+        assertEq(uint8(_preview(lo, bo).errorCode), uint8(LibOfferMatch.MatchError.Ok), "preview agrees");
+        uint256 loanId = OfferMatchFacet(address(diamond)).matchOffers(lo, bo);
+        LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        assertEq(loan.durationDays, 20, "the loan runs the borrower's term");
+        assertTrue(loan.useFullTermInterest, "full-term loan");
+        assertEq(OfferCancelFacet(address(diamond)).getOffer(lo).durationDays, 30, "the lender offer keeps its term");
+    }
+
+    /// @notice The same term still matches; a longer request never does.
+    function test_shorterTerm_equalMatchesLongerRefused() public {
+        (uint256 lo, uint256 bo) = _shorterTermPair(30);
+        assertEq(uint8(_preview(lo, bo).errorCode), uint8(LibOfferMatch.MatchError.Ok), "equal term");
+        (lo, bo) = _shorterTermPair(31);
+        _assertDurationMismatch(lo, bo);
+    }
+
+    /// @notice The mark does not bridge interest modes: a pro-rata request
+    ///         with a shorter term is refused by the term rule.
+    function test_shorterTerm_proRataRequestRefused() public {
+        (uint256 lo, uint256 bo) = _shorterTermPair(20);
+        _setTerms(bo, false, false);
+        _assertDurationMismatch(lo, bo);
+    }
+
+    /// @notice The mark belongs only on a full-term-interest offer.
+    function test_shorterTerm_proRataOfferCannotCarryTheMark() public {
+        vm.prank(lender);
+        vm.expectRevert(abi.encodeWithSignature("ShorterTermNeedsFullTermInterest()"));
+        OfferCreateFacet(address(diamond)).createOffer(
+            _flexParams(LibVaipakam.LIFECYCLE_FLEX_SHORTER_TERM, LibVaipakam.OfferType.Lender),
+            type(uint64).max
+        );
+    }
+
+    /// @notice Without the mark, full-term terms stay equal (#3615).
+    function test_shorterTerm_unmarkedFullTermStillEqual() public {
+        (uint256 lo, uint256 bo) = _shorterTermPair(20);
+        LibVaipakam.Offer memory o = OfferCancelFacet(address(diamond)).getOffer(lo);
+        o.lifecycleFlex = 0;
+        TestMutatorFacet(address(diamond)).setOffer(lo, o);
+        _assertDurationMismatch(lo, bo);
     }
 }

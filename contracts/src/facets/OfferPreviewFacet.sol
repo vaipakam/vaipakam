@@ -725,6 +725,9 @@ contract OfferPreviewFacet {
                 // the signed path cannot take.
                 || (params.lifecycleFlex != 0 && params.offerType != LibVaipakam.OfferType.Lender)
                 || (params.lifecycleFlex & ~LibVaipakam.LIFECYCLE_FLEX_MASK) != 0
+                // "This term or shorter" only on a full-term-interest offer
+                // (`ShorterTermNeedsFullTermInterest` at the fill).
+                || (params.lifecycleFlex & LibVaipakam.LIFECYCLE_FLEX_SHORTER_TERM != 0 && !params.useFullTermInterest)
         ) return OfferAcceptFacet.AcceptError.SignedOfferUnsupportedShape;
         // `OfferCreateFacet._createOfferSetup`'s live gates, at their place in
         // the fill: before the stake is read. Either can change after the

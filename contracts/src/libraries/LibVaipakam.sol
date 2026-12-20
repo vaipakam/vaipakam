@@ -111,8 +111,14 @@ library LibVaipakam {
     ///         option "either" (it takes both borrower settings in a match).
     uint8 constant LIFECYCLE_FLEX_PARTIAL_REPAY = 1;
     uint8 constant LIFECYCLE_FLEX_PREPAY_LISTING = 2;
+    /// @notice "This term or shorter": a full-term-interest lender offer
+    ///         matches a full-term borrower offer of the same or a shorter
+    ///         term; the loan runs the borrower's term and the interest is
+    ///         owed for that term. Only on a full-term-interest offer (a
+    ///         pro-rata offer already takes shorter terms).
+    uint8 constant LIFECYCLE_FLEX_SHORTER_TERM = 4;
     /// @notice Every defined {Offer.lifecycleFlex} bit; any other is refused.
-    uint8 constant LIFECYCLE_FLEX_MASK = 3;
+    uint8 constant LIFECYCLE_FLEX_MASK = 7;
     uint256 constant HF_SCALE = 1e18; // Health Factor precision
     uint256 constant HF_LIQUIDATION_THRESHOLD = 1e18; // HF < 1 for liquidation
     uint256 constant SECONDS_PER_YEAR = 365 days;

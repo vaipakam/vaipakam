@@ -1533,6 +1533,7 @@
     "0xe0ed131c": {"signature":"CadenceNotAllowedForIlliquid(uint8,uint8,uint8)","name":"CadenceNotAllowedForIlliquid","inputs":[{"name":"principalLiquidity","type":"uint8"},{"name":"collateralLiquidity","type":"uint8"},{"name":"cadence","type":"uint8"}],"source":"platform"},
     "0xe0f32947": {"signature":"UnsupportedClearanceVersion(uint16)","name":"UnsupportedClearanceVersion","inputs":[{"name":"got","type":"uint16"}],"source":"platform"},
     "0xe10d74d9": {"signature":"TooManyChanges(uint256,uint256)","name":"TooManyChanges","inputs":[{"name":"count","type":"uint256"},{"name":"max","type":"uint256"}],"source":"platform"},
+    "0xe1131efd": {"signature":"ShorterTermNeedsFullTermInterest()","name":"ShorterTermNeedsFullTermInterest","inputs":[],"source":"platform","actor":"user","message":"\"This term or shorter\" only applies to an offer that charges interest for the whole term. An offer that charges interest only for the time held already accepts shorter terms, so turn the option off and try again."},
     "0xe13f14fd": {"signature":"NotSignedOfferSigner()","name":"NotSignedOfferSigner","inputs":[],"source":"platform"},
     "0xe1524daf": {"signature":"RemitReleaseTooEarly(uint256,uint256)","name":"RemitReleaseTooEarly","inputs":[{"name":"remitId","type":"uint256"},{"name":"earliest","type":"uint256"}],"source":"platform"},
     "0xe1571398": {"signature":"OwnershipTransferToZero()","name":"OwnershipTransferToZero","inputs":[],"source":"platform"},
