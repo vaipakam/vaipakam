@@ -52,3 +52,23 @@ test('a network scan never implies an executed top-up', () => {
   assert.match(protectionAdvice(undefined, 0, 0), /manually/)
   assert.match(protectionAdvice(scan, 0, 0), /No top-up is planned/)
 })
+
+import { report } from '../scripts/keeper-report.mjs'
+test('a stopped standby is expected and the report excludes raw journal details', () => {
+  const data = report('standby', () => 'a'.repeat(40), (cmd: string) => cmd === 'journalctl'
+    ? JSON.stringify({__REALTIME_TIMESTAMP:'1000000',MESSAGE:'[keeper] standingInstructions chain=84532 named=1 ran=none refused=private'})
+    : 'inactive')
+  assert.equal(data.kitMatches, true)
+  assert.equal(data.expectedServiceState, true)
+  assert.equal(data.lastException.category, 'refused')
+  assert.equal(data.lastExecution, null)
+  assert.equal(JSON.stringify(data).includes('private'), false)
+  assert.equal(report('primary', () => null, () => null).expectedServiceState, false)
+})
+test('a failed pass replaces the prior exception without disclosing its message', () => {
+  const data = report('primary', () => null, (cmd: string) => cmd === 'journalctl'
+    ? JSON.stringify({__REALTIME_TIMESTAMP:'2000000',MESSAGE:'[keeper] standingInstructions chain=84532 failed: private'})
+    : 'active')
+  assert.equal(data.lastException.category, 'failed')
+  assert.equal(data.lastScan, null)
+})

@@ -1,3 +1,4 @@
+import { indexer } from './network.ts'
 import type { Change } from './marketChanges.ts'
 import { parseAbi, parseEventLogs, type TransactionReceipt } from 'viem'
 
@@ -102,7 +103,7 @@ export function confirmed(
   hash = r.logs?.[0]?.transactionHash ?? hash
   if (typeof window !== 'undefined' && /^0x[a-f0-9]{64}$/i.test(hash) &&
       !recent.get(key)?.some(x => x.hash === hash)) {
-    void fetch('https://indexer.vaipakam.com/refresh/84532/' + hash, {
+    void fetch(indexer + '/refresh/84532/' + hash, {
       method: 'POST', credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(8000),
     }).catch(() => {}) // Scheduled ingestion remains the fallback.
   }

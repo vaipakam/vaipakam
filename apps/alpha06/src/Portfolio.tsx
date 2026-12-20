@@ -1,3 +1,4 @@
+import { claimStatus } from './claimStatus.ts'
 import type { Renewal } from './planning.ts'
 import { useWalletProvider } from './walletContext.ts'
 import { summarize } from './routing.ts'
@@ -250,7 +251,7 @@ export function Portfolio({
                           {l.status === 0
                             ? 'Active'
                             : l.status === 1
-                              ? 'Repaid'
+                              ? (l.pending ? 'Repaid · Available to claim' : 'Repaid')
                               : l.status === 4
                                 ? 'Fallback pending'
                                 : 'Other settlement'}
@@ -377,6 +378,15 @@ function Manage({
   const [source, from] = useState<Source>('Wallet')
   const token = purpose === 'Add collateral' ? target.pair.pledge : target.pair.coin
   const position = 'borrower' in target ? target : null
+  const [automatic, explain] = useState('')
+  useEffect(() => {
+    let live = true
+    explain('')
+    if (position?.pending && position.status === 1) {
+      void claimStatus(position).then(text => { if (live) explain(text) })
+    }
+    return () => { live = false }
+  }, [position])
   const [funds, loaded] = useState<{ token: string; source: Source; amount: bigint }>()
   useEffect(() => {
     let live = true
@@ -621,6 +631,7 @@ function Manage({
             </>
           ) : r.l.status === 1 ? (
             <>
+              {position.pending && <p role="status"><strong>Available to claim</strong> · {automatic || 'Checking automatic claim status…'}</p>}
               <p>
                 {position.credits?.length ? (
                   <strong>

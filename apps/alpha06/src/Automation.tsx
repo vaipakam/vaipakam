@@ -1,3 +1,4 @@
+import { indexer } from './network.ts'
 import { useWalletProvider } from './walletContext.ts'
 import { Vault } from 'lucide-react'
 import { NumberLookup } from './PortfolioPanel.tsx'
@@ -616,6 +617,11 @@ function Renewal({ s, review }: Props) {
 }
 
 function KeeperScans({ borrower, state }: { borrower: boolean; state: State }) {
+  const [now, tick] = useState(() => Math.floor(Date.now() / 1000))
+  useEffect(() => {
+    const clock = window.setInterval(() => tick(Math.floor(Date.now() / 1000)), 10000)
+    return () => window.clearInterval(clock)
+  }, [])
   const [result, set] = useState<unknown>()
   useEffect(() => {
     const controller = new AbortController()
@@ -623,7 +629,7 @@ function KeeperScans({ borrower, state }: { borrower: boolean; state: State }) {
     async function read() {
       let data: unknown
       try {
-        const response = await fetch('https://indexer.vaipakam.com/keeper/steps?chainId=84532', {
+        const response = await fetch(indexer + '/keeper/steps?chainId=84532', {
           cache: 'no-store',
           credentials: 'omit',
           referrerPolicy: 'no-referrer',
@@ -634,6 +640,7 @@ function KeeperScans({ borrower, state }: { borrower: boolean; state: State }) {
         /* Missing coverage is shown explicitly. */
       }
       if (!controller.signal.aborted) {
+        tick(Math.floor(Date.now() / 1000))
         set(data)
         timer = window.setTimeout(read, 60000)
       }
@@ -650,15 +657,13 @@ function KeeperScans({ borrower, state }: { borrower: boolean; state: State }) {
       {steps
         .filter((step) => borrower || step === 'extend')
         .map((step) => {
-          const info = observation(result, diamond, step, Math.floor(Date.now() / 1000))
+          const info = observation(result, diamond, step, now)
           return (
             <div className="between" key={step}>
               {actions[step]}
               <span>
                 {info
-                  ? (info.scanned ? 'Scanned' : 'Unavailable') +
-                    ' · ' +
-                    new Date(info.at * 1000).toLocaleTimeString()
+                  ? info.scanned ? 'Last scan of this network · ' + Math.max(0, now - info.at) + 's ago' : 'Unavailable'
                   : 'Unverified'}
               </span>
             </div>

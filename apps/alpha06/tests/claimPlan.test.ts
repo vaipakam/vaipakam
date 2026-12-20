@@ -95,3 +95,11 @@ test('closing payment plus held principal are counted once only for the matching
   data[2] = true
   assert.equal(creditsFor(data, undefined, 'mUSDC'), undefined)
 })
+
+import { claimReason } from '../src/claimStatus.ts'
+test('automatic claims distinguish missing code, off, absent consent and unknown reads', () => {
+  assert.match(claimReason(false), /unavailable/)
+  assert.match(claimReason(true,false), /switched off/)
+  assert.match(claimReason(true,true,false), /No active/)
+  assert.match(claimReason(), /could not be verified/)
+})

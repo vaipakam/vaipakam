@@ -23,7 +23,7 @@ export async function scan(path, key, request = fetch) {
 export function cache(get) {
   let snapshot, pending
   return async () => {
-    if (snapshot && Date.now() - snapshot.time < 30000) return snapshot
+    if (snapshot && Date.now() - snapshot.time < 5000) return snapshot
     pending ??= get()
       .then((data) => (snapshot = { ...data, time: Date.now() }))
       .finally(() => {

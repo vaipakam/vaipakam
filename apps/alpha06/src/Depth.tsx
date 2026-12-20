@@ -1,3 +1,4 @@
+import { indexer } from './network.ts'
 import { useWalletProvider } from './walletContext.ts'
 import type { Address } from 'viem'
 import { matchingEnabled } from './automatic.ts'
@@ -46,7 +47,7 @@ function useCapacity(pair: Pair, days: number, account?: Address) {
         termDays: String(days),
       })
       try {
-        const response = await fetch('https://indexer.vaipakam.com/market/lend-book?' + query, {
+        const response = await fetch(indexer + '/market/lend-book?' + query, {
           signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]),
         })
         if (!response.ok) throw Error()
@@ -81,10 +82,12 @@ function useCapacity(pair: Pair, days: number, account?: Address) {
       }
     }
     const timer = setInterval(read, 60000)
+    window.addEventListener('market-change', read)
     document.addEventListener('visibilitychange', read)
     read()
     return () => {
       clearInterval(timer)
+      window.removeEventListener('market-change', read)
       document.removeEventListener('visibilitychange', read)
       controller?.abort()
     }

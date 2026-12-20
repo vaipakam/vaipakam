@@ -1,3 +1,5 @@
+import { listen } from './marketPush.ts'
+import { indexer, supportedNetwork } from './network.ts'
 import { pendingReview } from './walletSession.ts'
 import type { Renewal } from './planning.ts'
 import { useWallet, WalletRoot, WalletPicker } from './wallet.tsx'
@@ -72,9 +74,9 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
   const [request, ask] = useState(0)
   const [revision, bump] = useState(0)
   const updated = useCallback(() => bump((x) => x + 1), [])
-  const running = useRef(false)
+  const again = useRef(false), running = useRef(false)
   const refresh = useCallback(async () => {
-    if (running.current) return
+    if (running.current) { again.current = true; return }
     running.current = true
     spin(true)
     try {
@@ -85,6 +87,10 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
     } finally {
       running.current = false
       spin(false)
+      if (again.current) {
+        again.current = false
+        void refresh()
+      }
     }
   }, [])
   useEffect(() => {
@@ -98,11 +104,13 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
       if (!document.hidden) refresh()
     }
     refresh()
+    const stop = listen(visible, indexer)
     const unsubscribe = subscribe(visible)
     const timer = setInterval(visible, 45000 + Math.random() * 5000)
     window.addEventListener('hashchange', change)
     document.addEventListener('visibilitychange', visible)
     return () => {
+      stop()
       unsubscribe()
       clearInterval(timer)
       window.removeEventListener('hashchange', change)
@@ -228,6 +236,19 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
             <button onClick={() => disconnect()}>Disconnect</button>
           </div>
         )}
+        {feed && !feed.preview?.complete && (page === 'markets' || page === 'orders') && (
+          <p className="muted" role="status">{feed.preview ? 'Recent updates are incomplete.' : 'Recent updates unavailable.'} Indexed orders can lag. Verify terms before signing.</p>
+        )}
+        {feed?.preview?.items.length && (page === 'markets' || page === 'orders') ? (
+          <details className="alertNote">
+            <summary>Awaiting finality · {feed.preview.items.length} recent market updates</summary>
+            <p>Across all pairs. These updates may change. Affected orders are hidden until verified.
+            </p>
+            {feed.preview.items.map(row => <div key={row.key}>
+              <a href={'https://sepolia.basescan.org/tx/' + row.hash} target="_blank" rel="noreferrer">{row.text}</a>
+            </div>)}
+          </details>
+        ) : null}
         {note && (page === 'markets' || page === 'orders') && (
           <p role="status" className="alertNote">
             {note}
@@ -398,7 +419,7 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
   return <TermsContext.Provider value={{ open: () => ask((x) => x + 1), revision }}>{layout}</TermsContext.Provider>
 }
 createRoot(document.getElementById('root')!).render(
-  <WalletRoot>
+  !supportedNetwork ? <p role="alert">Unsupported default network. This release supports Base Sepolia only.</p> : <WalletRoot>
     <Suspense fallback={<p style={{ color: 'white' }}>Loading wallet tools…</p>}>
       <Root />
     </Suspense>

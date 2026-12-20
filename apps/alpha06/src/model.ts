@@ -1,3 +1,5 @@
+import { provisional } from './provisional.ts'
+import { indexer } from './network.ts'
 export const assets = {
   mWETH: '0x5FdB0ffA8C5E3Af967e3219aD95c8BA7c929DC10',
   tLIQ: '0x6d5eE82873Af0365067033447f1ccF75F34A38D5',
@@ -51,7 +53,7 @@ export type Loan = {
   initPrincipal: string | null
   startTime: number
 }
-export type Feed = { orders: Quote[]; loans: Loan[]; time: number }
+export type Feed = { preview?: ReturnType<typeof provisional>; orders: Quote[]; loans: Loan[]; time: number }
 type Entry = {
   lendingAsset: string
   collateralAsset: string
@@ -117,7 +119,16 @@ export function quote(o: Listing, now: number): Quote | undefined {
   }
 }
 export async function load(): Promise<Feed> {
-  const response = await fetch('/api/market', { signal: AbortSignal.timeout(30000) })
+  const [response, preview] = await Promise.all([
+    fetch('/api/market', { signal: AbortSignal.timeout(30000) }),
+    fetch(indexer + '/activity?chainId=84532&limit=100&pending=1', {
+      credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(3000),
+    }).then(async r => {
+      if (!r.ok) return
+      const page = await r.json()
+      if (page.chainId === 84532) return provisional(page.pending, Date.now() / 1000)
+    }).catch(() => undefined),
+  ])
   if (!response.ok) throw Error()
   const book = await response.json()
   const orders: Quote[] = book.offers.flatMap((o: Listing) => quote(o, Date.now() / 1000) ?? [])
@@ -125,7 +136,8 @@ export async function load(): Promise<Feed> {
     const pair = pairOf(l)
     return pair ? [{ ...l, pair }] : []
   })
-  return { orders, loans, time: book.time }
+  const affected = new Set(preview?.items.map(row => row.order))
+  return { orders: orders.filter(o => !affected.has(o.id)), loans, time: book.time, preview }
 }
 export function fees(amount: bigint, days: number, settings: bigint[]) {
   const [initial, period, annual] = settings,
