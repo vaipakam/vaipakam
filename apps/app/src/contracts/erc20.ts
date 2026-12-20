@@ -335,7 +335,7 @@ async function ensureAllowanceInFlow(opts: {
     if (value > 0n && isChainOnlyBuild(import.meta.env)) {
       const chainId = walletClient.chain?.id ?? publicClient.chain?.id;
       if (chainId !== undefined) {
-        noteFlowApproval(opts.flow, { chainId, token, owner, spender }, isStaleFlow(opts.flow));
+        noteFlowApproval(opts.flow, { kind: 'erc20', chainId, token, owner, spender }, isStaleFlow(opts.flow));
       }
     }
     // Report BEFORE waiting — see onWrote's contract. The hash goes with
@@ -443,14 +443,14 @@ export async function restoreAllowance(
     // moved it and it is not this step's to restore (Codex #4636 r14).
     const chainId = opts.walletClient.chain?.id ?? opts.publicClient.chain?.id;
     if (chainId !== undefined) {
-      flowApprovalSettled(opts.flow, { chainId, token: opts.token, owner: opts.owner, spender: opts.spender });
+      flowApprovalSettled(opts.flow, { kind: 'erc20', chainId, token: opts.token, owner: opts.owner, spender: opts.spender });
     }
     return done;
   } catch (err) {
     const wroteSomething = opts.wrote !== null && opts.wrote !== opts.previous;
     const chainId = opts.walletClient.chain?.id ?? opts.publicClient.chain?.id;
     if (wroteSomething && chainId !== undefined && isChainOnlyBuild(import.meta.env)) {
-      noteStandingApproval({ chainId, token: opts.token, owner: opts.owner, spender: opts.spender });
+      noteStandingApproval({ kind: 'erc20', chainId, token: opts.token, owner: opts.owner, spender: opts.spender });
     }
     throw err;
   }
