@@ -74,6 +74,12 @@ describe('planNotifications', () => {
     expect(partial.map((r) => [r.recipient, r.kind])).toEqual([[LENDER, 'partial_repay']]);
     // The full form's terminal row waits for the projected close.
     expect(planNotifications(84532, [withKind(4)], new Map([[7, parties(LENDER, BORROWER, LENDER, BORROWER, 'active')]]), new Map(), 1)).toEqual([]);
+    // #4537 C3c — the exit run's close (6) and reduce (7) read the same way.
+    expect(planNotifications(84532, [withKind(6)], new Map([[7, parties(LENDER, BORROWER)]]), new Map(), 1).map((r) => [r.recipient, r.kind])).toEqual([
+      [LENDER, 'loan_repaid'],
+      [BORROWER, 'loan_repaid'],
+    ]);
+    expect(planNotifications(84532, [withKind(7)], new Map([[7, parties(LENDER, BORROWER, LENDER, BORROWER, 'active')]]), new Map(), 1).map((r) => [r.recipient, r.kind])).toEqual([[LENDER, 'partial_repay']]);
     expect(planNotifications(84532, [withKind(9)], new Map([[7, parties(LENDER, BORROWER)]]), new Map(), 1)).toEqual([]);
   });
 
