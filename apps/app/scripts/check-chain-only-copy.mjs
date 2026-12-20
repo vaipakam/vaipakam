@@ -153,10 +153,29 @@ async function browserCheck() {
         if (method === 'eth_requestAccounts') { granted = true; return [address]; }
         if (method === 'eth_accounts') return granted ? [address] : [];
         if (method === 'eth_chainId') return '0x14a34';
-        // Reads the copy sends to the wallet first (#4431 ruling A).
-        if (method === 'eth_blockNumber' || method === 'eth_call' || method === 'eth_getBalance') {
+        // Reads the copy sends to the wallet first (#4431 ruling A). A real
+        // wallet answers every one of these, so the mock does too: a read it
+        // refused would go to a public endpoint and the screen would rightly
+        // say so, which is not the state this step checks.
+        const READS = {
+          eth_blockNumber: () => '0x1',
+          eth_getBalance: () => '0x1',
+          eth_call: () => '0x',
+          eth_getCode: () => '0x',
+          eth_getBlockByNumber: () => ({
+            number: '0x1',
+            hash: `0x${'11'.repeat(32)}`,
+            parentHash: `0x${'00'.repeat(32)}`,
+            timestamp: '0x1',
+            gasLimit: '0x1c9c380',
+            gasUsed: '0x0',
+            baseFeePerGas: '0x1',
+            transactions: [],
+          }),
+        };
+        if (method in READS) {
           window.__walletReads = (window.__walletReads ?? 0) + 1;
-          return method === 'eth_call' ? '0x' : '0x1';
+          return READS[method]();
         }
         if (method === 'wallet_switchEthereumChain') return null;
         if (method === 'wallet_requestPermissions' || method === 'wallet_getPermissions') return [{ parentCapability: 'eth_accounts' }];

@@ -19,6 +19,10 @@
  *    each file is reassembled and hashed, and the set of paths and sha256
  *    sums must equal the built directory's exactly: no extra, missing or
  *    different file. Every block in the CAR must be reached by the walk.
+ *  - Each dag-pb file node's ENCODED filesize (UnixFS field 3) is read from
+ *    its bytes here, because the decoding library recomputes the size from
+ *    the parts and drops the stored one. It must be present and equal the
+ *    reassembled length, as each declared child size must equal its child.
  *  - Sharded directories, symlinks and anything else unexpected are
  *    refused rather than skipped.
  *
@@ -26,7 +30,7 @@
  * { path, sha256, size } it checked. Exit 1 with the reason otherwise.
  */
 import { createHash } from 'node:crypto';
-import { readFileSync, readdirSync, lstatSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, fstatSync, openSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import * as dagCbor from '@ipld/dag-cbor';
 import * as dagPb from '@ipld/dag-pb';
@@ -59,6 +63,38 @@ function readVarint(bytes, offset) {
     if (shift > 49) fail('varint too long');
   }
   fail('truncated varint');
+}
+
+/**
+ * The filesize a UnixFS Data message stores (protobuf field 3, a varint), or
+ * null when it stores none. Read from the bytes because `UnixFS.unmarshal`
+ * discards it and `fileSize()` recomputes the figure from the parts, so a
+ * check against `fileSize()` could never see a wrong stored value.
+ */
+function encodedFileSize(bytes) {
+  let offset = 0;
+  let found = null;
+  while (offset < bytes.length) {
+    const [key, afterKey] = readVarint(bytes, offset);
+    const field = Math.floor(key / 8);
+    const wire = key % 8;
+    if (wire === 0) {
+      const [value, next] = readVarint(bytes, afterKey);
+      if (field === 3) {
+        if (found !== null) fail('a UnixFS node stores its filesize twice');
+        found = value;
+      }
+      offset = next;
+    } else if (wire === 2) {
+      const [len, start] = readVarint(bytes, afterKey);
+      if (start + len > bytes.length) fail('truncated UnixFS field');
+      if (field === 3) fail('a UnixFS filesize is not a varint');
+      offset = start + len;
+    } else {
+      fail(`unexpected protobuf wire type ${wire} in UnixFS data`);
+    }
+  }
+  return found;
 }
 
 /** CARv1: header, then sections. Returns { roots, blocks: Map<cidString, bytes> }. */
@@ -132,8 +168,12 @@ function walk(root, blocks) {
       parts.push(child);
     });
     const out = Buffer.concat(parts.map((p) => Buffer.from(p)));
-    if (BigInt(data.fileSize()) !== BigInt(out.length)) {
-      fail(`file ${cid} declares ${data.fileSize()} bytes, reassembled ${out.length}`);
+    // The size the node STORES, not the one the library recomputes (Codex
+    // #4640 r5): a gateway serving ranges or a Content-Length reads it.
+    const stored = encodedFileSize(node.Data ?? new Uint8Array());
+    if (stored === null) fail(`file ${cid} stores no filesize`);
+    if (BigInt(stored) !== BigInt(out.length)) {
+      fail(`file ${cid} declares ${stored} bytes, reassembled ${out.length}`);
     }
     return out;
   };
@@ -171,16 +211,35 @@ function walk(root, blocks) {
   return { files, reached };
 }
 
+/**
+ * A regular file's bytes, read through one descriptor: opened without
+ * following a symlink, checked with fstat on that same descriptor and read
+ * from it, so what is checked is what is read (no check-then-open race).
+ */
+function readRegularFile(p) {
+  let fd;
+  try {
+    fd = openSync(p, constants.O_RDONLY | constants.O_NOFOLLOW);
+  } catch (e) {
+    return fail(`${p} could not be opened as a plain file (${e.code ?? e.message})`);
+  }
+  try {
+    if (!fstatSync(fd).isFile()) fail(`${p} is not a regular file`);
+    return readFileSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+}
+
 /** The built directory's regular files, by forward-slash relative path. */
 function distFiles(dir) {
   const out = new Map();
   const visit = (d) => {
-    for (const name of readdirSync(d)) {
-      const p = join(d, name);
-      const st = lstatSync(p);
-      if (st.isSymbolicLink()) fail(`${p} is a symlink`);
-      if (st.isDirectory()) visit(p);
-      else if (st.isFile()) out.set(relative(dir, p).split(sep).join('/'), readFileSync(p));
+    for (const entry of readdirSync(d, { withFileTypes: true })) {
+      const p = join(d, entry.name);
+      if (entry.isSymbolicLink()) fail(`${p} is a symlink`);
+      if (entry.isDirectory()) visit(p);
+      else if (entry.isFile()) out.set(relative(dir, p).split(sep).join('/'), readRegularFile(p));
       else fail(`${p} is not a file or directory`);
     }
   };
