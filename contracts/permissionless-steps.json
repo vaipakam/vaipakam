@@ -317,7 +317,7 @@
       "class": "user",
       "why": "the offer creator's own offer, under its own commitment"
     },
-    "OfferCreateFacet.createTakeoverOffer(uint256,struct:LibVaipakam.CreateOfferParams,uint64)": {
+    "OfferCreateFacet.createTakeoverOffer(uint256,struct:LibVaipakam.CreateOfferParams,uint64,struct:LibVaultCommitmentTypes.VaultProof)": {
       "class": "user",
       "why": "the creator posts its own borrower offer, with its own collateral, naming the loan whose obligation it offers to take over; it serves the creator alone, so no keeper is owed"
     },
