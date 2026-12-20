@@ -206,7 +206,12 @@ export async function visit(
             (el) => parseFloat(getComputedStyle(el).paddingLeft) >= 14 && el.scrollWidth <= el.clientWidth,
           ),
         )
+        await page.setViewportSize({ width: 320, height: 844 })
+        const tabs = dialog.locator('.switch').first().getByRole('button')
+        assert.equal(await tabs.count(), 3)
+        assert.equal(await tabs.evaluateAll((buttons) => new Set(buttons.map((b) => b.offsetTop)).size), 1)
         await width()
+        await mobile()
         await click('Reserves', dialog)
         const amount = dialog.locator('input[inputmode=decimal]')
         await amount.fill('10000')

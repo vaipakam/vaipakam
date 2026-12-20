@@ -1075,7 +1075,7 @@ summary svg {
 .endDate .input {
   margin-bottom: 4px;
 }
-.endDate .between button {
+.endDate > .between button {
   min-height: 24px;
   padding: 0;
   border: none;
@@ -1339,6 +1339,24 @@ dialog .switch {
 }
 .automation .switch {
   flex-wrap: wrap;
+}
+@media (max-width: 390px) {
+  .automation .switch {
+    gap: 2px;
+  }
+  .automation .switch button {
+    padding-inline: 3px;
+    font-size: 13px;
+  }
+}
+@media (max-width: 380px) {
+  .keeperChecks .between {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .automation .keeperChecks .between span {
+    margin-left: 0;
+  }
 }
 .automation .panel:not(.pad) {
   padding: clamp(14px, 4vw, 20px);
@@ -2027,7 +2045,7 @@ dialog .switch {
   }
   .loanHistory tr {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0,1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
     padding: 14px;
     white-space: normal;
