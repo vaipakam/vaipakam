@@ -1755,13 +1755,19 @@ contract RedeployFacets is Script {
     }
 
     function _claimSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](5);
+        s = new bytes4[](10);
         s[0] = ClaimFacet.claimAsLender.selector;
         s[1] = ClaimFacet.claimAsBorrower.selector;
         s[2] = ClaimFacet.claimAsLenderWithRetry.selector;
         // #3629 — the mid-loan claims of held payments.
         s[3] = ClaimFacet.claimHeldForLender.selector;
         s[4] = ClaimFacet.claimHeldForBorrower.selector;
+        // #4736 — a side's collection run by another, into the holder's vault.
+        s[5] = ClaimFacet.setClaimRunEnabled.selector;
+        s[6] = ClaimFacet.claimRunEnabled.selector;
+        s[7] = ClaimFacet.setClaimRunConsent.selector;
+        s[8] = ClaimFacet.getClaimRunConsent.selector;
+        s[9] = ClaimFacet.runClaim.selector;
     }
 
     /// @dev The claim reads, mirrors `DeployDiamond._getClaimViewSelectors`.

@@ -250,7 +250,11 @@ export function agentHandoff(post: AgentPost): OrderHandoff {
       });
       return null;
     } catch (err) {
-      if (err instanceof AgentRequestFailed) return err.message;
+      // The error's typed fields, not its message: the message carries the
+      // agent's own reply text, which a log line must not repeat.
+      if (err instanceof AgentRequestFailed) {
+        return `agent ${HANDOFF_PATH} ${err.status === 0 ? 'unanswered' : `answered ${err.status}`}`;
+      }
       return shortErr(err);
     }
   };

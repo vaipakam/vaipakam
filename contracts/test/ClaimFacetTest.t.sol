@@ -44,6 +44,8 @@ import {RiskMatchLiquidationFacet} from "../src/facets/RiskMatchLiquidationFacet
 import {DefaultedFacet} from "../src/facets/DefaultedFacet.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
+import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
+import {LibAccessControl} from "../src/libraries/LibAccessControl.sol";
 import {ClaimViewFacet} from "../src/facets/ClaimViewFacet.sol";
 import {AddCollateralFacet} from "../src/facets/AddCollateralFacet.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
@@ -536,10 +538,12 @@ contract ClaimFacetTest is Test {
     function test_holderClaim_contractHolderReceivesInKindCollateral() public {
         uint256 loanId = _createAndAcceptErc20Loan(1000 ether, 2000 ether, 30);
         vm.warp(block.timestamp + 30 days + LibVaipakam.gracePeriod(30) + 1);
+        // #4474: a live depth read no longer routes a loan liquid at opening
+        // in kind; a collapsed value (LTV above the volatility threshold) does.
         vm.mockCall(
             address(diamond),
-            abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, mockCollateralERC20),
-            abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
+            abi.encodeWithSelector(RiskFacet.calculateLTV.selector, loanId),
+            abi.encode(uint256(20_000))
         );
         uint256 sellQuote = defaultQuote(address(diamond), loanId);
         DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
@@ -694,24 +698,25 @@ contract ClaimFacetTest is Test {
     }
 
     function testClaimAsBorrowerRevertsIfNothingToClaim() public {
-        // After default with illiquid collateral, borrower has no claim (full collateral goes to lender)
+        // After an in-kind default, the borrower has no claim (all collateral goes to the lender)
         uint256 loanId = _createAndAcceptErc20Loan(1000 ether, 2000 ether, 30);
 
         // Warp past grace period
         uint256 endTime = block.timestamp + 30 days;
         vm.warp(endTime + LibVaipakam.gracePeriod(30) + 1);
 
-        // Mock illiquid for collateral to take the illiquid default path
+        // #4474: a live depth read no longer routes a loan liquid at opening
+        // in kind; a collapsed value (LTV above the volatility threshold) does.
         vm.mockCall(
             address(diamond),
-            abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, mockCollateralERC20),
-            abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
+            abi.encodeWithSelector(RiskFacet.calculateLTV.selector, loanId),
+            abi.encode(uint256(20_000))
         );
 
         uint256 sellQuote = defaultQuote(address(diamond), loanId);
         DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
 
-        // Borrower has no claim after illiquid default
+        // Borrower has no claim after the in-kind default
         vm.prank(borrower);
         vm.expectRevert(ClaimFacet.NothingToClaim.selector);
         ClaimFacet(address(diamond)).claimAsBorrower(loanId);
@@ -820,15 +825,17 @@ contract ClaimFacetTest is Test {
     }
 
     function testLoanSettledWhenLenderClaimsAndBorrowerHasNoClaim() public {
-        // Illiquid default: only lender has claim; borrower has nothing → loan settles when lender claims
+        // In-kind default: only the lender has a claim; the borrower has nothing, so the loan settles when the lender claims
         uint256 loanId = _createAndAcceptErc20Loan(1000 ether, 2000 ether, 30);
 
         uint256 endTime = block.timestamp + 30 days;
         vm.warp(endTime + LibVaipakam.gracePeriod(30) + 1);
+        // #4474: a live depth read no longer routes a loan liquid at opening
+        // in kind; a collapsed value (LTV above the volatility threshold) does.
         vm.mockCall(
             address(diamond),
-            abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, mockCollateralERC20),
-            abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
+            abi.encodeWithSelector(RiskFacet.calculateLTV.selector, loanId),
+            abi.encode(uint256(20_000))
         );
         uint256 sellQuote = defaultQuote(address(diamond), loanId);
         DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
@@ -1402,5 +1409,221 @@ contract ClaimFacetTest is Test {
         // Loan should NOT be settled because lender has an NFT collateral claim
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(loanId);
         assertEq(uint8(loan.status), uint8(LibVaipakam.LoanStatus.Repaid), "Loan must not settle when lender has NFT collateral claim");
+    }
+
+    // ─── #4736 — a side's collection run by another ─────────────────────────
+
+    address internal constant RUNNER = address(0xC0FFEE);
+
+    function _runReady() internal returns (uint256 id, ClaimFacet f) {
+        id = _createAndAcceptErc20Loan(1000 ether, 2000 ether, 30);
+        f = ClaimFacet(address(diamond));
+        f.setClaimRunEnabled(true);
+    }
+
+    function _vaultBal(address who, address asset) internal view returns (uint256) {
+        address v = VaultFactoryFacet(address(diamond)).getUserVaultAddress(who);
+        return IERC20(asset).balanceOf(v);
+    }
+
+    /// Both sides allowed, run by a stranger after repayment: each holder's
+    /// own vault receives what its own claim pays, the runner nothing, and the
+    /// loan settles. Each allowance is used up.
+    function testClaimRun_bothSides_payHoldersVaults() public {
+        (uint256 id, ClaimFacet f) = _runReady();
+        vm.prank(lender);
+        f.setClaimRunConsent(id, false, true);
+        vm.prank(borrower);
+        f.setClaimRunConsent(id, true, true);
+        (address h, bool inForce) = f.getClaimRunConsent(id, false);
+        assertEq(h, lender);
+        assertTrue(inForce);
+
+        vm.prank(RUNNER);
+        vm.expectRevert(abi.encodeWithSelector(ClaimFacet.ClaimRunNotAllowed.selector, id, false));
+        f.runClaim(id, false);
+
+        _repayLoan(id);
+        // The repayment already left the lender's amount in the lender's
+        // vault and the collateral in the borrower's, under liens: a
+        // collection releases them there (VLT-035), so the vault balances
+        // stay as they are and the claim rows close.
+        uint256 lv0 = _vaultBal(lender, mockERC20);
+        uint256 bv0 = _vaultBal(borrower, mockCollateralERC20);
+        uint256 rw0 = IERC20(mockERC20).balanceOf(RUNNER) + IERC20(mockCollateralERC20).balanceOf(RUNNER);
+
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit ClaimFacet.ClaimRunFor(id, false, lender, RUNNER);
+        vm.prank(RUNNER);
+        f.runClaim(id, false);
+        (,, bool lClaimed) = ClaimViewFacet(address(diamond)).getClaimableAmount(id, true);
+        assertTrue(lClaimed, "lender side collected");
+        assertEq(_vaultBal(lender, mockERC20), lv0, "stays in the lender's own vault");
+        (h, inForce) = f.getClaimRunConsent(id, false);
+        assertEq(h, address(0), "used up");
+
+        vm.prank(RUNNER);
+        vm.expectRevert(abi.encodeWithSelector(ClaimFacet.ClaimRunNotAllowed.selector, id, false));
+        f.runClaim(id, false);
+
+        vm.prank(RUNNER);
+        f.runClaim(id, true);
+        assertEq(_vaultBal(borrower, mockCollateralERC20), bv0, "stays in the borrower's own vault");
+        assertEq(IERC20(mockERC20).balanceOf(RUNNER) + IERC20(mockCollateralERC20).balanceOf(RUNNER), rw0, "runner paid nothing");
+        assertEq(uint256(LoanFacet(address(diamond)).getLoanDetails(id).status), uint256(LibVaipakam.LoanStatus.Settled));
+    }
+
+    /// No allowance: refused; only the side's manager grants it.
+    function testClaimRun_needsTheHoldersAllowance() public {
+        (uint256 id, ClaimFacet f) = _runReady();
+        vm.prank(RUNNER);
+        vm.expectRevert(IVaipakamErrors.NotNFTOwner.selector);
+        f.setClaimRunConsent(id, false, true);
+        vm.prank(borrower);
+        vm.expectRevert(IVaipakamErrors.NotNFTOwner.selector);
+        f.setClaimRunConsent(id, false, true);
+        _repayLoan(id);
+        vm.prank(RUNNER);
+        vm.expectRevert(abi.encodeWithSelector(ClaimFacet.ClaimRunNotAllowed.selector, id, false));
+        f.runClaim(id, false);
+        vm.prank(lender);
+        f.claimAsLender(id);
+    }
+
+    /// Withdrawn: refused, the holder still claims; only the named holder's
+    /// manager withdraws; withdrawing works while paused and switched off.
+    function testClaimRun_withdrawn_evenPausedAndOff() public {
+        (uint256 id, ClaimFacet f) = _runReady();
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit ClaimFacet.ClaimRunConsentSet(id, false, lender, lender, true);
+        vm.prank(lender);
+        f.setClaimRunConsent(id, false, true);
+        vm.prank(RUNNER);
+        vm.expectRevert(abi.encodeWithSelector(ClaimFacet.ClaimRunNotAllowed.selector, id, false));
+        f.setClaimRunConsent(id, false, false);
+        f.setClaimRunEnabled(false);
+        AdminFacet(address(diamond)).pause();
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit ClaimFacet.ClaimRunConsentSet(id, false, lender, lender, false);
+        vm.prank(lender);
+        f.setClaimRunConsent(id, false, false);
+        AdminFacet(address(diamond)).unpause();
+        f.setClaimRunEnabled(true);
+        _repayLoan(id);
+        vm.prank(RUNNER);
+        vm.expectRevert(abi.encodeWithSelector(ClaimFacet.ClaimRunNotAllowed.selector, id, false));
+        f.runClaim(id, false);
+        vm.prank(lender);
+        f.claimAsLender(id);
+    }
+
+    /// The switch: off at deploy; off refuses a grant and a run.
+    function testClaimRun_switchOff_refusesGrantAndRun() public {
+        uint256 id = _createAndAcceptErc20Loan(1000 ether, 2000 ether, 30);
+        ClaimFacet f = ClaimFacet(address(diamond));
+        assertFalse(f.claimRunEnabled(), "off at deploy");
+        vm.prank(lender);
+        vm.expectRevert(ClaimFacet.ClaimRunDisabled.selector);
+        f.setClaimRunConsent(id, false, true);
+        vm.expectEmit(false, false, false, true, address(diamond));
+        emit ClaimFacet.ClaimRunEnabledSet(true);
+        f.setClaimRunEnabled(true);
+        assertTrue(f.claimRunEnabled(), "on");
+        vm.prank(lender);
+        f.setClaimRunConsent(id, false, true);
+        _repayLoan(id);
+        vm.expectEmit(false, false, false, true, address(diamond));
+        emit ClaimFacet.ClaimRunEnabledSet(false);
+        f.setClaimRunEnabled(false);
+        assertFalse(f.claimRunEnabled(), "off");
+        vm.prank(RUNNER);
+        vm.expectRevert(abi.encodeWithSelector(ClaimFacet.ClaimRunNotAllowed.selector, id, false));
+        f.runClaim(id, false);
+        vm.prank(RUNNER);
+        vm.expectRevert(abi.encodeWithSelector(LibAccessControl.AccessControlUnauthorizedAccount.selector, RUNNER, LibAccessControl.ADMIN_ROLE));
+        f.setClaimRunEnabled(true);
+    }
+
+    /// Paused: a grant and a run are refused.
+    function testClaimRun_paused_refusesGrantAndRun() public {
+        (uint256 id, ClaimFacet f) = _runReady();
+        AdminFacet(address(diamond)).pause();
+        vm.prank(lender);
+        vm.expectRevert();
+        f.setClaimRunConsent(id, false, true);
+        AdminFacet(address(diamond)).unpause();
+        vm.prank(lender);
+        f.setClaimRunConsent(id, false, true);
+        _repayLoan(id);
+        AdminFacet(address(diamond)).pause();
+        vm.prank(RUNNER);
+        vm.expectRevert();
+        f.runClaim(id, false);
+    }
+
+    /// The allowance lapses when the token moves, also away and back.
+    function testClaimRun_lapsesOnAMoveAndBack() public {
+        (uint256 id, ClaimFacet f) = _runReady();
+        vm.prank(lender);
+        f.setClaimRunConsent(id, false, true);
+        uint256 token = LoanFacet(address(diamond)).getLoanDetails(id).lenderTokenId;
+        LibTestPositionNFT.waitOutCooldown(address(diamond), token);
+        LibTestPositionNFT.move(address(diamond), token, address(0xFA11));
+        LibTestPositionNFT.waitOutCooldown(address(diamond), token);
+        LibTestPositionNFT.move(address(diamond), token, lender);
+        (address h, bool inForce) = f.getClaimRunConsent(id, false);
+        assertEq(h, lender);
+        assertFalse(inForce, "lapsed by the move");
+        _repayLoan(id);
+        vm.prank(RUNNER);
+        vm.expectRevert(abi.encodeWithSelector(ClaimFacet.ClaimRunNotAllowed.selector, id, false));
+        f.runClaim(id, false);
+    }
+
+    /// A flagged runner is refused; a flagged holder is refused.
+    function testClaimRun_flaggedRunnerOrHolder_refused() public {
+        (uint256 id, ClaimFacet f) = _runReady();
+        MockSanctionsList list = new MockSanctionsList();
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(list));
+        vm.prank(lender);
+        f.setClaimRunConsent(id, false, true);
+        _repayLoan(id);
+        list.setFlagged(RUNNER, true);
+        vm.prank(RUNNER);
+        vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, RUNNER));
+        f.runClaim(id, false);
+        list.setFlagged(RUNNER, false);
+        list.setFlagged(lender, true);
+        vm.prank(RUNNER);
+        vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, lender));
+        f.runClaim(id, false);
+        list.setFlagged(lender, false);
+        vm.prank(RUNNER);
+        f.runClaim(id, false);
+    }
+
+    /// A loan ended by a default is collected only by its holder (VLT-046).
+    function testClaimRun_afterDefault_holderOnly() public {
+        (uint256 id, ClaimFacet f) = _runReady();
+        vm.prank(lender);
+        f.setClaimRunConsent(id, false, true);
+        vm.prank(borrower);
+        f.setClaimRunConsent(id, true, true);
+        vm.warp(block.timestamp + 30 days + LibVaipakam.gracePeriod(30) + 1);
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, mockCollateralERC20),
+            abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
+        );
+        uint256 sellQuote = defaultQuote(address(diamond), id);
+        DefaultedFacet(address(diamond)).triggerDefault(id, sellQuote, defaultAdapterCalls());
+        vm.clearMockedCalls();
+        assertTrue(uint256(LoanFacet(address(diamond)).getLoanDetails(id).status) != uint256(LibVaipakam.LoanStatus.Repaid));
+        vm.prank(RUNNER);
+        vm.expectRevert(abi.encodeWithSelector(ClaimFacet.ClaimRunNotAllowed.selector, id, false));
+        f.runClaim(id, false);
+        vm.prank(RUNNER);
+        vm.expectRevert(abi.encodeWithSelector(ClaimFacet.ClaimRunNotAllowed.selector, id, true));
+        f.runClaim(id, true);
     }
 }

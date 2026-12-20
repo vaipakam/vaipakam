@@ -2034,6 +2034,14 @@
       "actor": "nobody",
       "internal": true,
       "message": "This order does not sell from the loan's own vault, so it cannot be filled."
+    },
+    "ClaimRunNotAllowed": {
+      "actor": "user",
+      "message": "This side cannot be collected on the holder's behalf: the holder has not allowed it, the allowance lapsed when the position changed hands, the loan was not repaid (after a default or a liquidation the holder collects it), or the feature is switched off. The holder can still collect it themselves."
+    },
+    "ClaimRunDisabled": {
+      "actor": "operator",
+      "message": "Collecting on a holder's behalf is switched off on this network. The holder can still collect it themselves."
     }
   }
 }

@@ -3993,6 +3993,8 @@ export const copy = {
       HFLiquidationTriggered: B('A loan was liquidated because its health fell below 1.'),
       HeldForLenderClaimed: B('A payment held for the lender position was claimed.'),
       HeldRecommittedToIntent: B('Held payments were lent again through the owner’s standing intent.'),
+      ClaimRunConsentSet: B('A holder allowed others to collect one side of a repaid loan, or withdrew that.'),
+      ClaimRunFor: B('One side of a repaid loan was collected into its holder’s own vault by someone else.'),
       HolderWalletPaymentToVault: B('A payment owed to a position holder was sent to their vault.'),
       IlliquidPairConsentSet: B('Consent to an illiquid asset pair changed.'),
       InstantBorrowed: B('An instant borrow opened one or more loans.'),
@@ -8914,6 +8916,10 @@ export const copy = {
         name: B('Collateral-sale listing'),
         effect: B('Off: an NFT held as collateral cannot be newly listed for sale. Cancelling a listing stays open.'),
       },
+      claimRun: {
+        name: B('Collection run by another'),
+        effect: B('Off: no one can collect a side for its holder. Your own collection stays open.'),
+      },
       keepersPaused: {
         name: B('Keeper pause'),
         effect: B('Paused: third-party keepers are frozen. You still act on your own positions; liquidation stays open.'),
@@ -9039,6 +9045,7 @@ export const copy = {
       keeperRewardEnabled: B('Keeper reward'),
       prepayListingEnabled: B('Collateral-sale listing'),
       prepayListingBufferBps: B('Collateral-sale listing: price margin above the amount owed'),
+      claimRunEnabled: B('Collection run by another'),
       recycleMarginBps: B('Recycling margin'),
       rewardClaimHorizonDays: B('Reward claim horizon'),
       lapseScheduleVersion: B('Lapse schedule version set on this network (a reward mirror keeps the canonical network’s)'),

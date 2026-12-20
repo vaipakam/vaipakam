@@ -2961,6 +2961,15 @@ library LibVaipakam {
      * @notice Struct for claimable funds after loan resolution.
      * @dev Tracks what each party can claim via ClaimFacet.
      */
+    /// @dev #4736 — a holder's allowance that anyone run one side's
+    ///      collection after repayment. It names the holder and the token's
+    ///      transfer count when granted, so it lapses once the token moves
+    ///      (a move away and back raises the count too).
+    struct ClaimRunConsent {
+        address holder;
+        uint96 transferCount;
+    }
+
     struct ClaimInfo {
         address asset;
         uint256 amount;
@@ -9724,6 +9733,13 @@ library LibVaipakam {
         ///      switch (`cfgIntentSwapToRepayEnabled`). Off by default; gates
         ///      posting only, never a teardown or a fill already posted.
         bool cfgGraceSaleEnabled;
+        /// @dev #4736 — per loan and side (true = borrower), the holder's
+        ///      allowance that anyone run that side's collection once the loan
+        ///      is repaid ({ClaimRunConsent}); written only by `ClaimFacet`.
+        mapping(uint256 => mapping(bool => ClaimRunConsent)) claimRunConsent;
+        /// @dev #4736 — the switch for collections run by others. Off by
+        ///      default; gates granting and running, never a withdrawal.
+        bool cfgClaimRunEnabled;
     }
 
     /// @notice #4132 — the ends of one auction step's list of bids, in
