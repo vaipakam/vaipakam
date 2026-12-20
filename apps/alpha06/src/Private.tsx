@@ -1,3 +1,5 @@
+import { publicationReview } from './publication.ts'
+import { obsolete, prune } from './privateDeployment.ts'
 import { unavailable } from './privateSignature.ts'
 import { useEffect, useState } from 'react'
 import { LockKeyhole, ContactRound, Send } from 'lucide-react'
@@ -15,13 +17,16 @@ import {
   draft,
   fill,
   signPrivate,
-  state,
+  details,
+  canCancel,
+  currentDeployment,
   tradeFor,
   type Checked,
   type Invite,
 } from './privateOffer.ts'
 
 type Link = Awaited<ReturnType<typeof decode>>
+const privateAccess = publicationReview(undefined)
 const href = (raw: string) => location.origin + location.pathname + '#/portfolio/private/' + encodeURIComponent(raw)
 function Summary({ o }: { o: Invite }) {
   const { pair, amount, collateral } = tradeFor(o, true)
@@ -42,22 +47,39 @@ function Summary({ o }: { o: Invite }) {
     </div>
   )
 }
-function Sent({ raw, a, run, remove }: { raw: string; a: Address; run: Run; remove: () => void }) {
-  const p = useWalletProvider()!
+function Sent({
+  raw,
+  a,
+  run,
+  remove,
+  reuse,
+}: {
+  raw: string
+  a: Address
+  run: Run
+  remove: () => void
+  reuse: (o: Invite, replace: boolean) => void
+}) {
+  const p = useWalletProvider()
   const [link, set] = useState<Link>(),
-    [status, show] = useState('Checking…')
-  const [confirm, ask] = useState(false)
-  const [attempt, retry] = useState(0)
+    [result, record] = useState<Awaited<ReturnType<typeof details>>>()
+  const [status, show] = useState('Checking…'),
+    [confirm, ask] = useState(false),
+    [attempt, retry] = useState(0)
   useEffect(() => {
     let live = true
+    record(undefined)
     show('Checking…')
     if (!p) return
     void decode(raw, p)
       .then(async (l) => {
         if (l.offer.maker !== address(a)) throw Error()
         if (live) set(l)
-        const result = await state(l.offer, a, p)
-        if (live) show(result.status)
+        const info = await details(l.offer, a, p)
+        if (live) {
+          record(info)
+          show(info.status)
+        }
       })
       .catch((error) => {
         if (live)
@@ -71,33 +93,67 @@ function Sent({ raw, a, run, remove }: { raw: string; a: Address; run: Run; remo
       live = false
     }
   }, [a, p, raw, attempt])
+  const coin = link && tradeFor(link.offer, true).pair.coin
+  const active = canCancel(status)
   return (
     <article className="privRow">
-      <strong>{status}</strong>
+      <strong>Private · {status}</strong>
       {link && <Summary o={link.offer} />}
+      {result && link && (
+        <>
+          <div>
+            Remaining · {exact(result.remaining)} of {exact(BigInt(link.offer.amount))} {coin}
+          </div>
+          {active && (
+            <>
+              <div>Ready to lend · {result.ready === undefined ? 'Unavailable' : exact(result.ready) + ' ' + coin}</div>
+              {result.gap !== undefined && result.gap > 0n && (
+                <p>
+                  Funding short by {exact(result.gap)} {coin}. Check{' '}
+                  <a href="#/portfolio">vault funds and protection</a>.
+                </p>
+              )}
+              {status === 'Partly filled' && <p>The remaining amount cannot be taken directly with this link.</p>}
+            </>
+          )}
+          <small>Checked at block {String(result.block)} · Funds can change.</small>
+        </>
+      )}
       <div className="privActions">
         <button onClick={() => retry(attempt + 1)}>Recheck</button>
-        {status === 'Outstanding' && link && (
+        {result && link && p && (
           <>
-            <button
-              onClick={() =>
-                run(async () => {
-                  await navigator.clipboard.writeText(href(raw))
-                  return 'Link copied. Anyone with the link can see the terms.'
-                })
-              }
-            >
-              Copy private link
-            </button>
-            <button onClick={() => ask(!confirm)}>{confirm ? 'Keep offer' : 'Cancel offer'}</button>
-            {confirm && (
+            {status === 'Outstanding' && (
               <button
                 onClick={() =>
                   run(async () => {
-                    await cancel(link.offer, a, p, show)
-                    ask(false)
-                    retry(attempt + 1)
-                    return 'Cancellation confirmed. Check Portfolio in case it filled first.'
+                    await navigator.clipboard.writeText(href(raw))
+                    return 'Link copied. Anyone with the link can see the terms.'
+                  })
+                }
+              >
+                Copy private link
+              </button>
+            )}
+            <button onClick={() => reuse(link.offer, active)}>
+              {active ? 'Cancel and recreate' : 'Create similar offer'}
+            </button>
+            {active ? (
+              <button onClick={() => ask(!confirm)}>{confirm ? 'Keep offer' : 'Cancel offer'}</button>
+            ) : (
+              <button onClick={remove}>Remove local copy</button>
+            )}
+            {active && confirm && (
+              <button
+                onClick={() =>
+                  run(async () => {
+                    try {
+                      await cancel(link.offer, a, p, show)
+                      return 'Cancellation confirmed. Check Portfolio in case it filled first.'
+                    } finally {
+                      ask(false)
+                      retry(attempt + 1)
+                    }
                   })
                 }
               >
@@ -106,18 +162,21 @@ function Sent({ raw, a, run, remove }: { raw: string; a: Address; run: Run; remo
             )}
           </>
         )}
-        {['Expired', 'Filled or cancelled'].includes(status) && <button onClick={remove}>Remove local copy</button>}
       </div>
     </article>
   )
 }
 function Review({
+  original,
+  cancelled,
   v,
   run,
   save,
   close,
   progress,
 }: {
+  original?: Invite
+  cancelled: () => void
   v: Checked
   run: Run
   save: (raw: string) => Promise<void>
@@ -169,7 +228,27 @@ function Review({
             : 'Sign and confirm the loan.'}
         </p>
       )}
-      {gap > 0n && lend ? (
+      {original ? (
+        <div className="privRow">
+          <h3>Cancel the original first</h3>
+          <Summary o={original} />
+          <p>
+            Gas applies. Cancellation permanently stops new fills once confirmed. It cannot reverse a loan that already
+            opened. You will review and sign a new offer separately.
+          </p>
+          <button
+            onClick={() =>
+              run(async () => {
+                await cancel(original, r.account, r.provider, progress)
+                cancelled()
+                return 'Cancellation confirmed. Check Portfolio for any loan that opened first. Review the new terms again to sign.'
+              })
+            }
+          >
+            Confirm cancellation on-chain
+          </button>
+        </div>
+      ) : gap > 0n && lend ? (
         <>
           <p>
             Depositing covers the free balance gap. Protected funds may still need a Ready increase. This requires an
@@ -243,6 +322,8 @@ export default function Private({ account: a, payload }: { account: Address; pay
   const [pair, select] = useState(market ?? pairs.find((x) => x.id === 'mUSDC-WETH')!)
   const [received, setLink] = useState<Link>(),
     [backup, keep] = useState('')
+  const [original, replace] = useState<Invite>()
+  const [notice, explain] = useState('')
   const [attempt, retry] = useState(0)
   const incoming = !!payload && !market
   useEffect(() => {
@@ -257,7 +338,12 @@ export default function Private({ account: a, payload }: { account: Address; pay
         if (live) setLink(l)
       })
       .catch((error) => {
-        if (live) tell(error?.message === unavailable ? unavailable : 'Invalid link or signature. Ask for a new offer.')
+        if (live)
+          tell(
+            [unavailable, obsolete].includes(error?.message)
+              ? error.message
+              : 'Invalid link or signature. Ask for a new offer.',
+          )
       })
     return () => {
       live = false
@@ -290,6 +376,25 @@ export default function Private({ account: a, payload }: { account: Address; pay
     window.addEventListener('storage', sync)
     return () => window.removeEventListener('storage', sync)
   }, [a])
+  useEffect(() => {
+    if (!book || prune(book.sent, currentDeployment).length === book.sent.length) return
+    let live = true
+    void saveBook(a, (latest) => ({ ...latest, sent: prune(latest.sent, currentDeployment) }))
+      .then((next) => {
+        if (live) {
+          set(next)
+          explain(
+            'Links from an earlier deployment were removed because their signatures are void. Contacts and wallet lists are unchanged.',
+          )
+        }
+      })
+      .catch(() => {
+        if (live) explain('Earlier offers are void. Unable to remove old links from this browser.')
+      })
+    return () => {
+      live = false
+    }
+  }, [a, book])
   async function store(edit: EditBook) {
     set(await saveBook(a, edit))
   }
@@ -308,6 +413,20 @@ export default function Private({ account: a, payload }: { account: Address; pay
     }
     change('Sent offers')
   }
+  function reuse(o: Invite, active: boolean) {
+    const t = tradeFor(o, true)
+    select(t.pair)
+    choose(o.taker)
+    size(exact(t.amount))
+    secure(exact(t.collateral))
+    days(String(t.days))
+    price(String(t.rate / 100))
+    expire(24)
+    replace(active ? o : undefined)
+    keep('')
+    change('New offer')
+    window.scrollTo(0, 0)
+  }
   const tabs = ['New offer', 'Contacts', 'Sent offers']
   return (
     <section className="panel priv">
@@ -315,10 +434,27 @@ export default function Private({ account: a, payload }: { account: Address; pay
       <h1>
         <LockKeyhole /> Private offers
       </h1>
-      <p>
-        Anyone with a link can read the terms. Only the named wallet can accept. Your wallet provider can see checks and
-        transactions. Accepted loans are public.
-      </p>
+      <p>{privateAccess.hint} Your wallet provider can see checks and transactions. Accepted loans are public.</p>
+      {notice && <p role="status">{notice}</p>}
+      {original && (
+        <p>
+          Replacement draft · Your original offer stays active until cancellation confirms. Check the new expiry before
+          continuing.{' '}
+          <button
+            disabled={busy}
+            onClick={() => {
+              replace(undefined)
+              review(undefined)
+              size('')
+              secure('')
+              choose('')
+              tell('Draft discarded. No cancellation requested.')
+            }}
+          >
+            Discard replacement
+          </button>
+        </p>
+      )}
       {!book && <p>Browser storage unavailable. Enable site storage to save contacts and offers.</p>}
       {backup && (
         <label>
@@ -341,6 +477,7 @@ export default function Private({ account: a, payload }: { account: Address; pay
               const Icon = [LockKeyhole, ContactRound, Send][i]
               return (
                 <button
+                  disabled={!!original}
                   key={x}
                   aria-pressed={tab === x}
                   onClick={() => {
@@ -356,7 +493,18 @@ export default function Private({ account: a, payload }: { account: Address; pay
           </div>
         )}
         {v ? (
-          <Review v={v} run={run} progress={tell} close={() => review(undefined)} save={sent} />
+          <Review
+            original={original}
+            cancelled={() => {
+              replace(undefined)
+              review(undefined)
+            }}
+            v={v}
+            run={run}
+            progress={tell}
+            close={() => review(undefined)}
+            save={sent}
+          />
         ) : incoming ? (
           received && (
             <>
@@ -420,6 +568,7 @@ export default function Private({ account: a, payload }: { account: Address; pay
                 render={(rows) =>
                   rows.map((raw) => (
                     <Sent
+                      reuse={reuse}
                       key={raw}
                       raw={raw}
                       a={a}

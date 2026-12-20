@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import type { Address, EIP1193Provider } from 'viem'
 import {
   address,
@@ -7,11 +7,13 @@ import {
   directory,
   importList,
   listData,
+  listId,
+  sameList,
   verifyList,
   type Book,
   type SignedList,
 } from './contacts.ts'
-import { clients, diamond } from './protocol.ts'
+import { clients } from './protocol.ts'
 import { short } from './model.ts'
 
 export function download(data: string, file: string) {
@@ -56,7 +58,7 @@ export function ContactBook({
     [picked, pick] = useState<Address[]>([])
   const [incoming, preview] = useState<SignedList>()
   const owner = address(a)
-  const prior = book.lists.find((x) => x.list.owner === owner && x.list.name === title.trim())
+  const prior = editingList && book.lists.find((x) => sameList(x.list, editingList.list))
   return (
     <>
       <h2>Contacts</h2>
@@ -118,7 +120,8 @@ export function ContactBook({
       <h2>Signed wallet lists</h2>
       <p>
         Share addresses by file. Everyone with the file sees all included addresses. A signature confirms who published
-        it. It grants no spending rights.
+        it. A list only helps you pick an address. It grants no spending rights and cannot change a signed offer. Smart
+        account signatures are checked on Base Sepolia.
       </p>
       <label>
         Import signed list
@@ -132,7 +135,7 @@ export function ContactBook({
             if (file)
               run(async () => {
                 if (file.size > 32000) throw Error('List too large.')
-                preview(await verifyList(await file.text(), diamond, p))
+                preview(await verifyList(await file.text(), p))
                 return 'Verify the owner address before saving.'
               })
           }}
@@ -144,13 +147,18 @@ export function ContactBook({
             {incoming.list.name} · Version {incoming.list.version}
           </strong>
           <p>Signed by {incoming.list.owner}</p>
+          <Metadata s={incoming} />
+          {book.lists.some((x) => sameList(x.list, incoming.list)) && (
+            <p>This replaces the saved version of this list.</p>
+          )}
           {incoming.list.wallets.map((w) => (
             <div key={w}>{w}</div>
           ))}
           <button
             onClick={() =>
               run(async () => {
-                await save((latest) => importList(latest, incoming))
+                const verified = await verifyList(JSON.stringify(incoming), p)
+                await save((latest) => importList(latest, verified))
                 preview(undefined)
                 return 'List saved.'
               })
@@ -161,36 +169,23 @@ export function ContactBook({
         </div>
       )}
       {book.lists.map((s) => (
-        <details key={s.list.owner + s.list.name} className="privRow">
-          <summary>
-            {s.list.name} · v{s.list.version} · {short(s.list.owner)}
-          </summary>
-          <p>Signed by {s.list.owner}</p>
-          {s.list.wallets.map((w) => (
-            <button key={w} onClick={() => choose(w)}>
-              {w}
-            </button>
-          ))}
-          <div className="privActions">
-            <button onClick={() => download(JSON.stringify(s), 'wallet-list.json')}>Export file</button>
-            {s.list.owner === owner && (
-              <button
-                onClick={() => {
-                  beginList(s)
-                  rename(s.list.name)
-                  pick(s.list.wallets)
-                }}
-              >
-                Edit list
-              </button>
-            )}
-          </div>
-        </details>
+        <Saved
+          key={s.list.owner + listId(s.list) + s.signature}
+          s={s}
+          owner={owner}
+          p={p}
+          choose={choose}
+          edit={() => {
+            beginList(s)
+            rename(s.list.name)
+            pick(s.list.wallets)
+          }}
+        />
       ))}
       <h3>Create or update a list</h3>
       <label>
         List name
-        <input readOnly={!!editingList} value={title} maxLength={48} onChange={(e) => rename(e.target.value)} />
+        <input value={title} maxLength={48} onChange={(e) => rename(e.target.value)} />
       </label>
       {editingList && <button onClick={resetList}>Discard list changes</button>}
       {[...new Set([...book.contacts.map((c) => c.wallet), ...picked])].map((w) => (
@@ -209,16 +204,19 @@ export function ContactBook({
           run(async () => {
             if (prior?.signature !== editingList?.signature)
               throw Error('A saved version exists. Open the latest list and choose Edit list.')
-            const list = directory(owner, title, (prior?.list.version ?? 0) + 1, picked)
+            const list = directory(
+              owner,
+              title,
+              (prior?.list.version ?? 0) + 1,
+              picked,
+              editingList ? listId(editingList.list) : undefined,
+            )
             const { guard, wallet } = clients(p, a)
             await guard()
-            const signature = await wallet.signTypedData(listData(list, diamond))
-            const signed = await verifyList(JSON.stringify({ list, signature }), diamond, p)
+            const signature = await wallet.signTypedData(listData(list))
+            const signed = await verifyList(JSON.stringify({ list, signature }), p)
             await save((latest) => {
-              if (
-                latest.lists.find((x) => x.list.owner === owner && x.list.name === list.name)?.signature !==
-                editingList?.signature
-              )
+              if (latest.lists.find((x) => sameList(x.list, list))?.signature !== editingList?.signature)
                 throw Error('The saved list changed. Reopen the latest version.')
               return importList(latest, signed)
             })
@@ -231,5 +229,76 @@ export function ContactBook({
         Sign and export v{(prior?.list.version ?? 0) + 1} · {picked.length}/256
       </button>
     </>
+  )
+}
+
+function Metadata({ s }: { s: SignedList }) {
+  return (
+    <p>
+      List ID · {listId(s.list)}
+      <br />
+      {s.list.issuedAt
+        ? 'Issued ' + new Date(1000 * s.list.issuedAt).toLocaleString()
+        : 'Earlier signing format · issue time unavailable'}
+    </p>
+  )
+}
+function Saved({
+  s,
+  owner,
+  p,
+  choose,
+  edit,
+}: {
+  s: SignedList
+  owner: Address
+  p: EIP1193Provider
+  choose: (w: Address) => void
+  edit: () => void
+}) {
+  const [open, set] = useState(false)
+  const [valid, show] = useState<SignedList>()
+  const [error, fail] = useState(false)
+  useEffect(() => {
+    let live = true
+    show(undefined)
+    fail(false)
+    if (open && p)
+      void verifyList(JSON.stringify(s), p)
+        .then((x) => {
+          if (live) show(x)
+        })
+        .catch(() => {
+          if (live) fail(true)
+        })
+    return () => {
+      live = false
+    }
+  }, [s, open, p])
+  return (
+    <details className="privRow" onToggle={(e) => set(e.currentTarget.open)}>
+      <summary>
+        {s.list.name} · v{s.list.version} · {short(s.list.owner)}
+      </summary>
+      {!valid ? (
+        <p>
+          {error ? 'Unverified. Check the signing wallet on Base Sepolia and reopen the list.' : 'Checking signature…'}
+        </p>
+      ) : (
+        <>
+          <p>Signed by {valid.list.owner}</p>
+          <Metadata s={valid} />
+          {valid.list.wallets.map((w) => (
+            <button key={w} onClick={() => choose(w)}>
+              {w}
+            </button>
+          ))}
+          <div className="privActions">
+            <button onClick={() => download(JSON.stringify(valid), 'wallet-list.json')}>Export file</button>
+            {valid.list.owner === owner && <button onClick={edit}>Edit list</button>}
+          </div>
+        </>
+      )}
+    </details>
   )
 }

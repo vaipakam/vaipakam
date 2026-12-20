@@ -1,3 +1,6 @@
+import deployments from '@vaipakam/contracts/deployments.json'
+import { deployment, linkState, obsolete } from './privateDeployment.ts'
+import { progressAt } from './publication.ts'
 import { signedBy } from './privateSignature.ts'
 import signed from '@vaipakam/contracts/abis/SignedOfferFacet.json'
 import preview from '@vaipakam/contracts/abis/OfferPreviewFacet.json'
@@ -27,6 +30,7 @@ import {
   type Trade,
   type Review,
 } from './protocol.ts'
+export const currentDeployment = deployment(diamond, deployments['84532'].deployedAt)
 const abi = [...signed, ...preview] as Abi
 const fields = signed
   .find((f) => f.name === 'acceptSignedOffer')!
@@ -97,7 +101,7 @@ export function typed(o: Invite) {
     throw Error('Signed offer version unavailable.')
   const message = Object.fromEntries(fields.map((f) => [f.name, values[f.name]]))
   return {
-    domain: { name: 'Vaipakam SignedOffer', version: '1', chainId: 84532, verifyingContract: diamond },
+    domain: currentDeployment.domain,
     types: { SignedOffer: fields },
     primaryType: 'SignedOffer',
     message,
@@ -105,7 +109,9 @@ export function typed(o: Invite) {
 }
 export async function decode(raw: string, p: EIP1193Provider): Promise<Link> {
   if (raw.length > 25000) throw Error('Invalid link.')
-  const { offer, signature } = JSON.parse(atob(raw))
+  const { offer, signature, deployment: tag } = JSON.parse(atob(raw))
+  const match = linkState(tag, currentDeployment)
+  if (match !== 'current') throw Error(match === 'retired' ? obsolete : 'Unsupported offer deployment.')
   if (!(await signedBy(offer.maker, hashTypedData(typed(offer)), signature, p))) throw Error('Invalid offer signature.')
   return { offer, signature }
 }
@@ -147,13 +153,37 @@ export async function state(o: Invite, account: Address, p: EIP1193Provider) {
   ])
   if (digest !== hashTypedData(data)) throw Error('This deployment uses a different offer format.')
   const consumed = await read<bigint>('signedOfferFilledAmount', key)
+  const total = BigInt(o.amount)
   const status =
-    consumed || used || floor > BigInt(o.nonce)
-      ? 'Filled or cancelled'
-      : block.timestamp >= BigInt(o.expiry)
-        ? 'Expired'
-        : 'Outstanding'
-  return { key, status }
+    used || floor > BigInt(o.nonce)
+      ? 'Cancelled'
+      : consumed === total
+        ? 'Filled or cancelled'
+        : block.timestamp >= BigInt(o.expiry)
+          ? 'Expired'
+          : consumed > 0n
+            ? 'Partly filled'
+            : 'Outstanding'
+  return { key, status, block: block.number, consumed }
+}
+export async function details(o: Invite, account: Address, p: EIP1193Provider) {
+  const result = await state(o, account, p)
+  const { client, guard } = clients(p, account)
+  const spendable = await client
+    .readContract({
+      address: diamond,
+      abi: ready as Abi,
+      functionName: 'readySpendable',
+      args: [o.maker, typed(o).message.lendingAsset],
+      blockNumber: result.block,
+    })
+    .then((value) => value as bigint)
+    .catch(() => undefined)
+  await guard()
+  return { ...result, ...progressAt(BigInt(o.amount), result.consumed, !canCancel(result.status), spendable) }
+}
+export function canCancel(status: string) {
+  return status === 'Outstanding' || status === 'Partly filled'
 }
 export async function check(o: Invite, account: Address, p: EIP1193Provider, signature?: Hex) {
   const lend = !signature
@@ -218,7 +248,7 @@ export async function signPrivate(v: Checked) {
   const { wallet, guard } = clients(r.provider, r.account)
   await guard()
   const signature = await wallet.signTypedData(typed(o))
-  const raw = btoa(JSON.stringify({ offer: o, signature }))
+  const raw = btoa(JSON.stringify({ offer: o, signature, deployment: currentDeployment }))
   // Hand the signed payload to durable storage before any more wallet reads.
   return raw
 }
@@ -244,7 +274,7 @@ export async function fill(v: Checked, progress: Progress) {
   return send('acceptSignedOffer', [message, signature, set, terms, sig, auth], diamond, abi)
 }
 export async function cancel(o: Invite, a: Address, p: EIP1193Provider, progress: Progress) {
-  if (address(a) !== o.maker || (await state(o, a, p)).status !== 'Outstanding')
+  if (address(a) !== o.maker || !canCancel((await state(o, a, p)).status))
     throw Error('Only the maker can cancel an outstanding offer.')
   return sender(a, p, progress)('cancelSignedOffer', [typed(o).message], diamond, abi)
 }

@@ -1,3 +1,5 @@
+import { originalDiamond } from './privateDeployment.ts'
+import { encodeAbiParameters, keccak256, toHex } from 'viem'
 import { signedBy } from './privateSignature.ts'
 import { getAddress, isAddress, zeroAddress, hashTypedData, type EIP1193Provider, type Address, type Hex } from 'viem'
 
@@ -12,7 +14,14 @@ export function label(value: string) {
   return value.trim()
 }
 export type Contact = { name: string; wallet: Address }
-export type Directory = { owner: Address; name: string; version: number; wallets: Address[] }
+export type Directory = {
+  id?: Hex
+  issuedAt?: number
+  owner: Address
+  name: string
+  version: number
+  wallets: Address[]
+}
 export type SignedList = { list: Directory; signature: Hex }
 export type Book = { contacts: Contact[]; lists: SignedList[]; sent: string[] }
 const slot = (owner: Address) => 'alpha06.private.1.' + owner.toLowerCase()
@@ -53,7 +62,7 @@ export function contact(book: Book, name: string, value: string) {
   const wallet = address(value)
   return { ...book, contacts: [{ name: label(name), wallet }, ...book.contacts.filter((c) => c.wallet !== wallet)] }
 }
-export function directory(owner: string, name: string, version: number, wallets: string[]): Directory {
+function base(owner: string, name: string, version: number, wallets: string[]) {
   if (
     !Array.isArray(wallets) ||
     !wallets.length ||
@@ -62,13 +71,66 @@ export function directory(owner: string, name: string, version: number, wallets:
     version < 1
   )
     throw Error('Choose 1–256 wallets and a valid version.')
-  const normalized = wallets.map(address)
-  if (new Set(normalized).size !== normalized.length) throw Error('Remove duplicate addresses.')
-  return { owner: address(owner), name: label(name), version, wallets: normalized }
+  return { owner: address(owner), name: label(name), version, wallets: wallets.map(address) }
 }
-export function listData(list: Directory, contract: Address) {
+export function directory(
+  owner: string,
+  name: string,
+  version: number,
+  wallets: string[],
+  id: Hex = toHex(crypto.getRandomValues(new Uint8Array(32))),
+  issuedAt = Math.floor(Date.now() / 1000),
+) {
+  const list = base(owner, name, version, wallets)
+  if (
+    typeof id !== 'string' ||
+    !/^0x[0-9a-f]{64}$/.test(id) ||
+    !Number.isSafeInteger(issuedAt) ||
+    issuedAt <= 0 ||
+    issuedAt > 253402300799
+  )
+    throw Error('Invalid list ID or issue time.')
+  const sorted = [...new Set(list.wallets.map((w) => w.toLowerCase()))].sort().map(address)
+  return { ...list, wallets: sorted, id, issuedAt }
+}
+// The first upgrade of a v1 directory retains its identity and high-water mark.
+export function listId(list: Directory) {
+  return list.id ?? keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'string' }], [list.owner, list.name]))
+}
+export function sameList(a: Directory, b: Directory) {
+  return a.owner === b.owner && listId(a) === listId(b)
+}
+export function listData(list: ReturnType<typeof directory>) {
+  const walletsHash = keccak256(encodeAbiParameters([{ type: 'address[]' }], [list.wallets]))
   return {
-    domain: { name: 'Vaipakam Wallet List', version: '1', chainId: 84532, verifyingContract: contract },
+    domain: { name: 'Vaipakam Wallet List', version: '2' },
+    primaryType: 'VaipakamWalletDirectory',
+    types: {
+      VaipakamWalletDirectory: [
+        { name: 'owner', type: 'address' },
+        { name: 'listId', type: 'bytes32' },
+        { name: 'name', type: 'string' },
+        { name: 'version', type: 'uint64' },
+        { name: 'count', type: 'uint16' },
+        { name: 'walletsHash', type: 'bytes32' },
+        { name: 'issuedAt', type: 'uint64' },
+      ],
+    },
+    message: {
+      owner: list.owner,
+      listId: list.id,
+      name: list.name,
+      version: BigInt(list.version),
+      count: list.wallets.length,
+      walletsHash,
+      issuedAt: BigInt(list.issuedAt),
+    },
+  } as const
+}
+function legacyDigest(list: Directory) {
+  return hashTypedData({
+    domain: { name: 'Vaipakam Wallet List', version: '1', chainId: 84532, verifyingContract: originalDiamond },
+    primaryType: 'WalletList',
     types: {
       WalletList: [
         { name: 'owner', type: 'address' },
@@ -77,22 +139,23 @@ export function listData(list: Directory, contract: Address) {
         { name: 'wallets', type: 'address[]' },
       ],
     },
-    primaryType: 'WalletList',
     message: { ...list, version: BigInt(list.version) },
-  } as const
+  })
 }
-export async function verifyList(raw: string, contract: Address, provider?: EIP1193Provider) {
+export async function verifyList(raw: string, provider?: EIP1193Provider): Promise<SignedList> {
   if (raw.length > 32000) throw Error('List too large.')
   const { list: l, signature } = JSON.parse(raw)
-  const list = directory(l.owner, l.name, l.version, l.wallets)
-  if (!(await signedBy(list.owner, hashTypedData(listData(list, contract)), signature, provider)))
-    throw Error('Invalid list signature.')
-  return { list, signature } as SignedList
+  const legacy = l.id === undefined && l.issuedAt === undefined
+  if (!legacy && (!l.id || !l.issuedAt)) throw Error('Incomplete list metadata.')
+  const current = legacy ? undefined : directory(l.owner, l.name, l.version, l.wallets, l.id, l.issuedAt)
+  const list = current ?? base(l.owner, l.name, l.version, l.wallets)
+  const hash = current ? hashTypedData(listData(current)) : legacyDigest(list)
+  if (!(await signedBy(list.owner, hash, signature, provider))) throw Error('Invalid list signature.')
+  return { list, signature }
 }
 export function importList(book: Book, s: SignedList) {
-  const { owner, name, version } = s.list
-  const other = book.lists.filter((x) => x.list.owner !== owner || x.list.name !== name)
-  if (book.lists.some((x) => x.list.owner === owner && x.list.name === name && x.list.version >= version))
+  const prior = book.lists.filter((x) => sameList(x.list, s.list))
+  if (prior.some((x) => x.list.version >= s.list.version || (!s.list.id && x.list.id)))
     throw Error('This version or a newer one is already saved.')
-  return { ...book, lists: [s, ...other] }
+  return { ...book, lists: [s, ...book.lists.filter((x) => !sameList(x.list, s.list))] }
 }
