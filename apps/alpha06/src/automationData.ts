@@ -24,6 +24,7 @@ const abi = [
 type Group = {
   owner: Address
   countedLoans: bigint[]
+  exitPendingAt: bigint
   settingsVersion: bigint
   instructions: Rules
   extendCapsPendingAt: bigint
@@ -204,4 +205,47 @@ export async function submit(s: State, c: Change, progress: Progress) {
     } else if (allowance !== amount) throw Error()
   }
   return send(c.name, c.args, c.token)
+}
+
+// Offer this only for the two parts returned by the just-confirmed route.
+// Never move a loan out of a different borrowing or into configured automation.
+export async function groupMixed(
+  key: Pick<Position, 'account' | 'provider' | 'pair'>,
+  parts: { direct: bigint; auto: bigint; group: bigint },
+  progress: Progress,
+) {
+  const { direct, auto, group } = parts
+  const position = (id: bigint) => ({ ...key, id: Number(id), borrower: true })
+  const [a, d] = await Promise.all([snapshot(position(auto)), snapshot(position(direct))])
+  const g = a.group
+  const { client } = clients(key.provider, key.account)
+  const pending = await Promise.all(
+    [direct, auto].map((id) =>
+      client.readContract({ address: diamond, abi, functionName: 'getPendingGather', args: [id] }) as Promise<{
+        borrowingId: bigint
+      }>,
+    ),
+  )
+  if (
+    !g ||
+    !a.reserve ||
+    !group ||
+    a.b !== group ||
+    d.b ||
+    g.settingsVersion !== 0n ||
+    g.exitPendingAt ||
+    pending.some((p) => p.borrowingId !== 0n) ||
+    g.extendCapsPendingAt ||
+    g.countedLoans.length !== 1 ||
+    g.countedLoans[0] !== auto ||
+    a.reserve.paymentReserve ||
+    a.reserve.collateralReserve ||
+    a.pair.id !== key.pair.id ||
+    a.loan?.due !== d.loan?.due
+  )
+    throw Error('Loan settings changed. Check both loans in Portfolio.')
+  await sender(key.account, key.provider, progress)('gather', [group, direct], diamond, abi)
+  const state = await snapshot(position(auto))
+  const members = state.group?.countedLoans
+  return state.b === group && members?.length === 2 && members.includes(auto) && members.includes(direct)
 }

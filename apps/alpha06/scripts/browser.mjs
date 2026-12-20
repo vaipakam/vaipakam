@@ -613,6 +613,9 @@ export async function visit(
         await agree('Borrow now')
         await see(/Loans #.*opened/)
         assert.equal(tx.length, 2)
+        await click('Group both loans', dialog)
+        await see(/Loans grouped/, dialog)
+        assert.equal(tx.length, 3)
       },
       async shortfall() {
         await mobile()

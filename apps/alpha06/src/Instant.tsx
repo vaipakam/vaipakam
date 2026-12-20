@@ -11,7 +11,8 @@ import { Allocation } from './Allocation.tsx'
 import type { allocate } from './routing.ts'
 import type { Trade } from './protocol.ts'
 type Comparison = { directPlan: ReturnType<typeof allocate>; review: (trade: Trade) => void }
-import type { Terms } from './instantPlan.ts'
+import { groupMixed } from './automationData.ts'
+import { mixedParts, type Terms } from './instantPlan.ts'
 import {
   availability,
   permission,
@@ -247,6 +248,7 @@ function InstantReview({
   provider: AccessSnapshot['provider']
   close: () => void
 }) {
+  const [parts, offerGroup] = useState<ReturnType<typeof mixedParts>>()
   const [q, set] = useState<InstantQuote>(),
     [done, finish] = useState(false),
     [ok, agree] = useState(false),
@@ -319,8 +321,9 @@ function InstantReview({
           ))}
           {q.fills.length > 1 && (
             <p>
-              Weighted APR {pct(q.apr)}. Each loan has its own rate cap. Sign the direct order separately. Both
-              loans open in one transaction or neither opens. Manage them individually unless grouped.
+              Weighted APR {pct(q.apr)}. Each loan has its own rate cap. Sign the direct order separately.
+              Both loans open in one transaction or neither opens. After opening, you can group them in a
+              separate transaction.
             </p>
           )}
           <dl>
@@ -405,6 +408,7 @@ function InstantReview({
                   onClick={() =>
                     run(async () => {
                       const loan = await executeInstant(q, ack, report)
+                      offerGroup(mixedParts(loan.loans))
                       finish(true)
                       report(
                         (loan.loans.length > 1
@@ -430,6 +434,37 @@ function InstantReview({
         </>
       )}
       {info}
+      {done && parts && (
+        <section>
+          <h3>Manage both loans together</h3>
+          <p>
+            Add loan #{String(parts.direct)} to borrowing #{String(parts.group)} with loan #
+            {String(parts.auto)} for one due reminder and a single repayment option. You can still pay each
+            loan separately.
+          </p>
+          <p>
+            Both parts will share reserves and automation settings. Grouping takes another transaction and
+            costs gas. Close to keep them separate.
+          </p>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() =>
+              run(async () => {
+                const grouped = await groupMixed({ pair, account, provider }, parts, report)
+                offerGroup(undefined)
+                report(
+                  grouped
+                    ? 'Loans grouped. Use Repay all parts in Portfolio.'
+                    : 'Grouping is unconfirmed. Check both loans in Portfolio.',
+                )
+              })
+            }
+          >
+            Group both loans
+          </button>
+        </section>
+      )}
       {!busy && !done && (!q || error) && (
         <button type="button" onClick={check}>
           Recheck

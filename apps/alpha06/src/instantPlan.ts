@@ -164,3 +164,17 @@ export async function firstVerified<T, R>(routes: readonly T[], verify: (route: 
   }
   throw first ?? Error('No available route.')
 }
+
+export function mixedParts(loans: readonly { loanId: bigint; borrowingId: bigint }[]) {
+  const direct = loans.find((l) => !l.borrowingId)?.loanId
+  const slot = loans.find((l) => l.borrowingId)
+  if (
+    loans.length !== 2 ||
+    !direct ||
+    !slot?.loanId ||
+    direct === slot.loanId ||
+    [direct, slot.loanId].some((id) => !Number.isSafeInteger(Number(id)))
+  )
+    return
+  return { direct, auto: slot.loanId, group: slot.borrowingId }
+}

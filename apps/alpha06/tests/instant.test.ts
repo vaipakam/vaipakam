@@ -150,3 +150,16 @@ test('a stale direct acceptance cannot hide another plan or switch signed source
   await assert.rejects(firstVerified(['mixed'], prepare), /Live collateral changed/)
   assert.deepEqual(seen, ['mixed', 'slot', 'mixed'])
 })
+
+import { mixedParts } from '../src/instantPlan.ts'
+test('only a distinct direct and instant receipt pair offers grouping in either order', () => {
+  const direct = { loanId: 3n, borrowingId: 0n }
+  const slot = { loanId: 4n, borrowingId: 5n }
+  for (const loans of [
+    [direct, slot],
+    [slot, direct],
+  ])
+    assert.deepEqual(mixedParts(loans), { direct: 3n, auto: 4n, group: 5n })
+  for (const loans of [[slot], [direct, direct], [slot, slot], [direct, { ...slot, loanId: 3n }]])
+    assert.equal(mixedParts(loans), undefined)
+})

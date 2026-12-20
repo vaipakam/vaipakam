@@ -2,6 +2,8 @@ import { exerciseSafe } from './safe.ts'
 import { verified } from './verify.ts'
 import views from '@vaipakam/contracts/abis/LenderIntentViewFacet.json'
 import type { Abi } from 'viem'
+import { groupMixed } from '../src/automationData.ts'
+import { mixedParts } from '../src/instantPlan.ts'
 import { topUp } from './reserve.ts'
 import assert from 'node:assert/strict'
 import { direct, type Visit } from './direct.ts'
@@ -190,6 +192,9 @@ export async function run(url: string, browser?: Visit) {
   const opened = await executeInstant(route, route.unusual, console.log)
   assert.equal(opened.loans.length, 2)
   for (const l of opened.loans) assert.equal(l.amount, t.amount)
+  const parts = mixedParts(opened.loans)!
+  assert.ok(await groupMixed(taker, parts, console.log))
+  await assert.rejects(groupMixed(taker, parts, console.log))
   console.log('Mixed route verified')
   await restore(mixed)
   const q = await quoteInstant(b, t)

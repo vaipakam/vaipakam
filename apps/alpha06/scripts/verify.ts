@@ -35,6 +35,7 @@ export async function verified(browser: Visit, ...args: Parameters<Visit>) {
     }
     case 'mixed': {
       const opened = (await portfolio()).loans.filter((l) => !prior!.loans.some((old) => old.id === l.id))
+      assert.ok(opened[0].borrowingId && opened[0].borrowingId === opened[1].borrowingId)
       assert.deepEqual(opened.map((l) => l.rate).sort(), [500, 550])
       for (const l of opened) {
         assert.ok(l.borrower && !l.status && l.pair.id === pair.id)
