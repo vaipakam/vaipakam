@@ -59,8 +59,13 @@ function Sent({ raw, a, run, remove }: { raw: string; a: Address; run: Run; remo
         const result = await state(l.offer, a, p)
         if (live) show(result.status)
       })
-      .catch(() => {
-        if (live) show('Unable to verify')
+      .catch((error) => {
+        if (live)
+          show(
+            error?.message === unavailable
+              ? 'Signed · verification unavailable. Retry before sharing.'
+              : 'Saved link · unable to verify. Check the network before sharing.',
+          )
       })
     return () => {
       live = false
@@ -167,9 +172,9 @@ function Review({
       {gap > 0n && lend ? (
         <>
           <p>
-            Deposit the shortfall from your wallet. This requires an exact approval and a transaction. If interrupted,
-            check remaining approvals in Portfolio. Funds remain subject to vault withdrawal limits. Review the offer
-            again afterwards.
+            Depositing covers the free balance gap. Protected funds may still need a Ready increase. This requires an
+            exact approval and a transaction. If interrupted, check remaining approvals in Portfolio. Funds remain
+            subject to vault withdrawal limits. Review the offer again afterwards.
           </p>
           <button
             onClick={() =>
@@ -198,7 +203,7 @@ function Review({
               run(async () => {
                 if (lend) {
                   await save(await signPrivate(v))
-                  return 'Offer signed. Copy the link below.'
+                  return 'Offer signed and saved. Wait for verification before sharing.'
                 }
                 await fill(v, progress)
                 close()
@@ -317,7 +322,7 @@ export default function Private({ account: a, payload }: { account: Address; pay
       {!book && <p>Browser storage unavailable. Enable site storage to save contacts and offers.</p>}
       {backup && (
         <label>
-          Save a copy of your link
+          Recovery link · keep a copy even if verification fails
           <input readOnly value={backup} onFocus={(e) => e.target.select()} />
         </label>
       )}

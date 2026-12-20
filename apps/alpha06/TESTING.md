@@ -195,3 +195,5 @@ On Base Sepolia, use dedicated test wallets. From Lend choose a private offer. C
 Contract-wallet coverage uses a controlled ERC-1271 response. Require the correct magic value on Base Sepolia, reject a negative answer and surface wrong-network or unavailable verification separately. Never send wallet list contents to a verification service.
 
 With two tabs on the same wallet, edit a contact while an offer signature is pending. Both the edit and the signed link must survive. A conflicting rename must prompt a recheck.
+
+Refuse a protected Ready limit below principal for either side before approvals. Interrupt the wallet immediately after signing, retain the payload, then verify and cancel it after reconnection.

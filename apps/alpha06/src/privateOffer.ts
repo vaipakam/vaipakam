@@ -13,7 +13,8 @@ import {
   type Abi,
 } from 'viem'
 import { address } from './contacts.ts'
-import { pairs } from './model.ts'
+import ready from '@vaipakam/contracts/abis/ReadyBalanceFacet.json'
+import { exact, assets, pairs } from './model.ts'
 import {
   clients,
   diamond,
@@ -164,8 +165,24 @@ export async function check(o: Invite, account: Address, p: EIP1193Provider, sig
     throw Error(r.stop || 'Complete ' + r.setup + ' in this market first.')
   if (r.time >= BigInt(o.expiry) || caps(r).share > o.share || caps(r).fee > o.fee || (!o.ack && r.band.outside))
     throw Error('Expiry, rates or fees changed. Request new terms.')
+  const { client } = clients(p, account)
+  const available = (await client.readContract({
+    address: diamond,
+    abi: ready as Abi,
+    functionName: 'readySpendable',
+    args: [o.maker, assets[r.trade.pair.coin]],
+  })) as bigint
+  // Depositing can fix a free-balance gap, never assume it removes a Ready limit.
+  if (available < r.trade.amount && (!lend || available < r.balance)) {
+    throw Error(
+      'Lender Ready balance is short by ' +
+        exact(r.trade.amount - available) +
+        ' ' +
+        r.trade.pair.coin +
+        '. Check vault funding and protection limits.',
+    )
+  }
   if (signature) {
-    const { client } = clients(p, account)
     const result = (await client.readContract({
       abi,
       address: diamond,
@@ -202,7 +219,7 @@ export async function signPrivate(v: Checked) {
   await guard()
   const signature = await wallet.signTypedData(typed(o))
   const raw = btoa(JSON.stringify({ offer: o, signature }))
-  await decode(raw, r.provider)
+  // Hand the signed payload to durable storage before any more wallet reads.
   return raw
 }
 export async function fill(v: Checked, progress: Progress) {
