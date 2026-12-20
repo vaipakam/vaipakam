@@ -15,6 +15,13 @@ describe('the chain-only page (#4431)', () => {
     expect(out).toContain('id="root"');
   });
 
+  it('removes an inline script that a first pass would join from the halves of a split tag', () => {
+    const page = `<html><body><scr<script>a()</script>ipt>b()</script><script type="module" src="${HOSTED_ENTRY}"></script></body></html>`;
+    const out = chainOnlyHtml(page);
+    expect(out).not.toContain('b()');
+    for (const tag of out.match(/<script\b[^>]*>/gi) ?? []) expect(tag).toMatch(/\bsrc=/);
+  });
+
   it('refuses a page without the hosted entry', () => {
     expect(() => chainOnlyHtml('<html><body></body></html>')).toThrow(/no \/src\/main.tsx/);
   });

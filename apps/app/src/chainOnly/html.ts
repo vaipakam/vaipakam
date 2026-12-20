@@ -24,7 +24,14 @@ export function chainOnlyHtml(html: string): string {
   if (!html.includes(entryTag)) {
     throw new Error(`[chain-only] index.html has no ${HOSTED_ENTRY} entry to replace`);
   }
-  const out = html.replace(INLINE_SCRIPT, '').replace(entryTag, `src="${CHAIN_ONLY_ENTRY}"`);
+  // Removed until nothing more is removed: one pass can join the halves of
+  // a split tag into a new inline script, and a second pass removes that.
+  let stripped = html;
+  for (let prev = ''; prev !== stripped; ) {
+    prev = stripped;
+    stripped = stripped.replace(INLINE_SCRIPT, '');
+  }
+  const out = stripped.replace(entryTag, `src="${CHAIN_ONLY_ENTRY}"`);
   const leftover = out.match(/<script\b[^>]*>/gi)?.filter((tag) => !/\bsrc=/.test(tag)) ?? [];
   if (leftover.length > 0) {
     throw new Error(`[chain-only] an inline script survived: ${leftover[0]}`);
