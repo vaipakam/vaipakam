@@ -32,13 +32,15 @@ import {
   countReadersFor,
   d1TakeoverRecord,
   fillWithCancel,
+  reconcileAccounts,
   reconcileNetwork,
   runNonceTakeoverStep,
 } from './nonceTakeover';
 import { createPublicClient, createWalletClient, http } from 'viem';
 import { adoptKeeperDeployments } from './keeperEpoch';
 import { armEpochFence } from './epochFence';
-import { signingKeyHealth } from './signingKeyAlert';
+import { senderPoolHealth, signingKeyHealth } from './signingKeyAlert';
+import { resolveSenderPool, signingAccounts } from './senderPool';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import { armDecisionRecord, recordedRun, recordSwitches } from './decisionRecord';
 import { isKeeperEnabled, keeperFlagOn, PASS_ARMING_FLAGS, resolveKeeperAccount } from './keeper';
@@ -268,22 +270,30 @@ export async function runKeeperTick(
     reconcile: (network, checkRpcs) => {
       const key = resolveKeeperAccount(resolved.KEEPER_PRIVATE_KEY ?? '');
       if ('problem' in key) return Promise.resolve({ ok: false, reason: `KEEPER_PRIVATE_KEY ${key.problem}` });
-      const wallet = createWalletClient({ account: key.account, transport: http(network.rpc) });
+      // #4783 — every account this keeper may sign with on the network: the
+      // primary key, then the sender pool's when it is on. A pool that is off
+      // or unusable sends nothing, so it has nothing to reconcile.
+      const accounts = signingAccounts(key.account, resolveSenderPool(resolved));
+      const byAddress = new Map(accounts.map((a) => [a.address, a]));
       const own = createPublicClient({ transport: http(network.rpc) });
       return runUnderLeaseFence(createPassLeaseFence(keeperDb, fence), () =>
-        reconcileNetwork({
-          chainId: network.id,
-          address: key.account.address,
-          countReaders: countReadersFor(own, checkRpcs),
-          reservations,
-          fillNonce: (nonce) =>
-            fillWithCancel(
-              wallet,
-              network.id,
-              nonce,
-              (request) => signGuarded(network.id, key.account, request),
-              (serialized) => broadcastSigned(wallet, network.id, serialized, Date.now() + NONCE_TAKEOVER_SEND_WINDOW_MS),
-            ),
+        reconcileAccounts([...byAddress.keys()], (address) => {
+          const account = byAddress.get(address)!;
+          const wallet = createWalletClient({ account, transport: http(network.rpc) });
+          return reconcileNetwork({
+            chainId: network.id,
+            address,
+            countReaders: countReadersFor(own, checkRpcs),
+            reservations,
+            fillNonce: (nonce) =>
+              fillWithCancel(
+                wallet,
+                network.id,
+                nonce,
+                (request) => signGuarded(network.id, account, request),
+                (serialized) => broadcastSigned(wallet, network.id, serialized, Date.now() + NONCE_TAKEOVER_SEND_WINDOW_MS),
+              ),
+          });
         }),
       );
     },
@@ -317,6 +327,8 @@ export async function runKeeperTick(
   // alert says it for the machine.
   launch('signingKeyHealth', async () => {
     await signingKeyHealth(resolved);
+    // #4783 — the sender pool's state, and an alert when it is armed but unusable.
+    await senderPoolHealth(resolved);
   });
 
   // ONE loop over the declared table (#1896), rather than ten
