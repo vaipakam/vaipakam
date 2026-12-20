@@ -1830,6 +1830,31 @@ Every rule in force can be read, with the time it was signed.
   or group, a nonce used twice, a withdrawal, each way the rule ends, and a lock and an unlock
   that leave it in force.
 
+### VLT-169 · rule
+
+**Who:** the holder of a borrower position, or the holder's manager.
+**When:** loans for that holder are opened in one transaction, by any route.
+
+Those loans may join one group (VLT-129) in that same transaction: the group the transaction
+opened for the holder, or else a fresh group.
+They never join a group opened before that transaction, and the group copies no settings,
+reserve or funds from another.
+If any of them cannot join, none joins and the step is refused, with its reason.
+
+- **Tests owed:** the defaults for a rule, with an accept and an instant fill in one transaction.
+
+### VLT-177 · refusal
+
+**Who:** the owner of a group of loans.
+**When:** a refill rule (VLT-168) is recorded.
+
+The rule is refused if its trigger is not below its target, if any of its limits is zero, if its
+end date has passed, or if the group is not the signer's.
+
+- **Refused as:** the rule's reason, naming the group.
+- **Refused for:** owner.
+- **Tests owed:** the defaults for a refusal, one test for each reason.
+
 ### Model: a lien
 
 **States:**
