@@ -36,6 +36,8 @@ export default defineConfig({
     environment: 'node',
     include: [
       'src/**/*.test.ts',
+      // A DOM test that renders a component (React's own act and root).
+      'src/**/*.test.tsx',
       'e2e/live/**/*.test.mjs',
       'e2e/lib/**/*.test.ts',
     ],

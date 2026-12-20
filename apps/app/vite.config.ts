@@ -11,7 +11,7 @@ import { buildCommitLabel, buildSourceTime } from '@vaipakam/lib/buildTime';
 import { buildFilePlugin } from '@vaipakam/lib/buildFile';
 import { e2eDeploymentsBundlePlugin } from '@vaipakam/lib/e2eDeploymentsBundle';
 import { REPORT_ONLY_HEADER, cspConnectSourcesPlugin } from '@vaipakam/lib/cspConnectSources';
-import { connectSources, rpcConfigProblems } from './src/lib/endpoints.ts';
+import { connectSources, isChainOnlyBuild, rpcConfigProblems } from './src/lib/endpoints.ts';
 
 // Stamp the commit + build time into the bundle (shown on the Help page)
 // so a tester can always tell which build they're looking at.
@@ -29,7 +29,7 @@ process.env.VITE_BUILD_TIME = buildTime.iso;
 // every build, never left to an env file (a value already in the process
 // environment outranks `.env*`): the e2e build stubs requests with
 // Playwright, which a worker would sit in front of.
-process.env.VITE_SERVICE_WORKER = process.env.APP_E2E ? 'off' : 'on';
+process.env.VITE_SERVICE_WORKER = process.env.APP_E2E ? 'off' : 'on'; // the chain-only build skips registration itself (#4431)
 
 // The Cloudflare plugin boots a workerd sandbox with the dev server —
 // unnecessary for the fork-tier e2e (plain SPA serving is enough) and
@@ -174,13 +174,27 @@ function serviceWorker(): Plugin {
   };
 }
 
+// #4431 — the chain-only build: the copy published on IPFS with each
+// release, reading only the chain. It is a plain static bundle with
+// relative asset paths (a gateway serves it under /ipfs/<cid>/), no Worker,
+// no service worker, and no `_headers` policy plugins (a gateway ignores
+// `_headers`). Its endpoint rules are `chainOnlyConfigProblems`, applied
+// through `checkRpcConfig`.
+function chainOnly(mode: string): boolean {
+  return isChainOnlyBuild(loadEnv(mode, process.cwd(), 'VITE_'));
+}
+
 export default defineConfig(({ mode, command }) => {
-  checkIndexerOrigin(mode, command);
+  const isChainOnly = !process.env.APP_E2E && chainOnly(mode);
+  if (!isChainOnly) checkIndexerOrigin(mode, command);
   checkRpcConfig(mode, command);
   return {
+  base: isChainOnly ? './' : '/',
   plugins: process.env.APP_E2E
     ? [e2eDeploymentsBundle(), react(), cspScriptHashes()]
-    : [react(), cloudflare(), cspScriptHashes(), cspConnectSources(mode), serviceWorker(), buildFilePlugin() as Plugin],
+    : isChainOnly
+      ? [react(), buildFilePlugin() as Plugin]
+      : [react(), cloudflare(), cspScriptHashes(), cspConnectSources(mode), serviceWorker(), buildFilePlugin() as Plugin],
   build: {
     rollupOptions: {
       output: {
