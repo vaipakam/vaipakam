@@ -525,7 +525,7 @@ export async function visit(
         await agree('Confirm order')
         await see(/Order posted\./)
         await close()
-        await see(/Recent changes checked with your wallet/)
+        await see(/Confirmed on-chain · Wallet block \d+/)
         await link('orders')
         await see(/5.00%/)
         await link('portfolio')
