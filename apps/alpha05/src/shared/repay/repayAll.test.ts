@@ -5,7 +5,9 @@ import { OPEN } from '../eligibility/types';
 import type { LoanDetails } from '../positions/loanView';
 import { PAYOFF_WINDOW_SECONDS } from './payoff';
 import {
+  earliestGracePart,
   offersRepayAll,
+  partsStillHeld,
   partResults,
   refusedParts,
   repayAllBlockers,
@@ -183,5 +185,35 @@ describe('repayAllReceipt', () => {
   });
   it('says when the dry run waits for the approval', () => {
     expect(repayAllReceipt({ ...review, dryRun: { kind: 'after-approval' } }, null, copy).consequences).toContain('repayAll.checkedAfterApproval');
+  });
+});
+
+describe('earliestGracePart', () => {
+  const at = (loanId: bigint, maturity: bigint | null, graceEnd: bigint | null) => ({ ...part(loanId, 1n, 1n), maturity, graceEnd });
+  it('is the in-grace part whose grace ends first', () => {
+    const parts = [at(1n, 100n, 900n), at(2n, 50n, 500n), at(3n, 5_000n, 400n), at(4n, null, null)];
+    expect(earliestGracePart({ parts, chainNow: 600n })?.loanId).toBe(2n);
+  });
+  it('is null when no part is past maturity', () => {
+    expect(earliestGracePart({ parts: [at(1n, 700n, 900n)], chainNow: 600n })).toBeNull();
+  });
+});
+
+describe('partsStillHeld', () => {
+  const client = (owner: string, ids: bigint[], dropped: bigint[] = []) =>
+    ({
+      readContract: async ({ functionName, args, blockNumber }: { functionName: string; args: readonly bigint[]; blockNumber?: bigint }) => {
+        expect(blockNumber).toBe(42n);
+        if (functionName === 'getBorrowing') return { owner, lendingAsset: T };
+        if (functionName === 'getBorrowingLoans') return ids;
+        return dropped.includes(args[1]!) ? 1 : 0;
+      },
+    }) as never;
+  it('holds while the payer owns the borrowing and every part still counts', async () => {
+    expect(await partsStillHeld(client(A, [7n, 8n]), T, 3n, A, [7n, 8n], 42n)).toBe(true);
+  });
+  it('fails when a part left the borrowing or the owner changed', async () => {
+    expect(await partsStillHeld(client(A, [7n, 8n], [8n]), T, 3n, A, [7n, 8n], 42n)).toBe(false);
+    expect(await partsStillHeld(client(B, [7n, 8n]), T, 3n, A, [7n, 8n], 42n)).toBe(false);
   });
 });

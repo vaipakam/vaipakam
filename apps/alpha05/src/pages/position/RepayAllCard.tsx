@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { SupportedChain } from '../../chain/chains';
 import { useCopy } from '../../shared/copy/useCopy';
@@ -29,6 +30,11 @@ export function RepayAllCard({ loanId, chain, own, meta }: { loanId: bigint; cha
   const entry = useTxEntry(key);
   const [open, setOpen] = useStoredValue<boolean>(`${key}:open`);
   const inFlow = borrowingId !== 0n && (open === true || holdsFlow(entry.phase));
+  // A part that shows a flow another part opened keeps the borrowing too, so
+  // its finish card stays once the repaid loans leave the borrowing.
+  useEffect(() => {
+    if (inFlow && opened === null) setOpened(borrowingId.toString());
+  }, [inFlow, opened, borrowingId, setOpened]);
   const close = () => {
     setOpen(null);
     setOpened(null);

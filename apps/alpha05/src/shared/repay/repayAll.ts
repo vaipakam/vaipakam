@@ -117,8 +117,8 @@ export interface RepayAllReview {
 
 /** The parts a borrowing still counts, as read: null when the list or the
  *  owner could not be read. */
-export async function readBorrowingParts(c: PublicClient, diamond: Hex, borrowingId: bigint): Promise<{ owner: Hex; asset: Hex; loanIds: bigint[] } | null> {
-  const read = <T>(functionName: string, args: readonly unknown[]) => answerOrNull(c.readContract({ address: diamond, abi: BORROWING, functionName, args }) as Promise<T>);
+export async function readBorrowingParts(c: PublicClient, diamond: Hex, borrowingId: bigint, blockNumber?: bigint): Promise<{ owner: Hex; asset: Hex; loanIds: bigint[] } | null> {
+  const read = <T>(functionName: string, args: readonly unknown[]) => answerOrNull(c.readContract({ address: diamond, abi: BORROWING, functionName, args, blockNumber }) as Promise<T>);
   const [b, ids] = await Promise.all([read<{ owner: Hex; lendingAsset: Hex }>('getBorrowing', [borrowingId]), read<readonly bigint[]>('getBorrowingLoans', [borrowingId])]);
   if (b === null || ids === null) return null;
   const counts = await Promise.all(ids.map((id) => read<number>('borrowingDropReason', [borrowingId, id])));
@@ -244,18 +244,16 @@ export async function readRepayAllReview(
 ): Promise<RepayAllReview> {
   const account = own.account;
   const r = <T>(fn: (c: PublicClient) => Promise<T>) => own.read(fn).then((x) => x.value);
-  const list = await r(async (c) => {
-    const l = await readBorrowingParts(c, diamond, borrowingId);
-    if (l === null) throw new Error('the borrowing could not be read');
-    return l;
-  });
-  if (list.loanIds.length > REPAY_ALL_MAX_PARTS) throw new Error('the borrowing has more parts than one transaction takes');
-  // One connection for the facts and both figures, so every part is read at
-  // the same block and the shared moment is read under one clock.
+  // One connection and one block for the parts list, the facts and both
+  // figures, so the review is one snapshot and the shared moment is read
+  // under one clock.
   const read = await r(async (c) => {
     const block = await c.getBlock({ blockTag: 'latest' });
     const chainReadAt = Date.now();
-    const facts = await Promise.all(list.loanIds.map((id) => readLoanFacts(c, diamond, id).catch(() => null)));
+    const list = await readBorrowingParts(c, diamond, borrowingId, block.number);
+    if (list === null) throw new Error('the borrowing could not be read');
+    if (list.loanIds.length > REPAY_ALL_MAX_PARTS) throw new Error('the borrowing has more parts than one transaction takes');
+    const facts = await Promise.all(list.loanIds.map((id) => readLoanFacts(c, diamond, id, block.number).catch(() => null)));
     const running = list.loanIds.map((loanId, i) => ({ loanId, f: facts[i] ?? null })).filter((x) => x.f === null || isRunningPart(x.f.loan.status));
     const known = running.filter((x): x is { loanId: bigint; f: LoanFacts } => x.f !== null);
     const moment = sharedMoment(
@@ -266,12 +264,14 @@ export async function readRepayAllReview(
     const figures = await Promise.all(
       known.map(async (x) => {
         const now = (await c.readContract({ address: diamond, abi: REPAY, functionName: 'calculateRepaymentAmount', args: [x.loanId], blockNumber: block.number })) as bigint;
-        const atBy = moment.by === block.timestamp ? now : await readPayoffAt(c, diamond, x.loanId, moment.by);
+        // Same block's state for both figures; only the later one's time moves.
+        const atBy = moment.by === block.timestamp ? now : await readPayoffAt(c, diamond, x.loanId, moment.by, block.number);
         return { now, atBy };
       }),
     );
-    return { block, chainReadAt, known, unread: running.filter((x) => x.f === null).map((x) => x.loanId), moment, figures };
+    return { list, block, chainReadAt, known, unread: running.filter((x) => x.f === null).map((x) => x.loanId), moment, figures };
   });
+  const list = read.list;
   const readAt = Date.now();
   const parts = read.known.map((x, i) => partOf(x.loanId, x.f, read.figures[i]!.now, read.figures[i]!.atBy, read.block.timestamp, account, copy, readAt));
   const totalNow = parts.reduce((s, p) => s + p.now, 0n);
@@ -315,6 +315,33 @@ export async function readRepayAllReview(
     override = found;
   }
   return { ...base, dryRun: await askRepayAll(own, diamond, ids, override) };
+}
+
+/**
+ * Whether every reviewed part still counts in the borrowing for `account`,
+ * read at `blockNumber`: the borrowing's owner is still the payer and each
+ * part is still counted (a part counts only while its owner holds the
+ * borrower position). `repayLoan` itself lets anyone repay, so this is the
+ * check that keeps the flow owner-only after the approval.
+ */
+export async function partsStillHeld(c: PublicClient, diamond: Hex, borrowingId: bigint, account: Hex, loanIds: readonly bigint[], blockNumber?: bigint): Promise<boolean> {
+  const list = await readBorrowingParts(c, diamond, borrowingId, blockNumber);
+  if (list === null) throw new Error('the borrowing could not be read');
+  if (list.owner.toLowerCase() !== account.toLowerCase()) return false;
+  const counted = new Set(list.loanIds.map((x) => x.toString()));
+  return loanIds.every((id) => counted.has(id.toString()));
+}
+
+/** The part whose grace ends first among the parts already past maturity:
+ *  its end is the last moment the whole batch can be sent. Null when no part
+ *  is in grace. */
+export function earliestGracePart(r: Pick<RepayAllReview, 'parts' | 'chainNow'>): RepayAllPart | null {
+  let best: RepayAllPart | null = null;
+  for (const p of r.parts) {
+    if (p.graceEnd === null || p.maturity === null || r.chainNow < p.maturity) continue;
+    if (best === null || p.graceEnd < best.graceEnd!) best = p;
+  }
+  return best;
 }
 
 /** Whether the connected wallet is the borrowing's owner: the only payer

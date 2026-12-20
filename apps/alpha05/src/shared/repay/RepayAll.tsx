@@ -23,7 +23,8 @@ import { Notice } from '../ui/Notice';
 import { shortAddress } from '../ui/format';
 import { allowanceFigure } from './approvalCap';
 import { repaidStatus } from './repaidLog';
-import { probeRepayAll, readRepayAllReview, refusedParts, repayAllBlockers, repayAllCall, repayAllChanged, repayAllPrompts, type RepayAllReview } from './repayAll';
+import { GraceClock } from './GraceClock';
+import { earliestGracePart, partsStillHeld, probeRepayAll, readRepayAllReview, refusedParts, repayAllBlockers, repayAllCall, repayAllChanged, repayAllPrompts, type RepayAllReview } from './repayAll';
 import { repayAllReceipt } from './repayAllReceipt';
 
 type Hex = `0x${string}`;
@@ -106,10 +107,15 @@ export function RepayAll({ borrowingId, chain, own, meta, onClose }: RepayAllPro
         throw new StatedRefusal({ code: 'RepayAllStopped', reason: `${reason} ${after.sentence}`, reopensAt: null, remedy: null });
       };
 
-      // The dry run, part by part, at or after the approval's block: the
-      // first part it refuses is the one that would stop the transaction.
-      const dry = await askAfter(own, since, (c, blockNumber) => probeRepayAll(c, diamond, account, ids, undefined, blockNumber));
+      // At or after the approval's block: every reviewed part must still be
+      // the payer's (repayLoan lets anyone repay, so the protocol would not
+      // stop a payment for a part that moved), then the dry run, part by
+      // part: the first part it refuses is the one that would stop it.
+      const dry = await askAfter(own, since, async (c, blockNumber) =>
+        (await partsStillHeld(c, diamond, borrowingId, account, ids, blockNumber)) ? probeRepayAll(c, diamond, account, ids, undefined, blockNumber) : null,
+      );
       if (dry.kind !== 'answered') return stop(format('flow.unreadable', { reason: dry.kind === 'unreadable' ? dry.reason : refusalFromError(dry.error).reason }));
+      if (dry.value === null) return stop(text('repayAll.partsMoved'));
       const first = refusedParts({ kind: 'asked', results: dry.value })[0];
       if (first) return stop(format('repayAll.dryRunRefused', { id: first.loanId.toString(), reason: first.refusal.reason }));
 
@@ -243,6 +249,11 @@ export function RepayAll({ borrowingId, chain, own, meta, onClose }: RepayAllPro
                 {b}
               </Notice>
             ))}
+            {(() => {
+              // The part whose grace ends first bounds the whole batch.
+              const g = earliestGracePart(review);
+              return g ? <GraceClock dates={{ maturity: g.maturity, graceEnd: g.graceEnd, chainNow: review.chainNow, chainReadAt: review.chainReadAt }} /> : null;
+            })()}
             <WhyLink summaryKey="repayAll.whySummary" detailKey="repayAll.why" />
           </div>
         ),
@@ -283,6 +294,7 @@ export function RepayAll({ borrowingId, chain, own, meta, onClose }: RepayAllPro
         after={(outcome) => (outcome.verdict === 'done' ? <p className="repay-collect">{text('repay.collectNext')}</p> : null)}
         next={{ to: '/claims', label: text('repay.viewClaims') }}
         gate={gate}
+        publicQueue
         onClose={close}
       />
     </div>

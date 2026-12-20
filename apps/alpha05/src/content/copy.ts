@@ -939,6 +939,7 @@ export const copy = {
     refinanceUnread: A('Whether loan #{{id}} has a refinance request could not be read; a request never holds a full repayment.'),
     checkedAfterApproval: A('This token’s approval cannot be tried out before you give it, so which part might stop the transaction is checked after the approval and before the repayment is sent. If one would, nothing is sent and the approval is put back.'),
     dryRunRefused: A('Loan #{{id}} was refused in the dry run, so nothing was sent. {{reason}}'),
+    partsMoved: A('After your approval, a part of this borrowing changed hands or left it, so nothing was sent: this screen repays only loans whose collateral returns to you.'),
     stepSend: B('send the repayment of every part.'),
     whySummary: B('How one transaction repays every part'),
     why: C(
