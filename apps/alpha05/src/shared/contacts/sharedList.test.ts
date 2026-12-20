@@ -167,3 +167,34 @@ describe('what importing does with each wallet (#4811)', () => {
     expect(walletPlans(wallets, contacts, owner.address).map((p) => p.kind)).toEqual(['kept', 'lookalike', 'self', 'add']);
   });
 });
+
+describe('what the list editor offers (#4811)', () => {
+  it('keeps a wallet already on the list after its contact is removed, under the list’s nickname', async () => {
+    const { listEditChoices } = await import('./sharedList');
+    const base: SharedList = {
+      listId: ('0x' + '11'.repeat(32)) as Hex,
+      name: 'L',
+      owner: owner.address,
+      version: 1,
+      wallets: [
+        { wallet: FRIEND, nickname: 'Asha' },
+        { wallet: OTHER, nickname: 'Ravi' },
+      ],
+    };
+    // Ravi is no longer a contact; Asha is, under a newer nickname.
+    const contacts = [
+      { address: FRIEND, nickname: 'Asha K', savedAt: 1 },
+      { address: THIRD, nickname: 'Meena', savedAt: 2 },
+      { address: owner.address, nickname: 'Me', savedAt: 3 },
+    ];
+    expect(listEditChoices(contacts, base, owner.address)).toEqual([
+      { wallet: FRIEND, nickname: 'Asha K' },
+      { wallet: THIRD, nickname: 'Meena' },
+      { wallet: OTHER, nickname: 'Ravi' },
+    ]);
+    // With every contact removed the list can still be changed.
+    expect(listEditChoices([], base, owner.address).map((w) => w.wallet)).toEqual([FRIEND, OTHER]);
+    // A new list offers contacts only.
+    expect(listEditChoices(contacts, null, owner.address).map((w) => w.wallet)).toEqual([FRIEND, THIRD]);
+  });
+});

@@ -255,6 +255,22 @@ export function walletPlans(wallets: readonly ListWallet[], contacts: readonly C
 
 // ── Lists kept on this device ──────────────────────────────────────────
 
+/**
+ * The wallets the list editor offers: the reader's contacts (never the
+ * reader's own wallet), and, when changing a list, every wallet already on
+ * it that is no longer a contact, under the nickname the list carries. So a
+ * wallet leaves a list only when the reader unticks it, never because its
+ * contact was removed meanwhile. A contact's current nickname wins over the
+ * one the list carries.
+ */
+export function listEditChoices(contacts: readonly Contact[], base: SharedList | null, own: Hex | null): ListWallet[] {
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  const notOwn = (a: string) => own === null || !same(a, own);
+  const fromContacts = contacts.filter((c) => notOwn(c.address)).map((c) => ({ wallet: c.address, nickname: c.nickname }));
+  const kept = (base?.wallets ?? []).filter((w) => notOwn(w.wallet) && !fromContacts.some((c) => same(c.wallet, w.wallet)));
+  return [...fromContacts, ...kept.map((w) => ({ wallet: w.wallet, nickname: w.nickname }))];
+}
+
 export interface KeptList extends SignedList {
   /** When it was saved here, in milliseconds. */
   savedAt: number;

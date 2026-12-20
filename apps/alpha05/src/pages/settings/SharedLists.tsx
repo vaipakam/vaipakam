@@ -7,6 +7,7 @@ import {
   forgetList,
   keepList,
   keptListsStored,
+  listEditChoices,
   LIST_NAME_MAX,
   LIST_WALLETS_MAX,
   listFileText,
@@ -26,6 +27,7 @@ import { FormField } from '../../shared/ui/FormField';
 import { Notice } from '../../shared/ui/Notice';
 
 
+const sameWallet = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const keyOf = (l: SharedList) => `${l.owner.toLowerCase()}:${l.listId}`;
 
 function downloadList(s: SignedList): void {
@@ -63,13 +65,15 @@ export function SharedLists() {
   const [signing, setSigning] = useState<'busy' | 'failed' | 'conflict' | null>(null);
 
   const mine = (k: KeptList) => own !== null && k.list.owner.toLowerCase() === own.account.toLowerCase();
-  const choices = contacts.filter((c) => own === null || c.address.toLowerCase() !== own.account.toLowerCase());
+  const choices = contacts.filter((c) => own === null || !sameWallet(c.address, own.account));
+  const options = listEditChoices(contacts, draft?.base?.list ?? null, own?.account ?? null);
+  const isChosen = (a: string) => draft !== null && draft.chosen.some((x) => sameWallet(x, a));
 
   const draftList = (): { list: SharedList | null; problem: DraftProblem } => {
     if (draft === null || own === null) return { list: null, problem: null };
     const name = draft.name.replace(/\s+/g, ' ').trim();
     if (name === '' || name.length > LIST_NAME_MAX) return { list: null, problem: 'name' };
-    const wallets = choices.filter((c) => draft.chosen.includes(c.address)).map((c) => ({ wallet: c.address, nickname: c.nickname }));
+    const wallets = options.filter((o) => isChosen(o.wallet));
     if (wallets.length === 0 || wallets.length > LIST_WALLETS_MAX) return { list: null, problem: 'wallets' };
     const list: SharedList = {
       listId: draft.base?.list.listId ?? newListId(),
@@ -185,14 +189,14 @@ export function SharedLists() {
           </FormField>
           <fieldset className="choice-group" data-testid="shared-list-wallets">
             <legend>{text('sharedList.pickWallets')}</legend>
-            {choices.map((c) => (
-              <label key={c.address} className="choice">
+            {options.map((o) => (
+              <label key={o.wallet.toLowerCase()} className="choice">
                 <input
                   type="checkbox"
-                  checked={draft.chosen.includes(c.address)}
-                  onChange={(e) => setDraft({ ...draft, chosen: e.target.checked ? [...draft.chosen, c.address] : draft.chosen.filter((a) => a !== c.address) })}
+                  checked={isChosen(o.wallet)}
+                  onChange={(e) => setDraft({ ...draft, chosen: e.target.checked ? [...draft.chosen, o.wallet] : draft.chosen.filter((a) => !sameWallet(a, o.wallet)) })}
                 />
-                <span>{format('contacts.named', { nickname: c.nickname, address: c.address })}</span>
+                <span>{format('contacts.named', { nickname: o.nickname, address: o.wallet })}</span>
               </label>
             ))}
           </fieldset>
