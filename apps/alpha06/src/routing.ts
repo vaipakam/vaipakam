@@ -24,18 +24,15 @@ export function allocate(rows: Quote[], query: Parameters<typeof matches>[1], no
     seen.add(o.id)
     return true
   })
-  const priced = eligible.map((o) => ({
-    o,
-    fee: fees(o.direct, o.days, settings),
-    interest: (o.direct * BigInt(o.rate * o.days)) / 3650000n,
-  }))
+  const priced = eligible.map((o) => {
+    const fee = fees(o.direct, o.days, settings)
+    const numerator = o.direct * BigInt(o.rate * o.days)
+    return { o, fee, interest: numerator / 3650000n, score: numerator + fee * 3650000n }
+  })
   type Leg = (typeof priced)[number]
   // Compare cost per unit without rounding away sub-token differences.
-  const scoreOf = (l: Leg) => l.o.direct * BigInt(l.o.days * l.o.rate) + l.fee * 3650000n
   const compare = (a: Leg, b: Leg) =>
-    Number(scoreOf(a) * b.o.direct - scoreOf(b) * a.o.direct) ||
-    Number(a.o.collateral - b.o.collateral) ||
-    a.o.id - b.o.id
+    Number(a.score * b.o.direct - b.score * a.o.direct) || Number(a.o.collateral - b.o.collateral) || a.o.id - b.o.id
   priced.sort(compare)
   type Plan = { legs: Leg[]; cost: bigint; interest: bigint; fee: bigint; collateral: bigint; limited: boolean }
   let best: Plan | undefined, rank: bigint | undefined
@@ -45,7 +42,7 @@ export function allocate(rows: Quote[], query: Parameters<typeof matches>[1], no
     const fee = legs.reduce((s, l) => s + l.fee, 0n)
     const interest = legs.reduce((s, l) => s + l.interest, 0n)
     const cost = interest + fee
-    const score = legs.reduce((s, l) => s + l.o.direct * BigInt(l.o.days * l.o.rate), fee * 3650000n)
+    const score = legs.reduce((s, l) => s + l.score, 0n)
     if (
       !best ||
       rank === undefined ||
@@ -85,7 +82,17 @@ export function allocate(rows: Quote[], query: Parameters<typeof matches>[1], no
   }
   // Visit by increasing collateral so the prefix index needs only appends.
   // Limit only the quadratic search. All single and two-order matches remain eligible.
-  const triples = new Set(priced.slice(0, tripleLimit))
+  // A route has at most three legs. For identical amount and collateral
+  // a fourth offer cannot improve the price over the first three.
+  const copies = new Map<string, number>()
+  const triples = new Set(
+    priced.slice(0, tripleLimit).filter(({ o }) => {
+      const key = o.direct + '-' + o.collateral
+      const count = copies.get(key) ?? 0
+      copies.set(key, count + 1)
+      return count < 3
+    }),
+  )
   const pool = [...priced].sort((a, b) => Number(a.o.collateral - b.o.collateral) || compare(a, b))
   const tail = pool.filter((l) => triples.has(l))
   let pos = 0

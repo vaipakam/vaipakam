@@ -151,3 +151,10 @@ test('cost ordering includes duration and the cheapest affordable complement can
     [44, 43, 40],
   )
 })
+test('repeated sizes retain three distinct best-priced offers', () => {
+  const book = Array.from({ length: 550 }, (_, i) => offer(i + 1, 10, 500 - (i % 100)))
+  assert.deepEqual(
+    allocate(book, query, 100, settings)?.orders.map((x) => x.id),
+    [100, 200, 300],
+  )
+})

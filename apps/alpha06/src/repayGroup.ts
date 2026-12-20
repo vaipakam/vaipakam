@@ -1,5 +1,5 @@
 import borrowing from '@vaipakam/contracts/abis/BorrowingFacet.json'
-import { encodeFunctionData, isAddressEqual, parseAbi, type Abi } from 'viem'
+import { encodeFunctionData, isAddressEqual, parseAbi, parseEventLogs, type Abi, type Address } from 'viem'
 import { clients, diamond, inspect, sender, type Progress } from './protocol.ts'
 import { type Borrowing, sameMembers } from './borrowings.ts'
 import { batchAbi } from './claimPlan.ts'
@@ -18,11 +18,11 @@ export async function groupQuote(group: Borrowing) {
     functionName: 'getBorrowing',
     args: [id],
     blockNumber: block.number,
-  })) as { owner: string; countedLoans: bigint[] }
+  })) as { owner: Address; countedLoans: bigint[] }
   if (
     !id ||
     parts.length < 2 ||
-    !isAddressEqual(account, membership.owner as typeof account) ||
+    !isAddressEqual(account, membership.owner) ||
     !sameMembers(parts, membership.countedLoans)
   )
     throw Error('Borrowing changed. Refresh your portfolio.')
@@ -111,6 +111,25 @@ export async function repayGroup(review: GroupQuote, progress: Progress) {
     !isAddressEqual(r.from, account)
   )
     throw Error('Check the wallet receipt.')
+  const closed = parseEventLogs({
+    abi: parseAbi([
+      'event LoanRepaid(uint256 indexed loanId,address indexed repayer,uint256 interestPaid,uint256 lateFeePaid,uint256 outstandingPrincipal,uint256 accruedInterest,uint8 newStatus,uint256 lateFeeFrom)',
+    ]),
+    logs: r.logs,
+  }).filter(
+    (e) =>
+      isAddressEqual(e.address, diamond) &&
+      isAddressEqual(e.args.repayer, account) &&
+      e.args.newStatus === 1 &&
+      e.args.outstandingPrincipal === 0n,
+  )
+  if (
+    !sameMembers(
+      group.parts,
+      closed.map((e) => e.args.loanId),
+    )
+  )
+    throw Error('Check settlement in Portfolio.')
   confirmed(account, diamond, hash, r, 'repayGroup', ids)
   return hash
 }
