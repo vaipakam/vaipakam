@@ -514,7 +514,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-167 unit` |  |
 | `VLT-167 functional` |  |
 | `VLT-167 process` | on at least one path |
-| `VLT-167 extra` | with each limit the least alone, two groups sharing one owner's most for an asset, a refill an instant before and after the spacing, one asked just after an unlock, one while locked, a shared top-up asked while a refill is due, and a protected account's Ready balance |
+| `VLT-167 extra` | with each limit the least alone, two groups sharing one owner's most for an asset, a refill an instant before and after the spacing, one asked just after an unlock, one while locked, a shared top-up asked while a refill is due and while the limits leave nothing to move, and a protected account's Ready balance |
 | `VLT-168 unit` |  |
 | `VLT-168 functional` |  |
 | `VLT-168 process` | on at least one path |
@@ -796,12 +796,12 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-320 process joint.move-into-the-ready-balance+ready-balance` | one path through both lives |
 | `VLT-321 invariant` | held through random walks |
 | `VLT-321 abuse VLT-T31` |  |
-| `VLT-321 extra` | with each of the five steps drawing on a Ready balance that covers it, covers part of it and is nil, and each step tried the instant before a move comes to count |
+| `VLT-321 extra` | with each of the six steps drawing on a Ready balance that covers it, covers part of it and is nil, and each step tried the instant before a move comes to count |
 | `VLT-333 unit` |  |
 | `VLT-333 functional` |  |
 | `VLT-333 process ready-balance.draw-part-of-it` |  |
 | `VLT-333 process ready-balance.draw-all-of-it` |  |
-| `VLT-333 extra` | with each of the five steps and where its draw is recorded afterwards, a borrow whose rest the wallet pays, and a renewal run by a third party |
+| `VLT-333 extra` | with each of the six steps and where its draw is recorded afterwards, a borrow whose rest the wallet pays, a renewal run by a third party, and a reserve funded by the owner and by a refill |
 | `VLT-322 functional ready-balance.counting.draw-part-of-it.owner` | refused, and nothing changed |
 | `VLT-322 functional ready-balance.counting.draw-part-of-it.filler` | refused, and nothing changed |
 | `VLT-322 functional ready-balance.counting.draw-all-of-it.owner` | refused, and nothing changed |
