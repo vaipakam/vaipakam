@@ -203,6 +203,7 @@ export async function visit(
         await click('Sign and export v2 · 1/256')
         await page.getByText('Family · v2',{exact:false}).waitFor()
         assert.equal(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).lists.length,slot),1)
+        await page.getByText(/one recipient per offer.*Scheduled publication isn’t available yet/).waitFor()
         await click('Use address')
         await page.getByLabel('You lend · mUSDC').fill('100')
         await page.getByLabel('Collateral · WETH').fill('0.08')

@@ -9,7 +9,14 @@ export function PublicationChoice({
   access?: { publicAt: bigint; optIn: boolean; change: (value: boolean) => void }
 }) {
   const choice = publicationReview(access?.publicAt, access?.optIn)
-  if (!access || !publicationEnabled || !access.publicAt) return <p>{publicationReview(undefined).hint}</p>
+  if (!publicationEnabled)
+    return (
+      <p>
+        {publicationReview(undefined).hint} This deployment supports one recipient per offer. Scheduled publication
+        isn’t available yet.
+      </p>
+    )
+  if (!access || !access.publicAt) return <p>{publicationReview(undefined).hint}</p>
   return (
     <div className="privRow">
       <label className="privCheck">
