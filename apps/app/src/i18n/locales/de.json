@@ -5008,6 +5008,10 @@
       "autoLendStale": "Die letzte Ablesung des Marktbuchs ist älter als ein Tag, daher wird keine Zahl gezeigt.",
       "autoLendNotComputed": "Noch keine Ablesung von Auto-lend-Geld in diesem Asset.",
       "autoLendUnsettled": "Einige Ablesungen stammen aus einem Block, den das Netzwerk noch nicht als abgeschlossen gemeldet hatte."
+    },
+    "chainOnlyCopy": {
+      "title": "Diese Kopie der App liest nur die Chain",
+      "body": "Sie liest über Ihre Wallet oder öffentliche Netzwerk-Endpunkte, und diese Endpunkte sehen, was Sie abfragen. Funktionen, die unsere Dienste brauchen, sind hier aus. Wenn Sie eine mobile Wallet verbinden, sieht deren Relay die Verbindungsdaten, nie Ihre Schlüssel."
     }
   },
   "contractError": {

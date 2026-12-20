@@ -1374,6 +1374,11 @@ const copySource = {
     helpBody:
       'Open the Support panel (the round button in the corner of every page) to send the team a message with one click — it can attach the app’s own health details, which usually hold the cause. Or email us directly:',
   },
+  // #4431 — the fixed line on every screen of the chain-only copy.
+  chainOnlyCopy: {
+    title: 'This copy of the app reads only the chain',
+    body: 'It reads through your wallet or public network endpoints, and those endpoints see what you look up. Features that need our services are off here. If you connect a mobile wallet, its relay sees connection details, never your keys.',
+  },
   wallet: {
     connect: 'Connect wallet',
     connectFirst: 'Connect a wallet to continue.',

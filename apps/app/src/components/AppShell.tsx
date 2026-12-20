@@ -48,6 +48,7 @@ import { LegalGate } from './LegalGate';
 import { DiagnosticsDrawer } from './DiagnosticsDrawer';
 import { getNetworkFeeConfirm, subscribeNetworkFeeConfirm } from '../data/networkFeeConfirm';
 import { NetworkBanner } from './NetworkBanner';
+import { ChainOnlyBanner } from './ChainOnlyBanner';
 import { DelegationBanner } from './DelegationBanner';
 import { SeoMeta } from './SeoMeta';
 // UX2-008 — SanctionsBanner is the shell's ONLY eager Diamond-ABI
@@ -336,6 +337,7 @@ export function AppShell() {
         </nav>
 
         <main className="shell-main" id="main-content" tabIndex={-1} ref={mainRef}>
+          <ChainOnlyBanner />
           <NetworkBanner />
           {/* #4339 — a wallet delegated (EIP-7702) to another contract's code
               is named before anything is signed, on every page. It reads only

@@ -5008,6 +5008,10 @@
       "autoLendStale": "市场账本的最新读数已超过一天，因此不显示数据。",
       "autoLendNotComputed": "此资产尚无 Auto-lend 资金读数。",
       "autoLendUnsettled": "部分读数取自网络尚未确认为已结算的区块。"
+    },
+    "chainOnlyCopy": {
+      "title": "此应用副本仅读取链上数据",
+      "body": "它通过您的钱包或公共网络端点读取，这些端点能看到您查询的内容。需要我们服务的功能在此处关闭。如果您连接移动钱包，其中继能看到连接信息，但永远看不到您的密钥。"
     }
   },
   "contractError": {
