@@ -1923,7 +1923,21 @@ contract OfferAcceptFacet is
         // #4475 — the collateral's opening stamp is outside the bound the
         // borrower offer carries; loan creation reverts
         // `OpeningStampBelowBound`. Appended.
-        OpeningStampOutsideBound
+        OpeningStampOutsideBound,
+        // #4810 — the signed offer names a list of wallets and the acceptor
+        // showed no valid proof it is on it; the fill reverts
+        // `SignedOfferTakerNotListed`. Appended.
+        SignedOfferTakerNotListed,
+        // #4810 — each malformed taker form and the list stage not yet open,
+        // one code per named revert of the fill (`SignedOfferTakerListAndTaker`,
+        // `SignedOfferOpenTimeWithoutTaker`, `SignedOfferListTimeWithoutBoth`,
+        // `SignedOfferOpenTimeNotAfterListTime`, `SignedOfferListNotYetOpen`).
+        // Appended.
+        SignedOfferTakerListAndTaker,
+        SignedOfferOpenTimeWithoutTaker,
+        SignedOfferListTimeWithoutBoth,
+        SignedOfferOpenTimeNotAfterListTime,
+        SignedOfferListNotYetOpen
     }
 
     /// @notice Projection of the loan that would land if the supplied

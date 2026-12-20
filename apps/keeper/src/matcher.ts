@@ -88,6 +88,7 @@ import {
 } from './keeper';
 import { reportSendError } from './submissionQueue';
 import { MATCH_ERR_TERMS_NOT_ACCEPTED, TermsNotCurrent, termsSideOf, type TermsSide } from './termsRefusal';
+import { DUE_BY_MIN_TERM_DAYS, termWindow } from './dueBy';
 import { summarizeFailure, redactedError } from '@vaipakam/lib/errorDescription';
 import { revertErrorName } from '@vaipakam/lib/contractRevert';
 import { ROLL_MIN_VALUE_TO_GAS, judgeRollValue } from './rollGasFloor';
@@ -205,6 +206,12 @@ export interface OfferLite {
   // accepts. Read only on a borrower's offer ({@link stampMissesBound}).
   minLiquidationLtvBps: number;
   maxLiqDiscountBps: number;
+  // #4734 — a borrower request's due-by date (block timestamp, seconds; 0 or
+  // absent = none). A fill of such a request takes the whole days left to the
+  // date as its term, so `durationDays` is only its term at creation; the
+  // terms a fill could take around the read are in `termWindow`.
+  dueBy?: bigint;
+  termWindow?: { lo: bigint; hi: bigint };
 }
 
 /** #4475 — what a loan on one collateral would stamp at opening now
@@ -258,7 +265,8 @@ const FILL_MODE_AON = 1;
 //  AggregatorPaused, Inactive, RetiredVpfiLending, KeeperUnauthorized,
 //  BelowMinFill, ExposureExceeded, DurationTooLong, FullTermRequired,
 //  PartialRepayNotAllowed, CollateralUnresolvable, CapitalInsufficient, …,
-//  PairUnpriced = 28, RetiredDailyLimit = 29 (#4137, never returned), TakeoverOffer = 30):
+//  PairUnpriced = 28, RetiredDailyLimit = 29 (#4137, never returned), TakeoverOffer = 30,
+//  DueByTooClose = 31 (#4734)):
 
 /** GLOBAL codes — identical for every intent + borrower this tick, so the whole
  *  pass stops (Codex #748 r2/r3). 3/4 (the master kill-switches) additionally
@@ -307,6 +315,13 @@ const INTENT_ERR_INTENT_DISABLED = 4;
  *  borrower. Named here so the scope is pinned by a test rather than left to
  *  the default. */
 export const INTENT_ERR_TAKEOVER_OFFER = 30;
+
+/** `IntentError.DueByTooClose` (31, #4734): the borrower request names a
+ *  due-by date with less than one whole day left, so no loan opens from it
+ *  any more. Like {@link INTENT_ERR_TAKEOVER_OFFER} it is the BORROWER
+ *  request's verdict, so it stays in the borrower scope: this pairing is
+ *  skipped and the slot goes on to its next borrower. */
+export const INTENT_ERR_DUE_BY_TOO_CLOSE = 31;
 
 /** INTENT-level codes — identical for every BORROWER of this intent, so abandon
  *  the intent (not just the one borrower) rather than burning a preview per
@@ -517,12 +532,34 @@ function bucketKey(o: OfferLite): string {
  * from using the budget.
  */
 export function termsFit(lender: OfferLite, borrower: OfferLite): boolean {
-  if (lender.durationDays === borrower.durationDays) return true;
-  return !lender.useFullTermInterest && !borrower.useFullTermInterest && borrower.durationDays < lender.durationDays;
+  const l = fillTerms(lender);
+  const b = fillTerms(borrower);
+  if (l === null || b === null) return false;
+  // Some term each side could take is equal (a fixed-term offer's window is
+  // its one term).
+  if (l.lo <= b.hi && b.lo <= l.hi) return true;
+  // Pro-rata both sides: some borrower term below some lender term.
+  return !lender.useFullTermInterest && !borrower.useFullTermInterest && b.lo < l.hi;
 }
 
-function liftOffer(raw: Record<string, unknown>): OfferLite {
+/** #4734 — the terms a fill of `o` could take, as an inclusive window with its
+ *  low end raised to the shortest term a fill may take; null when no fill can
+ *  be taken (a due-by request with less than one whole day left,
+ *  `DueByTooClose`). An offer read without a window, or with no due-by date,
+ *  has its own term at both ends. Pure. */
+export function fillTerms(o: Pick<OfferLite, 'durationDays' | 'termWindow'>): { lo: bigint; hi: bigint } | null {
+  const w = o.termWindow ?? { lo: o.durationDays, hi: o.durationDays };
+  if (o.termWindow === undefined) return w;
+  if (w.hi < DUE_BY_MIN_TERM_DAYS) return null;
+  return { lo: w.lo < DUE_BY_MIN_TERM_DAYS ? DUE_BY_MIN_TERM_DAYS : w.lo, hi: w.hi };
+}
+
+export function liftOffer(raw: Record<string, unknown>, nowSec: bigint = BigInt(Math.floor(Date.now() / 1000))): OfferLite {
+  const durationDays = BigInt(raw['durationDays'] as bigint | number);
+  // An offer read from a Diamond that predates #4734 carries no due-by date.
+  const dueBy = BigInt((raw['dueBy'] as bigint | number | undefined) ?? 0);
   return {
+    ...(dueBy === 0n ? {} : { dueBy, termWindow: termWindow({ durationDays, dueBy }, nowSec) }),
     id: BigInt(raw['id'] as bigint | number),
     creator: raw['creator'] as Address,
     offerType: Number(raw['offerType']),
@@ -531,7 +568,7 @@ function liftOffer(raw: Record<string, unknown>): OfferLite {
     collateralAssetType: Number(raw['collateralAssetType']),
     lendingAsset: raw['lendingAsset'] as Address,
     collateralAsset: raw['collateralAsset'] as Address,
-    durationDays: BigInt(raw['durationDays'] as bigint | number),
+    durationDays,
     amount: BigInt(raw['amount'] as bigint | number),
     amountMax: BigInt(raw['amountMax'] as bigint | number),
     amountFilled: BigInt(raw['amountFilled'] as bigint | number),
@@ -1375,11 +1412,16 @@ export async function priorityState(
  *  the borrower scan and by the post-capacity gate (#2564 r1), so an intent no
  *  borrower could fill never spends a priority read. Pure. */
 export function borrowerFitsIntent(intent: LenderIntentSummary, b: OfferLite): boolean {
+  const terms = fillTerms(b);
   return !(
     b.lendingAsset.toLowerCase() !== intent.lendingAsset.toLowerCase() ||
     b.collateralAsset.toLowerCase() !== intent.collateralAsset.toLowerCase() ||
     b.creator.toLowerCase() === intent.owner.toLowerCase() || // self-trade
-    Number(b.durationDays) > intent.maxDurationDays ||
+    // #4734 — a due-by request's term is the days left now; the shortest
+    // term a fill of it could take must be within the slot's longest, and
+    // a request too close to its date fills no more.
+    terms === null ||
+    Number(terms.lo) > intent.maxDurationDays ||
     // The protocol's lifecycle rule (#3619, `LibIntentTerms.lifecycleVerdict`):
     // pro-rata interest only from an intent that opted in, and partial
     // repayment only on pro-rata interest.
