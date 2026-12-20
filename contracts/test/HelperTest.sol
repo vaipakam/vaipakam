@@ -2096,12 +2096,18 @@ contract HelperTest {
         returns (bytes4[] memory selectors)
     {
         // The claim reads live on ClaimViewFacet ({getClaimViewFacetSelectors}).
-        selectors = new bytes4[](5);
+        selectors = new bytes4[](10);
         selectors[0] = ClaimFacet.claimAsLender.selector;
         selectors[1] = ClaimFacet.claimAsBorrower.selector;
         selectors[2] = ClaimFacet.claimAsLenderWithRetry.selector;
         selectors[3] = ClaimFacet.claimHeldForLender.selector; // #3629
         selectors[4] = ClaimFacet.claimHeldForBorrower.selector; // #3629
+        // #4736 — a side's collection run by another, into the holder's vault.
+        selectors[5] = ClaimFacet.setClaimRunEnabled.selector;
+        selectors[6] = ClaimFacet.claimRunEnabled.selector;
+        selectors[7] = ClaimFacet.setClaimRunConsent.selector;
+        selectors[8] = ClaimFacet.getClaimRunConsent.selector;
+        selectors[9] = ClaimFacet.runClaim.selector;
         return selectors;
     }
 
