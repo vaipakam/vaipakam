@@ -202,7 +202,7 @@ const worker = {
     ctx: ExecutionContext,
   ): Promise<void> {
     // Keep the one-minute trigger. Intermediate DO ticks run only the
-    // priority chain scan, behind the same maintenance and schema gates.
+    // scans of the chains in MINUTE_SCAN_CHAINS, behind the same maintenance and schema gates.
     const fullTick = shouldRunCronTick(controller.scheduledTime, doIngestEnabled(env));
     // #2239 — decline the whole tick when this build has no D1 binding. Every
     // pass below reads or writes the database, so one line here beats a
