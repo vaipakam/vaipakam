@@ -20,8 +20,10 @@
  *     standalone rewards button).
  *   - The card renders only once the rewards + vault-VPFI reads have
  *     SETTLED, so a still-loading read never silently drops a leg; if
- *     either read failed, the card says so instead of pretending the
- *     batch is complete.
+ *     either read failed, that leg is unknown (never zero, never an
+ *     earlier answer the query still holds): it stays out of the batch
+ *     and the card says so instead of pretending the batch is complete
+ *     (#4643).
  */
 import { useState } from 'react';
 import { CheckCircle2, LoaderCircle } from 'lucide-react';
@@ -35,9 +37,12 @@ import { useVpfi } from '../data/vpfi';
 import { assertRewardRecipientNotBarredLive, useRewardBarCheck } from '../data/sanctions';
 import {
   buildClaimAllItems,
+  claimAllView,
   defaultSelectedKeys,
   encodeClaimAllCalls,
+  legAmountForBatch,
   MAX_CLAIM_ALL,
+  readClaimLeg,
 } from '../data/claimAll';
 import { useActiveChain } from '../chain/useActiveChain';
 import { useDiamondWrite } from '../contracts/diamond';
@@ -138,18 +143,60 @@ export function ClaimAllCard({ loans }: { loans: ClaimableLoan[] }) {
   ) : null;
   if (rewards.isPending || vpfi.isPending) return outcomeOnly;
 
+  // #4643: a leg whose read failed is unknown, never zero. It stays out of
+  // the batch and the card says so below; an earlier answer the query still
+  // holds after a failed refetch is not used. A leg the network does not
+  // have (rewards answered null) leaves without a line.
+  const rewardsLeg = readClaimLeg(rewards, (r) => r.pending);
+  const vpfiLeg = readClaimLeg(vpfi, (v) => v.freeBalance);
   const items = buildClaimAllItems({
     loans,
-    rewardsPending: rewards.data?.pending ?? 0n,
-    vpfiFree: vpfi.data?.freeBalance ?? 0n,
+    rewardsPending: legAmountForBatch(rewardsLeg),
+    vpfiFree: legAmountForBatch(vpfiLeg),
     labels: copy.claimAll,
   });
+
+  // #4643 / Codex #4774 r1: a leg that could not be read is stated wherever
+  // the card stands, including when the batch itself is not on offer. The
+  // unread leg is exactly what can shrink the list below two items, so
+  // gating its notice on the batch would hide the unknown at the moment it
+  // matters. One element, rendered by both returns below.
+  const unreadNotices =
+    rewardsLeg.kind === 'unread' || vpfiLeg.kind === 'unread' ? (
+      <>
+        {rewardsLeg.kind === 'unread' ? (
+          <p className="muted" data-testid="claim-all-unread-rewards" style={{ marginTop: 0, fontSize: 13 }}>
+            {copy.claims.allRewardsUnavailable}
+          </p>
+        ) : null}
+        {vpfiLeg.kind === 'unread' ? (
+          <p className="muted" data-testid="claim-all-unread-vpfi" style={{ marginTop: 0, fontSize: 13 }}>
+            {copy.claims.allVpfiUnavailable}
+          </p>
+        ) : null}
+      </>
+    ) : null;
 
   // The batch only makes sense for two or more payouts — a single claim
   // already has its own button/row. (Claims.tsx suppresses the "no
   // claims yet" empty state when there ARE non-loan payouts, so a pure
   // rewards+vault batch no longer contradicts it — Codex #1291 r1.)
-  if (items.length < 2) return outcomeOnly;
+  const view = claimAllView(items.length, [rewardsLeg, vpfiLeg]);
+  if (view === 'none') return outcomeOnly;
+  if (view === 'unreadOnly') {
+    return (
+      <>
+        {outcomeOnly}
+        <section className="card" style={{ marginBottom: 16 }} data-testid="claim-all-unread">
+          <div className="card-title">
+            <CheckCircle2 aria-hidden />
+            <h2 style={{ margin: 0 }}>{copy.claims.allTitle}</h2>
+          </div>
+          {unreadNotices}
+        </section>
+      </>
+    );
+  }
 
   // Pre-check defaults only up to the FIRST window page: seeding up to
   // MAX_CLAIM_ALL (30) while the checklist initially renders one page
@@ -279,16 +326,7 @@ export function ClaimAllCard({ loans }: { loans: ClaimableLoan[] }) {
           {copy.claims.allVpfiNote}
         </p>
       ) : null}
-      {rewards.isError ? (
-        <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>
-          {copy.claims.allRewardsUnavailable}
-        </p>
-      ) : null}
-      {vpfi.isError ? (
-        <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>
-          {copy.claims.allVpfiUnavailable}
-        </p>
-      ) : null}
+      {unreadNotices}
       <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>
         {copy.claims.allResidualNote}
       </p>
