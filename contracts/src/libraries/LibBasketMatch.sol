@@ -14,6 +14,7 @@ import {LibMetricsHooks} from "./LibMetricsHooks.sol";
 import {LibPositionNFT} from "./LibPositionNFT.sol";
 import {LibOfferRefund} from "./LibOfferRefund.sol";
 import {LibRiskAccess} from "./LibRiskAccess.sol";
+import {LibEncumbrance} from "./LibEncumbrance.sol";
 import {RateLinkFacet} from "../facets/RateLinkFacet.sol";
 import {RiskAccessFacet} from "../facets/RiskAccessFacet.sol";
 import {OfferAcceptFacet} from "../facets/OfferAcceptFacet.sol";
@@ -214,27 +215,87 @@ library LibBasketMatch {
             revert BasketMatchNeedsBaskets(lenderOfferId, borrowerOfferId);
         }
         OfferAcceptTermsFacet(address(this)).requireStoredMatchable(lenderOfferId, borrowerOfferId);
+        loanId = _fill(
+            L,
+            LibLoanCollateral.legs(s.offers[lenderOfferId]),
+            B,
+            matcher,
+            LibVaipakam.LoanSource.BookMatch,
+            bytes32(lenderOfferId)
+        );
+    }
 
-        (LibOfferMatch.MatchResult memory mr, LibVaipakam.BasketLeg[] memory staged) =
-            preview(L, LibLoanCollateral.legs(s.offers[lenderOfferId]), B);
+    /**
+     * @notice Fill stored borrower basket offer `borrowerOfferId` from a
+     *         basket slot (#4537 A3d-2): `L` is the slot's lender side, built
+     *         as a value in the call (id zero, creator = the slot's owner),
+     *         and `lenderLegs` the slot's accepted assets with their caps.
+     * @dev    The calling entry has already run the slot's own admission
+     *         (live, aged, keeper consent, smallest fill, exposure, term,
+     *         lend-until, lifecycle, the calm check per leg). The borrower
+     *         offer gets the same refusals as on the book match; the slot
+     *         side has no stored rows, so none are read for it. Its principal
+     *         is drawn from the owner's lending balance in the step that
+     *         delivers it, as on a pair slot.
+     * @param slot   The slot, recorded as the loan's source reference.
+     * @return loanId The loan opened.
+     */
+    function matchSlot(
+        LibVaipakam.Offer memory L,
+        LibVaipakam.BasketLeg[] memory lenderLegs,
+        uint256 borrowerOfferId,
+        address matcher,
+        uint8 slot
+    ) internal returns (uint256 loanId) {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibCarried.requireStored(borrowerOfferId);
+        LibVaipakam.Offer memory B = s.offers[borrowerOfferId];
+        if (B.id != borrowerOfferId) revert LibOfferMatchExecute.InvalidOfferType();
+        if (!LibLoanCollateral.isBasketMem(B)) revert BasketMatchNeedsBaskets(0, borrowerOfferId);
+        OfferAcceptTermsFacet(address(this)).requireStoredMatchable(0, borrowerOfferId);
+        loanId = _fill(L, lenderLegs, B, matcher, LibVaipakam.LoanSource.Slot, bytes32(uint256(slot)));
+    }
+
+    /// @dev The one basket fill after the sides are loaded or built: the
+    ///      preview (a refusal reverts with the single match's typed error),
+    ///      each holder's risk access per leg, the stage, one price per
+    ///      asset, the lender's principal drawn (a stored offer's lien
+    ///      reduced, or a slot's lending balance), the ordinary accept of the
+    ///      borrower offer with the match as the fill, the stage check, the
+    ///      lender offer's fill (stored only), the borrower offer's close,
+    ///      the offer tokens' marks and retirement, and `OfferMatched`.
+    function _fill(
+        LibVaipakam.Offer memory L,
+        LibVaipakam.BasketLeg[] memory lenderLegs,
+        LibVaipakam.Offer memory B,
+        address matcher,
+        LibVaipakam.LoanSource kind,
+        bytes32 ref
+    ) private returns (uint256 loanId) {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        (LibOfferMatch.MatchResult memory mr, LibVaipakam.BasketLeg[] memory staged) = preview(L, lenderLegs, B);
         if (mr.errorCode != LibOfferMatch.MatchError.Ok) LibOfferMatchExecute._revertMatchError(mr, L, B);
 
         _requireRiskAccess(L, B, staged);
 
-        LibBasketStage.stage(borrowerOfferId, staged);
+        LibBasketStage.stage(B.id, staged);
         LibPriceCache.warm(L.lendingAsset);
         for (uint256 i; i < staged.length; ++i) {
             LibPriceCache.warm(staged[i].asset);
         }
 
-        // The lender's principal leaves its offer's hold in the step that
-        // delivers it, as on the single match.
-        LibFacet.crossFacetCall(
-            abi.encodeWithSelector(
-                EncumbranceMutateFacet.decrementOfferPrincipalLien.selector, lenderOfferId, mr.matchAmount
-            ),
-            bytes4(0)
-        );
+        // The lender's principal leaves its hold in the step that delivers
+        // it, as on the single match: a stored offer's lien shrinks by the
+        // amount; a slot side draws it from the owner's lending balance.
+        if (L.id != 0) {
+            LibFacet.crossFacetCall(
+                abi.encodeWithSelector(EncumbranceMutateFacet.decrementOfferPrincipalLien.selector, L.id, mr.matchAmount),
+                bytes4(0)
+            );
+        } else {
+            if (kind != LibVaipakam.LoanSource.Slot) revert LibOfferMatchExecute.ValueLenderSourceUnsupported(kind);
+            LibEncumbrance.unlienLendingBalance(L.creator, L.lendingAsset, mr.matchAmount);
+        }
         loanId = abi.decode(
             LibFacet.crossFacetCallReturn(
                 abi.encodeWithSelector(
@@ -249,12 +310,12 @@ library LibBasketMatch {
                         collateralAmount: 0, // a basket's collateral is its staged legs
                         counterparty: L.creator,
                         matcher: matcher,
-                        lenderOfferId: lenderOfferId,
+                        lenderOfferId: L.id,
                         taker: address(0),
                         chargeLoanId: 0,
                         integrator: address(0),
-                        sourceKind: LibVaipakam.LoanSource.BookMatch,
-                        sourceRef: bytes32(lenderOfferId),
+                        sourceKind: kind,
+                        sourceRef: ref,
                         // #4475 — the borrower's bound is per leg, read from
                         // its offer's record at the opening.
                         boundMinLiquidationLtvBps: 0,
@@ -267,13 +328,13 @@ library LibBasketMatch {
         );
         // The opening took the stage; one left over would mean the loan
         // opened without reading the staged legs.
-        if (LibBasketStage.isStaged(borrowerOfferId)) revert LibBasketStage.BasketStageMismatch(borrowerOfferId);
+        if (LibBasketStage.isStaged(B.id)) revert LibBasketStage.BasketStageMismatch(B.id);
 
-        uint256 lenderRemaining = LibOfferMatchExecute._applyLenderFill(s, lenderOfferId, mr.matchAmount);
-        _closeBorrower(s, borrowerOfferId, mr.matchAmount);
-        LibPositionNFT.markOffersValueOut(lenderOfferId, borrowerOfferId);
+        uint256 lenderRemaining = L.id != 0 ? LibOfferMatchExecute._applyLenderFill(s, L.id, mr.matchAmount) : 0;
+        _closeBorrower(s, B.id, mr.matchAmount);
+        LibPositionNFT.markOffersValueOut(L.id, B.id);
         LibFacet.crossFacetCall(
-            abi.encodeWithSelector(VaipakamNFTFacet.retireTerminalOfferTokens.selector, lenderOfferId, borrowerOfferId),
+            abi.encodeWithSelector(VaipakamNFTFacet.retireTerminalOfferTokens.selector, L.id, B.id),
             LibOfferMatchExecute.NFTBurnFailed.selector
         );
         LibOfferMatchExecute._emitMatched(s, L, B, loanId, matcher, mr, lenderRemaining);
