@@ -1,5 +1,5 @@
 import type { Change } from './marketChanges.ts'
-import type { TransactionReceipt } from 'viem'
+import { parseAbi, parseEventLogs, type TransactionReceipt } from 'viem'
 
 type Receipt = Pick<TransactionReceipt, 'transactionHash' | 'blockNumber' | 'from' | 'to' | 'status'> & {
   logs?: { transactionHash: string | null }[]
@@ -83,9 +83,29 @@ export function confirmed(
   if (method === 'borrowInstant') {
     for (const id of orders) changes.push({ kind: 'order', id })
   }
+  // A direct acceptance also creates a loan. Never infer IDs from counters.
+  if (r.logs?.length) {
+    try {
+      const opened = parseEventLogs({
+        abi: parseAbi(['event LoanInitiated(uint256 indexed loanId,uint256 indexed offerId,address indexed lender,address borrower,uint256 principal,uint256 collateralAmount,address lenderHolder,address borrowerHolder)']),
+        logs: r.logs as TransactionReceipt['logs'],
+      })
+      for (const { address, args } of opened) {
+        if (address.toLowerCase() !== contract.toLowerCase()) continue
+        changes.push({ kind: 'loan', id: args.loanId, opening: { block: r.blockNumber, principal: args.principal } })
+        changes.push({ kind: 'order', id: args.offerId })
+      }
+    } catch { /* Keep the verified receipt even when a provider omits log fields. */ }
+  }
   // SafeAppProvider keeps the chain hash on logs even when the receipt
   // itself is keyed by the Safe proposal. Indexers use the chain hash.
   hash = r.logs?.[0]?.transactionHash ?? hash
+  if (typeof window !== 'undefined' && /^0x[a-f0-9]{64}$/i.test(hash) &&
+      !recent.get(key)?.some(x => x.hash === hash)) {
+    void fetch('https://indexer.vaipakam.com/refresh/84532/' + hash, {
+      method: 'POST', credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(8000),
+    }).catch(() => {}) // Scheduled ingestion remains the fallback.
+  }
   const rows = [
     { hash, block: r.blockNumber, title, change, changes, at: Date.now() },
     ...(recent.get(key) ?? []).filter((x) => x.hash !== hash),

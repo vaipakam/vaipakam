@@ -1423,15 +1423,33 @@ export async function marketSnapshot(
   const block = await latest()
   const read = <T>(functionName: string, arg: bigint | Address) =>
     client.readContract({ address: diamond, abi, functionName, args: [arg], blockNumber: block.number }) as Promise<T>
-  const snapshot: Snapshot = { block: block.number, orders: new Map(), statuses: new Map() }
+  const snapshot: Snapshot = { opened: [], block: block.number, orders: new Map(), statuses: new Map() }
   await Promise.all(
-    changes.map(async ({ kind, id }) => {
+    changes.map(async ({ kind, id, opening }) => {
       if (kind === 'loan') {
         const loan = await read<LiveLoan>('getLoanDetails', id)
         const status = ['active', 'repaid', 'defaulted', 'settled', 'fallback pending', 'internally matched'][
           loan.status
         ]
-        if (loan.id === id && status) snapshot.statuses.set(Number(id), status)
+        if (loan.id !== id || !status) return
+        snapshot.statuses.set(Number(id), status)
+        if (opening && opening.block <= block.number) {
+          // An end-of-block read must agree with the origination receipt.
+          // Never substitute today's remaining balance for original volume.
+          const first = await client.readContract({
+            address: diamond, abi, functionName: 'getLoanDetails', args: [id], blockNumber: opening.block,
+          }).catch(() => undefined) as (LiveLoan & {startTime: bigint; durationDays: bigint; lender: Address; borrower: Address}) | undefined
+          if (!first || first.id !== id || first.assetType || first.collateralAssetType ||
+              first.principal !== opening.principal || !first.durationDays || !first.startTime) return
+          const pair = pairs.find(p => assets[p.coin].toLowerCase() === first.principalAsset.toLowerCase() &&
+            assets[p.pledge].toLowerCase() === first.collateralAsset.toLowerCase())
+          if (pair) snapshot.opened?.push({
+            loanId: Number(id), pair: pair.id, lender: first.lender, borrower: first.borrower,
+            lenderCurrentOwner: '', borrowerCurrentOwner: '', status, startTime: Number(first.startTime),
+            initPrincipal: String(first.principal), initRateBps: Number(first.interestRateBps),
+            initDurationDays: Number(first.durationDays),
+          })
+        }
         return
       }
       const o = await read<Offer>('getOfferDetails', id)

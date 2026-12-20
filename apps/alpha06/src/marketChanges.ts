@@ -1,15 +1,15 @@
 import type { Offer } from './protocol.ts'
-import { quote, type Feed, type Quote } from './model.ts'
+import { quote, type Feed, type Loan, type Quote } from './model.ts'
 
-export type Change = { kind: 'order' | 'loan'; id: bigint }
-export type Snapshot = { orders: Map<number, Quote | undefined>; statuses: Map<number, string>; block: bigint }
+export type Change = { kind: 'order' | 'loan'; id: bigint; opening?: { block: bigint; principal: bigint } }
+export type Snapshot = { opened?: Loan[]; orders: Map<number, Quote | undefined>; statuses: Map<number, string>; block: bigint }
 
 export function changedRows(rows: { at: number; change?: Change; changes?: Change[] }[], now: number) {
   const unique = new Map<string, Change>()
   for (const { at, change: single, changes } of rows) {
-    for (const change of single ? [single] : (changes ?? []))
+    for (const change of [...(single ? [single] : []), ...(changes ?? [])])
       if (change && now - at < 600000 && change.id > 0n && change.id <= BigInt(Number.MAX_SAFE_INTEGER))
-        unique.set(change.kind + change.id, change)
+        if (change.opening || !unique.has(change.kind + change.id)) unique.set(change.kind + change.id, change)
   }
   return [...unique.values()]
 }
@@ -60,7 +60,7 @@ export function mergeMarket(feed: Feed, changes: Change[], snapshot?: Snapshot):
   return {
     ...feed,
     orders,
-    loans: feed.loans.map((l) => {
+    loans: [...(snapshot?.opened ?? []).filter(l => !feed.loans.some(x => x.loanId === l.loanId)), ...feed.loans].map((l) => {
       const status = changes.some((x) => x.kind === 'loan' && Number(x.id) === l.loanId)
         ? snapshot?.statuses.get(l.loanId)
         : undefined

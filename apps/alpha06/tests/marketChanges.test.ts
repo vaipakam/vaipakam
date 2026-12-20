@@ -74,3 +74,13 @@ test('wallet rows replace stale orders by ID, hide removed or uncertain offers a
   )
   assert.deepEqual(mergeMarket({ ...feed, orders: [] }, changes, snapshot).orders, [q])
 })
+
+test('confirmed openings appear before indexing and reconcile once by id', () => {
+  const change = {kind: 'loan' as const, id: 3n, opening: {block: 7n,principal: 8n}}
+  const changed = changedRows([{at:2,change:{kind:'loan',id:3n}},{at:1,changes:[change]}],3)
+  assert.deepEqual(changed,[change])
+  const snap:Snapshot = {block:9n,orders:new Map(),statuses:new Map([[3,'repaid']]),opened:[{loanId:3,status:'active',initPrincipal:'8'} as Feed['loans'][number]]}
+  const feed = mergeMarket({orders:[],loans:[],time:0},changed,snap)
+  assert.equal(feed.loans[0].status,'repaid')
+  assert.equal(mergeMarket(feed,changed,snap).loans.length,1)
+})
