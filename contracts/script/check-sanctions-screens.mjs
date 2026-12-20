@@ -405,9 +405,9 @@ export const LENIENT_SITES = [
     reason: "A collection of what a loan owes.",
   },
   {
-    site: "src/facets/StandingInstructionFacet.sol:StandingInstructionFacet.fundBorrowingReserve",
+    site: "src/facets/StandingInstructionFacet.sol:StandingInstructionFacet._fundReserve",
     uses: 1,
-    reason: "Funds a reserve that pays an open loan: helps it end.",
+    reason: "Funds a reserve that backs or pays an open loan, from the wallet or the own vault (#4534): helps it end.",
   },
   {
     site: "src/facets/StandingInstructionFacet.sol:StandingInstructionFacet.setStandingInstructions",
