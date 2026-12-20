@@ -120,6 +120,7 @@ test('contacts on this device, a signed shared list by link, and its import by a
   await expect(review.getByTestId('list-name')).toHaveText('Desk partners');
   await expect(review.getByTestId('list-owner')).toContainText(lender, { ignoreCase: true });
   await expect(review.getByTestId('list-version')).toHaveText('1');
+  await expect(review.getByTestId('list-issued')).toContainText('UTC');
   const wallets = review.getByTestId('list-wallet');
   await expect(wallets).toHaveCount(2);
   for (const w of await wallets.all()) await expect(w).toHaveAttribute('data-plan', 'add');

@@ -18,6 +18,7 @@ import {
   resetKeptListsForTest,
   SHARED_LISTS_KEY,
   sharedListTypedData,
+  walletsHash,
   type SharedList,
   type SignedList,
 } from './sharedList';
@@ -31,12 +32,12 @@ const OTHER = '0x90F79bf6EB2c4f870365E785982E1f101E93b906' as Hex;
 const THIRD = '0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65' as Hex;
 const POISON = getAddress('0x3c4' + '0'.repeat(34) + '3bc') as Hex;
 const ID = newListId();
-const CHAIN = 84532;
+const ISSUED = 1_800_000_000;
 
 async function signed(list: Partial<SharedList> = {}, by = owner): Promise<SignedList> {
-  const l: SharedList = { listId: ID, name: 'Lenders I know', owner: owner.address, version: 1, wallets: [{ wallet: FRIEND, nickname: 'Asha' }, { wallet: OTHER, nickname: 'Ravi' }], ...list };
-  const signature = await by.signTypedData(sharedListTypedData(CHAIN, l));
-  return { chainId: CHAIN, list: l, signature };
+  const l: SharedList = { listId: ID, name: 'Lenders I know', owner: owner.address, version: 1, wallets: [{ wallet: FRIEND, nickname: 'Asha' }, { wallet: OTHER, nickname: 'Ravi' }], issuedAt: ISSUED, ...list };
+  const signature = await by.signTypedData(sharedListTypedData(l));
+  return { list: l, signature };
 }
 
 const store = new Map<string, string>();
@@ -64,24 +65,50 @@ describe('a shared list (#4811)', () => {
     const s = await signed();
     const tampered = { ...s, list: { ...s.list, wallets: [...s.list.wallets, { wallet: THIRD, nickname: 'Extra' }] } };
     const verify = vi.fn().mockResolvedValue(false);
-    expect(await checkListSignature({ verifyTypedData: verify }, tampered)).toBe('invalid');
+    const noCode = vi.fn().mockResolvedValue(undefined);
+    expect(await checkListSignature({ verifyTypedData: verify, getCode: noCode }, tampered)).toBe('invalid');
     const forged = await signed({}, stranger);
-    expect(await checkListSignature({ verifyTypedData: verify }, forged)).toBe('invalid');
+    expect(await checkListSignature({ verifyTypedData: verify, getCode: noCode }, forged)).toBe('invalid');
+    // The issue time and the nicknames are signed too.
+    expect(await checkListSignature({ verifyTypedData: verify, getCode: noCode }, { ...s, list: { ...s.list, issuedAt: ISSUED + 1 } })).toBe('invalid');
+    const renamed = { ...s, list: { ...s.list, wallets: s.list.wallets.map((w, i) => (i === 0 ? { ...w, nickname: 'Not Asha' } : w)) } };
+    expect(await checkListSignature({ verifyTypedData: verify, getCode: noCode }, renamed)).toBe('invalid');
   });
 
   it('asks the owner’s network for a signature that is not a plain wallet one (a contract wallet)', async () => {
     const s = { ...(await signed()), signature: `0x${'ab'.repeat(200)}` as Hex };
     const verify = vi.fn().mockResolvedValue(true);
-    expect(await checkListSignature({ verifyTypedData: verify }, s)).toBe('valid');
-    expect(verify).toHaveBeenCalledWith(expect.objectContaining({ address: owner.address, signature: s.signature, domain: expect.objectContaining({ chainId: CHAIN }) }));
+    const code = vi.fn().mockResolvedValue('0x6080');
+    expect(await checkListSignature({ verifyTypedData: verify, getCode: code }, s)).toBe('valid');
+    expect(verify).toHaveBeenCalledWith(expect.objectContaining({ address: owner.address, signature: s.signature }));
+    // The signed domain names no network and no contract, so a list outlives
+    // any one deployment.
+    expect(verify.mock.calls[0][0].domain).toEqual({ name: 'Vaipakam Wallet List', version: '1' });
     await expect(checkListSignature(null, s)).rejects.toThrow();
   });
 
+  it('calls a list unverified when its contract-wallet owner has no account on this network', async () => {
+    const s = { ...(await signed()), signature: `0x${'ab'.repeat(200)}` as Hex };
+    const verify = vi.fn().mockResolvedValue(true);
+    expect(await checkListSignature({ verifyTypedData: verify, getCode: vi.fn().mockResolvedValue('0x') }, s)).toBe('unverified');
+    expect(verify).not.toHaveBeenCalled();
+    // An account not deployed yet (EIP-6492) is checked by its setup call.
+    const wrapped = { ...s, signature: `0x${'ab'.repeat(200)}${'6492'.repeat(16)}` as Hex };
+    expect(await checkListSignature({ verifyTypedData: verify, getCode: vi.fn().mockResolvedValue('0x') }, wrapped)).toBe('valid');
+  });
+
+  it('hashes the wallets in one order whatever order the list holds them in', () => {
+    const a = [{ wallet: FRIEND, nickname: 'Asha' }, { wallet: OTHER, nickname: 'Ravi' }];
+    expect(walletsHash(a)).toBe(walletsHash([...a].reverse()));
+    expect(walletsHash(a)).not.toBe(walletsHash([a[0], { ...a[1], nickname: 'Ravi K' }]));
+  });
+
   it('refuses a malformed list, a wallet named twice, look-alike wallets, the owner listed and more than 256 wallets', async () => {
-    const base = { v: 1, chainId: CHAIN, signature: '0x12', list: { listId: ID, name: 'L', owner: owner.address, version: 1, wallets: [{ wallet: FRIEND, nickname: 'A' }] } };
+    const base = { v: 1, signature: '0x12', list: { listId: ID, name: 'L', owner: owner.address, version: 1, issuedAt: ISSUED, wallets: [{ wallet: FRIEND, nickname: 'A' }] } };
     const w = (wallets: unknown[]) => ({ ...base, list: { ...base.list, wallets } });
     expect(readSignedList(base)).not.toHaveProperty('problem');
     expect(readSignedList({ ...base, v: 2 })).toEqual({ problem: 'version' });
+    expect(readSignedList({ ...base, list: { ...base.list, issuedAt: -1 } })).toEqual({ problem: 'malformed' });
     expect(readSignedList(w([]))).toEqual({ problem: 'empty' });
     expect(readSignedList(w([{ wallet: FRIEND, nickname: 'A' }, { wallet: FRIEND.toLowerCase(), nickname: 'B' }]))).toEqual({ problem: 'duplicate' });
     expect(readSignedList(w([{ wallet: FRIEND, nickname: 'A' }, { wallet: POISON, nickname: 'B' }]))).toEqual({ problem: 'lookalike' });
@@ -120,9 +147,9 @@ describe('lists kept on this device (#4811)', () => {
 
   it('treats a list with the same id from another owner as a different list', async () => {
     expect(keepList(await signed(), 1)).toBe(true);
-    const other: SharedList = { listId: ID, name: 'Lenders I know', owner: stranger.address, version: 9, wallets: [{ wallet: THIRD, nickname: 'x' }] };
+    const other: SharedList = { listId: ID, name: 'Lenders I know', owner: stranger.address, version: 9, wallets: [{ wallet: THIRD, nickname: 'x' }], issuedAt: ISSUED };
     expect(listStanding(other, readKeptLists()).kind).toBe('new');
-    keepList({ chainId: CHAIN, list: other, signature: await stranger.signTypedData(sharedListTypedData(CHAIN, other)) }, 2);
+    keepList({ list: other, signature: await stranger.signTypedData(sharedListTypedData(other)) }, 2);
     expect(readKeptLists()).toHaveLength(2);
     forgetList(stranger.address, ID);
     expect(readKeptLists().map((k) => k.list.owner)).toEqual([owner.address]);
@@ -134,9 +161,9 @@ describe('lists kept on this device (#4811)', () => {
     // Another tab keeps version 3 and a stranger's list while this tab's
     // shown copy still says version 1 (nothing was listening here).
     const v3 = await signed({ version: 3 });
-    const theirs: SharedList = { listId: newListId(), name: 'Theirs', owner: stranger.address, version: 1, wallets: [{ wallet: THIRD, nickname: 'x' }] };
-    const theirsSigned = { chainId: CHAIN, list: theirs, signature: await stranger.signTypedData(sharedListTypedData(CHAIN, theirs)) };
-    const raw = (rows: SignedList[]) => JSON.stringify(rows.map((r, i) => ({ chainId: r.chainId, list: r.list, signature: r.signature, savedAt: 10 + i })));
+    const theirs: SharedList = { listId: newListId(), name: 'Theirs', owner: stranger.address, version: 1, wallets: [{ wallet: THIRD, nickname: 'x' }], issuedAt: ISSUED };
+    const theirsSigned = { list: theirs, signature: await stranger.signTypedData(sharedListTypedData(theirs)) };
+    const raw = (rows: SignedList[]) => JSON.stringify(rows.map((r, i) => ({ list: r.list, signature: r.signature, savedAt: 10 + i })));
     store.set(SHARED_LISTS_KEY, raw([v3, theirsSigned]));
     expect(keepList(await signed({ version: 2 }), 5)).toBe(false);
     resetKeptListsForTest();
@@ -174,6 +201,7 @@ describe('what the list editor offers (#4811)', () => {
     const base: SharedList = {
       listId: ('0x' + '11'.repeat(32)) as Hex,
       name: 'L',
+      issuedAt: ISSUED,
       owner: owner.address,
       version: 1,
       wallets: [

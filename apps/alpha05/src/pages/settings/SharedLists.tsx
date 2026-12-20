@@ -81,10 +81,12 @@ export function SharedLists() {
       owner: own.account,
       version: (draft.base?.list.version ?? 0) + 1,
       wallets,
+      // Stamped again at signing; this one only lets the reader's rules run.
+      issuedAt: Math.floor(Date.now() / 1000),
     };
     // The reader's own rules, applied before signing, so nothing is signed
     // that an importer would refuse.
-    const read = readSignedList({ v: 1, chainId: own.chainId, list, signature: '0x00' });
+    const read = readSignedList({ v: 1, list, signature: '0x00' });
     if ('problem' in read) return { list: null, problem: read.problem === 'lookalike' ? 'lookalike' : 'wallets' };
     return { list, problem: null };
   };
@@ -95,8 +97,10 @@ export function SharedLists() {
     if (own === null || ready === null) return;
     setSigning('busy');
     try {
-      const signature = await signTypedDataFor(config, own.chainId, { account: own.account, ...sharedListTypedData(own.chainId, ready) });
-      const s: SignedList = { chainId: own.chainId, list: ready, signature };
+      // The list names no network: the wallet signs on whichever it is on.
+      const issued: SharedList = { ...ready, issuedAt: Math.floor(Date.now() / 1000) };
+      const signature = await signTypedDataFor(config, own.chainId, { account: own.account, ...sharedListTypedData(issued) });
+      const s: SignedList = { list: issued, signature };
       // Refused when another tab kept this version or a newer one meanwhile:
       // the draft stays, and the reader is told why nothing was kept.
       if (!keepList(s)) {

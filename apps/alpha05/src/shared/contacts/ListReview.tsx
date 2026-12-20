@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useAccount, usePublicClient } from 'wagmi';
-import { getSupportedChain } from '../../chain/chains';
 import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import { Notice } from '../ui/Notice';
+import { formatUtc } from '../ui/format';
 import { addContacts, contactFor, contactsStored, NICKNAME_MAX, removeContact, useContacts } from './contacts';
 import { withNickname } from './contactText';
 import { checkListSignature, keepList, keptListsStored, listFileText, LIST_WALLETS_MAX, listStanding, useKeptLists, walletPlans, type ListProblem, type ListWallet, type SignedList } from './sharedList';
@@ -29,7 +29,7 @@ export function listProblemText(problem: ListProblem, { text, format }: Pick<Cop
  * #4811 — the review before a shared list is imported. It states what a
  * list is (and that its owner has no say over the reader's funds, offers or
  * loans), the list's name, who signed it (by the reader's nickname once the
- * signature is proven), its version and network, how it stands against a
+ * signature is proven), its version and when it was signed, how it stands against a
  * list already imported (new, newer with the wallets added and removed,
  * the same, or stale and refused), and every wallet with what importing
  * does with it. Nicknames are the owner's suggestions, which the reader may
@@ -45,7 +45,7 @@ export function ListReview({ signed, copy }: { signed: SignedList; copy: CopyAcc
 
 function ListReviewOf({ signed, copy }: { signed: SignedList; copy: CopyAccess }) {
   const { text, format } = copy;
-  const client = usePublicClient({ chainId: signed.chainId });
+  const client = usePublicClient();
   const { address } = useAccount();
   const own = (address as Hex | undefined) ?? null;
   const contacts = useContacts();
@@ -58,7 +58,7 @@ function ListReviewOf({ signed, copy }: { signed: SignedList; copy: CopyAccess }
     staleTime: Infinity,
     retry: false,
   });
-  const signature: 'checking' | 'valid' | 'invalid' | 'unread' = sigRead.data ?? (sigRead.isError ? 'unread' : 'checking');
+  const signature: 'checking' | 'valid' | 'invalid' | 'unverified' | 'unread' = sigRead.data ?? (sigRead.isError ? 'unread' : 'checking');
   const [names, setNames] = useState<Record<string, string>>({});
   const [done, setDone] = useState<'imported' | 'refused' | null>(null);
   const [removedGone, setRemovedGone] = useState(false);
@@ -74,7 +74,6 @@ function ListReviewOf({ signed, copy }: { signed: SignedList; copy: CopyAccess }
   const badName = l.wallets.some((w, i) => plans[i].kind === 'add' && (nameOf(w).trim() === '' || nameOf(w).trim().length > NICKNAME_MAX));
   const canImport = done === null && signature === 'valid' && (standing.kind === 'new' || standing.kind === 'newer') && !badName;
   const owner = signature === 'valid' ? withNickname(l.owner, contacts, copy) : l.owner;
-  const network = getSupportedChain(signed.chainId)?.name ?? String(signed.chainId);
 
   const importList = () => {
     if (!canImport) return;
@@ -100,13 +99,18 @@ function ListReviewOf({ signed, copy }: { signed: SignedList; copy: CopyAccess }
         <dd data-testid="list-owner">{owner}</dd>
         <dt>{text('sharedList.rowVersion')}</dt>
         <dd data-testid="list-version">{String(l.version)}</dd>
-        <dt>{text('sharedList.rowNetwork')}</dt>
-        <dd>{network}</dd>
+        <dt>{text('sharedList.rowIssued')}</dt>
+        <dd data-testid="list-issued">{formatUtc(l.issuedAt)}</dd>
       </dl>
       {signature === 'checking' && <p className="tier-b">{text('sharedList.sigChecking')}</p>}
       {signature === 'invalid' && (
         <div data-testid="list-signature-invalid">
           <Notice tone="danger" tier="A">{text('sharedList.sigInvalid')}</Notice>
+        </div>
+      )}
+      {signature === 'unverified' && (
+        <div data-testid="list-signature-unverified">
+          <Notice tone="warn" tier="A">{text('sharedList.sigUnverified')}</Notice>
         </div>
       )}
       {signature === 'unread' && (
