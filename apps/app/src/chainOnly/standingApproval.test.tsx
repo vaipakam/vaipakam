@@ -60,7 +60,7 @@ vi.mock('../chain/receiptSync', () => ({
 import { ensureAllowance, trackApproval } from '../contracts/erc20';
 import { copy } from '../content/copy';
 import { StandingApprovalNotice } from './StandingApprovalNotice';
-import { clearStandingApproval, noteStandingApproval, standingApprovals } from './standingApprovals';
+import { clearStandingApproval, flowSettled, noteStandingApproval, standingApprovals } from './standingApprovals';
 import {
   assertFiguresReadThroughWallet,
   beginFlow,
@@ -299,17 +299,21 @@ describe('an approval left by a stopped cleanup stays visible (#4431, Security #
     expect(standingApprovals()).toHaveLength(0);
   });
 
-  it('an approval a step sent is recorded when the fence refuses its next send (Codex #4636 r10)', async () => {
+  it('an approval a step left open is recorded when the figures are read again (Codex #4636 r10, r14)', async () => {
     const publicClient = chain.publicClient as unknown as PublicClient;
     const walletClient = chain.walletClient as unknown as WalletClient;
     const flow = beginFlow();
     // No tracking of its own (the VPFI deposit's shape): approve, then write.
     await ensureAllowance({ flow, publicClient, walletClient, token: TOKEN, owner: ACCOUNT, spender: DIAMOND, amount: 5n });
-    // A step that finished in the same generation leaves nothing behind.
+    // A step whose write already succeeded leaves nothing behind.
     const other = beginFlow();
     await ensureAllowance({ flow: other, publicClient, walletClient, token: `0x${'04'.repeat(20)}`, owner: ACCOUNT, spender: DIAMOND, amount: 5n });
-    readAgain();
+    flowSettled(other);
     expect(standingApprovals()).toHaveLength(0);
+    // The read-again lands between the approval and the write: whatever the
+    // step fails on next, the approval is already recorded.
+    readAgain();
+    expect(standingApprovals().map((a) => a.token)).toEqual([TOKEN]);
     expect(() => assertFiguresReadThroughWallet(walletClient, flow)).toThrow(FlowReadAgainError);
     expect(standingApprovals().map((a) => a.token)).toEqual([TOKEN]);
   });

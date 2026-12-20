@@ -13,9 +13,9 @@ import { useActiveChain } from '../chain/useActiveChain';
 import { publishReceiptInvalidationGlobal } from '../chain/receiptSync';
 import { idleAware } from '../lib/idle';
 import { settled } from './ownReceipt';
-import { assertFiguresReadThroughWallet, runInFlow, type ReadGeneration } from '../chainOnly/walletReads';
+import { assertFiguresReadThroughWallet, isStaleFlow, runInFlow, type ReadGeneration } from '../chainOnly/walletReads';
 import { isChainOnlyBuild } from '../lib/endpoints';
-import { noteFlowApproval, noteStandingApproval } from '../chainOnly/standingApprovals';
+import { flowApprovalSettled, noteFlowApproval, noteStandingApproval } from '../chainOnly/standingApprovals';
 
 export interface TokenMeta {
   address: `0x${string}`;
@@ -220,8 +220,7 @@ export async function readAllowanceNotBefore(
  */
 /**
  * The step's approval runs inside its flow (Codex #4636 r13): refused at once
- * when the step started before a read-again, and a failure after the
- * generation moved records the approvals the step already sent.
+ * when the step started before a read-again.
  */
 export async function ensureAllowance(
   opts: Parameters<typeof ensureAllowanceInFlow>[0],
@@ -335,7 +334,9 @@ async function ensureAllowanceInFlow(opts: {
     // left in force and the new screen must say so.
     if (value > 0n && isChainOnlyBuild(import.meta.env)) {
       const chainId = walletClient.chain?.id ?? publicClient.chain?.id;
-      if (chainId !== undefined) noteFlowApproval(opts.flow, { chainId, token, owner, spender });
+      if (chainId !== undefined) {
+        noteFlowApproval(opts.flow, { chainId, token, owner, spender }, isStaleFlow(opts.flow));
+      }
     }
     // Report BEFORE waiting — see onWrote's contract. The hash goes with
     // it so an unwind can tell "this has not landed YET" from "someone
@@ -437,7 +438,14 @@ export async function restoreAllowance(
   opts: Parameters<typeof restoreAllowanceSteps>[0],
 ): ReturnType<typeof restoreAllowanceSteps> {
   try {
-    return await restoreAllowanceSteps(opts);
+    const done = await restoreAllowanceSteps(opts);
+    // The cleanup finished: the approval is back, or another arrangement
+    // moved it and it is not this step's to restore (Codex #4636 r14).
+    const chainId = opts.walletClient.chain?.id ?? opts.publicClient.chain?.id;
+    if (chainId !== undefined) {
+      flowApprovalSettled(opts.flow, { chainId, token: opts.token, owner: opts.owner, spender: opts.spender });
+    }
+    return done;
   } catch (err) {
     const wroteSomething = opts.wrote !== null && opts.wrote !== opts.previous;
     const chainId = opts.walletClient.chain?.id ?? opts.publicClient.chain?.id;

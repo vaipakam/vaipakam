@@ -17,7 +17,7 @@
 import { custom, HttpRequestError, shouldThrow as viemShouldThrow, TimeoutError, type Transport } from 'viem';
 import { copy } from '../content/copy';
 import { isChainOnlyBuild, type BuildEnv } from '../lib/endpoints';
-import { flowRefused } from './standingApprovals';
+import { publishOpenFlowApprovals } from './standingApprovals';
 
 /** The part of an EIP-1193 provider the copy reads through. */
 export interface ReadProvider {
@@ -123,6 +123,10 @@ export function generationScoped<T>(initial: () => T): GenerationScoped<T> {
 export function readAgain(): void {
   publicReads.clear();
   generation += 1;
+  // Every step begun before this point is refused at its next send, its
+  // cleanup included, so the approvals they left open are recorded for the
+  // new screen now (Codex #4636 r14), before anything rebuilds.
+  publishOpenFlowApprovals();
   for (const l of readAgainListeners) l();
   changed();
 }
@@ -372,10 +376,8 @@ export function assertFiguresReadThroughWallet(
 ): void {
   if (!isChainOnlyBuild(env)) return;
   if (flow.generation !== generation) {
-    // The approvals this step wrote are left in force by the refusal: they
-    // are recorded for the new screen, which reads them from the chain and
-    // offers their removal (Codex #4636 r10).
-    flowRefused(flow);
+    // The approvals this step left open were recorded for the new screen by
+    // the read-again itself (Codex #4636 r10, r14).
     throw new FlowReadAgainError(copy.chainOnlyCopy.figuresReadAgain);
   }
   const chainId = signer?.chain?.id;
@@ -389,32 +391,25 @@ export function assertFiguresReadThroughWallet(
 }
 
 /**
- * Runs one user step inside the flow it started in (Codex #4636 r13). A step
- * that begins after a read-again is refused at once, before any preflight
- * asks a node or the user anything. And when a step fails for any reason
- * after its generation has moved (a preflight such as the opening rule or
- * the Terms gate threw before the send-time check was reached), the
- * approvals the flow already sent are recorded for the new screen, exactly
- * as the send-time refusal records them. A failure in the generation the
- * step began in records nothing: that screen is still showing its own
- * warning, and the caller's cleanup runs on it.
+ * Runs one send helper inside the flow its step started in (Codex #4636 r13):
+ * a step that begins after a read-again is refused at once, before any
+ * preflight asks a node or the user anything. The approvals such a step left
+ * open were recorded by the read-again itself (`publishOpenFlowApprovals`).
  */
 export async function runInFlow<T>(
   flow: ReadGeneration,
   step: () => Promise<T>,
   env: BuildEnv = import.meta.env,
 ): Promise<T> {
-  if (!isChainOnlyBuild(env)) return step();
-  if (flow.generation !== generation) {
-    flowRefused(flow);
+  if (isChainOnlyBuild(env) && flow.generation !== generation) {
     throw new FlowReadAgainError(copy.chainOnlyCopy.figuresReadAgain);
   }
-  try {
-    return await step();
-  } catch (error) {
-    if (flow.generation !== generation) flowRefused(flow);
-    throw error;
-  }
+  return step();
+}
+
+/** True when the figures were read again since this step began. */
+export function isStaleFlow(flow: ReadGeneration): boolean {
+  return flow.generation !== generation;
 }
 
 /** The chain the connected wallet answers reads for, or null. */

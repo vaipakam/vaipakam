@@ -27,6 +27,7 @@ import {
 } from '../data/networkFeeConfirm';
 import { bestEffortGasLimit, type EncodedMulticallCall, type MulticallResult } from '../data/multicall';
 import { assertFiguresReadThroughWallet, runInFlow, type ReadGeneration } from '../chainOnly/walletReads';
+import { flowSettled } from '../chainOnly/standingApprovals';
 
 export { DIAMOND_ABI_VIEM };
 
@@ -252,11 +253,9 @@ export function useDiamondWrite() {
         };
       },
     ): Promise<DiamondWriteResult> =>
-      // The whole step runs inside its flow (Codex #4636 r13): a step that
-      // starts after a read-again is refused before any preflight, and a
-      // step whose generation moved while a preflight ran (the opening rule,
-      // the Terms gate, the fee card) records the approvals it already sent
-      // when that preflight throws, as the send-time refusal does.
+      // The send runs inside its step's flow (Codex #4636 r13): a step that
+      // starts after a read-again is refused before any preflight. Its open
+      // approvals were recorded by the read-again itself (r14).
       runInFlow(flow, async () => {
       if (!onSupportedChain || !walletChain || !walletClient || !address) {
         throw new Error(copy.errors.walletConnectFirst);
@@ -423,6 +422,9 @@ export function useDiamondWrite() {
       // ADDITIVE: flows keep their surface-specific invalidations on
       // top of this — the floor is what no future flow can forget.
       publishReceiptInvalidation(queryClient);
+      // The step's approvals did what they were for (Codex #4636 r14): a
+      // later read-again has nothing of this step's to record.
+      flowSettled(flow);
       // The MINED hash, not the submitted one. On a Speed Up they differ,
       // and callers put this straight into an explorer link on the
       // success panel — the submitted hash never mined, so the link goes

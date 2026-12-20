@@ -148,8 +148,7 @@ export async function readNftOwnershipLive(opts: {
  *  doesn't already have it (both 721 and 1155 use the same surface). */
 /**
  * The step's approval runs inside its flow (Codex #4636 r13): refused at once
- * when the step started before a read-again, and a failure after the
- * generation moved records the approvals the step already sent.
+ * when the step started before a read-again.
  */
 export async function ensureNftApproval(
   opts: Parameters<typeof ensureNftApprovalInFlow>[0],

@@ -4,7 +4,13 @@ import { createPublicClient, custom, fallback, TimeoutError } from 'viem';
 import { mainnet } from 'viem/chains';
 import { QueryClient } from '@tanstack/react-query';
 import { copy } from '../content/copy';
-import { clearStandingApproval, noteFlowApproval, standingApprovals } from './standingApprovals';
+import {
+  clearStandingApproval,
+  flowApprovalSettled,
+  flowSettled,
+  noteFlowApproval,
+  standingApprovals,
+} from './standingApprovals';
 import {
   assertFiguresReadThroughWallet,
   beginFlow,
@@ -293,7 +299,7 @@ describe('module state is one value per read-again generation (#4431, Security #
   });
 });
 
-describe('a step runs inside its flow (Codex #4636 r13)', () => {
+describe('a step runs inside its flow (Codex #4636 r13, r14)', () => {
   const env = { VITE_BUILD_MODE: 'chain-only' } as never;
   const approval = {
     chainId: 1,
@@ -302,50 +308,50 @@ describe('a step runs inside its flow (Codex #4636 r13)', () => {
     spender: '0x00000000000000000000000000000000000000cc' as const,
   };
   afterEach(() => {
+    readAgain(); // drains anything a test left open
     for (const a of standingApprovals()) clearStandingApproval(a);
   });
 
-  it('refuses a step that starts after a read-again, before it asks anything, and records its approvals', async () => {
+  it('refuses a send whose step started before a read-again, before it asks anything', async () => {
     const flow = beginFlow();
-    noteFlowApproval(flow, approval);
     readAgain();
     const step = vi.fn(async () => 'sent');
     await expect(runInFlow(flow, step, env)).rejects.toThrow(
       new FlowReadAgainError(copy.chainOnlyCopy.figuresReadAgain),
     );
     expect(step).not.toHaveBeenCalled();
-    expect(standingApprovals().map((a) => a.token)).toEqual([approval.token]);
   });
 
-  it('records the approvals when a preflight fails after the generation moved', async () => {
+  it('records an approval a step left open when the figures are read again, whatever the step fails on after', () => {
     const flow = beginFlow();
-    noteFlowApproval(flow, approval);
-    const preflight = new Error('terms gate');
-    await expect(
-      runInFlow(
-        flow,
-        async () => {
-          readAgain();
-          throw preflight;
-        },
-        env,
-      ),
-    ).rejects.toBe(preflight);
-    expect(standingApprovals().map((a) => a.token)).toEqual([approval.token]);
-  });
-
-  it('records nothing when a step fails in the generation it began in', async () => {
-    const flow = beginFlow();
-    noteFlowApproval(flow, approval);
-    await expect(
-      runInFlow(
-        flow,
-        async () => {
-          throw new Error('user rejected');
-        },
-        env,
-      ),
-    ).rejects.toThrow('user rejected');
+    noteFlowApproval(flow, approval, false);
     expect(standingApprovals()).toEqual([]);
+    // The read-again lands while the step sits between its approval and its
+    // write (a deadline read, a gate): the approval is recorded at once.
+    readAgain();
+    expect(standingApprovals().map((a) => a.token)).toEqual([approval.token]);
+  });
+
+  it('records nothing for a step whose write succeeded before the read-again', () => {
+    const flow = beginFlow();
+    noteFlowApproval(flow, approval, false);
+    flowSettled(flow);
+    readAgain();
+    expect(standingApprovals()).toEqual([]);
+  });
+
+  it('records nothing for an approval put back by the step\'s own cleanup', () => {
+    const flow = beginFlow();
+    noteFlowApproval(flow, approval, false);
+    flowApprovalSettled(flow, approval);
+    readAgain();
+    expect(standingApprovals()).toEqual([]);
+  });
+
+  it('records at once an approval a stale step sent after the read-again', () => {
+    const flow = beginFlow();
+    readAgain();
+    noteFlowApproval(flow, approval, true);
+    expect(standingApprovals().map((a) => a.token)).toEqual([approval.token]);
   });
 });
