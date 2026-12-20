@@ -601,7 +601,8 @@ const worker = {
       // open on the ingest DO through its visitors' browsers. A script can
       // forge the header, which is what the per-IP budget below and the
       // DO's subscriber caps bound.
-      if (!isListedOrigin(req.headers.get('Origin'), env.FRONTEND_ORIGIN)) {
+      const origin = req.headers.get('Origin');
+      if (!isListedOrigin(origin, env.FRONTEND_ORIGIN) && !isListedOrigin(origin, env.WS_EXTRA_ORIGINS)) {
         return new Response('origin not allowed', { status: 403 });
       }
       // Reject inactive subscriptions BEFORE touching the DO (Codex P2). While
