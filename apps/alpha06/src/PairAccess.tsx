@@ -155,7 +155,7 @@ export function PairAccess({
       {review && (
         <Dialog title={'Review ' + step?.toLowerCase()} close={busy ? undefined : () => select(undefined)}>
           <p>
-            {network.name} · {short(account)} · {review.pair.coin} / {review.pair.pledge}
+            {network.name} · {short(account)} · {review.pair.coin} / {review.pair.collectible ? review.pair.collectible.contract+' #'+review.pair.collectible.token : review.pair.pledge}
           </p>
           {!review.gate && <GateNotice />}
           {step === 'Risk level' ? (

@@ -4,7 +4,7 @@ import { indexer } from './network.ts'
 export const assets=tokens(networkId)
 export type SymbolName = keyof typeof assets
 export const names = Object.keys(assets) as SymbolName[]
-export type Pair = { id: string; coin: SymbolName; pledge: SymbolName }
+export type Pair = { collectible?:{contract:`0x${string}`;token:bigint;rent:boolean;standard:1|2}; id: string; coin: SymbolName; pledge: SymbolName }
 export const pairs = names.flatMap((coin) =>
   names.filter((x) => x !== coin).map((pledge) => ({ coin, pledge, id: coin + '-' + pledge })),
 )

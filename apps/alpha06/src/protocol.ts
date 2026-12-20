@@ -175,6 +175,8 @@ export function clients(provider: EIP1193Provider, account: Address) {
   return { client, wallet, guard, latest }
 }
 export function pairId({ pair }: { pair: Pair }) {
+  const nft=pair.collectible
+  if(nft)return nft.rent?[nft.contract,nft.standard,nft.token,zeroAddress,0,0n,assets[pair.coin]]:[assets[pair.coin],0,0n,nft.contract,nft.standard,nft.token,zeroAddress]
   return [assets[pair.coin], 0, 0n, assets[pair.pledge], 0, 0n, zeroAddress]
 }
 export type Offer = {
@@ -527,7 +529,7 @@ export async function execute(
   return send('acceptOffer', args)
 }
 
-export async function signAcceptance(r: Review, offer: Offer, deadline: bigint, progress: Progress, signedKey?: Hex) {
+export async function signAcceptance(r: Pick<Review,'account'|'provider'|'trade'> & {band:{outside:boolean}}, offer: Offer, deadline: bigint, progress: Progress, signedKey?: Hex) {
   const { account, provider, trade } = r
   const { client, wallet, guard } = clients(provider, account)
   const acknowledge = r.band.outside
@@ -541,8 +543,8 @@ export async function signAcceptance(r: Review, offer: Offer, deadline: bigint, 
     linkedLoanId: 0n,
     parallelSaleOrderHash: zeroHash,
     riskAndTermsConsent: true,
-    acknowledgedIlliquidLendingAsset: zeroAddress,
-    acknowledgedIlliquidCollateralAsset: zeroAddress,
+    acknowledgedIlliquidLendingAsset: offer.assetType?offer.lendingAsset:zeroAddress,
+    acknowledgedIlliquidCollateralAsset: offer.collateralAssetType?offer.collateralAsset:zeroAddress,
     nonce: BigInt(toHex(crypto.getRandomValues(new Uint8Array(32)))),
     deadline,
     riskTermsHash: await client.readContract({ address: diamond, abi, functionName: 'getCurrentRiskTermsHash' }),
