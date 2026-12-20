@@ -176,40 +176,6 @@ export function parseCapPercent(text: string): number | null | undefined {
   return bps;
 }
 
-/** A leg for `BasketFacet.basketOpeningVerdict`: the amount, the opening
- *  cap the leg would open at and the lender's own cap. */
-export interface VerdictLeg {
-  asset: Address;
-  amount: bigint;
-  openingCapBps: number;
-  lenderCapBps: number;
-  minLineBps: number;
-}
-
-/**
- * The legs to ask `basketOpeningVerdict` about, from the signed legs: for a
- * lender's offer the lender's cap is the offer's, for a borrower's offer it
- * is the acceptor's (0 = the tier's). `openingCapOf` is the cap
- * `basketLegOpeningCap` reported for the asset at that lender cap.
- */
-export function verdictLegs(
-  signed: readonly SignedBasketLeg[],
-  offerLegs: readonly OfferBasketLeg[],
-  acceptorLends: boolean,
-  openingCapOf: (asset: Address) => number,
-): VerdictLeg[] {
-  return signed.map((s) => {
-    const offered = offerLegs.find((l) => sameAddress(l.asset, s.asset));
-    return {
-      asset: s.asset,
-      amount: s.amount,
-      openingCapBps: openingCapOf(s.asset),
-      lenderCapBps: acceptorLends ? s.capBps : (offered?.lenderCapBps ?? 0),
-      minLineBps: acceptorLends ? (offered?.minLineBps ?? 0) : s.minLineBps,
-    };
-  });
-}
-
 /** The lender cap `basketLegOpeningCap` is asked with, per asset: the
  *  offer's cap on a lender's offer, the acceptor's on a borrower's. */
 export function lenderCapFor(
@@ -300,9 +266,10 @@ export function basketReviewMismatches(
 /**
  * Accepting a borrower's basket offer: the offer's legs whose liquidation
  * line now is below the borrower's own lowest accepted line for that leg
- * (`minLineBps`, 0 = any line). `basketOpeningVerdict` does not check these
- * bounds; the opening's leg stamp does (`BasketLegLineBelowBound`), so a
- * leg listed here means the loan would not open now. `lineOf` returns the
+ * (`minLineBps`, 0 = any line). The opening's leg stamp refuses such a leg
+ * (`BasketLegLineBelowBound`), and `previewBasketAccept` reports the first
+ * one only; this lists every one, so the review can name each. A leg
+ * listed here means the loan would not open now. `lineOf` returns the
  * line `basketLegOpeningCap` reports for the asset now, or null while it is
  * not read (such a leg is not listed: the caller blocks on the read itself).
  */

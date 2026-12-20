@@ -5,8 +5,9 @@
  * signer makes again before the wallet prompt (`useBasketAcceptTerms.ts`):
  * the stored offer (`getOffer`), its legs (`getOfferCollateral`), the basket
  * switch, each leg's opening cap and liquidation line now
- * (`basketLegOpeningCap`), and the chain's own verdict on the legs being
- * signed (`basketOpeningVerdict`). An indexer row is never the source of a
+ * (`basketLegOpeningCap`), and the chain's own preview of the accept for
+ * the legs being signed (`previewBasketAccept`: the opening verdict, the
+ * line bounds and each leg's risk-access block). An indexer row is never the source of a
  * term the user signs.
  */
 import { useQueries, useQuery } from '@tanstack/react-query';
@@ -16,12 +17,12 @@ import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { useActiveChain } from '../chain/useActiveChain';
 import { numeraireOf, type Numeraire } from './numeraire';
 import {
-  readBasketVerdict,
+  readBasketAcceptPreview,
   readLegOpeningCap,
   readOfferBasket,
   readOfferRateBounds,
   readRateWarning,
-  type BasketVerdict,
+  type BasketAcceptPreviewRead,
   type LegOpeningFigures,
 } from '../contracts/useBasketAcceptTerms';
 import {
@@ -29,7 +30,7 @@ import {
   acceptRateFor,
   type RateLinkRefusal,
   type OfferBasketLeg,
-  type VerdictLeg,
+  type SignedBasketLeg,
 } from '../contracts/basketAccept';
 
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
@@ -185,26 +186,27 @@ export function useLegOpeningFigures(
   );
 }
 
-/** The chain's verdict on exactly `legs` at `principal`, or null while
- *  `legs` is null (the inputs are not complete). */
-export function useBasketVerdict(
-  legs: VerdictLeg[] | null,
-  lendingAsset: Address | undefined,
-  principal: bigint | undefined,
+/** `previewBasketAccept` for exactly `legs` by `acceptor`, or idle while
+ *  `legs` is null (the inputs are not complete) or no wallet is connected
+ *  (the acceptor's access is part of the answer). */
+export function useBasketAcceptPreview(
+  offerId: number | undefined,
+  acceptor: Address | undefined,
+  legs: SignedBasketLeg[] | null,
 ) {
   const { readChain } = useActiveChain();
   const publicClient = usePublicClient({ chainId: readChain.chainId });
   return useQuery({
     queryKey: [
-      'basketOpeningVerdict',
+      'basketAcceptPreview',
       readChain.chainId,
-      lendingAsset?.toLowerCase(),
-      principal?.toString(),
-      legs?.map((l) => [l.asset.toLowerCase(), l.amount.toString(), l.openingCapBps, l.lenderCapBps, l.minLineBps]),
+      offerId,
+      acceptor?.toLowerCase(),
+      legs?.map((l) => [l.asset.toLowerCase(), l.amount.toString(), l.capBps, l.minLineBps]),
     ],
-    enabled: legs !== null && lendingAsset !== undefined && principal !== undefined && Boolean(publicClient),
+    enabled: legs !== null && offerId !== undefined && acceptor !== undefined && Boolean(publicClient),
     refetchInterval: 30_000,
-    queryFn: (): Promise<BasketVerdict> =>
-      readBasketVerdict(publicClient!, readChain.diamondAddress, legs!, lendingAsset!, principal!),
+    queryFn: (): Promise<BasketAcceptPreviewRead> =>
+      readBasketAcceptPreview(publicClient!, readChain.diamondAddress, BigInt(offerId!), acceptor!, legs!),
   });
 }

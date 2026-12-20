@@ -53,7 +53,7 @@ import { LifecycleTermsList } from '../components/LifecycleTermsList';
 import { TokenScreenBanner } from '../components/TokenScreenBanner';
 import { cadenceText, lifecycleFromOffer } from '../contracts/acceptReview';
 import { basketScreenTargets, useTokenScreen } from '../contracts/acceptTokenScreen';
-import { useBasketAcceptSigning } from '../contracts/useBasketAcceptTerms';
+import { basketPreviewBlocker, useBasketAcceptSigning } from '../contracts/useBasketAcceptTerms';
 import {
   BASKET_MAX_LEGS,
   borrowerPickRefusal,
@@ -62,14 +62,13 @@ import {
   legsBelowOfferBound,
   lenderSignedLegs,
   parseCapPercent,
-  verdictLegs,
   type BorrowerPick,
   type ReviewedBasketAccept,
   type SignedBasketLeg,
 } from '../contracts/basketAccept';
 import {
   useBasketOfferLive,
-  useBasketVerdict,
+  useBasketAcceptPreview,
   useLegOpeningFigures,
 } from '../data/basketAcceptReview';
 import { hfText } from '../components/RefinanceCarryCard';
@@ -174,15 +173,16 @@ export function BasketAccept() {
     return borrowerSignedLegs(legs, picks, (a) => figuresOf(a)!.lineBps);
   })();
 
-  const verdictInput =
-    signedLegs && signedLegs.every((l) => figuresOf(l.asset) !== null)
-      ? verdictLegs(signedLegs, legs, acceptorLends, (a) => figuresOf(a)!.capBps)
-      : null;
-  const verdict = useBasketVerdict(verdictInput, o?.lendingAsset, o?.amount);
+  // The chain's preview of this accept, by the accept's own code: the
+  // opening verdict and line bounds for exactly the legs being signed, and
+  // each leg's risk-access block for the offer's holder and this wallet.
+  const verdictInput = signedLegs && signedLegs.every((l) => figuresOf(l.asset) !== null) ? signedLegs : null;
+  const verdict = useBasketAcceptPreview(offerId, address, verdictInput);
+  const verdictBlocker = verdict.data ? basketPreviewBlocker(verdict.data) : null;
 
-  // Accepting a borrower's offer: the borrower's own lowest accepted line
-  // per leg. The verdict above does not check it; the opening refuses a leg
-  // below it, so a leg listed here blocks the signature.
+  // Accepting a borrower's offer: every leg whose line now is below the
+  // borrower's own lowest accepted line, named here (the preview reports
+  // the first one only); each blocks the signature.
   const belowBound = acceptorLends ? legsBelowOfferBound(legs, (a) => figuresOf(a)?.lineBps ?? null) : [];
   const legSymbol = (asset: Address) =>
     legMeta[legs.findIndex((x) => sameAddress(x.asset, asset))]?.data?.symbol ?? asset;
@@ -226,7 +226,9 @@ export function BasketAccept() {
     reviewed
       ? JSON.stringify(reviewed, (_k, v) => (typeof v === 'bigint' ? v.toString() : v))
       : null,
-    verdict.data ? [verdict.data.powerValue.toString(), verdict.data.healthFactor.toString(), verdict.data.refusal] : null,
+    verdict.data
+      ? JSON.stringify(verdict.data, (_k, v) => (typeof v === 'bigint' ? v.toString() : v))
+      : null,
     screen.fingerprint,
     o?.rateWarning ? JSON.stringify(o.rateWarning) : null,
     feeLine,
@@ -234,7 +236,7 @@ export function BasketAccept() {
 
   const own = Boolean(address && o && sameAddress(o.creator, address));
   const busy = progress !== null;
-  const verdictClear = verdict.data !== undefined && verdict.data.refusal === null && !verdict.isError;
+  const verdictClear = verdict.data !== undefined && verdictBlocker === null && !verdict.isError;
   // Every amount the user signs must be readable: the loan asset and each
   // asset in the basket being signed. A token whose name or decimals
   // cannot be read blocks the signature, never a "…" amount signed.
@@ -339,7 +341,7 @@ export function BasketAccept() {
         if (err instanceof Error && err.message === copy.match.termsChanged) {
           void queryClient.invalidateQueries({ queryKey: ['basketOfferLive'] });
           void queryClient.invalidateQueries({ queryKey: ['basketLegOpeningCap'] });
-          void queryClient.invalidateQueries({ queryKey: ['basketOpeningVerdict'] });
+          void queryClient.invalidateQueries({ queryKey: ['basketAcceptPreview'] });
         }
         throw err;
       }
@@ -595,21 +597,47 @@ export function BasketAccept() {
 
       <div className="card" style={{ marginBottom: 16 }}>
         <h2 style={{ marginTop: 0 }}>{t.verdictHeading}</h2>
-        {verdictInput === null ? null : verdict.isError ? (
+        {verdictInput === null ? null : !address ? (
+          <p className="muted">{t.verdictNeedsWallet}</p>
+        ) : verdict.isError ? (
           <p role="alert">{t.verdictFailed}</p>
         ) : !verdict.data ? (
           <p className="muted">{t.verdictPending}</p>
-        ) : verdict.data.refusal !== null ? (
+        ) : verdict.data.kind === 'retry' ? (
+          <p role="alert">
+            {t.priceReadRetry}{' '}
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void verdict.refetch()}>
+              {t.readAgain}
+            </button>
+          </p>
+        ) : verdict.data.kind === 'refused' ? (
           <p role="alert">{t.refused(verdict.data.refusal)}</p>
         ) : (
           <>
-            <p style={{ margin: '4px 0' }}>
-              {t.power(numeraireText(verdict.data.powerValue, o.numeraire?.symbol ?? null))}
-            </p>
-            <p style={{ margin: '4px 0' }}>{t.health(hfText(verdict.data.healthFactor))}</p>
+            {verdict.data.refusal !== null ? (
+              <p role="alert">{t.refused(verdict.data.refusal)}</p>
+            ) : (
+              <>
+                <p style={{ margin: '4px 0' }}>
+                  {t.power(numeraireText(verdict.data.powerValue, o.numeraire?.symbol ?? null))}
+                </p>
+                <p style={{ margin: '4px 0' }}>{t.health(hfText(verdict.data.healthFactor))}</p>
+              </>
+            )}
+            {verdict.data.blocked.map((b) => (
+              <p key={b.asset} role="alert" style={{ margin: '4px 0' }}>
+                {b.holder !== 0
+                  ? t.legBlockedHolder(legSymbol(b.asset))
+                  : b.acceptor === 1
+                    ? t.legBlockedTier(legSymbol(b.asset))
+                    : t.legBlockedAccess(legSymbol(b.asset))}
+              </p>
+            ))}
+            {verdict.data.refusal === null && verdict.data.blocked.length === 0 ? (
+              <p className="muted" style={{ margin: '8px 0 0' }}>{t.accessClear}</p>
+            ) : null}
           </>
         )}
-        <p className="muted" style={{ margin: '8px 0 0' }}>{t.accessNote}</p>
       </div>
 
       {o.rateWarning ? (

@@ -5081,7 +5081,13 @@
       "power": "Kreditrahmen: {{value}}",
       "health": "Health Factor bei Eröffnung: {{hf}}",
       "refused": "Der Kredit würde jetzt nicht eröffnet: {{reason}}",
-      "accessNote": "Die Zugangsprüfung für jedes Asset läuft, wenn der Kredit eröffnet wird. Dieser Bildschirm kann sie nicht vorher durchführen; ist ein Asset für Ihr Konto gesperrt, wird die Transaktion abgelehnt und nichts bewegt sich.",
+      "verdictNeedsWallet": "Verbinden Sie Ihre Wallet, um zu prüfen, ob der Kredit für Sie eröffnet würde: Die Prüfung umfasst den Risikozugang Ihres Kontos.",
+      "priceReadRetry": "Die Preisprüfung ist vor ihrem Ende an ihre Grenze gestoßen, daher wurde nichts entschieden. Lesen Sie sie vor dem Signieren erneut.",
+      "readAgain": "Erneut lesen",
+      "legBlockedHolder": "Die Risikoeinstellungen des Angebotserstellers decken {{symbol}} derzeit nicht ab, daher kann dieser Korb damit nicht angenommen werden.",
+      "legBlockedTier": "{{symbol}} erfordert eine höhere Risikostufe, als Ihr Vault derzeit erlaubt. Sie können sie unter Einstellungen → Risikozugang erhöhen und dann zurückkehren.",
+      "legBlockedAccess": "Die Risikozugangsregeln sperren {{symbol}} derzeit für Ihr Konto: Es ist eine dauerhafte Bestätigung nötig, die dieser Bildschirm nicht einholen kann.",
+      "accessClear": "Die Zugangsprüfung für jedes Asset war für den Angebotsersteller und für Sie erfolgreich, nach dem aktuellen Stand des Netzwerks.",
       "approvalsNote": "Ihre Wallet bittet Sie, die Bedingungen zu signieren, dann jeden Token freizugeben, den der Kredit aus Ihrer Wallet nimmt, und dann die Transaktion zu senden.",
       "submit": "Signieren und annehmen",
       "waiting": "Prüfung, bevor sich Ihre Wallet öffnet…",
@@ -5496,12 +5502,13 @@
     "BasketLegLineBelowBound": "Ein Asset im Korb würde mit einer Liquidationslinie unter der niedrigsten eröffnet, die Sie dafür akzeptiert haben. Nichts wurde geändert. Prüfen Sie die neuen Zahlen und signieren Sie erneut, wenn sie Ihnen passen.",
     "BasketQuoteCount": "Eine Korb-Schließung braucht für jedes Sicherheits-Asset im Korb einen Kurs und eine Liste von Verkaufsrouten, in der Reihenfolge des Plans. Lesen Sie den Plan erneut und senden Sie einen pro Asset.",
     "NotABasketLoan": "Dieser Kredit hält eine einzige Sicherheit, keinen Korb. Verwenden Sie stattdessen den Schritt für ein einzelnes Asset.",
-    "BasketLegCapInvalid(address,uint16)": "Ein Asset im Korb würde über der Grenze eröffnet, die ihm jetzt erlaubt ist (der niedrigeren aus der Grenze seines Markts und der des Kreditgebers). Leihen Sie weniger oder versuchen Sie es erneut.",
+    "BasketLegCapInvalid(address,uint16)": "Ein Kreditlimit für ein Korb-Asset ist nicht zulässig: Es liegt über 100 % oder fehlt dort, wo das Angebot eines angeben muss. Ändern Sie das Limit und versuchen Sie es erneut.",
     "BasketSaleNotDue": "Auf diesen Korbkredit ist nichts geschuldet, daher gibt es nichts zu verkaufen.",
     "BasketLegSaleFailed": "Alle Verkaufsrouten für ein Sicherheits-Asset des Korbs sind gescheitert, daher hat die Schließung dort angehalten und nichts wurde bewegt. Ein anderes Asset wird nie an seiner Stelle verkauft. Versuchen Sie es mit anderen Routen erneut.",
     "BasketLegQuoteOutOfRange": "Der für ein Sicherheits-Asset des Korbs angegebene Betrag liegt außerhalb dessen, was die Schließung jetzt davon verkauft. Nichts wurde bewegt. Lesen Sie den Plan erneut und bleiben Sie in seinem Bereich.",
     "BasketBorrowingPowerExceeded": "Der Korb trägt nicht so viel Kredit: Jedes Asset zählt mit seiner eigenen Grenze, und weniger liquide Assets zählen nur bis zu einem Anteil der liquideren. Leihen Sie weniger oder fügen Sie liquidere Assets hinzu.",
     "BasketWeakestLegShareOutOfRange": "Der Anteil, mit dem weniger liquide Korb-Assets neben liquideren zählen dürfen, muss zwischen 25 % und 75 % liegen. Wählen Sie einen Wert in diesem Bereich.",
-    "BasketMatchNeedsBaskets": "Hier können nur zwei Korb-Angebote zusammengeführt werden. Führen Sie ein Angebot mit einer einzigen Sicherheit über den normalen Abgleich zusammen."
+    "BasketMatchNeedsBaskets": "Hier können nur zwei Korb-Angebote zusammengeführt werden. Führen Sie ein Angebot mit einer einzigen Sicherheit über den normalen Abgleich zusammen.",
+    "NotABasketOffer": "Dieses Angebot nimmt keinen Korb von Sicherheiten-Assets an, daher gibt es keinen Korb, der vorab geprüft werden kann. Nehmen Sie es als gewöhnliches Angebot an."
   }
 }

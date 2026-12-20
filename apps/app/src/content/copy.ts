@@ -5811,8 +5811,23 @@ const copySource = {
     power: tmpl('Borrowing power: {{value}}', ['value']),
     health: tmpl('Opening health factor: {{hf}}', ['hf']),
     refused: tmpl('The loan would not open now: {{reason}}', ['reason']),
-    accessNote:
-      'The access check for each asset runs when the loan opens. This screen cannot check it beforehand; if one asset is blocked for your account, the transaction is refused and nothing moves.',
+    verdictNeedsWallet: 'Connect your wallet to check whether the loan would open for you: the check includes your account’s risk access.',
+    priceReadRetry:
+      'The price check ran out of room before it finished, so nothing was decided. Read it again before signing.',
+    readAgain: 'Read again',
+    legBlockedHolder: tmpl(
+      'The offer creator’s risk settings do not cover {{symbol}} now, so this basket cannot be accepted with it.',
+      ['symbol'],
+    ),
+    legBlockedTier: tmpl(
+      '{{symbol}} needs a higher risk level than your vault allows now. You can raise it under Settings → Risk access, then come back.',
+      ['symbol'],
+    ),
+    legBlockedAccess: tmpl(
+      'The risk-access rules block {{symbol}} for your account now: it needs a standing acknowledgement this screen cannot collect.',
+      ['symbol'],
+    ),
+    accessClear: 'The access check for each asset passed for the offer creator and for you, as the network stands now.',
     approvalsNote:
       'Your wallet asks you to sign the terms, then to approve each token the loan takes from your wallet, then to send the transaction.',
     submit: 'Sign and accept',

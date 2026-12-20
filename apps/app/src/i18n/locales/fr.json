@@ -5081,7 +5081,13 @@
       "power": "Capacité d’emprunt : {{value}}",
       "health": "Health Factor à l’ouverture : {{hf}}",
       "refused": "Le prêt ne s’ouvrirait pas maintenant : {{reason}}",
-      "accessNote": "La vérification d’accès de chaque actif a lieu à l’ouverture du prêt. Cet écran ne peut pas la faire à l’avance ; si un actif est bloqué pour votre compte, la transaction est refusée et rien ne bouge.",
+      "verdictNeedsWallet": "Connectez votre portefeuille pour vérifier si le prêt s’ouvrirait pour vous : la vérification inclut l’accès au risque de votre compte.",
+      "priceReadRetry": "La vérification des prix a manqué de marge avant de finir, donc rien n’a été décidé. Relancez-la avant de signer.",
+      "readAgain": "Relire",
+      "legBlockedHolder": "Les réglages de risque du créateur de l’offre ne couvrent pas {{symbol}} pour le moment, donc ce panier ne peut pas être accepté avec lui.",
+      "legBlockedTier": "{{symbol}} demande un niveau de risque plus élevé que ce que votre vault autorise pour le moment. Vous pouvez l’augmenter dans Paramètres → Accès au risque, puis revenir.",
+      "legBlockedAccess": "Les règles d’accès au risque bloquent {{symbol}} pour votre compte pour le moment : il faut une confirmation permanente que cet écran ne peut pas recueillir.",
+      "accessClear": "La vérification d’accès de chaque actif a réussi pour le créateur de l’offre et pour vous, en l’état actuel du réseau.",
       "approvalsNote": "Votre portefeuille vous demande de signer les conditions, puis d’approuver chaque jeton que le prêt prend dans votre portefeuille, puis d’envoyer la transaction.",
       "submit": "Signer et accepter",
       "waiting": "Vérification avant l’ouverture de votre portefeuille…",
@@ -5496,12 +5502,13 @@
     "BasketLegLineBelowBound": "Un actif du panier s’ouvrirait avec une ligne de liquidation inférieure au minimum que vous avez accepté pour lui. Rien n’a changé. Vérifiez les nouveaux chiffres et signez à nouveau s’ils vous conviennent.",
     "BasketQuoteCount": "Une clôture de panier exige une cotation et une liste de routes de vente pour chaque actif en garantie du panier, dans l’ordre donné par le plan. Relisez le plan et envoyez-en une par actif.",
     "NotABasketLoan": "Ce prêt détient un seul actif en garantie, pas un panier. Utilisez plutôt l’étape à actif unique.",
-    "BasketLegCapInvalid(address,uint16)": "Un actif du panier s’ouvrirait au-dessus de la limite qui lui est permise maintenant (la plus basse entre la limite de son marché et celle du prêteur). Empruntez moins ou réessayez.",
+    "BasketLegCapInvalid(address,uint16)": "Une limite de prêt pour un actif du panier n’est pas autorisée : elle dépasse 100 %, ou elle manque là où l’offre doit en indiquer une. Modifiez la limite et réessayez.",
     "BasketSaleNotDue": "Rien n’est dû sur ce prêt avec panier, il n’y a donc rien à vendre.",
     "BasketLegSaleFailed": "Toutes les routes de vente d’un actif en garantie du panier ont échoué, donc la clôture s’est arrêtée là et rien n’a bougé. Aucun autre actif n’est jamais vendu à sa place. Réessayez avec d’autres routes.",
     "BasketLegQuoteOutOfRange": "Le montant coté pour un actif en garantie du panier sort de ce que la clôture en vend maintenant. Rien n’a bougé. Relisez le plan et cotez dans sa fourchette.",
     "BasketBorrowingPowerExceeded": "Le panier ne garantit pas autant d’emprunt : chaque actif compte à sa propre limite, et les actifs moins liquides ne comptent que jusqu’à une part des plus liquides. Empruntez moins ou ajoutez des actifs plus liquides.",
     "BasketWeakestLegShareOutOfRange": "La part que les actifs moins liquides du panier peuvent compter à côté des plus liquides doit être comprise entre 25 % et 75 %. Choisissez une valeur dans cette plage.",
-    "BasketMatchNeedsBaskets": "Seules deux offres de panier peuvent être appariées ici. Appariez une offre à une seule garantie via l’appariement ordinaire."
+    "BasketMatchNeedsBaskets": "Seules deux offres de panier peuvent être appariées ici. Appariez une offre à une seule garantie via l’appariement ordinaire.",
+    "NotABasketOffer": "Cette offre ne prend pas de panier d’actifs en garantie, donc il n’y a pas de panier à prévisualiser. Acceptez-la comme une offre ordinaire."
   }
 }

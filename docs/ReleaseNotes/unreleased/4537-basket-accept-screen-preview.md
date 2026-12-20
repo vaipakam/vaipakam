@@ -1,0 +1,5 @@
+## Basket accept screen: the chain's own preview of the accept
+
+The basket accept screen and its signer now ask the chain one question, `previewBasketAccept`, which runs the accept's own code for exactly the assets being signed. It answers whether the loan would open, names the first asset whose liquidation line is below the borrower's lowest accepted line, and gives each asset's risk-access result for the offer creator and for the connected wallet. Before this, the screen could not check access beforehand and said so; now an asset that the access rules block is named before anything is signed or approved, with the same wording the single accept uses (a block on the creator's side, a tier the wallet can raise, or an acknowledgement the screen cannot collect).
+
+When a price read runs short of gas, nothing is decided, so the screen says to read again and offers a button for it; it never shows that as a verdict, and the signer refuses to continue on it. An offer that is not a basket now has its own message in the translated languages. No funds move differently: this changes only what the screen reads and shows before the wallet opens.
