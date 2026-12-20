@@ -5,19 +5,25 @@ import { confirmations, subscribe } from './confirmations.ts'
 import { changedRows, mergeMarket, type Snapshot } from './marketChanges.ts'
 import type { Feed } from './model.ts'
 
+function affected(recent: ReturnType<typeof confirmations> | undefined, feed?: Feed) {
+  const now = Date.now()
+  // Bound extra wallet reads even on a very active market.
+  return changedRows([...(recent ?? []), {at:now, changes:feed?.preview?.changes.slice(0, 8)}], now)
+}
+
 export function useWalletMarket(account: Address | undefined, feed: Feed | undefined) {
   const selectedProvider = useWalletProvider()
   const recent = useSyncExternalStore(subscribe, () => (account ? confirmations(account) : undefined))
   const [result, set] = useState<{ recent: typeof recent; feed: typeof feed; data?: Snapshot; failed?: boolean }>()
   useEffect(() => {
-    if (!recent || !account) return
+    if (!account) return
     let live = true,
       busy = false,
       timer: number
     async function read() {
-      if (!live || busy || document.hidden || !recent || !account) return
+      if (!live || busy || document.hidden || !account) return
       window.clearTimeout(timer)
-      const changes = changedRows(recent, Date.now())
+      const changes = affected(recent, feed)
       if (!changes.length) {
         set(undefined)
         return
@@ -43,7 +49,7 @@ export function useWalletMarket(account: Address | undefined, feed: Feed | undef
       document.removeEventListener('visibilitychange', read)
     }
   }, [recent, account, feed, selectedProvider])
-  const changes = changedRows(recent ?? [], Date.now())
+  const changes = account ? affected(recent, feed) : []
   if (!feed || !changes.length) return { market: feed }
   const current = result?.recent === recent && result?.feed === feed ? result : undefined
   return {

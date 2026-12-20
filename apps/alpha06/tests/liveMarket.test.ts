@@ -9,3 +9,14 @@ test('only public market changes from Base Sepolia request a refresh', () => {
     assert.equal(relevant(JSON.stringify(row)), false)
   assert.equal(relevant('{'), false)
 })
+
+import { provisional } from '../src/provisional.ts'
+test('replace tentative events on reorg, reject stale and cross-chain rows and dedupe logs', () => {
+  const e = { chainId:84532, final:false, txHash:'0x'+'ab'.repeat(32), logIndex:0, blockNumber:11, kind:'OfferAccepted', offerId:2 }
+  const p = { readAt:1000, finalThrough:10, throughBlock:12, complete:false, events:[e,e,{...e,chainId:1,logIndex:1}] }
+  assert.deepEqual(provisional(p,1001)?.changes,[{kind:'order',id:2n}])
+  assert.equal(provisional(p,1001)?.items.length,1)
+  assert.equal(provisional(p,1121), undefined)
+  assert.equal(provisional({...p,finalThrough:11},1001)?.items.length,0)
+  assert.equal(provisional({...p,events:[]},1001)?.items.length,0)
+})
