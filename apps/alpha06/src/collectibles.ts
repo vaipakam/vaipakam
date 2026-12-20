@@ -1,3 +1,4 @@
+import { returnQuote, type Rental } from './rental.ts'
 import { erc721Abi, erc1155Abi, erc20Abi, zeroAddress, type Address, type EIP1193Provider } from 'viem'
 import deployments from '@vaipakam/contracts/deployments.json' with { type: 'json' }
 import { networkId } from './chains.ts'
@@ -225,15 +226,16 @@ export async function submitItem(review: ItemReview, progress: Progress, acknowl
   return send('acceptOffer', args)
 }
 
-type PositionNFT = import('./protocol.ts').LiveLoan & {
-  tokenId: bigint
-  collateralTokenId: bigint
-  quantity: bigint
-  collateralQuantity: bigint
-  prepayAsset: Address
-  prepayAmount: bigint
-  bufferAmount: bigint
-}
+type PositionNFT = Rental &
+  import('./protocol.ts').LiveLoan & {
+    tokenId: bigint
+    collateralTokenId: bigint
+    quantity: bigint
+    collateralQuantity: bigint
+    prepayAsset: Address
+    prepayAmount: bigint
+    bufferAmount: bigint
+  }
 export async function settlement(account: Address, provider: EIP1193Provider, id: bigint, borrower: boolean) {
   const { client, guard, latest } = clients(provider, account)
   await guard()
@@ -314,6 +316,7 @@ export async function settlement(account: Address, provider: EIP1193Provider, id
     token: rent ? loan.tokenId : loan.collateralTokenId,
     quantity: rent ? loan.quantity : loan.collateralQuantity,
     due,
+    rental: rent && !loan.status ? returnQuote(loan, block.timestamp, due) : undefined,
     cap,
     approved,
     status: loan.status,
@@ -332,6 +335,9 @@ export async function settle(s: Awaited<ReturnType<typeof settlement>>, progress
         s.claim.held !== now.claim.held ||
         s.claim.surplus !== now.claim.surplus ||
         s.claim.nft !== now.claim.nft)) ||
+    (s.rent &&
+      !s.status &&
+      (!s.rental || !now.rental || now.rental.refund !== s.rental.refund || now.rental.rent !== s.rental.rent)) ||
     now.approved !== s.approved ||
     now.status !== s.status ||
     now.time > s.time + 300n ||

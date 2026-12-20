@@ -384,9 +384,15 @@ export function ManageItem({ account, id, borrower }: { account: Address; id: nu
             {data.status
               ? 'Claim the remaining proceeds to your vault and retire the position NFT. '
               : data.rent
-                ? 'End usage now. Accrued rent is taken from prepayment. Late charge estimate ' +
-                  exact(data.due) +
-                  ' mUSDC.'
+                ? data.rental
+                  ? 'End usage now. Rent still due from prepayment ≈ ' +
+                    exact(data.rental.rent) +
+                    ' mUSDC. Expected refund to claim ≈ ' +
+                    exact(data.rental.refund) +
+                    ' mUSDC including unused buffer. Whole days apply, minimum one. Charges may change before confirmation. Late charge ≈ ' +
+                    exact(data.due) +
+                    ' mUSDC.'
+                  : 'Rent and refund unavailable. Go back and recheck.'
                 : 'Repay ≈ ' +
                   exact(data.due) +
                   ' mUSDC from wallet. Approval budget ' +
@@ -400,7 +406,15 @@ export function ManageItem({ account, id, borrower }: { account: Address; id: nu
         </>
       )}
       {!done && (
-        <button disabled={!provider || busy || (!!data?.status && !data.claim?.available)} onClick={act}>
+        <button
+          disabled={
+            !provider ||
+            busy ||
+            (!!data?.status && !data.claim?.available) ||
+            (!!data?.rent && !data.status && !data.rental)
+          }
+          onClick={act}
+        >
           {!data
             ? 'Review #' + id
             : data.status

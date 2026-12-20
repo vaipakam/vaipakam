@@ -115,6 +115,7 @@ export async function items(a: Actor, b: Actor, visit: Visit) {
     const claim = await read()
     assert.equal(claim.status, 1)
     assert.ok(claim.claim?.available)
+    if (rent) assert.equal(claim.claim.amount, close.rental?.refund)
     await settle(claim, console.log)
     await settle(await settlement(lender.account, lender.provider, loanId, false), console.log)
     const settled = (await client.readContract({

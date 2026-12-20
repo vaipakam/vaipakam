@@ -82,3 +82,15 @@ test('open orders follow the indexed holder after transfer, even after expiry', 
   assert.equal((await heldOrders(address, 97, signal))[0].offerId, 5)
   await assert.rejects(heldOrders(address, 84532, signal))
 })
+
+import { returnQuote } from '../src/rental.ts'
+test('rent rounds up, caps at maturity and excludes paid days', () => {
+  const r = { principal: 10n, durationDays: 3n, startTime: 1n, lastDeductTime: 1n, prepayAmount: 30n, bufferAmount: 5n, useFullTermInterest: false }
+  assert.deepEqual(returnQuote(r, 1n, 0n), { rent: 10n, refund: 25n })
+  assert.equal(returnQuote(r, 86401n, 0n)?.rent, 10n)
+  assert.equal(returnQuote(r, 86402n, 0n)?.rent, 20n)
+  assert.equal(returnQuote({ ...r, lastDeductTime: 86401n, prepayAmount: 20n }, 86402n, 0n)?.rent, 10n)
+  assert.equal(returnQuote({ ...r, useFullTermInterest: true }, 1n, 0n)?.rent, 30n)
+  assert.equal(returnQuote(r, 400000n, 2n)?.refund, 3n)
+  assert.equal(returnQuote(r, 400000n, 6n), undefined)
+})

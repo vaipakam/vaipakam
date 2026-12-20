@@ -213,3 +213,4 @@ Refuse a protected Ready limit below principal for either side before approvals.
 - Live smoke checks use both test roles on Base Sepolia. Separately check the other testnet feeds, a rejected network switch, missing network data and isolated storage. A fork run cannot establish live keeper or notification delivery. Never use live prices to force test cases.
 - Transfer an open NFT position and verify the new holder can still cancel after expiry. Compare recorded closing payments, held proceeds and surplus with the claim view. A failed read must block confirmation. Include a 78-digit token ID and reject overflow.
 - Check the language cookie across subdomains, the delayed transition between holder roles, and the original rental buffer after a configuration change.
+- Compare the estimated rental refund with the subsequent borrower claim on the fork, including the minimum charge for an immediate return.
