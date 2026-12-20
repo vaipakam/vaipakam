@@ -30,7 +30,7 @@ export function collectible(contract: Address, token: bigint, rent: boolean): Pa
     collectible: { contract, token, rent, standard: contract === collections[2] ? 2 : 1 },
   }
 }
-export type Listing = { pair: Pair; quantity: bigint; amount: bigint; days: number; rate: number }
+export type Listing = { cashMaker?: boolean; pair: Pair; quantity: bigint; amount: bigint; days: number; rate: number }
 export function parameters(order: Listing, time: bigint) {
   const { amount, rate, pair, days, quantity } = order
   const nft = pair.collectible!
@@ -51,7 +51,7 @@ export function parameters(order: Listing, time: bigint) {
     (nft.rent && rate)
   )
     throw Error('Check the NFT, amount, rate and term.')
-  const common = post({ ...order, lend: nft.rent, collateral: 0n }, time)
+  const common = post({ ...order, lend: order.cashMaker ? !nft.rent : nft.rent, collateral: 0n }, time)
   return {
     ...common,
     allowsPartialRepay: false,
@@ -140,6 +140,9 @@ export async function checkItem(order: Listing, account: Address, provider: EIP1
     )
       throw Error('Order unavailable.')
     offer = row
+  }
+  const paysCash = Boolean(order.cashMaker) !== Boolean(offer)
+  if (paysCash) {
     const token = { address: assets.mUSDC, abi: erc20Abi, blockNumber: block.number }
     if ((await client.readContract({ ...token, functionName: 'balanceOf', args: [account] })) < total)
       throw Error('Insufficient mUSDC for this order.')
@@ -181,6 +184,7 @@ export async function checkItem(order: Listing, account: Address, provider: EIP1
     buffer,
     total,
     approved,
+    paysCash,
     block: block.number,
     time: block.timestamp,
   }
@@ -210,14 +214,19 @@ export async function submitItem(review: ItemReview, progress: Progress, acknowl
   await recheck()
   const send = sender(account, provider, progress)
   if (!approved) {
-    if (offer) return send('approve', [diamond, review.total], assets.mUSDC)
+    if (review.paysCash) return send('approve', [diamond, review.total], assets.mUSDC)
     if (nft.standard === 2) return send('setApprovalForAll', [diamond, true], nft.contract, erc1155Abi)
     return send('approve', [diamond, nft.token], nft.contract, erc721Abi)
   }
   if (!offer)
     return send('createOffer', [{ ...review.params, rateFarFromAverageAcknowledged: acknowledge }, time + 300n])
   const args = await signAcceptance(
-    { account, provider, trade: { ...order, lend: !nft.rent, collateral: 0n }, band: { outside: acknowledge } },
+    {
+      account,
+      provider,
+      trade: { ...order, lend: review.params.offerType === 1, collateral: 0n },
+      band: { outside: acknowledge },
+    },
     offer,
     time + 300n,
     progress,

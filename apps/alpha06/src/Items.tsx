@@ -27,6 +27,7 @@ export function Items({ books, rent, selected, ...user }: User & { books: Books;
       )
       .map((o) => ({ id, o })),
   )
+  const reverse = selected===(rent?'request':'lend')
   const current = active.find(({ id, o }) => id === networkId && String(o.offerId) === selected)?.o
   return (
     <>
@@ -46,8 +47,8 @@ export function Items({ books, rent, selected, ...user }: User & { books: Books;
         <a href={'#/' + path}>{t('Browse orders')}</a>
       </div>
       {selected ? (
-        selected === 'new' || current ? (
-          <Editor key={networkId + ':' + selected + user.account + rent} rent={rent} offer={current} {...user} />
+        selected === 'new' || reverse || current ? (
+          <Editor key={networkId + ':' + selected + user.account + rent} rent={rent} cashMaker={current?current.offerType===(rent?1:0):reverse} offer={current} {...user} />
         ) : (
           <p role="status">
             Waiting for an active order on {network.name}. Check the network and refresh if the listing is unavailable.
@@ -87,7 +88,7 @@ export function Items({ books, rent, selected, ...user }: User & { books: Books;
   )
 }
 
-function Editor({ t, rent, offer, account, connect, refresh }: User & { rent: boolean; offer?: AssetOrder }) {
+function Editor({ t, rent, cashMaker, offer, account, connect, refresh }: User & { rent: boolean; cashMaker:boolean; offer?: AssetOrder }) {
   const [address, choose] = useState(offer ? (rent ? offer.lendingAsset : offer.collateralAsset) : collections[0])
   const contract = collections.find((a) => a.toLowerCase() === address.toLowerCase())
   const [id, setId] = useState(offer ? (rent ? offer.tokenId : offer.collateralTokenId) : '')
@@ -111,11 +112,11 @@ function Editor({ t, rent, offer, account, connect, refresh }: User & { rent: bo
     !contract ||
     (offer &&
       ((rent ? offer.prepayAsset : offer.lendingAsset)?.toLowerCase() !== tokens(networkId).mUSDC.toLowerCase() ||
-        offer.offerType !== (rent ? 0 : 1)))
+        ![0,1].includes(offer.offerType)))
   )
     return (
       <p>
-        Only fixed mUSDC borrower requests and owner rental listings for the supported collections can be reviewed here.
+        Only fixed mUSDC orders for the supported collections can be reviewed here.
       </p>
     )
   async function submit() {
@@ -148,7 +149,7 @@ function Editor({ t, rent, offer, account, connect, refresh }: User & { rent: bo
         if ((!rent && !rate && apr !== '0') || !/^\d{1,3}$/.test(days) || !validNumber(units)) throw Error()
         const data = await checkItem(
           {
-            pair,
+            pair,cashMaker,
             amount: parse(amount),
             quantity: contract === collections[2] ? BigInt(units) : 1n,
             days: Number(days),
@@ -177,11 +178,13 @@ function Editor({ t, rent, offer, account, connect, refresh }: User & { rent: bo
       wait(false)
     }
   }
+  const cash=cashMaker!==!!offer
+  const role=rent?(cash?'Rent an NFT':'Rent out my NFT'):(cash?'Lend against an NFT':'Borrow against an NFT')
   const disabled = busy || !!review || done || !!offer
   return (
     <section className="panel pad overview">
       <h2>
-        {offer ? 'Review order #' + offer.offerId : 'New order'} · {network.name}
+        {role} · {offer ? 'Review order #' + offer.offerId : 'New order'} · {network.name}
       </h2>
       <div className="assetForm">
         <label>
@@ -219,7 +222,8 @@ function Editor({ t, rent, offer, account, connect, refresh }: User & { rent: bo
           </label>
         )}
       </div>
-      <p>Collection · {contract}</p>
+      <p>Collection · {contract}</p><p>mUSDC · {tokens(networkId).mUSDC}</p>
+      {cash&&<p>Check the exact NFT and its utility independently. Anyone who can supply this token may fill an open order. A listed asset may have little or no resale value.</p>}
       {pair && <ItemGate key={pair.id} pair={pair} account={account} connect={connect} />}
       {review && (
         <>
@@ -249,11 +253,9 @@ function Editor({ t, rent, offer, account, connect, refresh }: User & { rent: bo
           <p>
             {review.approved
               ? offer
-                ? rent
-                  ? 'Prepay rent to start usage.'
-                  : 'Fund the loan against an unpriced NFT.'
-                : 'Posting locks your NFT in the vault until settlement or cancellation.'
-              : offer
+                ? review.paysCash ? (rent?'Prepay rent to start usage.':'Fund the loan against an unpriced NFT.') : (rent?'Lock your NFT and grant usage for the agreed term.':'Lock this NFT as collateral. You can lose it if you default.')
+                : 'Posting reserves '+(review.paysCash?exact(review.total)+' mUSDC':'your NFT')+' in your vault. Matching is not guaranteed. Cancel an unfilled order to release the reserve, even after expiry.'
+              : review.paysCash
                 ? 'Approve ' + exact(review.total) + ' mUSDC. Approval remains if the next step fails.'
                 : contract === collections[2]
                   ? 'Grant access to ALL current and future units of this collection until revoked in your wallet.'
@@ -292,9 +294,7 @@ function Editor({ t, rent, offer, account, connect, refresh }: User & { rent: bo
             : !review.approved
               ? 'Confirm approval'
               : offer
-                ? rent
-                  ? 'Start rental'
-                  : 'Fund loan'
+                ? cash ? (rent?'Start rental':'Fund loan') : (rent?'Rent out NFT':'Borrow now')
                 : 'Post order'}
         </button>
       )}
