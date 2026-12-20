@@ -1,3 +1,4 @@
+import {networkId} from './chains.ts'
 import { encodeFunctionData, parseAbi } from 'viem'
 import { assets, symbol, type SymbolName } from './model.ts'
 import type { Holding } from './protocol.ts'
@@ -98,7 +99,7 @@ export function preference(
   fallback: 'vault' | 'wallet',
   save?: 'vault' | 'wallet' | 'forget',
 ): { mode: 'wallet' | 'vault'; remember: boolean } {
-  const key = 'alpha06.claim.84532.' + account.toLowerCase()
+  const key = 'alpha06.claim.' + networkId + '.' + account.toLowerCase()
   try {
     if (save === 'forget') localStorage.removeItem(key)
     else if (save) localStorage.setItem(key, save)

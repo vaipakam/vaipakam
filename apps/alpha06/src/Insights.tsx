@@ -1,3 +1,4 @@
+import {networkId} from './chains.ts'
 import { BorrowingCards } from './BorrowingCards.tsx'
 import { repaymentDays, reminder, displayTime } from './calendar.ts'
 import { stressedHealth } from './rules.ts'
@@ -30,7 +31,7 @@ export function Alerts({
 }) {
   const { actions, unknown } = walletActions(items.loans, items.orders, items.time)
   const keys = JSON.stringify(actions.map((a) => a.key))
-  const store = 'alpha06:alerts:' + account.toLowerCase()
+  const store = (networkId===84532?'alpha06:alerts:':'alpha06:alerts:'+networkId+':') + account.toLowerCase()
   const [enabled, enable] = useState(() => {
     try {
       return localStorage.getItem(store) === 'on' && Notification.permission === 'granted'
@@ -72,7 +73,7 @@ export function Alerts({
   useEffect(() => {
     // Retire the old per-wallet inbox. Browser notification preferences remain optional.
     try {
-      localStorage.removeItem(store + ':read:84532:' + diamond)
+      localStorage.removeItem(store + ':read:' + networkId + ':' + diamond)
       localStorage.removeItem(store + ':seen')
     } catch {
       /* Storage can be disabled. */

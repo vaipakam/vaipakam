@@ -1,3 +1,4 @@
+import {network} from './chains.ts'
 import { useWalletProvider } from './walletContext.ts'
 import { useEffect, useState } from 'react'
 import { isAddress, isAddressEqual, zeroAddress, type Address } from 'viem'
@@ -95,7 +96,7 @@ function RecordView({ account, owner, review }: { account: Address; owner: Addre
   if (error)
     return (
       <p role="alert">
-        Cannot verify this account. Check Base Sepolia and the original wallet. Replaced accounts require separate
+        Cannot verify this account. Check {network.name} and the original wallet. Replaced accounts require separate
         management.
       </p>
     )

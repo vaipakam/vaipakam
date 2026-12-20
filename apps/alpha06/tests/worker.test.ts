@@ -28,3 +28,19 @@ test('rejects other API paths, writes and partial feeds', async () => {
   assert.equal(failed.status, 503)
   assert.equal(failed.headers.get('Cache-Control'), 'no-store')
 })
+
+test('market cache and current deployment are isolated across chains sharing order IDs', async () => {
+  let calls = 0
+  const worker = marketWorker(async (url: string) => {
+    const chainId = Number(new URL(url).searchParams.get('chainId'))
+    calls++
+    return Response.json({ chainId, offers: [{ chainId, offerId: 1 }], loans: [] })
+  })
+  for (const id of [97, 84532, 421614, 97]) {
+    const response = await worker.fetch(new Request(endpoint + '?network=' + id))
+    assert.equal((await response.json()).offers[0].chainId, id)
+  }
+  assert.equal(calls, 6)
+  assert.equal((await worker.fetch(new Request(endpoint + '?network=1'))).status, 400)
+  assert.equal(calls, 6)
+})

@@ -1,3 +1,4 @@
+import {network} from './chains.ts'
 import type { Hex } from 'viem'
 import type { Quote } from './model.ts'
 
@@ -30,5 +31,5 @@ export function executionFee(estimate: bigint, price?: bigint) {
   if (!price) return 'Check network fees in your wallet.'
   const wei = estimate * price
   return 'Estimated execution fee ≈ ' + (Number(wei) / 1e18).toPrecision(4) +
-    ' ETH · Excludes data and approvals. Check the total in your wallet.'
+    ' '+network.nativeCurrency.symbol+' · Excludes data and approvals. Check the total in your wallet.'
 }

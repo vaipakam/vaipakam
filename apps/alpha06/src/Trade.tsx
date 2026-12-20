@@ -1,3 +1,4 @@
+import {network} from './chains.ts'
 import type { Renewal } from './planning.ts'
 import { schedule, usable, displayTime } from './calendar.ts'
 import { InstantBorrow } from './Instant.tsx'
@@ -156,7 +157,7 @@ export function Ticket({
           </button>
         ))}
       </div>
-      {lend && <a className="privateEntry" href={'#/portfolio/private/'+pair.id}>Lend privately to one wallet →</a>}
+      {lend && network.id===84532 && <a className="privateEntry" href={'#/portfolio/private/'+pair.id}>Lend privately to one wallet →</a>}
       <PairAccess key={pair.id + account} state={access} account={account} connect={connect} />
       <div className="switch section">
         {[true, false].map((x) => (
@@ -201,7 +202,7 @@ export function Ticket({
             {find ? 'Find a ' + (lend ? 'borrower' : 'lender') : lend ? 'New lending offer' : 'New borrow request'}
           </h2>
           {(pair.pledge === 'WETH' || pair.coin === 'WETH') && (
-            <small>WETH is wrapped Base Sepolia ETH. Mock mWETH is a separate token.</small>
+            <small>WETH is the configured wrapped asset on {network.name}. Mock mWETH is a separate token.</small>
           )}
           {draft && dated && (
             <p role="status">

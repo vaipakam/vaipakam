@@ -1,3 +1,4 @@
+import {networkId,network} from './chains.ts'
 import { indexer } from './network.ts'
 import { useWalletProvider } from './walletContext.ts'
 import { Vault } from 'lucide-react'
@@ -106,7 +107,7 @@ export function Automation({ source, close }: { source: Source; close: () => voi
         )}
         {error ? (
           <p role="alert">
-            Could not verify this position. Check the borrowing number, owner and Base Sepolia connection.
+            Could not verify this position. Check the borrowing number, owner and {network.name} connection.
           </p>
         ) : !s ? (
           <p>Checking your position…</p>
@@ -142,7 +143,7 @@ export function Automation({ source, close }: { source: Source; close: () => voi
                 <h3>Review change</h3>
                 <p>{change.label}</p>
                 <p>
-                  Base Sepolia · {short(diamond)}. Settings can take effect immediately. Only confirm if the loans
+                  {network.name} · {short(diamond)}. Settings can take effect immediately. Only confirm if the loans
                   above still match your intent.
                 </p>
                 <div className="between">
@@ -629,7 +630,7 @@ function KeeperScans({ borrower, state }: { borrower: boolean; state: State }) {
     async function read() {
       let data: unknown
       try {
-        const response = await fetch(indexer + '/keeper/steps?chainId=84532', {
+        const response = await fetch(indexer + '/keeper/steps?chainId=' + networkId, {
           cache: 'no-store',
           credentials: 'omit',
           referrerPolicy: 'no-referrer',

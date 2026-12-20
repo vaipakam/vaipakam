@@ -1,3 +1,6 @@
+import { Badge, marketLink, type Books } from './Networks.tsx'
+import { chains,tokens } from './chains.ts'
+import { networkId, network } from './chains.ts'
 import type { Renewal } from './planning.ts'
 import { useWalletProvider } from './walletContext.ts'
 import type { PickRate } from './orderBook.ts'
@@ -58,21 +61,26 @@ function SearchBox({ q, set, placeholder }: { q: string; set: (s: string) => voi
     </label>
   )
 }
-export function Markets({ feed }: { feed: Feed }) {
+export function Markets({ books, side,t }: { t:(key:string)=>string;books: Books; side?: string }) {
   const [q, set] = useState(''),
     [tab, choose] = useState('Active'),
     [sort, order] = useState('Orders')
   const [stars, save] = useState((localStorage.getItem('watch') ?? '').split(',').filter(Boolean))
-  const rows = pairs.map((pair) => ({
-    pair,
-    orders: feed.orders.filter((x) => x.pair === pair.id),
-    loans: feed.loans.filter((l) => l.pair === pair.id),
-  }))
+  const rows = books.flatMap(({ id, feed }) =>
+    pairs.map((pair) => ({
+      id,
+      pair,
+      assets: tokens(id),
+      key: id === 84532 ? pair.id : id + ':' + pair.id,
+      orders: feed.orders.filter((o) => o.pair === pair.id && (!o.expiry || o.expiry > Date.now() / 1000)),
+      loans: feed.loans.filter((l) => l.pair === pair.id),
+    })),
+  )
   const list = rows
     .filter(
-      ({ pair, orders, loans }) =>
+      ({ pair, orders, loans, assets, key }) =>
         [pair.id, assets[pair.coin], assets[pair.pledge]].join(' ').toLowerCase().includes(q.trim().toLowerCase()) &&
-        (tab === 'Active' ? orders.length || loans.length : tab === 'Watchlist' ? stars.includes(pair.id) : true),
+        (tab === 'Active' ? orders.length || loans.length : tab === 'Watchlist' ? stars.includes(key) : true),
     )
     .sort((a, b) =>
       sort === 'Name'
@@ -86,22 +94,22 @@ export function Markets({ feed }: { feed: Feed }) {
       <div className="hero">
         <Wave />
         <div className="eyebrow">
-          <span className="dot" /> BASE SEPOLIA · TESTNET
+          <span className="dot" /> TEST NETWORKS
         </div>
-        <h1>Fixed-rate markets</h1>
+        <h1>{t(side === 'lend' ? 'Lend' : side === 'borrow' ? 'Borrow' : 'Fixed-rate markets')}</h1>
         <p>Choose a token pair to lend or borrow at a fixed annual rate.</p>
         <div className="metrics">
           {(
             [
               [Layers3, 'Pairs with orders', rows.filter((x) => x.orders.length).length],
-              [ArrowUpRight, 'Open orders', feed.orders.length],
-              [Clock3, 'Recent loans', feed.loans.length],
+              [ArrowUpRight, 'Open orders', rows.reduce((a, r) => a + r.orders.length, 0)],
+              [Clock3, 'Recent loans', rows.reduce((a, r) => a + r.loans.length, 0)],
             ] as const
           ).map(([Icon, label, n]) => (
             <div key={label}>
               <span>
                 <Icon />
-                {label}
+                {t(label)}
               </span>
               <strong>{n}</strong>
             </div>
@@ -110,15 +118,15 @@ export function Markets({ feed }: { feed: Feed }) {
       </div>
       <div className="between toolbar">
         <div className="tabs">
-          {['Active', 'All pairs', 'Watchlist'].map((t) => (
-            <button aria-pressed={t === tab} key={t} onClick={() => choose(t)}>
-              {t === 'Watchlist' && <Star />}
-              {t}
+          {['Active', 'All pairs', 'Watchlist'].map((filter) => (
+            <button aria-pressed={filter === tab} key={filter} onClick={() => choose(filter)}>
+              {filter === 'Watchlist' && <Star />}
+              {t(filter)}
             </button>
           ))}
         </div>
         <div className="row">
-          <SearchBox q={q} set={set} placeholder="Search markets" />
+          <SearchBox q={q} set={set} placeholder={t('Search markets')} />
           <label className="sort">
             <ArrowDownUp />
             <select value={sort} aria-label="Sort markets" onChange={(e) => order(e.target.value)}>
@@ -139,24 +147,27 @@ export function Markets({ feed }: { feed: Feed }) {
           <span>Orders</span>
           <span />
         </div>
-        {list.map(({ pair, orders }) => {
-          const starred = stars.includes(pair.id)
+        {list.map(({ pair, orders, id, key }) => {
+          const starred = stars.includes(key)
           return (
-            <div className="pairrow" key={pair.id}>
+            <div className="pairrow" key={key}>
               <button
                 className="icon"
-                aria-label={'Watch ' + pair.id}
+                aria-label={'Watch ' + pair.id+' on '+chains.find(n=>n.id===id)?.name}
                 aria-pressed={starred}
                 onClick={() => {
-                  const next = starred ? stars.filter((x) => x !== pair.id) : [...stars, pair.id]
+                  const next = starred ? stars.filter((x) => x !== key) : [...stars, key]
                   save(next)
                   localStorage.setItem('watch', next.join(','))
                 }}
               >
                 <Star fill={starred ? 'currentColor' : 'none'} />
               </button>
-              <a className="pairline" href={'#/markets/' + pair.id}>
-                <Identity pair={pair} />
+              <a className="pairline" href={marketLink(id, 'markets/' + pair.id + (side ? '/' + side : ''))}>
+                <div>
+                  <Identity pair={pair} />
+                  <Badge id={id} />
+                </div>
                 <span className="mint">
                   <small>Lend APR</small>
                   {best(orders, true)}
@@ -201,7 +212,18 @@ export function Markets({ feed }: { feed: Feed }) {
         </a>
       </div>
       <section className="panel">
-        <History loans={feed.loans.slice(0, 4)} />
+        {books
+          .filter((b) => b.feed.loans.length)
+          .map((b) => (
+            <div key={b.id}>
+              <Badge id={b.id} />
+              {b.id === networkId ? (
+                <History loans={b.feed.loans.slice(0, 4)} />
+              ) : (
+                <a href={marketLink(b.id, 'activity')}>View {b.feed.loans.length} recent loans →</a>
+              )}
+            </div>
+          ))}
       </section>
     </>
   )
@@ -289,9 +311,10 @@ export function Book({ rows, account, review }: { rows: Quote[]; account?: strin
                 const pair = pairs.find((x) => x.id === o.pair)!,
                   mine = account?.toLowerCase() === o.owner.toLowerCase()
                 return (
-                  <div className="order" key={o.id}>
+                  <div className="order" key={String(o.network ?? networkId) + ':' + o.id}>
                     <span className={o.lender ? 'mint' : 'blue'}>
                       {o.lender ? 'Lender' : 'Borrower'} #{o.id}
+                      <Badge id={o.network ?? networkId} />
                       <small>
                         {pair.coin} / {pair.pledge}
                       </small>
@@ -309,9 +332,15 @@ export function Book({ rows, account, review }: { rows: Quote[]; account?: strin
                       {number(units(o.filled ? o.open : o.direct))} {pair.coin}
                       <small>{o.filled ? 'Match only' : 'Direct take'}</small>
                     </span>
-                    <button disabled={mine || o.filled} onClick={() => review(direct(pair, o))}>
-                      {mine ? 'Yours' : o.filled ? 'Partial' : o.lender ? 'Borrow' : 'Lend'}
-                    </button>
+                    {o.network && o.network !== networkId ? (
+                      <a href={marketLink(o.network, 'markets/' + pair.id + '/' + (o.lender ? 'borrow' : 'lend'))}>
+                        Open market →
+                      </a>
+                    ) : (
+                      <button disabled={mine || o.filled} onClick={() => review(direct(pair, o))}>
+                        {mine ? 'Yours' : o.filled ? 'Partial' : o.lender ? 'Borrow' : 'Lend'}
+                      </button>
+                    )}
                   </div>
                 )
               })}
@@ -328,6 +357,7 @@ export function Book({ rows, account, review }: { rows: Quote[]; account?: strin
 }
 
 export function Market({
+  initialLend,
   draft,
   pair,
   feed,
@@ -335,7 +365,7 @@ export function Market({
   review,
   connect,
   dock,
-}: Props & { draft?: Renewal; pair: Pair; dock: (node: HTMLDivElement | null) => void }) {
+}: Props & { initialLend: boolean; draft?: Renewal; pair: Pair; dock: (node: HTMLDivElement | null) => void }) {
   const selectedProvider = useWalletProvider()
   const recent = useSyncExternalStore(subscribe, () => (account ? confirmations(account) : undefined))
   const [extra, setExtra] = useState<{
@@ -373,7 +403,7 @@ export function Market({
   const [tab, choose] = useState('Order book')
   const [date, setDate] = useState('')
   const [budget, setBudget] = useState({ apr: 0, amount: 0n })
-  const [lend, setLend] = useState(false)
+  const [lend, setLend] = useState(initialLend)
   const days = termDays(date, Date.now())
   return (
     <>
@@ -385,7 +415,7 @@ export function Market({
         <h1>
           <Identity pair={pair} />
         </h1>
-        <span className="tag">Base Sepolia</span>
+        <span className="tag">{network.name}</span>
       </div>
       {account && (
         <div className="between">
@@ -460,7 +490,11 @@ export function Market({
                 {[pair.coin, pair.pledge].map((c) => (
                   <p key={c}>
                     {c} ·{' '}
-                    <a target="_blank" rel="noreferrer" href={'https://sepolia.basescan.org/token/' + assets[c]}>
+                    <a
+                      target="_blank"
+                      rel="noreferrer"
+                      href={network.blockExplorers.default.url + '/token/' + assets[c]}
+                    >
                       {short(assets[c])}
                     </a>
                   </p>

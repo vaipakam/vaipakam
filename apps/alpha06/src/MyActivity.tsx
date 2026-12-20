@@ -1,3 +1,4 @@
+import {networkId} from './chains.ts'
 import { indexer } from './network.ts'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { subscribe, confirmations, unindexed } from './confirmations.ts'
@@ -23,7 +24,7 @@ export function MyActivity({ account }: { account: string }) {
       const url = new URL(indexer + '/activity')
       url.search = new URLSearchParams({
         wallet: account,
-        chainId: '84532',
+        chainId: String(networkId),
         limit: '200',
         ...(cursor ? { before: cursor } : {}),
       }).toString()

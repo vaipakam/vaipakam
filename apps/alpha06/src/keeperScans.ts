@@ -1,3 +1,4 @@
+import {networkId} from './chains.ts'
 export const actions = {
   payments: 'Payments',
   topUp: 'Collateral top-ups',
@@ -11,7 +12,7 @@ export function observation(data: unknown, diamond: string, step: Step | 'owner 
     !data ||
     typeof data !== 'object' ||
     !('chainId' in data) ||
-    data.chainId !== 84532 ||
+    data.chainId !== networkId ||
     !('steps' in data) ||
     !Array.isArray(data.steps)
   )

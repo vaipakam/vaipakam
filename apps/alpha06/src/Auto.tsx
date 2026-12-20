@@ -1,3 +1,4 @@
+import {network} from './chains.ts'
 import { useWalletProvider } from './walletContext.ts'
 import { InstantRule } from './Instant.tsx'
 import { Slider } from './Slider.tsx'
@@ -393,7 +394,7 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
   async function run() {
     if (busy || hash) return
     wait(true)
-    status('Checking on Base Sepolia…')
+    status('Checking on ' + network.name + '…')
     let sent = false
     try {
       if (!preview) {

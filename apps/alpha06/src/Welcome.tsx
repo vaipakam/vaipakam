@@ -1,3 +1,4 @@
+import {network} from './chains.ts'
 import { useWalletProvider } from './walletContext.ts'
 import { createContext, useState, useEffect } from 'react'
 import { ShieldCheck, ExternalLink } from 'lucide-react'
@@ -104,7 +105,7 @@ export function Welcome({ account, request, updated }: { account: Address; reque
     <Dialog title="Risks and terms" close={busy ? undefined : () => show(false)}>
       <div className="welcome">
         <div className="row">
-          <ShieldCheck /> Base Sepolia · {short(account)}
+          <ShieldCheck /> {network.name} · {short(account)}
         </div>
         <p>Review once for this wallet. We’ll ask again if the protocol requires new terms.</p>
         <ul>
@@ -140,7 +141,7 @@ export function Welcome({ account, request, updated }: { account: Address; reque
           understand the risks and accept these terms for this wallet.
         </label>
         <p>
-          Signing records acceptance on Base Sepolia and costs test ETH for gas. It grants no token approvals or market
+          Signing records acceptance on {network.name} and costs test {network.nativeCurrency.symbol} for gas. It grants no token approvals or market
           permissions.
         </p>
         {status && <p role="status">{status}</p>}

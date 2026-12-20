@@ -1,3 +1,4 @@
+import {networkId} from './chains.ts'
 const titles: Record<string, string> = {
   TermsAccepted: 'Terms accepted',
   VaultWithdrawRequested: 'Vault withdrawal requested',
@@ -86,7 +87,7 @@ export type WalletPage = {
 }
 export function personalEvents(page: WalletPage, account: string) {
   if (
-    page.chainId !== 84532 ||
+    page.chainId !== networkId ||
     page.wallet.toLowerCase() !== account.toLowerCase() ||
     !Array.isArray(page.events) ||
     (page.nextBefore !== null && !/^\d+:\d+$/.test(page.nextBefore))
@@ -94,7 +95,7 @@ export function personalEvents(page: WalletPage, account: string) {
     throw Error('Invalid wallet history')
   return page.events.flatMap((event) => {
     if (
-      event.chainId !== 84532 ||
+      event.chainId !== networkId ||
       !Number.isSafeInteger(event.logIndex) ||
       !Number.isSafeInteger(event.blockAt) ||
       !/^0x[0-9a-f]{64}$/i.test(event.txHash)

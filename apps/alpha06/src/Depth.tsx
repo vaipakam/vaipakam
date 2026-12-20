@@ -1,3 +1,4 @@
+import {networkId} from './chains.ts'
 import { indexer } from './network.ts'
 import { useWalletProvider } from './walletContext.ts'
 import type { Address } from 'viem'
@@ -41,7 +42,7 @@ function useCapacity(pair: Pair, days: number, account?: Address) {
           })
       }
       const query = new URLSearchParams({
-        chainId: '84532',
+        chainId: String(networkId),
         lendingAsset: assets[pair.coin],
         collateralAsset: assets[pair.pledge],
         termDays: String(days),
@@ -53,7 +54,7 @@ function useCapacity(pair: Pair, days: number, account?: Address) {
         if (!response.ok) throw Error()
         const body = await response.json()
         if (
-          body.chainId !== 84532 ||
+          body.chainId !== networkId ||
           body.indexBehind !== false ||
           body.termDays !== days ||
           body.lendingAsset !== assets[pair.coin].toLowerCase() ||

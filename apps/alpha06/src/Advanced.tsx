@@ -1,3 +1,4 @@
+import {network} from './chains.ts'
 import { useWalletProvider } from './walletContext.ts'
 import { ArrowLeftRight } from 'lucide-react'
 import { NumberLookup } from './PortfolioPanel.tsx'
@@ -68,7 +69,7 @@ export function Workflow({
         )}
         {task ? (
           <>
-            <h3>Review on Base Sepolia</h3>
+            <h3>Review on {network.name}</h3>
             <p>{task.label}</p>
             {task.warning && (
               <label>
@@ -208,7 +209,7 @@ function Sale({ d, review }: Props) {
   const blocked = !!hold[0] || !d.routes.length || d.s.paused !== false
   return (
     <>
-      <p>Close the loan by selling tokens on Base Sepolia. Only the registered test swap adapter is supported.</p>
+      <p>Close the loan by selling tokens on {network.name}. Only the registered test swap adapter is supported.</p>
       {blocked && (
         <p role="alert">
           {hold[0] === 2

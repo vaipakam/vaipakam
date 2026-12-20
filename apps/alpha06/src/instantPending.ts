@@ -1,9 +1,10 @@
+import {networkId} from './chains.ts'
 import type { Address, Hex } from 'viem'
 
 type Pending = { hash: Hex; nonce: number }
 const memory = new Map<string, Pending>()
 export function submission(account: Address, diamond: Address) {
-  const key = ('instant:84532:' + diamond + ':' + account).toLowerCase()
+  const key = ('instant:' + networkId + ':' + diamond + ':' + account).toLowerCase()
   function read(): Pending | undefined {
     try {
       const value = JSON.parse(localStorage.getItem(key) || 'null')

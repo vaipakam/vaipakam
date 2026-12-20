@@ -1,3 +1,4 @@
+import {network} from './chains.ts'
 import { requireWalletSelection, rememberWallet, savedChoice, restoreSelection } from './explicitWallet.ts'
 import { WalletContext } from './walletContext.ts'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -5,7 +6,7 @@ import { ConnectKitProvider, getDefaultConfig, useModal } from 'connectkit'
 import { useEffect, useSyncExternalStore, type ReactNode } from 'react'
 import { createConfig, http, useAccount, useConnect, useDisconnect, useSwitchChain, WagmiProvider } from 'wagmi'
 import { getAccount, reconnect, watchAccount } from 'wagmi/actions'
-import { baseSepolia } from 'wagmi/chains'
+import {network as baseSepolia,chains} from './chains.ts'
 import { coinbaseWallet, injected, safe, walletConnect } from 'wagmi/connectors'
 import { createWalletSession } from './walletSession.ts'
 
@@ -13,7 +14,7 @@ const projectId = import.meta.env.VITE_WALLETCONNECT_PROJECT_ID?.trim() || ''
 const appName = 'Vaipakam'
 const appUrl = location.origin
 const appIcon = appUrl + '/mark.svg'
-const appDescription = 'Fixed-rate lending and borrowing on Base Sepolia.'
+const appDescription = 'Fixed-rate lending and borrowing on ' + network.name + '.'
 const framed = window.parent !== window
 const config = createConfig(
   getDefaultConfig({
@@ -21,8 +22,8 @@ const config = createConfig(
     appUrl,
     appIcon,
     appDescription,
-    chains: [baseSepolia],
-    transports: { [baseSepolia.id]: http() },
+    chains,
+    transports: { 84532:http(),421614:http(),97:http() },
     walletConnectProjectId: projectId,
     enableAaveAccount: false,
     ssr: false,
@@ -135,7 +136,7 @@ export function WalletPicker({ light, children }: { light: boolean; children: Re
         walletConnectName: 'WalletConnect',
         hideBalance: true,
         disclaimer: projectId ? undefined : (
-          <span>WalletConnect pairing is unavailable. Use a browser wallet on Base Sepolia or choose Coinbase Wallet.</span>
+          <span>WalletConnect pairing is unavailable. Use a browser wallet on {network.name} or choose Coinbase Wallet.</span>
         ),
       }}
     >
@@ -150,7 +151,7 @@ export function useWallet() {
   const { account, status, safe } = useSyncExternalStore(session.subscribe, session.snapshot)
   const { open, setOpen } = useModal()
   const { disconnect } = useDisconnect()
-  const { isConnecting, isReconnecting } = useAccount()
+  const { address,isConnecting, isReconnecting } = useAccount()
   const joining = isConnecting || isReconnecting
   const { connect: choose, isPending: opening, error: openError } = useConnect()
   // ConnectKit's Safe tile starts mobile pairing. Inside Safe the user
@@ -170,5 +171,5 @@ export function useWallet() {
     rememberWallet()
     window.location.reload()
   } : undefined
-  return { open, cancelPairing, account, status, safe, connect, disconnect, restoring, isPending: isPending || opening || joining, error, openError }
+  return { open, cancelPairing, account, viewing:account??(status==='switch'?address:undefined),status, safe, connect, disconnect, restoring, isPending: isPending || opening || joining, error, openError }
 }

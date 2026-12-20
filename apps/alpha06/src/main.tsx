@@ -1,3 +1,9 @@
+import { NetworkPositions, useNetworks, NetworkFilters } from './Networks.tsx'
+import { networkId, destination } from './chains.ts'
+import { network } from './chains.ts'
+import { initial, remember, languages, detect, translate, label } from './language.ts'
+import { Home, Overview } from './Home.tsx'
+import { House } from 'lucide-react'
 import { listen } from './marketPush.ts'
 import { indexer, supportedNetwork } from './network.ts'
 import { pendingReview } from './walletSession.ts'
@@ -25,6 +31,8 @@ import {
 import { load, pairs, short, type Feed } from './model.ts'
 import { Book, Market, Markets } from './Markets.tsx'
 import { Dialog, History } from './ui.tsx'
+const ItemVault = lazy(() => import('./Items.tsx').then((m) => ({ default: m.ItemVault })))
+const Items = lazy(() => import('./Items.tsx').then((m) => ({ default: m.Items })))
 const MyActivity = lazy(() => import('./MyActivity.tsx').then((m) => ({ default: m.MyActivity })))
 const Private = lazy(() => import('./Private.tsx'))
 const Portfolio = lazy(() => import('./Portfolio.tsx').then((m) => ({ default: m.Portfolio })))
@@ -34,6 +42,7 @@ import type { Trade } from './protocol.ts'
 import './style.css'
 
 const tabs = [
+  ['home', 'Home', House],
   ['markets', 'Markets', LayoutGrid],
   ['orders', 'Orders', Layers3],
   ['portfolio', 'Portfolio', BriefcaseBusiness],
@@ -51,6 +60,7 @@ function Root() {
 function App({ light, theme }: { light: boolean; theme: (value: boolean) => void }) {
   const {
     account,
+    viewing,
     safe,
     connect,
     disconnect,
@@ -62,6 +72,8 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
     isPending,
     error: switchError,
   } = useWallet()
+  const [lang, setLang] = useState(initial)
+  const t = (key: string) => translate(lang, key)
   const [[path, id, payload], go] = useState(route),
     [feed, data] = useState<Feed>(),
     [error, fail] = useState(false)
@@ -75,9 +87,13 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
   const [request, ask] = useState(0)
   const [revision, bump] = useState(0)
   const updated = useCallback(() => bump((x) => x + 1), [])
-  const again = useRef(false), running = useRef(false)
+  const again = useRef(false),
+    running = useRef(false)
   const refresh = useCallback(async () => {
-    if (running.current) { again.current = true; return }
+    if (running.current) {
+      again.current = true
+      return
+    }
     running.current = true
     spin(true)
     try {
@@ -118,7 +134,7 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
       document.removeEventListener('visibilitychange', visible)
     }
   }, [refresh])
-  const page = tabs.find((t) => t[0] === path)?.[0] ?? 'markets',
+  const page = tabs.find((t) => t[0] === path)?.[0] ?? 'home',
     pair = pairs.find((x) => x.id === id)
 
   const privatePage = page === 'portfolio' && id === 'private'
@@ -148,6 +164,11 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
     if (result === 'review') review(next.order)
   }, [account, open, isPending, status, path, id, revision])
   const content = market && { ...market, orders }
+  const browse = (page === 'markets' && !pair) || page === 'orders'
+  const itemPage = page === 'markets' && (id === 'rent' || id === 'nft')
+  const overview = page === 'home' || browse || (page === 'portfolio' && !privatePage) || inbox
+  const networks = useNetworks(overview, content, error)
+  const books = networks.books
   const layout = (
     <div className={'app' + (light ? ' light' : '')}>
       <header>
@@ -163,7 +184,7 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
               {tabs.map(([key, title, Icon]) => (
                 <a key={key} href={'#/' + key} aria-current={page === key ? 'page' : undefined}>
                   <Icon />
-                  {title}
+                  {t(title)}
                 </a>
               ))}
             </nav>
@@ -171,7 +192,7 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
           <div className="row">
             <span className="network">
               <i />
-              Base Sepolia
+              {network.name}
             </span>
             <a
               className="icon alertBell"
@@ -210,12 +231,32 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
                     ? 'Restoring wallet…'
                     : status === 'checking'
                       ? 'Checking…'
-                      : 'Connect wallet'}
+                      : t('Connect wallet')}
             </button>
           </div>
         </div>
       </header>
       <main className="wrap">
+        <div className="locale">
+          {lang !== 'en' && <small>{t('Transaction details are in English.')}</small>}
+          <label>
+            {t('Language')}{' '}
+            <select
+              value={lang}
+              onChange={(e) => {
+                const l = detect(e.target.value)
+                remember(l)
+                setLang(l)
+              }}
+            >
+              {languages.map((l) => (
+                <option key={l} value={l}>
+                  {label(l)}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
         {cancelPairing && (
           <div className="between risk" role="status">
             Wallet connection pending. Reload to stop waiting and choose a wallet again. Unsaved inputs will reset.
@@ -223,32 +264,38 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
           </div>
         )}
         {openError && !account && (
-          <p role="alert">Could not connect to Safe. Open this app in Safe on Base Sepolia and try again.</p>
+          <p role="alert">Could not connect to Safe. Open this app in Safe on {network.name} and try again.</p>
         )}
-        {(status === 'switch' || status === 'failed') && (
+        {((status === 'switch' && (!browse || itemPage) && page !== 'home') || status === 'failed') && (
           <div role="alert" className="alertNote">
             {status === 'failed'
               ? 'Could not verify this wallet.'
               : switchError
-                ? 'Switch to Base Sepolia in your wallet, then retry.'
-                : 'This market requires Base Sepolia.'}
+                ? 'Switch to ' + network.name + ' in your wallet, then retry.'
+                : 'Transactions here use ' + network.name + '.'}
             <button onClick={connect} disabled={isPending}>
-              {status === 'failed' ? 'Retry' : 'Switch to Base Sepolia'}
+              {status === 'failed' ? 'Retry' : 'Switch to ' + network.name + ''}
             </button>
             <button onClick={() => disconnect()}>Disconnect</button>
           </div>
         )}
         {feed && !feed.preview?.complete && (page === 'markets' || page === 'orders') && (
-          <p className="muted" role="status">{feed.preview ? 'Recent updates are incomplete.' : 'Recent updates unavailable.'} Indexed orders can lag. Verify terms before signing.</p>
+          <p className="muted" role="status">
+            {feed.preview ? 'Recent updates are incomplete.' : 'Recent updates unavailable.'} Indexed orders can lag.
+            Verify terms before signing.
+          </p>
         )}
         {feed?.preview?.items.length && (page === 'markets' || page === 'orders') ? (
           <details className="alertNote">
             <summary>Awaiting finality · {feed.preview.items.length} recent market updates</summary>
-            <p>Across all pairs. These updates may change. Affected orders are hidden until verified.
-            </p>
-            {feed.preview.items.map(row => <div key={row.key}>
-              <a href={'https://sepolia.basescan.org/tx/' + row.hash} target="_blank" rel="noreferrer">{row.text}</a>
-            </div>)}
+            <p>Across all pairs. These updates may change. Affected orders are hidden until verified.</p>
+            {feed.preview.items.map((row) => (
+              <div key={row.key}>
+                <a href={network.blockExplorers.default.url + '/tx/' + row.hash} target="_blank" rel="noreferrer">
+                  {row.text}
+                </a>
+              </div>
+            ))}
           </details>
         ) : null}
         {note && (page === 'markets' || page === 'orders') && (
@@ -263,9 +310,16 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
             <button onClick={refresh}>Retry</button>
           </p>
         )}
+        {browse && !itemPage && (
+          <div className="networks">
+            <a href="#/markets/nft">{t('NFT collateral')} →</a>
+            <a href="#/markets/rent">{t('Rental market')} →</a>
+          </div>
+        )}
+        {browse && (!itemPage || !payload) && <NetworkFilters data={networks} all={t('All networks')} />}
         {page === 'activity' && (
           <>
-            <h1>Activity</h1>
+            <h1>{t('Activity')}</h1>
             <div className="activityLinks">
               <a href="#/activity" aria-current={!inbox && !personal ? 'page' : undefined}>
                 Market activity
@@ -282,9 +336,31 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
             )}
           </>
         )}
-        {page === 'portfolio' && account && (privatePage
-          ? <Private key={account+payload} account={account} payload={payload}/>
-          : <><h1>Portfolio</h1><a className="privateEntry" href="#/portfolio/private">Private offers &amp; contacts →</a></>)}
+        {page === 'portfolio' &&
+          account &&
+          (privatePage ? (
+            networkId !== 84532 ? (
+              <a href={destination(84532, 'portfolio/private' + (payload ? '/' + payload : ''))}>
+                Open private offers on Base Sepolia →
+              </a>
+            ) : (
+              <Private key={account + payload} account={account} payload={payload} />
+            )
+          ) : (
+            <>
+              <h1>{t('Portfolio')}</h1>
+              <a
+                className="privateEntry"
+                href={networkId === 84532 ? '#/portfolio/private' : destination(84532, 'portfolio/private')}
+              >
+                Private offers &amp; contacts →
+              </a>
+            </>
+          ))}
+        {account && page === 'portfolio' && !privatePage && <ItemVault key={account} account={account} />}
+        {viewing && (inbox || (page === 'portfolio' && !privatePage)) && (
+          <NetworkPositions data={networks} owner={viewing} alerts={inbox} />
+        )}
         {account && (
           <Portfolio
             renew={renew}
@@ -294,7 +370,9 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
             key={'positions-' + account}
             account={account}
             feed={content}
-            view={inbox ? 'alerts' : personal ? 'mine' : page === 'portfolio' && !privatePage ? 'portfolio' : 'background'}
+            view={
+              inbox ? 'alerts' : personal ? 'mine' : page === 'portfolio' && !privatePage ? 'portfolio' : 'background'
+            }
           />
         )}
         {page === 'portfolio' && account ? null : inbox || personal ? (
@@ -315,13 +393,31 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
               </button>
             </section>
           )
-        ) : !content ? (
-          !error && <p className="empty">Reading Base Sepolia markets…</p>
-        ) : page === 'markets' ? (
+        ) : page === 'home' ? (
+          <>
+            <Home t={t} connected={!!account} feed={content} />
+            <Overview books={networks.all} title={t('Protocol overview')} />
+          </>
+        ) : itemPage ? (
+          <Items t={t}
+            key={id + String(payload)}
+            books={payload ? networks.all : books}
+            rent={id === 'rent'}
+            selected={payload}
+            account={account}
+            connect={connect}
+            refresh={refresh}
+          />
+        ) : browse && page === 'markets' ? (
+          <Markets t={t} books={books} side={id === 'lend' || id === 'borrow' ? id : undefined} />
+        ) : !content && !browse ? (
+          !error && <p className="empty">Reading {network.name} markets…</p>
+        ) : page === 'markets' && content ? (
           pair ? (
             <Market
               dock={setDock}
-              key={draft ? id + account : id}
+              initialLend={payload === 'lend'}
+              key={draft ? id + account : id + String(payload)}
               draft={draft?.account === account && draft?.pair === id ? draft : undefined}
               pair={pair}
               feed={content}
@@ -330,17 +426,21 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
               review={start}
             />
           ) : (
-            <Markets feed={content} />
+            <Markets t={t} books={books} side={id === 'lend' || id === 'borrow' ? id : undefined} />
           )
         ) : page === 'orders' ? (
           <>
-            <h1>Orders</h1>
+            <h1>{t('Orders')}</h1>
             <p>Compare posted offers and requests across token pairs.</p>
             <section className="panel">
-              <Book rows={orders} account={account} review={start} />
+              <Book
+                rows={books.flatMap((b) => b.feed.orders.filter((o) => !o.expiry || o.expiry > Date.now() / 1000))}
+                account={account}
+                review={start}
+              />
             </section>
           </>
-        ) : page === 'activity' ? (
+        ) : page === 'activity' && content ? (
           <>
             <p>Supported markets within the latest 200 network loans, including settled loans.</p>
             <section className="panel">
@@ -349,12 +449,12 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
           </>
         ) : (
           <>
-            <h1>Portfolio</h1>
+            <h1>{t('Portfolio')}</h1>
 
             <section className="panel empty">
               <BriefcaseBusiness />
               <h2>See your orders and loans</h2>
-              <p>Connect your Base Sepolia wallet to view your activity.</p>
+              <p>Connect your {network.name} wallet to view your activity.</p>
               <button className="primary" onClick={connect}>
                 Connect wallet
               </button>
@@ -367,7 +467,7 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
               <RefreshCw className={loading ? 'spin' : ''} /> Index snapshot fetched{' '}
               {new Date(feed.time).toLocaleTimeString()}
             </button>
-            <span>Base Sepolia · Four test tokens · Indexing can lag</span>
+            <span>{network.name} · Four test tokens · Indexing can lag</span>
           </footer>
         )}
       </main>
@@ -402,7 +502,7 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
       {help && (
         <Dialog title="How it works" close={() => showHelp(false)}>
           <h3>1. Choose a market</h3>
-          <p>The first token is lent. The second secures the loan. Only Base Sepolia test tokens are supported.</p>
+          <p>The first token is lent. The second secures the loan. Only {network.name} test tokens are supported.</p>
           <h3>2. Compare annual rates</h3>
           <p>
             Lenders earn interest. Borrowers pay interest and an opening fee. Listed rates can differ from live terms.
@@ -423,9 +523,13 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
   return <TermsContext.Provider value={{ open: () => ask((x) => x + 1), revision }}>{layout}</TermsContext.Provider>
 }
 createRoot(document.getElementById('root')!).render(
-  !supportedNetwork ? <p role="alert">Unsupported default network. This release supports Base Sepolia only.</p> : <WalletRoot>
-    <Suspense fallback={<p style={{ color: 'white' }}>Loading wallet tools…</p>}>
-      <Root />
-    </Suspense>
-  </WalletRoot>,
+  !supportedNetwork ? (
+    <p role="alert">Unsupported default network. Choose a supported test network.</p>
+  ) : (
+    <WalletRoot>
+      <Suspense fallback={<p style={{ color: 'white' }}>Loading wallet tools…</p>}>
+        <Root />
+      </Suspense>
+    </WalletRoot>
+  ),
 )

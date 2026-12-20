@@ -1,6 +1,7 @@
+import {network} from './chains.ts'
 import { safeReceipt } from './safeReceipt.ts'
 import type { Address, EIP1193Provider, Hex } from 'viem'
-import { baseSepolia } from 'viem/chains'
+import {network as baseSepolia} from './chains.ts'
 
 type Connection = {
   address: Address
@@ -43,11 +44,11 @@ export function createWalletSession() {
       const safe = connection.connector.type === 'safe'
       const provider: EIP1193Provider = {
         request: async (args) => {
-          if (current.provider !== provider) throw Error('Wallet changed. Reconnect on Base Sepolia.')
+          if (current.provider !== provider) throw Error('Wallet changed. Reconnect on ' + network.name + '.')
           if (safe && args.method === 'eth_getTransactionReceipt') {
             const [hash] = args.params as [Hex]
             const receipt = await raw.request({ method: 'eth_getTransactionReceipt', params: [hash] })
-            if (current.provider !== provider) throw Error('Wallet changed. Reconnect on Base Sepolia.')
+            if (current.provider !== provider) throw Error('Wallet changed. Reconnect on ' + network.name + '.')
             if (!receipt) return null
             return safeReceipt(raw, connection.address, hash, receipt)
           }

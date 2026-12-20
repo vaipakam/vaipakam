@@ -1,3 +1,4 @@
+import {networkId} from './chains.ts'
 import type { Offer } from './protocol.ts'
 import { quote, type Feed, type Loan, type Quote } from './model.ts'
 
@@ -9,7 +10,7 @@ export function changedRows(rows: { at: number; change?: Change; changes?: Chang
   for (const { at, change: single, changes } of rows) {
     for (const change of [...(single ? [single] : []), ...(changes ?? [])])
       if (change && now - at < 600000 && change.id > 0n && change.id <= BigInt(Number.MAX_SAFE_INTEGER))
-        if (change.opening || !unique.has(change.kind + change.id)) unique.set(change.kind + change.id, change)
+        if (!unique.has(change.kind + change.id) || (change.opening && !unique.get(change.kind + change.id)?.opening)) unique.set(change.kind + change.id, change)
   }
   return [...unique.values()]
 }
@@ -33,7 +34,7 @@ export function checkedQuote(id: bigint, o: Offer, current: boolean, linked: big
   return quote(
     {
       ...o,
-      chainId: 84532,
+      chainId: networkId,
       status: 'active',
       offerId: Number(id),
       isSaleVehicle: false,

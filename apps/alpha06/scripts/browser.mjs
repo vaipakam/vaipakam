@@ -168,7 +168,24 @@ export async function visit(
       await click(name, dialog)
     }
     // Each scenario starts on an isolated branch of the runner's fork.
+    async function itemReview(rent) {
+      await mobile()
+      await page.evaluate(r=>location.hash='/markets/'+r+'/new',rent?'rent':'nft')
+      await page.getByLabel('Token ID').fill(String(id))
+      await page.getByLabel(rent?/Daily rent/:/Loan amount/).fill('0')
+      await click('Review terms')
+      await page.getByText(/Check the NFT, amount/).waitFor()
+      await page.getByLabel(rent?/Daily rent/:/Loan amount/).fill(rent?'2':'100')
+      await click('Review terms')
+      await page.getByText(/Verified at block/).waitFor()
+      assert.ok(await btn('Confirm approval').isDisabled())
+      await width()
+      await click('Back')
+      assert.equal(tx.length,0)
+    }
     const scenarios = {
+      rentalListing:()=>itemReview(true),
+      nftRequest:()=>itemReview(false),
       async privateOffer() {
         await page.setViewportSize({width:375,height:812})
         await link('portfolio/private')
@@ -367,7 +384,8 @@ export async function visit(
         refuseAgeRead = false
         await recheck.click()
         const confirm = btn('Confirm order', review)
-        await confirm.or(recheck).waitFor()
+        // The previous Recheck button may still be present during the asynchronous read.
+        await confirm.waitFor({ state: 'visible', timeout: 120000 })
         assert.ok(await confirm.isVisible(), 'Request review blocked after rechecking the funding window')
         const midnight = new Date(now)
         midnight.setUTCHours(24, 0, 0, 0)
@@ -777,9 +795,25 @@ export async function visit(
         await see('Market data could not refresh.')
         offline = false
         await click('Retry')
+        await page.getByRole('link',{name:'Home',exact:true}).click()
+        await see('What would you like to do?')
+        await page.locator('.locale select').selectOption('ar')
+        await page.waitForFunction(()=>document.dir==='rtl')
+        assert.ok(await page.evaluate(()=>document.cookie.includes('vaipakam_lang=ar')))
+        await page.locator('.locale select').selectOption('en')
+        await page.locator('.choice[href="#/markets/rent"]').click()
+        await page.locator('a[href="#/markets/rent/new"]').click()
+        await page.getByLabel('Token ID').fill('-1')
+        assert.equal(await btn('Connect to check market access').count(),0)
+        await page.getByLabel('Token ID').fill('0')
+        await see('Connect to check market access')
+        await page.locator('header nav a[href="#/markets"]').click()
+        await page.locator('a[href="#/markets/nft"]').click()
+        await see('Borrow against an NFT')
+        await page.locator('header nav a[href="#/markets"]').click()
         await click('All pairs')
         await page.getByPlaceholder('Search markets').fill('mUSDC')
-        await click('Watch ' + pair.id)
+        await click('Watch ' + pair.id+' on Base Sepolia')
         await click('Watchlist')
         const brand = page.getByRole('link', { name: 'Vaipakam markets', exact: true }).locator('img:visible')
         const checkLogo = async (file) => {

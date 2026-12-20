@@ -1,3 +1,4 @@
+import {networkId} from './chains.ts'
 import settings from '@vaipakam/contracts/abis/AutoLifecycleSettingsFacet.json'
 import lifecycle from '@vaipakam/contracts/abis/AutoLifecycleFacet.json'
 import borrowing from '@vaipakam/contracts/abis/BorrowingFacet.json'
@@ -106,7 +107,7 @@ export async function snapshot(source: Source) {
       throw Error()
     const [owner, bc, lc, deadlines, window, bound, funding, preview] = await Promise.all([
       client.readContract({
-        address: deployments['84532'].positionNFT as Address,
+        address: deployments[networkId].positionNFT as Address,
         abi: erc721Abi,
         functionName: 'ownerOf',
         args: [borrower ? l.borrowerTokenId : l.lenderTokenId],
