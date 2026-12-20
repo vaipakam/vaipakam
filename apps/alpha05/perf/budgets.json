@@ -5,7 +5,7 @@
       "source": "build",
       "unit": "bytes",
       "what": "Scripts and stylesheets index.html loads for the first screen, summed after gzip at level 9. Measured from the built app by scripts/measure-first-load.mjs.",
-      "budget": 717401,
+      "budget": 726024,
       "tolerance": 0.01,
       "toleranceReason": "Ordinary copy and layout changes move the first screen by a few kB. One percent is about 14 kB gzip; a regression such as an ABI chunk back on the first screen is tens of kB or more.",
       "before": 2000896,
@@ -21,6 +21,10 @@
         {
           "budget": 717401,
           "reason": "Raised in #4583 (#4582): ordinary copy changes since part 3 moved the first screen up about 7 kB, because every page's copy ships on the first screen; the runner and reserve wording crossed the tolerance by 117 bytes. #4587 loads each page's copy with its page and lowers this again."
+        },
+        {
+          "budget": 726024,
+          "reason": "Raised in #4816 (#4811 shared lists): the contact and shared-list wording (#4813, #4811) joins every page's copy on the first screen (the list page and its code load when visited); the change crossed the tolerance by 1,449 bytes. #4587 loads each page's copy with its page and lowers this again."
         }
       ]
     },
@@ -28,7 +32,7 @@
       "source": "build",
       "unit": "bytes",
       "what": "The same files as firstLoad.gzip, summed after brotli at quality 11.",
-      "budget": 600636,
+      "budget": 606307,
       "tolerance": 0.01,
       "toleranceReason": "As firstLoad.gzip.",
       "before": 1160192,
@@ -44,6 +48,10 @@
         {
           "budget": 600636,
           "reason": "Raised in #4583 with firstLoad.gzip, the same cause; #4587 lowers it again."
+        },
+        {
+          "budget": 606307,
+          "reason": "Raised in #4816 with firstLoad.gzip, the same cause; #4587 lowers it again."
         }
       ]
     },
