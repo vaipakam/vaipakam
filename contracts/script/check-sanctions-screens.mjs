@@ -165,6 +165,11 @@ export const LENIENT_SITES = [
     reason: "A basket liquidation: a close-out.",
   },
   {
+    site: "src/facets/BasketMatchFacet.sol:BasketMatchFacet.previewBasketMatch",
+    uses: 1,
+    reason: "Preview: reports a flag only; an outage is stated by the entry's own refusal (distinct code: #4293).",
+  },
+  {
     site: "src/facets/BasketSaleFacet.sol:BasketSaleFacet._settle",
     uses: 1,
     reason: "Routing of a basket sale's keeper bonus (none to a flagged keeper), not a refusal; the sale is a close-out.",
@@ -173,6 +178,11 @@ export const LENIENT_SITES = [
     site: "src/facets/BasketSaleFacet.sol:BasketSaleFacet._sellReduce",
     uses: 1,
     reason: "Routing of the basket reduce's keeper reward (none to a flagged keeper), not a refusal; the reduce is a close-out step.",
+  },
+  {
+    site: "src/facets/BasketSlotMatchFacet.sol:BasketSlotMatchFacet.previewBasketSlot",
+    uses: 1,
+    reason: "Preview: reports a flag only; an outage is stated by the entry's own refusal (distinct code: #4293).",
   },
   {
     site: "src/facets/BorrowingFacet.sol:BorrowingFacet.gather",
