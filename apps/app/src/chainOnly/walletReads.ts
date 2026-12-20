@@ -6,14 +6,15 @@
  * the wallet's provider, and the screen says when a public endpoint
  * answered instead (`ChainOnlyBanner`).
  *
- * Each chain's transport in the copy is `fallback([walletFirst(id), public])`.
+ * Each chain's transport in the copy is `fallback([walletFirst(id), public])`,
+ * with `stopStaleWalletAttempt` as the fallback's `shouldThrow`.
  * `walletFirst` answers through the connected wallet only while that wallet
  * is on the same chain and the method is a read; otherwise it throws a plain
  * error, which viem's fallback treats as "try the next transport". A real
  * answer from the wallet, including a revert, is final: viem does not fall
  * back on an execution error.
  */
-import { custom, HttpRequestError, TimeoutError, type Transport } from 'viem';
+import { custom, HttpRequestError, shouldThrow as viemShouldThrow, TimeoutError, type Transport } from 'viem';
 import { copy } from '../content/copy';
 import { isChainOnlyBuild, type BuildEnv } from '../lib/endpoints';
 import { flowRefused } from './standingApprovals';
@@ -238,18 +239,40 @@ export class StaleGenerationRead extends Error {
 const STALE_READ_RETRIES = 3;
 
 /**
- * The stop signal a wallet attempt raises when it fails after a read-again
- * (Codex #4636 r10). It carries code 4001 for one reason only: viem's
- * `fallback` treats that code as final and does not try the next transport,
- * so a discarded attempt never reaches the public endpoint. It never leaves
- * `generationFenced`, which sees the generation moved and asks again.
+ * The read-again generation each failed wallet attempt started in, keyed by
+ * the error it raised (Codex #4636 r10 and r11). A wallet attempt that fails
+ * for ANY reason (no wallet on the chain, a timeout, a provider error) in an
+ * older generation than the current one belongs to the dropped source, and
+ * must not go on to the public endpoint, whose answer would be counted
+ * against the new figures. One rule for every kind of failure, applied at
+ * the one moment viem moves on: `stopStaleWalletAttempt`.
  */
-export class StaleWalletAttempt extends Error {
-  readonly code = 4001;
-  constructor(method: string) {
-    super(`[chain-only] ${method} through the dropped wallet source; reading it again`);
-    this.name = 'StaleWalletAttempt';
+const walletAttemptGeneration = new WeakMap<object, number>();
+
+function tagWalletAttempt(error: unknown, startedIn: number): unknown {
+  const tagged = typeof error === 'object' && error !== null ? error : new Error(String(error));
+  walletAttemptGeneration.set(tagged, startedIn);
+  return tagged;
+}
+
+/**
+ * The `shouldThrow` of the copy's wallet-then-public fallback. viem calls it
+ * synchronously when the wallet attempt fails, in the same turn as it would
+ * start the public request, so the generation it compares is the one that
+ * request would be counted in. It stops a wallet attempt that started before
+ * the last read-again (the fence above it asks again through the current
+ * source), and otherwise keeps viem's own rule (a rejection or a revert is
+ * final). viem wraps the transport's error, so the tag is looked for along
+ * the error's causes.
+ */
+export function stopStaleWalletAttempt(error: Error): boolean {
+  let e: unknown = error;
+  for (let depth = 0; depth < 8 && typeof e === 'object' && e !== null; depth += 1) {
+    const startedIn = walletAttemptGeneration.get(e);
+    if (startedIn !== undefined && startedIn !== generation) return true;
+    e = (e as { cause?: unknown }).cause;
   }
+  return viemShouldThrow(error);
 }
 
 export function generationFenced(transport: Transport): Transport {
@@ -273,9 +296,6 @@ export function generationFenced(transport: Transport): Transport {
           // generation (Security P3 on #4636): either is asked again.
           if (sentIn === generation) {
             if (outcome.ok) return outcome.value;
-            // Cannot happen (the signal means the generation moved), but it
-            // must never reach a caller as a user rejection.
-            if (outcome.error instanceof StaleWalletAttempt) throw new StaleGenerationRead(args.method);
             throw outcome.error;
           }
           if (attempt >= STALE_READ_RETRIES) throw new StaleGenerationRead(args.method);
@@ -436,20 +456,18 @@ export function walletFirst(chainId: number): Transport {
   return custom(
     {
       request: async ({ method, params }: { method: string; params?: unknown }) => {
+        // The generation this attempt starts in, tagged on whatever it
+        // fails with, so the fallback does not carry a dropped source's
+        // attempt on to the public endpoint (`stopStaleWalletAttempt`).
+        const startedIn = generation;
         const source = current;
         if (!source || source.chainId !== chainId || !WALLET_READ_METHODS.has(method)) {
-          throw new NoWalletReadSource(chainId, method);
+          throw tagWalletAttempt(new NoWalletReadSource(chainId, method), startedIn);
         }
-        const startedIn = generation;
         try {
           return await withTimeout(source.provider.request({ method, params }), chainId, method);
         } catch (error) {
-          // A wallet attempt that fails after a read-again belongs to the
-          // dropped source: it must not go on to the public endpoint, whose
-          // answer would be counted against the new generation (Codex #4636
-          // r10). The fence above asks again through the current source.
-          if (startedIn !== generation) throw new StaleWalletAttempt(method);
-          throw error;
+          throw tagWalletAttempt(error, startedIn);
         }
       },
     },
