@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {SetupTest} from "./SetupTest.t.sol";
+import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {BasketSaleTestHost} from "./BasketSaleTest.t.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibSwap} from "../src/libraries/LibSwap.sol";
@@ -91,10 +92,11 @@ contract BasketHolderStepTest is SetupTest {
 
     function _cutHost() internal {
         BasketSaleTestHost host = new BasketSaleTestHost();
-        bytes4[] memory sel = new bytes4[](3);
+        bytes4[] memory sel = new bytes4[](4);
         sel[0] = BasketSaleTestHost.convertToBasket.selector;
         sel[1] = IBasketLienHost.decrementBasketLegLien.selector;
         sel[2] = IBasketLienHost.returnBasketLegsInKind.selector;
+        sel[3] = IBasketLienHost.consolidateBasketLegs.selector;
         IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](1);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(host), action: IDiamondCut.FacetCutAction.Add, functionSelectors: sel
@@ -291,6 +293,41 @@ contract BasketHolderStepTest is SetupTest {
         assertGt(interest, 0, "interest paid first");
         assertGe(proceeds, amount, "the amount was raised");
         assertEq(proceeds, lenderPaid + treasury + surplus, "every unit stated");
+    }
+
+    /// @notice A borrower position that changed hands is consolidated to its
+    ///         new holder first, every leg through the basket lien host, and
+    ///         the holder's step then sells from the holder's own vault (Codex
+    ///         #4797 r1).
+    function test_partial_afterPositionMoved_consolidatesTheLegs() public {
+        address newHolder = makeAddr("basket-new-holder");
+        uint256 tokenId = LoanFacet(address(diamond)).getLoanDetails(LOAN).borrowerTokenId;
+        LibTestPositionNFT.move(address(diamond), tokenId, newHolder);
+        _later(1 days); // the new holder has held the side for the delay
+        uint256 amount = 300 ether;
+        BasketHolderStepFacet.HolderPreview memory v = _preview(amount);
+        assertEq(v.refusal.length, 0, "no refusal");
+
+        vm.recordLogs();
+        vm.prank(newHolder);
+        BasketHolderStepFacet(address(diamond)).swapToRepayBasketPartial(
+            LOAN, amount, _quotes(v.plan), uint64(block.timestamp + 1 hours)
+        );
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(LOAN);
+        assertEq(l.borrower, newHolder, "the borrower side is anchored to its holder");
+        assertLt(l.principal, 1000 ether, "principal retired");
+        bool asked;
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].topics.length != 0 && logs[i].topics[0] == BasketSaleTestHost.ConsolidationAsked.selector) {
+                (uint256 id, address to) = abi.decode(logs[i].data, (uint256, address));
+                assertEq(id, LOAN, "consolidation: loan");
+                assertEq(to, newHolder, "consolidation: holder");
+                asked = true;
+            }
+        }
+        assertTrue(asked, "the legs moved through the basket lien host");
     }
 
     /// @notice The stated amount is held to the single-asset partial bounds
