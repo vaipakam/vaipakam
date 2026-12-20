@@ -1,4 +1,4 @@
-## Chain-only copy — NFT approvals left by a stopped step (PR #TBD)
+## Chain-only copy — NFT approvals left by a stopped step (PR #4772)
 
 In the chain-only copy, a step stopped when the figures are read again could
 leave an ERC-20 approval behind, and the copy already recorded it and showed a
