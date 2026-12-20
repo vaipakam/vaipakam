@@ -9714,6 +9714,12 @@ library LibVaipakam {
         ///      lender's own cap (`lenderCapBps`, 1 to 10,000), amount and
         ///      opening cap zero. Written only by `BasketSlotFacet`.
         mapping(address => mapping(address => mapping(uint8 => BasketLeg[]))) basketIntentLegs;
+        /// @dev #4537 C4 — set when a basket loan was closed out in kind
+        ///      (`BasketInKindFacet.settleBasketRest`): from then on the
+        ///      loan's leg record holds only the lender's side's slices, still
+        ///      under the lien, until its claim hands them over. Written only
+        ///      by `BasketInKindFacet`.
+        mapping(uint256 => bool) basketSplitInKind;
     }
 
     /// @notice #3865 — when a loan entered the fallback state and the wait,

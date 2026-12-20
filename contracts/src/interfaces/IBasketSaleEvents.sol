@@ -31,6 +31,20 @@ interface IBasketSaleEvents {
     ///         reduce never turns into a close. Nothing moved.
     error BasketExitTargetUnreachable(uint256 loanId, uint256 healthFactor, uint256 targetHf);
 
+    /// @notice #4537 C4 — the price of `asset` (a leg, or the lending asset)
+    ///         is not vouched for: its sources disagree. A basket's in-kind
+    ///         close-out does not split at such a price; nothing moved, and the
+    ///         step can run again once the sources agree.
+    error BasketLegPriceDistrusted(uint256 loanId, address asset);
+
+    /// @notice #4537 C4 — basket loan `loanId` has no lender slice left to
+    ///         hand over.
+    error BasketSlicesNone(uint256 loanId);
+
+    /// @notice #4537 C4 — every lender slice left on `loanId` was refused by
+    ///         its token this time; each stays recorded under the lien.
+    error BasketSlicesRefused(uint256 loanId);
+
     /// @notice One leg of a basket was sold: `amountSold` of `asset` left
     ///         `vault` (the stored borrower's vault, which a sale first brings
     ///         to the borrower position's current holder) and raised
@@ -112,4 +126,63 @@ interface IBasketSaleEvents {
         uint256 borrowerSurplus,
         address indexed holder
     );
+
+    /// @notice #4537 C4 — every sale route for leg `asset` failed on a
+    ///         liquidation or a default, so the loan goes to the in-kind
+    ///         close-out. The `amount` taken out for the sale went back to the
+    ///         stored borrower's vault under the lien; `returned` is what
+    ///         arrived there (measured), and the leg records that.
+    /// @custom:event-category informational/liquidation
+    event BasketLegUnsold(uint256 indexed loanId, address indexed asset, uint256 amount, uint256 returned);
+
+    /// @notice #4537 C4 — basket loan `loanId` was closed out in kind after
+    ///         leg `failedAsset` could not be sold. What the legs sold before
+    ///         it raised stands (`BasketSaleSettled`). The rest of the debt is
+    ///         split over what is left of every leg: `lenderDue` and
+    ///         `treasuryDue` are what was still owed, in the lending asset;
+    ///         `covered` is whether the priced legs alone covered `lenderDue`
+    ///         (when not, every leg went to the lender's side whole). One
+    ///         {BasketLegSplit} per leg follows. The split is final.
+    /// @custom:event-category state-change/loan-mutation
+    event BasketInKindSplit(
+        uint256 indexed loanId, address indexed failedAsset, uint256 lenderDue, uint256 treasuryDue, bool covered
+    );
+
+    /// @notice #4537 C4 — one leg's part of the in-kind split, in the leg's
+    ///         own units: `lenderSlice` stays under the lien for the lender's
+    ///         side until its claim, `treasuryShare` left for the treasury in
+    ///         the same call (or waits, liened, if the token refused it:
+    ///         `TreasuryShareParked`), and `borrowerRest` was released to the
+    ///         borrower position holder ({BasketLegReturned}). `priced` is
+    ///         whether the leg had a price when the split was recorded.
+    /// @custom:event-category informational/liquidation
+    event BasketLegSplit(
+        uint256 indexed loanId,
+        address indexed asset,
+        bool priced,
+        uint256 lenderSlice,
+        uint256 treasuryShare,
+        uint256 borrowerRest
+    );
+
+    /// @notice #4537 C4 — leg `asset`'s treasury share (`amount`) left the
+    ///         stored borrower's vault for the treasury; `accrued` is what
+    ///         reached it (zero when the token refused and the share waits,
+    ///         liened, for the treasury).
+    /// @custom:event-category informational/liquidation
+    event BasketTreasuryShareTaken(uint256 indexed loanId, address indexed asset, uint256 amount, uint256 accrued);
+
+    /// @notice #4537 C4 — leg `asset`'s lender slice (`amount`) left the
+    ///         stored borrower's vault for `to`'s vault (the lender position
+    ///         holder's); `arrived` is what reached it, measured.
+    /// @custom:event-category state-change/loan-mutation
+    event BasketSliceHandedOver(
+        uint256 indexed loanId, address indexed asset, uint256 amount, uint256 arrived, address indexed to
+    );
+
+    /// @notice #4537 C4 — leg `asset`'s token refused the hand-over of the
+    ///         lender slice (`amount`); it stays recorded under the lien for a
+    ///         later claim by the lender position holder.
+    /// @custom:event-category informational/settlement
+    event BasketSliceKept(uint256 indexed loanId, address indexed asset, uint256 amount);
 }

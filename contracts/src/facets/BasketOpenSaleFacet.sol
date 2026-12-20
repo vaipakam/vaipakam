@@ -114,7 +114,9 @@ contract BasketOpenSaleFacet is IVaipakamErrors, IBasketSaleEvents {
             kind: uint8(ForcedSaleFacet.ForcedSaleKind.PeriodicSettlement),
             keeper: keeper,
             expected: 0,
-            reason: OutflowReason.LIQUIDATION
+            reason: OutflowReason.LIQUIDATION,
+            inKind: false,
+            failed: address(0)
         });
         (uint256 hfPrev,,) = IBasketHealth(address(this)).basketHealthFactor(loanId);
         uint256 hfStart = hfPrev;
@@ -191,7 +193,9 @@ contract BasketOpenSaleFacet is IVaipakamErrors, IBasketSaleEvents {
             kind: kind,
             keeper: address(0),
             expected: 0,
-            reason: OutflowReason.HOLDER_SALE
+            reason: OutflowReason.HOLDER_SALE,
+            inKind: false,
+            failed: address(0)
         });
         uint256 hfPrev;
         if (!closes) (hfPrev,,) = IBasketHealth(address(this)).basketHealthFactor(loanId);

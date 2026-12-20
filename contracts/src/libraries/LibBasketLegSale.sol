@@ -12,6 +12,7 @@ import {LibBasketSale} from "./LibBasketSale.sol";
 import {LibPositionNFT} from "./LibPositionNFT.sol";
 import {IBasketLienHost} from "../interfaces/IBasketLienHost.sol";
 import {IBasketSaleEvents} from "../interfaces/IBasketSaleEvents.sol";
+import {IBasketInKindHost} from "../interfaces/IBasketInKindHost.sol";
 
 /**
  * @title  LibBasketLegSale
@@ -24,8 +25,11 @@ import {IBasketSaleEvents} from "../interfaces/IBasketSaleEvents.sol";
  *         the Diamond under the step's outflow reason, sells what arrived
  *         demanding the leg's floor, records the leg's new amount and emits
  *         one {IBasketSaleEvents.BasketLegSold} with the measured proceeds.
- *         Every route failing reverts the whole step naming the leg: a leg is
- *         never passed over for another.
+ *         Every route failing never passes a leg over for another: on a
+ *         liquidation or a time-based default the leg goes back under its
+ *         lien and the loan goes to the in-kind close-out (#4537 C4,
+ *         `BasketInKindFacet`); on every other step the whole step reverts
+ *         naming the leg.
  */
 library LibBasketLegSale {
     /// @notice A sale's working figures.
@@ -36,12 +40,20 @@ library LibBasketLegSale {
     ///                 lending asset (the reward's execution-quality base).
     /// @param reason   The outflow reason the legs leave the vault under
     ///                 (an `OutflowReason` ordinal).
+    /// @param inKind   #4537 C4 — whether a leg whose every route fails sends
+    ///                 the loan to the in-kind close-out (a liquidation or a
+    ///                 time-based default) instead of refusing the step.
+    /// @param failed   The leg whose every route failed, once one has
+    ///                 (`inKind` steps only); zero until then. The step sells
+    ///                 no further leg after it.
     struct Job {
         uint256 loanId;
         uint8 kind;
         address keeper;
         uint256 expected;
         uint8 reason;
+        bool inKind;
+        address failed;
     }
 
     /// @notice Size planned leg `lp` against `left`, the part of the need
@@ -90,7 +102,17 @@ library LibBasketLegSale {
             address(this),
             calls
         );
-        if (!ok) revert IBasketSaleEvents.BasketLegSaleFailed(j.loanId, lp.asset);
+        if (!ok) {
+            if (!j.inKind) revert IBasketSaleEvents.BasketLegSaleFailed(j.loanId, lp.asset);
+            // #4537 C4 — the loan goes to the in-kind close-out: what was
+            // taken out for this leg goes back under its lien, and the step
+            // sells no further leg.
+            LibFacet.crossFacetCall(
+                abi.encodeCall(IBasketInKindHost.returnUnsoldLeg, (j.loanId, lp.index, amount, received)), bytes4(0)
+            );
+            j.failed = lp.asset;
+            return 0;
+        }
         LibLoanCollateral.reduceLeg(loan, lp.index, amount);
         j.expected += LibFallback.toPrincipal(rate, received);
         emit IBasketSaleEvents.BasketLegSold(
@@ -120,6 +142,16 @@ library LibBasketLegSale {
             LibLoanCollateral.reduceLeg(loan, i, left[i].amount);
             emit IBasketSaleEvents.BasketLegReturned(loanId, left[i].asset, left[i].amount, holder);
         }
+        closeBorrowerRow(s, loanId, loan);
+    }
+
+    /// @notice The borrower's collateral claim row after a basket step that
+    ///         closed the loan: written claimed (nothing is left to claim in
+    ///         kind; any extra of the lending asset is paid from the surplus
+    ///         row on its own), with its claimant marker, as a single-asset
+    ///         terminal sale writes it. Shared by {returnInKind} and the
+    ///         in-kind close-out (#4537 C4).
+    function closeBorrowerRow(LibVaipakam.Storage storage s, uint256 loanId, LibVaipakam.Loan storage loan) internal {
         s.borrowerClaims[loanId] = LibVaipakam.ClaimInfo({
             asset: address(0),
             amount: 0,
