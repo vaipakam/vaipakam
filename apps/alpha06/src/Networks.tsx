@@ -1,3 +1,5 @@
+import { Dialog } from './ui.tsx'
+import { ChevronDown } from 'lucide-react'
 import { effectiveDate, heldLoans, heldOrders } from './holders.ts'
 import { lazy } from 'react'
 const CancelItem = lazy(() => import('./Items.tsx').then((m) => ({ default: m.CancelItem })))
@@ -11,7 +13,7 @@ export function useNetworks(active: boolean, current: Feed | undefined, failed: 
   const [others, set] = useState<Partial<Record<Network, Feed | null>>>({})
   const [ids, filter] = useState<Network[]>(() => {
     try {
-      const saved = sessionStorage.getItem('network-filter')?.split(',')
+      const saved = localStorage.getItem('alpha06.networks')?.split(',')
       const known = chains.filter((n) => saved?.includes(String(n.id))).map((n) => n.id)
       if (known.length) return known
     } catch {}
@@ -62,38 +64,139 @@ export function useNetworks(active: boolean, current: Feed | undefined, failed: 
     const next = ids.length ? ids : chains.map((n) => n.id)
     filter(next)
     try {
-      sessionStorage.setItem('network-filter', next.join(','))
+      localStorage.setItem('alpha06.networks', next.length === chains.length ? '' : next.join(','))
     } catch {}
   }
   return { books: books.filter((b) => ids.includes(b.id)), all: books, states, ids, change }
 }
 export function NetworkFilters({ data, all }: { data: ReturnType<typeof useNetworks>; all: string }) {
   const { states, ids, change } = data
+  const [open, show] = useState(false)
+  const [draft, set] = useState(ids)
+  const [q, search] = useState('')
+  const selected = states.filter((n) => ids.includes(n.id))
+  const [visits] = useState<Record<number, number>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('alpha06.visits') || '{}') ?? {}
+    } catch {
+      return {}
+    }
+  })
+  const visible = states
+    .filter((n) => (n.name + ' ' + n.id).toLowerCase().includes(q.trim().toLowerCase()))
+    .sort((a, b) => (visits[b.id] || 0) - (visits[a.id] || 0))
   return (
-    <div className="networks">
-      <button aria-pressed={ids.length === chains.length} onClick={() => change([])}>
-        {all}
+    <>
+      <button
+        aria-haspopup="dialog"
+        onClick={() => {
+          search('')
+          set(ids)
+          show(true)
+        }}
+      >
+        {selected.slice(0, 3).map((n) => (
+          <Mark key={n.id} id={n.id} />
+        ))}
+        {ids.length === chains.length ? all : ids.length === 1 ? selected[0].name : ids.length + ' networks'}
+        <ChevronDown size={16} />
       </button>
-      {states.map(({ id, name, state }) => (
-        <label key={id}>
-          <input
-            type="checkbox"
-            checked={ids.includes(id)}
-            onChange={(e) => change(e.target.checked ? [...ids, id] : ids.filter((v) => v !== id))}
+      {selected.some((n) => n.state.includes('failed') || n.state === 'Unavailable') && (
+        <small role="alert">Some network data is unavailable or stale. Check the network filter.</small>
+      )}
+      {selected.some((n) => n.state === 'Loading…') && <small role="status">Loading network data…</small>}
+      {open && (
+        <Dialog title="Choose networks" close={() => show(false)}>
+          <div className="automation networkPicker">
+            <input
+              className="input"
+              type="search"
+              placeholder="Search networks"
+              aria-label="Search networks"
+              value={q}
+              onChange={(e) => search(e.target.value)}
+            />
+            <label className="row">
+              <input
+                type="checkbox"
+                checked={draft.length === chains.length}
+                onChange={(e) => set(e.target.checked ? states.map((n) => n.id) : [])}
+              />
+              {all}
+            </label>
+            <div className="networkList">
+              {visible.map(({ id, name, state }) => (
+                <label key={id} className="row">
+                  <input
+                    type="checkbox"
+                    checked={draft.includes(id)}
+                    onChange={(e) => set(e.target.checked ? [...draft, id] : draft.filter((v) => v !== id))}
+                  />
+                  <Mark id={id} />
+                  <span>
+                    {name}
+                    <small>{state}</small>
+                  </span>
+                </label>
+              ))}
+              {!visible.length && <p>No matching networks.</p>}
+            </div>
+            <div className="between">
+              <button
+                onClick={() => {
+                  set(states.map((n) => n.id))
+                  search('')
+                }}
+              >
+                Reset
+              </button>
+              <button
+                className="primary"
+                disabled={!draft.length}
+                onClick={() => {
+                  change(draft)
+                  show(false)
+                }}
+              >
+                Apply
+              </button>
+            </div>
+          </div>
+        </Dialog>
+      )}
+    </>
+  )
+}
+function Mark({ id }: { id: Network }) {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+      {id === 84532 ? (
+        <>
+          <circle cx="12" cy="12" r="12" fill="#175cff" />
+          <path fill="white" d="M4 11a8 8 0 1 1 0 2h9v-2z" />
+        </>
+      ) : id === 97 ? (
+        <>
+          <circle cx="12" cy="12" r="12" fill="#efb31e" />
+          <path
+            fill="white"
+            d="m12 3 5 5-2 2-3-3-3 3-2-2zm0 18-5-5 2-2 3 3 3-3 2 2zm0-12 3 3-3 3-3-3zM5 10l2 2-2 2-2-2zm14 0 2 2-2 2-2-2z"
           />
-          <span>
-            {name}
-            <small>{state}</small>
-          </span>
-        </label>
-      ))}
-    </div>
+        </>
+      ) : (
+        <>
+          <path fill="#203650" stroke="#8acfff" d="M12 1 22 6v12l-10 5-10-5V6z" />
+          <path fill="white" d="M3 17 9 6h4L6 19zM8 20l7-14h3l-7 16z" />
+          <path fill="#54a5ef" d="m14 17 2-4 4 6-3 2z" />
+        </>
+      )}
+    </svg>
   )
 }
 export function Badge({ id }: { id: Network }) {
   return (
     <small className="chainTag">
-      <i style={{ background: id === 97 ? '#e0a800' : id === 421614 ? '#56bfe4' : '#478aff' }} />
+      <Mark id={id} />
       {chains.find((c) => c.id === id)?.name}
     </small>
   )

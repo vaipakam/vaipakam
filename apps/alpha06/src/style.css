@@ -2383,3 +2383,8 @@ html:not([lang='en']) nav a {
 @media(max-width:600px){
  dialog:has(.preferences,.networkPicker,.orderCreator){margin:auto 0 0;width:100%;max-width:100%;border-radius:20px 20px 0 0;padding-bottom:calc(22px + env(safe-area-inset-bottom))}
 }
+.networkList {max-height:45dvh;overflow:auto}
+.networkPicker label {display:flex;align-items:center;gap:12px;cursor:pointer;padding:10px 4px}
+.networkPicker small {display:block}
+.networkPicker input[type=checkbox] {width:18px;height:18px;accent-color:var(--accent)}
+.networkPicker label:hover {background:var(--wash);border-radius:10px}

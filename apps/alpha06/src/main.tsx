@@ -179,6 +179,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance:string; 
   const itemPage = page === 'markets' && (id === 'rent' || id === 'nft')
   const overview = page === 'home' || browse || (page === 'portfolio' && !privatePage) || inbox
   const networks = useNetworks(overview, content, error)
+  useEffect(()=>{if(!pair&&!(itemPage&&payload))return;try{const key="alpha06.visits";const visits=JSON.parse(localStorage.getItem(key)||"{}");visits[networkId]=(visits[networkId]||0)+1;localStorage.setItem(key,JSON.stringify(visits))}catch{}},[pair,itemPage,payload])
   const books = networks.books
   const layout = (
     <div className={'app' + (light ? ' light' : '')}>
