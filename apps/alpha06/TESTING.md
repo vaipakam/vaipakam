@@ -183,3 +183,5 @@ For provisional activity verify that duplicate logs appear once, rolled-back log
 ## Two wallets with no page reload
 
 Open Orders sorted by newest in a borrower tab and Markets and Portfolio in independent lender tabs. Record the transaction receipt time, WebSocket invalidation and first visible order, opening, reduced principal and repayment. Compare the provisional update to the eventual indexed row. An unchanged refresh must preserve a verified order. A new fill must hide it until verified. Check recipient-only portfolio refresh, duplicate logs, a lagging wallet, and polling when push fails. Use isolated test wallets and verify settlement and allowances afterwards.
+
+While the index still shows an active loan after repayment, replace the pending window. The affected history row shows Updating… during verification and Unverified on a failed or missing wallet result. Other rows retain their status.

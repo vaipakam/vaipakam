@@ -57,7 +57,7 @@ export function useWalletMarket(account: Address | undefined, feed: Feed | undef
   const current = result && result.owner === account && result.provider === selectedProvider &&
     result.recent === recent && (result.feed === feed || sameWindow) ? result : undefined
   return {
-    market: mergeMarket(feed, changes, current?.data),
+    market: mergeMarket(feed, changes, current?.data, current?.failed),
     note: current?.failed
       ? 'Wallet refresh unavailable. Recent orders are hidden until verified.'
       : current?.data
