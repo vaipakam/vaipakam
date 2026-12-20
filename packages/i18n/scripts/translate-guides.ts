@@ -55,7 +55,7 @@ import {
   LOCALE_NAMES,
   type LocaleCode,
 } from '../src/glossary.ts';
-import { gitBlobOf, gitBlobText, readSourceRecord, writeSourceRecord } from './staleOps.ts';
+import { gitBlobOf, gitBlobText, readSourceRecord, recordedSourceOf, recordTranslations, translationWhenRecorded, writeSourceRecord } from './staleOps.ts';
 
 const DEFAULT_MODEL = 'claude-sonnet-5-5';
 const RECORD_FILE = path.join(PACKAGE_ROOT, 'translation-source.json');
@@ -214,16 +214,26 @@ function main(): Promise<void> | void {
   const files = fs.readdirSync(GUIDE_DIR).filter((f) => guideFileName(f));
   const modes = [...new Set(files.map((f) => guideFileName(f)!.mode))].sort();
   const recordName = (mode: string) => path.relative(PACKAGE_ROOT, path.join(GUIDE_DIR, `${mode}.en.md`));
+  /** A mode's translated editions, by their names in the record. */
+  const editions = (mode: string): Record<string, string> =>
+    Object.fromEntries(
+      files
+        .filter((f) => guideFileName(f)!.mode === mode && guideFileName(f)!.locale !== 'en')
+        .map((f) => path.join(GUIDE_DIR, f))
+        .map((f) => [path.relative(PACKAGE_ROOT, f), f]),
+    );
+  const recordMode = (mode: string) =>
+    writeSourceRecord(RECORD_FILE, recordName(mode), gitBlobOf(path.join(GUIDE_DIR, `${mode}.en.md`)), editions(mode));
 
   if (recordOnly) {
     for (const mode of modes) {
-      writeSourceRecord(RECORD_FILE, recordName(mode), gitBlobOf(path.join(GUIDE_DIR, `${mode}.en.md`)));
+      recordMode(mode);
     }
     console.log(`Recorded the current English guides as translated in ${RECORD_FILE}.`);
     return;
   }
 
-  const record = readSourceRecord(RECORD_FILE);
+  const sourceRecord = readSourceRecord(RECORD_FILE);
   interface Plan {
     mode: string;
     code: LocaleCode;
@@ -236,28 +246,68 @@ function main(): Promise<void> | void {
   for (const mode of modes) {
     const enFile = path.join(GUIDE_DIR, `${mode}.en.md`);
     const english = segments(fs.readFileSync(enFile, 'utf8'));
-    const blob = record?.sources[recordName(mode)];
-    const old = blob ? new Map(segments(gitBlobText(blob, PACKAGE_ROOT)).map((s) => [s.key, s.text])) : null;
-    if (!old) console.log(`No translation record for ${recordName(mode)} yet: translating missing sections only.`);
+    const blob = sourceRecord?.sources[recordName(mode)];
+    const textOf = (b: string) => new Map(segments(gitBlobText(b, PACKAGE_ROOT)).map((s) => [s.key, s.text]));
+    const modeOld = blob ? textOf(blob) : null;
+    if (!modeOld) console.log(`No translation record for ${recordName(mode)} yet: translating missing sections only.`);
     for (const f of files) {
       const n = guideFileName(f)!;
       if (n.mode !== mode || n.locale === 'en') continue;
       if (!(n.locale in LOCALE_NAMES)) continue;
       const file = path.join(GUIDE_DIR, f);
+      const name = path.relative(PACKAGE_ROOT, file);
+      // The English this edition was last completed against: its own
+      // record entry's when a run that failed elsewhere finished it.
+      const own = recordedSourceOf(sourceRecord, name, blob);
+      let old = modeOld;
+      if (own && own !== blob) {
+        try {
+          old = textOf(own);
+        } catch {
+          console.log(`${f}: its recorded English is not in this clone; using the last complete run's.`);
+        }
+      }
       const current = new Map(segments(fs.readFileSync(file, 'utf8')).map((s) => [s.key, s.text]));
-      const todo = english.filter((s) => !current.has(s.key) || (old !== null && old.get(s.key) !== s.text));
+      // The edition as the recording run left it (its blob in the record,
+      // else the history at the recorded English): a section whose text
+      // differs from it now was translated by hand with the English change,
+      // and is kept rather than translated again (same rule as the strings).
+      const thenText =
+        old !== null && own ? translationWhenRecorded(sourceRecord, name, own, enFile, file) : null;
+      if (old !== null && thenText === null) {
+        console.log(`${f}: the history does not show the recorded point; changed sections are translated again.`);
+      }
+      const then = thenText === null ? null : new Map(segments(thenText).map((s) => [s.key, s.text]));
+      const editedByHand = (key: string) => then !== null && then.get(key) !== current.get(key);
+      const kept = english.filter(
+        (s) => current.has(s.key) && old !== null && old.get(s.key) !== s.text && editedByHand(s.key),
+      );
+      if (kept.length > 0) console.log(`${f}: ${kept.length} changed section(s) already translated by hand; kept.`);
+      const todo = english.filter(
+        (s) =>
+          !current.has(s.key) || (old !== null && old.get(s.key) !== s.text && !editedByHand(s.key)),
+      );
       const dropped = [...current.keys()].some((k) => !english.some((s) => s.key === k));
       if (todo.length > 0 || dropped) plans.push({ mode, code: n.locale as LocaleCode, file, english, current, todo });
     }
   }
 
+  /** Editions whose sections failed this run: left as they were. */
+  const failedFiles = new Set<string>();
   const finish = (ok: boolean) => {
     if (!ok) {
-      console.error('\nSome sections failed: those editions are unchanged and the record is not advanced.');
+      // The editions this run finished are complete against the current
+      // English: record them, so their output is not mistaken for a hand
+      // edit next time; the sources stay unadvanced for the failed ones.
+      for (const mode of modes) {
+        const done = Object.fromEntries(Object.entries(editions(mode)).filter(([, f]) => !failedFiles.has(f)));
+        recordTranslations(RECORD_FILE, gitBlobOf(path.join(GUIDE_DIR, `${mode}.en.md`)), done);
+      }
+      console.error('\nSome sections failed: those editions are unchanged and the record is not advanced for them.');
       process.exit(1);
     }
     for (const mode of modes) {
-      writeSourceRecord(RECORD_FILE, recordName(mode), gitBlobOf(path.join(GUIDE_DIR, `${mode}.en.md`)));
+      recordMode(mode);
     }
   };
 
@@ -315,6 +365,7 @@ function main(): Promise<void> | void {
       const ids = plan.todo.map((_, i) => `${plan.mode}-${plan.code}-${i}`);
       if (ids.some((id) => !replies.has(id))) {
         failed = true;
+        failedFiles.add(plan.file);
         continue;
       }
       const fresh = new Map(plan.todo.map((seg, i) => [seg.key, replies.get(ids[i])!]));
