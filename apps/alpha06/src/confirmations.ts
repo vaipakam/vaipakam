@@ -7,6 +7,9 @@ type Receipt = Pick<TransactionReceipt, 'transactionHash' | 'blockNumber' | 'fro
 }
 type Confirmation = { hash: string; block: bigint; title: string; at: number; change?: Change; changes?: Change[] }
 const names: Record<string, string> = {
+  acceptSignedOffer: 'Private offer accepted',
+  cancelSignedOffer: 'Private offer cancelled',
+  depositToVault: 'Vault funded',
   repayPartial: 'Partial repayment',
   repayPartialFromVault: 'Partial repayment',
   repayLoan: 'Loan repaid',

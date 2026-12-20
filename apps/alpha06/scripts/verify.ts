@@ -56,6 +56,7 @@ export async function verified(browser: Visit, ...args: Parameters<Visit>) {
     case 'welcome':
       assert.equal((await walletTerms(account, provider)).kind, 'current')
       break
+    case 'privateOffer':
     case 'backup':
       break // No writes. Playwright checks the signed proof.
     case 'recovery': {

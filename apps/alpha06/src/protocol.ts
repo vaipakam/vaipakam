@@ -204,7 +204,7 @@ export type Offer = {
   refinanceTargetLoanId: bigint
   linkKind: number
 }
-export async function prepare(trade: Trade, account: Address, provider: EIP1193Provider) {
+export async function prepare(trade: Trade, account: Address, provider: EIP1193Provider, fromVault = false) {
   const { client, guard } = clients(provider, account)
   await guard()
   const block = await client.getBlock({ blockTag: 'latest' })
@@ -226,7 +226,7 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
   const [fee, share, balance, allowance, current, gate, exp, liquidA, liquidB, offer] = await Promise.all([
     read<bigint[]>('getLoanInitiationFee'),
     read<bigint>('getTreasuryFeeBps'),
-    client.readContract({
+    fromVault ? read<bigint>('freeHolding', account, 0, token, 0n) : client.readContract({
       address: token,
       abi: erc20Abi,
       functionName: 'balanceOf',
@@ -380,7 +380,7 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
     review.stop = routeBlocker(remaining, previews, trade.route ? { balance, room: exp.roomAmount } : undefined)
   }
   if (!review.setup && !review.stop && balance < stake)
-    review.stop = 'Your wallet balance is below the required amount.'
+    review.stop = fromVault ? 'Add funds to your vault before signing.' : 'Your wallet balance is below the required amount.'
   if (trade.route && !review.stop && !review.setup) {
     const remaining = trade.route.orders.slice(trade.route.index)
     if (remaining.some((o) => o.expiry && BigInt(o.expiry) <= block.timestamp))
@@ -526,7 +526,7 @@ export async function execute(
   return send('acceptOffer', args)
 }
 
-export async function signAcceptance(r: Review, offer: Offer, deadline: bigint, progress: Progress) {
+export async function signAcceptance(r: Review, offer: Offer, deadline: bigint, progress: Progress, signedKey?: Hex) {
   const { account, provider, trade } = r
   const { client, wallet, guard } = clients(provider, account)
   const acknowledge = r.band.outside
@@ -534,7 +534,7 @@ export async function signAcceptance(r: Review, offer: Offer, deadline: bigint, 
     ...offer,
     acceptor: account,
     offerCreator: offer.creator,
-    offerKey: keccak256(toHex(offer.id, { size: 32 })),
+    offerKey: signedKey ?? keccak256(toHex(offer.id, { size: 32 })),
     amount: trade.amount,
     interestRateBps: BigInt(trade.rate),
     linkedLoanId: 0n,

@@ -2091,3 +2091,21 @@ dialog .switch {
   flex: 1 1 90px;
   padding: 8px;
 }
+
+.privateEntry {display:inline-flex;color:var(--green);margin:12px 0}
+.priv {max-width:740px;margin:24px auto;padding:clamp(16px,4vw,34px);overflow-wrap:anywhere}
+.priv h1{font-size:clamp(24px,4vw,34px);margin:18px 0 6px}
+.priv a{color:var(--green)}
+.priv fieldset{min-width:0;border:0;margin:0;padding:0}
+.privGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:0 16px}
+.priv label{display:block;margin:14px 0;color:var(--muted)}
+.priv input:not([type=checkbox]),.priv select{display:block;background:var(--input);color:var(--ink);border:1px solid var(--line);border-radius:10px;width:100%;min-width:0;font:inherit;padding:12px;margin-top:6px}
+.priv label.privCheck{display:flex;align-items:center;gap:10px;color:var(--ink)}
+.privRow{padding:16px;margin:14px 0;border:1px solid var(--line);background:var(--input);border-radius:14px}
+.privActions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0}
+.priv button{max-width:100%;white-space:normal;overflow-wrap:anywhere;gap:7px;margin:3px 3px 3px 0}
+.priv button[aria-pressed=true],.privStatus{background:var(--tint);color:var(--green);border-radius:10px;padding:12px}
+@media (max-width: 540px) {
+  .privateTabs {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+  .privateTabs button, .privateTabs button[aria-pressed=true]{padding:9px 2px;font-size:12px;flex-direction:column;margin:0}
+}
