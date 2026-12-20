@@ -100,7 +100,7 @@ contract BasketInKindFacet is
     {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
-        address asset = s.loanBasketLegs[loanId][legIndex].asset;
+        address asset = LibLoanCollateral.legs(loan)[legIndex].asset;
         // Measured into the stored borrower's vault: the lien and the leg
         // record name only what arrived.
         uint256 back = LibSanctionedLock.depositLocked(s, loan.borrower, loanId, asset, received);
@@ -163,7 +163,7 @@ contract BasketInKindFacet is
     {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
-        address asset = s.loanBasketLegs[loanId][legIndex].asset;
+        address asset = LibLoanCollateral.legs(loan)[legIndex].asset;
         LibFacet.crossFacetCall(
             abi.encodeCall(IBasketLienHost.decrementBasketLegLien, (loanId, legIndex, amount)), bytes4(0)
         );
@@ -196,6 +196,7 @@ contract BasketInKindFacet is
      *         {BasketSlicesRefused} when none could move this time.
      * @return moved How many slices moved now.
      * @return left  How many are still recorded.
+     * @custom:preview previewBasketInKind
      */
     function claimBasketSlices(uint256 loanId)
         external
