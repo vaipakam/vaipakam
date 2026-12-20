@@ -474,9 +474,8 @@ function validateOrder(
       if (!named && !listed) return { error: 'taker-open-time-without-taker' };
       // SignedOfferOpenTimeNotAfterListTime: stages only widen.
       if (openToAllAt <= listOpenAt) return { error: 'taker-open-time-not-after-list-time' };
-      // An opening at or after the order's end is not a refusal on chain
-      // (the earlier stages still fill), so it is stored; the hold-out
-      // below simply never lets such an order into the public book.
+      // An opening at or after the order's end is refused below, once the
+      // signature deadline is read (design #4810 item 9).
       if (openToAllAt > TS_SANITY_MAX) return { error: 'invalid-openToAllAt' };
     }
     if (listOpenAt > TS_SANITY_MAX) return { error: 'invalid-listOpenAt' };
@@ -505,6 +504,23 @@ function validateOrder(
       return { error: 'deadline-above-horizon' };
     }
     out.deadline = v;
+  }
+
+  // #4810 (design item 9) — the book holds only orders that become public.
+  // An order reserved for a wallet or a list with no time to open to
+  // everyone is a private order and travels as a private link, never through
+  // the book; one that opens to everyone only at or after it ends never
+  // becomes public either. Its end is the earlier non-zero of `expiresAt` and
+  // the signature deadline (both zero: it never ends).
+  {
+    const reserved = out.allowedTaker !== ZERO_ADDRESS || out.takerRoot !== ZERO_BYTES32;
+    const openToAllAt = BigInt(out.openToAllAt as string);
+    if (reserved && openToAllAt === 0n) return { error: 'taker-never-public' };
+    if (reserved) {
+      const ends = [BigInt(out.expiresAt as string), BigInt(out.deadline as string)].filter((t) => t !== 0n);
+      const end = ends.length === 0 ? null : ends.reduce((a, b) => (a < b ? a : b));
+      if (end !== null && openToAllAt >= end) return { error: 'taker-open-after-end' };
+    }
   }
 
   // ── Static fill-path materialization invariants (Codex #1145 r1) ──

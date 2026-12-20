@@ -403,9 +403,6 @@ describe('POST /signed-offers — who may take the order, in stages (#4810)', ()
   it('admits each allowed form and stores when it joins the public book', async () => {
     const forms: [Partial<SignedOrderWire>, number | null][] = [
       [{}, 0],
-      [{ allowedTaker: TAKER }, null],
-      [{ takerRoot: ROOT }, null],
-      [{ allowedTaker: TAKER, takerRoot: ROOT, listOpenAt: String(NOW() + DAY) }, null],
       [{ allowedTaker: TAKER, openToAllAt: String(NOW() + 2 * DAY) }, NOW() + 2 * DAY],
       [{ takerRoot: ROOT, openToAllAt: String(NOW() + 2 * DAY) }, NOW() + 2 * DAY],
       [
@@ -449,6 +446,34 @@ describe('POST /signed-offers — who may take the order, in stages (#4810)', ()
         NOW(),
       ),
     ).toEqual({ error: 'taker-open-time-not-after-list-time' });
+  });
+
+  it('refuses an order that never becomes public: reserved with no time to open to everyone (design #4810 item 9)', () => {
+    for (const fields of [
+      { allowedTaker: TAKER },
+      { takerRoot: ROOT },
+      { allowedTaker: TAKER, takerRoot: ROOT, listOpenAt: String(NOW() + DAY) },
+    ]) {
+      expect(validateOrder(staged(fields) as unknown as Record<string, unknown>, NOW()), JSON.stringify(fields)).toEqual({
+        error: 'taker-never-public',
+      });
+    }
+  });
+
+  it('refuses an opening to everyone at or after the order ends, by its expiry or its signature deadline', () => {
+    const end = NOW() + 20 * DAY;
+    expect(
+      validateOrder(staged({ allowedTaker: TAKER, openToAllAt: String(end) }) as unknown as Record<string, unknown>, NOW()),
+    ).toEqual({ error: 'taker-open-after-end' });
+    expect(
+      validateOrder(
+        staged({ allowedTaker: TAKER, openToAllAt: String(NOW() + 5 * DAY), deadline: String(NOW() + 5 * DAY) }) as unknown as Record<string, unknown>,
+        NOW(),
+      ),
+    ).toEqual({ error: 'taker-open-after-end' });
+    // An order that never ends (no expiry, no deadline) may open any time.
+    const forever = makeOrder({ expiresAt: '0', deadline: '0', allowedTaker: TAKER, openToAllAt: String(NOW() + 40 * DAY) });
+    expect(validateOrder(forever as unknown as Record<string, unknown>, NOW())).toHaveProperty('order');
   });
 
   it('refuses a malformed root or time', () => {

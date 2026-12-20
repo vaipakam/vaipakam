@@ -37,6 +37,7 @@ function offer(over: Partial<WaitOffer> = {}): WaitOffer {
     cancelledAt: null,
     expiresAt: null,
     madeAtFill: false,
+    heldUntil: null,
     ...over,
   };
 }
@@ -49,6 +50,26 @@ describe('lender wait: the rule', () => {
     expect(outcomeOf(offer({ expiresAt: NOW + DAY }), NOW)).toBe('open');
     // A fill after the moment computed for is not a fill yet.
     expect(outcomeOf(offer({ firstFillAt: NOW + 1 }), NOW)).toBe('open');
+  });
+
+  it('counts a reserved signed order from when it opens to everyone, and one that ended reserved on its own line (#4810)', () => {
+    const opens = NOW - 3 * DAY;
+    const offers: WaitOffer[] = [
+      // Opened 3 days ago, filled a day later: counted as posted at opening.
+      offer({ creator: addr(1), heldUntil: opens, firstFillAt: opens + DAY, firstFillBorrower: addr(500) }),
+      // Filled by the reserved taker before opening: its own line.
+      offer({ creator: addr(2), heldUntil: opens, firstFillAt: opens - 3600, firstFillBorrower: addr(501) }),
+      // Cancelled before opening, and expired before an opening that never comes.
+      offer({ creator: addr(3), heldUntil: opens, cancelledAt: opens - 60 }),
+      offer({ creator: addr(4), heldUntil: Number.POSITIVE_INFINITY, expiresAt: NOW - DAY }),
+      // Still reserved now (opens tomorrow, or never): not counted yet.
+      offer({ creator: addr(5), heldUntil: NOW + DAY }),
+      offer({ creator: addr(6), heldUntil: Number.POSITIVE_INFINITY }),
+      // Posted 40 days ago but opened inside the window: counted.
+      offer({ creator: addr(7), postedAt: NOW - 40 * DAY, heldUntil: NOW - 10 * DAY }),
+    ];
+    const [f] = waitFigures(offers, 30, NOW);
+    expect(f).toMatchObject({ posted: 2, filled: 1, open: 1, endedHeld: 3, oneAddress: 0 });
   });
 
   it('takes nearest-rank quantiles, never an interpolated figure', () => {
