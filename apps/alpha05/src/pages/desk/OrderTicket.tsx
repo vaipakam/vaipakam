@@ -25,6 +25,7 @@ import { readSignTerms, signDraftFrom, type SignDraft } from '../../shared/desk/
 import { refusalFromError } from '../../shared/eligibility/refusal';
 import { readTreasuryFeeBps } from '../../shared/offers/reads';
 import { lifRateText } from '../../shared/offers/initiationFee';
+import { PairReadinessHint } from '../../shared/risk/PairReadinessHint';
 import { PostOffer } from '../../shared/post/PostOffer';
 import { FILL_MODES, lenderPostFigures, postFigures, type FillMode, type ParseError, type PostSide } from '../../shared/post/postModel';
 import { readPostFormInputs, type PostDraft } from '../../shared/post/postReview';
@@ -87,25 +88,30 @@ export function ticketKey(m: TicketMarket): string {
 export function OrderTicket({
   market,
   marketLabel,
+  inline,
   own,
   worldChainId,
   copy,
 }: {
   market: TicketMarket;
   marketLabel: string;
+  inline?: { side: PostSide; flowKey: string };
   own: OwnStateClient | null;
   /** The network the desk shows; the ticket posts only on that one. */
   worldChainId: number;
   copy: CopyAccess;
 }) {
   const { text, format } = copy;
-  const key = ticketKey(market);
+  const marketSide = inline?.side;
+  const key = inline?.flowKey ?? ticketKey(market);
   const [stored, setStored] = useStoredValue<TicketInput>(`${key}:input`);
   const [draft, setDraft] = useStoredValue<PostDraft>(`${key}:draft`);
   const [pendingDraft, setPendingDraft] = useStoredValue<PostDraft>(`${key}:pending`);
   const [signDraft, setSignDraft] = useStoredValue<SignDraft>(`${key}:sign`);
   const [opening, setOpening] = useState<string | null>(null);
-  const input = stored ?? DEFAULT_TICKET;
+  const input: TicketInput = stored ?? (marketSide
+    ? { ...DEFAULT_TICKET, side: marketSide, expiry: '1d', fillMode: 'partial' }
+    : DEFAULT_TICKET);
   const set = (patch: Partial<TicketInput>) => setStored({ ...input, ...patch });
   const mode = ticketMode(input);
   const signing = signsOrder(mode);
@@ -174,7 +180,7 @@ export function OrderTicket({
       // the review never moves the deadline under a consent.
       const block = await own.read((c) => c.getBlock({ blockTag: 'latest' }));
       if (!current()) return;
-      const next = ticketDraft(input, check, market, block.value.timestamp);
+      const next = ticketDraft(input, check, market, block.value.timestamp, !!marketSide);
       // The order a signed review shows is built now, so what is reviewed
       // is what the wallet signs.
       // #3327: the fee caps and the cancel floor are read now, so the order
@@ -214,9 +220,12 @@ export function OrderTicket({
       : null;
 
   return (
-    <section className="home-section" aria-labelledby="desk-ticket-title" data-testid="desk-ticket" data-market={marketKey(market)}>
-      <h2 id="desk-ticket-title">{text('ticket.title')}</h2>
-      <p className="tier-b">{format('ticket.lead', { market: marketLabel })}</p>
+    <section className="home-section" aria-labelledby="desk-ticket-title" data-testid="desk-ticket" data-market={marketKey(market)} data-reviewing={draft !== null || termsOpen}>
+      <h2 id="desk-ticket-title">{text(marketSide ? (lender ? 'markets.newOffer' : 'markets.newRequest') : 'ticket.title')}</h2>
+      {!marketSide && <p className="tier-b">{format('ticket.lead', { market: marketLabel })}</p>}
+      {marketSide && sameNetwork && walletChain && own && draft === null && !termsOpen && (
+        <PairReadinessHint chain={walletChain} own={own} lending={market.lending} collateral={market.collateral} meta={meta} />
+      )}
       {termsOpen && termsGate.session && walletChain && own && (
         <TermsPrompt
           asker={text('ticket.asker')}
@@ -287,7 +296,7 @@ export function OrderTicket({
       )}
       {draft === null && signDraft === null && !termsOpen && (
         <form className="request-form" onSubmit={review} noValidate data-testid="desk-ticket-form">
-          <fieldset className="choice-group" data-testid="desk-ticket-side">
+          {!marketSide && <fieldset className="choice-group" data-testid="desk-ticket-side">
             <legend>{text('ticket.sideLabel')}</legend>
             {(['lender', 'borrower'] as const satisfies readonly PostSide[]).map((s) => (
               <label key={s} className="choice">
@@ -295,7 +304,7 @@ export function OrderTicket({
                 <span>{text(s === 'lender' ? 'ticket.sideLend' : 'ticket.sideBorrow')}</span>
               </label>
             ))}
-          </fieldset>
+          </fieldset>}
           <div className="request-grid">
             <FormField label={format(lender ? 'ticket.amountLend' : 'ticket.amountBorrow', { symbol: lendingSymbol })} error={null}>
               {({ id, describedBy }) => (
@@ -339,7 +348,7 @@ export function OrderTicket({
                 </div>
               )}
             </FormField>
-            <FormField label={text(lender ? 'ticket.rateLend' : 'ticket.rateBorrow')} hint={text('ticket.rateHint')} error={null}>
+            <FormField label={text(marketSide ? 'markets.rate' : lender ? 'ticket.rateLend' : 'ticket.rateBorrow')} hint={marketSide ? undefined : text('ticket.rateHint')} error={null}>
               {({ id, describedBy }) => (
                 <input
                   id={id}
@@ -364,30 +373,43 @@ export function OrderTicket({
               {format(lender ? 'ticket.balanceLend' : 'ticket.balanceBorrow', { have: amountOf(balance, stakeAsset) })}
             </p>
           )}
-          <fieldset className="choice-group" data-testid="desk-ticket-expiry">
-            <legend>{text(lender ? 'ticket.expiryLend' : 'ticket.expiryBorrow')}</legend>
-            {TICKET_EXPIRIES.map((x) => (
-              <label key={x} className="choice">
-                <input type="radio" name="desk-ticket-expiry" value={x} checked={input.expiry === x} onChange={() => set({ expiry: x })} />
-                <span>{text(EXPIRY_LABEL[x])}</span>
-              </label>
-            ))}
-          </fieldset>
-          {signing ? (
-            <p className="tier-b" data-testid="desk-ticket-sign-shape">
-              {text('ticket.signShape')}
-            </p>
-          ) : (
-            <fieldset className="choice-group" data-testid="desk-ticket-fill">
-              <legend>{text('request.fillLabel')}</legend>
-              {FILL_MODES.map((m) => (
-                <label key={m} className="choice">
-                  <input type="radio" name="desk-ticket-fill" value={m} checked={input.fillMode === m} onChange={() => set({ fillMode: m })} />
-                  <span>{text(FILL_LABEL[m])}</span>
+          {marketSide ? <>
+            <label className="market-expiry">
+              {text(lender ? 'ticket.expiryLend' : 'ticket.expiryBorrow')}
+              <select value={input.expiry} onChange={e => set({ expiry: e.target.value as TicketExpiry })}>
+                {TICKET_EXPIRIES.map(x => <option key={x} value={x}>{text(EXPIRY_LABEL[x])}</option>)}
+              </select>
+            </label>
+            <label className="choice">
+              <input type="checkbox" checked={parted} onChange={e => set({ fillMode: e.target.checked ? 'partial' : 'aon' })} />
+              {text('markets.allowPartial')}
+            </label>
+          </> : <>
+            <fieldset className="choice-group" data-testid="desk-ticket-expiry">
+              <legend>{text(lender ? 'ticket.expiryLend' : 'ticket.expiryBorrow')}</legend>
+              {TICKET_EXPIRIES.map((x) => (
+                <label key={x} className="choice">
+                  <input type="radio" name="desk-ticket-expiry" value={x} checked={input.expiry === x} onChange={() => set({ expiry: x })} />
+                  <span>{text(EXPIRY_LABEL[x])}</span>
                 </label>
               ))}
             </fieldset>
-          )}
+            {signing ? (
+              <p className="tier-b" data-testid="desk-ticket-sign-shape">
+                {text('ticket.signShape')}
+              </p>
+            ) : (
+              <fieldset className="choice-group" data-testid="desk-ticket-fill">
+                <legend>{text('request.fillLabel')}</legend>
+                {FILL_MODES.map((m) => (
+                  <label key={m} className="choice">
+                    <input type="radio" name="desk-ticket-fill" value={m} checked={input.fillMode === m} onChange={() => set({ fillMode: m })} />
+                    <span>{text(FILL_LABEL[m])}</span>
+                  </label>
+                ))}
+              </fieldset>
+            )}
+          </>}
           {parted && (
             <FormField
               label={format('ticket.minFillLabel', { symbol: lendingSymbol })}
@@ -408,7 +430,7 @@ export function OrderTicket({
               )}
             </FormField>
           )}
-          <fieldset className="choice-group" data-testid="desk-ticket-mode">
+          {!marketSide && <fieldset className="choice-group" data-testid="desk-ticket-mode">
             <legend>{text('ticket.modeLabel')}</legend>
             {(['post', 'sign', 'private'] as const satisfies readonly TicketMode[]).map((m) => (
               <label key={m} className="choice">
@@ -416,7 +438,7 @@ export function OrderTicket({
                 <span>{text(MODE_LABEL[m][lender ? 'lender' : 'borrower'])}</span>
               </label>
             ))}
-          </fieldset>
+          </fieldset>}
           {privately && (
             <FormField label={text(lender ? 'ticket.takerLend' : 'ticket.takerBorrow')} hint={text('ticket.takerHint')} error={null}>
               {({ id, describedBy }) => (
@@ -434,7 +456,7 @@ export function OrderTicket({
             </FormField>
           )}
           <p className="tier-b" data-testid="desk-ticket-fixed">
-            {format('ticket.fixed', { days: String(market.durationDays) })}
+            {marketSide ? text('markets.flexible') : format('ticket.fixed', { days: String(market.durationDays) })}
           </p>
           {figures !== null && (
             <p className="tier-b" data-testid="desk-ticket-fees" aria-live="polite">

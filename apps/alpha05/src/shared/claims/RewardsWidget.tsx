@@ -226,21 +226,31 @@ export function RewardsWidget({ onRewards = false }: { /** On the Rewards page i
 
   return (
     <section className="home-section rewards" aria-labelledby="rewards-title" data-testid="rewards-widget">
-      <h2 id="rewards-title">{text('rewards.title')}</h2>
-      <WhyLink summaryKey="rewards.rebate" detailKey="rewards.why" vars={{ chain: chain.name }} />
+      <div className="with-icon">
+        <h2 id="rewards-title">{text('rewards.title')}</h2>
+        <WhyLink summaryKey="rewards.rebate" detailKey="rewards.why" contextId="rewards-title" />
+      </div>
       {headline}
       {interactionReady && tokenGate}
       <RewardClaim kind="interaction" ready={interactionReady} token={token} meta={meta} />
-      <h3>{text('rewards.expiryTitle')}</h3>
-      <div data-testid="rewards-expiry" data-expiry={e?.kind ?? expiry.state}>
-        {removal ?? (expiry.state === 'reading' ? <p className="tier-b">{text('rewards.reading')}</p> : null)}
-      </div>
-      <WhyLink summaryKey="rewards.expiryHow" detailKey="rewards.expiryWhy" />
+      {(removal !== null || pending.state !== 'reading') && (
+        <>
+          <div className="with-icon">
+            <h3 id="rewards-expiry-title">{text('rewards.expiryTitle')}</h3>
+            <WhyLink summaryKey="rewards.expiryHow" detailKey="rewards.expiryWhy" contextId="rewards-expiry-title" />
+          </div>
+          <div data-testid="rewards-expiry" data-expiry={e?.kind ?? expiry.state}>
+            {removal ?? (expiry.state === 'reading' ? <p className="tier-b">{text('rewards.expiryReading')}</p> : null)}
+          </div>
+        </>
+      )}
       {heldBlock && (
         <>
-          <h3>{text('rewards.heldTitle')}</h3>
+          <div className="with-icon">
+            <h3 id="rewards-held-title">{text('rewards.heldTitle')}</h3>
+            {h && h.held > 0n && <WhyLink summaryKey="rewards.heldHow" detailKey="rewards.heldWhy" contextId="rewards-held-title" />}
+          </div>
           {heldBlock}
-          {h && h.held > 0n && <WhyLink summaryKey="rewards.heldHow" detailKey="rewards.heldWhy" />}
         </>
       )}
       {/* Always mounted: a held claim still open (or just finished) stays on

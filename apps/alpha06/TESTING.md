@@ -1,0 +1,153 @@
+# Alpha06 regression guide
+
+Run from apps/alpha06 with the workspace dependencies installed and Node 22.18+ or 24. Keep fast checks independent of the network. For changes that move funds, also rehearse the real contract calls on a disposable fork. Use Base Sepolia for final verification of the current deployment and keeper.
+
+## Before a release
+
+Run `npm run test:release` on the exact candidate commit. It stops at the first failure in offline tests, the production build (including fork test type checking), or the combined Playwright and Anvil run. Record the commit, fork block and final “Fork restored” result. Missing Chromium, Anvil or archive access means the run is incomplete. Keep the remaining device and live service checks below as a separate sign-off.
+
+GitHub CI runs offline tests and builds on applicable PRs. Keep the heavier fork rehearsal local or on a trusted release runner with read-only archive access. Never supply an archive credential to untrusted PR code.
+
+For each feature, update the relevant row below in the same PR. Cover an expected outcome and a refusal or boundary. Put calculations and state transitions in offline tests, and add a fork scenario for changes to signatures, balances, permissions or contract calls. Verify the resulting positions or balances. Exercise the production UI in scripts/browser.mjs at a matching fork checkpoint. For external services, record the manual checks that remain.
+
+## Fast checks
+
+| Command | Journeys and expected behaviour | Release reference |
+|---|---|---|
+| `npm run test:markets` | Pair identity, rate filters, term boundaries, charts, APR depth, partial-fill minimums, compatible routes, fee arithmetic, atomic gas limits, instant eligibility and quote validation, stale order refresh | [Launch](https://github.com/vaipakam/vaipakam/blob/main/docs/ReleaseNotes/ReleaseNotes-2026-12-18.md), [order book](https://github.com/vaipakam/vaipakam/blob/main/docs/ReleaseNotes/unreleased/alpha06-order-book.md), [routing](https://github.com/vaipakam/vaipakam/blob/main/docs/ReleaseNotes/unreleased/alpha06-routing.md), [atomic execution](https://github.com/vaipakam/vaipakam/pull/4714) |
+| `npm run test:portfolio` | Loan actions, alerts, receipt ownership, partial and full payment paths, refinancing, vault balances, claims, withdrawal and collateral destinations | [Claim release](https://github.com/vaipakam/vaipakam/blob/main/docs/ReleaseNotes/ReleaseNotes-2026-12-19.md), [activity](https://github.com/vaipakam/vaipakam/pull/4703) |
+| `npm run test:access` | Terms, wallet delegation, delays, automation rules, keeper freshness and market worker failures | [Timing](https://github.com/vaipakam/vaipakam/pull/4707), [confirmations](https://github.com/vaipakam/vaipakam/pull/4704) |
+| `npm test && npm run build` | Every test file, TypeScript and the production bundle. Run before merge even if a focused command passes. | All releases |
+
+For every regression, add the smallest failing example under tests, then fix it. Add the file to a focused suite in package.json. The full command discovers new test files automatically.
+
+## Deterministic contract rehearsal
+
+Install Foundry Anvil on PATH (tested with 1.7.1). Supply BASE_SEPOLIA_RPC_URL through the process environment using a provider with historical state at block 73702120. Run `npm run test:anvil`. A cold run may take several minutes and consume archive RPC quota. This is an opt-in integration test. It needs no wallet keys, live keeper or indexer.
+
+The runner starts a loopback-only Anvil. Allow up to ten minutes per local RPC call on a cold fork. Individual upstream reads retain their 30-second deadline. Three temporary accounts sign the direct trading and recovery flows. The instant scenario uses two historical wallets and a mock feed owner impersonated locally. The archive relay only forwards chain reads. The application runs without its live indexer. Never send the impersonation calls to a shared node.
+
+| Fork journey | What must happen |
+|---|---|
+| Atomic borrowing | Two different lenders offer 100 mUSDC each at 5% and 5.5%. Check both signed legs in a single receipt, each order ID, principal, collateral and APR in Portfolio. |
+| Refinancing | Enable a rate cap, post a five-day request, sign the single-use payoff and fund it from the other lender. Check that the original closes and the replacement keeps principal and collateral at 4.5%. |
+| Protected withdrawal | Sign and register a recovery proof. Enable the minimum delay and queue 10 mUSDC. The wallet stays unchanged until release. Early and repeated releases must fail. |
+| Instant borrowing | Restore the initial block. Reject mock mWETH and incompatible quotes. Create a 45% LTV rule against canonical WETH, opt in and borrow 100 mUSDC for three days at 5.5%. Check lender exposure and revoke instant access. |
+| Collateral top-up | Reserve 0.03 WETH and set a 1.4 trigger and 1.6 target. Check no action when healthy. Drop the local ETH price by 30%, run the instruction and reconcile the reserve debit against added collateral. Restore the branch before repayment. |
+| Reinvestment and repayment | Enable reinvestment. Repay 20 mUSDC and then the remainder. Call the keeper's roll function from a non-owner account. Verify returned principal in the lending balance, claim WETH to the borrower wallet and restore the fork. |
+
+Keep the pinned block when reproducing a regression. Add a separate fixture when a new deployment changes contracts. A fork cannot establish live indexing, cross-device notifications or ongoing keeper health.
+
+## Playwright on Anvil
+
+From this directory install Chromium once with `pnpm exec playwright install chromium`. The runner also accepts CHROMIUM_PATH or a system installation at /usr/bin/chromium. Use the same Anvil and archive setup as above. Run `npm run test:browser` for the production build and combined rehearsal, or `npm run test:release` to include offline regressions.
+
+Each browser journey starts in a fresh Chromium profile on a snapshot of the same fork. Playwright serves an isolated copy of dist at a test origin, fixes the UI clock to fork time and injects a wallet for one account. The wallet sends signatures, simulations and writes to Anvil. Only the runner can advance blocks. The market endpoint uses local fixtures including offers read from the fork. External requests are blocked. This lets us test missing index data and pending updates without a live service. The runner checks successful receipts, reads the resulting configuration, loan or balance back from the browser branch in scripts/verify.ts, checks for uncaught page errors and restores the snapshot even on failure.
+
+| Browser journey | Checks |
+|---|---|
+| welcome | Retry a failed feed, search, watch a market, switch theme, open mobile help, defer and accept terms, select Browser Wallet through ConnectKit, clear the account menu when the wallet disconnects, reconnect, then verify a silent refresh of the selected account with the same wallet authorization, wrong-network recovery and a disconnected reload. |
+| post, request | Reject an approval and retry a one-time offer. Check wallet refresh. Wait for market access. Fail the funding-window read and verify that confirmation stays unavailable and no transaction is sent. Recheck against the fork, verify the exact next UTC midnight in review, post a Due on request and verify the exclusive UTC cutoff and term on chain and cancel after the delay. |
+| atomic | Filter orders, open market tabs, refresh wallet orders, compare separate review with a 5.25% combined route and verify both loan IDs. |
+| createRule, rules, instant, returns | Reject 366 days, create a continuous rule, enable instant lending, reject a low APR cap on mobile, borrow at 5.5% and enable reinvestment. |
+| positions, lender | Check approvals, recovery setup screen, invalid reserve lookup, conversion and refinance screens, collateral protection, lender renewal, alerts and local confirmations with the indexer offline. |
+| reserves, limits | Reject excess deposits, fund and release a payment reserve, require an end date and confirm a refinance limit. |
+| backup, recovery | Reject the same account and an invalid proof. Sign as a backup, then register a valid proof from the fork setup as the owner. |
+| refinance | Reject an unknown request and fund the real replacement loan. |
+| repay, payoff, claim | Explore interest and collateral controls, pay part or all from the wallet, check activity and claim through the alert into the wallet. |
+| vault, release | Reject excess funds, queue a protected payout and confirm delivery after the delay. |
+
+To extend the suite, add a named visit in the fork rehearsal when its prerequisites are ready. Keep selectors tied to visible labels and scope them to the relevant order or loan. Assert an observable result after confirmation and check the expected write count. Add a branch check in scripts/verify.ts for the resulting chain state. Use a separate visit for mutually exclusive outcomes. No browser step should prepare state for a later one.
+
+## Live alert checks
+
+Compare the bell to Needs attention on both sides. Grant browser permission in an isolated profile, verify one generic notification for outstanding actions and none for an empty inbox. Compare My activity receipt blocks to the wallet RPC, including a terms-only wallet. Check /health/ingest and /keeper/steps on the indexer. Only a recent owner alert ledger scan indicates coverage. Browser notifications, subscription and actual remote delivery are separate checks.
+
+## Additional device and deployment checks
+
+Repeat critical flows with real wallet prompts, both themes and target devices. The browser harness does not run a wallet extension, real price service, keeper, notification delivery or production indexer.
+
+| Journey | Checks on desktop and mobile, light and dark |
+|---|---|
+| Access and protection | Connect each role, defer or accept terms, reconnect, switch wallets, verify delegation and exact unlock times. Exercise recovery and permanent locks only in a disposable setup. |
+| Markets | Compare Active and All pairs. Search WETH and mWETH separately. Change end date, select a rate, verify shared capacity is counted once and check history and empty states. |
+| Direct orders | Create each side, partially match and verify remainders. Compare separate review with all-or-nothing. Reject the second signature. Verify no debt opens and explain any remaining approval. |
+| Auto-lend | Check a funded rule with and without instant permission. Check expiry, a revoked or drained rule, paused network, stale prices and an ineligible pair. No automatic switch to a posted request. |
+| Borrowing | Compare the quoted vault and wallet split with the mined receipt. Check both portfolios, partial payment, payoff, reminders, claims and a queued withdrawal. Confirm action counts clear on resolution. |
+| Advanced | Preview conversion, refinancing payoff, reserves, payment instructions, top-ups and renewal from both roles. Confirm fees and permission boundaries. Verify recent keeper runs independently. |
+| Network failures | Disconnect during review, change chain, reject approval, delay the indexer and replace a transaction. Require a verified receipt before displaying success. |
+
+Record the branch, block, transaction links, observed amounts, remaining allowances and open positions. Never put credentials or authenticated RPC URLs in fixtures or logs.
+
+### Wallet picker regression checks
+
+- Build without a WalletConnect project ID. In a clean browser, open Connect wallet from the header and from an order review. Check the missing pairing notice, wallet setup help and dismissal without losing form inputs.
+- Build with an allowed project ID. Check WalletConnect on desktop and a mobile device. Pair on Base Sepolia and dismiss the picker without signing. Verify the active address and disconnect through the account menu.
+- With two extensions, select the one that does not own the default injected provider. Check Portfolio reads and review prompts on that provider. Change theme and reload. Verify the selected account returns without a prompt. Test late wallet discovery, a stalled provider and a late response after choosing another wallet. Lock or revoke access and reload. No other wallet should connect.
+- Switch accounts or leave Base Sepolia during review. The old review must disappear. Reject the network switch and verify retry and disconnect remain available. Return to Base Sepolia and verify a fresh read. Disconnect and reload to check that no previous account is displayed.
+- Start with two authorized extensions. Before choosing one, emit connect and account events from either extension. Stay disconnected. After choosing one, ignore the other extension's events but follow changes from the chosen wallet. Repeat after disconnect, including an extension announced after page load.
+- Add the Alpha06 origin as a custom Safe app. Verify the manifest and icon load and the official frame connects its Base Sepolia account without a phone prompt. Select the address and disconnect from the Safe wallet dialog. Verify the portfolio closes and a later event or reload cannot silently reconnect. Outside a Safe session the regular ConnectKit menu remains available.
+- In a Safe frame with storage blocked, verify the browser storage guidance appears before wallet initialization. With storage available, Connect wallet must request the host Safe account directly without showing a phone QR code. An unrelated parent must never supply a Safe account.
+
+### Safe receipts
+
+- The access suite checks indexed and legacy Safe execution events, wrong Safe or proposal, failed execution, reverted outer calls, direct injected receipts and activity reconciliation by chain hash.
+- The fork suite runs a disposable single-owner Safe 1.4.1 approval through the app sender. It checks the executed token allowance and receipt participants, then restores the snapshot. The provider emulates Safe Apps hash mapping. Live multisig coordination still needs an actual Safe.
+
+## Release approval
+
+The existing workspace CI runs the offline suite and production build. Alpha06 checks also compares the PR head to its merge base. UI or service changes must include TESTING.md and a changed or new regression case. Reviewers must check that the test actually exercises the changed journey. A file check cannot determine relevance.
+
+For a release, run **Actions → Alpha06 checks → Run workflow** on main. Configure the alpha06-release environment for protected main only and provide its read-only BASE_SEPOLIA_RPC_URL secret. Record the green commit from the workflow summary. Promote only that commit. Run again after any change. PR jobs never need archive secrets. Cloudflare automatic builds run independently, so use manual promotion for production to enforce this process.
+
+Date discovery checks grouped direct amounts, expiry and self exclusion in planning.test.ts. Check the UTC countdown, an expired borrower draft, funding shortfall and keyboard focus return in review.
+
+Claims tests cover payout totals, unavailable estimates, collected positions and account-local destination preferences. Verify a protected queue and a separate review for remaining positions beyond eight.
+
+Reserve scenarios exercise empty, partial, full and disabled protection in rules.test.ts. Check the automation action clears after funding in actions.test.ts. Review deposits separately from free vault collateral.
+
+### Release candidate checks
+
+- Verify grouping by UTC maturity and saved calendar events with different times on the same day. Compare each entry against its loan. Calendar files are snapshots.
+- Test the reserve history filter with a multi-event receipt and load another page. Verify that a settled lender sees the estimated amount before reviewing a claim.
+- The browser rehearsal checks the cutoff and the individual claim estimate, including the destination control. The release workflow publishes a verification record only after a successful main-branch rehearsal. Confirm its commit against the proposed deployment. A test-site build alone does not qualify for promotion.
+
+On a disposable fork advance past the funding cutoff and open Renew remaining request. Verify only the unfilled amount carries over and the new order is disabled. Verify the shared reserve shortfall prefill moves no tokens. A 10% price illustration must omit unavailable or sentinel health readings.
+Change the batch selection after remembering Withdraw. Verify that the destination and checkbox match a freshly opened batch. Without storage, changing positions resets to the vault and clears collateral inputs.
+
+### Order recovery and settlement
+
+- Check both sides against the live opening bounds before approval. Reject insufficient collateral without submitting a transaction. For an unavailable amount, suggest only a smaller offer within all other limits. Review the exact offer separately or retain the original request.
+- Verify numbered wallet prompts, single-step vault payments and held lender payouts after partial repayment. Reject mismatched tokens or already collected payments. Clear all claim selections and verify the count and checked rows reset.
+- Close an unfinished wallet picker. If the connector is still waiting, cancel and reload. Verify no connection or signature is restored for a canceled attempt. For a completed connection, resume a selected order only on the original page after terms verification and recheck it before signing.
+
+### Header branding
+
+The welcome journey checks that the Vaipakam markets link loads the correct wordmark in both themes and switches to the matching shield when the wallet controls leave less than 120 pixels, including at a fixed viewport width. A broken image or the wrong theme fails the check. The wallet manifest keeps its existing public icon path.
+
+Check the bell, help and theme icon centers on desktop and mobile, including a wallet with an active claim badge. The count must not displace the bell.
+
+### Mobile market and portfolio controls
+
+Check the calendar in each theme, including the month boundary, disabled past dates, and the selected UTC day. Cancel APR grouping without changing the interval, then select a new interval. On mobile, confirm both lookup headings retain rounded top corners when opened and the keeper status rows fit with inset spacing. Check all six loan history fields at phone widths without horizontal scrolling.
+
+The browser suite checks populated market history at 320 and 390 pixels in opposite themes. It verifies that each row shows six fields, older loans retain unknown opening terms, and neither the cells nor their container overflow.
+
+### Borrowing repayments
+
+On the fork, gather two direct loans under one borrowing. Check that cancel submits nothing, only one reminder appears and both loan statuses change after one approval and one strict repayment. Keep different borrowings separate. Incomplete membership must preserve individual loan controls. Verify that missing payoff data is never shown as zero.
+
+### Direct routing
+
+Check all single and two-order matches even beyond 512 offers. For triples compare the 512 lowest estimated costs per unit. Exercise term-dependent fees, duplicate amounts, tight collateral and ties. Confirm the total is exact or show a refusal, never a silent partial amount.
+
+### Protocol integration gates
+
+Keep new permissions off until a reviewed deployment and fork coverage exist. In addition to the routing and group checks above, require these scenarios before enabling each integration.
+
+| Journey | Expected success | Boundary or refusal |
+| --- | --- | --- |
+| Due by | Fund on two UTC days and recompute each whole-day term | Refuse a fill with less than one eligible day or after funding closes |
+| Flexible lender | Fill a shorter term at the signed minimum rate | Refuse a lower rate, an excessive term or missing consent |
+| Claim to vault | Opt in independently for each side, settle to the current eligible holder's vault after full repayment | Reject partial payoff, ownership change, revocation, duplicate or arbitrary destination |
+| Reserve refill | Apply the smallest permitted transfer from free funds and verify reserve increase | Enforce cooldown, rolling budget, owner floor, expiry, recovery lock and competing vault commitments |

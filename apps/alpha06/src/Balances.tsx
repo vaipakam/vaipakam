@@ -1,0 +1,284 @@
+import { useWalletProvider } from './walletContext.ts'
+import { totals } from './claimPlan.ts'
+import type { Holding } from './protocol.ts'
+import { localTime } from './waitTime.ts'
+import { Slider } from './Slider.tsx'
+import { useEffect, useState } from 'react'
+import { Wallet, ArrowUpRight } from 'lucide-react'
+import type { Address, Hex } from 'viem'
+import { balances, estimate, move, type Funds } from './funds.ts'
+import { exact, parse, compactBalance } from './model.ts'
+import { explorer } from './protocol.ts'
+import { Dialog, Token } from './ui.tsx'
+
+export function Balances({
+  account,
+  refresh,
+  changed,
+  loans,
+}: {
+  loans?: Holding[]
+  account: Address
+  refresh: string
+  changed: () => void
+}) {
+  const selectedProvider = useWalletProvider()
+  const positions = loans?.filter((l) => l.status === 1 && l.pending !== false)
+  const unclaimed = positions?.every((l) => l.credits !== undefined)
+    ? totals(positions.flatMap((l) => l.credits!))
+    : undefined
+  const [precise, toggle] = useState(false)
+  useEffect(() => {
+    if (location.hash === '#/portfolio/funds') {
+      const heading = document.getElementById('vault-funds')
+      heading?.focus()
+      heading?.scrollIntoView()
+    }
+  }, [location.hash])
+  const format = precise ? exact : compactBalance
+  const [data, set] = useState<Awaited<ReturnType<typeof balances>>>(),
+    [error, fail] = useState(false),
+    [choice, choose] = useState<Funds>()
+  useEffect(() => {
+    let live = true
+    set(undefined)
+    fail(false)
+    balances(account, selectedProvider!)
+      .then((v) => {
+        if (live) set(v)
+      })
+      .catch(() => {
+        if (live) fail(true)
+      })
+    return () => {
+      live = false
+    }
+  }, [account, refresh, selectedProvider])
+  return (
+    <>
+      <div className="between section">
+        <h2 id="vault-funds" tabIndex={-1}>
+          <Wallet /> Your funds
+        </h2>
+        <button aria-pressed={precise} onClick={() => toggle(!precise)}>
+          {precise ? 'Short amounts' : 'Exact amounts'}
+        </button>
+      </div>
+      <p>
+        Loan proceeds, claims and refunds go to your vault. Available funds exclude collateral, reserved funds and
+        pending payouts. Reserved shows the rest of the tracked vault balance. Unclaimed amounts are estimates for
+        repaid positions and may overlap reserves. Do not add them together.
+      </p>
+      {error ? (
+        <p role="alert">Could not read balances. Check Base Sepolia and refresh.</p>
+      ) : !data ? (
+        <p role="status">Refreshing balances and pending payouts…</p>
+      ) : (
+        <>
+          <small role="status">
+            As of {new Date(Number(data.timestamp) * 1000).toLocaleString()} · Refresh portfolio for current balances
+            and release times.
+          </small>
+          <section className="funds">
+            {data.tokens.map(({ coin, wallet, free, reserved }) => (
+              <article className="panel pad" key={coin}>
+                <div className="between">
+                  <strong>
+                    <Token coin={coin} /> {coin}
+                  </strong>
+                  <button
+                    className={free ? 'primary' : ''}
+                    disabled={!free}
+                    onClick={() => choose({ account, provider: data.provider, coin, amount: free })}
+                  >
+                    Withdraw <ArrowUpRight />
+                  </button>
+                </div>
+                <dl>
+                  <div>
+                    <dt>Available in vault</dt>
+                    <dd>{format(free)}</dd>
+                  </div>
+                  <div>
+                    <dt>Reserved in vault</dt>
+                    <dd>{reserved === undefined ? 'Unavailable' : format(reserved)}</dd>
+                  </div>
+                  <div>
+                    <dt>Unclaimed · repaid loans</dt>
+                    <dd>{unclaimed ? format(unclaimed.find((t) => t.coin === coin)?.amount ?? 0n) : 'Unavailable'}</dd>
+                  </div>
+                  <div>
+                    <dt>In wallet</dt>
+                    <dd>{format(wallet)}</dd>
+                  </div>
+                </dl>
+              </article>
+            ))}
+          </section>
+          {!!(data.queue.length + data.other) && (
+            <>
+              <h2 className="section">Pending payouts</h2>
+              <section className="panel">
+                {data.queue.map((row) => (
+                  <div key={String(row.id)} className="between pad">
+                    <strong>
+                      #{String(row.id)} · {exact(row.amount)} {row.coin}
+                    </strong>
+                    <span>Earliest release · {localTime(row.releaseAt)}</span>
+                    <button
+                      disabled={row.releaseAt > data.timestamp}
+                      onClick={() => choose({ ...row, account, provider: data.provider })}
+                    >
+                      Review release
+                    </button>
+                  </div>
+                ))}
+                {!!data.other && (
+                  <p className="pad">{data.other} other payouts use unsupported assets or destinations.</p>
+                )}
+              </section>
+            </>
+          )}
+        </>
+      )}
+      {choice && (
+        <Transfer
+          funds={choice}
+          close={() => {
+            choose(undefined)
+            changed()
+          }}
+        />
+      )}
+    </>
+  )
+}
+export function Transfer({ funds, close, preview }: { funds: Funds; close: () => void; preview?: bigint }) {
+  const { account, coin, id, amount: max } = funds,
+    release = id !== undefined
+  const [input, set] = useState(release || preview !== undefined ? exact(max) : ''),
+    [expected, review] = useState<bigint | undefined>(preview),
+    [busy, wait] = useState(false),
+    [msg, status] = useState(''),
+    [hash, track] = useState<Hex>()
+  const amount = parse(input),
+    invalid = !amount || amount > max
+  async function run() {
+    if (invalid || busy || hash) return
+    wait(true)
+    status('Checking availability…')
+    let submitted = false
+    try {
+      if (expected === undefined) {
+        review(await estimate({ ...funds, amount }))
+        status('')
+      } else {
+        status(
+          await move({ ...funds, amount }, expected, (message, h) => {
+            status(message)
+            if (h) {
+              submitted = true
+              track(h)
+            }
+          }),
+        )
+      }
+    } catch {
+      review(undefined)
+      status(
+        submitted
+          ? 'Confirmation unavailable. Check the receipt before trying again.'
+          : 'Unable to continue. Check your wallet, balance, network and any payout restrictions or required signatures.',
+      )
+    } finally {
+      wait(false)
+    }
+  }
+  return (
+    <Dialog title={(release ? 'Release ' : 'Withdraw ') + coin} close={busy ? undefined : close}>
+      {!hash && (
+        <>
+          {expected === undefined && !release ? (
+            <>
+              <p>
+                {preview === undefined ? 'Available' : 'From this claim'} · {exact(max)} {coin}
+              </p>
+              <label htmlFor="withdraw">Amount to withdraw</label>
+              <div className="input">
+                <input
+                  id="withdraw"
+                  inputMode="decimal"
+                  value={input}
+                  disabled={busy}
+                  placeholder="0.00"
+                  onChange={(e) => {
+                    set(e.target.value)
+                    status('')
+                  }}
+                />
+                <button disabled={busy} onClick={() => set(exact(max))}>
+                  Max
+                </button>
+              </div>
+              <Slider
+                label={coin + ' available'}
+                value={input}
+                set={(v) => {
+                  set(v)
+                  status('')
+                }}
+                max={max}
+                disabled={busy}
+              />
+              {input && invalid && (
+                <p role="alert">Enter a positive amount within your available balance, up to 18 decimals.</p>
+              )}
+            </>
+          ) : (
+            <p>
+              {release ? 'Queued' : 'Requested'} · {exact(amount)} {coin}
+            </p>
+          )}
+          <p className="destination">
+            Requested wallet · Base Sepolia
+            <br />
+            {account}
+          </p>
+          {expected !== undefined && (
+            <>
+              <p>
+                {expected
+                  ? 'Expected now · ' + exact(expected) + ' ' + coin
+                  : 'Expected to queue. Return here to release after the delay.'}
+              </p>
+              {release && <p>The amount may increase up to the queued balance as withdrawal limits reset.</p>}
+              <p>
+                Limits and protection can delay payment. A release may be partial. If an emergency exit opens, the
+                protocol may direct funds to a recovery address.
+              </p>
+              <button disabled={busy} onClick={() => review(undefined)}>
+                Back
+              </button>{' '}
+            </>
+          )}
+          <button className="primary" disabled={busy || invalid} onClick={run}>
+            {expected === undefined ? 'Check and review' : release ? 'Confirm release' : 'Confirm withdrawal'}
+          </button>
+        </>
+      )}
+      <p className="destination" role="status">
+        {msg}
+      </p>
+      {hash && (
+        <div className="between">
+          <a target="_blank" rel="noreferrer" href={explorer + '/tx/' + hash}>
+            View transaction
+          </a>
+          <button disabled={busy} onClick={close}>
+            Done
+          </button>
+        </div>
+      )}
+    </Dialog>
+  )
+}

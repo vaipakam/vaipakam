@@ -1,3 +1,4 @@
+import { AddressActions } from '../../shared/address/AddressActions';
 import type { ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { getDeployment } from '@vaipakam/contracts/deployments';
@@ -16,8 +17,9 @@ import { useCopy, type CopyKey } from '../../shared/copy/useCopy';
 import { WhyLink } from '../../shared/help/WhyLink';
 import { useChainRead, useScreenChain, type ChainRead } from '../../shared/reads/chainRead';
 import { assetName, tokenAmount, type TokenMetaMap } from '../../shared/reads/tokens';
+import { DisclosureCard } from '../../shared/ui/DisclosureCard';
 import { FormField } from '../../shared/ui/FormField';
-import { formatAge, formatBps, formatFigureText, formatUtc, shortAddress } from '../../shared/ui/format';
+import { formatAge, formatBps, formatFigureText, formatUtc } from '../../shared/ui/format';
 import { Notice } from '../../shared/ui/Notice';
 import { useNow } from '../../shared/ui/useNow';
 import { VpfiToken } from './VpfiToken';
@@ -78,7 +80,6 @@ export function AnalyticsView({
   return (
     <main className="page analytics" aria-labelledby="analytics-title">
       <h1 id="analytics-title">{text('analytics.title')}</h1>
-      <p className="tier-a">{format('analytics.intro', { chain: chain.name })}</p>
       <FormField label={text('analytics.network')}>
         {({ id }) => (
           <select id={id} value={chain.chainId} onChange={(e) => onPick(Number(e.target.value))} data-testid="analytics-network">
@@ -176,18 +177,15 @@ function Figures({ chain, f, rereadError, nowSec }: { chain: SupportedChain; f: 
           ? format('analytics.since', { block: String(chain.deployBlock), time: formatUtc(f.deployedAt.value) })
           : format('analytics.sinceUnread', { reason: f.deployedAt.reason })}
       </p>
-      <p className="tier-b">
-        {format('analytics.source', { address: shortAddress(chain.diamondAddress) })}{' '}
-        <a href={`${chain.blockExplorer}/address/${chain.diamondAddress}`} target="_blank" rel="noreferrer">
-          {text('analytics.explorer')}
-        </a>{' '}
-        {text('analytics.noIndexer')}
+      <p className="tier-b" data-testid="analytics-source">
+        <span id="analytics-source">{text('analytics.source')}</span>{' '}
+        <AddressActions address={chain.diamondAddress} explorer={chain.blockExplorer} />{' '}
+        <WhyLink summaryKey="analytics.whySummary" detailKey="analytics.why" contextId="analytics-source" />
       </p>
       <PauseNotice chain={chain} f={f} />
-      <WhyLink summaryKey="analytics.whySummary" detailKey="analytics.why" />
       <Activity f={f} />
       <OpenLoans f={f} />
-      <Lifetime f={f} />
+      <Lifetime chain={chain} f={f} />
       <FeesAndTreasury chain={chain} f={f} />
       <VpfiToken chain={chain} vpfi={f.vpfi} />
     </>
@@ -277,42 +275,51 @@ function OpenLoans({ f }: { f: ProtocolFigures }) {
   );
 }
 
-function Lifetime({ f }: { f: ProtocolFigures }) {
+function Lifetime({ chain, f }: { chain: SupportedChain; f: ProtocolFigures }) {
   const { text, format } = useCopy();
   const unread = useUnread();
   const { unit, value } = useUnit(f);
   const s = f.stats.ok ? f.stats.value : null;
   const a = f.assets.ok ? f.assets.value : null;
+  const assetRows = a !== null && a.rows.length > 0 ? (
+    <ul className="rows analytics-assets" data-testid="analytics-assets">
+      {a.rows.map((r) => <AssetCard key={r.asset} explorer={chain.blockExplorer} r={r} meta={a.meta} value={value} />)}
+    </ul>
+  ) : null;
+  const collapseAssets = a?.rows.every((row) =>
+    row.lentValue.kind === 'value' && (row.interestPaid === 0n || row.interestValue.kind === 'value'),
+  );
   return (
-    <section aria-labelledby="analytics-lifetime">
-      <h2 id="analytics-lifetime">{text('analytics.lifetimeTitle')}</h2>
-      <p className="tier-a">{format('analytics.lifetimeValuedNow', { unit })}</p>
-      <dl className="facts" data-testid="analytics-lifetime">
-        <Row label={text('analytics.lifetimeLent')} testId="analytics-lifetime-lent">
-          {s ? value(s.volumeLent) : unread(f.stats)}
-        </Row>
-        <Row label={text('analytics.lifetimeInterest')} testId="analytics-lifetime-interest">
-          {s ? value(s.interestPaid) : unread(f.stats)}
-        </Row>
-      </dl>
-      {s && a && <Parts rows={a.rows} meta={a.meta} lent={s.volumeLent} interest={s.interestPaid} />}
-      <p className="tier-a">{text('analytics.inKind')}</p>
-      {a === null ? (
-        <Notice tone="warn" tier="A">
-          {format('analytics.assetsUnread', { reason: f.assets.ok ? '' : f.assets.reason })}
-        </Notice>
-      ) : a.rows.length === 0 ? (
-        <p className="tier-b" data-testid="analytics-no-assets">
-          {text('analytics.noAssets')}
-        </p>
-      ) : (
-        <ul className="rows analytics-assets" data-testid="analytics-assets">
-          {a.rows.map((r) => (
-            <AssetCard key={r.asset} r={r} meta={a.meta} value={value} />
-          ))}
-        </ul>
+    <>
+      <section aria-labelledby="analytics-lifetime">
+        <h2 id="analytics-lifetime">{text('analytics.lifetimeTitle')}</h2>
+        <p className="tier-a">{format('analytics.lifetimeValuedNow', { unit })}</p>
+        <dl className="facts" data-testid="analytics-lifetime">
+          <Row label={text('analytics.lifetimeLent')} testId="analytics-lifetime-lent">
+            {s ? value(s.volumeLent) : unread(f.stats)}
+          </Row>
+          <Row label={text('analytics.lifetimeInterest')} testId="analytics-lifetime-interest">
+            {s ? value(s.interestPaid) : unread(f.stats)}
+          </Row>
+        </dl>
+        {s && a && <Parts rows={a.rows} meta={a.meta} lent={s.volumeLent} interest={s.interestPaid} />}
+        <p className="tier-a">{text('analytics.inKind')}</p>
+        {a === null ? (
+          <Notice tone="warn" tier="A">
+            {format('analytics.assetsUnread', { reason: f.assets.ok ? '' : f.assets.reason })}
+          </Notice>
+        ) : a.rows.length === 0 ? (
+          <p className="tier-b" data-testid="analytics-no-assets">
+            {text('analytics.noAssets')}
+          </p>
+        ) : null}
+      </section>
+      {assetRows && (
+        collapseAssets
+          ? <DisclosureCard id="analytics-asset-breakdown" title={text('analytics.assetBreakdown')}>{assetRows}</DisclosureCard>
+          : assetRows
       )}
-    </section>
+    </>
   );
 }
 
@@ -343,7 +350,7 @@ function Parts({ rows, meta, lent, interest }: { rows: readonly AssetLifetime[];
   );
 }
 
-function AssetCard({ r, meta, value }: { r: AssetLifetime; meta: TokenMetaMap; value: (v: bigint) => string }) {
+function AssetCard({ explorer, r, meta, value }: { explorer: string; r: AssetLifetime; meta: TokenMetaMap; value: (v: bigint) => string }) {
   const { text, format } = useCopy();
   const valued = (v: AssetValue) =>
     v.kind === 'value' ? value(v.value) : v.kind === 'refused' ? text('analytics.assetRefused') : format('analytics.unread', { reason: v.reason });
@@ -358,7 +365,7 @@ function AssetCard({ r, meta, value }: { r: AssetLifetime; meta: TokenMetaMap; v
         <Row label={text('analytics.assetInterest')}>{tokenAmount(r.interestPaid, r.asset, meta, format)}</Row>
         <Row label={text('analytics.assetInterestValue')}>{r.interestPaid === 0n ? text('analytics.nothingPaid') : valued(r.interestValue)}</Row>
       </dl>
-      <p className="tier-b analytics-address">{r.asset}</p>
+      <p className="tier-b"><AddressActions address={r.asset} explorer={explorer} token /></p>
     </li>
   );
 }
@@ -371,11 +378,7 @@ function FeesAndTreasury({ chain, f }: { chain: SupportedChain; f: ProtocolFigur
   const t = f.treasury.ok ? f.treasury.value : null;
   const custody = f.custody.ok ? f.custody.value : null;
   const record = (getDeployment(chain.chainId) as { treasury?: string } | undefined)?.treasury ?? null;
-  const link = (address: Hex) => (
-    <a href={`${chain.blockExplorer}/address/${address}`} target="_blank" rel="noreferrer">
-      {address}
-    </a>
-  );
+  const link = (address: Hex) => <AddressActions address={address} explorer={chain.blockExplorer} full />;
   return (
     <section aria-labelledby="analytics-fees">
       <h2 id="analytics-fees">{text('analytics.feesTitle')}</h2>

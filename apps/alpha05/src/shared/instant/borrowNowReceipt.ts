@@ -9,7 +9,7 @@ import type { CopyAccess } from '../copy/useCopy';
 import { figured, textValue, type Receipt, type ReceiptRow, type ReceiptText } from '../receipt/types';
 import { assetName, exactTokenAmount, tokenAmount, type TokenMetaMap } from '../reads/tokens';
 import { loanRiskKey } from '../risk/keyRisks';
-import { formatBps } from '../ui/format';
+import { formatBps, formatUtc } from '../ui/format';
 import { lifFeeOf, lifRateText } from '../offers/initiationFee';
 import { interestAtDue } from '../offers/model';
 import { allInRow } from '../offers/allInRow';
@@ -23,7 +23,7 @@ export function borrowNowBlocker(r: BorrowNowReview, meta: TokenMetaMap | null, 
   const s = r.state;
   switch (s.kind) {
     case 'plan':
-      return null;
+      return r.terms.fullOnly && s.plan.total < r.terms.amount ? text('borrowNow.shortFill') : null;
     case 'market-off':
       return text('borrowNow.stateMarketOff');
     case 'no-source':
@@ -115,7 +115,7 @@ export function borrowNowReceipt(r: BorrowNowReview, diamond: Hex, meta: TokenMe
     // the call can then lock up to all the collateral offered.
     rows.push({ label: text('borrowNow.rowLocked'), value: { kind: 'amount', asset: t.collateral, amount: plan.collateralLocked }, binding: false });
     rows.push({ label: text('borrowNow.rowLockedMost'), value: { kind: 'amount', asset: t.collateral, amount: t.collateralOffered }, binding: true });
-    if (coverage(plan, t.amount) === 'part') {
+    if (!t.fullOnly && t.dueBy === undefined && coverage(plan, t.amount) === 'part') {
       const rest = restOf(t, plan);
       rows.push({
         label: text('borrowNow.rowRest'),
@@ -145,6 +145,9 @@ export function borrowNowReceipt(r: BorrowNowReview, diamond: Hex, meta: TokenMe
     { label: text('borrowNow.rowPartial'), value: { kind: 'text', text: text(t.allowsPartialRepay ? 'borrowNow.partialYes' : 'borrowNow.partialNo') }, binding: true },
   );
 
+  if (t.dueBy !== undefined) rows.push({ label: text('borrowNow.byDate'), value: { kind: 'text', text: formatUtc(t.dueBy) }, binding: true });
+  if (t.fullOnly) rows.push({ label: text('borrowNow.fullOnly'), value: { kind: 'amount', asset: t.lending, amount: t.amount }, binding: true });
+
   const consequences: ReceiptText[] = [
     text('borrowNow.loseBlock'),
     text('borrowNow.loseMore'),
@@ -159,7 +162,7 @@ export function borrowNowReceipt(r: BorrowNowReview, diamond: Hex, meta: TokenMe
     consequences,
     ifWrong: text(loanRiskKey('borrower', 'unknown')),
     sections,
-    prompts: r.approvalSteps + 1,
+    prompts: r.state.kind === 'needs-approval' ? r.approvalSteps : borrowNowBlocker(r, meta, copy) === null ? r.approvalSteps + 1 : 0,
     readAt: r.readAt,
   };
 }

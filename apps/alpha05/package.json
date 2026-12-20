@@ -29,6 +29,7 @@
     "connectkit": "^1.9.2",
     "i18next": "^26.0.8",
     "i18next-browser-languagedetector": "^8.2.1",
+    "lightweight-charts": "^5",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
     "react-i18next": "^17.0.4",

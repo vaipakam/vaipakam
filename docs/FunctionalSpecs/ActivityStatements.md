@@ -175,3 +175,14 @@ ranking, financial classification, or advice.
   records. The statement does not add money rows for those notices: the actual
   outflow is counted once from movement evidence. A governance keeper stop
   belongs to protocol administration, not each user's monetary history.
+
+## Measured receipts and repaying from a vault asset
+
+A repayment funded by selling a free vault asset records the asset sold
+and the measured proceeds as paired movements. The actual repayment appears
+on its usual rows. Surplus remains part of the proceeds and is not a second
+receipt. A lender leg identifies principal separately and distinguishes
+parked value from delivered value. Release of a parked payment is traced to
+its original purpose and reports the amount actually delivered, without
+counting the original booking twice. Seller and advance allocations remain
+distinct. Same-loan advances keep separate current and historical balances.

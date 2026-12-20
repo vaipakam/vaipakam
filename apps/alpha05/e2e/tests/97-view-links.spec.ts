@@ -38,7 +38,7 @@ test('a read-only link is made by signing, opens without a wallet on one network
   await controlAgent({ reset: true });
   const { page, account } = await launchWallet('lender');
   const me = account.address;
-  await page.goto('/settings');
+  await page.goto('/settings#settings-view-links');
   await connectWallet(page);
   const section = page.getByTestId('settings-view-links');
   await expect(section).toBeVisible({ timeout: 30_000 });

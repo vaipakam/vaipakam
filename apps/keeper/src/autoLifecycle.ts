@@ -73,6 +73,7 @@
  * switch read below.
  */
 
+import { reportScan } from './stepStatus';
 import {
   createPublicClient,
   http,
@@ -139,17 +140,17 @@ export async function readFundingVerdict(
   diamond: Address,
   loanId: bigint,
   holder: Address,
-): Promise<string | null> {
+): Promise<string | null | { unread: string }> {
   let out: readonly [Address, bigint, bigint, bigint, bigint];
   try {
     out = (await client.readContract({
       address: diamond,
-      abi: AUTO_LIFECYCLE_ABI,
+      abi: AUTO_LIFECYCLE_SETTINGS_ABI,
       functionName: 'getExtendFunding',
       args: [loanId, holder],
     })) as readonly [Address, bigint, bigint, bigint, bigint];
   } catch (err) {
-    return `funding unread — ${redactedError(err, { stack: false })}`;
+    return { unread: `funding unread — ${redactedError(err, { stack: false })}` };
   }
   return fundingVerdict({ asset: out[0], reserved: out[1], otherFree: out[2], chargeNow: out[3] });
 }
@@ -174,29 +175,40 @@ interface ExtendCaps {
 }
 
 export async function runAutoLifecycle(env: Env, tick: PassTick): Promise<void> {
-  if (!passIsArmed(env, 'autoLifecycle', 'AUTO_EXTEND_ENABLED')) return;
+  const armed = passIsArmed(env, 'autoLifecycle', 'AUTO_EXTEND_ENABLED');
   const chains = getChainConfigs(env);
   // Chains side by side, loans from a moving start (#2572 r5/r7, `runWindow.ts`).
   const run = runIndex(tick, 60_000);
   await Promise.all(
     chains.map(async (chain) => {
+      if (!chain.diamond) return;
+      const observedAt = Math.floor(Date.now() / 1000);
+      let scanned = false;
       try {
-        await processChain(env, chain, tick.deadlineMs, run);
+        scanned = armed && await processChain(env, chain, tick.deadlineMs, run);
       } catch (err) {
         console.error(
           `[keeper] autoLifecycle chain=${chain.id} failed:`,
           redactedError(err),
         );
+      } finally {
+        await reportScan(env.DB, chain.id, chain.diamond, 'extend', observedAt, scanned);
       }
     }),
   );
 }
 
-async function processChain(env: Env, chain: ChainConfig, deadlineMs: number, run: number): Promise<void> {
-  if (!chain.diamond) return;
+async function processChain(env: Env, chain: ChainConfig, deadlineMs: number, run: number): Promise<boolean> {
+  if (!chain.diamond) return false;
   const publicClient = createPublicClient({
     transport: http(chain.rpc),
   }) as PublicClient;
+
+  if (await publicClient.getChainId() !== chain.id) throw new Error('wrong RPC chain');
+  if (await publicClient.readContract({ address: chain.diamond as Address, abi: ADMIN_ABI, functionName: 'paused' })) {
+    console.log(`[keeper] autoLifecycle chain=${chain.id} skipped: platform paused`);
+    return false;
+  }
 
   // Admin kill switch.
   const adminEnabled = (await publicClient.readContract({
@@ -206,7 +218,7 @@ async function processChain(env: Env, chain: ChainConfig, deadlineMs: number, ru
   })) as boolean;
   if (!adminEnabled) {
     console.log(`[keeper] autoLifecycle chain=${chain.id} skipped: kill switch off`);
-    return;
+    return false;
   }
 
   // Enumerate active loans.
@@ -215,16 +227,17 @@ async function processChain(env: Env, chain: ChainConfig, deadlineMs: number, ru
     abi: METRICS_ABI,
     functionName: 'getActiveLoansCount',
   })) as bigint;
-  if (total === 0n) return;
+  if (total === 0n) return true;
 
   const ctx = buildKeeperContext(env, chain, publicClient, { notAfterMs: deadlineMs });
-  if (!ctx) return;
+  if (!ctx) return false;
 
   // Read a page, act on it, read the next (#2572 r5): the scan never spends
   // the window before the first extension. The walk starts at a loan that
   // moves each run (`pagedWalk`, #2572 r7), not at a page, so a run the
   // deadline stops partway through its first page does not leave that page's
   // tail unreached run after run.
+  let unread = 0;
   let scanned = 0;
   let submitted = 0;
   let stopped = false;
@@ -252,12 +265,16 @@ async function processChain(env: Env, chain: ChainConfig, deadlineMs: number, ru
         chain.diamond as Address,
         loanIdBig,
       );
-      if (fired) submitted++;
+      if (typeof fired === 'object') {
+        unread++;
+        console.warn(`[keeper] autoLifecycle loan=${loanIdBig} not evaluated: ${fired.unread}`);
+      } else if (fired) submitted++;
     }
   }
   console.log(
-    `[keeper] autoLifecycle chain=${chain.id} scanned=${scanned} extended=${submitted}`,
+    `[keeper] autoLifecycle chain=${chain.id} scanned=${scanned} unread=${unread} extended=${submitted}`,
   );
+  return scanned > 0 && unread === 0;
 }
 
 async function tryExtend(
@@ -265,7 +282,7 @@ async function tryExtend(
   wallet: import('viem').WalletClient,
   diamond: Address,
   loanIdBig: bigint,
-): Promise<boolean> {
+): Promise<boolean | { unread: string }> {
   // Read both-side caps. Each getter self-applies the staleness
   // fence: if the NFT transferred since the setter wrote the cap,
   // `enabled` is returned as `false` and we skip without firing.
@@ -296,6 +313,7 @@ async function tryExtend(
   })) as readonly [number, bigint, `0x${string}`];
   if (refusal !== '0x') {
     const outsideFirst = await readContractWindow(publicClient, diamond, loanIdBig, nowSec);
+    if (outsideFirst && typeof outsideFirst === 'object') return outsideFirst;
     console.log(
       `[keeper] autoLifecycle loan=${loanIdBig} not extended: ${outsideFirst ?? `refused (${refusal.slice(0, 10)})`}`,
     );
@@ -305,6 +323,7 @@ async function tryExtend(
   // #2738 — only inside the window. Read after the caps: most loans carry
   // no consent and never reach this read.
   const outside = await readContractWindow(publicClient, diamond, loanIdBig, nowSec);
+  if (outside && typeof outside === 'object') return outside;
   if (outside !== null) {
     console.log(`[keeper] autoLifecycle loan=${loanIdBig} not extended: ${outside}`);
     return false;
@@ -313,6 +332,7 @@ async function tryExtend(
   // #2814 — only a funded extension. The holder whose vault pays is the
   // borrower-cap setter: an enabled cap is one the current holder set.
   const unfunded = await readFundingVerdict(publicClient, diamond, loanIdBig, borrowerCaps.setter);
+  if (unfunded && typeof unfunded === 'object') return unfunded;
   if (unfunded !== null) {
     console.log(`[keeper] autoLifecycle loan=${loanIdBig} not extended: ${unfunded}`);
     return false;
@@ -372,7 +392,7 @@ export async function readContractWindow(
   diamond: Address,
   loanId: bigint,
   now: bigint,
-): Promise<string | null> {
+): Promise<string | null | { unread: string }> {
   let window: readonly [bigint, bigint];
   try {
     window = (await client.readContract({
@@ -383,7 +403,7 @@ export async function readContractWindow(
     })) as readonly [bigint, bigint];
   } catch (err) {
     if (revertErrorName(err) === 'LoanNotActive') return 'no longer active';
-    return `window unread — ${redactedError(err, { stack: false })}`;
+    return { unread: `window unread — ${redactedError(err, { stack: false })}` };
   }
   return contractWindowVerdict(window[0], window[1], now);
 }

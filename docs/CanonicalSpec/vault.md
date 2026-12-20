@@ -300,6 +300,35 @@ The amount is released at once into the holder's vault as free balance.
 
 - **Tests owed:** the defaults for a rule.
 
+### VLT-036 · rule
+
+**Who:** the holder of a position's token, and anyone it allows to run a collection.
+**When:** the holder allowed others to run one side's collection, and the loan was repaid.
+
+The holder, or the manager of its account, may allow anyone to run the collection of one side
+of one loan, only while the platform is not paused. It may withdraw that at any time.
+The allowance names the holder: it lapses when the token moves, and does not return with it.
+A collection run by another pays exactly what the holder's own would, into the holder's vault
+(VLT-033), and uses the allowance up. The caller names no recipient, sale or route, and is
+paid nothing. The record names the loan, the side, the holder paid and who ran it.
+(DPL owed: the switch that offers this, and its state at launch.)
+
+- **Tests owed:** the defaults for a rule, for each side, with the token moved away and back,
+  an allowance withdrawn in a pause and with the switch off, and a flagged caller and holder.
+
+### VLT-046 · refusal
+
+**Who:** anyone but the holder.
+**When:** they run a position's collection with no allowance in force (VLT-036), while its switch
+is off, or on a loan that was not repaid.
+
+The collection is refused, and nothing moves.
+A loan ended by a default, a liquidation or the fallback is collected only by its holder.
+
+- **Refused as:** no allowance in force, naming the loan and the side.
+- **Refused for:** anyone but holder.
+- **Tests owed:** the defaults for a refusal, with a loan ended by each of those three.
+
 ### VLT-037 · never
 
 **Who:** the vault's owner, and the platform.
@@ -908,6 +937,7 @@ A cell names the statement that decides it. "Open" means the condition does not 
 | The release of a queued payout | VLT-090, then VLT-091 | Open (PLT-051) | PLT-060 | PLT-060 | PLT-065 | Open (PLT-071) | Needs none, but a held withdrawal of an asset that has a price is released only on a price vouched for (VLT-057) | Open |
 | A release by the holder's own step | PLT-040 | Stated with the step, in its own domain | PLT-060 | The holder is the caller | PLT-065 | Open (PLT-071) | Stated with the step | Stated with the step |
 | A collection | PLT-040 | Open (PLT-051) | PLT-060 | The holder is the caller | PLT-065 | Open (PLT-071) | Needs no price | Open |
+| A collection run by another (VLT-036) | PLT-040 | Open (PLT-051) | PLT-060 | PLT-060 | PLT-065 | Open (PLT-071) | Needs no price | Open |
 | A payment for the other side, on a repayment | Open (PLT-041) | Open (PLT-051) | Open (PLT-061) | Held (PLT-062) | Never asks | Open (PLT-071) | Needs no price | Open (PLT-090) |
 | A payment for the other side, at a close-out by force | PLT-040 | Open (PLT-051) | Refused for a liquidation it starts (PLT-060). Open with no reward for a step of PLT-063 | Held (PLT-062) | Never asks | Open (PLT-071) | Not vouched for: refused (PLT-080). No price: handed over whole (VLT-018) | PLT-090 |
 | Any sale of an asset under a lien | PLT-040 | Open (PLT-051) | As its step | Held (PLT-062) | As its step | Open (PLT-071) | Not vouched for: refused (PLT-080). No price: nothing is sold (VLT-018) | Waits (PLT-090, PLT-080) |

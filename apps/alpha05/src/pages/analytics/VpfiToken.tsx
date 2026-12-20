@@ -1,3 +1,4 @@
+import { AddressActions } from '../../shared/address/AddressActions';
 import type { ReactNode } from 'react';
 import type { SupportedChain } from '../../chain/chains';
 import type { Figure } from '../../shared/analytics/figures';
@@ -94,9 +95,7 @@ function AddressRow({ chain, token, home }: { chain: SupportedChain; token: Hex;
   const { text } = useCopy();
   return (
     <Line label={`${chain.name} · ${text(home ? 'analytics.vpfi.homeTag' : 'analytics.vpfi.bridgedTag')}`}>
-      <a className="analytics-address" href={`${chain.blockExplorer}/token/${token}`} target="_blank" rel="noreferrer">
-        {token}
-      </a>
+      <AddressActions address={token} explorer={chain.blockExplorer} token full />
     </Line>
   );
 }
@@ -147,9 +146,7 @@ function TokenFacts({ chain, t, homeName, recorded }: { chain: SupportedChain; t
           {t.decimals.ok ? String(t.decimals.value) : unread(t.decimals)}
         </Line>
         <Line label={text('analytics.vpfi.address')}>
-          <a className="analytics-address" href={`${chain.blockExplorer}/token/${t.token}`} target="_blank" rel="noreferrer">
-            {t.token}
-          </a>
+          <AddressActions address={t.token} explorer={chain.blockExplorer} token full />
         </Line>
         <Line label={text(h ? 'analytics.vpfi.supply' : 'analytics.vpfi.localSupply')} testId="analytics-vpfi-supply">
           {amount(t.supply)}
