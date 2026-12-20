@@ -8,9 +8,11 @@ import { Dialog, Pages } from './ui.tsx'
 
 export function BorrowingCards({
   loans,
+  automate,
   time,
   select,
 }: {
+  automate: (l: Holding) => void
   loans: Holding[]
   time: bigint
   select: (l: Holding) => void
@@ -24,7 +26,7 @@ export function BorrowingCards({
         size={4}
         render={(rows) =>
           rows.map((g) => {
-            const { coin } = g.parts[0].pair
+            const { coin, pledge } = g.parts[0].pair
             return (
               <section className="panel pad borrowingCard" key={String(g.id)}>
                 <div className="between">
@@ -40,6 +42,13 @@ export function BorrowingCards({
                   {exact(g.principal)} {coin} principal ·{' '}
                   {g.apr === undefined ? 'APR unavailable' : pct(g.apr) + ' weighted APR'}
                 </p>
+                <p>Collateral · {exact(g.collateral)} {pledge}</p>
+                {g.reserve && (
+                  <p>
+                    Estimated reserve target · {exact(g.reserve.target)} {pledge} ·{' '}
+                    {g.reserve.gap ? 'Short by ' + exact(g.reserve.gap) + ' ' + pledge : 'Covered'}
+                  </p>
+                )}
                 <p>{g.next ? 'Next payment · ' + displayTime(g.next) : 'Next payment unavailable'}</p>
                 {g.parts.some((p) => !p.due || p.checkpoint === undefined) && (
                   <p>Some deadlines could not be checked. Review each loan.</p>
@@ -65,6 +74,9 @@ export function BorrowingCards({
                       Save next reminder
                     </a>
                   )}
+                  <button onClick={() => automate(g.parts[0])}>
+                    {g.reserve?.gap ? 'Review shortfall' : 'Manage protection'}
+                  </button>
                   {g.parts.length > 1 && (
                     <button className="primary" onClick={() => choose(g)}>
                       Repay all parts

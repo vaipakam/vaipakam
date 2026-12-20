@@ -177,6 +177,9 @@ test('verified borrowing has one earliest payment, independent health alerts and
   const c = { ...a, id: 17, borrowingId: 6n, payoff: undefined }
   const [first, second] = borrowings([a, b, c])
   assert.equal(first.principal, 400n)
+  assert.equal(first.collateral, 2n)
+  assert.equal(second.reserve, undefined)
+  assert.deepEqual(borrowings([{ ...a, reserveGroup: 5n, estimate: {target: 4n, gap: 2n} },b])[0].reserve, {target:4n,gap:2n})
   assert.equal(first.apr, 650)
   assert.equal(first.payoff, 413n)
   assert.equal(second.payoff, undefined)

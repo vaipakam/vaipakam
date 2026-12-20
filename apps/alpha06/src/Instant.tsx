@@ -248,6 +248,7 @@ function InstantReview({
   provider: AccessSnapshot['provider']
   close: () => void
 }) {
+  const [guide, guideGrouping] = useState(true)
   const [parts, offerGroup] = useState<ReturnType<typeof mixedParts>>()
   const [q, set] = useState<InstantQuote>(),
     [done, finish] = useState(false),
@@ -396,6 +397,12 @@ function InstantReview({
                     unusual rates shown above.
                   </label>
                 )}
+                {q.direct && q.fills.length === 2 && (
+                  <label className="check">
+                    <input type="checkbox" checked={guide} onChange={e => guideGrouping(e.target.checked)} />
+                    Guide me through grouping after borrowing. I’ll confirm that transaction separately.
+                  </label>
+                )}
                 <label className="check">
                   <input type="checkbox" checked={ok} onChange={(e) => agree(e.target.checked)} />I agree to the
                   loan terms and risks.
@@ -407,7 +414,7 @@ function InstantReview({
                   onClick={() =>
                     run(async () => {
                       const loan = await executeInstant(q, ack, report)
-                      offerGroup(mixedParts(loan.loans))
+                      if (guide) offerGroup(mixedParts(loan.loans))
                       finish(true)
                       report(
                         (loan.loans.length > 1
@@ -437,7 +444,7 @@ function InstantReview({
       {error && !done && <button type="button" onClick={close}>Back to routing options</button>}
       {done && parts && (
         <section>
-          <h3>Manage both loans together</h3>
+          <h3>Step 2 of 2 · Manage both loans together</h3>
           <p>
             Add loan #{String(parts.direct)} to borrowing #{String(parts.group)} with loan #
             {String(parts.auto)} for one due reminder and a single repayment option. You can still pay each
@@ -464,6 +471,7 @@ function InstantReview({
           >
             Group both loans
           </button>
+          <button type="button" disabled={busy} onClick={close}>Keep separate</button>
         </section>
       )}
       {!busy && !done && (!q || error) && (

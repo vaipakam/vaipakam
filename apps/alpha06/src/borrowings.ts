@@ -13,12 +13,13 @@ export function borrowings(loans: Holding[]) {
   return [...grouped]
     .map(([id, parts]) => {
       parts.sort((a, b) => Number((upcoming(a) || 2n ** 64n) - (upcoming(b) || 2n ** 64n)) || a.id - b.id)
-      const { amount: principal, apr: rounded } = summarize(parts)
+      const { amount: principal, collateral, apr: rounded } = summarize(parts)
       const apr = principal ? rounded : undefined
       const payoff = parts.every((l) => l.payoff && l.payoff > 0n)
         ? parts.reduce((s, l) => s + l.payoff!, 0n)
         : undefined
-      return { id, parts, principal, apr, payoff, next: upcoming(parts[0]) }
+      const summary = parts.find(l => l.reserveGroup === id)
+      return { id, parts, principal, collateral, reserve: summary?.estimate, apr, payoff, next: upcoming(parts[0]) }
     })
     .sort((a, b) => Number(a.next - b.next))
 }

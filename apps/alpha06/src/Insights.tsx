@@ -207,14 +207,14 @@ export function Alerts({
     </>
   )
 }
-export function Insights({ items, select }: { items: Snapshot; select: (l: Holding) => void }) {
+export function Insights({ items, select, automate }: { automate: (l: Holding) => void; items: Snapshot; select: (l: Holding) => void }) {
   const active = items.loans.filter((l) => outstanding(l.status))
   // The receipt refresh can close the final loan before its confirmation paints.
   // Keep the review mounted until dismissed even when its card disappears.
   return (
     <>
       {!!active.length && <h2 className="section">Open loans</h2>}
-      <BorrowingCards loans={active} time={items.time} select={select} />
+      <BorrowingCards automate={automate} loans={active} time={items.time} select={select} />
       {!!active.length && <LoanSummary active={active} items={items} />}
     </>
   )
