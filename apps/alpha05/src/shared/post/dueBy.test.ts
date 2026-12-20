@@ -77,7 +77,18 @@ describe('latestDue and postedDueDate', () => {
     if (!p.ok) throw new Error('expected a plan');
     const stored = { expiresAt: p.expiresAt, durationDays: BigInt(p.durationDays) };
     expect(latestDue(stored)).toBe(p.dueBy);
-    expect(postedDueDate(stored)).toBe('2027-03-10');
+    expect(postedDueDate(stored)).toEqual({ date: '2027-03-10', cutoff: p.dueBy, shifted: false });
+  });
+
+  it('reads a request posted in another time zone as the last day here that ends by its cutoff', () => {
+    // Posted where the day ends five hours before the reader's: its cutoff
+    // falls at 18:59:59 on the 10th here, so the 10th here would run past it.
+    const cutoff = at(2027, 3, 10, 23, 59, 59) - 5n * 3600n;
+    const stored = { expiresAt: cutoff - 9n * DAY, durationDays: 9n };
+    expect(postedDueDate(stored)).toEqual({ date: '2027-03-09', cutoff, shifted: true });
+    // Five hours later than the reader's: the 10th here ends before it.
+    const later = at(2027, 3, 10, 23, 59, 59) + 5n * 3600n;
+    expect(postedDueDate({ expiresAt: later - 9n * DAY, durationDays: 9n })).toEqual({ date: '2027-03-10', cutoff: later, shifted: true });
   });
 
   it('reads no date from a request with its own term and expiry, or one that never lapses', () => {
@@ -120,8 +131,20 @@ describe('dueByRepost', () => {
     const r = dueByRepost(lapsed, BORROWER, at(2027, 3, 2, 9), dec);
     expect(r).not.toBeNull();
     expect(r!.date).toBe('2027-03-10');
+    expect(r!.shifted).toBe(false);
     expect(r!.rest).toEqual({ amount: 750n, collateral: 1500n });
     expect(r!.input).toMatchObject({ amount: '750', collateral: '1500', rate: '7', termByDate: true, dueDate: '2027-03-10', fullTerm: false, allowsPartialRepay: true, customTerm: false });
+  });
+
+  it('keeps a partly filled request taking parts in the parts it allowed', () => {
+    const ranged = { ...lapsed, amount: 100n, amountMax: 1000n, amountFilled: 250n, collateralAmount: 200n, interestRateBps: 500n, fillMode: 0 };
+    const r = dueByRepost(ranged, BORROWER, at(2027, 3, 2, 9), dec);
+    expect(r!.input).toMatchObject({ ranged: true, amount: '100', amountMax: '750', collateral: '1500', collateralFloor: '200', rate: '7', rateOther: '5', fillMode: 'partial' });
+    // A rest smaller than the least part is one amount.
+    const small = dueByRepost({ ...ranged, amountFilled: 950n }, BORROWER, at(2027, 3, 2, 9), dec);
+    expect(small!.input).toMatchObject({ ranged: false, amount: '50' });
+    // All-or-none never had parts.
+    expect(dueByRepost({ ...ranged, fillMode: 1 }, BORROWER, at(2027, 3, 2, 9), dec)!.input.ranged).toBe(false);
   });
 
   it('is offered only to the creator', () => {

@@ -40,6 +40,11 @@ export function RepostRest({ offer, viewer, chainId, meta }: { offer: StoredOffe
   return (
     <div data-testid="offer-repost-rest">
       <p className="tier-a">{format('offerPage.repostNote', { amount: tokenAmount(repost.rest.amount, offer.lendingAsset, meta, format) })}</p>
+      {repost.shifted && (
+        <p className="tier-a" data-testid="offer-repost-zone">
+          {text('offerPage.repostZoneNote')}
+        </p>
+      )}
       {reviewOpen ? (
         <p className="tier-a" data-testid="offer-repost-review-open">
           {text('offerPage.repostReviewOpen')}

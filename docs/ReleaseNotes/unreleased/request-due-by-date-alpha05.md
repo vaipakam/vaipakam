@@ -6,6 +6,8 @@ The limitation is stated on the screen rather than hidden. Because the expiry fa
 
 The date is the reader's local calendar day, the same rule the instant borrow and Auto-lend dates use. A date with less than a whole day left, or one past the longest term open on the network, is refused by name rather than given a different term. No contract changes.
 
+A request due by a date is not offered the "take an open offer now" shortcut, because a direct take runs for the offer's own term and nothing on that route holds it to the date. Posting the rest keeps the amount range and smallest part a request allowed. A request is recognised as posted by date from any time zone; when the reader's zone differs from the poster's, the rest is due by the last day in the reader's zone that ends before the original cutoff, and the page says so.
+
 This is a bridge until the contract change that sets the term at each fill lands; it advances #4734.
 
 > Caveat: a request posted by date stays open for at most a day; the rest must be posted again each day until the date.

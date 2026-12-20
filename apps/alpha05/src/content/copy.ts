@@ -5544,6 +5544,9 @@ export const copy = {
     connectTake: B('Connect a wallet to take this offer.'),
     connectCleanUp: B('Connect a wallet to clean up this offer; what it returns goes to its creator.'),
     repostRest: B('Post the rest, due by {{date}}'),
+    repostZoneNote: A(
+      'This request was posted from another time zone. The rest is due by the last day here that ends before the original cutoff, so it ends a little earlier.',
+    ),
     repostReviewOpen: A('A request is already under review on the borrow page. Finish or close it there first, then post the rest from here.'),
     repostNote: A(
       'This request was posted due by a date and lapsed with {{amount}} not taken. Posting the rest opens a new request for the same date, with fewer days, and you review it first. Clean up this one to free what it still holds.',

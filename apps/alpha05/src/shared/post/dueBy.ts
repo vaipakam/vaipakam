@@ -85,17 +85,43 @@ export function latestDue(o: Pick<StoredOffer, 'expiresAt' | 'durationDays'>): b
   return o.expiresAt + o.durationDays * DAY;
 }
 
-/** The local date (`YYYY-MM-DD`) a request was posted "due by", or null when
- *  its latest due moment is not the last second of a local day (a request
- *  posted with a term and an expiry of its own). */
-export function postedDueDate(o: Pick<StoredOffer, 'expiresAt' | 'durationDays'>): string | null {
+/** Every time zone's offset is a whole number of quarter hours, so the last
+ *  second of a day anywhere falls one second before a quarter hour in UTC. */
+const QUARTER_HOUR = 900n;
+
+/**
+ * Whether a stored request was posted "due by" a date, and the date its
+ * rest may be posted for from this reader's clock.
+ *
+ * A request posted by date ends its window at the last second of a day in
+ * the poster's time zone; the stored request keeps no zone, so the test is
+ * the one every zone shares: the window ends one second before a quarter
+ * hour (a request posted with its own term and expiry lands there about one
+ * time in 900, and is then offered the same reviewed repost).
+ *
+ * The date returned is the latest day in the reader's zone that ends by the
+ * original cutoff, so a repost never runs past the date the borrower first
+ * chose. When the reader's zone differs from the poster's, that day ends
+ * earlier than the original cutoff and `shifted` says so.
+ */
+export function postedDueDate(o: Pick<StoredOffer, 'expiresAt' | 'durationDays'>): { date: string; cutoff: bigint; shifted: boolean } | null {
   const due = latestDue(o);
-  if (due === null) return null;
-  const d = new Date(Number(due) * 1000);
-  if (d.getHours() !== 23 || d.getMinutes() !== 59 || d.getSeconds() !== 59) return null;
+  if (due === null || due % QUARTER_HOUR !== QUARTER_HOUR - 1n) return null;
   const p = (n: number) => String(n).padStart(2, '0');
-  const date = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-  return dueByEnd(date) === due ? date : null;
+  const local = (secs: bigint) => {
+    const d = new Date(Number(secs) * 1000);
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  };
+  let date = local(due);
+  let end = dueByEnd(date);
+  if (end === null) return null;
+  // The reader's day holding the cutoff ends after it: take the day before.
+  if (end > due) {
+    date = local(end - DAY - 1n);
+    end = dueByEnd(date);
+    if (end === null || end > due) return null;
+  }
+  return { date, cutoff: due, shifted: end !== due };
 }
 
 /** What is left of a request: the amount no lender took and the collateral
@@ -111,11 +137,31 @@ export function requestRest(
   return { amount, collateral };
 }
 
+/**
+ * The amount range a partly filled request's rest keeps, or null when the
+ * rest is one amount. A request that took parts (not all-or-none) and had a
+ * range keeps its smallest part, capped at the rest, with the collateral for
+ * that part at the request's own floor ratio (rounded up), so lenders may
+ * still fill the rest in the parts the request allowed.
+ */
+function restRange(
+  o: Pick<StoredOffer, 'amount' | 'collateralAmount'>,
+  rest: bigint,
+  fillMode: (typeof FILL_MODES)[number],
+): { amount: bigint; collateralFloor: bigint } | null {
+  if (fillMode === 'aon' || o.amount === 0n || o.amount >= rest) return null;
+  return { amount: o.amount, collateralFloor: o.collateralAmount };
+}
+
 /** A lapsed request the creator may post the rest of, by the same date. */
 export interface DueByRepost {
-  /** The date the lapsed request was due by, and the new one is. */
+  /** The date the new request is due by, in the reader's zone. */
   date: string;
   dueBy: bigint;
+  /** The reader's zone differs from the one the request was posted in, so
+   *  the date is the last day here that ends by the original cutoff, which
+   *  ends earlier than that cutoff. */
+  shifted: boolean;
   rest: { amount: bigint; collateral: bigint };
   /** The request form, filled in: the rest, the same date and terms. The
    *  creator reviews it like any request before anything is posted. */
@@ -139,27 +185,38 @@ export function dueByRepost(
   if (viewer === null || o.creator.toLowerCase() !== viewer.toLowerCase()) return null;
   if (o.offerType === OFFER_TYPE_LENDER || o.assetType !== ASSET_ERC20 || o.collateralAssetType !== ASSET_ERC20) return null;
   if (o.refinanceTargetLoanId !== 0n) return null;
-  const date = postedDueDate(o);
+  const posted = postedDueDate(o);
   const rest = requestRest(o);
-  if (date === null || rest === null) return null;
-  const plan = dueByPlan(date, nowSeconds, Number.MAX_SAFE_INTEGER);
+  if (posted === null || rest === null) return null;
+  const plan = dueByPlan(posted.date, nowSeconds, Number.MAX_SAFE_INTEGER);
   if (!plan.ok) return null;
   const cadence = Number(o.periodicInterestCadence);
+  const fillMode = FILL_MODES[o.fillMode] ?? DEFAULT_INPUT.fillMode;
+  const range = restRange(o, rest.amount, fillMode);
   return {
-    date,
+    date: posted.date,
     dueBy: plan.dueBy,
+    shifted: posted.shifted,
     rest,
     input: {
       ...DEFAULT_INPUT,
-      amount: formatUnits(rest.amount, decimals.lending),
+      amount: formatUnits(range?.amount ?? rest.amount, decimals.lending),
       collateral: formatUnits(rest.collateral, decimals.collateral),
       // A request's rate is the most the borrower pays.
       rate: formatUnits(o.interestRateBpsMax, 2),
+      ...(range === null
+        ? {}
+        : {
+            ranged: true,
+            amountMax: formatUnits(rest.amount, decimals.lending),
+            collateralFloor: formatUnits(range.collateralFloor, decimals.collateral),
+            rateOther: o.interestRateBps === o.interestRateBpsMax ? '' : formatUnits(o.interestRateBps, 2),
+          }),
       termByDate: true,
-      dueDate: date,
+      dueDate: posted.date,
       fullTerm: o.useFullTermInterest,
       allowsPartialRepay: o.allowsPartialRepay,
-      fillMode: FILL_MODES[o.fillMode] ?? DEFAULT_INPUT.fillMode,
+      fillMode,
       cadence: isCadence(cadence) ? cadence : 0,
     },
   };
