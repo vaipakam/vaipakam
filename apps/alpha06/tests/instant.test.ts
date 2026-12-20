@@ -128,3 +128,11 @@ test('respect live principal minimum, remaining capacity and all-or-nothing rest
   assert.ok(withinPostedRange(whole, 100n))
   assert.equal(withinPostedRange({ ...whole, amountFilled: 1n }, 100n), false)
 })
+
+import { postedReady } from '../src/instantPlan.ts'
+test('refuse guarded, unknown and unaged offers before ranking and on refresh', () => {
+  assert.ok(postedReady(0, 10n, 5n, 15n))
+  assert.ok(postedReady(0, 0n, 5n, 1n))
+  assert.equal(postedReady(0, 10n, 5n, 14n), false)
+  for (const refusal of [1, 2, 3, 4, 5, 6, 7, 99]) assert.equal(postedReady(refusal, 0n, 5n, 15n), false)
+})

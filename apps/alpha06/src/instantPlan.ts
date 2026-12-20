@@ -147,3 +147,7 @@ export function withinPostedRange(
   if (amount <= 0n || amount < offer.amount || amount > offer.amountMax - offer.amountFilled) return false
   return offer.fillMode === 0 || (offer.fillMode === 1 && !offer.amountFilled && amount === offer.amount)
 }
+
+export function postedReady(refusal: number, setAt: bigint, age: bigint, now: bigint) {
+  return refusal === 0 && (setAt === 0n || setAt + age <= now)
+}

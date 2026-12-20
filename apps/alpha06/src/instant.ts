@@ -1,3 +1,4 @@
+import guards from '@vaipakam/contracts/abis/OfferPriceGuardFacet.json'
 import instant from '@vaipakam/contracts/abis/InstantMarketFacet.json'
 import views from '@vaipakam/contracts/abis/LenderIntentViewFacet.json'
 import intents from '@vaipakam/contracts/abis/LenderIntentFacet.json'
@@ -36,6 +37,7 @@ import {
   instantPlan,
   coversPostedCollateral,
   withinPostedRange,
+  postedReady,
   comparePlans,
   requiredValue,
   fullQuote,
@@ -49,6 +51,7 @@ import {
 
 const abi = [
   ...instant,
+  ...guards,
   ...views,
   ...intents,
   ...portfolioAbi,
@@ -230,7 +233,14 @@ async function eligible(s: Context, k: Key, t: Terms, source: Source, f: Fill) {
   const leg = { ...t, amount: f.amount, collateral: f.collateral }
   const fits = await collateralCheck(s, leg)
   if (source.offerId) {
-    const o = await s.read<Offer>('getOfferDetails', source.offerId)
+    // The sizing preview skips the maker guard and opening restrictions.
+    // Read the actual origination decision at the same block as the fill.
+    const [o, age, refusal, linked] = await Promise.all([
+      s.read<Offer & { termsSetAt: bigint }>('getOfferDetails', source.offerId),
+      s.read<bigint>('getMinTermsAgeSec'),
+      s.read<number>('previewOriginationRefusal', source.offerId, f.amount, 0n, source.owner, k.account, f.collateral),
+      s.read<bigint>('getOfferLinkedLoanId', source.offerId),
+    ])
     return (
       isAddressEqual(o.creator, source.owner) &&
       withinPostedRange(o, f.amount) &&
@@ -250,7 +260,8 @@ async function eligible(s: Context, k: Key, t: Terms, source: Source, f: Fill) {
       !o.allowsPrepayListing &&
       !o.refinanceTargetLoanId &&
       (!o.expiresAt || o.expiresAt > s.block.timestamp) &&
-      !(await s.read<bigint>('getOfferLinkedLoanId', source.offerId))
+      !linked &&
+      postedReady(refusal, o.termsSetAt, age, s.block.timestamp)
     )
   }
   const rule = await s.read<{ maxInitLtvBps: number }>(
