@@ -1,5 +1,5 @@
 import { parseAbi, toFunctionSelector, zeroAddress } from 'viem'
-import { clients, diamond, type Position } from './protocol.ts'
+import type { Position } from './protocol.ts'
 
 const abi = parseAbi([
   'function facetAddress(bytes4) view returns (address)',
@@ -19,6 +19,7 @@ export function claimReason(installed?: boolean, enabled?: boolean, consent?: bo
 // Read only. A permission is not evidence of a keeper attempt or settlement.
 export async function claimStatus(p: Position) {
   try {
+    const { clients, diamond } = await import('./protocol.ts')
     const {client, guard, latest} = clients(p.provider,p.account)
     await guard()
     const {number:blockNumber} = await latest()
