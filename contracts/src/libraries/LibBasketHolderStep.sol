@@ -205,14 +205,57 @@ library LibBasketHolderStep {
                 Math.Rounding.Ceil
             );
             need = Math.max(need, leastPartial(loan));
-            (LibPartialSwapPlan.Refusal why,,) = LibPartialSwapPlan.plan(loan, need);
-            if (why == LibPartialSwapPlan.Refusal.None) return (need, hf, "");
+            // The closed form is continuous; the sale and the booking round
+            // in whole units. Check the rounded figures and raise the need
+            // until they reach the target (Codex #4820 r1).
+            for (uint256 i; i < MAX_NEED_STEPS; ++i) {
+                (bool ok, uint256 hfAt) = _reachesAt(loan, need, target, tolBps);
+                if (ok) return (need, hf, "");
+                if (hfAt == 0) break;
+                need += Math.mulDiv(need, target - hfAt, target, Math.Rounding.Ceil) + 1;
+            }
         }
         return (
             0,
             hf,
             abi.encodeWithSelector(IBasketSaleEvents.BasketExitTargetUnreachable.selector, loan.id, hf, target)
         );
+    }
+
+    /// @dev How many times {reduceNeed} raises a rounded need before it
+    ///      refuses: each step closes the shortfall it measured, so one or
+    ///      two suffice outside the coarsest lending units.
+    uint256 private constant MAX_NEED_STEPS = 4;
+
+    /// @dev Whether a reduce sized at `need` reaches `target` with the
+    ///      figures the run books: the holder's plan sells each leg to its
+    ///      rounded amount and is paid at least the summed floors, which the
+    ///      partial booking applies (interest first, then principal). The
+    ///      health is read at the legs left and the principal left, the
+    ///      interest restarting at zero. `hfAt` is zero when the need is not
+    ///      a partial repayment the rule admits or the legs cannot raise it.
+    function _reachesAt(LibVaipakam.Loan storage loan, uint256 need, uint256 target, uint256 tolBps)
+        private
+        view
+        returns (bool ok, uint256 hfAt)
+    {
+        (LibPartialSwapPlan.Refusal why,,) = LibPartialSwapPlan.plan(loan, need);
+        if (why != LibPartialSwapPlan.Refusal.None) return (false, 0);
+        LibBasketSale.Plan memory hp = LibBasketSale.planHolder(loan, need, tolBps);
+        if (!hp.covered) return (false, 0);
+        LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.legs(loan);
+        uint256[] memory left = new uint256[](legs.length);
+        for (uint256 i; i < legs.length; ++i) left[i] = legs[i].amount;
+        uint256 floors;
+        for (uint256 k; k < hp.legs.length; ++k) {
+            left[hp.legs[k].index] -= hp.legs[k].sell;
+            floors += hp.legs[k].floor;
+        }
+        LibPartialSwapPlan.Plan memory pp;
+        (why,, pp) = LibPartialSwapPlan.plan(loan, floors);
+        if (why != LibPartialSwapPlan.Refusal.None) return (false, 0);
+        (hfAt,,) = IBasketHealth(address(this)).basketHealthFactorOf(loan.id, left, loan.principal - pp.principal);
+        ok = hfAt >= target;
     }
 
     /// @notice The smallest partial repayment `loan` admits now: the interest

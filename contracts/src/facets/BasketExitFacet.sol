@@ -15,6 +15,7 @@ import {LibRefinanceRequest} from "../libraries/LibRefinanceRequest.sol";
 import {LibConsolidation} from "../libraries/LibConsolidation.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
+import {IBasketSaleEvents} from "../interfaces/IBasketSaleEvents.sol";
 import {IBasketHealth} from "../interfaces/IBasketHealth.sol";
 import {BasketSaleFacet} from "./BasketSaleFacet.sol";
 import {BasketExitPlanFacet} from "./BasketExitPlanFacet.sol";
@@ -202,6 +203,11 @@ contract BasketExitFacet is DiamondReentrancyGuard, IVaipakamErrors {
             loanId, LibBasketSale.KIND_EXIT_REDUCE, holder, LibBasketHolderStep.settlePartial(loanId, proceeds, p.hf)
         );
         (uint256 hfAfter,,) = IBasketHealth(address(this)).basketHealthFactor(loanId);
+        // Measured second check: the booked reduce must reach the target, or
+        // the whole step (and its cooldown) is undone.
+        if (hfAfter < st.targetHf) {
+            revert IBasketSaleEvents.BasketExitTargetUnreachable(loanId, hfAfter, st.targetHf);
+        }
         emit BasketExitRun(
             loanId,
             holder,
