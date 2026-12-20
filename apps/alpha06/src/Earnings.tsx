@@ -1,3 +1,4 @@
+import { indexer } from './network.ts'
 import { useWalletProvider } from './walletContext.ts'
 import { useEffect, useState } from 'react'
 import type { Address } from 'viem'
@@ -10,7 +11,7 @@ import { outstanding } from './planning.ts'
 
 async function history(account: Address, signal: AbortSignal) {
   const get = async (path: string) => {
-    const response = await fetch('https://indexer.vaipakam.com/' + path, {
+    const response = await fetch(indexer + '/' + path, {
       signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
     })
     if (!response.ok) throw Error()

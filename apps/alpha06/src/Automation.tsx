@@ -1,3 +1,4 @@
+import { indexer } from './network.ts'
 import { useWalletProvider } from './walletContext.ts'
 import { Vault } from 'lucide-react'
 import { NumberLookup } from './PortfolioPanel.tsx'
@@ -623,7 +624,7 @@ function KeeperScans({ borrower, state }: { borrower: boolean; state: State }) {
     async function read() {
       let data: unknown
       try {
-        const response = await fetch('https://indexer.vaipakam.com/keeper/steps?chainId=84532', {
+        const response = await fetch(indexer + '/keeper/steps?chainId=84532', {
           cache: 'no-store',
           credentials: 'omit',
           referrerPolicy: 'no-referrer',

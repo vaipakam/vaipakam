@@ -1,3 +1,4 @@
+import { indexer } from './network.ts'
 import { observation } from './keeperScans.ts'
 import protection from '@vaipakam/contracts/abis/ProtectedAccountFacet.json'
 import factory from '@vaipakam/contracts/abis/VaultFactoryFacet.json'
@@ -20,7 +21,7 @@ import type { Task } from './replaceLoan.ts'
 const abi = [...protection, ...factory, ...clawback] as Abi
 const inventory = names.map((name) => ({ kind: 0, asset: assets[name], tokenId: 0n }))
 async function alertCoverage() {
-  const result = await fetch('https://indexer.vaipakam.com/keeper/steps?chainId=84532', {
+  const result = await fetch(indexer + '/keeper/steps?chainId=84532', {
     cache: 'no-store',
     signal: AbortSignal.timeout(3500),
   }).catch(() => undefined)

@@ -1,3 +1,4 @@
+import { indexer } from './network.ts'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { subscribe, confirmations, unindexed } from './confirmations.ts'
 import { ArrowUpRight, History, CircleCheck } from 'lucide-react'
@@ -19,7 +20,7 @@ export function MyActivity({ account }: { account: string }) {
     let timer: number | undefined
     let busy = false
     const load = async () => {
-      const url = new URL('https://indexer.vaipakam.com/activity')
+      const url = new URL(indexer + '/activity')
       url.search = new URLSearchParams({
         wallet: account,
         chainId: '84532',

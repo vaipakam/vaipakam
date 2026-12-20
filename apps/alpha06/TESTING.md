@@ -167,3 +167,7 @@ In Alerts, verify that one borrowing reminder lists both loan numbers and their 
 - Check the optional grouping guide on the mixed receipt. Closing without grouping must leave both loans individually manageable. Check grouped collateral, shortfall and independent payment controls.
 - Check automatic protection with missing keeper telemetry and a simulated price drop on Anvil. Verify collateral and reserve deltas. A network scan alone never proves a top-up.
 - When an instant slot is refused for missing hourly prices, direct users to compatible alternatives. Other refusals must not advertise a checkpoint issue.
+
+## Live market updates
+
+Run `npm run test:markets` and `npm run test:access`. Verify a Base Sepolia change requests a fresh snapshot and an unrelated or malformed frame does nothing. In a browser check refresh after hiding and reopening the tab and continued polling without push.
