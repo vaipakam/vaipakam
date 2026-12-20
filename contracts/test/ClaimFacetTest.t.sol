@@ -1489,6 +1489,8 @@ contract ClaimFacetTest is Test {
     /// manager withdraws; withdrawing works while paused and switched off.
     function testClaimRun_withdrawn_evenPausedAndOff() public {
         (uint256 id, ClaimFacet f) = _runReady();
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit ClaimFacet.ClaimRunConsentSet(id, false, lender, lender, true);
         vm.prank(lender);
         f.setClaimRunConsent(id, false, true);
         vm.prank(RUNNER);
@@ -1496,6 +1498,8 @@ contract ClaimFacetTest is Test {
         f.setClaimRunConsent(id, false, false);
         f.setClaimRunEnabled(false);
         AdminFacet(address(diamond)).pause();
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit ClaimFacet.ClaimRunConsentSet(id, false, lender, lender, false);
         vm.prank(lender);
         f.setClaimRunConsent(id, false, false);
         AdminFacet(address(diamond)).unpause();
@@ -1516,11 +1520,17 @@ contract ClaimFacetTest is Test {
         vm.prank(lender);
         vm.expectRevert(ClaimFacet.ClaimRunDisabled.selector);
         f.setClaimRunConsent(id, false, true);
+        vm.expectEmit(false, false, false, true, address(diamond));
+        emit ClaimFacet.ClaimRunEnabledSet(true);
         f.setClaimRunEnabled(true);
+        assertTrue(f.claimRunEnabled(), "on");
         vm.prank(lender);
         f.setClaimRunConsent(id, false, true);
         _repayLoan(id);
+        vm.expectEmit(false, false, false, true, address(diamond));
+        emit ClaimFacet.ClaimRunEnabledSet(false);
         f.setClaimRunEnabled(false);
+        assertFalse(f.claimRunEnabled(), "off");
         vm.prank(RUNNER);
         vm.expectRevert(abi.encodeWithSelector(ClaimFacet.ClaimRunNotAllowed.selector, id, false));
         f.runClaim(id, false);
