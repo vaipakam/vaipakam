@@ -462,6 +462,10 @@ interface BaseEnv {
    *  corrects it. Each also needs PROTOCOL_UPKEEP_ENABLED. */
   PLEDGE_SHORT_ALERT_ENABLED?: string;
   PLEDGE_COUNT_ENABLED?: string;
+  /** #4738 — protocolUpkeep step 9: run a repaid loan's side collection its
+   *  holder allowed anyone to run (`ClaimFacet.runClaim`). Also needs
+   *  PROTOCOL_UPKEEP_ENABLED. */
+  CLAIM_RUN_ENABLED?: string;
   /** 'true' adds the #4142 internal match availability record to the
    *  liquidator as its read-only third phase: per loan in the internal-match
    *  priority window, whether a match was available at each look and how the
@@ -731,6 +735,7 @@ export const PLAIN_VAR_KEYS = [
   'SANCTIONS_FLAG_REFRESH_ENABLED',
   'PLEDGE_SHORT_ALERT_ENABLED',
   'PLEDGE_COUNT_ENABLED',
+  'CLAIM_RUN_ENABLED',
   'MATCH_AVAILABILITY_ENABLED',
   'PREPAY_AUTO_LIST_ENABLED',
   'GRACE_SALE_ENABLED',
@@ -971,6 +976,7 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     SANCTIONS_FLAG_REFRESH_ENABLED: raw.SANCTIONS_FLAG_REFRESH_ENABLED,
     PLEDGE_SHORT_ALERT_ENABLED: raw.PLEDGE_SHORT_ALERT_ENABLED,
     PLEDGE_COUNT_ENABLED: raw.PLEDGE_COUNT_ENABLED,
+    CLAIM_RUN_ENABLED: raw.CLAIM_RUN_ENABLED,
     MATCH_AVAILABILITY_ENABLED: raw.MATCH_AVAILABILITY_ENABLED,
     PREPAY_AUTO_LIST_ENABLED: raw.PREPAY_AUTO_LIST_ENABLED,
     GRACE_SALE_ENABLED: raw.GRACE_SALE_ENABLED,
