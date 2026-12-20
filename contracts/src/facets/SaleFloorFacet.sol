@@ -220,23 +220,28 @@ contract SaleFloorFacet is DiamondAccessControl {
      *           widens the leg's floor and a later rise still tightens it;
      *         - the calm test is the leg's own pair with the lending asset,
      *           against that pair's last two hourly checkpoints;
-     *         - the cushion test reads the WHOLE basket, every leg at its
-     *           stored amount, through the basket valuation
+     *         - the cushion test reads the WHOLE basket, every leg at the
+     *           amount the sale plan is about (`legAmounts`), through the
+     *           basket valuation
      *           (`IBasketHealth.basketValueOf`) against `debt`: the debt is
      *           owed against the whole basket, never against one leg.
      *         Any condition failing gives the full slippage cap, as on a
      *         single-asset sale.
      * @dev    Reverts `LibLoanCollateral.BasketLegOutOfRange` for an index
-     *         past the loan's legs or a leg the opening never stamped, and
-     *         with the price reader's own error when a leg cannot be valued
+     *         past the loan's legs or a leg the opening never stamped,
+     *         `BasketFacet.BasketLegCountMismatch` for a leg list of another
+     *         length, and with the price reader's own error when a leg cannot be valued
      *         (fail-closed: a basket is never cushioned at a guessed figure).
      * @param loanId   The basket loan.
      * @param legIndex The leg, in the stored leg order.
+     * @param legAmounts One amount per leg, in the stored leg order: the
+     *                 basket the plan sells from (the stored amounts, or what
+     *                 a reduce leaves before its close).
      * @param debt     The debt the cushion is measured against (a sale passes
      *                 the larger of what it settles and the whole balance).
      * @return f The floor, the tier read and the reason.
      */
-    function basketLegFloorBps(uint256 loanId, uint256 legIndex, uint256 debt)
+    function basketLegFloorBps(uint256 loanId, uint256 legIndex, uint256[] calldata legAmounts, uint256 debt)
         external
         view
         returns (SaleFloor memory f)
@@ -245,6 +250,7 @@ contract SaleFloorFacet is DiamondAccessControl {
         LibVaipakam.BasketLeg[] storage legs = s.loanBasketLegs[loanId];
         LibVaipakam.BasketLegStamp[] storage stamps = s.loanBasketLegStamps[loanId];
         if (legIndex >= legs.length) revert LibLoanCollateral.BasketLegOutOfRange(legIndex);
+        if (legAmounts.length != legs.length) revert BasketFacet.BasketLegCountMismatch(legs.length, legAmounts.length);
         // A2's own refusal: a basket is stamped in its opening transaction,
         // so an unstamped one is refused rather than read at no tier.
         if (stamps.length != legs.length) revert BasketFacet.BasketLegsNotStamped(loanId);
@@ -252,7 +258,7 @@ contract SaleFloorFacet is DiamondAccessControl {
         (f, tightBps, , ) = _marketFloor(legs[legIndex].asset, s.loans[loanId].principalAsset, stamps[legIndex].tier);
         if (f.reason != FloorReason.Tight) return f;
 
-        (uint256 colValue, uint256 debtValue) = IBasketHealth(address(this)).basketValueOf(loanId, debt);
+        (uint256 colValue, uint256 debtValue) = IBasketHealth(address(this)).basketValueOf(loanId, legAmounts, debt);
         if (
             debtValue == 0 ||
             colValue * LibVaipakam.BASIS_POINTS < debtValue * LibVaipakam.cfgSaleFloor().cushionBps

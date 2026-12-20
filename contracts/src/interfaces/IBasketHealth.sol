@@ -53,16 +53,19 @@ interface IBasketHealth {
 
     /**
      * @notice #4537 C3 — what basket loan `loanId`'s legs are worth now, at
-     *         their stored amounts and with no liquidation line applied, beside
-     *         `debt` of its lending asset: the whole-basket cushion a forced
-     *         sale's floor reads (`SaleFloorFacet.basketLegFloorBps`). Same
-     *         price reads as {basketHealthFactor}.
+     *         `legAmounts` and with no liquidation line applied, beside `debt`
+     *         of its lending asset: the whole-basket cushion a forced sale's
+     *         floor reads (`SaleFloorFacet.basketLegFloorBps`). The amounts are
+     *         the ones the sale plan is about (the stored amounts, or what a
+     *         reduce leaves before its close), so a preview and the sale value
+     *         the same basket. Same price reads as {basketHealthFactor}.
      * @param loanId The basket loan.
+     * @param legAmounts One amount per leg, in the stored leg order.
      * @param debt The debt, in the lending asset's own units.
      * @return collateralValue Every leg's value, summed, 1e18 numeraire (floored).
      * @return debtValue `debt` in the numeraire, rounded up.
      */
-    function basketValueOf(uint256 loanId, uint256 debt)
+    function basketValueOf(uint256 loanId, uint256[] calldata legAmounts, uint256 debt)
         external
         view
         returns (uint256 collateralValue, uint256 debtValue);

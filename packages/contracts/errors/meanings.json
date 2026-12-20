@@ -1782,6 +1782,10 @@
       "actor": "user",
       "message": "This loan holds a single collateral asset, not a basket. Use the single-asset step instead."
     },
+    "BasketSaleLowersHealth": {
+      "actor": "user",
+      "message": "After the sale was booked, the basket loan was less healthy than before it, because the payment reduced the debt by less than the sale paid (the lending token delivered short). The sale on an open loan stops and nothing moves."
+    },
     "BasketLegLowersHealth": {
       "actor": "user",
       "message": "Selling this collateral asset of the basket would leave the loan less healthy than before, so the sale on an open loan stops and nothing moves. The loan is close to its liquidation line; it is settled by the liquidation step instead."

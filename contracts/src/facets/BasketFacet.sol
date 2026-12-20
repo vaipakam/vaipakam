@@ -424,15 +424,14 @@ contract BasketFacet is IVaipakamErrors, IBasketHealth {
     }
 
     /// @inheritdoc IBasketHealth
-    function basketValueOf(uint256 loanId, uint256 debt)
+    function basketValueOf(uint256 loanId, uint256[] calldata legAmounts, uint256 debt)
         external
         view
         returns (uint256 collateralValue, uint256 debtValue)
     {
         LibVaipakam.BasketLeg[] storage legs = _basketLegs(loanId);
-        uint256[] memory amounts = new uint256[](legs.length);
-        for (uint256 i; i < legs.length; ++i) amounts[i] = legs[i].amount;
-        uint256[] memory values = _legValues(legs, amounts);
+        if (legAmounts.length != legs.length) revert BasketLegCountMismatch(legs.length, legAmounts.length);
+        uint256[] memory values = _legValues(legs, legAmounts);
         for (uint256 i; i < values.length; ++i) collateralValue += values[i];
         debtValue = debt == 0
             ? 0

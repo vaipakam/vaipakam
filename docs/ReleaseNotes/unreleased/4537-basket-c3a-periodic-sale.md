@@ -1,4 +1,4 @@
-## Cash-out — basket loans: the periodic interest sale (PR #TBD)
+## Cash-out — basket loans: the periodic interest sale (PR #4775)
 
 A basket loan (two or three collateral assets) can now settle a period's
 unpaid interest the way a single-asset loan does. Once the period's grace is

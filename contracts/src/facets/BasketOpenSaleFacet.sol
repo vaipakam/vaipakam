@@ -53,6 +53,12 @@ contract BasketOpenSaleFacet is IVaipakamErrors, IBasketSaleEvents {
     ///         the ordinary grace and default path.
     error BasketLegLowersHealth(uint256 loanId, address asset, uint256 hfBefore, uint256 hfAfter);
 
+    /// @notice The booked sale, read from the loan as it now stands, left the
+    ///         basket less healthy than before the sale: the payment reduced
+    ///         the debt by less than the sale assumed (a lending token that
+    ///         delivers short). The whole step reverts; nothing moves.
+    error BasketSaleLowersHealth(uint256 loanId, uint256 hfBefore, uint256 hfAfter);
+
     /// @notice A basket sale was asked for on a loan that is not a basket.
     error NotABasketLoan(uint256 loanId);
 
@@ -111,6 +117,7 @@ contract BasketOpenSaleFacet is IVaipakamErrors, IBasketSaleEvents {
             reason: OutflowReason.LIQUIDATION
         });
         (uint256 hfPrev,,) = IBasketHealth(address(this)).basketHealthFactor(loanId);
+        uint256 hfStart = hfPrev;
         for (uint256 k; k < p.legs.length && out.proceeds < p.need; ++k) {
             LibBasketSale.LegPlan memory lp = p.legs[k];
             if (lp.pledged == 0) continue;
@@ -124,6 +131,11 @@ contract BasketOpenSaleFacet is IVaipakamErrors, IBasketSaleEvents {
             hfPrev = hf;
         }
         _settlePeriodic(j, loan, p, out);
+        // The measured check: the per-leg reads assume the booking reduces
+        // the debt by what the sale pays; the booking credits only what
+        // arrived. Read the loan as it now stands, once.
+        (uint256 hfEnd,,) = IBasketHealth(address(this)).basketHealthFactor(loanId);
+        if (hfEnd < hfStart) revert BasketSaleLowersHealth(loanId, hfStart, hfEnd);
     }
 
     // ─── Internals ───────────────────────────────────────────────────────

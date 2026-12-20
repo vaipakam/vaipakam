@@ -179,6 +179,10 @@ library LibBasketSale {
         // The floor's cushion is the whole loan's, as on a single-asset loan.
         uint256 cushionDebt = Math.max(p.debt, LibEntitlement.currentBorrowBalance(loan));
         p.legs = new LegPlan[](legs.length);
+        // The cushion values the basket this plan sells from, which on a
+        // reduce's close is what the reduce left, not what is stored now.
+        uint256[] memory amounts = new uint256[](legs.length);
+        for (uint256 i; i < legs.length; ++i) amounts[i] = legs[i].amount;
         uint256 left = p.need > raised ? p.need - raised : 0;
         for (uint256 k; k < ord.length; ++k) {
             LibVaipakam.BasketLeg memory leg = legs[ord[k]];
@@ -190,7 +194,7 @@ library LibBasketSale {
             if (leg.amount == 0) continue;
             // The one basket floor: the leg's stamped tier at least, its own
             // pair's calm, the whole basket's cushion.
-            lp.floorBps = SaleFloorFacet(address(this)).basketLegFloorBps(loan.id, ord[k], cushionDebt).bps;
+            lp.floorBps = SaleFloorFacet(address(this)).basketLegFloorBps(loan.id, ord[k], amounts, cushionDebt).bps;
             if (left == 0) continue;
             left = (sizeLeg(loan, lp, left) || lp.floor >= left) ? 0 : left - lp.floor;
         }

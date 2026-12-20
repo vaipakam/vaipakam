@@ -6,6 +6,7 @@ import {BasketSaleTestHost} from "./BasketSaleTest.t.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibSwap} from "../src/libraries/LibSwap.sol";
 import {LibBasketSale} from "../src/libraries/LibBasketSale.sol";
+import {IInterestPaymentHost} from "../src/libraries/LibInterestPayment.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {ForcedSaleFacet} from "../src/facets/ForcedSaleFacet.sol";
@@ -13,6 +14,8 @@ import {BasketSaleFacet} from "../src/facets/BasketSaleFacet.sol";
 import {BasketOpenSaleFacet} from "../src/facets/BasketOpenSaleFacet.sol";
 import {BasketOpenStepFacet} from "../src/facets/BasketOpenStepFacet.sol";
 import {SaleFloorFacet} from "../src/facets/SaleFloorFacet.sol";
+import {BasketFacet} from "../src/facets/BasketFacet.sol";
+import {LibLoanCollateral} from "../src/libraries/LibLoanCollateral.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {NumeraireConfigFacet} from "../src/facets/NumeraireConfigFacet.sol";
@@ -196,6 +199,24 @@ contract BasketOpenStepTest is SetupTest {
         assertGt(IERC20(mockERC20).balanceOf(_vaultOf(lender)) + _heldForLender(), lenderBefore, "lender side paid");
     }
 
+    /// @notice The measured check: when the booking credits less than the
+    ///         sale paid (a lending token that delivers short), the loan as it
+    ///         stands after the booking is read once, and a basket left less
+    ///         healthy than before refuses the whole step by name.
+    function test_periodicSale_shortBooking_refusedByMeasuredHealth() public {
+        _pastGrace();
+        BasketOpenStepFacet.PeriodicPreview memory v = _preview();
+        // The booking credits nothing: the debt stays while collateral left.
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(IInterestPaymentHost.bookInterestPayment.selector),
+            abi.encode(uint256(0), uint256(0))
+        );
+        vm.expectPartialRevert(BasketOpenSaleFacet.BasketSaleLowersHealth.selector);
+        vm.prank(keeper);
+        BasketOpenStepFacet(address(diamond)).settleBasketPeriodicInterest(LOAN, _quotes(v.plan));
+    }
+
     /// @notice Before the period's grace ends the step is refused by the
     ///         single-asset settlement's own error.
     function test_beforeGrace_refused() public {
@@ -265,7 +286,7 @@ contract BasketOpenStepTest is SetupTest {
     ///         deeper tier than its live one keeps the deeper tier.
     function test_floor_readsTheRecordedTier() public {
         _pastGrace();
-        SaleFloorFacet.SaleFloor memory f = SaleFloorFacet(address(diamond)).basketLegFloorBps(LOAN, 0, 10 ether);
+        SaleFloorFacet.SaleFloor memory f = SaleFloorFacet(address(diamond)).basketLegFloorBps(LOAN, 0, _storedAmounts(), 10 ether);
         LibVaipakam.BasketLegStamp[] memory stamps =
             _stamps();
         assertGe(f.tier, stamps[0].tier, "never shallower than the recorded tier");
@@ -273,11 +294,38 @@ contract BasketOpenStepTest is SetupTest {
 
     /// @notice A leg index past the basket is refused by name.
     function test_floor_legPastTheBasket_refused() public {
-        vm.expectRevert();
-        SaleFloorFacet(address(diamond)).basketLegFloorBps(LOAN, 2, 10 ether);
+        uint256[] memory amounts = _storedAmounts();
+        vm.expectRevert(abi.encodeWithSelector(LibLoanCollateral.BasketLegOutOfRange.selector, uint256(2)));
+        SaleFloorFacet(address(diamond)).basketLegFloorBps(LOAN, 2, amounts, 10 ether);
+    }
+
+    /// @notice The cushion values the basket the plan names, not the stored
+    ///         one: a reduce's close plans on what the reduce left, so its
+    ///         preview and its sale read the same floor. An empty basket has
+    ///         no cushion, so it never reads the tight figure.
+    function test_floor_cushionValuesTheAmountsGiven() public {
+        _pastGrace();
+        SaleFloorFacet.SaleFloor memory stored =
+            SaleFloorFacet(address(diamond)).basketLegFloorBps(LOAN, 0, _storedAmounts(), 10 ether);
+        uint256[] memory none = new uint256[](2);
+        SaleFloorFacet.SaleFloor memory empty =
+            SaleFloorFacet(address(diamond)).basketLegFloorBps(LOAN, 0, none, 10 ether);
+        assertGe(empty.bps, stored.bps, "never tighter with less collateral");
+        if (stored.reason == SaleFloorFacet.FloorReason.Tight) {
+            assertEq(uint8(empty.reason), uint8(SaleFloorFacet.FloorReason.ThinCushion), "no cushion");
+        }
+        uint256[] memory wrong = new uint256[](3);
+        vm.expectRevert(abi.encodeWithSelector(BasketFacet.BasketLegCountMismatch.selector, uint256(2), uint256(3)));
+        SaleFloorFacet(address(diamond)).basketLegFloorBps(LOAN, 0, wrong, 10 ether);
     }
 
     // ─── Reads ────────────────────────────────────────────────────────────
+
+    function _storedAmounts() internal view returns (uint256[] memory a) {
+        (, LibVaipakam.BasketLeg[] memory legs) = BasketFacet(address(diamond)).getLoanCollateral(LOAN);
+        a = new uint256[](legs.length);
+        for (uint256 i; i < legs.length; ++i) a[i] = legs[i].amount;
+    }
 
     function _stamps() internal view returns (LibVaipakam.BasketLegStamp[] memory) {
         (bool ok, bytes memory ret) =

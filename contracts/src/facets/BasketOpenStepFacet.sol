@@ -96,6 +96,7 @@ contract BasketOpenStepFacet is DiamondReentrancyGuard, DiamondPausable, IVaipak
      * @param q      One quote and one failover try-list per leg, in the plan's
      *               order ({previewBasketPeriodic}); may be empty when the
      *               period is fully paid.
+     * @custom:preview previewBasketPeriodic
      */
     function settleBasketPeriodicInterest(uint256 loanId, BasketSaleFacet.LegQuotes calldata q)
         external
