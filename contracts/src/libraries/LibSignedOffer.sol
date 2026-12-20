@@ -7,6 +7,8 @@ import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibInitiationFee} from "./LibInitiationFee.sol";
 import {LibTiming} from "./LibTiming.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
+import {MerkleProof} from "@openzeppelin/contracts/utils/cryptography/MerkleProof.sol";
+import {LibCollateralSet} from "./LibCollateralSet.sol";
 
 /**
  * @title LibSignedOffer
@@ -135,6 +137,22 @@ library LibSignedOffer {
         // offer names a term instead). Each fill's term is the whole days left
         // to it at that fill ({LibDueBy}). Signed; zero on a lender's order.
         uint64 dueBy;
+        // #4810 — the root of a list of wallets that may take this offer
+        // (zero = no list). A taker shows that it is on the list with a proof
+        // in its fill's {FillAuth.takerProof}; leaf {takerLeaf}. Never set
+        // together with `allowedTaker` (refused, {VetFailure.TakerListAndTaker}).
+        bytes32 takerRoot;
+        // #4810 item 8 — when the list stage opens (0 = no list stage). Needs
+        // both `allowedTaker` and `takerRoot`: before it only the named
+        // wallet may take; at and after it the named wallet or a wallet
+        // proven on the list. Both taker fields without it are refused.
+        uint64 listOpenAt;
+        // #4810 item 7 — when the offer opens to any wallet (0 = never). The
+        // taker rule holds only before it; at and after it anyone may take,
+        // read like the expiry ("at and after", #3552). Non-zero with no
+        // taker rule is refused, and with a list time it must be after it. A
+        // time at or after `expiresAt` never arrives.
+        uint64 openToAllAt;
     }
 
     /// @dev keccak256 of the canonical type string. The string MUST list the
@@ -194,7 +212,10 @@ library LibSignedOffer {
         "bool rateFarFromAverageAcknowledged,"
         "uint16 minLiquidationLtvBps,"
         "uint16 maxLiqDiscountBps,"
-        "uint64 dueBy"
+        "uint64 dueBy,"
+        "bytes32 takerRoot,"
+        "uint64 listOpenAt,"
+        "uint64 openToAllAt"
         ")"
     );
 
@@ -262,7 +283,10 @@ library LibSignedOffer {
         "bool rateFarFromAverageAcknowledged,"
         "uint16 minLiquidationLtvBps,"
         "uint16 maxLiqDiscountBps,"
-        "uint64 dueBy"
+        "uint64 dueBy,"
+        "bytes32 takerRoot,"
+        "uint64 listOpenAt,"
+        "uint64 openToAllAt"
         ")"
     );
 
@@ -307,7 +331,7 @@ library LibSignedOffer {
         "uint256 nonce,uint256 deadline,uint8 setKind,uint256 setLow,uint256 setHigh,"
         "bytes32 setRoot,uint32 setListCount,bytes32 setListHash,bytes32 exclusionsHash,"
         "uint16 loans,uint64 startTime,uint8 linkKind,int16 linkMarginBps,"
-        "bool rateFarFromAverageAcknowledged,uint16 minLiquidationLtvBps,uint16 maxLiqDiscountBps,uint64 dueBy)"
+        "bool rateFarFromAverageAcknowledged,uint16 minLiquidationLtvBps,uint16 maxLiqDiscountBps,uint64 dueBy,bytes32 takerRoot,uint64 listOpenAt,uint64 openToAllAt)"
         "TokenPermissions(address token,uint256 amount)";
 
     bytes32 private constant EIP712_DOMAIN_TYPEHASH = keccak256(
@@ -340,6 +364,10 @@ library LibSignedOffer {
     struct FillAuth {
         uint64 validUntil;
         bytes coSignature;
+        /// #4810 — the taker's proof that it is on the offer's list
+        /// ({SignedOffer.takerRoot}); empty when the offer names no list. Not
+        /// signed: whoever sends the fill supplies it.
+        bytes32[] takerProof;
     }
 
     /// @notice #3327 — what a co-signer signs for one fill, in the offer's own
@@ -368,6 +396,26 @@ library LibSignedOffer {
     error SignedOfferTreasuryFeeAboveCap(uint256 liveBps, uint256 capBps);
     error SignedOfferLoanInitiationFeeAboveCap(uint256 liveBps, uint256 capBps);
     error SignedOfferTakerNotAllowed(address taker, address allowedTaker);
+    /// @notice #4810 — the taker showed no valid proof that it is on the
+    ///         offer's list `takerRoot` (a proof longer than
+    ///         {LibCollateralSet.MAX_PROOF_DEPTH} is never accepted).
+    error SignedOfferTakerNotListed(address taker, bytes32 takerRoot);
+    /// @notice #4810 — the offer names both one allowed wallet and a list;
+    ///         it can be taken by neither rule, so it is refused on every route.
+    error SignedOfferTakerListAndTaker(address allowedTaker, bytes32 takerRoot);
+    /// @notice #4810 item 7 — the offer sets a time it opens to everyone but
+    ///         names no wallet and no list, so the time would mean nothing;
+    ///         refused on every route so the field has one meaning.
+    error SignedOfferOpenTimeWithoutTaker(uint64 openToAllAt);
+    /// @notice #4810 item 8 — a list time needs both the named wallet and the
+    ///         list; this offer lacks one, so it is refused on every route.
+    error SignedOfferListTimeWithoutBoth(uint64 listOpenAt, address allowedTaker, bytes32 takerRoot);
+    /// @notice #4810 item 8 — the open time is not after the list time, so the
+    ///         list stage would never run; refused on every route.
+    error SignedOfferOpenTimeNotAfterListTime(uint64 listOpenAt, uint64 openToAllAt);
+    /// @notice #4810 item 8 — `taker` is on the list, but the list stage opens
+    ///         only at `listOpenAt`; until then only the named wallet may take.
+    error SignedOfferListNotYetOpen(address taker, uint64 listOpenAt);
     error SignedOfferCoSignatureInvalid();
     error SignedOfferConsumed(bytes32 orderHash);
     /// @notice #3328 — the order is a collection offer and this route is not
@@ -406,7 +454,19 @@ library LibSignedOffer {
         CoSignatureInvalid,
         // #3328 — a collection offer outside the collection route, or an
         // ordinary offer inside it. Checked first.
-        WrongRoute
+        WrongRoute,
+        // #4810 — the taker is not proven on the offer's list.
+        TakerNotListed,
+        // #4810 — the offer names both one wallet and a list.
+        TakerListAndTaker,
+        // #4810 item 7 — an open-to-all time with no taker rule.
+        OpenTimeWithoutTaker,
+        // #4810 item 8 — a list time without both the named wallet and the list.
+        ListTimeWithoutBoth,
+        // #4810 item 8 — an open time not after the list time.
+        OpenTimeNotAfterListTime,
+        // #4810 item 8 — a listed wallet before the list time.
+        ListNotYetOpen
     }
 
     /// @notice The first refusal of a fill of `fillAmount` of `o` (order hash
@@ -444,11 +504,55 @@ library LibSignedOffer {
         if (LibInitiationFee.rateBpsUp(o.durationDays) > o.maxLoanInitiationFeeBps) {
             return VetFailure.LoanInitiationFeeAboveCap;
         }
-        if (o.allowedTaker != address(0) && taker != o.allowedTaker) return VetFailure.TakerNotAllowed;
+        VetFailure t = takerFailure(o, taker, auth.takerProof);
+        if (t != VetFailure.None) return t;
         if (o.coSigner != address(0) && !coSignatureValid(o, orderHash, taker, fillAmount, auth)) {
             return VetFailure.CoSignatureInvalid;
         }
         return VetFailure.None;
+    }
+
+    /// @notice #4810 — the one taker rule, as stages that only widen.
+    ///         Form first (every route refuses a malformed order the same
+    ///         way): both taker fields need a list time and a list time needs
+    ///         both; an open time needs a taker rule and comes after the list
+    ///         time. Then, at the fill's time: at and after `openToAllAt`, any
+    ///         wallet; the named wallet, always; a wallet proven on the list
+    ///         by `proof` (at most {LibCollateralSet.MAX_PROOF_DEPTH} deep),
+    ///         at and after `listOpenAt` when one is set; no rule, anyone.
+    function takerFailure(SignedOffer calldata o, address taker, bytes32[] calldata proof)
+        internal
+        view
+        returns (VetFailure)
+    {
+        bool named = o.allowedTaker != address(0);
+        bool listed = o.takerRoot != bytes32(0);
+        if (o.listOpenAt != 0) {
+            if (!(named && listed)) return VetFailure.ListTimeWithoutBoth;
+        } else if (named && listed) {
+            return VetFailure.TakerListAndTaker;
+        }
+        if (o.openToAllAt != 0) {
+            if (!named && !listed) return VetFailure.OpenTimeWithoutTaker;
+            if (o.listOpenAt != 0 && o.openToAllAt <= o.listOpenAt) return VetFailure.OpenTimeNotAfterListTime;
+            // The expiry's reading of a time: reached at and after it.
+            if (LibVaipakam.offerExpiryPassed(o.openToAllAt)) return VetFailure.None;
+        }
+        if (named && taker == o.allowedTaker) return VetFailure.None;
+        if (!listed) return named ? VetFailure.TakerNotAllowed : VetFailure.None;
+        bool onList = proof.length <= LibCollateralSet.MAX_PROOF_DEPTH
+            && MerkleProof.verifyCalldata(proof, o.takerRoot, takerLeaf(taker));
+        if (o.listOpenAt != 0 && !LibVaipakam.offerExpiryPassed(o.listOpenAt)) {
+            return onList ? VetFailure.ListNotYetOpen : VetFailure.TakerNotAllowed;
+        }
+        return onList ? VetFailure.None : VetFailure.TakerNotListed;
+    }
+
+    /// @notice #4810 — the list leaf of wallet `taker`: the standard tree's
+    ///         double-hashed leaf, the same shape as a collection offer's
+    ///         listed token ({LibCollateralSet.leaf}).
+    function takerLeaf(address taker) internal pure returns (bytes32) {
+        return keccak256(bytes.concat(keccak256(abi.encode(taker))));
     }
 
     /// @notice The direct (whole-order) fill's refusal: {fillFailure} for the
@@ -496,6 +600,16 @@ library LibSignedOffer {
             revert SignedOfferLoanInitiationFeeAboveCap(LibInitiationFee.rateBpsUp(o.durationDays), o.maxLoanInitiationFeeBps);
         }
         if (f == VetFailure.TakerNotAllowed) revert SignedOfferTakerNotAllowed(taker, o.allowedTaker);
+        if (f == VetFailure.TakerNotListed) revert SignedOfferTakerNotListed(taker, o.takerRoot);
+        if (f == VetFailure.TakerListAndTaker) revert SignedOfferTakerListAndTaker(o.allowedTaker, o.takerRoot);
+        if (f == VetFailure.OpenTimeWithoutTaker) revert SignedOfferOpenTimeWithoutTaker(o.openToAllAt);
+        if (f == VetFailure.ListTimeWithoutBoth) {
+            revert SignedOfferListTimeWithoutBoth(o.listOpenAt, o.allowedTaker, o.takerRoot);
+        }
+        if (f == VetFailure.OpenTimeNotAfterListTime) {
+            revert SignedOfferOpenTimeNotAfterListTime(o.listOpenAt, o.openToAllAt);
+        }
+        if (f == VetFailure.ListNotYetOpen) revert SignedOfferListNotYetOpen(taker, o.listOpenAt);
         if (f == VetFailure.CoSignatureInvalid) revert SignedOfferCoSignatureInvalid();
         revert SignedOfferConsumed(orderHash);
     }
@@ -690,7 +804,8 @@ library LibSignedOffer {
                     o.startTime
                 ),
                 abi.encode(
-                    o.linkKind, o.linkMarginBps, o.rateFarFromAverageAcknowledged, o.minLiquidationLtvBps, o.maxLiqDiscountBps, o.dueBy
+                    o.linkKind, o.linkMarginBps, o.rateFarFromAverageAcknowledged, o.minLiquidationLtvBps, o.maxLiqDiscountBps, o.dueBy, o.takerRoot,
+                    o.listOpenAt, o.openToAllAt
                 )
             )
         );

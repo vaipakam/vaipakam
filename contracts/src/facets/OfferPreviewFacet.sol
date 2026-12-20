@@ -713,6 +713,22 @@ contract OfferPreviewFacet {
             return OfferAcceptFacet.AcceptError.SignedOfferFeeAboveCap;
         }
         if (f == LibSignedOffer.VetFailure.TakerNotAllowed) return OfferAcceptFacet.AcceptError.SignedOfferTakerNotAllowed;
+        // #4810 — the taker rule's refusals, one code each, matching the
+        // fill's named reverts.
+        if (f == LibSignedOffer.VetFailure.TakerNotListed) return OfferAcceptFacet.AcceptError.SignedOfferTakerNotListed;
+        if (f == LibSignedOffer.VetFailure.TakerListAndTaker) {
+            return OfferAcceptFacet.AcceptError.SignedOfferTakerListAndTaker;
+        }
+        if (f == LibSignedOffer.VetFailure.OpenTimeWithoutTaker) {
+            return OfferAcceptFacet.AcceptError.SignedOfferOpenTimeWithoutTaker;
+        }
+        if (f == LibSignedOffer.VetFailure.ListTimeWithoutBoth) {
+            return OfferAcceptFacet.AcceptError.SignedOfferListTimeWithoutBoth;
+        }
+        if (f == LibSignedOffer.VetFailure.OpenTimeNotAfterListTime) {
+            return OfferAcceptFacet.AcceptError.SignedOfferOpenTimeNotAfterListTime;
+        }
+        if (f == LibSignedOffer.VetFailure.ListNotYetOpen) return OfferAcceptFacet.AcceptError.SignedOfferListNotYetOpen;
         if (f == LibSignedOffer.VetFailure.CoSignatureInvalid) {
             return OfferAcceptFacet.AcceptError.SignedOfferCoSignatureInvalid;
         }
