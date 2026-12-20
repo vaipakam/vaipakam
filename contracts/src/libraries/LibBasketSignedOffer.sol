@@ -87,7 +87,8 @@ library LibBasketSignedOffer {
         "int16 linkMarginBps,"
         "bool rateFarFromAverageAcknowledged,"
         "uint16 minLiquidationLtvBps,"
-        "uint16 maxLiqDiscountBps"
+        "uint16 maxLiqDiscountBps,"
+        "uint64 dueBy"
         ")"
     );
 

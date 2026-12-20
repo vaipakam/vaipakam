@@ -1102,7 +1102,7 @@ contract SignedOfferBookTest is SetupTest {
                 "uint256 nonce,uint256 deadline,uint8 setKind,uint256 setLow,uint256 setHigh,",
                 "bytes32 setRoot,uint32 setListCount,bytes32 setListHash,bytes32 exclusionsHash,",
                 "uint16 loans,uint64 startTime,uint8 linkKind,int16 linkMarginBps,bool rateFarFromAverageAcknowledged,"
-        "uint16 minLiquidationLtvBps,uint16 maxLiqDiscountBps)"
+        "uint16 minLiquidationLtvBps,uint16 maxLiqDiscountBps,uint64 dueBy)"
             )
         );
         assertEq(typeHash, LibSignedOffer.SIGNED_OFFER_SET_TYPEHASH, "set typehash");
