@@ -140,3 +140,14 @@ On the fork, gather two direct loans under one borrowing. Check that cancel subm
 ### Direct routing
 
 Check all single and two-order matches even beyond 512 offers. For triples compare the 512 lowest estimated costs per unit. Exercise term-dependent fees, duplicate amounts, tight collateral and ties. Confirm the total is exact or show a refusal, never a silent partial amount.
+
+### Protocol integration gates
+
+Keep new permissions off until a reviewed deployment and fork coverage exist. In addition to the routing and group checks above, require these scenarios before enabling each integration.
+
+| Journey | Expected success | Boundary or refusal |
+| --- | --- | --- |
+| Due by | Fund on two UTC days and recompute each whole-day term | Refuse a fill with less than one eligible day or after funding closes |
+| Flexible lender | Fill a shorter term at the signed minimum rate | Refuse a lower rate, an excessive term or missing consent |
+| Claim to vault | Opt in independently for each side, settle to the current eligible holder's vault after full repayment | Reject partial payoff, ownership change, revocation, duplicate or arbitrary destination |
+| Reserve refill | Apply the smallest permitted transfer from free funds and verify reserve increase | Enforce cooldown, rolling budget, owner floor, expiry, recovery lock and competing vault commitments |
