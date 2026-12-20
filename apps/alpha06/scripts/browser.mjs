@@ -187,8 +187,16 @@ export async function visit(
         await page.getByLabel('Annual rate (%)').fill('5')
         await click('Review private offer')
         await page.getByText(/I accept these terms/).click()
+        // Simulate a write whose storage event has not arrived in this tab.
+        const slot = 'alpha06.private.1.' + account.toLowerCase()
+        await page.evaluate(key => {
+          const book = JSON.parse(localStorage.getItem(key))
+          book.contacts[0].name = 'Updated from another tab'
+          localStorage.setItem(key, JSON.stringify(book))
+        }, slot)
         await click('Sign private offer')
         await btn('Copy private link').waitFor()
+        assert.equal(await page.evaluate(key => JSON.parse(localStorage.getItem(key)).contacts[0].name, slot), 'Updated from another tab')
         await width()
         assert.equal(tx.length,0)
       },

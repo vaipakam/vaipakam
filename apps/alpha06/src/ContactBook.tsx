@@ -2,7 +2,8 @@ import { useState } from 'react'
 import type { Address, EIP1193Provider } from 'viem'
 import {
   address,
-  contact,
+  editContact,
+  type EditBook,
   directory,
   importList,
   listData,
@@ -32,7 +33,7 @@ export function ContactBook({
   a: Address
   p: EIP1193Provider
   book: Book
-  save: (b: Book) => void
+  save: (edit: EditBook) => Promise<void>
   choose: (a: Address) => void
   run: Run
 }) {
@@ -62,7 +63,7 @@ export function ContactBook({
         disabled={!wallet || !name}
         onClick={() =>
           run(async () => {
-            save(contact(book, name, wallet))
+            await save(editContact(book, wallet, name))
             nick('')
             edit('')
             return 'Contact saved.'
@@ -87,7 +88,7 @@ export function ContactBook({
             <button
               onClick={() =>
                 run(async () => {
-                  save({ ...book, contacts: book.contacts.filter((x) => x.wallet !== c.wallet) })
+                  await save(editContact(book, c.wallet))
                   pick(picked.filter((x) => x !== c.wallet))
                   return 'Contact removed. Existing offers and exported lists are unchanged.'
                 })
@@ -133,7 +134,7 @@ export function ContactBook({
           <button
             onClick={() =>
               run(async () => {
-                save(importList(book, incoming))
+                await save((latest) => importList(latest, incoming))
                 preview(undefined)
                 return 'List saved.'
               })
@@ -193,7 +194,7 @@ export function ContactBook({
             await guard()
             const signature = await wallet.signTypedData(listData(list, diamond))
             const signed = await verifyList(JSON.stringify({ list, signature }), diamond, p)
-            save(importList(book, signed))
+            await save((latest) => importList(latest, signed))
             download(JSON.stringify(signed), 'wallet-list.json')
             pick([])
             rename('')

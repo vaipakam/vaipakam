@@ -2,7 +2,7 @@ import { unavailable } from './privateSignature.ts'
 import { useEffect, useState } from 'react'
 import { LockKeyhole, ContactRound, Send } from 'lucide-react'
 import type { Address } from 'viem'
-import { address, loadBook, saveBook, type Book } from './contacts.ts'
+import { address, loadBook, saveBook, remember, type EditBook, type Book } from './contacts.ts'
 import { ContactBook, type Run } from './ContactBook.tsx'
 import { Pages } from './ui.tsx'
 import { pairs, pct, parse, exact, fees } from './model.ts'
@@ -115,7 +115,7 @@ function Review({
 }: {
   v: Checked
   run: Run
-  save: (raw: string) => void
+  save: (raw: string) => Promise<void>
   close: () => void
   progress: (s: string) => void
 }) {
@@ -197,7 +197,7 @@ function Review({
             onClick={() =>
               run(async () => {
                 if (lend) {
-                  save(await signPrivate(v))
+                  await save(await signPrivate(v))
                   return 'Offer signed. Copy the link below.'
                 }
                 await fill(v, progress)
@@ -274,20 +274,33 @@ export default function Private({ account: a, payload }: { account: Address; pay
       lock(false)
     }
   }
-  function store(b: Book) {
-    if (JSON.stringify(loadBook(a)) !== JSON.stringify(book))
-      throw Error('Saved data changed in another tab. Reopen this page.')
-    saveBook(a, b)
-    set(b)
+  useEffect(() => {
+    const sync = () => {
+      try {
+        set(loadBook(a))
+      } catch {
+        set(undefined)
+      }
+    }
+    window.addEventListener('storage', sync)
+    return () => window.removeEventListener('storage', sync)
+  }, [a])
+  async function store(edit: EditBook) {
+    set(await saveBook(a, edit))
   }
   function change(t: string) {
     review(undefined)
     open(t)
     tell('')
   }
-  function sent(raw: string) {
+  async function sent(raw: string) {
     keep(href(raw))
-    store({ ...book!, sent: [raw, ...book!.sent.filter((x) => x !== raw)] })
+    try {
+      await store(remember(raw))
+    } catch {
+      review(undefined)
+      throw Error('Signature created but not saved. Copy the link now so you can recover and cancel it later.')
+    }
     change('Sent offers')
   }
   const tabs = ['New offer', 'Contacts', 'Sent offers']
@@ -359,7 +372,7 @@ export default function Private({ account: a, payload }: { account: Address; pay
                 <button
                   onClick={() =>
                     run(async () => {
-                      sent(decodeURIComponent(payload!))
+                      await sent(decodeURIComponent(payload!))
                       location.hash = '/portfolio/private'
                       return 'Offer recovered.'
                     })
@@ -408,7 +421,7 @@ export default function Private({ account: a, payload }: { account: Address; pay
                       run={run}
                       remove={() =>
                         run(async () => {
-                          store({ ...book, sent: book.sent.filter((x) => x !== raw) })
+                          await store((latest) => ({ ...latest, sent: latest.sent.filter((x) => x !== raw) }))
                           keep('')
                           return 'Removed from this browser.'
                         })

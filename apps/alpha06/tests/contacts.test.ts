@@ -53,3 +53,14 @@ test('contract owner signatures accept only the ERC-1271 result on the intended 
   await assert.rejects(verifyList(raw, zeroAddress, rpc('0xffffffff')), /Invalid list signature/)
   await assert.rejects(verifyList(raw, zeroAddress, rpc('0x1626ba7e', '0x1')), /Cannot verify/)
 })
+
+import { editContact, remember } from '../src/contacts.ts'
+test('independent edits merge even when another tab saves during signing', () => {
+  const add = editContact(empty, owner.address, 'Lender')
+  const concurrent = remember('second')(remember('first')(empty))
+  const saved = remember('first')(add(concurrent))
+  assert.deepEqual(saved.sent, ['first', 'second'])
+  assert.equal(saved.contacts[0].name, 'Lender')
+  assert.throws(() => editContact(empty, owner.address, 'Conflicting')(saved), /another tab/)
+  assert.deepEqual(editContact(saved, owner.address)(saved).sent, saved.sent)
+})

@@ -193,3 +193,5 @@ Run `npm run test:markets` for contacts and signed list boundaries, then `npm ru
 On Base Sepolia, use dedicated test wallets. From Lend choose a private offer. Compare loan size, collateral, fee limits, recipient and acceptance expiry with the signature. Copy the link to the intended wallet and verify a different wallet cannot proceed. Check the settled balance and approvals after repayment. Check cancellation on a separate disposable offer only. Export a signed file, preview it in the other wallet and confirm its origin. Reject tampering, a duplicate version, duplicate addresses and more than 256 entries. Never include live signatures or links in test output.
 
 Contract-wallet coverage uses a controlled ERC-1271 response. Require the correct magic value on Base Sepolia, reject a negative answer and surface wrong-network or unavailable verification separately. Never send wallet list contents to a verification service.
+
+With two tabs on the same wallet, edit a contact while an offer signature is pending. Both the edit and the signed link must survive. A conflicting rename must prompt a recheck.

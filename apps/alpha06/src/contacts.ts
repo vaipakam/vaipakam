@@ -24,8 +24,30 @@ export function loadBook(owner: Address): Book {
     throw Error('Storage unavailable')
   return b
 }
-export function saveBook(owner: Address, book: Book) {
-  localStorage.setItem(slot(owner), JSON.stringify(book))
+export type EditBook = (latest: Book) => Book
+// Read under the wallet lock after signing. Each edit applies only its own
+// record, so another tab's newly saved links survive even a long prompt.
+export async function saveBook(owner: Address, edit: EditBook) {
+  const write = () => {
+    const book = edit(loadBook(owner))
+    localStorage.setItem(slot(owner), JSON.stringify(book))
+    return book
+  }
+  return globalThis.navigator?.locks ? navigator.locks.request(slot(owner), write) : write()
+}
+export function remember(raw: string): EditBook {
+  return (latest) => ({ ...latest, sent: [raw, ...latest.sent.filter((x) => x !== raw)] })
+}
+export function editContact(previous: Book, value: string, name?: string): EditBook {
+  const target = address(value)
+  const find = (b: Book) => b.contacts.find((c) => c.wallet === target)?.name
+  return (latest) => {
+    if (find(previous) !== find(latest))
+      throw Error('This contact changed in another tab. Check the new name before editing.')
+    return name === undefined
+      ? { ...latest, contacts: latest.contacts.filter((c) => c.wallet !== target) }
+      : contact(latest, name, target)
+  }
 }
 export function contact(book: Book, name: string, value: string) {
   const wallet = address(value)
