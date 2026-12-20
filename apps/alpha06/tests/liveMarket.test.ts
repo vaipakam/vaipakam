@@ -28,3 +28,21 @@ test('a modification requires the wallet to reach the latest affected block', ()
   assert.equal(preview?.minimum,12n)
   assert.deepEqual(preview?.changes,[{kind:'order',id:2n}])
 })
+
+import { positionSignal } from '../src/provisional.ts'
+test('the lender sees a verified opening despite a later acceptance or payment for the same loan', () => {
+  const lender = '0x' + 'ab'.repeat(20)
+  const e = {chainId:84532, final:false, blockNumber:21, kind:'LoanInitiated', offerId:58, loanId:33,
+    txHash:'0x'+'ef'.repeat(32), logIndex:3, amount:'115', args:{principal:'115',lender}}
+  const p = {readAt:1000, finalThrough:20, throughBlock:22, complete:true, events:[
+    {...e,kind:'PartialRepaid',blockNumber:22,logIndex:5,args:{}},
+    {...e,kind:'OfferAccepted',logIndex:4,args:{}},e]}
+  const data = provisional(p,1001)!
+  assert.deepEqual(data.changes.find(c => c.kind==='loan')?.opening,{block:21n,principal:115n})
+  assert.ok(positionSignal(data.items,lender,[],[]))
+  assert.ok(positionSignal(data.items,'other',[{id:33}],[]))
+  assert.equal(positionSignal(data.items,'other',[],[]),'')
+  assert.equal(provisional({...p,readAt:1001},1002)?.revision,data.revision)
+  assert.notEqual(provisional({...p,events:[]},1002)?.revision,data.revision)
+  assert.equal(provisional({...p,events:[{...e,amount:'999'}]},1002)?.changes.find(c=>c.kind==='loan')?.opening,undefined)
+})

@@ -1,3 +1,4 @@
+import { positionSignal } from './provisional.ts'
 import { claimStatus } from './claimStatus.ts'
 import type { Renewal } from './planning.ts'
 import { useWalletProvider } from './walletContext.ts'
@@ -63,6 +64,7 @@ export function Portfolio({
   const [items, update] = useState<Awaited<ReturnType<typeof inventory>>>()
   const [error, fail] = useState(false),
     [nonce, reload] = useState(0)
+  const signal = positionSignal(feed?.preview?.items ?? [], account, items?.loans ?? [], items?.orders ?? [])
   const refreshKey = nonce + (recent?.[0].hash ?? '')
   useEffect(() => {
     let live = true
@@ -97,7 +99,7 @@ export function Portfolio({
       live = false
       window.clearTimeout(timer)
     }
-  }, [account, nonce, recent, view, selectedProvider])
+  }, [account, nonce, recent, view, selectedProvider, signal])
   const [batch, collect] = useState<{ loans: Holding[]; first?: Holding }>()
   const [target, select] = useState<Holding | HeldOffer>()
   const [options, open] = useState<Holding>()
