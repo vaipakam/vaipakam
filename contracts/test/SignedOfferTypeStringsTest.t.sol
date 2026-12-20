@@ -73,6 +73,6 @@ contract SignedOfferTypeStringsTest is Test {
         bytes memory b = bytes(BODY);
         uint256 commas;
         for (uint256 i; i < b.length; ++i) if (b[i] == ",") ++commas;
-        assertEq(commas + 1, 51);
+        assertEq(commas + 1, 52); // #4734 — dueBy
     }
 }
