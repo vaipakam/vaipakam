@@ -20,3 +20,11 @@ test('replace tentative events on reorg, reject stale and cross-chain rows and d
   assert.equal(provisional({...p,finalThrough:11},1001)?.items.length,0)
   assert.equal(provisional({...p,events:[]},1001)?.items.length,0)
 })
+
+test('a modification requires the wallet to reach the latest affected block', () => {
+  const e = { chainId:84532, final:false, txHash:'0x'+'ab'.repeat(32), logIndex:0, blockNumber:11, kind:'OfferModified', offerId:2 }
+  const preview = provisional({ readAt:1000, finalThrough:10, throughBlock:12, complete:true,
+    events:[e,{...e,logIndex:1,blockNumber:12}] },1001)
+  assert.equal(preview?.minimum,12n)
+  assert.deepEqual(preview?.changes,[{kind:'order',id:2n}])
+})

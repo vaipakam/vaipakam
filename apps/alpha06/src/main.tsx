@@ -236,11 +236,14 @@ function App({ light, theme }: { light: boolean; theme: (value: boolean) => void
             <button onClick={() => disconnect()}>Disconnect</button>
           </div>
         )}
+        {feed && !feed.preview?.complete && (page === 'markets' || page === 'orders') && (
+          <p className="muted" role="status">{feed.preview ? 'Recent updates are incomplete.' : 'Recent updates unavailable.'} Indexed orders can lag. Verify terms before signing.</p>
+        )}
         {feed?.preview?.items.length && (page === 'markets' || page === 'orders') ? (
           <details className="alertNote">
             <summary>Awaiting finality · {feed.preview.items.length} recent market updates</summary>
             <p>Across all pairs. These updates may change. Affected orders are hidden until verified.
-              {!feed.preview.complete && ' Only part of the activity is available.'}</p>
+            </p>
             {feed.preview.items.map(row => <div key={row.key}>
               <a href={'https://sepolia.basescan.org/tx/' + row.hash} target="_blank" rel="noreferrer">{row.text}</a>
             </div>)}

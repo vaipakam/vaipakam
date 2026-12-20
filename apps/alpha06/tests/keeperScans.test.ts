@@ -65,3 +65,10 @@ test('a stopped standby is expected and the report excludes raw journal details'
   assert.equal(JSON.stringify(data).includes('private'), false)
   assert.equal(report('primary', () => null, () => null).expectedServiceState, false)
 })
+test('a failed pass replaces the prior exception without disclosing its message', () => {
+  const data = report('primary', () => null, (cmd: string) => cmd === 'journalctl'
+    ? JSON.stringify({__REALTIME_TIMESTAMP:'2000000',MESSAGE:'[keeper] standingInstructions chain=84532 failed: private'})
+    : 'active')
+  assert.equal(data.lastException.category, 'failed')
+  assert.equal(data.lastScan, null)
+})

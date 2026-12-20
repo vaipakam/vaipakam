@@ -1,7 +1,7 @@
 import type { Change } from './marketChanges.ts'
 
 const labels = {
-  OfferCreated: 'Order posted', OfferCanceled: 'Order canceled', OfferAccepted: 'Order accepted',
+  OfferModified: 'Order updated', OfferCreated: 'Order posted', OfferCanceled: 'Order canceled', OfferAccepted: 'Order accepted',
   OfferMatched: 'Orders matched', LoanInitiated: 'Loan opened', LoanRepaid: 'Loan repaid',
   PartialRepaid: 'Partial repayment', LoanDefaulted: 'Loan defaulted',
   BorrowerFundsClaimed: 'Borrower funds claimed', LenderFundsClaimed: 'Lender funds claimed',
@@ -35,5 +35,5 @@ export function provisional(raw: unknown, now: number) {
     if (order) changes.set('o' + order, {kind:'order',id:BigInt(order)})
     if (loan) changes.set('l' + loan, {kind:'loan',id:BigInt(loan)})
   }
-  return { items, complete: p.complete === true, changes: [...changes.values()] }
+  return { minimum: BigInt(items[0]?.block ?? 0), items, complete: p.complete === true, changes: [...changes.values()] }
 }

@@ -37,7 +37,8 @@ export function report(role, read, command) {
       if (/\bnamed=\d+/.test(msg)) result.lastScan = when
       if (/\bran=(payments|topUp):\d+\(/.test(msg)) result.lastExecution = when
       const reason = msg.match(/\b(held|declined|unread|refused|stopped)=/)
-      if (reason) result.lastException = {when, category:reason[1]}
+      if (msg.includes('standingInstructions chain=84532 failed:')) result.lastException = {when, category:'failed'}
+      else if (reason) result.lastException = {when, category:reason[1]}
     } catch { /* A missing observation stays unknown. */ }
   }
   return result

@@ -33,6 +33,7 @@ export function useWalletMarket(account: Address | undefined, feed: Feed | undef
         const { marketSnapshot } = await import('./protocol.ts')
         if (!selectedProvider || !live) throw Error()
         const data = await marketSnapshot(account, selectedProvider, changes)
+        if (data.block < (feed?.preview?.minimum ?? 0n)) throw Error('Wallet is behind recent changes')
         if (live) set({ recent, feed, data })
       } catch {
         if (live) set({ recent, feed, failed: true })
