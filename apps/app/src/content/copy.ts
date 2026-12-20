@@ -379,6 +379,47 @@ const copySource = {
   // #1961 — the Terms-of-Service route gate. The contracts delegate
   // this enforcement to the client, so this copy is the only place a
   // user is ever told a ToS applies to them.
+  // #4431 ruling C — the Terms the chain-only copy carries (`/terms` in the copy).
+  copyTerms: {
+    pageTitle: 'Terms of Service',
+    /** The carried text's own version, not a reading of the chain (Codex #4639 r12). */
+    versionShown: 'Version shown',
+    versionLine: tmpl('Version {{version}}, in effect from {{effective}}', ['version', 'effective']),
+    carriedNote:
+      'This is the exact text this copy of the app carries, and the fingerprint above is computed from it. Whether the chain records the same fingerprint for this version is shown below.',
+    notCarried: tmpl('This copy of the app does not carry Terms version {{version}}.', ['version']),
+    noneCarried: 'This copy of the app carries no Terms text.',
+    otherVersions: 'Versions this copy carries',
+    versionLink: tmpl('Version {{version}}', ['version']),
+    predates: tmpl(
+      'The chain names Terms version {{version}}, which is newer than this copy of the app (it carries up to version {{newest}}). Accepting is not offered here, so opening a new position is not available in this copy. Steps that end or protect a position, such as repaying, adding collateral, claiming and withdrawing, do not wait on the Terms. To read and accept version {{version}}, use the main site or a newer copy.',
+      ['version', 'newest'],
+    ),
+    // Shown on a notice that does not block (an optional version, or a
+    // material one not yet in effect): it says only that accepting is not
+    // offered here, never that opening is closed (Codex #4639 r1).
+    predatesNotice: tmpl(
+      'The chain names Terms version {{version}}, which is newer than this copy of the app (it carries up to version {{newest}}), so accepting it is not offered here. This notice by itself does not change what this wallet may do now. To read and accept version {{version}}, use the main site or a newer copy.',
+      ['version', 'newest'],
+    ),
+    mismatchNotice: tmpl(
+      'The Terms text this copy of the app carries does not match version {{version}} as the chain records it, so accepting it is not offered here. This notice by itself does not change what this wallet may do now.',
+      ['version'],
+    ),
+    mismatch: tmpl(
+      'The Terms text this copy of the app carries does not match version {{version}} as the chain records it, so accepting is not offered here and opening a new position is not available in this copy. Steps that end or protect a position, such as repaying, adding collateral, claiming and withdrawing, do not wait on the Terms.',
+      ['version'],
+    ),
+    // #4431 (Security note on #4639): the chain's record beside the carried fingerprint.
+    chainRecord: tmpl('Recorded on {{chain}}', ['chain']),
+    chainRecordUnread: 'The chain’s record could not be read just now.',
+    chainMatches: 'The chain records this version with the same fingerprint, computed again here from the text below.',
+    chainDiffers: 'The chain records this version with a different fingerprint from the text below.',
+    chainOtherVersion: tmpl(
+      'The chain records version {{version}} as the one in force; this page shows version {{shown}}.',
+      ['version', 'shown'],
+    ),
+  },
   legalGate: {
     verifying: 'Checking whether the terms apply to your wallet\u2026',
     readErrorTitle: 'Couldn\u2019t check the terms',

@@ -5046,6 +5046,25 @@
       "standingApprovalRemove": "Retirer cette approbation",
       "standingApprovalKeep": "La conserver",
       "standingApprovalRemoving": "Retrait…"
+    },
+    "copyTerms": {
+      "pageTitle": "Conditions d’utilisation",
+      "versionShown": "Version affichée",
+      "versionLine": "Version {{version}}, en vigueur depuis le {{effective}}",
+      "carriedNote": "Voici le texte exact que contient cette copie de l'application, et l'empreinte ci-dessus est calculée à partir de lui. Ci-dessous, vous voyez si la chaîne enregistre la même empreinte pour cette version.",
+      "notCarried": "Cette copie de l’application ne contient pas la version {{version}} des Conditions.",
+      "noneCarried": "Cette copie de l’application ne contient aucun texte des Conditions.",
+      "otherVersions": "Versions contenues dans cette copie",
+      "versionLink": "Version {{version}}",
+      "predates": "La chaîne indique la version {{version}} des Conditions, plus récente que cette copie de l’application (elle contient jusqu’à la version {{newest}}). L’acceptation n’est pas proposée ici, donc l’ouverture d’une nouvelle position n’est pas disponible dans cette copie. Les étapes qui terminent ou protègent une position, comme rembourser, ajouter une garantie, réclamer et retirer, ne dépendent pas des Conditions. Pour lire et accepter la version {{version}}, utilisez le site principal ou une copie plus récente.",
+      "mismatch": "Le texte des Conditions que contient cette copie de l’application ne correspond pas à la version {{version}} telle que la chaîne l’enregistre ; l’acceptation n’est donc pas proposée ici et l’ouverture d’une nouvelle position n’est pas disponible dans cette copie. Les étapes qui terminent ou protègent une position, comme rembourser, ajouter une garantie, réclamer et retirer, ne dépendent pas des Conditions.",
+      "chainRecord": "Enregistré sur {{chain}}",
+      "chainRecordUnread": "L'enregistrement de la chaîne n'a pas pu être lu pour l'instant.",
+      "chainMatches": "La chaîne enregistre cette version avec la même empreinte, recalculée ici à partir du texte ci-dessous.",
+      "chainDiffers": "La chaîne enregistre cette version avec une empreinte différente de celle du texte ci-dessous.",
+      "chainOtherVersion": "La chaîne enregistre la version {{version}} comme celle en vigueur ; cette page affiche la version {{shown}}.",
+      "predatesNotice": "La chaîne indique la version {{version}} des Conditions, plus récente que cette copie de l'application (qui va jusqu'à la version {{newest}}) ; son acceptation n'est donc pas proposée ici. Cet avis à lui seul ne change pas ce que ce portefeuille peut faire maintenant. Pour lire et accepter la version {{version}}, utilisez le site principal ou une copie plus récente.",
+      "mismatchNotice": "Le texte des Conditions que contient cette copie de l'application ne correspond pas à la version {{version}} telle que la chaîne l'enregistre ; son acceptation n'est donc pas proposée ici. Cet avis à lui seul ne change pas ce que ce portefeuille peut faire maintenant."
     }
   },
   "contractError": {

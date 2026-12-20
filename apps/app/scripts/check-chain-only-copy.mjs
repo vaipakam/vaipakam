@@ -108,7 +108,7 @@ const ORIGIN = 'https://bafytest.ipfs.gw.test';
  * values for parameters. Catch-alls (`*`, `:locale/*`, `/app/*`) are
  * covered by the plain routes they fall back to.
  */
-const SAMPLE = { loanId: '1', address: '0x1111111111111111111111111111111111111111', chainId: '84532', tokenId: '1', offerId: '1', subpage: 'repay' };
+const SAMPLE = { loanId: '1', address: '0x1111111111111111111111111111111111111111', chainId: '84532', tokenId: '1', offerId: '1', subpage: 'repay', version: 'v1' };
 const appSource = fs.readFileSync(fileURLToPath(new URL('../src/App.tsx', import.meta.url)), 'utf8');
 const ROUTES = [
   ...new Set(
@@ -206,6 +206,20 @@ async function browserCheck() {
       continue;
     }
     for (const v of await page.evaluate(() => window.__violations.splice(0))) fail(`policy violation on ${r}: ${v}`);
+  }
+  // Ruling C: the copy's own Terms page shows the newest registered text,
+  // with the fingerprint the registry (and so the chain) records for it.
+  {
+    const registry = fs.readFileSync(new URL('../../www/src/pages/terms/versions.ts', import.meta.url), 'utf8');
+    const entries = [...registry.matchAll(/version:\s*(\d+),\s*effective:\s*'[0-9-]+',\s*canonicalMdKeccak256:\s*'(0x[0-9a-fA-F]{64})'/g)];
+    const newest = entries.sort((x, y) => Number(y[1]) - Number(x[1]))[0];
+    if (!newest) fail('no Terms version registered');
+    else {
+      await page.goto(ORIGIN + '/#/terms');
+      await page.waitForTimeout(800);
+      const shown = ((await page.getByTestId('copy-terms-hash').textContent().catch(() => null)) ?? '').trim();
+      if (shown.toLowerCase() !== newest[2].toLowerCase()) fail(`the Terms page shows ${shown || 'no fingerprint'}, registered v${newest[1]} is ${newest[2]}`);
+    }
   }
   await page.goto(ORIGIN + '/');
   await page.waitForTimeout(800);

@@ -2347,6 +2347,31 @@ a.item-row:hover {
   margin: 0;
 }
 
+/* #4431 — the chain-only copy's own Terms page. */
+.terms-page {
+  max-width: 760px;
+  gap: 16px;
+}
+
+.terms-hash {
+  word-break: break-all;
+}
+
+.terms-text {
+  margin-top: 16px;
+  line-height: 1.6;
+}
+
+.terms-text h2,
+.terms-text h3 {
+  margin: 20px 0 8px;
+}
+
+.terms-text p,
+.terms-text ul {
+  margin: 0 0 12px;
+}
+
 .legal-gate-links {
   display: flex;
   flex-wrap: wrap;
@@ -2986,4 +3011,9 @@ a.item-row:hover {
 .wallet-picker-error {
   color: var(--danger);
   margin: 0 0 0.75rem;
+}
+
+/* The chain's record on the copy's Terms page: the fingerprint on its own line. */
+.terms-page dd .terms-hash {
+  display: block;
 }
