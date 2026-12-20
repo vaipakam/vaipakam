@@ -225,7 +225,7 @@
         "true",
         "1"
       ],
-      "source": "owner decision 2026-12-15 (Raaj, card): testnets take the network limit, 0 restores the default, which is the fill limit the network's per-transaction gas cap allows: 1 on Base Sepolia and BNB testnet, 2 on Arb Sepolia. Replaces the 2026-11-22 ruling of 2 everywhere"
+      "source": "owner decision 2026-12-15 (Raaj, card): testnets take the network limit, 0 restores the default, which is the fill limit the network's per-transaction gas cap allows: 1 on Base Sepolia and BNB testnet, 3 on Arb Sepolia (getInstantFillLimit() on the 2026-12-15 Diamond; the card's figure of 2 for Arb was the earlier stored cap). Replaces the 2026-11-22 ruling of 2 everywhere"
     },
     {
       "chains": [
@@ -238,9 +238,9 @@
       ],
       "expect": [
         "true",
-        "2"
+        "3"
       ],
-      "source": "owner decision 2026-12-15 (Raaj, card): testnets take the network limit, 0 restores the default, which is the fill limit the network's per-transaction gas cap allows: 1 on Base Sepolia and BNB testnet, 2 on Arb Sepolia. Replaces the 2026-11-22 ruling of 2 everywhere"
+      "source": "owner decision 2026-12-15 (Raaj, card): testnets take the network limit, 0 restores the default, which is the fill limit the network's per-transaction gas cap allows: 1 on Base Sepolia and BNB testnet, 3 on Arb Sepolia (getInstantFillLimit() on the 2026-12-15 Diamond; the card's figure of 2 for Arb was the earlier stored cap). Replaces the 2026-11-22 ruling of 2 everywhere"
     }
   ],
   "sanctionsClearance": {
