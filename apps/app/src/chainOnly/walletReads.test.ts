@@ -4,6 +4,7 @@ import { createPublicClient, custom, fallback, TimeoutError } from 'viem';
 import { mainnet } from 'viem/chains';
 import { QueryClient } from '@tanstack/react-query';
 import { copy } from '../content/copy';
+import { clearStandingApproval, noteFlowApproval, standingApprovals } from './standingApprovals';
 import {
   assertFiguresReadThroughWallet,
   beginFlow,
@@ -14,6 +15,8 @@ import {
   publicReadMethods,
   readAgain,
   resetCacheOnReadAgain,
+  runInFlow,
+  FlowReadAgainError,
   setWalletReadSource,
   walletFirst,
   walletReadChainId,
@@ -287,5 +290,62 @@ describe('module state is one value per read-again generation (#4431, Security #
     off();
     expect(seenGeneration).toBe(before + 1);
     expect(seenToken).toBeUndefined();
+  });
+});
+
+describe('a step runs inside its flow (Codex #4636 r13)', () => {
+  const env = { VITE_BUILD_MODE: 'chain-only' } as never;
+  const approval = {
+    chainId: 1,
+    token: '0x00000000000000000000000000000000000000aa' as const,
+    owner: '0x00000000000000000000000000000000000000bb' as const,
+    spender: '0x00000000000000000000000000000000000000cc' as const,
+  };
+  afterEach(() => {
+    for (const a of standingApprovals()) clearStandingApproval(a);
+  });
+
+  it('refuses a step that starts after a read-again, before it asks anything, and records its approvals', async () => {
+    const flow = beginFlow();
+    noteFlowApproval(flow, approval);
+    readAgain();
+    const step = vi.fn(async () => 'sent');
+    await expect(runInFlow(flow, step, env)).rejects.toThrow(
+      new FlowReadAgainError(copy.chainOnlyCopy.figuresReadAgain),
+    );
+    expect(step).not.toHaveBeenCalled();
+    expect(standingApprovals().map((a) => a.token)).toEqual([approval.token]);
+  });
+
+  it('records the approvals when a preflight fails after the generation moved', async () => {
+    const flow = beginFlow();
+    noteFlowApproval(flow, approval);
+    const preflight = new Error('terms gate');
+    await expect(
+      runInFlow(
+        flow,
+        async () => {
+          readAgain();
+          throw preflight;
+        },
+        env,
+      ),
+    ).rejects.toBe(preflight);
+    expect(standingApprovals().map((a) => a.token)).toEqual([approval.token]);
+  });
+
+  it('records nothing when a step fails in the generation it began in', async () => {
+    const flow = beginFlow();
+    noteFlowApproval(flow, approval);
+    await expect(
+      runInFlow(
+        flow,
+        async () => {
+          throw new Error('user rejected');
+        },
+        env,
+      ),
+    ).rejects.toThrow('user rejected');
+    expect(standingApprovals()).toEqual([]);
   });
 });

@@ -13,7 +13,7 @@ import { useActiveChain } from '../chain/useActiveChain';
 import { publishReceiptInvalidationGlobal } from '../chain/receiptSync';
 import { idleAware } from '../lib/idle';
 import { settled } from './ownReceipt';
-import { assertFiguresReadThroughWallet, type ReadGeneration } from '../chainOnly/walletReads';
+import { assertFiguresReadThroughWallet, runInFlow, type ReadGeneration } from '../chainOnly/walletReads';
 import { isChainOnlyBuild } from '../lib/endpoints';
 import { noteFlowApproval, noteStandingApproval } from '../chainOnly/standingApprovals';
 
@@ -218,7 +218,18 @@ export async function readAllowanceNotBefore(
  * and wait for it to mine. Returns the approve tx hash, or null when
  * the existing allowance already covers the amount.
  */
-export async function ensureAllowance(opts: {
+/**
+ * The step's approval runs inside its flow (Codex #4636 r13): refused at once
+ * when the step started before a read-again, and a failure after the
+ * generation moved records the approvals the step already sent.
+ */
+export async function ensureAllowance(
+  opts: Parameters<typeof ensureAllowanceInFlow>[0],
+): ReturnType<typeof ensureAllowanceInFlow> {
+  return runInFlow(opts.flow, () => ensureAllowanceInFlow(opts));
+}
+
+async function ensureAllowanceInFlow(opts: {
   /** The read-again generation the user's step started in (`beginFlow`,
    *  #4431): every send this helper makes is refused once it is stale. */
   flow: ReadGeneration;

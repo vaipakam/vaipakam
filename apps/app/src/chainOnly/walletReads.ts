@@ -388,6 +388,35 @@ export function assertFiguresReadThroughWallet(
   }
 }
 
+/**
+ * Runs one user step inside the flow it started in (Codex #4636 r13). A step
+ * that begins after a read-again is refused at once, before any preflight
+ * asks a node or the user anything. And when a step fails for any reason
+ * after its generation has moved (a preflight such as the opening rule or
+ * the Terms gate threw before the send-time check was reached), the
+ * approvals the flow already sent are recorded for the new screen, exactly
+ * as the send-time refusal records them. A failure in the generation the
+ * step began in records nothing: that screen is still showing its own
+ * warning, and the caller's cleanup runs on it.
+ */
+export async function runInFlow<T>(
+  flow: ReadGeneration,
+  step: () => Promise<T>,
+  env: BuildEnv = import.meta.env,
+): Promise<T> {
+  if (!isChainOnlyBuild(env)) return step();
+  if (flow.generation !== generation) {
+    flowRefused(flow);
+    throw new FlowReadAgainError(copy.chainOnlyCopy.figuresReadAgain);
+  }
+  try {
+    return await step();
+  } catch (error) {
+    if (flow.generation !== generation) flowRefused(flow);
+    throw error;
+  }
+}
+
 /** The chain the connected wallet answers reads for, or null. */
 export function walletReadChainId(): number | null {
   return current?.chainId ?? null;

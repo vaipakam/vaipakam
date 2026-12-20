@@ -26,7 +26,7 @@ import {
   requestNetworkFeeConfirm,
 } from '../data/networkFeeConfirm';
 import { bestEffortGasLimit, type EncodedMulticallCall, type MulticallResult } from '../data/multicall';
-import { assertFiguresReadThroughWallet, type ReadGeneration } from '../chainOnly/walletReads';
+import { assertFiguresReadThroughWallet, runInFlow, type ReadGeneration } from '../chainOnly/walletReads';
 
 export { DIAMOND_ABI_VIEM };
 
@@ -251,7 +251,13 @@ export function useDiamondWrite() {
           loanCount?: number;
         };
       },
-    ): Promise<DiamondWriteResult> => {
+    ): Promise<DiamondWriteResult> =>
+      // The whole step runs inside its flow (Codex #4636 r13): a step that
+      // starts after a read-again is refused before any preflight, and a
+      // step whose generation moved while a preflight ran (the opening rule,
+      // the Terms gate, the fee card) records the approvals it already sent
+      // when that preflight throws, as the send-time refusal does.
+      runInFlow(flow, async () => {
       if (!onSupportedChain || !walletChain || !walletClient || !address) {
         throw new Error(copy.errors.walletConnectFirst);
       }
@@ -425,7 +431,7 @@ export function useDiamondWrite() {
       // might exist after a failure) take it from `onSubmitted`, which is
       // exactly why that callback exists.
       return { hash: receipt.transactionHash, receipt };
-    },
+      }),
     [
       onSupportedChain,
       walletChain,

@@ -12,7 +12,7 @@ import { usePublicClient, useReadContract } from 'wagmi';
 import { useActiveChain } from '../chain/useActiveChain';
 import { AssetType } from '../lib/types';
 import { isAddressLike } from './erc20';
-import { assertFiguresReadThroughWallet, type ReadGeneration } from '../chainOnly/walletReads';
+import { assertFiguresReadThroughWallet, runInFlow, type ReadGeneration } from '../chainOnly/walletReads';
 
 const NFT_ABI = parseAbi([
   'function ownerOf(uint256 tokenId) view returns (address)',
@@ -146,7 +146,18 @@ export async function readNftOwnershipLive(opts: {
 
 /** Grant the Diamond collection-level transfer approval when it
  *  doesn't already have it (both 721 and 1155 use the same surface). */
-export async function ensureNftApproval(opts: {
+/**
+ * The step's approval runs inside its flow (Codex #4636 r13): refused at once
+ * when the step started before a read-again, and a failure after the
+ * generation moved records the approvals the step already sent.
+ */
+export async function ensureNftApproval(
+  opts: Parameters<typeof ensureNftApprovalInFlow>[0],
+): ReturnType<typeof ensureNftApprovalInFlow> {
+  return runInFlow(opts.flow, () => ensureNftApprovalInFlow(opts));
+}
+
+async function ensureNftApprovalInFlow(opts: {
   /** The read-again generation the user's step started in (`beginFlow`,
    *  #4431): every send this helper makes is refused once it is stale. */
   flow: ReadGeneration;
