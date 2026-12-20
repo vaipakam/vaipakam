@@ -114,7 +114,7 @@ contract BasketExitFacet is DiamondReentrancyGuard, IVaipakamErrors {
      * @param q          One quote and one failover try-list per leg, in the
      *                   plan's order (`BasketExitPlanFacet.previewBasketExit`).
      * @param validUntil The caller's deadline.
-     * @custom:preview BasketExitPlanFacet.previewBasketExit
+     * @custom:preview previewBasketExit
      */
     function runBasketExit(uint256 loanId, BasketSaleFacet.LegQuotes calldata q, uint64 validUntil)
         external
@@ -167,7 +167,7 @@ contract BasketExitFacet is DiamondReentrancyGuard, IVaipakamErrors {
      * @param q          One quote and one failover try-list per leg, in the
      *                   plan's order (`BasketExitPlanFacet.previewBasketExit`).
      * @param validUntil The caller's deadline.
-     * @custom:preview BasketExitPlanFacet.previewBasketExit
+     * @custom:preview previewBasketExit
      */
     function runBasketReduce(uint256 loanId, BasketSaleFacet.LegQuotes calldata q, uint64 validUntil)
         external
