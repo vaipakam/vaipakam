@@ -57,10 +57,14 @@ export function mergeMarket(feed: Feed, changes: Change[], snapshot?: Snapshot):
   const touched = new Set(changes.filter((x) => x.kind === 'order').map((x) => Number(x.id)))
   const orders = feed.orders.filter((o) => !touched.has(o.id))
   for (const [id, o] of snapshot?.orders ?? []) if (o && touched.has(id)) orders.unshift(o)
+  const loans = new Map(feed.loans.map(l => [l.loanId, l]))
+  for (const row of snapshot?.opened ?? []) {
+    if (!loans.has(row.loanId)) loans.set(row.loanId, row)
+  }
   return {
     ...feed,
     orders,
-    loans: [...(snapshot?.opened ?? []).filter(l => !feed.loans.some(x => x.loanId === l.loanId)), ...feed.loans].map((l) => {
+    loans: [...loans.values()].sort((a, b) => b.loanId - a.loanId).map((l) => {
       const status = changes.some((x) => x.kind === 'loan' && Number(x.id) === l.loanId)
         ? snapshot?.statuses.get(l.loanId)
         : undefined

@@ -83,4 +83,6 @@ test('confirmed openings appear before indexing and reconcile once by id', () =>
   const feed = mergeMarket({orders:[],loans:[],time:0},changed,snap)
   assert.equal(feed.loans[0].status,'repaid')
   assert.equal(mergeMarket(feed,changed,snap).loans.length,1)
+  snap.opened = [2, 5, 3, 5].map(loanId => ({ ...feed.loans[0], loanId }))
+  assert.deepEqual(mergeMarket(feed, changed, snap).loans.map(l => l.loanId), [5, 3, 2])
 })
