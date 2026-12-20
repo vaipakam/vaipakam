@@ -10,6 +10,9 @@ import {OracleFacet} from "./OracleFacet.sol";
 import {LibPairCalm} from "../libraries/LibPairCalm.sol";
 import {LibPriceGuard} from "../libraries/LibPriceGuard.sol";
 import {IPriceGuard} from "../interfaces/IPriceGuard.sol";
+import {BasketFacet} from "./BasketFacet.sol";
+import {IBasketHealth} from "../interfaces/IBasketHealth.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 
 /**
  * @title SaleFloorFacet
@@ -181,7 +184,7 @@ contract SaleFloorFacet is DiamondAccessControl {
         uint256 tightBps;
         uint256 pC;
         uint256 pP;
-        (f, tightBps, pC, pP) = _marketFloor(collateralAsset, principalAsset);
+        (f, tightBps, pC, pP) = _marketFloor(collateralAsset, principalAsset, 0);
         if (f.reason != FloorReason.Tight) return f;
 
         // Cushion: the collateral's value in the numeraire against the
@@ -206,6 +209,67 @@ contract SaleFloorFacet is DiamondAccessControl {
     }
 
     /**
+     * @notice #4537 C3 — the slippage floor for a forced sale of leg
+     *         `legIndex` of basket loan `loanId`, against a debt of `debt` in
+     *         its lending asset. One rule for every basket sale (the close-out
+     *         and the open-loan steps alike), the single-asset rule read per
+     *         leg:
+     *         - the tier is the higher of the tier stamped on the leg at
+     *           opening (`BasketFacet.stampBasketLegs`) and the leg's
+     *           effective close-out tier now, so nothing after the opening
+     *           widens the leg's floor and a later rise still tightens it;
+     *         - the calm test is the leg's own pair with the lending asset,
+     *           against that pair's last two hourly checkpoints;
+     *         - the cushion test reads the WHOLE basket, every leg at the
+     *           amount the sale plan is about (`legAmounts`), through the
+     *           basket valuation
+     *           (`IBasketHealth.basketValueOf`) against `debt`: the debt is
+     *           owed against the whole basket, never against one leg.
+     *         Any condition failing gives the full slippage cap, as on a
+     *         single-asset sale.
+     * @dev    Reverts `LibLoanCollateral.BasketLegOutOfRange` for an index
+     *         past the loan's legs or a leg the opening never stamped,
+     *         `BasketFacet.BasketLegCountMismatch` for a leg list of another
+     *         length, and with the price reader's own error when a leg cannot be valued
+     *         (fail-closed: a basket is never cushioned at a guessed figure).
+     * @param loanId   The basket loan.
+     * @param legIndex The leg, in the stored leg order.
+     * @param legAmounts One amount per leg, in the stored leg order: the
+     *                 basket the plan sells from (the stored amounts, or what
+     *                 a reduce leaves before its close).
+     * @param debt     The debt the cushion is measured against (a sale passes
+     *                 the larger of what it settles and the whole balance).
+     * @return f The floor, the tier read and the reason.
+     */
+    function basketLegFloorBps(uint256 loanId, uint256 legIndex, uint256[] calldata legAmounts, uint256 debt)
+        external
+        view
+        returns (SaleFloor memory f)
+    {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.BasketLeg[] storage legs = s.loanBasketLegs[loanId];
+        LibVaipakam.BasketLegStamp[] storage stamps = s.loanBasketLegStamps[loanId];
+        if (legIndex >= legs.length) revert LibLoanCollateral.BasketLegOutOfRange(legIndex);
+        if (legAmounts.length != legs.length) revert BasketFacet.BasketLegCountMismatch(legs.length, legAmounts.length);
+        // A2's own refusal: a basket is stamped in its opening transaction,
+        // so an unstamped one is refused rather than read at no tier.
+        if (stamps.length != legs.length) revert BasketFacet.BasketLegsNotStamped(loanId);
+        uint256 tightBps;
+        (f, tightBps, , ) = _marketFloor(legs[legIndex].asset, s.loans[loanId].principalAsset, stamps[legIndex].tier);
+        if (f.reason != FloorReason.Tight) return f;
+
+        (uint256 colValue, uint256 debtValue) = IBasketHealth(address(this)).basketValueOf(loanId, legAmounts, debt);
+        if (
+            debtValue == 0 ||
+            colValue * LibVaipakam.BASIS_POINTS < debtValue * LibVaipakam.cfgSaleFloor().cushionBps
+        ) {
+            f.reason = FloorReason.ThinCushion;
+            return f;
+        }
+        f.bps = tightBps;
+    }
+
+    /**
      * @notice #3414 — the slippage floor for a protocol-initiated swap of
      *         `assetIn` into `assetOut` that is not a loan's forced sale (a
      *         treasury conversion). The same market rule as {saleFloorBps}:
@@ -220,7 +284,7 @@ contract SaleFloorFacet is DiamondAccessControl {
      */
     function swapFloorBps(address assetIn, address assetOut) external view returns (SaleFloor memory f) {
         uint256 tightBps;
-        (f, tightBps, , ) = _marketFloor(assetIn, assetOut);
+        (f, tightBps, , ) = _marketFloor(assetIn, assetOut, 0);
         if (f.reason == FloorReason.Tight) f.bps = tightBps;
     }
 
@@ -286,14 +350,16 @@ contract SaleFloorFacet is DiamondAccessControl {
 
     // ─── Internals ───────────────────────────────────────────────────────
 
-    /// @dev The market half of the floor rule, shared by {saleFloorBps} and
-    ///      {swapFloorBps}: `assetIn`'s close-out depth tier, a current price
+    /// @dev The market half of the floor rule, shared by {saleFloorBps},
+    ///      {basketLegFloorBps} and {swapFloorBps}: `assetIn`'s close-out depth
+    ///      tier (never below `recordedTier`, the tier a basket leg was stamped
+    ///      with at opening; 0 where nothing was recorded), a current price
     ///      for both assets, and a calm pair. Returns `f.bps` at the cap with
     ///      the reason the market half failed, or `f.reason == Tight` with
     ///      `tightBps` (the tier figure, never above the cap) for the caller
     ///      to apply once its own checks pass; `pIn`/`pOut` are the 1e18
     ///      prices read, valid only when the reason is Tight.
-    function _marketFloor(address assetIn, address assetOut)
+    function _marketFloor(address assetIn, address assetOut, uint8 recordedTier)
         private
         view
         returns (SaleFloor memory f, uint256 tightBps, uint256 pIn, uint256 pOut)
@@ -303,6 +369,7 @@ contract SaleFloorFacet is DiamondAccessControl {
         LibVaipakam.SaleFloorConfig memory c = LibVaipakam.cfgSaleFloor();
 
         f.tier = OracleFacet(address(this)).getEffectiveCloseOutLiquidityTier(assetIn);
+        if (recordedTier > f.tier) f.tier = recordedTier;
         uint256 tierBps = f.tier == 3 ? c.tier3Bps : f.tier == 2 ? c.tier2Bps : f.tier == 1 ? c.tier1Bps : 0;
         if (tierBps == 0) {
             f.reason = FloorReason.Shallow;

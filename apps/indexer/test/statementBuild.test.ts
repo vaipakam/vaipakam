@@ -1942,4 +1942,11 @@ describe('statement rows: basket sales (#4537 part E)', () => {
     expect(debt.amount).toBeNull();
     expect(buildStatement(input(LENDER, [e])).rows.find((r) => r.rule === 'BasketSaleSettled.lenderPaid')!.amount).toBe('1080');
   });
+
+  it('states a periodic basket sale’s lender receipt once, through the interest booking', () => {
+    const e = ev('BasketSaleSettled', { kind: 0, debt: '100', need: '110', proceeds: '110', lenderPaid: '90', handlingFee: '2', treasuryInterest: '10', keeperBonus: '3', borrowerExtra: '5', keeper: BUYER, holder: BORROWER, asset: USDC });
+    const rows = buildStatement(input(LENDER, [e])).rows;
+    expect(rows.filter((r) => r.rule === 'BasketSaleSettled.lenderPaid')).toHaveLength(0);
+    expect(buildStatement(input(BORROWER, [e])).rows.filter((r) => r.rule === 'BasketSaleSettled.debtPaid')).toHaveLength(0);
+  });
 });

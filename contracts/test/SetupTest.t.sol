@@ -28,6 +28,8 @@ import {BasketSlotFacet} from "../src/facets/BasketSlotFacet.sol";
 import {BasketSaleFacet} from "../src/facets/BasketSaleFacet.sol";
 import {BasketLiquidationFacet} from "../src/facets/BasketLiquidationFacet.sol";
 import {BasketReduceFacet} from "../src/facets/BasketReduceFacet.sol";
+import {BasketOpenSaleFacet} from "../src/facets/BasketOpenSaleFacet.sol";
+import {BasketOpenStepFacet} from "../src/facets/BasketOpenStepFacet.sol";
 import {BasketMatchFacet} from "../src/facets/BasketMatchFacet.sol";
 import {BasketSlotMatchFacet} from "../src/facets/BasketSlotMatchFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
@@ -749,7 +751,7 @@ contract SetupTest is Test {
         // Preclose / Refinance / EarlyWithdrawal / PartialWithdrawal
         // quartet at slots 24-27 to unblock the PauseGating fold —
         // those slots stay where they are.
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](175);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](177);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(offerCreateFacet),
             action: IDiamondCut.FacetCutAction.Add,
@@ -1592,6 +1594,17 @@ contract SetupTest is Test {
             facetAddress: ArtifactDeploy.deploy(type(BasketSlotMatchFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getBasketSlotMatchFacetSelectors()
+        });
+        // #4537 part C3 — the basket open-loan sale and its public entries.
+        cuts[175] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(BasketOpenSaleFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getBasketOpenSaleFacetSelectors()
+        });
+        cuts[176] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(BasketOpenStepFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getBasketOpenStepFacetSelectors()
         });
         // #1306 follow-up — read-only lens facet (view/getter surface split
         // off InteractionRewardsFacet for EIP-170 headroom; shared storage).

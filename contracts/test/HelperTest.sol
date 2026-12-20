@@ -18,6 +18,8 @@ import {BasketSlotFacet} from "../src/facets/BasketSlotFacet.sol";
 import {BasketSaleFacet} from "../src/facets/BasketSaleFacet.sol";
 import {BasketLiquidationFacet} from "../src/facets/BasketLiquidationFacet.sol";
 import {BasketReduceFacet} from "../src/facets/BasketReduceFacet.sol";
+import {BasketOpenSaleFacet} from "../src/facets/BasketOpenSaleFacet.sol";
+import {BasketOpenStepFacet} from "../src/facets/BasketOpenStepFacet.sol";
 import {BasketMatchFacet} from "../src/facets/BasketMatchFacet.sol";
 import {BasketSlotMatchFacet} from "../src/facets/BasketSlotMatchFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
@@ -873,6 +875,21 @@ contract HelperTest {
         selectors[1] = BasketSaleFacet.reduceBasketOrClose.selector;
     }
 
+    /// @dev #4537 part C3 — `BasketOpenSaleFacet`. Mirrors
+    ///      `DeployDiamond._getBasketOpenSaleSelectors`.
+    function getBasketOpenSaleFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](1);
+        selectors[0] = BasketOpenSaleFacet.sellBasketPeriodic.selector;
+    }
+
+    /// @dev #4537 part C3 — `BasketOpenStepFacet`. Mirrors
+    ///      `DeployDiamond._getBasketOpenStepSelectors`.
+    function getBasketOpenStepFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](2);
+        selectors[0] = BasketOpenStepFacet.settleBasketPeriodicInterest.selector;
+        selectors[1] = BasketOpenStepFacet.previewBasketPeriodic.selector;
+    }
+
     /// @dev #4537 part C2b — `BasketReduceFacet`. Mirrors
     ///      `DeployDiamond._getBasketReduceSelectors`.
     function getBasketReduceFacetSelectors() public pure returns (bytes4[] memory selectors) {
@@ -913,7 +930,7 @@ contract HelperTest {
     ///      and (A2) the basket's value.
     ///      Mirrors `DeployDiamond._getBasketSelectors`.
     function getBasketFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](14);
+        selectors = new bytes4[](15);
         selectors[0] = BasketFacet.setBasketsEnabled.selector;
         selectors[1] = BasketFacet.basketsEnabled.selector;
         selectors[2] = BasketFacet.getLoanCollateral.selector;
@@ -928,6 +945,7 @@ contract HelperTest {
         selectors[11] = BasketFacet.basketHealthFactor.selector;
         selectors[12] = BasketFacet.basketHealthFactorOf.selector;
         selectors[13] = BasketFacet.basketBorrowingPowerOf.selector;
+        selectors[14] = BasketFacet.basketValueOf.selector;
     }
 
     /// @dev OfferCancelFacet — cancellation + read views carved out
@@ -3505,7 +3523,7 @@ contract HelperTest {
     /// #3359 - the forced-sale floor rule. Mirrors
     /// `DeployDiamond._getSaleFloorSelectors`.
     function getSaleFloorFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](7);
+        selectors = new bytes4[](8);
         selectors[0] = SaleFloorFacet.saleFloorBps.selector;
         selectors[1] = SaleFloorFacet.checkpointHourlyPrices.selector;
         selectors[2] = SaleFloorFacet.getHourlyPriceCheckpoint.selector;
@@ -3513,6 +3531,7 @@ contract HelperTest {
         selectors[4] = SaleFloorFacet.getSaleFloorConfig.selector;
         selectors[5] = SaleFloorFacet.swapFloorBps.selector; // #3414
         selectors[6] = SaleFloorFacet.getHourlyPriceCheckpointVersion.selector; // #3437
+        selectors[7] = SaleFloorFacet.basketLegFloorBps.selector; // #4537 C3
     }
 
     /// #2748 - the rate-model host (model, band, offer-rate clamp). Mirrors

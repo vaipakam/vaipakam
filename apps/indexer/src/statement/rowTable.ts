@@ -432,13 +432,13 @@ const retrySucceeded = (tx: TxScope, whenAbsent: boolean) => {
 };
 
 /**
- * Whether the event states a terminal forced sale: a single-asset sale of a
- * kind that ends the loan, or a basket loan's close-out sale (#4537), which
- * always ends it and books the same way (its LoanInterestPaid first, then
- * its own statement).
+ * Whether the event states a terminal forced sale: a single-asset or basket
+ * (#4537) sale of a kind that ends the loan. A periodic sale of either shape
+ * leaves the loan open and its receipt is stated once, by the interest
+ * booking's InterestPaymentBooked.
  */
 const isTerminalSale = (e: { name: string; args: Args }) =>
-  (e.name === 'ForcedSaleSettled' && Number(e.args.kind) !== FORCED_SALE_PERIODIC) || e.name === 'BasketSaleSettled';
+  (e.name === 'ForcedSaleSettled' || e.name === 'BasketSaleSettled') && Number(e.args.kind) !== FORCED_SALE_PERIODIC;
 
 const terminalForcedSale = (tx: TxScope) => tx.events.some(isTerminalSale);
 
@@ -1264,6 +1264,7 @@ export const ROW_RULES: readonly RowRule[] = [
     event: 'BasketSaleSettled',
     amount: { unstated: 'A basket close-out states what the lender was paid, not the treasury’s share of the interest it recovered, so the whole debt it settled is not stated.' },
     asset: { loan: 'principal' },
+    when: (a) => Number(a.kind) !== FORCED_SALE_PERIODIC,
     legs: [
       {
         party: { holder: 'borrower' },
@@ -1278,6 +1279,7 @@ export const ROW_RULES: readonly RowRule[] = [
     event: 'BasketSaleSettled',
     amount: { arg: 'lenderPaid' },
     asset: { loan: 'principal' },
+    when: (a) => Number(a.kind) !== FORCED_SALE_PERIODIC,
     legs: [
       {
         party: { holder: 'lender' },
