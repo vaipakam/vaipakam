@@ -15,6 +15,7 @@ import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibOfferMatch} from "../src/libraries/LibOfferMatch.sol";
 import {LibOfferMatchExecute} from "../src/libraries/LibOfferMatchExecute.sol";
 import {LibBasketMatch} from "../src/libraries/LibBasketMatch.sol";
+import {LibBasketOfferCreate} from "../src/libraries/LibBasketOfferCreate.sol";
 import {LibLoanCollateral} from "../src/libraries/LibLoanCollateral.sol";
 import {LibEncumbrance} from "../src/libraries/LibEncumbrance.sol";
 import {LibTiming} from "../src/libraries/LibTiming.sol";
@@ -253,6 +254,19 @@ contract BasketMatchTest is SetupTest {
         _aged();
         vm.expectPartialRevert(LibLoanCollateral.BasketNotSupported.selector);
         OfferMatchFacet(address(diamond)).previewMatch(lId, B_OFFER, matcher, matcher);
+    }
+
+    /// @notice Ruling condition 2: refinance is not a basket route, so a
+    ///         basket offer naming a refinance target is refused at creation.
+    function test_basketRefinanceRequestRefusedAtCreation() public {
+        LibVaipakam.BasketLeg[] memory named = new LibVaipakam.BasketLeg[](2);
+        named[0] = LibVaipakam.BasketLeg(mockCollateralERC20, 0, 0, 6000, 0);
+        named[1] = LibVaipakam.BasketLeg(legB, 0, 0, 5000, 0);
+        LibVaipakam.CreateOfferParams memory p = _params();
+        p.refinanceTargetLoanId = 1;
+        vm.prank(lender);
+        vm.expectRevert(LibBasketOfferCreate.BasketOfferShapeInvalid.selector);
+        BasketOfferFacet(address(diamond)).createBasketOffer(p, named, type(uint64).max);
     }
 
     /// @notice Ruling condition 2: the ordinary accept preview refuses a
