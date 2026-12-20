@@ -2368,3 +2368,12 @@ html:not([lang='en']) nav a {
   border: 1px solid var(--line);
   border-radius: 12px;
 }
+
+.accessPanel .accessRow {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.accessPanel .between { flex-wrap: wrap; gap: 8px; }
+.accessPanel .accessRow p { margin-top: 5px; color: var(--muted); }
+.accessPanel label { display: grid; gap: 6px; }
+.accessPanel select, .accessPanel input { width: 100%; min-width: 0; }
