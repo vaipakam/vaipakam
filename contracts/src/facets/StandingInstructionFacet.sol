@@ -36,6 +36,7 @@ import {LibGasRefusal} from "../libraries/LibGasRefusal.sol";
 import {LibVaultCommitment} from "../libraries/LibVaultCommitment.sol";
 import {LibVaultCommitmentTypes} from "../vault/LibVaultCommitmentTypes.sol";
 import {LibVaultLienTypes} from "../vault/LibVaultLienTypes.sol";
+import {LibOwnSpend} from "../libraries/LibOwnSpend.sol";
 
 /**
  * @title StandingInstructionFacet — standing instructions on a borrowing (#3681, Borrowing A).
@@ -117,6 +118,21 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
     /// @param reserved What the holder has in that reserve after it.
     /// @custom:event-category state-change/vault-mutation
     event BorrowingReserveFunded(
+        uint256 indexed borrowingId,
+        address indexed holder,
+        uint8 kind,
+        address asset,
+        uint256 amount,
+        uint256 reserved
+    );
+
+    /// @notice #4534 — `holder` reserved `amount` of their own free vault
+    ///         balance for `borrowingId` (`kind` 1, the collateral reserve).
+    ///         Nothing left the vault; the amount stopped being the holder's
+    ///         own withdrawable balance and joined the reserve.
+    /// @param reserved What the holder has in that reserve after it.
+    /// @custom:event-category state-change/vault-mutation
+    event BorrowingReserveFundedFromVault(
         uint256 indexed borrowingId,
         address indexed holder,
         uint8 kind,
@@ -281,6 +297,9 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
 
     error LoanReserveZeroAmount();
     error LoanReserveNotOffered(uint256 borrowingId, uint8 kind);
+    /// @notice #4534 — a reserve funded from the vault takes no Permit2
+    ///         proof: that proof pulls from the wallet.
+    error ReserveFromVaultTakesNoPermit();
     /// @notice A setting a loan of the borrowing cannot carry, named.
     error StandingInstructionNotOffered(uint256 loanId, uint8 instruction);
     error TopUpBoundsInvalid(uint64 triggerHf, uint64 targetHf);
@@ -323,6 +342,58 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
         uint256 amount,
         LibVaultCommitmentTypes.VaultProof calldata proof
     ) external nonReentrant returns (uint256 b) {
+        address asset;
+        uint256 reserved;
+        (b, asset, reserved) = _fundReserve(borrowingId, loanId, kind, amount, proof, false);
+        emit BorrowingReserveFunded(b, msg.sender, kind, asset, amount, reserved);
+    }
+
+    /// @notice #4534 — place `amount` of the caller's own free vault balance
+    ///         in a borrowing's COLLATERAL reserve, in place of a wallet
+    ///         payment. Nothing moves: the amount stops being the owner's own
+    ///         balance and is reserved for the borrowing in the vault where it
+    ///         already lies. With {withdrawBorrowingReserve} this lets the
+    ///         owner move an unused collateral reserve from one borrowing to
+    ///         another in one signed batch, as their own act.
+    ///         Name the borrowing, or a loan, as for {fundBorrowingReserve}.
+    /// @dev    The rule of collateral added from the vault (VLT-158): only
+    ///         what the owner could withdraw now pays (the depository ledger,
+    ///         never above the balance free of every lien and reservation,
+    ///         `LibOwnSpend`), a protected account pays only from its Ready
+    ///         balance (VLT-333), and a locked account is refused, the wallet
+    ///         funding staying open (VLT-422). The proof is the caller's own
+    ///         `Reserve` commitment, as for the wallet entry; a Permit2 proof
+    ///         would pull from the wallet, so it is refused here.
+    ///         The PAYMENT reserve is not offered from the vault: a draw on
+    ///         it pays the lender's side without the wait a repayment from the
+    ///         vault takes (VLT-157), so funding it from the vault would carry
+    ///         vault balance past that wait.
+    /// @return b The borrowing funded.
+    function fundCollateralReserveFromVault(
+        uint256 borrowingId,
+        uint256 loanId,
+        uint256 amount,
+        LibVaultCommitmentTypes.VaultProof calldata proof
+    ) external nonReentrant returns (uint256 b) {
+        if (proof.proof == LibVaultCommitmentTypes.PROOF_PERMIT) revert ReserveFromVaultTakesNoPermit();
+        address asset;
+        uint256 reserved;
+        (b, asset, reserved) = _fundReserve(borrowingId, loanId, RESERVE_COLLATERAL, amount, proof, true);
+        emit BorrowingReserveFundedFromVault(b, msg.sender, RESERVE_COLLATERAL, asset, amount, reserved);
+    }
+
+    /// @dev The one funding body: the checks every funding takes, where the
+    ///      amount comes from (the wallet, or the owner's own vault balance),
+    ///      the owner's `Reserve` commitment and the reservation. The caller
+    ///      emits the event that names the source.
+    function _fundReserve(
+        uint256 borrowingId,
+        uint256 loanId,
+        uint8 kind,
+        uint256 amount,
+        LibVaultCommitmentTypes.VaultProof calldata proof,
+        bool fromVault
+    ) private returns (uint256 b, address asset, uint256 reserved) {
         LibPausable.requireNotPaused();
         LibVaipakam._assertNotSanctioned(msg.sender);
         LibProtectedAccount.requireManager(msg.sender);
@@ -331,13 +402,21 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
         b = LibBorrowing.resolveOrOpen(s, borrowingId, loanId);
         LibVaipakam.Borrowing storage br = s.borrowings[b];
         if (br.owner != msg.sender) revert LibBorrowing.BorrowingNotOwner(b, msg.sender);
-        address asset = _reserveAsset(br, kind);
+        asset = _reserveAsset(br, kind);
         if (kind == RESERVE_COLLATERAL && !_collateralPriced(asset)) revert LoanReserveNotOffered(b, kind);
         // #3887 — not refused under the per-asset pause: posting to a
         // reserve only adds what pays the loans down or backs them.
-        // Wallet -> the caller's own vault through the protocol chokepoint,
-        // which records the tracked balance and refuses a short arrival.
-        if (proof.proof != LibVaultCommitmentTypes.PROOF_PERMIT) {
+        if (fromVault) {
+            // #4534 — already in the vault: it leaves the owner's own
+            // balance (refused above what they could withdraw, Ready only on
+            // a protected account) and is reserved below. Nothing moves. A
+            // locked account reserves nothing from its vault.
+            LibProtectedAccount.requirePositionNotHeld(msg.sender);
+            LibOwnSpend.spend(msg.sender, asset, amount);
+        } else if (proof.proof != LibVaultCommitmentTypes.PROOF_PERMIT) {
+            // Wallet -> the caller's own vault through the protocol
+            // chokepoint, which records the tracked balance and refuses a
+            // short arrival.
             LibFacet.crossFacetCall(
                 abi.encodeCall(VaultFactoryFacet.vaultDepositERC20, (msg.sender, asset, amount)),
                 IVaipakamErrors.VaultDepositFailed.selector
@@ -351,8 +430,7 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
             LibVaultLienTypes.reserveRef(b, kind),
             proof
         );
-        uint256 reserved = LibEncumbrance.lienBorrowingReserve(b, msg.sender, kind, amount);
-        emit BorrowingReserveFunded(b, msg.sender, kind, asset, amount, reserved);
+        reserved = LibEncumbrance.lienBorrowingReserve(b, msg.sender, kind, amount);
     }
 
     /// @notice Take `amount` of `account`'s unused reserve of `kind` for

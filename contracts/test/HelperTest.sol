@@ -1468,7 +1468,7 @@ contract HelperTest {
 
     /// @dev #3681 — the loan reserve and the standing instructions.
     function getStandingInstructionFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](12);
+        selectors = new bytes4[](13);
         selectors[0] = StandingInstructionFacet.fundBorrowingReserve.selector;
         selectors[1] = StandingInstructionFacet.withdrawBorrowingReserve.selector;
         selectors[2] = StandingInstructionFacet.setStandingInstructions.selector;
@@ -1481,6 +1481,7 @@ contract HelperTest {
         selectors[9] = StandingInstructionFacet.payRepaymentFromReserve.selector;
         selectors[10] = StandingInstructionFacet.getStandingInstructionConfig.selector;
         selectors[11] = StandingInstructionFacet.setStandingInstructionConfig.selector;
+        selectors[12] = StandingInstructionFacet.fundCollateralReserveFromVault.selector; // #4534
     }
 
     /// @dev #3685 — the collateral-lien entries, split off

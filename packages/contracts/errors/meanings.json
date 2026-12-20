@@ -1236,6 +1236,10 @@
       "actor": "operator",
       "message": "One account cannot both propose governance changes and approve urgent ones, so no single party can shorten a wait. Nothing was changed."
     },
+    "ReserveFromVaultTakesNoPermit": {
+      "actor": "user",
+      "message": "A reserve funded from your vault uses your vault balance, so it takes no wallet permit. Fund it from your vault without a permit, or from your wallet."
+    },
     "RestartDelayAboveStandard": {
       "actor": "operator",
       "message": "The restart wait cannot be longer than the standard wait. Nothing was changed."
