@@ -44,12 +44,16 @@ export async function topUp(p: Position) {
   assert.ok(short.cushion && short.cushion.gap > 0n)
   const { deposit, remaining } = refill(short.cushion.gap, short.funds[1].balance)
   assert.equal(remaining, 0n)
-  await submit(short, {
-    name: 'fundBorrowingReserve',
-    args: [short.b, 0n, 1, deposit],
-    deposit: { kind: 1, amount: deposit },
-    label: 'Fund the estimated gap',
-  }, console.log)
+  await submit(
+    short,
+    {
+      name: 'fundBorrowingReserve',
+      args: [short.b, 0n, 1, deposit],
+      deposit: { kind: 1, amount: deposit },
+      label: 'Fund the estimated gap',
+    },
+    console.log,
+  )
   const ready = await snapshot(p)
   assert.equal(ready.cushion?.gap, 0n)
   assert.equal(ready.reserve?.collateralReserve, 1n + deposit)

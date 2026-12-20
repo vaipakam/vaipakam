@@ -18,8 +18,9 @@ export function Allocation({
   if (!plan)
     return (
       <small>
-        No exact combination found. We check all eligible single offers and pairs. Three-loan searches use up to{' '}
-        {tripleLimit} offers ranked by estimated cost per unit. Set a rate to request partial matching.
+        No exact direct combination found. We check all eligible single offers and pairs. Three-loan searches use
+        up to {tripleLimit} offers ranked by estimated cost per unit. Check instant rates separately for Auto-lend
+        and shorter pro-rata terms where available.
       </small>
     )
   const coin = ' ' + pair.coin
@@ -48,8 +49,8 @@ export function Allocation({
         ))}
       </dl>
       <small>
-        Assumes repayment at maturity and list fees before discounts. Gas excluded. Rates are weighted by principal.
-        Each term starts when funded.
+        Assumes repayment at maturity and list fees before discounts. Gas excluded. Rates are weighted by
+        principal. Each term starts when funded.
       </small>
       {plan.legs.map(({ o, interest, fee }) => (
         <div key={o.id} className="leg">
@@ -67,14 +68,17 @@ export function Allocation({
       {plan.orders.length > 1 && (
         <>
           <p>
-            All or nothing opens every loan in one transaction. Each loan still needs its own signature. Repay together
-            only if the loans belong to one verified borrowing.
+            All or nothing opens every loan in one transaction. Each loan still needs its own signature. Repay
+            together only if the loans belong to one verified borrowing.
           </p>
           <button
             type="button"
             className="primary"
             onClick={() =>
-              review({ ...routeStep(pair, plan.orders, 0), route: { orders: plan.orders, index: 0, atomic: true } })
+              review({
+                ...routeStep(pair, plan.orders, 0),
+                route: { orders: plan.orders, index: 0, atomic: true },
+              })
             }
           >
             Review all or nothing

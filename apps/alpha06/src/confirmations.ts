@@ -63,8 +63,8 @@ export function confirmed(account: string, contract: string, hash: string, r: Re
     ? names[method] + (typeof id === 'bigint' ? (order ? ' · Order #' : ' · Loan #') + id : '')
     : 'Protocol transaction'
   const changes: Change[] =
-    (method === 'atomicBorrow' || method === 'repayGroup') && Array.isArray(id)
-      ? id.map((id) => ({ kind: method === 'repayGroup' ? 'loan' : 'order', id }))
+    (method === 'atomicBorrow' || method === 'repayGroup' || method === 'borrowInstant') && Array.isArray(id)
+      ? id.map((id) => ({ kind: method === 'atomicBorrow' ? 'order' : 'loan', id }))
       : []
   // SafeAppProvider keeps the chain hash on logs even when the receipt
   // itself is keyed by the Safe proposal. Indexers use the chain hash.

@@ -7,6 +7,10 @@ import { diamond, explorer, sender, type AccessSnapshot } from './protocol.ts'
 import { localTime } from './waitTime.ts'
 import { utcDate } from './planning.ts'
 import type { Data, Rule } from './automatic.ts'
+import { Allocation } from './Allocation.tsx'
+import type { allocate } from './routing.ts'
+import type { Trade } from './protocol.ts'
+type Comparison = { directPlan: ReturnType<typeof allocate>; review: (trade: Trade) => void }
 import type { Terms } from './instantPlan.ts'
 import {
   availability,
@@ -109,16 +113,16 @@ export function InstantRule({ data, rule, changed }: { data: Data; rule: Rule; c
           {!done && (
             <>
               <p>
-                Instant fills are <strong>{on ? 'on' : 'off'}</strong>. Borrowers can use your shared balance directly
-                at the rule’s effective minimum APR, without waiting for a keeper or another signature.
+                Instant fills are <strong>{on ? 'on' : 'off'}</strong>. Borrowers can use your shared balance
+                directly at the rule’s effective minimum APR, without waiting for a keeper or another signature.
               </p>
               <p>
-                {pct(Number(rule.minRateBps))} minimum APR · {exact(rule.maxExposure)} {pair.coin} exposure limit · Up
-                to {rule.maxDurationDays} days
+                {pct(Number(rule.minRateBps))} minimum APR · {exact(rule.maxExposure)} {pair.coin} exposure limit ·
+                Up to {rule.maxDurationDays} days
               </p>
               <p>
-                Interest accrues for time borrowed. Loans can default. Changing this setting leaves existing loans and
-                ordinary matching in place. Replacing the rule clears instant permissions.
+                Interest accrues for time borrowed. Loans can default. Changing this setting leaves existing loans
+                and ordinary matching in place. Replacing the rule clears instant permissions.
               </p>
               {on && view.ready > view.now && <UnlockTime at={view.ready} />}
               {view.reason && <p>{view.reason}</p>}
@@ -129,8 +133,8 @@ export function InstantRule({ data, rule, changed }: { data: Data; rule: Rule; c
                   <>
                     {!on && (
                       <p>
-                        Allow at least {String(view.age)} seconds after confirmation. By enabling, you accept the loan
-                        terms and risks for this rule.
+                        Allow at least {String(view.age)} seconds after confirmation. By enabling, you accept the
+                        loan terms and risks for this rule.
                       </p>
                     )}
                     <button
@@ -162,9 +166,15 @@ export function InstantRule({ data, rule, changed }: { data: Data; rule: Rule; c
   )
 }
 
-export function InstantBorrow({ access, terms, ready }: { access?: AccessSnapshot; terms: Terms; ready: boolean }) {
+export function InstantBorrow({
+  access,
+  terms,
+  ready,
+  directPlan,
+  review,
+}: Comparison & { access?: AccessSnapshot; terms: Terms; ready: boolean }) {
   const [reason, stop] = useState<string>(),
-    [open, show] = useState<{ terms: Terms; access: AccessSnapshot }>()
+    [open, show] = useState<{ terms: Terms; access: AccessSnapshot } & Comparison>()
   useEffect(() => {
     let active = true
     if (!access) return
@@ -185,6 +195,8 @@ export function InstantBorrow({ access, terms, ready }: { access?: AccessSnapsho
     return (
       <InstantReview
         terms={open.terms}
+        directPlan={open.directPlan}
+        review={open.review}
         account={open.access.account}
         provider={open.access.provider}
         close={() => show(undefined)}
@@ -193,17 +205,26 @@ export function InstantBorrow({ access, terms, ready }: { access?: AccessSnapsho
   if (!access) return null
   if (reason !== '') return <small>{reason ?? 'Checking instant access…'}</small>
   const valid =
-    terms.days > 0 && terms.days <= 365 && terms.apr > 0 && terms.apr <= 10000 && !!terms.amount && !!terms.collateral
+    terms.days > 0 &&
+    terms.days <= 365 &&
+    terms.apr > 0 &&
+    terms.apr <= 10000 &&
+    !!terms.amount &&
+    !!terms.collateral
   return (
     <section className="match">
-      <b>Instant Auto-lend</b>
+      <b>Compare instant routes</b>
       <p>
-        Borrow from one consenting lender. No keeper needed.{' '}
+        Check Auto-lend and pro-rata orders for your chosen term. No keeper needed.{' '}
         {valid
           ? 'This uses your full collateral entry.'
           : 'Choose a date and enter the amount, collateral and maximum APR.'}
       </p>
-      <button type="button" disabled={!ready || !valid} onClick={() => show({ terms, access })}>
+      <button
+        type="button"
+        disabled={!ready || !valid}
+        onClick={() => show({ terms, access, directPlan, review })}
+      >
         Check instant rate
       </button>
     </section>
@@ -211,11 +232,15 @@ export function InstantBorrow({ access, terms, ready }: { access?: AccessSnapsho
 }
 
 function InstantReview({
+  directPlan,
+  review,
   terms,
   account,
   provider,
   close,
 }: {
+  directPlan: Comparison['directPlan']
+  review: Comparison['review']
   terms: Terms
   account: Address
   provider: AccessSnapshot['provider']
@@ -230,6 +255,24 @@ function InstantReview({
   const coin = ' ' + pair.coin,
     token = ' ' + pair.pledge
   const reset = q && q.allowance !== 0n && q.allowance !== q.wallet
+  const directFirst =
+    q &&
+    directPlan &&
+    (directPlan.cost < q.cost ||
+      (directPlan.cost === q.cost && !q.auto && directPlan.orders.length < q.sources.length))
+  const alternative = directPlan && (
+    <details>
+      <summary>Direct route · {estimate(directPlan.cost) + coin} estimated cost</summary>
+      <Allocation
+        pair={pair}
+        plan={directPlan}
+        review={(trade) => {
+          close()
+          review(trade)
+        }}
+      />
+    </details>
+  )
   function check() {
     agree(false)
     accept(false)
@@ -250,10 +293,35 @@ function InstantReview({
       <p>Base Sepolia · {short(account)}</p>
       {q && !done && (
         <>
+          <small>
+            Estimated cost through maturity, before discounts and gas. Lowest found first. Auto-lend wins ties.
+          </small>
+          {directFirst && alternative}
+          <h3>Instant · {estimate(q.cost) + coin} estimated cost</h3>
           <p>
-            One loan from {short(q.source.owner)} · Rule {q.source.slot + 1}.{' '}
-            {q.limited ? 'Limited search of up to 256 funded balances and 48 rules.' : ''} Funds are not reserved.
+            Up to 256 balances, 48 rules, 48 pro-rata offers and 16 pairs. {q.limited && 'Search truncated.'} Funds
+            are not reserved.
           </p>
+          {q.fills.map((f, i) => (
+            <section className="panel pad" key={i}>
+              <strong>
+                {q.sources[i].offerId
+                  ? 'Pro-rata order #' + q.sources[i].offerId
+                  : 'Auto-lend · Rule ' + (q.sources[i].slot + 1)}{' '}
+                · {short(q.sources[i].owner)}
+              </strong>
+              <p>
+                {exact(f.amount) + coin} · {pct(Number(f.rateBps))} APR · {days} days ·{' '}
+                {exact(f.collateral) + token} collateral
+              </p>
+            </section>
+          ))}
+          {q.fills.length > 1 && (
+            <p>
+              Weighted APR {pct(q.apr)}. Each loan has its own rate cap. Both open together as separate borrowings
+              or neither opens.
+            </p>
+          )}
           <dl>
             {[
               ['Borrow', exact(amount) + coin],
@@ -286,19 +354,20 @@ function InstantReview({
             </a>
           </details>
           <p>
-            Quote expires {localTime(q.until)}. Estimates use current list fees before discounts and gas. Rates can fall
-            and fees can change. The term starts when funded. Partial repayment is allowed. Paying early reduces
-            interest.
+            Quote expires {localTime(q.until)}. Estimates use current list fees before discounts and gas. Rates can
+            fall and fees can change. The term starts when funded. Partial repayment is allowed. Paying early
+            reduces interest.
           </p>
+          {!directFirst && alternative}
           {!q.gate && <GateNotice />}
           <p className="risk">
             All or nothing. Available vault funds are used first, so the split can change. Up to{' '}
-            {exact(q.wallet) + token} may leave your wallet. Your collateral can be liquidated. You can lose all pledged
-            funds.
+            {exact(q.wallet) + token} may leave your wallet. Your collateral can be liquidated. You can lose all
+            pledged funds.
           </p>
           <p>
-            {q.allowance === 0n && q.wallet > 0n ? 'Approve the wallet amount, then confirm the loan. ' : ''}A separate
-            approval may remain after failure. Check Portfolio to reset it.
+            {q.allowance === 0n && q.wallet > 0n ? 'Approve the wallet amount, then confirm the loan. ' : ''}A
+            separate approval may remain after failure. Check Portfolio to reset it.
           </p>
           {!busy &&
             !error &&
@@ -319,13 +388,13 @@ function InstantReview({
               <>
                 {q.unusual && (
                   <label className="check risk">
-                    <input type="checkbox" checked={ack} onChange={(e) => accept(e.target.checked)} />I accept this
-                    unusual rate of {pct(q.rate)}.
+                    <input type="checkbox" checked={ack} onChange={(e) => accept(e.target.checked)} />I accept the
+                    unusual rates shown above.
                   </label>
                 )}
                 <label className="check">
-                  <input type="checkbox" checked={ok} onChange={(e) => agree(e.target.checked)} />I agree to the loan
-                  terms and risks.
+                  <input type="checkbox" checked={ok} onChange={(e) => agree(e.target.checked)} />I agree to the
+                  loan terms and risks.
                 </label>
                 <button
                   type="button"
@@ -336,10 +405,11 @@ function InstantReview({
                       const loan = await executeInstant(q, ack, report)
                       finish(true)
                       report(
-                        'Loan #' +
-                          loan.loanId +
-                          ' opened at ' +
-                          pct(Number(loan.rateBps)) +
+                        (loan.loans.length > 1
+                          ? 'Loans ' +
+                            loan.loans.map((l) => '#' + l.loanId + ' at ' + pct(Number(l.rateBps))).join(' and ') +
+                            ' opened'
+                          : 'Loan #' + loan.loanId + ' opened at ' + pct(Number(loan.rateBps))) +
                           '. Locked ' +
                           exact(loan.fromWallet) +
                           token +

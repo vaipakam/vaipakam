@@ -10,7 +10,20 @@ import { baseSepolia } from 'viem/chains'
 import { assets, pairs } from '../src/model.ts'
 import { automatic, previewAuto, sendAuto } from '../src/automatic.ts'
 import { previewClaims, submitClaims } from '../src/claimBatch.ts'
-import { diamond, inventory, inspect, pay, sender } from '../src/protocol.ts'
+import {
+  prepare,
+  execute,
+  walletTerms,
+  signTerms,
+  marketAccess,
+  enableAccess,
+  recentOffers,
+  diamond,
+  inventory,
+  inspect,
+  pay,
+  sender,
+} from '../src/protocol.ts'
 import { availability, permission, changePermission, quoteInstant, executeInstant } from '../src/instant.ts'
 export async function run(url: string, browser?: Visit) {
   // A cold gas estimate can require hundreds of sequential archive reads.
@@ -98,7 +111,13 @@ export async function run(url: string, browser?: Visit) {
   await call('evm_mine')
   const b = await connect(borrower)
   const hash = await call('eth_sendTransaction', [
-    { from: borrower, to: assets.WETH, value: '0x' + t.collateral.toString(16), data: '0xd0e30db0', gas: '0x20000' },
+    {
+      from: borrower,
+      to: assets.WETH,
+      value: '0x' + t.collateral.toString(16),
+      data: '0xd0e30db0',
+      gas: '0x20000',
+    },
   ])
   if ((await c.waitForTransactionReceipt({ hash })).status !== 'success') throw Error('WETH wrap failed')
   console.log('Collateral wrapped')
@@ -112,6 +131,53 @@ export async function run(url: string, browser?: Visit) {
     }
     if (!refused) throw Error('Incompatible instant request accepted')
   }
+  const mixed = await call('evm_snapshot')
+  const maker = await connect(accounts[0])
+  const terms = await walletTerms(maker.account, maker.provider)
+  assert.equal(terms.kind, 'required')
+  await signTerms(terms, console.log)
+  const access = await marketAccess(pair, maker.account, maker.provider)
+  if (access.access.setup) await enableAccess(access, console.log)
+  await sender(maker.account, maker.provider, console.log)(
+    'mint',
+    [maker.account, t.amount],
+    assets.mUSDC,
+    parseAbi(['function mint(address,uint256)']),
+  )
+  const { review: posted } = await prepare({ ...t, lend: true, rate: 500, days: 4 }, maker.account, maker.provider)
+  await execute(posted, console.log, false, posted.band.outside)
+  await call('anvil_mine', ['0x4', '0xa'])
+  const book = await recentOffers(borrower, b.provider, pair, [])
+  const offer = [...book.snapshot.orders.values()].find(
+    (o) => o?.owner.toLowerCase() === maker.account.toLowerCase(),
+  )
+  assert.ok(offer)
+  const shorter = await quoteInstant(b, { ...t, orders: [offer] })
+  assert.equal(shorter.source.offerId, BigInt(offer.id))
+  assert.equal(shorter.rate, 500)
+  await call('eth_sendTransaction', [
+    {
+      from: borrower,
+      to: assets.WETH,
+      value: '0x' + t.collateral.toString(16),
+      data: '0xd0e30db0',
+      gas: '0x20000',
+    },
+  ])
+  const route = await quoteInstant(b, {
+    ...t,
+    amount: t.amount * 2n,
+    collateral: t.collateral * 2n,
+    orders: [offer],
+  })
+  assert.equal(route.apr, 525)
+  assert.equal(route.sources.length, 2)
+  assert.equal(route.sources[1].slot, 7)
+  const opened = await executeInstant(route, route.unusual, console.log)
+  assert.equal(opened.loans.length, 2)
+  for (const l of opened.loans) assert.equal(l.amount, t.amount)
+  console.log('Mixed route verified')
+  assert.ok(await call('evm_revert', [mixed]))
   const q = await quoteInstant(b, t)
   console.log('Preview', q.rate, q.wallet, q.vault, q.unusual)
   if (q.rate !== 550 || q.wallet !== t.collateral || q.source.slot !== 7) throw Error('Quote mismatch')

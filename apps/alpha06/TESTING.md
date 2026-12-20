@@ -155,3 +155,9 @@ Keep new permissions off until a reviewed deployment and fork coverage exist. In
 ### Grouped alert details
 
 In Alerts, verify that one borrowing reminder lists both loan numbers and their combined principal. Review opens only the earliest part. Follow the Portfolio link to manage the entire borrowing. Check 11 units at 4.90% plus 13 at 5.10% shows 5.01% weighted APR as in the route preview. An ungrouped loan must keep its own reminder.
+
+### Assisted funding regression
+
+- Compare complete costs before breaking ties by Auto-lend. Reject missing collateral, a repeated source, skipped fills and an APR above the cap. Check that a shorter pro-rata order competes with a slot on the fork. Open two capped loans in one strict call and verify both receipts. Revert the isolated branch before continuing the single-slot journey.
+- On Portfolio check one estimate per verified borrowing. A zero wallet cannot prefill funds. A smaller wallet can only prepare a partial deposit with the residual shown. Verify the exact target deposit on the fork, then test the price drop independently of the manual funding step.
+- Keep the individual repayment controls, the earliest reminder listing every part and the separate grouped repayment regression. An atomic purchase alone does not prove that loans share a borrowing.

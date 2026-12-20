@@ -614,6 +614,8 @@ export async function visit(
         await fill('100', '0.08')
         await click('Check instant rate')
         await see('5.50%', dialog)
+        await see(/Auto-lend · Rule 8/, dialog)
+        await width()
         await agree('Borrow now')
         await see(/Loan #\d+ opened at/)
         assert.equal(tx.length, 2)
