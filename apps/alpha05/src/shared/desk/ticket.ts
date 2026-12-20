@@ -225,6 +225,7 @@ export function ticketDraft(input: TicketInput, checked: Extract<TicketCheck, { 
       durationDays: market.durationDays,
       expiry: input.expiry,
       fullTerm: flexible ? false : DEFAULT_INPUT.fullTerm,
+      shorterTerm: false,
       allowsPartialRepay: flexible || DEFAULT_INPUT.allowsPartialRepay,
     },
     pair: { lending: market.lending, collateral: market.collateral, leg: { kind: 'erc20' } },

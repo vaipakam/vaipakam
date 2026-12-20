@@ -11,7 +11,13 @@ import { buildCommitLabel, buildSourceTime } from '@vaipakam/lib/buildTime';
 import { buildFilePlugin } from '@vaipakam/lib/buildFile';
 import { e2eDeploymentsBundlePlugin } from '@vaipakam/lib/e2eDeploymentsBundle';
 import { REPORT_ONLY_HEADER, cspConnectSourcesPlugin } from '@vaipakam/lib/cspConnectSources';
-import { connectSources, isChainOnlyBuild, rpcConfigProblems } from './src/lib/endpoints.ts';
+import {
+  chainOnlyConnectSources,
+  connectSources,
+  isChainOnlyBuild,
+  rpcConfigProblems,
+} from './src/lib/endpoints.ts';
+import { chainOnlyPolicy, inlineStyles, styleHash, withPolicyMeta } from './src/chainOnly/csp.ts';
 import { chainOnlyHtml } from './src/chainOnly/html.ts';
 
 // Stamp the commit + build time into the bundle (shown on the Help page)
@@ -194,16 +200,48 @@ function chainOnlyPage(): Plugin {
   };
 }
 
+// #4431 — the chain-only copy's policy as the first element of <head>
+// (src/chainOnly/csp.ts), written after Vite has placed its own tags so
+// the hashes cover every inline <style> the built page carries.
+function chainOnlyPolicyMeta(mode: string): Plugin {
+  const env = loadEnv(mode, process.cwd(), 'VITE_');
+  return {
+    name: 'vaipakam-chain-only-csp',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler: (html: string) =>
+        withPolicyMeta(
+          html,
+          chainOnlyPolicy({
+            connect: chainOnlyConnectSources(env, deployedChainIds()),
+            styleHashes: inlineStyles(html).map(styleHash),
+          }),
+        ),
+    },
+  };
+}
+
 export default defineConfig(({ mode, command }) => {
   const isChainOnly = !process.env.APP_E2E && chainOnly(mode);
   if (!isChainOnly) checkIndexerOrigin(mode, command);
   checkRpcConfig(mode, command);
   return {
   base: isChainOnly ? './' : '/',
+  // #4431 — a compile-time constant, so the hosted-only code the copy
+  // must not carry (the Coinbase and WalletConnect SDKs, the chart
+  // library) folds away rather than riding in the bundle unused.
+  define: { __CHAIN_ONLY__: JSON.stringify(isChainOnly) },
+  // #4431 — the chain-only copy never reaches ConnectKit (its modal injects
+  // styles the copy's policy refuses); the stub keeps it, and the
+  // styled-components it brings, out of the bundle.
+  resolve: isChainOnly
+    ? { alias: { connectkit: fileURLToPath(new URL('./src/chainOnly/connectkitStub.ts', import.meta.url)) } }
+    : undefined,
   plugins: process.env.APP_E2E
     ? [e2eDeploymentsBundle(), react(), cspScriptHashes()]
     : isChainOnly
-      ? [chainOnlyPage(), react(), buildFilePlugin() as Plugin]
+      ? [chainOnlyPage(), react(), chainOnlyPolicyMeta(mode), buildFilePlugin() as Plugin]
       : [react(), cloudflare(), cspScriptHashes(), cspConnectSources(mode), serviceWorker(), buildFilePlugin() as Plugin],
   build: {
     rollupOptions: {

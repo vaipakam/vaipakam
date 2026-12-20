@@ -16,7 +16,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CircleCheck } from 'lucide-react';
-import { useModal } from 'connectkit';
+import { useWalletModal } from '../../chain/walletModal';
 import { usePublicClient, useWalletClient } from 'wagmi';
 import { useQueryClient } from '@tanstack/react-query';
 import { encodeFunctionData } from 'viem';
@@ -188,7 +188,7 @@ export function OrderTicket({
   const publicClient = usePublicClient({ chainId: walletChain?.chainId });
   const { write } = useDiamondWrite();
   const termsVerdict = useTermsBlockNonExitWrites();
-  const { setOpen } = useModal();
+  const { setOpen } = useWalletModal();
   const permit2 = usePermit2Signing();
   const queryClient = useQueryClient();
   const fees = useProtocolFees();

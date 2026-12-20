@@ -7026,6 +7026,14 @@ export const copy = {
     proRataNote: A(
       'With pro-rata interest, the term you set is the longest you lend for. A match can pair your offer with a pro-rata request for that term or a shorter one, and that loan runs for exactly the term the borrower asked for. A borrower who takes your offer directly gets your whole term.',
     ),
+    // #4733 — the protocol's "this term or shorter" mark on a full-term offer.
+    shorterTermOption: B('This term or shorter: also match full-term requests for a shorter term'),
+    shorterTermNote: A(
+      'A match can pair your offer with a full-term request for this term or a shorter one. That loan runs for the borrower’s term, and the borrower owes the whole interest for that term, which is less than for yours. A borrower who takes your offer directly gets your whole term.',
+    ),
+    shorterTermUnavailable: A(
+      'This network’s contracts do not offer “this term or shorter” yet, so the offer was refused. Turn the option off and post again.',
+    ),
     takeNowTitle: B('A borrower’s request already fits your offer'),
     takeNowLead: A(
       'Funding it opens the loan now, on that request’s own terms shown below, each inside what you were about to offer. Posting your offer instead waits for a borrower to take it or, while matching is on, for a match with a request whose rate range includes your rate, which lends at your rate.',
@@ -7202,6 +7210,12 @@ export const copy = {
     loseProRataTerm: A(
       'With pro-rata interest, {{days}} days is the longest you lend for: a match can pair this offer with a pro-rata request for a shorter term, and that loan runs, and earns you interest, only for the term the borrower asked for.',
     ),
+    // #4733 — the "this term or shorter" mark, as a consequence and a review row.
+    loseShorterTerm: A(
+      'With “this term or shorter”, {{days}} days is the longest you lend for: a match can pair this offer with a full-term request for a shorter term, and that loan runs, and earns you the whole interest, only for the term the borrower asked for.',
+    ),
+    rowShorterTerm: B('This term or shorter'),
+    shorterTermYes: B('Yes: a match may lend for a shorter full-term request'),
     loseBinding: A('Posting records a binding offer: any borrower may take it on these terms while it is open.'),
     blockShortfall: A('Your wallet holds {{have}}, which is {{missing}} short of the {{need}} this offer locks.'),
     blockRefused: A('The protocol refuses this offer: {{reason}}'),

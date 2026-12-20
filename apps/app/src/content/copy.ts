@@ -1377,7 +1377,23 @@ const copySource = {
   // #4431 — the fixed line on every screen of the chain-only copy.
   chainOnlyCopy: {
     title: 'This copy of the app reads only the chain',
-    body: 'It reads through your wallet or public network endpoints, and those endpoints see what you look up. Features that need our services are off here. If you connect a mobile wallet, its relay sees connection details, never your keys.',
+    body: 'It reads through your wallet or public network endpoints, and those endpoints see what you look up. Features that need our services are off here. This copy connects only to wallets in your browser (a desktop extension, or a mobile wallet’s own browser). QR-code connections are not offered here.',
+    // The copy's own wallet picker (ConnectKit's modal cannot run under its page policy).
+    walletConnected: 'Wallet connected',
+    disconnect: 'Disconnect',
+    close: 'Close',
+    connecting: tmpl('Connecting to {{wallet}}…', ['wallet']),
+    connectFailed: 'The wallet did not connect. Check the wallet and try again.',
+    noWallets: 'No wallet was found in this browser. This copy works with a desktop wallet extension, or on a phone inside your wallet app’s own browser: copy this link and open it there.',
+    copyLink: 'Copy this link',
+    linkCopied: 'Link copied',
+    chartUnavailable: 'The rate chart is not part of this copy of the app. Its figures are below.',
+    figure: 'Figure',
+    value: 'Value',
+    readAt: 'Read at',
+    figureUnknown: 'Unknown',
+    needsIndexer: 'Comes from our indexer, which this copy does not use',
+    agreedRates: 'Agreed rates over the period',
   },
   wallet: {
     connect: 'Connect wallet',
