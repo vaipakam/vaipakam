@@ -2105,3 +2105,7 @@ dialog .switch {
 .privActions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0}
 .priv button{max-width:100%;white-space:normal;overflow-wrap:anywhere;gap:7px;margin:3px 3px 3px 0}
 .priv button[aria-pressed=true],.privStatus{background:var(--tint);color:var(--green);border-radius:10px;padding:12px}
+@media (max-width: 540px) {
+  .privateTabs {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+  .privateTabs button, .privateTabs button[aria-pressed=true]{padding:9px 2px;font-size:12px;flex-direction:column;margin:0}
+}

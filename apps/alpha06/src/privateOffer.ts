@@ -1,8 +1,9 @@
+import { signedBy } from './privateSignature.ts'
 import signed from '@vaipakam/contracts/abis/SignedOfferFacet.json'
 import preview from '@vaipakam/contracts/abis/OfferPreviewFacet.json'
 import {
+  erc20Abi,
   hashTypedData,
-  verifyTypedData,
   zeroAddress,
   zeroHash,
   toHex,
@@ -101,14 +102,10 @@ export function typed(o: Invite) {
     message,
   } as const
 }
-export async function decode(raw: string): Promise<Link> {
-  if (raw.length > 2500) throw Error('Invalid link.')
+export async function decode(raw: string, p: EIP1193Provider): Promise<Link> {
+  if (raw.length > 25000) throw Error('Invalid link.')
   const { offer, signature } = JSON.parse(atob(raw))
-  if (
-    !/^0x[0-9a-f]{130}$/i.test(signature) ||
-    !(await verifyTypedData({ ...typed(offer), address: offer.maker, signature }))
-  )
-    throw Error('Invalid offer signature.')
+  if (!(await signedBy(offer.maker, hashTypedData(typed(offer)), signature, p))) throw Error('Invalid offer signature.')
   return { offer, signature }
 }
 function caps(r: Review) {
@@ -205,7 +202,7 @@ export async function signPrivate(v: Checked) {
   await guard()
   const signature = await wallet.signTypedData(typed(o))
   const raw = btoa(JSON.stringify({ offer: o, signature }))
-  await decode(raw)
+  await decode(raw, r.provider)
   return raw
 }
 export async function fill(v: Checked, progress: Progress) {
@@ -249,6 +246,10 @@ export async function depositGap(t: Trade, a: Address, p: EIP1193Provider, gap: 
     return r
   }
   const r = await checkAmount()
+  const { client } = clients(p, a)
+  if ((await client.readContract({ address: r.token, abi: erc20Abi, functionName: 'balanceOf', args: [a] })) < gap)
+    throw Error('Your wallet cannot cover the shortfall. Reduce the loan size or add tokens.')
+  if (r.allowance && r.allowance !== gap) throw Error('Reset the existing approval in Portfolio before depositing.')
   const send = sender(a, p, progress)
   if (!r.allowance) await send('approve', [diamond, gap], r.token)
   if ((await checkAmount()).allowance !== gap) throw Error('Check token approval in Portfolio.')

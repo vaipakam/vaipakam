@@ -1,4 +1,5 @@
-import { getAddress, isAddress, zeroAddress, verifyTypedData, type Address, type Hex } from 'viem'
+import { signedBy } from './privateSignature.ts'
+import { getAddress, isAddress, zeroAddress, hashTypedData, type EIP1193Provider, type Address, type Hex } from 'viem'
 
 export function address(value: string) {
   if (typeof value !== 'string' || !isAddress(value) || value.toLowerCase() === zeroAddress)
@@ -58,14 +59,11 @@ export function listData(list: Directory, contract: Address) {
     message: { ...list, version: BigInt(list.version) },
   } as const
 }
-export async function verifyList(raw: string, contract: Address) {
+export async function verifyList(raw: string, contract: Address, provider?: EIP1193Provider) {
   if (raw.length > 32000) throw Error('List too large.')
   const { list: l, signature } = JSON.parse(raw)
   const list = directory(l.owner, l.name, l.version, l.wallets)
-  if (
-    !/^0x[0-9a-f]{130}$/i.test(signature) ||
-    !(await verifyTypedData({ ...listData(list, contract), address: list.owner, signature }))
-  )
+  if (!(await signedBy(list.owner, hashTypedData(listData(list, contract)), signature, provider)))
     throw Error('Invalid list signature.')
   return { list, signature } as SignedList
 }

@@ -1,8 +1,10 @@
+import { unavailable } from './privateSignature.ts'
 import { useEffect, useState } from 'react'
 import { LockKeyhole, ContactRound, Send } from 'lucide-react'
 import type { Address } from 'viem'
 import { address, loadBook, saveBook, type Book } from './contacts.ts'
 import { ContactBook, type Run } from './ContactBook.tsx'
+import { Pages } from './ui.tsx'
 import { pairs, pct, parse, exact, fees } from './model.ts'
 import { useWalletProvider } from './walletContext.ts'
 import {
@@ -49,7 +51,8 @@ function Sent({ raw, a, run, remove }: { raw: string; a: Address; run: Run; remo
   useEffect(() => {
     let live = true
     show('Checking…')
-    void decode(raw)
+    if (!p) return
+    void decode(raw, p)
       .then(async (l) => {
         if (l.offer.maker !== address(a)) throw Error()
         if (live) set(l)
@@ -131,6 +134,10 @@ function Review({
         {lend ? pair.coin : pair.pledge}
       </p>
       <p>
+        Loan-to-value / opening limit ·{' '}
+        {r.ltv != null && r.cap != null ? pct(Number(r.ltv)) + ' / ' + pct(Number(r.cap)) : 'Unavailable'}
+      </p>
+      <p>
         Estimated opening fee {exact(fee)} {pair.coin} · Borrower receives {exact(amount - fee)} {pair.coin} in their
         vault. At maturity the borrower owes about {exact(amount + interest)} {pair.coin}. Estimated lender interest
         after the {pct(Number(r.share))} protocol share is {exact(interest - (interest * r.share) / 10000n)} {pair.coin}
@@ -146,8 +153,8 @@ function Review({
       </p>
       {lend ? (
         <p>
-          Signing costs no gas and reserves nothing. The borrower can draw from your vault until expiry. Cancelling
-          requires a transaction.
+          Signing costs no gas and reserves nothing. The borrower can take this amount once from your vault before
+          expiry. Cancelling requires a transaction.
         </p>
       ) : (
         <p>
@@ -160,8 +167,9 @@ function Review({
       {gap > 0n && lend ? (
         <>
           <p>
-            Deposit the shortfall from your wallet. This requires approval and a transaction. Funds remain subject to
-            vault withdrawal limits. Review the offer again afterwards.
+            Deposit the shortfall from your wallet. This requires an exact approval and a transaction. If interrupted,
+            check remaining approvals in Portfolio. Funds remain subject to vault withdrawal limits. Review the offer
+            again afterwards.
           </p>
           <button
             onClick={() =>
@@ -230,22 +238,26 @@ export default function Private({ account: a, payload }: { account: Address; pay
   const [pair, select] = useState(market ?? pairs.find((x) => x.id === 'mUSDC-WETH')!)
   const [received, setLink] = useState<Link>(),
     [backup, keep] = useState('')
+  const [attempt, retry] = useState(0)
   const incoming = !!payload && !market
   useEffect(() => {
-    if (!incoming) return
+    if (!incoming || !p) return
     let live = true
+    tell('')
+    setLink(undefined)
+    review(undefined)
     void Promise.resolve()
-      .then(() => decode(decodeURIComponent(payload!)))
+      .then(() => decode(decodeURIComponent(payload!), p))
       .then((l) => {
         if (live) setLink(l)
       })
-      .catch(() => {
-        if (live) tell('Invalid link or signature. Ask for a new offer.')
+      .catch((error) => {
+        if (live) tell(error?.message === unavailable ? unavailable : 'Invalid link or signature. Ask for a new offer.')
       })
     return () => {
       live = false
     }
-  }, [payload, incoming])
+  }, [payload, incoming, p, attempt])
   const run: Run = async (action) => {
     if (busy) return
     lock(true)
@@ -301,9 +313,12 @@ export default function Private({ account: a, payload }: { account: Address; pay
           {message}
         </p>
       )}
+      {incoming && !received && message === unavailable && (
+        <button onClick={() => retry(attempt + 1)}>Retry verification</button>
+      )}
       <fieldset disabled={busy || !p}>
         {!incoming && book && (
-          <div className="privActions">
+          <div className="privActions privateTabs">
             {tabs.map((x, i) => {
               const Icon = [LockKeyhole, ContactRound, Send][i]
               return (
@@ -381,21 +396,27 @@ export default function Private({ account: a, payload }: { account: Address; pay
                 data does not cancel an offer.
               </p>
               {!book.sent.length && <p>No private offers saved here.</p>}
-              {book.sent.map((raw) => (
-                <Sent
-                  key={raw}
-                  raw={raw}
-                  a={a}
-                  run={run}
-                  remove={() =>
-                    run(async () => {
-                      store({ ...book, sent: book.sent.filter((x) => x !== raw) })
-                      keep('')
-                      return 'Removed from this browser.'
-                    })
-                  }
-                />
-              ))}
+              <Pages
+                rows={book.sent}
+                size={5}
+                render={(rows) =>
+                  rows.map((raw) => (
+                    <Sent
+                      key={raw}
+                      raw={raw}
+                      a={a}
+                      run={run}
+                      remove={() =>
+                        run(async () => {
+                          store({ ...book, sent: book.sent.filter((x) => x !== raw) })
+                          keep('')
+                          return 'Removed from this browser.'
+                        })
+                      }
+                    />
+                  ))
+                }
+              />
             </>
           ) : (
             <>

@@ -36,3 +36,20 @@ test('only the list signer can issue a new version under their own identity', as
   assert.equal(newer.lists.length, 1)
   assert.throws(() => importList(newer, first))
 })
+
+test('contract owner signatures accept only the ERC-1271 result on the intended network', async () => {
+  const list = directory(owner.address, 'Recipients', 1, [other.address])
+  const raw = JSON.stringify({ list, signature: '0x1234' })
+  const rpc = (magic: string, chain = '0x14a34') =>
+    ({
+      request: async ({ method }: { method: string }) => {
+        if (method === 'eth_chainId') return chain
+        if (method === 'eth_getCode') return '0x1234'
+        if (method === 'eth_call') return magic.padEnd(66, '0')
+        throw Error('Unexpected RPC')
+      },
+    }) as import('viem').EIP1193Provider
+  assert.deepEqual((await verifyList(raw, zeroAddress, rpc('0x1626ba7e'))).list, list)
+  await assert.rejects(verifyList(raw, zeroAddress, rpc('0xffffffff')), /Invalid list signature/)
+  await assert.rejects(verifyList(raw, zeroAddress, rpc('0x1626ba7e', '0x1')), /Cannot verify/)
+})

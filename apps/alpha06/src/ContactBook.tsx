@@ -115,7 +115,7 @@ export function ContactBook({
             if (file)
               run(async () => {
                 if (file.size > 32000) throw Error('List too large.')
-                preview(await verifyList(await file.text(), diamond))
+                preview(await verifyList(await file.text(), diamond, p))
                 return 'Verify the owner address before saving.'
               })
           }}
@@ -192,7 +192,7 @@ export function ContactBook({
             const { guard, wallet } = clients(p, a)
             await guard()
             const signature = await wallet.signTypedData(listData(list, diamond))
-            const signed = await verifyList(JSON.stringify({ list, signature }), diamond)
+            const signed = await verifyList(JSON.stringify({ list, signature }), diamond, p)
             save(importList(book, signed))
             download(JSON.stringify(signed), 'wallet-list.json')
             pick([])

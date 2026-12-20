@@ -63,7 +63,7 @@ export async function direct(accounts: Address[], connect: (account: Address) =>
   const t = {pair:borrower.pair,lend:true,amount,collateral,days:3,rate:500}
   await privateLoan.depositGap(t,a,lp,amount,console.log)
   await visit('privateOffer',lenders[0],{other:user})
-  const invite = async () => privateLoan.decode(await privateLoan.signPrivate(await privateLoan.draft(t,a,user,lp,1)))
+  const invite = async () => privateLoan.decode(await privateLoan.signPrivate(await privateLoan.draft(t,a,user,lp,1)),borrower.provider)
   const one = await invite()
   await assert.rejects(privateLoan.check(one.offer,b,lenders[1].provider,one.signature),/wallet named/)
   await privateLoan.cancel(one.offer,a,lp,console.log)
