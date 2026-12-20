@@ -235,8 +235,6 @@
         "namespace_id": "2002",
         "simple": { "limit": 60, "period": 60 },
       },
-      { "name": "RECEIPT_RATELIMIT", "type": "ratelimit", "namespace_id": "2009", "simple": { "limit": 12, "period": 60 } },
-      { "name": "RECEIPT_REPLAY", "type": "ratelimit", "namespace_id": "2010", "simple": { "limit": 1, "period": 60 } },
       // #2756 — per-IP cap on WebSocket subscribes (`GET /ws/chain/:id`),
       // taken before the upgrade reaches the chain's ingest Durable Object.
       // The app opens one socket per chain per tab and reconnects with a

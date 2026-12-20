@@ -124,7 +124,6 @@ import {
   reportSpend,
 } from './subrequestBudget';
 import { getDeployment } from '@vaipakam/contracts/deployments';
-import { requestRefresh } from './receiptRefresh';
 import {
   cancelledRetentionDays,
   pruneOldCancelledOffers,
@@ -571,10 +570,6 @@ const worker = {
         status,
         headers: { ...headers, 'Access-Control-Allow-Origin': '*' },
       });
-    }
-
-    if (url.pathname.startsWith("/refresh/84532/") && req.method === "POST") {
-      return requestRefresh(req, env);
     }
 
     // #757 — inbound chain webhook. Dispatched BEFORE the global `resolveEnv`
