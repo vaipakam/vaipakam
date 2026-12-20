@@ -14,6 +14,7 @@ import {
   removeContact,
   renameContact,
   resetContactsForTest,
+  subscribeContacts,
   type Contact,
 } from './contacts';
 
@@ -104,6 +105,23 @@ describe('the list on this device (#4811)', () => {
     addContacts([{ address: OTHER, nickname: 'Ravi' }]);
     expect(contactsStored()).toBe(true);
     expect(parseContacts(store.get(CONTACTS_KEY) ?? null)).toHaveLength(2);
+  });
+
+  it('reads another tab’s change again when listening resumes, and never overwrites it', () => {
+    addContacts([{ address: FRIEND, nickname: 'Asha' }], 5);
+    const stop = subscribeContacts(() => {});
+    expect(readContacts().map((c) => c.nickname)).toEqual(['Asha']);
+    stop();
+    // Another tab adds Ravi while nothing here listens.
+    store.set(CONTACTS_KEY, JSON.stringify([...readContacts(), { address: OTHER, nickname: 'Ravi', savedAt: 6 }]));
+    // A change made from the stale shown copy still keeps Ravi.
+    expect(renameContact(FRIEND, 'Asha K')).toBe(true);
+    expect(readContacts().map((c) => c.nickname)).toEqual(['Asha K', 'Ravi']);
+    // And listening again shows the list as stored.
+    store.set(CONTACTS_KEY, JSON.stringify([{ address: OTHER, nickname: 'Ravi', savedAt: 6 }]));
+    const again = subscribeContacts(() => {});
+    expect(readContacts().map((c) => c.nickname)).toEqual(['Ravi']);
+    again();
   });
 
   it('drops malformed stored rows and duplicate addresses', () => {

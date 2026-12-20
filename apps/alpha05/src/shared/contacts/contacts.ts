@@ -216,6 +216,14 @@ export function readContacts(): Contact[] {
   return snapshot;
 }
 
+/** The list as it stands now, read again from storage: every change starts
+ *  from this, never from the shown copy, so a copy that went stale while no
+ *  page was listening (another tab changed the list) cannot overwrite that
+ *  tab's change. A list this visit holds alone is the only copy. */
+function current(): Contact[] {
+  return visitOnly ?? load();
+}
+
 /** Whether the browser is keeping the list (false: this visit only). */
 export function contactsStored(): boolean {
   return visitOnly === null;
@@ -237,7 +245,7 @@ function write(next: Contact[]): void {
 /** Save the checked contacts (from the form or an import). */
 export function addContacts(rows: readonly Omit<Contact, 'savedAt'>[], now = Date.now()): void {
   if (rows.length === 0) return;
-  const list = readContacts();
+  const list = current();
   const known = new Set(list.map((c) => c.address.toLowerCase()));
   const fresh = rows.filter((r) => !known.has(r.address.toLowerCase())).map((r) => ({ ...r, savedAt: now }));
   write([...list, ...fresh].slice(0, CONTACTS_MAX));
@@ -247,13 +255,13 @@ export function addContacts(rows: readonly Omit<Contact, 'savedAt'>[], now = Dat
 export function renameContact(address: Hex, nicknameText: string): boolean {
   const nickname = cleanNickname(nicknameText);
   if (nickname === null) return false;
-  write(readContacts().map((c) => (c.address.toLowerCase() === address.toLowerCase() ? { ...c, nickname } : c)));
+  write(current().map((c) => (c.address.toLowerCase() === address.toLowerCase() ? { ...c, nickname } : c)));
   return true;
 }
 
 /** Remove a contact. */
 export function removeContact(address: Hex): void {
-  write(readContacts().filter((c) => c.address.toLowerCase() !== address.toLowerCase()));
+  write(current().filter((c) => c.address.toLowerCase() !== address.toLowerCase()));
 }
 
 /** Another tab changed the list: read it again. A list this visit holds
@@ -265,8 +273,13 @@ function onStorage(e: StorageEvent): void {
   emit();
 }
 
+/** Listen for changes. The first listener after none read the list again:
+ *  while nothing listened, another tab's change went unheard. */
 export function subscribeContacts(l: () => void): () => void {
-  if (listeners.size === 0 && typeof window?.addEventListener === 'function') window.addEventListener('storage', onStorage);
+  if (listeners.size === 0) {
+    if (visitOnly === null) snapshot = null;
+    if (typeof window?.addEventListener === 'function') window.addEventListener('storage', onStorage);
+  }
   listeners.add(l);
   return () => {
     listeners.delete(l);

@@ -1,7 +1,7 @@
 import { useState, type ChangeEvent, type FormEvent } from 'react';
 import { useAccount } from 'wagmi';
 import { useCopy } from '../../shared/copy/useCopy';
-import { addContacts, checkContact, contactsStored, exportText, previewImport, removeContact, renameContact, useContacts, type ImportPreview } from '../../shared/contacts/contacts';
+import { addContacts, checkContact, contactsStored, exportText, NICKNAME_MAX, previewImport, removeContact, renameContact, useContacts, type ImportPreview } from '../../shared/contacts/contacts';
 import { refusalText, skippedText } from '../../shared/contacts/contactText';
 import { ListReview, listProblemText } from '../../shared/contacts/ListReview';
 import { readListFile, type SignedList } from '../../shared/contacts/sharedList';
@@ -33,7 +33,7 @@ export function Contacts() {
   const [nickname, setNickname] = useState('');
   const [tried, setTried] = useState(false);
   const [added, setAdded] = useState<string | null>(null);
-  const [renaming, setRenaming] = useState<{ address: Hex; nickname: string } | null>(null);
+  const [renaming, setRenaming] = useState<{ address: Hex; nickname: string; refused?: boolean } | null>(null);
   const [removing, setRemoving] = useState<Hex | null>(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [importRefused, setImportRefused] = useState(false);
@@ -132,11 +132,12 @@ export function Contacts() {
                   onSubmit={(e) => {
                     e.preventDefault();
                     if (renameContact(c.address, renaming.nickname)) setRenaming(null);
+                    else setRenaming({ ...renaming, refused: true });
                   }}
                 >
-                  <FormField label={text('contacts.nicknameLabel')} error={null}>
+                  <FormField label={text('contacts.nicknameLabel')} error={renaming.refused ? refusalText({ code: 'nickname' }, copy) : null}>
                     {({ id, describedBy }) => (
-                      <input id={id} aria-describedby={describedBy} maxLength={80} value={renaming.nickname} onChange={(e) => setRenaming({ address: c.address, nickname: e.target.value })} data-testid="contact-rename-input" />
+                      <input id={id} aria-describedby={describedBy} maxLength={NICKNAME_MAX} value={renaming.nickname} onChange={(e) => setRenaming({ address: c.address, nickname: e.target.value })} data-testid="contact-rename-input" />
                     )}
                   </FormField>
                   <p className="actions">
@@ -178,7 +179,7 @@ export function Contacts() {
         </FormField>
         <FormField label={text('contacts.nicknameLabel')} hint={text('contacts.nicknameHint')} error={null}>
           {({ id, describedBy }) => (
-            <input id={id} autoComplete="off" aria-describedby={describedBy} maxLength={80} value={nickname} onChange={(e) => { setNickname(e.target.value); setAdded(null); }} data-testid="contacts-nickname" />
+            <input id={id} autoComplete="off" aria-describedby={describedBy} maxLength={NICKNAME_MAX} value={nickname} onChange={(e) => { setNickname(e.target.value); setAdded(null); }} data-testid="contacts-nickname" />
           )}
         </FormField>
         {check.ok && check.sameNickname !== null && (
