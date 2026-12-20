@@ -8,6 +8,7 @@ states/
 
 node_modules
 dist/
+dist-copy/
 
 # This is a pnpm workspace (packageManager: pnpm@10.4.1). A stray npm/yarn
 # lockfile makes VS Code's package-manager detector report "multiple lockfiles"

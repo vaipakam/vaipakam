@@ -152,75 +152,109 @@ if (!transports[mainnet.id]) {
 
 type NonEmptyChains = readonly [Chain, ...Chain[]];
 
-const defaultConfig = getDefaultConfig({
-  chains: chainsWithEns as unknown as NonEmptyChains,
-  transports,
-  walletConnectProjectId: WC_PROJECT_ID,
-  appName: APP_NAME,
-  appDescription: APP_DESCRIPTION,
-  appUrl: APP_URL,
-  appIcon: APP_ICON,
-  // No third-party smart-wallet CTA in Vaipakam's connect modal
-  // (same opt-out as apps/defi).
-  enableAaveAccount: false,
-  ssr: false,
-});
+/** The Coinbase Wallet connector, telemetry off (UX-033). `options`
+ *  picks which Coinbase wallets it offers. */
+function coinbaseConnector(options: 'all' | 'eoaOnly') {
+  return coinbaseWallet({
+    appName: APP_NAME,
+    appLogoUrl: APP_ICON,
+    preference: { options, telemetry: false },
+  });
+}
 
-export const wagmiConfig = createConfig({
-  ...defaultConfig,
-  connectors: [
-    injected({ target: 'metaMask' }),
-    // UX-033 — turn OFF the SDK's own analytics phone-home. The
-    // Coinbase Wallet SDK's `preference.telemetry` flag gates its
-    // functional-metrics beacons; keeping `options: 'all'` preserves
-    // the current (default) wallet-selection behaviour so this is a
-    // telemetry-only change, not a smart-wallet-mode change. Naive
-    // users didn't opt into third-party analytics, and the beacons
-    // also spam the console on locked-down networks.
-    coinbaseWallet({
+/** WalletConnect, only when this build has a project id. */
+function walletConnectConnectors() {
+  if (!WC_PROJECT_ID) return [];
+  return [
+    walletConnect({
+      projectId: WC_PROJECT_ID,
+      showQrModal: false,
+      // UX-033 — WalletConnect's Core `telemetryEnabled` threads
+      // through the EthereumProvider → SignClient → Core chain;
+      // false stops the pulse.walletconnect.org event beacons.
+      telemetryEnabled: false,
+      metadata: {
+        name: APP_NAME,
+        description: APP_DESCRIPTION,
+        url: APP_URL,
+        icons: [APP_ICON],
+        redirect: { universal: APP_URL },
+      },
+    }),
+  ];
+}
+
+function hostedConfig() {
+  return createConfig({
+    ...getDefaultConfig({
+      chains: chainsWithEns as unknown as NonEmptyChains,
+      transports,
+      walletConnectProjectId: WC_PROJECT_ID,
       appName: APP_NAME,
-      appLogoUrl: APP_ICON,
-      preference: { options: 'all', telemetry: false },
+      appDescription: APP_DESCRIPTION,
+      appUrl: APP_URL,
+      appIcon: APP_ICON,
+      // No third-party smart-wallet CTA in Vaipakam's connect modal
+      // (same opt-out as apps/defi).
+      enableAaveAccount: false,
+      ssr: false,
     }),
-    ...(WC_PROJECT_ID
-      ? [
-          walletConnect({
-            projectId: WC_PROJECT_ID,
-            showQrModal: false,
-            // UX-033 — WalletConnect's Core `telemetryEnabled` threads
-            // through the EthereumProvider → SignClient → Core chain;
-            // false stops the pulse.walletconnect.org event beacons.
-            telemetryEnabled: false,
-            metadata: {
-              name: APP_NAME,
-              description: APP_DESCRIPTION,
-              url: APP_URL,
-              icons: [APP_ICON],
-              redirect: { universal: APP_URL },
-            },
-          }),
-        ]
-      : []),
-    // Safe-App connector — auto-connects the Safe as signer when
-    // app is embedded in a Safe multisig UI; a documented no-op
-    // outside a Safe iframe (see apps/defi wagmiConfig).
-    safe({
-      allowedDomains: [/app\.safe\.global$/, /safe\.global$/],
-      debug: false,
-      // #1862 Part 2 round 3 P1 — WITHOUT this the Safe connector cannot be
-      // disconnected in any way that survives a reload. `@wagmi/connectors`
-      // defaults `shimDisconnect` to false for `safe()`, so its `disconnect`
-      // only drops wagmi's in-memory connection and `isAuthorized` goes on
-      // answering yes for as long as the page is embedded in a Safe — the
-      // next mount reconnects. That is fine for a user who never asked to
-      // leave, and wrong for one who deleted their data and was told they
-      // had been signed out. With the shim, disconnecting writes
-      // `safe.disconnected` and `isAuthorized` honours it, which is the same
-      // contract `injected()` has had here all along (its default is true).
-      shimDisconnect: true,
-    }),
-  ],
-});
+    connectors: [
+      injected({ target: 'metaMask' }),
+      // UX-033 — turn OFF the SDK's own analytics phone-home. The
+      // Coinbase Wallet SDK's `preference.telemetry` flag gates its
+      // functional-metrics beacons; keeping `options: 'all'` preserves
+      // the current (default) wallet-selection behaviour so this is a
+      // telemetry-only change, not a smart-wallet-mode change. Naive
+      // users didn't opt into third-party analytics, and the beacons
+      // also spam the console on locked-down networks.
+      coinbaseConnector('all'),
+      ...walletConnectConnectors(),
+      // Safe-App connector — auto-connects the Safe as signer when
+      // app is embedded in a Safe multisig UI; a documented no-op
+      // outside a Safe iframe (see apps/defi wagmiConfig).
+      safe({
+        allowedDomains: [/app\.safe\.global$/, /safe\.global$/],
+        debug: false,
+        // #1862 Part 2 round 3 P1 — WITHOUT this the Safe connector cannot be
+        // disconnected in any way that survives a reload. `@wagmi/connectors`
+        // defaults `shimDisconnect` to false for `safe()`, so its `disconnect`
+        // only drops wagmi's in-memory connection and `isAuthorized` goes on
+        // answering yes for as long as the page is embedded in a Safe — the
+        // next mount reconnects. That is fine for a user who never asked to
+        // leave, and wrong for one who deleted their data and was told they
+        // had been signed out. With the shim, disconnecting writes
+        // `safe.disconnected` and `isAuthorized` honours it, which is the same
+        // contract `injected()` has had here all along (its default is true).
+        shimDisconnect: true,
+      }),
+    ],
+  });
+}
+
+/**
+ * #4431 — the chain-only copy's wallets: ONLY the browser wallets that
+ * announce themselves through EIP-6963 (wagmi's discovery), a fixed rule
+ * in code (Security, 2026-12-16). Nothing comes from the address, storage
+ * or a remote list. The WalletConnect and Coinbase SDKs are left out: both
+ * inject style elements at runtime, which the copy's page policy refuses,
+ * and so does ConnectKit's modal (`walletModal.tsx`; the build replaces
+ * that package with a stub). A mobile user opens the copy in their
+ * wallet's own browser, where the wallet announces itself the same way.
+ * `__CHAIN_ONLY__` is a build constant, so the hosted connectors fold out
+ * of the copy's bundle.
+ */
+function chainOnlyConfig() {
+  return createConfig({
+    chains: chainsWithEns as unknown as NonEmptyChains,
+    transports,
+    ssr: false,
+    multiInjectedProviderDiscovery: true,
+    connectors: [],
+  });
+}
+
+export const wagmiConfig = __CHAIN_ONLY__ ? chainOnlyConfig() : hostedConfig();
 
 // #1862 Part 2 round 16 P2 — the data-rights erasure's reconnect fence is fed
 // from here, and it has to be, because everything inside React has too short a

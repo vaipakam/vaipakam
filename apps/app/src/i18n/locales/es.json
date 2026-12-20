@@ -5011,7 +5011,22 @@
     },
     "chainOnlyCopy": {
       "title": "Esta copia de la aplicación solo lee la cadena",
-      "body": "Lee a través de tu billetera o de puntos de acceso públicos de la red, y esos puntos de acceso ven lo que consultas. Las funciones que necesitan nuestros servicios están desactivadas aquí. Si conectas una billetera móvil, su relé ve los datos de conexión, nunca tus claves."
+      "body": "Lee a través de tu billetera o de puntos de acceso públicos de la red, y esos puntos de acceso ven lo que consultas. Las funciones que necesitan nuestros servicios están desactivadas aquí. Esta copia solo se conecta a billeteras de tu navegador (una extensión de escritorio o el navegador propio de una billetera móvil). Aquí no se ofrecen conexiones por código QR.",
+      "walletConnected": "Billetera conectada",
+      "disconnect": "Desconectar",
+      "close": "Cerrar",
+      "connecting": "Conectando con {{wallet}}…",
+      "connectFailed": "La billetera no se conectó. Revisa la billetera e inténtalo de nuevo.",
+      "chartUnavailable": "El gráfico de tasas no forma parte de esta copia de la aplicación. Sus cifras están abajo.",
+      "figure": "Cifra",
+      "value": "Valor",
+      "readAt": "Leído a las",
+      "figureUnknown": "Desconocido",
+      "needsIndexer": "Proviene de nuestro indexador, que esta copia no usa",
+      "agreedRates": "Tasas acordadas en el periodo",
+      "noWallets": "No se encontró ninguna billetera en este navegador. Esta copia funciona con una extensión de billetera de escritorio o, en un teléfono, dentro del navegador propio de tu aplicación de billetera: copia este enlace y ábrelo allí.",
+      "copyLink": "Copiar este enlace",
+      "linkCopied": "Enlace copiado"
     }
   },
   "contractError": {

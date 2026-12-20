@@ -6,7 +6,7 @@
 import { useState } from 'react';
 import { Landmark, LoaderCircle } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { useModal } from 'connectkit';
+import { useWalletModal } from '../chain/walletModal';
 import { getDeployment } from '@vaipakam/contracts/deployments';
 import { copy } from '../content/copy';
 import { useActiveChain } from '../chain/useActiveChain';
@@ -22,7 +22,7 @@ import { useVaultReminderValue } from '../data/protectionPrompt';
 
 export function Vault() {
   const { isConnected, address, readChain, walletChain } = useActiveChain();
-  const { setOpen } = useModal();
+  const { setOpen } = useWalletModal();
   // #1247 PAG-001 rider — the scanned-candidate window (the per-token
   // reads fan out inside the vault query). Render-phase reset on the
   // wallet/chain identity, like the approvals card.

@@ -7,8 +7,8 @@
  * start BEFORE anything reads storage or a wallet is reached: only when it
  * starts does it load the app, whose providers detect the language and
  * theme as they do in the hosted app, after first paint. The slow-start
- * notice is in the page itself (`html.ts`), so it shows even when this file
- * never arrives.
+ * notice is in the page itself (`html.ts`), so it shows even when this
+ * module never arrives.
  */
 import { BOOT_COPY } from './bootCopy';
 import { isFramed, startVerdict, type StartVerdict } from './startGate';

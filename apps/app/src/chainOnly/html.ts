@@ -4,54 +4,57 @@
  *
  *   - Every INLINE script is removed. The copy's policy allows scripts from
  *     its own files only, and the hosted page's inline scripts (theme and
- *     language bootstraps, the slow-boot message) read browser storage
- *     before the copy knows it may.
- *   - The slow-boot message comes back WITHOUT a script: a notice in the
- *     splash, hidden by the page's own style until 20 s have passed, with a
- *     reload link. Like the hosted page's inline timer, it depends on no
- *     file that can fail to load, so a copy whose app never arrives still
- *     says so; a normal start replaces the splash long before.
+ *     language bootstraps) read browser storage before the copy knows it
+ *     may, and its slow-boot script is replaced as below.
+ *   - The slow-start notice is kept WITHOUT script: a stylesheet reveals
+ *     it after the hosted page's 20 s, with a plain link that reloads the
+ *     page. It must not depend on the boot module, because a gateway that
+ *     serves the page and then stalls on the module is the case it is for.
+ *     When the app mounts it replaces the splash, notice and all.
  *   - The entry becomes `boot.ts`, which decides whether the copy starts
  *     before it loads the app.
  *
- * It refuses a page it cannot transform as stated (no entry, no splash to
- * carry the notice, or an inline script left behind), so a change to
- * `index.html` cannot quietly ship a copy that runs the hosted entry or an
- * inline script, or one that spins with no way out.
+ * It refuses a page it cannot transform as stated (no entry, no splash or
+ * head to carry the notice, or an inline script left behind), so a change to `index.html` cannot quietly ship a
+ * copy that runs the hosted entry or an inline script.
  */
-import { BOOT_COPY } from './bootCopy';
 export const HOSTED_ENTRY = '/src/main.tsx';
 export const CHAIN_ONLY_ENTRY = '/src/chainOnly/boot.ts';
 
-/** How long the splash may spin before it says so (the hosted page's 20 s). */
-export const SLOW_BOOT_SECONDS = 20;
+/** The hosted page's splash element, which the notice is added to. */
+const SPLASH_OPEN = '<div id="boot-splash">';
 
-/** Where the slow-boot notice goes: after the splash's hint. */
-const SPLASH_HINT = '<div class="boot-hint">Starting up…</div>';
+/** After how long the notice shows: the hosted page's own 20 s. */
+export const STALL_AFTER_S = 20;
+
+/** The notice's text: fixed English, as the boot notices are (`bootCopy.ts`). */
+export const STALL_TEXT = 'This is taking longer than it should — check your connection and reload.';
+export const STALL_RELOAD = 'Reload';
 
 /**
- * The style that keeps the notice hidden until the wait is over, then hides
- * the spinner and the hint and shows the notice. A discrete `visibility`
- * step at the end of a delayed animation needs no script; reduced motion
- * keeps the step (it is not motion) and drops only the spin.
+ * The notice, hidden until the stylesheet reveals it. `href=""` is the
+ * page's own address, so following it reloads the page with no script.
  */
-const SLOW_BOOT_STYLE = `
-      #boot-splash .boot-slow { visibility: hidden; display: flex; flex-direction: column; align-items: center; gap: 12px; animation: boot-slow-show 0s ${SLOW_BOOT_SECONDS}s forwards; }
-      #boot-splash .boot-slow .boot-hint { opacity: 1; }
-      #boot-splash .boot-slow .boot-reload { text-decoration: none; }
-      #boot-splash > .boot-spinner { animation: boot-spin 0.8s linear infinite, boot-slow-hide 0s ${SLOW_BOOT_SECONDS}s forwards; }
-      #boot-splash > .boot-hint { animation: boot-slow-hide 0s ${SLOW_BOOT_SECONDS}s forwards; }
-      @keyframes boot-slow-show { to { visibility: visible; } }
-      @keyframes boot-slow-hide { to { visibility: hidden; } }
-      @media (prefers-reduced-motion: reduce) {
-        #boot-splash > .boot-spinner { animation: boot-slow-hide 0s ${SLOW_BOOT_SECONDS}s forwards; }
-      }
-    </style>`;
+const STALL_NOTICE =
+  `<div class="boot-stalled" role="status"><p class="boot-hint">${STALL_TEXT}</p>` +
+  `<a class="boot-reload" href="">${STALL_RELOAD}</a></div>`;
 
-/** The notice itself: the hosted page's message, and a link that reloads. */
-const SLOW_BOOT_NOTICE =
-  `<div class="boot-slow" role="status"><div class="boot-hint">${BOOT_COPY.slowHint}</div>` +
-  `<a class="boot-reload" href="">${BOOT_COPY.slowReload}</a></div>`;
+/**
+ * Reveals the notice and hides the spinner and "Starting up" line after
+ * the wait. A zero-length animation with a delay is a timer in CSS alone;
+ * the reduced-motion rule turns the spinner's spin off but not this.
+ */
+const STALL_STYLE = `<style>
+      #boot-splash .boot-stalled { order: 1; display: flex; flex-direction: column; align-items: center; gap: 12px; visibility: hidden; animation: boot-stall-show 0s ${STALL_AFTER_S}s forwards; }
+      #boot-splash .boot-stalled .boot-hint { opacity: 1; }
+      #boot-splash .boot-stalled .boot-reload { text-decoration: none; }
+      #boot-splash > .boot-spinner { animation: boot-spin 0.8s linear infinite, boot-stall-hide 0s ${STALL_AFTER_S}s forwards; }
+      #boot-splash > .boot-hint { animation: boot-stall-hide 0s ${STALL_AFTER_S}s forwards; }
+      @media (prefers-reduced-motion: reduce) { #boot-splash > .boot-spinner, #boot-splash > .boot-hint { animation: boot-stall-hide 0s ${STALL_AFTER_S}s forwards; } }
+      @keyframes boot-stall-show { to { visibility: visible; } }
+      @keyframes boot-stall-hide { to { visibility: hidden; } }
+    </style>
+`;
 
 /** A script element with no `src`: an inline script. */
 const INLINE_SCRIPT = /<script(?![^>]*\bsrc=)[^>]*>[\s\S]*?<\/script>\s*/gi;
@@ -61,20 +64,20 @@ export function chainOnlyHtml(html: string): string {
   if (!html.includes(entryTag)) {
     throw new Error(`[chain-only] index.html has no ${HOSTED_ENTRY} entry to replace`);
   }
-  // Remove inline scripts until none is left: one pass can join the halves
-  // of a split tag (`<scr<script></script>ipt>`) into a new one.
+  // Removed until nothing more is removed: one pass can join the halves of
+  // a split tag into a new inline script, and a second pass removes that.
   let stripped = html;
-  for (let previous = ''; stripped !== previous; ) {
-    previous = stripped;
+  for (let prev = ''; prev !== stripped; ) {
+    prev = stripped;
     stripped = stripped.replace(INLINE_SCRIPT, '');
   }
-  if (!stripped.includes(SPLASH_HINT) || !stripped.includes('</style>')) {
-    throw new Error('[chain-only] index.html has no boot splash to carry the slow-start notice');
+  if (!stripped.includes(SPLASH_OPEN) || !stripped.includes('</head>')) {
+    throw new Error('[chain-only] index.html has no boot splash or head to carry the slow-start notice');
   }
   const out = stripped
     .replace(entryTag, `src="${CHAIN_ONLY_ENTRY}"`)
-    .replace(SPLASH_HINT, `${SPLASH_HINT}\n        ${SLOW_BOOT_NOTICE}`)
-    .replace('</style>', SLOW_BOOT_STYLE);
+    .replace(SPLASH_OPEN, `${SPLASH_OPEN}\n        ${STALL_NOTICE}`)
+    .replace('</head>', `${STALL_STYLE}  </head>`);
   const leftover = out.match(/<script\b[^>]*>/gi)?.filter((tag) => !/\bsrc=/.test(tag)) ?? [];
   if (leftover.length > 0) {
     throw new Error(`[chain-only] an inline script survived: ${leftover[0]}`);

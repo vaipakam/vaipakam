@@ -1,8 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { BOOT_COPY } from './bootCopy';
-import { CHAIN_ONLY_ENTRY, HOSTED_ENTRY, SLOW_BOOT_SECONDS, chainOnlyHtml } from './html';
+import { CHAIN_ONLY_ENTRY, HOSTED_ENTRY, STALL_AFTER_S, STALL_RELOAD, STALL_TEXT, chainOnlyHtml } from './html';
 
 const INDEX = readFileSync(fileURLToPath(new URL('../../index.html', import.meta.url)), 'utf8');
 
@@ -16,29 +15,26 @@ describe('the chain-only page (#4431)', () => {
     expect(out).toContain('id="root"');
   });
 
-  it('carries the slow-start notice in the page, shown by its style after the wait, with no script', () => {
+  it('keeps a slow-start notice that needs no script: shown by the stylesheet, reloaded by a plain link', () => {
     const out = chainOnlyHtml(INDEX);
     const splash = out.slice(out.indexOf('<div id="boot-splash">'));
-    expect(splash).toContain(`<div class="boot-slow" role="status"><div class="boot-hint">${BOOT_COPY.slowHint}</div>`);
-    expect(splash).toContain(`<a class="boot-reload" href="">${BOOT_COPY.slowReload}</a>`);
-    const style = out.slice(out.indexOf('<style>'), out.indexOf('</style>'));
-    expect(style).toContain(`animation: boot-slow-show 0s ${SLOW_BOOT_SECONDS}s forwards`);
-    expect(style).toMatch(/#boot-splash \.boot-slow \{ visibility: hidden;/);
-    expect(style).toMatch(/#boot-splash > \.boot-spinner \{[^}]*boot-slow-hide 0s 20s forwards/);
-    expect(style).toMatch(/prefers-reduced-motion[\s\S]*#boot-splash > \.boot-spinner \{ animation: boot-slow-hide/);
+    expect(splash).toMatch(/^<div id="boot-splash">\s*<div class="boot-stalled"/);
+    expect(splash).toContain(STALL_TEXT);
+    expect(splash).toContain(`<a class="boot-reload" href="">${STALL_RELOAD}</a>`);
+    const head = out.slice(0, out.indexOf('</head>'));
+    expect(head).toContain(`animation: boot-stall-show 0s ${STALL_AFTER_S}s forwards`);
+    expect(head).toContain('@keyframes boot-stall-show');
   });
 
-  it('refuses a page with no boot splash to carry the slow-start notice', () => {
-    expect(() => chainOnlyHtml(`<html><head><style></style></head><body><script type="module" src="${HOSTED_ENTRY}"></script></body></html>`)).toThrow(
-      /no boot splash/,
-    );
+  it('refuses a page with no splash or head to carry the notice', () => {
+    expect(() => chainOnlyHtml(`<html><body><script type="module" src="${HOSTED_ENTRY}"></script></body></html>`)).toThrow(/slow-start notice/);
   });
 
-  it('leaves no inline script when removing one joins the halves of another', () => {
-    const page = `<html><head><style></style></head><body><div class="boot-hint">Starting up…</div><scr<script>x</script>ipt>y()</script><script type="module" src="${HOSTED_ENTRY}"></script></body></html>`;
+  it('removes an inline script that a first pass would join from the halves of a split tag', () => {
+    const page = `<html><head></head><body><div id="boot-splash"></div><scr<script>a()</script>ipt>b()</script><script type="module" src="${HOSTED_ENTRY}"></script></body></html>`;
     const out = chainOnlyHtml(page);
+    expect(out).not.toContain('b()');
     for (const tag of out.match(/<script\b[^>]*>/gi) ?? []) expect(tag).toMatch(/\bsrc=/);
-    expect(out).not.toContain('y()');
   });
 
   it('refuses a page without the hosted entry', () => {
