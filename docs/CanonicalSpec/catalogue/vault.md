@@ -6,8 +6,8 @@ Every test the VLT statements and models owe, one row per obligation. A test nam
 obligation it satisfies by its id: `@custom:spec <id>` on a contract test, or `[<id>]` at the
 start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 
-282 statements and 16 models owe 8470 obligations:
-50 abuse, 14 cannot, 3 deploy, 5801 dimension-pair, 245 extra, 499 functional, 43 invariant, 568 pair, 23 path, 296 process, 429 refused, 114 route, 171 step, 212 unit, 2 walk.
+284 statements and 16 models owe 8476 obligations:
+50 abuse, 14 cannot, 3 deploy, 5801 dimension-pair, 247 extra, 501 functional, 43 invariant, 568 pair, 23 path, 297 process, 429 refused, 114 route, 171 step, 213 unit, 2 walk.
 
 ## Statements
 
@@ -519,6 +519,12 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-168 functional` |  |
 | `VLT-168 process` | on at least one path |
 | `VLT-168 extra` | with a rule used on another network, platform, vault or group, a nonce used twice, a withdrawal, each way the rule ends, and a lock and an unlock that leave it in force |
+| `VLT-169 unit` |  |
+| `VLT-169 functional` |  |
+| `VLT-169 process` | on at least one path |
+| `VLT-169 extra` | with an accept and an instant fill in one transaction |
+| `VLT-177 functional owner` | refused, and nothing changed |
+| `VLT-177 extra` | one test for each reason |
 | `VLT-150 unit` |  |
 | `VLT-150 functional` |  |
 | `VLT-150 process` | on at least one path |

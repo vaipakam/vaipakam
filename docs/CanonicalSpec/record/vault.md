@@ -152,6 +152,8 @@ section 8 at commit `fd82367df8`.
 | VLT-166 | N | New. The owner-run bridge of #4534: the owner of a group of loans funds the group's collateral reserve from their own vault's free balance, which does not leave the vault, with the Ready balance only on a protected account. A loan's payment reserve stays funded from a wallet only, because a draw on it pays the lender's side without the wait of VLT-157: the builder's design note on #4534 and the design ruling on it. The owner approved the text on 2026-12-20, 04:00 UTC. | 1706c8197aa23e80 |
 | VLT-167 | N | New. The refill of #4534 (folded in from #4722): anyone may refill a group's collateral reserve from the owner's vault under the owner's rule while the reserve is below its trigger, by the least of four limits, at most once in the refill spacing and not within it after an unlock, never while the account is locked, for nothing, and before any shared top-up. The security review confirmed the limits and their reading at run time. The owner approved the text on 2026-12-20, 04:00 UTC. Changed: only a refill that would move an amount holds back a shared top-up. Raised by the review of the text's pull request; the owner approved on 2026-12-20, 04:40 UTC. | 4d6180295c3bee7c |
 | VLT-168 | N | New, with VLT-167: what the owner's signed refill rule names, that the owner may withdraw it at any time, and when it ends. A lock does not end it (VLT-425): the security review accepted that, on condition that a change of the owner wallet or a signer, a clawback and an escape withdrawal each end it, and that no refill runs while locked or within the spacing after an unlock. The owner approved the text on 2026-12-20, 04:00 UTC. | 19f59bf8d5a547a5 |
+| VLT-169 | N | New. Grouping the loans one transaction opens (#4786, from the grouped-opening brief `docs/DesignsAndPlans/Alpha06GroupedOrigination.md`, whose native engine was not taken): the loans opened for one holder in one transaction may join one group in that transaction, the group the transaction opened or a fresh one, never an older group, copying nothing, all or none. VLT-129 is unchanged: each loan keeps its own lien. The owner approved the text on 2026-12-20, 11:18 UTC. | fcba05bb84101868 |
+| VLT-177 | N | New, with VLT-168: a refill rule is refused when it is recorded with its trigger not below its target, a limit of zero, an end date already passed, or a group that is not the signer's. Raised by the refill's brief (`docs/DesignsAndPlans/Alpha06BoundedAutomation.md`, adopted for #4534 part 3). The owner approved the text on 2026-12-20, 11:18 UTC; the "Refused as" and "Refused for" lines are form only. | ac3cf034ac13f1c7 |
 | VLT-150 | K | OP "3.7.2", item 4, first paragraph. The backstop's vault as a payer: OI "The backstop's buyout" "The backstop's fixed address": as a lender the backstop acts through an ordinary vault it owns (VLT-210, the re-read's E1). | 60aa67d617db94ce |
 | VLT-151 | K | OP "3.7.2", item 4, "The purpose is set by the paying vault". | 20ddbb8a46e333f5 |
 | VLT-152 | K | OP "3.7.2", item 5, last sentence. | f647cca085b0b246 |
@@ -527,6 +529,11 @@ owner's confirmation. Each was read for conflict before it was entered.
   VLT-047 refuses a refill when the limits leave nothing to move. VLT-321 and VLT-333 count a
   group's collateral reserve funded from the vault as a sixth step that may draw the Ready balance.
   Raised by the review of the text's pull request; the owner approved on 2026-12-20, 04:40 UTC.
+- The new VLT-169 lets the loans opened for one holder in one transaction join one group in that
+  same transaction, the group the transaction opened or a fresh one, never one opened earlier, and
+  all or none. The new VLT-177 refuses a refill rule whose figures cannot work or whose group is
+  not the signer's. VLT-129 and VLT-168 are unchanged. Raised by the two briefs adopted on
+  2026-12-20 (#4786, #4534); the owner approved on 2026-12-20, 11:18 UTC.
 
 ## Mistakes answered
 
