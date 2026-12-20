@@ -7,7 +7,8 @@
  * warning per part. This module decides, from what the watcher already read,
  * which reminders go out: one per borrowing when its earliest part nears its
  * due date, listing every part set to auto-refinance with the hours left to
- * its own due date; one per loan for a loan in no borrowing.
+ * its own due date, and counting apart the parts already past their due date
+ * and the parts not listed; one per loan for a loan in no borrowing.
  *
  * Pure: no chain or D1 reads, so the rule is tested on its own. A read that
  * failed never silences a warning: a loan whose borrowing could not be read,
@@ -45,8 +46,10 @@ export type PreGraceNotice =
       /** Every part set to auto-refinance and still before its due date,
        *  earliest first. */
       parts: NoticePart[];
-      /** Parts of the borrowing not listed: not set to auto-refinance, past
-       *  their due date, or not read. */
+      /** Parts of the borrowing already past their due date. */
+      pastDue: number;
+      /** Other parts of the borrowing not listed: not set to auto-refinance,
+       *  or not read. */
       more: number;
       /** The parts inside the warning window now. The reminder goes when one
        *  of them is past its throttle, and stamps all of them, so a later part
@@ -67,6 +70,8 @@ export interface PreGraceReads {
   /** The due date of every loan set to auto-refinance, active and still
    *  before its due date, whether or not inside the window. */
   endTimeOf: ReadonlyMap<bigint, number>;
+  /** Active loans read as already past their due date. */
+  pastDue: ReadonlySet<bigint>;
 }
 
 /**
@@ -107,14 +112,15 @@ export function planPreGraceNotices(reads: PreGraceReads): PreGraceNotice[] {
       if (endTime !== undefined) parts.push({ loanId, endTime });
     }
     parts.sort((x, y) => x.endTime - y.endTime || (x.loanId < y.loanId ? -1 : x.loanId > y.loanId ? 1 : 0));
-    const more = unique.length - parts.length;
+    const pastDue = unique.filter((id) => !reads.endTimeOf.has(id) && reads.pastDue.has(id)).length;
+    const more = unique.length - parts.length - pastDue;
     const due = [...dueIds].sort((x, y) => (x < y ? -1 : x > y ? 1 : 0));
-    if (parts.length === 1 && more === 0) {
+    if (parts.length === 1 && pastDue === 0 && more === 0) {
       const d = g.due[0];
       out.push({ kind: 'loan', holder: d.holder, loanId: d.loanId, endTime: d.endTime });
       continue;
     }
-    out.push({ kind: 'borrowing', holder: g.holder, borrowingId: g.borrowingId, parts, more, due });
+    out.push({ kind: 'borrowing', holder: g.holder, borrowingId: g.borrowingId, parts, pastDue, more, due });
   }
   return out;
 }

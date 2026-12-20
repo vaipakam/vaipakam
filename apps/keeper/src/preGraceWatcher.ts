@@ -323,6 +323,13 @@ async function watchChain(env: Env, chain: ChainConfig, alerts: AlertDelivery): 
   // Every opted-in active loan still before its due date, inside the window
   // or not: a borrowing reminder lists its later parts too.
   const endTimeOf = new Map<bigint, number>();
+  // Active loans already past their due date (in grace or beyond): a
+  // borrowing reminder says how many of its parts are, never folds them into
+  // "not listed" (Codex #4744 r1).
+  const pastDue = new Set<bigint>();
+  // Loans whose details were read, whatever they said: a borrowing's other
+  // parts are read only when absent here.
+  const detailsRead = new Set<bigint>();
   optedIn.forEach((loanIdBig, i) => {
     const r = detailResults[i];
     if (!r || r.status !== 'success') {
@@ -333,10 +340,14 @@ async function watchChain(env: Env, chain: ChainConfig, alerts: AlertDelivery): 
       );
       return;
     }
+    detailsRead.add(loanIdBig);
     const loan = r.result as LoanDetails;
     if (loan.status !== 0 /* Active */) return;
     const endTime = Number(loanMaturity(loan, pauseLog, BigInt(nowSec)));
-    if (endTime <= nowSec) return; // already past its due date
+    if (endTime <= nowSec) {
+      pastDue.add(loanIdBig); // already past its due date
+      return;
+    }
     endTimeOf.set(loanIdBig, endTime);
     if (endTime - nowSec > PRE_GRACE_WINDOW_SECONDS) return; // too early
     due.push({ loanId: loanIdBig, loan, endTime });
@@ -426,7 +437,32 @@ async function watchChain(env: Env, chain: ChainConfig, alerts: AlertDelivery): 
     });
   }
 
-  const notices = planPreGraceNotices({ due: dueLoans, borrowingOf, borrowingLoans, endTimeOf });
+  // A borrowing's parts that are not set to auto-refinance were never read
+  // above. Read their details so a part already past its due date is counted
+  // as such; one not read stays among the parts the reminder does not list.
+  const otherParts = [...new Set([...borrowingLoans.values()].flat())].filter((id) => !detailsRead.has(id));
+  if (otherParts.length > 0) {
+    const otherResults = await chunkedRead(
+      publicClient,
+      otherParts,
+      (loanIdBig) => ({
+        address: diamond,
+        abi: LOAN_ABI,
+        functionName: 'getLoanDetails' as const,
+        args: [loanIdBig] as const,
+      }),
+      `${chain.id} borrowing parts getLoanDetails`,
+    );
+    otherParts.forEach((loanIdBig, i) => {
+      const r = otherResults[i];
+      if (!r || r.status !== 'success') return;
+      const loan = r.result as LoanDetails;
+      if (loan.status !== 0 /* Active */) return;
+      if (Number(loanMaturity(loan, pauseLog, BigInt(nowSec))) <= nowSec) pastDue.add(loanIdBig);
+    });
+  }
+
+  const notices = planPreGraceNotices({ due: dueLoans, borrowingOf, borrowingLoans, endTimeOf, pastDue });
 
   // The dispatch tail stays serial: it writes D1 and sends messages, so it is
   // not a read to batch, and it runs only for reminders that survived every
@@ -504,8 +540,15 @@ async function notify(
     deepLinkUrl = `${frontendOrigin}/loans/${notice.loanId}`;
   } else {
     const parts = notice.parts.map((p) => ({ loanId: Number(p.loanId), hoursToEnd: hoursTo(p.endTime, nowSec) }));
-    alert = { kind: 'preGraceBorrowing', borrowingId: Number(notice.borrowingId), parts, more: notice.more };
-    text = formatPreGraceBorrowingWarning(chain.name, Number(notice.borrowingId), parts, notice.more, frontendOrigin);
+    alert = { kind: 'preGraceBorrowing', borrowingId: Number(notice.borrowingId), parts, pastDue: notice.pastDue, more: notice.more };
+    text = formatPreGraceBorrowingWarning(
+      chain.name,
+      Number(notice.borrowingId),
+      parts,
+      notice.pastDue,
+      notice.more,
+      frontendOrigin,
+    );
     pushTitle = PRE_GRACE_BORROWING_TITLE;
     // The earliest part: the apps have no borrowing page yet, and the text
     // links every part.

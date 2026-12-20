@@ -20,6 +20,7 @@ describe('planPreGraceNotices', () => {
       due: [due(1n)],
       borrowingOf: new Map([[1n, 0n]]),
       borrowingLoans: new Map(),
+      pastDue: new Set(),
       endTimeOf: new Map([[1n, NOW + 3600]]),
     });
     expect(plan).toEqual([{ kind: 'loan', holder: A, loanId: 1n, endTime: NOW + 3600 }]);
@@ -34,6 +35,7 @@ describe('planPreGraceNotices', () => {
       ]),
       borrowingLoans: new Map([[9n, [2n, 3n, 4n, 5n]]]),
       // 4n is a later part (outside the window); 5n is not set to auto-refinance.
+      pastDue: new Set(),
       endTimeOf: new Map([
         [2n, NOW + 3600],
         [3n, NOW + 7200],
@@ -50,6 +52,7 @@ describe('planPreGraceNotices', () => {
           { loanId: 3n, endTime: NOW + 7200 },
           { loanId: 4n, endTime: NOW + 2 * DAY },
         ],
+        pastDue: 0,
         more: 1,
         due: [2n, 3n],
       },
@@ -61,6 +64,7 @@ describe('planPreGraceNotices', () => {
       due: [due(2n)],
       borrowingOf: new Map([[2n, 9n]]),
       borrowingLoans: new Map([[9n, [2n]]]),
+      pastDue: new Set(),
       endTimeOf: new Map([[2n, NOW + 3600]]),
     });
     expect(plan).toEqual([{ kind: 'loan', holder: A, loanId: 2n, endTime: NOW + 3600 }]);
@@ -71,9 +75,32 @@ describe('planPreGraceNotices', () => {
       due: [due(2n)],
       borrowingOf: new Map([[2n, 9n]]),
       borrowingLoans: new Map([[9n, [2n, 7n]]]),
+      pastDue: new Set(),
       endTimeOf: new Map([[2n, NOW + 3600]]),
     });
-    expect(plan).toMatchObject([{ kind: 'borrowing', borrowingId: 9n, more: 1, due: [2n] }]);
+    expect(plan).toMatchObject([{ kind: 'borrowing', borrowingId: 9n, pastDue: 0, more: 1, due: [2n] }]);
+  });
+
+  it('counts a part already past its due date apart from the parts not listed', () => {
+    const plan = planPreGraceNotices({
+      due: [due(2n)],
+      borrowingOf: new Map([[2n, 9n]]),
+      borrowingLoans: new Map([[9n, [2n, 6n, 7n]]]),
+      // 6n is past its due date and still active; 7n was not read at all.
+      pastDue: new Set([6n]),
+      endTimeOf: new Map([[2n, NOW + 3600]]),
+    });
+    expect(plan).toEqual([
+      {
+        kind: 'borrowing',
+        holder: A,
+        borrowingId: 9n,
+        parts: [{ loanId: 2n, endTime: NOW + 3600 }],
+        pastDue: 1,
+        more: 1,
+        due: [2n],
+      },
+    ]);
   });
 
   it('falls back to one warning per loan when borrowingOf did not read', () => {
@@ -81,6 +108,7 @@ describe('planPreGraceNotices', () => {
       due: [due(2n), due(3n)],
       borrowingOf: new Map(),
       borrowingLoans: new Map(),
+      pastDue: new Set(),
       endTimeOf: new Map([
         [2n, NOW + 3600],
         [3n, NOW + 3600],
@@ -97,6 +125,7 @@ describe('planPreGraceNotices', () => {
         [3n, 9n],
       ]),
       borrowingLoans: new Map(),
+      pastDue: new Set(),
       endTimeOf: new Map([
         [2n, NOW + 3600],
         [3n, NOW + 3600],
@@ -110,6 +139,7 @@ describe('planPreGraceNotices', () => {
       due: [due(2n)],
       borrowingOf: new Map([[2n, 9n]]),
       borrowingLoans: new Map([[9n, [3n, 4n]]]),
+      pastDue: new Set(),
       endTimeOf: new Map([[2n, NOW + 3600]]),
     });
     expect(plan).toEqual([{ kind: 'loan', holder: A, loanId: 2n, endTime: NOW + 3600 }]);
@@ -121,6 +151,7 @@ describe('planPreGraceNotices', () => {
       due: [due(2n)],
       borrowingOf: new Map([[2n, 9n]]),
       borrowingLoans: new Map([[9n, loans]]),
+      pastDue: new Set(),
       endTimeOf: new Map([[2n, NOW + 3600]]),
     });
     expect(plan.map((n) => n.kind)).toEqual(['loan']);
@@ -134,6 +165,7 @@ describe('planPreGraceNotices', () => {
         [3n, 9n],
       ]),
       borrowingLoans: new Map([[9n, [2n, 3n]]]),
+      pastDue: new Set(),
       endTimeOf: new Map([
         [2n, NOW + 3600],
         [3n, NOW + 3600],
