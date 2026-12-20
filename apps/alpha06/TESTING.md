@@ -197,3 +197,10 @@ Contract-wallet coverage uses a controlled ERC-1271 response. Require the correc
 With two tabs on the same wallet, edit a contact while an offer signature is pending. Both the edit and the signed link must survive. A conflicting rename must prompt a recheck.
 
 Refuse a protected Ready limit below principal for either side before approvals. Interrupt the wallet immediately after signing, retain the payload, then verify and cancel it after reconnection.
+
+## Deployment and publication readiness
+
+- Run the market suite for directory identity, domain isolation, renames, older versions, canonical address hashing, deployment changes and irreversible withdrawal rules. V1 backups retain the original signature until the owner signs an update.
+- The private offer browser scenario signs and renames a list, cancels a private offer before signing its replacement and verifies both records. On the isolated fork, cancellation must leave no new position. Compare Ready funds and remaining amounts at the same block. If Ready cannot be read, never display zero as a substitute.
+- With two test wallets verify signed file export, import, owner identity and reuse of an existing link. On a deployment change only earlier offer links should be removed. Unknown records and newer links in an older tab must survive. A wallet outage must never cause deletion.
+- Scheduled listing and wider access remain unavailable. Before enabling, exercise the approved publication and withdrawal messages, a replay, a cancellation race and release-time checks. Never record status hashes, signatures, links or contact files in logs.
