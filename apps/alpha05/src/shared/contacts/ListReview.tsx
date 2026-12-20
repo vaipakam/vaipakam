@@ -37,6 +37,13 @@ export function listProblemText(problem: ListProblem, { text, format }: Pick<Cop
  * signature is proven can be.
  */
 export function ListReview({ signed, copy }: { signed: SignedList; copy: CopyAccess }) {
+  // Keyed by the whole signed payload: every list-specific state (imported,
+  // the nicknames typed, the wallets an import removed) belongs to one list,
+  // so a different list, from any page, starts a fresh review.
+  return <ListReviewOf key={listFileText(signed)} signed={signed} copy={copy} />;
+}
+
+function ListReviewOf({ signed, copy }: { signed: SignedList; copy: CopyAccess }) {
   const { text, format } = copy;
   const client = usePublicClient({ chainId: signed.chainId });
   const { address } = useAccount();

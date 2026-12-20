@@ -5427,6 +5427,7 @@ export const copy = {
     sign: B('Sign the list'),
     signing: B('Check your wallet to sign.'),
     signFailed: B('The list was not signed. Nothing was shared.'),
+    signConflict: A('Another tab saved a newer version of this list, so this one was not kept and nothing was shared. Cancel and change the newer version.'),
     signedNote: B('Signed. Share the link or the file with the people meant to see it.'),
     edit: B('Change and sign again'),
     share: B('Share'),

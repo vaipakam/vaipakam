@@ -60,7 +60,7 @@ export function SharedLists() {
   const [shown, setShown] = useState<string | null>(null);
   const [draft, setDraft] = useState<{ base: KeptList | null; name: string; chosen: string[] } | null>(null);
   const [tried, setTried] = useState(false);
-  const [signing, setSigning] = useState<'busy' | 'failed' | null>(null);
+  const [signing, setSigning] = useState<'busy' | 'failed' | 'conflict' | null>(null);
 
   const mine = (k: KeptList) => own !== null && k.list.owner.toLowerCase() === own.account.toLowerCase();
   const choices = contacts.filter((c) => own === null || c.address.toLowerCase() !== own.account.toLowerCase());
@@ -93,7 +93,12 @@ export function SharedLists() {
     try {
       const signature = await signTypedDataFor(config, own.chainId, { account: own.account, ...sharedListTypedData(own.chainId, ready) });
       const s: SignedList = { chainId: own.chainId, list: ready, signature };
-      keepList(s);
+      // Refused when another tab kept this version or a newer one meanwhile:
+      // the draft stays, and the reader is told why nothing was kept.
+      if (!keepList(s)) {
+        setSigning('conflict');
+        return;
+      }
       setDraft(null);
       setTried(false);
       setSigning(null);
@@ -195,6 +200,11 @@ export function SharedLists() {
           {problemText !== null && problem !== 'name' && <p className="tier-a field-error" role="alert">{problemText}</p>}
           {signing === 'busy' && <p className="tier-b" role="status">{text('sharedList.signing')}</p>}
           {signing === 'failed' && <Notice tone="warn" tier="B">{text('sharedList.signFailed')}</Notice>}
+          {signing === 'conflict' && (
+            <div data-testid="shared-list-conflict">
+              <Notice tone="warn" tier="A">{text('sharedList.signConflict')}</Notice>
+            </div>
+          )}
           <p className="actions">
             <button type="submit" className="btn btn-primary" disabled={signing === 'busy'} data-testid="shared-list-sign">{text('sharedList.sign')}</button>
             <button type="button" className="btn" disabled={signing === 'busy'} onClick={() => { setDraft(null); setTried(false); setSigning(null); }}>{text('sharedList.cancel')}</button>
