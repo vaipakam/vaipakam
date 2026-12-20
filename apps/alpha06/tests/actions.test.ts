@@ -59,7 +59,12 @@ test('a receipt spanning pages appears once, failure history does not contribute
   }
   const page: WalletPage = { wallet: '0xABC', chainId: 84532, events: [event], walletComplete: true, nextBefore: null }
   const more = { ...page, events: [{ ...event, kind: 'LoanRefinanced', logIndex: 2 }] }
+  const added = { ...page, events: [{ ...event, kind: 'BorrowingLoanAdded', logIndex: 3 }] }
+  const membership = personalEvents(added, page.wallet)
+  assert.equal(membership[0].title, 'Loan added to borrowing')
+  assert.equal(membership[0].subject, 'Loan #15')
   const entry = personalEvents(page, '0xabc')
+  assert.equal(transactions([...membership, ...entry])[0].title, 'Order accepted')
   const rows = transactions([...entry, ...entry, ...personalEvents(more, '0xabc')])
   assert.equal(rows.length, 1)
   assert.equal(rows[0].events.length, 2)
