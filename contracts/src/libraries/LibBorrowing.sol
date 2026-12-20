@@ -37,7 +37,9 @@ library LibBorrowing {
     /// @custom:event-category state-change/loan-mutation
     event BorrowingGatherCancelled(uint256 indexed borrowingId, uint256 indexed loanId, address by);
 
-    /// @notice A borrowing was opened for `owner` on the pair.
+    /// @notice A borrowing was opened for `owner` on the pair. A zero
+    ///         `collateralAsset` is the owner's basket loans of the lending
+    ///         asset (#4537): their legs are on `BasketLegsOpened`.
     /// @custom:event-category state-change/loan-mutation
     event BorrowingOpened(
         uint256 indexed borrowingId, address indexed owner, address lendingAsset, address collateralAsset
@@ -185,7 +187,10 @@ library LibBorrowing {
         LibVaipakam.Loan storage loan = s.loans[loanId];
         address holder = LibPositionNFT.holderOrZero(loan.borrowerTokenId);
         if (holder == address(0)) revert BorrowingLoanNotEligible(loanId);
-        b = open(s, holder, loan.principalAsset, LibLoanCollateral.asset(loan));
+        // #4537 C3c — the pair key, so a basket loan opens a borrowing on
+        // (lending asset, zero address), shared by the holder's basket loans
+        // of that lending asset and never by a single-asset one.
+        b = open(s, holder, loan.principalAsset, LibLoanCollateral.pairKeyAsset(loan));
         add(s, b, loanId);
     }
 
@@ -200,7 +205,7 @@ library LibBorrowing {
             LibPositionNFT.holderOrZero(loan.borrowerTokenId) != s.borrowings[b].owner
         ) revert BorrowingLoanNotEligible(loanId);
         LibVaipakam.Borrowing storage br = s.borrowings[b];
-        if (loan.principalAsset != br.lendingAsset || LibLoanCollateral.asset(loan) != br.collateralAsset) {
+        if (loan.principalAsset != br.lendingAsset || LibLoanCollateral.pairKeyAsset(loan) != br.collateralAsset) {
             revert BorrowingPairMismatch(b, loanId);
         }
     }

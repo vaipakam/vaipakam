@@ -51,6 +51,11 @@ library LibBasketSale {
     uint8 internal constant KIND_SWAP_TO_REPAY_FULL = 4;
     /// @notice The `kind` a holder's partial swap-to-repay states.
     uint8 internal constant KIND_SWAP_TO_REPAY_PARTIAL = 5;
+    /// @notice `BasketLegSold.kind` / `BasketRepaySettled.kind`: the exit
+    ///         instruction's close, run by anyone for the holder (#4537 C3c).
+    uint8 internal constant KIND_EXIT_CLOSE = 6;
+    /// @notice The exit instruction's reduce, run by anyone for the holder.
+    uint8 internal constant KIND_EXIT_REDUCE = 7;
 
     /// @notice One leg's part of the plan, in the order the sale walks.
     /// @param index    The leg's position in the loan's leg record.

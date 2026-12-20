@@ -151,6 +151,8 @@ describe('a close clears every side table', () => {
     ['BasketDefaulted', {}],
     // #4537 C3b — the holder's full basket swap-to-repay.
     ['BasketRepaySettled', { kind: 4 }],
+    // #4537 C3c — the exit instruction's full close.
+    ['BasketRepaySettled', { kind: 6 }],
   ] as const) {
     it(`${eventName} clears the listing AND the intent`, async () => {
       const h = createSqliteD1(ALL_MIGRATIONS);

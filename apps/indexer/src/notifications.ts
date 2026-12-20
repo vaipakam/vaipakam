@@ -256,6 +256,8 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
     "#3808 — a waiting exit-instruction change, due or not, cancelled by a lock or replacement of the owner's protected vault; the queued change has no inbox row (#3752), and the lock's own alerts tell the owner",
   ExitInstructionRun: "PR2 — a loan closed by the exit instruction → borrower; the keeper's owner alerts carry it meanwhile",
   ExitReductionRun: "PR2 — a loan reduced by the exit instruction → borrower; the keeper's owner alerts carry it meanwhile",
+  BasketExitRun:
+    "#4537 C3c — the run record of the exit instruction on a basket loan; the repaid or part-repaid row comes from BasketRepaySettled (kind 6 or 7) in the same transaction, as for the holder's own swap-to-repay",
   // ── General safety nets — the SPECIFIC event carries the notification ─
   // #1782 — emitted by `LibLifecycle.transition` for EVERY status edge, so it
   // fires alongside whichever specific terminal event applies. Mapping it would
@@ -510,9 +512,6 @@ export interface NotifRow {
  * `materializeNotifications` does the D1 read that feeds `partiesByLoan`
  * and the writes.
  */
-/** `BasketRepaySettled.kind` (`LibBasketSale.KIND_SWAP_TO_REPAY_*`). */
-const BASKET_HOLDER_FULL = 4;
-const BASKET_HOLDER_PARTIAL = 5;
 
 /**
  * Events whose row depends on an argument, not only on the event: the
@@ -524,9 +523,12 @@ export const NOTIF_ARG_VARIANTS: Readonly<
   Record<string, (args: Record<string, unknown>) => NotifMapping | null>
 > = {
   BasketRepaySettled: (args) => {
-    const kind = Number(args.kind);
-    if (kind === BASKET_HOLDER_FULL) return EVENT_NOTIF_MAP.BasketRepaySettled;
-    if (kind === BASKET_HOLDER_PARTIAL) return { kind: 'partial_repay', recipients: 'lender' };
+    // The holder's swap-to-repay (4, 5) and the exit instruction's run
+    // (6, 7, C3c) settle the same way: a close is a repaid loan, a partial
+    // a part repayment (`basketSettlementForm`).
+    const form = basketSettlementForm(args.kind);
+    if (form === 'close') return EVENT_NOTIF_MAP.BasketRepaySettled;
+    if (form === 'partial') return { kind: 'partial_repay', recipients: 'lender' };
     return null;
   },
 };
@@ -1173,6 +1175,7 @@ import {
 import { getDeployment } from '@vaipakam/contracts/deployments';
 import { chunkD1InList } from '@vaipakam/lib/d1Binds';
 import { redactedError } from '@vaipakam/lib/errorDescription';
+import { basketSettlementForm } from '@vaipakam/lib/basketSettlementKind';
 
 /**
  * Inbox rows for terminals the repair found rather than an event announced

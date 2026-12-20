@@ -48,6 +48,8 @@
  * amount income, gain or loss, and none classifies a row for a filing.
  */
 
+import { basketSettlementForm } from '@vaipakam/lib/basketSettlementKind';
+
 /** The wallet's side of the loan for a leg, or null where no loan side applies (a reward). */
 export type LoanSide = 'lender' | 'borrower';
 export type Direction = 'in' | 'out';
@@ -416,8 +418,6 @@ const ONE_FIGURE_SETTLEMENTS = [
   'RefinancePayoffSettled',
 ] as const;
 
-/** `BasketRepaySettled.kind` of the full form (`LibBasketSale.KIND_SWAP_TO_REPAY_FULL`). */
-const BASKET_HOLDER_FULL = 4;
 
 const isTrue = (v: unknown) => v === true || v === 'true';
 
@@ -580,8 +580,9 @@ export function sellerPaymentsOf(tx: TxScope): number[] {
 function isTerminalStatement(e: { name: string; args: Args }): boolean {
   if (e.name === 'LoanSettlementBreakdown') return true;
   if (e.name === 'ForcedSaleSettled' || e.name === 'BasketSaleSettled') return isTerminalSale(e);
-  // #4537 C3b — the basket swap-to-repay's full form closes the loan.
-  if (e.name === 'BasketRepaySettled') return Number(e.args.kind) === BASKET_HOLDER_FULL;
+  // #4537 C3b/C3c — the basket swap-to-repay's full form and the exit
+  // instruction's close end the loan (`basketSettlementForm`).
+  if (e.name === 'BasketRepaySettled') return basketSettlementForm(e.args.kind) === 'close';
   return (ONE_FIGURE_SETTLEMENTS as readonly string[]).includes(e.name);
 }
 
@@ -2439,6 +2440,7 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   ExitInstructionChangeCancelled: 'A waiting setting cancelled; moves nothing.',
   ExitInstructionRun: 'Runs a full swap-to-repay whose SwapToRepayExecuted, LoanRepaid and claim events in the same transaction state the amounts.',
   ExitReductionRun: 'Runs a part swap-to-repay whose SwapToRepayPartialExecuted and interest events in the same transaction state the amounts.',
+  BasketExitRun: 'Runs a basket sale whose BasketLegSold and BasketRepaySettled events in the same transaction state the amounts.',
   StandingInstructionSkipped: 'A step that did not run.',
   StandingInstructionsSet: 'A setting; moves nothing.',
   StandingInstructionsCleared: 'A setting; moves nothing.',

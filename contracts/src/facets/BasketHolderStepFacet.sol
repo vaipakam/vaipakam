@@ -3,7 +3,6 @@ pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
-import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibBasketSale} from "../libraries/LibBasketSale.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibAuth} from "../libraries/LibAuth.sol";
@@ -11,7 +10,7 @@ import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibRefinanceRequest} from "../libraries/LibRefinanceRequest.sol";
 import {LibConsolidation} from "../libraries/LibConsolidation.sol";
-import {LibSettlement} from "../libraries/LibSettlement.sol";
+import {LibBasketHolderStep} from "../libraries/LibBasketHolderStep.sol";
 import {LibPartialSwapPlan} from "../libraries/LibPartialSwapPlan.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
@@ -20,7 +19,6 @@ import {IBasketHealth} from "../interfaces/IBasketHealth.sol";
 import {IBasketSaleEvents} from "../interfaces/IBasketSaleEvents.sol";
 import {BasketSaleFacet} from "./BasketSaleFacet.sol";
 import {BasketOpenSaleFacet} from "./BasketOpenSaleFacet.sol";
-import {SwapToRepaySettleFacet} from "./SwapToRepaySettleFacet.sol";
 import {SwapToRepayPartialFacet} from "./SwapToRepayPartialFacet.sol";
 
 /**
@@ -107,16 +105,19 @@ contract BasketHolderStepFacet is DiamondReentrancyGuard, DiamondPausable, IVaip
         _requireHolderStepOpen(loan);
         LibConsolidation.consolidateToHolder(loanId, false, LibConsolidation.Ctx.Tier2CloseOut);
         LibConsolidation.consolidateToHolder(loanId, true, LibConsolidation.Ctx.Tier2CloseOut);
-        uint256 proceeds = _sell(loanId, _fullNeed(loan), LibBasketSale.KIND_SWAP_TO_REPAY_FULL, true, q);
-        _emitSettled(
+        uint256 proceeds = LibBasketHolderStep.sell(
+            loanId,
+            LibBasketHolderStep.fullNeed(loan),
+            LibVaipakam.cfgMaxSwapToRepaySlippageBps(),
+            LibBasketSale.KIND_SWAP_TO_REPAY_FULL,
+            true,
+            q
+        );
+        LibBasketHolderStep.emitSettled(
             loanId,
             LibBasketSale.KIND_SWAP_TO_REPAY_FULL,
-            abi.decode(
-                LibFacet.crossFacetCallReturn(
-                    abi.encodeCall(SwapToRepaySettleFacet.settleFullSwapProceeds, (loanId, proceeds)), bytes4(0)
-                ),
-                (SwapToRepaySettleFacet.RepaySettled)
-            )
+            msg.sender,
+            LibBasketHolderStep.settleFull(loanId, proceeds)
         );
     }
 
@@ -162,17 +163,19 @@ contract BasketHolderStepFacet is DiamondReentrancyGuard, DiamondPausable, IVaip
         (LibPartialSwapPlan.Refusal why,,) = LibPartialSwapPlan.plan(loan, repayAmount);
         LibPartialSwapPlan.revertFor(why);
         (uint256 hfBefore,,) = IBasketHealth(address(this)).basketHealthFactor(loanId);
-        uint256 proceeds = _sell(loanId, repayAmount, LibBasketSale.KIND_SWAP_TO_REPAY_PARTIAL, false, q);
-        _emitSettled(
+        uint256 proceeds = LibBasketHolderStep.sell(
+            loanId,
+            repayAmount,
+            LibVaipakam.cfgMaxSwapToRepaySlippageBps(),
+            LibBasketSale.KIND_SWAP_TO_REPAY_PARTIAL,
+            false,
+            q
+        );
+        LibBasketHolderStep.emitSettled(
             loanId,
             LibBasketSale.KIND_SWAP_TO_REPAY_PARTIAL,
-            abi.decode(
-                LibFacet.crossFacetCallReturn(
-                    abi.encodeCall(SwapToRepaySettleFacet.settleBasketPartialProceeds, (loanId, proceeds, hfBefore)),
-                    bytes4(0)
-                ),
-                (SwapToRepaySettleFacet.RepaySettled)
-            )
+            msg.sender,
+            LibBasketHolderStep.settlePartial(loanId, proceeds, hfBefore)
         );
     }
 
@@ -194,7 +197,7 @@ contract BasketHolderStepFacet is DiamondReentrancyGuard, DiamondPausable, IVaip
         LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
         if (!LibLoanCollateral.isBasket(loan)) revert NotABasketLoan(loanId);
         bool full = repayAmount == 0;
-        v.need = full ? _fullNeed(loan) : repayAmount;
+        v.need = full ? LibBasketHolderStep.fullNeed(loan) : repayAmount;
         if (!full) {
             (LibPartialSwapPlan.Refusal why,,) = LibPartialSwapPlan.plan(loan, repayAmount);
             if (why != LibPartialSwapPlan.Refusal.None) {
@@ -263,44 +266,5 @@ contract BasketHolderStepFacet is DiamondReentrancyGuard, DiamondPausable, IVaip
         LibProtectedAccount.requirePositionNotHeld(msg.sender);
         LibAuth.requireNotLenderSide(loan, msg.sender);
         if (block.timestamp > LibLoanClock.graceEnd(loan)) revert SwapToRepayPartialFacet.RepaymentPastGracePeriod();
-    }
-
-    /// @dev The whole debt now: what the full settlement will require.
-    function _fullNeed(LibVaipakam.Loan storage loan) private view returns (uint256) {
-        LibSettlement.ERC20Settlement memory plan =
-            LibSettlement.computeRepayment(loan, LibVaipakam.calculateLateFee(loan.id), block.timestamp);
-        return plan.lenderDue + plan.treasuryShare;
-    }
-
-    /// @dev Sell the legs for `need` under the swap-to-repay cap.
-    function _sell(uint256 loanId, uint256 need, uint8 kind, bool closes, BasketSaleFacet.LegQuotes calldata q)
-        private
-        returns (uint256)
-    {
-        return abi.decode(
-            LibFacet.crossFacetCallReturn(
-                abi.encodeCall(
-                    BasketOpenSaleFacet.sellBasketForHolder,
-                    (loanId, need, LibVaipakam.cfgMaxSwapToRepaySlippageBps(), kind, closes, q)
-                ),
-                bytes4(0)
-            ),
-            (uint256)
-        );
-    }
-
-    /// @dev State the division of a holder's sale.
-    function _emitSettled(uint256 loanId, uint8 kind, SwapToRepaySettleFacet.RepaySettled memory r) private {
-        emit IBasketSaleEvents.BasketRepaySettled(
-            loanId,
-            kind,
-            r.proceeds,
-            r.principal,
-            r.interest,
-            r.lenderPaid,
-            r.treasuryShare,
-            r.borrowerSurplus,
-            msg.sender
-        );
     }
 }
