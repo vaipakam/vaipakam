@@ -7,6 +7,8 @@ import { describe, expect, it } from 'vitest';
 import { assessReadiness, gatherReadiness, readinessArmed, readLease, readServedNetworks, readSwitchDiff, rpcChainProblem, runReadiness, UPDATE_FRESH_MS, type ReadinessFacts } from '../host/readinessHost';
 import { createSqliteD1 } from './helpers/sqliteD1';
 import type { Env } from '../src/env';
+import { switchStates } from '../src/tick';
+import { getDeployment } from '@vaipakam/contracts/deployments';
 
 const NOW = 1_800_000_000_000;
 const MIN = 60_000;
@@ -21,7 +23,7 @@ function facts(over: Partial<ReadinessFacts> = {}): ReadinessFacts {
     keyProblem: null,
     signer: '0x00000000000000000000000000000000000000aA',
     holderSigner: '0x00000000000000000000000000000000000000aa',
-    networks: [{ id: 84532, name: 'Base Sepolia', problem: null, countAnswers: 2, checkProblems: [] }],
+    networks: [{ id: 84532, name: 'Base Sepolia', problem: null, countAnswers: 2, checkProblems: [], deploymentProblem: null }],
     nonceCheckUnread: null,
     servedNetworks: [84532],
     update: { at: NOW - MIN, result: 'success' },
@@ -42,7 +44,7 @@ describe('assessReadiness', () => {
       facts({
         keeperEnabled: false,
         signer: '0x00000000000000000000000000000000000000bb',
-        networks: [{ id: 84532, name: 'Base Sepolia', problem: 'did not answer (timed out)', countAnswers: 1, checkProblems: [] }],
+        networks: [{ id: 84532, name: 'Base Sepolia', problem: 'did not answer (timed out)', countAnswers: 1, checkProblems: [], deploymentProblem: null }],
         update: { at: NOW - MIN, result: 'exit-code' },
         switchDiff: [{ name: 'GRACE_DEFAULT_ENABLED', recordedOn: true, selfOn: false }],
       }),
@@ -76,11 +78,11 @@ describe('assessReadiness', () => {
 
 describe('the nonce takeover RPCs', () => {
   it('is not ready when fewer than two RPCs answer for a network', () => {
-    const none = assessReadiness(facts({ networks: [{ id: 84532, name: 'Base Sepolia', problem: null, countAnswers: 1, checkProblems: [] }] }));
+    const none = assessReadiness(facts({ networks: [{ id: 84532, name: 'Base Sepolia', problem: null, countAnswers: 1, checkProblems: [], deploymentProblem: null }] }));
     expect(none.ready).toBe(false);
     expect(none.note).toContain('Base Sepolia (84532): 1 RPC(s) answer for the nonce takeover, it needs 2 (add NONCE_CHECK_RPCS entries)');
     const down = assessReadiness(
-      facts({ networks: [{ id: 84532, name: 'Base Sepolia', problem: null, countAnswers: 1, checkProblems: ['check RPC 1 did not answer (timed out)'] }] }),
+      facts({ networks: [{ id: 84532, name: 'Base Sepolia', problem: null, countAnswers: 1, checkProblems: ['check RPC 1 did not answer (timed out)'], deploymentProblem: null }] }),
     );
     expect(down.note).toContain('(check RPC 1 did not answer (timed out))');
     expect(assessReadiness(facts({ nonceCheckUnread: 'NONCE_CHECK_RPCS entry 1 of 1 is not <chainId>=<URL>' })).ready).toBe(false);
@@ -91,7 +93,9 @@ describe('gatherReadiness counts the nonce RPCs that answer, by position', () =>
   it('probes each NONCE_CHECK_RPCS entry for the network and never names its URL', async () => {
     const RECORD = readFileSync(new URL('../migrations/0012_keeper_decision_record.sql', import.meta.url), 'utf8');
     const LEASE = readFileSync(new URL('../migrations/0009_keeper_runner_lease.sql', import.meta.url), 'utf8');
-    const { d1 } = createSqliteD1([RECORD, LEASE]);
+    const IDX = readFileSync(new URL('../../indexer/migrations/0063_indexer_deployment.sql', import.meta.url), 'utf8');
+    const { d1, db } = createSqliteD1([RECORD, LEASE, IDX]);
+    db.exec(`INSERT INTO indexer_deployment (chain_id, diamond, deploy_block, adopted_at) VALUES (84532, '0x00000000000000000000000000000000000000d1', 1, 1)`);
     const fetchFn = (async (url: string) =>
       String(url).includes('down')
         ? new Response('no', { status: 503 })
@@ -109,6 +113,40 @@ describe('gatherReadiness counts the nonce RPCs that answer, by position', () =>
     expect(base?.checkProblems).toHaveLength(1);
     expect(base?.checkProblems[0]).toMatch(/^check RPC 2 /);
     expect(JSON.stringify(f)).not.toMatch(/SECRET|KEY|example/);
+    // The indexer settled on another Diamond: a takeover would decline every tick.
+    expect(base?.deploymentProblem).toMatch(/is not the indexer's \(0x00000000000000000000000000000000000000d1\); a takeover would decline every tick/);
+    db.exec(`UPDATE indexer_deployment SET diamond = '${getDeployment(84532)!.diamond}', reset_pending = 1`);
+    const pending = await gatherReadiness(resolved, { shared: d1 as unknown as D1Database, priv: d1 as unknown as D1Database }, 'host:standby', NOW, {
+      fetchFn,
+      gate: { check: async () => ({ state: 'current' }) as never },
+    });
+    expect(pending.networks.find((n) => n.id === 84532)?.deploymentProblem).toMatch(/none settled/);
+    db.exec(`UPDATE indexer_deployment SET reset_pending = 0`);
+    const settled = await gatherReadiness(resolved, { shared: d1 as unknown as D1Database, priv: d1 as unknown as D1Database }, 'host:standby', NOW, {
+      fetchFn,
+      gate: { check: async () => ({ state: 'current' }) as never },
+    });
+    expect(settled.networks.find((n) => n.id === 84532)?.deploymentProblem).toBeNull();
+  });
+});
+
+describe('the deployment gate and the switches', () => {
+  it('is not ready when a network\'s Diamond is not the indexer\'s', () => {
+    const v = assessReadiness(
+      facts({ networks: [{ id: 84532, name: 'Base Sepolia', problem: null, countAnswers: 2, checkProblems: [], deploymentProblem: 'x is not the indexer\'s' }] }),
+    );
+    expect(v.ready).toBe(false);
+    expect(v.note).toContain("Base Sepolia (84532): x is not the indexer's");
+  });
+  it('records and compares every flag a pass reads, the step flags included', () => {
+    const states = switchStates({ CONFIDENCE_READING_ENABLED: 'true' } as never);
+    expect(states.CONFIDENCE_READING_ENABLED).toBe(true);
+    expect(states.SENDER_POOL_ENABLED).toBe(false);
+    // Every *_ENABLED key the env declares is recorded, but the standby's own check.
+    const envText = readFileSync(new URL('../src/env.ts', import.meta.url), 'utf8');
+    const declared = new Set([...envText.matchAll(/'([A-Z0-9_]+_ENABLED)'/g)].map((m) => m[1] as string));
+    const unrecorded = [...declared].filter((k) => !(k in states) && k !== 'STANDBY_READINESS_ENABLED');
+    expect(unrecorded).toEqual([]);
   });
 });
 

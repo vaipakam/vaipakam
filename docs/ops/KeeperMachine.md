@@ -739,6 +739,8 @@ migration 0024). The public `/health/keeper` stays posture and build only.
   network the keeper ran on in the last hour and that at least two of the
   RPCs a takeover reads nonces from answer for each network (its own and its
   `NONCE_CHECK_RPCS` entries; fewer and the takeover would sign nothing there),
+  that the indexer has settled on the Diamond this build names for each
+  network (else a takeover would decline every tick),
   reads the updater's record, and
   compares its arming switches with the ones the keeper last recorded. A
   standby whose switches differ would take over with a different set of

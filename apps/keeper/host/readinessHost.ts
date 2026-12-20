@@ -38,6 +38,7 @@ import { redactedError } from '@vaipakam/lib/errorDescription';
 import { getChainConfigs, resolveEnv, type Env } from '../src/env';
 import { keeperBuild } from '../src/decisionRecord';
 import { keeperFlagOn, resolveKeeperAccount } from '../src/keeper';
+import { indexerAdoptedFor } from '../src/keeperEpoch';
 import {
   formatOpsStatus,
   readMachines,
@@ -95,7 +96,18 @@ export interface ReadinessFacts {
    * of the RPCs a takeover reads nonces from answered for the right chain (its
    * own plus its `NONCE_CHECK_RPCS` entries), with what the others said.
    */
-  networks: { id: number; name: string; problem: string | null; countAnswers: number; checkProblems: string[] }[];
+  networks: {
+    id: number;
+    name: string;
+    problem: string | null;
+    countAnswers: number;
+    checkProblems: string[];
+    /**
+     * Why the tick's deployment gate would decline this network (the indexer
+     * has not settled on the Diamond this build names), or null.
+     */
+    deploymentProblem: string | null;
+  }[];
   /** Why `NONCE_CHECK_RPCS` could not be read, or null. */
   nonceCheckUnread: string | null;
   /**
@@ -142,6 +154,9 @@ export function assessReadiness(f: ReadinessFacts): ReadinessVerdict {
   }
   if (f.networks.length === 0) problems.push('no network has an RPC here');
   for (const n of f.networks) if (n.problem !== null) problems.push(`${n.name} (${n.id}) RPC ${n.problem}`);
+  // A takeover whose Diamond is not the indexer's would hold the lease and run
+  // no pass at all (keeperEpoch.adoptKeeperDeployments declines the tick).
+  for (const n of f.networks) if (n.deploymentProblem !== null) problems.push(`${n.name} (${n.id}): ${n.deploymentProblem}`);
   // A takeover signs nothing on a network until MIN_COUNT_ANSWERS RPCs give
   // the key's nonce counts (nonceTakeover.ts), so fewer is not ready.
   if (f.nonceCheckUnread !== null) problems.push(`${NONCE_CHECK_RPCS_VAR} unreadable: ${f.nonceCheckUnread}`);
@@ -297,7 +312,17 @@ export async function gatherReadiness(
       const extraProblems = await Promise.all(extra.map((url) => rpcChainProblem(url, c.id, deps.fetchFn)));
       const checkProblems = extraProblems.flatMap((p, i) => (p === null ? [] : [`check RPC ${i + 1} ${p}`]));
       const countAnswers = (problem === null ? 1 : 0) + extraProblems.filter((p) => p === null).length;
-      return { id: c.id, name: c.name, problem, countAnswers, checkProblems };
+      let deploymentProblem: string | null = null;
+      try {
+        const adopted = await indexerAdoptedFor({ DB: db.shared }, c.id);
+        const want = String(c.diamond).toLowerCase();
+        if (adopted !== want) {
+          deploymentProblem = `this build's Diamond ${want} is not the indexer's (${adopted ?? 'none settled'}); a takeover would decline every tick`;
+        }
+      } catch (err) {
+        deploymentProblem = `the indexer's deployment record was not read (${redactedError(err, { stack: false })})`;
+      }
+      return { id: c.id, name: c.name, problem, countAnswers, checkProblems, deploymentProblem };
     }),
   );
   return {
