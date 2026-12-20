@@ -51,12 +51,15 @@ export async function visit(
       if (u.origin !== origin) return route.abort()
       if (u.pathname === '/api/market') {
         if (offline) return route.fulfill({ status: 503 })
-        const offers = orders.map((o) => ({
+        const assets = {
           chainId: 84532,
           lendingAsset: '0x757e1Bc32f82fBd172a7ACC800dC0f6A2a4f7B14',
           collateralAsset: '0x4200000000000000000000000000000000000006',
           assetType: 0,
           collateralAssetType: 0,
+        }
+        const offers = orders.map((o) => ({
+          ...assets,
           offerId: o.id,
           creator: o.owner,
           status: 'active',
@@ -73,7 +76,22 @@ export async function visit(
           allowsPartialRepay: true,
           useFullTermInterest: false,
         }))
-        return route.fulfill({ json: { offers, loans: [], time: now } })
+        const loans =
+          stage === 'atomic'
+            ? [
+                {
+                  ...assets,
+                  loanId: 902,
+                  startTime: now / 1000 - 3600,
+                  status: 'active',
+                  initPrincipal: '1000000000000000000',
+                  initRateBps: 425,
+                  initDurationDays: 30,
+                },
+                { ...assets, loanId: 901, startTime: now / 1000 - 7200, status: 'repaid' },
+              ]
+            : []
+        return route.fulfill({ json: { offers, loans, time: now } })
       }
       if (!/^\/(?:assets\/[\w.-]+\.(?:js|css)|(?:mark|icon-dark|logo-light|logo-dark)\.svg)?$/.test(u.pathname))
         return route.abort()
@@ -496,8 +514,43 @@ export async function visit(
         await page.getByLabel('Order side').selectOption({ index: 1 })
         await link('markets')
         await link(market)
-        for (const name of ['Rates', 'Loan history', 'Risk', 'Orders', 'Order book'])
-          await click(name, page.locator('.marketTabs'))
+        const tab = (name) => click(name, page.locator('.marketTabs'))
+        await tab('Rates')
+        await tab('Loan history')
+        const rows = page.locator('.loanHistory tbody tr')
+        await rows.nth(1).waitFor()
+        const viewport = page.viewportSize()
+        for (const size of [320, 390]) {
+          await page.setViewportSize({ width: size, height: 844 })
+          await click('Switch theme')
+          await width()
+          assert.equal(await rows.count(), 2)
+          for (const row of await rows.all()) {
+            const fields = row.locator('td')
+            assert.equal(await fields.count(), 6)
+            assert.ok(
+              await fields.evaluateAll((cells) =>
+                cells.every((cell) => {
+                  const rect = cell.getBoundingClientRect()
+                  const scroll = cell.closest('.scroll')
+                  return (
+                    rect.width > 0 &&
+                    rect.height > 0 &&
+                    rect.left >= 0 &&
+                    rect.right <= innerWidth &&
+                    cell.innerText.trim() &&
+                    cell.scrollWidth <= cell.clientWidth + 1 &&
+                    scroll.scrollWidth <= scroll.clientWidth + 1
+                  )
+                }),
+              ),
+            )
+          }
+          assert.equal(await rows.first().locator('[data-label="Term"]').innerText(), '30d')
+          assert.equal(await rows.last().getByText('Unknown', { exact: true }).count(), 3)
+        }
+        await page.setViewportSize(viewport)
+        for (const name of ['Risk', 'Orders', 'Order book']) await tab(name)
         const grouping = page.locator('.aprTrigger')
         await grouping.click()
         await close()
