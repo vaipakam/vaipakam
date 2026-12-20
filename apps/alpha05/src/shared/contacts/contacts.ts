@@ -23,6 +23,7 @@
 import { getAddress, isAddress } from 'viem';
 import { useSyncExternalStore } from 'react';
 import { looksAlike } from '../address/lookalike';
+import { deviceStore } from '../device/deviceStore';
 
 type Hex = `0x${string}`;
 
@@ -184,107 +185,47 @@ export function previewImport(text: string, list: readonly Contact[], own: Hex |
 
 // ── The store ──────────────────────────────────────────────────────────
 
-function storage(): Storage | null {
-  try {
-    return typeof window === 'undefined' ? null : window.localStorage;
-  } catch {
-    return null;
-  }
-}
-
-const listeners = new Set<() => void>();
-let snapshot: Contact[] | null = null;
-/** The list as this visit holds it when the browser refused the last write:
- *  then it is the only copy, and every later change tries to store it again. */
-let visitOnly: Contact[] | null = null;
-
-function load(): Contact[] {
-  try {
-    return parseContacts(storage()?.getItem(CONTACTS_KEY) ?? null);
-  } catch {
-    return [];
-  }
-}
-
-function emit(): void {
-  listeners.forEach((l) => l());
-}
+/** The one device-store rule (`deviceStore.ts`): every change starts from
+ *  the stored list, the first listener after none reads it again, and a
+ *  refused write is kept for this visit and stated. */
+const store = deviceStore<Contact[]>({ key: CONTACTS_KEY, parse: parseContacts, serialize: (l) => JSON.stringify(l), empty: [] });
 
 /** The list this tab shows. */
 export function readContacts(): Contact[] {
-  if (snapshot === null) snapshot = visitOnly ?? load();
-  return snapshot;
-}
-
-/** The list as it stands now, read again from storage: every change starts
- *  from this, never from the shown copy, so a copy that went stale while no
- *  page was listening (another tab changed the list) cannot overwrite that
- *  tab's change. A list this visit holds alone is the only copy. */
-function current(): Contact[] {
-  return visitOnly ?? load();
+  return store.read();
 }
 
 /** Whether the browser is keeping the list (false: this visit only). */
 export function contactsStored(): boolean {
-  return visitOnly === null;
-}
-
-function write(next: Contact[]): void {
-  try {
-    const s = storage();
-    if (s === null) throw new Error('no storage');
-    s.setItem(CONTACTS_KEY, JSON.stringify(next));
-    visitOnly = null;
-  } catch {
-    visitOnly = next;
-  }
-  snapshot = next;
-  emit();
+  return store.stored();
 }
 
 /** Save the checked contacts (from the form or an import). */
 export function addContacts(rows: readonly Omit<Contact, 'savedAt'>[], now = Date.now()): void {
   if (rows.length === 0) return;
-  const list = current();
-  const known = new Set(list.map((c) => c.address.toLowerCase()));
-  const fresh = rows.filter((r) => !known.has(r.address.toLowerCase())).map((r) => ({ ...r, savedAt: now }));
-  write([...list, ...fresh].slice(0, CONTACTS_MAX));
+  store.change((list) => {
+    const known = new Set(list.map((c) => c.address.toLowerCase()));
+    const fresh = rows.filter((r) => !known.has(r.address.toLowerCase())).map((r) => ({ ...r, savedAt: now }));
+    return [...list, ...fresh].slice(0, CONTACTS_MAX);
+  });
 }
 
 /** Rename a contact. Returns false for a nickname that is not allowed. */
 export function renameContact(address: Hex, nicknameText: string): boolean {
   const nickname = cleanNickname(nicknameText);
   if (nickname === null) return false;
-  write(current().map((c) => (c.address.toLowerCase() === address.toLowerCase() ? { ...c, nickname } : c)));
+  store.change((list) => list.map((c) => (c.address.toLowerCase() === address.toLowerCase() ? { ...c, nickname } : c)));
   return true;
 }
 
 /** Remove a contact. */
 export function removeContact(address: Hex): void {
-  write(current().filter((c) => c.address.toLowerCase() !== address.toLowerCase()));
+  store.change((list) => list.filter((c) => c.address.toLowerCase() !== address.toLowerCase()));
 }
 
-/** Another tab changed the list: read it again. A list this visit holds
- *  alone is kept. */
-function onStorage(e: StorageEvent): void {
-  if (e.key !== null && e.key !== CONTACTS_KEY) return;
-  if (visitOnly !== null) return;
-  snapshot = null;
-  emit();
-}
-
-/** Listen for changes. The first listener after none read the list again:
- *  while nothing listened, another tab's change went unheard. */
+/** Listen for changes (this tab's and other tabs'). */
 export function subscribeContacts(l: () => void): () => void {
-  if (listeners.size === 0) {
-    if (visitOnly === null) snapshot = null;
-    if (typeof window?.addEventListener === 'function') window.addEventListener('storage', onStorage);
-  }
-  listeners.add(l);
-  return () => {
-    listeners.delete(l);
-    if (listeners.size === 0 && typeof window?.removeEventListener === 'function') window.removeEventListener('storage', onStorage);
-  };
+  return store.subscribe(l);
 }
 
 const EMPTY: Contact[] = [];
@@ -292,11 +233,10 @@ const EMPTY: Contact[] = [];
 /** The reader's contacts, kept current with this tab's and other tabs'
  *  changes. */
 export function useContacts(): Contact[] {
-  return useSyncExternalStore(subscribeContacts, readContacts, () => EMPTY);
+  return useSyncExternalStore(store.subscribe, store.read, () => EMPTY);
 }
 
 /** Test hook: forget this module's cached state. */
 export function resetContactsForTest(): void {
-  snapshot = null;
-  visitOnly = null;
+  store.reset();
 }

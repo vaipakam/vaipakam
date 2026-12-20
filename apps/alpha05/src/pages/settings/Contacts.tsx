@@ -3,6 +3,9 @@ import { useAccount } from 'wagmi';
 import { useCopy } from '../../shared/copy/useCopy';
 import { addContacts, checkContact, contactsStored, exportText, NICKNAME_MAX, previewImport, removeContact, renameContact, useContacts, type ImportPreview } from '../../shared/contacts/contacts';
 import { refusalText, skippedText } from '../../shared/contacts/contactText';
+import { ListReview, listProblemText } from '../../shared/contacts/ListReview';
+import { readListFile, type SignedList } from '../../shared/contacts/sharedList';
+import { SharedLists } from './SharedLists';
 import { FormField } from '../../shared/ui/FormField';
 import { formatUtcDate } from '../../shared/ui/format';
 import { Notice } from '../../shared/ui/Notice';
@@ -17,7 +20,9 @@ type Hex = `0x${string}`;
  * saved already, not a look-alike of a saved contact, which is refused
  * outright) and warns on a reused nickname. Export writes a file; import
  * reads one and shows every contact it would add, and every row it leaves
- * out with the reason, before anything is saved.
+ * out with the reason, before anything is saved. The same field takes a
+ * shared list's file, reviewed the way its link is (`ListReview`), and the
+ * reader's shared lists follow (`SharedLists`).
  */
 export function Contacts() {
   const copy = useCopy();
@@ -33,6 +38,9 @@ export function Contacts() {
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [importRefused, setImportRefused] = useState(false);
   const [imported, setImported] = useState<number | null>(null);
+  // A shared list file picked in the same import field (#4811 step 6).
+  const [listFile, setListFile] = useState<SignedList | null>(null);
+  const [listProblem, setListProblem] = useState<string | null>(null);
 
   const check = checkContact(address, nickname, list, (own as Hex | undefined) ?? null);
   const error = tried && !check.ok ? refusalText(check.refusal, copy) : null;
@@ -63,11 +71,28 @@ export function Contacts() {
     const file = e.target.files?.[0];
     e.target.value = '';
     setImported(null);
+    setListFile(null);
+    setListProblem(null);
     if (!file) return;
     void file.text().then(
       (body) => {
         const p = previewImport(body, list, (own as Hex | undefined) ?? null);
-        setImportRefused(p === null);
+        if (p === null) {
+          // Not a contacts file: perhaps a shared list's file.
+          const l = readListFile(body);
+          setPreview(null);
+          if (!('problem' in l)) {
+            setImportRefused(false);
+            setListFile(l);
+          } else if (l.problem !== 'malformed') {
+            setImportRefused(false);
+            setListProblem(listProblemText(l.problem, copy));
+          } else {
+            setImportRefused(true);
+          }
+          return;
+        }
+        setImportRefused(false);
         setPreview(p);
       },
       () => {
@@ -209,7 +234,14 @@ export function Contacts() {
           </p>
         </div>
       )}
+      {listProblem !== null && (
+        <div data-testid="contacts-list-refused">
+          <Notice tone="warn" tier="A">{listProblem}</Notice>
+        </div>
+      )}
+      {listFile !== null && <ListReview signed={listFile} copy={copy} />}
       {imported !== null && <p className="tier-b" role="status" data-testid="contacts-imported">{format('contacts.imported', { count: String(imported) })}</p>}
+      <SharedLists />
     </section>
   );
 }
