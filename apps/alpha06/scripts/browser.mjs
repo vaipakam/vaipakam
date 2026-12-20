@@ -504,6 +504,7 @@ export async function visit(
           .first()
           .click()
         await see(/Estimated payout/, dialog)
+        await see(/Available to claim/, dialog)
         await click('Review withdrawal or collateral options')
         await click('Withdraw', dialog)
         await see(/Remember this destination/, dialog)
