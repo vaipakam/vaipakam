@@ -25,6 +25,12 @@ interface IBasketSaleEvents {
     ///         the sales (after them) came to. Nothing moved.
     error BasketHolderSaleShort(uint256 loanId, uint256 need, uint256 raised);
 
+    /// @notice An exit reduce on a basket cannot bring the health factor from
+    ///         `healthFactor` to the holder's target `targetHf` (1e18) without
+    ///         selling every leg, or without retiring the whole principal; a
+    ///         reduce never turns into a close. Nothing moved.
+    error BasketExitTargetUnreachable(uint256 loanId, uint256 healthFactor, uint256 targetHf);
+
     /// @notice One leg of a basket was sold: `amountSold` of `asset` left
     ///         `vault` (the stored borrower's vault, which a sale first brings
     ///         to the borrower position's current holder) and raised
@@ -32,7 +38,8 @@ interface IBasketSaleEvents {
     ///         under the leg's own floor `floorBps`.
     /// @param kind The step: `ForcedSaleFacet.ForcedSaleKind` (0 to 3), or a
     ///             holder's step from `BasketOpenSaleFacet` (4 swap-to-repay
-    ///             full, 5 swap-to-repay partial).
+    ///             full, 5 swap-to-repay partial, 6 the exit instruction's
+    ///             close, 7 its reduce).
     /// @custom:event-category informational/liquidation
     event BasketLegSold(
         uint256 indexed loanId,
@@ -82,14 +89,17 @@ interface IBasketSaleEvents {
     ///         `borrowerSurplus` (held for the borrower position on the loan's
     ///         surplus row). Nothing is paid to a wallet.
     /// @param loanId          The loan.
-    /// @param kind            The step (4 or 5).
+    /// @param kind            The step (4 or 5 the holder's swap-to-repay,
+    ///                        6 or 7 the exit instruction's close or reduce).
     /// @param proceeds        What the leg sales raised, measured.
     /// @param principalPaid   The principal retired.
     /// @param interestPaid    The interest and late fee paid.
     /// @param lenderPaid      Held for the lender position.
     /// @param treasuryShare   To the treasury.
     /// @param borrowerSurplus Held for the borrower position.
-    /// @param holder          The borrower position's holder who ran it.
+    /// @param holder          The borrower position's holder it ran for (the
+    ///                        caller on a swap-to-repay; on an exit run, the
+    ///                        instruction's holder, whoever called).
     /// @custom:event-category state-change/loan-mutation
     event BasketRepaySettled(
         uint256 indexed loanId,

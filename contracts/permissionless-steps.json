@@ -77,6 +77,16 @@
       "issue": "#4537",
       "why": "the periodic interest sale on a basket loan; the keeper's basket pass is part D of the basket work and ships disarmed"
     },
+    "BasketExitFacet.runBasketExit(uint256,struct:BasketSaleFacet.LegQuotes,uint64)": {
+      "class": "gap",
+      "issue": "#4537",
+      "why": "the exit instruction's close on a basket loan; the keeper's basket branch of the exit runner is part D of the basket work and ships disarmed"
+    },
+    "BasketExitFacet.runBasketReduce(uint256,struct:BasketSaleFacet.LegQuotes,uint64)": {
+      "class": "gap",
+      "issue": "#4537",
+      "why": "the exit instruction's reduce on a basket loan; the keeper's basket branch of the exit runner is part D of the basket work and ships disarmed"
+    },
     "BasketMatchFacet.matchBasketOffers(uint256,uint256)": {
       "class": "keeper",
       "pass": "matcher",

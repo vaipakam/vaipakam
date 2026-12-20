@@ -432,6 +432,8 @@ FACETS=(
   "BasketOpenSaleFacet"
   "BasketOpenStepFacet"
   "BasketHolderStepFacet"
+  "BasketExitFacet"
+  "BasketExitPlanFacet"
   "BasketMatchFacet"
   "BasketSlotMatchFacet"
   "RewardClaimWalkFacet"

@@ -21,6 +21,8 @@ import {BasketReduceFacet} from "../src/facets/BasketReduceFacet.sol";
 import {BasketOpenSaleFacet} from "../src/facets/BasketOpenSaleFacet.sol";
 import {BasketOpenStepFacet} from "../src/facets/BasketOpenStepFacet.sol";
 import {BasketHolderStepFacet} from "../src/facets/BasketHolderStepFacet.sol";
+import {BasketExitFacet} from "../src/facets/BasketExitFacet.sol";
+import {BasketExitPlanFacet} from "../src/facets/BasketExitPlanFacet.sol";
 import {BasketMatchFacet} from "../src/facets/BasketMatchFacet.sol";
 import {BasketSlotMatchFacet} from "../src/facets/BasketSlotMatchFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
@@ -899,6 +901,22 @@ contract HelperTest {
         selectors[0] = BasketHolderStepFacet.swapToRepayBasketFull.selector;
         selectors[1] = BasketHolderStepFacet.swapToRepayBasketPartial.selector;
         selectors[2] = BasketHolderStepFacet.previewSwapToRepayBasket.selector;
+    }
+
+    /// @dev #4537 part C3c — `BasketExitFacet`. Mirrors
+    ///      `DeployDiamond._getBasketExitSelectors`.
+    function getBasketExitFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](2);
+        selectors[0] = BasketExitFacet.runBasketExit.selector;
+        selectors[1] = BasketExitFacet.runBasketReduce.selector;
+    }
+
+    /// @dev #4537 part C3c — `BasketExitPlanFacet`. Mirrors
+    ///      `DeployDiamond._getBasketExitPlanSelectors`.
+    function getBasketExitPlanFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](2);
+        selectors[0] = BasketExitPlanFacet.planBasketExit.selector;
+        selectors[1] = BasketExitPlanFacet.previewBasketExit.selector;
     }
 
     /// @dev #4537 part C2b — `BasketReduceFacet`. Mirrors

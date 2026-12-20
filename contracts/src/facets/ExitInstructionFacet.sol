@@ -23,6 +23,7 @@ import {LibSwap} from "../libraries/LibSwap.sol";
 import {LibNumeraireValue} from "../libraries/LibNumeraireValue.sol";
 import {LibRiskMath} from "../libraries/LibRiskMath.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
+import {IBasketHealth} from "../interfaces/IBasketHealth.sol";
 import {RiskFacet} from "./RiskFacet.sol";
 import {OracleFacet} from "./OracleFacet.sol";
 import {SwapToRepayFacet} from "./SwapToRepayFacet.sol";
@@ -976,6 +977,10 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
         LibVaipakam.ExitSettings memory n
     ) private view {
         LibVaipakam.Loan storage loan = s.loans[loanId];
+        if (LibLoanCollateral.isBasket(loan)) {
+            _requireBasketCarries(loanId, loan, owner, n);
+            return;
+        }
         if (
             loan.assetType != LibVaipakam.AssetType.ERC20
                 || LibLoanCollateral.assetType(loan) != LibVaipakam.AssetType.ERC20
@@ -1007,6 +1012,33 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
     }
 
 
+    /// @dev #4537 C3c — the carriage rule for a basket loan, run by
+    ///      `BasketExitFacet`: an ERC-20 lending asset that is liquid (each
+    ///      leg was admitted guard-priced at opening and each sale reads its
+    ///      own price), a reduction needs partial repayment, the owner not on
+    ///      its lender side, and the basket health factor readable and not
+    ///      already below the level. The level and the target are basket
+    ///      health factors; the reduction's size is the run's own
+    ///      (`LibBasketHolderStep.reduceNeed`), so there is no least-sale
+    ///      search to bound here.
+    function _requireBasketCarries(
+        uint256 loanId,
+        LibVaipakam.Loan storage loan,
+        address owner,
+        LibVaipakam.ExitSettings memory n
+    ) private view {
+        if (
+            loan.assetType != LibVaipakam.AssetType.ERC20
+                || loan.principalLiquidity != LibVaipakam.LiquidityStatus.Liquid
+                || (n.form == LibVaipakam.EXIT_FORM_REDUCE && !loan.allowsPartialRepay)
+        ) revert ExitInstructionNotOffered(loanId);
+        LibAuth.requireNotLenderSide(loan, owner);
+        (bool ok, bytes memory ret) =
+            LibPriceRead.trySelfRead(abi.encodeCall(IBasketHealth.basketHealthFactor, (loanId)));
+        if (!ok || ret.length < 96) revert ExitHealthUnreadable(loanId);
+        (uint256 hf,,) = abi.decode(ret, (uint256, uint256, uint256));
+        if (hf < n.levelHf) revert ExitLevelAboveHealth(hf, n.levelHf);
+    }
 
     function _healthFactor(uint256 loanId) private view returns (bool ok, uint256 hf) {
         bytes memory ret;

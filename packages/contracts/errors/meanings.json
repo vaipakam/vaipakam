@@ -1855,6 +1855,10 @@
     "BasketHolderSaleShort": {
       "actor": "user",
       "message": "The basket's collateral cannot raise the amount needed within the price limit for this sale, so nothing was sold. Repay a smaller part, repay from your vault, or add collateral."
+    },
+    "BasketExitTargetUnreachable": {
+      "actor": "user",
+      "message": "Selling the basket's collateral cannot bring this loan's health up to the instruction's target, so the reduce did not run and nothing was sold. Lower the target, choose the close form, or add collateral."
     }
   }
 }

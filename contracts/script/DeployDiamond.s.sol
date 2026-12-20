@@ -49,6 +49,8 @@ import {BasketReduceFacet} from "../src/facets/BasketReduceFacet.sol";
 import {BasketOpenSaleFacet} from "../src/facets/BasketOpenSaleFacet.sol";
 import {BasketOpenStepFacet} from "../src/facets/BasketOpenStepFacet.sol";
 import {BasketHolderStepFacet} from "../src/facets/BasketHolderStepFacet.sol";
+import {BasketExitFacet} from "../src/facets/BasketExitFacet.sol";
+import {BasketExitPlanFacet} from "../src/facets/BasketExitPlanFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
 import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
@@ -538,6 +540,10 @@ contract DeployDiamond is Script, ArtifactRootBase {
             BasketOpenStepFacet(ArtifactDeploy.deploy(type(BasketOpenStepFacet).name));
         BasketHolderStepFacet basketHolderStepFacet =
             BasketHolderStepFacet(ArtifactDeploy.deploy(type(BasketHolderStepFacet).name));
+        // #4537 part C3c — the exit instruction run on a basket, and its plan.
+        BasketExitFacet basketExitFacet = BasketExitFacet(ArtifactDeploy.deploy(type(BasketExitFacet).name));
+        BasketExitPlanFacet basketExitPlanFacet =
+            BasketExitPlanFacet(ArtifactDeploy.deploy(type(BasketExitPlanFacet).name));
         // #4537 A3b-2 — matching a lender basket offer with a borrower basket offer.
         BasketMatchFacet basketMatchFacet = BasketMatchFacet(ArtifactDeploy.deploy(type(BasketMatchFacet).name));
         BasketSlotMatchFacet basketSlotMatchFacet =
@@ -858,7 +864,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
         // ── Step 3: Build facet cuts ────────────────────────────────────
         // 37 facets (DiamondCutFacet already added by constructor)
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](177);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](179);
 
         cuts[0] = _buildCut(address(loupeFacet), _getLoupeSelectors());
         cuts[1] = _buildCut(address(ownershipFacet), _getOwnershipSelectors());
@@ -1073,6 +1079,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         cuts[174] = _buildCut(address(basketOpenSaleFacet), _getBasketOpenSaleSelectors());
         cuts[175] = _buildCut(address(basketOpenStepFacet), _getBasketOpenStepSelectors());
         cuts[176] = _buildCut(address(basketHolderStepFacet), _getBasketHolderStepSelectors());
+        cuts[177] = _buildCut(address(basketExitFacet), _getBasketExitSelectors());
+        cuts[178] = _buildCut(address(basketExitPlanFacet), _getBasketExitPlanSelectors());
         cuts[26] = _buildCut(address(rewardReporterFacet), _getRewardReporterSelectors());
         cuts[27] = _buildCut(address(rewardAggregatorFacet), _getRewardAggregatorSelectors());
         cuts[28] = _buildCut(address(configFacet), _getConfigSelectors());
@@ -1813,6 +1821,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writeFacet("basketOpenSaleFacet",     address(basketOpenSaleFacet));
         Deployments.writeFacet("basketOpenStepFacet",     address(basketOpenStepFacet));
         Deployments.writeFacet("basketHolderStepFacet",   address(basketHolderStepFacet));
+        Deployments.writeFacet("basketExitFacet",         address(basketExitFacet));
+        Deployments.writeFacet("basketExitPlanFacet",     address(basketExitPlanFacet));
         Deployments.writeFacet("repayFacet",              address(repayFacet));
         Deployments.writeFacet("repayPeriodicFacet",      address(repayPeriodicFacet));
         Deployments.writeFacet("swapToRepayFacet",        address(swapToRepayFacet));
@@ -2975,6 +2985,22 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[0] = BasketHolderStepFacet.swapToRepayBasketFull.selector;
         s[1] = BasketHolderStepFacet.swapToRepayBasketPartial.selector;
         s[2] = BasketHolderStepFacet.previewSwapToRepayBasket.selector;
+    }
+
+    /// @dev Selectors for `BasketExitFacet` (#4537 part C3c) — the exit
+    ///      instruction's two runs on a basket loan.
+    function _getBasketExitSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](2);
+        s[0] = BasketExitFacet.runBasketExit.selector;
+        s[1] = BasketExitFacet.runBasketReduce.selector;
+    }
+
+    /// @dev Selectors for `BasketExitPlanFacet` (#4537 part C3c) — what a
+    ///      basket exit run is decided on, and its preview.
+    function _getBasketExitPlanSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](2);
+        s[0] = BasketExitPlanFacet.planBasketExit.selector;
+        s[1] = BasketExitPlanFacet.previewBasketExit.selector;
     }
 
     /// @dev Selectors for `BasketReduceFacet` (#4537 part C2b) — the basket
