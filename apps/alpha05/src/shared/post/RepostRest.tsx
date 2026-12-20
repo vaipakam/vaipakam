@@ -5,6 +5,7 @@ import { tokenAmount, type TokenMetaMap } from '../reads/tokens';
 import { useStoredValue } from '../tx/txStore';
 import { formatUtc } from '../ui/format';
 import { useNow } from '../ui/useNow';
+import { startState, type WizardState } from '../wizard/wizardModel';
 import { dueByRepost } from './dueBy';
 import { REQUEST_KEY, REQUEST_PAIR_STORE } from './OfferForm';
 import type { PostDraft } from './postReview';
@@ -25,6 +26,10 @@ export function RepostRest({ offer, viewer, chainId, meta }: { offer: StoredOffe
   const now = useNow();
   const [, setInput] = useStoredValue<PostInput>(`${REQUEST_KEY}:input`);
   const [, setComposing] = useStoredValue<boolean>(`${REQUEST_KEY}:composing`);
+  // The form's step record is tied to the wallet and network it was kept
+  // for; one left from another wallet would clear the seeded form when it
+  // mounts, so the repost starts a fresh record for this one.
+  const [, setWizard] = useStoredValue<WizardState>(`${REQUEST_KEY}:wizard`);
   const [, setPair] = useStoredValue<{ lending: Hex; collateral: Hex }>(`${REQUEST_PAIR_STORE}:draft:${chainId}`);
   // A request already under review on the borrow page is left alone: filling
   // the form under it could cut across a signature in flight.
@@ -55,6 +60,7 @@ export function RepostRest({ offer, viewer, chainId, meta }: { offer: StoredOffe
           className="btn"
           onClick={() => {
             setPair({ lending: offer.lendingAsset, collateral: offer.collateralAsset });
+            setWizard(startState(`${chainId}:${viewer.toLowerCase()}`));
             setInput(repost.input);
             setComposing(true);
             navigate('/borrow');

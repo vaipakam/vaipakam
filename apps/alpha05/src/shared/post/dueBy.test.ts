@@ -99,11 +99,11 @@ describe('latestDue and postedDueDate', () => {
 });
 
 describe('requestRest', () => {
-  it('is the amount no lender took, with collateral at the request ratio rounded up', () => {
-    expect(requestRest({ amountMax: 1000n, amountFilled: 400n, collateralAmountMax: 1501n })).toEqual({ amount: 600n, collateral: 901n });
+  it('is the amount no lender took and the collateral the request still commits', () => {
+    expect(requestRest({ amountMax: 1000n, amountFilled: 400n, collateralAmountMax: 1500n, collateralAmountFilled: 700n })).toEqual({ amount: 600n, collateral: 800n });
   });
   it('is nothing for a request taken whole', () => {
-    expect(requestRest({ amountMax: 1000n, amountFilled: 1000n, collateralAmountMax: 1500n })).toBeNull();
+    expect(requestRest({ amountMax: 1000n, amountFilled: 1000n, collateralAmountMax: 1500n, collateralAmountFilled: 1500n })).toBeNull();
   });
 });
 
@@ -118,6 +118,7 @@ describe('dueByRepost', () => {
     amountFilled: 250n,
     collateralAmount: 2000n,
     collateralAmountMax: 2000n,
+    collateralAmountFilled: 500n,
     interestRateBps: 700n,
     interestRateBpsMax: 700n,
     durationDays: BigInt(plan.durationDays),
@@ -137,12 +138,15 @@ describe('dueByRepost', () => {
   });
 
   it('keeps a partly filled request taking parts in the parts it allowed', () => {
-    const ranged = { ...lapsed, amount: 100n, amountMax: 1000n, amountFilled: 250n, collateralAmount: 200n, interestRateBps: 500n, fillMode: 0 };
+    const ranged = { ...lapsed, amount: 100n, amountMax: 1000n, amountFilled: 250n, collateralAmount: 200n, collateralAmountFilled: 500n, interestRateBps: 500n, fillMode: 0 };
     const r = dueByRepost(ranged, BORROWER, at(2027, 3, 2, 9), dec);
     expect(r!.input).toMatchObject({ ranged: true, amount: '100', amountMax: '750', collateral: '1500', collateralFloor: '200', rate: '7', rateOther: '5', fillMode: 'partial' });
     // A rest smaller than the least part is one amount.
     const small = dueByRepost({ ...ranged, amountFilled: 950n }, BORROWER, at(2027, 3, 2, 9), dec);
     expect(small!.input).toMatchObject({ ranged: false, amount: '50' });
+    // A floor above what the request still commits: no part could be taken, so one amount.
+    const highFloor = dueByRepost({ ...ranged, amountFilled: 600n, collateralAmount: 1000n, collateralAmountFilled: 1200n }, BORROWER, at(2027, 3, 2, 9), dec);
+    expect(highFloor!.input).toMatchObject({ ranged: false, amount: '400', collateral: '800' });
     // All-or-none never had parts.
     expect(dueByRepost({ ...ranged, fillMode: 1 }, BORROWER, at(2027, 3, 2, 9), dec)!.input.ranged).toBe(false);
   });

@@ -125,31 +125,32 @@ export function postedDueDate(o: Pick<StoredOffer, 'expiresAt' | 'durationDays'>
 }
 
 /** What is left of a request: the amount no lender took and the collateral
- *  that amount locks at the request's own ratio (rounded up, so the rest is
- *  never under-collateralised against the original terms). Null when
- *  nothing is left. */
+ *  the request still commits, its ceiling less what its fills took (the
+ *  protocol's own figure: a fill locks at least the floor and never more
+ *  than that remainder). Null when nothing is left. */
 export function requestRest(
-  o: Pick<StoredOffer, 'amountMax' | 'amountFilled' | 'collateralAmountMax'>,
+  o: Pick<StoredOffer, 'amountMax' | 'amountFilled' | 'collateralAmountMax' | 'collateralAmountFilled'>,
 ): { amount: bigint; collateral: bigint } | null {
   if (o.amountMax <= o.amountFilled || o.amountMax === 0n) return null;
-  const amount = o.amountMax - o.amountFilled;
-  const collateral = (o.collateralAmountMax * amount + o.amountMax - 1n) / o.amountMax;
-  return { amount, collateral };
+  if (o.collateralAmountMax <= o.collateralAmountFilled) return null;
+  return { amount: o.amountMax - o.amountFilled, collateral: o.collateralAmountMax - o.collateralAmountFilled };
 }
 
 /**
  * The amount range a partly filled request's rest keeps, or null when the
  * rest is one amount. A request that took parts (not all-or-none) and had a
- * range keeps its smallest part, capped at the rest, with the collateral for
- * that part at the request's own floor ratio (rounded up), so lenders may
- * still fill the rest in the parts the request allowed.
+ * range keeps its smallest part and the collateral floor for it, so lenders
+ * may still fill the rest in the parts the request allowed.
  */
 function restRange(
   o: Pick<StoredOffer, 'amount' | 'collateralAmount'>,
-  rest: bigint,
+  rest: { amount: bigint; collateral: bigint },
   fillMode: (typeof FILL_MODES)[number],
 ): { amount: bigint; collateralFloor: bigint } | null {
-  if (fillMode === 'aon' || o.amount === 0n || o.amount >= rest) return null;
+  if (fillMode === 'aon' || o.amount === 0n || o.amount >= rest.amount) return null;
+  // A part locks at least the floor; when what is left cannot cover it, the
+  // original request could take no more parts either, so the rest is one.
+  if (o.collateralAmount > rest.collateral) return null;
   return { amount: o.amount, collateralFloor: o.collateralAmount };
 }
 
@@ -192,7 +193,7 @@ export function dueByRepost(
   if (!plan.ok) return null;
   const cadence = Number(o.periodicInterestCadence);
   const fillMode = FILL_MODES[o.fillMode] ?? DEFAULT_INPUT.fillMode;
-  const range = restRange(o, rest.amount, fillMode);
+  const range = restRange(o, rest, fillMode);
   return {
     date: posted.date,
     dueBy: plan.dueBy,
