@@ -69,3 +69,84 @@ test('a lost receipt blocks another instant request for this wallet until reconc
   reopened.clear(hash)
   record.assertClear()
 })
+
+import { instantPlan, comparePlans } from '../src/instantPlan.ts'
+test('compare complete routes by borrower cost before using Auto-lend as a tie-break', () => {
+  const terms = { ...t, amount: 10000000n }
+  const direct = { ...source, offerId: 9n }
+  const settings = [20n, 30n, 0n]
+  const plan = (s: typeof source, rate: bigint) =>
+    instantPlan(
+      terms,
+      [s],
+      [[{ ...fill, amount: terms.amount, rateBps: rate }], [], terms.amount, 0n, 80n],
+      settings,
+    )!
+  assert.ok(comparePlans(plan(direct, 500n), plan(source, 550n)) < 0)
+  assert.ok(comparePlans(plan(source, 500n), plan(direct, 500n)) < 0)
+  const [, args] = instantArgs(terms, direct, 999n)
+  assert.equal(args[0].kind, 1)
+  assert.equal(args[0].offerId, 9n)
+})
+test('mixed allocation preserves each term, weighted rate and total collateral or refuses', () => {
+  const sources = [{ ...source, offerId: 1n }, source]
+  const fills = [
+    { ...fill, amount: 40n, collateral: 32n, rateBps: 500n },
+    { ...fill, sourceIndex: 1n, amount: 60n, collateral: 48n, rateBps: 550n },
+  ]
+  const settings = [20n, 30n, 0n]
+  const preview: Preview = [fills, [], 100n, 0n, 80n]
+  const plan = instantPlan(t, sources, preview, settings)!
+  assert.equal(plan.apr, 530)
+  assert.equal(plan.rate, 550)
+  assert.equal(plan.auto, 60n)
+  assert.equal(instantPlan(t, [source, source], preview, settings), undefined)
+  assert.equal(instantPlan(t, sources, [fills, [], 100n, 0n, 79n], settings), undefined)
+  assert.equal(instantPlan(t, sources, [fills, [{}], 100n, 0n, 80n], settings), undefined)
+  assert.equal(instantPlan({ ...t, apr: 549 }, sources, preview, settings), undefined)
+})
+
+import { coversPostedCollateral } from '../src/instantPlan.ts'
+test('exclude undercollateralized offers before comparing their rates with slots', () => {
+  const order = { amountMax: 100n, collateralAmount: 200n }
+  assert.equal(coversPostedCollateral(order, fill), false)
+  assert.equal(coversPostedCollateral(order, { ...fill, collateral: 200n }), true)
+  assert.equal(coversPostedCollateral(order, { ...fill, amount: 40n }), true)
+  assert.equal(coversPostedCollateral(order, { ...fill, amount: 41n }), false)
+  assert.equal(coversPostedCollateral({ ...order, amountMax: 0n }, { ...fill, amount: 40n }), false)
+  assert.equal(coversPostedCollateral({ ...order, amountMax: 3n }, { amount: 1n, collateral: 66n }), true)
+})
+
+import { withinPostedRange } from '../src/instantPlan.ts'
+test('respect live principal minimum, remaining capacity and all-or-nothing restrictions', () => {
+  const offer = { amount: 100n, amountMax: 200n, amountFilled: 50n, fillMode: 0 }
+  assert.equal(withinPostedRange(offer, 50n), false)
+  assert.ok(withinPostedRange(offer, 100n))
+  assert.ok(withinPostedRange(offer, 150n))
+  assert.equal(withinPostedRange(offer, 151n), false)
+  const whole = { ...offer, fillMode: 1, amountFilled: 0n, amountMax: 100n }
+  assert.ok(withinPostedRange(whole, 100n))
+  assert.equal(withinPostedRange({ ...whole, amountFilled: 1n }, 100n), false)
+})
+
+import { postedReady } from '../src/instantPlan.ts'
+test('refuse guarded, unknown and unaged offers before ranking and on refresh', () => {
+  assert.ok(postedReady(0, 10n, 5n, 15n))
+  assert.ok(postedReady(0, 0n, 5n, 1n))
+  assert.equal(postedReady(0, 10n, 5n, 14n), false)
+  for (const refusal of [1, 2, 3, 4, 5, 6, 7, 99]) assert.equal(postedReady(refusal, 0n, 5n, 15n), false)
+})
+
+import { firstVerified } from '../src/instantPlan.ts'
+test('a stale direct acceptance cannot hide another plan or switch signed sources', async () => {
+  const seen: string[] = []
+  const prepare = async (route: string) => {
+    seen.push(route)
+    if (route === 'mixed') throw Error('Live collateral changed')
+    return route
+  }
+  assert.equal(await firstVerified(['mixed', 'slot', 'other'], prepare), 'slot')
+  assert.deepEqual(seen, ['mixed', 'slot'])
+  await assert.rejects(firstVerified(['mixed'], prepare), /Live collateral changed/)
+  assert.deepEqual(seen, ['mixed', 'slot', 'mixed'])
+})

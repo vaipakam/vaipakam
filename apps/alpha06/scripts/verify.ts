@@ -21,9 +21,28 @@ export async function verified(browser: Visit, ...args: Parameters<Visit>) {
   const initial = ['vault', 'release', 'claim', 'reserves'].includes(stage) ? await funds() : undefined
   const start = await clients(provider, account).latest()
   const end = (start.timestamp / 86400n + 36n) * 86400n - 1n
-  const prior = stage === 'groupPayment' || stage === 'instant' || stage === 'refinance' ? await portfolio() : undefined
+  const prior =
+    stage === 'mixed' || stage === 'groupPayment' || stage === 'instant' || stage === 'refinance'
+      ? await portfolio()
+      : undefined
   await browser(...args)
   switch (stage) {
+    case 'shortfall': {
+      const state = await snapshot(position)
+      assert.ok(state.cushion && state.cushion.target > 0n)
+      assert.equal(state.reserve?.collateralReserve, state.cushion.target)
+      break
+    }
+    case 'mixed': {
+      const opened = (await portfolio()).loans.filter((l) => !prior!.loans.some((old) => old.id === l.id))
+      assert.deepEqual(opened.map((l) => l.rate).sort(), [500, 550])
+      for (const l of opened) {
+        assert.ok(l.borrower && !l.status && l.pair.id === pair.id)
+        assert.equal(l.principal, units('100'))
+        assert.equal(l.collateral, units('0.08'))
+      }
+      break
+    }
     case 'groupPayment': {
       const group = prior!.loans.find((l) => l.id === position.id)!.borrowingId
       assert.ok(group)
@@ -126,7 +145,9 @@ export async function verified(browser: Visit, ...args: Parameters<Visit>) {
         assert.equal((await snapshot(position)).reserve?.paymentReserve ?? 0n, 0n)
       } else if (stage === 'vault') {
         assert.equal(delta, 0n)
-        assert.ok(after.queue.some((r) => r.amount === units('10') && r.coin === coin && r.releaseAt > after.timestamp))
+        assert.ok(
+          after.queue.some((r) => r.amount === units('10') && r.coin === coin && r.releaseAt > after.timestamp),
+        )
       } else {
         assert.equal(delta, units('10'))
         assert.equal(after.queue.length, 0)
@@ -145,7 +166,8 @@ export async function verified(browser: Visit, ...args: Parameters<Visit>) {
     case 'instant':
     case 'refinance': {
       const loans = (await portfolio()).loans.filter(
-        (l) => !prior?.loans.some((old) => old.id === l.id) && l.status === 0 && l.borrower === (stage !== 'refinance'),
+        (l) =>
+          !prior?.loans.some((old) => old.id === l.id) && l.status === 0 && l.borrower === (stage !== 'refinance'),
       )
       assert.equal(loans.length, stage === 'atomic' ? 2 : 1)
       for (const loan of loans) {

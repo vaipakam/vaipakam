@@ -6,7 +6,13 @@ test('only matching successful protocol receipts update the signing wallet and r
   const from = '0xabc',
     to = '0x123',
     hash = '0x' + 'ab'.repeat(32)
-  const receipt = { from, to, transactionHash: hash as `0x${string}`, blockNumber: 90n, status: 'success' } as const
+  const receipt = {
+    from,
+    to,
+    transactionHash: hash as `0x${string}`,
+    blockNumber: 90n,
+    status: 'success',
+  } as const
   let calls = 0
   const stop = subscribe(() => calls++)
   for (const other of [
@@ -29,4 +35,21 @@ test('only matching successful protocol receipts update the signing wallet and r
   assert.equal(unindexed(rows, [], Date.now()).length, 1)
   assert.deepEqual(unindexed(rows, [{ hash: hash.toUpperCase() }], Date.now()), [])
   assert.deepEqual(unindexed(rows, [], Date.now() + 1800000), [])
+})
+
+test('mixed execution refreshes both loans and the consumed direct order', () => {
+  const hash = ('0x' + 'ef'.repeat(32)) as `0x${string}`
+  const receipt = {
+    from: '0xaaa',
+    to: '0xbbb',
+    transactionHash: hash,
+    blockNumber: 8n,
+    status: 'success',
+  } as const
+  confirmed(receipt.from, receipt.to, hash, receipt, 'borrowInstant', [23n, 24n], [8n])
+  assert.deepEqual(confirmations(receipt.from)?.[0].changes, [
+    { kind: 'loan', id: 23n },
+    { kind: 'loan', id: 24n },
+    { kind: 'order', id: 8n },
+  ])
 })

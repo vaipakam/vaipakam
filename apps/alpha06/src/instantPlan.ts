@@ -1,12 +1,12 @@
-import { assets, type Pair } from './model.ts'
+import { assets, fees, type Pair, type Quote } from './model.ts'
 import type { Address } from 'viem'
 
-export type Terms = { pair: Pair; amount: bigint; collateral: bigint; days: number; apr: number }
-export type Source = { owner: Address; slot: number }
+export type Terms = { pair: Pair; amount: bigint; collateral: bigint; days: number; apr: number; orders?: Quote[] }
+export type Source = { owner: Address; slot: number; offerId?: bigint }
 export type Fill = { amount: bigint; collateral: bigint; rateBps: bigint; loanId: bigint; sourceIndex: bigint }
 export type Preview = readonly [Fill[], unknown[], bigint, bigint, bigint]
 
-export function instantArgs(t: Terms, s: Source, validUntil: bigint, ack = false) {
+export function instantArgs(t: Terms, s: Source | Source[], validUntil: bigint, ack = false) {
   if (
     t.amount <= 0n ||
     t.collateral <= 0n ||
@@ -34,7 +34,12 @@ export function instantArgs(t: Terms, s: Source, validUntil: bigint, ack = false
       rateFarFromAverageAcknowledged: ack,
       borrowingId: 0n,
     },
-    [{ owner: s.owner, slot: s.slot, kind: 0, offerId: 0n }],
+    (Array.isArray(s) ? s : [s]).map((x) => ({
+      owner: x.owner,
+      slot: x.slot,
+      kind: x.offerId ? 1 : 0,
+      offerId: x.offerId ?? 0n,
+    })),
   ] as const
 }
 
@@ -63,4 +68,99 @@ export function instantBlock(enabled: boolean, eligible: boolean, open: boolean)
 export function requiredValue(debt: bigint, cap: number) {
   if (cap <= 0 || cap > 10000) throw Error('Invalid rule limit.')
   return (debt * 10000n + BigInt(cap) - 1n) / BigInt(cap)
+}
+
+export function instantPlan(t: Terms, sources: Source[], preview: Preview, settings: bigint[]) {
+  const [fills, skips, received, vault, wallet] = preview
+  if (
+    !fills.length ||
+    skips.length ||
+    fills.length !== sources.length ||
+    received !== t.amount ||
+    vault + wallet !== t.collateral ||
+    settings.length < 3
+  )
+    return
+  const seen = new Set<string>()
+  let principal = 0n,
+    collateral = 0n,
+    weighted = 0n,
+    rate = 0,
+    interest = 0n,
+    fee = 0n
+  for (const [i, f] of fills.entries()) {
+    const s = sources[i]
+    const key = s.offerId ? '#' + s.offerId : s.owner.toLowerCase() + ':' + s.slot
+    if (
+      seen.has(key) ||
+      f.sourceIndex !== BigInt(i) ||
+      f.amount <= 0n ||
+      f.collateral <= 0n ||
+      f.rateBps > BigInt(t.apr) ||
+      (i && f.rateBps < fills[i - 1].rateBps)
+    )
+      return
+    seen.add(key)
+    principal += f.amount
+    collateral += f.collateral
+    weighted += f.amount * f.rateBps
+    rate = Math.max(rate, Number(f.rateBps))
+    interest += (f.amount * f.rateBps * BigInt(t.days)) / 3650000n
+    fee += fees(f.amount, t.days, settings)
+  }
+  if (principal !== t.amount || collateral !== t.collateral) return
+  return {
+    sources,
+    fills,
+    vault,
+    wallet,
+    rate,
+    fee,
+    interest,
+    cost: fee + interest,
+    apr: Number((weighted + principal / 2n) / principal),
+    auto: fills.reduce((n, f, i) => n + (sources[i].offerId ? 0n : f.amount), 0n),
+  }
+}
+
+type Plan = NonNullable<ReturnType<typeof instantPlan>>
+export function comparePlans(a: Plan, b: Plan) {
+  return Number(a.cost - b.cost) || Number(b.auto - a.auto) || a.fills.length - b.fills.length
+}
+
+// Match the lender requirement in LibOfferMatch. A legacy zero maximum
+// applies the entire posted requirement, even for a smaller principal.
+export function coversPostedCollateral(
+  offer: { amountMax: bigint; collateralAmount: bigint },
+  fill: Pick<Fill, 'amount' | 'collateral'>,
+) {
+  const required = offer.amountMax
+    ? (offer.collateralAmount * fill.amount) / offer.amountMax
+    : offer.collateralAmount
+  return fill.collateral >= required
+}
+
+export function withinPostedRange(
+  offer: { amount: bigint; amountMax: bigint; amountFilled: bigint; fillMode: number },
+  amount: bigint,
+) {
+  if (amount <= 0n || amount < offer.amount || amount > offer.amountMax - offer.amountFilled) return false
+  return offer.fillMode === 0 || (offer.fillMode === 1 && !offer.amountFilled && amount === offer.amount)
+}
+
+export function postedReady(refusal: number, setAt: bigint, age: bigint, now: bigint) {
+  return refusal === 0 && (setAt === 0n || setAt + age <= now)
+}
+
+// Only read-only previews belong here. Preserve the first refusal if all fail.
+export async function firstVerified<T, R>(routes: readonly T[], verify: (route: T) => Promise<R>): Promise<R> {
+  let first: unknown
+  for (const route of routes) {
+    try {
+      return await verify(route)
+    } catch (error) {
+      first ??= error
+    }
+  }
+  throw first ?? Error('No available route.')
 }

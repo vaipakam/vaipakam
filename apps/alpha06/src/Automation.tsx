@@ -9,7 +9,7 @@ import { Slider } from './Slider.tsx'
 import { exact, parse, pct, short } from './model.ts'
 import { diamond, explorer } from './protocol.ts'
 import { snapshot, submit, type Change, type Source, type State } from './automationData.ts'
-import { limits, validate, describe, stamp, summary, type Rules } from './rules.ts'
+import { refill, limits, validate, describe, stamp, summary, type Rules } from './rules.ts'
 type Props = { s: State; review: (c: Change) => void }
 export function ReserveLookup({ account, refresh }: { account: Address; refresh: () => void }) {
   const selectedProvider = useWalletProvider()
@@ -61,6 +61,7 @@ export function Automation({ source, close }: { source: Source; close: () => voi
     }
   }, [source, nonce])
   function refresh() {
+    if (tab === 'Fund') choose('Reserves')
     review(undefined)
     set(undefined)
     fail(false)
@@ -140,8 +141,8 @@ export function Automation({ source, close }: { source: Source; close: () => voi
                 <h3>Review change</h3>
                 <p>{change.label}</p>
                 <p>
-                  Base Sepolia · {short(diamond)}. Settings can take effect immediately. Only confirm if the loans above
-                  still match your intent.
+                  Base Sepolia · {short(diamond)}. Settings can take effect immediately. Only confirm if the loans
+                  above still match your intent.
                 </p>
                 <div className="between">
                   <button disabled={busy} onClick={() => review(undefined)}>
@@ -158,16 +159,20 @@ export function Automation({ source, close }: { source: Source; close: () => voi
                 {s.loan && s.borrower && (
                   <div className="switch">
                     {['Protection', 'Reserves', 'Renewal'].map((t) => (
-                      <button key={t} aria-pressed={tab === t} onClick={() => choose(t)}>
+                      <button
+                        key={t}
+                        aria-pressed={(tab === 'Fund' ? 'Reserves' : tab) === t}
+                        onClick={() => choose(t)}
+                      >
                         {t}
                       </button>
                     ))}
                   </div>
                 )}
-                {tab === 'Reserves' ? (
-                  <Reserves s={s} review={review} />
+                {tab === 'Reserves' || tab === 'Fund' ? (
+                  <Reserves prepare={tab === 'Fund'} s={s} review={review} />
                 ) : tab === 'Protection' ? (
-                  <Protection s={s} review={review} />
+                  <Protection fund={() => choose('Fund')} s={s} review={review} />
                 ) : (
                   <Renewal s={s} review={review} />
                 )}
@@ -181,10 +186,11 @@ export function Automation({ source, close }: { source: Source; close: () => voi
   )
 }
 const scope = (s: State) => [s.b, s.b ? 0n : s.id]
-function Reserves({ s, review }: Props) {
-  const [kind, pick] = useState(0),
+function Reserves({ s, review, prepare }: Props & { prepare: boolean }) {
+  const draft = refill(s.cushion?.gap ?? 0n, s.funds[1].balance)
+  const [kind, pick] = useState(prepare ? 1 : 0),
     [release, toggle] = useState(!s.loan),
-    [value, set] = useState('')
+    [value, set] = useState(prepare && draft.deposit ? exact(draft.deposit) : '')
   const unit = kind ? s.pair.pledge : s.pair.coin,
     { balance, allowance } = s.funds[kind],
     reserved = (kind ? s.reserve?.collateralReserve : s.reserve?.paymentReserve) ?? 0n,
@@ -209,16 +215,24 @@ function Reserves({ s, review }: Props) {
           {s.cushion.gap > 0n && (
             <>
               <p>
-                Short by {exact(s.cushion.gap)} {s.pair.pledge}. Wallet · {exact(s.funds[1].balance)} {s.pair.pledge}
+                Short by {exact(s.cushion.gap)} {s.pair.pledge}. Wallet · {exact(s.funds[1].balance)}{' '}
+                {s.pair.pledge}
               </p>
+              {draft.remaining > 0n && (
+                <p>
+                  Even with your full wallet balance, {exact(draft.remaining)} {s.pair.pledge} would still be
+                  missing.
+                </p>
+              )}
               <button
+                disabled={!draft.deposit}
                 onClick={() => {
                   pick(1)
                   toggle(false)
-                  set(exact(s.cushion!.gap))
+                  set(exact(draft.deposit))
                 }}
               >
-                Use estimated shortfall
+                {draft.remaining ? 'Use available wallet balance' : 'Use estimated shortfall'}
               </button>
             </>
           )}
@@ -296,7 +310,8 @@ function Reserves({ s, review }: Props) {
                 ? {
                     name: 'withdrawBorrowingReserve',
                     args: [s.source.account, s.b, kind, amount],
-                    label: 'Release ' + exact(amount) + ' ' + unit + ' to your vault. Automatic actions may run short.',
+                    label:
+                      'Release ' + exact(amount) + ' ' + unit + ' to your vault. Automatic actions may run short.',
                   }
                 : {
                     name: 'fundBorrowingReserve',
@@ -305,7 +320,11 @@ function Reserves({ s, review }: Props) {
                     label:
                       (allowance
                         ? 'Use existing approval'
-                        : 'Approve exactly ' + exact(amount) + ' ' + unit + ', then confirm a second transaction') +
+                        : 'Approve exactly ' +
+                          exact(amount) +
+                          ' ' +
+                          unit +
+                          ', then confirm a second transaction') +
                       ' to move ' +
                       exact(amount) +
                       ' ' +
@@ -323,7 +342,7 @@ function Reserves({ s, review }: Props) {
     </>
   )
 }
-function Protection({ s, review }: Props) {
+function Protection({ s, review, fund }: Props & { fund: () => void }) {
   const old = s.group?.instructions,
     l = s.loan!,
     c = s.config
@@ -349,8 +368,8 @@ function Protection({ s, review }: Props) {
     <>
       <h3>Automatic payments</h3>
       <p>
-        Reserved · {exact(v?.paymentReserve ?? 0n)} {s.pair.coin}. Payments go to the earliest deadlines first. Full
-        repayment needs enough for principal and interest.
+        Reserved · {exact(v?.paymentReserve ?? 0n)} {s.pair.coin}. Payments go to the earliest deadlines first.
+        Full repayment needs enough for principal and interest.
       </p>
       {l.l.periodicInterestCadence || interest ? (
         <label className="check">
@@ -375,13 +394,29 @@ function Protection({ s, review }: Props) {
       <h3>Collateral protection</h3>
       {!!old?.topUpTriggerHf &&
         (s.cushion ? (
-          s.cushion.gap > 0n && <p className="risk">Reserve below estimate. Open Reserves to review a refill.</p>
+          <section className="panel pad">
+            <strong>
+              Shared target ≈ {exact(s.cushion.target)} {s.pair.pledge}
+            </strong>
+            <p>One top-up per active loan under saved settings. This cannot guarantee protection.</p>
+            {s.cushion.gap > 0n ? (
+              <>
+                <p>
+                  Short by {exact(s.cushion.gap)} {s.pair.pledge} · Wallet {exact(s.funds[1].balance)}{' '}
+                  {s.pair.pledge}
+                </p>
+                <button onClick={fund}>Prepare collateral deposit</button>
+              </>
+            ) : (
+              <p>Reserve covers the estimate.</p>
+            )}
+          </section>
         ) : (
           <p>Shared reserve estimate unavailable.</p>
         ))}
       <p>
-        Reserved · {exact(v?.collateralReserve ?? 0n)} {s.pair.pledge}. The lowest health gets priority. Funds become
-        collateral only when applied and can be liquidated.
+        Reserved · {exact(v?.collateralReserve ?? 0n)} {s.pair.pledge}. The lowest health gets priority. Funds
+        become collateral only when applied and can be liquidated.
       </p>
       {l.l.principalLiquidity || l.l.collateralLiquidity ? (
         <p>Requires two liquid assets.</p>
@@ -394,8 +429,9 @@ function Protection({ s, review }: Props) {
       {top && (
         <>
           <p>
-            Trigger between {exact(c.triggerMinHf)} and {exact(c.triggerMaxHf)}. Aim at least {exact(c.minMarginHf)}{' '}
-            higher, up to {exact(c.targetMaxHf)}. Cooldown · {c.topUpIntervalSeconds} seconds.
+            Trigger between {exact(c.triggerMinHf)} and {exact(c.triggerMaxHf)}. Aim at least{' '}
+            {exact(c.minMarginHf)} higher, up to {exact(c.targetMaxHf)}. Cooldown · {c.topUpIntervalSeconds}{' '}
+            seconds.
           </p>
           <label className="input">
             Trigger
@@ -467,8 +503,8 @@ function Renewal({ s, review }: Props) {
     <>
       <h3>Renew with the same lender</h3>
       <p>
-        Both sides must agree. The protocol picks an APR within both ranges. The new term runs up to {s.term[0]} days
-        from renewal, limited by the earlier end date.
+        Both sides must agree. The protocol picks an APR within both ranges. The new term runs up to {s.term[0]}{' '}
+        days from renewal, limited by the earlier end date.
       </p>
       <p>
         Borrower · {summary(bc, s.pair.coin)}
@@ -512,8 +548,8 @@ function Renewal({ s, review }: Props) {
       </p>
       {funding && (
         <p>
-          Usable for this renewal · {exact(funding[1])} {s.pair.coin}. Renewal can also use up to {exact(funding[2])}{' '}
-          from your free vault balance.{' '}
+          Usable for this renewal · {exact(funding[1])} {s.pair.coin}. Renewal can also use up to{' '}
+          {exact(funding[2])} from your free vault balance.{' '}
           {bc.enabled &&
             lc.enabled &&
             !!funding[4] &&
@@ -620,7 +656,9 @@ function KeeperScans({ borrower }: { borrower: boolean }) {
               {actions[step]}
               <span>
                 {info
-                  ? (info.scanned ? 'Scanned' : 'Unavailable') + ' · ' + new Date(info.at * 1000).toLocaleTimeString()
+                  ? (info.scanned ? 'Scanned' : 'Unavailable') +
+                    ' · ' +
+                    new Date(info.at * 1000).toLocaleTimeString()
                   : 'Unverified'}
               </span>
             </div>

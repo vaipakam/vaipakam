@@ -108,8 +108,20 @@ export function Ticket({
   useEffect(() => {
     setBudget({ apr: valid && !lend ? r : 0, amount: valid && !lend ? a : 0n })
   }, [r, a, valid, lend, setBudget])
-  const query = { lend, pair: pair.id, account, amount: a, collateral: c, apr: r, days: d || (lend ? Infinity : 0) }
+  const query = {
+    lend,
+    pair: pair.id,
+    account,
+    amount: a,
+    collateral: c,
+    apr: r,
+    days: d || (lend ? Infinity : 0),
+  }
   const now = Date.now() / 1000
+  const directPlan =
+    find && !lend && valid && account && a && access.data?.fee
+      ? allocate(orders, query, now, access.data.fee)
+      : undefined
   const list = find && valid ? matches(orders, query, now) : []
   const smaller = find && valid && !list.length ? smallerLoan(orders, query, now) : undefined
   const nearby = !lend && valid && (dated || (find && !list.length)) ? alternatives(orders, query, now) : []
@@ -165,7 +177,14 @@ export function Ticket({
       </div>
       {auto ? (
         account ? (
-          <MarketAuto ready={access.ready} key={account} account={account} pair={pair} date={date} setDate={setDate} />
+          <MarketAuto
+            ready={access.ready}
+            key={account}
+            account={account}
+            pair={pair}
+            date={date}
+            setDate={setDate}
+          />
         ) : (
           <>
             <p>One balance can fund multiple requests up to your deadline.</p>
@@ -184,8 +203,8 @@ export function Ticket({
           )}
           {draft && dated && (
             <p role="status">
-              New draft from expired request #{draft.id}. Only the remaining amount was copied. Check your balance and
-              choose new terms. Cancel the old order separately to release any locked funds.
+              New draft from expired request #{draft.id}. Only the remaining amount was copied. Check your balance
+              and choose new terms. Cancel the old order separately to release any locked funds.
             </p>
           )}
           <form
@@ -244,7 +263,13 @@ export function Ticket({
               date={date}
               setDate={setDate}
               label={
-                find ? (lend ? 'Funds due by' : 'Borrow until at least') : dated ? 'Due on' : 'Target repayment date'
+                find
+                  ? lend
+                    ? 'Funds due by'
+                    : 'Borrow until at least'
+                  : dated
+                    ? 'Due on'
+                    : 'Target repayment date'
               }
             />
             <label>
@@ -278,18 +303,29 @@ export function Ticket({
               {find ? (lend ? 'Minimum collateral' : 'Maximum collateral') : 'Collateral'}{' '}
               {!find && (lend ? 'required' : 'to lock')}
               <span className="input">
-                <input inputMode="decimal" placeholder="0.00" value={security} onChange={(e) => lock(e.target.value)} />
+                <input
+                  inputMode="decimal"
+                  placeholder="0.00"
+                  value={security}
+                  onChange={(e) => lock(e.target.value)}
+                />
                 <Token coin={pair.pledge} />
                 {pair.pledge}
               </span>
             </label>
             {!lend && access.data && (
-              <Slider label={pair.pledge + ' wallet balance'} value={security} set={lock} max={access.data.pledge} />
+              <Slider
+                label={pair.pledge + ' wallet balance'}
+                value={security}
+                set={lock}
+                max={access.data.pledge}
+              />
             )}
             <label>
               {lend ? 'Minimum APR' : 'Maximum APR'}
               <span className="input">
-                <input inputMode="decimal" placeholder="0.00" value={apr} onChange={(e) => rate(e.target.value)} />%
+                <input inputMode="decimal" placeholder="0.00" value={apr} onChange={(e) => rate(e.target.value)} />
+                %
               </span>
             </label>
             <Slider label="Annual rate" value={apr} set={rate} max={10000n} unit="%" />
@@ -306,7 +342,7 @@ export function Ticket({
                   a > 0n &&
                   account &&
                   (access.data?.fee ? (
-                    <Allocation pair={pair} plan={allocate(orders, query, now, access.data.fee)} review={review} />
+                    <Allocation pair={pair} plan={directPlan} review={review} />
                   ) : (
                     <small>
                       {access.data || access.failed
@@ -319,7 +355,9 @@ export function Ticket({
                     key={account + pair.id}
                     access={access.data}
                     ready={access.ready && valid}
-                    terms={{ pair, days: d, amount: a, collateral: c, apr: r }}
+                    terms={{ pair, days: d, amount: a, collateral: c, apr: r, orders }}
+                    directPlan={directPlan}
+                    review={review}
                   />
                 )}
                 {smaller && (
@@ -328,8 +366,8 @@ export function Ticket({
                       {exact(smaller.direct)} {pair.coin} at {smaller.rate / 100}% APR for {smaller.days} days
                     </b>
                     <p>
-                      {exact(a - smaller.direct)} {pair.coin} less than requested. Requires {exact(smaller.collateral)}{' '}
-                      {pair.pledge} collateral.
+                      {exact(a - smaller.direct)} {pair.coin} less than requested. Requires{' '}
+                      {exact(smaller.collateral)} {pair.pledge} collateral.
                     </p>
                     <button type="button" onClick={() => review(direct(pair, smaller))}>
                       Review smaller loan
@@ -366,8 +404,8 @@ export function Ticket({
                 )}
                 {!lend && valid && d > 0 && (
                   <p>
-                    Auto-lend estimates appear in the order book. Choose Set rate to reach those lenders. A match is not
-                    guaranteed.
+                    Auto-lend estimates appear in the order book. Choose Set rate to reach those lenders. A match
+                    is not guaranteed.
                   </p>
                 )}
                 {valid && !list.length && !smaller && (
@@ -419,8 +457,8 @@ export function Ticket({
                     </label>
                     {openWindow && windowEnd ? (
                       <p>
-                        Accept funding before {displayTime(windowEnd.cutoff)}. Every fill is scheduled for {date} UTC,
-                        at its own funding time.{' '}
+                        Accept funding before {displayTime(windowEnd.cutoff)}. Every fill is scheduled for {date}{' '}
+                        UTC, at its own funding time.{' '}
                         <time>{Math.ceil((Number(windowEnd.cutoff) - now) / 60)} min left</time>.
                       </p>
                     ) : (
@@ -430,7 +468,9 @@ export function Ticket({
                 ) : (
                   <p>
                     {d > 0 && d <= 365
-                      ? 'The ' + d + '-day term starts at funding. A later fill can move repayment past your target.'
+                      ? 'The ' +
+                        d +
+                        '-day term starts at funding. A later fill can move repayment past your target.'
                       : 'Choose a date in the next 365 days.'}
                   </p>
                 )}
@@ -470,7 +510,9 @@ export function Ticket({
                         set={minimize}
                       />
                       {!validMinimum ? (
-                        <small role="alert">Enter a positive minimum within the order size and protocol limits.</small>
+                        <small role="alert">
+                          Enter a positive minimum within the order size and protocol limits.
+                        </small>
                       ) : partial ? (
                         <small>
                           From {exact(minimum)} {pair.coin} per fill. You may {lend ? 'lend' : 'receive'} less than
@@ -493,7 +535,8 @@ export function Ticket({
                     </small>
                   )}
                   <small>
-                    {dated ? 'Funding today only' : 'Open for 7 days'} · Partial repayments · Interest for time borrowed
+                    {dated ? 'Funding today only' : 'Open for 7 days'} · Partial repayments · Interest for time
+                    borrowed
                   </small>
                 </div>
                 <button className="primary" disabled={!!account && (!access.ready || !ok)}>

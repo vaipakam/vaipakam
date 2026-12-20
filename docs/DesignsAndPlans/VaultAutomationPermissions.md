@@ -10,6 +10,14 @@
 > - **Claim to vault after full repayment** is its own, separately revocable permission, built under [#4736](https://github.com/vaipakam/vaipakam/issues/4736). Its rules are vault statements VLT-036 and VLT-046 in the [canonical specification](../CanonicalSpec/vault.md).
 > - **Refill a collateral reserve is not a second feature.** It is folded into [#4534](https://github.com/vaipakam/vaipakam/issues/4534), whose bridge already funds a borrowing's reserve from the owner's free vault balance: the refill is that same movement, run under the owner's bounded rule. Its bound is an owner-signed reserve row in the vault ([#3379](https://github.com/vaipakam/vaipakam/issues/3379)), so it lands after that work, behind its own switch that ships off. Inside the top-up walk it comes after the existing reserve and before any draw from other loans' spare collateral. (Design review.)
 
+### Alpha06 manual reserve funding · 20 December
+
+For [#4746](https://github.com/vaipakam/vaipakam/issues/4746), give the borrower one estimate per shared borrowing. At unchanged debt, model one simultaneous top-up for every active loan at its trigger. Round each collateral increment up to the smallest token unit before summing. Subtract the shared collateral reserve once and floor the missing amount at zero. For example, two loans requiring 0.02 each with 0.03 already reserved need 0.01 more.
+
+Show the target, reserved balance and gap together. If membership or pricing inputs for the estimate are unavailable, withhold the suggestion. Show the wallet balance separately. Prepare only a reviewed collateral deposit, clearly distinguish a partial contribution, and leave payment reserves, unclaimed funds and free vault balances untouched. Check the snapshot again before sending. Existing rules can spend a deposit immediately. Refresh the observed balance afterwards.
+
+This manual step grants no standing permission. Automatic refill remains subject to the separate limits and deployment controls above. After a loan closes, check remaining shared obligations before releasing unused reserves.
+
 Should a position holder be able to authorize someone else to collect a repayment into their vault? Separately, should a borrower be able to reserve more of their own available collateral automatically? **Each requires its own opt-in and its own review.** Either can be declined without changing the other.
 
 This note describes the [held draft #4722](https://github.com/vaipakam/vaipakam/pull/4722) at [b4865abb7](https://github.com/vaipakam/vaipakam/tree/b4865abb743ed26a313bd802d1689a9965424afe) for review. Neither permission is available on the deployed contracts through this work. The existing protocol specification remains in force.

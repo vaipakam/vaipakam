@@ -50,3 +50,11 @@ test('price scenario does not assume a refill or infer missing prices', () => {
   assert.equal(stressedHealth(undefined), undefined)
   assert.equal(stressedHealth(2n ** 256n - 1n), undefined)
 })
+
+import { refill } from '../src/rules.ts'
+test('prepare only spendable wallet collateral and disclose any remaining gap', () => {
+  assert.deepEqual(refill(5n, 8n), { deposit: 5n, remaining: 0n })
+  assert.deepEqual(refill(5n, 2n), { deposit: 2n, remaining: 3n })
+  assert.deepEqual(refill(5n, 0n), { deposit: 0n, remaining: 5n })
+  assert.deepEqual(refill(0n, 9n), { deposit: 0n, remaining: 0n })
+})
