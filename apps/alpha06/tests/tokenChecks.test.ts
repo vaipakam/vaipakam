@@ -14,7 +14,7 @@ test('partial data never clears a token or hides a known refusal', () => {
     { cannot_sell_all: 1 },
     { sell_tax: '0.51' },
     { transfer_tax: '0.00001' },
-    { owner_change_balance: true },
+
     { is_blacklisted: '1', transfer_pausable: '1' },
   ])
     assert.equal(assess(row).status, 'blocked')
@@ -121,9 +121,35 @@ test('changes in coverage, limits or cooldowns change what the user accepts', ()
   assert.match(notice(), /Incomplete testnet report for mUSDC/)
   assert.equal(notice(), notice(assess({})))
   assert.equal(notice({ status: 'checked', warnings: [], reasons: [] }), '')
-  for (const field of ['is_anti_whale', 'anti_whale_modifiable', 'trading_cooldown', 'external_call']) {
+  for (const field of [
+    'hidden_owner',
+    'can_take_back_ownership',
+    'owner_change_balance',
+    'is_anti_whale',
+    'anti_whale_modifiable',
+    'trading_cooldown',
+    'external_call',
+  ]) {
     const flagged = assess({ [field]: '1' })
     assert.equal(flagged.warnings.length, 1)
     assert.notEqual(notice(flagged), notice())
   }
+})
+
+test('a signing check inside the cache window detects a new refusal without requesting market listings', async () => {
+  let calls = 0
+  const [a] = contracts(84532)
+  const screen = screening(async (url: string) => {
+    if (url.endsWith('/asset_platforms')) return Response.json([])
+    calls++
+    return Response.json({ code: 1, result: { [a]: { is_honeypot: calls > 1 ? '1' : '0' } } })
+  })
+  const read = async (suffix = '') => (await (await screen('/?network=84532' + suffix)).json()).rows[a]
+  await read()
+  await read()
+  assert.equal(calls, 1)
+  assert.equal((await read('&verify=1')).status, 'blocked')
+  assert.equal(calls, 2)
+  assert.equal((await read('&verify=1')).status, 'blocked')
+  assert.equal(calls, 3)
 })

@@ -36,6 +36,9 @@ export function assess(row) {
   for (const [field, text] of Object.entries(flags)) {
     if (yes(row[field]))
       ([
+        'hidden_owner',
+        'can_take_back_ownership',
+        'owner_change_balance',
         'is_mintable',
         'is_proxy',
         'is_anti_whale',
@@ -72,7 +75,7 @@ export function assess(row) {
 }
 async function read(request, url) {
   try {
-    const r = await request(url, { redirect: 'error', signal: AbortSignal.timeout(3500) })
+    const r = await request(url, { cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(3500) })
     if (r.ok) return await r.json()
   } catch {}
 }
@@ -99,18 +102,20 @@ async function markets(request, id, addresses) {
 export function screening(request = fetch) {
   const cache = new Map()
   return async function screen(url) {
-    const id = Number(new URL(url, 'https://localhost').searchParams.get('network'))
+    const params = new URL(url, 'https://localhost').searchParams
+    const id = Number(params.get('network'))
+    const verify = params.get('verify') === '1'
     if (![84532, 421614, 97].includes(id)) return Response.json({}, { status: 400 })
     const time = Date.now()
     let data = cache.get(id)
-    if (!data || time - data.time >= 300000) {
+    if (verify || !data || time - data.time >= 300000) {
       const addresses = contracts(id)
       const [response, listed] = await Promise.all([
         read(
           request,
           'https://api.gopluslabs.io/api/v1/token_security/' + id + '?contract_addresses=' + addresses.join(','),
         ),
-        markets(request, id, addresses),
+        verify ? {} : markets(request, id, addresses),
       ])
       const rows = Object.fromEntries(
         addresses.map((a) => [
@@ -118,8 +123,11 @@ export function screening(request = fetch) {
           { ...assess(response?.code === 1 ? response.result?.[a] : null), listing: listed[a] },
         ]),
       )
-      if (!cache.has(id) || cache.get(id).time < time) cache.set(id, { id, time, rows })
-      data = cache.get(id)
+      data = { id, time, rows }
+      // A signing check must never use an earlier directory snapshot or
+      // depend on a market listing. Expire older discovery results as well.
+      if (verify) cache.delete(id)
+      else if (!cache.has(id) || cache.get(id).time < time) cache.set(id, data)
     }
     return Response.json(data, { headers: { 'Cache-Control': 'no-store' } })
   }

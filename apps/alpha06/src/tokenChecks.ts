@@ -16,9 +16,9 @@ type Row = { status: 'checked' | 'blocked' | 'unknown'; reasons: string[]; warni
 type Feed = { id: number; time: number; rows: Record<string, Row> }
 // A missing refresh must not silently remove a refusal observed in this tab.
 const refusals = new Map<string, Row>()
-export function applyReport(address: string, row?: Row) {
+export function applyReport(address: string, row?: Row, verified = true) {
   if (row?.status === 'blocked') refusals.set(address, row)
-  if (row?.status === 'checked') refusals.delete(address)
+  if (verified && row?.status === 'checked') refusals.delete(address)
   const prior = refusals.get(address)
   if (prior && row?.status !== 'blocked')
     return {
@@ -28,32 +28,21 @@ export function applyReport(address: string, row?: Row) {
     }
   return row
 }
-let saved: Feed | undefined
-let pending: Promise<Feed | undefined> | undefined
-async function reports() {
+async function reports(verify: boolean) {
   if (typeof window === 'undefined') return
-  if (saved && Date.now() - saved.time >= 0 && Date.now() - saved.time < 300000) return saved
-  if (!pending)
-    pending = fetch('/api/token-check?network=' + networkId, {
+  try {
+    const r = await fetch('/api/token-check?network=' + networkId + (verify ? '&verify=1' : ''), {
       credentials: 'omit',
       referrerPolicy: 'no-referrer',
       signal: AbortSignal.timeout(8500),
       cache: 'no-store',
     })
-      .then(async (r) => {
-        if (!r.ok) return
-        const data: Feed = await r.json()
-        if (data.id === networkId && Number.isFinite(data.time) && data.rows && typeof data.rows === 'object') {
-          if (Math.abs(Date.now() - data.time) < 300000) return (saved = data)
-          for (const [address, row] of Object.entries(data.rows))
-            if (row?.status === 'blocked') applyReport(address, row)
-        }
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        pending = undefined
-      })
-  return pending
+    if (!r.ok) return
+    const data: Feed = await r.json()
+    if (data.id !== networkId || !Number.isFinite(data.time) || !data.rows || typeof data.rows !== 'object') return
+    if (Math.abs(Date.now() - data.time) < 300000) return data
+    for (const [address, row] of Object.entries(data.rows)) if (row?.status === 'blocked') applyReport(address, row)
+  } catch {}
 }
 const refusal = (label: string) => ({ ok: false, label })
 export async function inspectToken(name: SymbolName, provider?: EIP1193Provider) {
@@ -83,11 +72,11 @@ export async function inspectToken(name: SymbolName, provider?: EIP1193Provider)
 export function legs(pair: Pair): SymbolName[] {
   return pair.collectible ? ['mUSDC'] : [pair.coin, pair.pledge]
 }
-export async function checkTokens(names: SymbolName[], provider?: EIP1193Provider) {
-  const [feed, code] = await Promise.all([reports(), Promise.all(names.map((n) => inspectToken(n, provider)))])
+export async function checkTokens(names: SymbolName[], provider?: EIP1193Provider, verify = false) {
+  const [feed, code] = await Promise.all([reports(verify), Promise.all(names.map((n) => inspectToken(n, provider)))])
   return names.map((name, i) => {
     const address = assets[name]
-    const row = applyReport(address.toLowerCase(), feed?.rows[address.toLowerCase()])
+    const row = applyReport(address.toLowerCase(), feed?.rows[address.toLowerCase()], verify)
     return {
       name,
       address,
@@ -112,7 +101,7 @@ export function tokenNotice(rows: { name: SymbolName; row?: Row }[]) {
 }
 
 export async function requireTokens(names: SymbolName[], provider: EIP1193Provider) {
-  const rows = await checkTokens([...new Set(names)], provider)
+  const rows = await checkTokens([...new Set(names)], provider, true)
   for (const r of rows) {
     if (r.blocked)
       throw Error('Token check · ' + r.name + ' · ' + (r.row?.reasons[0] || r.code) + '. New orders paused.')

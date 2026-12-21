@@ -449,7 +449,7 @@ export async function visit(
         await click('Review rule')
         await click('Check availability')
         await see('Code may change', dialog)
-        reportTime += 301000
+        reportTime += 1000
         await page.clock.setFixedTime(new Date(reportTime))
         await agree('Confirm create rule')
         await see('The preview changed', dialog)
