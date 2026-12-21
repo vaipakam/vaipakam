@@ -1095,6 +1095,22 @@ describe('#3719 — terms and protection rows', () => {
     });
   });
 
+  it('#4890: a payout row states what it moves, the recorded and the delivered amounts apart; a cancel names none', () => {
+    const rows = plan([
+      withTx(ev('PayoutQueued', { account: LENDER, id: 3n, asset: SITE, kind: 0, tokenId: 0n, amount: 10n, recipient: KEEPER, releaseAt: 2_000n }, 400n, 1)),
+      withTx(ev('PayoutPartlyReleased', { account: LENDER, id: 3n, asset: SITE, amount: 4n, delivered: 3n, remaining: 6n, recipient: KEEPER }, 401n, 1)),
+      withTx(ev('PayoutCancelled', { account: LENDER, id: 3n, by: LENDER }, 402n, 1)),
+    ]);
+    expect(rows.map((r) => r.kind)).toEqual(['protection_step', 'protection_step', 'protection_step']);
+    expect(JSON.parse(rows[0].dataJson).payout).toEqual({ asset: SITE.toLowerCase(), assetKind: 0, tokenId: '0', amount: '10' });
+    expect(JSON.parse(rows[1].dataJson)).toMatchObject({
+      step: 'payoutPart',
+      phase: 'completed',
+      payout: { asset: SITE.toLowerCase(), amount: '4', delivered: '3', remaining: '6' },
+    });
+    expect(JSON.parse(rows[2].dataJson).payout).toBeUndefined();
+  });
+
   it('#4890: the archive replay reads the transaction, so a replayed role change is not doubled either', async () => {
     const r = createSqliteD1(ALL_MIGRATIONS);
     const ins = r.db.prepare(

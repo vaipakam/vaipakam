@@ -380,6 +380,9 @@ function planStep(log, blockTime, replaced) {
       by: step.by,
       tx: step.tx,
       reason: step.reason ?? null,
+      // What a payout moves, as the event states it (#4890): the figures the
+      // event lacks stay out of the row, so the reader says they are unknown.
+      payout: step.payout === undefined ? null : compact(step.payout),
     }),
   };
 }

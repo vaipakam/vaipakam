@@ -628,6 +628,7 @@
           "readyIdleSet": "تعيين فترة خمول Ready",
           "exitLoosen": "تخفيف تعليمة خروج",
           "payout": "دفعة من الحساب",
+          "payoutPart": "جزء من دفعة من الحساب",
           "gather": "إضافة قرض إلى اقتراض",
           "riskTier": "رفع مستوى الوصول إلى الأصول",
           "pairConsent": "موافقة على زوج غير سائل",
@@ -649,6 +650,14 @@
         "amountUnread": "المبلغ: لم يُقرأ بعد (الرمز {{asset}})",
         "borrowing": "الاقتراض رقم {{id}}",
         "payoutRef": "الدفعة رقم {{id}}",
+        "payoutRecorded": "المبلغ: {{value}}",
+        "payoutReceived": "ما تسلّمه المستلم: {{value}}",
+        "payoutRemaining": "ما يزال في الانتظار: {{value}}",
+        "payoutUnread": "غير معروض، لم يقرأ هذا التطبيق الرمز {{asset}}",
+        "payoutNft": "رمز NFT {{asset}}، الرقم {{id}}",
+        "payoutQuantity": "الكمية: {{n}}",
+        "payoutCancelled": "يبقى أصل الدفعة في خزنتك. ولا يذكر سجل الإلغاء أي مبلغ.",
+        "payoutNotStated": "المبلغ: لا يذكره هذا السجل.",
         "by": "نفّذه: {{who}}"
       }
     },

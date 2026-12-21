@@ -22,7 +22,7 @@
 import { formatAlert, pushTitle } from './hfCopy';
 import { protectedCopy, shortAddress } from './protectedCopy';
 import { DOMAIN_DOT, PLAIN } from './plainText';
-import { protectionStepCopy, stepSentence } from './protectionStepCopy';
+import { protectionStepCopy, stepSentence, type StepCopy } from './protectionStepCopy';
 import { PROTECTION_PHASES, PROTECTION_STEP_KINDS, type ProtectionPhase, type ProtectionStepKind } from '../protectionSteps.mjs';
 
 /** The LOCK outcomes the keeper reports (`protectedTelegram.ts`). */
@@ -228,6 +228,10 @@ export type TelegramAlert =
       by: string | null;
       effectiveAt: number | null;
       lockHint: boolean;
+      /** #4890 — on a payout or part payout only: what it moves, each figure
+       *  formatted by the sender (amount and token) and null where the event
+       *  does not carry it. Null on every other step, and on a cancel. */
+      payout: StepPayoutFigures | null;
     }
   /** #3734 — a new version of the Terms is announced, and the wallet holds
    *  commitments it would affect: which kinds, the version, and when it comes
@@ -463,6 +467,33 @@ function parseOutflow(a: Record<string, unknown>): TelegramAlert | null {
   return { kind: 'outflow', txHash: a.txHash.toLowerCase(), items, more: a.more };
 }
 
+/** What a payout moves, as the chat states it (#4890). */
+export interface StepPayoutFigures {
+  /** The amount the event records: the whole row queued, or the part paid now. */
+  amount: string | null;
+  /** What the recipient measurably received. */
+  received: string | null;
+  /** What stays queued after a part release. */
+  remaining: string | null;
+}
+
+const PAYOUT_STEPS: readonly ProtectionStepKind[] = ['payout', 'payoutPart'];
+
+/** A step's payout figures: absent (null) on every step but a payout, and
+ *  each figure a plain field or null; undefined when malformed. */
+function parseStepPayout(step: ProtectionStepKind, v: unknown): StepPayoutFigures | null | undefined {
+  if (v === null || v === undefined) return null;
+  if (!PAYOUT_STEPS.includes(step) || typeof v !== 'object') return undefined;
+  const o = v as Record<string, unknown>;
+  const fig = (x: unknown): string | null | undefined =>
+    x === null || x === undefined ? null : typeof x === 'string' && PLAIN.test(x) ? x.replace(DOMAIN_DOT, '\u2024') : undefined;
+  const amount = fig(o.amount);
+  const received = fig(o.received);
+  const remaining = fig(o.remaining);
+  if (amount === undefined || received === undefined || remaining === undefined) return undefined;
+  return { amount, received, remaining };
+}
+
 /** A protection step: a known kind and phase, addresses that are addresses,
  *  and a time only on a requested step. */
 function parseProtectionStep(a: Record<string, unknown>): TelegramAlert | null {
@@ -476,8 +507,11 @@ function parseProtectionStep(a: Record<string, unknown>): TelegramAlert | null {
   if (subject === undefined || by === undefined) return null;
   const phase = a.phase as ProtectionPhase;
   if (a.effectiveAt !== null && !(phase === 'requested' && isInt(a.effectiveAt, 1, 2 ** 40))) return null;
+  const payout = parseStepPayout(a.step as ProtectionStepKind, a.payout);
+  if (payout === undefined) return null;
   return {
     kind: 'protectionStep',
+    payout,
     step: a.step as ProtectionStepKind,
     phase,
     subject,
@@ -597,6 +631,7 @@ export function renderTelegramAlert(m: AddressedAlert, ctx: RenderContext): { te
       const text =
         stepSentence(sc, w, c, a.step, a.phase, a.effectiveAt) +
         (a.subject === null ? '' : sc.address(a.subject)) +
+        payoutText(sc, a.step, a.phase, a.payout) +
         (a.by === null ? '' : sc.by(a.by)) +
         (a.lockHint ? sc.notYouLock : sc.notYou);
       return { text, title: copy.pushTitle };
@@ -610,6 +645,21 @@ export function renderTelegramAlert(m: AddressedAlert, ctx: RenderContext): { te
     case 'vaultCode':
       return { text: formatVaultCode(ctx.chainName, m.wallet, a, ctx.appOrigin), title: vaultCodeTitle(a) };
   }
+}
+
+/**
+ * What a payout step says it moves (#4890). A cancel names no amount, and its
+ * asset stays in the vault; a payout without a figure says the record does
+ * not state one, rather than leaving the reader to assume it.
+ */
+function payoutText(sc: StepCopy, step: ProtectionStepKind, phase: ProtectionPhase, p: StepPayoutFigures | null): string {
+  if (!PAYOUT_STEPS.includes(step)) return '';
+  if (p === null) return phase === 'cancelled' ? sc.payoutCancelled : sc.payoutNotStated;
+  const parts =
+    (p.amount === null ? '' : sc.payoutAmount(p.amount)) +
+    (p.received === null ? '' : sc.payoutReceived(p.received)) +
+    (p.remaining === null ? '' : sc.payoutRemaining(p.remaining));
+  return parts === '' ? sc.payoutNotStated : parts;
 }
 
 /** The Push title of a vault code alert. */

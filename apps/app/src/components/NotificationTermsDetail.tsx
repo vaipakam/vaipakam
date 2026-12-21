@@ -189,11 +189,49 @@ function isReadyIdleStep(s: ProtectionStepRow): boolean {
   return s.step === 'readyIdle' || s.step === 'readyIdleSet';
 }
 
+/** An ERC-20 payout figure as a line, or none when the event lacks it. */
+function payoutFigure(line: (value: string) => string, text: AmountText): string | null {
+  const p = copy.notifications.protectionStep;
+  if (text === null) return null;
+  return line(text.kind === 'shown' ? text.text : p.payoutUnread(text.asset));
+}
+
+/**
+ * #4890 — what a payout moves, as its event states it. A queued payout names
+ * its asset kind; a release names the asset and the figures but not the
+ * kind, so an asset of unknown kind is read as a token, and an asset that is
+ * not one stays "not shown" rather than read in base units.
+ */
+function usePayoutLines(step: ProtectionStepRow): string[] {
+  const p = copy.notifications.protectionStep;
+  const pay = step.payout;
+  const nft = pay?.assetKind === 1 || pay?.assetKind === 2;
+  const token = nft ? undefined : pay?.asset;
+  const recorded = useTokenAmountText(pay?.amount, token);
+  const received = useTokenAmountText(pay?.delivered, token);
+  const remaining = useTokenAmountText(pay?.remaining, token);
+  if (step.step !== 'payout' && step.step !== 'payoutPart') return [];
+  if (pay === undefined) return [step.phase === 'cancelled' ? p.payoutCancelled : p.payoutNotStated];
+  const lines: string[] = [];
+  if (nft) {
+    if (pay.asset !== undefined && pay.tokenId !== undefined) lines.push(p.payoutNft(shortAddr(pay.asset), pay.tokenId));
+    if (pay.assetKind === 2 && pay.amount !== undefined) lines.push(p.payoutQuantity(pay.amount));
+    return lines;
+  }
+  const out = [
+    payoutFigure(p.payoutRecorded, recorded),
+    payoutFigure(p.payoutReceived, received),
+    payoutFigure(p.payoutRemaining, remaining),
+  ].filter((l): l is string => l !== null);
+  return out.length > 0 ? out : [p.payoutNotStated];
+}
+
 /** #4890 — one step of a change on a protected account. */
 function ProtectionStepDetail({ step }: { step: ProtectionStepRow }) {
   const p = copy.notifications.protectionStep;
   const value = stepValueOf(step);
   const amount = useTokenAmountText(value?.kind === 'amount' ? value.raw : undefined, value?.kind === 'amount' ? value.asset : undefined);
+  const payoutLines = usePayoutLines(step);
   const lines = [stepLine(step)];
   const address = stepAddressOf(step);
   if (address !== null) lines.push(p.address(shortAddr(address)));
@@ -207,6 +245,7 @@ function ProtectionStepDetail({ step }: { step: ProtectionStepRow }) {
     if (amount?.kind === 'shown') lines.push(p.amount(amount.text));
     else if (amount?.kind === 'unread') lines.push(p.amountUnread(amount.asset));
   }
+  lines.push(...payoutLines);
   if (step.by !== undefined) lines.push(p.by(shortAddr(step.by)));
   lines.push(copy.notifications.terms.notYou);
   return (

@@ -78,9 +78,10 @@ const CASES: [string, Record<string, unknown>, Record<string, unknown> | null][]
   ['ExitInstructionChangeQueued', { borrowingId: 7n, owner: ACC, setBy: BY, settings: {}, effectiveAt: T, settingsVersion: 2n }, { kind: 'exitLoosen', phase: 'requested', value: '7', by: BY, effectiveAt: Number(T) }],
   ['ExitInstructionChangeCancelled', { borrowingId: 7n, owner: ACC, by: BY, settingsVersion: 2n }, { kind: 'exitLoosen', phase: 'cancelled', value: '7', by: BY }],
   ['ExitInstructionChangeApplied', { borrowingId: 7n, owner: ACC, settings: {}, settingsVersion: 2n }, { kind: 'exitLoosen', phase: 'completed', value: '7' }],
-  ['PayoutQueued', { account: ACC, id: 3n, asset: OTHER, kind: 0, tokenId: 0n, amount: 9n, recipient: SUB, releaseAt: T }, { kind: 'payout', phase: 'requested', subject: SUB, value: '3', effectiveAt: Number(T) }],
+  ['PayoutQueued', { account: ACC, id: 3n, asset: OTHER, kind: 0, tokenId: 0n, amount: 9n, recipient: SUB, releaseAt: T }, { kind: 'payout', phase: 'requested', subject: SUB, value: '3', effectiveAt: Number(T), payout: { asset: OTHER.toLowerCase(), assetKind: 0, tokenId: '0', amount: '9', delivered: null, remaining: null } }],
   ['PayoutCancelled', { account: ACC, id: 3n, by: BY }, { kind: 'payout', phase: 'cancelled', value: '3', by: BY }],
-  ['PayoutReleased', { account: ACC, id: 3n, asset: OTHER, amount: 9n, delivered: 9n, recipient: SUB }, { kind: 'payout', phase: 'completed', subject: SUB, value: '3' }],
+  ['PayoutReleased', { account: ACC, id: 3n, asset: OTHER, amount: 9n, delivered: 8n, recipient: SUB }, { kind: 'payout', phase: 'completed', subject: SUB, value: '3', payout: { asset: OTHER.toLowerCase(), assetKind: null, tokenId: null, amount: '9', delivered: '8', remaining: null } }],
+  ['PayoutPartlyReleased', { account: ACC, id: 3n, asset: OTHER, amount: 4n, delivered: 4n, remaining: 5n, recipient: SUB }, { kind: 'payoutPart', phase: 'completed', subject: SUB, value: '3', payout: { asset: OTHER.toLowerCase(), assetKind: null, tokenId: null, amount: '4', delivered: '4', remaining: '5' } }],
   ['BorrowingGatherQueued', { borrowingId: 2n, loanId: 41n, setBy: BY, effectiveAt: T }, { kind: 'gather', phase: 'requested', account: null, value: '2', ref: '41', by: BY, effectiveAt: Number(T) }],
   ['BorrowingGatherCancelled', { borrowingId: 2n, loanId: 41n, by: BY }, { kind: 'gather', phase: 'cancelled', account: null, value: '2', ref: '41', by: BY }],
   ['VaultRiskTierSet', { vault: ACC, level: 2, previousLevel: 1, usableFrom: T }, { kind: 'riskTier', phase: 'requested', value: '2', effectiveAt: Number(T) }],
@@ -114,6 +115,16 @@ describe('classifyProtectionStep', () => {
     expect(step).not.toBeNull();
     expect(step).toMatchObject({ account: 'account' in want ? want.account : ACC, tx: TX, eventName: name, ...want });
     expect(PROTECTION_STEP_KINDS).toContain(step!.kind);
+  });
+
+  it('a payout states what it moves; a cancel names no figure (#4890)', () => {
+    const cancel = classifyProtectionStep(log('PayoutCancelled', { account: ACC, id: 3n, by: BY }));
+    expect(cancel).not.toBeNull();
+    expect('payout' in cancel!).toBe(false);
+    const nft = classifyProtectionStep(log('PayoutQueued', { account: ACC, id: 4n, asset: OTHER, kind: 1, tokenId: 77n, amount: 1n, recipient: SUB, releaseAt: T }));
+    expect(nft?.payout).toEqual({ asset: OTHER.toLowerCase(), assetKind: 1, tokenId: '77', amount: '1', delivered: null, remaining: null });
+    // Another step carries no payout.
+    expect('payout' in classifyProtectionStep(log('ReadyIdlePeriodSet', { account: ACC, idle: 60 }))!).toBe(false);
   });
 
   it('covers every phase', () => {

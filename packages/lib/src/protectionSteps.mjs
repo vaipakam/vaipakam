@@ -82,6 +82,7 @@ export const PROTECTION_STEP_KINDS = Object.freeze([
   'readyIdleSet',
   'exitLoosen',
   'payout',
+  'payoutPart',
   'gather',
   'riskTier',
   'pairConsent',
@@ -185,6 +186,7 @@ export const PROTECTION_STEP_EVENTS = Object.freeze([
   'PayoutQueued',
   'PayoutCancelled',
   'PayoutReleased',
+  'PayoutPartlyReleased',
   'BorrowingGatherQueued',
   'BorrowingGatherCancelled',
   'VaultRiskTierSet',
@@ -235,6 +237,24 @@ function small(v) {
 function time(v) {
   const b = big(v);
   return b === null || b < 1n || b > BigInt(MAX_TIME) ? null : Number(b);
+}
+
+/**
+ * What a payout event moves (#4890). `amount` is the amount the event
+ * records: the whole row when queued, the part paid now when released.
+ * `delivered` is what the recipient measurably received, which can be less
+ * than `amount` for an ERC-20; `remaining` is what stays queued after a
+ * partial release. A figure the event does not carry is null.
+ */
+function payoutOf(a, extra) {
+  return {
+    asset: addr(a.asset),
+    assetKind: extra.assetKind ?? null,
+    tokenId: extra.tokenId ?? null,
+    amount: dec(a.amount),
+    delivered: extra.delivered ?? null,
+    remaining: extra.remaining ?? null,
+  };
 }
 
 /** The step for a waiting-change event whose time is `at`. */
@@ -402,12 +422,38 @@ function stepOf(eventName, a) {
       return { kind: 'exitLoosen', phase: 'cancelled', account: addr(a.owner), value: dec(a.borrowingId), by: addr(a.by) };
     case 'ExitInstructionChangeApplied':
       return { kind: 'exitLoosen', phase: 'completed', account: addr(a.owner), value: dec(a.borrowingId) };
+    // A payout states what it moves (#4890): the asset, the amount and, where
+    // the event carries them, the asset kind, the token id, what the
+    // recipient measurably received and what stays queued. A cancel names
+    // none of them (the row's asset stays in the vault), so it has no payout.
     case 'PayoutQueued':
-      return waiting('payout', a.releaseAt, { account, subject: addr(a.recipient), value: dec(a.id) });
+      return waiting('payout', a.releaseAt, {
+        account,
+        subject: addr(a.recipient),
+        value: dec(a.id),
+        payout: payoutOf(a, { assetKind: small(a.kind), tokenId: dec(a.tokenId) }),
+      });
     case 'PayoutCancelled':
       return { kind: 'payout', phase: 'cancelled', account, value: dec(a.id), by: addr(a.by) };
     case 'PayoutReleased':
-      return { kind: 'payout', phase: 'completed', account, subject: addr(a.recipient), value: dec(a.id) };
+      return {
+        kind: 'payout',
+        phase: 'completed',
+        account,
+        subject: addr(a.recipient),
+        value: dec(a.id),
+        payout: payoutOf(a, { delivered: dec(a.delivered) }),
+      };
+    case 'PayoutPartlyReleased':
+      // Part of a queued payout was paid; the rest stays in the queue.
+      return {
+        kind: 'payoutPart',
+        phase: 'completed',
+        account,
+        subject: addr(a.recipient),
+        value: dec(a.id),
+        payout: payoutOf(a, { delivered: dec(a.delivered), remaining: dec(a.remaining) }),
+      };
     case 'BorrowingGatherQueued':
       return waiting('gather', a.effectiveAt, { account: null, value: dec(a.borrowingId), ref: dec(a.loanId), by: addr(a.setBy) });
     case 'BorrowingGatherCancelled':
@@ -457,6 +503,7 @@ export function classifyProtectionStep(log, blockTime) {
     eventName: log.eventName,
   };
   if (step.reason !== undefined) out.reason = step.reason;
+  if (step.payout !== undefined) out.payout = step.payout;
   if (out.phase !== 'requested') out.effectiveAt = null;
   else if (out.effectiveAt !== null && typeof blockTime === 'number' && out.effectiveAt <= blockTime) {
     out.phase = 'completed';

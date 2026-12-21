@@ -628,6 +628,7 @@
           "readyIdleSet": "Ready निष्क्रिय अवधि तय करना",
           "exitLoosen": "एक निकास निर्देश ढीला करना",
           "payout": "खाते से एक भुगतान",
+          "payoutPart": "खाते से एक भुगतान का हिस्सा",
           "gather": "एक ऋण को एक उधारी में जोड़ना",
           "riskTier": "एसेट एक्सेस स्तर बढ़ाना",
           "pairConsent": "एक अतरल जोड़ी की सहमति",
@@ -649,6 +650,14 @@
         "amountUnread": "राशि: अभी पढ़ी नहीं गई (टोकन {{asset}})",
         "borrowing": "उधारी #{{id}}",
         "payoutRef": "भुगतान #{{id}}",
+        "payoutRecorded": "राशि: {{value}}",
+        "payoutReceived": "प्राप्तकर्ता को मिली: {{value}}",
+        "payoutRemaining": "अभी कतार में: {{value}}",
+        "payoutUnread": "नहीं दिखाया गया, इस ऐप ने टोकन {{asset}} नहीं पढ़ा है",
+        "payoutNft": "NFT {{asset}}, टोकन #{{id}}",
+        "payoutQuantity": "मात्रा: {{n}}",
+        "payoutCancelled": "भुगतान की संपत्ति आपके वॉल्ट में ही रहती है। रद्द करने के रिकॉर्ड में कोई राशि नहीं है।",
+        "payoutNotStated": "राशि: यह रिकॉर्ड इसे नहीं बताता।",
         "by": "किसने किया: {{who}}"
       }
     },

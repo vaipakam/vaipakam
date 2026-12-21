@@ -628,6 +628,7 @@
           "readyIdleSet": "Readyの待機期間の設定",
           "exitLoosen": "出口指示の緩和",
           "payout": "アカウントからの支払い",
+          "payoutPart": "アカウントからの支払いの一部",
           "gather": "借入への貸付の追加",
           "riskTier": "資産アクセスレベルの引き上げ",
           "pairConsent": "流動性の低いペアへの同意",
@@ -649,6 +650,14 @@
         "amountUnread": "金額：まだ読み取れていません（トークン {{asset}}）",
         "borrowing": "借入 #{{id}}",
         "payoutRef": "支払い #{{id}}",
+        "payoutRecorded": "金額：{{value}}",
+        "payoutReceived": "受取人が受け取った額：{{value}}",
+        "payoutRemaining": "まだ待機中：{{value}}",
+        "payoutUnread": "表示なし。このアプリはトークン {{asset}} を読み取っていません",
+        "payoutNft": "NFT {{asset}}、トークン #{{id}}",
+        "payoutQuantity": "数量：{{n}}",
+        "payoutCancelled": "支払いの資産は保管庫に残ります。取り消しの記録には金額がありません。",
+        "payoutNotStated": "金額：この記録には記載がありません。",
         "by": "実行者：{{who}}"
       }
     },

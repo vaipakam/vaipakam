@@ -628,6 +628,7 @@
           "readyIdleSet": "Réglage de la période d’inactivité Ready",
           "exitLoosen": "Assouplissement d’une instruction de sortie",
           "payout": "Un versement depuis le compte",
+          "payoutPart": "Une partie d’un versement depuis le compte",
           "gather": "Ajout d’un prêt à un emprunt",
           "riskTier": "Relèvement du niveau d’accès aux actifs",
           "pairConsent": "Un consentement à une paire illiquide",
@@ -649,6 +650,14 @@
         "amountUnread": "Montant : pas encore lu (jeton {{asset}})",
         "borrowing": "Emprunt n° {{id}}",
         "payoutRef": "Versement n° {{id}}",
+        "payoutRecorded": "Montant : {{value}}",
+        "payoutReceived": "Reçu par le destinataire : {{value}}",
+        "payoutRemaining": "Encore en file : {{value}}",
+        "payoutUnread": "non affiché, cette application n’a pas lu le jeton {{asset}}",
+        "payoutNft": "NFT {{asset}}, jeton n° {{id}}",
+        "payoutQuantity": "Quantité : {{n}}",
+        "payoutCancelled": "L’actif du versement reste dans votre coffre. L’annulation n’indique aucun montant.",
+        "payoutNotStated": "Montant : cet enregistrement ne l’indique pas.",
         "by": "Effectué par : {{who}}"
       }
     },

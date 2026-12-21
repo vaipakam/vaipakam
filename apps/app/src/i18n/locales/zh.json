@@ -628,6 +628,7 @@
           "readyIdleSet": "设置 Ready 闲置期",
           "exitLoosen": "放宽退出指令",
           "payout": "从账户付款",
+          "payoutPart": "从账户付款的一部分",
           "gather": "将一笔贷款加入一项借款",
           "riskTier": "提高资产访问级别",
           "pairConsent": "对非流动交易对的同意",
@@ -649,6 +650,14 @@
         "amountUnread": "金额：尚未读取（代币 {{asset}}）",
         "borrowing": "借款 #{{id}}",
         "payoutRef": "付款 #{{id}}",
+        "payoutRecorded": "金额：{{value}}",
+        "payoutReceived": "收款人实际收到：{{value}}",
+        "payoutRemaining": "仍在排队：{{value}}",
+        "payoutUnread": "未显示，本应用尚未读取代币 {{asset}}",
+        "payoutNft": "NFT {{asset}}，代币 #{{id}}",
+        "payoutQuantity": "数量：{{n}}",
+        "payoutCancelled": "该付款的资产留在你的金库中。取消记录未写明金额。",
+        "payoutNotStated": "金额：本记录未写明。",
         "by": "执行者：{{who}}"
       }
     },

@@ -26,6 +26,16 @@ export type StepCopy = {
   by: (b: string) => string;
   notYou: string;
   notYouLock: string;
+  /** #4890 — what a payout moves: the amount the event records, what the
+   *  recipient measurably received, what stays queued. Each takes a figure
+   *  the sender already formatted. */
+  payoutAmount: (x: string) => string;
+  payoutReceived: (x: string) => string;
+  payoutRemaining: (x: string) => string;
+  /** A cancelled payout: nothing left the vault and the record names no amount. */
+  payoutCancelled: string;
+  /** A payout whose record carries no figure. */
+  payoutNotStated: string;
 };
 
 const COPY: Record<Locale, StepCopy> = {
@@ -57,6 +67,7 @@ const COPY: Record<Locale, StepCopy> = {
       readyIdleSet: "setting the Ready idle period",
       exitLoosen: "loosening an exit instruction",
       payout: "a payout from the account",
+      payoutPart: "part of a payout from the account",
       gather: "adding a loan to a borrowing",
       riskTier: "raising the asset access level",
       pairConsent: "an illiquid pair consent",
@@ -73,6 +84,11 @@ const COPY: Record<Locale, StepCopy> = {
     by: (b) => ` Done by ${b}.`,
     notYou: " If this was not you, check the account in the app now.",
     notYouLock: " If this was not you, check the account in the app now, or send LOCK.",
+    payoutAmount: (x) => ` Amount: ${x}.`,
+    payoutReceived: (x) => ` Received by the recipient: ${x}.`,
+    payoutRemaining: (x) => ` Still queued: ${x}.`,
+    payoutCancelled: " The payout's asset stays in the vault; the cancel record names no amount.",
+    payoutNotStated: " The record does not state the amount.",
   },
   es: {
     what: {
@@ -102,6 +118,7 @@ const COPY: Record<Locale, StepCopy> = {
       readyIdleSet: "fijar el periodo inactivo de Ready",
       exitLoosen: "relajar una instrucción de salida",
       payout: "un pago desde la cuenta",
+      payoutPart: "parte de un pago desde la cuenta",
       gather: "añadir un préstamo a un endeudamiento",
       riskTier: "elevar el nivel de acceso a activos",
       pairConsent: "un consentimiento de par ilíquido",
@@ -118,6 +135,11 @@ const COPY: Record<Locale, StepCopy> = {
     by: (b) => ` Lo hizo ${b}.`,
     notYou: " Si no fuiste tú, revisa la cuenta en la app ahora.",
     notYouLock: " Si no fuiste tú, revisa la cuenta en la app ahora o envía LOCK.",
+    payoutAmount: (x) => ` Importe: ${x}.`,
+    payoutReceived: (x) => ` Recibido por el destinatario: ${x}.`,
+    payoutRemaining: (x) => ` Aún en cola: ${x}.`,
+    payoutCancelled: " El activo del pago se queda en la bóveda; el registro de la cancelación no indica importe.",
+    payoutNotStated: " El registro no indica el importe.",
   },
   fr: {
     what: {
@@ -147,6 +169,7 @@ const COPY: Record<Locale, StepCopy> = {
       readyIdleSet: "réglage de la période d’inactivité Ready",
       exitLoosen: "assouplissement d’une instruction de sortie",
       payout: "un versement depuis le compte",
+      payoutPart: "une partie d'un versement depuis le compte",
       gather: "ajout d’un prêt à un emprunt",
       riskTier: "relèvement du niveau d’accès aux actifs",
       pairConsent: "un consentement à une paire illiquide",
@@ -163,6 +186,11 @@ const COPY: Record<Locale, StepCopy> = {
     by: (b) => ` Effectué par ${b}.`,
     notYou: " Si ce n'était pas vous, vérifiez le compte dans l'application maintenant.",
     notYouLock: " Si ce n'était pas vous, vérifiez le compte dans l'application maintenant, ou envoyez LOCK.",
+    payoutAmount: (x) => ` Montant : ${x}.`,
+    payoutReceived: (x) => ` Reçu par le destinataire : ${x}.`,
+    payoutRemaining: (x) => ` Encore en file : ${x}.`,
+    payoutCancelled: " L'actif du versement reste dans le coffre ; l'annulation n'indique aucun montant.",
+    payoutNotStated: " L'enregistrement n'indique pas le montant.",
   },
   de: {
     what: {
@@ -192,6 +220,7 @@ const COPY: Record<Locale, StepCopy> = {
       readyIdleSet: "Festlegen der Ready-Ruhezeit",
       exitLoosen: "Lockern einer Ausstiegsanweisung",
       payout: "Eine Auszahlung aus dem Konto",
+      payoutPart: "Ein Teil einer Auszahlung aus dem Konto",
       gather: "Hinzufügen eines Darlehens zu einer Kreditaufnahme",
       riskTier: "Anheben der Asset-Zugangsstufe",
       pairConsent: "Eine Zustimmung zu einem illiquiden Paar",
@@ -208,6 +237,11 @@ const COPY: Record<Locale, StepCopy> = {
     by: (b) => ` Ausgeführt von ${b}.`,
     notYou: " Falls Sie das nicht waren, prüfen Sie das Konto jetzt in der App.",
     notYouLock: " Falls Sie das nicht waren, prüfen Sie das Konto jetzt in der App oder senden Sie LOCK.",
+    payoutAmount: (x) => ` Betrag: ${x}.`,
+    payoutReceived: (x) => ` Beim Empfänger angekommen: ${x}.`,
+    payoutRemaining: (x) => ` Noch in der Warteschlange: ${x}.`,
+    payoutCancelled: " Der Vermögenswert der Auszahlung bleibt im Tresor; der Abbruch nennt keinen Betrag.",
+    payoutNotStated: " Der Eintrag nennt keinen Betrag.",
   },
   ja: {
     what: {
@@ -237,6 +271,7 @@ const COPY: Record<Locale, StepCopy> = {
       readyIdleSet: "Readyの待機期間の設定",
       exitLoosen: "出口指示の緩和",
       payout: "アカウントからの支払い",
+      payoutPart: "アカウントからの支払いの一部",
       gather: "借入への貸付の追加",
       riskTier: "資産アクセスレベルの引き上げ",
       pairConsent: "流動性の低いペアへの同意",
@@ -253,6 +288,11 @@ const COPY: Record<Locale, StepCopy> = {
     by: (b) => ` 実行者：${b}。`,
     notYou: " 心当たりがない場合は、今すぐアプリでアカウントを確認してください。",
     notYouLock: " 心当たりがない場合は、今すぐアプリでアカウントを確認するか、LOCK を送ってください。",
+    payoutAmount: (x) => ` 金額：${x}。`,
+    payoutReceived: (x) => ` 受取人が受け取った額：${x}。`,
+    payoutRemaining: (x) => ` まだ待機中：${x}。`,
+    payoutCancelled: " 支払いの資産は保管庫に残ります。取り消しの記録には金額がありません。",
+    payoutNotStated: " 記録には金額がありません。",
   },
   zh: {
     what: {
@@ -282,6 +322,7 @@ const COPY: Record<Locale, StepCopy> = {
       readyIdleSet: "设置 Ready 闲置期",
       exitLoosen: "放宽退出指令",
       payout: "从账户付款",
+      payoutPart: "从账户付款的一部分",
       gather: "将一笔贷款加入一项借款",
       riskTier: "提高资产访问级别",
       pairConsent: "对非流动交易对的同意",
@@ -298,6 +339,11 @@ const COPY: Record<Locale, StepCopy> = {
     by: (b) => ` 执行者：${b}。`,
     notYou: " 如果不是你本人，请立即在应用中检查账户。",
     notYouLock: " 如果不是你本人，请立即在应用中检查账户，或发送 LOCK。",
+    payoutAmount: (x) => ` 金额：${x}。`,
+    payoutReceived: (x) => ` 收款人实际收到：${x}。`,
+    payoutRemaining: (x) => ` 仍在排队：${x}。`,
+    payoutCancelled: " 该付款的资产留在金库中；取消记录未写明金额。",
+    payoutNotStated: " 记录未写明金额。",
   },
   ko: {
     what: {
@@ -327,6 +373,7 @@ const COPY: Record<Locale, StepCopy> = {
       readyIdleSet: "Ready 유휴 기간 설정",
       exitLoosen: "종료 지시 완화",
       payout: "계정에서의 지급",
+      payoutPart: "계정에서의 지급 일부",
       gather: "대출을 차입에 추가",
       riskTier: "자산 접근 수준 상향",
       pairConsent: "비유동성 쌍에 대한 동의",
@@ -343,6 +390,11 @@ const COPY: Record<Locale, StepCopy> = {
     by: (b) => ` 실행자: ${b}.`,
     notYou: " 본인이 아니라면 지금 앱에서 계정을 확인하세요.",
     notYouLock: " 본인이 아니라면 지금 앱에서 계정을 확인하거나 LOCK을 보내세요.",
+    payoutAmount: (x) => ` 금액: ${x}.`,
+    payoutReceived: (x) => ` 수령인이 받은 금액: ${x}.`,
+    payoutRemaining: (x) => ` 아직 대기 중: ${x}.`,
+    payoutCancelled: " 지급 자산은 금고에 남습니다. 취소 기록에는 금액이 없습니다.",
+    payoutNotStated: " 기록에 금액이 없습니다.",
   },
   hi: {
     what: {
@@ -372,6 +424,7 @@ const COPY: Record<Locale, StepCopy> = {
       readyIdleSet: "Ready निष्क्रिय अवधि तय करना",
       exitLoosen: "एक निकास निर्देश ढीला करना",
       payout: "खाते से एक भुगतान",
+      payoutPart: "खाते से एक भुगतान का हिस्सा",
       gather: "एक ऋण को एक उधारी में जोड़ना",
       riskTier: "एसेट एक्सेस स्तर बढ़ाना",
       pairConsent: "एक अतरल जोड़ी की सहमति",
@@ -388,6 +441,11 @@ const COPY: Record<Locale, StepCopy> = {
     by: (b) => ` किसने किया: ${b}।`,
     notYou: " अगर यह आप नहीं थे, तो अभी ऐप में खाता जाँचें।",
     notYouLock: " अगर यह आप नहीं थे, तो अभी ऐप में खाता जाँचें, या LOCK भेजें।",
+    payoutAmount: (x) => ` राशि: ${x}.`,
+    payoutReceived: (x) => ` प्राप्तकर्ता को मिली: ${x}.`,
+    payoutRemaining: (x) => ` अभी कतार में: ${x}.`,
+    payoutCancelled: " भुगतान की संपत्ति वॉल्ट में ही रहती है; रद्द करने के रिकॉर्ड में कोई राशि नहीं है।",
+    payoutNotStated: " रिकॉर्ड में राशि नहीं बताई गई है।",
   },
   ta: {
     what: {
@@ -417,6 +475,7 @@ const COPY: Record<Locale, StepCopy> = {
       readyIdleSet: "Ready செயலற்ற காலத்தை அமைத்தல்",
       exitLoosen: "ஒரு வெளியேறும் அறிவுறுத்தலைத் தளர்த்துதல்",
       payout: "கணக்கிலிருந்து ஒரு பணம் செலுத்துதல்",
+      payoutPart: "கணக்கிலிருந்து ஒரு பணம் செலுத்துதலின் ஒரு பகுதி",
       gather: "ஒரு கடனை ஒரு கடன்பெறுதலில் சேர்த்தல்",
       riskTier: "சொத்து அணுகல் நிலையை உயர்த்துதல்",
       pairConsent: "ஒரு திரவமற்ற இணைக்கான ஒப்புதல்",
@@ -433,6 +492,11 @@ const COPY: Record<Locale, StepCopy> = {
     by: (b) => ` செய்தவர்: ${b}.`,
     notYou: " இது நீங்கள் இல்லையென்றால், இப்போதே செயலியில் கணக்கைச் சரிபார்க்கவும்.",
     notYouLock: " இது நீங்கள் இல்லையென்றால், இப்போதே செயலியில் கணக்கைச் சரிபார்க்கவும் அல்லது LOCK அனுப்பவும்.",
+    payoutAmount: (x) => ` தொகை: ${x}.`,
+    payoutReceived: (x) => ` பெறுநருக்குக் கிடைத்தது: ${x}.`,
+    payoutRemaining: (x) => ` இன்னும் வரிசையில்: ${x}.`,
+    payoutCancelled: " பணம் செலுத்துதலின் சொத்து பெட்டகத்திலேயே இருக்கும்; ரத்து பதிவில் தொகை இல்லை.",
+    payoutNotStated: " பதிவில் தொகை குறிப்பிடப்படவில்லை.",
   },
   ar: {
     what: {
@@ -462,6 +526,7 @@ const COPY: Record<Locale, StepCopy> = {
       readyIdleSet: "تعيين فترة خمول Ready",
       exitLoosen: "تخفيف تعليمة خروج",
       payout: "دفعة من الحساب",
+      payoutPart: "جزء من دفعة من الحساب",
       gather: "إضافة قرض إلى اقتراض",
       riskTier: "رفع مستوى الوصول إلى الأصول",
       pairConsent: "موافقة على زوج غير سائل",
@@ -478,6 +543,11 @@ const COPY: Record<Locale, StepCopy> = {
     by: (b) => ` نفّذه ${b}.`,
     notYou: " إن لم تكن أنت، فتحقّق من الحساب في التطبيق الآن.",
     notYouLock: " إن لم تكن أنت، فتحقّق من الحساب في التطبيق الآن، أو أرسل LOCK.",
+    payoutAmount: (x) => ` المبلغ: ${x}.`,
+    payoutReceived: (x) => ` ما تسلّمه المستلم: ${x}.`,
+    payoutRemaining: (x) => ` ما يزال في الانتظار: ${x}.`,
+    payoutCancelled: " يبقى أصل الدفعة في الخزنة؛ ولا يذكر سجل الإلغاء أي مبلغ.",
+    payoutNotStated: " لا يذكر السجل المبلغ.",
   },
 };
 

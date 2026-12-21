@@ -6,4 +6,6 @@ There is now one classifier, shared by the indexer and the agent, that names eve
 
 The agent can now send the same step to Telegram and Push as its own alert, in all ten chat languages, with the same wording rules. A requested step always says the earliest time it can apply and never that it is in force, because a cancel or a lock can still end it first.
 
+A payout step states what it moves. A queued payout names its asset, its kind, its token id and the amount; a payout paid out names the amount paid and, separately, what the recipient measurably received, which can be less for some tokens; a payout paid only in part is now its own step and also says what stays queued. A cancelled payout says its asset stays in the vault and that the cancel names no amount, and where a record carries no figure the bell and the chat say so instead of leaving it out.
+
 The keeper's protected-account pass still sends the alerts it sent before; moving it onto the shared classifier and the new alert is a separate change for the keeper.

@@ -628,6 +628,7 @@
           "readyIdleSet": "Fijar el periodo inactivo de Ready",
           "exitLoosen": "Relajar una instrucción de salida",
           "payout": "Un pago desde la cuenta",
+          "payoutPart": "Parte de un pago desde la cuenta",
           "gather": "Añadir un préstamo a un endeudamiento",
           "riskTier": "Elevar el nivel de acceso a activos",
           "pairConsent": "Un consentimiento de par ilíquido",
@@ -649,6 +650,14 @@
         "amountUnread": "Importe: aún no leído (token {{asset}})",
         "borrowing": "Endeudamiento n.º {{id}}",
         "payoutRef": "Pago n.º {{id}}",
+        "payoutRecorded": "Importe: {{value}}",
+        "payoutReceived": "Recibido por el destinatario: {{value}}",
+        "payoutRemaining": "Aún en cola: {{value}}",
+        "payoutUnread": "no se muestra, esta app no ha leído el token {{asset}}",
+        "payoutNft": "NFT {{asset}}, token n.º {{id}}",
+        "payoutQuantity": "Cantidad: {{n}}",
+        "payoutCancelled": "El activo del pago se queda en tu bóveda. El registro de la cancelación no indica importe.",
+        "payoutNotStated": "Importe: este registro no lo indica.",
         "by": "Realizado por: {{who}}"
       }
     },

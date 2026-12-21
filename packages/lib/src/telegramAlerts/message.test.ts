@@ -551,6 +551,23 @@ describe('#4890 protection step alert', () => {
     expect(text).not.toContain('LOCK');
   });
 
+  it('a payout step states its figures apart, and only on a payout (#4890)', () => {
+    const payout = { amount: '4 USDC', received: '3.9 USDC', remaining: '6 USDC' };
+    const m = parseAddressedAlert(step({ step: 'payoutPart', phase: 'completed', effectiveAt: null, payout })) as AddressedAlert;
+    const { text } = renderTelegramAlert(m, ctx);
+    expect(text).toContain('Amount: 4 USDC');
+    expect(text).toContain('Received by the recipient: 3.9 USDC');
+    expect(text).toContain('Still queued: 6 USDC');
+    // Figures on a step that moves nothing, or a figure that is not plain text, are refused.
+    expect(parseAddressedAlert(step({ payout }))).toBeNull();
+    expect(parseAddressedAlert(step({ step: 'payout', payout: { amount: '<b>1</b>', received: null, remaining: null } }))).toBeNull();
+    // A cancel says the asset stays and names no amount; a payout without figures says so.
+    const cancel = parseAddressedAlert(step({ step: 'payout', phase: 'cancelled', effectiveAt: null })) as AddressedAlert;
+    expect(renderTelegramAlert(cancel, ctx).text).toContain('stays in the vault');
+    const bare = parseAddressedAlert(step({ step: 'payout' })) as AddressedAlert;
+    expect(renderTelegramAlert(bare, ctx).text).toContain('does not state the amount');
+  });
+
   it('renders every phase in every locale', () => {
     for (const locale of SUPPORTED_LOCALES) {
       for (const p of PROTECTION_PHASES) {

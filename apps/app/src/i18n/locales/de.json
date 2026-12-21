@@ -628,6 +628,7 @@
           "readyIdleSet": "Festlegen der Ready-Ruhezeit",
           "exitLoosen": "Lockern einer Ausstiegsanweisung",
           "payout": "Eine Auszahlung aus dem Konto",
+          "payoutPart": "Ein Teil einer Auszahlung aus dem Konto",
           "gather": "Hinzufügen eines Darlehens zu einer Kreditaufnahme",
           "riskTier": "Anheben der Asset-Zugangsstufe",
           "pairConsent": "Eine Zustimmung zu einem illiquiden Paar",
@@ -649,6 +650,14 @@
         "amountUnread": "Betrag: noch nicht gelesen (Token {{asset}})",
         "borrowing": "Kreditaufnahme Nr. {{id}}",
         "payoutRef": "Auszahlung Nr. {{id}}",
+        "payoutRecorded": "Betrag: {{value}}",
+        "payoutReceived": "Beim Empfänger angekommen: {{value}}",
+        "payoutRemaining": "Noch in der Warteschlange: {{value}}",
+        "payoutUnread": "nicht angezeigt, diese App hat den Token {{asset}} nicht gelesen",
+        "payoutNft": "NFT {{asset}}, Token Nr. {{id}}",
+        "payoutQuantity": "Menge: {{n}}",
+        "payoutCancelled": "Der Vermögenswert der Auszahlung bleibt in Ihrem Tresor. Der Abbruch nennt keinen Betrag.",
+        "payoutNotStated": "Betrag: in diesem Eintrag nicht genannt.",
         "by": "Ausgeführt von: {{who}}"
       }
     },

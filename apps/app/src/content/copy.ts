@@ -1338,6 +1338,7 @@ const copySource = {
         readyIdleSet: 'Setting the Ready idle period',
         exitLoosen: 'Loosening an exit instruction',
         payout: 'A payout from the account',
+        payoutPart: 'Part of a payout from the account',
         gather: 'Adding a loan to a borrowing',
         riskTier: 'Raising the asset access level',
         pairConsent: 'An illiquid pair consent',
@@ -1363,6 +1364,17 @@ const copySource = {
       amountUnread: tmpl('Amount: not read yet (token {{asset}})', ['asset']),
       borrowing: tmpl('Borrowing #{{id}}', ['id']),
       payoutRef: tmpl('Payout #{{id}}', ['id']),
+      // #4890 — what a payout moves, as its event states it. The amount the
+      // event records, what the recipient measurably received and what
+      // stays queued are three figures, never folded into one.
+      payoutRecorded: tmpl('Amount: {{value}}', ['value']),
+      payoutReceived: tmpl('Received by the recipient: {{value}}', ['value']),
+      payoutRemaining: tmpl('Still queued: {{value}}', ['value']),
+      payoutUnread: tmpl('not shown, this app has not read the token {{asset}}', ['asset']),
+      payoutNft: tmpl('NFT {{asset}}, token #{{id}}', ['asset', 'id']),
+      payoutQuantity: tmpl('Quantity: {{n}}', ['n']),
+      payoutCancelled: 'The payout’s asset stays in your vault. The cancel record names no amount.',
+      payoutNotStated: 'Amount: this record does not state it.',
       by: tmpl('Done by: {{who}}', ['who']),
     },
     // #3719 — asked once per wallet when the inbox holds a step above a

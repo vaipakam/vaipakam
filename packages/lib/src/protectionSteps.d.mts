@@ -29,6 +29,7 @@ export type ProtectionStepKind =
   | 'readyIdleSet'
   | 'exitLoosen'
   | 'payout'
+  | 'payoutPart'
   | 'gather'
   | 'riskTier'
   | 'pairConsent'
@@ -81,6 +82,25 @@ export interface ProtectionStep {
   eventName: string;
   /** A recovery claim's end reason (`CLAIM_END_*`), where it ended. */
   reason?: number;
+  /** What a payout step moves, on a queued, released or partly released
+   *  payout (#4890). A cancel carries none. */
+  payout?: ProtectionPayout;
+}
+
+/** What a payout event moves. Figures are decimal strings in the asset's own
+ *  units; a figure the event does not carry is null. */
+export interface ProtectionPayout {
+  asset: string | null;
+  /** The asset kind the queue records (0 = ERC-20); only a queued payout carries it. */
+  assetKind: number | null;
+  /** The NFT token id; only a queued payout carries it. */
+  tokenId: string | null;
+  /** The whole row when queued; the part paid now when released. */
+  amount: string | null;
+  /** What the recipient measurably received; only a release carries it. */
+  delivered: string | null;
+  /** What stays queued; only a partial release carries it. */
+  remaining: string | null;
 }
 
 export declare function classifyProtectionStep(log: ProtectionSourceLog, blockTime?: number): ProtectionStep | null;

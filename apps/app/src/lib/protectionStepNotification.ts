@@ -45,6 +45,40 @@ export interface ProtectionStepRow {
   effectiveAt?: number;
   by?: string;
   tx?: string;
+  /** What a payout moves, as its event states it (#4890). */
+  payout?: StepPayout;
+}
+
+/**
+ * A payout's figures. `amount` is what the event records (the whole row when
+ * queued, the part paid now when released); `delivered` is what the
+ * recipient measurably received; `remaining` what stays queued after a part
+ * release. A figure the event did not carry is absent, and the bell says so
+ * rather than guess it.
+ */
+export interface StepPayout {
+  asset?: string;
+  /** 0 = ERC-20, 1 = ERC-721, 2 = ERC-1155 (the vault's asset kinds). */
+  assetKind?: number;
+  tokenId?: string;
+  amount?: string;
+  delivered?: string;
+  remaining?: string;
+}
+
+function payoutOf(v: unknown): StepPayout | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const d = v as Record<string, unknown>;
+  const out: StepPayout = {};
+  if (typeof d.asset === 'string' && ADDR_RE.test(d.asset)) out.asset = d.asset.toLowerCase();
+  if (typeof d.assetKind === 'number' && Number.isSafeInteger(d.assetKind) && d.assetKind >= 0 && d.assetKind <= 2) {
+    out.assetKind = d.assetKind;
+  }
+  for (const k of ['tokenId', 'amount', 'delivered', 'remaining'] as const) {
+    const x = d[k];
+    if (typeof x === 'string' && DEC_RE.test(x)) out[k] = x;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 const ADDR_RE = /^0x[0-9a-fA-F]{40}$/;
@@ -72,6 +106,10 @@ export function protectionStepOf(row: Pick<IndexedNotification, 'kind' | 'data'>
     out.effectiveAt = d.effectiveAt;
   }
   if (typeof d.tx === 'string' && TX_RE.test(d.tx)) out.tx = d.tx.toLowerCase();
+  if (isPayoutStep(out.step)) {
+    const payout = payoutOf(d.payout);
+    if (payout !== undefined) out.payout = payout;
+  }
   return out;
 }
 
@@ -87,8 +125,13 @@ export function stepValueOf(s: ProtectionStepRow): StepValue {
   }
   if (s.step === 'readyTopUp') return s.subject !== undefined ? { kind: 'amount', raw: s.value, asset: s.subject } : null;
   if (s.step === 'exitLoosen') return { kind: 'borrowing', id: s.value };
-  if (s.step === 'payout') return { kind: 'payout', id: s.value };
+  if (isPayoutStep(s.step)) return { kind: 'payout', id: s.value };
   return null;
+}
+
+/** A whole or part payout: both name a queued payout by its id. */
+function isPayoutStep(step: ProtectionStepKind): boolean {
+  return step === 'payout' || step === 'payoutPart';
 }
 
 /** The address the step is about, stated as its own line; a Ready top-up's

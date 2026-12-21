@@ -34,6 +34,17 @@ describe('#4890 — a protection_step row', () => {
     expect(stepValueOf(s({ step: 'lock' }))).toBeNull();
   });
 
+  it('keeps a payout row\'s figures apart, well-formed only, and only on a payout step (#4890)', () => {
+    const s = (data: Record<string, unknown>) => protectionStepOf(row({ phase: 'completed', ...data }))!;
+    const part = s({ step: 'payoutPart', value: '3', subject: A, payout: { asset: B, amount: '4', delivered: '3', remaining: '6', tokenId: 'x', assetKind: 9 } });
+    expect(part.payout).toEqual({ asset: B.toLowerCase(), amount: '4', delivered: '3', remaining: '6' });
+    expect(stepValueOf(part)).toEqual({ kind: 'payout', id: '3' });
+    expect(s({ step: 'payout', payout: { assetKind: 1, tokenId: '77', asset: B } }).payout).toEqual({ assetKind: 1, tokenId: '77', asset: B.toLowerCase() });
+    // A payout that states nothing usable has no figures; another step never carries them.
+    expect(s({ step: 'payout', payout: { amount: '-1' } }).payout).toBeUndefined();
+    expect(s({ step: 'lock', payout: { amount: '1' } }).payout).toBeUndefined();
+  });
+
   it('reads a Ready idle period of 0 as no expiry, never as a span of nothing', () => {
     const s = (data: Record<string, unknown>) => protectionStepOf(row({ phase: 'completed', ...data }))!;
     expect(stepValueOf(s({ step: 'readyIdleSet', value: '0' }))).toEqual({ kind: 'noExpiry' });

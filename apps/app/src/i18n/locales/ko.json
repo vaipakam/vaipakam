@@ -628,6 +628,7 @@
           "readyIdleSet": "Ready 유휴 기간 설정",
           "exitLoosen": "종료 지시 완화",
           "payout": "계정에서의 지급",
+          "payoutPart": "계정에서의 지급 일부",
           "gather": "대출을 차입에 추가",
           "riskTier": "자산 접근 수준 상향",
           "pairConsent": "비유동성 쌍에 대한 동의",
@@ -649,6 +650,14 @@
         "amountUnread": "금액: 아직 읽지 못함(토큰 {{asset}})",
         "borrowing": "차입 #{{id}}",
         "payoutRef": "지급 #{{id}}",
+        "payoutRecorded": "금액: {{value}}",
+        "payoutReceived": "수령인이 받은 금액: {{value}}",
+        "payoutRemaining": "아직 대기 중: {{value}}",
+        "payoutUnread": "표시 안 됨, 이 앱이 토큰 {{asset}}을 읽지 않았습니다",
+        "payoutNft": "NFT {{asset}}, 토큰 #{{id}}",
+        "payoutQuantity": "수량: {{n}}",
+        "payoutCancelled": "지급 자산은 금고에 남습니다. 취소 기록에는 금액이 없습니다.",
+        "payoutNotStated": "금액: 이 기록에는 나와 있지 않습니다.",
         "by": "실행자: {{who}}"
       }
     },

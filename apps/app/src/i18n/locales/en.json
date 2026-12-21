@@ -660,6 +660,7 @@
           "readyIdleSet": "Setting the Ready idle period",
           "exitLoosen": "Loosening an exit instruction",
           "payout": "A payout from the account",
+          "payoutPart": "Part of a payout from the account",
           "gather": "Adding a loan to a borrowing",
           "riskTier": "Raising the asset access level",
           "pairConsent": "An illiquid pair consent",
@@ -681,6 +682,14 @@
         "amountUnread": "Amount: not read yet (token {{asset}})",
         "borrowing": "Borrowing #{{id}}",
         "payoutRef": "Payout #{{id}}",
+        "payoutRecorded": "Amount: {{value}}",
+        "payoutReceived": "Received by the recipient: {{value}}",
+        "payoutRemaining": "Still queued: {{value}}",
+        "payoutUnread": "not shown, this app has not read the token {{asset}}",
+        "payoutNft": "NFT {{asset}}, token #{{id}}",
+        "payoutQuantity": "Quantity: {{n}}",
+        "payoutCancelled": "The payout’s asset stays in your vault. The cancel record names no amount.",
+        "payoutNotStated": "Amount: this record does not state it.",
         "by": "Done by: {{who}}"
       },
       "linkPrompt": {
