@@ -151,7 +151,7 @@ library LibBasketHolderStep {
         w.g = Math.mulDiv(bps - tolBps, 1e18, bps + LibVaipakam.loanLateFeeBpsAt(loan, block.timestamp));
         w.tg = Math.mulDiv(target, w.g, 1e18);
         LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.legs(loan);
-        (uint8[] memory ord,) = LibBasketSale.order(legs, loan.principalAsset);
+        (uint8[] memory ord,,) = LibBasketSale.order(legs, loan.id);
         LibVaipakam.BasketLegStamp[] storage stamps = LibVaipakam.storageSlot().loanBasketLegStamps[loan.id];
         bool reached;
         for (uint256 k; k < ord.length && !reached; ++k) {

@@ -56,6 +56,20 @@ contract BasketSaleTestHost is IBasketLienHost {
         BasketFacet(address(this)).stampBasketLegs(loanId, new uint16[](legs.length));
     }
 
+    /// @dev Open part B's basket lien on a converted loan's legs, as the
+    ///      opening does, so a test can run against the real lien.
+    function openBasketLien(uint256 loanId) external {
+        LibEncumbrance.createBasketCollateralLien(loanId);
+    }
+
+    /// @dev A basket lien record with nothing liened, for suites that stub
+    ///      the lien host's seam: the in-kind close can mark it split and
+    ///      release it without a vault lien row behind it.
+    function stubBasketLien(uint256 loanId) external {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        s.loanBasketLien[loanId].user = s.loans[loanId].borrower;
+    }
+
     /// @dev A wallet the sanctions registry has confirmed flagged (as a
     ///      fail-closed screen elsewhere would have recorded it).
     function confirmFlag(address who) external {
@@ -183,12 +197,13 @@ contract BasketSaleTest is SetupTest {
 
     function _cutHost() internal {
         host = new BasketSaleTestHost();
-        bytes4[] memory sel = new bytes4[](4);
+        bytes4[] memory sel = new bytes4[](5);
         sel[0] = BasketSaleTestHost.convertToBasket.selector;
         sel[1] = BasketSaleTestHost.sellUnderGuard.selector;
         sel[2] = BasketSaleTestHost.reduceLegAt.selector;
         sel[3] = BasketSaleTestHost.restampLegs.selector;
-        // #4537 part B — the lien host routes the seam entries on
+        sel[4] = BasketSaleTestHost.stubBasketLien.selector;
+        // #4537 part B — the lien host routes the two seam entries on
         // CollateralLienFacet; this test's stubs replace them to observe the
         // calls on a seeded basket that has no basket lien.
         bytes4[] memory seam = new bytes4[](3);
@@ -447,6 +462,9 @@ contract BasketSaleTest is SetupTest {
     ///      leg B; the leg goes back under its lien and the close turns to the
     ///      in-kind split (#4537 C4, BasketInKindTest covers the split).
     function test_failedLeg_neverPassedOver() public {
+        // The in-kind close marks part B's lien split, so this loan needs a
+        // lien record (the seam itself is stubbed here).
+        BasketSaleTestHost(address(diamond)).stubBasketLien(LOAN);
         _price(mockCollateralERC20, 200 * 1e8);
         LibBasketSale.Plan memory p = _plan();
         adapter.setShouldRevert(true);

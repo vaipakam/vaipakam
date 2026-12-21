@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {BasketSaleTestHost} from "./BasketSaleTest.t.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
@@ -73,6 +74,7 @@ contract BasketInKindTest is SetupTest {
         legs[0] = LibVaipakam.BasketLeg(tokA, PLEDGED_A, 0, 0, 0);
         legs[1] = LibVaipakam.BasketLeg(tokB, PLEDGED_B, 0, 0, 0);
         BasketSaleTestHost(address(diamond)).convertToBasket(LOAN, legs);
+        BasketSaleTestHost(address(diamond)).openBasketLien(LOAN);
     }
 
     // ─── Helpers ──────────────────────────────────────────────────────────
@@ -91,13 +93,13 @@ contract BasketInKindTest is SetupTest {
 
     function _cutHost() internal {
         BasketSaleTestHost host = new BasketSaleTestHost();
-        bytes4[] memory sel = new bytes4[](6);
+        // The real basket lien (part B) and its host: the split, the claims
+        // and the release run against it.
+        bytes4[] memory sel = new bytes4[](4);
         sel[0] = BasketSaleTestHost.convertToBasket.selector;
-        sel[1] = IBasketLienHost.decrementBasketLegLien.selector;
-        sel[2] = IBasketLienHost.returnBasketLegsInKind.selector;
-        sel[3] = IBasketLienHost.incrementBasketLegLien.selector;
-        sel[4] = BasketSaleTestHost.confirmFlag.selector;
-        sel[5] = BasketSaleTestHost.setBorrowerSurplus.selector;
+        sel[1] = BasketSaleTestHost.openBasketLien.selector;
+        sel[2] = BasketSaleTestHost.confirmFlag.selector;
+        sel[3] = BasketSaleTestHost.setBorrowerSurplus.selector;
         IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](1);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(host), action: IDiamondCut.FacetCutAction.Add, functionSelectors: sel
@@ -107,7 +109,7 @@ contract BasketInKindTest is SetupTest {
 
     function _createLoan() internal {
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond),
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -312,11 +314,7 @@ contract BasketInKindTest is SetupTest {
     function test_unpricedLeg_leftToTheBorrower() public {
         uint256[] memory q = _pastGrace(400 * 1e8);
         _noRouteFor(tokA);
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSelector(OracleFacet.getAssetPriceStatus.selector, tokB),
-            abi.encode(OracleFacet.PriceStatus.Unavailable, uint256(0), uint8(0))
-        );
+        _retireFeed(tokB);
         BasketInKindFacet.InKindPreview memory pv = _preview();
         assertFalse(pv.priced[1]);
         assertEq(pv.borrowerRest[1], PLEDGED_B, "unpriced leg to the borrower");
@@ -324,6 +322,77 @@ contract BasketInKindTest is SetupTest {
         _default(q);
         assertEq(_legs()[1].amount, 0, "no lender slice of the unpriced leg");
         assertEq(_legs()[0].amount, pv.lenderSlice[0]);
+    }
+
+    /// @dev Codex #4861 r1: a leg whose feed is retired (the strict price
+    ///      read reverts) is ordered last and never sold. While the priced
+    ///      leg covers the need, the default runs and the unpriced leg goes
+    ///      back to the borrower whole, free in their vault.
+    function test_retiredFeed_pricedLegCovers_unpricedReturned() public {
+        vm.warp(vm.getBlockTimestamp() + 200 days);
+        _prices(400 * 1e8);
+        _retireFeed(tokB);
+        uint256[] memory q = _salePlanQuotes(tokB);
+        uint256 hb0 = VaultDepositoryFacet(address(diamond)).getDepositoryHolding(borrower, tokB, 0);
+        _default(q);
+        assertEq(uint8(_loan().status), uint8(LibVaipakam.LoanStatus.Defaulted));
+        assertEq(_legs()[1].amount, 0, "unpriced leg released");
+        assertEq(
+            VaultDepositoryFacet(address(diamond)).getDepositoryHolding(borrower, tokB, 0) - hb0,
+            PLEDGED_B,
+            "unpriced leg back whole, withdrawable"
+        );
+        assertFalse(BasketInKindFacet(address(diamond)).basketSlicesRecorded(LOAN), "no in-kind split");
+    }
+
+    /// @dev Codex #4861 r1: when the priced leg sold whole still leaves debt,
+    ///      the sale stops at the leg with no price and the loan goes to the
+    ///      in-kind close-out over it, in the same call, naming that leg.
+    function test_retiredFeed_needLeft_inKindOverUnpricedLeg() public {
+        vm.warp(vm.getBlockTimestamp() + 200 days);
+        _prices(200 * 1e8);
+        _retireFeed(tokB);
+        uint256[] memory q = _salePlanQuotes(tokB);
+        vm.recordLogs();
+        _default(q);
+        assertEq(uint8(_loan().status), uint8(LibVaipakam.LoanStatus.Defaulted));
+        assertEq(_legs()[0].amount, 0, "priced leg sold whole");
+        assertGt(_legs()[1].amount, 0, "the lender's slice of the unpriced leg kept under the lien");
+        assertTrue(BasketInKindFacet(address(diamond)).basketSlicesRecorded(LOAN));
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        bool split;
+        for (uint256 i; i < logs.length; ++i) {
+            if (
+                logs[i].topics[0] == IBasketSaleEvents.BasketInKindSplit.selector
+                    && address(uint160(uint256(logs[i].topics[2]))) == tokB
+            ) split = true;
+        }
+        assertTrue(split, "the split names the unpriced leg");
+    }
+
+    /// @dev Mark `token`'s feed retired: no price status, strict read reverts.
+    function _retireFeed(address token) internal {
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getAssetPriceStatus.selector, token),
+            abi.encode(OracleFacet.PriceStatus.Unavailable, uint256(0), uint8(0))
+        );
+        vm.mockCallRevert(
+            address(diamond), abi.encodeWithSelector(OracleFacet.getAssetPrice.selector, token), "feed retired"
+        );
+    }
+
+    /// @dev The default's plan quotes, checking `unpricedAsset` is planned
+    ///      last with no sale.
+    function _salePlanQuotes(address unpricedAsset) internal view returns (uint256[] memory q) {
+        LibBasketSale.Plan memory p =
+            BasketReduceFacet(address(diamond)).previewBasketSale(LOAN, ForcedSaleFacet.ForcedSaleKind.TimeBasedDefault);
+        LibBasketSale.LegPlan memory last = p.legs[p.legs.length - 1];
+        assertEq(last.asset, unpricedAsset, "unpriced leg last");
+        assertTrue(last.unpriced, "planned with no price");
+        assertEq(last.sell, 0, "never sold");
+        q = new uint256[](p.legs.length);
+        for (uint256 k; k < p.legs.length; ++k) q[k] = p.legs[k].sell;
     }
 
     /// @dev Codex #4824 r2/r4: a flagged borrower does not stop the close-out.
@@ -525,6 +594,9 @@ contract BasketInKindTest is SetupTest {
         ClaimFacet(address(diamond)).claimAsLender(LOAN);
         address lv = _vaultOf(lender);
         assertEq(IERC20(tokB).balanceOf(lv), legs[1].amount, "leg B moved");
+        // Codex #4861 r1: the lender side is not done while a slice is
+        // recorded, so the loan does not read Settled.
+        assertEq(uint8(_loan().status), uint8(LibVaipakam.LoanStatus.Defaulted), "not settled over a slice");
         // The token still refuses: a slice claim that moves nothing refuses
         // by name, and the slice stays recorded.
         vm.prank(lender);
@@ -541,6 +613,7 @@ contract BasketInKindTest is SetupTest {
         BasketInKindFacet(address(diamond)).claimBasketSlices(LOAN);
         assertEq(IERC20(tokA).balanceOf(lv), legs[0].amount, "leg A slice arrived later");
         assertFalse(BasketInKindFacet(address(diamond)).basketSlicesRecorded(LOAN));
+        assertEq(uint8(_loan().status), uint8(LibVaipakam.LoanStatus.Settled), "the last slice settles the loan");
         // Nothing left: the slice claim refuses by name.
         vm.prank(lender);
         vm.expectRevert(abi.encodeWithSelector(IBasketSaleEvents.BasketSlicesNone.selector, LOAN));
