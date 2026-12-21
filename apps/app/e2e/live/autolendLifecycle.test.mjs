@@ -102,15 +102,24 @@ describe('keeperPreflight', () => {
   const row = (step, extra = {}) => ({ pass: 'matcher', step, diamond: DIAMOND, observedAt: 1, armed: true, running: true, ...extra });
   const want = { chainId: 97, diamond: DIAMOND.toUpperCase().replace('0X', '0x') };
 
-  it('passes when the roll step runs, noting the match and re-commit that have no row', () => {
+  it('blocks a running roll row alone: the re-commit has its own switch (Codex #4862 r6)', () => {
     const v = keeperPreflight({ chainId: 97, steps: [row('roll')] }, want);
+    expect(v.blockers.join()).toMatch(/HELD_RECOMMIT_ENABLED.*HELD_RECOMMIT_CONFIRMED=1/);
+  });
+  it('passes on the operator\'s word while no recommit row is published, and says so', () => {
+    const v = keeperPreflight({ chainId: 97, steps: [row('roll')] }, want, { recommitConfirmed: true });
     expect(v.blockers).toEqual([]);
-    expect(v.notes.join()).toMatch(/matcher match.*held re-commit/);
+    expect(v.notes.join()).toMatch(/operator's word.*matcher match/);
+  });
+  it('lets a published recommit row decide, over the operator\'s word', () => {
+    const off = keeperPreflight({ chainId: 97, steps: [row('roll'), row('recommit', { armed: false })] }, want, { recommitConfirmed: true });
+    expect(off.blockers.join()).toMatch(/matcher\/recommit: not armed/);
+    expect(keeperPreflight({ chainId: 97, steps: [row('roll'), row('recommit')] }, want).blockers).toEqual([]);
   });
   it('reads only the reason field, and blocks on any reason even if armed', () => {
     const v = keeperPreflight({ chainId: 97, steps: [row('roll', { reason: 'GAS_PRICE_UNAVAILABLE', armed: false })] }, want);
     expect(v.blockers.join()).toMatch(/GAS_PRICE_UNAVAILABLE.*current price/);
-    expect(keeperPreflight({ chainId: 97, steps: [row('roll', { reason: null })] }, want).blockers).toEqual([]);
+    expect(keeperPreflight({ chainId: 97, steps: [row('roll', { reason: null })] }, want, { recommitConfirmed: true }).blockers).toEqual([]);
   });
   it('blocks on a named gas reason', () => {
     const v = keeperPreflight({ chainId: 97, steps: [row('roll', { reason: 'GAS_TOKEN_UNCONFIGURED' })] }, want);

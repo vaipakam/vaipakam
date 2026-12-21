@@ -57,7 +57,11 @@
 // MAX_LTV_BPS (4500, as in the reference run), MATCH_WAIT_MIN (180: covers the two-hour price
 // checkpoint wait on a fresh Diamond), KEEPER_WAIT_MIN (45), INDEXER_ORIGIN,
 // EVIDENCE_FILE (default: a new private folder in the OS temp folder; a
-// given file must not exist yet).
+// given file must not exist yet), HELD_RECOMMIT_CONFIRMED (unset: set it to 1
+// only after checking that the network's keeper has HELD_RECOMMIT_ENABLED on.
+// The held re-commit runs inside the roll pass behind that own switch, which
+// ships off and which /keeper/steps does not publish yet; without the word,
+// or a published matcher/recommit row, the run is BLOCKED before any write).
 //
 // Exit: 0 = automation-ready; 1 = the run went wrong (a stage failed or the
 // reuse is not proven); 2 = BLOCKED before or during the run, with the reason.
@@ -282,7 +286,7 @@ async function main() {
   } catch {
     /* judged below */
   }
-  const kp = keeperPreflight(answer, { chainId: CHAIN_ID, diamond: DIAMOND });
+  const kp = keeperPreflight(answer, { chainId: CHAIN_ID, diamond: DIAMOND }, { recommitConfirmed: process.env.HELD_RECOMMIT_CONFIRMED === '1' });
   for (const n of kp.notes) console.log(`  · ${n}`);
   if (kp.blockers.length) BLOCK(`the keeper is not ready on chain ${CHAIN_ID}:\n  - ${kp.blockers.join('\n  - ')}`);
   console.log('  ✓ keeper steps: roll is armed and scanning');

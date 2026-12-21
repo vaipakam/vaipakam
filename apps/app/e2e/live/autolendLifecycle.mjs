@@ -19,19 +19,22 @@ export const STAGES = Object.freeze(['match1', 'partial', 'recommit', 'repay', '
 
 /** The keeper steps the run depends on, as `/keeper/steps` publishes them.
  *  Every row here must be published and running. The keeper publishes one
- *  row for this lifecycle, `matcher/roll`: the held re-commit runs inside
- *  that same pass, so the row covers it, and the matcher's match has no row
- *  of its own. The run itself is the proof for those two (see
- *  UNPUBLISHED_STEPS). */
+ *  row for this lifecycle today, `matcher/roll`. */
 export const KEEPER_STEPS = Object.freeze([
   { pass: 'matcher', step: 'roll' },
 ]);
 
-/** Keeper work the run needs that has no row of its own, and what stands
- *  in for one. Reported as notes, never as a pass. */
+/** The held re-commit runs inside the roll pass but behind its OWN switch,
+ *  HELD_RECOMMIT_ENABLED (`matcher.heldRecommit`, ships off), so a running
+ *  roll row does not show it is on. When the keeper publishes a row for it
+ *  the row decides; until then the operator must confirm the switch (env
+ *  HELD_RECOMMIT_CONFIRMED=1) or the run is BLOCKED before any write. */
+export const RECOMMIT_STEP = Object.freeze({ pass: 'matcher', step: 'recommit', switch: 'HELD_RECOMMIT_ENABLED' });
+
+/** Keeper work the run needs that has no row, and what stands in for one.
+ *  Reported as a note, never as a pass. */
 export const UNPUBLISHED_STEPS = Object.freeze([
   'matcher match: no row of its own; the run proves it when the keeper matches request 1 and request 2',
-  'held re-commit: runs inside the matcher/roll pass, so that row covers it; the run proves it when the keeper re-commits the partial repayment',
 ]);
 
 /** The named refusal reasons a row's `reason` field carries when the step
@@ -52,6 +55,19 @@ function rowReason(row) {
   return typeof row?.reason === 'string' && row.reason !== '' ? row.reason : null;
 }
 
+/** Why a published row does not show its step running, or null. */
+function rowProblem(row, want) {
+  if (lc(row.diamond) !== lc(want.diamond)) return `reported for another Diamond (${row.diamond}), not this deployment`;
+  const reason = rowReason(row);
+  if (reason) {
+    const meaning = GAS_REASONS[reason];
+    return `refused, ${reason}${meaning ? ` (${meaning})` : ''}`;
+  }
+  if (row.armed !== true) return 'not armed';
+  if (row.running !== true) return 'armed but no recent scan';
+  return null;
+}
+
 /**
  * Whether the keeper is in a state to run the lifecycle on this network.
  * Read before ANY write, so a run never strands a test loan that no keeper
@@ -59,9 +75,11 @@ function rowReason(row) {
  *
  * @param {unknown} answer  The parsed JSON of `GET /keeper/steps?chainId=N`.
  * @param {{ chainId: number, diamond: string }} want
+ * @param {{ recommitConfirmed?: boolean }} [opts]  The operator's confirmation
+ *   that HELD_RECOMMIT_ENABLED is on, used only while no recommit row is published.
  * @returns {{ blockers: string[], notes: string[] }}
  */
-export function keeperPreflight(answer, want) {
+export function keeperPreflight(answer, want, opts = {}) {
   const blockers = [];
   const notes = [];
   if (!answer || typeof answer !== 'object' || !Array.isArray(answer.steps)) {
@@ -71,25 +89,23 @@ export function keeperPreflight(answer, want) {
     blockers.push(`the keeper steps answer is for chain ${answer.chainId}, not ${want.chainId}`);
     return { blockers, notes };
   }
+  const find = (need) => answer.steps.find((r) => r?.pass === need.pass && r?.step === need.step);
   for (const need of KEEPER_STEPS) {
-    const row = answer.steps.find((r) => r?.pass === need.pass && r?.step === need.step);
-    const name = `${need.pass}/${need.step}`;
-    if (!row) {
-      blockers.push(`${name}: not published, so whether it runs is unknown`);
-      continue;
-    }
-    if (lc(row.diamond) !== lc(want.diamond)) {
-      blockers.push(`${name}: reported for another Diamond (${row.diamond}), not this deployment`);
-      continue;
-    }
-    const reason = rowReason(row);
-    if (reason) {
-      const meaning = GAS_REASONS[reason];
-      blockers.push(`${name}: refused, ${reason}${meaning ? ` (${meaning})` : ''}`);
-      continue;
-    }
-    if (row.armed !== true) blockers.push(`${name}: not armed`);
-    else if (row.running !== true) blockers.push(`${name}: armed but no recent scan`);
+    const row = find(need);
+    const problem = row ? rowProblem(row, want) : 'not published, so whether it runs is unknown';
+    if (problem) blockers.push(`${need.pass}/${need.step}: ${problem}`);
+  }
+  const recommit = find(RECOMMIT_STEP);
+  if (recommit) {
+    const problem = rowProblem(recommit, want);
+    if (problem) blockers.push(`matcher/recommit: ${problem}`);
+  } else if (opts.recommitConfirmed === true) {
+    notes.push(`held re-commit: no row published; ${RECOMMIT_STEP.switch} is on by the operator's word (HELD_RECOMMIT_CONFIRMED=1), not by the keeper's`);
+  } else {
+    blockers.push(
+      `held re-commit: runs inside the roll pass behind its own switch ${RECOMMIT_STEP.switch} (off by default), which no published row shows; ` +
+        'confirm it is on for this network and set HELD_RECOMMIT_CONFIRMED=1',
+    );
   }
   notes.push(...UNPUBLISHED_STEPS);
   return { blockers, notes };
