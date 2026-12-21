@@ -574,6 +574,23 @@ interface BaseEnv {
    *  nothing, like every unreadable route setting. */
   PRIVATE_TX_PUBLIC_AFTER_SECONDS?: string;
 
+  /** #4850 — chain-only mode on the machine (`host/chainOnlyHost.ts`): while
+   *  a database is unreachable, keep sending the chain-only passes under the
+   *  local record and the caps below. Exactly `true` arms it; ships unset. */
+  CHAIN_ONLY_MODE_ENABLED?: string;
+  /** #4850 — the longest stay in chain-only mode, in whole hours, 1 to 72,
+   *  default 24. A malformed value sends nothing in the mode. */
+  CHAIN_ONLY_MAX_HOURS?: string;
+  /** #4850 — the per-network hourly spend cap in chain-only mode, counted in
+   *  that network's `GAS_MAX_TX_FEE_WEI`: 1 to 10000 sends, default 20. */
+  CHAIN_ONLY_SENDS_PER_HOUR?: string;
+  /** #4850 — the per-network spend cap for one stay in chain-only mode, in
+   *  the same unit: 1 to 10000 sends, default 200. */
+  CHAIN_ONLY_SENDS_PER_MODE?: string;
+  /** #4850 — where the machine keeps the mode's record, stay, spend and
+   *  journal. Unset: `/var/lib/vaipakam-keeper`, the unit's state directory. */
+  CHAIN_ONLY_STATE_DIR?: string;
+
   /** #3622 B2 — the share of each matcher pass the fresh lane may spend on
    *  new and re-priced offers (`freshLane.ts`): previews, submissions and
    *  wall time alike. A decimal from 0 (lane off) to 0.5; unset or
@@ -788,6 +805,11 @@ export const PLAIN_VAR_KEYS = [
   'REWARD_RETURN_MIN_PART',
   'GAS_MAX_FEE_PER_GAS_WEI',
   'GAS_MAX_PRIORITY_FEE_PER_GAS_WEI',
+  'CHAIN_ONLY_MODE_ENABLED',
+  'CHAIN_ONLY_MAX_HOURS',
+  'CHAIN_ONLY_SENDS_PER_HOUR',
+  'CHAIN_ONLY_SENDS_PER_MODE',
+  'CHAIN_ONLY_STATE_DIR',
   'GAS_MAX_TX_FEE_WEI',
   'LIQ_CONFIDENCE_JITTER_SECONDS',
   'LIQ_TIER3_MIN_TVL_USD',
@@ -1044,6 +1066,11 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     PRIVATE_TX_FALLBACK_CHAIN_IDS: raw.PRIVATE_TX_FALLBACK_CHAIN_IDS,
     PRIVATE_TX_PUBLIC_AFTER_SECONDS: raw.PRIVATE_TX_PUBLIC_AFTER_SECONDS,
     MATCHER_FRESH_LANE_SHARE: raw.MATCHER_FRESH_LANE_SHARE,
+    CHAIN_ONLY_MODE_ENABLED: raw.CHAIN_ONLY_MODE_ENABLED,
+    CHAIN_ONLY_MAX_HOURS: raw.CHAIN_ONLY_MAX_HOURS,
+    CHAIN_ONLY_SENDS_PER_HOUR: raw.CHAIN_ONLY_SENDS_PER_HOUR,
+    CHAIN_ONLY_SENDS_PER_MODE: raw.CHAIN_ONLY_SENDS_PER_MODE,
+    CHAIN_ONLY_STATE_DIR: raw.CHAIN_ONLY_STATE_DIR,
     // Resolved secrets.
     RPC_BASE: secrets.RPC_BASE,
     RPC_ETH: secrets.RPC_ETH,

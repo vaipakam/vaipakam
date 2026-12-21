@@ -52,6 +52,10 @@ export class D1HttpError extends Error {
   constructor(
     message: string,
     readonly status?: number,
+    /** True when no answer came back (the request failed or timed out), so
+     *  the database's state is unknown. Chain-only mode (#4850) counts only
+     *  this and a 5xx as a transport fault. */
+    readonly noAnswer: boolean = false,
   ) {
     super(message);
     this.name = 'D1HttpError';
@@ -165,11 +169,32 @@ export class D1HttpDatabase {
       });
     } catch (err) {
       // The request may or may not have reached the API; say so.
-      throw new D1HttpError(`D1 HTTP: request failed with no answer: ${(err as Error)?.message ?? String(err)}`);
+      throw new D1HttpError(`D1 HTTP: request failed with no answer: ${(err as Error)?.message ?? String(err)}`, undefined, true);
+    }
+    // A 4xx is a refusal as soon as its headers arrive: its body is read only
+    // for the API's messages, and only briefly, so a refusal whose body
+    // stalls is still seen as one inside the tick's probe window (#4850).
+    if (res.status >= 400 && res.status <= 499) {
+      const messages = await refusalMessages(res, REFUSAL_BODY_WAIT_MS);
+      throw new D1HttpError(`D1 HTTP: status ${res.status}: ${messages || 'no error message'}`, res.status);
+    }
+    // The body is read apart from its parse: a body that never fully arrived
+    // (a timeout or a dropped connection mid-stream) is no answer, whatever
+    // status the headers carried, while a body that arrived and is not JSON
+    // is an answer (#4850).
+    let text: string;
+    try {
+      text = await res.text();
+    } catch (err) {
+      throw new D1HttpError(
+        `D1 HTTP: status ${res.status} but the body did not arrive: ${(err as Error)?.message ?? String(err)}`,
+        res.status,
+        true,
+      );
     }
     let payload: { success?: boolean; errors?: { message?: string }[]; result?: D1HttpResult[] };
     try {
-      payload = (await res.json()) as typeof payload;
+      payload = JSON.parse(text) as typeof payload;
     } catch {
       throw new D1HttpError(`D1 HTTP: status ${res.status} with a body that is not JSON`, res.status);
     }
@@ -181,6 +206,30 @@ export class D1HttpDatabase {
     const failed = results.findIndex((r) => r.success === false);
     if (failed !== -1) throw new D1HttpError(`D1 HTTP: statement ${failed + 1} failed`, res.status);
     return results;
+  }
+}
+
+/** How long a 4xx's body is waited for, for its messages only. */
+const REFUSAL_BODY_WAIT_MS = 1_000;
+
+/** A refusal's messages, or '' when its body is not JSON or has not arrived in `waitMs`. */
+async function refusalMessages(res: Response, waitMs: number): Promise<string> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<string>((resolve) => {
+    timer = setTimeout(() => resolve(''), waitMs);
+  });
+  const read = (async () => {
+    try {
+      const payload = JSON.parse(await res.text()) as { errors?: { message?: string }[] };
+      return (payload.errors ?? []).map((e) => e.message).filter(Boolean).join('; ');
+    } catch {
+      return '';
+    }
+  })();
+  try {
+    return await Promise.race([read, late]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 

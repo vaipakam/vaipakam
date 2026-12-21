@@ -42,6 +42,8 @@ const EXPECTED_PRIVATE = [
   'keeper_auto_pause_mark',
   'keeper_auto_pause_send',
   'keeper_auto_pause_signal',
+  // The chain-only mode's journal, uploaded after a stay (#4850).
+  'keeper_chain_only_journal',
   'keeper_commitment_day',
   'keeper_commitment_scan',
   'keeper_cutover',

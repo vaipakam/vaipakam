@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { HOST_SETTINGS } from '../host/hostEnv';
 import { PLAIN_VAR_KEYS, SECRET_BINDING_KEYS } from '../src/env';
+import { DEFAULT_STATE_DIR } from '../host/chainOnlyStore';
 
 const keeperDir = fileURLToPath(new URL('..', import.meta.url));
 const deployDir = join(keeperDir, 'host', 'deploy');
@@ -268,6 +269,13 @@ describe('host deploy kit paths', () => {
     const unit = read('vaipakam-keeper.service');
     expect(unit).toContain('TimeoutStopSec=infinity');
     expect(unit).toMatch(/^ExecStart=\/usr\/bin\/env -i \/usr\/local\/bin\/node --env-file=%d\/keeper.env /m);
+  });
+
+  it('gives chain-only mode a private state directory at the path the keeper names (#4850)', () => {
+    const unit = read('vaipakam-keeper.service');
+    expect(unit).toMatch(/^StateDirectory=vaipakam-keeper$/m);
+    expect(unit).toMatch(/^StateDirectoryMode=0700$/m);
+    expect(DEFAULT_STATE_DIR).toBe('/var/lib/vaipakam-keeper');
   });
 
   it('reinstalls the kit of the running commit, under the deploy lock, through the updater', () => {

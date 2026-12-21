@@ -20,6 +20,7 @@ import {
   recordSwitches,
   resetDecisionRecordForTest,
   setKeeperBuild,
+  setRunSink,
   SWITCHED_OFF_ROW_INTERVAL_MS,
   withholdAddresses,
   withSubject,
@@ -100,6 +101,25 @@ describe('decisions by change', () => {
     });
     await flushDecisionCounts(clock, true);
     expect(rows('SELECT seen FROM keeper_decision_history')).toEqual([{ seen: 2 }]);
+  });
+});
+
+describe('the chain-only journal sink (#4850)', () => {
+  it('journals each send the moment it is noted, before its pass ends, and the run when it ends', async () => {
+    const events: string[] = [];
+    setRunSink({
+      send: (pass, send) => events.push(`send ${pass} ${send.tx}`),
+      run: (run) => events.push(`run ${run.pass} ${run.sends.length}`),
+    });
+    await expect(
+      recordedRun('graceDefault', async () => {
+        noteSend(CHAIN, '0x' + 'ab'.repeat(32), '0x12345678', true);
+        events.push('still running');
+        throw new Error('crash after the send');
+      }),
+    ).rejects.toThrow('crash after the send');
+    expect(events).toEqual([`send graceDefault 0x${'ab'.repeat(32)}`, 'still running', 'run graceDefault 1']);
+    expect(rows('SELECT pass FROM keeper_pass_run')).toEqual([]);
   });
 });
 
