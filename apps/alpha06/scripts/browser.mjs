@@ -169,11 +169,14 @@ export async function visit(
           if (scoped) {
             if (payload.method === 'eth_chainId') return '0x61'
             if (payload.method === 'wallet_getSession') return {sessionScopes:{
-              'eip155:84532':{accounts:['eip155:84532:'+account],methods:['eth_signTypedData_v4','eth_sendTransaction']},
+              eip155:{references:['84532'],accounts:['eip155:84532:'+account],methods:['eth_signTypedData_v4','eth_sendTransaction']},
             }}
             if (payload.method === 'wallet_invokeMethod') {
               if (payload.params.scope !== 'eip155:84532') throw Error('Unexpected network')
-              payload = payload.params.request
+              const inner = payload.params.request
+              const result = await window.walletRPC(inner)
+              return {scope:payload.params.scope, result:{method:inner.method,...(result === null ?
+                {error:{code:4001,message:'User rejected request'}}:{result})}}
             } else if (['eth_signTypedData_v4','eth_sendTransaction','wallet_switchEthereumChain'].includes(payload.method))
               throw Error('Unscoped wallet action')
           }

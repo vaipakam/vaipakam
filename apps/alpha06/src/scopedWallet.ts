@@ -3,7 +3,7 @@ import { chains, type Network } from './chains.ts'
 
 type Request = { method: string; params?: unknown }
 export type Read = (request: Request) => Promise<unknown>
-type Namespace = { accounts: string[]; methods: string[]; chains?: string[] }
+type Namespace = { accounts: string[]; methods: string[]; chains?: string[]; references?: string[] }
 type Client = {
   session: { get(topic: string): { expiry: number; namespaces: Record<string, Namespace> } }
   request(args: { topic: string; chainId: string; request: Request }): Promise<unknown>
@@ -76,7 +76,9 @@ export async function scopedWallet(
       if (injected) {
         // Read existing CAIP-25 permission only. Never create or widen a session here.
         const session = (await rpc({ method: 'wallet_getSession' })) as { sessionScopes: Record<string, Namespace> }
-        if (permits(session.sessionScopes[chainId])) return
+        const specific = session.sessionScopes[chainId]
+        const shared = session.sessionScopes.eip155
+        if (specific ? permits(specific) : shared?.references?.includes(String(target)) && permits(shared)) return
       } else if (topic && client?.request && wc.session?.topic === topic && wc.signer?.client === client) {
         const session = client.session.get(topic)
         if (session.expiry > Date.now() / 1000 && permits(session.namespaces[chainId] ?? session.namespaces.eip155))
@@ -110,7 +112,20 @@ export async function scopedWallet(
       return [account]
     }
     if (reads.has(args.method)) {
-      const result = await read(args)
+      let result
+      try {
+        result = await read(args)
+      } catch (error) {
+        // A simulation revert or a missing receipt does not indicate loss of transport.
+        if (
+          (error instanceof Error &&
+            ['HttpRequestError', 'TimeoutError', 'AbortError', 'NetworkError'].includes(error.name)) ||
+          error instanceof TypeError ||
+          args.method === 'eth_chainId'
+        )
+          unavailable()
+        throw error
+      }
       check()
       if (args.method === 'eth_chainId' && Number(result) !== target) {
         unavailable()
@@ -133,7 +148,23 @@ export async function scopedWallet(
     // Never retry a signature, including after rejection or an ambiguous relay failure.
     try {
       check()
-      if (injected) return await rpc({ method: 'wallet_invokeMethod', params: { scope: chainId, request: args } })
+      if (injected) {
+        const response = (await rpc({ method: 'wallet_invokeMethod', params: { scope: chainId, request: args } })) as {
+          scope: string
+          result: { method: string; result?: string; error?: { code: number; message: string } }
+        }
+        const invalid = Error('Unexpected wallet response. Check wallet activity before retrying.')
+        if (response?.scope !== chainId || response.result?.method !== args.method) throw invalid
+        const { result, error } = response.result
+        if (error) throw Object.assign(Error(error.message), { code: error.code })
+        if (
+          typeof result !== 'string' ||
+          !/^0x(?:[a-fA-F0-9]{2})+$/.test(result) ||
+          (args.method === 'eth_sendTransaction' && result.length !== 66)
+        )
+          throw invalid
+        return result
+      }
       return await client!.request({ topic: topic!, chainId, request: args })
     } catch (error) {
       if ([-32601, 4200, 4901, 5100, 5101, 5103].includes(Number((error as { code?: number })?.code))) unavailable()

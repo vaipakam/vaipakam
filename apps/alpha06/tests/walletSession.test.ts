@@ -199,11 +199,22 @@ function multi(type: 'walletConnect' | 'injected') {
         },
       },
     },
-    async request({ method, params }: { method: string; params: { scope: string } }) {
+    async request({ method, params }: { method: string; params: { scope: string; request: { method: string } } }) {
       if (method === 'eth_chainId') return '0x61'
       if (method === 'eth_accounts') return [state.account]
       if (method === 'wallet_getSession' && type === 'injected') return { sessionScopes: { [scope]: permissions } }
-      if (method === 'wallet_invokeMethod' && type === 'injected') return sign(params.scope)
+      if (method === 'wallet_invokeMethod' && type === 'injected') {
+        prompts.push(params.scope)
+        return {
+          scope: params.scope,
+          result: {
+            method: params.request.method,
+            ...(state.error
+              ? { error: { code: state.error, message: 'Refused' } }
+              : { result: '0x' + 'ab'.repeat(32) }),
+          },
+        }
+      }
       throw Error('Unexpected unscoped request')
     },
   }
@@ -225,7 +236,7 @@ for (const type of ['injected', 'walletConnect'] as const) {
     await assert.rejects(p.request({ ...tx, params: [{ from: address, chainId: '0x61' }] }), /Unexpected/)
     await assert.rejects(p.request({ method: 'eth_signTypedData_v4', params: [address, '{"domain":{"chainId":97}}'] }))
     assert.deepEqual(prompts, [])
-    await p.request(tx)
+    assert.equal(await p.request(tx), type === 'injected' ? '0x' + 'ab'.repeat(32) : '0x1234')
     state.error = 4001
     await assert.rejects(p.request({ method: 'eth_signTypedData_v4', params: [address, '{"domain":{}}'] }))
     assert.equal(session.snapshot().status, 'ready')
@@ -275,4 +286,42 @@ test('disconnect during a scoped permission check cannot dispatch a signature', 
   await assert.rejects(pending)
   assert.deepEqual(m.prompts, [])
   assert.equal(m.session.snapshot().status, 'idle')
+})
+test('namespace permissions require the target reference and a correctly scoped invocation result', async () => {
+  for (const reference of ['97', '84532']) {
+    const m = multi('injected')
+    const original = m.raw.request.bind(m.raw)
+    m.raw.request = async (args) => {
+      if (args.method === 'wallet_getSession')
+        return { sessionScopes: { eip155: { ...m.permissions, references: [reference] } } }
+      if (args.method === 'wallet_invokeMethod')
+        return { scope: 'eip155:97', result: { method: 'eth_signTypedData_v4', result: '0xabcd' } }
+      return original(args)
+    }
+    await m.session.select(m.connection)
+    assert.equal(m.session.snapshot().status, reference === '97' ? 'switch' : 'ready')
+    if (reference === '84532')
+      await assert.rejects(
+        m.session.snapshot().provider!.request({
+          method: 'eth_signTypedData_v4',
+          params: [address, '{"domain":{}}'],
+        }),
+        /Unexpected wallet response/,
+      )
+  }
+})
+test('read transport failure restores manual switching, while a simulation revert keeps the session', async () => {
+  const m = multi('injected')
+  const session = createWalletSession(async () => async (args) => {
+    if (args.method === 'eth_chainId') return '0x14a34'
+    if (args.method === 'eth_call') throw Error('execution reverted')
+    throw Object.assign(Error('offline'), { name: 'HttpRequestError' })
+  })
+  await session.select(m.connection)
+  const p = session.snapshot().provider!
+  await assert.rejects(p.request({ method: 'eth_call', params: [{}, 'latest'] }))
+  assert.equal(session.snapshot().status, 'ready')
+  await assert.rejects(p.request({ method: 'eth_blockNumber' }))
+  assert.equal(session.snapshot().status, 'switch')
+  assert.equal(session.snapshot().provider, undefined)
 })

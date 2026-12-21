@@ -71,7 +71,8 @@ try {
                 if (method === 'wallet_getSession' && multi)
                   return {
                     sessionScopes: {
-                      ['eip155:' + id]: {
+                      [light ? 'eip155' : 'eip155:' + id]: {
+                        references: light ? [String(id)] : undefined,
                         accounts: ['eip155:' + id + ':' + address],
                         methods: ['eth_signTypedData_v4', 'eth_sendTransaction'],
                       },
