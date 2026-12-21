@@ -30,6 +30,7 @@ import type { RiskNeed } from '../risk/riskAccess';
 import type { LifTerms } from '../offers/initiationFee';
 import { balanceKey, intentTermDays, type IntentSummary } from '../offers/intents';
 import { DEFAULT_INPUT, parseAmount, parseDays, parseRateBps, type ParseError, type PostInput } from '../post/postModel';
+import type { Grouping, SignedSource, SignedState } from './signedSources';
 import { NO_STAMP_BOUND, type StampBound } from '../risk/stampBound';
 import type { OpeningStamp } from '../risk/openingStamp';
 import type { AssetClass } from '../offers/assets';
@@ -598,8 +599,39 @@ export interface BorrowNowReview {
   lendingClass: AssetClass;
   /** #4475 — the collateral's class: only priced collateral records a stamp. */
   collateralClass: AssetClass;
+  /** #4786 — the signed lender orders on the pair, as read (switch off,
+   *  unread, or the ones the preview accepted). */
+  signed: SignedState;
+  /** The signed orders this borrow fills whole, in the same transaction and
+   *  before the instant borrow; empty when it takes none. */
+  signedFills: SignedSource[];
+  /** How the loans end up grouped when `signedFills` is not empty. */
+  grouping: Grouping | null;
+  /** What the instant borrow itself sends: the terms less the signed fills'
+   *  amount and collateral (the terms themselves when there are none). */
+  instantTerms: BorrowNowTerms;
   readAt: number;
 }
+
+/** The signed fills' amount and the collateral they lock. */
+export function signedTotals(r: Pick<BorrowNowReview, 'signedFills'>): { amount: bigint; collateral: bigint } {
+  const fills = r.signedFills ?? [];
+  return { amount: fills.reduce((x, s) => x + s.amount, 0n), collateral: fills.reduce((x, s) => x + s.collateral, 0n) };
+}
+
+/** The whole borrow as this block gives it: the instant plan's figures with
+ *  the signed fills added (the plan's own fills listed as they are). Null
+ *  when the state carries no plan. */
+export function combinedPlan(r: BorrowNowReview): BorrowNowPlan | null {
+  const plan = planOf(r);
+  if (plan === null) return null;
+  const s = signedTotals(r);
+  return { fills: plan.fills, total: plan.total + s.amount, collateralLocked: plan.collateralLocked + s.collateral };
+}
+
+/** The empty plan: the instant borrow is not sent (the signed fills cover
+ *  what the borrow takes, or the instant market cannot add to them). */
+export const NO_INSTANT_PLAN: BorrowNowPlan = { fills: [], total: 0n, collateralLocked: 0n };
 
 /** The plan under review, when the state carries one. */
 export function planOf(r: BorrowNowReview): BorrowNowPlan | null {

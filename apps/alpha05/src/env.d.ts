@@ -18,6 +18,10 @@ interface ImportMetaEnv {
   /** #3761 — how the Lend form asks: `choose` shows two options with neither
    *  selected; anything else (the default) opens on the pre-selected one. */
   readonly VITE_LEND_CONSENT_FORM?: string;
+  /** #4786 — `on` offers signed lender orders as "Borrow now" sources, filled
+   *  in one batch with the instant borrow and grouped into one borrowing.
+   *  Anything else (the default) leaves them out. */
+  readonly VITE_GROUPED_BORROW?: string;
   /** #4203 — the passkey account's relays, in order: route names the RPC
    *  proxy serves, or (a testnet build without the proxy) full URLs with
    *  `{chainId}`. Empty: every passkey step is sent from an ordinary wallet. */
