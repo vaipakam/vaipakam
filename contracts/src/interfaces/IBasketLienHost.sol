@@ -25,8 +25,9 @@ interface IBasketLienHost {
     /// @notice Release what is left of the basket loan's lien and put every
     ///         leg's remaining amount (as the loan's leg record states it now)
     ///         in `to`'s vault: the borrower position holder's, after a step
-    ///         that closed the loan. Moves nothing when `to` is the stored
-    ///         borrower, whose vault already holds the legs.
+    ///         that closed the loan. When `to` is the stored borrower no
+    ///         token moves: the legs become that owner's withdrawable balance
+    ///         where they are.
     function returnBasketLegsInKind(uint256 loanId, address to) external;
 
     /// @notice Consolidate a basket loan's borrower side to `to`, the borrower

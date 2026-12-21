@@ -222,6 +222,11 @@ contract CollateralLienFacet is IBasketLienHost {
     ///      to the borrower position holder's through the vault outflow
     ///      policy (PositionHolder class, which resolves the payee from the
     ///      position token), one `BasketLegMoved` per leg with what arrived.
+    ///      When the stored borrower still holds the position the policy
+    ///      moves no token and credits the legs to that owner's withdrawable
+    ///      balance, as every same-vault holder payout does: a basket leg
+    ///      arrived purpose-bound, so releasing its lien alone would leave it
+    ///      in the vault with no claim and nothing the owner may withdraw.
     ///      The leg record is the caller's to empty. The stored borrower's
     ///      vault is resolved under the narrow move-out window, as a claim
     ///      does: the stored borrower may have been flagged since the loan
@@ -232,7 +237,6 @@ contract CollateralLienFacet is IBasketLienHost {
         if (!LibLoanCollateral.isBasket(loan)) revert NotABasketLoan(loanId);
         LibEncumbrance.releaseBasketCollateralLien(loanId);
         address from = loan.borrower;
-        if (to == from) return;
         _requireHolder(loanId, loan, to);
         LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.legs(loan);
         for (uint256 i; i < legs.length; ++i) {

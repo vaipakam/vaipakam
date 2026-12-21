@@ -22,6 +22,7 @@ import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 import {VaultCommitments} from "../src/vault/VaultCommitments.sol";
 import {VaultLedger} from "../src/vault/VaultLedger.sol";
 import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
+import {DiamondReentrancyGuard} from "../src/libraries/LibReentrancyGuard.sol";
 import {LibVaultCommitmentTypes} from "../src/vault/LibVaultCommitmentTypes.sol";
 import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
@@ -30,6 +31,7 @@ import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {CollateralLienFacet} from "../src/facets/CollateralLienFacet.sol";
 import {ConsolidationFacet} from "../src/facets/ConsolidationFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
+import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {OutflowReason} from "../src/vault/VaultOutflowTypes.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
@@ -39,13 +41,19 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 ///         the borrower's line bound per leg (#4475).
 /// @dev #4537 part B — stands in for the close-out's split step: marks a
 ///      basket loan's lien split, as that step does.
-contract BasketSplitMarkerHost {
+contract BasketSplitMarkerHost is DiamondReentrancyGuard {
     function markBasketSplitForTest(uint256 loanId) external {
         LibEncumbrance.markBasketLienSplit(loanId);
     }
 
     function releaseBasketForTest(uint256 loanId) external {
         LibEncumbrance.releaseBasketCollateralLien(loanId);
+    }
+
+    /// @dev The close-out's in-kind return, under the Diamond guard as a
+    ///      closing step runs it.
+    function returnInKindForTest(uint256 loanId, address to) external nonReentrant {
+        CollateralLienFacet(address(this)).returnBasketLegsInKind(loanId, to);
     }
 }
 
@@ -348,17 +356,48 @@ contract BasketAcceptTest is SetupTest {
         CollateralLienFacet(address(diamond)).incrementBasketLegLien(loanId, 1, 1);
     }
 
+    /// @notice The legs returned to the stored borrower, who still holds
+    ///         the position, stay in their vault and become withdrawable:
+    ///         one event per leg names the same vault on both sides.
+    function test_returnInKindToTheStoredBorrowerCreditsTheLegs() public {
+        uint256 loanId = _openBasketLoan();
+        _cutMarkerHost();
+        address vault = VaultFactoryFacet(address(diamond)).getUserVaultAddress(borrower);
+        uint256 balBefore = IERC20(legC).balanceOf(vault);
+        uint256 wBefore = VaultDepositoryFacet(address(diamond)).withdrawableNow(borrower, 0, legC, 0);
+
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit BasketLegMoved(loanId, 0, mockCollateralERC20, borrower, borrower, 1_500 ether, 1_500 ether, OutflowReason.COLLATERAL_RELEASE);
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit BasketLegMoved(loanId, 1, legC, borrower, borrower, 1_300 ether, 1_300 ether, OutflowReason.COLLATERAL_RELEASE);
+        BasketSplitMarkerHost(address(diamond)).returnInKindForTest(loanId, borrower);
+
+        assertEq(IERC20(legC).balanceOf(vault), balBefore, "no token moved");
+        assertEq(
+            VaultDepositoryFacet(address(diamond)).withdrawableNow(borrower, 0, legC, 0),
+            wBefore + 1_300 ether,
+            "the leg is the owner's to withdraw"
+        );
+        (, bool released,,) = CollateralLienFacet(address(diamond)).getBasketLien(loanId);
+        assertTrue(released, "the lien has ended");
+    }
+
     function _markSplit(uint256 loanId) internal {
+        _cutMarkerHost();
+        BasketSplitMarkerHost(address(diamond)).markBasketSplitForTest(loanId);
+    }
+
+    function _cutMarkerHost() internal {
         BasketSplitMarkerHost host = new BasketSplitMarkerHost();
-        bytes4[] memory sel = new bytes4[](2);
+        bytes4[] memory sel = new bytes4[](3);
         sel[0] = BasketSplitMarkerHost.markBasketSplitForTest.selector;
         sel[1] = BasketSplitMarkerHost.releaseBasketForTest.selector;
+        sel[2] = BasketSplitMarkerHost.returnInKindForTest.selector;
         IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](1);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(host), action: IDiamondCut.FacetCutAction.Add, functionSelectors: sel
         });
         IDiamondCut(address(diamond)).diamondCut(cuts, address(0), "");
-        BasketSplitMarkerHost(address(diamond)).markBasketSplitForTest(loanId);
     }
 
     /// @notice A split basket lien (design ruling (a)): the legs hold the
