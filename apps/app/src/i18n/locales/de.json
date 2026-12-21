@@ -5107,6 +5107,98 @@
       "rateFarBelow": "Dieser Zinssatz, {{pct}} pro Jahr, liegt weit unter dem Durchschnitt für diese Laufzeit ({{average}}). Der Kredit wird nur eröffnet, wenn Sie das akzeptieren.",
       "rateFarAck": "Ich akzeptiere diesen Zinssatz so, wie er ist.",
       "tokenDetailsFailed": "Name oder Dezimalstellen eines Tokens konnten nicht gelesen werden, daher kann ein Betrag auf dieser Seite nicht angezeigt werden. Versuchen Sie es vor dem Unterschreiben erneut."
+    },
+    "basketTopUp": {
+      "title": "Automatisches Nachschießen für diesen Korbkredit",
+      "lede": "Fällt der Gesundheitsfaktor dieses Kredits auf eine von Ihnen gewählte Stufe, verschiebt das Nachschießen Sicherheiten aus Ihrer Reserve in einen Vermögenswert des Korbs. Alles bleibt in Ihrem eigenen Vault.",
+      "loading": "Wird geladen…",
+      "unavailable": "Wir konnten die Nachschuss-Einstellungen dieses Kredits nicht lesen. Hier hat sich nichts geändert; versuchen Sie es gleich noch einmal.",
+      "factsTitle": "Stand der aktuellen Abfrage",
+      "leg": "{{amount}} im Korb",
+      "legUnpriced": "{{amount}} im Korb (ohne Preis, kann also kein Nachschießen aufnehmen)",
+      "legPriceUnread": "{{amount}} im Korb (wir konnten nicht lesen, ob es einen Preis hat)",
+      "reserveLeg": "Ihre Reserve enthält: {{symbol}}",
+      "reserveLegNone": "Ihre Reserve enthält: noch nicht gewählt",
+      "reserved": "In Ihrer Reserve: {{amount}}",
+      "levels": "Das Nachschießen beginnt bei einem Gesundheitsfaktor von {{trigger}} und füllt bis {{target}} auf",
+      "levelsNone": "Nachschießen: nicht eingestellt",
+      "runNow": "Liefe es jetzt, würde das Nachschießen {{amount}} in den Korb verschieben (Gesundheitsfaktor jetzt {{hf}}).",
+      "runNowNone": "Liefe es jetzt, würde das Nachschießen nichts verschieben: Der Kredit liegt über Ihrer Startstufe, oder nichts ist eingestellt oder reserviert.",
+      "readAt": "Gelesen bei Block {{block}}.",
+      "whoRuns": "Jeder darf das Nachschießen ausführen, sobald es fällig ist; der Keeper der Plattform tut es, wenn er in diesem Netzwerk eingeschaltet ist. Es verschiebt nur, was in Ihrer Reserve liegt, nie Ihr Wallet.",
+      "shared": "Dieser Kredit teilt seine Kreditgruppe mit anderen Krediten, daher lässt sich seine Reserve nicht für ihn allein einstellen. Verschieben Sie ihn zuerst in eine eigene Kreditgruppe.",
+      "steps": {
+        "leg": "Reserve-Vermögenswert wählen",
+        "fund": "Zur Reserve hinzufügen",
+        "arm": "Nachschuss-Stufen einstellen",
+        "clear": "Nachschießen ausschalten"
+      },
+      "closed": {
+        "notActive": "Dieser Kredit ist nicht offen, daher lässt sich nichts einstellen.",
+        "notHolder": "Nur der Inhaber der Kreditnehmerposition dieses Kredits kann sein Nachschießen einstellen.",
+        "notOwner": "Die Kreditgruppe dieses Kredits gehört einem anderen Wallet, daher kann nur dieses Wallet sein Nachschießen einstellen.",
+        "sharedBorrowing": "Dieser Kredit teilt seine Kreditgruppe mit anderen Krediten; ein Korb-Nachschießen braucht eine eigene Kreditgruppe.",
+        "reserveHeld": "Der Reserve-Vermögenswert lässt sich nur ändern, solange die Reserve leer ist. Heben Sie sie zuerst ab.",
+        "noPricedLeg": "Keiner der Vermögenswerte dieses Korbs hat einen Preis, daher kann keiner ein Nachschießen aufnehmen.",
+        "noLeg": "Wählen Sie zuerst den Reserve-Vermögenswert.",
+        "legUnpriced": "Der Reserve-Vermögenswert hat keinen Preis, daher kann er kein Nachschießen aufnehmen.",
+        "legPriceUnread": "Wir konnten nicht lesen, ob der Reserve-Vermögenswert einen Preis hat, daher ist dies aus, bis wir es können.",
+        "principalUnpriced": "Der geliehene Vermögenswert hat keinen Preis, daher hat dieser Kredit keinen Gesundheitsfaktor, der beobachtet werden kann.",
+        "principalPriceUnread": "Wir konnten nicht lesen, ob der geliehene Vermögenswert einen Preis hat, daher ist dies aus, bis wir es können.",
+        "nothingSet": "Kein Nachschießen ist eingestellt.",
+        "nothingReserved": "Nichts ist reserviert.",
+        "notBasket": "Dieser Kredit hat einen einzigen Sicherheiten-Vermögenswert; sein Nachschießen wird auf der Reserve-Karte eingestellt."
+      },
+      "pickLeg": "Welchen Vermögenswert soll Ihre Reserve enthalten?",
+      "pickLegHint": "Nur Vermögenswerte dieses Korbs mit Preis können ein Nachschießen aufnehmen. Sie können das später ändern, solange die Reserve leer ist.",
+      "reviewLeg": "Auswahl prüfen",
+      "legSaved": "Ihre Reserve enthält jetzt {{symbol}}.",
+      "legSavedUnread": "Die Auswahl ist durchgegangen, aber ihr Beleg nannte nicht, welcher Vermögenswert eingestellt wurde. Die Karte liest ihn neu.",
+      "amount": "Hinzuzufügender Betrag ({{symbol}})",
+      "reviewAdd": "Betrag prüfen",
+      "added": "{{amount}} wurde aus Ihrem Wallet in Ihre Reserve verschoben. Sie enthält jetzt {{reserved}}.",
+      "addedUnread": "Das Hinzufügen zu Ihrer Reserve ist durchgegangen, aber der Beleg nannte nicht, wie viel ankam. Prüfen Sie Ihre Reserve oben.",
+      "trigger": "Nachschießen beginnen bei Gesundheitsfaktor",
+      "target": "Auffüllen bis Gesundheitsfaktor",
+      "bounds": "Jetzt erlaubt: Start zwischen {{min}} und {{max}}; Auffüllen bis höchstens {{targetMax}}, mindestens {{margin}} über dem Start.",
+      "boundsBad": {
+        "unreadable": "Geben Sie jede Stufe als Zahl ein, etwa 1.2.",
+        "triggerLow": "Die Startstufe muss mindestens {{min}} sein.",
+        "triggerHigh": "Die Startstufe darf höchstens {{max}} sein.",
+        "marginShort": "Das Ziel muss mindestens {{margin}} über der Startstufe liegen.",
+        "targetHigh": "Das Ziel darf höchstens {{max}} sein."
+      },
+      "reviewLevels": "Stufen prüfen",
+      "levelsSaved": "Das Nachschießen beginnt jetzt bei {{trigger}} und füllt bis {{target}} auf.",
+      "levelsSavedUnread": "Die Stufen wurden eingestellt, aber der Beleg nannte sie nicht. Die Karte liest sie neu.",
+      "clear": "Nachschießen ausschalten",
+      "clearing": "Wird ausgeschaltet…",
+      "cleared": "Das Nachschießen ist aus. Ihre Reserve bleibt, wo sie ist, bis Sie sie abheben.",
+      "withdrawTitle": "Ihre Reserve",
+      "receiptLeg": {
+        "youReceive": "Jetzt nichts. Ihre Reserve für die Kreditgruppe dieses Kredits wird {{symbol}} enthalten.",
+        "youLock": "Nichts. Das ist eine Einstellung: Kein Token bewegt sich. Ist dieser Kredit in keiner Kreditgruppe, wird eine für ihn eröffnet.",
+        "youMayOwe": "Nichts.",
+        "youCanLose": "Nichts durch diesen Schritt.",
+        "fees": "Nur die Netzwerkgebühr für diese Transaktion.",
+        "whenThisEnds": "Es bleibt, bis Sie es bei leerer Reserve ändern."
+      },
+      "receiptAdd": {
+        "youReceive": "Jetzt nichts. {{amount}} wird in Ihrem Vault für das Nachschießen dieses Kredits beiseitegelegt.",
+        "youLock": "{{amount}} geht aus Ihrem Wallet in Ihren Vault, reserviert für die Kreditgruppe dieses Kredits. Es bleibt Ihres, und Sie können Ungenutztes jederzeit abheben.",
+        "youMayOwe": "Nichts weiter. Ein Nachschießen verschiebt nur, was in dieser Reserve liegt, in den Korb.",
+        "youCanLose": "Sicherheiten, die ein Nachschießen in den Korb verschiebt, sind ab dann Sicherheiten des Kredits: Sie werden mit dem Rest verkauft oder übergeben, wenn der Kredit liquidiert wird oder ausfällt.",
+        "fees": "Nur die Netzwerkgebühr und, falls nötig, eine Freigabe über genau {{amount}}.",
+        "whenThisEnds": "Bis ein Nachschießen die Reserve verwendet oder Sie sie abheben."
+      },
+      "receiptLevels": {
+        "youReceive": "Jetzt nichts.",
+        "youLock": "Jetzt nichts. Erreicht der Gesundheitsfaktor {{trigger}}, kann ein Nachschießen Sicherheiten aus der Reserve in den Korb verschieben, bis {{target}} erreicht ist oder die Reserve aufgebraucht ist.",
+        "youMayOwe": "Nichts. Ein Nachschießen greift nie auf Ihr Wallet zu.",
+        "youCanLose": "Sicherheiten, die ein Nachschießen in den Korb verschiebt, sind ab dann Sicherheiten des Kredits. Ein Nachschießen reicht womöglich nicht, um eine Liquidation zu verhindern, wenn der Preis schnell fällt.",
+        "fees": "Nur die Netzwerkgebühr für diese Transaktion.",
+        "whenThisEnds": "Bis Sie es ausschalten, der Kredit schließt oder die Kreditnehmerposition an ein anderes Wallet geht."
+      }
     }
   },
   "contractError": {
@@ -5518,6 +5610,11 @@
     "BasketBorrowingPowerExceeded": "Der Korb trägt nicht so viel Kredit: Jedes Asset zählt mit seiner eigenen Grenze, und weniger liquide Assets zählen nur bis zu einem Anteil der liquideren. Leihen Sie weniger oder fügen Sie liquidere Assets hinzu.",
     "BasketWeakestLegShareOutOfRange": "Der Anteil, mit dem weniger liquide Korb-Assets neben liquideren zählen dürfen, muss zwischen 25 % und 75 % liegen. Wählen Sie einen Wert in diesem Bereich.",
     "BasketMatchNeedsBaskets": "Hier können nur zwei Korb-Angebote zusammengeführt werden. Führen Sie ein Angebot mit einer einzigen Sicherheit über den normalen Abgleich zusammen.",
-    "NotABasketOffer": "Dieses Angebot nimmt keinen Korb von Sicherheiten-Assets an, daher gibt es keinen Korb, der vorab geprüft werden kann. Nehmen Sie es als gewöhnliches Angebot an."
+    "NotABasketOffer": "Dieses Angebot nimmt keinen Korb von Sicherheiten-Assets an, daher gibt es keinen Korb, der vorab geprüft werden kann. Nehmen Sie es als gewöhnliches Angebot an.",
+    "ReserveLegNotSet": "Legen Sie fest, welchen Sicherheiten-Vermögenswert die Reserve dieser Korb-Kreditgruppe enthält, bevor Sie das Nachschießen von Sicherheiten einstellen.",
+    "ReserveLegInvalid": "Dieser Vermögenswert gehört nicht zu den Sicherheiten des Kredits dieser Korb-Kreditgruppe, oder die Kreditgruppe ist keine Korb-Kreditgruppe.",
+    "BasketBorrowingOneLoan": "Eine Korb-Kreditgruppe mit Nachschießen von Sicherheiten enthält nur einen Kredit: Dieser Kredit stünde neben einem anderen, oder die Gruppe enthält keinen Kredit, dessen Vermögenswert benannt werden könnte.",
+    "ReserveLegInUse": "Die Sicherheiten-Reserve enthält noch Mittel. Heben Sie sie ab, bevor Sie ihr einen anderen Sicherheiten-Vermögenswert zuweisen.",
+    "BasketExitTargetUnreachable": "Der Verkauf der Korbsicherheiten kann die Gesundheit dieses Kredits nicht auf das Ziel der Anweisung bringen, daher lief die Reduzierung nicht und nichts wurde verkauft. Senken Sie das Ziel, wählen Sie die Schließung oder fügen Sie Sicherheiten hinzu."
   }
 }
