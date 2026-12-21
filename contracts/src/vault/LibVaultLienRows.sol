@@ -78,15 +78,23 @@ library LibVaultLienRows {
     ///         asset named, as a lien whose leg was drawn to zero does), 5 a class that holds no basket (only a
     ///         borrower offer's set-aside and a loan's collateral do).
     error BasketLienLegsInvalid(bytes32 key, uint8 reason);
-    /// @notice A basket lien opened while an owner's commitment waits, in this
-    ///         transaction, for the next new lien of the same class: that
-    ///         commitment names one asset, never a basket.
+    /// @notice A basket lien opened while an owner's single-asset commitment
+    ///         waits, in this transaction, for the next new lien of the same
+    ///         class: that commitment names one asset, never a basket.
     error BasketWhileHeld(bytes32 held);
+    /// @notice A basket lien opened under a held basket acceptance whose legs
+    ///         differ: `asset` and `amount` are the lien's first leg the
+    ///         acceptance does not name (both zero when the lien names fewer
+    ///         legs than the acceptance).
+    error BasketHeldMismatch(bytes32 commitment, address asset, uint256 amount);
 
     uint8 private constant LIENED = 1;
 
     /// @dev The transient slots of the one hold a vault keeps: the
-    ///      commitment, then its class, asset, token id and amount.
+    ///      commitment, then its class, asset, token id and amount, the
+    ///      signed principal and the packed rate, term and full-term flag;
+    ///      for a basket (asset, id and amount zero), the leg count at word 7
+    ///      and each leg's asset and amount from word 8.
     ///      keccak256("vaipakam.vault.commitments.held").
     bytes32 private constant HELD_SLOT = keccak256("vaipakam.vault.commitments.held");
 
@@ -128,6 +136,46 @@ library LibVaultLienRows {
             tstore(add(slot, 6), packed)
         }
         emit LienHeld(commitment, class_, asset, tokenId, amount);
+    }
+
+    /**
+     * @notice #4537 part B — {hold} for a basket acceptance: hold, for the
+     *         rest of this transaction, the legs `legs` (asset and amount;
+     *         two or three) for the next NEW basket lien of `class_` this
+     *         vault opens ({openBasket}), with the loan terms the commitment
+     *         signs. One `LienHeld` per leg. Refuses a second hold while one
+     *         waits.
+     */
+    function holdBasket(bytes32 commitment, uint8 class_, LT.Leg[] memory legs, LT.Obligation memory signed)
+        internal
+    {
+        uint256 n = legs.length;
+        if (n < LT.BASKET_MIN_LEGS || n > LT.BASKET_MAX_LEGS) revert BasketLienLegsInvalid(commitment, 1);
+        bytes32 slot = HELD_SLOT;
+        bytes32 waiting;
+        assembly {
+            waiting := tload(slot)
+        }
+        if (waiting != bytes32(0)) revert CommitmentHeldAlready(waiting);
+        uint256 p = signed.principal;
+        uint256 packed =
+            uint256(signed.rateBps) | (uint256(signed.termSecs) << 32) | (signed.fullTermMin ? uint256(1) << 64 : 0);
+        assembly {
+            tstore(slot, commitment)
+            tstore(add(slot, 1), class_)
+            tstore(add(slot, 5), p)
+            tstore(add(slot, 6), packed)
+            tstore(add(slot, 7), n)
+        }
+        for (uint256 i; i < n; ++i) {
+            address a = legs[i].asset;
+            uint256 amt = legs[i].amount;
+            assembly {
+                tstore(add(slot, add(8, mul(i, 2))), a)
+                tstore(add(slot, add(9, mul(i, 2))), amt)
+            }
+            emit LienHeld(commitment, class_, a, 0, amt);
+        }
     }
 
     /**
@@ -329,7 +377,11 @@ library LibVaultLienRows {
             h := tload(slot)
             heldClass := tload(add(slot, 1))
         }
-        if (h != bytes32(0) && heldClass == class_) revert BasketWhileHeld(h);
+        bytes32 under;
+        LT.Obligation memory signed;
+        if (h != bytes32(0) && heldClass == class_) {
+            (under, signed) = _takeHeldBasket(l, slot, h, legs);
+        }
         address[] memory assets = new address[](n);
         uint256[] memory amounts = new uint256[](n);
         uint16[] memory ltvs = new uint16[](n);
@@ -353,6 +405,69 @@ library LibVaultLienRows {
         r.openedAt = uint64(block.timestamp);
         r.stampedAt = uint64(block.timestamp);
         emit BasketLienOpened(k, class_, ref, assets, amounts, ltvs);
+        if (under != bytes32(0)) {
+            r.commitment = under;
+            emit LienCommitted(k, under);
+            if (class_ == LT.COLLATERAL) _signTerms(l, k, signed);
+        }
+    }
+
+    /// @dev The held basket acceptance `h` for the basket lien about to open
+    ///      with `legs`: refused unless the hold is a basket's, the lien names
+    ///      exactly its legs (each asset and amount, in any order) and the
+    ///      free balance covers every leg. Ends the hold, and returns the
+    ///      commitment and the loan terms it signed.
+    function _takeHeldBasket(L.Layout storage l, bytes32 slot, bytes32 h, LT.Leg[] memory legs)
+        private
+        returns (bytes32, LT.Obligation memory signed)
+    {
+        uint256 n;
+        uint256 principal;
+        uint256 packed;
+        assembly {
+            n := tload(add(slot, 7))
+            principal := tload(add(slot, 5))
+            packed := tload(add(slot, 6))
+        }
+        // A single-asset hold names one asset, never a basket.
+        if (n == 0) revert BasketWhileHeld(h);
+        address[] memory hAssets = new address[](n);
+        uint256[] memory hAmounts = new uint256[](n);
+        for (uint256 i; i < n; ++i) {
+            address a;
+            uint256 amt;
+            assembly {
+                a := tload(add(slot, add(8, mul(i, 2))))
+                amt := tload(add(slot, add(9, mul(i, 2))))
+                tstore(add(slot, add(8, mul(i, 2))), 0)
+                tstore(add(slot, add(9, mul(i, 2))), 0)
+            }
+            hAssets[i] = a;
+            hAmounts[i] = amt;
+        }
+        assembly {
+            tstore(slot, 0)
+            tstore(add(slot, 1), 0)
+            tstore(add(slot, 5), 0)
+            tstore(add(slot, 6), 0)
+            tstore(add(slot, 7), 0)
+        }
+        if (legs.length != n) revert BasketHeldMismatch(h, address(0), 0);
+        for (uint256 i; i < n; ++i) {
+            LT.Leg memory g = legs[i];
+            uint256 j;
+            while (j < n && (hAssets[j] != g.asset || hAmounts[j] != g.amount)) ++j;
+            if (j == n) revert BasketHeldMismatch(h, g.asset, g.amount);
+            uint256 free = L.freeOf(l, g.asset, 0);
+            if (free < g.amount) revert CommitmentNotFree(h, free, g.amount);
+        }
+        signed = LT.Obligation({
+            principal: principal,
+            rateBps: uint32(packed),
+            termSecs: uint32(packed >> 32),
+            fullTermMin: (packed >> 64) & 1 == 1
+        });
+        return (h, signed);
     }
 
     /// @dev One leg of the basket lien `k`, named by its asset: raise or lower

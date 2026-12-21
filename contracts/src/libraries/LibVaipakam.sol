@@ -11798,6 +11798,11 @@ library LibVaipakam {
     struct BasketLien {
         address user;
         bool released;
+        /// @dev Set once by the close-out's split: the legs now hold only
+        ///      the lender's recorded slices, waiting for their claim. Only
+        ///      the claim's hand-over may lower them; nothing else touches
+        ///      the lien.
+        bool split;
         uint256[3] amounts;
     }
 

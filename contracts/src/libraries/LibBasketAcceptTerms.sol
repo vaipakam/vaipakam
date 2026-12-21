@@ -1,23 +1,25 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
-import {SignatureChecker} from
-    "@openzeppelin/contracts/utils/cryptography/SignatureChecker.sol";
+import {LibVaultCommitmentTypes as T} from "../vault/LibVaultCommitmentTypes.sol";
 import {LibAcceptTerms} from "./LibAcceptTerms.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 
 /**
  * @title  LibBasketAcceptTerms
  * @author Vaipakam Developer Team
- * @notice The EIP-712 acceptance of a basket offer (#4537): every term a
- *         single acceptance binds ({LibAcceptTerms.AcceptTerms}), plus the
- *         basket's legs as a typed array the wallet shows one by one.
- * @dev    A separate type, never a hash of the legs folded into the single
- *         acceptance, so the wallet renders each leg (asset, amount, cap)
- *         and a single acceptance can never be replayed as a basket one or
- *         the reverse. It shares the single acceptance's domain
- *         ({LibAcceptTerms.domainSeparator}) and its nonce space
- *         ({LibAcceptTerms.consumeNonce}).
+ * @notice The acceptance of a basket offer (#4537): every term a single
+ *         acceptance binds ({LibAcceptTerms.AcceptTerms}), plus the basket's
+ *         legs, each a field the wallet shows by name.
+ * @dev    The acceptor signs it as a commitment its own vault checks
+ *         (`LibVaultCommitmentTypes.KIND_BASKET_ACCEPT`, in the vault's
+ *         domain), a kind of its own, so a single acceptance can never be
+ *         replayed as a basket one or the reverse. It shares the single
+ *         acceptance's nonce space ({LibAcceptTerms.consumeNonce}). A
+ *         borrower acceptor's vault holds the legs it signs for the loan's
+ *         basket collateral lien, which opens under the commitment only as
+ *         exactly those legs.
  *
  *         The legs are the acceptor's side of the basket:
  *         - accepting a borrower's offer (the acceptor lends): the offer's
@@ -55,50 +57,48 @@ library LibBasketAcceptTerms {
     /// @dev keccak256 of {COLLATERAL_LEG_TYPE}.
     bytes32 internal constant COLLATERAL_LEG_TYPEHASH = keccak256(bytes(COLLATERAL_LEG_TYPE));
 
-    /// @dev keccak256 of the basket acceptance's type: the primary type, then
-    ///      the referenced types in alphabetical order (EIP-712 encodeType).
-    bytes32 internal constant BASKET_ACCEPT_TERMS_TYPEHASH = keccak256(
-        abi.encodePacked(
-            "BasketAcceptTerms(AcceptTerms terms,CollateralLeg[] legs)",
-            LibAcceptTerms.ACCEPT_TERMS_TYPE,
-            COLLATERAL_LEG_TYPE
-        )
-    );
-
-    /// @notice The EIP-712 struct hash of `b`.
-    function hashStruct(BasketAcceptTerms memory b) internal pure returns (bytes32) {
+    /// @notice The acceptor's commitment terms for `b` (#4537 part B): a
+    ///         `LibVaultCommitmentTypes.KIND_BASKET_ACCEPT`, which the
+    ///         acceptor's VAULT checks in its own EIP-712 domain ("Vaipakam
+    ///         Vault"), as it does a single acceptance. The single
+    ///         acceptance's commitment terms ({LibAcceptTerms.commitmentTerms};
+    ///         every single-collateral field zero, so its header names
+    ///         nothing), then the legs in three fixed slots of asset, amount,
+    ///         cap and lowest line, an unused slot all zero.
+    function commitmentTerms(BasketAcceptTerms memory b) internal pure returns (bytes memory) {
         uint256 n = b.legs.length;
-        bytes32[] memory legHashes = new bytes32[](n);
+        if (n > T.BASKET_LEG_SLOTS) revert LibLoanCollateral.BasketLegsInvalid();
+        CollateralLeg[3] memory slots;
         for (uint256 i; i < n; ++i) {
-            CollateralLeg memory l = b.legs[i];
-            legHashes[i] = keccak256(abi.encode(COLLATERAL_LEG_TYPEHASH, l.asset, l.amount, l.capBps, l.minLineBps));
+            slots[i] = b.legs[i];
         }
-        return keccak256(
+        return bytes.concat(
+            LibAcceptTerms.commitmentTerms(b.terms),
+            abi.encode(slots[0].asset, slots[0].amount, slots[0].capBps, slots[0].minLineBps),
+            abi.encode(slots[1].asset, slots[1].amount, slots[1].capBps, slots[1].minLineBps),
+            abi.encode(slots[2].asset, slots[2].amount, slots[2].capBps, slots[2].minLineBps)
+        );
+    }
+
+    /// @notice The struct hash of the acceptor's commitment for `b`.
+    function commitmentHash(BasketAcceptTerms memory b) internal pure returns (bytes32) {
+        return T.structHash(T.KIND_BASKET_ACCEPT, commitmentTerms(b));
+    }
+
+    /// @notice The EIP-712 digest the acceptor signs for `b`, in the domain
+    ///         of its vault `vault`. For signers and tests: no facet calls it
+    ///         (the vault checks the signature itself).
+    function digestFor(BasketAcceptTerms memory b, address vault) internal view returns (bytes32) {
+        bytes32 ds = keccak256(
             abi.encode(
-                BASKET_ACCEPT_TERMS_TYPEHASH,
-                LibAcceptTerms.hashStruct(b.terms),
-                keccak256(abi.encodePacked(legHashes))
+                keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)"),
+                keccak256("Vaipakam Vault"),
+                keccak256("1"),
+                block.chainid,
+                vault
             )
         );
-    }
-
-    /// @notice The digest the acceptor signs, in the acceptance domain.
-    function digest(BasketAcceptTerms memory b) internal view returns (bytes32) {
-        return keccak256(abi.encodePacked("\x19\x01", LibAcceptTerms.domainSeparator(), hashStruct(b)));
-    }
-
-    /// @notice As {digest}, for an explicit Diamond address (tests, tooling);
-    ///         not called by any facet.
-    function digestFor(BasketAcceptTerms memory b, address verifyingContract) internal view returns (bytes32) {
-        return keccak256(
-            abi.encodePacked("\x19\x01", LibAcceptTerms.domainSeparatorFor(verifyingContract), hashStruct(b))
-        );
-    }
-
-    /// @notice Whether `b.terms.acceptor` signed `b` (an EOA signature or an
-    ///         ERC-1271 one).
-    function verify(BasketAcceptTerms memory b, bytes memory signature) internal view returns (bool) {
-        return SignatureChecker.isValidSignatureNow(b.terms.acceptor, digest(b), signature);
+        return keccak256(abi.encodePacked("\x19\x01", ds, commitmentHash(b)));
     }
 
     /// @notice The legs as the opening host reads them: each leg's cap in

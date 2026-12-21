@@ -93,6 +93,9 @@ contract BasketSaleTestHost is IBasketLienHost {
     function returnBasketLegsInKind(uint256 loanId, address to) external {
         emit InKindReturnAsked(loanId, to);
     }
+
+    /// @dev The put-back seam; no sale here leaves a leg unsold.
+    function incrementBasketLegLien(uint256, uint256, uint256) external pure {}
 }
 
 /// @title BasketSaleTest

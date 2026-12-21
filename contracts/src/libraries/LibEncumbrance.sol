@@ -1548,6 +1548,20 @@ library LibEncumbrance {
     ///         lien does not allow: a lowering larger than it holds
     ///         (`held`), or a leg the basket does not have.
     error BasketLienUnderflow(uint256 loanId, uint256 legIndex, uint256 requested, uint256 held);
+    /// @notice #4537 — a raise of leg `legIndex` of basket loan `loanId`'s
+    ///         lien where there is none to raise: no basket lien, a released
+    ///         one, or a leg the basket does not have.
+    error BasketLegNotLiened(uint256 loanId, uint256 legIndex);
+    /// @notice #4537 — a raise of leg `legIndex` by `amount` beyond what the
+    ///         lien holder's vault holds free of that asset (`free`).
+    error BasketLegNotFree(uint256 loanId, uint256 legIndex, uint256 free, uint256 amount);
+    /// @notice #4537 — a step other than the lender's claim on basket loan
+    ///         `loanId`'s lien after the close-out split it: its legs hold
+    ///         only the lender's slices, waiting for that claim.
+    error BasketLienSplit(uint256 loanId);
+    /// @notice #4537 — a split marked on basket loan `loanId`'s lien that
+    ///         has ended or never opened.
+    error BasketLienEnded(uint256 loanId);
 
     /// @notice Lock a borrower's basket offer's legs in `creator`'s vault, one
     ///         lien naming each leg with its amount, until the offer fills or
@@ -1627,6 +1641,47 @@ library LibEncumbrance {
         _unpledge(loanId, asset, LibVaipakam.AssetType.ERC20, amount);
     }
 
+    /// @notice Raise the lien on leg `legIndex` of basket loan `loanId` by
+    ///         `amount`, and that asset's pledged total with it: a part of the
+    ///         leg that left the lien for a sale no route took, already back
+    ///         in the lien holder's vault, goes back under the leg's lien.
+    ///         Refuses a raise beyond what that vault holds free of the
+    ///         asset, a leg the basket does not have, and a lien that has
+    ///         ended. Moves no token.
+    function incrementBasketLegLien(uint256 loanId, uint256 legIndex, uint256 amount) internal {
+        if (amount == 0) return;
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.BasketLien storage b = s.loanBasketLien[loanId];
+        LibVaipakam.BasketLeg[] storage legs = s.loanBasketLegs[loanId];
+        if (b.released || b.user == address(0) || legIndex >= legs.length) {
+            revert BasketLegNotLiened(loanId, legIndex);
+        }
+        if (b.split) revert BasketLienSplit(loanId);
+        address asset = legs[legIndex].asset;
+        (uint256 tracked, uint256 liened, uint256 held) = LibVaultLedger.figures(b.user, asset, 0);
+        uint256 taken = liened + held;
+        uint256 free = tracked > taken ? tracked - taken : 0;
+        if (free < amount) revert BasketLegNotFree(loanId, legIndex, free, amount);
+        b.amounts[legIndex] += amount;
+        _row(b.user, LibVaultLienTypes.COLLATERAL, loanId, asset, 0, amount, true);
+        _pledge(loanId, asset, LibVaipakam.AssetType.ERC20, amount);
+    }
+
+    /// @notice Mark basket loan `loanId`'s lien split: the close-out's split
+    ///         has left its legs holding only the lender's recorded slices,
+    ///         which wait in the borrower's vault, under the lien, for the
+    ///         lender's claim. From then on only that claim's hand-over
+    ///         ({decrementBasketLegLien}, never past a leg's record) touches
+    ///         the lien, and {releaseBasketCollateralLien} ends it once every
+    ///         leg is zero; every other step refuses `BasketLienSplit`.
+    ///         Refuses a lien that has ended and a second mark.
+    function markBasketLienSplit(uint256 loanId) internal {
+        LibVaipakam.BasketLien storage b = LibVaipakam.storageSlot().loanBasketLien[loanId];
+        if (b.released || b.user == address(0)) revert BasketLienEnded(loanId);
+        if (b.split) revert BasketLienSplit(loanId);
+        b.split = true;
+    }
+
     /// @notice Release what is left of basket loan `loanId`'s lien, every leg
     ///         and its pledged total. Idempotent: a released or absent lien is
     ///         a no-op.
@@ -1635,6 +1690,8 @@ library LibEncumbrance {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.BasketLien storage b = s.loanBasketLien[loanId];
         if (b.released || b.user == address(0)) return address(0);
+        // A split lien ends only once the claim has handed every slice over.
+        if (b.split && (b.amounts[0] | b.amounts[1] | b.amounts[2]) != 0) revert BasketLienSplit(loanId);
         user = b.user;
         LibVaipakam.BasketLeg[] storage legs = s.loanBasketLegs[loanId];
         for (uint256 i; i < legs.length; ++i) {
@@ -1657,6 +1714,7 @@ library LibEncumbrance {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.BasketLien storage b = s.loanBasketLien[loanId];
         if (b.released || b.user == address(0) || b.user == newUser) return address(0);
+        if (b.split) revert BasketLienSplit(loanId);
         from = b.user;
         LibVaipakam.BasketLeg[] storage legs = s.loanBasketLegs[loanId];
         uint256 n = legs.length;

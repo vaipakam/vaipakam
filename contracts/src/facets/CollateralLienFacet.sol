@@ -185,6 +185,35 @@ contract CollateralLienFacet is IBasketLienHost {
         LibEncumbrance.decrementBasketLegLien(loanId, legIndex, amount);
     }
 
+    /// @notice Basket loan `loanId`'s lien as the Diamond records it: the
+    ///         vault owner whose legs it holds, whether it has ended, whether
+    ///         the close-out has split it, and what it holds of each leg in
+    ///         the basket's leg order (unused slots zero). Once split, what
+    ///         it holds is the lender side's, waiting in that vault for the
+    ///         lender's claim, never the borrower's collateral.
+    function getBasketLien(uint256 loanId)
+        external
+        view
+        returns (address user, bool released, bool split, uint256[3] memory amounts)
+    {
+        LibVaipakam.BasketLien storage b = LibVaipakam.storageSlot().loanBasketLien[loanId];
+        return (b.user, b.released, b.split, b.amounts);
+    }
+
+    /// @inheritdoc IBasketLienHost
+    /// @dev See {LibEncumbrance.incrementBasketLegLien}: the leg's lien and
+    ///      its asset's pledged total rise by `amount`, only as far as the
+    ///      lien holder's vault holds that asset free; the caller returns the
+    ///      tokens to that vault first and states that movement itself.
+    function incrementBasketLegLien(uint256 loanId, uint256 legIndex, uint256 amount)
+        external
+        override
+        onlyDiamondInternal
+    {
+        if (!LibLoanCollateral.isBasket(LibVaipakam.storageSlot().loans[loanId])) revert NotABasketLoan(loanId);
+        LibEncumbrance.incrementBasketLegLien(loanId, legIndex, amount);
+    }
+
     /// @inheritdoc IBasketLienHost
     /// @dev The lien is released first, so each leg is free when it leaves.
     ///      Each leg's remaining amount goes from the stored borrower's vault
@@ -256,6 +285,9 @@ contract CollateralLienFacet is IBasketLienHost {
         if (st != LibVaipakam.LoanStatus.Active && st != LibVaipakam.LoanStatus.FallbackPending) {
             revert BasketLoanNotOpen(loanId, uint8(st));
         }
+        // A split lien holds the lender's waiting slices: it never moves
+        // with the borrower position.
+        if (s.loanBasketLien[loanId].split) revert LibEncumbrance.BasketLienSplit(loanId);
         address from = loan.borrower;
         if (to == from) return;
         _requireHolder(loanId, loan, to);

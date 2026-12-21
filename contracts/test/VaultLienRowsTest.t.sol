@@ -672,6 +672,183 @@ contract VaultLienRowsTest is RepayFacetTest {
         );
         this.heldThenOpenBasket();
     }
+
+    // ── #4537 part B: a basket acceptance held in the vault ─────────────
+
+    /// @dev Free balances for both legs of {_legs2}.
+    function _seedFreeBasket() internal {
+        VaipakamVaultImplementation v = _vaultOf(borrower);
+        ERC20Mock(mockCollateralERC20).mint(address(v), 500);
+        ERC20Mock(mockERC20).mint(address(v), 300);
+        vm.startPrank(address(diamond));
+        v.ledger(abi.encodeCall(VaultLedger.adjust, (uint8(0), mockCollateralERC20, uint256(0), uint256(500), true)));
+        v.ledger(abi.encodeCall(VaultLedger.adjust, (uint8(0), mockERC20, uint256(0), uint256(300), true)));
+        vm.stopPrank();
+    }
+
+    /// @dev A `BasketAccept` whose acceptor borrows (offer type 0, ERC-20
+    ///      loan), signing principal 1000 at 500 bps over 30 days, holding
+    ///      `a` and `b` (amounts `x`, `y`).
+    function _basketAcceptTerms(address a, uint256 x, address b, uint256 y) internal view returns (bytes memory t) {
+        bytes memory accept = new bytes(T.ACCEPT_FIELDS * 32);
+        // Accept field words after the header: amount 5, rate 7, days 8.
+        assembly {
+            let base := add(accept, 0x20)
+            mstore(add(base, mul(5, 0x20)), 1000)
+            mstore(add(base, mul(7, 0x20)), 500)
+            mstore(add(base, mul(8, 0x20)), 30)
+        }
+        t = abi.encodePacked(
+            abi.encode(uint256(9), block.timestamp + 1 days, address(0), uint256(0), uint256(0)),
+            accept,
+            abi.encode(a, x, uint256(0), uint256(0)),
+            abi.encode(b, y, uint256(0), uint256(0)),
+            abi.encode(address(0), uint256(0), uint256(0), uint256(0))
+        );
+    }
+
+    /// @dev One top-level call: the owner's basket acceptance is held, then
+    ///      the Diamond opens the loan's basket lien with `g`.
+    function heldBasketThenOpen(bytes memory t, LT.Leg[] memory g) external {
+        VaipakamVaultImplementation v = _vaultOf(borrower);
+        vm.prank(borrower);
+        VaultCommitments(address(v)).authorize(T.structHash(T.KIND_BASKET_ACCEPT, t));
+        vm.prank(address(diamond));
+        VaultCommitments(address(v)).openCommitted(T.KIND_BASKET_ACCEPT, t, LT.NONE, 0, T.PROOF_CALL, "");
+        _openBasket(LT.COLLATERAL, 42, g);
+    }
+
+    /// @notice The basket lien opens under the held acceptance, legs in any
+    ///         order, and records the loan terms it signed.
+    function test_basketAccept_heldLegsOpenTheLienUnderIt() public {
+        _seedFreeBasket();
+        bytes memory t = _basketAcceptTerms(mockERC20, 300, mockCollateralERC20, 500);
+        bytes32 h = T.structHash(T.KIND_BASKET_ACCEPT, t);
+        address vault = address(_vaultOf(borrower));
+        vm.expectEmit(true, false, false, true, vault);
+        emit LibVaultLienRows.LienHeld(h, LT.COLLATERAL, mockERC20, 0, 300);
+        vm.expectEmit(true, false, false, true, vault);
+        emit LibVaultLienRows.LienHeld(h, LT.COLLATERAL, mockCollateralERC20, 0, 500);
+        this.heldBasketThenOpen(t, _legs2());
+        LT.Lien memory r = _row(borrower, LT.COLLATERAL, 42);
+        assertEq(r.commitment, h, "the lien stands under the acceptance");
+        assertEq(r.termsFrom, LT.TERMS_SIGNED, "with the terms its owner signed");
+        assertEq(r.principalOwed, 1000);
+        assertEq(r.highestRateBps, 500);
+        assertEq(r.termSecs, 30 days);
+        assertEq(_liened(borrower, mockCollateralERC20), 500);
+        assertEq(_liened(borrower, mockERC20), 300);
+    }
+
+    /// @notice A basket lien naming other amounts than the acceptance holds
+    ///         is refused.
+    function test_basketAccept_lienOtherThanHeldRefused() public {
+        _seedFreeBasket();
+        bytes memory t = _basketAcceptTerms(mockCollateralERC20, 500, mockERC20, 299);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibVaultLienRows.BasketHeldMismatch.selector,
+                T.structHash(T.KIND_BASKET_ACCEPT, t),
+                mockERC20,
+                uint256(300)
+            )
+        );
+        this.heldBasketThenOpen(t, _legs2());
+    }
+
+    /// @notice A held leg the free balance does not cover is refused.
+    function test_basketAccept_legNotFreeRefused() public {
+        _seedFree(); // 1500 of the first asset, none of the second
+        bytes memory t = _basketAcceptTerms(mockCollateralERC20, 500, mockERC20, 300);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibVaultLienRows.CommitmentNotFree.selector,
+                T.structHash(T.KIND_BASKET_ACCEPT, t),
+                uint256(0),
+                uint256(300)
+            )
+        );
+        this.heldBasketThenOpen(t, _legs2());
+    }
+
+    /// @dev One top-level call: a held basket acceptance, then a single
+    ///      collateral lien.
+    function heldBasketThenSingle(bytes memory t) external {
+        VaipakamVaultImplementation v = _vaultOf(borrower);
+        vm.prank(borrower);
+        VaultCommitments(address(v)).authorize(T.structHash(T.KIND_BASKET_ACCEPT, t));
+        vm.startPrank(address(diamond));
+        VaultCommitments(address(v)).openCommitted(T.KIND_BASKET_ACCEPT, t, LT.NONE, 0, T.PROOF_CALL, "");
+        v.ledger(abi.encodeCall(VaultLedger.lienAdjust, (LT.COLLATERAL, 42, mockCollateralERC20, 0, 500, true)));
+        vm.stopPrank();
+    }
+
+    /// @notice A held basket never opens a single-asset collateral lien.
+    function test_basketAccept_heldBasketRefusesASingleLien() public {
+        _seedFreeBasket();
+        bytes memory t = _basketAcceptTerms(mockCollateralERC20, 500, mockERC20, 300);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibVaultLienRows.CommitmentHeldMismatch.selector,
+                T.structHash(T.KIND_BASKET_ACCEPT, t),
+                address(0),
+                uint256(0),
+                uint256(0)
+            )
+        );
+        this.heldBasketThenSingle(t);
+    }
+
+    /// @notice A lender acceptor's basket acceptance holds nothing, and a
+    ///         used slot after an empty one is malformed.
+    function test_basketAccept_lenderHoldsNothingAndGapsRefused() public {
+        bytes memory t = _basketAcceptTerms(mockCollateralERC20, 500, mockERC20, 300);
+        // offerType word (7) = 1: a borrower's offer, so the acceptor lends.
+        assembly {
+            mstore(add(add(t, 0x20), mul(7, 0x20)), 1)
+        }
+        vm.recordLogs();
+        this.authorizeAndOpen(t);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        for (uint256 i; i < logs.length; ++i) {
+            assertTrue(logs[i].topics[0] != LibVaultLienRows.LienHeld.selector, "a lender holds nothing");
+        }
+
+        bytes memory gap = abi.encodePacked(
+            abi.encode(uint256(10), block.timestamp + 1 days, address(0), uint256(0), uint256(0)),
+            new bytes(T.ACCEPT_FIELDS * 32),
+            abi.encode(mockCollateralERC20, uint256(500), uint256(0), uint256(0)),
+            abi.encode(address(0), uint256(0), uint256(0), uint256(0)),
+            abi.encode(mockERC20, uint256(300), uint256(0), uint256(0))
+        );
+        vm.expectRevert(
+            abi.encodeWithSelector(T.CommitmentTermsMalformed.selector, T.KIND_BASKET_ACCEPT, gap.length)
+        );
+        this.authorizeAndOpen(gap);
+    }
+
+    /// @dev One top-level call: the owner authorizes a basket acceptance in
+    ///      its vault, and the Diamond uses it.
+    function authorizeAndOpen(bytes memory t) external {
+        VaipakamVaultImplementation v = _vaultOf(borrower);
+        vm.prank(borrower);
+        VaultCommitments(address(v)).authorize(T.structHash(T.KIND_BASKET_ACCEPT, t));
+        vm.prank(address(diamond));
+        VaultCommitments(address(v)).openCommitted(T.KIND_BASKET_ACCEPT, t, LT.NONE, 0, T.PROOF_CALL, "");
+    }
+
+    /// @notice A basket acceptance is never proven by a Permit2 pull.
+    function test_basketAccept_permitProofRefused() public {
+        VaipakamVaultImplementation v = _vaultOf(borrower);
+        bytes memory t = _basketAcceptTerms(mockCollateralERC20, 500, mockERC20, 300);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                VaultCommitments.CommitmentNotProven.selector, T.structHash(T.KIND_BASKET_ACCEPT, t), T.PROOF_PERMIT
+            )
+        );
+        vm.prank(address(diamond));
+        VaultCommitments(address(v)).openCommitted(T.KIND_BASKET_ACCEPT, t, LT.NONE, 0, T.PROOF_PERMIT, hex"00");
+    }
 }
 
 /**

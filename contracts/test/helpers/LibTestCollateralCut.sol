@@ -46,7 +46,7 @@ library LibTestCollateralCut {
     }
 
     function lienSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](11);
+        s = new bytes4[](13);
         s[0] = CollateralLienFacet.releaseCollateralLien.selector;
         s[1] = CollateralLienFacet.decrementCollateralLien.selector;
         s[2] = CollateralLienFacet.incrementCollateralLien.selector;
@@ -58,6 +58,8 @@ library LibTestCollateralCut {
         s[8] = CollateralLienFacet.decrementBasketLegLien.selector; // #4537 part B
         s[9] = CollateralLienFacet.returnBasketLegsInKind.selector; // #4537 part B
         s[10] = CollateralLienFacet.consolidateBasketLegs.selector; // #4537 part B
+        s[11] = CollateralLienFacet.incrementBasketLegLien.selector; // #4537 part B
+        s[12] = CollateralLienFacet.getBasketLien.selector; // #4537 part B
     }
 
     /// @notice `cuts` with both collateral hosts appended.

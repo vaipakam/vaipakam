@@ -2048,10 +2048,6 @@
       "internal": true,
       "message": "The basket loan's collateral could not be opened. This is a platform fault; please retry later."
     },
-    "BasketAcceptSignatureInvalid": {
-      "actor": "user",
-      "message": "The signature on this basket acceptance does not match the account accepting it. Sign the acceptance again from the account that is accepting the offer."
-    },
     "BasketOfferNeedsBasketAccept": {
       "actor": "user",
       "message": "This offer is backed by a basket of collateral assets, so it is accepted on the basket screen, where each asset is shown and signed. Use that screen to accept it."
@@ -2095,9 +2091,34 @@
       "message": "Something went wrong inside the platform: a vault refused to open a basket's lien while a single-asset commitment of the same kind was waiting to be used. Nothing was changed.",
       "internal": true
     },
+    "BasketHeldMismatch": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a vault refused to open a basket loan's lien because its assets were not exactly the ones the acceptance set aside. Nothing was changed.",
+      "internal": true
+    },
     "BasketLienUnderflow": {
       "actor": "nobody",
       "message": "Something went wrong inside the platform: a step tried to lower one asset of a basket loan's lien by more than the lien holds on it. Nothing was changed.",
+      "internal": true
+    },
+    "BasketLegNotLiened": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a step tried to put part of a basket loan's collateral back under a lien that has ended or does not name that asset. Nothing was changed.",
+      "internal": true
+    },
+    "BasketLegNotFree": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a step tried to put part of a basket loan's collateral back under its lien before that amount was back and free in the borrower's vault. Nothing was changed.",
+      "internal": true
+    },
+    "BasketLienSplit": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a step tried to change a basket loan's collateral after the close-out had divided it, when only the lender's claim may move what is left. Nothing was changed.",
+      "internal": true
+    },
+    "BasketLienEnded": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a step tried to mark a basket loan's collateral as divided after its lien had ended. Nothing was changed.",
       "internal": true
     },
     "BasketLoanNotOpen": {

@@ -19,6 +19,11 @@ import {LibAcceptTerms} from "../src/libraries/LibAcceptTerms.sol";
 import {LibBasketAcceptTerms} from "../src/libraries/LibBasketAcceptTerms.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
+import {VaultCommitments} from "../src/vault/VaultCommitments.sol";
+import {VaultLedger} from "../src/vault/VaultLedger.sol";
+import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
+import {LibVaultCommitmentTypes} from "../src/vault/LibVaultCommitmentTypes.sol";
+import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {FeeOnTransferERC20Mock} from "./mocks/FeeOnTransferERC20Mock.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
@@ -32,6 +37,18 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 /// @notice #4537 A3b — accepting a basket offer: the typed signed legs, the
 ///         route refusal by name, the opening through part A2's rule, and
 ///         the borrower's line bound per leg (#4475).
+/// @dev #4537 part B — stands in for the close-out's split step: marks a
+///      basket loan's lien split, as that step does.
+contract BasketSplitMarkerHost {
+    function markBasketSplitForTest(uint256 loanId) external {
+        LibEncumbrance.markBasketLienSplit(loanId);
+    }
+
+    function releaseBasketForTest(uint256 loanId) external {
+        LibEncumbrance.releaseBasketCollateralLien(loanId);
+    }
+}
+
 contract BasketAcceptTest is SetupTest {
     address internal legB;
     address internal legC;
@@ -109,7 +126,8 @@ contract BasketAcceptTest is SetupTest {
     }
 
     function _sign(LibBasketAcceptTerms.BasketAcceptTerms memory b, uint256 pk) internal view returns (bytes memory) {
-        (uint8 v, bytes32 r, bytes32 s) = vm.sign(pk, LibBasketAcceptTerms.digestFor(b, address(diamond)));
+        (uint8 v, bytes32 r, bytes32 s) =
+            vm.sign(pk, LibBasketAcceptTerms.digestFor(b, LibAcceptTestSigner.vaultOf(address(diamond), b.terms.acceptor)));
         return abi.encodePacked(r, s, v);
     }
 
@@ -127,6 +145,36 @@ contract BasketAcceptTest is SetupTest {
         vm.prank(borrower);
         uint256 loanId = BasketAcceptFacet(address(diamond)).acceptBasketOffer(offerId, b, sig);
         _assertLoanLien(loanId);
+        // #4537 part B: the lien opened under the borrower's own basket
+        // acceptance, checked and held by its vault, with the terms it signed.
+        LT.Lien memory r = LibTestBasketLien.row(address(diamond), borrower, LT.COLLATERAL, loanId);
+        assertEq(r.commitment, LibBasketAcceptTerms.commitmentHash(b), "the lien stands under the acceptance");
+        assertEq(r.termsFrom, LT.TERMS_SIGNED, "with the loan terms the borrower signed");
+        assertEq(r.principalOwed, b.terms.amount);
+    }
+
+    /// @notice A smart account authorizes its basket acceptance in its own
+    ///         vault in the same transaction and accepts with no signature.
+    function test_basketAcceptProvenByTheVaultCallWithNoSignature() public {
+        uint256 offerId = _postLender();
+        LibBasketAcceptTerms.BasketAcceptTerms memory b = _basket(offerId, _twoLegs());
+        uint256 loanId = this.authorizeThenAccept(offerId, b);
+        assertEq(
+            LibTestBasketLien.row(address(diamond), borrower, LT.COLLATERAL, loanId).commitment,
+            LibBasketAcceptTerms.commitmentHash(b)
+        );
+    }
+
+    /// @dev One top-level call, so the vault's authorization lives through it.
+    function authorizeThenAccept(uint256 offerId, LibBasketAcceptTerms.BasketAcceptTerms memory b)
+        external
+        returns (uint256)
+    {
+        address vault = LibAcceptTestSigner.vaultOf(address(diamond), borrower);
+        vm.prank(borrower);
+        VaultCommitments(vault).authorize(LibBasketAcceptTerms.commitmentHash(b));
+        vm.prank(borrower);
+        return BasketAcceptFacet(address(diamond)).acceptBasketOffer(offerId, b, "");
     }
 
     // ── Risk access per leg (Codex #4563) ────────────────────────────────
@@ -267,6 +315,96 @@ contract BasketAcceptTest is SetupTest {
         CollateralLienFacet(address(diamond)).consolidateBasketLegs(999, borrower);
     }
 
+    /// @notice A leg drawn off its lien for a sale no route took goes back
+    ///         under it, only as far as the borrower's vault holds it free.
+    function test_incrementBasketLegLienPutsALegBack() public {
+        uint256 loanId = _openBasketLoan();
+        vm.startPrank(address(diamond));
+        CollateralLienFacet(address(diamond)).decrementBasketLegLien(loanId, 1, 100 ether);
+        assertEq(LibTestBasketLien.loanLegs(address(diamond), borrower, loanId)[1].amount, 1_200 ether);
+        CollateralLienFacet(address(diamond)).incrementBasketLegLien(loanId, 1, 100 ether);
+        vm.stopPrank();
+        assertEq(LibTestBasketLien.loanLegs(address(diamond), borrower, loanId)[1].amount, 1_300 ether, "back under");
+
+        address vault = LibAcceptTestSigner.vaultOf(address(diamond), borrower);
+        (uint256 tracked, uint256 liened, uint256 held) = abi.decode(
+            VaipakamVaultImplementation(payable(vault)).ledger(abi.encodeCall(VaultLedger.figures, (legC, uint256(0)))),
+            (uint256, uint256, uint256)
+        );
+        uint256 free = tracked - liened - held;
+        vm.prank(address(diamond));
+        vm.expectRevert(
+            abi.encodeWithSelector(LibEncumbrance.BasketLegNotFree.selector, loanId, uint256(1), free, free + 1)
+        );
+        CollateralLienFacet(address(diamond)).incrementBasketLegLien(loanId, 1, free + 1);
+
+        vm.prank(address(diamond));
+        vm.expectRevert(abi.encodeWithSelector(LibEncumbrance.BasketLegNotLiened.selector, loanId, uint256(3)));
+        CollateralLienFacet(address(diamond)).incrementBasketLegLien(loanId, 3, 1);
+        vm.prank(address(diamond));
+        vm.expectRevert(abi.encodeWithSelector(CollateralLienFacet.NotABasketLoan.selector, uint256(999)));
+        CollateralLienFacet(address(diamond)).incrementBasketLegLien(999, 0, 1);
+        vm.expectRevert(CollateralLienFacet.OnlyDiamondInternal.selector);
+        CollateralLienFacet(address(diamond)).incrementBasketLegLien(loanId, 1, 1);
+    }
+
+    function _markSplit(uint256 loanId) internal {
+        BasketSplitMarkerHost host = new BasketSplitMarkerHost();
+        bytes4[] memory sel = new bytes4[](2);
+        sel[0] = BasketSplitMarkerHost.markBasketSplitForTest.selector;
+        sel[1] = BasketSplitMarkerHost.releaseBasketForTest.selector;
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](1);
+        cuts[0] = IDiamondCut.FacetCut({
+            facetAddress: address(host), action: IDiamondCut.FacetCutAction.Add, functionSelectors: sel
+        });
+        IDiamondCut(address(diamond)).diamondCut(cuts, address(0), "");
+        BasketSplitMarkerHost(address(diamond)).markBasketSplitForTest(loanId);
+    }
+
+    /// @notice A split basket lien (design ruling (a)): the legs hold the
+    ///         lender's waiting slices; only the claim's hand-over lowers
+    ///         them, never past the record; every other step refuses.
+    function test_splitBasketLienAllowsOnlyTheClaimHandOver() public {
+        uint256 loanId = _openBasketLoan();
+        _markSplit(loanId);
+        (address user,, bool split, uint256[3] memory amounts) =
+            CollateralLienFacet(address(diamond)).getBasketLien(loanId);
+        assertEq(user, borrower);
+        assertTrue(split, "the view states the split");
+        assertEq(amounts[1], 1_300 ether);
+
+        vm.startPrank(address(diamond));
+        CollateralLienFacet(address(diamond)).decrementBasketLegLien(loanId, 1, 300 ether);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibEncumbrance.BasketLienUnderflow.selector, loanId, uint256(1), 1_000 ether + 1, 1_000 ether
+            )
+        );
+        CollateralLienFacet(address(diamond)).decrementBasketLegLien(loanId, 1, 1_000 ether + 1);
+        vm.expectRevert(abi.encodeWithSelector(LibEncumbrance.BasketLienSplit.selector, loanId));
+        CollateralLienFacet(address(diamond)).incrementBasketLegLien(loanId, 1, 1);
+        vm.expectRevert(abi.encodeWithSelector(LibEncumbrance.BasketLienSplit.selector, loanId));
+        CollateralLienFacet(address(diamond)).returnBasketLegsInKind(loanId, makeAddr("holder"));
+        vm.expectRevert(abi.encodeWithSelector(LibEncumbrance.BasketLienSplit.selector, loanId));
+        CollateralLienFacet(address(diamond)).consolidateBasketLegs(loanId, makeAddr("holder"));
+        vm.stopPrank();
+        vm.expectRevert(abi.encodeWithSelector(LibEncumbrance.BasketLienSplit.selector, loanId));
+        BasketSplitMarkerHost(address(diamond)).markBasketSplitForTest(loanId);
+        vm.expectRevert(abi.encodeWithSelector(LibEncumbrance.BasketLienEnded.selector, uint256(999)));
+        BasketSplitMarkerHost(address(diamond)).markBasketSplitForTest(999);
+
+        // The lien ends only once every slice has been handed over.
+        vm.expectRevert(abi.encodeWithSelector(LibEncumbrance.BasketLienSplit.selector, loanId));
+        BasketSplitMarkerHost(address(diamond)).releaseBasketForTest(loanId);
+        vm.startPrank(address(diamond));
+        CollateralLienFacet(address(diamond)).decrementBasketLegLien(loanId, 0, 1_500 ether);
+        CollateralLienFacet(address(diamond)).decrementBasketLegLien(loanId, 1, 1_000 ether);
+        vm.stopPrank();
+        BasketSplitMarkerHost(address(diamond)).releaseBasketForTest(loanId);
+        (, bool released,,) = CollateralLienFacet(address(diamond)).getBasketLien(loanId);
+        assertTrue(released, "the emptied split lien has ended");
+    }
+
     /// @notice The leg read the gate asks is Diamond-only.
     function test_basketLegAssetsIsDiamondOnly() public {
         vm.expectRevert(IVaipakamErrors.UnauthorizedCrossFacetCall.selector);
@@ -349,19 +487,31 @@ contract BasketAcceptTest is SetupTest {
         LibBasketAcceptTerms.BasketAcceptTerms memory b = _basket(offerId, legs);
         bytes memory sig = _sign(b, borrowerPk);
         vm.prank(borrower);
-        vm.expectRevert(abi.encodeWithSelector(BasketLoanFacet.BasketLegNotOffered.selector, legC));
+        // The borrower's vault refuses the acceptance first: a leg it would
+        // hold with no amount is malformed (#4537 part B).
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibVaultCommitmentTypes.CommitmentTermsMalformed.selector,
+                LibVaultCommitmentTypes.KIND_BASKET_ACCEPT,
+                uint256(1664)
+            )
+        );
         BasketAcceptFacet(address(diamond)).acceptBasketOffer(offerId, b, sig);
     }
 
     /// @notice The legs are signed: legs changed after signing fail the
-    ///         signature.
+    ///         acceptor's vault's check of the commitment.
     function test_legsChangedAfterSigningRefused() public {
         uint256 offerId = _postLender();
         LibBasketAcceptTerms.BasketAcceptTerms memory b = _basket(offerId, _twoLegs());
         bytes memory sig = _sign(b, borrowerPk);
         b.legs[0].amount = 1 ether;
         vm.prank(borrower);
-        vm.expectRevert(IVaipakamErrors.BasketAcceptSignatureInvalid.selector);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                VaultCommitments.CommitmentNotProven.selector, LibBasketAcceptTerms.commitmentHash(b), uint8(1)
+            )
+        );
         BasketAcceptFacet(address(diamond)).acceptBasketOffer(offerId, b, sig);
     }
 
@@ -372,7 +522,11 @@ contract BasketAcceptTest is SetupTest {
         LibBasketAcceptTerms.BasketAcceptTerms memory b = _basket(offerId, _twoLegs());
         bytes memory sig = LibAcceptTestSigner.sign(address(diamond), b.terms, borrowerPk);
         vm.prank(borrower);
-        vm.expectRevert(IVaipakamErrors.BasketAcceptSignatureInvalid.selector);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                VaultCommitments.CommitmentNotProven.selector, LibBasketAcceptTerms.commitmentHash(b), uint8(1)
+            )
+        );
         BasketAcceptFacet(address(diamond)).acceptBasketOffer(offerId, b, sig);
     }
 

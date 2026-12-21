@@ -21,6 +21,7 @@ import {LibSignedOffer} from "../src/libraries/LibSignedOffer.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 
 /// @notice #4537 A3c — a lender's signed basket offer: its own EIP-712 type
 ///         (the signed offer plus a typed `CollateralLeg[]`), filled whole by
@@ -162,7 +163,9 @@ contract BasketSignedOfferTest is SetupTest {
     }
 
     function _signBasket(LibBasketAcceptTerms.BasketAcceptTerms memory b) internal view returns (bytes memory) {
-        (uint8 v, bytes32 r, bytes32 s) = vm.sign(borrowerPk, LibBasketAcceptTerms.digestFor(b, address(diamond)));
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(
+            borrowerPk, LibBasketAcceptTerms.digestFor(b, LibAcceptTestSigner.vaultOf(address(diamond), b.terms.acceptor))
+        );
         return abi.encodePacked(r, s, v);
     }
 

@@ -134,12 +134,12 @@ contract OfferAcceptTermsFacet is IVaipakamErrors {
     }
 
     /// @notice Diamond-internal: {verifyAndBindAccept} for a basket offer
-    ///         (#4537). Verifies the acceptor's EIP-712 `BasketAcceptTerms`
-    ///         signature (the single acceptance's terms plus the typed legs,
-    ///         {LibBasketAcceptTerms}), spends its nonce from the same nonce
+    ///         (#4537). Spends the acceptance's nonce from the same nonce
     ///         space, binds every term the single acceptance binds against
-    ///         the stored offer, with every single-collateral field zero, and
-    ///         injects the same acknowledgements. The legs themselves are
+    ///         the stored offer, with every single-collateral field zero, has
+    ///         the acceptor's vault check its `BasketAccept` commitment (the
+    ///         single acceptance's terms plus the legs,
+    ///         {LibBasketAcceptTerms}) and injects the same acknowledgements. The legs themselves are
     ///         checked against the offer's leg record when the loan opens
     ///         ({BasketLoanFacet}); the basket entry stages exactly the legs
     ///         signed here.
@@ -147,7 +147,10 @@ contract OfferAcceptTermsFacet is IVaipakamErrors {
     /// @param offerKey  keccak256(abi.encode(offerId)) for a posted offer; the
     ///                  basket order hash for a signed basket order.
     /// @param basket    The acceptor's signed basket acceptance.
-    /// @param signature ECDSA / ERC-1271 signature over `basket`.
+    /// @param signature The acceptor's signature of the commitment in its
+    ///                  vault's domain (ECDSA or ERC-1271); empty when it
+    ///                  authorized the commitment in its vault this
+    ///                  transaction.
     /// @param acceptor  The caller of the basket entry (the funds-mover).
     function verifyAndBindBasketAccept(
         uint256 offerId,
@@ -172,8 +175,20 @@ contract OfferAcceptTermsFacet is IVaipakamErrors {
                 || (uint256(t.minLiquidationLtvBps) | t.maxLiqDiscountBps) != 0
         ) revert OfferTermsMismatch(5);
         _openAccept(t, acceptor);
-        if (!LibBasketAcceptTerms.verify(basket, signature)) revert BasketAcceptSignatureInvalid();
         _bindTermsToOffer(offerId, offerKey, t, LibVaipakam.storageSlot(), true);
+        // The acceptor's VAULT checks the acceptor's `BasketAccept`
+        // commitment to exactly these terms and legs, uses it once, and (a
+        // borrower acceptor's) holds the legs for the loan's basket
+        // collateral lien, which opens under it later in this transaction,
+        // as for a single acceptance (#4537 part B).
+        IVaultCommitmentsOpen(LibUserVault.getOrCreate(acceptor)).openCommitted(
+            LibVaultCommitmentTypes.KIND_BASKET_ACCEPT,
+            LibBasketAcceptTerms.commitmentTerms(basket),
+            LibVaultLienTypes.NONE,
+            0,
+            signature.length == 0 ? LibVaultCommitmentTypes.PROOF_CALL : LibVaultCommitmentTypes.PROOF_SIG,
+            signature
+        );
         _inject(t);
     }
 

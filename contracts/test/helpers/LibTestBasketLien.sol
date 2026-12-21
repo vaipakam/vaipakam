@@ -25,4 +25,14 @@ library LibTestBasketLien {
     function offerLegs(address diamond, address who, uint256 offerId) internal returns (LT.Leg[] memory) {
         return legs(diamond, who, LT.OFFER_PRINCIPAL, offerId);
     }
+
+    /// @notice The lien row itself (its commitment and signed terms).
+    function row(address diamond, address who, uint8 class_, uint256 ref) internal returns (LT.Lien memory r) {
+        address vault = VaultFactoryFacet(diamond).getUserVaultAddress(who);
+        if (vault == address(0)) return r;
+        return abi.decode(
+            VaipakamVaultImplementation(payable(vault)).ledger(abi.encodeCall(VaultLedger.lienOf, (class_, ref))),
+            (LT.Lien)
+        );
+    }
 }
