@@ -52,6 +52,10 @@ export class D1HttpError extends Error {
   constructor(
     message: string,
     readonly status?: number,
+    /** True when no answer came back (the request failed or timed out), so
+     *  the database's state is unknown. Chain-only mode (#4850) counts only
+     *  this and a 5xx as a transport fault. */
+    readonly noAnswer: boolean = false,
   ) {
     super(message);
     this.name = 'D1HttpError';
@@ -165,7 +169,7 @@ export class D1HttpDatabase {
       });
     } catch (err) {
       // The request may or may not have reached the API; say so.
-      throw new D1HttpError(`D1 HTTP: request failed with no answer: ${(err as Error)?.message ?? String(err)}`);
+      throw new D1HttpError(`D1 HTTP: request failed with no answer: ${(err as Error)?.message ?? String(err)}`, undefined, true);
     }
     let payload: { success?: boolean; errors?: { message?: string }[]; result?: D1HttpResult[] };
     try {
