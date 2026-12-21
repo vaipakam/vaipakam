@@ -48,6 +48,7 @@ import {SwapToRepayPartialFacet} from "../src/facets/SwapToRepayPartialFacet.sol
 import {SwapToRepayIntentFacet} from "../src/facets/SwapToRepayIntentFacet.sol";
 import {GraceSaleFacet} from "../src/facets/GraceSaleFacet.sol";
 import {GraceSaleQuoteFacet} from "../src/facets/GraceSaleQuoteFacet.sol";
+import {SharedTopUpFacet} from "../src/facets/SharedTopUpFacet.sol";
 import {IntentDispatchFacet} from "../src/facets/IntentDispatchFacet.sol";
 import {AutoLifecycleFacet} from "../src/facets/AutoLifecycleFacet.sol";
 import {AutoExtendChargeFacet} from "../src/facets/AutoExtendChargeFacet.sol";
@@ -776,6 +777,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         GraceSaleFacet graceSaleFacet = GraceSaleFacet(ArtifactDeploy.deploy(type(GraceSaleFacet).name));
         GraceSaleQuoteFacet graceSaleQuoteFacet =
             GraceSaleQuoteFacet(ArtifactDeploy.deploy(type(GraceSaleQuoteFacet).name));
+        SharedTopUpFacet sharedTopUpFacet = SharedTopUpFacet(ArtifactDeploy.deploy(type(SharedTopUpFacet).name));
         RateAuctionSettleFacet rateAuctionSettleFacet =
             RateAuctionSettleFacet(ArtifactDeploy.deploy(type(RateAuctionSettleFacet).name));
         VaultAssetRepayFacet vaultAssetRepayFacet =
@@ -834,7 +836,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
         // ── Step 3: Build facet cuts ────────────────────────────────────
         // 37 facets (DiamondCutFacet already added by constructor)
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](168);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](169);
 
         cuts[0] = _buildCut(address(loupeFacet), _getLoupeSelectors());
         cuts[1] = _buildCut(address(ownershipFacet), _getOwnershipSelectors());
@@ -1038,6 +1040,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #3334 - the grace-period sale on the limit-order route.
         cuts[166] = _buildCut(address(graceSaleFacet), _getGraceSaleSelectors());
         cuts[167] = _buildCut(address(graceSaleQuoteFacet), _getGraceSaleQuoteSelectors());
+        // #4534 - the shared top-up (VLT-159).
+        cuts[168] = _buildCut(address(sharedTopUpFacet), _getSharedTopUpSelectors());
         cuts[26] = _buildCut(address(rewardReporterFacet), _getRewardReporterSelectors());
         cuts[27] = _buildCut(address(rewardAggregatorFacet), _getRewardAggregatorSelectors());
         cuts[28] = _buildCut(address(configFacet), _getConfigSelectors());
@@ -1906,6 +1910,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writeFacet("rateAuctionSettleFacet", address(rateAuctionSettleFacet));
         Deployments.writeFacet("graceSaleFacet", address(graceSaleFacet));
         Deployments.writeFacet("graceSaleQuoteFacet", address(graceSaleQuoteFacet));
+        Deployments.writeFacet("sharedTopUpFacet", address(sharedTopUpFacet));
         Deployments.writeFacet("encumbranceMutateFacet",  address(encumbranceMutateFacet));
         // #393 v1 — LenderIntentVault standing-terms surface.
         Deployments.writeFacet("lenderIntentFacet",       address(lenderIntentFacet));
@@ -4114,6 +4119,21 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[3] = GraceSaleQuoteFacet.graceSalePriceNow.selector;
         s[4] = GraceSaleQuoteFacet.graceSaleRouteNow.selector;
         s[5] = GraceSaleQuoteFacet.planGraceSaleByAnyone.selector;
+    }
+
+    /// @dev Selectors for `SharedTopUpFacet` (#4534) - the shared top-up:
+    ///      the owner's setting, the switch, the reads and the walk's step.
+    function _getSharedTopUpSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](9);
+        s[0] = SharedTopUpFacet.setSharedTopUp.selector;
+        s[1] = SharedTopUpFacet.clearSharedTopUp.selector;
+        s[2] = SharedTopUpFacet.setSharedTopUpEnabled.selector;
+        s[3] = SharedTopUpFacet.sharedTopUpEnabled.selector;
+        s[4] = SharedTopUpFacet.getSharedTopUp.selector;
+        s[5] = SharedTopUpFacet.sharedTopUpCoverOf.selector;
+        s[6] = SharedTopUpFacet.previewSharedTopUp.selector;
+        s[7] = SharedTopUpFacet.drawShared.selector;
+        s[8] = SharedTopUpFacet.moveShared.selector;
     }
 
     function _getRateAuctionSettleSelectors() internal pure returns (bytes4[] memory s) {

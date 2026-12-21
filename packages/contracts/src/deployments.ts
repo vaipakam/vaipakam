@@ -195,6 +195,8 @@ export interface DeploymentFacets {
   graceSaleFacet?: HexAddress;
   /** #3334 — the grace-period sale's reads (order amounts, price, route). */
   graceSaleQuoteFacet?: HexAddress;
+  /** #4534 — the shared top-up (VLT-159). */
+  sharedTopUpFacet?: HexAddress;
   /** Retired (#4137): present only in records from before its removal. */
   backstopFacet?: HexAddress;
   consolidationFacet?: HexAddress;

@@ -145,6 +145,26 @@
       "actor": "user",
       "message": "A liquidity reading of this token could not decide one of the sizes it is measured at within its fixed reading limits, and that size decides the reading, so it is not recorded. Readings by anyone other than the keeper are refused in that case; nothing is written. Try again in a later block."
     },
+    "SharedTopUpDisabled": {
+      "actor": "user",
+      "message": "The shared top-up is switched off on this network, so it cannot be turned on now. Turning it off stays open. Nothing was changed."
+    },
+    "SharedTopUpKeepTooLow": {
+      "actor": "user",
+      "message": "The keep level must be at least the top-up target plus the margin shown, so a loan that gives collateral never needs a top-up straight after. Nothing was changed."
+    },
+    "SharedTopUpNeedsTopUp": {
+      "actor": "user",
+      "message": "The shared top-up serves the borrowing's collateral top-up, so set the top-up first. Nothing was changed."
+    },
+    "SharedTopUpNotSet": {
+      "actor": "user",
+      "message": "This borrowing has no shared top-up on or waiting, so there is nothing to turn off. Nothing was changed."
+    },
+    "SharedTopUpOverLimit": {
+      "actor": "user",
+      "message": "A shared top-up move asked more of a loan than its collateral may release at its own loan-to-value limit, so that move did not run. Nothing moved for it."
+    },
     "SourceRegisterUnreadable": {
       "actor": "operator",
       "message": "The register of price feeds could not be read, so whether this token's price source is still registered is not known. Its confidence record is left as it was; try again once the register answers."

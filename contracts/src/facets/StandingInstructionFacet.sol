@@ -32,6 +32,7 @@ import {ConsolidationFacet} from "./ConsolidationFacet.sol";
 import {SettlementLegFacet} from "./SettlementLegFacet.sol";
 import {TreasuryParkFacet} from "./TreasuryParkFacet.sol";
 import {StandingInstructionPlanFacet as Plan} from "./StandingInstructionPlanFacet.sol";
+import {SharedTopUpFacet} from "./SharedTopUpFacet.sol";
 import {LibGasRefusal} from "../libraries/LibGasRefusal.sol";
 import {LibVaultCommitment} from "../libraries/LibVaultCommitment.sol";
 import {LibVaultCommitmentTypes} from "../vault/LibVaultCommitmentTypes.sol";
@@ -611,6 +612,11 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
                 uint8 why = abi.decode(ret, (uint8));
                 if (why != 0) _skip(items[i].loanId, INSTRUCTION_TOP_UP, why, 0);
             }
+        }
+        // #4534 — the shared top-up (VLT-159) runs after the reserve's own
+        // moves and re-reads each loan's need (VLT-167's order).
+        if (s.cfgSharedTopUpEnabled) {
+            LibFacet.crossFacetCall(abi.encodeCall(SharedTopUpFacet.drawShared, (borrowingId, msg.sender)), bytes4(0));
         }
         LibBorrowing.exitWalk();
     }
