@@ -315,6 +315,9 @@ describe('validateOrder — the POST shape gate', () => {
         maxLoanInitiationFeeBps: '65535',
         allowedTaker: '0xCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC',
         coSigner: '0xDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD',
+        // #4810: the book holds only orders that become public, so a named
+        // taker carries a time to open to everyone within the order's life.
+        openToAllAt: String(NOW + 3600),
       }),
       NOW,
     );
