@@ -506,7 +506,6 @@
 {"type":"function","name":"recreateCollateralLien","inputs":[{"name":"loanId","type":"uint256","internalType":"uint256"}],"outputs":[],"stateMutability":"nonpayable"},
 {"type":"function","name":"rekeyCollateralLienOnRefinance","inputs":[{"name":"oldLoanId","type":"uint256","internalType":"uint256"},{"name":"newLoanId","type":"uint256","internalType":"uint256"}],"outputs":[{"name":"","type":"bool","internalType":"bool"}],"stateMutability":"nonpayable"},
 {"type":"function","name":"releaseCollateralLien","inputs":[{"name":"loanId","type":"uint256","internalType":"uint256"}],"outputs":[],"stateMutability":"nonpayable"},
-{"type":"function","name":"returnBasketLegsInKind","inputs":[{"name":"loanId","type":"uint256","internalType":"uint256"},{"name":"to","type":"address","internalType":"address"}],"outputs":[],"stateMutability":"nonpayable"},
 {"type":"function","name":"returnCollateralAndRelien","inputs":[{"name":"loanId","type":"uint256","internalType":"uint256"},{"name":"amount","type":"uint256","internalType":"uint256"}],"outputs":[],"stateMutability":"nonpayable"},
 {"type":"function","name":"stateCollateralTerms","inputs":[{"name":"loanId","type":"uint256","internalType":"uint256"}],"outputs":[],"stateMutability":"nonpayable"},
 {"type":"function","name":"clearStandingInstructions","inputs":[{"name":"borrowingId","type":"uint256","internalType":"uint256"}],"outputs":[],"stateMutability":"nonpayable"},

@@ -24,14 +24,6 @@ interface IBasketLienHost {
     ///         under it. Reverts beyond what that vault holds free.
     function incrementBasketLegLien(uint256 loanId, uint256 legIndex, uint256 amount) external;
 
-    /// @notice Release what is left of the basket loan's lien and put every
-    ///         leg's remaining amount (as the loan's leg record states it now)
-    ///         in `to`'s vault: the borrower position holder's, after a step
-    ///         that closed the loan. When `to` is the stored borrower no
-    ///         token moves: the legs become that owner's withdrawable balance
-    ///         where they are.
-    function returnBasketLegsInKind(uint256 loanId, address to) external;
-
     /// @notice Consolidate a basket loan's borrower side to `to`, the borrower
     ///         position's current holder (`LibConsolidation`, which calls it
     ///         from its collateral step on a basket, after the side's held

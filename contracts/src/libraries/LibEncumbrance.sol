@@ -1584,7 +1584,7 @@ library LibEncumbrance {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.BasketLien storage b = s.offerBasketLien[offerId];
         if (b.released || b.user == address(0)) return;
-        LibVaipakam.BasketLeg[] storage legs = s.offerBasketLegs[offerId];
+        LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.offerBasketLegs(offerId);
         for (uint256 i; i < legs.length; ++i) {
             uint256 held = b.amounts[i];
             if (held == 0) continue;
@@ -1605,7 +1605,7 @@ library LibEncumbrance {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.BasketLien storage b = s.loanBasketLien[loanId];
         if (b.user != address(0) && !b.released) revert EncumbranceAlreadyExists(loanId);
-        LibVaipakam.BasketLeg[] memory legs = s.loanBasketLegs[loanId];
+        LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.basketLegs(loanId);
         address borrower = s.loans[loanId].borrower;
         _recordBasket(b, borrower, legs);
         LibVaultLedger.lienOpenBasket(borrower, LibVaultLienTypes.COLLATERAL, loanId, _vaultLegs(legs, true));
@@ -1631,7 +1631,7 @@ library LibEncumbrance {
         if (amount == 0) return;
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.BasketLien storage b = s.loanBasketLien[loanId];
-        LibVaipakam.BasketLeg[] storage legs = s.loanBasketLegs[loanId];
+        LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.basketLegs(loanId);
         uint256 held = (b.released || b.user == address(0) || legIndex >= legs.length) ? 0 : b.amounts[legIndex];
         if (amount > held) revert BasketLienUnderflow(loanId, legIndex, amount, held);
         unchecked {
@@ -1653,7 +1653,7 @@ library LibEncumbrance {
         if (amount == 0) return;
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.BasketLien storage b = s.loanBasketLien[loanId];
-        LibVaipakam.BasketLeg[] storage legs = s.loanBasketLegs[loanId];
+        LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.basketLegs(loanId);
         if (b.released || b.user == address(0) || legIndex >= legs.length) {
             revert BasketLegNotLiened(loanId, legIndex);
         }
@@ -1699,7 +1699,7 @@ library LibEncumbrance {
         // A split lien ends only once the last recorded item has left.
         if (b.split && (b.amounts[0] | b.amounts[1] | b.amounts[2]) != 0) revert BasketLienSplit(loanId);
         user = b.user;
-        LibVaipakam.BasketLeg[] storage legs = s.loanBasketLegs[loanId];
+        LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.basketLegs(loanId);
         for (uint256 i; i < legs.length; ++i) {
             uint256 held = b.amounts[i];
             if (held == 0) continue;
@@ -1722,7 +1722,7 @@ library LibEncumbrance {
         if (b.released || b.user == address(0) || b.user == newUser) return address(0);
         if (b.split) revert BasketLienSplit(loanId);
         from = b.user;
-        LibVaipakam.BasketLeg[] storage legs = s.loanBasketLegs[loanId];
+        LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.basketLegs(loanId);
         uint256 n = legs.length;
         LibVaultLienTypes.Leg[] memory v = new LibVaultLienTypes.Leg[](n);
         uint256 total;
@@ -1742,7 +1742,7 @@ library LibEncumbrance {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.BasketLien storage b = s.loanBasketLien[loanId];
         if (b.released || b.user == address(0)) return 0;
-        LibVaipakam.BasketLeg[] storage legs = s.loanBasketLegs[loanId];
+        LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.basketLegs(loanId);
         for (uint256 i; i < legs.length; ++i) {
             if (legs[i].asset == asset) return b.amounts[i];
         }

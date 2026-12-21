@@ -202,14 +202,13 @@ library LibCloseoutFreeze {
         LibVaipakam.Storage storage s,
         uint256 loanId
     ) internal view returns (bool) {
-        // The leg record's length, keyed by the loan id this rule already
-        // holds: no read of the loan record, so the rule stays small in every
-        // facet that inlines it.
-        uint256 n = s.loanBasketLegs[loanId].length;
-        for (uint256 i; i < n; ++i) {
-            if (s.basketRestHeld[loanId][i] > 0) return true;
-        }
-        return false;
+        // The basket's three leg slots, read without the leg record: a slot
+        // past the basket's own legs is never written, so it reads zero. No
+        // read of the loan or leg record keeps the rule small in every facet
+        // that inlines it, and leg records stay read only through
+        // LibLoanCollateral.
+        mapping(uint256 => uint256) storage held = s.basketRestHeld[loanId];
+        return (held[0] | held[1] | held[2]) != 0;
     }
 
     /**
