@@ -57,6 +57,7 @@
 
 import { createPublicClient, decodeEventLog, http, zeroAddress, type Abi, type Address, type Hex, type PublicClient } from 'viem';
 import { AdminFacetABI, DIAMOND_ABI_VIEM, StandingInstructionFacetABI, StandingInstructionPlanFacetABI } from '@vaipakam/contracts/abis';
+import { TOP_UP_RUN_EVENTS, topUpRunMoved } from '@vaipakam/lib/basketTopUpRead';
 import type { ChainConfig, Env } from './env';
 import { getChainConfigs } from './env';
 import { buildKeeperContext, passIsArmed, subStepArmed, type KeeperContext } from './keeper';
@@ -77,7 +78,9 @@ export const ABI = [
   ...pick(StandingInstructionFacetABI, [
     'runCollateralTopUp',
     'runPayments',
-    'CollateralTopUpRun',
+    // Both forms a top-up run moves collateral with: one asset, or one leg
+    // of a basket (lib `TOP_UP_RUN_EVENTS`, read through `topUpRunMoved`).
+    ...TOP_UP_RUN_EVENTS,
     'InterestPaidFromReserve',
     'DueRepaymentRun',
     'StandingInstructionSkipped',
@@ -354,7 +357,12 @@ export function landedWalk(diamond: Address, step: Step, borrowingId: bigint, pl
       continue;
     }
     if (args.borrowingId !== borrowingId) continue;
-    if (step === 'topUp' && name === 'CollateralTopUpRun') run.moved.push(`${loanId}:${args.amount}`);
+    if (step === 'topUp') {
+      const moved = topUpRunMoved(name, args);
+      if (moved !== null && moved.borrowingId === borrowingId) {
+        run.moved.push(`${moved.loanId}:${moved.amount}${moved.asset !== null ? ` of ${moved.asset}` : ''}`);
+      }
+    }
     if (step === 'payments' && name === 'InterestPaidFromReserve') run.moved.push(`${loanId}:${args.amount}`);
     if (step === 'payments' && name === 'DueRepaymentRun') run.moved.push(`${loanId}:${args.amount} repaid`);
   }
