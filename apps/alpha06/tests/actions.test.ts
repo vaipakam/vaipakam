@@ -221,3 +221,27 @@ test('group reminder carries every part and rounds the weighted APR like the off
   assert.equal(actions[0].target.id, 15)
   assert.equal(walletActions([a, { ...b, borrowingId: undefined }], [], 480000n).actions.length, 2)
 })
+
+import { knownZero, orderMatches, positionMatches } from '../src/accountFilters.ts'
+
+test('account filters narrow by asset, role, status or number and clear without changing the source', () => {
+  const item = { id: 54, pair: { id: 'mUSDC-mWETH' } }
+  const loan = { ...item, borrower: true, status: 1 }
+  const order = { ...item, lender: true, expired: false }
+  assert.ok(positionMatches(loan, true, 'borrow #54 mUsdc claim'))
+  assert.ok(!positionMatches(loan, false, 'claim'))
+  assert.ok(!positionMatches(loan, true, 'active'))
+  assert.ok(orderMatches(order, 'lend #54 weth'))
+  assert.ok(!orderMatches(order, 'expired'))
+  assert.ok(!orderMatches(order, 'borrow'))
+  assert.ok(positionMatches(loan, false, '  ') && orderMatches(order, ''))
+})
+
+test('only known zero asset balances can be hidden', () => {
+  const empty = { coin: 'mUSDC', free: 0n, wallet: 0n, reserved: 0n }
+  assert.ok(knownZero(empty, []))
+  assert.ok(!knownZero(empty))
+  assert.ok(!knownZero({ ...empty, reserved: undefined }, []))
+  for (const key of ['free', 'wallet', 'reserved']) assert.ok(!knownZero({ ...empty, [key]: 1n }, []))
+  assert.ok(!knownZero(empty, [{ coin: empty.coin, amount: 1n }]))
+})

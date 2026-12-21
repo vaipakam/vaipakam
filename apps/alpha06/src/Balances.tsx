@@ -1,3 +1,4 @@
+import { knownZero } from './accountFilters.ts'
 import { FundFlow } from './FundFlow.tsx'
 import { Help } from './help/Guide.tsx'
 import {network} from './chains.ts'
@@ -78,7 +79,7 @@ export function Balances({
           </small>
           <label className="assetToggle"><input type="checkbox" checked={hideEmpty} onChange={e=>hide(e.target.checked)}/> Hide zero balances</label>
           <section className="funds">
-            {data.tokens.filter(t => !hideEmpty || t.free!==0n || t.reserved!==0n || t.wallet!==0n || !unclaimed || unclaimed.some(x=>x.coin===t.coin && x.amount!==0n)).map(({ coin, wallet, free, reserved }) => (
+            {data.tokens.filter(t => !hideEmpty || !knownZero(t, unclaimed)).map(({ coin, wallet, free, reserved }) => (
               <article className="panel pad" key={coin}>
                 <div className="between">
                   <strong>

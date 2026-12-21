@@ -1,3 +1,4 @@
+import { positionMatches, orderMatches } from './accountFilters.ts'
 import { PartTerms } from './LoanParts.tsx'
 import { FundFlow } from './FundFlow.tsx'
 import { Help } from './help/Guide.tsx'
@@ -137,13 +138,8 @@ export function Portfolio({
   }, [view, market, section])
   const [positionQuery, searchPositions] = useState('')
   const [orderQuery, searchOrders] = useState('')
-  const matches = (text: string, query: string) => query.trim().toLowerCase().split(/\s+/).every(word => text.toLowerCase().includes(word))
-  const positions = items?.loans.filter(l => matches(
-    [l.pair.id, '#' + l.id, l.borrower ? 'borrow borrowing borrower' : 'lend lending lender', l.status === 0 ? 'active' : l.status === 1 ? 'repaid' : '', eligible(l) ? 'claim' : ''].join(' '), positionQuery
-  )) ?? []
-  const offers = items?.orders.filter(o => matches(
-    [o.pair.id, '#' + o.id, o.lender ? 'lend' : 'borrow', o.expired ? 'expired' : ''].join(' '), orderQuery
-  )) ?? []
+  const positions = items?.loans.filter(l => positionMatches(l, !!eligible(l), positionQuery)) ?? []
+  const offers = items?.orders.filter(o => orderMatches(o, orderQuery)) ?? []
   const payout = !error && items ? payoutSummary(items.loans) : undefined
   const alerts = error ? (
     <>

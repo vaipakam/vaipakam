@@ -578,7 +578,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
           />
         ) : browse && page === 'markets' ? (
           <Markets t={t} books={books} side={id === 'lend' || id === 'borrow' ? id : undefined} />
-        ) : !content && !browse ? (
+        ) : !content && !browse && !marketLog ? (
           !error && <p className="empty">Reading {network.name} markets…</p>
         ) : page === 'markets' && content ? (
           pair ? (

@@ -306,7 +306,11 @@ export function NetworkPositions({
   const revision = data.all.find((b) => b.id === networkId)?.feed.time
   useEffect(() => {
     const cancel = new AbortController()
-    save({})
+    // Keep matching rows mounted during a background refresh. Their NFT
+    // dialogs own the pending transaction state. Discard deselected networks.
+    save(old => Object.fromEntries(Object.entries(old).filter(([id, record]) =>
+      record?.address === address && ids.some(selected => selected === Number(id))
+    )))
     void limited(chains.filter(c => ids.includes(c.id)), cancel.signal, async ({ id }) => {
       const signal = AbortSignal.any([cancel.signal, AbortSignal.timeout(15000)])
       await Promise.all([
