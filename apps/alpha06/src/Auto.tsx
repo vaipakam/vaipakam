@@ -94,9 +94,6 @@ function terms(r: Rule) {
 export function Auto({ account, refresh, changed }: { account: Address; refresh: number; changed: () => void }) {
   const [open, show] = useState(location.hash.endsWith('/auto')),
     [coin, pick] = useState<SymbolName>(names[0])
-  useEffect(() => {
-    if (open && location.hash.endsWith('/auto')) document.getElementById('auto')?.scrollIntoView()
-  }, [open])
   return (
     <details className="panel pad section" id="auto" open={open} onToggle={(e) => show(e.currentTarget.open)}>
       <summary>

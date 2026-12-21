@@ -1,3 +1,6 @@
+import { SwitchTarget } from './walletContext.ts'
+import { chains } from './chains.ts'
+import { Layers, ListOrdered, WalletCards, Repeat2, History as ClockHistory, Globe2 } from 'lucide-react'
 import { Guide, Help } from './help/Guide.tsx'
 import { CreateOrder } from './CreateOrder.tsx'
 import { Mark, NetworkNav, NetworkPositions, useNetworks, NetworkFilters } from './Networks.tsx'
@@ -40,6 +43,14 @@ const tabs = [
   ['portfolio', 'Portfolio', BriefcaseBusiness],
   ['activity', 'Activity', Activity],
 ] as const
+const sections = [
+  ['positions', 'Positions', Layers],
+  ['orders', 'Orders', ListOrdered],
+  ['funds', 'Vault', WalletCards],
+  ['auto', 'Auto-lend', Repeat2],
+  ['history', 'History', ClockHistory],
+  ['networks', 'Networks', Globe2],
+] as const
 const route = () =>
   location.hash.startsWith('#l=')
     ? ['portfolio', 'private', '', location.hash.slice(1)]
@@ -75,6 +86,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
   const {
     account,
     viewing,
+    chainId,
     safe,
     connect,
     disconnect,
@@ -91,7 +103,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
   const [[path, id, payload, listLink], go] = useState(route),
     [feed, data] = useState<Feed>(),
     [error, fail] = useState(false)
-  const [safeMenu, showSafeMenu] = useState(false)
+  const [walletMenu, showWalletMenu] = useState(false)
   const [prefs, settings] = useState(false)
   const [security, protect] = useState<'account' | 'access'>()
   useEffect(() => protect(undefined), [account])
@@ -154,6 +166,9 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
   const page = path === 'insights' || path === 'guide' ? path : tabs.find((t) => t[0] === path)?.[0] ?? 'home',
     pair = pairs.find((x) => x.id === id)
 
+  const section = sections.find(([key]) => key === id)?.[0] ?? 'positions'
+  const switching = status === 'switch'
+  useEffect(() => showWalletMenu(false), [status, viewing])
   const privatePage = page === 'portfolio' && id === 'private'
   const inbox = page === 'activity' && id === 'alerts',
     personal = page === 'activity' && id === 'mine'
@@ -204,6 +219,19 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
   const books = networks.books
   const directory = browse && !(itemPage && payload)
   const showCurrent = !directory || networks.ids.includes(networkId)
+  const needsWallet = page === 'portfolio' || personal || inbox || pair || (itemPage && payload)
+  const switchPanel = (
+    <section className="walletRoute panel">
+      <Mark id={networkId} />
+      <div>
+        <strong>Actions on {network.name}</strong>
+        <small>Wallet on {chains.find(c => c.id === chainId)?.name ?? ('chain ' + chainId)}. Browsing works across networks.</small>
+        {switchError && <small role="alert">Switch in your wallet or try again here.</small>}
+      </div>
+      <button onClick={connect} disabled={isPending}>{isPending ? 'Switching…' : 'Switch to ' + network.name}</button>
+    </section>
+  )
+  const portfolioPath = section === 'positions' ? 'portfolio' : 'portfolio/' + section
   const layout = (
     <div className={'app' + (light ? ' light' : '')}>
       <header>
@@ -242,14 +270,15 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
             </button>
             <button
               className="primary"
-              onClick={safe ? () => showSafeMenu(true) : connect}
+              onClick={safe || switching ? () => showWalletMenu(true) : connect}
+              aria-label={switching ? 'Wallet network options' : undefined}
               disabled={status === 'checking' || isPending}
             >
               <Wallet />
               {account
                 ? short(account)
                 : status === 'switch'
-                  ? 'Switch network'
+                  ? viewing ? short(viewing) : 'Wallet'
                   : restoring
                     ? 'Restoring wallet…'
                     : status === 'checking'
@@ -355,16 +384,11 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
         {openError && !account && (
           <p role="alert">Could not connect to the host wallet. Open this app in the wallet on {network.name} and try again.</p>
         )}
-        {((status === 'switch' && !directory && page !== 'home') || status === 'failed') && (
+        {switching && !walletMenu && (needsWallet || switchError) && switchPanel}
+        {status === 'failed' && (
           <div role="alert" className="alertNote">
-            {status === 'failed'
-              ? 'Could not verify this wallet.'
-              : switchError
-                ? 'Switch to ' + network.name + ' in your wallet, then retry.'
-                : 'Transactions here use ' + network.name + '.'}
-            <button onClick={connect} disabled={isPending}>
-              {status === 'failed' ? 'Retry' : 'Switch to ' + network.name + ''}
-            </button>
+            Could not verify this wallet.
+            <button onClick={connect} disabled={isPending}>Retry</button>
             <button onClick={() => disconnect()}>Disconnect</button>
           </div>
         )}
@@ -410,7 +434,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
           </div>
         )}
         {((page === 'portfolio' && !privatePage) || page === 'activity') &&
-          <NetworkNav path={inbox?'activity/alerts':personal?'activity/mine':page}/>}
+          <NetworkNav path={inbox?'activity/alerts':personal?'activity/mine':page === 'portfolio' ? portfolioPath : page}/>}
         {page === 'activity' && (
           <>
             <h1>{t('Activity')}</h1>
@@ -431,8 +455,8 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
           </>
         )}
         {page === 'portfolio' &&
-          account &&
-          (privatePage ? (
+          viewing &&
+          (privatePage ? account && (
             networkId !== 84532 ? (
               <a
                 href={
@@ -454,20 +478,32 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
           ) : (
             <>
               <h1>{t('Portfolio')}</h1>
-              <a
+              <div role="navigation" aria-label="Portfolio sections" className="portfolioTabs">
+                {sections.map(([key, title, Icon]) => (
+                  <a key={key} href={key === 'positions' ? '#/portfolio' : '#/portfolio/' + key}
+                    aria-current={key === section ? 'page' : undefined}>
+                    <Icon aria-hidden />{title}
+                  </a>
+                ))}
+              </div>
+              {(section === 'orders' || section === 'positions') && (
+                <a className="itemPositions" href="#/portfolio/networks">NFT loans and rentals across networks →</a>
+              )}
+              {section === 'orders' && <a
                 className="privateEntry"
                 href={networkId === 84532 ? '#/portfolio/private' : destination(84532, 'portfolio/private')}
               >
                 Private offers &amp; contacts {networkId !== 84532 && 'on Base Sepolia '}→
-              </a>
+              </a>}
             </>
           ))}
-        {account && page === 'portfolio' && !privatePage && <ItemVault key={account} account={account} />}
-        {viewing && (inbox || (page === 'portfolio' && !privatePage)) && (
-          <NetworkPositions data={networks} owner={viewing} alerts={inbox} />
+        {account && page === 'portfolio' && section === 'funds' && !privatePage && <ItemVault key={account} account={account} />}
+        {viewing && (inbox || (page === 'portfolio' && !privatePage && section === 'networks')) && (
+          <NetworkPositions data={networks} owner={viewing} verified={!!account} alerts={inbox} />
         )}
         {account && (
           <Portfolio
+            section={section}
             renew={renew}
             badge={badge}
             market={page === 'markets' ? pair : undefined}
@@ -480,9 +516,9 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
             }
           />
         )}
-        {page === 'portfolio' && account ? null : inbox || personal ? (
-          account ? (
-            personal ? (
+        {page === 'portfolio' && viewing ? null : inbox || personal ? (
+          viewing ? (
+            personal && account ? (
               <MyActivity key={'history-' + account} account={account} />
             ) : null
           ) : (
@@ -620,9 +656,10 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
           />
         )
       )}
-      {safe && safeMenu && (
-        <Dialog title="Connected wallet" close={() => showSafeMenu(false)}>
-          <p>{account}</p>
+      {(safe || switching) && walletMenu && (
+        <Dialog title="Connected wallet" close={() => showWalletMenu(false)}>
+          <p className="walletAddress">{viewing}</p>
+          {switching && switchPanel}
           <button onClick={() => disconnect()}>Disconnect</button>
         </Dialog>
       )}
@@ -647,7 +684,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
       )}
     </div>
   )
-  return <TermsContext.Provider value={{ open: () => ask((x) => x + 1), revision }}>{layout}</TermsContext.Provider>
+  return <TermsContext.Provider value={{ open: () => ask((x) => x + 1), revision }}><SwitchTarget.Provider value={switching ? network.name : undefined}>{layout}</SwitchTarget.Provider></TermsContext.Provider>
 }
 createRoot(document.getElementById('root')!).render(
   !supportedNetwork ? (

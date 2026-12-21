@@ -11,7 +11,13 @@ function directory(chain, now, accounts) {
   const m = deployments[chain].testnetMocks
   return {
     time: now,
-    loans: [],
+    loans: [{
+      chainId: chain, loanId: 1, status: 'Settled',
+      lendingAsset: m.liquidToken2, collateralAsset: m.mWeth,
+      assetType: 0, collateralAssetType: 0,
+      startTime: now / 1000 - (chain === 97 ? 20 : 10),
+      initPrincipal: '1000000000000000000', principal: '0', initDurationDays: 3, initRateBps: 500,
+    }],
     offers: testMarkets(chain).direct.map((o, i) => ({
       chainId: chain,
       offerId: i + 1,
@@ -184,12 +190,21 @@ export async function visuals(url, chain, block) {
 
             if (route === 'markets') {
               await page.locator('.pairline .chainTag').first().waitFor()
+              if (!process.env.ALPHA06_MARKET_FILE) {
+                const markets = page.locator('.loanMarket')
+                await markets.nth(1).waitFor()
+                assert.match(await markets.first().innerText(), /Arbitrum Sepolia/)
+                assert.match(await markets.nth(1).innerText(), /BNB Smart Chain Testnet/)
+                assert.match(await markets.nth(chain === 97 ? 0 : 1).getAttribute('href'),
+                  new RegExp('network=' + (chain === 97 ? 421614 : 97) + '#/markets/'))
+              }
               const trigger = page.locator('.networkTrigger')
               await trigger.click()
               await capture('network-filter')
               await button('Only Arbitrum Sepolia').click()
               assert.equal(await page.evaluate(()=>localStorage.getItem('alpha06.networks')), '421614')
               await page.locator('.pairline .chainTag').filter({hasNotText:'Arbitrum'}).first().waitFor({state:'hidden'})
+              await page.locator('.loanMarket').filter({hasNotText:'Arbitrum'}).first().waitFor({state:'hidden'})
               await trigger.click()
               await page.getByRole('checkbox', {name:/Base Sepolia/}).check()
               await button('Apply').click()
@@ -229,7 +244,7 @@ export async function visuals(url, chain, block) {
               // A cold archive fork hydrates hundreds of storage slots for active portfolios.
               await page.getByText('Reading position tokens…').waitFor({ state: 'hidden', timeout: 600000 })
               assert.equal(await page.getByText(/Could not verify your positions/).count(), 0)
-              await page.locator('.privateEntry[href^="?network=84532"]').waitFor()
+              await page.locator('.portfolioTabs [aria-current][href="#/portfolio"]').waitFor()
             }
             await page.waitForTimeout(200)
             if (route === 'home') {
@@ -318,7 +333,15 @@ export async function visuals(url, chain, block) {
               }
             }
             if (route === 'portfolio') {
-              await page.locator('#auto summary').first().click()
+              for (const section of ['orders','funds','history','networks','auto']) {
+                const tab = page.locator('.portfolioTabs a[href="#/portfolio/' + section + '"]')
+                await tab.click()
+                await page.locator('.portfolioTabs [aria-current][href="#/portfolio/' + section + '"]').waitFor()
+                if(section==='orders') await page.locator('.privateEntry[href^="?network=84532"]').waitFor()
+                if(section==='funds') await page.locator('#vault-funds').waitFor()
+                if(section==='networks') await page.locator('.overview').waitFor()
+                if(section!=='auto') await capture('tab-'+section)
+              }
               await page
                 .locator('#auto')
                 .getByText(/Automatic reinvestment status unavailable/)

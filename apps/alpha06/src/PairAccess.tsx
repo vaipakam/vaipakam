@@ -1,3 +1,4 @@
+import { WalletAction } from './walletContext.ts'
 import {network} from './chains.ts'
 import { useWalletProvider } from './walletContext.ts'
 import { UnlockTime } from './UnlockTime.tsx'
@@ -100,7 +101,7 @@ export function PairAccess({
     return (
       <button className="access" onClick={connect}>
         <ShieldCheck />
-        Connect to check market access
+        <WalletAction fallback="Connect to check market access" />
       </button>
     )
   return (

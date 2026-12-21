@@ -116,3 +116,11 @@ test('fifteen networks load with bounded parallelism and cancellation',async()=>
  await limited(Array(15),controller.signal,work)
  assert.equal(count,15)
 })
+
+import { recentLoans } from '../src/discovery.ts'
+test('recent loans retain network identity, sort across deployments and leave source feeds unchanged', () => {
+  const loans = [{loanId: 1, startTime: 1}, {loanId: 2, startTime: 3}]
+  const rows = recentLoans([{id:97,feed:{loans}}, {id:84532,feed:{loans:[{loanId:1,startTime:2}]}}])
+  assert.deepEqual(rows.map(l => [l.origin,l.loanId]), [[97,2],[84532,1],[97,1]])
+  assert.equal(loans[0].loanId,1)
+})

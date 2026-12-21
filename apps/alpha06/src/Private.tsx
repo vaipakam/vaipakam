@@ -111,7 +111,7 @@ function Sent({
               {result.gap !== undefined && result.gap > 0n && (
                 <p>
                   Funding short by {exact(result.gap)} {coin}. Check{' '}
-                  <a href="#/portfolio">vault funds and controls</a>.
+                  <a href="#/portfolio/funds">vault funds and controls</a>.
                 </p>
               )}
               {status === 'Partly filled' && <p>The remaining amount cannot be taken directly with this link.</p>}

@@ -1,3 +1,4 @@
+import { WalletAction } from './walletContext.ts'
 import { Help } from './help/Guide.tsx'
 import {network} from './chains.ts'
 import type { Renewal } from './planning.ts'
@@ -193,7 +194,7 @@ export function Ticket({initialPost,
           <>
             <p>One balance can fund multiple requests up to your deadline.</p>
             <button className="primary" onClick={connect}>
-              Connect wallet
+              <WalletAction />
             </button>
           </>
         )
@@ -557,7 +558,7 @@ export function Ticket({initialPost,
                   </small>
                 </div>
                 <button className="primary" disabled={!!account && (!access.ready || !ok)}>
-                  {!account ? 'Connect wallet' : lend ? 'Review offer' : 'Review request'}
+                  {!account ? <WalletAction /> : lend ? 'Review offer' : 'Review request'}
                   <ArrowRight />
                 </button>
               </>

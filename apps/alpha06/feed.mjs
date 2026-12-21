@@ -77,7 +77,7 @@ export function directory({ offers, loans, time }) {
   const pick = (row, keys) => Object.fromEntries([...fields, ...keys].map((k) => [k, row[k]]))
   return {
     time,
-    loans: loans.map((l) => pick(l, ['loanId', 'status', 'principal'])),
+    loans: loans.map((l) => pick(l, ['loanId', 'status', 'principal', 'startTime', 'initPrincipal', 'initRateBps', 'initDurationDays'])),
     offers: offers
       .filter((o) => o.assetType === 0 && o.collateralAssetType === 0)
       .map((o) =>
