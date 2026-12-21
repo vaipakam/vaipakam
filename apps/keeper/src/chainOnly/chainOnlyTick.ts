@@ -1,0 +1,179 @@
+/**
+ * Chain-only mode (#4850): one tick while a database is down.
+ *
+ * The host's controller (`controller.ts`) decides the case; this runs it:
+ *
+ *   - every pass gets an env whose shared database is a stub that throws on
+ *     any use (Security condition 3), and in case B the keeper database too,
+ *     so nothing reads or writes a database the mode does not trust, and a
+ *     pass that would have needed one fails by name instead of waiting;
+ *   - the epoch fence is held by the local record (it must name every
+ *     configured Diamond, or the host never called this);
+ *   - only the passes in `allowedPasses.ts` launch, each under its own fence:
+ *       case A  the ordinary lease fence (the keeper database answers), the
+ *               ordinary nonce and private-route machinery, plus the spend cap;
+ *       case B  a fence that holds only while the stay is active, the spend
+ *               cap, every network on the public route with nonces from the
+ *               chain, sale passes paused where the network sends sales
+ *               privately with no public fallback, and nothing sent on a
+ *               network until the record's own private sends are out of their
+ *               nonce window;
+ *   - in case B the decision record writes to the machine's journal.
+ */
+import { maintenanceD1Stub } from '@vaipakam/lib/d1Maintenance';
+import { getChainConfigs, resolveEnv, type WorkerEnv } from '../env';
+import { armEpochFenceWith, configuredDiamonds, type IndexerAdoptionRow } from '../epochFence';
+import { armDecisionRecord, setRunSink, type JournaledRun } from '../decisionRecord';
+import { armSigningGuard, armedGasCeiling, runUnderLeaseFence, type LeaseFence, type PreparedFees } from '../signingGuard';
+import { armSubmissionRoutes, readSubmissionRoutes } from '../submissionRoute';
+import { d1NonceReservations } from '../privateNonce';
+import { d1PrivateSendRecords } from '../privateRebroadcast';
+import { privateRouteEvents } from '../privateRouteOps';
+import { claimRunnerLease, createPassLeaseFence, LEASE_NAME } from '../runnerLease';
+import { PRIVATE_ROUTE_FLOOR_TTL_MS } from '../submissionRoute';
+import { KEEPER_PASSES, cadenceSkipReason, runDeadline } from '../passSchedule';
+import { timedPass } from '../tick';
+import { parseChainIdList } from '../chainIdList';
+import { chainOnlyPass, salePausedReason } from './allowedPasses';
+import type { ChainOnlyCase } from './controller';
+import type { ChainOnlyRecord } from './record';
+import { worstCaseFee, type ChainOnlySpend } from './spendCap';
+
+const STUB_NAME = 'vaipakam-keeper (chain-only mode)';
+
+export interface ChainOnlyTickDeps {
+  case: ChainOnlyCase;
+  record: ChainOnlyRecord;
+  spend: ChainOnlySpend;
+  /** True while the stay is active and under its cap; read before every signature and broadcast. */
+  stayActive: () => boolean;
+  /** Make a finished pass run durable in the journal (case B). */
+  journalRun: (run: JournaledRun) => void;
+  /** Post an operator alert without any database (the mode's own alerts). */
+  alert: (line: string) => Promise<void>;
+  now?: () => number;
+}
+
+/** What the tick did, for the host's log line. */
+export type ChainOnlyTickOutcome = { ran: string[]; skipped: string[] } | { declined: string };
+
+/** The pass env: the shared database always a throwing stub; the keeper database too in case B. */
+export function chainOnlyWorkerEnv(env: WorkerEnv, c: ChainOnlyCase): WorkerEnv {
+  const stub = maintenanceD1Stub(STUB_NAME) as never;
+  return { ...env, DB: stub, ...(c === 'B' ? { KEEPER_DB: stub } : {}) };
+}
+
+/** The indexer adoptions as the record last read them: what holds the epoch fence in the mode. */
+export function recordAdoptions(record: ChainOnlyRecord): IndexerAdoptionRow[] {
+  return record.chains.map((c) => ({ chain_id: c.chainId, diamond: c.indexerDiamond, reset_pending: 0 }));
+}
+
+/** Networks with a recorded private send still inside its nonce window. Pure. */
+export function privateSendHolds(record: ChainOnlyRecord, nowMs: number): Map<number, string> {
+  const out = new Map<number, string>();
+  for (const p of record.privateSends) {
+    if (nowMs - p.sentAtMs < PRIVATE_ROUTE_FLOOR_TTL_MS) {
+      out.set(p.chainId, `a private send (nonce ${p.nonce}) made before the outage is still inside its nonce window, so nothing is sent on network ${p.chainId} until it passes`);
+    }
+  }
+  return out;
+}
+
+/** The spend cap's charge for one request. */
+function chargeFor(spend: ChainOnlySpend, now: () => number) {
+  return (chainId: number, request: PreparedFees): string | null => {
+    const cost = worstCaseFee(request);
+    if (cost === null) return 'the send has no bounded fee';
+    const ceiling = armedGasCeiling(chainId);
+    if ('unread' in ceiling) return `the network's gas ceiling cannot be read (${ceiling.unread})`;
+    return spend.charge(chainId, cost, ceiling.ceiling.maxTxFeeWei, now());
+  };
+}
+
+/** Run one chain-only tick. */
+export async function runChainOnlyTick(
+  env: WorkerEnv,
+  scheduledTimeMs: number | undefined,
+  launch: (passName: string, run: () => Promise<void>) => void,
+  deps: ChainOnlyTickDeps,
+): Promise<ChainOnlyTickOutcome> {
+  const now = deps.now ?? Date.now;
+  const c = deps.case;
+  const passEnv = chainOnlyWorkerEnv(env, c);
+  const resolved = await resolveEnv(passEnv);
+  const chains = getChainConfigs(resolved);
+
+  // The epoch fence, held by the record. The host checked that the record
+  // names exactly these Diamonds; a mismatch here still refuses every send.
+  armEpochFenceWith(async () => recordAdoptions(deps.record), configuredDiamonds(chains));
+
+  armSigningGuard(
+    {
+      GAS_MAX_FEE_PER_GAS_WEI: resolved.GAS_MAX_FEE_PER_GAS_WEI,
+      GAS_MAX_PRIORITY_FEE_PER_GAS_WEI: resolved.GAS_MAX_PRIORITY_FEE_PER_GAS_WEI,
+      GAS_MAX_TX_FEE_WEI: resolved.GAS_MAX_TX_FEE_WEI,
+    },
+    { held: (chainId, line) => deps.alert(`Keeper send held on chain ${chainId} (chain-only mode): ${line}`) },
+  );
+
+  const charge = chargeFor(deps.spend, now);
+  let baseFence: (pass: string) => LeaseFence;
+
+  if (c === 'A') {
+    // The keeper database answers: the lease is claimed and renewed as ever.
+    const keeperDb = resolved.KEEPER_DB;
+    const lease = await claimRunnerLease(keeperDb, env.KEEPER_RUNNER_ID);
+    if (!lease.held) return { declined: lease.reason };
+    // A new acquisition owes the nonce takeover, which the normal tick runs;
+    // the mode does not start on one.
+    if (lease.acquired) return { declined: 'the lease was newly acquired; chain-only mode continues only an existing hold' };
+    const fence = { lease: LEASE_NAME, holder: env.KEEPER_RUNNER_ID as string, acquiredAt: lease.acquiredAt };
+    const routes = readSubmissionRoutes(resolved.PRIVATE_TX_RPCS, resolved.PRIVATE_TX_FALLBACK_CHAIN_IDS, resolved.PRIVATE_TX_PUBLIC_AFTER_SECONDS);
+    armSubmissionRoutes(routes, d1NonceReservations(keeperDb), privateRouteEvents(resolved, chains, d1PrivateSendRecords(keeperDb)));
+    armDecisionRecord(keeperDb, chains);
+    setRunSink(null);
+    baseFence = () => ({ ...createPassLeaseFence(keeperDb, fence), charge });
+  } else {
+    // The keeper database is down: public route everywhere, nonces from the
+    // chain, no reservation record, and the journal in place of the record.
+    const privateRoutes = readSubmissionRoutes(resolved.PRIVATE_TX_RPCS, resolved.PRIVATE_TX_FALLBACK_CHAIN_IDS, resolved.PRIVATE_TX_PUBLIC_AFTER_SECONDS);
+    if ('unread' in privateRoutes) return { declined: `the private route settings cannot be read (${privateRoutes.unread}), so which sales to pause is unknown` };
+    const fallback = parseChainIdList('PRIVATE_TX_FALLBACK_CHAIN_IDS', resolved.PRIVATE_TX_FALLBACK_CHAIN_IDS);
+    if ('unread' in fallback) return { declined: `PRIVATE_TX_FALLBACK_CHAIN_IDS cannot be read (${fallback.unread})` };
+    const privateChains = new Set(privateRoutes.routes.keys());
+    const fallbackChains: ReadonlySet<number> = fallback.chains;
+    armSubmissionRoutes({ routes: new Map() }, null, null);
+    armDecisionRecord(resolved.KEEPER_DB, chains);
+    setRunSink(deps.journalRun);
+    const holds = privateSendHolds(deps.record, now());
+    const active = async () => (deps.stayActive() ? { held: true as const } : { held: false as const, reason: 'the chain-only stay ended or reached its cap' });
+    baseFence = (pass) => {
+      const row = chainOnlyPass(pass)!;
+      return {
+        renew: active,
+        beforeBroadcast: active,
+        refusal: (chainId) => holds.get(chainId) ?? salePausedReason(row, chainId, privateChains, fallbackChains),
+        charge,
+      };
+    };
+  }
+
+  const ran: string[] = [];
+  const skipped: string[] = [];
+  for (const pass of KEEPER_PASSES) {
+    if (chainOnlyPass(pass.name) === undefined) continue;
+    const skip = cadenceSkipReason(pass, scheduledTimeMs);
+    if (skip !== null) {
+      skipped.push(`${pass.name} (${skip})`);
+      continue;
+    }
+    const fence = baseFence(pass.name);
+    ran.push(pass.name);
+    launch(pass.name, () =>
+      runUnderLeaseFence(fence, () =>
+        timedPass(pass.name, () => pass.run(resolved, { scheduledTimeMs, deadlineMs: runDeadline(pass, scheduledTimeMs) })),
+      ),
+    );
+  }
+  return { ran, skipped };
+}

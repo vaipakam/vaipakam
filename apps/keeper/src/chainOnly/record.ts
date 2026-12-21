@@ -9,8 +9,8 @@
  * It holds no key material and no secret: the runner's name, the build, each
  * network's configured Diamond and the indexer's settled Diamond as last read,
  * when the lease was last renewed, when the schema was last confirmed, and
- * the private sends still unmined (chain, account, nonce and the time a public
- * copy is allowed), so a case-B run knows which nonces to wait out. The host
+ * the private sends made within the private nonce window (chain, account,
+ * nonce, when), so a case-B run knows which nonces to wait out. The host
  * writes it atomically with mode 0600 (`host/chainOnlyStore.ts`).
  */
 
@@ -33,9 +33,8 @@ export interface RecordPrivateSend {
   /** The sending account, lowercase. */
   account: string;
   nonce: number;
-  /** Wall-clock ms after which a public copy is allowed, or null when the
-   *  chain has no public fallback. */
-  publicAfterMs: number | null;
+  /** Wall-clock ms the private send was made. */
+  sentAtMs: number;
 }
 
 export interface ChainOnlyRecord {
@@ -102,8 +101,8 @@ export function validateRecord(raw: unknown, want: RecordExpectation): RecordVer
     if (!x || !isInt(x.chainId) || typeof x.account !== 'string' || !ADDRESS.test(x.account) || !isInt(x.nonce) || x.nonce < 0) {
       return { ok: false, reason: 'a private send in the record is malformed' };
     }
-    if (x.publicAfterMs !== null && !isTime(x.publicAfterMs)) return { ok: false, reason: 'a private send in the record has a malformed time' };
-    sends.push({ chainId: x.chainId, account: x.account, nonce: x.nonce, publicAfterMs: x.publicAfterMs ?? null });
+    if (!isTime(x.sentAtMs)) return { ok: false, reason: 'a private send in the record has a malformed time' };
+    sends.push({ chainId: x.chainId, account: x.account, nonce: x.nonce, sentAtMs: x.sentAtMs });
   }
 
   if (r.runnerId !== want.runnerId) return { ok: false, reason: `the record is runner "${r.runnerId}"'s, not this runner's` };

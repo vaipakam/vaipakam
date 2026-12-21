@@ -75,7 +75,7 @@ export interface ReadNote {
   block?: string;
 }
 
-interface Sighting {
+export interface Sighting {
   chainId: number;
   diamond: string;
   step: string;
@@ -87,7 +87,7 @@ interface Sighting {
   at: number;
 }
 
-interface SendNote {
+export interface SendNote {
   chainId: number;
   diamond: string;
   step: string;
@@ -152,6 +152,35 @@ const lastOffRow = new Map<string, number>();
 let lastPruneAt = 0;
 let switchState: Map<string, boolean> | null = null;
 
+/**
+ * A pass run as chain-only mode journals it (#4850): what `writeRun` would
+ * have written, kept on the machine while the keeper database is down and
+ * uploaded when it answers again (`chainOnly/journalUpload.ts`).
+ */
+export interface JournaledRun {
+  pass: string;
+  chains: string;
+  build: string;
+  startedAt: number;
+  endedAt: number;
+  ended: 'done' | 'failed' | 'switched-off';
+  failure: string | null;
+  sends: SendNote[];
+  decisions: Sighting[];
+}
+
+/** Where a finished run goes in place of the keeper database, or null. */
+let runSink: ((run: JournaledRun) => void) | null = null;
+
+/**
+ * Send every finished run to `sink` instead of the keeper database (chain-only
+ * mode, case B), or back to the database with null. The sink must make the
+ * run durable before it returns; a throw is said and costs the pass nothing.
+ */
+export function setRunSink(sink: ((run: JournaledRun) => void) | null): void {
+  runSink = sink;
+}
+
 /** Name the build this process runs (the machine host reads it once). */
 export function setKeeperBuild(name: string): void {
   const v = name.trim();
@@ -190,6 +219,7 @@ export function resetDecisionRecordForTest(): void {
   lastOffRow.clear();
   lastPruneAt = 0;
   switchState = null;
+  runSink = null;
 }
 
 /** Every address the deployment record names for `chainId`, lowercase. */
@@ -260,7 +290,23 @@ export async function recordedRun(pass: string, fn: () => Promise<void>): Promis
     failure = err;
   }
   try {
-    await writeRun(rec, scope, failed ? describeError(failure) : null);
+    const sink = runSink;
+    if (sink !== null) {
+      const failureText = failed ? clean(describeError(failure), null) : null;
+      sink({
+        pass,
+        chains: rec.chainsLine,
+        build,
+        startedAt: scope.startedAt,
+        endedAt: rec.now(),
+        ended: failed ? 'failed' : scope.switchState === 'off' ? 'switched-off' : 'done',
+        failure: failureText,
+        sends: scope.sends,
+        decisions: scope.sightings,
+      });
+    } else {
+      await writeRun(rec, scope, failed ? describeError(failure) : null);
+    }
   } catch (err) {
     // eslint-disable-next-line no-console
     console.warn(`[keeper] ${pass} decision record not written: ${clean(describeError(err), null)}`);

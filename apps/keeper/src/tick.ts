@@ -63,7 +63,7 @@ import { opsStatusOn, recordDecline, runMachineStatus } from './machineStatusPas
  * one blowing the budget. Read it to EXCLUDE suspects; use the
  * dashboard's per-invocation CPU to confirm the culprit.
  */
-async function timedPass(name: string, run: () => Promise<void>): Promise<void> {
+export async function timedPass(name: string, run: () => Promise<void>): Promise<void> {
   const startedAt = Date.now();
   try {
     // #3920 — every launched pass is one recorded run: its run row, its
