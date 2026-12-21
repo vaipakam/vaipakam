@@ -39,6 +39,7 @@ import { Fact, Facts } from './Facts';
 import { InterestSchedule } from './InterestSchedule';
 import { LenderDiscount } from './LenderDiscount';
 import { TokenApprovalCard, useApprovalFlowHeld } from '../../shared/positions/TokenApprovalCard';
+import { SharedTopUpCard } from './SharedTopUpCard';
 
 /** What the page says when the timing allows a default but another gate
  *  of `triggerDefault` refuses it. */
@@ -268,6 +269,10 @@ function LoanBody({ loanId, view: v, own, chain, meta }: { loanId: bigint; view:
       {(l.status === LOAN_STATUS_FALLBACK_PENDING || finishHeld) && (
         <FallbackEndCard loanId={loanId} chain={chain} own={own} meta={meta} collateralAsset={l.collateralAsset} lender={role?.lender === true} />
       )}
+      {/* #4534 — the shared top-up: to every reader (the lender first) whether
+          this loan's collateral may move to the borrower's other loans; to the
+          borrowing owner's manager, the setting itself. */}
+      {erc20 && l.status === LOAN_STATUS_ACTIVE && <SharedTopUpCard loanId={loanId} chain={chain} own={own} />}
       {erc20 && live && role?.borrower === true && <LoanLinkCard loanId={loanId} chainId={chain.chainId} />}
       {erc20 && ((l.status === LOAN_STATUS_ACTIVE && role?.lender === true) || giving !== null) && <GiveLoanCard loanId={loanId} chain={chain} own={own} meta={meta} />}
       {l.status === LOAN_STATUS_ACTIVE && v.holders.lender !== null && v.holders.borrower !== null && !holder && <WatchLoanCard loanId={loanId} chainId={chain.chainId} wallet={account} />}
